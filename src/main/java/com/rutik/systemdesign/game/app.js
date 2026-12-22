@@ -1864,7 +1864,7 @@ function practiceInterview() {
   const open = all.filter((x) => x.tier === "silver" || x.tier === "gold");
   const [first, ...rest] = all.filter((x) => !open.includes(x)).sort((a, b) => b.near - a.near);
   const openState = (x) => awards["panel_" + x.s] || (x.tier === "silver" && awards["interview_" + x.s]) ? "Passed"
-    : x.tier === "gold" ? "Ready, hard interview" : "Ready";
+    : x.tier === "gold" ? "Ready, hard" : "Ready";
   const shut = (x) => subjectRow(x.s, !x.st.seen ? "New" : x.st.seen < need.seen ? `${need.seen - x.st.seen} answers to go` : `${Math.floor(x.acc * 100)}% right`);
   return {
     title: open.length ? "Pick an interview." : "No interview is open yet.",
@@ -7709,8 +7709,8 @@ async function openReaderPath(path, title, navCtx, frag) {
       const isReadme = path === home;
       b.innerHTML = `<div class="error">This page is not here. It may have moved.
           <div class="row">
-            ${isReadme ? "" : `<button class="ghost" id="readerHome">Open module home</button>`}
-            <button class="ghost" id="readerCloseErr">Close</button>
+            ${isReadme ? "" : `<button class="quiet" id="readerHome">Open the topic's first page</button>`}
+            <button class="quiet" id="readerCloseErr">Close</button>
           </div>
         </div>`;
       const hb = el("#readerHome");
@@ -7718,7 +7718,7 @@ async function openReaderPath(path, title, navCtx, frag) {
       el("#readerCloseErr").addEventListener("click", closeReader);
     } else if (b) {
       b.innerHTML = `<div class="error">Couldn't load this page. Check your connection and try again.
-          <div class="row"><button class="ghost" id="readerRetry">Try again</button></div>
+          <div class="row"><button class="quiet" id="readerRetry">Try again</button></div>
         </div>`;
       el("#readerRetry").addEventListener("click", () => openReaderPath(path, title, navCtx, frag));
     }

@@ -167,13 +167,6 @@ button {
 }
 button:active { transform: scale(0.98); }
 
-.ghost {
-  background: var(--glass); color: var(--muted);
-  border: 1px solid var(--glass-brd); padding: 7px 13px;
-  box-shadow: var(--glass-hilite);
-}
-.ghost:hover { color: var(--text); border-color: var(--glass-brd-hi); background: var(--glass-2); }
-.ghost.icon { padding: 7px 10px; font-size: 0.9375rem; line-height: 1; }
 /* [NAV] #moreBtn is now one of the header's two permanent controls. */
 #moreBtn { display: inline-flex; width: 26px; height: 26px; padding: 0; align-items: center; justify-content: center; border-radius: 50%; }
 
@@ -260,12 +253,8 @@ button:active { transform: scale(0.98); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.error {
-  background: color-mix(in srgb, var(--bad) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--bad) 55%, transparent);
-  color: var(--text); padding: 14px 16px; border-radius: var(--radius-sm);
-}
-.error code { font-family: var(--mono); color: var(--bad); }
+.error { padding: 3rem 0; font-size: 1.125rem; }
+.error .row { display: flex; gap: 1.5rem; margin-top: 1rem; }
 
 /* ---------- 11. Reader ----------------------------------------------------- */
 
@@ -686,7 +675,7 @@ button:active { transform: scale(0.98); }
 }
 
 @media (pointer: coarse) {
-  .ghost, .tab, .recall-btn { min-height: 44px; }
+  .tab, .recall-btn { min-height: 44px; }
   .md-body .h-anchor { min-width: 28px; min-height: 28px; }   /* inline in headings — 44px would break line rhythm */
   /* [W3] iOS zooms on focus of any input < 16px — pin these to 16px on touch. */
   /* px ON PURPOSE: 16 is an absolute iOS threshold, not a visual size. As rem it breaks
@@ -798,7 +787,6 @@ button:active { transform: scale(0.98); }
    in JS via vt()'s !REDUCED() check).
    ========================================================================== */
 
-.ghost.sm { padding: 5px 11px; font-size: 0.75rem; }
 
 /* ---------- Mobile bottom tab bar (< 47rem only) ------------------------ */
 .tabbar {
