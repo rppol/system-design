@@ -873,19 +873,32 @@ function toggleStreakPop() {
     <p>A freeze covers one missed day. You get one for every 7 days in a row, and you can hold 3.</p>`);
 }
 
+const ONOFF = [["on", "On"], ["off", "Off"]];
 function toggleMore() {
   const { total, sections } = state.index || {};
-  const node = togglePanel("morePop", el("#moreBtn"), "More", `
+  const node = togglePanel("morePop", el("#moreBtn"), "Settings", `
     ${settingHTML("mode", "Appearance", MODES, curMode())}
-    ${settingHTML("sound", "Sound", [["on", "On"], ["off", "Off"]], sfx.isOn() ? "on" : "off")}
+    ${settingHTML("sound", "Sound", ONOFF, sfx.isOn() ? "on" : "off")}
+    ${settingHTML("linked", "Linked topics", [["1", "Shown"], ["0", "Hidden"]], localStorage.getItem("sd_linked") === "1" ? "1" : "0")}
+    ${settingHTML("prime", "Guess before reading", ONOFF, primeOffered() ? "on" : "off")}
+    ${settingHTML("sure", "Ask how sure you are", ONOFF, asksSure() ? "on" : "off")}
+    <button class="set-act" id="moreBackup">Back up progress</button>
     <button class="set-act" id="moreHelp">Help</button>
     <p>by Rutik${total ? `. ${total.toLocaleString("en-US")} questions in ${Object.keys(sections).length} subjects` : ""}</p>`);
   if (!node) return;
   wireChoices(node, (key, v) => {
     if (key === "mode") applyMode(v);
+    else if (key === "linked") { safeSet("sd_linked", v); applyLinkedPref(); }
+    else if (key === "prime") safeSet("sd_prime_opt", v === "on" ? "0" : "3");
+    else if (key === "sure") safeSet("sd_ask_sure", v === "on" ? "1" : "0");
     else if (sfx.isOn() !== (v === "on")) sfx.toggle();
   });
+  node.querySelector("#moreBackup").addEventListener("click", () => { node._close(); go("#/progress"); });
   node.querySelector("#moreHelp").addEventListener("click", () => { node._close(); toggleHelp(); });
+}
+
+function applyLinkedPref() {
+  document.documentElement.classList.toggle("show-linked", localStorage.getItem("sd_linked") === "1");
 }
 
 const app = document.getElementById("app");
@@ -2656,9 +2669,10 @@ async function startRefresh(ids) {
 function primeEligible(m, bank) {
   if (Object.values(state.progress.reviews || {}).some((r) => r.module === m.module)) return false;  // already quizzed
   if (bank.filter((q) => q.module === m.module).length < 3) return false;
-  let opt = 0; try { opt = +localStorage.getItem("sd_prime_opt") || 0; } catch { }
-  return opt < 3;                                    // 3 "Just read" in a row -> stop offering
+  return primeOffered();
 }
+// Three "Just read" in a row stop the offer, as does Settings.
+const primeOffered = () => (+localStorage.getItem("sd_prime_opt") || 0) < 3;
 // Returns true if it took over navigation (showed the sheet); false -> caller reads now.
 function maybePrime(section, m, bank, justRead) {
   if (!primeEligible(m, bank)) return false;
@@ -3159,10 +3173,11 @@ function answer(i) {
   if (state.prime) { gradeAnswer(i, null); return; }   // [A2] prime: instant reveal, no confidence step
   const testMode = item.status === "skipped";
   const retryMode = item.status === "wrong" && item.retry && !item.retried;
-  if (!testMode && !retryMode) { lockChoice(i); return; }
+  if (!testMode && !retryMode && asksSure()) { lockChoice(i); return; }
   gradeAnswer(i, null);
 }
 
+const asksSure = () => localStorage.getItem("sd_ask_sure") !== "0";
 function lockChoice(i) {
   const repick = state.awaitingConf;
   state.awaitingConf = true; state.pendingPick = i;
@@ -3715,7 +3730,7 @@ function backupNudgeHTML() {
 // (recovery artifact — never re-imported).
 const BACKUP_KEYS = [
   "sd_progress", "sd_gauntlet", "sd_coach", "sd_study_path", "sd_study_areas",
-  "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_study_view", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt",
+  "sd_theme", "sd_theme_mode", "sd_rack_style", "sd_study_view", "sd_linked", "sd_mode", "sd_mute", "sd_deck_len", "sd_prime_opt", "sd_ask_sure",
   "sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_fs", "sd_reader_full",
   "sd_reader_toc", "sd_reader_modules", "sd_reader_scroll", "sd_last_read",
   "sd_reader_font", "sd_reader_measure", "sd_reader_dropcap", "sd_reader_recall",
@@ -4957,7 +4972,7 @@ async function openStudySection(sectionPath) {
     return `<div class="stop-more" id="more-${esc(s.id)}">${found ? pages : `
       ${facts ? `<p class="stop-facts">${facts[0].toUpperCase() + facts.slice(1)}.</p>` : ""}
       ${s.files.length > 1 ? `<h3>Pages</h3>${pages}${s.hidden ? `<p class="stop-facts">${s.hidden} more on the Full path.</p>` : ""}` : ""}
-      ${linked.length ? `<h3>Linked topics</h3><ul>${linked.map((n) => `<li><button class="leaf" data-act="linked" data-p="${esc(n.page)}" data-k="linked:${esc(s.id)}:${esc(n.id)}">${esc(n.name)}</button></li>`).join("")}</ul>` : ""}
+      ${linked.length ? `<div class="linked"><h3>Linked topics</h3><ul>${linked.map((n) => `<li><button class="leaf" data-act="linked" data-p="${esc(n.page)}" data-k="linked:${esc(s.id)}:${esc(n.id)}">${esc(n.name)}</button></li>`).join("")}</ul></div>` : ""}
       ${s.count ? `<button class="quiet" data-act="quiz" data-id="${esc(s.id)}" data-k="quiz:${esc(s.id)}">Quiz this ${book ? "chapter" : "topic"}</button>` : ""}`}
     </div>`;
   };
@@ -9104,6 +9119,7 @@ async function boot() {
   }
   renderNav();                                      // [NAV] paint the header links + bottom bar from one model
   restoreReaderWidth();
+  applyLinkedPref();
   applyMode(curMode(), false);
   const skb = el("#streakChip");                    // [E1] day chip -> streak/level/XP detail popover
   if (skb) skb.addEventListener("click", toggleStreakPop);
