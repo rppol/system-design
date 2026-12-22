@@ -4,10 +4,8 @@ set -euo pipefail
 # Rebuilds the Android WebView asset payload.
 #
 # Generates the question banks, mirrors the entire study repo (every Markdown
-# section + the game SPA) into the APK's assets/www, then vendors Mermaid
-# locally; the APK always uses this file (never the CDN), and only for a fence
-# with no pre-rendered .mmz. Run before any Gradle assemble; the assets/ tree
-# is gitignored and always regenerated.
+# section + the game SPA) into the APK's assets/www. Run before any Gradle
+# assemble; the assets/ tree is gitignored and always regenerated.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$REPO_ROOT/src/main/java/com/rutik/systemdesign/"
@@ -23,11 +21,9 @@ echo "Dest      : $DEST"
 # quiz is empty.
 bash "$REPO_ROOT/scripts/build_banks.sh"
 
-# Pre-render Mermaid diagrams to static SVG (game/diagrams/*.mmz) so they render
-# fully offline in the WebView — no engine, no CDN. Shared with the Pages workflow so
-# the two surfaces can never bake diagrams differently; the vendored mermaid engine
-# (below) stays as the offline fallback for any un-baked or invalid fence.
-echo "Pre-rendering Mermaid diagrams..."
+# Draw the diagrams (game/diagrams/*.mmz and sizes/*.json). The app has no drawing engine.
+# Shared with the Pages workflow, so both surfaces ship the same drawings.
+echo "Drawing diagrams..."
 bash "$REPO_ROOT/scripts/prerender_diagrams.sh"
 
 # Recreate the payload from scratch so deleted content never lingers.
@@ -37,44 +33,12 @@ mkdir -p "$DEST"
 # Repo tooling stays out of the distributable payload: python/shell scripts and
 # hidden files (.impeccable/, .claude/, .gitignore) are dev-side only. Markdown
 # content, the game SPA, and the .java LLD examples (reader-linkable) all ship.
+# The two full icon packs only feed the diagram build.
 rsync -a \
   --exclude='__pycache__' --exclude='*.pyc' \
   --exclude='*.py' --exclude='*.sh' --exclude='.*' \
+  --exclude='/game/vendor/icons-logos.json' --exclude='/game/vendor/icons-simple-icons.json' \
   "$SRC" "$DEST/"
 
-# Vendor Mermaid for offline diagram rendering.
-#
-# The version is DERIVED from app.js's CDN import rather than pinned a second
-# time here: two independent pins drift silently, and a drifted pair means the
-# APK and Pages render diagrams on different engines. Bump the version in
-# app.js and the APK re-vendors to match automatically.
-VENDOR_DIR="$DEST/game/vendor"
-mkdir -p "$VENDOR_DIR"
-# `|| true`: under `set -e` a no-match grep would kill the script here, and the
-# zero-match branch below (the useful error message) could never run.
-MERMAID_VERSION=$(grep -oE 'mermaid@[0-9]+\.[0-9]+\.[0-9]+' "$SRC/game/app.js" | sort -u || true)
-if [ "$(printf '%s\n' "$MERMAID_VERSION" | grep -c .)" -ne 1 ]; then
-  echo "ERROR: expected exactly one pinned mermaid@x.y.z in game/app.js, found:" >&2
-  printf '  %s\n' ${MERMAID_VERSION:-"(none)"} >&2
-  exit 1
-fi
-MERMAID_URL="https://cdn.jsdelivr.net/npm/${MERMAID_VERSION}/dist/mermaid.min.js"
-MERMAID_OUT="$VENDOR_DIR/mermaid.min.js"
-echo "Fetching  : $MERMAID_URL"
-# A transient CDN blip must not fail the build of an app whose whole point is
-# working offline.
-curl -fSL --retry 3 --retry-delay 2 --retry-all-errors "$MERMAID_URL" -o "$MERMAID_OUT"
-
-# Sanity: the real minified bundle is ~3.4 MB (3,565,102 bytes for 11.16.0);
-# anything under 2.5 MB means a 404 page, a redirect stub, or a truncated
-# download slipped through. Floor kept loose so a patch bump that shrinks the
-# bundle slightly doesn't false-fail CI.
-SIZE=$(wc -c < "$MERMAID_OUT")
-MIN_BYTES=2621440  # 2.5 MiB
-if [ "$SIZE" -lt "$MIN_BYTES" ]; then
-  echo "ERROR: mermaid.min.js is $SIZE bytes (< 2.5 MiB) — download looks wrong or truncated." >&2
-  exit 1
-fi
-
 FILE_COUNT=$(find "$DEST" -type f | wc -l | tr -d ' ')
-echo "OK: www files=$FILE_COUNT  mermaid=$MERMAID_VERSION $SIZE bytes"
+echo "OK: www files=$FILE_COUNT"

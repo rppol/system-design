@@ -5,8 +5,7 @@
 const QUESTIONS_PER_BLITZ = 10;
 const DAILY_XP_GOAL = 100;
 // True only inside the offline Android APK WebView (assets served from the
-// virtual appassets host). Every APK-specific branch is feature-detected off
-// this so the GitHub Pages build stays byte-for-byte on its original paths.
+// virtual appassets host). One branch tests it: the service worker is not registered there.
 const IS_APK = location.hostname === "appassets.androidplatform.net";
 // [E1] session length: a 5/10/20 segmented control on the topic picker,
 // persisted as sd_deck_len. deckLen() replaces QUESTIONS_PER_BLITZ at every
@@ -5276,1027 +5275,198 @@ function mdInline(t) {
     });
 }
 
-// Lazy Mermaid renderer. Only fetches mermaid.js the first time a page with a
-// .mermaid div is opened; all other pages incur zero network cost.
-let _mermaidReady = null;   // module-scoped promise; null = not started
-let _mmSeq = 0;             // unique ids for manual mermaid.render() calls
+// ---- Diagrams -------------------------------------------------------------
+// The build draws each fence into diagrams/<mmKey>.mmz, with one view per column width, and lists
+// the view sizes in diagrams/sizes/<section>.json. The reader picks a view and keeps its room.
+const MM_REV = "r2";        // raise it when the drawings change: the files are fetched with force-cache
+const MM_FLOOR = 11;        // smallest text on screen, in px
+const MM_FULL = 0.93;       // a drawing at this scale or more counts as full size
 
-// Laptop screens are landscape while most authored diagrams grow downward (TD
-// flowcharts, stateDiagram lifecycles). Each directional diagram is rendered
-// in BOTH orientations off-screen and the reader keeps whichever reads better
-// on a wide screen. Render-time choice only — source files stay untouched, so
-// GitHub still shows the authored orientation.
-const MM_DIR_RE = /^([ \t]*(?:flowchart|graph)\s+)(TB|TD|LR|RL)\b/m;   // m: header may follow %%{init}%% lines
-const MM_FLIP = { TB: "LR", TD: "LR", LR: "TD", RL: "TD" };
+const mmKey = (src) => `${cyrb53(src).toString(36)}-${MM_REV}`;
 
-// Which way the *reading column* runs, not the device: a phone in portrait and
-// a narrow reader pane beside two sidebars have the same problem, and a phone
-// rotated to landscape has the laptop's. Rotating re-runs the choice through
-// the ResizeObserver below, so the same diagram follows the device.
-const mmPortrait = (avail) => window.innerHeight > window.innerWidth && avail <= 560;
+// .mermaid container -> { src, views, pick, loaded, near, full, avail, extra, drag, fit }
+const _mm = new WeakMap();
+const _diagramCache = {};                          // key -> promise of an asset, or of null
+let _mmRO = null, _mmIO = null, _mmFrame = 0;
 
-function mmAltOrientation(src) {
-  if (MM_DIR_RE.test(src)) return src.replace(MM_DIR_RE, (_, pre, dir) => pre + MM_FLIP[dir]);
-  const lines = src.split("\n");
-  const sd = lines.findIndex((l) => /^\s*stateDiagram(?:-v2)?\s*$/.test(l));
-  if (sd >= 0) {
-    if (/^\s*direction\s+(?:LR|RL)[ \t]*$/m.test(src)) return null;          // author chose horizontal
-    if (/^\s*direction\s+(?:TB|TD)[ \t]*$/m.test(src))
-      return src.replace(/^(\s*direction\s+)(?:TB|TD)([ \t]*)$/m, "$1LR$2");
-    lines.splice(sd + 1, 0, "  direction LR");                               // default is TB — try LR
-    return lines.join("\n");
+// `sizes`: key -> [w, h, t, dir] per view. Without it a diagram takes its room when it loads.
+function renderMermaid(root, sizes) {
+  _mmRO?.disconnect();                             // observe only the live page's diagrams
+  _mmIO?.disconnect();
+  const nodes = [...root.querySelectorAll(".mermaid")];
+  if (!nodes.length) return;
+  for (const n of nodes) {
+    const src = n.textContent.trim();
+    _mm.set(n, { src, views: (sizes?.[mmKey(src)] || []).map(([w, h, t, dir]) => ({ w, h, t, dir })) });
   }
-  return null;
+  mmMeasure(nodes).forEach(mmShow);
+  const body = root.closest(".reader-body");
+  _mmIO = new IntersectionObserver((entries) => {
+    for (const e of entries) _mm.get(e.target).near = e.isIntersecting;
+    const near = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+    if (near.length) mmMeasure(near);              // an opened answer had no width before
+    near.forEach((n) => { mmShow(n); mmLoad(n); });
+  }, { root: body, rootMargin: "800px 0px" });
+  nodes.forEach((n) => _mmIO.observe(n));
+  _mmRO = new ResizeObserver(() => {
+    _mmFrame ||= requestAnimationFrame(() => { _mmFrame = 0; mmMeasure(mmNodes()).forEach(mmShow); });
+  });
+  _mmRO.observe(root);
+  if (body) _mmRO.observe(body);                   // a list can open in the gutters alone
 }
 
-function mmDims(svgText) {
-  const m = svgText.match(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"/);
-  return m ? { w: +m[1] || 1, h: +m[2] || 1 } : null;
+const mmNodes = () => [...document.querySelectorAll(".md-body .mermaid")].filter((n) => _mm.has(n));
+
+// The view sizes of a section. A slow file must not hold the page back.
+function diagramSizes(path) {
+  const section = path.split("/")[0];
+  _mmSizes[section] ||= fetchJSON(`diagrams/sizes/${section}.json`, null, "no-cache").then((d) => { if (!d) delete _mmSizes[section]; return d; });
+  return Promise.race([_mmSizes[section], new Promise((r) => setTimeout(r, 1500, null))]);
+}
+const _mmSizes = {};
+
+// A contents jump calls this: a diagram with no known size would move the target heading.
+async function loadUnsizedDiagrams(root) {
+  await Promise.all([...root.querySelectorAll(".mermaid")].filter((n) => _mm.has(n) && !_mm.get(n).views.length).map(mmLoad));
 }
 
-// Chart-family diagrams (xychart / pie / quadrant / timeline) draw on fixed
-// canvases with fixed font sizes, then get scaled to the column — long titles
-// or many periods used to shrink their text far below the prose size. They
-// are handled per-type: xychart/quadrant re-render AT the column width via an
-// injected init directive (text keeps true size); pie re-renders with text
-// boosted by the measured shrink factor; timeline gets a 0.75x text-scale
-// floor and h-scrolls past the column like a film strip.
-function mmChartType(src) {
-  const first = src.split("\n").find((l) => {
-    const s = l.trim();
-    return s && !s.startsWith("%%") && s !== "---";
-  }) || "";
-  const w = first.trim().split(/[\s:]/)[0];
-  return { "xychart-beta": "xychart", pie: "pie", quadrantChart: "quadrant", timeline: "timeline" }[w] || null;
-}
-
-function mmChartDirective(type, src, avail) {
-  if (type === "xychart") {
-    const w = Math.round(Math.min(Math.max(avail, 380), 760));
-    const h = Math.round(Math.min(Math.max(w * 0.62, 300), 440));
-    // Fit the title into the chart width (monospace ≈ 0.63em per char) so a
-    // long title cannot inflate the svg and shrink every axis label with it.
-    const t = /^\s*title\s+"?(.+?)"?\s*$/m.exec(src);
-    const fs = t ? Math.max(11, Math.min(16, Math.floor((w * 0.96) / (0.63 * t[1].length)))) : 16;
-    return `%%{init: {"xyChart": {"width": ${w}, "height": ${h}, "titleFontSize": ${fs}}}}%%\n`;
+async function mmLoad(n) {
+  const s = _mm.get(n);
+  if (s.loaded) return;
+  const asset = await loadDiagramAsset(s.src);
+  if (s.loaded || !n.isConnected) return;          // a jump and the observer can both ask
+  if (!asset) {
+    n.outerHTML = `<p class="mm-fail">The drawing for this diagram is missing. This is its source.</p><pre><code>${esc(s.src)}</code></pre>`;
+    return;
   }
-  if (type === "quadrant") {
-    const w = Math.round(Math.min(Math.max(avail, 380), 620));
-    return `%%{init: {"quadrantChart": {"chartWidth": ${w}, "chartHeight": ${w}}}}%%\n`;
-  }
-  return "";
+  s.loaded = true;
+  s.views = asset.views;
+  n.tabIndex = 0;
+  n.setAttribute("role", "button");
+  n.setAttribute("aria-label", "Diagram, open zoom view");
+  n.addEventListener("click", () => openMermaidZoom(n));
+  n.addEventListener("keydown", (e) => {
+    if (e.target === n && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openMermaidZoom(n); }
+  });
+  mmShow(n);
 }
 
-// Post-render polish that themeVariables cannot express. Labels in these
-// renderers are positioned by transform="translate(x, y) rotate(0)" with
-// x/y attributes left at 0 — edits must rewrite the transform, not x/y.
-function mmChartPostProcess(type, sv) {
-  if (type === "xychart") {
-    // Rotate x tick labels when neighbors collide (e.g. one long category
-    // between short ones) — the d3-style slanted-tick treatment.
-    const labs = [...sv.querySelectorAll("g.bottom-axis g.label text")];
-    const rects = labs.map((t) => t.getBoundingClientRect());
-    if (rects.some((r, i) => i && r.left < rects[i - 1].right + 2)) {
-      labs.forEach((t) => {
-        const tr = t.getAttribute("transform") || "";
-        t.setAttribute("transform", /rotate/.test(tr) ? tr.replace(/rotate\([^)]*\)/, "rotate(-28)") : tr + " rotate(-28)");
-        t.setAttribute("text-anchor", "end");
-      });
-    }
-  }
-  if (type === "timeline") {
-    // The timeline title renders 35px near-white with no class (font-size
-    // attr is "4ex" — use the computed px value); gold-tint it to match
-    // every other diagram title.
-    sv.querySelectorAll("text").forEach((t) => {
-      if (parseFloat(getComputedStyle(t).fontSize) >= 30) t.style.fill = "#e5c07b";
-    });
-    // The horizontal axis line inherits mainBkg (#1a1a1a) — invisible on the
-    // dark canvas.
-    sv.querySelectorAll("g.lineWrapper line").forEach((l) => { l.style.stroke = "#4b5263"; });
-  }
-  if (type === "quadrant") {
-    // Authored points can sit close together; when a label (hanging below
-    // its point) collides with an already-placed one, move it above the
-    // point instead: rewrite its translate and drop the hanging baseline.
-    // Quadrant-name labels are seeded as obstacles so point labels dodge
-    // them too.
-    const placed = [...sv.querySelectorAll("g.quadrant text")].map((t) => t.getBoundingClientRect());
-    const hits = (r) => placed.some((p) => r.left < p.right + 2 && r.right > p.left - 2 && r.top < p.bottom + 1 && r.bottom > p.top - 1);
-    sv.querySelectorAll("g.data-point").forEach((g) => {
-      const t = g.querySelector("text"), c = g.querySelector("circle");
-      if (!t || !c) return;
-      let r = t.getBoundingClientRect();
-      if (hits(r)) {
-        const cx = +c.getAttribute("cx"), cy = +c.getAttribute("cy"), cr = +c.getAttribute("r") || 5;
-        for (const dy of [cy - cr - 4, cy - cr - 18, cy + cr + 26]) {   // above, higher, or a row below
-          t.setAttribute("transform", `translate(${cx}, ${dy})`);
-          t.setAttribute("dominant-baseline", "alphabetic");
-          r = t.getBoundingClientRect();
-          if (!hits(r)) break;
-        }
-      }
-      placed.push(r);
-    });
-  }
-  if (type === "pie") {
-    // Legend rows sit on a fixed 22px grid with an 18px swatch; boosted
-    // legend text overlaps rows. Re-space rows and scale swatches to the
-    // actual font size.
-    const rows = [...sv.querySelectorAll("g.legend")];
-    const trs = rows.map((g) => /translate\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/.exec(g.getAttribute("transform") || ""));
-    if (rows.length > 1 && trs.every(Boolean)) {
-      const fs = parseFloat(getComputedStyle(rows[0].querySelector("text") || rows[0]).fontSize) || 17;
-      const sw = Math.round(fs);                     // swatch tracks text size
-      const step = Math.round(fs * 1.5);
-      const ys = trs.map((m) => +m[2]);
-      const y0 = (Math.min(...ys) + Math.max(...ys) + 18) / 2 - (step * rows.length) / 2;
-      rows.forEach((g, i) => {
-        g.setAttribute("transform", `translate(${trs[i][1]}, ${Math.round(y0 + i * step)})`);
-        const r = g.querySelector("rect");
-        if (r) { r.setAttribute("width", sw); r.setAttribute("height", sw); }
-        const t = g.querySelector("text");
-        if (t) { t.setAttribute("x", sw + 8); t.setAttribute("y", Math.round(sw * 0.85)); }
-      });
-    }
-  }
+function loadDiagramAsset(src) {
+  const key = mmKey(src);
+  return _diagramCache[key] || capInsert(_diagramCache, key, fetchDiagram(key).then((a) => {
+    if (!a) delete _diagramCache[key];             // the next visit tries again
+    return a;
+  }), 60);
 }
 
-// One number controls display size: svg width in px, height follows the
-// aspect ratio. max-width stays unset so a user can drag wider than the
-// column (the .mermaid container scrolls horizontally past that point).
-function mmApplyWidth(sv, w) {
-  sv.style.width = Math.round(w) + "px";
-  sv.style.maxWidth = "none";
-  sv.style.height = "auto";
+async function fetchDiagram(key) {
+  try {
+    const r = await fetch(`diagrams/${key}.mmz`, { cache: "force-cache" });
+    if (!r.ok) return null;
+    const asset = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
+    return asset.v === 2 && asset.views?.length ? asset : null;
+  } catch { return null; }                         // offline or no such file
 }
 
-// Column width measured on the PARENT (.md-body) so a breakout margin on the
-// container never feeds back into its own measurement.
-function mmAvail(n) {
-  const col = n.parentElement || n;
-  const cs = getComputedStyle(n);
-  return Math.max(260, col.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0) - 2);
+// Reader-wide override: "auto" (default), "lr" (across) or "td" (down).
+function diagramDir() { const v = localStorage.getItem("sd_diagram_dir"); return (v === "lr" || v === "td") ? v : "auto"; }
+const applyDiagramDir = () => mmNodes().forEach(mmShow);
+
+// Reads every width before mmShow writes one. Returns the diagrams whose room changed.
+function mmMeasure(nodes) {
+  const main = nodes[0]?.closest(".md-body"), extra = main ? mmExtra(main) : 0;
+  return nodes.filter((n) => {
+    // The parent, so a spill into the gutters does not feed back. A closed answer has no width.
+    const s = _mm.get(n), avail = Math.max(240, n.parentElement.clientWidth || main.clientWidth);
+    const same = s.avail === avail && s.extra === extra;
+    Object.assign(s, { avail, extra });
+    return !same;
+  });
 }
 
-// Extra symmetric room in the side gutters: fullscreen caps the prose column
-// at 860px for readability, but diagrams may spill past it toward the
-// sidebars — that unused space is exactly what a widescreen laptop has.
-function mmExtra(n) {
-  const main = n.closest("#readerMain");
-  const body = n.closest(".reader-body");
-  if (!main || !body) return 0;
-  const mr = main.getBoundingClientRect(), br = body.getBoundingClientRect();
-  const cs = getComputedStyle(body);
-  const leftEdge = br.left + parseFloat(cs.paddingLeft || 0);
-  const rightEdge = br.right - parseFloat(cs.paddingRight || 0) - (body.offsetWidth - body.clientWidth);
-  return Math.max(0, Math.floor(Math.min(mr.left - leftEdge, rightEdge - mr.right))) * 2;
+// Room in the side gutters: full screen caps the prose column, and a diagram may use what is left.
+function mmExtra(main) {
+  const body = main.closest(".reader-body");
+  if (!body) return 0;
+  const mr = main.getBoundingClientRect(), br = body.getBoundingClientRect(), cs = getComputedStyle(body);
+  const left = br.left + parseFloat(cs.paddingLeft);
+  const right = br.right - parseFloat(cs.paddingRight) - (body.offsetWidth - body.clientWidth);
+  return Math.max(0, Math.floor(Math.min(mr.left - left, right - mr.right))) * 2;
 }
 
-function mmAvailWide(n) { return mmAvail(n) + mmExtra(n); }
+// Shows the right view at the right width. Far from the screen, or before its file is here,
+// an empty drawing of the same size keeps the room.
+function mmShow(n) {
+  const s = _mm.get(n);
+  if (!s.views.length) return;
+  const pick = mmPick(s.views, s.avail + s.extra), v = s.views[pick], full = !!(s.near && v.svg);
+  if (s.pick !== pick || (full && !s.full)) {
+    if (s.pick !== pick) s.drag = 0;               // a dragged width belongs to one view
+    const svg = full ? v.svg : `<svg viewBox="0 0 ${v.w} ${v.h}"></svg>`;
+    if (s.pick === undefined) { n.innerHTML = svg; mmAddGrip(n); mmAddFit(n); } else n.firstElementChild.outerHTML = svg;
+    Object.assign(s, { pick, full });
+  }
+  mmLayout(n);
+}
 
-// Set svg width and center-breakout the container into the gutters when the
-// diagram wants more than the prose column; past the gutters it h-scrolls.
-// Scrollable diagrams get an .h-scroll class -> edge glow + "⇢ scroll" hint,
-// so the hidden part reads as scrollable instead of clipped.
-function mmLayout(n, sv, w) {
-  mmApplyWidth(sv, w);
-  const spill = Math.min(Math.max(0, w - mmAvail(n)), mmExtra(n));
+// The shortest view that fits at full size. If none fits, the one with the largest text.
+function mmPick(views, room) {
+  const dir = { lr: "across", td: "down" }[diagramDir()];
+  const some = views.some((v) => v.dir === dir) ? views.filter((v) => v.dir === dir) : views;
+  const k = (v) => Math.min(1, room / v.w);
+  return views.indexOf(some.reduce((a, b) => {
+    const text = (k(b) >= MM_FULL) - (k(a) >= MM_FULL) || (k(a) < MM_FULL && b.t * k(b) - a.t * k(a));
+    return text > 0 || (!text && b.h * k(b) < a.h * k(a)) ? b : a;
+  }));
+}
+
+function mmWidth({ views, pick, avail, extra, drag, fit }) {
+  const { w, t } = views[pick], room = Math.min(w, avail + extra);
+  return fit ? room : Math.max(Math.min(w, Math.ceil(w * MM_FLOOR / t)), drag || room);
+}
+
+// Past the column a diagram first spills into the side gutters, then its box scrolls.
+function mmLayout(n) {
+  const s = _mm.get(n), w = mmWidth(s), spill = Math.min(Math.max(0, w - s.avail), s.extra);
+  n.firstElementChild.style.cssText = `width: ${w}px; max-width: none; height: auto;`;
   n.style.marginLeft = n.style.marginRight = spill > 8 ? `${-spill / 2}px` : "";
-  requestAnimationFrame(() => n.classList.toggle("h-scroll", n.scrollWidth > n.clientWidth + 4));
+  n.classList.toggle("h-scroll", w > s.avail + s.extra);
+  n.classList.toggle("fitted", !!s.fit);
+  n.querySelector(":scope > .mm-fit").textContent = s.fit ? "Full size" : "Fit to width";
 }
 
-// Bottom-right drag grip: resize the diagram freely (no upper cap — beyond
-// the column width the container scrolls). Double-click resets to auto fit.
-function mmAddGrip(n, sv) {
-  const grip = document.createElement("button");
+// Corner grip: drag, or the arrow keys. A double click goes back to the automatic width.
+function mmAddGrip(n) {
+  const grip = document.createElement("button"), s = _mm.get(n);
   grip.className = "mm-grip";
-  grip.title = "Drag to resize · double-click resets";
+  grip.title = "Drag to resize. Double-click to reset.";
   grip.setAttribute("aria-label", "Resize diagram");
   n.appendChild(grip);
+  const set = (drag) => { s.fit = false; s.drag = drag; s.drag = mmWidth(s); mmLayout(n); };
   let start = null;
   grip.addEventListener("pointerdown", (e) => {
     e.preventDefault(); e.stopPropagation();
-    start = { x: e.clientX, w: sv.getBoundingClientRect().width };
+    start = { x: e.clientX, w: mmWidth(s) };
     try { grip.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    n.classList.add("resizing");
   });
-  grip.addEventListener("pointermove", (e) => {
-    if (!start) return;
-    sv.dataset.custom = "1";
-    mmLayout(n, sv, Math.max(240, start.w + (e.clientX - start.x)));
-  });
-  const end = () => { start = null; n.classList.remove("resizing"); };
+  grip.addEventListener("pointermove", (e) => { if (start) set(start.w + e.clientX - start.x); });
+  const end = () => { start = null; };
   grip.addEventListener("pointerup", end);
   grip.addEventListener("pointercancel", end);
+  grip.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -40, ArrowRight: 40 }[e.key];
+    if (step) { e.preventDefault(); e.stopPropagation(); set(mmWidth(s) + step); }
+  });
   grip.addEventListener("click", (e) => e.stopPropagation());
-  grip.addEventListener("dblclick", (e) => {
-    e.stopPropagation();
-    delete sv.dataset.custom;
-    delete n.dataset.mmFit;                          // back to auto sizing (floors apply)
-    const avail = mmAvailWide(n);
-    mmLayout(n, sv, Math.min(+sv.dataset.natw || avail, Math.max(avail, +sv.dataset.minw || 0)));
-  });
+  grip.addEventListener("dblclick", (e) => { e.stopPropagation(); s.fit = false; s.drag = 0; mmLayout(n); });
 }
 
-// "Fit width" pill — visible (via .h-scroll CSS) only while the diagram
-// overflows its column. Click scales the svg down to the live available
-// width between the sidebars; the choice sticks on the container
-// (data-mm-fit) so later resizes and sidebar collapses keep re-fitting.
-function mmAddFit(n, sv) {
-  const b = document.createElement("button");
+// Shows while the diagram is wider than its column. The choice stays through a resize.
+function mmAddFit(n) {
+  const b = document.createElement("button"), s = _mm.get(n);
   b.className = "mm-fit";
-  b.textContent = "↔ fit";
-  b.title = "Scale diagram to fit the available width";
-  b.setAttribute("aria-label", "Fit diagram to available width");
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    n.dataset.mmFit = "1";
-    delete sv.dataset.custom;                        // fit overrides a manual drag size
-    const avail = mmAvailWide(n);
-    mmLayout(n, sv, Math.min(+sv.dataset.natw || avail, avail));
-  });
+  b.addEventListener("click", (e) => { e.stopPropagation(); s.fit = !s.fit; s.drag = 0; mmLayout(n); });
   n.appendChild(b);
-}
-
-// The orientation choice depends on the column width, so it is re-evaluated
-// live: widen the reader (drag grip / fullscreen) and tall TD diagrams flip
-// to LR the moment the horizontal room makes that the better read. Small
-// width changes just re-clamp; >15% changes re-render and re-choose.
-// Diagrams the user resized by hand are left alone entirely.
-const _mmSrc = new WeakMap();     // .mermaid container -> raw diagram source
-let _mmRO = null;
-let _mmROTimer = null;
-let _mmIO = null;                 // [PERF] lazy-render IntersectionObserver for off-screen diagrams
-// Re-choose orientation + re-fit EVERY on-screen diagram for the current column
-// width. Driven by the ResizeObserver (container/sidebar size) AND by a global
-// resize/orientationchange hook (a device rotation or a mobile URL-bar collapse
-// can change the viewport without resizing the observed container).
-function mmRelayoutAll() {
-  document.querySelectorAll(".md-body .mermaid").forEach((el) => {
-    const sv = el.querySelector("svg");
-    if (!sv || sv.dataset.custom) return;
-    const avail = mmAvailWide(el);
-    const was = +el.dataset.mmAvail || avail;
-    const asset = _mmAsset.get(el);
-    if (Math.abs(avail - was) / was > 0.15) {            // width moved enough to re-choose orientation
-      if (asset) {                                        // [SF] pre-rendered: engine-free re-orient
-        const pick = mmChooseVariant(asset, avail);
-        if (pick.variant !== el.dataset.mmVariant) injectPrerendered(el, asset);   // orientation flipped -> swap the baked SVG
-        else { el.dataset.mmAvail = avail; mmLayout(el, sv, Math.min(+sv.dataset.natw || avail, Math.max(avail, +sv.dataset.minw || 0))); }
-      } else {
-        const src = _mmSrc.get(el);
-        if (src) mmRenderNode(el, src);                   // live fallback: re-render to re-choose orientation
-      }
-    } else if (el.dataset.mmFit) {
-      mmLayout(el, sv, Math.min(+sv.dataset.natw || avail, avail));   // track live width, no floors
-    } else {
-      mmLayout(el, sv, Math.min(+sv.dataset.natw || avail, Math.max(avail, +sv.dataset.minw || 0)));  // re-clamp, honor floor
-    }
-  });
-}
-
-// Re-choose orientation + re-fit every on-screen diagram for the CURRENT
-// orientation override (reader-wide toggle). Unlike mmRelayoutAll this ignores the
-// 15%-width gate — the width did not change, the user's choice did — so it always
-// re-injects the baked variant (or re-renders the live fallback).
-function applyDiagramDir() {
-  document.querySelectorAll(".md-body .mermaid").forEach((el) => {
-    if (!el.querySelector("svg")) return;               // not yet rendered — first render will honor the pref
-    const asset = _mmAsset.get(el);
-    if (asset) injectPrerendered(el, asset);            // engine-free re-orient (mmChooseVariant reads the pref)
-    else { const src = _mmSrc.get(el); if (src) mmRenderNode(el, src); }
-  });
-}
-
-function mmObserve(n) {
-  if (!_mmRO) {
-    _mmRO = new ResizeObserver(() => {
-      clearTimeout(_mmROTimer);
-      _mmROTimer = setTimeout(mmRelayoutAll, 250);
-    });
-    // Belt-and-suspenders auto-fit: a device rotation (phone<->tablet, portrait<->
-    // landscape) or a mobile URL-bar show/hide changes the viewport without always
-    // resizing the observed container. Re-run the same relayout on those signals.
-    if (!window.__mmViewportHook) {
-      window.__mmViewportHook = 1;
-      let vt = 0;
-      const kick = () => { clearTimeout(vt); vt = setTimeout(mmRelayoutAll, 250); };
-      window.addEventListener("resize", kick);
-      window.addEventListener("orientationchange", kick);
-      try { window.matchMedia("(orientation: portrait)").addEventListener("change", kick); }
-      catch { try { window.matchMedia("(orientation: portrait)").addListener(kick); } catch { /* no matchMedia */ } }
-    }
-  }
-  _mmRO.observe(n);
-  // Opening a list can change only the gutters (mmExtra) while the prose column
-  // stays at its cap, so watch the scroll body too.
-  const body = n.closest(".reader-body");
-  if (body) _mmRO.observe(body);
-}
-
-// Render one diagram into its container: pick the orientation that reads best
-// at the container's current width, size it, and wire grip + zoom.
-// [SF] Bake all appearance polish INTO the SVG content — chart post-process,
-// sequence-note widening, rounded boxes, blue arrowheads, viewBox fix, plain-node
-// tint. Extracted verbatim from mmRenderNode's tail so the build-time pre-renderer
-// produces SVGs byte-identical to live output. Sizing/interaction stay runtime-only.
-function mmPolishSvg(n, ctype) {
-  const sv = n.querySelector("svg");
-  // Sequence notes/actors: even with matched measure/display fonts, mermaid
-  // under-measures long monospace lines by a few percent (same failure class
-  // mmFixViewBox patches at canvas level), so wrapped text can poke past its
-  // rect onto the black canvas where the dark text becomes unreadable. The
-  // rect is decorative background — widen it to cover its own text.
-  n.querySelectorAll("rect.note, rect.actor").forEach(r => {
-    const rb = r.getBoundingClientRect();
-    if (!rb.width) return;
-    const k = r.width.baseVal.value / rb.width;            // screen px -> svg units
-    let over = 0;
-    r.parentElement.querySelectorAll("text").forEach(t => {
-      const tb = t.getBoundingClientRect();
-      const cy = (tb.top + tb.bottom) / 2;
-      if (cy < rb.top || cy > rb.bottom) return;           // different row of the group
-      if (tb.right < rb.left || tb.left > rb.right) return; // unrelated column
-      over = Math.max(over, rb.left - tb.left, tb.right - rb.right);
-    });
-    if (over > 0.5) {
-      const pad = (over + 4) * k;
-      r.setAttribute("x", r.x.baseVal.value - pad);
-      r.setAttribute("width", r.width.baseVal.value + 2 * pad);
-    }
-  });
-  // Post-process SVG: round EVERY box — flowchart nodes, sequence actors and
-  // notes, alt/opt frames, timeline periods — not just .node rects. Chart data
-  // marks (xychart bars, pie slices, quadrant fills) keep square corners: rx
-  // there reshapes the mark itself. Tiny rects (<12px tall) are left alone.
-  if (!["xychart", "pie", "quadrant"].includes(ctype)) {
-    n.querySelectorAll("svg rect").forEach(r => {
-      if (r.closest(".icon-shape")) return;   // never reshape rects that are part of a product logo's artwork
-      const h = r.height?.baseVal?.value || 0;
-      if (h < 12) return;
-      const rx = Math.min(8, Math.round(h / 3));
-      r.setAttribute("rx", rx); r.setAttribute("ry", rx);
-    });
-  }
-  n.querySelectorAll(".cluster rect").forEach(r => { r.setAttribute("rx", "12"); r.setAttribute("ry", "12"); });
-  // Color arrowhead markers (marker fill is independent of lineColor themeVariable)
-  n.querySelectorAll("marker path, marker polygon").forEach(m => { m.setAttribute("fill", "#61afef"); m.removeAttribute("stroke"); });
-  // Stick-figure sequence actors (the `actor` keyword) draw their label with
-  // actorTextColor (#1a1a1a — meant for the light-blue participant BOX) but have
-  // NO box behind them, so the dark label is invisible on the black canvas.
-  // Recolour those labels to the neutral light text colour. Only matches sequence
-  // stick-figure labels; participant-box labels (.actor-box) stay dark-on-blue.
-  n.querySelectorAll('text[class~="actor-man"]').forEach(t => t.setAttribute("fill", "#abb2bf"));
-  // Product-logo chips. A Mermaid icon node draws its background SQUARE in the
-  // themed mainBkg (#1a1a1a), which makes dark/monochrome logos (Kafka #1a1919,
-  // OpenAI, all simple-icons) invisible on the pitch-black reader surface. Fix:
-  // (1) darken currentColor glyphs (simple-icons are monochrome via currentColor,
-  //     which resolves to the light theme text colour) so they read on white;
-  // (2) replace the dark square background with a ROUNDED WHITE chip drawn behind
-  //     the glyph — so ANY logo reads AND the node matches every other (rounded)
-  //     node. The chip's own square is made transparent and a rounded <rect> of
-  //     its exact bbox is inserted first; the glyph art is never reshaped, and a
-  //     colour logo (S3/Redis) draws its own background over the white. Scoped to
-  //     .icon-shape, so non-icon nodes are untouched.
-  n.querySelectorAll(".icon-shape").forEach(g => {
-    g.querySelectorAll("path, rect").forEach(el => {
-      if ((el.getAttribute("fill") || "").toLowerCase() === "currentcolor") el.setAttribute("fill", "#1a1a1a");
-    });
-    const chip = [...g.querySelectorAll("path, rect")].find(el => {
-      const f = (el.getAttribute("fill") || "").toLowerCase();
-      if (f !== "#1a1a1a") { try { if (getComputedStyle(el).fill !== "rgb(26, 26, 26)") return false; } catch { return false; } }
-      let b; try { b = el.getBBox(); } catch { return false; }
-      return b.width > 10 && Math.abs(b.width - b.height) < b.width * 0.35;   // the roughly-square background
-    });
-    if (!chip) return;
-    let b; try { b = chip.getBBox(); } catch { return; }
-    const rad = Math.max(6, Math.round(b.width * 0.14));
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    rect.setAttribute("x", b.x); rect.setAttribute("y", b.y);
-    rect.setAttribute("width", b.width); rect.setAttribute("height", b.height);
-    rect.setAttribute("rx", rad); rect.setAttribute("ry", rad);
-    rect.setAttribute("fill", "#ffffff");
-    chip.setAttribute("fill", "transparent");   // hide the square; the rounded rect IS the chip now
-    g.insertBefore(rect, g.firstChild);
-    // Clip the logo art to the same rounded rect so a COLOUR logo whose own square
-    // background fills the chip (S3 green, DynamoDB blue) gets rounded corners too
-    // ("override logos"). Geometric guard: clip only children that sit WITHIN the
-    // chip square — never the text label below it, never a full-span wrapper.
-    if (sv) {
-      let defs = sv.querySelector("defs");
-      if (!defs) { defs = document.createElementNS("http://www.w3.org/2000/svg", "defs"); sv.insertBefore(defs, sv.firstChild); }
-      const cid = "chipclip" + (++_mmSeq);
-      const cp = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
-      cp.setAttribute("id", cid); cp.setAttribute("clipPathUnits", "userSpaceOnUse");
-      cp.appendChild(rect.cloneNode(false));
-      defs.appendChild(cp);
-      const top = b.y - 2, bot = b.y + b.height + 4;
-      [...g.children].forEach(ch => {
-        if (ch === rect) return;
-        let cb; try { cb = ch.getBBox(); } catch { return; }
-        if (cb.y < top || cb.y + cb.height > bot) return;   // outside the chip square (the label, or a wrapper) — leave it
-        ch.setAttribute("clip-path", `url(#${cid})`);
-      });
-    }
-  });
-  if (sv) mmFixViewBox(sv);                              // widened rects may poke past the canvas
-  mmTintPlain(n);
-}
-
-// [SF] Build-time hook: render BOTH orientations of one fence through the LIVE
-// pipeline (same engine, config, and mmPolishSvg) at a canonical width, and
-// return finished SVG strings + measured dims for each. The Puppeteer build
-// (scripts/build_diagrams.mjs) calls this per fence — so pre-rendered assets are
-// produced by the exact runtime code, guaranteeing byte-identity. svg0 = authored
-// orientation, svg1 = flipped alt (null when the diagram has no meaningful flip).
-async function __mmBuildVariants(src, width) {
-  const mermaid = await _mermaidReady;
-  const one = async (source) => {
-    const n = document.createElement("div");
-    n.className = "mermaid md-body";
-    Object.assign(n.style, { position: "absolute", left: "-99999px", top: "0", width: width + "px" });
-    document.body.appendChild(n);
-    try {
-      const ctype = mmChartType(source);
-      const svg = (await mermaid.render("mmb" + (++_mmSeq), mmChartDirective(ctype, source, width) + source)).svg;
-      n.innerHTML = svg;
-      const sv = n.querySelector("svg");
-      if (ctype) mmChartPostProcess(ctype, sv);
-      if (sv) mmFixViewBox(sv);
-      mmPolishSvg(n, ctype);
-      const out = n.querySelector("svg").outerHTML;
-      return { svg: out, dims: mmDims(out) };
-    } finally { n.remove(); }
-  };
-  const base = await one(src);
-  const altSrc = mmAltOrientation(src);
-  const alt = altSrc ? await one(altSrc) : null;
-  return {
-    v: 1,
-    ctype: mmChartType(src) || null,                  // timeline/xychart/pie/quadrant sizing on the runtime side
-    svg0: base.svg, d0: base.dims ? [Math.round(base.dims.w), Math.round(base.dims.h)] : null,
-    svg1: alt ? alt.svg : null, d1: alt && alt.dims ? [Math.round(alt.dims.w), Math.round(alt.dims.h)] : null,
-  };
-}
-if (typeof window !== "undefined") window.__mmBuildVariants = __mmBuildVariants;
-
-async function mmRenderNode(n, src) {
-  const mermaid = await ensureMermaid(n);
-  if (!mermaid) return;
-  const avail = mmAvailWide(n);
-  n.dataset.mmAvail = avail;
-  const dispH = (d) => d.h * Math.min(1, avail / d.w);   // on-screen height at column width
-  const ctype = mmChartType(src);
-  let svg, flipScale = 0;
-  try {
-    svg = (await mermaid.render("mm" + (++_mmSeq), mmChartDirective(ctype, src, avail) + src)).svg;
-    const alt = mmAltOrientation(src);
-    let d0 = mmDims(svg);
-    if (ctype === "pie" && d0) {
-      // A pie always draws on a fixed 450px-high canvas; when legend + title
-      // force a downscale, re-render with text boosted toward a ~13px
-      // displayed size (measure -> boost -> re-measure, max two passes; the
-      // boost widens the legend, so one refinement pass tightens the result).
-      let k = 1;
-      for (let pass = 0; pass < 2; pass++) {
-        const s = Math.min(1, avail / d0.w);
-        const eff = 14 * k * s;                        // displayed legend/label px
-        if (eff >= 12.5) break;
-        k = Math.min(2.4, k * (13 / eff));
-        // Title tracks the boost (16/14 ratio) so title and legend keep the
-        // same displayed proportion no matter which of them drives the width.
-        const tfs = Math.max(17, Math.min(34, Math.round(16 * k)));
-        const boost = `%%{init: {"themeVariables": {"pieSectionTextSize": "${Math.round(14 * k)}px", "pieLegendTextSize": "${Math.round(14 * k)}px", "pieTitleTextSize": "${tfs}px"}}}%%\n`;
-        try {
-          svg = (await mermaid.render("mm" + (++_mmSeq), boost + src)).svg;
-          d0 = mmDims(svg);
-        } catch { document.getElementById("dmm" + _mmSeq)?.remove(); break; }
-      }
-    }
-    if (alt && d0) {
-      try {
-        const altSvg = (await mermaid.render("mm" + (++_mmSeq), alt)).svg;
-        const d1 = mmDims(altSvg);
-        if (d1) {
-          // Flipped text never drops below 0.7x (stays readable); past the
-          // column width the container scrolls horizontally instead of
-          // shrinking further.
-          const s1 = Math.min(1, Math.max(avail / d1.w, 0.7));
-          const visible = Math.min(1, avail / (d1.w * s1));
-          if (mmPortrait(avail)) {
-            // A tall, narrow column (phone held upright, reader pane on a
-            // split screen) is the mirror image of the widescreen case: here a
-            // wide LR diagram is squeezed to a microscopic strip while height
-            // is the plentiful axis. The height test above never fires for it —
-            // a shrunken diagram is short by definition — so compare how large
-            // each orientation can actually be drawn and take the legible one.
-            // The 1.25x margin keeps a near-tie from oscillating on resize.
-            const s0 = Math.min(1, avail / d0.w);
-            const s1fit = Math.min(1, avail / d1.w);
-            // Refuse a swap that trades a squeezed diagram for an endless one.
-            const sane = d1.h * s1fit <= window.innerHeight * 3.5;
-            if (s1fit > s0 * 1.25 && sane) { svg = altSvg; flipScale = s1fit; }
-          } else if (d1.h * s1 < dispH(d0) * 0.7 && visible >= 0.55) {
-            // Widescreen: flip when it cuts the on-screen height by >=30% and
-            // at least ~55% of the flipped diagram is visible at once.
-            svg = altSvg; flipScale = s1;
-          }
-        }
-      } catch { /* flipped source failed to parse — keep the original */ }
-    }
-  } catch (err) {
-    document.getElementById("dmm" + _mmSeq)?.remove();   // mermaid's temp scratch div
-    console.warn("Mermaid render failed:", err);         // raw source stays visible
-    if (!n.querySelector(".mm-fail")) n.insertAdjacentHTML("afterbegin", `<div class="mm-fail">Diagram couldn't render — showing its source instead.</div>`);
-    return;
-  }
-  n.innerHTML = svg;                                     // replaces old svg + grip
-  const sv = n.querySelector("svg");
-  let d = mmDims(svg);
-  if (sv && ctype) mmChartPostProcess(ctype, sv);        // may grow the bbox (rotated ticks)
-  if (sv) { const fixed = mmFixViewBox(sv); if (fixed) d = fixed; }
-  if (sv && d) {
-    sv.dataset.natw = Math.round(d.w);
-    if (n.dataset.mmFit) {
-      mmLayout(n, sv, Math.min(d.w, avail));         // user chose fit-to-width: no floors
-    } else if (flipScale) {
-      sv.dataset.minw = Math.round(d.w * 0.7);           // readability floor for re-clamps
-      mmLayout(n, sv, Math.round(d.w * flipScale));      // may exceed the column -> gutters, then h-scroll
-    } else if (ctype === "timeline" && d.w > avail) {
-      // Timelines are film strips: never shrink text below 0.75x — keep the
-      // width and let the container h-scroll (edge glow + hint appear).
-      const w = Math.max(avail, Math.round(d.w * 0.75));
-      if (w > avail) sv.dataset.minw = w;                // survives ResizeObserver re-clamps
-      mmLayout(n, sv, w);
-    } else {
-      mmLayout(n, sv, Math.min(d.w, avail));
-    }
-    mmAddGrip(n, sv);
-    mmAddFit(n, sv);
-  }
-  mmPolishSvg(n, ctype);                                 // [SF] appearance baking, shared with the build-time pre-renderer
-  if (!n.dataset.mmWired) {                              // once per container, not per render
-    n.dataset.mmWired = "1";
-    n.tabIndex = 0;
-    n.setAttribute("role", "button");
-    n.setAttribute("aria-label", "Diagram — open zoom view");
-    n.addEventListener("click", () => openMermaidZoom(n));
-    n.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMermaidZoom(n); }
-    });
-  }
-}
-
-// Consistency fallback: stateDiagrams (and any flowchart authored without the
-// classDef palette) render every node in flat mainBkg gray, which reads
-// broken next to fully-colored diagrams. Tint each node still at the default
-// mainBkg fill from the One Dark palette in encounter order; nodes that carry
-// an authored color are skipped, so partial colouring degrades per node (your
-// colours kept, the gaps filled) rather than all-or-nothing.
-const MM_TINTS = [
-  { f: "#61afef", s: "#2e86c1", t: "#1a1a1a" },   // blue
-  { f: "#98c379", s: "#27ae60", t: "#1a1a1a" },   // green
-  { f: "#e5c07b", s: "#f39c12", t: "#1a1a1a" },   // gold
-  { f: "#c678dd", s: "#9b59b6", t: "#ffffff" },   // purple
-  { f: "#56b6c2", s: "#0097a7", t: "#1a1a1a" },   // teal
-  { f: "#d19a66", s: "#e67e22", t: "#1a1a1a" },   // orange
-  { f: "#e06c75", s: "#c0392b", t: "#ffffff" },   // red
-];
-function mmTintPlain(n) {
-  let i = 0;
-  n.querySelectorAll("svg .node").forEach((g) => {
-    if (g.classList.contains("statediagram-note")) return;   // notes are gold-themed already
-    if (g.querySelector(".icon-shape")) return;              // icon nodes carry a real product logo — never tint over it
-    const shape = g.querySelector("rect, polygon, circle, path");
-    if (!shape || getComputedStyle(shape).fill !== "rgb(26, 26, 26)") return;   // mainBkg #1a1a1a = unstyled
-    const c = MM_TINTS[i++ % MM_TINTS.length];
-    g.querySelectorAll("rect, polygon, circle, path").forEach((s) => {
-      s.style.fill = c.f; s.style.stroke = c.s;
-    });
-    g.querySelectorAll("foreignObject div").forEach((d) => { d.style.color = c.t; });
-    g.querySelectorAll("text").forEach((t) => { t.style.fill = c.t; });
-  });
-}
-
-// Mermaid under-measures long monospace lines in some layouts (state-diagram
-// notes especially), computing a viewBox smaller than the drawn content — the
-// overflow is then clipped at the canvas edge. Expand the viewBox to the true
-// bounding box after render; returns corrected dims when a fix was needed.
-// True content bounds in the root svg's user space, unioned from LEAF shapes.
-//
-// Never ask a <g> (or the root <svg>) for its own bbox here: the Android
-// WebView answers that with garbage. A six-node flowchart whose every drawable
-// leaf fits inside 256px reported a 16699px-tall group, and simple flowcharts
-// report ~2048 regardless of content. Leaf bboxes measure correctly on both
-// engines, so union those instead. Each leaf's box is in its OWN user space,
-// so it is mapped through the element's CTM into the root's space before
-// unioning — mermaid transforms nearly every group.
-function mmContentBounds(sv) {
-  const rootCTM = sv.getScreenCTM();
-  if (!rootCTM) return null;
-  let inv;
-  try { inv = rootCTM.inverse(); } catch { return null; }
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, seen = 0;
-  sv.querySelectorAll("path,rect,circle,ellipse,polygon,polyline,line,text,image,foreignObject").forEach((el) => {
-    if (el.closest("defs,marker,clipPath,mask")) return;   // never painted in place
-    let b, m;
-    try { b = el.getBBox(); m = el.getScreenCTM(); } catch { return; }
-    if (!b || !m || (!b.width && !b.height)) return;
-    const t = inv.multiply(m);                             // element space -> root user space
-    for (const [px, py] of [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]) {
-      const X = t.a * px + t.c * py + t.e, Y = t.b * px + t.d * py + t.f;
-      if (X < x0) x0 = X; if (X > x1) x1 = X;
-      if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
-    }
-    seen++;
-  });
-  if (!seen || !isFinite(x0) || x1 <= x0 || y1 <= y0) return null;
-  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-}
-
-function mmFixViewBox(sv) {
-  try {
-    const bb = mmContentBounds(sv) || sv.getBBox();
-    const vb = sv.viewBox.baseVal;
-    const over = bb.x < vb.x - 2 || bb.y < vb.y - 2 ||
-                 bb.x + bb.width > vb.x + vb.width + 2 ||
-                 bb.y + bb.height > vb.y + vb.height + 2;
-    if (over) {
-      const x = Math.floor(Math.min(bb.x, vb.x)) - 8;
-      const y = Math.floor(Math.min(bb.y, vb.y)) - 8;
-      const w = Math.ceil(Math.max(bb.x + bb.width, vb.x + vb.width)) - x + 8;
-      const h = Math.ceil(Math.max(bb.y + bb.height, vb.y + vb.height)) - y + 8;
-      sv.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
-      return { w, h };
-    }
-    // The opposite failure: a canvas far LARGER than the diagram it holds.
-    // Mermaid's dagre-based renderers (flowchart, stateDiagram-v2) size their
-    // viewBox from a DOM measurement taken while the svg still sits in
-    // mermaid's temporary render container, and the Android WebView answers
-    // that with ~2048 instead of the real content size — so a 514x62 flowchart
-    // ships a 2088x2043 canvas (134x too big) and gets scaled to ~1/4 of a
-    // legible size inside a vast empty box. The geometry itself is correct, and
-    // once the svg is in the live document getBBox() reports it truthfully, so
-    // re-derive the canvas from the content. Chart families size their canvas
-    // deliberately and measure 1.0-1.4x here, well under the threshold; on a
-    // desktop browser every family measures ~1.0x, so this never fires there
-    // and the two surfaces stay identical by construction.
-    if (bb.width > 0 && bb.height > 0 &&
-        (vb.width * vb.height) / (bb.width * bb.height) > 2.5) {
-      const x = Math.floor(bb.x) - 8, y = Math.floor(bb.y) - 8;
-      const w = Math.ceil(bb.width) + 16, h = Math.ceil(bb.height) + 16;
-      sv.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
-      return { w, h };
-    }
-    return null;
-  } catch { return null; }
-}
-
-// Resolves the mermaid module object (exposing initialize()/render()/run()) that
-// the shared initialize block below configures. On the APK origin the jsDelivr
-// ESM import is unreachable and the app runs fully offline, so inject the UMD
-// build shipped in vendor/ (relative to the game dir) and resolve the
-// window.mermaid global it defines; the script's onerror rejects so the caller's
-// existing failure/retry path still fires. On the web it is the exact original
-// pinned ESM import, resolving its .default. Both paths yield the same-shaped API.
-function _loadMermaidModule() {
-  if (IS_APK) {
-    return new Promise((resolve, reject) => {
-      if (window.mermaid) { resolve(window.mermaid); return; }
-      const s = document.createElement("script");
-      s.src = "vendor/mermaid.min.js";
-      s.onload = () => window.mermaid
-        ? resolve(window.mermaid)
-        : reject(new Error("mermaid UMD loaded but window.mermaid is undefined"));
-      s.onerror = () => reject(new Error("mermaid UMD script failed to load"));
-      document.head.appendChild(s);
-    });
-  }
-  // [W5] pinned to the exact latest 11.x (11.16.0, via `npm view mermaid version`)
-  // instead of the floating mermaid@11 tag, so a CDN-side minor bump can't change
-  // rendering under us; bump deliberately when validating a newer release.
-  return import("https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs")
-    .then(m => m.default);
-}
-
-// Register bundled iconify icon packs so Mermaid icon nodes
-// (`n@{ icon: "logos:aws-s3" }`) and architecture-beta services render the REAL
-// product logo instead of a labeled box. The pack is a LOCAL vendored JSON
-// (game/vendor/icons-<name>.json, built by scripts/build_icons.mjs) — never
-// iconify's CDN — so it works fully offline (Pages PWA + APK WebView) and bakes
-// into the pre-rendered .mmz. The relative URL resolves on Pages AND on the APK
-// asset host, exactly like diagrams/<key>.mmz. registerIconPacks works with or
-// without initialize() (verified), so this is safe on both the runtime and the
-// build warm-up paths. Idempotent; a fetch failure degrades icons to a
-// placeholder (the diagram still renders) instead of throwing.
-let _mmIconsRegistered = false;
-async function _mmRegisterIcons(m) {
-  if (_mmIconsRegistered || !m || typeof m.registerIconPacks !== "function") return;
-  _mmIconsRegistered = true;
-  try {
-    const names = ["logos", "simple-icons"];   // tiered: logos (full colour) preferred, simple-icons (monochrome) fallback for coverage
-    const packs = (await Promise.all(names.map((name) =>
-      fetch("vendor/icons-" + name + ".json")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((icons) => (icons ? { name, icons } : null))
-        .catch(() => null)
-    ))).filter(Boolean);
-    if (packs.length) m.registerIconPacks(packs);
-  } catch (e) {
-    _mmIconsRegistered = false;   // allow a retry on the next engine load
-    console.warn("Mermaid icon packs failed to register (logos degrade to placeholder):", e);
-  }
-}
-if (typeof window !== "undefined") window._mmRegisterIcons = _mmRegisterIcons;   // reachable from the build warm-up (build_diagrams.mjs)
-
-// [SF] Lazily load + initialize the Mermaid engine (CDN ESM on Pages / vendored
-// UMD in the APK). Only reached now when a fence has NO pre-rendered asset (added
-// or edited before the build ran) — the common path is engine-free. Returns the
-// module, or null on failure (shows a source-fallback notice on failNode).
-async function ensureMermaid(failNode) {
-  try {
-    if (!_mermaidReady) {
-      _mermaidReady = _loadMermaidModule()
-        .then(async m => {
-          // One stack for BOTH measurement and display. themeVariables.fontFamily
-          // only styles the rendered SVG via CSS; the sequence renderer sizes its
-          // actor/note/message boxes with its own font settings (Open Sans /
-          // Trebuchet defaults — far narrower than monospace), so text drawn in
-          // mono spilled outside boxes sized for proportional metrics.
-          const mmFont = "ui-monospace, SFMono-Regular, Menlo, monospace";
-          m.initialize({
-            startOnLoad: false,
-            theme: "dark",
-            themeVariables: {
-              background:          "#000000",
-              mainBkg:             "#1a1a1a",
-              nodeBorder:          "#3b4048",
-              lineColor:           "#61afef",
-              textColor:           "#abb2bf",
-              edgeLabelBackground: "transparent",  // no black pill around edge labels
-              clusterBkg:          "rgba(97,175,239,0.05)",
-              clusterBorder:       "rgba(97,175,239,0.35)",
-              titleColor:          "#e5c07b",
-              labelBackground:     "#000000",
-              fontFamily:          mmFont,
-              // Sequence diagrams can't use flowchart classDefs, so they sat
-              // flat gray next to fully-colored flowcharts. Theme them from
-              // the same One Dark palette: blue actors, gold notes/labels.
-              actorBkg:              "#61afef",
-              actorBorder:           "#2e86c1",
-              actorTextColor:        "#1a1a1a",
-              actorLineColor:        "#8a93a6",
-              signalColor:           "#61afef",
-              signalTextColor:       "#e5c07b",
-              noteBkgColor:          "#e5c07b",
-              noteBorderColor:       "#f39c12",
-              noteTextColor:         "#1a1a1a",
-              activationBkgColor:    "#3b4048",
-              activationBorderColor: "#61afef",
-              labelBoxBkgColor:      "rgba(198,120,221,0.12)",
-              labelBoxBorderColor:   "#c678dd",
-              labelTextColor:        "#c678dd",
-              loopTextColor:         "#c678dd",
-              // Pie: the dark theme's default slices are near-black on our
-              // dark canvas (an 80% slice was literally invisible). One Dark
-              // slices, dark % labels ON the light slices, gold title.
-              pie1: "#61afef", pie2: "#98c379", pie3: "#e5c07b", pie4: "#c678dd",
-              pie5: "#56b6c2", pie6: "#d19a66", pie7: "#e06c75", pie8: "#8ab8e0",
-              pie9: "#b5d99c", pie10: "#ecd399", pie11: "#d9a3e8", pie12: "#89cdd6",
-              pieTitleTextSize:    "17px", pieTitleTextColor:   "#e5c07b",
-              pieSectionTextSize:  "14px", pieSectionTextColor: "#1a1a1a",
-              pieLegendTextSize:   "14px", pieLegendTextColor:  "#abb2bf",
-              pieStrokeColor:      "#0a0d13", pieStrokeWidth:     "1.5px",
-              pieOuterStrokeColor: "#3b4048", pieOuterStrokeWidth: "2px",
-              pieOpacity: "1",
-              // Quadrant: default is a flat gray ramp with pale gray points.
-              // Dark One-Dark-tinted quadrants, hue-matched quadrant labels,
-              // blue points.
-              quadrant1Fill: "#14263c", quadrant2Fill: "#1b2a1a",
-              quadrant3Fill: "#2a2417", quadrant4Fill: "#2b181b",
-              quadrant1TextFill: "#61afef", quadrant2TextFill: "#98c379",
-              quadrant3TextFill: "#e5c07b", quadrant4TextFill: "#e06c75",
-              quadrantPointFill: "#61afef", quadrantPointTextFill: "#abb2bf",
-              quadrantXAxisTextFill: "#abb2bf", quadrantYAxisTextFill: "#abb2bf",
-              quadrantInternalBorderStrokeFill: "#3b4048",
-              quadrantExternalBorderStrokeFill: "#4b5263",
-              quadrantTitleFill: "#e5c07b",
-              // Timeline consumes cScale0-11 (default: muted near-black hues
-              // — the 2017/2018 period boxes were invisible). Saturated One
-              // Dark cycle with dark labels on every fill.
-              cScale0: "#61afef", cScale1: "#98c379", cScale2: "#e5c07b",
-              cScale3: "#c678dd", cScale4: "#56b6c2", cScale5: "#d19a66",
-              cScale6: "#e06c75", cScale7: "#8ab8e0", cScale8: "#b5d99c",
-              cScale9: "#ecd399", cScale10: "#d9a3e8", cScale11: "#89cdd6",
-              cScaleLabel0: "#1a1a1a", cScaleLabel1: "#1a1a1a", cScaleLabel2: "#1a1a1a",
-              cScaleLabel3: "#1a1a1a", cScaleLabel4: "#1a1a1a", cScaleLabel5: "#1a1a1a",
-              cScaleLabel6: "#1a1a1a", cScaleLabel7: "#1a1a1a", cScaleLabel8: "#1a1a1a",
-              cScaleLabel9: "#1a1a1a", cScaleLabel10: "#1a1a1a", cScaleLabel11: "#1a1a1a",
-              // xychart: kill the black plot slab, One Dark series palette
-              // (blue bars, green line, then gold/purple/teal/orange/red).
-              xyChart: {
-                backgroundColor: "transparent",
-                titleColor: "#e5c07b",
-                xAxisLabelColor: "#abb2bf", xAxisTitleColor: "#abb2bf",
-                xAxisLineColor: "#4b5263", xAxisTickColor: "#4b5263",
-                yAxisLabelColor: "#abb2bf", yAxisTitleColor: "#abb2bf",
-                yAxisLineColor: "#4b5263", yAxisTickColor: "#4b5263",
-                plotColorPalette: "#61afef,#98c379,#e5c07b,#c678dd,#56b6c2,#d19a66,#e06c75",
-              },
-            },
-            // htmlLabels:false renders labels as native SVG <text> instead of
-            // HTML inside <foreignObject>. Mermaid measures a foreignObject
-            // label by laying out its HTML, and the Android WebView answers
-            // that measurement with garbage — which wrecks CLUSTER layout in
-            // particular: a two-subgraph flowchart came out 16446x16420, so
-            // its content was scaled to ~2% and read as an empty box. Native
-            // text measures correctly on every engine (same source ->
-            // 2062x2036, which mmFixViewBox then trims to the real content).
-            // Set for BOTH surfaces, not behind IS_APK: Pages and the APK must
-            // render identically, and this is not a fourth APK fork.
-            // <br/> still wraps (mermaid splits it into tspans).
-            flowchart: { curve: "basis", padding: 20, nodeSpacing: 45, rankSpacing: 55, htmlLabels: false },
-            // Sequence text rendered oversized relative to prose and long
-            // notes overflowed their boxes; wrap + smaller fonts fix both.
-            // The font families MUST match themeVariables.fontFamily — these
-            // are what the renderer measures box widths with (defaults are
-            // proportional Open Sans/Trebuchet; the SVG displays monospace).
-            sequence: {
-              wrap: true,
-              actorFontSize: 14, messageFontSize: 13, noteFontSize: 13,
-              actorFontFamily: mmFont, messageFontFamily: mmFont, noteFontFamily: mmFont,
-              actorMargin: 60, noteMargin: 12, boxMargin: 8,
-            },
-            // Chart-family fonts sized to sit next to 14.5px prose. Widths
-            // are injected per-render (mmChartDirective) at the column width.
-            xyChart: {
-              titleFontSize: 16,
-              xAxis: { labelFontSize: 13, titleFontSize: 14 },
-              yAxis: { labelFontSize: 13, titleFontSize: 14 },
-            },
-            quadrantChart: { pointLabelFontSize: 12, pointRadius: 5, pointTextPadding: 4 },
-          });
-          await _mmRegisterIcons(m);   // product logos for icon nodes / architecture-beta (offline, bundled)
-          return m;
-        });
-    }
-    return await _mermaidReady;
-  } catch (err) {
-    // CDN unavailable or offline — raw source stays visible as text, nothing
-    // crashes, and the import is retried on the next page open (a cached
-    // rejected promise would otherwise disable diagrams for the whole session).
-    _mermaidReady = null;
-    console.warn("Mermaid load failed:", err);
-    if (failNode && !document.querySelector(".mm-fail")) failNode.insertAdjacentHTML("afterbegin", `<div class="mm-fail">Diagrams need a network connection — showing source.</div>`);
-    return null;
-  }
-}
-
-// [SF] Pre-rendered diagram assets (built by scripts/build_diagrams.mjs into
-// game/diagrams/<key>.mmz (gzipped JSON), keyed by the SAME cyrb53(source) a fence hashes to).
-// Cached per session; a miss (null) is cached too so an un-baked fence isn't
-// re-fetched on every scroll. Fetched relative to the game dir -> resolves on
-// Pages AND in the offline APK WebView.
-const _mmAsset = new WeakMap();                    // node -> asset (for engine-free resize swaps)
-const _diagramCache = new Map();                   // key -> asset | null
-async function loadDiagramAsset(src) {
-  const key = cyrb53(src).toString(36);
-  if (_diagramCache.has(key)) return _diagramCache.get(key);
-  let asset = null;
-  try {
-    const r = await fetch(`diagrams/${key}.mmz`, { cache: "force-cache" });   // gzipped precision-reduced asset
-    if (r.ok && "DecompressionStream" in window) {
-      const ds = new DecompressionStream("gzip");
-      const text = await new Response(r.body.pipeThrough(ds)).text();
-      asset = JSON.parse(text);
-    }
-  } catch { /* offline / missing / no DecompressionStream -> live-render fallback */ }
-  _diagramCache.set(key, asset);
-  return asset;
-}
-
-// Reader-wide diagram-orientation override: "auto" (width-based, default),
-// "lr" (force horizontal) or "td" (force vertical). Persisted so it sticks.
-function diagramDir() { const v = localStorage.getItem("sd_diagram_dir"); return (v === "lr" || v === "td") ? v : "auto"; }
-
-// [SF] Engine-free orientation choice — reproduces mmRenderNode's decision
-// (widescreen height test + portrait legibility test) from the BAKED dims d0/d1
-// instead of re-rendering. This is what lets phone/tablet/rotation re-orient a
-// pre-rendered diagram with no engine, offline.
-function mmChooseVariant(asset, avail) {
-  const d0 = { w: asset.d0[0], h: asset.d0[1] };
-  const dispH = (d) => d.h * Math.min(1, avail / d.w);
-  let svg = asset.svg0, d = d0, flipScale = 0, variant = "0";
-  if (asset.svg1 && asset.d1) {
-    const d1 = { w: asset.d1[0], h: asset.d1[1] };
-    // Manual override wins over the width heuristic. Both orientations are baked;
-    // the horizontal one is the wider/shorter aspect (w/h) and the vertical one
-    // the taller/narrower — so dims tell them apart without knowing which was
-    // authored. Fit the chosen variant to the column (flipScale) as usual.
-    const dir = diagramDir();
-    if (dir !== "auto") {
-      const wantAlt = dir === "lr" ? (d1.w / d1.h) > (d0.w / d0.h) : (d1.w / d1.h) < (d0.w / d0.h);
-      if (wantAlt) return { svg: asset.svg1, d: d1, flipScale: Math.min(1, Math.max(avail / d1.w, 0.7)), variant: "1" };
-      return { svg: asset.svg0, d: d0, flipScale: 0, variant: "0" };
-    }
-    const s1 = Math.min(1, Math.max(avail / d1.w, 0.7));
-    const visible = Math.min(1, avail / (d1.w * s1));
-    if (mmPortrait(avail)) {
-      const s0 = Math.min(1, avail / d0.w);
-      const s1fit = Math.min(1, avail / d1.w);
-      const sane = d1.h * s1fit <= window.innerHeight * 3.5;
-      if (s1fit > s0 * 1.25 && sane) { svg = asset.svg1; d = d1; flipScale = s1fit; variant = "1"; }
-    } else if (d1.h * s1 < dispH(d0) * 0.7 && visible >= 0.55) {
-      svg = asset.svg1; d = d1; flipScale = s1; variant = "1";
-    }
-  }
-  return { svg, d, flipScale, variant };
-}
-
-// [SF] Mount a pre-rendered asset into a container: pick the variant for the
-// current width, size it, and wire grip/fit/zoom + the resize observer — the same
-// tail mmRenderNode runs, but with no engine and no render.
-function injectPrerendered(n, asset) {
-  _mmAsset.set(n, asset);
-  const avail = mmAvailWide(n);
-  n.dataset.mmAvail = avail;
-  const pick = mmChooseVariant(asset, avail);
-  n.dataset.mmVariant = pick.variant;
-  n.innerHTML = pick.svg;
-  const sv = n.querySelector("svg");
-  const d = pick.d;
-  if (sv && d) {
-    sv.dataset.natw = Math.round(d.w);
-    if (n.dataset.mmFit) {
-      mmLayout(n, sv, Math.min(d.w, avail));
-    } else if (pick.flipScale) {
-      sv.dataset.minw = Math.round(d.w * 0.7);
-      mmLayout(n, sv, Math.round(d.w * pick.flipScale));
-    } else if (asset.ctype === "timeline" && d.w > avail) {
-      const w = Math.max(avail, Math.round(d.w * 0.75));
-      if (w > avail) sv.dataset.minw = w;
-      mmLayout(n, sv, w);
-    } else {
-      mmLayout(n, sv, Math.min(d.w, avail));
-    }
-    mmAddGrip(n, sv);
-    mmAddFit(n, sv);
-  }
-  if (!n.dataset.mmWired) {
-    n.dataset.mmWired = "1";
-    n.tabIndex = 0;
-    n.setAttribute("role", "button");
-    n.setAttribute("aria-label", "Diagram — open zoom view");
-    n.addEventListener("click", () => openMermaidZoom(n));
-    n.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMermaidZoom(n); } });
-  }
-  mmObserve(n);
-}
-
-// Render ONE diagram container: pre-rendered asset first (engine-free), else the
-// live engine as a fallback. Shared by the lazy IntersectionObserver and by
-// flushPendingDiagrams (TOC jumps need every diagram's height final first).
-async function mmRenderOne(n) {
-  if (n.querySelector("svg")) { mmObserve(n); return; }   // already rendered this visit
-  const src = n.textContent.trim();
-  if (!src) return;
-  _mmSrc.set(n, src);
-  const asset = await loadDiagramAsset(src);       // [SF] pre-rendered SVGs from the build (engine-free, offline)
-  if (asset && asset.svg0) { injectPrerendered(n, asset); return; }
-  const mermaid = await ensureMermaid(n);          // fallback: un-baked fence -> live render
-  if (!mermaid) return;
-  await mmRenderNode(n, src);
-  mmObserve(n);
-}
-
-// Render every still-unrendered diagram in `root` now (not lazily). Called before a
-// TOC jump: lazy diagrams that render DURING a smooth scroll shift the target
-// heading (measured ~1400px on a diagram-dense page), so the scroll lands on the
-// wrong section. Rendering them first makes every heading's position final.
-async function flushPendingDiagrams(root) {
-  for (const n of [...root.querySelectorAll(".mermaid")]) {
-    if (!n.querySelector("svg")) await mmRenderOne(n);
-  }
-}
-
-async function renderMermaid(root) {
-  const nodes = [...root.querySelectorAll(".mermaid")];
-  if (!nodes.length) return;                       // no mermaid on this page — skip
-  if (_mmRO) _mmRO.disconnect();                   // observe only the live page's diagrams
-  if (_mmIO) _mmIO.disconnect();                   // drop the previous page's lazy-render targets (now detached)
-  const renderOne = mmRenderOne;
-  // [PERF] Lazy render: a diagram is mounted only as it nears the viewport;
-  // already-rendered ones just re-attach the resize observer. rootMargin mounts a
-  // screen ahead so scrolling never reveals a blank.
-  nodes.filter((n) => n.querySelector("svg")).forEach(mmObserve);
-  const pending = nodes.filter((n) => !n.querySelector("svg"));
-  if (!pending.length) return;
-  if (!("IntersectionObserver" in window)) { for (const n of pending) await renderOne(n); return; }
-  _mmIO = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { _mmIO.unobserve(e.target); renderOne(e.target); }
-  }, { rootMargin: "800px 0px" });
-  pending.forEach((n) => _mmIO.observe(n));
 }
 
 // Unified diagram lightbox: drag-to-pan + zoom-toward-cursor for both Mermaid
@@ -6545,7 +5715,7 @@ function mdRender(src) {
       i++;                                         // skip closing fence
       const strip = new RegExp(`^ {0,${indent}}`); // drop the opener's indent, keep relative indentation
       const raw = body.map((l) => l.replace(strip, "")).join("\n");
-      // Mermaid fences: wrap in a div that mermaid.js will render after page load.
+      // Mermaid fences: a div that renderMermaid fills after page load.
       if (lang === "mermaid") { out.push(`<div class="mermaid">${esc(raw)}</div>`); qaPending = false; continue; }
       // Known languages -> code highlighter; otherwise diagram highlighter when it
       // looks like a diagram (colour only, alignment preserved); else verbatim.
@@ -6805,17 +5975,11 @@ function toggleReaderOptions() {
   });
 }
 
-// Reliably scroll the reader to a heading — always lands ON the clicked heading,
-// never the next. The trap: lazy diagrams between here and the target render (and
-// then ResizeObserver-reclamp ~250ms later), shifting the target by ~1400px. A
-// SMOOTH scroll animates toward a position that then moves, overshooting to the
-// next heading — hence the "index is a next pointer" bug. Fix: (1) flush pending
-// diagrams so heading positions are final, (2) scroll INSTANTLY (no animation
-// window for a late reflow to corrupt), (3) one instant re-snap past the reclamp
-// debounce in case a diagram still nudged heights.
+// Lands on the heading. The scroll is instant, because a smooth one overshoots when the page moves
+// under it, and it aligns once more in case something above still moved.
 async function scrollToHeading(root, id) {
   if (!id) return;
-  await flushPendingDiagrams(root);
+  await loadUnsizedDiagrams(root);
   const find = () => root.querySelector("#" + CSS.escape(id));
   const scroller = root.closest(".reader-body") || root.parentElement || root;
   const offsetOf = (el) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
@@ -7647,11 +6811,13 @@ async function openReaderPath(path, title, navCtx, frag) {
     top.addEventListener("click", () => body.scrollTo({ top: 0, behavior: noMotion() ? "auto" : "smooth" }));
   }
   try {
+    const sizing = diagramSizes(path);             // loads beside the page
     if (readerCache[path] == null) {
       const r = await fetch(`../${path}`, { cache: "no-store" });
       if (!r.ok) throw { missing: r.status === 404 };
       capInsert(readerCache, path, await r.text(), READER_CACHE_CAP);   // [PERF] FIFO-bounded
     }
+    const sizes = await sizing;
     if (reader.path !== path) return;              // user navigated away during the fetch
     const b = el("#readerBody");
     b.innerHTML = `<div class="md-body" id="readerMain">${mdRender(readerCache[path])}</div>`;
@@ -7666,7 +6832,7 @@ async function openReaderPath(path, title, navCtx, frag) {
     applyShortPref(path);                          // [SH] hide authored MCQ summaries unless opted in
     wireDiagramsAndCopy(main);                     // copy buttons + ASCII-diagram zoom
     wireTables(main);                              // wrap wide tables in a horizontal-scroll box
-    renderMermaid(main);                           // no-op when page has no mermaid fences
+    renderMermaid(main, sizes);
     wireHeadingAnchors(main, path);                // hover-to-copy section deep links
     appendEvalBlock(main, path);                   // quiz launcher
     appendWhatNext(main, path);                    // next, related and previous (async, adds when ready)
