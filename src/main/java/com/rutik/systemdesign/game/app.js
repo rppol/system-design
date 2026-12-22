@@ -1172,7 +1172,7 @@ const keepHyphens = (html) => html.replace(/<[^>]*>|\w+(?:-\w+)+/g, (m) => (m[0]
 function qInline(t) {
   return keepHyphens(esc(t == null ? "" : t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/<code>.*?<\/code>|\*\*([^*]+)\*\*/g, (m, txt) => (txt ? `<strong>${txt}</strong>` : m))
     .replace(/<code>.*?<\/code>|(^|[\s(;])\*([^\s*<](?:[^*<]*[^\s*<])?)\*(?=$|[\s.,;:!?)&])/g,
       (m, pre, txt) => (txt ? `${pre}<em>${txt}</em>` : m)));
 }
