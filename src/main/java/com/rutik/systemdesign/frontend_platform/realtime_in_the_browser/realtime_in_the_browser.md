@@ -205,8 +205,8 @@ xychart-beta
     title "Reconnect delay by attempt, base 500 ms"
     x-axis "Attempt" [1, 2, 3, 4, 5, 6, 7, 8]
     y-axis "Delay in seconds" 0 --> 70
-    bar [0.5, 1, 2, 4, 8, 16, 30, 30]
-    line [0.5, 1, 2, 4, 8, 16, 32, 64]
+    bar "capped at 30 s" [0.5, 1, 2, 4, 8, 16, 30, 30]
+    line "uncapped" [0.5, 1, 2, 4, 8, 16, 32, 64]
 ```
 
 Bars are capped at 30 s, the line is uncapped doubling: by attempt 8 that client is 64

@@ -226,8 +226,8 @@ xychart-beta
     title "One TP=2 replica, 70B FP8, SLO p95 TTFT 800 ms and TPOT 50 ms"
     x-axis "Offered load (req/s)" [2, 4, 6, 8, 10, 12]
     y-axis "Requests per second" 0 --> 12
-    bar [2.0, 4.0, 5.9, 7.4, 6.1, 3.2]
-    line [2.0, 4.0, 6.0, 7.9, 9.4, 10.1]
+    bar "goodput" [2.0, 4.0, 5.9, 7.4, 6.1, 3.2]
+    line "raw throughput" [2.0, 4.0, 6.0, 7.9, 9.4, 10.1]
 ```
 
 Bars are goodput, the line is raw completed throughput. Raw throughput keeps rising to 10.1 req/s

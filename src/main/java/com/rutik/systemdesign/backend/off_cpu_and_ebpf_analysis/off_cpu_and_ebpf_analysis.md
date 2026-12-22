@@ -215,8 +215,8 @@ xychart-beta
     title "Run-queue latency distribution, same service, two hosts"
     x-axis ["2-4us", "4-8us", "8-16us", "16-32us", "32-64us", "0.5-1ms", "1-2ms", "2-4ms", "4-8ms", "8-16ms"]
     y-axis "events in bucket (thousands)" 0 --> 90
-    bar [82, 61, 24, 7, 2, 0, 0, 0, 0, 0]
-    bar [11, 9, 6, 5, 4, 9, 14, 21, 17, 6]
+    bar "unthrottled host" [82, 61, 24, 7, 2, 0, 0, 0, 0, 0]
+    bar "CPU-limited pod" [11, 9, 6, 5, 4, 9, 14, 21, 17, 6]
 ```
 
 *The first series is an unthrottled host: essentially every wakeup gets a CPU inside 16 microseconds. The second is the same binary in a CPU-limited pod during a throttled period — a fat second mode out at 1-8 milliseconds, which is the throttle stall showing up as scheduling delay. No in-process profiler can see the second distribution at all, because from inside the process nothing happened.*

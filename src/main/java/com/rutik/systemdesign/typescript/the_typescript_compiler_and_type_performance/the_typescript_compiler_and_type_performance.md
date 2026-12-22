@@ -169,8 +169,8 @@ xychart-beta
     title "Full check, seconds: TypeScript 6 vs the 7.0 Go compiler"
     x-axis ["vscode", "sentry", "bluesky", "playwright"]
     y-axis "seconds" 0 --> 145
-    bar [125.7, 139.8, 24.3, 12.8]
-    bar [10.6, 15.7, 2.8, 1.47]
+    bar "tsc6" [125.7, 139.8, 24.3, 12.8]
+    bar "tsc 7.0" [10.6, 15.7, 2.8, 1.47]
 ```
 
 Microsoft's published figures at GA: 7.7-11.9x faster full builds, memory down 6-26%. The tall

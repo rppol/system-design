@@ -225,8 +225,8 @@ xychart-beta
     title "Adding 1 calendar day across a DST boundary: real elapsed hours"
     x-axis ["Normal day", "Spring-forward day", "Fall-back day"]
     y-axis "Real elapsed hours" 0 --> 26
-    bar [24, 23, 25]
-    bar [24, 24, 24]
+    bar "Period.ofDays(1)" [24, 23, 25]
+    bar "Duration.ofHours(24)" [24, 24, 24]
 ```
 
 First series = `Period.ofDays(1)` on a `ZonedDateTime` (keeps the same wall-clock time, so real elapsed hours vary 23/24/25). Second series = `Duration.ofHours(24)` (always 24 real hours, so the wall-clock time drifts by an hour across a DST boundary). Choosing the wrong one is the classic reminder-service bug.

@@ -180,8 +180,8 @@ xychart-beta
     title "Runs that go red with no real change"
     x-axis "Snapshots compared per run" [50, 100, 200, 400, 800]
     y-axis "Percent of runs" 0 --> 100
-    line [9.5, 18.1, 33.0, 55.1, 79.8]
-    line [39.5, 63.4, 86.6, 98.2, 100.0]
+    line "0.2% per snapshot" [9.5, 18.1, 33.0, 55.1, 79.8]
+    line "1% per snapshot" [39.5, 63.4, 86.6, 98.2, 100.0]
 ```
 
 The lower line is a per-snapshot false-positive rate of 0.2%, the upper line 1%, from

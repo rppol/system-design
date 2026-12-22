@@ -640,8 +640,8 @@ xychart-beta
     title "Diminishing returns, and why a better curve beats a further point on a worse one"
     x-axis ["500 ex", "1k ex", "2k ex", "5k ex", "10k ex", "50k ex"]
     y-axis "Eval score" 0 --> 100
-    line [52, 61, 68, 73, 76, 78]
-    line [68, 79, 85, 88, 89, 90]
+    line "noisy dataset" [52, 61, 68, 73, 76, 78]
+    line "curated dataset" [68, 79, 85, 88, 89, 90]
 ```
 
 Caption: the lower line is a noisy dataset, the upper line a curated one. Fifty thousand noisy

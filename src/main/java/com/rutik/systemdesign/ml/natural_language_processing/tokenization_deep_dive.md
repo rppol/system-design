@@ -227,8 +227,8 @@ xychart-beta
     title "Vocab size: sequence length falls, embedding table grows"
     x-axis "Vocabulary size" ["16k", "32k", "50k", "100k", "250k"]
     y-axis "Relative cost (0-100)" 0 --> 100
-    line [100, 72, 58, 44, 30]
-    line [18, 34, 50, 72, 100]
+    line "sequence length" [100, 72, 58, 44, 30]
+    line "embedding table size" [18, 34, 50, 72, 100]
 ```
 
 The two curves cross: the descending line is sequence length (fewer, longer tokens as vocab grows → less attention compute), the ascending line is the embedding + output-softmax table size (grows linearly with vocab). Monolingual models settle near 32k-50k; heavily multilingual ones push to 100k-250k to keep fertility low (§4.1, §8).

@@ -565,8 +565,8 @@ xychart-beta
     title "Spend of a $1,000 campaign by hour, unpaced (upper) and paced (lower)"
     x-axis "Hour of day" [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 24]
     y-axis "Dollars spent" 0 --> 1000
-    line [235, 596, 814, 928, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
-    line [54, 138, 188, 215, 232, 258, 309, 392, 508, 648, 798, 938, 1000]
+    line "unpaced" [235, 596, 814, 928, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+    line "paced" [54, 138, 188, 215, 232, 258, 309, 392, 508, 648, 798, 938, 1000]
 ```
 
 *Without pacing, the campaign is off for 15 hours and misses the evening audience. With pacing, it follows the traffic.*

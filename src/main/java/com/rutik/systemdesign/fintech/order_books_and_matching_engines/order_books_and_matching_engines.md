@@ -215,9 +215,9 @@ xychart-beta
     title "Closing auction: cumulative quantity by price"
     x-axis "Price" [99.98, 99.99, 100.00, 100.01, 100.02, 100.03]
     y-axis "Shares" 0 --> 2200
-    bar [300, 600, 1100, 1100, 700, 500]
-    line [1900, 1900, 1600, 1100, 700, 500]
-    line [300, 600, 1100, 1500, 1800, 2000]
+    bar "executable volume" [300, 600, 1100, 1100, 700, 500]
+    line "cumulative buy" [1900, 1900, 1600, 1100, 700, 500]
+    line "cumulative sell" [300, 600, 1100, 1500, 1800, 2000]
 ```
 
 The falling line is cumulative buy interest at or above each price. The rising line is

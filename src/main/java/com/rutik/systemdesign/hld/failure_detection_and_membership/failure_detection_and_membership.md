@@ -266,9 +266,9 @@ xychart-beta
     title "Phi vs seconds since last heartbeat"
     x-axis "Seconds since last heartbeat" ["1.0", "1.2", "1.4", "1.6", "1.8", "2.0", "2.2", "2.4", "2.6"]
     y-axis "phi" 0 --> 16
-    line [0.30, 0.80, 1.64, 2.87, 4.50, 6.54, 9.01, 11.89, 15.21]
-    line [0.30, 0.46, 0.67, 0.94, 1.26, 1.64, 2.09, 2.59, 3.16]
-    line [8, 8, 8, 8, 8, 8, 8, 8, 8]
+    line "quiet network" [0.30, 0.80, 1.64, 2.87, 4.50, 6.54, 9.01, 11.89, 15.21]
+    line "noisy network" [0.30, 0.46, 0.67, 0.94, 1.26, 1.64, 2.09, 2.59, 3.16]
+    line "threshold" [8, 8, 8, 8, 8, 8, 8, 8, 8]
 ```
 
 *The steep line is the quiet network: it crosses the threshold of 8 (flat line) at about

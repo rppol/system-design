@@ -443,8 +443,8 @@ xychart-beta
     title "invoice-extract task success by hour, 2026-08-11 (UTC)"
     x-axis ["08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18"]
     y-axis "Task success %" 80 --> 95
-    line [92.0, 92.0, 91.3, 91.3, 89.8, 89.8, 87.6, 87.6, 84.6, 84.6, 84.6]
-    line [92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0]
+    line "feature aggregate" [92.0, 92.0, 91.3, 91.3, 89.8, 89.8, 87.6, 87.6, 84.6, 84.6, 84.6]
+    line "pa-large-0611 cohort" [92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0, 92.0]
 ```
 
 The falling line is the feature's aggregate task success; the flat line is the `pa-large-0611`

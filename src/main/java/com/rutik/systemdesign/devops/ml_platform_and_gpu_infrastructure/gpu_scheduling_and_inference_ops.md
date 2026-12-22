@@ -181,9 +181,9 @@ xychart-beta
     title "One saturated vLLM replica, three candidate signals"
     x-axis [idle, light, busy, saturated, overloaded]
     y-axis "Percent of scale" 0 --> 100
-    bar [4, 7, 9, 11, 12]
-    line [10, 45, 78, 96, 99]
-    line [0, 2, 18, 74, 100]
+    bar "CPU utilization" [4, 7, 9, 11, 12]
+    line "GPU utilization" [10, 45, 78, 96, 99]
+    line "requests waiting" [0, 2, 18, 74, 100]
 ```
 
 *Bars are CPU utilization — flat and near zero across the whole range, which is why an HPA on CPU never fires. The first line is `DCGM_FI_DEV_GPU_UTIL`, which saturates early and then cannot distinguish busy from overloaded. The second line is `vllm:num_requests_waiting`, the only one of the three that moves when the endpoint starts violating its SLO.*

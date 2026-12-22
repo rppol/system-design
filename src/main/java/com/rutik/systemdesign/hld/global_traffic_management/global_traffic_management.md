@@ -172,9 +172,9 @@ xychart-beta
     title "Clients still failing after a region dies at t=0, percent"
     x-axis "Seconds since the failure" ["0", "30", "60", "90", "120", "155", "200", "300", "395"]
     y-axis "Percent of clients" 0 --> 100
-    line [100, 100, 100, 100, 92, 80, 65, 32, 0]
-    line [100, 100, 100, 100, 58, 0, 0, 0, 0]
-    line [100, 100, 58, 8, 0, 0, 0, 0, 0]
+    line "300 s TTL, 30 s probes" [100, 100, 100, 100, 92, 80, 65, 32, 0]
+    line "60 s TTL, 30 s probes" [100, 100, 100, 100, 58, 0, 0, 0, 0]
+    line "60 s TTL, 10 s probes" [100, 100, 58, 8, 0, 0, 0, 0, 0]
 ```
 
 From right to left, the lines are a 300-second TTL with 30-second probes, a 60-second TTL with 30-second probes, and a 60-second

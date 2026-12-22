@@ -110,8 +110,8 @@ xychart-beta
     title "Import with one JPQL query per row, H2 lab run"
     x-axis "Rows" [2000, 4000, 8000, 16000]
     y-axis "Milliseconds" 0 --> 7000
-    line [958, 1293, 1529, 6475]
-    line [151, 75, 92, 145]
+    line "all entities managed" [958, 1293, 1529, 6475]
+    line "flush and clear per 50" [151, 75, 92, 145]
 ```
 
 The upper line keeps all entities managed. The lower line calls `flush()` and `clear()` after each 50 rows. Both runs send the same number of statements.

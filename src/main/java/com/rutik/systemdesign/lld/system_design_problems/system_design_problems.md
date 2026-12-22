@@ -846,8 +846,8 @@ xychart-beta
     title "Win-check cost per move: naive rescan explodes, incremental counters stay flat"
     x-axis "Board size N" [10, 100, 1000]
     y-axis "Cell reads per move" 0 --> 1000000
-    line [100, 10000, 1000000]
-    line [4, 4, 4]
+    line "naive rescan" [100, 10000, 1000000]
+    line "incremental counters" [4, 4, 4]
 ```
 
 The naive line is literally `N^2`; the incremental-counter line is a flat 4 regardless of `N` — the gap at `N=1000` is the exact 1,000,000-vs-4 comparison from the text above.

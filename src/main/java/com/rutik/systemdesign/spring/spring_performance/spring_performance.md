@@ -212,8 +212,8 @@ xychart-beta
     title "Startup phases: baseline vs fully optimized"
     x-axis ["JVM init", "Context refresh", "Tomcat start"]
     y-axis "Time (seconds)" 0 --> 7
-    bar [0.5, 7, 0.5]
-    bar [0.3, 1.5, 0.3]
+    bar "baseline" [0.5, 7, 0.5]
+    bar "fully optimized" [0.3, 1.5, 0.3]
 ```
 
 First bar = baseline (~8s total boot); second bar = with lazy init + JVM AOT processing + CDS applied (~2.1s total, "Ready" reached far sooner).

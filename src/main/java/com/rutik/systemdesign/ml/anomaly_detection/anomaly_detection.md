@@ -309,8 +309,8 @@ xychart-beta
     title "Anomaly-score histogram: normal bulk vs anomaly tail"
     x-axis "Anomaly score bin" ["0.30", "0.40", "0.50", "0.60", "0.70", "0.80", "0.90"]
     y-axis "Count (log-ish)" 0 --> 1000
-    bar [820, 640, 210, 55, 18, 6, 2]
-    line [0, 1, 3, 9, 17, 22, 19]
+    bar "normal points" [820, 640, 210, 55, 18, 6, 2]
+    line "anomalies" [0, 1, 3, 9, 17, 22, 19]
 ```
 
 *Bars = normal points (thousands, clustered at low scores); line = anomalies (a handful, in the high tail). The two overlap between 0.55 and 0.75 — that overlap band is exactly the precision/recall you are trading when you place the threshold.*
@@ -322,8 +322,8 @@ xychart-beta
     title "Threshold percentile vs precision and recall (0.1% base rate)"
     x-axis "Alert threshold percentile" ["p95", "p97", "p99", "p99.5", "p99.9"]
     y-axis "Metric (0 to 1)" 0 --> 1
-    line [0.02, 0.03, 0.09, 0.18, 0.55]
-    line [0.95, 0.90, 0.80, 0.68, 0.42]
+    line "precision" [0.02, 0.03, 0.09, 0.18, 0.55]
+    line "recall" [0.95, 0.90, 0.80, 0.68, 0.42]
 ```
 
 *Rising line = precision, falling line = recall as you tighten the threshold from p95 to p99.9. There is no threshold that is high on both — you pick the point that matches your alert budget. At 0.1% base rate even p99.9 precision is only ~0.55, which is why the loop feeds analyst labels back to improve the detector.*
@@ -778,8 +778,8 @@ xychart-beta
     title "Contamination setting vs precision and recall"
     x-axis "Assumed contamination" ["0.5%", "1%", "2%", "5%", "10%"]
     y-axis "Metric (0 to 1)" 0 --> 1
-    line [0.62, 0.48, 0.30, 0.14, 0.07]
-    line [0.40, 0.55, 0.72, 0.88, 0.95]
+    line "precision" [0.62, 0.48, 0.30, 0.14, 0.07]
+    line "recall" [0.40, 0.55, 0.72, 0.88, 0.95]
 ```
 
 *Falling line = precision, rising line = recall as you raise the assumed contamination. `contamination` is not a free knob: it directly sets the threshold, so overstating it floods you with false positives and understating it hides anomalies. Set it to your measured base rate, then tune the threshold on PR-AUC — do not guess.*

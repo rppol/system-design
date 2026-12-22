@@ -178,8 +178,8 @@ xychart-beta
   title "JS heap over 120 seconds of identical route changes"
   x-axis "Seconds" [0, 20, 40, 60, 80, 100, 120]
   y-axis "Heap MB" 0 --> 260
-  line [60, 110, 62, 118, 61, 115, 60]
-  line [60, 112, 92, 148, 128, 186, 164]
+  line "sawtooth" [60, 110, 62, 118, 61, 115, 60]
+  line "staircase" [60, 112, 92, 148, 128, 186, 164]
 ```
 
 The lower series allocates hard and returns to a 60 MB floor after every collection: healthy

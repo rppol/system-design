@@ -659,8 +659,8 @@ xychart-beta
     title "Arithmetic intensity by workload vs. the hardware break-even ridge (~330 FLOPs/byte)"
     x-axis ["decode b=1", "decode b=8", "decode b=32", "decode b=128", "decode b=256", "prefill 2k"]
     y-axis "FLOPs per byte moved" 0 --> 1200
-    bar [2, 16, 64, 256, 512, 1000]
-    line [330, 330, 330, 330, 330, 330]
+    bar "workload" [2, 16, 64, 256, 512, 1000]
+    line "hardware break-even" [330, 330, 330, 330, 330, 330]
 ```
 
 Caption: the flat line is the hardware's compute-to-bandwidth break-even. Everything left of where

@@ -323,8 +323,8 @@ xychart-beta
     title "Forward KL(p||q): mean-seeking — q smears to cover BOTH modes"
     x-axis [1, 2, 3, 4, 5, 6, 7, 8, 9]
     y-axis "probability" 0 --> 0.5
-    bar [0.01, 0.08, 0.30, 0.08, 0.02, 0.08, 0.30, 0.08, 0.01]
-    line [0.06, 0.13, 0.18, 0.20, 0.22, 0.20, 0.18, 0.13, 0.06]
+    bar "true p" [0.01, 0.08, 0.30, 0.08, 0.02, 0.08, 0.30, 0.08, 0.01]
+    line "fitted q" [0.06, 0.13, 0.18, 0.20, 0.22, 0.20, 0.18, 0.13, 0.06]
 ```
 
 ```mermaid
@@ -332,8 +332,8 @@ xychart-beta
     title "Reverse KL(q||p): mode-seeking — q locks onto ONE mode, ignores the other"
     x-axis [1, 2, 3, 4, 5, 6, 7, 8, 9]
     y-axis "probability" 0 --> 0.5
-    bar [0.01, 0.08, 0.30, 0.08, 0.02, 0.08, 0.30, 0.08, 0.01]
-    line [0.02, 0.13, 0.40, 0.13, 0.02, 0.01, 0.01, 0.01, 0.01]
+    bar "true p" [0.01, 0.08, 0.30, 0.08, 0.02, 0.08, 0.30, 0.08, 0.01]
+    line "fitted q" [0.02, 0.13, 0.40, 0.13, 0.02, 0.01, 0.01, 0.01, 0.01]
 ```
 
 Forward KL(p||q) is large wherever p has mass but q does not, so it forces q to spread

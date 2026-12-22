@@ -287,8 +287,8 @@ xychart-beta
     title "Gradient Norm Before vs After Clipping (max_norm = 1.0)"
     x-axis "Training step" 1 --> 12
     y-axis "Gradient L2 norm" 0 --> 6
-    line [0.8, 1.4, 0.9, 3.2, 0.75, 0.85, 5.1, 0.9, 0.7, 2.1, 0.8, 0.95]
-    line [0.8, 1.0, 0.9, 1.0, 0.75, 0.85, 1.0, 0.9, 0.7, 1.0, 0.8, 0.95]
+    line "raw norm" [0.8, 1.4, 0.9, 3.2, 0.75, 0.85, 5.1, 0.9, 0.7, 2.1, 0.8, 0.95]
+    line "after clipping" [0.8, 1.0, 0.9, 1.0, 0.75, 0.85, 1.0, 0.9, 0.7, 1.0, 0.8, 0.95]
 ```
 
 The upper spiky line is the raw gradient norm; the lower line is the norm after

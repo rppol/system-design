@@ -209,12 +209,12 @@ xychart-beta
     title "Best validation error vs total budget (lower and left is better)"
     x-axis "Total budget (full-train equivalents)" [10, 20, 40, 80, 160]
     y-axis "Best validation error (%)" 5 --> 25
-    line [22, 18, 15, 13, 12]
-    line [20, 14, 11, 9, 8]
-    line [16, 11, 9, 8, 7]
+    line "random search" [22, 18, 15, 13, 12]
+    line "Bayesian (TPE)" [20, 14, 11, 9, 8]
+    line "Hyperband/BOHB" [16, 11, 9, 8, 7]
 ```
 
-Top line = random search, middle = Bayesian (TPE), bottom = Hyperband/BOHB. Bayesian beats random by choosing *which* config to try; Hyperband beats both early by killing weak configs at low fidelity, so it reaches a strong error with a fraction of the budget (Mermaid xychart has no legend — the ordering is stated here).
+Top line = random search, middle = Bayesian (TPE), bottom = Hyperband/BOHB. Bayesian beats random by choosing *which* config to try; Hyperband beats both early by killing weak configs at low fidelity, so it reaches a strong error with a fraction of the budget.
 
 ### 5.5 NAS search-strategy tradeoff space
 

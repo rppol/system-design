@@ -220,9 +220,9 @@ xychart-beta
     title "Value per task over the manual baseline, USD"
     x-axis "Accuracy on sampled traffic" [0.80, 0.84, 0.88, 0.92, 0.96, 0.99]
     y-axis "USD per task" -6 --> 4
-    line [-5.22, -3.38, -1.54, 0.30, 2.14, 3.52]
-    line [1.75, 2.10, 2.44, 2.79, 3.13, 3.39]
-    line [-0.25, 0.10, 0.44, 0.79, 1.13, 1.39]
+    line "no review" [-5.22, -3.38, -1.54, 0.30, 2.14, 3.52]
+    line "$0.50 review" [1.75, 2.10, 2.44, 2.79, 3.13, 3.39]
+    line "$2.50 review" [-0.25, 0.10, 0.44, 0.79, 1.13, 1.39]
 ```
 
 The task is the §6.1 refund-reply case: `v_task` $6, manual cost $4, `c_error` $40. The steep

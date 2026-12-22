@@ -580,8 +580,8 @@ xychart-beta
     title "Two-tailed rejection regions (alpha = 0.05, critical z = +/- 1.96)"
     x-axis "z (standardized test statistic)" [-3, -2, -1.96, -1, 0, 1, 1.96, 2, 3]
     y-axis "density  phi(z)" 0 --> 0.45
-    bar [0.004, 0.054, 0.058, 0, 0, 0, 0.058, 0.054, 0.004]
-    line [0.004, 0.054, 0.058, 0.242, 0.399, 0.242, 0.058, 0.054, 0.004]
+    bar "rejection tails" [0.004, 0.054, 0.058, 0, 0, 0, 0.058, 0.054, 0.004]
+    line "density under H0" [0.004, 0.054, 0.058, 0.242, 0.399, 0.242, 0.058, 0.054, 0.004]
 ```
 
 The line is the standard-normal density of the test statistic under H0; the shaded bars are
@@ -596,9 +596,9 @@ xychart-beta
     title "Sampling distribution of the mean narrows as n grows (population sigma = 1)"
     x-axis "sample mean" [-3, -2, -1, -0.5, 0, 0.5, 1, 2, 3]
     y-axis "density of the sample mean" 0 --> 2.3
-    line [0.004, 0.054, 0.242, 0.352, 0.399, 0.352, 0.242, 0.054, 0.004]
-    line [0.000, 0.000, 0.073, 0.478, 0.892, 0.478, 0.073, 0.000, 0.000]
-    line [0.000, 0.000, 0.000, 0.051, 2.185, 0.051, 0.000, 0.000, 0.000]
+    line "n = 1" [0.004, 0.054, 0.242, 0.352, 0.399, 0.352, 0.242, 0.054, 0.004]
+    line "n = 5" [0.000, 0.000, 0.073, 0.478, 0.892, 0.478, 0.073, 0.000, 0.000]
+    line "n = 30" [0.000, 0.000, 0.000, 0.051, 2.185, 0.051, 0.000, 0.000, 0.000]
 ```
 
 The three curves are the same population (sigma = 1) sampled at n = 1, 5, 30. By the CLT the

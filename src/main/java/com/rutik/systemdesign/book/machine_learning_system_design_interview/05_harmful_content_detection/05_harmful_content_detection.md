@@ -544,8 +544,8 @@ xychart-beta
     title "PR curve vs ROC curve under 1% prevalence"
     x-axis "Recall / FPR" 0 --> 1
     y-axis "Precision / TPR" 0 --> 1
-    line [0.98, 0.9, 0.72, 0.5, 0.28]
-    line [0.62, 0.78, 0.88, 0.95, 0.99]
+    line "PR curve" [0.98, 0.9, 0.72, 0.5, 0.28]
+    line "ROC curve" [0.62, 0.78, 0.88, 0.95, 0.99]
 ```
 
 Caption: the falling line is a per-category **PR** curve (precision drops sharply as you push

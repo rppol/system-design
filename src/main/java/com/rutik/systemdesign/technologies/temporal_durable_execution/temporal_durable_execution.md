@@ -435,8 +435,8 @@ xychart-beta
     title "Event count over a polling loop, with and without Continue-As-New"
     x-axis ["0", "1k", "2k", "3k", "4k", "5k", "6k", "7k"]
     y-axis "Events in the current run" 0 --> 55000
-    line [0, 8000, 16000, 24000, 32000, 40000, 48000, 51200]
-    line [0, 8000, 1000, 9000, 2000, 10000, 3000, 11000]
+    line "no Continue-As-New" [0, 8000, 16000, 24000, 32000, 40000, 48000, 51200]
+    line "with Continue-As-New" [0, 8000, 1000, 9000, 2000, 10000, 3000, 11000]
 ```
 
 The rising line is a loop with no Continue-As-New: it crosses the **10,240-event warning** around iteration 1,300 and is **terminated by the server at 51,200 events**. The sawtooth is the same loop calling Continue-As-New every few thousand events — same workflow ID, new run ID, fresh history, unbounded lifetime.

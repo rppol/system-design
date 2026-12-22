@@ -1070,8 +1070,8 @@ xychart-beta
     title "Partition size over time: unbucketed grows unbounded, hour-bucketed stays flat"
     x-axis ["Day 1", "Month 1", "Month 6", "Year 1"]
     y-axis "Rows in the partition" 0 --> 2200000
-    line [5760, 172800, 1036800, 2102400]
-    line [240, 240, 240, 240]
+    line "unbucketed" [5760, 172800, 1036800, 2102400]
+    line "hour-bucketed" [240, 240, 240, 240]
 ```
 Without bucketing, a single device's partition grows unbounded — the same 5,760 rows/day compounds past 2M rows within a year; bucketing by `(device_id, hour_bucket)` caps every partition at 240 rows no matter how long the device stays online.
 

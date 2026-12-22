@@ -213,8 +213,8 @@ xychart-beta
     title "CIFAR-10 test accuracy vs labeled examples (labels log-spaced)"
     x-axis "labeled examples" [40, 250, 1000, 4000, 50000]
     y-axis "test accuracy (%)" 20 --> 100
-    line [30, 52, 70, 84, 95]
-    line [88, 94, 95, 96, 96]
+    line "supervised only" [30, 52, 70, 84, 95]
+    line "FixMatch (SSL)" [88, 94, 95, 96, 96]
 ```
 
 *Upper line = FixMatch (SSL) using the 50,000-image unlabeled pool; lower line = supervised-only on the same labels. SSL's advantage is enormous in the low-label regime (40 labels: ~88% vs ~30%) and vanishes as labels approach the full set — the classic SSL payoff curve.*

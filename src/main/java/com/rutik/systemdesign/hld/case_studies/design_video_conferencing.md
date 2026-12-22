@@ -92,8 +92,8 @@ xychart-beta
     title "Video uplink per participant (Mbps)"
     x-axis "Participants in the meeting" [2, 4, 6, 8, 10]
     y-axis "Mbps" 0 --> 15
-    line [1.5, 4.5, 7.5, 10.5, 13.5]
-    line [2.15, 2.15, 2.15, 2.15, 2.15]
+    line "mesh" [1.5, 4.5, 7.5, 10.5, 13.5]
+    line "SFU" [2.15, 2.15, 2.15, 2.15, 2.15]
 ```
 
 *The rising line is mesh, (N - 1) x 1.5 Mbps. The flat line is SFU with three simulcast layers, 2.15 Mbps no matter how many people join. Mesh is cheaper only at N = 2, which is why many products send 1:1 calls peer to peer and switch to the SFU at the third participant (§5).*

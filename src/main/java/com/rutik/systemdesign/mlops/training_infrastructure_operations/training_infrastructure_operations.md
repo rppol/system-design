@@ -183,8 +183,8 @@ xychart-beta
     title "Waste % vs checkpoint interval (16,384-GPU job)"
     x-axis "Interval (minutes)" [2, 5, 10, 15, 20, 30, 45, 60]
     y-axis "Wasted fraction (%)" 0 --> 55
-    line [50.9, 22.3, 14.6, 13.6, 14.3, 17.2, 23.1, 29.4]
-    line [5.1, 4.0, 5.5, 7.5, 9.7, 14.2, 21.0, 27.9]
+    line "60 s blocking" [50.9, 22.3, 14.6, 13.6, 14.3, 17.2, 23.1, 29.4]
+    line "5 s async" [5.1, 4.0, 5.5, 7.5, 9.7, 14.2, 21.0, 27.9]
 ```
 
 The upper line is a 60-second blocking checkpoint; the lower line is a 5-second async one. Waste is `C/T + T/(2M)` with `M` = 108 minutes. The upper curve bottoms out at about 14.7 minutes and 13.6% waste; the lower one at about 4.2 minutes and 3.9%. Cheap checkpoints move the optimum left and down at the same time.

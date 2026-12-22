@@ -113,8 +113,8 @@ xychart-beta
     title "Bytes actually allocated for a requested small object size"
     x-axis ["24 B", "32 B", "33 B", "40 B", "48 B", "49 B", "64 B", "65 B", "80 B"]
     y-axis "B/op reported" 0 --> 96
-    bar [24, 32, 48, 48, 48, 64, 64, 80, 80]
-    line [24, 32, 33, 40, 48, 49, 64, 65, 80]
+    bar "B/op reported" [24, 32, 48, 48, 48, 64, 64, 80, 80]
+    line "requested size" [24, 32, 33, 40, 48, 49, 64, 65, 80]
 ```
 
 The bars are what `-benchmem` reports; the line is what you asked for. Adding a single `bool` field to a 32-byte struct moves it into the 48-byte class and reports a 50% increase in `B/op` with no change to your logic. Conversely, shaving a struct from 33 bytes to 32 halves nothing and yet shows a 33% `B/op` improvement. Neither is a bug, both mislead, and the fix is to read `B/op` as "which size class" rather than "how many bytes".

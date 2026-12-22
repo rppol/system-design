@@ -171,8 +171,8 @@ xychart-beta
     title "Loss spike from a bad batch (numbers from the section 14 incident)"
     x-axis ["51200", "51342 (grad spike)", "51343 (loss spike)", "51400", "51600", "51843"]
     y-axis "loss / grad norm" 0 --> 9
-    line [2.77, 2.76, 8.3, 4.9, 3.1, 2.76]
-    line [0.6, 4.8, 3.0, 1.1, 0.7, 0.6]
+    line "loss" [2.77, 2.76, 8.3, 4.9, 3.1, 2.76]
+    line "gradient norm" [0.6, 4.8, 3.0, 1.1, 0.7, 0.6]
 ```
 
 Upper line = loss, lower line = gradient norm. The gradient norm jumps to 8× its 0.6 rolling average one step *before* the loss spikes 2.76 → 8.3; recovery back to baseline takes 100-500 steps. Detection: gradient_norm > 3× rolling average → investigate the next loss value. Response: roll back to the checkpoint before the spike, skip that batch, resume.

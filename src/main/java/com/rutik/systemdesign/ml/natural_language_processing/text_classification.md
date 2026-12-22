@@ -232,9 +232,9 @@ xychart-beta
     title "Test accuracy vs labeled examples (NB, LogReg, BERT)"
     x-axis "Labeled examples" [100, 500, 2000, 10000, 50000]
     y-axis "Test accuracy (%)" 60 --> 95
-    line [72, 78, 82, 84, 85]
-    line [66, 77, 84, 88, 90]
-    line [82, 86, 89, 92, 93]
+    line "MultinomialNB" [72, 78, 82, 84, 85]
+    line "TF-IDF LogReg" [66, 77, 84, 88, 90]
+    line "fine-tuned BERT" [82, 86, 89, 92, 93]
 ```
 
 *Bottom-to-top by low-data behavior: MultinomialNB (starts high ~72%, plateaus ~85%), TF-IDF LogReg (starts lower ~66%, overtakes NB near 2K examples, reaches ~90%), fine-tuned BERT (best throughout ~82–93%, its pretraining advantage largest at small data). The NB↔LogReg crossover is the Ng & Jordan effect; BERT's flat-high curve is why it wins when labels are scarce but rarely justifies its cost once you have 50K+ examples.*
@@ -246,8 +246,8 @@ xychart-beta
     title "Precision vs recall across thresholds (imbalanced spam)"
     x-axis "Decision threshold" [0.1, 0.3, 0.5, 0.7, 0.9]
     y-axis "Metric (%)" 40 --> 100
-    line [55, 72, 84, 93, 98]
-    line [97, 90, 78, 60, 35]
+    line "precision" [55, 72, 84, 93, 98]
+    line "recall" [97, 90, 78, 60, 35]
 ```
 
 *Rising line = precision, falling line = recall. The default 0.5 threshold is rarely optimal on imbalanced data: raise it toward 0.7–0.9 when false positives are expensive (blocking a legitimate email), lower it toward 0.1–0.3 when misses are expensive (letting fraud through). Pick the threshold on a validation set to hit the operating point the product requires.*

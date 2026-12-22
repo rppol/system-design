@@ -337,8 +337,8 @@ xychart-beta
     title "Monthly cost vs volume (assumed prices)"
     x-axis "Billion tokens per month" [1, 2.5, 5, 7.5, 10, 15]
     y-axis "USD per month" 0 --> 8000
-    line [500, 1250, 2500, 3750, 5000, 7500]
-    line [3650, 3650, 3650, 3650, 3650, 3650]
+    line "managed API" [500, 1250, 2500, 3750, 5000, 7500]
+    line "two dedicated GPUs" [3650, 3650, 3650, 3650, 3650, 3650]
 ```
 
 The rising line is a managed API at an assumed blended $0.50 per 1M tokens. The flat line is two

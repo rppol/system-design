@@ -783,8 +783,8 @@ xychart-beta
     title "CUSUM catches drift 3-sigma misses (+0.6 sigma drift, k=0.5, h=5)"
     x-axis ["0 min", "10", "20", "30", "40", "50"]
     y-axis "Detection statistic" 0 --> 6
-    line [0, 1, 2, 3, 4, 5]
-    bar [0.6, 0.6, 0.6, 0.6, 0.6, 0.6]
+    line "CUSUM" [0, 1, 2, 3, 4, 5]
+    bar "drift per point (sigma)" [0.6, 0.6, 0.6, 0.6, 0.6, 0.6]
 ```
 
 Each point sits only 0.6 sigma above baseline (bars) — nowhere near the 3-sigma trip line — yet CUSUM adds 0.1 per step and crosses its h=5 threshold after ~50 minutes (line), catching the sustained drift a point rule never would.

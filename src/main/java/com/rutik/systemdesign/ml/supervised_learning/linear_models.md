@@ -354,9 +354,9 @@ xychart-beta
     title "Lasso path: coefficients collapse to zero one by one as alpha grows"
     x-axis "alpha (regularization strength, log scale)" [0.001, 0.01, 0.1, 1, 10]
     y-axis "coefficient magnitude |w|" 0 --> 12
-    line [12.0, 11.2, 8.5, 3.1, 0.0]
-    line [4.0, 2.1, 0.4, 0.0, 0.0]
-    line [1.5, 0.3, 0.0, 0.0, 0.0]
+    line "strong signal" [12.0, 11.2, 8.5, 3.1, 0.0]
+    line "noise feature 1" [4.0, 2.1, 0.4, 0.0, 0.0]
+    line "noise feature 2" [1.5, 0.3, 0.0, 0.0, 0.0]
 ```
 
 Each line is one feature's |coefficient| as alpha increases. The noise features (the

@@ -189,8 +189,8 @@ xychart-beta
     title "Accuracy vs labels acquired: active vs random"
     x-axis "Labels acquired" [200, 500, 1000, 2000, 5000]
     y-axis "Accuracy (%)" 50 --> 90
-    line [60, 72, 80, 85, 86]
-    line [58, 64, 70, 76, 85]
+    line "active learning" [60, 72, 80, 85, 86]
+    line "random sampling" [58, 64, 70, 76, 85]
 ```
 
 The upper curve (active learning) reaches ~85% accuracy at ~2,000 labels; the lower

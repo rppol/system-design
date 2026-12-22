@@ -116,8 +116,8 @@ xychart-beta
     title "Rows scanned per page: OFFSET pagination vs keyset/cursor"
     x-axis "Page number (size = 20)" [1, 100, 1000, 25000]
     y-axis "Rows scanned to build the page" 0 --> 500000
-    line [20, 2000, 20000, 500000]
-    line [20, 20, 20, 20]
+    line "OFFSET" [20, 2000, 20000, 500000]
+    line "keyset/cursor" [20, 20, 20, 20]
 ```
 
 The offset line reuses the two concrete numbers already in this module: page 1000 touches 20,000 rows to return 20 (above), and the equivalent `OFFSET 500000` query discards 500,000 rows (Section 10). Keyset/cursor pagination touches only the page size, 20 rows, at any depth.

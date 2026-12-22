@@ -40,9 +40,9 @@ xychart-beta
     title "f(n) = n² + n sandwiched by 0.5·n² and 2·n²"
     x-axis "n" [1, 2, 3, 4, 5, 6, 7, 8]
     y-axis "operations" 0 --> 130
-    line [0.5, 2, 4.5, 8, 12.5, 18, 24.5, 32]
-    line [2, 6, 12, 20, 30, 42, 56, 72]
-    line [2, 8, 18, 32, 50, 72, 98, 128]
+    line "0.5·n²" [0.5, 2, 4.5, 8, 12.5, 18, 24.5, 32]
+    line "f(n) = n² + n" [2, 6, 12, 20, 30, 42, 56, 72]
+    line "2·n²" [2, 8, 18, 32, 50, 72, 98, 128]
 ```
 
 *The middle line is f(n) = n² + n; the bottom line is the lower bound 0.5·n² and the top line is the upper bound 2·n². f(n) stays sandwiched between them for every n ≥ 1 — exactly what `f(n) = Θ(n²)` requires, and why "drop the lower-order term" (above) is safe.*
@@ -623,8 +623,8 @@ xychart-beta
     title "Crossover near n = 14,000: c1 = 1000 (n log n) vs c2 = 1 (n²) — see Q12"
     x-axis "n" [8000, 10000, 12000, 14000, 16000, 18000]
     y-axis "operations (millions)" 0 --> 330
-    line [103.73, 132.88, 162.61, 192.82, 223.45, 254.44]
-    line [64, 100, 144, 196, 256, 324]
+    line "n log n, c1 = 1000" [103.73, 132.88, 162.61, 192.82, 223.45, 254.44]
+    line "n², c2 = 1" [64, 100, 144, 196, 256, 324]
 ```
 
 *With the constants from Q12 (c1 = 1000 on the n log n term, c2 = 1 on the n² term), the top line (n log n) costs more than the bottom line (n²) until they cross around n ≈ 14,000 — below that, the huge constant on the "better" complexity class dominates.*

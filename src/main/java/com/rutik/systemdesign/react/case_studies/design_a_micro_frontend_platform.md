@@ -125,8 +125,8 @@ xychart-beta
     title "Weekly cost in engineer-hours as team count grows"
     x-axis "Teams sharing one product surface" [2, 3, 4, 5, 6, 8, 10]
     y-axis "Engineer-hours per week" 0 --> 280
-    line [6, 18, 36, 60, 90, 168, 270]
-    line [60, 65, 70, 75, 80, 90, 100]
+    line "monolith coordination" [6, 18, 36, 60, 90, 168, 270]
+    line "platform" [60, 65, 70, 75, 80, 90, 100]
 ```
 
 The rising line is monolith coordination; the flat one is the platform. **They cross at six teams, and at six teams the margin is 11%** — well inside the error bars of a model whose inputs are "6 hours per pair per week" and "1.5 platform engineers". Two honest readings follow. Below four teams the arithmetic is not close and no amount of enthusiasm makes it close. At six it is a judgement call that should be decided by the *shape* of the coordination — six teams with genuinely independent release deadlines split; six teams that ship together anyway do not — and by the 414 annual unrelated reverts, which the hours model does not capture because they are experienced as morale rather than as time.

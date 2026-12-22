@@ -377,8 +377,8 @@ xychart-beta
     title "Memory per sequence: Transformer KV cache vs SSM state (7B-class, FP16)"
     x-axis ["0", "25K", "50K", "75K", "100K tokens"]
     y-axis "Memory (GB)" 0 --> 55
-    line [0, 13.1, 26.2, 39.3, 52.4]
-    line [0.005, 0.005, 0.005, 0.005, 0.005]
+    line "Transformer KV cache" [0, 13.1, 26.2, 39.3, 52.4]
+    line "SSM state" [0.005, 0.005, 0.005, 0.005, 0.005]
 ```
 
 The rising line is the 7B Transformer's KV cache (no GQA) — linear in sequence length,

@@ -132,8 +132,8 @@ xychart-beta
     title "Keys Remapped: Modulo vs Consistent Hashing"
     x-axis ["3 → 4", "9 → 10", "99 → 100"]
     y-axis "Keys Remapped (%)" 0 --> 100
-    bar [75, 90, 99]
-    line [25, 10, 1]
+    bar "modulo" [75, 90, 99]
+    line "consistent hashing" [25, 10, 1]
 ```
 
 Bars = naive modulo hashing, climbing toward ~99% of keys remapped as the cluster grows; line = consistent hashing, staying near ~1% — this divergence is the entire reason consistent hashing exists.

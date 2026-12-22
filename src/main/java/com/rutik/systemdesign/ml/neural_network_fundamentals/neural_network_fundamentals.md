@@ -335,8 +335,8 @@ xychart-beta
     title "Gradient magnitude vs depth: sigmoid vanishes, ReLU holds"
     x-axis "Layers back from output" [1, 2, 3, 4, 5, 6, 7, 8]
     y-axis "Relative gradient norm" 0 --> 1
-    line [1.0, 0.25, 0.0625, 0.0156, 0.0039, 0.001, 0.00024, 0.00006]
-    line [1.0, 1.0, 0.99, 1.0, 0.98, 1.0, 0.99, 1.0]
+    line "sigmoid" [1.0, 0.25, 0.0625, 0.0156, 0.0039, 0.001, 0.00024, 0.00006]
+    line "ReLU" [1.0, 1.0, 0.99, 1.0, 0.98, 1.0, 0.99, 1.0]
 ```
 
 The steeply decaying curve is sigmoid: its gradient maxes at 0.25 per layer (§4), so the chain-rule product shrinks roughly 4× per layer and early layers stop learning. The flat curve near 1.0 is ReLU, whose gradient is exactly 1 for positive inputs, keeping the signal alive through deep stacks — the reason ReLU/GELU replaced sigmoid in hidden layers.

@@ -265,8 +265,8 @@ xychart-beta
     title "Beta prior vs posterior density (2 successes, 6 failures)"
     x-axis "theta (success probability)" [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     y-axis "density" 0 --> 3
-    line [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
-    line [0, 1.34, 2.64, 2.67, 1.88, 0.98, 0.37, 0.09, 0.01, 0, 0]
+    line "prior Beta(1,1)" [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    line "posterior Beta(3,7)" [0, 1.34, 2.64, 2.67, 1.88, 0.98, 0.37, 0.09, 0.01, 0, 0]
 ```
 
 The flat line is the uninformative Beta(1,1) prior (every rate equally likely); the peaked line is

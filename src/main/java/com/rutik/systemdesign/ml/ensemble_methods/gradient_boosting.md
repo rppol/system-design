@@ -559,8 +559,8 @@ xychart-beta
     title "Train vs validation loss — early stopping halts at the val minimum"
     x-axis "Boosting rounds" [50, 100, 200, 300, 400, 500]
     y-axis "Log loss (deviance)" 0.20 --> 0.52
-    line [0.48, 0.40, 0.32, 0.27, 0.24, 0.22]
-    line [0.50, 0.43, 0.36, 0.37, 0.40, 0.44]
+    line "train loss" [0.48, 0.40, 0.32, 0.27, 0.24, 0.22]
+    line "validation loss" [0.50, 0.43, 0.36, 0.37, 0.40, 0.44]
 ```
 
 The lower line (train loss) falls monotonically toward zero as trees keep memorizing; the upper line (validation loss) bottoms out around round 200 and then rises as the model overfits. Early stopping monitors that upper curve and halts at its minimum — the extra 300 rounds only hurt.

@@ -561,9 +561,9 @@ xychart-beta
     title "PDP phone LCP at each percentile, before and after each fix (s)"
     x-axis ["p25", "p50", "p75", "p90"]
     y-axis "LCP (s)" 0 --> 5
-    bar [1.4, 2.1, 2.9, 4.1]
-    line [1.1, 1.8, 2.6, 3.8]
-    line [1.3, 1.8, 2.2, 3.2]
+    bar "before" [1.4, 2.1, 2.9, 4.1]
+    line "Fix A" [1.1, 1.8, 2.6, 3.8]
+    line "Fix B" [1.3, 1.8, 2.2, 3.2]
 ```
 
 The bars are the starting distribution. The first line is Fix A, a flat 0.3 s off every percentile. The second line is Fix B, which helps the tail more than the middle. At p50 both fixes give about 1.8 s. At p75, Fix A gives 2.6 s, which still fails, and Fix B gives 2.2 s, which passes.

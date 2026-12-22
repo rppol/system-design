@@ -211,9 +211,9 @@ xychart-beta
     title "Reliability diagram: accuracy vs confidence bin"
     x-axis "Confidence bin" [0.1, 0.3, 0.5, 0.7, 0.9]
     y-axis "Empirical accuracy" 0 --> 1
-    line [0.1, 0.3, 0.5, 0.7, 0.9]
-    line [0.09, 0.24, 0.4, 0.55, 0.7]
-    line [0.11, 0.31, 0.5, 0.69, 0.88]
+    line "perfect calibration" [0.1, 0.3, 0.5, 0.7, 0.9]
+    line "raw network" [0.09, 0.24, 0.4, 0.55, 0.7]
+    line "temperature scaled" [0.11, 0.31, 0.5, 0.69, 0.88]
 ```
 
 The straight diagonal is perfect calibration (accuracy == confidence). The line sagging
@@ -228,8 +228,8 @@ xychart-beta
     title "Conformal: realized coverage tracks the target 1 - alpha"
     x-axis "Target coverage 1 - alpha" [0.8, 0.9, 0.95, 0.99]
     y-axis "Realized coverage on test set" 0.7 --> 1
-    line [0.8, 0.9, 0.95, 0.99]
-    line [0.81, 0.9, 0.94, 0.99]
+    line "target" [0.8, 0.9, 0.95, 0.99]
+    line "realized" [0.81, 0.9, 0.94, 0.99]
 ```
 
 Realized coverage sits on the target line whatever alpha you pick — that validity is the

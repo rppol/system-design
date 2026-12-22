@@ -390,8 +390,8 @@ xychart-beta
     title "Rows touched per page: OFFSET grows linearly, keyset stays flat"
     x-axis "Page number" [1, 100, 1000, 5000]
     y-axis "Rows touched to build the page" 0 --> 100000
-    line [20, 2000, 20000, 100000]
-    line [20, 20, 20, 20]
+    line "OFFSET" [20, 2000, 20000, 100000]
+    line "keyset" [20, 20, 20, 20]
 ```
 
 ### N+1 Detection and Fix

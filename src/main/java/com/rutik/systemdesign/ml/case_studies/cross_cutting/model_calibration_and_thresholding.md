@@ -101,8 +101,8 @@ xychart-beta
     title "Reliability diagram: overconfident model vs perfect calibration"
     x-axis "Mean predicted probability" [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
     y-axis "Fraction of positives" 0 --> 1
-    line [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
-    line [0.02, 0.06, 0.11, 0.18, 0.27, 0.38, 0.50, 0.63, 0.78, 0.90]
+    line "perfect calibration" [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
+    line "overconfident model" [0.02, 0.06, 0.11, 0.18, 0.27, 0.38, 0.50, 0.63, 0.78, 0.90]
 ```
 
 The straight line is perfect calibration; the lower curve is an overconfident model whose true positive rate sits below its stated probability in every bin — the gap that post-hoc calibration removes.

@@ -163,8 +163,8 @@ xychart-beta
     title "structuredClone vs transfer, ms (Node 26.13, Apple M5)"
     x-axis ["1 MB", "16 MB", "64 MB"]
     y-axis "milliseconds" 0 --> 10
-    bar [0.43, 3.19, 7.95]
-    line [0.02, 0.03, 0.04]
+    bar "clone" [0.43, 3.19, 7.95]
+    line "transfer" [0.02, 0.03, 0.04]
 ```
 
 Bars are a clone of an `ArrayBuffer`, the line is a transfer of the same buffer. Values are
