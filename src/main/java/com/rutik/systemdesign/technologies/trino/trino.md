@@ -278,10 +278,10 @@ are still running.*
 
 ```mermaid
 flowchart TD
-    q(["Query"]) --> s0(["Stage 0 - Output"])
-    s0 --> s1(["Stage 1 - Aggregation"])
-    s1 --> s2(["Stage 2 - Table Scan A"])
-    s1 --> s3(["Stage 2 - Table Scan B"])
+    q(["Query"]) --> s0(["Stage 0<br/>Output"])
+    s0 --> s1(["Stage 1<br/>Aggregation"])
+    s1 --> s2(["Stage 2<br/>Table Scan A"])
+    s1 --> s3(["Stage 2<br/>Table Scan B"])
     s2 --> t1(["Task on Worker 1"])
     s2 --> t2(["Task on Worker 2"])
     t1 --> d1(["Driver<br/>pipeline of operators"])
@@ -292,7 +292,7 @@ flowchart TD
     classDef stage fill:#3d4451,stroke:#61afef,color:#e6e6e6
     classDef task fill:#3d4451,stroke:#98c379,color:#e6e6e6
     classDef driver fill:#3d4451,stroke:#e5c07b,color:#e6e6e6
-    classDef split fill:#3d4451,stroke:#e06c75,color:#e6e6e6
+    classDef split fill:#3d4451,stroke:#c678dd,color:#e6e6e6
 
     class q,s0,s1,s2,s3 stage
     class t1,t2 task
@@ -310,10 +310,12 @@ flowchart LR
     co(["Coordinator"]) -->|reschedule failed task| w2
 
     classDef worker fill:#3d4451,stroke:#98c379,color:#e6e6e6
+    classDef bad fill:#3d4451,stroke:#e06c75,color:#e6e6e6
     classDef mgr fill:#3d4451,stroke:#e5c07b,color:#e6e6e6
     classDef coord fill:#3d4451,stroke:#c678dd,color:#e6e6e6
 
-    class w1,w2 worker
+    class w1 bad
+    class w2 worker
     class em mgr
     class co coord
 ```

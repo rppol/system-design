@@ -122,7 +122,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CL([Clients]) --> FE["HTTP 8000<br/>gRPC 8001"]
+    CL([Clients]) --> FE["HTTP 8000 /<br/>gRPC 8001"]
     FE --> Q["Per-model<br/>Queue"]
     Q --> DB["Dynamic<br/>Batcher"]
     subgraph G0["GPU 0"]

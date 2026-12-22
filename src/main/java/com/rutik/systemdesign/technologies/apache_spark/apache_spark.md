@@ -194,22 +194,22 @@ flowchart LR
     classDef store fill:#3d4451,stroke:#e5c07b,color:#e6e6e6
     classDef client fill:#3d4451,stroke:#61afef,color:#e6e6e6
 
-    APP(["Client<br/>spark-submit or Connect"]):::client --> DRV
+    APP(["Client<br/>spark-submit,<br/>Connect"]):::client --> DRV
     subgraph D["Driver"]
         DRV(["SparkSession<br/>Catalyst planner"]):::ctrl
         DAG(["DAGScheduler"]):::ctrl
         TS(["TaskScheduler"]):::ctrl
     end
     DRV --> DAG --> TS
-    CM(["Cluster manager<br/>K8s / YARN"]):::ctrl
-    DRV -->|"request executors"| CM
-    TS -->|"tasks"| E1
-    TS -->|"tasks"| E2
-    E1(["Executor 1<br/>4 cores, BlockManager"]):::proc
-    E2(["Executor 2<br/>4 cores, BlockManager"]):::proc
-    E1 <-->|"shuffle fetch"| E2
-    E1 --> OBJ[("Object storage<br/>Parquet / Iceberg")]:::store
-    E2 --> OBJ
+    CM(["Cluster manager<br/>K8s, YARN"]):::ctrl
+    DRV -->|"request<br/>executors"| CM
+    subgraph EX["Executors"]
+        E1(["Executor 1<br/>4 cores<br/>BlockManager"]):::proc
+        E2(["Executor 2<br/>4 cores<br/>BlockManager"]):::proc
+        E1 <-->|"shuffle<br/>fetch"| E2
+    end
+    TS -->|"tasks"| EX
+    EX --> OBJ[("Object storage<br/>Parquet,<br/>Iceberg")]:::store
 ```
 
 *The driver plans and schedules. Executors read input splits from storage, write shuffle files
@@ -219,15 +219,13 @@ you call `collect` or broadcast a table.*
 ```mermaid
 flowchart LR
     classDef proc fill:#3d4451,stroke:#98c379,color:#e6e6e6
-    classDef ctrl fill:#3d4451,stroke:#c678dd,color:#e6e6e6
 
-    SQL(["SQL or DataFrame"]):::proc --> UL(["Unresolved<br/>logical plan"]):::proc
-    UL -->|"analyzer + catalog"| AL(["Analyzed<br/>logical plan"]):::proc
-    AL -->|"rule batches"| OL(["Optimized<br/>logical plan"]):::proc
-    OL -->|"strategies"| PP(["Physical plan"]):::proc
-    PP -->|"whole-stage codegen"| RUN(["Query stages<br/>run"]):::proc
-    RUN -->|"real shuffle sizes"| AQE(["AQE re-plan"]):::ctrl
-    AQE --> PP
+    SQL(["SQL or<br/>DataFrame"]):::proc --> UL(["Unresolved<br/>logical plan"]):::proc
+    UL -->|"analyzer<br/>+ catalog"| AL(["Analyzed<br/>logical plan"]):::proc
+    AL -->|"rule<br/>batches"| OL(["Optimized<br/>logical plan"]):::proc
+    OL -->|"strategies"| PP(["Physical<br/>plan"]):::proc
+    PP -->|"whole-stage<br/>codegen"| RUN(["Query<br/>stages run"]):::proc
+    RUN -->|"AQE re-plan with<br/>real shuffle sizes"| PP
 ```
 
 *Catalyst runs once before execution. AQE loops back after each query stage finishes, using

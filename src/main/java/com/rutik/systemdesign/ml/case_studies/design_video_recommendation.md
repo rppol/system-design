@@ -313,9 +313,9 @@ flowchart LR
 
     x(["(user, video) features"])
     subgraph EX["Shared experts"]
-        e1["MLP 1"]
-        e2["MLP 2"]
-        e3["MLP 3"]
+        e1["Expert 1"]
+        e2["Expert 2"]
+        e3["Expert 3"]
     end
     gWT["Gate · watch time"]
     gLike["Gate · like"]

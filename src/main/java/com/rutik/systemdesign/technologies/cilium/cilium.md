@@ -357,14 +357,15 @@ flowchart LR
 
     c(["Client"]):::client
     n(["Node running<br/>Maglev hash table"]):::lb
-    b1(["Backend 1"]):::be
-    b2(["Backend 2"]):::be
-    b3(["Backend 3"]):::be
+    subgraph pool["Backends: the hash picks one"]
+        b1(["Backend 1"]):::be
+        b2(["Backend 2"]):::be
+        b3(["Backend 3"]):::be
+    end
 
     c -->|"consistent<br/>hash pick"| n
-    n --> b1
-    n -.->|"reply bypasses<br/>the LB node"| c
-    b1 -.-> c
+    n --> pool
+    pool -.->|"reply bypasses<br/>the LB node"| c
 ```
 *DSR: the LB node picks a backend via Maglev consistent hashing and forwards the request,
 but the backend replies directly to the client — the LB node never sees return traffic,

@@ -896,8 +896,8 @@ flowchart LR
     log --> ks
     log --> shap
 
-    subgraph lagged["30 days later - labels arrive"]
-        auc["Online AUC vs offline AUC<br/>performance-drift alert"]
+    subgraph lagged["Day 30"]
+        auc["Online AUC vs offline AUC<br/>labels arrive, performance-drift alert"]
     end
 
     log --> auc

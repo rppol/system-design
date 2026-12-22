@@ -1365,9 +1365,9 @@ flowchart LR
     kafka@{ icon: "logos:kafka-icon", form: "square", label: "Kafka topics", pos: "b", h: 44 }
     sink(["Iceberg Kafka<br/>Connect sink"])
     cat(["REST catalog<br/>Polaris"])
-    tbl(["analytics.orders<br/>analytics.order_items<br/>format-version 3"])
+    tbl(["orders, order_items<br/>namespace analytics<br/>format-version 3"])
     trino(["Trino<br/>BI + fraud dashboard"])
-    comp(["Hourly rewrite_data_files<br/>daily expire_snapshots"])
+    comp(["Table maintenance<br/>hourly rewrite_data_files<br/>daily expire_snapshots"])
 
     pg --> dbz --> kafka --> sink -->|"upsert, deletion vectors"| tbl
     sink -->|"commit"| cat

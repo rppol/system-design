@@ -160,25 +160,27 @@ means doing that work twice, once per event and once per batch.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant DBZ as Debezium (slot.failover=true)
+    participant DBZ as Debezium
     participant P as Primary (PG 17+)
-    participant S as Standby (sync_replication_slots=on)
+    participant S as Standby
 
-    P->>P: pg_create_logical_replication_slot(..., failover => true)
+    Note over DBZ,S: slot.failover=true on Debezium<br/>sync_replication_slots=on on the standby
+    P->>P: Create the logical slot<br/>with failover => true
     DBZ->>P: Stream changes, advance confirmed_flush_lsn
     P-->>S: Slot state propagated asynchronously
     Note over S: sync worker pings primary,<br/>slot appears with failover=true, synced=true
-    P->>P: synchronized_standby_slots holds<br/>logical WAL until S confirms
+    P->>P: Hold logical WAL<br/>until the standby confirms
+    Note over DBZ,S: synchronized_standby_slots sets this wait
     Note over P,S: PLANNED or UNPLANNED promotion
     S->>S: Promoted to primary
-    Note over S: Slot already exists at the<br/>same confirmed_flush_lsn
+    Note over S: Slot already exists<br/>at the same LSN
     DBZ->>S: Reconnect, resume streaming
     Note over DBZ,S: No re-snapshot. The gap this closes<br/>is exactly the parent module's fifth case.
 ```
 
-*The step that fails silently is the one between rows 3 and 5: if `synchronized_standby_slots` on
+*The step that fails silently is the one between steps 3 and 5: if `synchronized_standby_slots` on
 the primary never named the standby's physical slot, the logical slot could advance past what
-the standby has durably received, and the "seamless" resumption in row 8 resumes from a position
+the standby has durably received, and the "seamless" resumption in step 6 resumes from a position
 the new primary cannot actually serve.*
 
 ### 5.2 Collapsing the parent's recovery grid (ASCII — extends debezium_change_data_capture.md §6.12)

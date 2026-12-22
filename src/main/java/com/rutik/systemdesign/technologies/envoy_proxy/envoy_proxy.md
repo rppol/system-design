@@ -310,7 +310,7 @@ flowchart LR
         LF --> FCM(["Filter-chain match<br/>port · SNI · ALPN · source IP"])
         FCM --> HCM(["http_connection_manager<br/>codec · access log · tracing"])
         HCM --> HF(["HTTP filter chain<br/>jwt · ext_authz · ratelimit"])
-        HF --> RT(["router filter<br/>TERMINAL"])
+        HF --> RT(["router filter<br/>terminal filter"])
     end
 
     RT --> RM(["Route match<br/>vhost then first-match route"])
@@ -328,13 +328,12 @@ flowchart LR
     class CL,EP io
     class SOCK,LF req
     class FCM,HCM frozen
-    class HF mathOp
-    class RT lossN
+    class HF,RT mathOp
     class RM,CLU train
     class LB,POOL,TS base
 ```
 
-Two things to take from this. The **router filter is where the downstream half ends and the upstream half begins** — everything left of it is about the request as received, everything right of it is about the attempt being made. And the response walks the encoder half of the HTTP filter chain **in reverse order**, which is why a filter that adds a request header appears before, and a filter that scrubs a response header appears after, in the same list.
+Two things to take from this. The **router filter is where the downstream half ends and the upstream half begins** — everything before it is about the request as received, everything after it is about the attempt being made. And the response walks the encoder half of the HTTP filter chain **in reverse order**, which is why a filter that adds a request header appears before, and a filter that scrubs a response header appears after, in the same list.
 
 ### 5.2 The two planes — one data plane, four owners
 
@@ -518,10 +517,12 @@ The honest reading is **not** "ambient replaces sidecars". It is that ambient ma
 ```mermaid
 stateDiagram-v2
     [*] --> Healthy: EDS delivers the endpoint
-    Healthy --> UnhealthyAC: active HC fails unhealthy_threshold times
-    UnhealthyAC --> Healthy: active HC passes healthy_threshold times
+    state "Unhealthy (HC)" as UnhealthyAC
+    state "Panic routed" as PanicRouted
+    Healthy --> UnhealthyAC: active HC fails N times in a row
+    UnhealthyAC --> Healthy: active HC passes N times in a row
     Healthy --> Ejected: outlier detection fired AND enforcing_* rolled in
-    Ejected --> Healthy: base_ejection_time x consecutive_ejections elapsed
+    Ejected --> Healthy: ejection time is over,<br/>it grows with each ejection
     Healthy --> Degraded: control plane or HC marks DEGRADED
     Degraded --> Healthy: status cleared
     Healthy --> Draining: control plane marks DRAINING
@@ -532,7 +533,7 @@ stateDiagram-v2
     PanicRouted --> Healthy: healthy fraction recovered above threshold
 ```
 
-`Degraded` means "usable, but only if nothing better exists" — Envoy routes to degraded hosts only when the healthy set cannot serve. `PanicRouted` is the state that surprises people at 3am: once fewer than `healthy_panic_threshold` (**default 50%**) of the cluster is healthy, Envoy sends traffic to **every** host including the ejected and the failing ones, because a partial chance of success beats a guaranteed 503 from an empty pool.
+`Degraded` means "usable, but only if nothing better exists" — Envoy routes to degraded hosts only when the healthy set cannot serve. "Panic routed" is the state that surprises people at 3am: once fewer than `healthy_panic_threshold` (**default 50%**) of the cluster is healthy, Envoy sends traffic to **every** host including the ejected and the failing ones, because a partial chance of success beats a guaranteed 503 from an empty pool.
 
 ---
 ## 6. How It Works — Detailed Mechanics

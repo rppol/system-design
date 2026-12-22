@@ -211,17 +211,17 @@ flowchart LR
     classDef router   fill:#3d4451,stroke:#c678dd,color:#e6e6e6,font-weight:bold
 
     tq(["order-workers<br/>Task Queue"]):::router
-    v5(["v5 — Current<br/>100% new + pinned"]):::current
+    v5(["v5 — Current<br/>90% new + pinned"]):::current
     v6(["v6 — Ramping<br/>10% new"]):::ramping
     v4(["v4 — Draining<br/>1,204 pinned open"]):::draining
     v3(["v3 — Draining<br/>17 pinned open"]):::draining
-    v2(["v2 — Drained<br/>safe to delete"]):::drained
+    v2(["v2 — Drained<br/>0 pollers, 0 open<br/>safe to delete"]):::drained
 
     tq -->|"90% new"| v5
     tq -->|"10% new"| v6
     tq -.->|"pinned executions<br/>started on v4"| v4
     tq -.->|"pinned executions<br/>started on v3"| v3
-    v2 -.->|"0 pollers, 0 open"| v2
+    v3 ~~~ v2
 ```
 
 Five Worker Deployment Versions of the same `order-workers` deployment, alive simultaneously. New
@@ -239,7 +239,7 @@ stateDiagram-v2
     Active --> Draining: superseded by a newer Current or Ramping Version
     Draining --> Drained: last pinned open execution closes
     Draining --> Active: promoted again before draining completed
-    Drained --> [*]: garbage-collected once idle 5+ minutes, subject to maxVersionsInDeployment
+    Drained --> [*]: garbage-collected once idle 5+ minutes, subject to the version limit
 ```
 
 A Deployment Version that never becomes Active never drains either — it just sits Inactive until
@@ -258,9 +258,9 @@ flowchart LR
     classDef bad   fill:#3d4451,stroke:#e06c75,color:#e6e6e6
 
     prod(["Production<br/>Temporal Service"]):::src
-    nightly(["Nightly job:<br/>temporal workflow show<br/>--output json"]):::proc
-    fixtures[("testdata/histories/<br/>*.json, committed")]:::store
-    pr(["Pull request:<br/>workflow code change"]):::proc
+    nightly(["Nightly job<br/>temporal workflow show --output json"]):::proc
+    fixtures[("testdata/histories<br/>*.json, committed")]:::store
+    pr(["Pull request<br/>workflow code change"]):::proc
     replayer(["Replayer<br/>(Go/Java/Python/TS)"]):::proc
     gate{"Every history<br/>replays clean?"}:::proc
     merge(["Merge allowed"]):::proc
