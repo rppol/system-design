@@ -4,6 +4,7 @@
   "type": "module",
   "description": "CI-only build tooling for the LORA game (Mermaid pre-rendering, icon-pack bundling, render checks). The app itself ships as hand-authored static files with no runtime dependencies.",
   "scripts": {
+    "test": "node --test scripts/diagrams/test/*.test.mjs",
     "build:diagrams": "node scripts/build_diagrams.mjs"
   },
   "devDependencies": {
