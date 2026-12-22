@@ -49,9 +49,9 @@ quadrantChart
     x-axis Arch-locked --> Forward-portable
     y-axis Slow first launch --> Fast first launch
     quadrant-1 "Ideal: fast and portable"
-    quadrant-2 Portable, pays JIT once
+    quadrant-2 Fast, frozen to one GPU
     quadrant-3 "Rare: fragile and slow"
-    quadrant-4 Fast, frozen to one GPU
+    quadrant-4 Portable, pays JIT once
     Single sm_XX, no PTX: [0.08, 0.95]
     Multiple sm_XX, no PTX: [0.30, 0.93]
     Multi sm_XX + PTX fallback: [0.75, 0.85]

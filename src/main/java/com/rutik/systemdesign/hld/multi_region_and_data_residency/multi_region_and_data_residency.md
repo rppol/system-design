@@ -290,15 +290,15 @@ quadrantChart
     title RPO vs relative cost, by strategy
     x-axis "Low RPO (little loss)" --> "High RPO (more loss)"
     y-axis "Low cost" --> "High cost"
-    quadrant-1 "Expensive insurance"
-    quadrant-2 "Sweet spot"
-    quadrant-3 "Cheapest, riskiest"
-    quadrant-4 "Overpaying for laxity"
+    quadrant-1 "Overpaying for laxity"
+    quadrant-2 "Expensive insurance"
+    quadrant-3 "Sweet spot"
+    quadrant-4 "Cheapest, riskiest"
     "Single-region + backup": [0.9, 0.08]
     "Cold standby": [0.75, 0.2]
     "Warm standby": [0.35, 0.45]
     "Read-local write-global": [0.55, 0.5]
-    "Active-active async": [0.3, 0.75]
+    "Active-active async": [0.27, 0.78]
     "Active-active sync": [0.05, 0.9]
     "Geo-partitioned": [0.4, 0.65]
 ```

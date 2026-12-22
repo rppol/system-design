@@ -130,7 +130,7 @@ When going from N to N+1 servers, only `1/(N+1)` of keys need to move — the th
 ```mermaid
 xychart-beta
     title "Keys Remapped: Modulo vs Consistent Hashing"
-    x-axis ["3 → 4", "9 → 10", "99 → 100"]
+    x-axis "Number of nodes, before and after" ["3 → 4", "9 → 10", "99 → 100"]
     y-axis "Keys Remapped (%)" 0 --> 100
     bar "modulo" [75, 90, 99]
     line "consistent hashing" [25, 10, 1]

@@ -108,7 +108,7 @@ stateDiagram-v2
     StronglyReachable --> SoftlyReachable: last strong path dropped,\nonly a SoftReference remains
     StronglyReachable --> WeaklyReachable: last strong path dropped,\nonly a WeakReference remains
     SoftlyReachable --> WeaklyReachable: GC clears the SoftReference\n(idle too long for current free heap)
-    WeaklyReachable --> PhantomReachable: GC clears the WeakReference;\nfinalization (if any) has completed
+    WeaklyReachable --> PhantomReachable: GC clears the WeakReference,\nfinalization (if any) has completed
     PhantomReachable --> Unreachable: GC clears the PhantomReference\nand enqueues it
     Unreachable --> [*]: memory reclaimed
     note right of PhantomReachable

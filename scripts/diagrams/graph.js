@@ -45,7 +45,7 @@
       else {
         const said = pictures[n.id] || "-", brand = shape === "part" && said[0] !== "=" ? DIA_logo(n.icon, base.label) : null, drawn = brand && (await icon(brand, 0, 0, 100, "", INK.ground)), logo = drawn ? brand : null, size = drawn && drawn.match(/ (width|height)="[\d.]+/g).slice(0, 2).map((s) => +s.split('"')[1] / 100);
         const name = said.replace("=", ""), art = PICTURED.has(shape) && !logo && name !== "-" && (await picture(name));   // "=" keeps the logo away from a label that only looks like a product
-        if (shape === "state" && base.hue === "neutral") base.hue = FAIL.test(label) ? "red" : GOOD.test(label) ? "green" : "blue";
+        if (shape === "state" && base.hue === "neutral") { const [name] = label.split("\n"); base.hue = FAIL.test(name) ? "red" : GOOD.test(name) ? "green" : "blue"; }
         nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape, logo, size, product: !!n.icon, art: art ? { name, ...art } : null, value: PICTURED.has(shape) && !logo && !art && VALUE.test(base.label) });
       }
     }

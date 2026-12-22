@@ -786,6 +786,7 @@ flowchart TD
     Facade --> Payment["PaymentSvc (STRATEGY)\npick processor by scheme"]
     Facade --> Saga["SagaRunner (COMMAND)\nreserve -> charge -> ship, each undoable"]
     Facade --> Inventory["InventorySvc (OBSERVER subscriber)\non OrderCompleted: inventory.deduct()"]
+    Facade --> Notify["NotificationSvc (OBSERVER subscriber)\non OrderCompleted: notify the customer"]
     Facade --> Audit["AuditSvc (OBSERVER subscriber)\non OrderCompleted: audit.record()"]
 
     class Client req
@@ -793,7 +794,7 @@ flowchart TD
     class Price mathOp
     class Payment train
     class Saga lossN
-    class Inventory,Audit req
+    class Inventory,Notify,Audit req
 ```
 
 ### How the Patterns Compose (Most Complex Interaction)

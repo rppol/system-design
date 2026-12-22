@@ -96,10 +96,10 @@ quadrantChart
     title Stakeholder map -- influence vs current position
     x-axis "Skeptical" --> "Supportive"
     y-axis "Low influence on outcome" --> "High influence on outcome"
-    quadrant-1 "Keep informed, low effort"
+    quadrant-1 "Natural allies, sequence last"
     quadrant-2 "Win first, in private"
     quadrant-3 "Monitor only"
-    quadrant-4 "Natural allies, sequence last"
+    quadrant-4 "Keep informed, low effort"
     "Mikael Voss": [0.15, 0.92]
     "Dana Osei": [0.4, 0.7]
     "Grace Lin": [0.45, 0.6]

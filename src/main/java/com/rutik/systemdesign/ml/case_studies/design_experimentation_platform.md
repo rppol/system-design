@@ -624,10 +624,10 @@ quadrantChart
     title "Build in-house vs buy: where each option wins"
     x-axis "Low customization" --> "High customization"
     y-axis "Low total cost of ownership" --> "High total cost of ownership"
-    quadrant-1 "Overbuilt for the need"
-    quadrant-2 "This design's target zone"
+    quadrant-1 "This design's target zone"
+    quadrant-2 "Overbuilt for the need"
     quadrant-3 "Right-sized off-the-shelf"
-    quadrant-4 "Vendor lock-in risk"
+    quadrant-4 "Open source, run it yourself"
     Optimizely SaaS: [0.3, 0.35]
     GrowthBook open-source: [0.55, 0.3]
     Eppo by Datadog: [0.4, 0.4]

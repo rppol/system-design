@@ -714,12 +714,12 @@ Mid-market-to-enterprise promotion is the identical six-step shape with
 ```mermaid
 quadrantChart
     title Isolation tier vs tenant profile
-    x-axis Small tenant count --> Large tenant count
+    x-axis Many tenants --> Few tenants
     y-axis Low customization need --> High customization need
-    quadrant-1 Schema-per-tenant sharded wider
-    quadrant-2 Database-per-tenant
+    quadrant-1 Database-per-tenant
+    quadrant-2 Schema-per-tenant
     quadrant-3 Shared schema plus RLS
-    quadrant-4 Schema-per-tenant
+    quadrant-4 Shared schema still enough
     "SMB - 7000 tenants": [0.15, 0.2]
     "Mid-market - 2500 tenants": [0.45, 0.65]
     "Enterprise - 500 tenants": [0.85, 0.9]

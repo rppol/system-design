@@ -807,13 +807,13 @@ quadrantChart
     x-axis Few large scans --> Many small ops
     y-axis Latency tolerant --> Latency critical
     quadrant-1 OLTP heartland
-    quadrant-2 Hybrid / HTAP push
+    quadrant-2 Real-time and HTAP
     quadrant-3 OLAP heartland
-    quadrant-4 Real-time analytics
+    quadrant-4 Queued small writes
     OLTP order/booking: [0.82, 0.85]
     OLAP quarterly report: [0.15, 0.18]
     HTAP hybrid engine: [0.4, 0.62]
-    Streaming dashboard: [0.6, 0.82]
+    Streaming dashboard: [0.25, 0.85]
 ```
 
 Caption: OLTP lives in many-small-low-latency (top-right), OLAP in few-large-latency-tolerant

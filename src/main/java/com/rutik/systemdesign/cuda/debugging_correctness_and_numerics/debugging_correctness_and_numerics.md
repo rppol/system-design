@@ -223,7 +223,7 @@ stateDiagram-v2
     [*] --> Healthy: cudaMalloc / kernel launch succeeds
     Healthy --> Healthy: cudaGetLastError() returns cudaSuccess
     Healthy --> NonSticky: e.g. cudaErrorInvalidValue\n(bad launch config)
-    NonSticky --> Healthy: cudaGetLastError() clears it;\ncontext still usable
+    NonSticky --> Healthy: cudaGetLastError() clears it,\ncontext still usable
     Healthy --> Sticky: e.g. cudaErrorIllegalAddress\n(OOB write executed on device)
     Sticky --> Sticky: every subsequent API call\nreturns the SAME error
     Sticky --> [*]: only fixed by process exit\n+ fresh context (no in-process recovery)
