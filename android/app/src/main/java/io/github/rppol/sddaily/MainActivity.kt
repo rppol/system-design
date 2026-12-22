@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Message
 import android.provider.MediaStore
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -126,10 +127,10 @@ class MainActivity : ComponentActivity() {
         webView = WebView(this)
         // WebView's own surface defaults to WHITE until the page's first paint —
         // a visible flash on every cold start of a dark app, and any inset margin
-        // around it would show as white bands. Black on both layers closes it.
-        webView.setBackgroundColor(Color.BLACK)
+        // around it would show as white bands. The app's dark ground on both layers closes it.
+        webView.setBackgroundColor(getColor(R.color.ground))
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(getColor(R.color.ground))
             addView(
                 webView,
                 FrameLayout.LayoutParams(
@@ -160,7 +161,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Insets are applied as MARGINS on the WebView inside the black root, not
+        // Insets are applied as MARGINS on the WebView inside the root, not
         // as WebView padding: WebView (an AbsoluteLayout descendant managing its
         // own rendering surface) has a long history of painting straight across
         // its padded region — the root cause of the earlier failed inset fix.
@@ -267,7 +268,18 @@ class MainActivity : ComponentActivity() {
             // including after recreate(), and never branches app.js logic.
             override fun onPageFinished(view: WebView, url: String?) {
                 view.evaluateJavascript(
-                    "document.documentElement.classList.add('is-apk');",
+                    """
+                    document.documentElement.classList.add('is-apk');
+                    (() => {
+                      const meta = document.querySelector('meta[name="theme-color"]');
+                      const send = () => SDAndroid.setGround(
+                        document.body.classList.contains('reader-open') ? '#000000' : meta.content);
+                      const watch = new MutationObserver(send);
+                      watch.observe(meta, { attributes: true });
+                      watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+                      send();
+                    })();
+                    """,
                     null
                 )
             }
@@ -436,6 +448,13 @@ class MainActivity : ComponentActivity() {
      * permission on API 29+ (minSdk is 29), then confirms with a Toast.
      */
     private inner class SDAndroid {
+        // Colours the cutout margin around the WebView to match the page.
+        @JavascriptInterface
+        fun setGround(color: String) {
+            val ground = runCatching { Color.parseColor(color) }.getOrNull() ?: return
+            runOnUiThread { (webView.parent as? View)?.setBackgroundColor(ground) }
+        }
+
         // Returns success synchronously so the page only records/announces a
         // completed export when the file actually exists — otherwise the 30-day
         // backup nudge gets suppressed by a backup that was never written.

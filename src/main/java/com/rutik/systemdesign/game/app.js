@@ -633,9 +633,6 @@ const curMode = () => {
   return localStorage.getItem("sd_theme_mode") === "light" ? "light" : "dark";
 };
 
-// [NAV] The Android/PWA status bar had a hard-coded #06070d that matched no
-// ground once the surfaces were lifted off black. Read the live --bg instead, so
-// it follows both modes.
 function syncThemeColor() {
   const m = document.querySelector('meta[name="theme-color"]');
   if (!m) return;
@@ -4294,10 +4291,9 @@ function continueStop() {
 function renderStudy() {
   state.inQuiz = false;
   refreshStats();
-  const due = {}, next = continueStop();
-  for (const [, r] of dueReviews()) due[r.section] = (due[r.section] || 0) + 1;
+  const next = continueStop();
   const subject = (s) => `<button class="subject-tile" data-section="${s}">${pictogram(s)}
-      <span class="subject-name">${esc(label(s))}</span>${due[s] ? `<span class="subject-due">${due[s]} due</span>` : ""}</button>`;
+      <span class="subject-name">${esc(label(s))}</span></button>`;
   app.innerHTML = `<div class="study-home"><h1 class="h1">What do you want to read?</h1>
     ${next ? `<p class="lede">Continue with <button class="inlink" id="contBtn" data-k="continue">${esc(next.name)}</button></p>` : ""}
     ${sectionGroups().map(([name, ss]) => `<section><h2 class="h2">${esc(name)}</h2><div class="subjects">${ss.map(subject).join("")}</div></section>`).join("")}</div>`;
@@ -4624,10 +4620,10 @@ async function renderTech() {
     const rc = roleCounts(q);
     const roles = (t) => t.roles.map((r) => {
       const rid = `${t.id}/${r.id}`, on = F.r.includes(rid);
-      return rc.get(rid) || on ? `<li><button data-role="${esc(rid)}"${landing ? "" : ` aria-pressed="${on}"`}>${esc(r.label)}</button></li>` : "";
+      return rc.get(rid) || on ? `<li><button data-role="${esc(rid)}" aria-pressed="${on}">${esc(r.label)}</button></li>` : "";
     }).join("");
     shelfEl.innerHTML = landing
-      ? TIERS.map((t) => `<section><h2><button data-tier="${esc(t.id)}">${esc(t.label)}</button></h2><ul>${roles(t)}</ul></section>`).join("")
+      ? TIERS.map((t) => `<section><h2><button data-tier="${esc(t.id)}">${esc(t.label)}</button></h2></section>`).join("")
       : `<ul aria-label="Narrow this shelf">${TIERS.filter((t) => F.t.includes(t.id)).map(roles).join("")}</ul>`;
   }
 
@@ -4910,6 +4906,7 @@ async function openStudySection(sectionPath) {
 
   app.innerHTML = `<div class="subject">
     ${subjectHead(section, book ? bookLabel(book) : label(section))}
+    <div class="subject-acts" id="subjectActs"></div>
     <div class="subject-tools">
       <label class="subject-find">${icon("lucide:search")}<input type="search" id="studyFilter" autocomplete="off" /></label>
       ${book ? `<button class="quiet" id="allBooks">All books</button>`
@@ -4955,11 +4952,11 @@ async function openStudySection(sectionPath) {
       ${s.count ? `<button class="quiet" data-act="quiz" data-id="${esc(s.id)}" data-k="quiz:${esc(s.id)}">Quiz this ${book ? "chapter" : "topic"}</button>` : ""}`}
     </div>`;
   };
-  const nextHTML = (s, ctx) => {
+  const nextHTML = (s) => {
     const half = stateOf(s) === "half", sum = summaries.get(s.id);
     const text = half ? `Next page: ${fileName(s, unreadFiles(s)[0])}` : sum;
     return `${text === "" ? "" : `<p class="stop-sum" id="stopSum">${esc(text || "")}</p>`}
-      <div class="stop-acts"><button class="pill small" data-act="read" data-id="${esc(s.id)}" data-k="read">Read</button>${ctx.review("quiet")}</div>`;
+      <div class="stop-acts"><button class="pill small" data-act="read" data-id="${esc(s.id)}" data-k="read">Read</button></div>`;
   };
   const stopHTML = (s, ctx) => {
     const st = stateOf(s), isNext = s === next, more = s.count > 0 || s.files.length > 1;
@@ -4968,7 +4965,7 @@ async function openStudySection(sectionPath) {
       <div class="stop-main"><div class="stop-row">
         <button class="stop-name" data-act="open" data-id="${esc(s.id)}" data-k="open:${esc(s.id)}"${isNext ? ` aria-current="step"` : ""}>${s.num ? `<span class="stop-num">${s.num}</span> ` : ""}${esc(s.name)}<span class="sr-only">, ${st === "read" ? "read" : st === "half" ? "partly read" : "not read"}</span></button>
         ${more ? `<button class="stop-toggle" data-act="more" data-id="${esc(s.id)}" data-k="more:${esc(s.id)}" aria-expanded="${isOpen}" aria-controls="more-${esc(s.id)}" aria-label="More about ${esc(s.name)}">${icon("lucide:chevron-down")}</button>` : ""}
-      </div>${isNext ? nextHTML(s, ctx) : ""}${isOpen ? detailHTML(s, ctx) : ""}</div></li>`;
+      </div>${isNext ? nextHTML(s) : ""}${isOpen ? detailHTML(s, ctx) : ""}</div></li>`;
   };
 
   const paint = () => {
@@ -4990,14 +4987,16 @@ async function openStudySection(sectionPath) {
     const ctx = {
       stats: moduleStats(state.progress), due: dueByModule(), fileOnly,
       fileHits: (s) => (fileOnly(s) ? hits(s) : s.files),
-      review: (cls) => (dueIds.length ? `<button class="${cls}" data-act="review" data-k="review">Review ${dueIds.length} due</button>` : ""),
     };
 
     const read = base.filter((s) => stateOf(s) === "read").length, half = base.filter((s) => stateOf(s) === "half").length;
     const done = [read && `read\u00a0${read}`, half && `started\u00a0${half}`].filter(Boolean).join(" and ");
+    const far = !q && stops.indexOf(next) > 5;                    // the next stop starts below the first screen
     el("#subjectLine").innerHTML = [book && (BOOK_LABELS[book] || {}).author, `${base.length} ${unit(base.length)}`, done && `You have ${done}`]
-      .filter(Boolean).map((t) => esc(t) + ".").join(" ") + (!q && stops.indexOf(next) > 5
-      ? ` <button class="inlink" data-act="jump" data-k="jump">Go to the next one</button>` : "");
+      .filter(Boolean).map((t) => esc(t) + ".").join(" ")
+      + (far ? ` Next: <button class="inlink" data-act="jump" data-k="jump">${esc(next.name)}</button>` : "");
+    el("#subjectActs").innerHTML = (far ? `<button class="pill small" data-act="read" data-id="${esc(next.id)}" data-k="readtop">Read</button>` : "")
+      + (dueIds.length ? `<button class="${next ? "quiet" : "pill small"}" data-act="review" data-k="review">Review ${dueIds.length} due</button>` : "");
 
     const picked = areaChoice(cases).filter((a) => (getStudyAreas(section) || []).includes(a.id));
     const level = cases ? view.tier : view.path;
@@ -5013,7 +5012,7 @@ async function openStudySection(sectionPath) {
     const empty = q ? `<p class="line-empty">Nothing here matches "${esc(find.value.trim())}". <button class="inlink" data-act="clear" data-k="clear">Clear</button>${filters.length ? ` <button class="inlink" data-act="all" data-k="all2">Search all ${base.length} ${unit(base.length)}</button>` : ""}</p>`
       : `<p class="line-empty">No ${unit(2)} in this view. <button class="inlink" data-act="all" data-k="all2">Show all</button></p>`;
     line.innerHTML = `${groups.length > 1 && !q ? `<nav class="area-index" aria-label="Areas">${groups.map((g, i) => (g.again || !g.area ? "" : `<button data-act="area" data-i="${i}" data-k="area:${i}">${esc(g.area.label)}</button>`)).join("")}</nav>` : ""}
-      ${!q && stops.length && !next ? `<div class="line-done"><p>You have read all ${stops.length}.</p>${ctx.review("pill small")}</div>` : ""}
+      ${!q && stops.length && !next ? `<p class="line-done">You have read all ${stops.length}.</p>` : ""}
       ${shown.length ? "" : empty}
       <div class="line">${groups.map((g, i) => `<section>${g.area ? `<h2 class="line-area" id="area-${i}" tabindex="-1">${esc(g.area.label)}${g.again ? ", continued" : ""}</h2>` : ""}
         <ol>${g.stops.map((s) => stopHTML(s, ctx)).join("")}</ol></section>`).join("")}</div>
