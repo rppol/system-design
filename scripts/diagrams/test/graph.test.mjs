@@ -431,3 +431,9 @@ test("a loop starts and ends beside the picture of its state", async () => {
   const { b, p } = await inPage(svg, (root) => { const b = root.querySelector('[data-n="Browsing"] rect').getBBox(), p = root.querySelector('path[data-e="1"]'), n = p.getTotalLength(); return { b: { y0: b.y, y1: b.y + b.height }, p: [p.getPointAtLength(0).y, p.getPointAtLength(n).y] }; });
   assert.ok(p.every((y) => y > b.y0 && y < b.y1), JSON.stringify({ b, p }));
 });
+
+test("a line into a group passes beside its title", async () => {
+  const { svg } = await draw("flowchart TD\nA(Client) --> B\nsubgraph G[Node 1 - replica 1]\nB(GPU 0) --> C(GPU 1)\nend", 358);
+  const { t, x } = await inPage(svg, (root) => { const t = root.querySelector('[data-g="G"] text').getBBox(), p = root.querySelector('path[data-e="0"]'); return { t: { x0: t.x, x1: t.x + t.width }, x: p.getPointAtLength(p.getTotalLength()).x }; });
+  assert.ok(x < t.x0 - 4 || x > t.x1 + 4, JSON.stringify({ t, x }));
+});

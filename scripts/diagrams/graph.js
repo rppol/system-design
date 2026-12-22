@@ -1050,27 +1050,56 @@
 
   // A group title that a line crosses moves along the top edge to the first free place. The group grows for it when nothing is beside it.
   function aside(d, width) {
-    const lines = d.edges.flatMap(runsOf), boxes = d.nodes.map((n) => area(n, GAP - 2)), tags = d.edges.flatMap((e) => e.tags.map((t) => area(t)));
-    for (const g of d.groups.filter((b) => b.lines.length && hits(nameAt(b), lines))) {
+    const runs = () => d.edges.flatMap(runsOf);
+    for (const g of d.groups.filter((b) => b.lines.length && hits(nameAt(b), runs()))) {
+      const lines = runs(), boxes = d.nodes.map((n) => area(n, GAP - 2)), tags = d.edges.flatMap((e) => e.tags.map((t) => area(t)));
       const others = d.groups.filter((o) => o !== g).map((o) => area(o)), inner = d.groups.filter((o) => o.depth > g.depth).map((o) => area(o)), own = area(g), wide = longest(g.lines, TITLE, 500);
       const clear = (side) => { const r = nameAt(g, side); return !hits({ ...r, x0: r.x0 - 5, x1: r.x1 + 5 }, lines) && !hits(r, boxes) && !hits(r, inner); };
       let side = PAD + 8;
       while (side < width && !clear(side)) side += 4;
-      const more = Math.ceil(side + wide + PAD - g.width), strip = { x0: own.x1 + 1, x1: own.x1 + more + 12, y0: own.y0, y1: own.y1 };
-      if (side >= width || (more > 0 && (g.depth || g.x + g.width + more > width || [others, boxes, lines, tags].some((list) => hits(strip, list))))) { drop(d, g, lines); continue; }
-      g.side = side;
-      if (more > 0) { g.width += more; d.w = Math.max(d.w, g.x + g.width); }
+      const more = Math.ceil(side + wide + PAD - g.width);
+      const grow = (by) => {
+        if (by > 0 && (g.depth || own.x1 + by > width || [others, boxes, lines, tags].some((list) => hits({ ...own, x0: own.x1 + 1, x1: own.x1 + by + 12 }, list)))) return false;
+        g.width += Math.max(0, by); d.w = Math.max(d.w, g.x + g.width);
+        return true;
+      };
+      if (side < width && grow(more)) g.side = side;
+      else if (!narrower(d, g, lines, clear, grow)) drop(d, g, lines);
     }
   }
 
-  // A line that crosses a title goes on below it for a visible length: all that is lower moves down.
+  // The title in more lines, in the widest place beside the lines that cross it, or at the end of a group that grows for it.
+  function narrower(d, g, lines, clear, grow) {
+    const name = nameAt(g), left = g.x + PAD, right = g.x + g.width - PAD, was = g.lines;
+    const cuts = lines.filter((l) => l.x1 - l.x0 < 1 && l.x0 > g.x && l.x0 < g.x + g.width && l.y0 < name.y1 && l.y1 > name.y0).map((l) => l.x0).sort((a, b) => a - b);
+    const places = [left, ...cuts.map((x) => x + 12)].map((x, i) => ({ x, w: (cuts[i] === undefined ? right : cuts[i] - 12) - x })).sort((a, b) => b.w - a.w);
+    const end = places.find((p) => p.x + p.w === right), free = (p) => { g.lines = p.lines.slice(0, was.length); const ok = clear(p.x - g.x); g.lines = was; return ok; };
+    const tries = [...places, ...[10, 20, 30, 40, 50, 60, 70, 80].map((by) => ({ x: end.x, w: end.w + by, by }))].map((p) => ({ by: 0, ...p, lines: title(g.group, Math.max(1, p.w)) }))
+      .filter(({ lines: l, w }) => l.length <= was.length + 2 && !l.torn?.length && longest(l, TITLE, 500) <= w).sort((a, b) => a.lines.length - b.lines.length);
+    for (const p of tries) {
+      const more = tall(p.lines, TITLE) - tall(was, TITLE);
+      if (!free(p) || !grow(p.by) || (more > 0 && !lower(d, (name.y0 + name.y1) / 2, more))) continue;
+      Object.assign(g, { lines: p.lines, side: p.x - g.x });
+      return true;
+    }
+    return false;
+  }
+
+  // A line that crosses a title goes on below it for a visible length.
   function drop(d, g, lines) {
-    const name = nameAt(g), mid = (name.y0 + name.y1) / 2, low = (o) => o.y > mid, ends = lines.filter((l) => l.x1 - l.x0 < 1 && l.x0 > name.x0 && l.x0 < name.x1 && l.y0 < name.y0 && l.y1 > name.y1).map((l) => l.y1);
+    const name = nameAt(g), ends = lines.filter((l) => l.x1 - l.x0 < 1 && l.x0 > name.x0 && l.x0 < name.x1 && l.y0 < name.y0 && l.y1 > name.y1).map((l) => l.y1);
     const by = Math.ceil(name.y1 + 26 - Math.min(...ends));
-    if (!(by > 0) || !Number.isFinite(by) || d.nodes.some((n) => !low(n) && n.y + n.height > mid)) return;
-    for (const o of d.groups) if (!low(o) && o.y + o.height > mid) o.height += by;
+    if (by > 0 && Number.isFinite(by)) lower(d, (name.y0 + name.y1) / 2, by);
+  }
+
+  // Moves all that is below y down. Not possible when a node stands on y.
+  function lower(d, y, by) {
+    const low = (o) => o.y > y;
+    if (d.nodes.some((n) => !low(n) && n.y + n.height > y)) return false;
+    for (const o of d.groups) if (!low(o) && o.y + o.height > y) o.height += by;
     for (const o of [...d.nodes, ...d.groups, ...d.edges.flatMap((e) => [...e.tags, ...e.routes.flat()])].filter(low)) o.y += by;
     d.h += by;
+    return true;
   }
 
   // Puts the text of each link on a straight part of its line, near the place that the layout gave it, with some line before it and after it.
