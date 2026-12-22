@@ -97,7 +97,7 @@
       return parts.flatMap((p) => split(p, level + 1));
     };
     const all = s.split("\n").flatMap((par) => {
-      const kept = par.replace(AMOUNT, "$1$2\u00a0").replace(/(\p{Lu}\p{L}*) (?=\d{1,2}(?!\S))/gu, "$1\u00a0").split(/[^\S\u00a0]+/).flatMap((w) => (measure(w, size, weight) > max ? w.split("\u00a0") : [w.replaceAll("\u00a0", " ")]));
+      const kept = par.replace(AMOUNT, "$1$2\u00a0").replace(/(\p{Lu}\p{L}*) (?=\d{1,2}(?!\S))/gu, "$1\u00a0").replace(/^(\d{1,2}[.)]) /, "$1\u00a0").split(/[^\S\u00a0]+/).flatMap((w) => (measure(w, size, weight) > max ? w.split("\u00a0") : [w.replaceAll("\u00a0", " ")]));
       const words = kept.flatMap((w) => split(w, 0).map((text, i) => ({ text, glue: i > 0 })));
       const lines = fill(words, max);
       let lo = 0, hi = Math.max(...lines.map((l) => measure(l, size, weight)));
