@@ -664,116 +664,206 @@ function applyMode(mode, save = true) {
   const swap = () => { document.documentElement.dataset.mode = mode; syncThemeColor(); };
   if (document.documentElement.dataset.mode === mode) swap(); else vt(swap);
   if (save) safeSet("sd_theme_mode", mode);
-  document.querySelectorAll(".mode-opt").forEach((b) =>
-    b.setAttribute("aria-checked", b.dataset.mode === mode ? "true" : "false"));
 }
 
-// Not a modal: the page stays visible, so the mode can be judged against real content.
-function closeAppearance() {
-  const pop = document.getElementById("appearPop");
-  if (pop) { pop._release?.(); fadeOut(pop); }
-  el("#moreBtn")?.setAttribute("aria-expanded", "false");
-}
+/* ---------- panels ---------- */
+// A panel belongs to a button: a popover under it, or a bottom sheet where space is short.
+const isPhone = () => matchMedia("(max-width: 46.99rem)").matches;
+const noMotion = () => REDUCED() || document.documentElement.dataset.input === "key";
 
-function openAppearance() {
-  const ex = document.getElementById("appearPop");
-  if (ex && !ex.classList.contains("closing")) { closeAppearance(); return; }
-  const anchor = el("#moreBtn");
-  if (!anchor) return;
-  if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeAppearance, "#moreBtn"); return; }
-  const mode = curMode();
-  const pop = document.createElement("div");
-  pop.id = "appearPop"; pop.className = "appear-pop rk-overlays";
-  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Appearance");
-  pop.innerHTML = `
-    <div class="ap-row">
-      <span class="ap-lbl">Mode</span>
-      <div class="mode-seg" id="apMode" role="radiogroup" aria-label="Light or dark mode">
-        <button class="mode-opt" role="radio" data-mode="dark" aria-checked="${mode === "dark"}">Dark</button>
-        <button class="mode-opt" role="radio" data-mode="light" aria-checked="${mode === "light"}">Light</button>
-      </div>
-    </div>
-    <div class="ap-row">
-      <span class="ap-lbl">Sound</span>
-      <button class="ap-switch" id="apSound" role="switch" aria-checked="${sfx.isOn()}"><span class="ap-knob"></span></button>
-    </div>`;
-  document.body.appendChild(pop);
-
-  const r = anchor.getBoundingClientRect();
-  pop.style.left = Math.max(8, r.right - pop.offsetWidth) + "px";
-  pop.style.top = r.bottom + 8 + "px";
-  pop.style.transformOrigin = "right top";
-
-  const modeGrp = el("#apMode");
-  modeGrp.querySelectorAll(".mode-opt").forEach((b) => b.addEventListener("click", () => {
-    applyMode(b.dataset.mode);
-    modeGrp.querySelectorAll(".mode-opt").forEach((x) => x.setAttribute("aria-checked", x === b ? "true" : "false"));
-    announce(b.dataset.mode === "light" ? "Light mode" : "Dark mode");
-  }));
-  wireRadioGroup(modeGrp);
-  const snd = el("#apSound");
-  snd.addEventListener("click", () => {
-    sfx.toggle(); syncMuteBtn();
-    snd.setAttribute("aria-checked", sfx.isOn() ? "true" : "false");
-    announce(sfx.isOn() ? "Sound on" : "Sound off");
-  });
-  // NOT a modal: the page behind stays visible and live, so a theme pick can be
-  // judged against real content.
-  armPopover(pop, anchor, closeAppearance, "#moreBtn");
-}
-
-// Focus trap plus Esc and click-away dismissal for an anchored popover. close()
-// must call pop._release(), which also drops the dismiss listeners.
-function armPopover(pop, anchor, close, triggers) {
+// `keep` leaves the node in the page after the panel closes.
+function openPanel(node, anchor, { host = document.body, sheet = isPhone(), keep = false, focus } = {}) {
+  node.classList.add("panel", sheet ? "sheet" : "pop");
+  node.setAttribute("role", "dialog");
+  node.tabIndex = -1;
+  if (!keep) host.appendChild(node);
   anchor.setAttribute("aria-expanded", "true");
-  pop.tabIndex = -1;
-  const release = trapFocus(pop, { restoreTo: anchor });
+  const lower = sheet ? raiseSheet(node, () => node._close()) : null;
+  if (!sheet) placePopover(node, anchor, host);
+  const release = trapFocus(node, { restoreTo: anchor, initial: focus });
   const dismiss = (e) => {
-    if (e.type === "keydown") { if (e.key !== "Escape") return; e.preventDefault(); }
-    else if (pop.contains(e.target) || e.target.closest?.(triggers)) return;
-    close();
+    if (e.type === "keydown") {
+      if (e.key !== "Escape") return;
+      e.preventDefault(); e.stopPropagation();
+    } else if (node.contains(e.target) || anchor.contains(e.target)) return;
+    node._close();
   };
-  pop._release = () => {
-    release();
+  node._close = (restore = true) => {
+    node._close = () => {};
     document.removeEventListener("pointerdown", dismiss, true);
     document.removeEventListener("keydown", dismiss, true);
+    release(restore);
+    anchor.setAttribute("aria-expanded", "false");
+    if (!sheet) { fadeOut(node); return; }
+    lower(() => {
+      if (!keep) { node.remove(); return; }
+      node.classList.remove("panel", "sheet", "closing");
+      node.removeAttribute("role");
+      node.style.transform = "";
+    });
   };
   document.addEventListener("pointerdown", dismiss, true);
   document.addEventListener("keydown", dismiss, true);
 }
 
-function closeStreakPop() {
-  const pop = document.getElementById("streakPop");
-  if (pop) { pop._release?.(); fadeOut(pop); }
-  const chip = document.getElementById("streakChip");
-  if (chip) chip.setAttribute("aria-expanded", "false");
+// Opens a new panel, or closes the one already open under this id.
+function togglePanel(id, anchor, name, html, opts) {
+  const open = document.getElementById(id);
+  if (open && !open.classList.contains("closing")) { open._close(); return null; }
+  open?.remove();
+  const node = document.createElement("div");
+  node.id = id;
+  node.innerHTML = html;
+  node.setAttribute("aria-label", name);
+  openPanel(node, anchor, opts);
+  return node;
 }
+
+function placePopover(node, anchor, host) {
+  const a = anchor.getBoundingClientRect();
+  const h = host === document.body ? { left: 0, top: 0, right: innerWidth } : host.getBoundingClientRect();
+  const left = Math.max(h.left + 8, Math.min(a.right, h.right - 8) - node.offsetWidth);
+  node.style.left = left - h.left + "px";
+  node.style.top = a.bottom + 4 - h.top + "px";
+  node.style.maxHeight = innerHeight - a.bottom - 16 + "px";
+  node.style.transformOrigin = `${a.left + a.width / 2 - left}px 0`;
+}
+
+// Slides the sheet up over a scrim. Returns lower(done), which slides it away.
+function raiseSheet(node, dismiss) {
+  const scrim = document.createElement("div"), grab = document.createElement("button");
+  scrim.className = "scrim";
+  grab.className = "sheet-grab"; grab.setAttribute("aria-label", "Close");
+  node.before(scrim); node.prepend(grab);
+  const off = new AbortController(), H = () => node.offsetHeight;
+  let runs = [], speed = 0;
+  const frame = (y) => [{ transform: `translateY(${y}px)` }, { opacity: Math.min(1, 1 - y / H()) }];
+  const put = (y) => { const [n, s] = frame(y); node.style.transform = n.transform; scrim.style.opacity = s.opacity; };
+  const slide = (ys, opts, done) => {
+    put(ys[ys.length - 1]);
+    if (noMotion()) { done?.(); return; }
+    runs = [node, scrim].map((n, i) => n.animate(ys.map((y) => frame(y)[i]), opts));
+    runs[0].onfinish = done;
+  };
+  const hold = () => {
+    const y = new DOMMatrix(getComputedStyle(node).transform).m42;
+    runs.forEach((r) => r.cancel());
+    put(y);
+    return y;
+  };
+  // Critically damped spring, response 0.35 s, that starts at the speed of the finger (px/ms).
+  const spring = (to, v, done) => {
+    const w = 2 * Math.PI / 0.35, d = hold() - to, ys = [];
+    for (let i = 0; i <= 20; i++) { const t = i * 0.0225; ys.push(to + (d + (v * 1000 + w * d) * t) * Math.exp(-w * t)); }
+    ys[20] = to;
+    slide(ys, { duration: 450 }, done);
+  };
+  const atTop = () => node.classList.toggle("at-top", node.scrollTop <= 0);
+  const wire = { signal: off.signal };
+  node.addEventListener("scroll", atTop, { ...wire, passive: true });
+  scrim.addEventListener("click", dismiss);
+  grab.addEventListener("click", dismiss);
+  dragDown(node, {
+    start: (e) => e.target.closest(".sheet-grab") || (e.pointerType !== "mouse" && node.scrollTop <= 0),
+    hold,
+    move: (y) => put(y > 0 ? y : y * H() * 0.55 / (H() - 0.55 * y)),
+    drop: (y, v) => {
+      if (y > H() * 0.4 || (v > 0.5 && y > 24)) { speed = v; dismiss(); }
+      else spring(0, v);
+    },
+  }, wire);
+  atTop();
+  slide([H(), 0], { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+  return (done) => {
+    off.abort();
+    node.classList.add("closing");
+    const end = () => { scrim.remove(); grab.remove(); done(); };
+    if (speed) spring(H(), speed, end);
+    else slide([hold(), H()], { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }, end);
+  };
+}
+
+// Tracks a downward drag 1:1 after 10 px. drop() gets the offset and the speed over the last 80 ms.
+function dragDown(node, { start, hold, move, drop }, wire) {
+  let id = null, x0, y0, from, live = false, trail, dragged = false;
+  const recent = (e) => { trail = trail.filter(([t]) => e.timeStamp - t <= 80); };
+  node.addEventListener("pointerdown", (e) => {
+    dragged = false;
+    if (!e.isPrimary || !start(e)) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; live = false; trail = [];
+  }, wire);
+  node.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    if (!live) {
+      if (e.clientY - y0 < -10 || Math.abs(e.clientX - x0) > 10) { id = null; return; }
+      if (e.clientY - y0 < 10) return;
+      live = dragged = true; y0 = e.clientY; from = hold();
+      node.setPointerCapture(id);
+    }
+    recent(e);
+    trail.push([e.timeStamp, e.clientY]);
+    move(from + e.clientY - y0);
+  }, wire);
+  const up = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!live) return;
+    live = false;
+    recent(e);
+    const [t, y] = trail[0] || [e.timeStamp, e.clientY];
+    const v = e.type === "pointercancel" || e.timeStamp === t ? 0 : (e.clientY - y) / (e.timeStamp - t);
+    drop(e.type === "pointercancel" ? 0 : from + e.clientY - y0, v);
+  };
+  node.addEventListener("pointerup", up, wire);
+  node.addEventListener("pointercancel", up, wire);
+  node.addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; } }, { ...wire, capture: true });
+}
+
+// One setting: a name and its choices, one of them on.
+const choiceHTML = (key, name, choices, on) => `<div class="set-row"><span id="set-${key}">${name}</span>
+  <div class="set-opts" role="radiogroup" aria-labelledby="set-${key}" data-key="${key}">${choices.map(([v, text]) =>
+    `<button role="radio" data-v="${v}" aria-checked="${v === on}">${text}</button>`).join("")}</div></div>`;
+function wireChoices(root, pick) {
+  root.querySelectorAll("[role=radiogroup]").forEach((g) => {
+    const opts = [...g.children];
+    opts.forEach((b) => b.addEventListener("click", () => {
+      opts.forEach((x) => x.setAttribute("aria-checked", x === b));
+      g._radioSync();
+      pick(g.dataset.key, b.dataset.v);
+    }));
+    wireRadioGroup(g);
+  });
+}
+
 function toggleStreakPop() {
-  const ex = document.getElementById("streakPop");
-  if (ex && !ex.classList.contains("closing")) { closeStreakPop(); return; }
-  const anchor = document.getElementById("streakChip");
-  if (!anchor) return;
-  if (ex) { ex.classList.remove("closing"); armPopover(ex, anchor, closeStreakPop, "#streakChip"); return; }
-  const p = state.progress || {};
-  const lastFreezes = (p.freezeUsedOn || []).slice(-3).reverse();
-  const pop = document.createElement("div");
-  pop.className = "streak-pop rk-overlays"; pop.id = "streakPop";
-  pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Streak detail");
-  pop.innerHTML = `
-    <div class="tp-h">Streak</div>
-    <div class="sp-row"><span>Current</span><b>${p.streak || 0} day${(p.streak || 0) === 1 ? "" : "s"}</b></div>
-    <div class="sp-row"><span>Longest</span><b>${p.longestStreak || 0} day${(p.longestStreak || 0) === 1 ? "" : "s"}</b></div>
-    <div class="sp-row"><span>Freezes held</span><b>${ICON("snow", "i-snow")} ${p.freezes || 0}</b></div>
-    <div class="sp-row"><span>Total XP</span><b id="xpVal">${p.totalXP || 0}</b></div>
-    <div class="sp-row"><span>Level</span><b>Lv ${levelFromXP(p.totalXP)} &middot; ${esc(titleForLevel(levelFromXP(p.totalXP)))}</b></div>
-    <div class="sp-rule">Earn one freeze every 7-day streak milestone, up to 3. A freeze auto-covers a single missed day.</div>
-    ${lastFreezes.length ? `<div class="sp-sub">Last used</div><div class="sp-dates">${lastFreezes.map((d) => `<span>${fmtDate(d)}</span>`).join("")}</div>` : ""}
-  `;
-  document.body.appendChild(pop);
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = (r.bottom + 8) + "px";
-  pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 12) + "px";
-  armPopover(pop, anchor, closeStreakPop, "#streakChip");
+  const p = state.progress || {}, level = levelFromXP(p.totalXP);
+  const days = (n) => `${n || 0} day${n === 1 ? "" : "s"}`;
+  const last = (p.freezeUsedOn || []).slice(-3).reverse().map(fmtDate).join("; ");
+  togglePanel("streakPop", el("#streakChip"), "Your streak", `
+    <h2>${days(p.streak)} in a row</h2>
+    <dl class="facts">
+      <dt>Longest</dt><dd>${days(p.longestStreak)}</dd>
+      <dt>Freezes</dt><dd>${p.freezes || 0}</dd>
+      ${last ? `<dt>Last used</dt><dd>${last}</dd>` : ""}
+      <dt>Level</dt><dd>${level}, ${esc(titleForLevel(level))}</dd>
+      <dt>Total XP</dt><dd>${(p.totalXP || 0).toLocaleString("en-US")}</dd>
+    </dl>
+    <p>A freeze covers one missed day. You get one for every 7 days in a row, and you can hold 3.</p>`);
+}
+
+function toggleMore() {
+  const { total, sections } = state.index || {};
+  const node = togglePanel("morePop", el("#moreBtn"), "More", `
+    ${choiceHTML("mode", "Appearance", [["light", "Light"], ["dark", "Dark"]], curMode())}
+    ${choiceHTML("sound", "Sound", [["on", "On"], ["off", "Off"]], sfx.isOn() ? "on" : "off")}
+    <button class="set-act" id="moreHelp">Help</button>
+    <p>by Rutik${total ? `. ${total.toLocaleString("en-US")} questions in ${Object.keys(sections).length} subjects` : ""}</p>`);
+  if (!node) return;
+  wireChoices(node, (key, v) => {
+    if (key === "mode") applyMode(v);
+    else if (sfx.isOn() !== (v === "on")) sfx.toggle();
+  });
+  node.querySelector("#moreHelp").addEventListener("click", () => { node._close(); toggleHelp(); });
 }
 
 const app = document.getElementById("app");
@@ -836,7 +926,7 @@ const announce = (msg) => { const n = el("#live"); if (n) n.textContent = msg; }
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 function trapFocus(container, opts = {}) {
   const prev = opts.restoreTo || document.activeElement;
-  const focusables = () => [...container.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
+  const focusables = () => [...container.querySelectorAll(FOCUSABLE)].filter((n) => n.tabIndex >= 0 && (n.offsetParent !== null || n === document.activeElement));
   const first = opts.initial
     ? (typeof opts.initial === "string" ? container.querySelector(opts.initial) : opts.initial)
     : focusables()[0];
@@ -893,7 +983,7 @@ const REDUCED = () => window.matchMedia("(prefers-reduced-motion: reduce)").matc
 // Plays the node's .closing transition, then removes it. A re-open that drops
 // .closing first cancels the removal and the transition reverses mid-flight.
 function fadeOut(node) {
-  if (REDUCED()) { node.remove(); return; }
+  if (noMotion()) { node.remove(); return; }
   node.classList.add("closing");
   const done = () => { if (node.classList.contains("closing")) node.remove(); };
   node.ontransitionend = (e) => { if (e.target === node && e.propertyName === "opacity") done(); };
@@ -937,17 +1027,29 @@ function floatXP(amount, anchor) {
   setTimeout(() => f.remove(), 1000);
 }
 
-/* ---------- [E1] generic toast ---------- */
-// Ephemeral auto-dismissing status bar, bottom of viewport — visual language
-// borrowed from the [D] same-day nudge, but for one-shot confirmations (no
-// dismiss button; it clears itself). REDUCED-gated via the .toast media rule.
-function showToast(msg, ms = 3600) {
+/* ---------- toast ---------- */
+// Waits for a milestone to leave, so its scrim never covers the message.
+async function showToast(msg, ms = 3600) {
+  while (el(".moment")) await new Promise((r) => setTimeout(r, 200));
   document.querySelectorAll(".toast").forEach((t) => t.remove());
   const o = document.createElement("div");
-  o.className = "toast rk-overlays"; o.textContent = msg;
-  document.body.appendChild(o);
+  o.className = "toast"; o.textContent = msg;
+  // Only the full-screen element and its children show in native full screen.
+  (document.fullscreenElement || document.body).appendChild(o);
   announce(msg);
+  swipeAway(o, () => fadeOut(o));
   setTimeout(() => fadeOut(o), ms);
+}
+function swipeAway(node, dismiss) {
+  dragDown(node, {
+    start: () => true,
+    hold: () => { node.style.transition = "none"; return 0; },
+    move: (y) => { node.style.transform = `translateY(${Math.max(0, y)}px)`; },
+    drop: (y, v) => {
+      node.style.transition = "";
+      if (y > node.offsetHeight * 0.4 || v > 0.11) dismiss(); else node.style.transform = "";
+    },
+  });
 }
 
 /* ---------- [E1] first-run coach marks ---------- */
@@ -996,39 +1098,38 @@ function coachMark(anchorSel, text, id) {
   }, 0);
 }
 
-/* ---------- keyboard-shortcuts overlay ---------- */
+/* ---------- help ---------- */
 function toggleHelp() {
   const ex = el("#helpOverlay");
-  if (ex) { ex._close(); return; }
-  const row = (k, d) => `<div class="hk"><span>${d}</span><span class="keys">${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span></div>`;
-  const o = document.createElement("div");
-  o.className = "help-overlay"; o.id = "helpOverlay";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "Shortcuts and how LORA works");
-  o.innerHTML = `<div class="help-card">
-    <h2 class="help-h2">Keyboard shortcuts</h2>
+  if (ex) { ex.close(); return; }
+  const keys = (name, rows) => `<section><h3>${name}</h3><dl class="facts">${rows.map(([k, what]) =>
+    `<dt>${what}</dt><dd>${k}</dd>`).join("")}</dl></section>`;
+  const about = (name, text) => `<section><h3>${name}</h3><p>${text}</p></section>`;
+  const o = document.createElement("dialog");
+  o.className = "help"; o.id = "helpOverlay";
+  o.setAttribute("aria-labelledby", "helpTitle");
+  o.innerHTML = `<header><h2 id="helpTitle">Help</h2><button id="helpClose" aria-label="Close">${icon("lucide:x")}</button></header>
     <div class="help-cols">
-      <div><h3>Quiz</h3>${row("1 2 3 4", "Answer")}${row("1", "Sure")}${row("2", "Not sure")}${row("Space", "Show options (recall)")}${row("↵", "Next")}${row("E", "Explain back")}${row("S", "Skip for now")}${row("D", "Double down")}${row("Esc", "Pause or leave")}</div>
-      <div><h3>Cards</h3>${row("Space", "Reveal")}${row("1", "Missed")}${row("2", "Hard")}${row("3", "Easy")}${row("E", "Explain back")}</div>
-      <div><h3>Reader</h3>${row("F", "Fullscreen")}${row("Esc", "Exit / close")}</div>
-      <div><h3>Diagram zoom</h3>${row("+ −", "Zoom")}${row("0", "Fit")}${row("← →", "Pan")}</div>
-      <div><h3>Everywhere</h3>${row("Cmd/Ctrl+K /", "Search everything")}${row("?", "This help")}</div>
+      ${about("Reviews", "Each question you answer comes back on a set day. A right answer makes the wait longer: 1 day, then 3, then more each time. If you were not sure, the wait grows less. A wrong answer comes back the next day.")}
+      ${about("Gauntlet", "Ten questions, the same all day. It takes questions that are due, today's subject, a weak subject and one hard question at the end. Only the first try counts. You can repeat it for practice.")}
+      ${about("Streak", "Your streak grows on each day you finish a quiz. Miss one day and a freeze covers it, if you have one.")}
+      ${about("XP and levels", "A right answer gives 10 XP. Three right in a row doubles it, five triples it. Hiding the options pays half as much again. Each 250 XP is one level.")}
     </div>
-    <h2 class="help-h2">How LORA works</h2>
-    <div class="help-cols help-mech">
-      <div><h3>Review</h3><p>Every question you answer is scheduled to come back. Get it right and the gap grows (1 day, then 3, then multiplying); get it wrong and it resets to tomorrow. Answering while unsure grows the gap more slowly on purpose. That is the point, not a penalty.</p></div>
-      <div><h3>Gauntlet</h3><p>Ten questions, rebuilt once a day and sealed after your scored attempt. The mix is fixed: your oldest-due reviews first, then your suggested and weakest sections, then one harder finisher. Replay any time as unscored practice.</p></div>
-      <div><h3>XP and level</h3><p>10 XP per correct answer. Three in a row doubles it and five in a row triples it. Recall mode pays 1.5&times; and boss questions pay 2&times;. Comebacks and double downs add bonuses. Your level is total XP &divide; 250, plus 1.</p></div>
-      <div><h3>Streak and freezes</h3><p>A streak counts days you studied, not days in a row you were perfect. Miss a day and a freeze covers it automatically, if you have one.</p></div>
-    </div>
-    <p class="help-hint">Press <kbd>?</kbd> anytime &middot; mouse back/forward buttons navigate too<span class="touch-hint"> &middot; more options live behind the &#8943; button on phones</span></p>
-    <button class="ghost" id="helpClose">Close <span class="key-hint">(Esc)</span></button>
-  </div>`;
+    <div class="help-keys">
+      <h2>Keys</h2>
+      <div class="help-cols">
+        ${keys("Quiz", [["1 to 4", "Pick an answer"], ["1 / 2", "Sure / not sure"], ["Space", "Show hidden options"], ["Enter", "Next question"], ["E", "Explain it in your words"], ["S", "Skip for now"], ["D", "Take the double offer"], ["Esc", "Pause or leave"]])}
+        ${keys("Reader", [["Cmd/Ctrl+F", "Find in page"], ["Enter", "Next match"], ["Shift+Enter", "Previous match"], ["N / P", "Next / previous topic"], ["F", "Full screen"], ["Esc", "Close"]])}
+        ${keys("Cards", [["Space", "Show the answer"], ["1", "Missed"], ["2", "Hard"], ["3", "Easy"], ["E", "Explain it in your words"]])}
+        ${keys("Open diagram", [["+ / -", "Zoom"], ["0", "Fit"], ["Arrows", "Move"], ["Esc", "Close"]])}
+        ${keys("Everywhere", [["Cmd/Ctrl+K or /", "Search"], ["?", "Help"], ["Mouse back / forward", "Go back / forward"]])}
+      </div>
+    </div>`;
   document.body.appendChild(o);
-  const release = trapFocus(o, { initial: "#helpClose" });
-  const close = () => { release(); o.remove(); };
-  o._close = close;
-  el("#helpClose").addEventListener("click", close);
-  o.addEventListener("click", (e) => { if (e.target === o) close(); });
+  o.addEventListener("close", () => o.remove());
+  o.addEventListener("click", (e) => { if (e.target === o) o.close(); });
+  el("#helpClose").addEventListener("click", () => o.close());
+  o.showModal();
 }
 
 /* ---------- mouse back/forward buttons ---------- */
@@ -1037,15 +1138,11 @@ function toggleHelp() {
 document.addEventListener("mouseup", (e) => {
   if (e.button !== 3 && e.button !== 4) return;
   e.preventDefault();
-  const nav = reader.nav;
   if (document.body.classList.contains("reader-open")) {
-    if (e.button === 3) {
-      if (reader.back.length) { const p = reader.back.pop(); openReaderPath(p.path, p.title, p.nav); }
-      else if (nav && nav.idx > 0) openReaderPath(nav.list[nav.idx - 1].path, nav.list[nav.idx - 1].title, { list: nav.list, idx: nav.idx - 1 });
-      else closeReader();
-    } else if (nav && nav.idx < nav.list.length - 1) {
-      openReaderPath(nav.list[nav.idx + 1].path, nav.list[nav.idx + 1].title, { list: nav.list, idx: nav.idx + 1 });
-    }
+    if (e.button === 4) readerStep(1);
+    else if (reader.back.length) readerBack();
+    else if (reader.nav && reader.nav.idx > 0) readerStep(-1);
+    else closeReader();
     return;
   }
   if (e.button === 3) history.back();              // outside the reader: walk the hash history
@@ -1727,7 +1824,6 @@ function refreshStats() {
     }
   };
   set("#streakVal", state.progress.streak || 0, el("#streakChip .i-flame"));
-  set("#xpVal", state.progress.totalXP || 0);
   set("#lvlVal", levelFromXP(state.progress.totalXP));
   set("#lvlTitle", titleForLevel(levelFromXP(state.progress.totalXP)));  // [B] career ladder
   updateLevelRing();
@@ -4138,42 +4234,6 @@ function openPauseSheet(pending) {
   el("#pauseLeave")?.addEventListener("click", () => { saveDeckSnapshot(); state.inQuiz = false; closeSheet(false); leave(); });
   el("#pauseFinish").addEventListener("click", () => { closeSheet(false); finish({ early: true }); });
   o.addEventListener("click", (e) => { if (e.target === o) closeSheet(); });
-}
-
-/* ---------- [W3] mobile "More" options sheet (<=640px topbar overflow) ---------- */
-// The <=640px topbar hides mode/theme/mute; this glass sheet (same pattern as the
-// pause sheet) surfaces them plus Search + Help. Reuses trapFocus + wireRadioGroup.
-/* [NAV] The header overflow. Everything that had a home elsewhere is gone from
-   it — theme, mode and sound now live in the Appearance popover, deck mode on
-   the Today start card, Search and Shortcuts in the rail — so there is exactly
-   ONE place to change each setting. What is left is Appearance and Search (the
-   only doors to them in short landscape, where the rail's footer group is
-   hidden) and the About line the removed .foot used to carry. */
-function openMoreSheet() {
-  el("#moreSheet.closing")?.remove();
-  if (el("#moreSheet")) return;
-  const o = document.createElement("div");
-  o.className = "pause-sheet rk-overlays"; o.id = "moreSheet";
-  o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", "More options");
-  o.innerHTML = `<div class="pause-card more-card">
-      <h2>More</h2>
-      <div class="more-actions">
-        <button class="ghost" id="moreAppear">${icon("lucide:contrast")}Appearance&hellip;</button>
-        <button class="ghost" id="moreSearch">${icon("lucide:search")}Search&hellip;</button>
-        <button class="ghost" id="moreHelp">${icon("lucide:keyboard")}Help</button>
-        <button class="primary" id="moreClose">Done</button>
-      </div>
-      <p class="more-about">Built from your own repo &middot; ${esc(state.bankInfo || "")}</p>
-    </div>`;
-  document.body.appendChild(o);
-  const release = trapFocus(o, { initial: "#moreClose", restoreTo: el("#moreBtn") });
-  const close = (restore = true) => { release(restore); fadeOut(o); };
-  o._close = close;
-  el("#moreAppear").addEventListener("click", () => { close(false); openAppearance(); });
-  el("#moreSearch").addEventListener("click", () => { close(); openPalette(); });
-  el("#moreHelp").addEventListener("click", () => { close(false); toggleHelp(); });
-  el("#moreClose").addEventListener("click", () => close());
-  o.addEventListener("click", (e) => { if (e.target === o) close(); });
 }
 
 /* ---------- progress ---------- */
@@ -6661,12 +6721,8 @@ function mmExtra(n) {
   if (!main || !body) return 0;
   const mr = main.getBoundingClientRect(), br = body.getBoundingClientRect();
   const cs = getComputedStyle(body);
-  let leftEdge = br.left + parseFloat(cs.paddingLeft || 0);
-  let rightEdge = br.right - parseFloat(cs.paddingRight || 0) - (body.offsetWidth - body.clientWidth);
-  const mods = body.querySelector(".reader-modules");
-  const toc = body.querySelector(".reader-toc");
-  if (mods && mods.offsetWidth) leftEdge = Math.max(leftEdge, mods.getBoundingClientRect().right + 20);
-  if (toc && toc.offsetWidth) rightEdge = Math.min(rightEdge, toc.getBoundingClientRect().left - 20);
+  const leftEdge = br.left + parseFloat(cs.paddingLeft || 0);
+  const rightEdge = br.right - parseFloat(cs.paddingRight || 0) - (body.offsetWidth - body.clientWidth);
   return Math.max(0, Math.floor(Math.min(mr.left - leftEdge, rightEdge - mr.right))) * 2;
 }
 
@@ -6806,11 +6862,10 @@ function mmObserve(n) {
     }
   }
   _mmRO.observe(n);
-  // Sidebar collapse can change only the GUTTERS (mmExtra) while the prose
-  // column stays at its cap — the container never resizes, so watch the
-  // sidebars too. Re-observing the same element is a no-op.
-  n.closest(".reader-body")?.querySelectorAll(".reader-modules, .reader-toc")
-    .forEach((s) => _mmRO.observe(s));
+  // Opening a list can change only the gutters (mmExtra) while the prose column
+  // stays at its cap, so watch the scroll body too.
+  const body = n.closest(".reader-body");
+  if (body) _mmRO.observe(body);
 }
 
 // Render one diagram into its container: pick the orientation that reads best
@@ -7941,7 +7996,7 @@ function wireSidebarGrips() {
   attachGrip(el("#modulesGrip"),
     ev => {
       const left = el("#reader").getBoundingClientRect().left;
-      css.setProperty("--modules-w", Math.round(Math.min(320, Math.max(100, ev.clientX - left))) + "px");
+      css.setProperty("--modules-w", Math.round(Math.min(360, Math.max(160, ev.clientX - left))) + "px");
     },
     () => { const v = getComputedStyle(document.documentElement).getPropertyValue("--modules-w").trim(); if (v.endsWith("px")) safeSet("sd_modules_w", v); }
   );
@@ -7961,18 +8016,13 @@ function restoreReaderWidth() {
   const mw = localStorage.getItem("sd_modules_w");  if (mw) css.setProperty("--modules-w", mw);
   const tw = localStorage.getItem("sd_toc_w");      if (tw) css.setProperty("--toc-w", tw);
   reader.full    = localStorage.getItem("sd_reader_full")    === "1";
-  // First visit on this origin (no saved prefs): default the Contents index on
-  // for wide viewports and the module tree on for very wide ones — a blank
-  // gutter reads as broken. A saved "0"/"1" pref always wins.
-  const tocPref = localStorage.getItem("sd_reader_toc");
-  reader.toc     = tocPref == null ? window.innerWidth >= 1100 : tocPref === "1";
-  const modPref = localStorage.getItem("sd_reader_modules");
-  reader.modules = modPref == null ? window.innerWidth >= 1400 : modPref === "1";
+  reader.toc     = localStorage.getItem("sd_reader_toc") === "1";
+  reader.modules = localStorage.getItem("sd_reader_modules") === "1";
   applyReaderFont();
   applyReaderTypography();
 }
 
-// Reader font size: A− / A+ in the reader head, persisted, clamped 12–19px.
+// Reader font size: the Text size row of the reading options, persisted, clamped 12–19px.
 function applyReaderFont(delta = 0) {
   let fs = +(localStorage.getItem("sd_reader_fs") || 14.5) + delta;
   fs = Math.min(19, Math.max(12, fs));
@@ -7993,75 +8043,41 @@ function applyReaderTypography() {
   if (mw) de.style.setProperty("--reader-measure", mw);
   else de.style.removeProperty("--reader-measure");
 }
-// The "Aa" popover: three segmented controls. Toggling this button again (or an
-// outside click / Esc) closes it. Choices persist and apply live.
-function openReaderTypeMenu(anchorBtn) {
-  const panel = el("#reader"); if (!panel) return;
-  const existing = el("#readerTypePop");
-  if (existing) { existing._release?.(); existing.remove(); return; }
-  const font = localStorage.getItem("sd_reader_font") || "sans";
-  const measure = localStorage.getItem("sd_reader_measure") || "default";
-  const dropcap = localStorage.getItem("sd_reader_dropcap") !== "0";
-  const recall = localStorage.getItem("sd_reader_recall") !== "0";
-  const shortOn = localStorage.getItem("sd_reader_short") === "1";
-  const seg = (k, opts, cur) => `<div class="rtp-seg" data-k="${k}">` +
-    opts.map(([v, lbl]) => `<button data-v="${v}" class="${v === cur ? "on" : ""}">${lbl}</button>`).join("") + `</div>`;
-  const pop = document.createElement("div");
-  pop.id = "readerTypePop"; pop.className = "reader-typepop"; pop.setAttribute("role", "menu");
-  pop.innerHTML =
-    // Size row: only surfaced on the APK phone build (CSS keeps .rtp-size hidden
-    // elsewhere), where the top-bar A-/A+ buttons are moved off the slim head.
-    // Drives the existing font-size handler and does NOT close the popover.
-    `<div class="rtp-row rtp-size"><span class="rtp-lbl">Size</span><div class="rtp-seg"><button data-fs="-1" aria-label="Smaller text">A&#8722;</button><button data-fs="1" aria-label="Larger text">A+</button></div></div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Font</span>${seg("sd_reader_font", [["sans", "Sans"], ["serif", "Serif"]], font)}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Width</span>${seg("sd_reader_measure", [["narrow", "Narrow"], ["cozy", "Cozy"], ["wide", "Wide"], ["default", "Auto"]], measure)}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Drop-cap</span>${seg("sd_reader_dropcap", [["1", "On"], ["0", "Off"]], dropcap ? "1" : "0")}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Answers</span>${seg("sd_reader_recall", [["1", "Hidden"], ["0", "Shown"]], recall ? "1" : "0")}</div>` +
-    `<div class="rtp-row"><span class="rtp-lbl">Summaries</span>${seg("sd_reader_short", [["0", "Hidden"], ["1", "Shown"]], shortOn ? "1" : "0")}</div>` +
-    /* [NAV] Six independent persisted prefs (three pane widths, immersive,
-       serif, drop-cap) had no reset, so experimenting with the drag grips was
-       a one-way door. One item makes it safe. */
-    `<div class="rtp-row"><span class="rtp-lbl">Layout</span><div class="rtp-seg"><button id="rtpReset">Reset</button></div></div>`;
-  panel.appendChild(pop);
-  pop.querySelectorAll(".rtp-seg").forEach((s) => {
-    if (!s.dataset.k) return;   // the Size seg drives font-size directly (below), not a pref key
-    s.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
-      safeSet(s.dataset.k, b.dataset.v);
-      s.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-      if (s.dataset.k === "sd_reader_recall") applyRecallPref();
-      else if (s.dataset.k === "sd_reader_short") applyShortPref();
-      else applyReaderTypography();
-    }));
+function toggleReaderOptions() {
+  const pref = (key, or) => localStorage.getItem(key) || or;
+  const hidden = [["1", "Hidden"], ["0", "Shown"]];
+  const node = togglePanel("readerTypePop", el("#readerType"), "Reading options", `
+    <div class="set-row"><span>Text size</span><div class="set-opts"><button data-fs="-1">Smaller</button><button data-fs="1">Larger</button></div></div>
+    ${choiceHTML("sd_reader_font", "Font", [["sans", "Sans"], ["serif", "Serif"]], pref("sd_reader_font", "sans"))}
+    ${choiceHTML("sd_reader_measure", "Width", [["narrow", "Narrow"], ["cozy", "Medium"], ["wide", "Wide"], ["default", "Auto"]], pref("sd_reader_measure", "default"))}
+    ${choiceHTML("sd_reader_dropcap", "Large first letter", [["1", "On"], ["0", "Off"]], pref("sd_reader_dropcap", "1"))}
+    ${choiceHTML("sd_reader_recall", "Answers", hidden, pref("sd_reader_recall", "1"))}
+    ${choiceHTML("sd_reader_short", "Summaries", [["0", "Hidden"], ["1", "Shown"]], pref("sd_reader_short", "0"))}
+    ${choiceHTML("sd_diagram_dir", "Diagrams", [["auto", "Auto"], ["lr", "Across"], ["td", "Down"]], diagramDir())}
+    <button class="set-act" id="readerFull">${reader.full ? "Leave full screen" : "Full screen"}</button>
+    <button class="set-act" id="rtpReset">Reset layout</button>`, { host: el("#reader"), sheet: readerNarrow() });
+  if (!node) return;
+  wireChoices(node, (key, v) => {
+    safeSet(key, v);
+    if (key === "sd_reader_recall") applyRecallPref();
+    else if (key === "sd_reader_short") applyShortPref();
+    else if (key === "sd_diagram_dir") applyDiagramDir();
+    else applyReaderTypography();
   });
-  // Size row: bump the font and keep the popover open (no `done()` call).
-  pop.querySelectorAll(".rtp-size button[data-fs]").forEach((b) =>
-    b.addEventListener("click", () => applyReaderFont(parseInt(b.dataset.fs, 10))));
-  pop.querySelector("#rtpReset")?.addEventListener("click", () => {
+  node.querySelectorAll("[data-fs]").forEach((b) => b.addEventListener("click", () => applyReaderFont(+b.dataset.fs)));
+  node.querySelector("#readerFull").addEventListener("click", () => { node._close(); setReaderFull(!reader.full); });
+  node.querySelector("#rtpReset").addEventListener("click", () => {
+    node._close();
     ["sd_reader_w", "sd_modules_w", "sd_toc_w", "sd_reader_full", "sd_reader_font",
       "sd_reader_measure", "sd_reader_dropcap", "sd_reader_fs"].forEach((k) => localStorage.removeItem(k));
-    document.documentElement.style.removeProperty("--reader-w");
-    document.documentElement.style.removeProperty("--modules-w");
-    document.documentElement.style.removeProperty("--toc-w");
+    for (const v of ["--reader-w", "--modules-w", "--toc-w"]) document.documentElement.style.removeProperty(v);
     if (reader.full) setReaderFull(false);
-    applyReaderFont(0);
-    applyReaderTypography();
     restoreReaderWidth();
+    applyReaderModes();
     showToast("Reader layout reset.");
   });
-  const release = trapFocus(pop, { restoreTo: anchorBtn });
-  pop._release = release;
-  setTimeout(() => {
-    const done = () => { release(); pop.remove(); document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc, true); };
-    const off = (ev) => { if (!pop.contains(ev.target) && ev.target !== anchorBtn) done(); };
-    // capture + stopPropagation so Esc closes only the menu, not the reader behind it
-    const esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(); } };
-    document.addEventListener("mousedown", off); document.addEventListener("keydown", esc, true);
-  }, 0);
 }
 
-// Populate the always-accessible sidebar index from the rendered headings (ids
-// assigned by mdRender, so anchors always match). Returns the heading count so the
-// caller can hide the Index toggle when there's nothing to index.
 // Reliably scroll the reader to a heading — always lands ON the clicked heading,
 // never the next. The trap: lazy diagrams between here and the target render (and
 // then ResizeObserver-reclamp ~250ms later), shifting the target by ~1400px. A
@@ -8086,14 +8102,23 @@ async function scrollToHeading(root, id) {
   }, 320);
 }
 
+// The contents list, plus a rail of one tick per section for when the list is closed.
+// Returns the heading count.
 function buildToc(tocEl, main) {
   const heads = [...main.querySelectorAll("h2[id], h3[id]")];
-  if (!heads.length) { tocEl.innerHTML = ""; return 0; }
+  if (!heads.length) return 0;
   const items = heads.map((h) =>
-    `<li class="${h.tagName === "H3" ? "lvl3" : ""}"><a href="#" data-tid="${esc(h.id)}" title="${esc(h.textContent)}">${esc(h.textContent)}</a></li>`).join("");
-  tocEl.innerHTML = `<div class="toc-h">Contents<span class="toc-pos"></span></div><ul>${items}</ul>`;
-  tocEl.querySelectorAll("a[data-tid]").forEach((a) =>
-    a.addEventListener("click", (e) => { e.preventDefault(); scrollToHeading(main, a.dataset.tid); }));
+    `<li class="${h.tagName === "H3" ? "lvl3" : ""}"><a href="#" data-tid="${esc(h.id)}">${esc(h.textContent)}</a></li>`).join("");
+  tocEl.innerHTML = `<button class="toc-rail" aria-label="Contents">${"<i></i>".repeat(main.querySelectorAll("h2[id]").length)}</button>
+    <div class="toc-list"><div class="list-h">Contents<span class="toc-pos"></span></div><ul>${items}</ul></div>`;
+  // Safari does not focus a clicked button, and focus is what opens the list.
+  tocEl.querySelector(".toc-rail").addEventListener("click", (e) => e.currentTarget.focus());
+  tocEl.querySelectorAll("a[data-tid]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (tocEl.classList.contains("sheet")) tocEl._close(false);
+    if (!el("#reader").classList.contains("toc-open")) el("#readerBody").focus({ preventScroll: true });
+    scrollToHeading(main, a.dataset.tid);
+  }));
   return heads.length;
 }
 
@@ -8124,7 +8149,7 @@ function buildMasthead(main, path) {
 }
 
 // Scroll-spy: highlight the section currently at the top of the viewport in the
-// TOC, and update the "§X / M" counter in the TOC header. Stored on `reader._spy`
+// contents list and on its rail, and update the "4 of 14" counter. Stored on `reader._spy`
 // and driven by the reader-body scroll handler (which already runs on scroll), so
 // there is no second scroll listener to leak across navigations.
 function wireScrollSpy(main, scrollBox) {
@@ -8133,6 +8158,7 @@ function wireScrollSpy(main, scrollBox) {
   const links = toc ? new Map([...toc.querySelectorAll("a[data-tid]")].map((a) => [a.dataset.tid, a])) : new Map();
   const h2count = main.querySelectorAll("h2[id]").length;
   const posEl = toc ? toc.querySelector(".toc-pos") : null;
+  const ticks = toc ? toc.querySelectorAll(".toc-rail i") : [];
   if (!heads.length) { reader._spy = null; return; }
   let activeId = null, lastPos = "";
   // Heading offsets are cached and refreshed only when the document height
@@ -8158,10 +8184,10 @@ function wireScrollSpy(main, scrollBox) {
       activeId = cur.id;
     }
     if (posEl && h2count) {
-      const pos = `§ ${Math.max(1, h2idx)} / ${h2count}`;
+      const at = Math.max(1, h2idx), pos = `${at} of ${h2count}`;
       // Write only on change — an unconditional textContent write dirties
       // layout every frame and turns the next offset read into a reflow.
-      if (pos !== lastPos) { lastPos = pos; posEl.textContent = pos; }
+      if (pos !== lastPos) { lastPos = pos; posEl.textContent = pos; ticks.forEach((t, i) => t.classList.toggle("on", i === at - 1)); }
     }
   };
   reader._spy();
@@ -8194,15 +8220,17 @@ function savedScrollFor(path) {
 // Wraps matches in <mark> by walking TEXT NODES only — never innerHTML — so code
 // and ASCII-diagram DOM survive intact; clearing unwraps + normalize()s back to
 // the original tree. Mermaid SVG subtrees are skipped (can't wrap text there).
-const _find = { open: false, matches: [], idx: -1 };
+const _find = { q: "", from: null, matches: [], idx: -1 };
 function readerFindClear(main) {
   main.querySelectorAll("mark.rd-find").forEach((m) => m.replaceWith(document.createTextNode(m.textContent)));
   main.normalize();
   _find.matches = []; _find.idx = -1;
 }
-function readerFindRun(main, q) {
+function readerFindRun(q) {
+  const main = el("#readerMain"); if (!main) return;
+  _find.q = q;
   readerFindClear(main);
-  const needle = (q || "").toLowerCase();
+  const needle = q.toLowerCase();
   if (needle) {
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -8246,48 +8274,46 @@ function readerFindRun(main, q) {
 }
 function readerFindFocus() {
   _find.matches.forEach((m, k) => m.classList.toggle("rd-find-cur", k === _find.idx));
-  const cur = _find.matches[_find.idx];
-  if (cur) cur.scrollIntoView({ block: "center", behavior: REDUCED() ? "auto" : "smooth" });
+  _find.matches[_find.idx]?.scrollIntoView({ block: "center" });
   const c = el(".rd-find-count");
-  if (c) c.textContent = _find.matches.length ? `${_find.idx + 1} / ${_find.matches.length}` : "0 / 0";
+  if (c) c.textContent = _find.matches.length ? `${_find.idx + 1} of ${_find.matches.length}` : _find.q ? "No matches" : "";
 }
 function readerFindStep(d) {
   if (!_find.matches.length) return;
   _find.idx = (_find.idx + d + _find.matches.length) % _find.matches.length;
   readerFindFocus();
 }
+// The find bar takes the place of the title, or of the whole top bar on a narrow pane.
 function openReaderFind() {
-  const panel = el("#reader"); if (!panel) return;
-  let bar = el("#readerFind");
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "readerFind"; bar.className = "reader-find";
-    bar.innerHTML = `<span class="rd-find-ic" aria-hidden="true">&#8981;</span>
-      <input type="text" class="rd-find-input" placeholder="Find in page" aria-label="Find in page">
-      <span class="rd-find-count">0 / 0</span>
-      <button class="rd-find-btn" data-d="-1" title="Previous (Shift+Enter)" aria-label="Previous match">&lsaquo;</button>
-      <button class="rd-find-btn" data-d="1" title="Next (Enter)" aria-label="Next match">&rsaquo;</button>
-      <button class="rd-find-btn rd-find-x" title="Close (Esc)" aria-label="Close find">&times;</button>`;
-    panel.appendChild(bar);
-    const input = bar.querySelector(".rd-find-input");
-    input.addEventListener("input", () => { const m = el("#readerMain"); if (m) readerFindRun(m, input.value); });
+  let input = el("#readerFind input");
+  if (!input) {
+    _find.from = document.activeElement;
+    const bar = document.createElement("div");
+    bar.id = "readerFind"; bar.className = "reader-find"; bar.setAttribute("role", "search");
+    bar.innerHTML = `<input type="text" placeholder="Find in page" aria-label="Find in page" enterkeyhint="search" autocomplete="off">
+      <span class="rd-find-count" aria-live="polite"></span>
+      <button data-d="-1" title="Previous match (Shift+Enter)" aria-label="Previous match">${icon("lucide:chevron-up")}</button>
+      <button data-d="1" title="Next match (Enter)" aria-label="Next match">${icon("lucide:chevron-down")}</button>
+      <button id="readerFindX" title="Close find (Esc)" aria-label="Close find">${icon("lucide:x")}</button>`;
+    el("#readerTitle").after(bar);
+    el(".reader-head").classList.add("finding");
+    input = bar.querySelector("input");
+    input.value = _find.q;
+    input.addEventListener("input", () => readerFindRun(input.value));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); readerFindStep(e.shiftKey ? -1 : 1); }
-      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeReaderFind(); }
     });
-    bar.querySelectorAll(".rd-find-btn[data-d]").forEach((b) => b.addEventListener("click", () => readerFindStep(+b.dataset.d)));
-    bar.querySelector(".rd-find-x").addEventListener("click", closeReaderFind);
+    bar.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => readerFindStep(+b.dataset.d)));
+    el("#readerFindX").addEventListener("click", closeReaderFind);
+    if (input.value) readerFindRun(input.value);
   }
-  _find.open = true; bar.classList.add("show");
-  const input = bar.querySelector(".rd-find-input");
   input.focus(); input.select();
-  const m = el("#readerMain");
-  if (m && input.value) readerFindRun(m, input.value);
 }
 function closeReaderFind() {
-  const bar = el("#readerFind"); if (bar) bar.classList.remove("show");
-  _find.open = false;
+  el("#readerFind").remove();
+  el(".reader-head").classList.remove("finding");
   const m = el("#readerMain"); if (m) readerFindClear(m);
+  (_find.from?.isConnected ? _find.from : el("#readerBody")).focus({ preventScroll: true });
 }
 
 // [SD] Resolve a reader path to its owning module + module-relative file name.
@@ -8338,13 +8364,14 @@ function buildModuleNav(modEl, navCtx, currentPath) {
       readerExpanded.add(mKey);
   });
 
+  const readNote = '<span class="sr-only">, read</span>';
   const itemHtml = navCtx.list.map((m, i) => {
     const mKey = modKeyOf(m.path);
     const mFiles = files[mKey] || [modulePage(mKey)];
 
     if (mFiles.length <= 1) {
       const isActive = m.path === currentPath;
-      return `<li><a href="#" class="mod-item${isActive ? " active" : ""}${isModuleRead(m.path) ? " read" : ""}" data-midx="${i}" title="${esc(m.title)}">${esc(m.title)}</a></li>`;
+      return `<li><a href="#" class="mod-item${isActive ? " active" : ""}${isModuleRead(m.path) ? " read" : ""}" data-midx="${i}">${esc(m.title)}${isModuleRead(m.path) ? readNote : ""}</a></li>`;
     }
 
     // Multi-file module: collapsible folder
@@ -8355,11 +8382,11 @@ function buildModuleNav(modEl, navCtx, currentPath) {
       // The module page is named for its folder, so fileLabel would repeat the folder
       // row directly above it (where "Readme" used to sit). Same rule as the Study tree.
       const label = fn === modulePage(mKey) ? "Overview" : fileLabel(fn);
-      return `<li><a href="#" class="mod-file${isFileCurrent ? " active" : ""}${isModuleRead(filePath) ? " read" : ""}" data-path="${esc(filePath)}" title="${esc(label)}">${esc(label)}</a></li>`;
+      return `<li><a href="#" class="mod-file${isFileCurrent ? " active" : ""}${isModuleRead(filePath) ? " read" : ""}" data-path="${esc(filePath)}">${esc(label)}${isModuleRead(filePath) ? readNote : ""}</a></li>`;
     }).join("");
 
     return `<li class="mod-group${isOpen ? " open" : ""}">
-      <button class="mod-folder" data-midx="${i}" title="${esc(m.title)}" aria-expanded="${isOpen}" aria-controls="modsub-${i}"><span class="mod-arrow">&#9654;</span><span class="mod-fname">${esc(m.title)}</span></button>
+      <button class="mod-folder" data-midx="${i}" aria-expanded="${isOpen}" aria-controls="modsub-${i}">${icon("lucide:chevron-down", "mod-arrow")}<span class="mod-fname">${esc(m.title)}</span></button>
       <ul class="mod-subfiles" id="modsub-${i}">${subItems}</ul>
     </li>`;
   });
@@ -8384,13 +8411,13 @@ function buildModuleNav(modEl, navCtx, currentPath) {
       const open = readerBooksOpen.has(r.b);
       const meta = BOOK_LABELS[r.b] || {};
       return `<li class="mod-book${open ? " open" : ""}">
-        <button class="mod-bookh" data-book="${esc(r.b)}" aria-expanded="${open}" aria-controls="modbook-${k}" title="${esc(bookLabel(r.b))}${meta.author ? " — " + esc(meta.author) : ""}"><span class="mod-arrow">&#9654;</span><span class="mod-bkname">${esc(meta.short || bookLabel(r.b))}</span><span class="mod-bkn">${r.idx.length}</span></button>
+        <button class="mod-bookh" data-book="${esc(r.b)}" aria-expanded="${open}" aria-controls="modbook-${k}" title="${esc(bookLabel(r.b))}${meta.author ? ", " + esc(meta.author) : ""}">${icon("lucide:chevron-down", "mod-arrow")}<span class="mod-bkname">${esc(meta.short || bookLabel(r.b))}</span><span class="mod-bkn">${r.idx.length}</span></button>
         <ul class="mod-bookul" id="modbook-${k}">${r.idx.map((i) => itemHtml[i]).join("")}</ul>
       </li>`;
     }).join("");
   } else items = itemHtml.join("");
 
-  modEl.innerHTML = `<div class="mod-h">Modules</div><ul>${items}</ul>`;
+  modEl.innerHTML = `<div class="list-h">Topics</div><ul>${items}</ul>`;
 
   modEl.querySelectorAll(".mod-bookh").forEach((h) => h.addEventListener("click", () => {
     const li = h.closest(".mod-book");
@@ -8429,17 +8456,42 @@ function buildModuleNav(modEl, navCtx, currentPath) {
   if (active) active.scrollIntoView({ block: "nearest" });
 }
 
-// Reflect fullscreen / index-open state onto the DOM.
+// Below 35rem the bars and lists change form; the container query in ui.css decides.
+const readerNarrow = () => getComputedStyle(el(".reader-bottombar")).display !== "none";
+
+// Reflect the saved full-screen and list choices onto the pane. Below 900 px only one list fits.
 function applyReaderModes() {
   const p = el("#reader"); if (!p) return;
+  const lists = { modules: reader.modules, toc: reader.toc && !(reader.modules && p.clientWidth < 900) };
   p.classList.toggle("full", reader.full);
-  p.classList.toggle("toc-open", reader.toc);
-  p.classList.toggle("modules-open", reader.modules);
   document.body.classList.toggle("reader-full", reader.full);
-  const fb = el("#readerFull"); if (fb) fb.classList.toggle("on", reader.full);
-  const ib = el("#readerIdx"); if (ib) ib.classList.toggle("on", reader.toc);
-  const mb = el("#readerMod"); if (mb) mb.classList.toggle("on", reader.modules);
+  for (const [k, btn] of [["modules", "#readerMod"], ["toc", "#readerTitle"]]) {
+    p.classList.toggle(k + "-open", lists[k]);
+    el(btn)?.setAttribute("aria-expanded", lists[k]);
+  }
 }
+window.addEventListener("resize", applyReaderModes);
+
+// k is "modules" or "toc". A narrow pane shows the list as a sheet and saves nothing,
+// or the next page would open covered.
+function toggleReaderList(k, anchor) {
+  const p = el("#reader"), node = el(k === "toc" ? "#readerToc" : "#readerModules");
+  const active = node.querySelector(".active, .toc-active");
+  if (readerNarrow()) openPanel(node, anchor, { host: p, sheet: true, keep: true, focus: active });
+  else {
+    reader[k] = !p.classList.contains(k + "-open");
+    safeSet("sd_reader_" + k, reader[k] ? "1" : "0");
+    if (reader[k] && p.clientWidth < 900) reader[k === "toc" ? "modules" : "toc"] = false;
+    applyReaderModes();
+  }
+  if (active) node.scrollTop = active.offsetTop - node.clientHeight / 2;
+}
+
+const readerStep = (d) => {
+  const nav = reader.nav, to = nav && nav.list[nav.idx + d];
+  if (to) openReaderPath(to.path, to.title, { list: nav.list, idx: nav.idx + d });
+};
+const readerBack = () => { const p = reader.back.pop(); if (p) openReaderPath(p.path, p.title, p.nav); };
 
 // Native Fullscreen API — best-effort, with the old webkit spelling for Safari.
 // Requested on #reader (already position:fixed full-viewport) so the FS layer is
@@ -8466,7 +8518,7 @@ function setReaderFull(on) {
   reader.full = on;
   safeSet("sd_reader_full", on ? "1" : "0");
   applyReaderModes();
-  if (on) enterNativeFS(); else exitNativeFS();
+  if (on) { enterNativeFS(); el("#readerBody")?.focus({ preventScroll: true }); } else exitNativeFS();
 }
 // Keep a body class in sync with native FS so CSS can react (e.g. drop the pane
 // shadow at the screen edge). Fires on OS/Esc-driven exit too, not just our calls.
@@ -8613,8 +8665,6 @@ function appendEvalBlock(main, path) {
   // 2026-07-30 rename, silently narrowing the module page's quiz to its own file and
   // mislabelling the button "Quiz this sub-topic".
   const isReadme = base === modulePage(dir);
-  const csName = isCase ? (caseStudiesFromIndex(section).find((c) => c.file === path) || {}).name : null;
-  const name = csName || (isReadme ? titleize(dir.split("/").pop()) : fileLabel(base));
   const inScope = isReadme
     ? (q) => q.module === dir
     : (q) => q.module === dir && (q.sourceFile || modulePage(q.module)) === base;
@@ -8624,20 +8674,18 @@ function appendEvalBlock(main, path) {
     ? () => startBlitz(section, [dir])
     : (limit) => startBlitz(section, [dir], [dir + "|" + base], limit);
   const block = document.createElement("div");
-  block.className = "eval-block";
-  block.innerHTML = `<div class="eval-h">Evaluate yourself</div>
-    <p class="eval-sub" id="evalSub">Quick check on ${esc(name)} &mdash; misses feed your review deck.</p>
-    <div class="eval-actions"><button class="eval-btn" id="evalBtn">Quiz this ${isCase ? "case study" : isReadme ? "topic" : "sub-topic"}</button></div>`;
+  block.className = "reader-end";
+  block.innerHTML = `<button class="pill small" id="evalBtn">Quiz this ${isCase ? "case study" : isReadme ? "topic" : "page"}</button>`;
   main.appendChild(block);
   block.querySelector("#evalBtn").addEventListener("click", async () => {
     const bank = await loadPool(section);
     const pool = (bank || []).filter(inScope);
     if (!pool.length) {
       // [E4] was announce()-only: sighted users saw the click do nothing at all.
-      announce("No questions extracted for this page yet.");
-      const note = block.querySelector(".eb-note") || document.createElement("div");
-      note.className = "eb-note"; note.textContent = "No questions for this page yet.";
-      if (!note.parentNode) block.appendChild(note);
+      announce("No questions for this page yet.");
+      const note = block.querySelector("p") || document.createElement("p");
+      note.textContent = "No questions for this page yet.";
+      block.appendChild(note);
       return;
     }
     closeReader();
@@ -8650,108 +8698,67 @@ function appendEvalBlock(main, path) {
     loadPool(section).then((bank) => {
       const n = (bank || []).filter(inScope).length;
       if (!n) { block.remove(); return; }
-      const sub = block.querySelector("#evalSub");
-      if (sub) sub.textContent = `${n} questions on ${name} — misses feed your review deck.`;
-      // [SF] On a sub-file with more questions than a quick deck holds, offer an
-      // "all N" run alongside the quick one. When N <= deckLen() the two are
-      // identical, so keep the single button (today's behavior).
+      // A sub-file with more questions than one quiz holds also offers all of them.
       if (!isReadme && n > deckLen()) {
-        const actions = block.querySelector(".eval-actions");
-        block.querySelector("#evalBtn").textContent = `Quick quiz (${deckLen()})`;
-        const allBtn = document.createElement("button");
-        allBtn.className = "eval-btn secondary";
-        allBtn.textContent = `Quiz all ${n}`;
-        allBtn.addEventListener("click", () => { closeReader(); launch(n); });
-        actions.appendChild(allBtn);
+        const all = document.createElement("button");
+        all.className = "quiet";
+        all.textContent = `All ${n} questions`;
+        all.addEventListener("click", () => { closeReader(); launch(n); });
+        block.appendChild(all);
       }
     }).catch(() => {});
   }
 }
 
-// "Continue your path": up to three cards at the end of every module page — the
-// next unread module in the study order, the strongest graph-related modules,
-// and a resume-last-read card — so reading flows into more reading without a
-// trip back to Study. Each card carries its TARGET's section hue (resume may be
-// cross-section). Quietly animated in the first time the page is read to the
-// end — see revealClosure().
+// The way on from the end of a page: next topic, up to four more, previous topic.
+// Links across the repo go on the back stack; next and previous do not.
 async function appendWhatNext(main, path) {
-  if (state.inQuiz) return;
-  const loc = splitModulePath(path);                 // [SD] pages can sit below their module
-  const dir = loc && loc.mod;
-  if (!dir || !reader.nav) return;                   // needs a module page + nav context
-  // sd_last_read still holds the PREVIOUS page here (this render pass overwrites
-  // it after us) — but read it before the graph await can lose that race.
+  const nav = reader.nav;
+  if (!nav) return;
+  const section = path.split("/")[0], dir = (splitModulePath(path) || {}).mod;
+  // Read before the first await: this render pass then stores the current page under the key.
   let last = null;
   try { last = JSON.parse(localStorage.getItem("sd_last_read") || "null"); } catch { /* corrupt */ }
-  const section = dir.split("/")[0];
-  const myPath = path;
-  const g = await loadGraph(section);                // cached; null offline / no graph file
-  if (reader.path !== myPath) return;                // user navigated away during the fetch
-  const cards = [], seen = new Set([dir]);
-  const push = (p, kind, title) => {
-    const d = p.replace(/\/[^/]+$/, "");
-    if (seen.has(d) || cards.length >= 3) return;
-    seen.add(d);
-    cards.push({ path: p, kind, title: title || titleize(d.split("/").pop()) });
+  const list = document.createElement("ul");
+  list.className = "reader-end reader-next";
+  const row = (kind, title, note, go) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<button><span>${kind}</span><b>${esc(title)}</b>${note ? `<small>${esc(note)}</small>` : ""}</button>`;
+    li.firstChild.addEventListener("click", go);
+    return li;
   };
-  const list = reader.nav.list || [];
-  for (let i = reader.nav.idx + 1; i < list.length; i++) {
-    if (!isModuleRead(list[i].path)) { push(list[i].path, "Up next", list[i].title); break; }
-  }
-  if (g && Array.isArray(g.pairs)) {
-    const rel = g.pairs.filter((pr) => pr.a === dir || pr.b === dir)
-      .sort((x, y) => (y.w || 0) - (x.w || 0))
-      .map((pr) => (pr.a === dir ? pr.b : pr.a));
-    const relPage = (m) => m + "/" + modulePage(m);
-    const unread = rel.filter((m) => !isModuleRead(relPage(m)));
-    for (const m of unread.concat(rel.filter((m) => isModuleRead(relPage(m))))) {
-      if (cards.length >= 2) break;                  // related takes at most 2; leave room for resume
-      push(relPage(m), "Related");
-    }
-  }
-  if (last && last.path && last.path !== path) push(last.path, "Resume", last.title);
-  // [E4] terminal card: with no unread next, no graph-related pair and no different
-  // resume page, this used to append nothing at all -- a bare dead end. That is a
-  // routine OFFLINE state too, since loadGraph() returns null on a failed fetch.
-  if (!cards.length) {
-    const sec = (path || "").split("/")[0];
-    const block = document.createElement("div");
-    block.className = "whatnext";
-    block.innerHTML = `<div class="wn-rule" aria-hidden="true"></div>
-      <div class="wn-h">End of this path</div>
-      <div class="wn-done">You've reached the end of <strong>${esc(label(sec))}</strong>'s reading order from here.</div>
-      <div class="wn-cards"></div>`;
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "wn-card";
-    b.innerHTML = `<span class="wn-kind">Section</span><span class="wn-title">Back to ${esc(label(sec))}</span>`;
-    b.onclick = () => { closeReader(); go("#/study/" + sec); };
-    block.querySelector(".wn-cards").appendChild(b);
-    main.appendChild(block);
-    return;
-  }
-  const block = document.createElement("div");
-  block.className = "whatnext";
-  block.innerHTML = `<div class="wn-rule" aria-hidden="true"></div>
-    <div class="wn-h">Continue your path</div><div class="wn-cards"></div>`;
-  const wrap = block.querySelector(".wn-cards");
-  for (const c of cards) {
-    const tdir = c.path.replace(/\/[^/]+$/, "");
-    const tid = sectionIdentity(tdir);
-    const read = isModuleRead(c.path);
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "wn-card";
-    if (tid) b.style.setProperty("--sec-accent", tid.accent);
-    b.setAttribute("aria-label", `${c.kind}: ${c.title}${read ? " (read)" : ""}`);
-    b.innerHTML = `<span class="wn-kind">${esc(c.kind)}</span>
-      <span class="wn-title">${esc(c.title)}</span>
-      <span class="wn-sec"><span class="wn-glyph" aria-hidden="true">${esc(tid ? tid.glyph : "§")}</span>${esc(SECTION_LABELS[tdir.split("/")[0]] || tdir.split("/")[0])}${read ? `<span class="wn-read">✓ read</span>` : ""}</span>`;
-    b.addEventListener("click", () => {
+  const next = nav.list[nav.idx + 1], prev = nav.list[nav.idx - 1];
+  if (next) list.append(row("Next", next.title, "", () => readerStep(1)));
+  else if (!state.inQuiz) list.append(row("End", `Back to ${label(section)}`, "", () => { closeReader(); go("#/study/" + section); }));
+  const prevRow = prev && row("Previous", prev.title, "", () => readerStep(-1));
+  if (prevRow) list.append(prevRow);
+  main.append(list);
+  if (state.inQuiz || !dir) return;
+
+  const g = await loadGraph(section);                // cached; null offline / no graph file
+  if (reader.path !== path) return;                  // user navigated away during the fetch
+  const dirOf = (p) => p.replace(/\/[^/]+$/, "");
+  const seen = new Set([dir, next && dirOf(next.path), prev && dirOf(prev.path)]);
+  const add = (kind, to, title) => {
+    const d = dirOf(to), sec = d.split("/")[0];
+    if (seen.has(d)) return false;
+    seen.add(d);
+    const note = [sec !== section && label(sec), isModuleRead(to) && "read"].filter(Boolean).join(", ");
+    list.insertBefore(row(kind, title || titleize(d.split("/").pop()), note, () => {
       reader.back.push({ path: reader.path, title: reader.titleText, nav: reader.nav });
-      openReaderPath(c.path, c.title, null);         // navFromIndex synthesizes the target's nav
-    });
-    wrap.appendChild(b);
-  }
-  main.appendChild(block);
+      openReaderPath(to, title, null);               // navFromIndex synthesizes the target's nav
+    }), prevRow || null);
+    return true;
+  };
+  const unread = nav.list.slice(nav.idx + 1).find((m) => !isModuleRead(m.path));
+  if (unread) add("Next unread", unread.path, unread.title);
+  const related = ((g && g.pairs) || []).filter((pr) => pr.a === dir || pr.b === dir)
+    .sort((x, y) => (y.w || 0) - (x.w || 0))
+    .map((pr) => (pr.a === dir ? pr.b : pr.a)).map((m) => m + "/" + modulePage(m));
+  let left = 2;
+  for (const p of [...related.filter((x) => !isModuleRead(x)), ...related.filter(isModuleRead)])
+    if (left && add("Related", p)) left--;
+  if (last && last.path && last.path !== path) add("Resume", last.path, last.title);
 }
 
 // Heading anchors: hovering a section heading reveals a "#" that copies the
@@ -8771,20 +8778,10 @@ function wireHeadingAnchors(main, path) {
       navigator.clipboard?.writeText(url).then(() => {
         b.textContent = "✓"; b.classList.add("ok");
         setTimeout(() => { b.textContent = "#"; b.classList.remove("ok"); }, 1200);
-      }).catch(() => announce("Couldn't copy the link — clipboard is blocked."));
+      }).catch(() => announce("Could not copy the link."));
     });
     h.appendChild(b);
   });
-}
-
-// Quiet end-of-read closure: the first time a page is read to the end, the
-// what-next rule draws itself and the cards rise in. Deliberately below the
-// moments-engine celebration bar — no confetti, no sound, one soft haptic.
-function revealClosure() {
-  const block = el("#readerBody .whatnext");
-  if (!block || block.classList.contains("wn-live")) return;
-  block.classList.add("wn-live");
-  haptic("correct");
 }
 
 // Open any repo content file by path. Pushing onto the back-stack is the caller's
@@ -8838,86 +8835,67 @@ async function openReaderPath(path, title, navCtx, frag) {
   // captured only on the first open, never overwritten while browsing.
   if (!document.body.classList.contains("reader-open")) _readerInvoker = document.activeElement;
   let panel = el("#reader");
+  const held = panel && panel.contains(document.activeElement) ? document.activeElement : null;
+  const refocus = held && (held.closest("#readerModules") ? "#readerModules .active" : held.id && "#" + held.id);
+  panel?.querySelector(".panel")?._close(false);
   if (!panel) { panel = document.createElement("aside"); panel.id = "reader"; document.body.appendChild(panel); }
+  panel.classList.remove("chrome-hide", "head-peek");
+  panel.classList.add("no-toc");                     // until the page shows at least 3 headings
   // Section identity: one JS-set property scopes every accent consumer (progress
-  // bar, TOC, drop-cap, masthead, what-next cards) to the section's hue.
+  // line, contents, drop-cap, masthead) to the section's hue.
   const ident = sectionIdentity(path);
   panel.style.setProperty("--sec-accent", ident ? ident.accent : "var(--accent)");
-  const nav = reader.nav;
-  const backBtn = reader.back.length
-    ? `<button class="reader-nav" id="readerBack" title="Back">&lsaquo; Back</button>` : "";
-  const modBtn = nav
-    ? `<button class="reader-nav reader-icon" id="readerMod" title="Module list" aria-label="Module list">&#9776;</button>` : "";
-  const navBtns = nav
-    ? `<button class="reader-nav" id="readerPrev" title="Previous topic" ${nav.idx <= 0 ? "disabled" : ""}>&lsaquo; Prev</button>
-       <button class="reader-nav" id="readerNext" title="Next topic" ${nav.idx >= nav.list.length - 1 ? "disabled" : ""}>Next &rsaquo;</button>` : "";
-  // Thumb-reach bottom action bar. Only ever visible on the APK phone build
-  // (html.is-apk + narrow width; base CSS keeps .reader-bottombar display:none),
-  // so this node is inert on web — the buttons mirror the moved top-bar controls.
-  const bottomBar = `<div class="reader-bottombar" role="toolbar" aria-label="Reader actions">
-      ${nav ? `<button class="reader-bnav" id="readerModB" aria-label="Module list">&#9776;</button>` : ""}
-      ${nav ? `<button class="reader-bnav" id="readerPrevB" aria-label="Previous topic" ${nav.idx <= 0 ? "disabled" : ""}>&lsaquo;</button>` : ""}
-      <button class="reader-bnav" id="readerIdxB" aria-label="Contents">&#8801;</button>
-      ${nav ? `<button class="reader-bnav" id="readerNextB" aria-label="Next topic" ${nav.idx >= nav.list.length - 1 ? "disabled" : ""}>&rsaquo;</button>` : ""}
-      <button class="reader-bnav" id="readerFindB" aria-label="Find in page">&#8981;</button>
-    </div>`;
+  const nav = reader.nav, back = reader.back[reader.back.length - 1];
+  const edge = (d) => (nav.list[nav.idx + d] ? "" : "disabled");
   panel.innerHTML = `<div class="reader-grip" id="readerGrip"></div>
     <div class="reader-peek" aria-hidden="true"></div>
     <div class="reader-head">
-      ${backBtn}${modBtn}
-      <span class="reader-title">${esc(reader.titleText)}</span>
-      ${navBtns}
-      <button class="reader-nav reader-icon rfs" id="readerFsDn" title="Smaller text" aria-label="Smaller text">A&#8722;</button>
-      <button class="reader-nav reader-icon rfs" id="readerFsUp" title="Larger text" aria-label="Larger text">A+</button>
-      <button class="reader-nav reader-icon" id="readerType" title="Reading options (font, width, drop-cap)" aria-label="Reading options">Aa</button>
-      <button class="reader-nav reader-icon" id="readerDir" title="Diagram orientation" aria-label="Diagram orientation">&#10530;</button>
-      <button class="reader-nav reader-icon" id="readerFindBtn" title="Find in page (Ctrl/Cmd+F)" aria-label="Find in page">&#8981;</button>
-      <button class="reader-nav reader-icon" id="readerIdx" title="Contents" aria-label="Contents">&#8801;</button>
-      <button class="reader-nav reader-icon" id="readerFull" title="Immersive reading (F)" aria-label="Immersive reading">&#11036;</button>
-      <button class="reader-close" id="readerClose" title="Close (Esc)" aria-label="Close reader">&times;</button>
+      ${nav ? `<button id="readerMod" title="Topics" aria-label="Topics">${icon("lucide:list")}</button>` : ""}
+      ${back ? `<button id="readerBack" title="Back to ${esc(back.title)}" aria-label="Back to ${esc(back.title)}">${icon("lucide:corner-up-left")}</button>` : ""}
+      <button class="reader-title" id="readerTitle" title="Contents"><b>${esc(reader.titleText)}</b>${nav ? ` <span>${nav.idx + 1} of ${nav.list.length}</span>` : ""}</button>
+      <button id="readerFindBtn" title="Find in page (Cmd/Ctrl+F)" aria-label="Find in page">${icon("lucide:text-search")}</button>
+      <button id="readerType" title="Reading options" aria-label="Reading options">Aa</button>
+      <button class="reader-close" id="readerClose" title="Close (Esc)" aria-label="Close reader">${icon("lucide:x")}</button>
+      <i class="reader-progress" id="readerProg" aria-hidden="true"></i>
     </div>
-    <div class="reader-progress" aria-hidden="true"><i id="readerProg"></i></div>
-    ${bottomBar}
-    <button class="reader-exit" id="readerExit" title="Exit immersive reading (Esc)" aria-label="Exit immersive reading">&#10530; Exit</button>
-    <div class="reader-body" id="readerBody"><div class="loading">Loading&hellip;</div></div>
-    <button class="reader-top" id="readerTop" title="Back to top" aria-label="Back to top">&uarr;</button>`;
+    <div class="reader-mid">
+      <nav class="reader-modules" id="readerModules" aria-label="Topics"></nav><div class="modules-grip" id="modulesGrip"></div>
+      <div class="reader-body" id="readerBody" tabindex="-1"><div class="loading">Loading&hellip;</div></div>
+      <div class="toc-grip" id="tocGrip"></div><nav class="reader-toc" id="readerToc" aria-label="Contents"></nav>
+    </div>
+    <div class="reader-bottombar" role="group" aria-label="Reader">
+      ${nav ? `<button id="readerModB">${icon("lucide:list")}Topics</button>
+      <button id="readerPrevB" ${edge(-1)}>${icon("lucide:arrow-left")}Previous</button>` : ""}
+      <button id="readerIdxB">${icon("lucide:table-of-contents")}Contents</button>
+      ${nav ? `<button id="readerNextB" ${edge(1)}>${icon("lucide:arrow-right")}Next</button>` : ""}
+      <button id="readerFindB">${icon("lucide:text-search")}Find</button>
+    </div>
+    <button class="reader-exit" id="readerExit" title="Leave full screen (Esc)">Leave full screen</button>
+    <button class="reader-top" id="readerTop" title="Back to top" aria-label="Back to top">${icon("lucide:arrow-up")}</button>`;
   document.body.classList.add("reader-open");
-  panel.tabIndex = -1;
-  panel.focus({ preventScroll: true });          // soft-focus the panel (page behind stays interactive ≥47rem)
+  _find.matches = []; _find.idx = -1;
+  buildModuleNav(el("#readerModules"), nav, path);
   applyReaderModes();
   wireGrips();
-  el("#readerClose").addEventListener("click", closeReader);
-  el("#readerFsDn").addEventListener("click", () => applyReaderFont(-1));
-  el("#readerFsUp").addEventListener("click", () => applyReaderFont(1));
-  el("#readerType").addEventListener("click", (e) => openReaderTypeMenu(e.currentTarget));
-  // Diagram-orientation toggle: Auto (width-based) -> Horizontal -> Vertical ->
-  // Auto. Overrides mmChooseVariant's width heuristic for every diagram in the
-  // reader and persists via safeSet so the choice sticks across pages/sessions.
-  {
-    const dirBtn = el("#readerDir");
-    if (dirBtn) {
-      const GLYPH = { auto: "⤢", lr: "⇄", td: "⇅" };   // ⤢ auto · ⇄ horiz · ⇅ vert
-      const NEXT = { auto: "lr", lr: "td", td: "auto" };
-      const NAME = { auto: "Auto", lr: "Horizontal", td: "Vertical" };
-      const sync = () => {
-        const d = diagramDir();
-        dirBtn.textContent = GLYPH[d];
-        dirBtn.title = `Diagram orientation: ${NAME[d]} — tap for ${NAME[NEXT[d]]}`;
-        dirBtn.setAttribute("aria-label", dirBtn.title);
-      };
-      sync();
-      dirBtn.addEventListener("click", () => { safeSet("sd_diagram_dir", NEXT[diagramDir()]); sync(); applyDiagramDir(); });
-    }
-  }
-  // Reading progress bar + back-to-top, driven by the body's scroll position.
+  const again = refocus && el(refocus);
+  (again && !again.disabled && again.offsetParent ? again : el("#readerBody")).focus({ preventScroll: true });
+  const on = (id, fn) => el("#" + id)?.addEventListener("click", (e) => fn(e.currentTarget));
+  on("readerMod", (b) => toggleReaderList("modules", b)); on("readerModB", (b) => toggleReaderList("modules", b));
+  on("readerTitle", (b) => toggleReaderList("toc", b)); on("readerIdxB", (b) => toggleReaderList("toc", b));
+  on("readerFindBtn", openReaderFind); on("readerFindB", openReaderFind);
+  on("readerPrevB", () => readerStep(-1)); on("readerNextB", () => readerStep(1));
+  on("readerBack", readerBack);
+  on("readerType", toggleReaderOptions);
+  on("readerClose", closeReader);
+  on("readerExit", () => setReaderFull(false));
+  // Touch has no hover, so a tap on the top strip shows the bars in full screen.
+  el(".reader-peek").addEventListener("click", () => panel.classList.toggle("head-peek"));
+  // Reading progress and back-to-top, driven by the body's scroll position.
   {
     const body = el("#readerBody"), prog = el("#readerProg"), top = el("#readerTop");
-    // Coalesced to one update per frame, with every layout READ done before any
-    // style WRITE: the old handler wrote the progress width and then let the
-    // scrollspy read heading offsets, forcing a synchronous reflow per scroll
-    // event — visible jitter on phones. Progress moves via transform (scaleX),
-    // which the compositor animates without touching layout at all.
-    let scrollRaf = 0, lastST = 0;
+    // One update per frame, every layout READ before any style WRITE, or phones
+    // reflow on each scroll event.
+    let scrollRaf = 0, lastST = null;
     body.addEventListener("scroll", () => {
       if (scrollRaf) return;
       scrollRaf = requestAnimationFrame(() => {
@@ -8928,53 +8906,18 @@ async function openReaderPath(path, title, navCtx, frag) {
         maybeMarkRead(reader.path, body);            // reading feeds the game (Phase 6)
         prog.style.transform = `scaleX(${max > 0 ? st / max : 0})`;
         top.classList.toggle("show", st > 600);
-        // Auto-hide the reader chrome while scrolling down; reveal when scrolling
-        // up or near either edge. Unconditional JS; the `chrome-hide` class is
-        // CSS-gated to html.is-apk phones, so it is inert on web/desktop.
-        const nearBottom = max > 0 && st > max - 8;
-        if (st > 80 && st > lastST && !nearBottom) panel.classList.add("chrome-hide");
-        else if (st < lastST || st <= 80 || nearBottom) panel.classList.remove("chrome-hide");
-        lastST = st;
-        if (panel.classList.contains("head-peek")) panel.classList.remove("head-peek");
+        // Bars leave after 8 px down and return after 8 px up; only a narrow pane hides them.
+        if (lastST === null) lastST = st;            // the first event is the restored position
+        const step = st - lastST;
+        if (st <= 80 || step < -8 || (max > 0 && st > max - 8)) panel.classList.remove("chrome-hide");
+        else if (step > 8) panel.classList.add("chrome-hide");
+        if (Math.abs(step) > 8) lastST = st;
+        panel.classList.remove("head-peek");
         scheduleScrollSave(reader.path, st);
-        if (reader._read && !reader._closed) { reader._closed = true; revealClosure(); }
+        if (reader._read && !reader._closed) { reader._closed = true; haptic("correct"); }
       });
     }, { passive: true });
-    top.addEventListener("click", () => body.scrollTo({ top: 0, behavior: REDUCED() ? "auto" : "smooth" }));
-  }
-  if (nav) {
-    const toggleModules = () => {
-      reader.modules = !reader.modules;
-      safeSet("sd_reader_modules", reader.modules ? "1" : "0");
-      applyReaderModes();
-    };
-    el("#readerMod").addEventListener("click", toggleModules);
-    const modB = el("#readerModB"); if (modB) modB.addEventListener("click", toggleModules);
-  }
-  const toggleToc = () => {
-    reader.toc = !reader.toc; safeSet("sd_reader_toc", reader.toc ? "1" : "0"); applyReaderModes();
-  };
-  el("#readerIdx").addEventListener("click", toggleToc);
-  { const idxB = el("#readerIdxB"); if (idxB) idxB.addEventListener("click", toggleToc); }
-  el("#readerFull").addEventListener("click", () => setReaderFull(!reader.full));
-  el("#readerExit").addEventListener("click", () => setReaderFull(false));
-  el("#readerFindBtn").addEventListener("click", openReaderFind);
-  { const findB = el("#readerFindB"); if (findB) findB.addEventListener("click", openReaderFind); }
-  // Touch has no hover: tapping the top peek strip momentarily reveals the head
-  // (so font/nav/close stay reachable without leaving immersive). Auto-hides on
-  // the next scroll or a second tap.
-  {
-    const peek = el(".reader-peek");
-    if (peek) peek.addEventListener("click", () => panel.classList.toggle("head-peek"));
-  }
-  if (backBtn) el("#readerBack").addEventListener("click", () => { const p = reader.back.pop(); if (p) openReaderPath(p.path, p.title, p.nav); });
-  if (nav) {
-    const goPrev = () => { if (nav.idx > 0) openReaderPath(nav.list[nav.idx - 1].path, nav.list[nav.idx - 1].title, { list: nav.list, idx: nav.idx - 1 }); };
-    const goNext = () => { if (nav.idx < nav.list.length - 1) openReaderPath(nav.list[nav.idx + 1].path, nav.list[nav.idx + 1].title, { list: nav.list, idx: nav.idx + 1 }); };
-    el("#readerPrev").addEventListener("click", goPrev);
-    el("#readerNext").addEventListener("click", goNext);
-    const prevB = el("#readerPrevB"); if (prevB) prevB.addEventListener("click", goPrev);
-    const nextB = el("#readerNextB"); if (nextB) nextB.addEventListener("click", goNext);
+    top.addEventListener("click", () => body.scrollTo({ top: 0, behavior: noMotion() ? "auto" : "smooth" }));
   }
   try {
     if (readerCache[path] == null) {
@@ -8984,13 +8927,12 @@ async function openReaderPath(path, title, navCtx, frag) {
     }
     if (reader.path !== path) return;              // user navigated away during the fetch
     const b = el("#readerBody");
-    b.innerHTML = `<nav class="reader-modules" id="readerModules"></nav><div class="modules-grip" id="modulesGrip"></div><div class="md-body" id="readerMain">${mdRender(readerCache[path])}</div><div class="toc-grip" id="tocGrip"></div><nav class="reader-toc" id="readerToc"></nav>`;
+    b.innerHTML = `<div class="md-body" id="readerMain">${mdRender(readerCache[path])}</div>`;
     wireSidebarGrips();
     const main = el("#readerMain");
-    buildModuleNav(el("#readerModules"), reader.nav, path);
-    const headCount = buildToc(el("#readerToc"), main);
-    el("#readerIdx").style.display = headCount >= 3 ? "" : "none";   // nothing to index -> hide toggle
-    { const idxB = el("#readerIdxB"); if (idxB) idxB.style.display = headCount >= 3 ? "" : "none"; }
+    const short = buildToc(el("#readerToc"), main) < 3;   // nothing to index
+    panel.classList.toggle("no-toc", short);
+    el("#readerTitle").disabled = el("#readerIdxB").disabled = short;
     buildMasthead(main, path);                     // badge + title + rule + "~N min read"
     wireReaderBody(main);
     wireRecallPrompts(main);                       // think-first: collapse §12 answers
@@ -8999,11 +8941,11 @@ async function openReaderPath(path, title, navCtx, frag) {
     wireTables(main);                              // wrap wide tables in a horizontal-scroll box
     renderMermaid(main);                           // no-op when page has no mermaid fences
     wireHeadingAnchors(main, path);                // hover-to-copy section deep links
-    appendEvalBlock(main, path);                   // "Evaluate me" quiz launcher
-    appendWhatNext(main, path);                    // "Continue your path" cards (async, appends when ready)
+    appendEvalBlock(main, path);                   // quiz launcher
+    appendWhatNext(main, path);                    // next, related and previous (async, adds when ready)
     wireScrollSpy(main, b);                        // active-section highlight + §X/M
     reader._read = false;                          // reset per-page read-completion latch (Phase 6)
-    reader._closed = false;                        // reset per-page closure-reveal latch
+    reader._closed = false;                        // reset per-page end-of-read latch
     // Restore scroll: an explicit #frag wins; else resume the saved offset; else top.
     if (frag) { b.scrollTop = 0; const t = main.querySelector("#" + CSS.escape(frag)); if (t) t.scrollIntoView({ block: "start" }); }
     else { b.scrollTop = savedScrollFor(path); if (reader._spy) reader._spy(); }
@@ -9011,7 +8953,7 @@ async function openReaderPath(path, title, navCtx, frag) {
     setTimeout(() => {
       if (reader.path !== path) return;
       if (!reader._read) maybeMarkRead(path, b);
-      if (reader._read && !reader._closed) { reader._closed = true; revealClosure(); }
+      if (reader._read && !reader._closed) { reader._closed = true; haptic("correct"); }
     }, 1600);
     safeSet("sd_last_read", JSON.stringify({ path, title: reader.titleText }));   // Study's "Continue reading"
   } catch (e) {
@@ -9027,8 +8969,8 @@ async function openReaderPath(path, title, navCtx, frag) {
       const homeDir = path.replace(/\/[^/]+$/, "");
       const home = homeDir + "/" + modulePage(homeDir);
       const isReadme = path === home;
-      b.innerHTML = `<div class="error">This page isn't in the repo — it may have moved.
-          <div class="row" style="margin-top:10px">
+      b.innerHTML = `<div class="error">This page is not here. It may have moved.
+          <div class="row">
             ${isReadme ? "" : `<button class="ghost" id="readerHome">Open module home</button>`}
             <button class="ghost" id="readerCloseErr">Close</button>
           </div>
@@ -9038,7 +8980,7 @@ async function openReaderPath(path, title, navCtx, frag) {
       el("#readerCloseErr").addEventListener("click", closeReader);
     } else if (b) {
       b.innerHTML = `<div class="error">Couldn't load this page. Check your connection and try again.
-          <div class="row" style="margin-top:10px"><button class="ghost" id="readerRetry">Try again</button></div>
+          <div class="row"><button class="ghost" id="readerRetry">Try again</button></div>
         </div>`;
       el("#readerRetry").addEventListener("click", () => openReaderPath(path, title, navCtx, frag));
     }
@@ -9061,6 +9003,7 @@ function closeDiagramZoom() {
 }
 
 function closeReaderDom() {
+  el("#reader .panel")?._close(false);
   closeDiagramZoom();                                // never let a zoom overlay outlive the reader that spawned it
   document.body.classList.remove("reader-open", "reader-full");
   const p = el("#reader"); if (p) p.remove();
@@ -9075,8 +9018,7 @@ function closeReaderDom() {
 // the destination that OWNS it. A book chapter returns to that book's chapter
 // list; any other module page returns to its section's study path.
 function ownerHashFor(path) {
-  const mod = splitModulePath(path).mod || "";
-  const seg = mod.split("/");
+  const seg = (splitModulePath(path)?.mod || path).split("/");   // a case study has no module
   if (seg[0] === "book" && seg[1]) return "#/study/book/" + seg[1];
   return seg[0] ? "#/study/" + seg[0] : "#/study";
 }
@@ -9634,18 +9576,18 @@ function maybeShowNudge() {
   if (streak < 3) return;
   if ((state.progress.history || []).some((h) => h.date === today)) return;   // already played today
   if (nowHM() < "16:00") return;
-  const due = dueReviews().length;
   const o = document.createElement("div");
-  o.className = "nudge-toast rk-overlays"; o.id = "nudgeToast";
+  o.className = "nudge-toast"; o.id = "nudgeToast";
   o.setAttribute("role", "status");
-  o.innerHTML = `<span class="led" aria-hidden="true"><i class="a on"></i></span><span>Your ${streak}-day streak ends at midnight. ${due ? Math.min(due, deckLen()) : deckLen()} questions cover it.</span>
-    <button class="nudge-start" id="nudgeStart">Start</button>
-    <button class="nudge-dismiss" id="nudgeDismiss" aria-label="Dismiss">${icon("lucide:x")}</button>`;
+  o.innerHTML = `<span>Your ${streak}-day streak ends at midnight.</span>
+    <button class="pill small" id="nudgeStart">Start</button>
+    <button class="nudge-x" id="nudgeDismiss" aria-label="Dismiss">${icon("lucide:x")}</button>`;
   document.body.appendChild(o);
   const dismiss = () => {
     const c = loadCoach(); c.nudgedOn = todayISO(); saveCoach(c);
     fadeOut(o);
   };
+  swipeAway(o, dismiss);
   el("#nudgeDismiss").addEventListener("click", dismiss);
   el("#nudgeStart").addEventListener("click", () => {
     dismiss();
@@ -9845,12 +9787,10 @@ document.addEventListener("keydown", (e) => {
   const typing = tag === "input" || tag === "textarea";   // [A2] textarea: explain-back input
   // [A2] toggle explain-back with E (guarded against typing into its own textarea)
   const toggleEB = () => { const det = el(".explain-back"); if (det) { det.open = !det.open; if (det.open) det.querySelector(".eb-input")?.focus(); } };
-  if (e.key === "Escape" && el("#helpOverlay")) { el("#helpOverlay")._close(); return; }
-  if (e.key === "Escape" && el("#moreSheet:not(.closing)")) { el("#moreSheet")._close(); return; }
   if (e.key === "Escape" && el("#pauseSheet:not(.closing)")) { el("#pauseSheet")._close(); return; }
   // Any other key while a modal sheet is up must not fall through to the quiz
   // handler below — it would lock/grade the question hidden behind the overlay.
-  if (el("#helpOverlay") || el(".pause-sheet:not(.closing)")) return;
+  if (el("#helpOverlay") || el(".pause-sheet:not(.closing)") || el("body > .panel:not(.closing)")) return;
   // [E2] command palette: Cmd/Ctrl+K toggles anywhere; "/" opens when not typing.
   if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) { e.preventDefault(); _palette ? closePalette() : openPalette(); return; }
   if (e.key === "/" && !typing && !_palette) { e.preventDefault(); openPalette(); return; }
@@ -9861,7 +9801,7 @@ document.addEventListener("keydown", (e) => {
       openReaderFind();
       return;
     }
-    if (_find.open && e.key === "Escape") {          // close find before touching the reader
+    if (el("#readerFind") && e.key === "Escape") {          // close find before touching the reader
       e.preventDefault();
       closeReaderFind();
       return;
@@ -9872,11 +9812,10 @@ document.addEventListener("keydown", (e) => {
       else closeReader();
       return;
     }
-    if ((e.key === "f" || e.key === "F") && (e.target.tagName || "").toLowerCase() !== "input") {
-      e.preventDefault();
-      setReaderFull(!reader.full);
-      return;
-    }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === "f") { e.preventDefault(); setReaderFull(!reader.full); }
+    else if (k === "n" || k === "p") { e.preventDefault(); readerStep(k === "n" ? 1 : -1); }
     return;   // reader is open: never let keys drive the quiz hidden behind it
   }
   if (!state.inQuiz) return;
@@ -10543,15 +10482,6 @@ if (new URLSearchParams(location.search).get("qa") === "1") {
 }
 
 /* ---------- boot ---------- */
-function syncMuteBtn() {
-  const b = el("#muteBtn");
-  if (!b) return;
-  const on = sfx.isOn();
-  b.innerHTML = ICON(on ? "soundOn" : "soundOff");
-  b.setAttribute("aria-pressed", on ? "true" : "false");
-  b.setAttribute("aria-label", on ? "Sound on" : "Sound off");
-}
-
 function syncModeBtn() {
   const b = el("#modeBtn");
   if (!b) return;
@@ -10591,7 +10521,6 @@ async function boot() {
     errorScreen("No question bank found", `Check your connection, or the question bank hasn't been built yet.${devDetail(`Run <code>python3 extract.py</code> then reload.`)}`, () => location.reload());
     return;
   }
-  state.bankInfo = `${state.index.total} questions across ${Object.keys(state.index.sections).length} sections`;   // [NAV] shown in the overflow sheet (the .foot line is gone)
   state.progress = loadProgress();
   migrateReadModulesForRename();                   // [SD] pre-rename "<mod>/README.md" read keys
   seedCoachMarksIfVeteran();                     // [E1] a non-empty history means every coach mark is pre-seen
@@ -10611,7 +10540,7 @@ async function boot() {
   const skb = el("#streakChip");                    // [E1] day chip -> streak/level/XP detail popover
   if (skb) skb.addEventListener("click", toggleStreakPop);
   const moreB = el("#moreBtn");                     // [NAV] the header's one overflow door
-  if (moreB) moreB.addEventListener("click", openMoreSheet);
+  if (moreB) moreB.addEventListener("click", toggleMore);
   // [A2] QA-only debug handle (guarded by ?qa=1): read state + call helpers headlessly.
   // Additive: merges with the [C] and [B] handles instead of clobbering them.
   if (new URLSearchParams(location.search).get("qa") === "1") {
