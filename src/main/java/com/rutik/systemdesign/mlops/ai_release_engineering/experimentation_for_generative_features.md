@@ -170,11 +170,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    user(["User turn"]) --> flag@{ icon: "logos:launchdarkly-icon", form: "square", label: "Assignment<br/>hash of user_id", pos: "b", h: 44 }
+    user(["User turn"]) --> flag("Assignment<br/>hash of user_id")
     flag --> serve("Serve bundle<br/>A or B")
-    serve --> expo@{ icon: "logos:kafka-icon", form: "square", label: "Exposure event<br/>digest, arm, ts", pos: "b", h: 44 }
+    serve --> expo("Exposure event<br/>digest, arm, ts")
     serve --> judge("Judge scores<br/>pinned rubric")
-    expo --> wh@{ icon: "logos:snowflake-icon", form: "square", label: "Warehouse<br/>per-user rows", pos: "b", h: 44 }
+    expo --> wh("Warehouse<br/>per-user rows")
     judge --> wh
     wh --> srm("SRM check<br/>chi-square")
     srm -->|pass| stats("Per-user metrics<br/>CUPED, delta method")

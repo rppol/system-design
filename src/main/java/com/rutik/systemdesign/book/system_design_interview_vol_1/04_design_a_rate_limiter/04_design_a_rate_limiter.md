@@ -134,7 +134,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    C(["Client"]) --> GW@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
+    C(["Client"]) --> GW("API Gateway")
     GW -->|"under limit"| API["API Servers"]
     GW -->|"over limit"| R(["HTTP 429<br/>Too Many Requests"])
 

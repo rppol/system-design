@@ -233,7 +233,7 @@ flowchart LR
     canary --> ab("A/B<br/>50/50, 14 days")
     ab --> ramp("Ramp<br/>25, 50, 100%")
     ramp --> ga("GA<br/>old bundle warm 7 d")
-    canary -.->|guardrail breach| back@{ icon: "logos:launchdarkly-icon", form: "square", label: "Flag back to<br/>previous digest", pos: "b", h: 44 }
+    canary -.->|guardrail breach| back("Flag back to<br/>previous digest")
     ab -.->|primary metric loss| back
     ramp -.->|capacity, cost| back
     back -.-> champ[("Champion<br/>sha256:51be")]

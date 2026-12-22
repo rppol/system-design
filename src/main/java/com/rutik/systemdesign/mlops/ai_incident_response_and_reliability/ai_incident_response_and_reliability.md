@@ -175,7 +175,7 @@ flowchart LR
     sig@{ icon: "logos:prometheus", form: "square", label: "Burn-rate alert<br/>judge, guardrail", pos: "b", h: 44 }
     page@{ icon: "logos:pagerduty-icon", form: "square", label: "Page AI on-call", pos: "b", h: 44 }
     sev("Classify<br/>class + severity")
-    kill@{ icon: "logos:launchdarkly-icon", form: "square", label: "Degrade or<br/>kill switch", pos: "b", h: 44 }
+    kill("Degrade or<br/>kill switch")
     freeze("Release freeze<br/>for the feature")
     replay("Replay<br/>N=20 per trace")
     fix("Fix bundle<br/>through the gate")

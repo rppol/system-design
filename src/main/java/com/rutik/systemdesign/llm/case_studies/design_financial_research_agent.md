@@ -118,7 +118,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     CL(["Client (Browser/API)"]) --> GW
-    GW@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway<br/>Auth + Rate Limit", pos: "b", h: 50 }
+    GW("API Gateway<br/>Auth + Rate Limit")
     GW --> ORCH["Query Orchestrator\n(tenant context, query planner)"]
     ORCH --> XBRL
     XBRL@{ icon: "logos:postgresql", form: "square", label: "XBRL Fact DB<br/>(PostgreSQL)<br/>GAAP fast path", pos: "b", h: 50 }

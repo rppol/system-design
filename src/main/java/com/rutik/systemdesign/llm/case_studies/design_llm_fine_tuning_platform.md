@@ -114,7 +114,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     USER(["User (Dashboard / CLI / API)"])
-    GW@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway<br/>rate limit, tenant ID", pos: "b", h: 50 }
+    GW("API Gateway<br/>rate limit, tenant ID")
     DS["Data Service"]
     TS["Training Service"]
     MR["Model Registry"]
