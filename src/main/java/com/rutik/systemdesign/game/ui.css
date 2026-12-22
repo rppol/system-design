@@ -21,6 +21,7 @@ main { max-width: 65rem; padding: 4.5rem 1.5rem 7.5rem; }
 
 .pg { display: block; width: 4rem; height: 4rem; flex: none; --pa: var(--sky); --pb: var(--blue); }
 .pg svg { display: block; width: 100%; height: 100%; overflow: visible; }
+:root[data-mode="light"] .pg { --lime: #86b232; --yellow: #eaa400; }
 .pg-lang { --pa: var(--green); --pb: var(--lime); }
 .pg-front { --pa: var(--orange); --pb: var(--yellow); }
 .pg-ai { --pa: var(--blue); --pb: var(--orange); }
