@@ -655,7 +655,9 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
   display: grid; grid-template-columns: 1.5rem 15rem minmax(0, 1fr) auto; column-gap: 1.25rem; align-items: baseline;
   min-height: 3.25rem; padding: 0.8125rem 0; cursor: pointer; list-style: none; line-height: 1.5;
 }
-.tx-logo { align-self: start; height: 1.5rem; color: var(--muted); text-align: center; }
+/* A one-colour logo takes its brand colour if that is readable on the ground, else the text colour. */
+.tx-logo { align-self: start; height: 1.5rem; color: var(--on-dark, var(--text)); }
+[data-mode="light"] .tx-logo { color: var(--on-light, var(--text)); }
 .tx-logo svg.icon { display: block; width: 1.5rem; height: 1.5rem; }
 .tx-name { font-size: 1.0625rem; font-weight: 550; overflow-wrap: anywhere; }
 .tx-sum, .tx-why, .tx-meta { color: var(--muted); }
