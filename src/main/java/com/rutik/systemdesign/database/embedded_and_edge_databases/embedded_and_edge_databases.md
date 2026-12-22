@@ -407,7 +407,8 @@ operations converge with no coordinator. The cost is that invariants spanning ro
 below zero", "username unique") cannot be enforced by merge alone. Pick a CRDT for collaborative
 editing and peer-to-peer, server reconciliation for business data with constraints. See
 [Consistency Models and Consensus](../consistency_models_and_consensus/consistency_models_and_consensus.md)
-for CRDT internals.
+for CRDT internals. The sync protocol around the merge is in
+[Sync and Conflict Resolution](../../hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md).
 
 The server-reconciliation write path, as PowerSync and Zero run it:
 

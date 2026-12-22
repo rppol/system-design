@@ -176,9 +176,12 @@ by read frequency. An account is cheaper to push when:
 followers x posts_per_day  <  followers x feed_loads_per_day x merge_cost_ratio
 ```
 
-which reduces to a comparison of **posts per day against feed loads per day per follower**. Empirically
-that crossover lands between 5,000 and 20,000 followers for a 3-loads-per-day population; this design
-uses **10,000** and makes it a runtime config, because the right value moves with engagement.
+which reduces to a comparison of **posts per day against feed loads per day per follower**. Followers
+cancel out, so total cost alone does not set a follower limit. Delivery time and queue pressure do: one
+post by an author with F followers is F timeline writes, and those writes delay every post behind them.
+This design starts at **10,000** and makes it a runtime config. Tune it from the measured fan-out lag.
+[Fan-out and Feeds](../../../hld/fan_out_and_feeds/fan_out_and_feeds.md) has the full write-amplification
+arithmetic.
 
 ---
 
