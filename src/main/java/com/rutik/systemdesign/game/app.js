@@ -726,6 +726,14 @@ function togglePanel(id, anchor, name, body, opts) {
   return node;
 }
 
+// Closes search and any open panel. The Android Back button calls this and goes back only on false.
+function closeTop(restore = true) {
+  const panels = document.querySelectorAll(".panel:not(.closing)"), open = !!_palette || panels.length > 0;
+  closePalette();
+  panels.forEach((p) => p._close(restore));
+  return open;
+}
+
 function placePopover(node, anchor, host) {
   const a = anchor.getBoundingClientRect();
   const h = host === document.body ? { left: 0, top: 0, right: innerWidth } : host.getBoundingClientRect();
@@ -8397,8 +8405,7 @@ function updateNav() {
 function onHashChange() {
   updateNav();                                    // [E2] keep the mobile tab bar in sync with the route
   if (_navLock) { _navLock = false; return; }       // swallow our own hash restore
-  closePalette();
-  document.querySelectorAll("body > .panel:not(.closing)").forEach((p) => p._close(false));
+  closeTop(false);
   const route = location.hash || "#/home";
   const isReaderRoute = route.startsWith("#/reader/");
 

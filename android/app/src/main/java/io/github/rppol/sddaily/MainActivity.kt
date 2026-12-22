@@ -95,8 +95,11 @@ class MainActivity : ComponentActivity() {
             // Home instead: onHashChange closes the reader, and the callback
             // disables itself at #/home (see doUpdateVisitedHistory) so a second
             // predictive back-gesture exits the app cleanly from Home.
-            if (webView.canGoBack()) webView.goBack()
-            else webView.evaluateJavascript("location.hash='#/home'", null)
+            webView.evaluateJavascript("closeTop()") { closed ->
+                if (closed == "true") return@evaluateJavascript
+                if (webView.canGoBack()) webView.goBack()
+                else webView.evaluateJavascript("location.hash='#/home'", null)
+            }
         }
     }
 
