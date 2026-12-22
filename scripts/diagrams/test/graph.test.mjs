@@ -1,0 +1,120 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { appPage } from "./harness.mjs";
+
+let page, close;
+before(async () => {
+  ({ page, close } = await appPage());
+  await page.evaluate(async () => { window.mermaid ??= await ensureMermaid(); });
+});
+after(() => close?.());
+
+const draw = (src, dir = "DOWN", width = 358) => page.evaluate((s, o) => DIA_draw(s, o), src, { dir, width, id: "k9" });
+const model = (src) => page.evaluate((s) => DIA_model(s), src);
+const inPage = (svg, fn, arg) => page.evaluate(([s, f, a]) => {
+  const d = document.createElement("div"); d.innerHTML = s; document.body.append(d);
+  const o = new Function("root", "arg", `return (${f})(root, arg)`)(d, a);
+  d.remove(); return o;
+}, [svg, String(fn), arg]);
+const boxes = (svg, pick) => inPage(svg, (root, q) => [...root.querySelectorAll(q)].map((n) => {
+  const b = n.getBBox(); return { ...n.dataset, x: b.x, y: b.y, w: b.width, h: b.height };
+}), pick);
+const edges = (svg) => inPage(svg, (root) => [...root.querySelectorAll("path[data-e]")].map((n) => `${n.dataset.e} ${n.dataset.s} ${n.dataset.t}`));
+const faults = (svg) => inPage(svg, (root) => { const { cut, overlap, through, fo, why } = DIA_check(root.firstChild); return { n: cut + overlap + through + fo, why }; });
+
+test("a drawing marks its nodes, edges and groups and uses SVG text only", async () => {
+  const r = await draw('flowchart LR\nsubgraph S["Group"]\nA[One] -->|go| B(Two)\nend\nB --> C([Three])');
+  assert.deepEqual((await boxes(r.svg, "[data-n]")).map((n) => n.n).sort(), ["A", "B", "C"]);
+  assert.deepEqual(await edges(r.svg), ["0 none arrow", "1 none arrow"]);
+  assert.equal((await boxes(r.svg, "[data-g]"))[0].g, "S");
+  assert.doesNotMatch(r.svg, /foreignObject|<style/);
+  assert.equal(r.t, 13);
+  assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
+});
+
+test("a long group title stays inside its group", async () => {
+  const { svg } = await draw('flowchart LR\nsubgraph S["Leveled compaction, grouped by the key range of each level"]\nA[x] --> B[y]\nend');
+  const [g] = await boxes(svg, "[data-g] > rect"), [t] = await boxes(svg, "[data-g] > text");
+  assert.ok(t.x >= g.x && t.x + t.w <= g.x + g.w, JSON.stringify([g, t]));
+});
+
+test("unconnected groups keep the source order", async () => {
+  const src = "flowchart LR\n" + ["P", "Q", "R"].map((g, i) => `subgraph ${g}\n${g}1 --> ${g}2${i ? "" : ` --> ${g}3`}\nend`).join("\n");
+  const b = await boxes((await draw(src)).svg, "[data-g]"), at = (g) => { const n = b.find((x) => x.g === g); return Math.round(n.y) * 1000 + n.x; };
+  assert.ok(at("P") < at("Q") && at("Q") < at("R"));
+});
+
+test("a group direction holds when no edge crosses its border", async () => {
+  const inner = async (tail) => {
+    const b = await boxes((await draw(`flowchart TB\nsubgraph S\ndirection LR\nA --> B\nend\n${tail}`)).svg, "[data-n]");
+    const [a, z] = ["A", "B"].map((n) => b.find((x) => x.n === n));
+    return z.x > a.x + a.w ? "across" : "down";
+  };
+  assert.equal(await inner("S --> C"), "across");
+  assert.equal(await inner("B --> C"), "down");
+});
+
+test("line styles and heads follow the source", async () => {
+  const { svg } = await draw("flowchart LR\nA -.-> B\nA ==> C\nA --- D\nA <--> E\nA --x F\nA --o G");
+  assert.deepEqual(await edges(svg), ["0 none arrow", "1 none arrow", "2 none none", "3 arrow arrow", "4 none cross", "5 none circle"]);
+  const path = (i) => svg.match(new RegExp(`<path data-e="${i}"[^>]*>`))[0];
+  assert.match(path(0), /stroke-dasharray/);
+  assert.match(path(1), /stroke-width="3"/);
+});
+
+test("an edge can end on a group, or start and end on one node", async () => {
+  const { svg } = await draw("flowchart TB\nA --> S\nsubgraph S\nB --> B\nend");
+  assert.equal((await edges(svg)).length, 2);
+});
+
+test("an invisible link shapes the layout and is not drawn", async () => {
+  const { svg } = await draw("flowchart TB\nA ~~~ B\nB --> C");
+  assert.deepEqual(await edges(svg), ["0 none arrow"]);
+});
+
+test("an icon node shows its logo and its label", async () => {
+  const { svg } = await draw('flowchart LR\nk@{ icon: "logos:kafka-icon", form: "square", label: "Kafka", pos: "b", h: 44 } --> B[Next]');
+  assert.match(svg, /data-n="k"[\s\S]*<svg /);
+  assert.match(svg, />Kafka</);
+});
+
+test("the wide layout wraps a long chain", async () => {
+  const r = await draw("flowchart LR\n" + Array.from({ length: 9 }, (_, i) => `n${i}[Stage number ${i}]`).join(" --> "), "RIGHT", 588);
+  assert.ok(r.w <= 588, `${r.w}`);
+});
+
+test("an unknown shape and a bad source throw", async () => {
+  await assert.rejects(draw('flowchart LR\nA@{ shape: bolt, label: "x" } --> B'), /shape bolt/);
+  await assert.rejects(draw("flowchart LR\nA -->"));
+});
+
+test("every id in a drawing carries the given prefix", async () => {
+  const { svg } = await draw('flowchart LR\nk@{ icon: "logos:python", form: "square", label: "Python", pos: "b" } --> B');
+  const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.length);
+  for (const id of ids) assert.match(id, /^k9/);
+});
+
+test("the model lists nodes, edges and groups with their labels", async () => {
+  const m = await model('flowchart LR\nsubgraph S["The group"]\nA["One<br/>two"] -.->|go| B\nend');
+  assert.deepEqual(m.nodes.map((n) => [n.id, n.label, n.group]), [["A", "One\ntwo", "S"], ["B", "B", "S"]]);
+  assert.deepEqual(m.edges.map((e) => [e.from, e.to, e.label, e.line, e.start, e.end]), [["A", "B", "go", "dotted", "none", "arrow"]]);
+  assert.deepEqual(m.groups.map((g) => [g.id, g.label, g.group]), [["S", "The group", null]]);
+});
+
+test("a wide tree becomes an indented list on a phone, at full size", async () => {
+  const r = await draw("flowchart TD\nA[your situation] --> " + ["B", "C", "D", "E"].map((n) => `${n}{is ${n} the case?}`).join(" & ") + "\n" + ["B", "C", "D", "E"].map((n) => `${n} -->|yes| ${n}1[take ${n}]\n${n} -->|no| ${n}2[leave ${n}]`).join("\n"));
+  assert.ok(r.w <= 358, `${r.w}`);
+  assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
+});
+
+test("a line leaves a gap at the title of a group it enters", async () => {
+  const { svg } = await draw('flowchart TB\nA --> B --> C\nsubgraph S["A title that is wider than its only box"]\nB\nend');
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+  assert.match(svg, /data-e="0"[^>]* d="M[^"]*M/);
+});
+
+test("unlinked boxes fill the width in even rows", async () => {
+  const r = await draw("flowchart LR\n" + ["a", "b", "c", "d", "e", "f"].map((n) => `${n}[Service ${n}]`).join("\n"));
+  assert.ok(r.w <= 358 && r.h < 160, `${r.w}x${r.h}`);
+});
