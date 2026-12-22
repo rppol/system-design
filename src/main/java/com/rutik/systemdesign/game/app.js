@@ -1315,11 +1315,6 @@ function unitHealth(id, stats, due) {
   const s = stats[id];
   return { read: anyFileRead(id), health: s && s.retention < 0.5 ? "weak" : due.has(id) ? "due" : "" };
 }
-function ledHTML(h) {
-  const label = `${h.read ? "read" : "not read"}, ${h.health || "nothing due"}`;
-  return `<span class="led" role="img" aria-label="${label}"><i${h.read ? ' class="on g"' : ""}></i><i${h.health ? ` class="on ${h.health === "weak" ? "r" : "a"}"` : ""}></i></span>`;
-}
-
 // Display name for a module key ("hld/caching" -> "caching") — matches extract.py.
 const modDisplay = (mod) => titleize(String(mod).split("/").pop());
 
@@ -1891,28 +1886,6 @@ function renderPractice(view) {
     b.addEventListener("pointerenter", warm, { once: true });
     b.addEventListener("focus", warm, { once: true });
   });
-}
-
-function weekChartHTML() {
-  const start = weekStart(todayISO());
-  const today = todayISO();
-  const hist = state.progress.history || [];
-  const days = [];
-  for (let i = 0; i < 7; i++) {
-    const iso = toISO(isoAdd(start, i));
-    days.push({ iso, xp: hist.filter((h) => h.date === iso).reduce((s, h) => s + (h.xp || 0), 0),
-      label: new Date(iso + "T00:00:00").toLocaleDateString("en-US", { weekday: "short" }) });
-  }
-  const max = Math.max(DAILY_XP_GOAL, ...days.map((d) => d.xp));
-  return `<section class="td-plate td-week"><div class="td-ph"><h2>This week</h2><span class="td-silk">XP per day</span></div>
-    <div class="wk-chart">${days.map((d) => {
-    // A zero-activity day is a 3px stub, never height:0 — the day must still
-    // read as a day, or the week silently loses its shape.
-    const h = d.xp ? Math.max(6, Math.round((d.xp / max) * 56)) : 3;
-    return `<div class="wk-col${d.iso === today ? " today" : ""}" title="${d.iso}: ${d.xp} XP">
-        <span class="wk-n">${d.xp}</span><span class="wk-bar" style="height:${h}px"></span>
-        <span class="wk-lbl">${d.label}</span></div>`;
-  }).join("")}</div></section>`;
 }
 
 /* ---------- the next round: Today and Practice both ask nextRound() ---------- */
@@ -8399,7 +8372,6 @@ function updateNav() {
     announce((NAV.find((n) => n.id === active) || {}).label || "");
   }
 }
-const updateTabbar = updateNav;                      // legacy name (QA handle, older call sites)
 
 function onHashChange() {
   updateNav();                                    // [E2] keep the mobile tab bar in sync with the route
