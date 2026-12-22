@@ -109,7 +109,7 @@ flowchart TD
     s2 --> s3(["Web server stops accepting<br/>and drains in-flight requests<br/>timeout-per-shutdown-phase"])
     s3 --> s4(["Other SmartLifecycle phases stop<br/>Kafka listener containers<br/>commit offsets and close"])
     s4 --> s5(["Beans destroyed<br/>HikariCP closes the pool"])
-    s5 --> s7(["JVM exits with code 0"])
+    s5 --> s7(["JVM exits with code 143<br/>(128 + SIGTERM)"])
 
     class term,s7 io
     class ep req
@@ -174,12 +174,8 @@ spec:
         failureThreshold: 5                # restart after 5 consecutive failures (high bar)
       lifecycle:
         preStop:
-          exec:
-            command: ["sleep", "5"]        # wait 5s for endpoint removal to propagate BEFORE SIGTERM
-          # Kubernetes 1.30+ also accepts a built-in action that needs no sleep binary in the image:
-          # preStop:
-          #   sleep:
-          #     seconds: 5
+          sleep:
+            seconds: 5                     # wait 5s for endpoint removal to propagate BEFORE SIGTERM
 ```
 
 The `preStop: sleep 5` is the most commonly missed ZDD detail: Kubernetes sends SIGTERM and
@@ -327,7 +323,7 @@ t=20s   All in-flight requests complete (or timeout-per-shutdown-phase reached)
 t=20s   Kafka consumers commit offsets + close
 t=22s   HikariCP drains + closes all connections
 t=25s   Spring context destroys all beans
-t=26s   JVM exits (clean)
+t=26s   JVM exits with 143 (128 + SIGTERM), which is a clean stop
 
 terminationGracePeriodSeconds = 60 → Kubernetes force-kills at t=60s if JVM hasn't exited
 ```
@@ -828,15 +824,14 @@ management.
 **Short:** Add a preStop sleep of about 5 seconds so the pod keeps serving while endpoint removal reaches every node, before SIGTERM starts the shutdown.
 
 The `preStop` hook runs before Kubernetes sends SIGTERM to the container. The standard ZDD
-pattern is `preStop: exec: command: ["sleep", "5"]` — this delays SIGTERM by 5 seconds.
+pattern is `preStop: sleep: seconds: 5`, which delays SIGTERM by 5 seconds.
 Why: Kubernetes removes the pod from the `Service` endpoints list at the same time it starts
 terminating the pod, but the endpoint removal must propagate through `kube-proxy` and iptables on all
 nodes (typically 1–3 seconds). During this propagation window, some nodes still route new
 connections to the terminating pod. The `preStop` sleep ensures the pod continues accepting
 connections for 5 seconds while the endpoint removal propagates, then gracefully shuts down
-after SIGTERM. Without this, requests that arrive in that window get ECONNREFUSED. Kubernetes
-1.30+ also offers a built-in `preStop: sleep: seconds: 5` action, which works in a distroless
-image that has no `sleep` binary.
+after SIGTERM. Without this, requests that arrive in that window get ECONNREFUSED. The built-in
+`sleep` action needs no `sleep` binary, so it also works in a distroless image.
 
 **Q: What are the risks of using `@RefreshScope` on beans that maintain state?**
 **Short:** A refresh recreates the bean, so in-memory state is lost, scheduled methods can stop, and proxy cycles can cause trouble.

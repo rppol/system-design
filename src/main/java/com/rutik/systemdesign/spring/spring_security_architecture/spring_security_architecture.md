@@ -112,7 +112,7 @@ flowchart TD
     f3 --> f4["4. AnonymousAuthenticationFilter"]
     f4 -->|"sets AnonymousAuthenticationToken if still unauthenticated"| f5["5. ExceptionTranslationFilter"]
     f5 -->|"catches AccessDeniedException / AuthenticationException"| f6["6. AuthorizationFilter"]
-    f6 -->|"calls AuthorizationManager.check(authentication, request)"| ctrl(["DispatcherServlet → Controller"])
+    f6 -->|"calls AuthorizationManager.authorize(authentication, request)"| ctrl(["DispatcherServlet → Controller"])
 
     class req,ctrl io
     class dfp,fcp base
@@ -188,7 +188,7 @@ flowchart TD
 
     ctrl["Controller"] --> svc["Service.someMethod()"]
     svc --> proxy["AOP Proxy\n(created by @EnableMethodSecurity)"]
-    proxy --> pam["PreAuthorizeAuthorizationManager.check(...)"]
+    proxy --> pam["PreAuthorizeAuthorizationManager.authorize(...)"]
     pam --> spel{"SpEL: hasRole('ADMIN') and\n#user.tenantId == authentication.tenantId"}
     spel -->|"false"| ade["AccessDeniedException"]
     spel -->|"true"| ok(["proceed to real method"])
@@ -1067,9 +1067,9 @@ public SecurityFilterChain webChain(HttpSecurity http) throws Exception {
 ```
 
 **Q: What is the `AuthorizationManager` API and how is an authorization decision made?**
-**Short:** `AuthorizationManager<T>` is a single SPI method that returns an `AuthorizationDecision` from a lazily-supplied `Authentication`.
+**Short:** `AuthorizationManager<T>` is a single SPI method, `authorize`, that returns an `AuthorizationResult` from a lazily-supplied `Authentication`.
 
-`AuthorizationManager<T>` is the single authorization SPI: one `check(Supplier<Authentication>, T object)` method returning an `AuthorizationDecision`. For HTTP requests, `RequestMatcherDelegatingAuthorizationManager` maps URL patterns to `AuthorizationManager` instances. For method security, `PreAuthorizeAuthorizationManager` evaluates SpEL. The API is lazy — `Authentication` arrives as a `Supplier` and is not resolved unless a rule actually needs it — has no voter-aggregation logic, and a custom implementation is a plain unit-testable class.
+`AuthorizationManager<T>` is the single authorization SPI: one `authorize(Supplier<Authentication>, T object)` method that returns an `AuthorizationResult`. For HTTP requests, `RequestMatcherDelegatingAuthorizationManager` maps URL patterns to `AuthorizationManager` instances. For method security, `PreAuthorizeAuthorizationManager` evaluates SpEL. The API is lazy — `Authentication` arrives as a `Supplier` and is not resolved unless a rule actually needs it — has no voter-aggregation logic, and a custom implementation is a plain unit-testable class.
 
 **Q: How does Spring Security handle OAuth2 JWT validation in a resource server?**
 **Short:** It checks each JWT's signature against keys from the JWK Set URI plus exp and nbf, checks iss only when issuer-uri is set, and needs extra configuration to check aud.

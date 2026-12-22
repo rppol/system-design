@@ -127,8 +127,10 @@ RUN ./mvnw dependency:go-offline -B
 COPY src ./src
 
 # Build the JAR and extract layers (the spring-boot-jarmode-tools "tools" jar mode)
+# The extracted jar keeps the input name, so rename it to application.jar first
 RUN ./mvnw package -DskipTests -B && \
-    java -Djarmode=tools -jar target/*.jar extract --layers --destination target/extracted
+    mv target/*.jar application.jar && \
+    java -Djarmode=tools -jar application.jar extract --layers --destination target/extracted
 
 # Stage 2: Runtime image — only what's needed to run
 FROM eclipse-temurin:25-jre-noble AS runtime
@@ -153,7 +155,8 @@ EXPOSE 8080
 
 # The extracted application/ layer carries a thin application.jar that references
 # the sibling layers — launch it directly, not the uber jar from the builder stage.
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar application.jar"]
+# exec replaces the shell, so SIGTERM reaches the JVM and graceful shutdown runs.
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar application.jar"]
 ```
 
 **Read it like this.** "Take 75 percent of *the container's* memory limit for the Java heap — and the two flags together are what make the JVM read the cgroup limit instead of the machine's total RAM."
