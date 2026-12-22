@@ -1,24 +1,13 @@
 // Finds drawing faults in a mounted SVG (sizes in viewBox units) and compares a drawing with its model.
 (() => {
-  const SLACK = 1, STEP = 2;
+  const SLACK = 1, STEP = 4, STRIDE = 32;
   const UNPAINTED = "defs,marker,clipPath,mask,symbol,pattern";
   const SHAPES = "path,rect,circle,ellipse,polygon,polyline,line";
-  const MARKS = ".data-point,[class*='bar-plot'],[class*='line-plot'],.pieCircle,.links,.nodes > .node > rect:only-child";
+  const MARKS = "[data-v],.data-point,[class*='bar-plot'],[class*='line-plot'],.pieCircle,.links,.nodes > .node > rect:only-child";
   const UNBOXED = ".edgeLabel,.edgeTerminals,.data-point,.messageText,.loopText";   // sits on whatever is below it
 
   window.DIA_check = (svg) => {
-    const root = svg.getScreenCTM().inverse(), all = [...svg.querySelectorAll("*")];
-    const shapes = [], labels = [], why = [];
-    all.forEach((el, z) => {
-      if (el.closest(UNPAINTED)) return;
-      if (el.matches("text")) labels.push(label(el, z, textRows(el, root)));
-      else if (el.matches("foreignObject")) labels.push(label(el, z, htmlRows(el, root)));
-      else if (el.matches(SHAPES) && !el.closest("svg svg")) shapes.push(shape(el, z, root));
-    });
-    const seen = labels.filter((l) => l.rows.length);
-    const painted = shapes.filter((s) => s.fill || s.line);
-    const view = svg.viewBox.baseVal;
-
+    const { seen, painted } = read(svg), view = svg.viewBox.baseVal, why = [];
     const cut = seen.filter((l) => {
       const fault = cutBy(l, painted, view);
       if (fault) why.push(`cut: "${l.name}" ${fault}`);
@@ -39,46 +28,128 @@
     return { cut, overlap, through, fo: svg.querySelectorAll("foreignObject").length, t: isFinite(t) ? +t.toFixed(2) : 0, why };
   };
 
-  window.DIA_parity = (svg, model) => {
-    const diffs = [], groups = new Map(model.groups.map((g) => [g.id, g]));
-    const only = (mark, id) => {
-      const els = [...svg.querySelectorAll(`[data-${mark}]`)].filter((e) => e.getAttribute(`data-${mark}`) === String(id));
-      if (mark === "e") return els;
-      if (els.length !== 1) diffs.push(`${mark === "n" ? "node" : "group"} ${id}: drawn ${els.length} times`);
-      return els.slice(0, 1);
-    };
-    const boxOf = (el) => (el.querySelector("rect,path,circle,ellipse,polygon") || el).getBoundingClientRect();
-    const parents = (item) => { const up = []; for (let g = item.group; g != null; g = groups.get(g)?.group) up.push(g); return up; };
-
-    const frames = new Map(model.groups.flatMap((g) => only("g", g.id).map((el) => [g.id, boxOf(el)])));
-    const place = (kind, item, el) => {
-      const got = squash(el.textContent), b = boxOf(el), up = parents(item);
-      if (got !== squash(item.label)) diffs.push(`${kind} ${item.id}: "${got}" for "${squash(item.label)}"`);
-      for (const [id, f] of frames) {
-        if (id === item.id) continue;
-        const inside = b.left >= f.left - 1 && b.right <= f.right + 1 && b.top >= f.top - 1 && b.bottom <= f.bottom + 1;
-        if (inside !== up.includes(id)) diffs.push(`${kind} ${item.id}: ${inside ? "inside" : "outside"} group ${id}`);
-      }
-    };
-    model.nodes.forEach((n) => only("n", n.id).forEach((el) => place("node", n, el)));
-    model.groups.forEach((g) => only("g", g.id).forEach((el) => place("group", g, el)));
-
-    model.edges.forEach((e, i) => {
-      const els = only("e", i), paths = els.filter((el) => el.tagName !== "text");
-      if (paths.length !== 1) return diffs.push(`edge ${i}: drawn ${paths.length} times`);
-      const css = getComputedStyle(paths[0]);
-      const line = css.strokeDasharray !== "none" ? "dotted" : parseFloat(css.strokeWidth) > 2 ? "thick" : "solid";
-      const texts = els.filter((el) => el.tagName === "text").map((el) => squash(el.textContent)).filter(Boolean);
-      const want = [e.line, e.start, e.end, ...[e.label, ...(e.cards || [])].map(squash).filter(Boolean).sort()].join(" | ");
-      const got = [line, paths[0].dataset.s, paths[0].dataset.t, ...texts.sort()].join(" | ");
-      if (got !== want) diffs.push(`edge ${i}: ${got} for ${want}`);
-    });
-    for (const [mark, list] of [["n", model.nodes], ["g", model.groups], ["e", model.edges]]) {
-      const ids = new Set(list.map((x, i) => String(mark === "e" ? i : x.id)));
-      svg.querySelectorAll(`[data-${mark}]`).forEach((el) => { const id = el.getAttribute(`data-${mark}`); if (!ids.has(id)) diffs.push(`data-${mark} ${id}: not in the model`); });
+  // The area under boxes and text, in square units. The ground of a group is not ink.
+  window.DIA_ink = (svg) => {
+    const { seen, painted } = read(svg), cells = new Set(), CELL = 4;
+    const solid = painted.filter((s) => s.fill && !s.el.closest(".cluster,[data-g],[data-f]"));
+    for (const q of [...solid.map((s) => s.quad), ...seen.flatMap((l) => l.rows.map((r) => r.quad))]) {
+      const b = bounds(q);
+      for (let x = Math.round(b.x0 / CELL); x < Math.round(b.x1 / CELL); x++) for (let y = Math.round(b.y0 / CELL); y < Math.round(b.y1 / CELL); y++) cells.add(`${x},${y}`);
     }
-    return diffs;
+    return cells.size * CELL * CELL;
   };
+
+  // [list in the model, mark in the drawing, name in a finding, comparison]
+  const PARTS = [
+    ["nodes", "n", "node", place], ["groups", "g", "group", place],
+    ["edges", "e", "edge", join], ["messages", "m", "message", join],
+    ["actors", "a", "actor", words], ["notes", "note", "note", words],
+    ["numbers", "k", "number", words], ["frames", "f", "frame", ([el], f) => differ(sections(el).join(" | "), f.labels.map(squash).filter(Boolean).join(" | "))],
+    ["texts", "x", "text", words],
+    ["values", "v", "value", ([el], v) => differ(el.dataset.value, String(v.value))],
+  ];
+
+  window.DIA_parity = (svg, model) => {
+    if (!model) return ["no model"];
+    if (model.messages) model = { ...model, numbers: model.messages.flatMap((m, id) => (m.number ? { id, label: m.number } : [])) };
+    const diffs = [], groups = new Map((model.groups || []).map((g) => [String(g.id), { group: g.group, box: frame(svg.querySelector(`[data-g="${CSS.escape(g.id)}"]`)) }]));
+    for (const [list, mark, name, compare] of PARTS) {
+      const drawn = Map.groupBy(svg.querySelectorAll(`[data-${mark}]`), (el) => el.getAttribute(`data-${mark}`));
+      (model[list] || []).forEach((item, i) => {
+        const id = String(item.id ?? i), els = drawn.get(id) || [], shapes = compare === join ? els.filter((el) => el.tagName !== "text") : els;
+        drawn.delete(id);
+        const diff = shapes.length === 1 ? compare(els, item, groups) : `drawn ${shapes.length} times`;
+        if (diff) diffs.push(`${name} ${id}: ${diff}`);
+      });
+      for (const id of drawn.keys()) diffs.push(`${name} ${id}: not in the model`);
+    }
+    for (const [name, marks] of Map.groupBy(svg.querySelectorAll("[data-v]"), (el) => String(model.values?.[el.dataset.v]?.series))) {
+      const diff = misplaced(marks, model.log);
+      if (diff) diffs.push(`series ${name}: ${diff}`);
+    }
+    return model.messages && !diffs.length ? misrouted(svg, model) : diffs;
+  };
+
+  function words([el], item) { return differ(squash(el.textContent), squash(item.label ?? item)); }
+
+  function place([el], item, groups) {
+    const up = [];
+    for (let g = item.group; g != null; g = groups.get(String(g))?.group) up.push(String(g));
+    const b = frame(el);
+    for (const [id, { box: f }] of groups) {
+      if (!f || el.dataset.g === id) continue;
+      const inside = b.left >= f.left - 1 && b.right <= f.right + 1 && b.top >= f.top - 1 && b.bottom <= f.bottom + 1;
+      if (inside !== up.includes(id)) return `${inside ? "inside" : "outside"} group ${id}`;
+    }
+    return words([el], item);
+  }
+
+  const sections = (el) => [...el.querySelectorAll("[data-l]")].sort((a, b) => a.dataset.l - b.dataset.l).map((t) => squash(t.textContent)).filter(Boolean);
+
+  // Each message runs between the columns of its actors, below the one before it, and inside its frames only.
+  function misrouted(svg, { messages, frames }) {
+    const root = svg.getScreenCTM().inverse(), diffs = [], REACH = 16;
+    const column = (id) => { const b = bounds(boxQuad(svg.querySelector(`[data-a="${CSS.escape(id)}"] :is(rect,path,circle)`), root)); return (b.x0 + b.x1) / 2; };
+    const lines = messages.map((m, i) => {
+      const el = svg.querySelector(`path[data-m="${i}"]`), map = root.multiply(el.getScreenCTM());
+      const [a, b] = [0, el.getTotalLength()].map((d) => DOMPoint.fromPoint(el.getPointAtLength(d)).matrixTransform(map));
+      if (Math.abs(a.x - column(m.from)) > REACH) diffs.push(`message ${i}: starts away from ${m.from}`);
+      if (Math.abs(b.x - column(m.to)) > REACH) diffs.push(`message ${i}: ends away from ${m.to}`);
+      return a;
+    });
+    lines.forEach((p, i) => { if (i && p.y <= lines[i - 1].y) diffs.push(`message ${i}: above message ${i - 1}`); });
+    (frames || []).forEach((f, i) => {
+      const b = bounds(boxQuad(svg.querySelector(`[data-f="${i}"] :is(rect,path)`), root));
+      lines.forEach((p, j) => {
+        const inside = p.y > b.y0 && p.y < b.y1;
+        if (inside !== (j >= f.first && j <= f.last)) diffs.push(`frame ${i}: ${inside ? "holds" : "does not hold"} message ${j}`);
+      });
+    });
+    return diffs;
+  }
+
+  function join(els, item) {
+    const path = els.find((el) => el.tagName !== "text"), css = getComputedStyle(path), d = path.dataset;
+    const line = css.strokeDasharray !== "none" ? "dotted" : parseFloat(css.strokeWidth) > 2 ? "thick" : "solid";
+    const row = (ends, texts) => [...ends, ...texts.map(squash).filter(Boolean).sort()].join(" | ");
+    return differ(row([line, d.s, d.t], els.filter((el) => el !== path).map((el) => el.textContent)),
+      row([item.line, item.start, item.end], [item.label, ...(item.cards || [])]));
+  }
+
+  // The size or the position of the marks of one series must follow their values in a straight line.
+  function misplaced(marks, log) {
+    const rows = marks.map((el) => ({ b: el.getBBox(), el, v: el.dataset.value.split(",").map(Number) })).filter((r) => r.v.every(Number.isFinite));
+    if (rows.length < 2) return "";
+    const x = rows.map(({ b }) => b.x + b.width / 2), y = rows.map(({ b }) => -b.y - b.height / 2), v = rows.map((r) => (log ? Math.log(r.v[0]) : r.v[0]));
+    if (rows[0].v.length === 2) return follows(v, x) && follows(rows.map((r) => r.v[1]), y) ? "" : "a point is not at its x and y";
+    const tag = rows[0].el.tagName;
+    const size = tag === "circle" ? (even(y) && !even(x) ? x : y)
+      : tag === "rect" ? rows.map(({ b }) => (rows.every((r) => Math.abs(r.b.x - rows[0].b.x) < 1) ? b.width : b.height))
+      : rows.map(({ el }) => (getComputedStyle(el).fill === "none" ? parseFloat(getComputedStyle(el).strokeWidth) : el.getTotalLength()));   // the outline of a pie slice grows with its angle
+    return follows(v, size) ? "" : `sizes ${size.map((s) => s.toFixed(1))} for values ${rows.map((r) => r.v[0])}`;
+  }
+
+  function follows(v, size) {
+    const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length, mv = mean(v), ms = mean(size);
+    const spread = v.reduce((a, x) => a + (x - mv) ** 2, 0);
+    const slope = spread ? v.reduce((a, x, i) => a + (x - mv) * (size[i] - ms), 0) / spread : 0;
+    return (slope > 0 || !spread) && v.every((x, i) => Math.abs(size[i] - ms - slope * (x - mv)) <= SLACK);
+  }
+
+  const even = (l) => l.every((x, i) => i < 2 || Math.abs(x - 2 * l[i - 1] + l[i - 2]) < 1);
+  const differ = (got, want) => got !== want && `${got} for ${want}`;
+  const frame = (el) => el && (el.querySelector("rect,path,circle,ellipse,polygon") || el).getBoundingClientRect();
+
+  function read(svg) {
+    const root = svg.getScreenCTM().inverse(), shapes = [], labels = [];
+    [...svg.querySelectorAll("*")].forEach((el, z) => {
+      if (el.closest(UNPAINTED)) return;
+      if (el.matches("text")) labels.push(label(el, z, textRows(el, root)));
+      else if (el.matches("foreignObject")) labels.push(label(el, z, htmlRows(el, root)));
+      else if (el.matches(SHAPES) && !el.closest("svg svg")) shapes.push(shape(el, z, root));
+    });
+    return { seen: labels.filter((l) => l.rows.length), painted: shapes.filter((s) => s.fill || s.line) };
+  }
 
   function cutBy(l, painted, view) {
     for (const row of l.rows) {
@@ -98,7 +169,7 @@
     return l.rows.some((row) => {
       if (!near(s.quad, row.quad)) return false;
       const back = row.m.inverse(), b = row.box;
-      const hits = s.points().filter((p) => { const q = p.matrixTransform(back); return q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1; });
+      const hits = s.pointsNear(row.quad).filter((p) => { const q = p.matrixTransform(back); return q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1; });
       if (!hits.length) return false;
       const patches = painted.filter((o) => o.opaque && o.z > s.z && o.z < l.z && near(o.quad, row.quad));
       return hits.some((p) => !patches.some((o) => o.holds(p)));
@@ -159,25 +230,34 @@
     s.opaque = s.fill && fill > 0.95;
     if (!s.fill && !s.line) return s;
     const b = el.getBBox(), m = root.multiply(el.getScreenCTM()), back = m.inverse();
-    s.quad = corners(b.x, b.y, b.x + b.width, b.y + b.height, m);
+    s.quad = boxQuad(el, root);
     s.area = b.width * b.height * Math.abs(m.a * m.d - m.b * m.c);
     s.holds = (p) => {
       const at = el.ownerSVGElement.createSVGPoint();   // isPointInFill refuses a DOMPoint
       at.x = p.x; at.y = p.y;
       return el.isPointInFill(at.matrixTransform(back));
     };
-    let points;
-    s.points = () => points ??= sample(el, m);
+    s.pointsNear = walker(el, m);
     return s;
   }
 
-  function sample(el, m) {
-    const end = el.getTotalLength(), step = STEP / (Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1), out = [];
-    for (let at = 0; at < end; at += step) out.push(DOMPoint.fromPoint(el.getPointAtLength(at)).matrixTransform(m));
-    return out;
+  // Reading a point of a path is slow, so walk it in long strides, take short steps only near the text, and keep each point.
+  function walker(el, m) {
+    const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1, known = new Map();
+    const at = (d) => known.get(d) || known.set(d, DOMPoint.fromPoint(el.getPointAtLength(d / k)).matrixTransform(m)).get(d);
+    let end;
+    return (quad) => {
+      end ??= el.getTotalLength() * k;
+      const b = bounds(quad), out = [];
+      const close = (p) => p.x > b.x0 - STRIDE && p.x < b.x1 + STRIDE && p.y > b.y0 - STRIDE && p.y < b.y1 + STRIDE;
+      for (let from = 0; from < end; from += STRIDE) {
+        if (close(at(from))) for (let d = from; d < Math.min(end, from + STRIDE); d += STEP) out.push(at(d));
+      }
+      return out;
+    };
   }
 
-  const squash = (s) => String(s || "").replace(/\s+/g, "");
+  const squash = (s) => String(s ?? "").replace(/\s+/g, "");
   const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const alpha = (color) => { const m = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color); return m ? +m[1] : 1; };
   function opacity(el) {
@@ -187,11 +267,13 @@
   }
 
   const corners = (x0, y0, x1, y1, m) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+  const boxQuad = (el, root) => { const b = el.getBBox(); return corners(b.x, b.y, b.x + b.width, b.y + b.height, root.multiply(el.getScreenCTM())); };
   const spot = ({ box: b, m }, x, y) => new DOMPoint(b.x0 + (b.x1 - b.x0) * x, b.y0 + (b.y1 - b.y0) * y).matrixTransform(m);
   const spots = (row) => [0, 0.25, 0.5, 0.75, 1].flatMap((x) => [0, 0.5, 1].map((y) => spot(row, x, y)));
   const span = (q, x, y) => { const d = q.map((p) => p.x * x + p.y * y); return [Math.min(...d), Math.max(...d)]; };
   const apart = (a, b, x, y) => { const [a0, a1] = span(a, x, y), [b0, b1] = span(b, x, y); return a1 < b0 || b1 < a0; };
-  const near = (a, b) => !apart(a, b, 1, 0) && !apart(a, b, 0, 1);
+  function bounds(q) { return q.bounds ??= { x0: Math.min(q[0].x, q[1].x, q[2].x, q[3].x), x1: Math.max(q[0].x, q[1].x, q[2].x, q[3].x), y0: Math.min(q[0].y, q[1].y, q[2].y, q[3].y), y1: Math.max(q[0].y, q[1].y, q[2].y, q[3].y) }; }
+  const near = (p, q) => { const a = bounds(p), b = bounds(q); return a.x1 >= b.x0 && b.x1 >= a.x0 && a.y1 >= b.y0 && b.y1 >= a.y0; };
   // Two boxes miss each other when one of their four side directions separates them.
   const touch = (a, b) => near(a, b) && ![a, b].some((q) => [[q[0], q[1]], [q[1], q[2]]].some(([p, r]) => apart(a, b, r.x - p.x, r.y - p.y)));
 })();
