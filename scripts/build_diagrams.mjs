@@ -244,7 +244,7 @@ export function printTables(rows) {
   for (const width of WIDTHS) table(`${width}px column, medians (used and empty: diagrams with 5 or more boxes)`, (l) => {
     const w = `w${width}`, of = (list, k, q = 0.5) => at(list.map((r) => r[w][k]), q), big = l.filter((r) => r.boxes >= 5);
     return { "text px": of(l, "px"), "under 11px": count(l, (r) => r[w].px < 11), scroll: count(l, (r) => r[w].scroll), height: of(l, "h"), "over 1200px": count(l, (r) => r[w].h > 1200),
-      "used %": Math.round(of(big, "used") / width * 100), "empty %": Math.round(of(big, "empty") * 100), elements: of(l, "els") };
+      "used %": Math.round(of(big, "used") / width * 100) || "", "empty %": Math.round(of(big, "empty") * 100) || "", elements: of(l, "els") };
   });
 }
 
