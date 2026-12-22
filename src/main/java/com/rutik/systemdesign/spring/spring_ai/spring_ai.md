@@ -100,7 +100,7 @@ conditional beans, and `@ConfigurationProperties` carries over.
 
 Spring AI 2.0 narrowed the core to a focused set of providers and pushed the rest out to
 their vendors. Everything below is `groupId` `org.springframework.ai`, versionless under the
-`spring-ai-bom` (2.1.0).
+`spring-ai-bom` (2.1.1).
 
 | Provider | Starter artifact | Notes |
 |---|---|---|
@@ -118,8 +118,8 @@ their vendors. Everything below is `groupId` `org.springframework.ai`, versionle
 (moved to Microsoft's), and `spring-ai-hanadb-store`, `spring-ai-spring-cloud-bindings` and
 `spring-ai-minimax` removed outright. The starter naming also changed shape between 1.0-M and
 1.0 GA: `spring-ai-<vendor>-spring-boot-starter` became `spring-ai-starter-model-<vendor>`, and
-vector stores follow the same pattern (`spring-ai-starter-vectorstore-pgvector`,
-`spring-ai-starter-vectorstore-redis`).
+vector stores follow the same pattern (`spring-ai-starter-vector-store-pgvector`,
+`spring-ai-starter-vector-store-redis`).
 
 ### 4.3 RAG Strategies
 
@@ -238,8 +238,8 @@ sequenceDiagram
 ```properties
 # application.properties — starter auto-configures the ChatModel + ChatClient.Builder
 spring.ai.openai.api-key=${OPENAI_API_KEY}
-spring.ai.openai.chat.options.model=gpt-5-mini
-spring.ai.openai.chat.options.temperature=0.2
+spring.ai.openai.chat.model=gpt-5.4-mini
+spring.ai.openai.chat.temperature=0.2
 ```
 
 ```java
@@ -380,14 +380,16 @@ flowchart LR
 | Pre-retrieval | `QueryExpander` | `MultiQueryExpander` (`numberOfQueries`, includes the original by default) | Yes, one |
 | Retrieval | `DocumentRetriever` | `VectorStoreDocumentRetriever` (`topK`, `similarityThreshold`, static or `Supplier` filter expression) | No, one vector search per query |
 | Retrieval | `DocumentJoiner` | `ConcatenationDocumentJoiner` (keeps the first copy of a duplicate, scores unchanged) | No |
-| Post-retrieval | `DocumentPostProcessor` | None in the reference docs; you implement re-ranking or compression | Depends on your implementation |
+| Post-retrieval | `DocumentPostProcessor` | `DecisionDocumentReranker` (reorders by "does this passage answer the query?"), `DecisionDocumentFilter` (drops off-topic text and prompt injection) | One `DecisionModel` call per document |
 | Generation | `QueryAugmenter` | `ContextualQueryAugmenter` (refuses to answer on empty context unless `allowEmptyContext(true)`) | No |
 
 ```java
 @Bean
-Advisor ragAdvisor(VectorStore vectorStore, ChatClient.Builder builder) {
+Advisor ragAdvisor(TenantRetriever tenantRetriever, DecisionModel decisionModel,
+                   ChatClient.Builder builder) {
     // Transformers and expanders should run at temperature 0: the default chat
     // temperature makes rewritten queries vary between calls and hurts retrieval.
+    // Claude models ignore temperature and log a warning.
     ChatClient.Builder deterministic = builder.clone()
         .defaultOptions(ChatOptions.builder().temperature(0.0));
 
@@ -398,15 +400,9 @@ Advisor ragAdvisor(VectorStore vectorStore, ChatClient.Builder builder) {
                 .targetLanguage("english").build())
         .queryExpander(MultiQueryExpander.builder()
             .chatClientBuilder(deterministic).numberOfQueries(3).build())
-        .documentRetriever(VectorStoreDocumentRetriever.builder()
-            .vectorStore(vectorStore)
-            .topK(5)
-            .similarityThreshold(0.70)
-            .filterExpression(() -> new FilterExpressionBuilder()
-                .eq("tenant", TenantContext.current()).build())   // evaluated per request
-            .build())
+        .documentRetriever(tenantRetriever)                        // topK 5, defined below
         .documentJoiner(new ConcatenationDocumentJoiner())
-        .documentPostProcessors(crossEncoderReranker)              // your bean: keep best 5
+        .documentPostProcessors(DecisionDocumentReranker.builder(decisionModel).topK(5).build())
         .queryAugmenter(ContextualQueryAugmenter.builder().build())
         .build();
 }
@@ -419,17 +415,76 @@ Advisor ragAdvisor(VectorStore vectorStore, ChatClient.Builder builder) {
   vector searches:              original + 3 expansions = 4 queries x 1  = 4
   candidate chunks:             4 x topK 5                               = up to 20
   after join (dedupe):          typically 8-12 distinct chunks
+  decision calls to re-rank:    1 per distinct chunk, 4 at a time        = 8-12
   after re-rank:                keep 5 x 800 tokens                      = 4,000 prompt tokens
 
   QuestionAnswerAdvisor baseline: 0 extra LLM calls, 1 search, 4 chunks  = 3,200 tokens
 ```
 
 The modular pipeline adds three model round trips of latency before the answering call even
-starts, so add a stage only for a failure you measured: `CompressionQueryTransformer` for
-follow-up questions such as "and its second largest city?" that retrieve nothing on their own,
+starts, and the re-ranker adds one decision call per chunk. Add a stage only for a failure you
+measured: `CompressionQueryTransformer` for follow-up questions such as "and its second largest city?" that retrieve nothing on their own,
 `TranslationQueryTransformer` when queries arrive in languages the embedding model handles
 poorly, `MultiQueryExpander` for low recall, and a re-ranking post-processor when the right
-chunk is retrieved but ranked below position `topK`.
+chunk is retrieved but ranked below position `topK`. `DecisionDocumentFilter` passes a chunk
+through when its screening call fails; set `failClosed(true)` to drop it instead.
+
+#### Tenant isolation in the retriever
+
+The retriever is a security boundary: a wrong filter puts another customer's text in the prompt.
+
+```java
+// BROKEN: two ways to lose the tenant filter
+VectorStoreDocumentRetriever.builder()
+    .vectorStore(vectorStore)
+    .filterExpression(() -> new FilterExpressionBuilder()
+        .eq("tenant_id", TenantContext.current()).build())        // plain ThreadLocal
+    .build();
+
+chatClient.prompt().user(question)
+    .advisors(a -> a.param(VectorStoreDocumentRetriever.FILTER_EXPRESSION, "collection == 'kb'"))
+    .call().content();
+```
+
+1. `RetrievalAugmentationAdvisor` runs the retriever on its own pool (`ai-advisor-1` and so on). A plain
+   `ThreadLocal` set by a servlet filter reads `null` there.
+2. A `FILTER_EXPRESSION` in the request replaces the retriever's own filter. The two are never
+   combined, so this request searches the `kb` collection of every tenant.
+
+The fix passes the tenant as a value in the request context and builds the whole filter on the server:
+
+```java
+@Component
+class TenantRetriever implements DocumentRetriever {
+
+    static final String TENANT = "rag.tenant";
+    private final VectorStore vectorStore;
+
+    TenantRetriever(VectorStore vectorStore) { this.vectorStore = vectorStore; }
+
+    @Override
+    public List<Document> retrieve(Query query) {
+        if (!(query.context().get(TENANT) instanceof String tenant) || tenant.isBlank()) {
+            throw new IllegalStateException("retrieval without a tenant");   // fail closed
+        }
+        return vectorStore.similaritySearch(SearchRequest.builder()
+            .query(query.text()).topK(5).similarityThreshold(0.70)
+            .filterExpression(new FilterExpressionBuilder().eq("tenant_id", tenant).build())
+            .build());
+    }
+}
+
+// The tenant comes from the verified JWT, never from the request body.
+chatClient.prompt().user(question)
+    .advisors(ragAdvisor)
+    .advisors(a -> a.param(TenantRetriever.TENANT, jwt.getClaimAsString("tenant_id")))
+    .call().content();
+```
+
+Query transformers and the expander copy the request context, so every expanded query keeps the
+tenant. This class never reads `FILTER_EXPRESSION`, so a request cannot widen the search.
+[Design: Multi-Tenant RAG Service](../case_studies/design_rag_service_spring_ai.md) adds PostgreSQL
+row-level security behind this filter and a safe way to filter by collection.
 
 ### 6.5 Tool Calling — the loop lives in the advisor chain
 
@@ -694,7 +749,7 @@ and add a `CompactionSummarizer` so the turns that leave the window survive as a
 
 ### Pitfall 3: Structured-output parse failures unhandled
 `.entity(Record.class)` throws if the model returns non-conforming text. Wrap with a retry
-advisor or `@Retryable`, and lower temperature for deterministic structure.
+advisor or `@Retryable`. A lower temperature also helps on models that accept one; Claude models ignore it.
 
 ### Pitfall 4: Treating similarity score as a relevance guarantee
 A top-k retrieval *always* returns k chunks even if none are relevant. Set a
@@ -717,19 +772,20 @@ out-of-band or guard with a content hash so only changed documents are re-embedd
 |---|---|---|
 | Spring AI | 2.1 GA (2026-11-20) | Core framework, `ChatClient`, advisors, session memory, MCP |
 | Spring AI 1.0.x / 1.1.x | OSS support ended 2026-06-30 | Commercial support only: 1.0.x to 2027-06-30, 1.1.x to 2032-06-30 |
-| `spring-ai-bom` | 2.1.0 | Imports every artifact below without a version |
+| `spring-ai-bom` | 2.1.1 | Imports every artifact below without a version |
 | Spring Boot | 4.2.x | Auto-configuration and starters baseline |
 | `spring-ai-starter-model-openai` | 2.0 | OpenAI chat/embedding/image |
 | `spring-ai-starter-model-anthropic` | 2.0 | Anthropic Claude; rebuilt on the official `anthropic-java` SDK |
 | `spring-ai-starter-model-ollama` | 2.0 | Local models, no API key |
-| `spring-ai-starter-vectorstore-pgvector` | 2.0 | Postgres vector similarity search |
-| `spring-ai-starter-vectorstore-redis` | 2.0 | Redis `VectorStore` backend |
+| `spring-ai-starter-vector-store-pgvector` | 2.0 | Postgres vector similarity search |
+| `spring-ai-starter-vector-store-redis` | 2.0 | Redis `VectorStore` backend |
 | `ToolCallingAdvisor` | 2.0 | The single tool-execution loop, in the advisor chain |
 | `spring.ai.tools.limits.*` | 2.0.1 | Per-tool (40) and per-turn total (150) tool call caps; `-1` disables |
 | `ToolSearchToolCallingAdvisor` | 2.0 | Progressive tool disclosure; `spring-ai-starter-tool-search-advisor` |
 | `StructuredOutputValidationAdvisor` | 2.0 | Feeds validation failures back for self-correction |
 | `QuestionAnswerAdvisor` | 2.0 | Naive RAG over a `VectorStore` |
 | `RetrievalAugmentationAdvisor` (`spring-ai-rag`) | 2.0 | Modular RAG: query transformers and expanders, retrievers, joiners, post-processors, augmenter |
+| `DecisionDocumentReranker`, `DecisionDocumentFilter` | 2.1 | Re-rank and screen retrieved chunks with a `DecisionModel` |
 | `@Tool` | 2.0 | Declarative tool definition on any bean method |
 | `ToolCallback` | 2.0 | The core tool abstraction all three definition styles produce |
 | `@McpTool` | 2.0 | A model-callable action on an ordinary bean |
@@ -768,12 +824,12 @@ RAG has two phases. **Ingestion (ETL, offline):** a `DocumentReader` parses sour
 **Q: In a multi-turn chat, why does a follow-up like "and what about its pricing?" retrieve nothing, and which Spring AI RAG module fixes it?**
 **Short:** The follow-up alone has no subject to embed; CompressionQueryTransformer rewrites history plus follow-up into one standalone query before retrieval.
 
-`QuestionAnswerAdvisor` embeds the raw user message, and "and what about its pricing?" carries no entity, so its vector lands near generic pricing text or below the similarity threshold. `RetrievalAugmentationAdvisor` accepts `QueryTransformer` beans that run before retrieval; `CompressionQueryTransformer` sends the conversation history and the follow-up to a model and gets back a standalone query such as "What is the pricing of Spring AI's Anthropic integration?", which is what gets embedded. Configure the transformer's `ChatClient.Builder` at temperature 0, because the Spring AI docs note that default chat temperatures make rewritten queries vary between calls and lower retrieval quality. Each transformer is an extra model call before the answer, so pair it with a cheap, fast model. `RewriteQueryTransformer` handles verbose or badly phrased single-turn questions and `TranslationQueryTransformer` handles queries in a language the embedding model handles poorly.
+`QuestionAnswerAdvisor` embeds the raw user message, and "and what about its pricing?" carries no entity, so its vector lands near generic pricing text or below the similarity threshold. `RetrievalAugmentationAdvisor` accepts `QueryTransformer` beans that run before retrieval; `CompressionQueryTransformer` sends the conversation history and the follow-up to a model and gets back a standalone query such as "What is the pricing of Spring AI's Anthropic integration?", which is what gets embedded. Configure the transformer's `ChatClient.Builder` at temperature 0 on models that accept it, because the Spring AI docs note that default chat temperatures make rewritten queries vary between calls and lower retrieval quality. Claude models ignore the setting and log a warning. Each transformer is an extra model call before the answer, so pair it with a cheap, fast model. `RewriteQueryTransformer` handles verbose or badly phrased single-turn questions and `TranslationQueryTransformer` handles queries in a language the embedding model handles poorly.
 
 **Q: What does each module in Spring AI's `RetrievalAugmentationAdvisor` pipeline do, and which ones add latency?**
-**Short:** Transformers and the expander call an LLM before retrieval; the retriever searches; the joiner merges and dedupes; post-processors re-rank; the augmenter builds the prompt.
+**Short:** Transformers and the expander call an LLM before retrieval; the retriever searches; the joiner merges and dedupes; post-processors re-rank with a model; the augmenter builds the prompt.
 
-The advisor runs six optional stages in order. `QueryTransformer`s (compression, rewrite, translation) and the `QueryExpander` (`MultiQueryExpander`, N variants plus the original) each make a model call. The `DocumentRetriever` (`VectorStoreDocumentRetriever` with `topK`, `similarityThreshold` and a per-request filter `Supplier` for tenant isolation) runs one vector search per query. The `DocumentJoiner` (`ConcatenationDocumentJoiner`) merges the per-query lists and keeps the first copy of a duplicate without re-scoring. `DocumentPostProcessor`s are where re-ranking and compression go; you supply the implementation. Finally `ContextualQueryAugmenter` writes the context into the prompt and, by default, tells the model not to answer when no documents survived, which is the safe behaviour for a grounded assistant. With compression, translation and a 3-way expansion that is three LLM round trips and four searches before the answering call, so add stages only for a measured failure.
+The advisor runs six optional stages in order. `QueryTransformer`s (compression, rewrite, translation) and the `QueryExpander` (`MultiQueryExpander`, N variants plus the original) each make a model call. The `DocumentRetriever` (`VectorStoreDocumentRetriever` with `topK` and `similarityThreshold`) runs one vector search per query; for tenant isolation write your own retriever that reads the tenant from the query context, because a request filter replaces the built-in retriever's filter. The `DocumentJoiner` (`ConcatenationDocumentJoiner`) merges the per-query lists and keeps the first copy of a duplicate without re-scoring. `DocumentPostProcessor`s are where re-ranking and screening go: `DecisionDocumentReranker` and `DecisionDocumentFilter` each make one decision-model call per document. Finally `ContextualQueryAugmenter` writes the context into the prompt and, by default, tells the model not to answer when no documents survived, which is the safe behaviour for a grounded assistant. With compression, translation and a 3-way expansion that is three LLM round trips and four searches before the answering call, plus the re-ranking calls, so add stages only for a measured failure.
 
 **Q: What is a `VectorStore` and how do you choose a backend?**
 **Short:** `VectorStore` is Spring AI's SPI for embedding storage and similarity search, swappable between PgVector, Redis, and dedicated vector DBs.
@@ -783,7 +839,7 @@ The advisor runs six optional stages in order. `QueryTransformer`s (compression,
 **Q: How does structured output work and what are its failure modes?**
 **Short:** `.entity(MyRecord.class)` appends format instructions and parses the reply into a typed object, but malformed model output throws.
 
-`.call().entity(MyRecord.class)` instructs Spring AI to append format instructions to the prompt and parse the model's text response into a typed Java object via `BeanOutputConverter` (which generates a JSON schema from the record and deserializes the reply). This turns free-text output into compile-time-typed data, e.g., a `Triage` record fed straight into a workflow. The failure mode is non-conforming output — if the model returns prose or malformed JSON, parsing throws. Mitigate by lowering temperature, providing a clear schema/example, and wrapping the call in a retry so a one-off malformed response is re-requested.
+`.call().entity(MyRecord.class)` instructs Spring AI to append format instructions to the prompt and parse the model's text response into a typed Java object via `BeanOutputConverter` (which generates a JSON schema from the record and deserializes the reply). This turns free-text output into compile-time-typed data, e.g., a `Triage` record fed straight into a workflow. The failure mode is non-conforming output — if the model returns prose or malformed JSON, parsing throws. Mitigate by lowering temperature on models that accept it, providing a clear schema/example, and wrapping the call in a retry so a one-off malformed response is re-requested.
 
 **Q: What is tool/function calling and how does Spring AI implement it?**
 **Short:** Tool calling lets the model invoke an `@Tool`-annotated Spring bean method and feed the result back into its own answer.
@@ -875,7 +931,7 @@ Because the model cannot tell the difference between context and instructions. W
 4. **Set a `similarityThreshold` in RAG** and handle the low-confidence case instead of forcing an answer.
 5. **Bound session memory** with a compaction trigger and window, and summarize old turns to control context size and cost.
 6. **Wrap model calls in Resilience4j** (timeout, retry, circuit breaker) — treat the LLM as a flaky, expensive remote dependency.
-7. **Lower temperature for structured output** and wrap `.entity(...)` with retry to survive occasional malformed responses.
+7. **Lower temperature for structured output** where the model accepts it (Claude ignores it), and wrap `.entity(...)` with retry to survive occasional malformed responses.
 8. **Instrument token usage** via Micrometer and alert on spend, not just latency.
 9. **Ingest documents out-of-band** with content-hash guards; don't re-embed the corpus on every startup.
 10. **Mock the model in tests; use Testcontainers PgVector/Ollama** for integration tests — never hit a paid endpoint in CI.
