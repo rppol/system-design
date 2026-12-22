@@ -1784,7 +1784,7 @@ function practiceSubjects() {
   const tile = (s) => `<button class="pr-sub" data-route="#/topics/${s}">${pictogram(s)}
       <span class="pr-name">${esc(label(s))}</span>${due[s] ? `<span class="pr-due">${digits(due[s])} due</span>` : ""}</button>`;
   return {
-    title: "What do you want to practice?", why: esc(next.why),
+    title: "What do you want to practice?", why: whyHTML(next),
     ...nextAct(next),
     body: sectionGroups().map(([name, ss]) => `<h2 class="h2">${esc(name)}</h2><div class="pr-subs">${ss.map(tile).join("")}</div>`).join(""),
   };
@@ -1833,7 +1833,7 @@ function practiceInterview() {
   const [first, ...rest] = all.filter((x) => !open.includes(x)).sort((a, b) => b.near - a.near);
   const openState = (x) => awards["panel_" + x.s] || (x.tier === "silver" && awards["interview_" + x.s]) ? "Passed"
     : x.tier === "gold" ? "Ready, hard" : "Ready";
-  const shut = (x) => subjectRow(x.s, x.st.seen ? `${count(x.st.seen, "answer")}, ${Math.floor(x.acc * 100)}% right` : "New");
+  const shut = (x) => subjectRow(x.s, !x.st.seen ? "New" : x.st.seen < need.seen ? `${need.seen - x.st.seen} answers to go` : `${Math.floor(x.acc * 100)}% right`);
   return {
     title: open.length ? "Pick an interview." : "No interview is open yet.",
     why: "Twelve questions on one subject, with follow-ups. You cannot pause it.",
@@ -1893,6 +1893,9 @@ const digits = (n) => n.toLocaleString("en-US");
 const inWords = (n) => NUMBER_WORDS[n] || digits(n);
 const count = (n, noun, say = digits) => `${say(n)} ${noun}${n === 1 ? "" : "s"}`;
 const roundTitle = (n) => `${titleize(inWords(n))} question${n === 1 ? "" : "s"},<br>${count(estMinutes(n), "minute", inWords)}.`;
+
+// A hyphenated name stays on one line.
+const whyHTML = (next) => esc(next.why).replace(/\w+-\w+/g, "<span>$&</span>");
 
 // Order: a paused quiz, then due reviews, then the coach's subject.
 function nextRound() {
@@ -1981,7 +1984,7 @@ function renderHome() {
     <section class="td-first">
       <div class="td-art${drift ? " drift" : ""}" aria-hidden="true">${artSubjects(next.subjects).map((s) => pictogram(s)).join("")}</div>
       <div class="td-lead">
-        <h1 class="h1">${next.title}</h1><p class="lede">${esc(next.why)}</p>
+        <h1 class="h1">${next.title}</h1><p class="lede">${whyHTML(next)}</p>
         <button class="pill" id="startBtn">${next.cta}</button>
         ${paused ? `<button class="quiet" id="pickOther">Choose something else</button>` : `<details class="td-change"><summary class="quiet">Change</summary><div>
           ${lengthChoiceHTML()}
@@ -2193,7 +2196,7 @@ async function openTopics(section) {
   }).join("");
   app.innerHTML = `<div class="topics">
     ${crumbHTML([{ label: "Practice", route: "#/practice" }])}
-    <header class="tp-head">${pictogram(section)}<h1 class="h1">${esc(label(section))}</h1></header>
+    <div class="tp-head">${pictogram(section)}<h1 class="h1">${esc(label(section))}</h1></div>
     ${areaOn ? `<p class="lede">Only ${esc(studyAreas(section).filter((a) => areaOn.includes(a.id)).map((a) => a.label).join(", "))}. <a href="#/study/${esc(section)}">Change areas in Study</a></p>` : ""}
     ${lengthChoiceHTML()}
     <div class="tp-tools">
