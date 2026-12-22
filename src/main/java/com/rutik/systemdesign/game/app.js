@@ -414,7 +414,7 @@ const STUDY_ORDER = {
   hld: [
     "hld/scalability","hld/capacity_estimation","hld/load_balancing","hld/caching","hld/database_design",
     "hld/cap_theorem","hld/api_design","hld/message_queues","hld/realtime_updates","hld/rate_limiting",
-    "hld/cdn","hld/large_blobs_and_media_pipelines","hld/consistent_hashing","hld/database_sharding","hld/scaling_reads_and_writes","hld/geospatial_indexing","hld/search_systems","hld/microservices","hld/distributed_transactions","hld/coordination_and_contention","hld/long_running_tasks_and_workflows","hld/observability","hld/security_and_auth","hld/resilience_patterns","hld/cell_based_architecture","hld/time_clocks_and_ordering","hld/failure_detection_and_membership","hld/consensus_algorithms","hld/multi_region_and_data_residency","hld/event_sourcing_cqrs","hld/stream_processing","hld/data_platform_architecture",
+    "hld/cdn","hld/large_blobs_and_media_pipelines","hld/consistent_hashing","hld/database_sharding","hld/scaling_reads_and_writes","hld/cost_aware_architecture","hld/fan_out_and_feeds","hld/geospatial_indexing","hld/search_systems","hld/microservices","hld/distributed_transactions","hld/coordination_and_contention","hld/long_running_tasks_and_workflows","hld/observability","hld/security_and_auth","hld/resilience_patterns","hld/availability_engineering","hld/cell_based_architecture","hld/system_migrations","hld/time_clocks_and_ordering","hld/sync_and_conflict_resolution","hld/failure_detection_and_membership","hld/consensus_algorithms","hld/multi_region_and_data_residency","hld/global_traffic_management","hld/event_sourcing_cqrs","hld/stream_processing","hld/data_platform_architecture",
   ],
   java: [
     "java/core_language","java/strings_and_text","java/generics_and_type_system","java/exceptions_and_io","java/json_processing_jackson",
@@ -494,10 +494,10 @@ const STUDY_ORDER = {
     "spring/spring_proxies","spring/spring_aop",
     "spring/spring_boot_autoconfiguration","spring/spring_boot_configuration","spring/spring_boot_actuator",
     "spring/spring_mvc_architecture","spring/request_handling","spring/validation_and_error_handling","spring/filters_and_interceptors","spring/spring_webflux","spring/spring_http_clients","spring/spring_hateoas_rest_maturity","spring/spring_graphql","spring/spring_grpc",
-    "spring/spring_data_jpa","spring/spring_data_nosql","spring/database_migrations","spring/spring_transactions","spring/spring_caching",
+    "spring/spring_data_jpa","spring/spring_data_jdbc_and_jdbcclient","spring/spring_data_nosql","spring/database_migrations","spring/spring_transactions","spring/spring_caching",
     "spring/spring_security_architecture","spring/spring_security_jwt_oauth","spring/spring_session",
-    "spring/spring_events_and_scheduling","spring/spring_cloud_config","spring/spring_cloud_patterns","spring/spring_messaging","spring/spring_websocket_stomp","spring/spring_batch","spring/spring_integration","spring/spring_modulith","spring/spring_ai",
-    "spring/spring_testing","spring/spring_performance","spring/observability_and_tracing","spring/spring_native_graalvm","spring/spring_boot_4_migration",
+    "spring/spring_events_and_scheduling","spring/spring_concurrency_and_context_propagation","spring/spring_cloud_config","spring/spring_cloud_patterns","spring/spring_messaging","spring/spring_websocket_stomp","spring/spring_batch","spring/spring_integration","spring/spring_modulith","spring/spring_ai",
+    "spring/spring_testing","spring/spring_performance","spring/observability_and_tracing","spring/spring_native_graalvm","spring/spring_boot_containers_and_kubernetes","spring/spring_boot_4_migration",
   ],
   technologies: [
     "technologies/apache_airflow","technologies/temporal_durable_execution","technologies/ray_distributed_computing","technologies/nvidia_triton_inference_server","technologies/intel_openvino",

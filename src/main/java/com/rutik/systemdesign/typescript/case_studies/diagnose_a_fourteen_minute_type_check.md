@@ -673,7 +673,7 @@ cost is a fixed 40 lines. The type-level cost grows with the locale file.
 ### Decision 3: `isolatedDeclarations` versus a lint rule
 
 `@typescript-eslint/explicit-module-boundary-types` asks for the same annotations. It runs in
-the lint job, which on TypeScript 7.0 still runs on the `tsc6` Compiler API and is the slowest
+the lint job, which runs on the `tsc6` Compiler API by default and is the slowest
 job in CI. The compiler flag fails in the type-check job, costs nothing extra, and also lets
 other tools emit declarations without a type check. The flag won. The lint rule stays off.
 
@@ -740,7 +740,7 @@ repository measures your program.
 | pnpm | Package manager | `pnpm why` and root `overrides` fixed cause B |
 | Node.js | Runtime, v24 | Runs `measure.mts` and `dupes.mts` without a build step |
 | TanStack Query | Data-fetching library | Its `UseQueryResult` was the type being printed 1,912 times |
-| typescript-eslint | Type-aware lint, 8.71.2 | Not used for the boundary rule, it runs on `tsc6` |
+| typescript-eslint | Type-aware lint, 8.77.0 | Not used for the boundary rule, it runs on `tsc6` by default |
 
 ---
 

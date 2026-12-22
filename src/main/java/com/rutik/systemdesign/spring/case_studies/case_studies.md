@@ -45,6 +45,7 @@ Studies are grouped by primary engineering concern, not product category. The gr
 |---|---|---|
 | [Event-Driven Microservice](design_event_driven_microservice.md) | Transactional outbox, saga | Spring Kafka producer/consumer, outbox table drained by a `@Scheduled` poller using `FOR UPDATE SKIP LOCKED`, choreography saga with compensating events, `@RetryableTopic` + DLT handling, idempotent consumers |
 | [Real-Time Notification Service](design_realtime_notification_service.md) | Fan-out, WebSocket at scale | Raw `TextWebSocketHandler` with a per-pod session registry (STOMP contrasted, not used), Kafka as the durable source, Redis ZSET for replay-on-reconnect, Redis Pub/Sub per user for cross-pod routing, backpressure via `ConcurrentWebSocketSessionDecorator` |
+| [Modulith to Microservices Extraction](design_modulith_to_microservices_extraction.md) | Moving one module and its data out of a live monolith | Event registry to Kafka, shadow consumer, weighted gateway routes, logical replication, write fence, listener drain before deletion |
 
 ### Group 5: Batch Processing
 
@@ -56,7 +57,14 @@ Studies are grouped by primary engineering concern, not product category. The gr
 
 | Study | Primary Concern | What It Teaches |
 |---|---|---|
+| [Multi-Tenant RAG Service](design_rag_service_spring_ai.md) | Tenant-safe retrieval, token cost control | Explicit tenant in the advisor context plus PostgreSQL RLS, stream advisors for no-evidence, routing, budget and fallback, SSE streaming, retrieval gate and judged answers in CI |
 | [MCP Tool Platform](design_mcp_tool_platform.md) | Model-facing tool APIs, OAuth 2.1 resource server | `@McpTool`/`@McpResource`/`@McpPrompt` on ordinary beans, scope-filtered `tools/list`, RFC 8693 token exchange instead of passthrough, progressive disclosure for large catalogues, handle-based state. |
+
+### Group 7: Fleet Migration
+
+| Study | Primary Concern | What It Teaches |
+|---|---|---|
+| [Boot 4 Fleet Upgrade](design_boot4_fleet_upgrade.md) | Running one breaking upgrade across 180 services | Dependency ceiling, order against other BOMs such as `libraries-bom`, OpenRewrite pinning, golden JSON for Jackson 3, auto-configuration snapshot, wave halt rules |
 
 ---
 
@@ -66,10 +74,10 @@ These files in `cross_cutting/` cover infrastructure patterns used across multip
 
 | File | Best Read With | What It Covers |
 |---|---|---|
-| [OTel Observability for Spring](cross_cutting/otel_observability_for_spring.md) | API Gateway, Event-Driven Microservice, Batch Pipeline | Micrometer Observation API, OTel SDK auto-instrumentation, W3C traceparent propagation across Kafka and HTTP, structured logging with trace correlation |
-| [Resilience4j Patterns](cross_cutting/resilience4j_patterns.md) | API Gateway, Distributed Rate Limiter | Circuit breaker state machine, bulkhead (semaphore + thread pool), retry with exponential backoff, TimeLimiter, combining decorators correctly |
-| [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) | All case studies (read early) | `@SpringBootTest` vs slice strategy, `@ServiceConnection` wiring for Postgres/Redis/Kafka, WireMock for external HTTP, container reuse and its CI caveat |
-| [Zero-Downtime Deploys and Config](cross_cutting/zero_downtime_deploys_and_config.md) | Multi-Tenant API, Idempotent Payment API, Batch Pipeline | Rolling deploy with schema migration sequencing, @RefreshScope + Spring Cloud Config Bus, feature flags via environment properties, graceful shutdown drain |
+| [OTel Observability for Spring](cross_cutting/otel_observability_for_spring.md) | API Gateway, Event-Driven Microservice, Batch Pipeline, Modulith Extraction | Micrometer Observation API, OTel SDK auto-instrumentation, W3C traceparent propagation across Kafka and HTTP, structured logging with trace correlation |
+| [Resilience4j Patterns](cross_cutting/resilience4j_patterns.md) | API Gateway, Distributed Rate Limiter, Multi-Tenant RAG Service | Circuit breaker state machine, bulkhead (semaphore + thread pool), retry with exponential backoff, TimeLimiter, combining decorators correctly |
+| [Testcontainers and Test Strategy](cross_cutting/testcontainers_and_test_strategy.md) | All case studies (read early); its database-role setup matters for the RLS tests in Multi-Tenant RAG Service | `@SpringBootTest` vs slice strategy, `@ServiceConnection` wiring for Postgres/Redis/Kafka, WireMock for external HTTP, container reuse and its CI caveat |
+| [Zero-Downtime Deploys and Config](cross_cutting/zero_downtime_deploys_and_config.md) | Multi-Tenant API, Idempotent Payment API, Batch Pipeline, Modulith Extraction, Boot 4 Fleet Upgrade | Rolling deploy with schema migration sequencing, @RefreshScope + Spring Cloud Config Bus, feature flags via environment properties, graceful shutdown drain |
 
 ---
 
@@ -93,6 +101,9 @@ design_oauth2_authorization_server
     |                                    (rate limiting embedded at gateway layer)
     |
     +---> design_multitenant_api         (tenant identity encoded in JWT claims)
+    |         |
+    |         +---> design_rag_service_spring_ai
+    |                                    (tenant isolation and RLS applied to retrieval)
     |
     +---> design_mcp_tool_platform       (OAuth 2.1 resource server, RFC 8693 token exchange)
 
@@ -100,8 +111,14 @@ design_event_driven_microservice
     |
     +---> design_realtime_notification_service
                                          (Kafka topic as fan-out source for push notifications)
+    |
+    +---> design_modulith_to_microservices_extraction
+                                         (outbox and idempotent consumers; also needs the
+                                         routes from design_api_gateway)
 
 design_batch_pipeline                    (standalone; no direct upstream dependency)
+
+design_boot4_fleet_upgrade               (standalone; no direct upstream dependency)
 ```
 
 ---
@@ -126,6 +143,10 @@ design_batch_pipeline                    (standalone; no direct upstream depende
 | How do you implement circuit breaking in Spring? | [API Gateway](design_api_gateway.md) + [Resilience4j Patterns](cross_cutting/resilience4j_patterns.md) |
 | Design an MCP server / internal tool platform for LLM agents | [MCP Tool Platform](design_mcp_tool_platform.md) |
 | How do you stop a service forwarding a caller's token downstream? | [MCP Tool Platform](design_mcp_tool_platform.md) |
+| Split a service out of a monolith, or move its data without downtime | [Modulith to Microservices Extraction](design_modulith_to_microservices_extraction.md) |
+| Upgrade a framework across hundreds of services | [Boot 4 Fleet Upgrade](design_boot4_fleet_upgrade.md) |
+| Design a RAG service / document Q&A over tenant data | [Multi-Tenant RAG Service](design_rag_service_spring_ai.md) |
+| How do you cap LLM spend per tenant? | [Multi-Tenant RAG Service](design_rag_service_spring_ai.md) |
 
 ---
 
@@ -143,6 +164,9 @@ design_batch_pipeline                    (standalone; no direct upstream depende
 | [design_idempotent_payment_api.md](design_idempotent_payment_api.md) | 11-section principal | 10 | DONE |
 | [design_realtime_notification_service.md](design_realtime_notification_service.md) | 11-section principal | 10 | DONE |
 | [design_mcp_tool_platform.md](design_mcp_tool_platform.md) | 11-section principal | 10 | DONE |
+| [design_modulith_to_microservices_extraction.md](design_modulith_to_microservices_extraction.md) | 11-section principal | 12 | DONE |
+| [design_rag_service_spring_ai.md](design_rag_service_spring_ai.md) | 11-section principal | 12 | DONE |
+| [design_boot4_fleet_upgrade.md](design_boot4_fleet_upgrade.md) | 11-section principal | 13 | DONE |
 | [cross_cutting/otel_observability_for_spring.md](cross_cutting/otel_observability_for_spring.md) | 14-section module | 10 | DONE |
 | [cross_cutting/resilience4j_patterns.md](cross_cutting/resilience4j_patterns.md) | 14-section module | 10 | DONE |
 | [cross_cutting/testcontainers_and_test_strategy.md](cross_cutting/testcontainers_and_test_strategy.md) | 14-section module | 10 | DONE |

@@ -27,8 +27,8 @@ This module puts them in one place, because async bugs come from the seams betwe
 | `() => void` callback | "I ignore your return value" | A function returning a `Promise` is assignable, so the rejection is lost |
 | `await using` `[5.2]` | Async cleanup at scope exit | Disposers run one at a time, in reverse order |
 
-The target is **TypeScript 7.0** (GA 2026-07-08). Every error message quoted below comes from
-the 7.0 `tsc` under `strict`. The event loop and the microtask queue are runtime topics; they
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). Every error message quoted below
+comes from the native `tsc` under `strict`. The event loop and the microtask queue are runtime topics; they
 belong to
 [The Event Loop and Scheduling](../../frontend_platform/the_event_loop_and_scheduling/the_event_loop_and_scheduling.md).
 
@@ -373,7 +373,7 @@ promise-returning function in a `void` slot, with `checksVoidReturn` sub-options
 `attributes`, `inheritedMethods`, `properties`, `returns` and `variables`. Its sibling
 `no-floating-promises` flags a promise expression statement that is neither awaited nor
 handled (`void p` marks a deliberate fire-and-forget, controlled by `ignoreVoid`). Both need
-type information, so both run on `tsc6` with TypeScript 7.0 in the build.
+type information, so both run on `tsc6` by default with native `tsc` in the build.
 
 ```ts
 for (const id of items) await save(id);               // sequential
@@ -451,8 +451,7 @@ Two rules come from the parameters:
 
 Leaving the parameters off gives `AsyncGenerator<T, any, any>`: the return value is `any` and
 any `next(x)` argument is accepted. `Array.fromAsync(paginate(signal))` collects a stream into
-`Promise<T[]>`. In TypeScript 7.0 its declaration lives in `lib.esnext.array.d.ts`, so it needs
-`lib: ["esnext"]` even though ECMAScript 2026 includes it.
+`Promise<T[]>`. It is part of ECMAScript 2026, so it needs `lib: ["es2026"]` `[7.1]` or later.
 
 ### 6.8 `await using` and asynchronous disposal `[5.2]`
 
@@ -470,6 +469,7 @@ async function job() {
 function wrong() {
   using c = new Conn();
   // error TS2741: Property '[Symbol.dispose]' is missing in type 'Conn' but required in type 'Disposable'.
+  //   This initializer has a '[Symbol.asyncDispose]()' method. Did you mean to use 'await using'?
 }
 ```
 
@@ -641,7 +641,7 @@ required.
 | Tool | Role | Relevance here |
 |------|------|----------------|
 | TypeScript | Compiler and checker (7.0) | `Awaited`, combinator types, `TS1064`, `TS2763` |
-| typescript-eslint | Type-aware lint rules (8.74.0) | `no-floating-promises`, `no-misused-promises`, `return-await` |
+| typescript-eslint | Type-aware lint rules (8.77.0) | `no-floating-promises`, `no-misused-promises`, `return-await` |
 | Node.js | Runtime (26 Current, 24 LTS) | `--unhandled-rejections=throw` default, `timers/promises`, `FileHandle` disposal |
 | AWS SDK for JavaScript | Cloud client library (v3) | Paginators typed as `AsyncGenerator<T, undefined, unknown>` |
 | Stripe Node library | Payments API client | `for await` over list endpoints |
@@ -757,12 +757,14 @@ be the global Promise<T> type. Did you mean to write 'Promise<number>'?` A custo
 class or a `PromiseLike` annotation fails the same way. Write `Promise<T>` or omit the
 annotation and let the checker infer it.
 
-**Q: Why does TypeScript 7.0 need `lib: ["esnext"]` for `Array.fromAsync`?**
-**Short:** Its declaration ships in `lib.esnext.array.d.ts`, and the 7.0 lib folder has no ES2026 file yet, so `es2025` targets do not include it.
+**Q: Why does `Array.fromAsync` fail to type-check in a project with `lib: ["es2025"]`?**
+**Short:** It is an ECMAScript 2026 method, so its declaration loads only with the `es2026` lib or later, and an explicit older `lib` or `target` leaves it out.
 
 `Array.fromAsync(iterable)` returns `Promise<T[]>` and drains an async iterable or an array of
-promises in order. ECMAScript 2026 includes it, but lib files lag the spec. Add `esnext` to
-`lib` and check that your runtime ships it; Node 24 and 26 do.
+promises in order. With `lib: ["es2025"]` the error is TS2550, and it names the `es2026` lib as the
+fix. TypeScript 7.1 added `es2026` as a `target` and a `lib`, and it is the default `target`, so a
+config that states neither option already has the method. `lib` adds no runtime code, so check that
+your runtime ships the method. Node 24 and 26 do.
 
 **Q: When should an API use `Promise<never>`?**
 **Short:** Use it for an async function that always rejects, because `never` disappears from unions, so callers returning it in one branch keep a precise result type.

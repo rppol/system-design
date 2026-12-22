@@ -109,7 +109,7 @@ When covering a feature, include the version it was introduced:
 Format: `[3.11]` inline or `Added in Python 3.11`.
 
 **Python 3.15 is the current stable release; examples run on 3.14 and later.** Tag a
-3.15-only feature `[3.15]`. Python 3.10 reaches end-of-life on 2026-10-31, so 3.11 is the
+3.15-only feature `[3.15]`. Python 3.10 reached end-of-life on 2026-10-31, so 3.11 is the
 oldest version an example should target.
 
 **On speedup claims:** CPython publishes an official cumulative pyperformance figure only for

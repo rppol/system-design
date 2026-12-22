@@ -987,3 +987,5 @@ A: Comments and suggestions can be modeled as a **parallel, secondary operation 
 - **WebSocket session lifecycle and protocol details (§4.3, §7)** -> [`../../backend/websockets_and_sse/websockets_and_sse.md`](../../backend/websockets_and_sse/websockets_and_sse.md)
 - **Connection-density comparison for capacity planning (§10)** -> [`./design_whatsapp.md`](./design_whatsapp.md)
 - **Logical clocks, version vectors and why wall-clock order fails for concurrent edits** -> [`../time_clocks_and_ordering/time_clocks_and_ordering.md`](../time_clocks_and_ordering/time_clocks_and_ordering.md)
+- **Choosing between OT, CRDTs and last-writer-wins, and long offline periods (§4.5)** -> [`../sync_and_conflict_resolution/sync_and_conflict_resolution.md`](../sync_and_conflict_resolution/sync_and_conflict_resolution.md)
+- **The same problem with no live session: saved notes merged on the device** -> [`./design_offline_first_notes_sync.md`](./design_offline_first_notes_sync.md)

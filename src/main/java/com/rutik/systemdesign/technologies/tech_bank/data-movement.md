@@ -2,7 +2,7 @@
 
 <!-- tech-bank tier: data-movement -->
 
-The 269 tools whose PRIMARY role — the first, best-weighted one — sits in
+The 270 tools whose PRIMARY role (the first, best-weighted one) sits in
 the **Queues & streaming** tier. A tool appears in exactly one shard and carries all
 of its roles here, so Redis is filed under Caching and still declares its
 key-value, rate-limiting, broker and semantic-cache roles.
@@ -20,6 +20,12 @@ Record format and the full rules: [tech_bank.md](tech_bank.md).
 **Kind:** api
 **Lang:** java
 **Roles:** data-movement/batch-and-distributed-compute @1
+
+### AbandonedEventPublications
+**Short:** Spring Modulith interface to read and delete event publications that the registry no longer retries.
+**Kind:** api
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
 
 ### Ably
 **Short:** Hosted pub/sub realtime platform with presence and resume.
@@ -1134,12 +1140,6 @@ Reach for it when the requirement is genuinely modest -- a handful of background
 **Lang:** java
 **Roles:** data-movement/event-streaming-and-processing @1, data-stores/warehouse-and-olap @2
 
-### IncompleteEventPublications
-**Short:** Spring Modulith interface to read event publications that are not yet complete.
-**Kind:** api
-**Lang:** java
-**Roles:** data-movement/event-streaming-and-processing @1
-
 ### Inngest
 **Short:** SaaS-first durable functions platform for TypeScript and Python: steps that survive restarts, retries and sleeps.
 **Kind:** tech
@@ -1914,6 +1914,12 @@ Reach for it when application events must survive a crash and the application al
 ### spring-modulith-starter-namastack
 **Short:** Spring Modulith starter that externalizes events through Namastack outbox.
 **Kind:** tech
+**Lang:** java
+**Roles:** data-movement/event-streaming-and-processing @1
+
+### spring.modulith.events.completion
+**Short:** Spring Modulith property that sets whether a publication is completed inside or after the listener transaction.
+**Kind:** api
 **Lang:** java
 **Roles:** data-movement/event-streaming-and-processing @1
 

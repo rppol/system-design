@@ -32,7 +32,7 @@ governance process to
 ### Functional requirements
 
 - **One Orders API, three consumers.** 38 operations and 61 schemas, served by a Fastify 5
-  service written in TypeScript 7.0 with Zod 4.6.7 validation.
+  service written in TypeScript 7.1 with Zod 4.6.7 validation.
 - **Consumer 1, the web dashboard.** Next.js, TypeScript, same pnpm monorepo as the server.
   It deploys with the server, about 12 times a day.
 - **Consumer 2, the mobile app.** React Native, TypeScript, a separate repository. It releases
@@ -681,10 +681,10 @@ treats every additive change as a breaking one.
 | openapi-fetch | Typed fetch client, 0.17.0 | Checks path, params and body against `paths` |
 | OpenAPI Generator | Multi-language client generator, 7.28.0 | Kotlin client with kotlinx.serialization |
 | kotlinx.serialization | Kotlin serialization library | `ignoreUnknownKeys`, `coerceInputValues` |
-| oasdiff | OpenAPI diff and breaking-change checker, 1.42.0 | The 15-snapshot gate |
+| oasdiff | OpenAPI diff and breaking-change checker, 1.46.0 | The 15-snapshot gate |
 | Fastify | HTTP framework, 5.x | Serves the API and parses with the shared schemas |
 | Spectral | OpenAPI linter, 6.17.1 | Lints the rendered document for missing `operationId` and examples |
-| TypeSpec | API description language, 1.18.0 | The contract-first option that lost |
+| TypeSpec | API description language, 1.19.0 | The contract-first option that lost |
 
 ---
 

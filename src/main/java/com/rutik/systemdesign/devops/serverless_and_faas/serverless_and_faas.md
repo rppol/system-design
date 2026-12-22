@@ -2,7 +2,7 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Lambda prices and quotas checked against the AWS pricing page and the Lambda quotas page on this date: compute is **$0.0000166667 per GB-s on x86_64 and $0.0000133334 on arm64** (us-east-1, first tier), requests $0.20 per million; each function scales by at most **1,000 execution environments every 10 seconds**; asynchronous invocation payloads are capped at **1 MB**. Since **2025-08-01** AWS Lambda bills the INIT phase in every configuration, including on-demand ZIP functions on managed runtimes ([AWS announcement](https://aws.amazon.com/blogs/compute/aws-lambda-standardizes-billing-for-init-phase/)). **Knative Serving v1.24.0** (2026-10-26) is the current Knative release. Lambda **durable functions** and **Lambda Managed Instances** were launched at re:Invent 2025: durable executions run up to one year via checkpoint and replay (managed-runtime support for Node.js, Python, Java and .NET; Terraform needs AWS provider 6.25.0+), and Managed Instances bill the EC2 instance price plus a 15% management fee. Lambda **response streaming** returns up to 200 MB (buffered responses stay at 6 MB).
+> **Version anchor (2026-11-25).** Lambda prices and quotas checked against the AWS pricing page and the Lambda quotas page on this date: compute is **$0.0000166667 per GB-s on x86_64 and $0.0000133334 on arm64** (us-east-1, first tier), requests $0.20 per million; each function scales by at most **1,000 execution environments every 10 seconds**; asynchronous invocation payloads are capped at **1 MB**. Since **2025-08-01** AWS Lambda bills the INIT phase in every configuration, including on-demand ZIP functions on managed runtimes ([AWS announcement](https://aws.amazon.com/blogs/compute/aws-lambda-standardizes-billing-for-init-phase/)). **Knative Serving v1.24.0** (2026-10-26) is the current Knative release. Lambda **durable functions** and **Lambda Managed Instances** were launched at re:Invent 2025: durable executions run up to one year via checkpoint and replay (managed-runtime support for Node.js, Python, Java and .NET; Terraform needs AWS provider 6.25.0+), and Managed Instances bill the EC2 instance price plus a 15% management fee. Lambda **response streaming** returns up to 200 MB (buffered responses stay at 6 MB). The Lambda extension facts and the **Cloudflare Workers** limits and prices in §6 were checked against the AWS and Cloudflare documentation on 2026-12-22.
 
 Serverless lets you run code without provisioning or managing servers — the platform handles scaling (including to zero), patching, and capacity, and you pay only for actual execution. **Function-as-a-Service (FaaS)** — AWS Lambda, Google Cloud Run functions, Azure Functions, and the Kubernetes-native **Knative** — is the purest form. This module covers the FaaS execution model, the **cold-start** problem, **event-driven** architectures, **API Gateway** as the HTTP front door, and **Step Functions** for orchestrating multi-step workflows, with concrete limits (Lambda's 15-minute max timeout, ~100ms-1s cold starts, 10 GB memory ceiling) that shape real designs.
 
@@ -195,22 +195,45 @@ flowchart LR
 ### A Lambda handler (Python) with idempotency
 
 ```python
-import boto3, os
+import boto3, os, time
 ddb = boto3.resource("dynamodb").Table(os.environ["IDEMPOTENCY_TABLE"])
+LEASE_S = 60   # longer than the function timeout
+
+def claim(msg_id):
+    now = int(time.time())
+    try:
+        ddb.put_item(
+            Item={"id": msg_id, "state": "RUNNING", "lease": now + LEASE_S, "ttl": now + 86400},
+            ConditionExpression="attribute_not_exists(id) OR (#s = :running AND lease < :now)",
+            ExpressionAttributeNames={"#s": "state"},
+            ExpressionAttributeValues={":running": "RUNNING", ":now": now})
+        return "CLAIMED"
+    except ddb.meta.client.exceptions.ConditionalCheckFailedException:
+        item = ddb.get_item(Key={"id": msg_id}, ConsistentRead=True).get("Item", {})
+        return item.get("state", "RUNNING")
 
 def handler(event, context):
-    # SQS delivers at-least-once -> dedupe on a stable key
+    failures = []
     for record in event["Records"]:
         msg_id = record["messageId"]
+        state = claim(msg_id)
+        if state == "DONE":
+            continue                      # duplicate of a finished message
         try:
-            ddb.put_item(
-                Item={"id": msg_id, "ttl": int(context.get_remaining_time_in_millis())},
-                ConditionExpression="attribute_not_exists(id)")  # first time only
-        except ddb.meta.client.exceptions.ConditionalCheckFailedException:
-            continue  # already processed -> skip duplicate
-        process(record["body"])
-    return {"statusCode": 200}
+            if state == "RUNNING":
+                raise RuntimeError("another invocation holds the lease")
+            process(record["body"])
+            ddb.update_item(Key={"id": msg_id}, UpdateExpression="SET #s = :done",
+                            ExpressionAttributeNames={"#s": "state"},
+                            ExpressionAttributeValues={":done": "DONE"})
+        except Exception:
+            if state == "CLAIMED":
+                ddb.delete_item(Key={"id": msg_id})   # let the retry claim it
+            failures.append({"itemIdentifier": msg_id})
+    return {"batchItemFailures": failures}   # needs ReportBatchItemFailures on the event source
 ```
+
+Write `DONE` only after the work succeeds. A handler that stores the key first and then fails makes the retry skip a message that was never processed. The lease covers a crash: another invocation can claim the message after 60 s. One gap remains. If `process` succeeds and the `DONE` write fails, the message runs again, so pass `msg_id` to payment APIs as their idempotency key. Powertools for AWS Lambda has an idempotency utility that implements this pattern.
 
 ### Defining a Lambda + API Gateway (Terraform)
 
@@ -411,6 +434,147 @@ Managed Instances run the function on current-generation EC2 instances inside yo
 
 A **function URL** (`https://<url-id>.lambda-url.<region>.on.aws`) is a dedicated HTTPS endpoint on `$LATEST` or an alias, with `AuthType` `AWS_IAM` or `NONE` and built-in CORS. It has no request throttling or API keys of its own; reserved concurrency is the throttle (maximum RPS is 10x reserved concurrency, and reserved concurrency 0 turns the URL off with HTTP 429). With `InvokeMode: RESPONSE_STREAM`, or through `InvokeWithResponseStream` and the API Gateway proxy integration, the function writes the body incrementally: up to 200 MB instead of 6 MB, the first 6 MB at uncapped bandwidth and the rest at 2 MBps, so a 200 MB response takes about 97 s after the first 6 MB. Node.js managed runtimes stream natively; Python needs a custom runtime or the Lambda Web Adapter. Function URLs cannot stream from inside a VPC, and a streaming function keeps running and billing if the client disconnects.
 
+### Lambda extensions
+
+An extension adds an agent to a function without a change to the handler. Typical uses are telemetry shipping, a local secrets cache, and security scanning.
+
+| | Internal extension | External extension |
+|---|---|---|
+| Runs as | Code inside the runtime process | A separate process in the same environment |
+| Added with | An environment variable or a wrapper script, such as `JAVA_TOOL_OPTIONS` | An executable in `/opt/extensions/`, from a layer or the container image |
+| Language | The function's language | Any. A compiled binary is best, because it needs no second runtime |
+| Runs after the handler returns | No | Yes |
+| Time to clean up at shutdown | 500 ms | 2,000 ms |
+
+An external extension registers once, then asks for the next event in a loop. That request blocks, and it is also the signal that the extension has finished its work:
+
+```bash
+#!/bin/bash
+# /opt/extensions/flush-telemetry (must be executable)
+API="http://${AWS_LAMBDA_RUNTIME_API}/2020-01-01/extension"
+
+ID=$(curl -sS -D - -o /dev/null -X POST "$API/register" \
+  -H "Lambda-Extension-Name: $(basename "$0")" \
+  -d '{"events": ["INVOKE", "SHUTDOWN"]}' \
+  | awk 'tolower($1) == "lambda-extension-identifier:" {print $2}' | tr -d '\r')
+
+while true; do
+  EVENT=$(curl -sS "$API/event/next" -H "Lambda-Extension-Identifier: $ID")
+  /opt/bin/flush-buffer                       # your work, before the next /event/next call
+  [[ "$EVENT" == *SHUTDOWN* ]] && exit 0
+done
+```
+
+```mermaid
+sequenceDiagram
+    participant L as Lambda service
+    participant X as External extension
+    participant R as Runtime + handler
+    X->>L: register (Extension init)
+    Note over L,R: Runtime init and function init<br/>start after every extension registers
+    L->>R: INVOKE
+    L->>X: INVOKE
+    R-->>L: response
+    Note over L: The client gets the response here
+    X->>X: flush telemetry
+    X->>L: event/next
+    Note over L,R: Billing stops, environment freezes
+    L->>X: SHUTDOWN (2,000 ms, then SIGKILL)
+```
+
+*The client does not wait for the extension. The bill and the concurrency slot do.*
+
+**The cost of the time after the response.** The invocation ends only when the runtime and every extension have asked for the next event. Take a function with a handler of 80 ms and an extension that flushes for 40 ms after each response:
+
+```
+  billed duration        80 ms + 40 ms = 120 ms            (+50%)
+  concurrency at 500 rps 500 x 0.080 = 40  ->  500 x 0.120 = 60 environments
+  timeout                covers handler + extensions together
+```
+
+CloudWatch reports this overhead as `PostRuntimeExtensionsDuration`. To lower it, buffer in the extension and flush every N invocations and at `SHUTDOWN`. The risk is lost data: the environment freezes between invocations, and a crash loses the buffer.
+
+Four limits shape the design:
+
+- A function can register at most 10 extensions.
+- Extension files count toward the 250 MB unzipped limit of a zip function.
+- Extensions share the function's memory, CPU, `/tmp`, and **IAM role**. A third-party extension can call everything that the function can, so review it like any other dependency.
+- Extensions start before your code, so a slow one makes every cold start longer.
+
+To receive logs and platform metrics inside an extension, subscribe with the **Telemetry API** (it supersedes the Logs API). On Lambda Managed Instances, an extension can register for `SHUTDOWN` only, because one environment serves many invocations at once.
+
+### Cloudflare Workers: isolates instead of environments
+
+Lambda gives each concurrent request its own microVM environment. Workers runs your code in a **V8 isolate**, the sandbox that a browser tab uses, and one process holds hundreds or thousands of them. Cloudflare states that an isolate starts about 100 times faster than a Node.js process in a container or VM. The code runs in the Cloudflare location that receives the request, so no Region is chosen.
+
+| | AWS Lambda | Cloudflare Workers (Paid plan) |
+|---|---|---|
+| Isolation | Firecracker microVM | V8 isolate in a shared process |
+| Runs in | One Region that you pick | Every Cloudflare location |
+| Concurrency | 1 request per environment | Many requests per isolate |
+| Memory | 128 MB to 10 GB | 128 MB per isolate, fixed |
+| Time limit | 15 min of wall-clock time | 5 min of CPU time (default 30 s), no wall-clock limit for HTTP |
+| Billed on | Wall-clock duration x memory, plus requests | CPU time, plus requests |
+| Languages | Any, through a runtime or container | JavaScript, TypeScript, Python, and WebAssembly (for example from Rust) |
+| State | DynamoDB, S3, ElastiCache | KV, Durable Objects, R2, D1 |
+
+```jsonc
+// wrangler.jsonc
+{
+  "name": "edge-auth",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-22",   // pins runtime behavior; change it on purpose
+  "route": {"pattern": "example.com/api/*", "zone_name": "example.com"},
+  "kv_namespaces": [{"binding": "SESSIONS", "id": "<KV_ID>"}],
+  "limits": {"cpu_ms": 50}              // stops a runaway loop from running for 30 s
+}
+```
+
+```javascript
+// src/index.js
+export default {
+  async fetch(request, env, ctx) {
+    const token = request.headers.get("Authorization");
+    const user = token && (await env.SESSIONS.get(token, "json"));
+    if (!user) return new Response("Unauthorized", { status: 401 });   // the origin sees no traffic
+
+    const headers = new Headers(request.headers);
+    headers.set("X-User-Id", user.id);
+    const response = await fetch(new Request(request, { headers }));
+    ctx.waitUntil(logRequest(user.id, response.status));   // up to 30 s after the response
+    return response;
+  },
+};
+
+async function logRequest(id, status) {
+  await fetch("https://logs.example.com/ingest", {
+    method: "POST",
+    body: JSON.stringify({ id, status }),
+  });
+}
+```
+
+**CPU billing favors code that waits.** Take 100 million requests a month that each use 7 ms of CPU. The Workers bill is the same whether a request waits 20 ms or 2 s for a backend:
+
+```
+  Workers  subscription                                         $ 5.00
+           requests  (100M - 10M included) x $0.30 / M          $27.00
+           CPU       (700M ms - 30M included) x $0.02 / M ms    $13.40
+                                                       total    $45.40
+
+  Lambda, 128 MB, x86, us-east-1, 2 s duration, free tier ignored
+           requests  100M x $0.20 / M                           $20.00
+           compute   100M x 2 s x 0.125 GB = 25M GB-s
+                     25M x $0.0000166667                       $416.67
+                                                       total   $436.67
+```
+
+At a duration of 20 ms, the Lambda compute line falls to $4.17 and the total to $24.17, below Workers. The waiting time decides the comparison.
+
+**State at the edge.** Workers KV is eventually consistent. A write can take 60 seconds or more to appear in other locations, so a revoked session token stays valid for that time. When one key needs strict order or an immediate read of the last write, use a **Durable Object**, a single instance that owns the state for one ID.
+
+**When to choose it.** Workers fits authentication, redirects, header changes, A/B routing, and API aggregation close to the user. It does not fit jobs that need more than 128 MB, native binaries, or many round trips to a database in one Region. In the last case the code is near the user and far from its data, so each query crosses the distance again.
+
 ### Cold-start anatomy and mitigation
 
 ```text
@@ -449,6 +613,8 @@ Mitigations:
 | Long workflow | Step Functions (ASL graph, 220+ service integrations) | Lambda durable functions (code, checkpoint/replay) | Visual, cross-service orchestration vs workflow logic kept in application code |
 | Steady high volume | Lambda (default), per-request billing | Lambda Managed Instances, EC2 price + 15% | Scale to zero and burst vs no cold starts, multi-concurrency and EC2 discounts |
 | HTTP front door | API Gateway | Function URL | Throttling, keys, custom domains vs one free endpoint with streaming |
+| Where code runs | Regional FaaS (Lambda) | Edge isolates (Workers) | Memory, runtimes and nearness to data vs start time and nearness to users |
+| Telemetry agent | External extension | Library in the handler | No code change and work after the response vs no added billed time |
 
 ---
 
@@ -545,6 +711,31 @@ flowchart LR
 
 *Writing to the same S3 prefix that triggers the function creates a self-sustaining loop (dotted edge); unbounded fan-out then exhausts the account's default 1000-concurrency cap and throttles every other function sharing it.*
 
+**Pitfall 5: Request data in global scope on Workers.** One isolate serves many requests at the same time, so a global variable is shared between users. Lambda code moved to Workers often has this bug, because a default Lambda environment handles one request at a time.
+
+```javascript
+// BROKEN: request B overwrites currentUser while request A waits for the fetch.
+let currentUser;
+export default {
+  async fetch(request, env) {
+    currentUser = await lookup(request, env);
+    const data = await fetch("https://api.example.com/data");
+    return Response.json({ user: currentUser, data: await data.json() });   // may be B's user
+  },
+};
+```
+
+```javascript
+// FIX: keep request data in local variables. Use global scope only for constants.
+export default {
+  async fetch(request, env) {
+    const user = await lookup(request, env);
+    const data = await fetch("https://api.example.com/data");
+    return Response.json({ user, data: await data.json() });
+  },
+};
+```
+
 ---
 
 ## 11. Technologies & Tools
@@ -560,6 +751,8 @@ flowchart LR
 | AWS SAM / Serverless Framework | Serverless IaC/deploy ([infrastructure_as_code_terraform](../infrastructure_as_code_terraform/infrastructure_as_code_terraform.md)) |
 | Provisioned Concurrency / SnapStart | Cold-start mitigation |
 | Lambda Powertools | Idempotency, tracing, structured logging |
+| Lambda Extensions API / Telemetry API | Add an agent process and stream logs and platform events to it |
+| Cloudflare Workers / Wrangler / Durable Objects | Edge functions on V8 isolates, their CLI, and single-instance state |
 
 ---
 
@@ -659,6 +852,14 @@ Lambda enforces a 15-minute max timeout, a 6 MB synchronous payload, a 250 MB un
 
 A poison record on an ordered stream can block the entire shard from progressing, unlike SQS where one bad message is isolated and redriven to a DLQ independently. Kinesis and DynamoDB streams deliver ordered batches per shard, so if a single record repeatedly fails processing, Lambda keeps retrying that batch and no later record on the same shard is processed until it's resolved — a stuck shard, not just a stuck message. Handle it with a bounded retry count plus `BisectBatchOnFunctionError` to isolate the bad record, and an on-failure destination to remove it from the retry loop, or by catching and swallowing known-bad-record errors in the handler. Unlike SQS's per-message DLQ, stream poison-record handling has to account for ordering being blocked, not just one message being lost.
 
+**Q: You add an observability extension to a Lambda function. Client latency does not change, but the bill and the concurrency go up. Why?**
+**Short:** Lambda returns the response before the extension finishes, but the invocation stays open, billed and counted against concurrency until every extension asks for the next event.
+Lambda sends the response to the client as soon as the runtime returns it, and the invoke phase continues until every external extension calls `/event/next`. That extra time is billed and holds the environment, so a 40 ms flush after an 80 ms handler raises both duration and concurrency by 50%. The metric `PostRuntimeExtensionsDuration` shows it. Flush in batches instead of on every invocation, and accept that a crash can lose the unflushed batch. Extensions also run during init, so measure the cold start again after you add one.
+
+**Q: How do Cloudflare Workers avoid the cold starts that Lambda has, and what do you give up?**
+**Short:** Workers starts a V8 isolate inside a running process instead of a microVM and runtime, and in return you get 128 MB of memory, no native binaries and a weaker isolation boundary.
+Workers creates a V8 isolate inside a process that is already running, so there is no VM or language runtime to boot. The limits come from the same design: 128 MB per isolate, no arbitrary runtimes or native binaries, and isolation by V8 instead of by hardware virtualization. Billing also differs, because Workers charges CPU time and Lambda charges wall-clock duration. Choose Workers for short logic near the user, and Lambda for jobs that need memory, other runtimes, or a database in the same Region.
+
 **Q: What is SnapStart, and how does it reduce Java cold starts?**
 **Short:** SnapStart cuts Java cold starts roughly 10x by snapshotting an already-initialized environment and restoring from it, instead of rerunning JVM boot and module-level init.
 
@@ -683,6 +884,8 @@ Package as a container image when you need large dependencies, custom runtimes, 
 - **Use HTTP API over REST API** on API Gateway for lower cost/latency when you don't need REST-only features.
 - **In durable functions, put every side effect and non-deterministic value inside a step,** and invoke a published version or alias.
 - **Move a function that is busy all day to Lambda Managed Instances** only after making the handler thread-safe; keep spiky functions on default Lambda.
+- **Measure extensions before you adopt them**: compare init duration, `PostRuntimeExtensionsDuration`, and memory with and without each one.
+- **Keep edge functions free of request data in global scope**, and keep data that needs immediate consistency out of Workers KV.
 - **Stream large or incremental responses** instead of buffering them; keep timeouts tight because a disconnected client does not stop a streaming function.
 
 ---

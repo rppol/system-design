@@ -20,10 +20,10 @@ it is invisible to every runtime test you own, because the values were never wro
 | An error on a wrong argument | the annotations the emitter was able to *name* | an inferred type widened to `any` |
 | Types at all, for CJS consumers | a `.d.cts` describing the CJS shape | one `.d.ts` serving both formats |
 
-The target is **TypeScript 7.0** (GA 2026-07-08, a native Go compiler); `isolatedDeclarations`
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0); `isolatedDeclarations`
 has been available since **5.5**. One constraint matters before you reach for a declaration
-bundler: **TS 7.0 exposes no stable programmatic Compiler API until 7.1**, so API Extractor,
-ts-morph, dts-bundle-generator and every other tool built on that API still run on
+bundler: **the 7.1 API is not compatible with the 6.0 Compiler API**, so API Extractor (7.61.2),
+ts-morph, dts-bundle-generator and other tools built on the 6.0 API still run on
 `typescript@npm:@typescript/typescript6` (binary `tsc6`).
 
 `exports` conditions, `moduleResolution`, ESM/CJS interop and the dual-package hazard belong
@@ -500,7 +500,7 @@ resolve on 5.3, and under the consumer's `skipLibCheck` it degrades to `any` wit
 **Pick a window and write it down.** DefinitelyTyped's policy is the common reference: it tests
 `@types` packages only on TypeScript versions less than 2 years old, and publishes a `tsX.Y`
 dist-tag per version so an older compiler can install the last release that supported it. On
-2026-10-19, `@types/node`'s `ts5.6` through `ts7.1` tags point at 26.6.5 while `ts5.5` is
+2026-12-22, `@types/node`'s `ts5.6` through `ts7.1` tags point at 26.6.12 while `ts5.5` is
 frozen at 25.9.3. For your own package, declare the floor where package managers see it, and
 test every version inside it with a type-test version matrix
 (`../testing_typed_code/testing_typed_code.md`):
@@ -684,8 +684,8 @@ the dangling reference; `tsc` never will, because from inside your repo the file
 
 | Tool | Role | Relevance here |
 |------|------|----------------|
-| TypeScript | Compiler and declaration emitter (7.0, native Go) | Owns `declaration`, `declarationMap`, `isolatedDeclarations` |
-| tsc6 | The 6.0 binary as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
+| TypeScript | Compiler and declaration emitter (7.1, native Go) | Owns `declaration`, `declarationMap`, `isolatedDeclarations` |
+| tsc6 | The 6.0 binary as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
 | arethetypeswrong | Resolves your types as each consumer would | Catches masquerading and missing declarations |
 | publint | Lints the packed tarball | Missing files, dangling maps, bad fields |
 | API Extractor | Rolls up one `.d.ts` plus a reviewable API report | Fails CI when the surface changes |

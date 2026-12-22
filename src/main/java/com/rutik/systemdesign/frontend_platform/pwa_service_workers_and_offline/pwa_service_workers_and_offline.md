@@ -920,7 +920,8 @@ means the subscription is dead: delete it. On iPhone, only a Home Screen web app
 **The system.** Fieldnotes: 41,000 technicians on Android and iOS, 34 notes per user per
 day, median note 1.8 KB. 22% of writes happen with no route to the server, the p95 offline
 stretch is 41 minutes, and 68% of users work from two devices, which is what makes conflicts
-routine rather than theoretical.
+routine rather than theoretical. The server half of the protocol (change feeds, cursors, tombstone
+expiry) is in [Sync and Conflict Resolution](../../hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md).
 
 **The local-first data model.** The UI reads and writes IndexedDB only, never awaiting the
 network, so a save is 4 to 9 ms rather than 300 to 1,200 ms and works identically offline.

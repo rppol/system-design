@@ -556,7 +556,7 @@ Key properties:
 - **Reversible** — if the new service has a bug, route traffic back to the monolith. A big-bang rewrite has no such escape hatch.
 - **Data migration is the hard part** — until the extracted service owns its data fully, it may need to read from (or dual-write to) the monolith's database, which is itself a temporary anti-pattern that must have an exit date.
 
-See [§7.4](#74-e-commerce-platform-migration-strangler-fig-in-practice) for a worked example of this pattern end-to-end.
+See [§7.4](#74-e-commerce-platform-migration-strangler-fig-in-practice) for a worked example of this pattern end-to-end. [System Migrations](../system_migrations/system_migrations.md) covers the data side: backfill, shadow reads, cutover and rollback.
 
 ### 4.6 Keeping Contracts Compatible Across Independent Deploys
 

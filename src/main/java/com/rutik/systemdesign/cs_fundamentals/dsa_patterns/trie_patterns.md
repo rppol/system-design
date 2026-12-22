@@ -127,9 +127,9 @@ startsWith("ca") -> follow c-a, node EXISTS (end doesn't matter) -> True
 ```
 
 **Key insight**: `"cat"` and `"car"` and `"card"` **share** the `c -> a`
-prefix — stored *once*. This is what makes a trie memory-efficient for
-dictionaries with overlapping prefixes, and what makes "does any word start
-with X" an O(L) walk instead of an O(n) scan over all words.
+prefix, stored *once*. Sharing cuts the node count for dictionaries with
+overlapping prefixes, and it makes "does any word start with X" an O(L) walk
+instead of an O(n) scan over all words.
 
 ---
 
@@ -419,26 +419,35 @@ average length 8 characters (`800,000` characters total).
 ```
   structure   sizing arithmetic                                  memory
   ---------   ----------------------------------------------     ---------
-  hash set    strings: 100,000 x (49 B overhead + 8 chars)
-                      = 100,000 x 57 B          = 5,700,000 B
+  hash set    strings: 100,000 x (41 B overhead + 8 chars)
+                      = 100,000 x 49 B          = 4,900,000 B
               table:  needs > 100,000 / 0.6 = 166,667 slots,
-                      rounds to 262,144 slots x 8 B
-                                                = 2,097,152 B
-              total                             = 7,797,152 B     ~7.8 MB
+                      rounds to 262,144 slots x 16 B
+                                                = 4,194,304 B
+              total                             = 9,094,304 B     ~9.1 MB
 
   trie        upper bound on nodes: 800,000 (zero prefix sharing)
-              real English sharing lands near   ~250,000 nodes
+              real English sharing lands near   ~300,000 nodes
               per node: 26 child pointers x 8 B = 208 B
-              total: 250,000 x 208 B            = 52,000,000 B    ~52 MB
+              total: 300,000 x 208 B            = 62,400,000 B    ~62 MB
 
-  ratio = 52,000,000 / 7,797,152 = 6.67   ->  the trie costs about 6.7x more
+  ratio = 62,400,000 / 9,094,304 = 6.86   ->  the trie costs about 6.9x more
 ```
 
-(A dict-based node instead of a fixed 26-slot array shrinks the trie
-considerably when most nodes have one or two children, at the cost of a slower
-constant factor per hop. That is the usual production tradeoff.)
+A set slot is 16 B because CPython's `setentry` holds the key pointer (8 B) and
+the cached hash (8 B). `sys.getsizeof` on a 100,000-element set returns
+4,194,520 B: the 262,144 slots above plus a 216 B header. The string size and the
+set size are from CPython 3.15 on a 64-bit build.
 
-**What the 6.7x buys.** The prefix query, which the hash set cannot do at all:
+The 208 B node is the C or Java layout, a bare array of 26 pointers. The
+`dict`-per-node class in the template is not smaller in CPython: a slotted node is
+48 B, an empty `dict` is 64 B, and a one-entry `dict` is 184 B. Built from 100,000
+words that average 7.9 characters, that trie has 297,000 nodes and takes 59 MB,
+about 199 B per node. A `dict` per node saves memory only when the alphabet is
+much larger than 26. To shrink an English trie, merge the single-child chains (a
+radix tree) or pack the nodes into flat arrays.
+
+**What the 6.9x buys.** The prefix query, which the hash set cannot do at all:
 
 ```
   query: "every word starting with 'pre'"   (suppose 500 such words)
@@ -461,7 +470,7 @@ to follow that groups them. A trie instead makes the prefix *be* the path, so
 every word sharing a prefix necessarily sits in one subtree. If a problem
 mentions prefixes, autocomplete, or wildcards, that structural property is the
 reason to reach for a trie; if it only asks "is this word present", use the hash
-set and keep the 44 MB.
+set and keep the 53 MB.
 
 ---
 
@@ -691,13 +700,15 @@ applies to the exact query it was built for; prefix queries are not what
 hashing optimizes for.
 
 **Q: When is a trie actually worse than a hashmap (memory-wise)?**
-**Short:** When words share few or no prefixes (e.g., random UUIDs), a trie's per-character node overhead loses to a hashset storing each string once.
-When words share **few or no prefixes** — e.g., a dictionary of random UUIDs.
-Each `TrieNode` carries the overhead of a `dict` (or array) of children plus
-a boolean flag, multiplied across every character of every word with no
-sharing. A hashset of strings would store each string once, more compactly.
-Tries win specifically when prefix-sharing is high (natural-language
-dictionaries, URLs, IP routing tables).
+**Short:** Almost always when each character is its own heap node: about 200 bytes per node loses to a hashset even for English, and the gap grows when words share few prefixes.
+Almost always, when each character is its own heap node. Each `TrieNode` carries
+a `dict` (or array) of children plus a flag, about 200 B, and 100,000 English
+words still need about 300,000 nodes after sharing: roughly 60 MB against 9 MB
+for a hashset. It gets worse when words share **few or no prefixes**, such as
+random UUIDs, because every character then needs its own node. A trie competes
+on memory only when its nodes are packed or merged (radix tree, flat arrays) and
+prefix sharing is high, as in IP routing tables. Otherwise you pay the memory to
+get prefix queries.
 
 **Q: In Word Search II, why build ONE trie from all dictionary words instead of
 running a separate grid-search for each word?**
@@ -758,8 +769,10 @@ can never be "undone" by a better choice at a lower bit, since
 **Q: `children: dict[str, TrieNode]` vs. `children: list[Optional[TrieNode]]` of
 size 26 — what's the tradeoff?**
 **Short:** A dict allocates only present characters, favoring sparse alphabets, while a fixed 26-slot array gives guaranteed O(1) access at the cost of unused slots.
-A `dict` only allocates entries for characters actually present — better for
-sparse alphabets (Unicode, mixed case) or when most nodes have few children.
+A `dict` only allocates entries for characters actually present, which is better
+for large sparse alphabets (Unicode, mixed case). For 26 letters it saves less
+than it looks: in CPython 3.15 a one-entry `dict` is 184 B, a 26-slot list is
+264 B, and a bare C array of 26 pointers is 208 B.
 A fixed-size array (`[None] * 26`) gives O(1) *guaranteed* (no hashing) access
 and is more cache-friendly, at the cost of allocating 26 slots per node even
 if only 1-2 are used. For pure lowercase-English problems, the array is

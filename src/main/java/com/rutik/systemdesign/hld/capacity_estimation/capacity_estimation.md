@@ -292,7 +292,7 @@ Egress/month = 200 GB x 30 = 6,000 GB = 6 TB/month
 Egress cost  = 6,000 GB x $0.09/GB = $540/month
 ```
 
-At 6 TB/month this is comfortably inside the first pricing tier. Cross the ~10 TB/month tier boundary and the marginal rate drops to $0.085/GB — small at this scale, but the same tiered-pricing shape is exactly why a CDN (which serves the bulk of bytes from edge cache, off the origin's egress meter entirely) becomes the cost-dominant design decision once egress reaches the hundreds of TB/month range. See [CDN](../cdn/cdn.md).
+At 6 TB/month this is comfortably inside the first pricing tier. Cross the ~10 TB/month tier boundary and the marginal rate drops to $0.085/GB — small at this scale, but the same tiered-pricing shape is exactly why a CDN (which serves the bulk of bytes from edge cache, off the origin's egress meter entirely) becomes the cost-dominant design decision once egress reaches the hundreds of TB/month range. See [CDN](../cdn/cdn.md). [Cost-Aware Architecture](../cost_aware_architecture/cost_aware_architecture.md) has dated prices and the other charges on a request.
 
 ### 6.4 Connection Count -> Server Count, via Little's Law
 

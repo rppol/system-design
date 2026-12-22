@@ -14,6 +14,8 @@ Cluster metadata lives inside Kafka itself, in KRaft (Kafka Raft Metadata) mode.
 
 > **See also:** [Event-Driven Fundamentals](../event_driven_fundamentals/event_driven_fundamentals.md) for events, commands and schema compatibility modes; [Messaging Patterns](../messaging_patterns/messaging_patterns.md) for the outbox, DLQs and schema evolution; [RabbitMQ Deep Dive](../rabbitmq_deep_dive/rabbitmq_deep_dive.md) for the broker you compare Kafka with; [Privacy Engineering & Data Lifecycle](../privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md) for erasure in Kafka (compacted-topic tombstones, bounded retention); [Search Integration Patterns](../search_integration_patterns/search_integration_patterns.md) for an ordered, idempotent consumer that feeds a search index.
 
+> **In Spring:** [Spring Kafka](../../spring/spring_messaging/spring_kafka.md) covers listener containers, ack modes, retry topics and error handlers.
+
 ---
 
 ## 2. Intuition

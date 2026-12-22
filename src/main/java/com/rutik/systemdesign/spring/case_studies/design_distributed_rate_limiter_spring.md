@@ -342,7 +342,7 @@ public class RateLimitKeyResolver {
             return "user:" + principal.getName();
         }
         // Never read X-Forwarded-For here: its leftmost entry is whatever the client sent
-        // (Pitfall 2). With server.forward-headers-strategy=native, Tomcat's RemoteIpValve
+        // (Pitfall 2). With server.request.header.forwarded.strategy=web-server, Tomcat's RemoteIpValve
         // trusts only the internal proxy addresses and puts the real client IP here.
         return "ip:" + request.getRemoteAddr();
     }

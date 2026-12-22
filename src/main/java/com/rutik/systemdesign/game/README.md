@@ -1,7 +1,7 @@
 # Game — LORA (Learn Often, Recall Always), by Rutik
 
 A browser-based daily learning game built **from this repo's own content**. It turns
-the ~19,000 interview Q&As across every section (every module page **and its deep-dive
+the ~22,000 interview Q&As across every section (every module page **and its deep-dive
 sub-files**; case-study Q&As feed only a separate reader quiz pool) into a one-click, 5-minute
 multiple-choice blitz with streaks, XP, spaced repetition, per-section mastery, and an
 in-app coach that curates the day's topic and reports weekly.
@@ -25,7 +25,7 @@ is a static single-page app deployed to GitHub Pages.
 Browser (index.html + app.js + style.css + sw.js)
    GET  /                          static SPA shell (also precached by the service worker)
    GET  questions/index.json       manifest: { generatedAt, total, sections, files, moduleCounts, caseStudies }
-   GET  questions/<section>.json   ~0.6-5.6 MB bank, fetched lazily only for the sections you touch
+   GET  questions/<section>.json   ~0.7-5.6 MB bank, fetched lazily only for the sections you touch
    GET  questions/paths.json       Senior/Principal study tiers and areas per section
    GET  questions/tech.json        Technologies screen index (+ tech_index.json knowledge bank)
    GET  case_questions/<section>.json  case-study reader quiz pool

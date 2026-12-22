@@ -38,6 +38,8 @@ Key terms:
 - **Session**: Hibernate term for EntityManager equivalent
 - **JPQL**: object-oriented query language operating on entity names and field names, not table/column names
 
+Two neighbouring pages own the next questions. [Hibernate Performance](hibernate_performance.md) covers batching, the second-level cache, `open-in-view`, and statement counts. [Spring Data JDBC and JdbcClient](../spring_data_jdbc_and_jdbcclient/spring_data_jdbc_and_jdbcclient.md) covers the choice to work without JPA.
+
 ---
 
 ## 2. Intuition

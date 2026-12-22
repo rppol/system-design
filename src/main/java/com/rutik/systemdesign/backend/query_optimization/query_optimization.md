@@ -8,6 +8,8 @@ This module covers EXPLAIN ANALYZE plan reading, the N+1 detection and fix workf
 
 > **See also:** [Batch Processing & Scheduling](../batch_processing_and_scheduling/batch_processing_and_scheduling.md) for keyset pagination and chunked reads in batch jobs that run against the OLTP database.
 
+> **In Spring:** [Hibernate Performance](../../spring/spring_data_jpa/hibernate_performance.md) covers fetch plans, batching and query-count tests.
+
 ---
 
 ## 2. Intuition
@@ -486,10 +488,9 @@ spring:
     properties:
       hibernate:
         jdbc:
-          batch_size: 100     # batch INSERT statements
-          batch_versioned_data: true  # batch UPDATE/DELETE with versioning
-          order_inserts: true         # group inserts by entity type
-          order_updates: true
+          batch_size: 100         # batch INSERT, UPDATE and DELETE, @Version entities included
+        order_inserts: true       # group inserts by entity type
+        order_updates: true
 
 // Then: saveAll() batches 100 at a time
 // Hibernate silently turns off INSERT batching for @GeneratedValue(strategy = IDENTITY) ids,

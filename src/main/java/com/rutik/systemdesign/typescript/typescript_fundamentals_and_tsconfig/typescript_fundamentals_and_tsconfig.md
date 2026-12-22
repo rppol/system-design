@@ -22,8 +22,8 @@ two different languages that happen to share a syntax.
 | Declaration emit | `.d.ts` files | No — consumed by other compilations |
 | Source mapping | `.js.map`, `.d.ts.map` | Only for debuggers |
 
-The target here is **TypeScript 7.0** (GA 2026-07-08), whose compiler is a native Go binary —
-7.7-11.9x faster full builds, 6-26% lower memory, `--checkers` / `--builders` / `--singleThreaded`
+The target here is **TypeScript 7.1** (2026-12-17). Its compiler is the native Go binary that 7.0
+introduced, with 7.7-11.9x faster full builds and 6-26% lower memory than 6.0, and `--checkers` / `--builders` / `--singleThreaded`
 controlling parallelism. **TypeScript 6.0** (2026-03-23) matters more for this module: it rewrote
 the *defaults*, so a `tsconfig.json` typed from 5.x muscle memory now mostly restates them.
 
@@ -303,9 +303,9 @@ flowchart LR
 ```
 
 `strict: true`, `module: "esnext"`, `types: []`, `rootDir: "."` and
-`noUncheckedSideEffectImports: true` are now the defaults, and `target` **floats** to the latest
-stable ECMAScript edition instead of being pinned to `es3`/`es5` — `es2025` as of the 6.0
-release. `types: []` is the sharpest: `tsc` no longer auto-includes every `@types/*` package, so
+`noUncheckedSideEffectImports: true` are the defaults, and `target` **floats** to the latest
+stable ECMAScript edition instead of being pinned to `es3`/`es5`: `es2025` on 6.0 and 7.0, `es2026`
+on 7.1. `types: []` is the sharpest: `tsc` no longer auto-includes every `@types/*` package, so
 a project relying on ambient `describe`/`it` from `@types/jest` must name it.
 
 Everything 6.0 disapproves of is **deprecated**, and nothing is removed: `moduleResolution:
@@ -318,14 +318,15 @@ removed; the 6.0 compiler still runs both behind that flag. 7.0 (GA 2026-07-08) 
 the same options fail with TS5102 or TS5108 ("has been removed") and `ignoreDeprecations` no
 longer helps.
 
-Four changes outside that list also break a 5.x config or script. 6.0 made three of them, and
-7.0 keeps all four:
+Five changes outside that list also break a 5.x config or build. 6.0 made three of them, 7.0 one and
+7.1 one:
 
 | Change | Since | What breaks |
 |--------|-------|-------------|
 | `libReplacement` defaults to `false` | 6.0 | a `@typescript/lib-*` package no longer replaces the built-in `lib` files unless you set it to `true` |
 | `tsc file.ts` is error TS5112 when the current directory has a `tsconfig.json` | 6.0 | a lint-staged or editor task that passes file paths must add `--ignoreConfig`, or run `tsc -p` on the project |
 | import `assert { type: "json" }` is error TS2880 | 6.0 (`ignoreDeprecations` silences it), 7.0 | write `with { type: "json" }` |
+| a constraint can no longer rely on a distributed type parameter (TS2344) | 7.1 | `A extends B ? never : Show<A, B>` where `Show` needs `B extends A`; see `../conditional_and_mapped_types/conditional_and_mapped_types.md` §6.3 |
 | `stableTypeOrdering` is always `true` | 7.0 (opt-in flag on 6.0) | the option cannot be turned off; union member order in declaration output and errors is deterministic |
 
 ### 6.3 `strict`, flag by flag
@@ -634,10 +635,10 @@ required CI job on the same commit.
 
 | Tool | Role | Relevance to this module |
 |------|------|--------------------------|
-| TypeScript | The compiler and checker, 7.0 native Go binary | Owns every flag discussed here |
-| tsc6 | The 6.0 binary published as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
-| typescript-eslint | Type-aware linting, 8.71.2 | Still runs on `tsc6`; needs a project config |
-| ts-morph | Programmatic AST and codemods | Also pinned to `tsc6` until 7.1 |
+| TypeScript | The compiler and checker, 7.1 native Go binary | Owns every flag discussed here |
+| tsc6 | The 6.0 binary published as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
+| typescript-eslint | Type-aware linting, 8.77.0 | Runs on `tsc6` by default; needs a project config |
+| ts-morph | Programmatic AST and codemods | 29.0.1 bundles TypeScript 6.0.3 |
 | DefinitelyTyped | The `@types` registry | Supplies declarations for untyped packages |
 | esbuild | Transpile-only bundler | Erases types, never checks them |
 | Zod | Runtime schema validation | Closes the gap erasure leaves at the boundary |
@@ -767,11 +768,13 @@ diagnoses. The fixes in order of preference are installing `@types/x`, writing a
 `.d.ts` with the members you use, and — last — `declare module "x"`, which types the whole
 package as `any` and hides the problem.
 
-**Q: What is the practical caveat for tooling on TypeScript 7.0 today?**
-**Short:** There is no stable programmatic Compiler API until 7.1, so typescript-eslint, ts-jest, ts-morph and framework template checkers still run on the 6.0 binary.
+**Q: What is the practical caveat for tooling on TypeScript 7.1?**
+**Short:** Its programmatic API is new and incompatible with the 6.0 one, so ts-jest, ts-morph, API Extractor and default typescript-eslint still load TypeScript 6.0.
 
-Those tools resolve `typescript@npm:@typescript/typescript6`, whose binary is `tsc6`, while
-`tsc` itself is the native Go build. A repository therefore holds two compilers for a while,
+The 6.0 entry point, `require("typescript")`, returns only a version from the 7.1 package. The new
+API is at `typescript/sync` and `typescript/async`, so each tool must port. Unported tools resolve
+`typescript@npm:@typescript/typescript6`, whose binary is `tsc6`, while `tsc` itself is the native Go
+build. A repository therefore holds two compilers for a while,
 and a semantic option changed in `tsconfig.json` must be understood by both. Plan for the
 duplication rather than being surprised by it in CI.
 
