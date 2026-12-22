@@ -581,16 +581,16 @@ Component-scan picks it up automatically; no manual registration needed.
 | Nginx + OpenResty | Limited — Lua scripts | Lua | None | Low, very fast |
 | AWS API Gateway | Config only | N/A | None | Zero ops |
 
-### Operational reality: the train supports a range; the BOM manages one version
+### Spring Cloud train and Spring Boot version range
 
 Spring Cloud 2026.0.0 (November 2026) supports Spring Boot **4.2.x** and ships Gateway
 5.1.0, which is the pairing this design uses. The previous train, 2025.1 "Oakwood", supports
 Boot **4.0.x and 4.1.x** (4.1 from 2025.1.2 onward), so moving a gateway from Boot 4.1 to 4.2
-means moving the train as well. What each patch is *built against* is a single Boot patch —
-2025.1.5 is built on Boot 4.0.10 and 2026.0.0 on Boot 4.2.0 — and that is what
-`spring-cloud-dependencies` manages, so BOM import order decides which Boot version you
-actually run. The compatibility matrix on the Spring Cloud project page is the source to check.
-See §8(d) for the operational check this forces before any Boot version bump.
+means moving the train as well. The train does not set the Boot version:
+`spring-cloud-dependencies` manages no Boot artifact, so the Boot parent or BOM alone does. An
+unsupported pair compiles, and the Spring Cloud compatibility verifier stops it at startup. The
+[Spring generations API](https://api.spring.io/projects/spring-cloud/generations) lists the range
+for each train. See §8(d) for the check before any Boot version bump.
 
 ---
 
@@ -680,13 +680,13 @@ and confirm every span has a downstream child span in the target service.
 ### (d) Pre-Deployment Version Compatibility Check
 
 Before bumping either Spring Boot or the Spring Cloud release train, confirm the pairing
-against the Spring Cloud compatibility matrix (not just Boot's release notes) — Gateway
-5.x ships inside the Cloud train, and the train declares a *range* of supported Boot
-generations while each patch is built against one of them (§5). Assert on the **resolved**
-Boot version, not the declared one, since BOM import order is what changes it. A green
-build on a mismatched pair still fails at runtime with
-`NoSuchMethodError`/`NoClassDefFoundError` on classes Gateway's autoconfiguration expects,
-because the mismatch is binary, not source, incompatibility. See War Story 4 for what this
+against the Spring generations API (not only Boot's release notes). Gateway 5.x ships inside
+the Cloud train, and the train declares a *range* of supported Boot generations (§5). A green
+build proves nothing here, because the check runs at startup. Add a CI test that starts the
+gateway context: on a mismatched pair the Spring Cloud compatibility verifier fails it with
+"Spring Boot [4.2.1] is not compatible with this Spring Cloud release train". Keep
+`spring.cloud.compatibility-verifier.enabled` at its default of `true`. With the verifier off,
+the same mismatch becomes a `NoSuchMethodError` under traffic. See War Story 4 for what this
 looks like in canary.
 
 ---
@@ -766,9 +766,9 @@ Fix: move to Redis-backed `RedisRateLimiter` which uses a Lua script to atomical
 
 ### War Story 4: Boot Bumped Ahead of the Spring Cloud Train — Gateway Would Not Start
 
-A team upgraded `spring-boot-starter-parent` to a newer Boot patch during a routine dependency-bump sprint, without checking whether the pinned `spring-cloud-dependencies` BOM supported it. The build compiled clean — the mismatch is a runtime binary-compatibility issue, not a compile-time one — but every gateway instance failed to start in the canary environment with `NoSuchMethodError` inside `RouteLocatorBuilder`, because the newer Boot's autoconfiguration classes had shifted in ways the older Cloud release did not expect.
+A team upgraded `spring-boot-starter-parent` to the next Boot minor during a routine dependency-bump sprint, without checking whether the pinned Spring Cloud train supported it. The build compiled clean, because nothing checks the pair at compile time. Every gateway instance then failed to start in the canary environment: the Spring Cloud compatibility verifier reported that the Boot version was not compatible with the release train.
 
-**Impact:** 40-minute delayed rollout (caught in canary, never reached production) plus most of a day tracking down that the fix was a Cloud BOM version bump, not a code change. **Fix:** pin Boot and Cloud versions together from the Spring Cloud release train's compatibility table (§5, §8(d)) rather than the Boot release notes alone, and add a CI check that fails the build if the two BOM versions are not a documented-compatible pair.
+**Impact:** 40-minute delayed rollout (caught in canary, never reached production) plus most of a day tracking down that the fix was a Cloud BOM version bump, not a code change. **Fix:** move Boot and the Cloud train in one change, with the range taken from the Spring generations API (§5, §8(d)), and add a CI test that starts the gateway context, so an unsupported pair fails in the pull request.
 
 ### War Story 5: Retry Filter Widened to POST — Duplicate Payment Charges
 
@@ -919,9 +919,9 @@ A: Because a retried write can duplicate a side effect the backend already appli
 A: `pool.type` defaults to `elastic`, under which `pool.max-connections` is silently ignored and the pool grows on demand instead of providing backpressure. A slow backend then converts into unbounded connection growth toward it rather than a bounded queue at the gateway, which is the precursor to the pending-connections symptom in §8's Runbook 5. Catch it by grepping route/property config for an explicit `pool.type=fixed` and failing review if it is absent — the property namespace is also easy to get wrong (`server.webflux.httpclient.pool.*`, not the old unnamespaced form, §2), so a config that "looks right" can still bind to nothing.
 
 **Q: What operational risk does upgrading Spring Boot independently of the Spring Cloud release train create?**
-**Short:** BOM order can silently run a different Boot patch, and a Boot outside the train's range compiles but fails at startup with NoSuchMethodError.
+**Short:** A Boot version outside the train's range compiles cleanly, then the Spring Cloud compatibility verifier stops every gateway instance at startup.
 
-A: A release train declares a *range* of supported Boot generations — 2025.1 "Oakwood" supports 4.0.x and 4.1.x, and 2026.0 supports 4.2.x (§5) — while each of its patches is built against one specific Boot patch, 2025.1.5 against Boot 4.0.10. Two distinct risks follow. Inside the supported range the risk is silent: `spring-cloud-dependencies` manages the Boot version it was built against, and Maven honours the first BOM that declares an artifact, so importing it ahead of `spring-boot-dependencies` runs 4.0.10 while the project believes it is on 4.1. Outside the supported range the risk is real breakage, and it compiles cleanly — binary incompatibility is a runtime concern, not a compile-time one — then fails at startup with `NoSuchMethodError`/`NoClassDefFoundError` inside Gateway's autoconfiguration (War Story 4). The guard for both is a CI check that fails the build when the resolved Boot and Cloud BOM versions are not a documented-compatible pair (§8(d)), asserting on the *resolved* version rather than the declared one, since that is precisely what BOM ordering changes.
+A: A release train declares a *range* of supported Boot generations: 2025.1 "Oakwood" supports 4.0.x and 4.1.x, and 2026.0 supports 4.2.x (§5). Inside the range you can move the Boot patch freely, because `spring-cloud-dependencies` manages no Boot artifact and the Boot parent or BOM alone sets the version. Outside the range nothing fails at compile time. At startup the compatibility verifier stops the context and lists the versions it accepts (War Story 4). A team that disables the verifier to get past this trades a clear startup failure for a `NoSuchMethodError` on whichever gateway code path meets the changed class first. The guard is a CI test that starts the gateway context, so that an unsupported pair fails in the pull request and not in canary (§8(d)).
 
 **Q: How do you test gateway route matching and filter behavior without standing up real backend services?**
 **Short:** Drive the gateway with WebTestClient against WireMock or MockWebServer stubs, and unit-test filters and key resolvers on a MockServerWebExchange.

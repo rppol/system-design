@@ -320,8 +320,8 @@ listener execution. The event publication registry fixes this:
 // Modulith persists each published event + intended listener in an
 // EVENT_PUBLICATION table within the publisher's transaction, and marks it
 // completed when the listener succeeds. Incomplete publications stay in the
-// table until resubmitted: FailedEventPublications / IncompleteEventPublications,
-// or on restart with spring.modulith.events.republish-outstanding-events-on-restart=true.
+// table until resubmitted: FailedEventPublications.resubmit(...) for FAILED rows,
+// or all of them on restart with spring.modulith.events.republish-outstanding-events-on-restart=true.
 // -> at-least-once in-process delivery.
 ```
 
@@ -553,8 +553,9 @@ clean microservices anyway, so this order is rarely wasted work.
 4. **Losing events on crash.** Relying on a plain async after-commit listener without
    the event publication registry means a crash between commit and listener loses the
    event. *Fix:* enable a Modulith persistence starter so publications are durable, and
-   resubmit them via `IncompleteEventPublications` or
-   `republish-outstanding-events-on-restart=true`. *War story:* a "send invoice email after payment" listener silently
+   resubmit failed ones with `FailedEventPublications.resubmit(...)`. A crash leaves the row
+   in `PUBLISHED` or `PROCESSING`, so also set `spring.modulith.events.staleness.*`, which
+   moves it to `FAILED`, or use `republish-outstanding-events-on-restart=true`. *War story:* a "send invoice email after payment" listener silently
    dropped emails on the rare pod restart until the registry was enabled.
 
 5. **Expecting fault isolation.** Assuming module boundaries give microservice-style
@@ -590,7 +591,7 @@ clean microservices anyway, so this order is rarely wasted work.
 | Reliable events | `spring-modulith-events-jpa` / `-jdbc` / `-mongodb`, event publication registry; `-kafka`/`-amqp`/`-jms`/`-messaging` externalization |
 | True outbox externalization (2.1+) | `spring-modulith-starter-namastack` (relational databases only) |
 | True outbox externalization (2.1+) | `spring-modulith-starter-jobrunr` |
-| Registry operations | `IncompleteEventPublications`, `FailedEventPublications` (2.0+), `CompletedEventPublications`, `ResubmissionOptions`; `spring.modulith.events.completion-mode`, `spring.modulith.events.staleness.*` |
+| Registry operations | `FailedEventPublications`, `AbandonedEventPublications` (2.2), `CompletedEventPublications`, `ResubmissionOptions`; `spring.modulith.events.completion-mode`, `spring.modulith.events.staleness.*` |
 | Testing | `spring-modulith-starter-test`, `@ApplicationModuleTest`, `Scenario` |
 | Module + Boot slice testing (2.1+) | `@ModuleSlicing` — combine with `@DataJpaTest`/`@WebMvcTest`/etc. for a module-scoped Boot slice test |
 | Documentation | `Documenter` (PlantUML/C4, module canvas), `spring-modulith-docs` |
@@ -662,8 +663,8 @@ It is Modulith's durability mechanism: when you add a persistence starter
 (`spring-modulith-events-jpa`/`-jdbc`/`-mongodb`), each published event and its
 intended listener are written to an event-publication table *within the publisher's
 transaction*, then marked complete when the listener succeeds. Incomplete publications are not
-replayed by default: resubmit them through the `FailedEventPublications` (2.0+) or
-`IncompleteEventPublications` beans, or set
+replayed by default. Resubmit failed ones through the `FailedEventPublications` bean, and set
+`spring.modulith.events.staleness.*` so that rows stuck after a crash become failed too. Or set
 `spring.modulith.events.republish-outstanding-events-on-restart=true` to republish them
 at startup. This prevents the loss of an after-commit
 async event if the app crashes between commit and listener execution — it is the
@@ -833,8 +834,10 @@ scaling need to actually distribute. They adopted Spring Modulith (Boot 4.1).
 
 3. **Durable events.** `spring-modulith-events-jpa` persists publications in the order
    transaction; one scheduled job calls
-   `IncompleteEventPublications.resubmitIncompletePublicationsOlderThan(Duration.ofMinutes(5))`
-   to replay unfinished ones, so replicas do not race at startup. Listeners made idempotent.
+   `FailedEventPublications.resubmit(ResubmissionOptions.defaults().withMinAge(Duration.ofMinutes(5)))`
+   to replay failed ones, so replicas do not race at startup. `spring.modulith.events.staleness.*`
+   is set, so a row that a crash left in `PROCESSING` becomes `FAILED` and the job picks it up.
+   Listeners made idempotent.
 
 4. **Living docs.** `Documenter` runs in the verify test, emitting PlantUML component
    diagrams each build.

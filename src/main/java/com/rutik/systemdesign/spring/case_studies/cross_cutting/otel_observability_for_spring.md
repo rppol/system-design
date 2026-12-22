@@ -354,9 +354,10 @@ public class UnmanagedExecutorConfig {
     // For a plain ExecutorService, which has no TaskDecorator hook. A ThreadPoolTaskExecutor
     // takes ContextPropagatingTaskDecorator instead.
     @Bean
-    public ExecutorService rawWorkerPool(ObservationRegistry registry) {
+    public ExecutorService rawWorkerPool() {
+        ContextSnapshotFactory snapshots = ContextSnapshotFactory.builder().build();
         ExecutorService raw = Executors.newFixedThreadPool(8);
-        return ContextExecutorService.wrap(raw, () -> ContextSnapshot.captureAll(registry));
+        return ContextExecutorService.wrap(raw, snapshots::captureAll);
     }
 }
 ```
@@ -737,9 +738,9 @@ executor, set `spring.task.execution.propagate-context=true`, which applies
 decorator yourself. Either way the `traceId` active on the calling thread is restored when the
 method runs on the worker. A plain `ExecutorService` or a raw `Thread` has no decorator hook,
 so the fix there is to capture a `ContextSnapshot` on the submitting thread and
-restore it on the worker: `ContextExecutorService.wrap(executor, () ->
-ContextSnapshot.captureAll(registry))`, or `ContextSnapshot.captureAll(registry).wrap(runnable)`
-for a single `CompletableFuture` stage built outside `@Async`. Without propagation on those
+restore it on the worker. With a `ContextSnapshotFactory` named `snapshots`, that is
+`ContextExecutorService.wrap(executor, snapshots::captureAll)`, or
+`snapshots.captureAll().wrap(runnable)` for a single task submitted outside `@Async`. Without propagation on those
 unmanaged paths, their log lines have no `traceId`, breaking log correlation for that work.
 
 **Q: What is the difference between low-cardinality and high-cardinality key values in Micrometer Observation?**

@@ -76,7 +76,7 @@ authorization expressible as authorization rather than as a bespoke filter: see
 | Strategy | Class Constant | Use Case |
 |---|---|---|
 | `THREAD_LOCAL` (default) | `SecurityContextHolder.MODE_THREADLOCAL` | Standard web applications; one thread per request |
-| `INHERITABLE_THREAD_LOCAL` | `SecurityContextHolder.MODE_INHERITABLETHREADLOCAL` | SecurityContext copied into threads the request thread creates itself; it does NOT reach pooled threads, which were created before the request — use `DelegatingSecurityContextExecutor` for those |
+| `INHERITABLE_THREAD_LOCAL` | `SecurityContextHolder.MODE_INHERITABLETHREADLOCAL` | SecurityContext copied into threads the request thread creates itself; it does NOT reach pooled threads, which were created before the request. For those, use context propagation or a `DelegatingSecurityContext*` wrapper |
 | `GLOBAL` | `SecurityContextHolder.MODE_GLOBAL` | Standalone desktop applications; single shared context |
 
 ### Session Management Policies
@@ -537,6 +537,25 @@ http.cors(cors -> cors.configurationSource(corsConfigurationSource()));
 
 ### SecurityContext with @Async
 
+By default an `@Async` method runs on another thread with an empty `SecurityContextHolder`, because
+`MODE_THREADLOCAL` binds the context to one thread. `@PreAuthorize` on that method then throws
+`AuthenticationCredentialsNotFoundException`.
+
+For Boot's auto-configured executor, one property carries the context across:
+
+```yaml
+spring:
+  task:
+    execution:
+      propagate-context: true   # default false
+```
+
+Spring Security 6.5 and later register a `ThreadLocalAccessor` for the `SecurityContext`, so
+Micrometer's context propagation copies it together with the trace and the MDC. The library
+`io.micrometer:context-propagation` must be on the classpath.
+
+The property does not reach an executor that you build yourself. Set the decorator there:
+
 ```java
 @Configuration
 @EnableAsync
@@ -547,18 +566,17 @@ public class AsyncConfig implements AsyncConfigurer {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(10);
         executor.setMaxPoolSize(50);
+        executor.setTaskDecorator(new ContextPropagatingTaskDecorator());
         executor.initialize();
-
-        // Wraps executor to propagate SecurityContext to async threads
-        return new DelegatingSecurityContextAsyncTaskExecutor(executor);
+        return executor;
     }
 }
-
-// Without DelegatingSecurityContextAsyncTaskExecutor:
-// @Async methods run on a different thread; SecurityContextHolder.getContext()
-// returns an empty context (MODE_THREADLOCAL is thread-bound, not inherited).
-// @PreAuthorize on async methods throws AuthenticationCredentialsNotFoundException.
 ```
+
+`new DelegatingSecurityContextAsyncTaskExecutor(executor)` is the alternative. It copies the
+`SecurityContext` and nothing else, and it needs no Micrometer dependency.
+[Concurrency and Context Propagation](../spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md)
+compares the two.
 
 ### DelegatingPasswordEncoder for Migration
 
@@ -887,22 +905,22 @@ public class NotificationService {
 ```
 
 ```java
-// FIX: use DelegatingSecurityContextAsyncTaskExecutor
+// FIX: give the executor a decorator that carries the SecurityContext.
+// With Boot's own executor, spring.task.execution.propagate-context=true does the same.
 @Configuration
 @EnableAsync
 public class AsyncConfig {
 
     @Bean("securityAwareExecutor")
-    public Executor securityAwareExecutor() {
-        ThreadPoolTaskExecutor delegate = new ThreadPoolTaskExecutor();
-        delegate.setCorePoolSize(5);
-        delegate.initialize();
-        // copies SecurityContext from calling thread to async thread
-        return new DelegatingSecurityContextAsyncTaskExecutor(delegate);
+    public ThreadPoolTaskExecutor securityAwareExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(5);
+        executor.setTaskDecorator(new ContextPropagatingTaskDecorator());
+        return executor;
     }
 }
 
-@Async("securityAwareExecutor")  // use the wrapped executor
+@Async("securityAwareExecutor")
 public void sendWelcomeEmail(Long userId) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     log.info("Sending email on behalf of: {}", auth.getName());  // works correctly
@@ -1153,7 +1171,7 @@ Because delivery is the one part of the flow that is entirely your infrastructur
 
 8. **Use `@WithMockUser` and `@WithUserDetails` in tests.** Never test security by manually populating `SecurityContextHolder` — use the test support to ensure your `UserDetailsService` integration is also tested.
 
-9. **Propagate `SecurityContext` explicitly in async code.** Register `DelegatingSecurityContextAsyncTaskExecutor` as the default async executor in any application using `@Async`. Reactive pipelines do not use `ThreadLocal` at all: WebFlux carries the context in the Reactor `Context` through `ReactiveSecurityContextHolder`.
+9. **Propagate `SecurityContext` explicitly in async code.** Set `spring.task.execution.propagate-context=true` for Boot's executor. On an executor you build yourself, set a `ContextPropagatingTaskDecorator` or wrap it in `DelegatingSecurityContextAsyncTaskExecutor`. Reactive pipelines do not use `ThreadLocal` at all: WebFlux carries the context in the Reactor `Context` through `ReactiveSecurityContextHolder`.
 
 10. **Log authentication events, not credentials.** Use `@EventListener` methods for `AuthenticationSuccessEvent`, `AbstractAuthenticationFailureEvent`, and `AuthorizationDeniedEvent` for audit trails. Authorization events are published only when you declare an `AuthorizationEventPublisher` bean (for example `SpringAuthorizationEventPublisher`). Never log raw passwords or full JWT tokens.
 
@@ -1327,6 +1345,7 @@ public class SecurityAuditListener {
 
 ## Related / See Also
 
+- [Concurrency and Context Propagation](../spring_concurrency_and_context_propagation/spring_concurrency_and_context_propagation.md): how `SecurityContext` reaches `@Async` methods, executors, and virtual threads
 - [Filters & Interceptors](../filters_and_interceptors/filters_and_interceptors.md) — security filter chain
 - [Spring Security JWT & OAuth2](../spring_security_jwt_oauth/spring_security_jwt_oauth.md) — JWT resource server
 - [Case Study: OAuth2 Authorization Server](../case_studies/design_oauth2_authorization_server.md) — Spring Auth Server

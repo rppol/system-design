@@ -378,7 +378,7 @@ With either in place, the identical `@Async` method above logs a populated `trac
 **The case that needs a manual wrapper** is an executor that is not a
 `ThreadPoolTaskExecutor` — a plain `ExecutorService` you submit work to directly, or a raw
 `new Thread(...)`. There, wrap it explicitly with
-`io.micrometer:context-propagation`'s `ContextSnapshot`:
+`io.micrometer:context-propagation`'s `ContextExecutorService`:
 
 ```java
 // For a plain ExecutorService, which has no TaskDecorator hook. A ThreadPoolTaskExecutor
@@ -387,9 +387,10 @@ With either in place, the identical `@Async` method above logs a populated `trac
 public class UnmanagedExecutorConfig {
 
     @Bean
-    public ExecutorService rawWorkerPool(ObservationRegistry registry) {
+    public ExecutorService rawWorkerPool() {
+        ContextSnapshotFactory snapshots = ContextSnapshotFactory.builder().build();
         ExecutorService raw = Executors.newFixedThreadPool(8);
-        return ContextExecutorService.wrap(raw, () -> ContextSnapshot.captureAll(registry));
+        return ContextExecutorService.wrap(raw, snapshots::captureAll);
     }
 }
 ```
@@ -443,7 +444,7 @@ Spring Boot Actuator auto-instruments: `jvm.memory.used`, `jvm.gc.pause`, `hikar
 ### 7.4 Replacing an async-propagation workaround with one property
 
 A payment-processing team had an `AsyncConfig` bean wrapping every `@Async` executor with
-`ContextExecutorService.wrap(executor.getThreadPoolExecutor(), () -> ContextSnapshot.captureAll(registry))` —
+`ContextExecutorService.wrap(executor.getThreadPoolExecutor(), snapshots::captureAll)`,
 about 20 lines of boilerplate duplicated across 6 services, plus a unit test per service
 asserting the wrapped executor propagated `traceId`. The team deleted the bean, went back
 to Spring Boot's auto-configured executor, and set
@@ -665,7 +666,7 @@ Each unique combination of label values in a Prometheus metric creates one time 
 
 **Q: How does Micrometer Tracing propagate the trace context to virtual threads or CompletableFuture?**
 **Short:** By capturing a ContextSnapshot on the calling thread and restoring it on the worker, through a TaskDecorator or a wrapped executor.
-Trace span, MDC, and baggage live in `ThreadLocal`s, so a virtual thread or a `CompletableFuture` stage starts with none of them unless something copies them across. For a `ThreadPoolTaskExecutor`, including one backed by virtual threads, that something is `ContextPropagatingTaskDecorator`, which Spring Boot applies to its auto-configured executor when `spring.task.execution.propagate-context=true` (default `false`). For an `ExecutorService` you construct and submit work to directly, or a `CompletableFuture` chain on such an executor, Micrometer Tracing's context propagation (backed by `io.micrometer:context-propagation`) captures all registered context values — trace context, MDC, Reactor context — into a `ContextSnapshot`. Wrapping such an executor with `ContextExecutorService.wrap(executor, () -> ContextSnapshot.captureAll(registry))` restores the captured context before each submitted task runs; for a bare `CompletableFuture` stage, `ContextSnapshot.captureAll(registry).wrap(runnable/callable)` does the same. A `Executors.newVirtualThreadPerTaskExecutor()` used directly (not through `@Async`) needs the identical manual wrap.
+Trace span, MDC, and baggage live in `ThreadLocal`s, so a virtual thread or a `CompletableFuture` stage starts with none of them unless something copies them across. For a `ThreadPoolTaskExecutor`, including one backed by virtual threads, that something is `ContextPropagatingTaskDecorator`, which Spring Boot applies to its auto-configured executor when `spring.task.execution.propagate-context=true` (default `false`). For an `ExecutorService` you construct and submit work to directly, or a `CompletableFuture` chain on such an executor, Micrometer Tracing's context propagation (backed by `io.micrometer:context-propagation`) captures all registered context values — trace context, MDC, Reactor context — into a `ContextSnapshot`. Build one `ContextSnapshotFactory` with `ContextSnapshotFactory.builder().build()`. Wrapping such an executor with `ContextExecutorService.wrap(executor, snapshots::captureAll)` restores the captured context before each submitted task runs; for a single task, `snapshots.captureAll().wrap(runnable)` does the same. A `Executors.newVirtualThreadPerTaskExecutor()` used directly (not through `@Async`) needs the identical manual wrap.
 
 **Q: What is an exemplar, and how does it link Prometheus metrics to distributed traces?**
 **Short:** It is a sample attached to a histogram bucket that carries one request's trace ID, so Grafana can jump from the metric to that trace.
@@ -704,7 +705,7 @@ Never expose Actuator endpoints on the public port in production. Configure a se
 
 **Q: How do you ensure the `traceId` appears in every log line, including logs from async methods?**
 **Short:** Add %X{traceId} to the log pattern; Micrometer fills the MDC per span, and async threads see it only after context propagation is enabled.
-Micrometer Tracing auto-populates MDC keys `traceId` and `spanId` for the duration of every span (HTTP request, JDBC call, Observation block). For synchronous code, the MDC is automatically populated and cleared. Async code is the gap: the MDC is a `ThreadLocal`, and propagation to `@Async` is off by default. Turn it on with `spring.task.execution.propagate-context=true` for Spring Boot's auto-configured executor, set a `ContextPropagatingTaskDecorator` on a custom `ThreadPoolTaskExecutor`, and wrap a plain `ExecutorService` or raw `Thread` task with `ContextExecutorService.wrap(...)` / `ContextSnapshot.captureAll(registry)` (§6.7). Verify: add `%X{traceId}` to your Logback pattern and write an integration test that calls an async service method and checks that the log output contains a non-empty `traceId`.
+Micrometer Tracing auto-populates MDC keys `traceId` and `spanId` for the duration of every span (HTTP request, JDBC call, Observation block). For synchronous code, the MDC is automatically populated and cleared. Async code is the gap: the MDC is a `ThreadLocal`, and propagation to `@Async` is off by default. Turn it on with `spring.task.execution.propagate-context=true` for Spring Boot's auto-configured executor, set a `ContextPropagatingTaskDecorator` on a custom `ThreadPoolTaskExecutor`, and wrap a plain `ExecutorService` or raw `Thread` task with `ContextExecutorService.wrap(...)` or `ContextSnapshotFactory`'s `captureAll().wrap(task)` (§6.7). Verify: add `%X{traceId}` to your Logback pattern and write an integration test that calls an async service method and checks that the log output contains a non-empty `traceId`.
 
 **Q: What are SLIs, SLOs, and how does Micrometer help implement them?**
 **Short:** An SLI measures quality like p99 latency, an SLO sets its target, and Micrometer supplies the raw histograms.
@@ -736,7 +737,7 @@ The bridge (`spring-boot-starter-opentelemetry` / `micrometer-tracing-bridge-ote
 
 **Q: Why does an `@Async` method log an empty `traceId`, and which fix fits which executor?**
 **Short:** Propagation is off by default: set propagate-context for Boot's executor, a ContextPropagatingTaskDecorator on your own, wrap() for a plain ExecutorService.
-`@Async` runs the method on an executor thread, and the trace span, MDC, and baggage are `ThreadLocal`s on the calling thread, so the worker starts with none of them. Spring Boot does not copy them by default: `spring.task.execution.propagate-context` is `false` in the Boot 4.2 property reference. Three fixes, by executor. Spring Boot's auto-configured `ThreadPoolTaskExecutor`: set `spring.task.execution.propagate-context=true`, which applies `ContextPropagatingTaskDecorator`. A `ThreadPoolTaskExecutor` bean you define yourself: the property does not reach it, so call `setTaskDecorator(new ContextPropagatingTaskDecorator())`. A plain `ExecutorService` or a raw `Thread`, which has no decorator hook: `ContextExecutorService.wrap(executor, () -> ContextSnapshot.captureAll(registry))`. Whichever applies, keep an integration test that asserts a non-empty `traceId` in the async log line, because removing one property line fails silently.
+`@Async` runs the method on an executor thread, and the trace span, MDC, and baggage are `ThreadLocal`s on the calling thread, so the worker starts with none of them. Spring Boot does not copy them by default: `spring.task.execution.propagate-context` is `false` in the Boot 4.2 property reference. Three fixes, by executor. Spring Boot's auto-configured `ThreadPoolTaskExecutor`: set `spring.task.execution.propagate-context=true`, which applies `ContextPropagatingTaskDecorator`. A `ThreadPoolTaskExecutor` bean you define yourself: the property does not reach it, so call `setTaskDecorator(new ContextPropagatingTaskDecorator())`. A plain `ExecutorService` or a raw `Thread`, which has no decorator hook: `ContextExecutorService.wrap(executor, snapshots::captureAll)`, where `snapshots` is a `ContextSnapshotFactory`. Whichever applies, keep an integration test that asserts a non-empty `traceId` in the async log line, because removing one property line fails silently.
 
 ---
 

@@ -137,13 +137,17 @@ loud changes in everyone's attention and above them in cost.
 
 ### 4.3 Starter Renames and Additions
 
-Several starters were renamed to align with their module. **The old names still resolve and
-should be considered deprecated**, scheduled for removal in a future release — so a build that
-does nothing keeps working, which is exactly why nobody notices.
+Several starters were renamed to align with their module. **Most old names still resolve and
+are deprecated**, so a build that does nothing keeps working and nobody notices. Two names do
+not follow that rule. `spring-boot-starter-aop` is not published for Boot 4, so the build fails.
+`spring-boot-starter-amqp` resolves on 4.2 but brings generic AMQP 1.0 support, so a RabbitMQ
+service builds and starts without its RabbitMQ auto-configuration.
 
 | Boot 3 | Boot 4 | Note |
 |---|---|---|
 | `spring-boot-starter-web` | `spring-boot-starter-webmvc` | Old name deprecated, still resolves |
+| `spring-boot-starter-aop` | `spring-boot-starter-aspectj` | Old name is not published for Boot 4 |
+| `spring-boot-starter-amqp` | `spring-boot-starter-rabbitmq` | Since 4.2. Packages move from `org.springframework.boot.amqp` to `org.springframework.boot.rabbitmq` |
 | (no dedicated starter) | `spring-boot-starter-restclient` | New: `RestClient` and `RestTemplate` |
 | (transitive Flyway) | `spring-boot-starter-flyway` | **Required** for Flyway auto-configuration |
 | (transitive Liquibase) | `spring-boot-starter-liquibase` | **Required** for Liquibase auto-configuration |
@@ -157,8 +161,8 @@ of `spring-boot-starter-test`.
 
 | Tool | Solves | Limit |
 |---|---|---|
-| `org.openrewrite.java.spring.boot4.UpgradeSpringBoot_4_0` | Package relocations, annotation renames, dependency coordinates | Cannot decide a nullability question or invent a starter you never declared |
-| `org.springframework.boot:spring-boot-properties-migrator` | Renamed configuration keys, at runtime, with diagnostics | Runtime only — it cannot see a key you never set locally |
+| `org.openrewrite.java.spring.boot4.UpgradeSpringBoot_4_0` | Package relocations, annotation renames, dependency coordinates | Cannot decide a nullability question or invent a starter you never declared. The release on Maven Central stops at Boot 4.0 (§6.3) |
+| `org.springframework.boot:spring-boot-properties-migrator` | Renamed configuration keys, at runtime, with diagnostics | Runtime only, so it cannot see a key you never set locally. On 4.2, `spring.properties.migrator.fail=on-warning` stops startup in CI |
 | `mvn dependency:tree` diff (before vs after) | Transitive dependencies you silently lost | Needs a disciplined before-snapshot |
 | A null checker (NullAway, or Kotlin) | JSpecify violations | Produces the errors; the judgment is yours |
 | `spring-boot-maven-plugin` `build-image` | AOT cache via `BP_JVM_AOTCACHE_ENABLED` | Separate concern; do it *after* the migration lands |
@@ -245,27 +249,29 @@ GraalVM native-image            25 or later required by Boot 4
 ```
 
 **The Spring Cloud question is the one people get wrong in both directions.** Each train
-covers a range of Boot generations. The official compatibility matrix lists the 2025.1 train
-against "Spring Boot Generation 4.0.x, 4.1.x (Starting with 2025.1.2)", and Boot 4.2 gets its
-own train, 2026.0 "Paddington" (2026.0.0 GA 2026-11-20). What is *also* true is that each patch
-release is *built against* a specific Boot version (2025.1.3 is based on Boot 4.0.8), so the
-BOM you import manages that Boot version unless you override it.
+covers a range of Boot generations. 2025.1 supports Boot 4.0.x, and 4.1.x from 2025.1.2. Boot
+4.2 has its own train, 2026.0 "Paddington" (2026.0.0 GA 2026-11-20). The
+[Spring generations API](https://api.spring.io/projects/spring-cloud/generations) lists each train
+with its Boot range. Each train patch is also built against one Boot patch (2025.1.3 on Boot
+4.0.8), but that patch does not reach your build: `spring-cloud-dependencies` manages no
+`org.springframework.boot` or `org.springframework` artifact. Your Boot parent or Boot BOM alone
+sets the Boot version.
 
 ```xml
-<!-- Order matters: the FIRST BOM that manages an artifact wins in Maven. -->
+<!-- The two BOMs share no artifact, so either order resolves the same versions. -->
 <dependencyManagement>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-dependencies</artifactId>
-            <version>4.2.0</version>          <!-- declared first -> Boot 4.2.0 wins -->
+            <version>4.2.1</version>          <!-- the only source of the Boot version -->
             <type>pom</type>
             <scope>import</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-dependencies</artifactId>
-            <version>2026.0.0</version>       <!-- the train for Boot 4.2 -->
+            <version>2026.0.1</version>       <!-- the train for Boot 4.2 -->
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -273,12 +279,22 @@ BOM you import manages that Boot version unless you override it.
 </dependencyManagement>
 ```
 
-Silently pushing the Boot BOM ahead of what the train was built against is **never a compile
-error** — dependency versions are resolved at build time and Java links dynamically. It
-surfaces at runtime as `NoSuchMethodError` or `NoClassDefFoundError` the first time a Spring
-Cloud code path calls an API shape the forced Boot version changed. Verify the combination in
-an integration test that actually exercises your gateway or config-client paths; do not infer
-support from a green build.
+Order does matter for two BOMs that manage the same artifact, such as Google's `libraries-bom`
+and the Boot BOM. Maven takes the first import that manages it.
+
+A Boot version outside the train's range is **never a compile error**. It stops at startup: the
+Spring Cloud compatibility verifier fails the context. Boot 4.2.1 with 2025.1.5 prints this:
+
+```
+- Spring Boot [4.2.1] is not compatible with this Spring Cloud release train
+Action:
+- Change Spring Boot version to one of the following versions [4.0.x, 4.1.x].
+```
+
+Do not set `spring.cloud.compatibility-verifier.enabled=false` to get past it. The mismatch then
+shows up later as `NoSuchMethodError` or `NoClassDefFoundError`, when a Spring Cloud code path
+calls an API that Boot changed. A green build says nothing about the pair, so start the
+application context in a test and exercise your gateway or config-client paths.
 
 Patch timing is one train for the whole portfolio. Since the September 2026 release change,
 every Spring project ships its patches on one day, the Thursday after the third Monday of each
@@ -361,7 +377,7 @@ Give all of this to OpenRewrite:
 
 ```bash
 mvn -U org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run \
-  -Drewrite.recipeArtifactCoordinates=org.openrewrite.recipe:rewrite-spring:RELEASE \
+  -Drewrite.recipeArtifactCoordinates=org.openrewrite.recipe:rewrite-spring:6.37.1 \
   -Drewrite.activeRecipes=org.openrewrite.java.spring.boot4.UpgradeSpringBoot_4_0
 ```
 
@@ -369,9 +385,16 @@ mvn -U org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run \
 // Gradle
 plugins { id("org.openrewrite.rewrite") }
 rewrite { activeRecipe("org.openrewrite.java.spring.boot4.UpgradeSpringBoot_4_0") }
-dependencies { rewrite("org.openrewrite.recipe:rewrite-spring:<version>") }
+dependencies { rewrite("org.openrewrite.recipe:rewrite-spring:6.37.1") }
 // then: gradle rewriteRun
 ```
+
+Pin the version. 6.37.1 is the last release on Maven Central, and `RELEASE` resolves to it
+without a word about later ones. Those are published only to the Code Genome Project repository,
+which needs an account, and `rewrite-spring` there needs a Moderne subscription. The 6.37.1
+recipe stops at Boot 4.0.x and Spring Cloud 2025.1.x, so add your own recipe for the step to 4.2,
+the 2026.0 train, and the renamed starters. The
+[Boot 4 fleet upgrade case study](../case_studies/design_boot4_fleet_upgrade.md) has one.
 
 **The relocation trap the compiler cannot catch** is `spring.autoconfigure.exclude`. It is a
 string property with no compile-time check, so a fully-qualified name that moved is silently
@@ -529,6 +552,10 @@ form.
 | **Spring Session MongoDB** | Removed from Boot; now led by the MongoDB team | Same |
 | **`HttpHeaders` as a `MultiValueMap`** | Framework 7.0: "This class no longer extends the `MultiValueMap` contract"; `HttpHeaders#asMultiValueMap` exists as an immediately `@Deprecated` fallback | Fix the call sites; do not lean on the fallback |
 | **`RestTemplate`** | Documentation-deprecated in Framework 7.0, **`@Deprecated(since = "7.1", forRemoval = true)` in 7.1**, removal planned for 8.0 (no date yet). Boot 4.2 also deprecates `RestTemplateBuilder` and `TestRestTemplate` | New code uses `RestClient` and `RestTestClient`; rewrite old call sites as a background task |
+| **`server.forward-headers-strategy`** | Deprecated in 4.2, removal planned for 4.4 | Use `server.request.header.forwarded.strategy` (`web-server`, `framework`, or `none`). Startup fails if both keys are set |
+| **`X-Forwarded-Prefix`** | Ignored by default since 4.2, with either strategy | If a proxy strips a path prefix, set `server.request.header.forwarded.use-prefix=true`. Tomcat and Jetty do not support it themselves, so pair it with the `framework` strategy |
+| **Spring Cloud Bindings in Paketo images** | Not compatible with Boot 4.2, and the buildpack adds it by default | Set `BP_SPRING_CLOUD_BINDINGS_DISABLED=true` for the image build |
+| **Redis database 0 on master/replica** | Since 4.2, `spring.data.redis.database` also applies when `spring.data.redis.masterreplica.nodes` is set; 4.1 always used database 0 there | If the data is in database 0, remove the property or set it to `0` |
 
 The Spock row is the reason to check *both* 4.0 and 4.1 notes rather than only the migration
 guide. A removal in one minor and a restoration in the next is invisible if you read only the
@@ -579,8 +606,8 @@ starter but imported `spring-cloud-dependencies`. Reading only the `spring-cloud
 supported-versions table, which lists the 2025.1 train against Boot 4.0.x, they concluded they
 were blocked for a quarter. The official compatibility matrix on the project page says
 otherwise — 2025.1.2 onward supports the 4.1.x generation. **Two primary sources from the same
-organisation disagreed, and the more pessimistic one was the stale one.** Check both; prefer
-the project page, and confirm with an integration test.
+organisation disagreed, and the more pessimistic one was the stale one.** Read the Boot range
+from the generations API (§6.1), and confirm with an integration test.
 
 **A reporting service that stopped migrating its schema.** Flyway was a transitive dependency
 through an internal shared library. The Boot 4 upgrade was a one-line version bump, everything
@@ -751,11 +778,10 @@ The `spring-cloud-release` wiki's supported-versions table lists the 2025.1 trai
 4.0.x only. The project's own compatibility matrix lists "Spring Boot Generation 4.0.x, 4.1.x
 (Starting with 2025.1.2)", and the 2025.1.2 announcement says it "introduces compatibility for
 Spring Boot 4.1.0". Both pages are official and they disagree; the wiki is the stale one. A team
-that reads only the wiki blocks itself for a quarter it did not need to lose. Read both, prefer
-the project page, and settle it with an integration test that exercises your actual Spring Cloud
-code paths — because the BOM you import is still *built against* a specific Boot patch (2025.1.3
-is based on Boot 4.0.8), and forcing the Boot BOM ahead of it fails at runtime with
-`NoSuchMethodError`, never at compile time.
+that reads only the wiki blocks itself for a quarter it did not need to lose. The project page
+can lag too: its table stops at 2025.1.x, with no row for the 2026.0 train. *Fix:* read the range
+from the generations API (§6.1), then start the application context in an integration test. The
+compatibility verifier fails that test when the pair is unsupported.
 
 ### Pitfall 7 — Suppressing the JSpecify errors to "unblock" the migration
 
@@ -790,7 +816,7 @@ means the only remaining options are abandoning the instances or standing a v5 r
 | Spring Boot 4.0.x | Intermediate target | GA 2025-11-20; skip it, 4.1 restored Spock and added the OTel starter |
 | Spring Framework | Underlying framework | 7.1.0 under Boot 4.2; Boot 4.0 and 4.1 use 7.0.x |
 | `spring-boot-properties-migrator` | Finds and temporarily migrates renamed properties | `runtime` scope; **remove after the migration** |
-| OpenRewrite `rewrite-maven-plugin` / `org.openrewrite.rewrite` | Runs the migration recipes | `mvn org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run`; Gradle `rewriteRun` |
+| OpenRewrite `rewrite-maven-plugin` / `org.openrewrite.rewrite` | Runs the migration recipes | `mvn org.openrewrite.maven:rewrite-maven-plugin:6.46.1:run` with `rewrite-spring` pinned to 6.37.1; Gradle `rewriteRun` |
 | `org.openrewrite.java.spring.boot4.UpgradeSpringBoot_4_0` | The top-level Boot 3→4 recipe | Package relocations, annotation renames, coordinates |
 | `org.openrewrite.java.jackson.UpgradeJackson_2_3` | Jackson 2→3 | Sub-recipes for package changes, dependencies, type changes, method renames |
 | `org.openrewrite.java.spring.boot4.ReplaceMockBeanAndSpyBean` | `@MockBean`/`@SpyBean` → `@MockitoBean`/`@MockitoSpyBean` | Pair with `UnwrapMockAndSpyBeanContainers` |
@@ -840,7 +866,7 @@ The class moved and the property is a string. Boot 4 split `spring-boot-autoconf
 **Q: Can you run Spring Cloud on Spring Boot 4.1 today?**
 **Short:** Yes. The official matrix supports the 2025.1 train on Boot 4.1.x from 2025.1.2 onward; the release wiki's table is stale, and holding at 4.0 leaves OSS patches only until 2026-12-31.
 
-Yes, and the interesting part is that two official sources disagree. The `spring-cloud-release` wiki's supported-versions table lists the 2025.1 "Oakwood" train against Boot 4.0.x only, while the project's own compatibility matrix says "Spring Boot Generation 4.0.x, 4.1.x (Starting with 2025.1.2)" and the 2025.1.2 announcement states it "introduces compatibility for Spring Boot 4.1.0". The wiki is the stale one. What remains true is that each patch is *built against* a specific Boot version (2025.1.3 is based on Boot 4.0.8), so importing `spring-cloud-dependencies` manages that Boot version unless your own BOM is declared first. Forcing the Boot BOM ahead of the train is never a compile error; it surfaces at runtime as `NoSuchMethodError` when a Spring Cloud path calls an API shape the newer Boot changed. Settle it with an integration test, not with a green build. Do not stay on Boot 4.0 to match the train's base patch: 4.0.x OSS support ends 2026-12-31 against 2027-07-31 for 4.1.x, so a team that stops at 4.0 has about two months of OSS patches left. Boot 4.2 does not use the 2025.1 train at all; it pairs with 2026.0 "Paddington" (2026.0.0 GA 2026-11-20).
+Yes, and the interesting part is that two official sources disagree. The `spring-cloud-release` wiki's supported-versions table lists the 2025.1 "Oakwood" train against Boot 4.0.x only, while the project's own compatibility matrix says "Spring Boot Generation 4.0.x, 4.1.x (Starting with 2025.1.2)" and the 2025.1.2 announcement states it "introduces compatibility for Spring Boot 4.1.0". The wiki is the stale one. Each patch is built against one Boot version (2025.1.3 on Boot 4.0.8), but `spring-cloud-dependencies` manages no Boot artifact, so your Boot parent or BOM alone sets the Boot version, in either import order. A Boot version outside the train's range compiles, and then the Spring Cloud compatibility verifier stops startup. Settle it with a test that starts the context, not with a green build. Do not stay on Boot 4.0 to match the train's base patch: 4.0.x OSS support ends 2026-12-31 against 2027-07-31 for 4.1.x, so a team that stops at 4.0 gets no OSS patches after that date. Boot 4.2 does not use the 2025.1 train at all; it pairs with 2026.0 "Paddington" (2026.0.0 GA 2026-11-20).
 
 **Q: What was removed from Boot 4, and what came back?**
 **Short:** Undertow, Spring Session Hazelcast and Spring Session MongoDB are gone; Spock was removed in 4.0 and restored in 4.1.
@@ -939,8 +965,7 @@ There are three good reasons and one bad one. Wait if a critical third-party sta
    `@Async` still needs `spring.task.execution.propagate-context=true` (default `false`).
 
 10. **Verify Spring Cloud compatibility with an integration test, not a compatibility table.**
-    Two official sources currently disagree, and a BOM mismatch fails at runtime rather than at
-    compile time.
+    The official tables disagree, and an unsupported pair compiles and then fails at startup.
 
 11. **Clear the failed Spring Batch v5 job instances before the migration window opens.** After
     the v6 runtime is live, restarting them is no longer an option.
@@ -1049,6 +1074,8 @@ moving nobody could prove it. Land the migration, let it settle, then optimise.
   and CRaC work to do *after* the migration lands.
 - [`spring_cloud_patterns`](../spring_cloud_patterns/spring_cloud_patterns.md) — the Spring Cloud
   train and Framework 7's core `@Retryable` / `@ConcurrencyLimit`.
+- [Boot 4 fleet upgrade](../case_studies/design_boot4_fleet_upgrade.md): the same migration run
+  across 180 services, with the custom recipe for the step to 4.2.
 - [`spring_ai`](../spring_ai/spring_ai.md) — Spring AI 2.0, which requires this migration.
 - [`../../java/jvm_internals/jvm_internals.md`](../../java/jvm_internals/jvm_internals.md) —
   JDK 25 and the JVM side of the platform bump.

@@ -4,9 +4,8 @@
 > over HTTP and refreshed live via `@RefreshScope` and Spring Cloud Bus. Baseline:
 > Spring Boot 4.2.x on the 2026.0 ("Paddington") Spring Cloud train (2026.0.0 GA
 > 2026-11-20; Config Server 5.1). Boot 4.0.x and 4.1.x stay on 2025.1 ("Oakwood").
-> **Watch the BOM order:** each train patch is built against one Boot patch (2025.1.3 is
-> based on 4.0.8), so import `spring-boot-dependencies` before `spring-cloud-dependencies`
-> or you silently run the train's Boot patch (see §4).
+> **Match the train to the Boot minor:** a Boot version outside the train's range compiles,
+> then fails at startup (see §4).
 
 ---
 
@@ -66,24 +65,19 @@ Key insight: Config Server trades deployment simplicity for operational complexi
 | `bootstrap.yml` / bootstrap context | Boot 2.x (legacy) | `spring.cloud.config.uri` in bootstrap.yml; loads before ApplicationContext |
 | `spring.config.import` | Boot 3.0+ (current baseline: Boot 4.2.x) | `spring.config.import=configserver:http://config-server:8888` in application.yml |
 
-**Baseline caveat — BOM order, not the train, decides which Boot version actually
-runs.** A Config Server or Client pulls its Spring Cloud coordinates from a **release
-train** via `spring-cloud-dependencies`, and each train covers a range of Boot
-generations. **2026.0 ("Paddington")**, GA on 2026-11-20, is the train for Boot 4.2.
-**2025.1 ("Oakwood")** supports Boot **4.0.x and 4.1.x**, the latter from **2025.1.2**
-onward, which "is compatible with Spring Boot 4.0.7 and introduces compatibility for
-Spring Boot 4.1.0". What is easy to miss is that each patch is *built against* one Boot
-patch: **2025.1.3** (2026-08-20) "is based on Spring Boot `4.0.8`", and that is the
-version its BOM manages. Because Maven resolves a managed version from the **first** BOM
-that declares it, a project importing `spring-cloud-dependencies` ahead of
-`spring-boot-dependencies` runs the train's Boot patch no matter what Boot version it
-thinks it asked for. Declare the Boot BOM first.
-Stepping outside the train's supported generations entirely is the genuinely unsupported
-move, and it never fails at compile time — it surfaces as a runtime
-`NoSuchMethodError`/`NoClassDefFoundError`. One more trap: the `spring-cloud-release`
-wiki's supported-versions table listed Oakwood against 4.0.x alone long after 2025.1.2
-shipped. Prefer the compatibility matrix on the project page and the release
-announcement, and confirm with an integration test.
+**Baseline caveat: the train must support your Boot minor.** A Config Server or Client pulls
+its Spring Cloud coordinates from a **release train** via `spring-cloud-dependencies`, and each
+train covers a range of Boot generations. **2026.0 ("Paddington")**, GA on 2026-11-20, is the
+train for Boot 4.2. **2025.1 ("Oakwood")** supports Boot **4.0.x and 4.1.x**, the latter from
+**2025.1.2** onward. The train does not choose your Boot version: `spring-cloud-dependencies`
+manages no Boot artifact, so the Boot parent or BOM alone sets it, in either import order.
+A Boot version outside the range compiles. At startup the Spring Cloud compatibility verifier
+stops the context with "Spring Boot [4.2.1] is not compatible with this Spring Cloud release
+train". Turn the verifier off and the mismatch surfaces later as a runtime
+`NoSuchMethodError`/`NoClassDefFoundError`. Read the range from the
+[Spring generations API](https://api.spring.io/projects/spring-cloud/generations), because the
+`spring-cloud-release` wiki and the project page table both lag, and confirm with an integration
+test.
 
 ### Refresh Strategies
 
