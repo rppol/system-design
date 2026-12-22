@@ -120,7 +120,7 @@ flowchart LR
     class h,i good
 ```
 
-*Caption: the gap between "mitigated" (g) and "resolved" (i) is almost two and a half
+*Caption: the gap between "mitigated" (g) and "resolved" (i) is just over two and a half
 hours — the customer-visible pain ends at g, but the incident, and the incident channel,
 do not close until the actual cause is fixed and verified, which is the distinction Priya
 makes explicit in the transcript below.*
