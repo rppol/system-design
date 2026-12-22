@@ -565,9 +565,9 @@ and `devsecops_and_supply_chain_security/regulated_supply_chain.md` has a dated
 `Regulatory anchor` and `Tooling anchor`. No backfill remains; the open work is keeping the
 anchors current (`CLAUDE.md` re-verify rule).
 
-### B. Thin modules: 18 of 47 sit under the section's own 700-line bar (median 732)
+### B. Thin modules: 15 of 47 sit under the section's own 700-line bar (median 753)
 
-Line counts measured 2026-12-06. Items 1 to 10 were done on 2026-12-06. The list stays as a record of what each expansion added.
+Counts measured 2026-12-22. Items 1 to 10 were done on 2026-12-06. The list stays as a record of what each expansion added.
 
 1. **`containers_and_docker` (886).** Done 2026-12-06: BuildKit frontend, LLB and solver, and rootless dockerd.
 2. **`kubernetes_workloads_and_objects` (864).** Done 2026-12-06: `postStart`/`preStop` hook semantics and grace-period math.
@@ -580,19 +580,19 @@ Line counts measured 2026-12-06. Items 1 to 10 were done on 2026-12-06. The list
 9. **`kubernetes_operators_and_crds` (876).** Done 2026-12-06: garbage-collection propagation policies, conversion-webhook code, admission-webhook implementation.
 10. **`observability_tracing_and_otel` (752).** Done 2026-12-06: the parent page grew by about 180 lines. The 2,043-line deep dive is unchanged.
 
-Second tier, same treatment, lower priority:
+Second tier, done 2026-12-22. The table stays as a record of what each expansion added:
 
 | Module | Lines | Missing |
 |--------|-------|---------|
-| `kubernetes_architecture` | 786 | Watch `410 Gone` handling done 2026-12-06. Still missing: built-in admission controllers, the API aggregation layer, etcd encryption-at-rest / KMS v2, and static pods beyond one mention. Upgrades are now covered by the `cluster_lifecycle_and_fleet_upgrades.md` sub-file |
-| `cloud_networking_and_cdn` | 909 | Origin shield done 2026-12-06. Still missing: multi-CDN failover and CNAME flattening at the apex |
-| `cloud_fundamentals_and_aws` | 818 | IMDSv2 done 2026-12-06. Still missing: SCPs, permission boundaries and VPC Flow Logs |
-| `serverless_and_faas` | 742 | Function URLs; response streaming; Lambda extensions; Cloudflare Workers |
-| `deployment_strategies` | 632 | Shadow/dark traffic; ring rollout; session affinity during a canary |
+| `kubernetes_architecture` | 949 | Done 2026-12-22: built-in admission plugins, the API aggregation layer, static pods. Encryption at rest and KMS v2 stay in `kubernetes_security`, which this page links. Watch `410 Gone` done 2026-12-06. Upgrades are in the `cluster_lifecycle_and_fleet_upgrades.md` sub-file |
+| `cloud_networking_and_cdn` | 1050 | Done 2026-12-22: multi-CDN failover and CNAME flattening at the apex. Origin shield done 2026-12-06 |
+| `cloud_fundamentals_and_aws` | 999 | Done 2026-12-22: SCPs, permissions boundaries, VPC Flow Logs. IMDSv2 done 2026-12-06 |
+| `serverless_and_faas` | 922 | Done 2026-12-22: Lambda extensions and Cloudflare Workers. Function URLs and response streaming were already on the page |
+| `deployment_strategies` | 778 | Done 2026-12-22: ring rollout and session affinity during a canary. Shadow traffic was already on the page |
 | `configuration_management` | 753 | Done 2026-12-06: Windows DSC and WinRM |
-| `gcp_and_azure_essentials` | 545 | The only cloud module with no worked arithmetic; no VPC Service Controls, Shared VPC, or Azure Policy vs RBAC |
-| `container_runtimes_and_oci` | 491 | containerd runtime-handler registration; CDI; user namespaces |
-| `version_control_and_git_workflows` | 552 | Commit signing — absent from the Git module |
+| `gcp_and_azure_essentials` | 734 | Done 2026-12-22: Shared VPC, VPC Service Controls, Azure Policy vs RBAC, and worked arithmetic (subnets, GKE pod ranges, Cloud NAT ports, Cloud Run cost) |
+| `container_runtimes_and_oci` | 661 | Done 2026-12-22: containerd runtime handlers, CDI, and the runtime side of user namespaces. The pod-level policy stays in `kubernetes_security` |
+| `version_control_and_git_workflows` | 552 | Done before this batch: commit signing (GPG, SSH, gitsign) is in section 6 with two Q&As. No edit on 2026-12-22 |
 
 ### C. Content gaps
 

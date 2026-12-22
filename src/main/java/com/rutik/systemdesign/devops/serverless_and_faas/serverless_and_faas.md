@@ -197,20 +197,43 @@ flowchart LR
 ```python
 import boto3, os, time
 ddb = boto3.resource("dynamodb").Table(os.environ["IDEMPOTENCY_TABLE"])
+LEASE_S = 60   # longer than the function timeout
+
+def claim(msg_id):
+    now = int(time.time())
+    try:
+        ddb.put_item(
+            Item={"id": msg_id, "state": "RUNNING", "lease": now + LEASE_S, "ttl": now + 86400},
+            ConditionExpression="attribute_not_exists(id) OR (#s = :running AND lease < :now)",
+            ExpressionAttributeNames={"#s": "state"},
+            ExpressionAttributeValues={":running": "RUNNING", ":now": now})
+        return "CLAIMED"
+    except ddb.meta.client.exceptions.ConditionalCheckFailedException:
+        item = ddb.get_item(Key={"id": msg_id}, ConsistentRead=True).get("Item", {})
+        return item.get("state", "RUNNING")
 
 def handler(event, context):
-    # SQS delivers at-least-once -> dedupe on a stable key
+    failures = []
     for record in event["Records"]:
         msg_id = record["messageId"]
+        state = claim(msg_id)
+        if state == "DONE":
+            continue                      # duplicate of a finished message
         try:
-            ddb.put_item(
-                Item={"id": msg_id, "ttl": int(time.time()) + 86400},  # epoch seconds, 1 day
-                ConditionExpression="attribute_not_exists(id)")  # first time only
-        except ddb.meta.client.exceptions.ConditionalCheckFailedException:
-            continue  # already processed -> skip duplicate
-        process(record["body"])
-    return {"statusCode": 200}
+            if state == "RUNNING":
+                raise RuntimeError("another invocation holds the lease")
+            process(record["body"])
+            ddb.update_item(Key={"id": msg_id}, UpdateExpression="SET #s = :done",
+                            ExpressionAttributeNames={"#s": "state"},
+                            ExpressionAttributeValues={":done": "DONE"})
+        except Exception:
+            if state == "CLAIMED":
+                ddb.delete_item(Key={"id": msg_id})   # let the retry claim it
+            failures.append({"itemIdentifier": msg_id})
+    return {"batchItemFailures": failures}   # needs ReportBatchItemFailures on the event source
 ```
+
+Write `DONE` only after the work succeeds. A handler that stores the key first and then fails makes the retry skip a message that was never processed. The lease covers a crash: another invocation can claim the message after 60 s. One gap remains. If `process` succeeds and the `DONE` write fails, the message runs again, so pass `msg_id` to payment APIs as their idempotency key. Powertools for AWS Lambda has an idempotency utility that implements this pattern.
 
 ### Defining a Lambda + API Gateway (Terraform)
 

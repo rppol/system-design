@@ -848,7 +848,7 @@ average client blackhole    = TTL / 2      (outages land uniformly inside the ca
         60            60s =  1m            30s = 0.5m              60x faster
 ```
 
-Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is exactly the "up to an hour" to "under a minute" result in section 14. But note the floor: 60s of blackholed users is still 60s of errors, and no health check anywhere makes it smaller. An anycast proxy removes the TTL term completely, because the IP address does not change. Detection time still applies to both designs, and section 4 gives the numbers.
+Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is the DNS part of the section 14 result. But note the floor: 60s of blackholed users is still 60s of errors, and no health check anywhere makes it smaller. An anycast proxy removes the TTL term completely, because the IP address does not change. Detection time still applies to both designs, and section 4 gives the numbers.
 
 
 **Pitfall 5: Origin Shield turned on for an API.** A team enables Origin Shield on every origin, including a JSON API that sends `Cache-Control: no-store`. The API's hit ratio stays at 0%, but every request now pays the shield charge and takes one more hop. FIX: enable the shield only on origins with cacheable content and a real duplicate-fetch problem, set its Region to the origin's Region, and confirm the gain with `OriginShieldHit` counts in the standard logs before you keep it.
@@ -1038,7 +1038,7 @@ resource "aws_route53_record" "app" {
 
 The team replaced the unmanageable mesh with a single Transit Gateway: each VPC attaches once, and TGW route tables segment prod from dev while allowing access to shared services — onboarding a new VPC became one attachment, and transitive routing "just worked." CloudFront fronted the app with content-hashed asset URLs, pushing the static cache hit ratio above 90% and slashing origin load and global latency. DNS TTL dropped to 60s with health-checked failover (later upgraded to Global Accelerator, which removes the TTL wait).
 
-**Outcome:** connectivity went from 435 hypothetical peerings to 30 TGW attachments with clean segmentation, global page-load latency dropped sharply as the CDN served most requests from the edge, the origin ALB was no longer saturated, and Regional failover went from up to an hour to under a minute. The lessons: **hub-and-spoke beats a mesh at scale, the edge beats the origin for cacheable content, and failover speed is bounded by detection time plus your DNS TTL, or by detection time alone behind an anycast proxy.**
+**Outcome:** connectivity went from 435 hypothetical peerings to 30 TGW attachments with clean segmentation, global page-load latency dropped sharply as the CDN served most requests from the edge, the origin ALB was no longer saturated, and the DNS wait in a Regional failover went from up to an hour to at most 60 s, plus health check detection time. The lessons: **hub-and-spoke beats a mesh at scale, the edge beats the origin for cacheable content, and failover speed is bounded by detection time plus your DNS TTL, or by detection time alone behind an anycast proxy.**
 
 **Discussion questions:**
 1. Why does a peering mesh become unmanageable, and how does a Transit Gateway change the math?
