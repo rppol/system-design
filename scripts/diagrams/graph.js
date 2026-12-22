@@ -1,0 +1,434 @@
+// Draws a flowchart: Mermaid parses it, ELK places it, this file sizes and paints it.
+(() => {
+  const { esc, HUES, INK, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
+  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, PAD = 16;
+  const SHAPES = {
+    squareRect: "rect", roundedRect: "round", stadium: "stadium", diamond: "diamond", circle: "circle", doublecircle: "double",
+    cylinder: "cylinder", subroutine: "subroutine", hexagon: "hexagon", lean_right: "slant", iconSquare: "icon",
+  };
+  const HEADS = { none: "none", arrow_point: "arrow", arrow_circle: "circle", arrow_cross: "cross" };
+  const LINES = { normal: "solid", dotted: "dotted", thick: "thick", invisible: "hidden" };
+
+  window.DIA_graphModel = async (src) => {
+    const { nodes, edges, groups } = await read(src);
+    return { nodes, groups, edges: edges.filter((e) => e.line !== "hidden") };
+  };
+
+  window.DIA_graph = async (src, { dir, width, id }) => {
+    const d = await fit({ ...scopes(await read(src)), seen: new Map() }, null, dir, width);
+    return { svg: await paint(d, id), cost: Math.ceil(d.cost), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.lines.length) ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
+  };
+
+  async function read(src) {
+    const data = (await DIA_kit.parse(src)).db.getData(), nodes = [], groups = [];
+    for (const n of data.nodes) {
+      const base = { id: n.id, label: plain(n.label), group: n.parentId ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
+      if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
+      else if (!SHAPES[n.shape]) throw new Error(`no drawing for the shape ${n.shape}`);
+      else nodes.push({ ...base, shape: n.icon && !(await icon(n.icon, 0, 0, 1, "")) ? "round" : SHAPES[n.shape], icon: n.icon });
+    }
+    const edges = data.edges.map((e) => ({ from: e.start, to: e.end, label: plain(e.label), line: LINES[e.pattern], start: HEADS[e.arrowTypeStart], end: HEADS[e.arrowTypeEnd] }));
+    const odd = edges.find((e) => !e.line || !e.start || !e.end);
+    if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
+    return { nodes, edges, groups };
+  }
+
+  // Adds what the layout needs: the children of each scope in source order, the scope that holds both
+  // ends of each edge, the groups that an edge enters, and the edges that point back.
+  function scopes({ nodes, groups, edges }) {
+    const all = new Map([...nodes, ...groups].map((n) => [n.id, n])), kids = new Map([[null, new Set()], ...groups.map((g) => [g.id, new Set()])]);
+    const path = (id) => { const out = []; for (let at = id; at != null; at = all.get(at).group) out.unshift(at); return out; };
+    for (const n of [...nodes, ...groups]) path(n.id).forEach((id) => kids.get(all.get(id).group).add(id));
+    const open = new Set();
+    let drawn = 0;
+    edges = edges.map((e) => {
+      const a = path(e.from).slice(0, -1), b = path(e.to).slice(0, -1);
+      let same = 0;
+      while (same < a.length && a[same] === b[same]) same++;
+      [...a.slice(same), ...b.slice(same)].forEach((g) => open.add(g));
+      return { ...e, home: same ? a[same - 1] : null, i: e.line === "hidden" ? -1 : drawn++ };
+    });
+    backEdges([...all.keys()], edges).forEach((i) => { edges[i].back = true; });
+    return { all, kids, open, edges, path };
+  }
+
+  // ---------- layout ----------
+  const elk = new ELK();
+  const FLOW = { LR: "RIGHT", RL: "LEFT", TB: "DOWN", TD: "DOWN", BT: "UP" };
+  const CROSS = { RIGHT: "DOWN", LEFT: "DOWN", DOWN: "RIGHT", UP: "RIGHT" };
+
+  // The best drawing of one scope for a width: its unlinked parts side by side in rows.
+  async function fit(m, scope, dir, width) {
+    const key = [scope, dir, Math.round(width)].join("\0");
+    if (!m.seen.has(key)) m.seen.set(key, (async () => {
+      const parts = [];
+      for (const ids of islands(m, scope)) parts.push(await best(m, scope, ids, dir, width));
+      return pack(parts, width);
+    })());
+    return m.seen.get(key);
+  }
+
+  function islands(m, scope) {
+    const top = (id) => { const p = m.path(id); return p[scope === null ? 0 : p.indexOf(scope) + 1]; };
+    const within = (e) => scope === null || m.path(e.from).includes(scope);
+    const root = new Map([...m.kids.get(scope)].map((id) => [id, id]));
+    const find = (id) => { while (root.get(id) !== id) id = root.get(id); return id; };
+    for (const e of m.edges) if (within(e) && e.from !== scope && e.to !== scope) {
+      const a = find(top(e.from)), b = find(top(e.to));
+      if (a !== b) root.set(b, a);
+    }
+    return [...Map.groupBy(root.keys(), find).values()];
+  }
+
+  // Rows of parts, of even length: the narrowest width that needs no extra row.
+  function pack(parts, width) {
+    const rows = (room) => parts.reduce((out, p) => {
+      const last = out.at(-1), w = last && last.w + 24 + p.w;
+      if (last && w <= room) { last.parts.push(p); last.w = w; } else out.push({ parts: [p], w: p.w });
+      return out;
+    }, []);
+    let lo = 0, hi = width;
+    const count = rows(width).length;
+    while (hi - lo > 4) { const mid = (lo + hi) / 2; if (rows(mid).length > count) lo = mid; else hi = mid; }
+    const out = { w: 0, h: 0, cost: 0, groups: [], nodes: [], edges: [] };
+    for (const row of rows(hi)) {
+      let x = 0, y = out.h && out.h + 24;
+      for (const p of row.parts) { add(out, p, x, y); x += p.w + 24; }
+      out.w = Math.max(out.w, row.w); out.h = y + Math.max(...row.parts.map((p) => p.h)); out.cost += Math.max(...row.parts.map((p) => p.cost));
+    }
+    return out;
+  }
+
+  function add(out, p, dx, dy, depth = 0) {
+    const move = (o) => ({ ...o, x: o.x + dx, y: o.y + dy });
+    out.nodes.push(...p.nodes.map(move));
+    out.groups.push(...p.groups.map((g) => ({ ...move(g), depth: g.depth + depth })));
+    out.edges.push(...p.edges.map((e) => ({ ...e, tag: e.tag && move(e.tag), routes: e.routes.map((r) => r.map(move)) })));
+  }
+
+  // Full-size text first, then the shorter drawing. A plan with a cost must be that much shorter to win.
+  async function best(m, scope, ids, dir, width) {
+    const nested = ids.some((id) => m.kids.has(id)), tangled = ids.some((id) => m.open.has(id));
+    let win = null, fault;
+    const run = async (plan) => {
+      const d = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400 })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
+      if (!d) return null;
+      d.fit = Math.min(1, width / d.w); d.cost = d.h * (plan.cost || 1);
+      const gain = win && win.cost - d.cost;
+      if (!win || d.fit > win.fit + 0.01 || (d.fit > win.fit - 0.01 && (gain > 6 || (gain > -6 && wire(d) < wire(win) * 0.95)))) win = d;
+      return d;
+    };
+    if (tangled) await run({ room: Math.min(200, width - 40), dense: true });
+    const rooms = [200, 160, 126].filter((w, i) => i === 2 || w <= width - 40);
+    for (const room of rooms) {
+      const flat = await run({ room });
+      if (flat?.fit === 1) break;
+      if (flat && dir === "RIGHT" && !tangled && ids.length > 2) {
+        const rows = Math.ceil(flat.w / width), chained = !m.edges.some((e) => e.back) && m.edges.length <= m.all.size;
+        for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6 }))?.fit === 1) break;
+      }
+    }
+    if (nested && (win.fit < 1 || win.h > 300)) for (const room of rooms) {
+      await run({ room, turn: true, cost: 1.25 });
+      await run({ room, turn: true, share: true, cost: 1.25 });
+      await run({ room, share: true, cost: 1.1 });
+      if (win.fit === 1) break;
+    }
+    if (win?.fit < 1) await run({ room: 126, dense: true });
+    if (win?.fit < 0.85 && dir === "DOWN" && !nested) for (const room of [160, 126]) if ((await run({ room, outline: true, cost: 1.5 }))?.fit === 1) break;
+    if (win?.fit < 0.85) for (const bound of [4, 3, 2]) await run({ room: 126, bound, dense: true, turn: nested, cost: 1.5 });
+    if (!win) throw fault;
+    return win;
+  }
+
+  const wire = (d) => d.edges.flatMap((e) => e.routes).reduce((sum, r) => sum + r.reduce((s, p, i) => s + (i && Math.hypot(p.x - r[i - 1].x, p.y - r[i - 1].y)), 0), 0);
+
+  async function place(m, scope, ids, dir, width, plan) {
+    const cells = new Map(), boxes = new Map(), side = plan.share ? abreast(m, ids, dir) : { groups: 1, nodes: 0 };
+    const inner = (width - side.nodes * 170 - 40 * (side.groups + side.nodes - 1)) / side.groups - 2 * PAD;
+    const cell = async (id) => {
+      const n = m.all.get(id);
+      let c;
+      if (!m.kids.has(id)) c = { ...size(n, plan.room, width), node: n };
+      else if (!m.open.has(id)) {
+        const flow = FLOW[n.dir] || dir, body = await fit(m, id, plan.turn ? CROSS[flow] : flow, inner);
+        const lines = title(n, Math.max(body.w, 150)), top = lines.length ? 12 + lines.length * lead(TITLE) + 10 : PAD;
+        c = { group: n, lines, body, top, width: Math.ceil(Math.max(body.w, longest(lines, TITLE, 500))) + 2 * PAD, height: Math.ceil(body.h) + top + PAD, layoutOptions: { "elk.alignment": dir === "DOWN" ? "TOP" : "LEFT" } };
+      } else {
+        const lines = title(n, Math.min(220, width - 4 * PAD)), least = Math.ceil(longest(lines, TITLE, 500)) + 2 * PAD;
+        c = { group: n, lines, children: [], edges: [], layoutOptions: {
+          ...options(dir, plan, false), "elk.padding": `[top=${lines.length ? 12 + lines.length * lead(TITLE) + 10 : PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
+          "elk.nodeSize.constraints": "[MINIMUM_SIZE]", "elk.nodeSize.minimum": dir === "DOWN" ? `(40, ${least})` : `(${least}, 40)`,   // ELK turns a nested box with the direction but not its minimum
+        } };
+        boxes.set(id, c);
+        for (const kid of m.kids.get(id)) c.children.push(await cell(kid));
+      }
+      if (!c.children) { c.ports = []; cells.set(id, c); }
+      return Object.assign(c, { id });
+    };
+    const root = { id: "\0root", children: [], edges: [], layoutOptions: options(dir, plan) };
+    boxes.set(scope, root);
+    for (const id of ids) root.children.push(await cell(id));
+
+    const mine = m.edges.filter((e) => boxes.has(e.home) && (cells.has(e.from) || boxes.has(e.from)) && (cells.has(e.to) || boxes.has(e.to)));
+    const ends = bundles(mine, cells), spine = new Set(plan.dense ? spines(mine) : []);
+    mine.forEach((e, k) => {
+      const lines = e.label ? wrap(e.label, EDGE, plan.tight ? 90 : 120) : [];
+      boxes.get(e.home).edges.push({
+        layoutOptions: plan.dense && spine.has(e) ? { "elk.layered.priority.straightness": "20" } : {},
+        id: `e${k}`, sources: [ends[k].from], targets: [ends[k].to], edge: e, lines,
+        labels: lines.length ? [{ text: "t", width: Math.ceil(longest(lines, EDGE)) + 10, height: lines.length * lead(EDGE) + 4, layoutOptions: { "elk.edgeLabels.inline": "true" } }] : [],
+      });
+    });
+    return collect(await elk.layout(root));
+  }
+
+  // A tree as an indented list: children below their parent, each on a branch of its trunk.
+  async function outline(m, ids, room, width) {
+    const mine = m.edges.filter((e) => ids.includes(e.from));
+    if (mine.length !== ids.length - 1 || new Set(mine.map((e) => e.to)).size !== mine.length) throw new Error("not a tree");
+    const out = { w: 0, h: 0, groups: [], nodes: [], edges: [] };
+    const put = (id, x) => {
+      const n = m.all.get(id), box = { ...size(n, room, width), id, node: n, x, y: out.h };
+      out.nodes.push(box);
+      out.w = Math.max(out.w, x + box.width); out.h += box.height + 16;
+      const trunk = x + Math.min(30, box.width / 2), foot = box.y + box.height, kids = mine.filter((e) => e.from === id);
+      for (const e of kids) {
+        const lines = e.label ? wrap(e.label, EDGE, 90) : [], tag = { width: Math.ceil(longest(lines, EDGE)) + 8, height: lines.length * lead(EDGE) + 4 };
+        let route;
+        if (kids.length === 1) {   // an only child stands straight below
+          out.h = foot + (lines.length ? tag.height + 34 : 28);
+          Object.assign(tag, { x: Math.max(0, trunk - tag.width / 2), y: foot + 11 });
+          route = [{ x: trunk, y: foot }, { x: trunk, y: put(e.to, x).y }];
+        } else {
+          out.h = Math.max(out.h, foot + 14) + Math.max(0, (tag.height - size(m.all.get(e.to), room, width).height) / 2);
+          const kid = put(e.to, trunk + (lines.length ? tag.width + 34 : 28)), y = kid.y + kid.height / 2;
+          Object.assign(tag, { x: trunk + 12, y: y - tag.height / 2 });
+          out.h = Math.max(out.h, tag.y + tag.height + 16);
+          route = [{ x: trunk, y: foot }, { x: trunk, y }, { x: kid.x, y }];
+        }
+        if (e.i >= 0) out.edges.push({ ...e, lines, tag, routes: [route] });
+      }
+      return box;
+    };
+    put(ids.find((id) => !mine.some((e) => e.to === id)), 1);
+    out.w += 1; out.h -= 15;
+    return out;
+  }
+
+  function options(dir, { aspect, bound, dense, tight }, root = true) {
+    return {
+      "elk.algorithm": "layered", "elk.direction": dir, "elk.edgeRouting": "ORTHOGONAL", "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+      "elk.json.edgeCoords": "ROOT", "elk.json.shapeCoords": "ROOT", "elk.padding": "[top=1,left=1,bottom=1,right=1]",
+      "elk.spacing.nodeNode": tight ? "14" : "20", "elk.spacing.edgeNode": tight ? "12" : "16", "elk.spacing.edgeEdge": "12", "elk.spacing.edgeLabel": "0",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "36", "elk.layered.spacing.edgeNodeBetweenLayers": "18", "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
+      ...(root && { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.considerModelOrder.crossingCounterNodeInfluence": "0.1" }),   // ELK rejects this on a group laid out with its parent
+      "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST", "elk.layered.nodePlacement.strategy": dense ? "NETWORK_SIMPLEX" : "BRANDES_KOEPF", "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED", "elk.separateConnectedComponents": "false",
+      ...(aspect && { "elk.aspectRatio": String(aspect), "elk.layered.wrapping.strategy": "MULTI_EDGE", "elk.layered.wrapping.additionalEdgeSpacing": "12" }),
+      ...(bound && { "elk.layered.layering.strategy": "COFFMAN_GRAHAM", "elk.layered.layering.coffmanGraham.layerBound": String(bound) }),
+    };
+  }
+
+  const longest = (lines, px, weight) => Math.max(0, ...lines.map((l) => measure(l, px, weight)));
+  const title = (g, room) => (g.label ? wrap(g.label, TITLE, room, 500) : []);
+
+  // What sits side by side with a group: the levels when the flow runs across, else the fullest level.
+  function abreast(m, ids, dir) {
+    const links = m.edges.filter((e) => !e.back && e.from !== e.to && ids.includes(e.from) && ids.includes(e.to)), level = new Map();
+    const of = (id) => { if (!level.has(id)) level.set(id, Math.max(0, ...links.filter((e) => e.to === id).map((e) => of(e.from) + 1))); return level.get(id); };
+    const isGroup = (id) => m.kids.has(id), levels = [...Map.groupBy(ids, of).values()];
+    if (dir === "RIGHT") { const groups = levels.filter((l) => l.some(isGroup)).length; return { groups, nodes: levels.length - groups }; }
+    const sides = levels.map((l) => { const groups = l.filter(isGroup).length; return { groups, nodes: l.length - groups }; });
+    return sides.sort((x, y) => y.groups - x.groups)[0];
+  }
+
+  // Edges that leave one node share a port, so they read as one trunk. Edges that meet share one only
+  // when their sources have no other edge, else the picture would show links that are not in the source.
+  function bundles(edges, cells) {
+    const ends = edges.map((e) => ({ from: e.from, to: e.to }));
+    const join = (list, end) => {
+      const cell = cells.get(edges[list[0]][end]);
+      if (list.length < 2 || !cell) return;
+      const port = { id: `${cell.id}\0${end}${cell.ports.length}`, width: 0, height: 0 };
+      cell.ports.push(port);
+      list.forEach((i) => { ends[i][end] = port.id; });
+    };
+    const split = (end, pick) => Map.groupBy(edges.keys().filter((i) => !edges[i].back && edges[i].from !== edges[i].to && pick(edges[i], i)),
+      (i) => `${edges[i][end]}\0${edges[i].line}\0${edges[i][end === "from" ? "start" : "end"]}`).values();
+    for (const list of split("from", () => true)) join(list, "from");
+    for (const list of split("to", (e, i) => ends[i].from === e.from && e.line !== "dotted")) join(list, "to");
+    return ends;
+  }
+
+  // The edge of each node that leads to the longest path. Kept straight, it stops a tree from drifting sideways.
+  function spines(edges) {
+    const out = Map.groupBy(edges.filter((e) => !e.back && e.from !== e.to), (e) => e.from), far = new Map();
+    const reach = (id) => { if (!far.has(id)) { far.set(id, 0); far.set(id, 1 + Math.max(0, ...(out.get(id) || []).map((e) => reach(e.to)))); } return far.get(id); };
+    return [...out.values()].map((list) => list.reduce((a, b) => (reach(b.to) > reach(a.to) ? b : a)));
+  }
+
+  function backEdges(ids, edges) {
+    const back = new Set(), state = new Map(), out = Map.groupBy(edges.keys(), (i) => edges[i].from);
+    const visit = (id) => {
+      state.set(id, "open");
+      for (const i of out.get(id) || []) {
+        const at = state.get(edges[i].to);
+        if (at === "open") back.add(i); else if (!at) visit(edges[i].to);
+      }
+      state.set(id, "done");
+    };
+    ids.forEach((id) => state.has(id) || visit(id));
+    return back;
+  }
+
+  function size(n, room, width) {
+    const wide = Math.min(width - 60, Math.sqrt(measure(n.label.replace(/\n/g, " "), NODE, 500) * 34));   // long text gets a wide box, not a tall one
+    const lines = wrap(n.label || " ", NODE, n.shape === "circle" || n.shape === "double" ? Math.min(room, 110) : Math.max(room, wide), 500);
+    const w = Math.ceil(longest(lines, NODE, 500)), h = lines.length * lead(NODE);
+    switch (n.shape) {
+      case "diamond": return { lines, width: w + 60, height: h + 28 };
+      case "hexagon": return { lines, width: w + 48, height: h + 22 };
+      case "slant": case "subroutine": return { lines, width: w + 48, height: h + 22 };
+      case "circle": case "double": { const d = Math.ceil(Math.hypot(w, h)) + (n.shape === "double" ? 28 : 18); return { lines, width: Math.max(44, d), height: Math.max(44, d) }; }
+      case "cylinder": return { lines, width: Math.max(72, w + 32), height: h + 36 };
+      case "icon": return { lines, width: Math.max(LOGO + 32, w + 32), height: LOGO + 8 + h + 24 };
+      default: return { lines, width: Math.max(44, w + 32), height: h + 22 };
+    }
+  }
+
+  // Flattens an ELK result into lists in paint order.
+  function collect(root) {
+    const out = { w: root.width, h: root.height, groups: [], nodes: [], edges: [] };
+    (function walk(box, depth) {
+      for (const c of box.children) {
+        if (c.group) out.groups.push({ ...c, depth });
+        else out.nodes.push(c);
+        if (c.children) walk(c, depth + 1);
+        else if (c.body) add(out, c.body, c.x + PAD, c.y + c.top, depth + 1);
+      }
+      for (const { edge, lines, labels, sections } of box.edges) {
+        if (!sections?.length) throw new Error(`no route for the link ${edge.from} to ${edge.to}`);
+        if (edge.i >= 0) out.edges.push({ ...edge, lines, tag: labels[0], routes: sections.map((s) => [s.startPoint, ...(s.bendPoints || []), s.endPoint]) });
+      }
+    })(root, 0);
+    return out;
+  }
+
+  // ---------- paint ----------
+  async function paint(d, id) {
+    const under = (x, y) => { const g = d.groups.filter((b) => x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height).at(-1); return g ? tone(g) : INK.ground; };
+    d.groups.sort((a, b) => a.depth - b.depth);
+    const arrow = `${id}a`, at = new Map(d.nodes.map((n) => [n.id, n]));
+    const names = d.groups.filter((g) => g.lines.length).map((g) => ({ x0: g.x + PAD - 5, x1: g.x + PAD + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + g.lines.length * lead(TITLE) }));
+    const parts = [
+      ...d.groups.map(groupSvg),
+      `<g fill="none" stroke="${INK.edge}" stroke-width="1.5">${d.edges.map((e) => edgeSvg(e, at, arrow, names)).join("")}</g>`,
+      ...await Promise.all(d.nodes.map((n, i) => nodeSvg(n, `${id}-${i}-`))),
+      ...d.edges.filter((e) => e.lines.length).map((e) => tagSvg(e, under)),
+    ];
+    const heads = d.edges.some((e) => e.start === "arrow" || e.end === "arrow") ? DIA_kit.arrow(arrow, INK.edge) : "";
+    return DIA_kit.svg(d.w, d.h, heads + parts.join(""));
+  }
+
+  const tone = (g) => INK.groups[g.depth % INK.groups.length];
+  const rect = (x, y, w, h, r, fill) => `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="${num(r)}" fill="${fill}"/>`;
+
+  function groupSvg(b) {
+    const { id, hue } = b.group, { lines } = b;
+    const title = lines.length ? text(lines, b.x + PAD, b.y + 12 + (lines.length * lead(TITLE)) / 2, TITLE, HUES[hue]?.[0] || INK.groupTitle, { weight: 500, anchor: "start" }) : "";
+    return `<g data-g="${esc(id)}">${rect(b.x, b.y, b.width, b.height, 16, tone(b))}${title}</g>`;
+  }
+
+  function tagSvg(e, under) {
+    const { x, y, width, height } = e.tag, cx = x + width / 2, cy = y + height / 2;
+    return rect(x, y, width, height, 0, under(cx, cy)) + text(e.lines, cx, cy, EDGE, INK.edgeLabel, { attrs: `data-e="${e.i}"` });
+  }
+
+  async function nodeSvg(b, id) {
+    const { node: n, x, y, width: w, height: h, lines } = b, [fill, ink] = HUES[n.hue] ? [HUES[n.hue][0], INK.onHue] : [INK.neutral, INK.onNeutral];
+    const poly = (...p) => `<path d="M${p.map((v) => v.map(num).join(" ")).join("L")}z" fill="${fill}" stroke="${fill}" stroke-width="4" stroke-linejoin="round"/>`;
+    const seam = `fill="none" stroke="${ink}" stroke-opacity="0.35" stroke-width="1.5"`;
+    let shape, cy = y + h / 2;
+    switch (n.shape) {
+      case "diamond": case "hexagon": { const k = n.shape === "diamond" ? 24 : 12; shape = poly([x + k, y + 2], [x + w - k, y + 2], [x + w - 2, cy], [x + w - k, y + h - 2], [x + k, y + h - 2], [x + 2, cy]); break; }
+      case "slant": shape = poly([x + 16, y + 2], [x + w - 2, y + 2], [x + w - 16, y + h - 2], [x + 2, y + h - 2]); break;
+      case "circle": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/>`; break;
+      case "double": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 5)}" ${seam}/>`; break;
+      case "cylinder": shape = `<path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 1 ${num(w)} 0v${num(h - 16)}a${num(w / 2)} 8 0 0 1 ${num(-w)} 0z" fill="${fill}"/><path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 0 ${num(w)} 0" ${seam}/>`; cy += 5; break;
+      case "subroutine": shape = rect(x, y, w, h, 10, fill) + `<path d="M${num(x + 11)} ${num(y)}v${num(h)}M${num(x + w - 11)} ${num(y)}v${num(h)}" ${seam}/>`; break;
+      case "icon": {
+        const art = await icon(n.icon, x + w / 2 - 14, y + 18, 28, id);
+        if (!art) throw new Error(`unknown icon ${n.icon}`);
+        shape = rect(x, y, w, h, 10, fill) + rect(x + (w - LOGO) / 2, y + 12, LOGO, LOGO, 9, "#ffffff") + art; cy = y + h - 12 - (lines.length * lead(NODE)) / 2; break;
+      }
+      default: shape = rect(x, y, w, h, n.shape === "stadium" ? Math.min(h / 2, 22) : 10, fill);
+    }
+    return `<g data-n="${esc(n.id)}">${shape}${text(lines, x + w / 2, cy, NODE, ink, { weight: 500 })}</g>`;
+  }
+
+  const STROKE = { solid: "", dotted: ' stroke-dasharray="4 4"', thick: ' stroke-width="3"' };
+
+  function edgeSvg(e, at, arrow, names) {
+    let heads = "";
+    const d = e.routes.map((route) => {
+      const p = route.map((q) => ({ ...q }));
+      touch(p, 0, at.get(e.from)); touch(p, p.length - 1, at.get(e.to));
+      heads += head(e.end, p.at(-2), p.at(-1)) + head(e.start, p[1], p[0]);
+      return bend(p, e.start === "arrow", e.end === "arrow", names);
+    }).join("");
+    const mark = (kind, side) => (kind === "arrow" ? ` marker-${side}="url(#${arrow})"` : "");
+    return `<path data-e="${e.i}" data-s="${e.start}" data-t="${e.end}" d="${d}"${STROKE[e.line]}${mark(e.start, "start")}${mark(e.end, "end")}/>${heads}`;
+  }
+
+  // ELK ends an edge on the box of a node. Move the end onto the slanted or round side.
+  function touch(p, i, box) {
+    const near = i ? p[i - 1] : p[1], end = p[i];
+    if (!box || near.y !== end.y) return;
+    const off = Math.abs(end.y - box.y - box.height / 2), half = box.height / 2, { shape } = box.node;
+    const round = (r) => { const past = off - (half - r); return past > 0 ? r - Math.sqrt(Math.max(0, r * r - past * past)) : 0; };
+    const gap = shape === "diamond" || shape === "hexagon" ? (shape === "diamond" ? 22 : 10) * (off / half) : shape === "slant" ? 7 : shape === "stadium" ? round(Math.min(half, 22)) : shape === "circle" || shape === "double" ? round(half) : round(10);
+    end.x += end.x > near.x ? gap : -gap;
+  }
+
+  // The line stops under an arrow head, so its square end does not show at the tip. It leaves a gap at a group title.
+  function bend(p, tail, tip, names) {
+    const len = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+    const to = (a, b, r) => { const l = len(a, b) || 1; return { x: a.x + ((b.x - a.x) / l) * r, y: a.y + ((b.y - a.y) / l) * r }; };
+    const at = ({ x, y }) => `${num(x)} ${num(y)}`;
+    let from = to(p[0], p[1], tail ? 5 : 0), d = `M${at(from)}`;
+    const line = (end) => {
+      const hits = names.map((n) => gap(from, end, n)).filter(Boolean).sort((a, b) => len(from, a[0]) - len(from, b[0]));
+      for (const [a, b] of hits) d += `L${at(a)}M${at(b)}`;
+      d += `L${at(end)}`;
+    };
+    for (let i = 1; i < p.length - 1; i++) {
+      const r = Math.min(10, len(p[i], p[i - 1]) / 2, len(p[i], p[i + 1]) / 2);
+      line(to(p[i], p[i - 1], r));
+      from = to(p[i], p[i + 1], r);
+      d += `Q${at(p[i])} ${at(from)}`;
+    }
+    line(to(p.at(-1), p.at(-2), tip ? 5 : 0));
+    return d;
+  }
+
+  // Where a straight run enters and leaves a title.
+  function gap(a, b, n) {
+    if (Math.abs(a.x - b.x) < 1) {
+      const [y0, y1] = [a.y, b.y].sort((p, q) => p - q);
+      if (a.x <= n.x0 || a.x >= n.x1 || y1 <= n.y0 || y0 >= n.y1) return null;
+      const cut = [{ x: a.x, y: Math.max(n.y0, y0) }, { x: a.x, y: Math.min(n.y1, y1) }];
+      return a.y < b.y ? cut : cut.reverse();
+    }
+    const [x0, x1] = [a.x, b.x].sort((p, q) => p - q);
+    if (a.y <= n.y0 || a.y >= n.y1 || x1 <= n.x0 || x0 >= n.x1) return null;
+    const cut = [{ x: Math.max(n.x0, x0), y: a.y }, { x: Math.min(n.x1, x1), y: a.y }];
+    return a.x < b.x ? cut : cut.reverse();
+  }
+
+  function head(kind, from, tip) {
+    if (kind === "none" || kind === "arrow") return "";
+    const turn = Math.round((Math.atan2(tip.y - from.y, tip.x - from.x) * 180) / Math.PI);
+    const at = `transform="translate(${num(tip.x)} ${num(tip.y)}) rotate(${turn})"`;
+    return kind === "cross" ? `<path d="M-11-4l8 8m0-8l-8 8" ${at}/>` : `<circle cx="-4" r="4" ${at} fill="${INK.edge}"/>`;
+  }
+})();

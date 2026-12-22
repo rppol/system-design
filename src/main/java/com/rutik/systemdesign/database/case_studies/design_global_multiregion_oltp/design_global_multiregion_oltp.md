@@ -245,9 +245,9 @@ flowchart LR
     AppNA --> NodeNA
     AppEU --> NodeEU
     AppAP --> NodeAP
-    NodeNA@{ icon: "logos:cockroachdb-icon", form: "square", label: "DB nodes<br/>us-east-1", pos: "b", h: 44 }
-    NodeEU@{ icon: "logos:cockroachdb-icon", form: "square", label: "DB nodes<br/>eu-west-1", pos: "b", h: 44 }
-    NodeAP@{ icon: "logos:cockroachdb-icon", form: "square", label: "DB nodes<br/>ap-southeast-1", pos: "b", h: 44 }
+    NodeNA@{ icon: "simple-icons:cockroachlabs", form: "square", label: "DB nodes<br/>us-east-1", pos: "b", h: 44 }
+    NodeEU@{ icon: "simple-icons:cockroachlabs", form: "square", label: "DB nodes<br/>eu-west-1", pos: "b", h: 44 }
+    NodeAP@{ icon: "simple-icons:cockroachlabs", form: "square", label: "DB nodes<br/>ap-southeast-1", pos: "b", h: 44 }
 
     NodeNA <-->|"Raft: GLOBAL tables<br/>and stock moves"| NodeEU
     NodeEU <-->|"Raft"| NodeAP

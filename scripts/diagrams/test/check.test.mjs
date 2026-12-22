@@ -106,15 +106,14 @@ const drawn = `<g data-g="g"><rect x="5" y="5" width="90" height="90" fill="#0c1
   <text data-e="0" x="100" y="40">reads</text><text data-e="0" x="85" y="48">1</text><text data-e="0" x="112" y="48">*</text>
   <g data-n="a"><rect x="20" y="40" width="60" height="30" fill="#58b368"/><text><tspan x="25" y="50">Order</tspan><tspan x="25" y="65">&lt;T&gt;</tspan></text></g>
   <g data-n="b"><rect x="120" y="40" width="60" height="30" fill="#58b368"/><text x="125" y="60">Store</text></g>`;
-const parity = (from, to) => app.page.evaluate((html, m) => {
+const parity = (html, m) => app.page.evaluate((html, m) => {
   const box = document.createElement("div");
   box.innerHTML = `<svg viewBox="0 0 200 100" width="400">${html}</svg>`;
   document.body.prepend(box);
   try { return DIA_parity(box.firstChild, m); } finally { box.remove(); }
-}, drawn.replace(from, to), model);
-
+}, html, m);
 test("a drawing equal to its model has no difference", async () => {
-  assert.deepEqual(await parity("", ""), []);
+  assert.deepEqual(await parity(drawn, model), []);
 });
 
 for (const [name, from, to, want] of [
@@ -129,6 +128,107 @@ for (const [name, from, to, want] of [
   ["a node outside its group", 'x="20" y="40"', 'x="60" y="40"', /node a.*group g/],
   ["a node inside a foreign group", 'x="120" y="40"', 'x="30" y="60"', /node b.*group g/],
 ]) test(`parity finds ${name}`, async () => {
-  const got = await parity(from, to);
+  const got = await parity(drawn.replace(from, to), model);
   assert.ok(got.some((d) => want.test(d)), JSON.stringify(got));
+});
+
+const chat = {
+  actors: [{ id: "A", label: "App" }, { id: "B", label: "DB" }],
+  messages: [{ from: "A", to: "B", label: "read 1.25", number: "1", line: "solid", start: "none", end: "arrow" }, { from: "B", to: "A", label: "", number: null, line: "dotted", start: "none", end: "open" }],
+  notes: [{ label: "cache is warm", place: "over", actors: ["A"] }],
+  frames: [{ kind: "alt", labels: ["hit", "", "miss"], first: 1, last: 1 }],
+};
+const chatDrawn = `<g data-a="A"><rect width="40" height="10"/><text>App</text></g><g data-a="B"><rect x="100" width="40" height="10"/><text>DB</text></g>
+  <g data-f="0"><rect y="60" width="150" height="30"/><text data-w>alt</text><text data-l="0">hit</text><text data-l="1">miss</text></g>
+  <path data-m="0" data-s="none" data-t="arrow" d="M20 40H112" stroke="#fff"/><text data-m="0">read 1.25</text><text data-k="0">1</text>
+  <path data-m="1" data-s="none" data-t="open" d="M120 80H28" stroke="#fff" stroke-dasharray="2 6"/>
+  <g data-note="0"><rect width="40" height="20"/><text>cache is</text><text>warm</text></g>`;
+const chart = { texts: ["Latency", "p99"], values: [{ series: "a", label: "p99", value: 12.5 }] };
+const chartDrawn = `<text data-x="0">Latency</text><text data-x="1">p99</text><rect data-v="0" data-value="12.5" width="9" height="9"/>`;
+
+test("a sequence and a chart equal to their models have no difference", async () => {
+  assert.deepEqual(await parity(chatDrawn, chat), []);
+  assert.deepEqual(await parity(chartDrawn, chart), []);
+});
+
+for (const [name, html, m, from, to, want] of [
+  ["a message to another actor", chatDrawn, chat, "M20 40H112", "M20 40H60", /message 0: ends .* B/],
+  ["a message drawn backwards", chatDrawn, chat, "M20 40H112", "M112 40H20", /message 0: starts .* A/],
+  ["messages out of order", chatDrawn, chat, "M20 40H112", "M20 85H112", /message 1: above/],
+  ["a frame around a foreign message", chatDrawn, chat, 'y="60"', 'y="30"', /frame 0: .*message 0/],
+  ["a lost message number", chatDrawn, chat, '<text data-k="0">1</text>', "", /number 0/],
+  ["a changed note", chatDrawn, chat, ">warm<", "><", /note 0/],
+  ["a lost frame title", chatDrawn, chat, ">miss<", "><", /frame 0/],
+  ["a lost actor", chatDrawn, chat, 'data-a="A"', "", /actor A/],
+  ["a changed value", chartDrawn, chart, "12.5", "12", /value 0.*12 for 12.5/],
+  ["a lost category", chartDrawn, chart, ">p99<", "><", /text 1/],
+  ["a mark that the model does not have", chartDrawn, chart, "</text>", '</text><text data-x="7">more</text>', /text 7/],
+]) test(`parity finds ${name}`, async () => {
+  const got = await parity(html.replace(from, to), m);
+  assert.ok(got.some((d) => want.test(d)), JSON.stringify(got));
+});
+
+test("ink counts boxes and text, not the ground of a group", async () => {
+  const got = await app.page.evaluate(() => {
+    document.body.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 200 100" width="400"><g data-g="a"><rect width="200" height="100" fill="#111"/></g><rect x="20" y="20" width="100" height="40" fill="#58b368"/><path d="M120 40H200" stroke="#fff" fill="none"/></svg>`);
+    const svg = document.body.firstChild;
+    try { return DIA_ink(svg); } finally { svg.remove(); }
+  });
+  assert.equal(got, 4000);
+});
+
+test("a drawing without a model is a difference", async () => {
+  assert.deepEqual(await parity(chartDrawn, null), ["no model"]);
+});
+
+const values = [10, 20, 80], series = { values: values.map((value) => ({ series: "a", value })) };
+const marks = (one) => values.map((v, i) => one(`data-v="${i}" data-value="${v}"`, v, i)).join("");
+for (const [name, ok, html, log] of [
+  ["bars as long as their values", true, marks((d, v, i) => `<rect ${d} x="${i * 30}" y="${100 - v}" width="20" height="${v}"/>`)],
+  ["a bar too short for its value", false, marks((d, v, i) => `<rect ${d} x="${i * 30}" y="${100 - v}" width="20" height="${v === 80 ? 40 : v}"/>`)],
+  ["horizontal bars", true, marks((d, v, i) => `<rect ${d} x="5" y="${i * 30}" width="${v}" height="20"/>`)],
+  ["points of a line", true, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${100 - v}" r="3"/>`)],
+  ["points drawn as squares", true, marks((d, v, i) => `<path ${d} d="M${i * 30} ${100 - v}h8v8h-8z"/>`)],
+  ["bars with round tops", true, marks((d, v, i) => `<path ${d} d="M${i * 30} 100V${104 - v}q0 -4 4 -4h12q4 0 4 4V100z"/>`)],
+  ["pie slices", true, marks((d, v, i) => { const a = v / 110 * 2 * Math.PI; return `<path ${d} d="M50 50h40A40 40 0 ${a > Math.PI ? 1 : 0} 1 ${50 + 40 * Math.cos(a)} ${50 + 40 * Math.sin(a)}z"/>`; })],
+  ["bands of a sankey", true, marks((d, v, i) => `<path ${d} d="M5 ${i * 90}C40 ${i * 90} 60 ${i * 50} 90 ${i * 50}v${v}C60 ${i * 50 + v} 40 ${i * 90 + v} 5 ${i * 90 + v}z"/>`)],
+  ["points down the page", true, marks((d, v, i) => `<circle ${d} cx="${v}" cy="${i * 30}" r="3"/>`)],
+  ["bars with even steps and different widths", true, marks((d, v, i) => `<rect ${d} x="${i * 9}" y="${i * 30}" width="${v}" height="6"/>`)],
+  ["points of different shapes", true, `<g data-mark="point">${marks((d, v, i) => `<path ${d} d="M${i * 30} ${100 - v - i}h8v${2 * i + 4}h-8z" transform="translate(0 -2)"/>`)}</g>`],
+  ["bars marked as bars with one length", false, `<g data-mark="bar">${marks((d, v, i) => `<rect ${d} x="${i * 30}" y="${100 - v}" width="20" height="9"/>`)}</g>`],
+  ["equal pie slices for unequal values", false, marks((d) => `<path ${d} d="M50 50h40A40 40 0 0 1 50 90z"/>`)],
+  ["points upside down", false, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${v}" r="3"/>`)],
+  ["points on a log axis", true, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${100 - 20 * Math.log(v)}" r="3"/>`), true],
+  ["log points without a log axis", false, marks((d, v, i) => `<circle ${d} cx="${i * 30}" cy="${100 - 20 * Math.log(v)}" r="3"/>`)],
+]) test(`mark sizes: ${name} ${ok ? "pass" : "fail"}`, async () => {
+  const got = await parity(html, { ...series, log });
+  assert.equal(got.length, ok ? 0 : 1, JSON.stringify(got));
+});
+
+const scale = (list, one) => parity(list.map((v, i) => one(`data-v="${i}" data-value="${v}"`, v, i)).join(""), { values: list.map((value) => ({ series: "a", value })) });
+
+test("mark sizes: a bar below zero is as long as its value", async () => {
+  assert.deepEqual(await scale([-20, 10, 40], (d, v, i) => `<rect ${d} x="${i * 30}" y="${v < 0 ? 50 : 50 - v}" width="20" height="${Math.abs(v)}"/>`), []);
+});
+
+test("mark sizes: short bars next to a long one of another series", async () => {
+  const list = [10, 500, 100000], m = { values: list.map((value, i) => ({ series: i < 2 ? "a" : "b", value })) };
+  assert.deepEqual(await parity(list.map((v, i) => `<rect data-v="${i}" data-value="${v}" x="${i * 30}" y="0" width="20" height="${Math.max(1, v / 1000)}"/>`).join(""), m), []);
+});
+
+test("mark sizes: a flat series is flat", async () => {
+  const flat = Array(11).fill(0.05);
+  assert.deepEqual(await scale(flat, (d, v, i) => `<circle ${d} cx="${i * 9}" cy="50" r="3"/>`), []);
+  assert.equal((await scale(flat, (d, v, i) => `<circle ${d} cx="${i * 9}" cy="${i * i}" r="3"/>`)).length, 1);
+});
+
+test("mark sizes: points at even steps down the page", async () => {
+  assert.deepEqual(await scale([1, 2, 3], (d, v, i) => `<circle ${d} cx="${v * 20}" cy="${i * 30}" r="3"/>`), []);
+});
+
+test("mark sizes: a quadrant point must sit at its x and y", async () => {
+  const at = [[0.2, 0.3], [0.5, 0.9], [0.8, 0.4]], m = { values: at.map((p) => ({ series: "", value: p.join(",") })) };
+  const draw = (flip) => at.map(([x, y], i) => `<circle data-v="${i}" data-value="${x},${y}" cx="${x * 100}" cy="${100 - (flip && i === 1 ? 0.1 : y) * 100}" r="3"/>`).join("");
+  assert.deepEqual(await parity(draw(false), m), []);
+  assert.equal((await parity(draw(true), m)).length, 1);
 });

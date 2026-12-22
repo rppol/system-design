@@ -40,7 +40,7 @@ function scripts() {
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 
-async function serve() {
+export async function serve() {
   const server = createServer(async (req, res) => {
     const file = join(ROOT, normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)));
     try {
