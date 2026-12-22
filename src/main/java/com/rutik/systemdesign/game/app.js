@@ -4040,11 +4040,12 @@ function exportProgress() {
   const done = () => {
     safeSet("sd_last_export", todayISO());
     if (el("#exportBtn")) {
-      const refocus = document.activeElement?.id === "exportBtn";
+      const y = scrollY;
       renderProgress("overview");
-      if (refocus) el("#exportBtn").focus({ preventScroll: true });
+      scrollTo(0, y);
+      el("#exportBtn").focus({ preventScroll: true });
     }
-    announce("Backup exported.");
+    showToast("Backup exported.");
   };
   // APK: no browser download chrome — hand the same filename + pretty JSON to the
   // native bridge, which writes it to shared storage, then run the shared tail.
@@ -4066,22 +4067,39 @@ function exportProgress() {
 const hasMarkup = (v) => typeof v === "string" ? /[<>"]/.test(v)
   : !!v && typeof v === "object" && Object.entries(v).some(([k, x]) => /[<>"]/.test(k) || hasMarkup(x));
 function importProgress(file) {
+  const box = el("#importNote"), btn = el("#importBtn");
+  const fail = (msg) => { box.innerHTML = `<p>${msg}</p>`; };
   const reader = new FileReader();
+  reader.onerror = () => fail("That file could not be read. Try another copy.");
   reader.onload = () => {
-    let blob;
-    try { blob = JSON.parse(reader.result); } catch { alert("That file isn't a valid backup."); return; }
-    if (!blob || typeof blob !== "object" || !blob.data || typeof blob.data !== "object" || blob.data.sd_progress == null) {
-      alert("That file isn't a valid LORA backup."); return;
-    }
-    // sd_progress values reach innerHTML templates unescaped, so a backup carrying markup is refused.
-    let prog = blob.data.sd_progress;
-    try { if (typeof prog === "string") prog = JSON.parse(prog); } catch { prog = null; }
-    if (!prog || typeof prog !== "object" || hasMarkup(prog)) { alert("That file isn't a valid LORA backup."); return; }
-    if (!confirm("Import this backup? It replaces all current progress in this browser.")) return;
+    const bad = "That file is not a LORA backup. Your progress has not changed.";
+    let blob, prog;
     try {
-      for (const k of BACKUP_KEYS) { if (blob.data[k] != null) localStorage.setItem(k, blob.data[k]); }
-    } catch { alert("Import failed. Your browser storage may be full. Free up space and try again."); return; }
-    location.reload();
+      blob = JSON.parse(reader.result);
+      prog = blob.data.sd_progress;
+      if (typeof prog === "string") prog = JSON.parse(prog);
+    } catch { fail(bad); return; }
+    // sd_progress values reach innerHTML templates unescaped, so a backup carrying markup is refused.
+    if (!prog || typeof prog !== "object" || Array.isArray(prog) || hasMarkup(prog)) { fail(bad); return; }
+    const answers = (Array.isArray(prog.history) ? prog.history : []).reduce((n, h) => n + (Number(h && h.answered) || 0), 0);
+    const from = new Date(blob.exportedAt);
+    box.innerHTML = `<p>Replace all progress in this browser with this backup${isNaN(from) ? "" : ` from ${fmtDate(toISO(from))}`}? It holds ${plural(answers, "answer")}.</p>
+      <button class="pill small" id="importGo">Replace my progress</button><button class="quiet" id="importNo">Cancel</button>`;
+    el("#importNo").addEventListener("click", () => { box.innerHTML = ""; btn.focus(); });
+    el("#importGo").addEventListener("click", () => {
+      const before = BACKUP_KEYS.map((k) => [k, localStorage.getItem(k)]);
+      try {
+        for (const k of BACKUP_KEYS) {
+          const v = blob.data[k];
+          if (v != null) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+        }
+      } catch {
+        for (const [k, v] of before) { if (v == null) localStorage.removeItem(k); else safeSet(k, v); }
+        fail("The import failed because browser storage is full. Free up space and try again."); return;
+      }
+      location.reload();
+    });
+    el("#importGo").focus();
   };
   reader.readAsText(file);
 }
@@ -4177,41 +4195,33 @@ function openMoreSheet() {
 }
 
 /* ---------- progress ---------- */
-// GitHub-style contribution grid from the (already persisted) history array.
-// Columns are weeks (start aligns to a Sunday); cells are coloured by XP bucket.
+const plural = (n, one, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+// days: [{ n, label, title, today?, key? }]. A key day always shows its number, the others on hover.
+function barsHTML(days, summary) {
+  const max = Math.max(1, ...days.map((d) => d.n));
+  return `<div class="bars" role="img" aria-label="${esc(`${summary} ${days.map((d) => d.title).join(", ")}`)}">${days.map((d) =>
+    `<div class="bar-day${d.today ? " today" : ""}${d.key ? " key" : ""}${d.n ? "" : " none"}" title="${esc(d.title)}">
+      <b>${d.n}</b><i style="--v:${(d.n / max).toFixed(3)}"></i><span>${esc(d.label)}</span></div>`).join("")}</div>`;
+}
+
+// One column a week, Monday first, coloured by answers a day.
 function heatmapHTML(history) {
-  const xpByDay = new Map();
-  for (const h of history || []) xpByDay.set(h.date, (xpByDay.get(h.date) || 0) + (h.xp || 0));
-  const gauntDays = new Set((history || []).filter((h) => h.section === "gauntlet").map((h) => h.date));  // [C] sealed-gauntlet days
-  const WEEKS = 17;
-  const today = new Date(todayISO() + "T00:00:00");
-  const end = new Date(today); end.setDate(end.getDate() + (6 - today.getDay())); // Sat of this week
-  const start = new Date(end); start.setDate(start.getDate() - (WEEKS * 7 - 1));   // a Sunday
-  let cells = "";
-  let activeDays = 0, totalXp = 0;
-  for (let i = 0; i < WEEKS * 7; i++) {
-    const d = new Date(start); d.setDate(d.getDate() + i);   // setDate is DST-safe; raw ms math is not
-    const iso = d.toLocaleDateString("en-CA");
-    const xp = xpByDay.get(iso) || 0;
-    if (d > today) { cells += `<span class="hmcell hm-future" aria-hidden="true"></span>`; continue; }
-    if (xp > 0) { activeDays++; totalXp += xp; }
-    const lvl = xp === 0 ? 0 : xp < 30 ? 1 : xp < 70 ? 2 : xp < 120 ? 3 : 4;
-    const gaunt = gauntDays.has(iso) ? " hm-gaunt" : "";                       // [C] gold-dot overlay
-    cells += `<span class="hmcell hm-l${lvl}${gaunt}" title="${iso}: ${xp} XP${gaunt ? " · gauntlet" : ""}" aria-hidden="true"></span>`;
+  const WEEKS = 26, byDay = new Map(), gaunt = new Set();
+  for (const h of history) {
+    byDay.set(h.date, (byDay.get(h.date) || 0) + (h.answered || 0));
+    if (h.section === "gauntlet") gaunt.add(h.date);
   }
-  const empty = !(history || []).length
-    ? `<p class="hm-empty">No activity yet. Your first blitz lights up this grid.</p>` : "";
-  const summary = `Activity, last ${WEEKS} weeks: ${activeDays} active day${activeDays === 1 ? "" : "s"}, ${totalXp} XP`;
-  return `<section class="pg-cab pg-act">
-      <div class="pg-cab-h"><h2>Activity</h2><span class="silk">${start.toLocaleDateString("en-CA")} to ${todayISO()}</span></div>
-      <div class="heatmap-scroll"><div class="heatmap" role="img" aria-label="${esc(summary)}">${cells}</div></div>
-      <div class="pg-act-k">
-        <div class="hmlegend">Less
-          <span class="hmcell hm-l0" aria-hidden="true"></span><span class="hmcell hm-l1" aria-hidden="true"></span><span class="hmcell hm-l2" aria-hidden="true"></span><span class="hmcell hm-l3" aria-hidden="true"></span><span class="hmcell hm-l4" aria-hidden="true"></span>
-          More<span class="hmlegend-gaunt"><span class="hmcell hm-l2 hm-gaunt" aria-hidden="true"></span> gauntlet</span></div>
-        <span class="silk">${activeDays} active day${activeDays === 1 ? "" : "s"} &middot; ${totalXp.toLocaleString()} XP</span>
-      </div>${empty}
-    </section>`;
+  const today = todayISO(), start = isoAdd(weekStart(today), -7 * (WEEKS - 1));
+  let cells = "", active = 0;
+  for (let i = 0; i < WEEKS * 7; i++) {
+    const iso = toISO(isoAdd(start, i));
+    if (iso > today) break;
+    const n = byDay.get(iso) || 0;
+    if (n) active++;
+    cells += `<i class="hm${n < 1 ? 0 : n < 10 ? 1 : n < 25 ? 2 : 3}" title="${fmtDate(iso)}: ${plural(n, "answer")}${gaunt.has(iso) ? ", with the Gauntlet" : ""}"></i>`;
+  }
+  return `<h2 class="h2">Last six months</h2>
+    <div class="heat" role="img" aria-label="Answers a day over ${WEEKS} weeks. You answered on ${plural(active, "day")}.">${cells}</div>`;
 }
 
 /* ============================================================================
@@ -4223,40 +4233,24 @@ function heatmapHTML(history) {
 
 /* ---------- [E2] Insights: analytics on the Progress screen ---------- */
 
-// 14-day review-due forecast. Overdue (due <= today) rolls into today's bar so
-// the "clear it now" backlog is visible rather than hidden in the past.
+// Reviews that come due on each of the next 14 days. Today and overdue are not here:
+// a backlog would flatten every other bar.
 function forecastData() {
-  const today = todayISO();
-  const base = new Date(today + "T00:00:00");
-  const days = [];
-  for (let i = 0; i < 14; i++) { const d = new Date(base); d.setDate(d.getDate() + i); days.push({ iso: d.toLocaleDateString("en-CA"), n: 0 }); }
-  const last = days[13].iso, idxOf = {};
-  days.forEach((d, i) => (idxOf[d.iso] = i));
-  for (const rv of Object.values(state.progress.reviews || {})) {
-    if (!rv.due) continue;
-    if (rv.due <= today) days[0].n++;
-    else if (rv.due <= last) days[idxOf[rv.due]].n++;
-  }
-  return days;
+  const today = todayISO(), n = {};
+  for (const rv of Object.values(state.progress.reviews || {})) n[rv.due] = (n[rv.due] || 0) + 1;
+  return Array.from({ length: 14 }, (_, i) => { const iso = toISO(isoAdd(today + "T00:00:00", i + 1)); return { iso, n: n[iso] || 0 }; });
 }
 function forecastHTML() {
-  const days = forecastData();
-  const total = days.reduce((s, d) => s + d.n, 0);
-  const max = Math.max(1, ...days.map((d) => d.n));
-  const today = todayISO();
-  const bars = days.map((d) => {
-    const h = d.n ? Math.max(8, Math.round((d.n / max) * 100)) : 0;
-    const dd = new Date(d.iso + "T00:00:00");
-    const wd = dd.toLocaleDateString("en-US", { weekday: "narrow" });
-    return `<div class="fc-col${d.iso === today ? " today" : ""}" title="${d.iso}: ${d.n} due">
-        <span class="fc-n">${d.n || ""}</span>
-        <div class="fc-track"><div class="fc-bar" style="height:${h}%"></div></div>
-        <span class="fc-d">${esc(wd)}</span></div>`;
-  }).join("");
-  return `<div class="ins-card">
-      <h3 class="ins-h">Memory forecast</h3>
-      <div class="forecast">${bars}</div>
-      <p class="ins-cap">${total} due over the next two weeks.</p></div>`;
+  const days = forecastData(), peak = Math.max(...days.map((d) => d.n));
+  if (!peak) return "";
+  let marked = false;
+  return `<h2 class="h2">Coming due in the next 14 days</h2>${barsHTML(days.map((d) => {
+    const key = !marked && d.n === peak;
+    marked = marked || key;
+    const at = new Date(d.iso + "T00:00:00");
+    return { n: d.n, key, label: at.toLocaleDateString("en-US", { weekday: "narrow" }),
+      title: `${at.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}: ${d.n} due` };
+  }), "Reviews that come due.")}`;
 }
 
 // Per-module accuracy proxy from spaced-repetition state: reps are graded passes,
@@ -4273,55 +4267,45 @@ function moduleAccStats(progress) {
     const denom = s.reps + s.lapses;
     // denom 0 (only brand-new records) -> fall back to a normalized ease (1.3..2.5).
     const a = denom ? s.reps / denom : Math.max(0, Math.min(1, (s.easeSum / s.count - 1.3) / 1.2));
-    return { module: mod, section: s.section, count: s.count, lapses: s.lapses, acc: Math.max(0, Math.min(1, a)) };
+    return { module: mod, section: s.section, count: s.count, answers: denom, lapses: s.lapses, acc: Math.max(0, Math.min(1, a)) };
   });
 }
-function modRow(m) {
-  const pct = Math.round(m.acc * 100);
-  return `<div class="mod-row">
-      <span class="mr-name">${esc(modDisplay(m.module))}</span>
-      <span class="mr-bar"><i style="width:${pct}%"></i></span>
-      <span class="mr-seen">${m.count}</span>
-      <button class="ghost sm ins-drill" data-sec="${esc(m.section)}" data-mod="${esc(m.module)}">Drill</button>
-    </div>`;
+// A topic that opens in the reader, with an optional second action at the end of the row.
+function topicRowHTML(mod, note, action = "") {
+  return `<li><button class="topic-open" data-mod="${esc(mod)}">${esc(modDisplay(mod))}<small>${esc(note)}</small></button>${action}</li>`;
 }
-function strongestShakiestHTML() {
-  const all = moduleAccStats(state.progress).filter((m) => m.count >= 1);
+function wireTopics() {
+  document.querySelectorAll("[data-mod].topic-open").forEach((b) =>
+    b.addEventListener("click", () => { reader.back = []; openReaderPath(`${b.dataset.mod}/${modulePage(b.dataset.mod)}`, modDisplay(b.dataset.mod)); }));
+  document.querySelectorAll("[data-quiz]").forEach((b) =>
+    b.addEventListener("click", () => startBlitz(b.dataset.quiz.split("/")[0], [b.dataset.quiz])));
+}
+function strongestWeakestHTML() {
+  const all = moduleAccStats(state.progress).filter((m) => m.answers >= 5).sort((a, b) => b.acc - a.acc || b.answers - a.answers);
   if (all.length < 2) return "";
-  const strong = [...all].sort((a, b) => b.acc - a.acc || b.count - a.count).slice(0, 5);
-  const shaky = [...all].sort((a, b) => a.acc - b.acc || b.lapses - a.lapses).slice(0, 5);
-  return `<div class="ins-card">
-      <h3 class="ins-h">Strongest modules</h3>
-      <div class="mod-list">${strong.map(modRow).join("")}</div></div>
-    <div class="ins-card">
-      <h3 class="ins-h">Shakiest modules</h3>
-      <div class="mod-list">${shaky.map(modRow).join("")}</div></div>`;
+  const n = Math.min(5, Math.floor(all.length / 2));
+  const list = (title, mods) => `<section><h2 class="h2">${title}</h2><ul class="topic-list">${mods.map((m) =>
+    topicRowHTML(m.module, `${label(m.section)}, ${Math.round(m.acc * 100)}% right`,
+      `<button class="quiet" data-quiz="${esc(m.module)}" aria-label="Quiz ${esc(modDisplay(m.module))}">Quiz</button>`)).join("")}</ul></section>`;
+  return `<div class="two">${list("Weakest topics", all.slice(-n).reverse())}${list("Strongest topics", all.slice(0, n))}</div>`;
 }
 
 // Leeches: questions missed 3+ times. Question text is looked up lazily (banks
 // are multi-MB) — fillLeeches() runs only when the <details> is first expanded.
-// [E4] the .slice(0, 7) display cap used to live in here, so the drill and the count
-// only ever saw the worst 7 no matter how many leeches existed. The cap belongs to the
-// RENDERER, not to the data.
-function leechIds(limit) {
-  const all = Object.entries(state.progress.reviews || {})
+function leechIds() {
+  return Object.entries(state.progress.reviews || {})
     .filter(([, r]) => (r.lapses || 0) >= 3)
     .sort((a, b) => (b[1].lapses || 0) - (a[1].lapses || 0))
     .map(([id]) => id);
-  return limit ? all.slice(0, limit) : all;
 }
 function leechesHTML() {
-  // [E4] the COUNT must be the true total -- fillLeeches() renders every leech, so
-  // capping here made the summary say "7" above a list of 40.
-  const ids = leechIds();
-  if (!ids.length) return "";
-  return `<div class="ins-card">
-      <h3 class="ins-h">Your hardest questions</h3>
-      <details class="leeches" id="leechDetails">
-        <summary>${ids.length} question${ids.length === 1 ? "" : "s"} missed 3+ times</summary>
-        <div class="leech-list" id="leechList"><div class="leech-note">Loading&hellip;</div></div>
-        <button class="ghost" id="leechDrill">Drill these &rarr;</button>
-      </details></div>`;
+  const n = leechIds().length;
+  if (!n) return "";
+  return `<details class="fold" id="leechDetails">
+      <summary>${plural(n, "question")} you missed three times or more</summary>
+      <button class="quiet more" id="leechDrill">Quiz these</button>
+      <ul class="topic-list" id="leechList"><li>Loading</li></ul>
+    </details>`;
 }
 async function fillLeeches() {
   const ids = leechIds();
@@ -4333,12 +4317,11 @@ async function fillLeeches() {
   const rows = ids.map((id) => {
     const rv = state.progress.reviews[id] || {}, q = byId.get(id);
     if (!q) return "";
-    return `<button class="leech-row" data-path="${esc(q.module + "/" + (q.sourceFile || modulePage(q.module)))}" data-name="${esc(q.moduleName)}">
-        <span class="leech-q">${qInline(q.questionMd || q.question)}</span>
-        <span class="leech-meta">${rv.lapses}&times; missed &middot; ${esc(q.moduleName)}</span></button>`;
+    return `<li><button class="topic-open leech-row" data-path="${esc(q.module + "/" + (q.sourceFile || modulePage(q.module)))}" data-name="${esc(q.moduleName)}">${qInline(q.questionMd || q.question)}
+        <small>${esc(q.moduleName)}, missed ${rv.lapses} times</small></button></li>`;
   }).join("");
-  list.innerHTML = rows || `<div class="leech-note">Those questions are no longer in the bank.</div>`;
-  list.querySelectorAll(".leech-row").forEach((b) => b.addEventListener("click", () => openReaderPath(b.dataset.path, b.dataset.name)));
+  list.innerHTML = rows || `<li>The questions could not be loaded, or they are no longer in the app.</li>`;
+  list.querySelectorAll(".leech-row").forEach((b) => b.addEventListener("click", () => { reader.back = []; openReaderPath(b.dataset.path, b.dataset.name); }));
 }
 
 // Per-section confidence calibration. Only sections with >= 10 confidence-tagged
@@ -4350,89 +4333,22 @@ function calibrationHTML() {
     if (tagged < 10) continue;
     const sureAcc = st.sureSeen ? Math.round((st.sureCorrect || 0) / st.sureSeen * 100) : null;
     const unsureAcc = st.unsureSeen ? Math.round((st.unsureCorrect || 0) / st.unsureSeen * 100) : null;
-    const over = sureAcc != null && unsureAcc != null && sureAcc < unsureAcc;
-    rows.push(`<div class="cal-row">
-        <span class="cal-sec">${esc(label(s))}${over ? ` <span class="warn-chip">overconfident</span>` : ""}</span>
-        <span class="cal-val">When sure: <b>${sureAcc == null ? "n/a" : sureAcc + "%"}</b> &middot; When unsure: <b>${unsureAcc == null ? "n/a" : unsureAcc + "%"}</b></span>
-      </div>`);
+    const pct = (v) => (v == null ? "no answers" : v + "%");
+    rows.push(`<tr><th scope="row">${esc(label(s))}</th><td>${pct(sureAcc)}</td><td>${pct(unsureAcc)}</td></tr>`);
   }
   if (!rows.length) return "";
-  return `<div class="ins-card"><h3 class="ins-h">Calibration</h3>${rows.join("")}</div>`;
+  return `<details class="fold"><summary>How often you were right when you felt sure</summary>
+    <table class="plain"><thead><tr><th scope="col">Subject</th><th scope="col">Sure</th><th scope="col">Not sure</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
 }
 
-// 30-day trend: XP per day (bars) + a 7-day rolling accuracy line, both from history.
-function trendHTML() {
-  const base = new Date(todayISO() + "T00:00:00");
-  const days = [];
-  for (let i = 29; i >= 0; i--) { const d = new Date(base); d.setDate(d.getDate() - i); days.push({ iso: d.toLocaleDateString("en-CA"), xp: 0, answered: 0, correct: 0 }); }
-  const idxOf = {};
-  days.forEach((d, i) => (idxOf[d.iso] = i));
-  for (const h of state.progress.history || []) {
-    const i = idxOf[h.date];
-    if (i == null) continue;
-    days[i].xp += h.xp || 0; days[i].answered += h.answered || 0; days[i].correct += h.correct || 0;
-  }
-  const roll = days.map((_, i) => {
-    let a = 0, c = 0;
-    for (let j = Math.max(0, i - 6); j <= i; j++) { a += days[j].answered; c += days[j].correct; }
-    return a ? c / a : null;
-  });
-  const W = 320, H = 92, pad = 3, plot = H - 16, bw = (W - pad * 2) / 30;
-  const maxXp = Math.max(1, ...days.map((d) => d.xp));
-  const bars = days.map((d, i) => {
-    const bh = d.xp ? Math.max(1.5, (d.xp / maxXp) * plot) : 0;
-    const x = pad + i * bw;
-    return bh ? `<rect x="${(x + 0.8).toFixed(1)}" y="${(plot - bh + 2).toFixed(1)}" width="${(bw - 1.6).toFixed(1)}" height="${bh.toFixed(1)}" class="tr-bar" rx="1"/>` : "";
-  }).join("");
-  const pts = [];
-  roll.forEach((r, i) => { if (r == null) return; const x = pad + i * bw + bw / 2; const y = (plot + 2) - r * plot; pts.push(`${x.toFixed(1)},${y.toFixed(1)}`); });
-  const line = pts.length > 1 ? `<polyline class="tr-line" points="${pts.join(" ")}" fill="none" vector-effect="non-scaling-stroke"/>` : "";
-  const totalXp = days.reduce((s, d) => s + d.xp, 0);
-  return `<div class="ins-card">
-      <h3 class="ins-h">30-day trend</h3>
-      <svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily XP bars with a 7-day rolling accuracy line">${bars}${line}</svg>
-      <p class="ins-cap"><b>${totalXp}</b> XP over 30 days &middot; line is 7-day rolling accuracy.</p></div>`;
-}
-
-// Session log: the last 10 recorded runs, newest first.
 function sessionLogHTML() {
-  const h = (state.progress.history || []).slice(-10).reverse();
-  if (!h.length) return "";
-  const rows = h.map((e) => {
-    const secs = e.durationSec || 0, mm = Math.floor(secs / 60), ss = secs % 60;
-    const dur = secs > 0 ? `${mm}:${String(ss).padStart(2, "0")}` : "n/a";
-    return `<div class="log-row">
-        <span class="log-date">${fmtDate(e.date)}</span>
-        <span class="log-sec">${esc(label(e.section))}</span>
-        <span class="log-score">${e.correct}/${e.answered}</span>
-        <span class="log-xp">+${e.xp} XP</span>
-        <span class="log-dur">${dur}</span></div>`;
+  const rows = (state.progress.history || []).slice(-10).reverse().map((e) => {
+    const t = e.durationSec || 0;
+    return `<tr><th scope="row">${esc(label(e.section))}<small>${new Date(e.date + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small></th>
+      <td>${e.correct} of ${e.answered}</td><td>${t ? `${Math.max(1, Math.round(t / 60))} min` : ""}</td></tr>`;
   }).join("");
-  return `<div class="ins-card"><h3 class="ins-h">Session log</h3><div class="log-list">${rows}</div></div>`;
-}
-
-// The whole Insights region, ordered what's-due -> what's-weak -> how-am-I-doing.
-function insightsHTML() {
-  if (!(state.progress.history || []).length && !Object.keys(state.progress.reviews || {}).length) return "";
-  const more = calibrationHTML() + sessionLogHTML();
-  return `<div class="ins-region">
-      <h2 class="section-h">Insights</h2>
-      ${forecastHTML()}
-      <div class="ins-two">${strongestShakiestHTML()}</div>
-      ${leechesHTML()}
-      ${trendHTML()}
-      ${more ? `<details class="more-ins"><summary>More insights</summary>${more}</details>` : ""}
-    </div>`;
-}
-function wireInsights() {
-  document.querySelectorAll(".ins-drill").forEach((b) =>
-    b.addEventListener("click", () => startBlitz(b.dataset.sec, [b.dataset.mod])));
-  const ld = el("#leechDetails");
-  if (ld) ld.addEventListener("toggle", () => { if (ld.open && !ld.dataset.filled) { ld.dataset.filled = "1"; fillLeeches(); } });
-  const drill = el("#leechDrill");
-  if (drill) drill.addEventListener("click", (e) => { e.preventDefault(); const ids = leechIds(); if (ids.length) startRefresh(ids); });
-  const hs = el(".heatmap-scroll");
-  if (hs) hs.scrollLeft = hs.scrollWidth;             // [E2] mobile: land on today (right edge)
+  return rows && `<details class="fold"><summary>Last ten rounds</summary>
+    <table class="plain"><thead><tr><th scope="col">Round</th><th scope="col">Right</th><th scope="col">Time</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 /* ---------- [E2] Cmd+K command palette ---------- */
@@ -4615,19 +4531,21 @@ function openPalette() {
   _palette._release = trapFocus(o, { initial: "#palInput" });
 }
 
-/* ---------- [NAV] Progress — Overview · Codex · Debrief · Awards -----------
-   The sub-nav is what gives renderCodex and renderDebrief permanent addresses;
-   before it, both were reachable only from a conditional card on Home. The
-   four zero-tiles (XP / streak / level / answered) are gone on purpose:
-   cumulative accuracy only ever goes up, so it cannot show decay — the one
-   thing a recall app exists to fight. */
+/* ---------- [NAV] Progress: Overview, Topics, Week, Awards ---------- */
 function progressTabs() {
   return [
     { id: "overview", label: "Overview", route: "#/progress" },
-    { id: "codex", label: "Codex", route: "#/codex" },
-    { id: "debrief", label: "Debrief", route: "#/debrief" },
+    { id: "topics", label: "Topics", route: "#/codex" },
+    { id: "week", label: "Week", route: "#/debrief" },
     { id: "awards", label: "Awards", route: "#/awards" },
   ];
+}
+function paintProgress(view, body) {
+  state.inQuiz = false;
+  app.innerHTML = `<div class="prog">${subnavHTML(progressTabs(), view)}${body}</div>`;
+  wireSubnav();
+  refreshStats();
+  announce("Progress: " + view);
 }
 
 // Modules whose recall is slipping, scored against the day they were last
@@ -4654,136 +4572,74 @@ function slippingModules(limit = 5) {
     .slice(0, limit);
 }
 
-// Screen header shared by the four Progress views: title, then the view switch.
-function progressHead(view) {
-  return `<div class="pg-head"><div class="hero"><h1>Progress</h1></div>${subnavHTML(progressTabs(), view)}</div>`;
+// One row for each subject. share is the part of its topics that are held, the one measure of mastery.
+function subjectStats() {
+  const cs = codexState(state.progress, capturableModules()), by = {};
+  for (const [mod, v] of cs) {
+    const s = mod.split("/")[0], r = by[s] || (by[s] = { mods: 0, held: 0, due: 0, started: false });
+    r.mods++;
+    if (v.captured) r.held++;
+  }
+  for (const rv of Object.values(state.progress.reviews || {})) if (by[rv.section]) by[rv.section].started = true;
+  for (const [, rv] of dueReviews()) if (by[rv.section]) by[rv.section].due++;
+  return sectionsInOrder().filter((s) => by[s]).map((s) => {
+    const r = by[s], share = r.held / r.mods;
+    return { s, ...r, share, started: r.started || !!((state.progress.sections || {})[s] || {}).seen,
+      word: share >= 0.6 ? "Solid" : share >= 0.2 ? "Building" : "Thin" };
+  });
 }
+const restFold = (rest, row) => (rest.length ? `<details class="fold rest"><summary>${plural(rest.length, "subject")} not started</summary>${rest.map(row).join("")}</details>` : "");
 
 function renderProgress(view) {
-  state.inQuiz = false;
-  if (view === "insights") view = "overview";       // #/insights is an alias, kept live
-  if (view !== "awards") view = "overview";
-  const p = state.progress, secs = state.index.sections;
-  let body = "";
+  if (view === "awards") { renderAwards(); return; }
+  const p = state.progress, history = p.history || [];
+  const all = subjectStats(), rest = all.filter((x) => !x.started);
+  const rows = all.filter((x) => x.started).sort((a, b) => b.due - a.due || a.share - b.share);
+  const due = dueReviews().length, slip = slippingModules(), top = rows[0];
+  const [title, lede] = !top ? ["Nothing to show yet.", "Answer your first questions and each subject appears here."]
+    : top.due ? [`${label(top.s)} needs you most.`, `${plural(due, "answer is", "answers are")} due for review.`]
+      : ["Nothing is due today.", `${label(top.s)} has the most left to learn.`];
 
-  if (view === "overview") {
-    const xp = p.totalXP || 0, lvl = levelFromXP(xp), toNext = 250 - (xp % 250);
-    const levelCard = `<section class="pg-plate pg-lvl">
-        <div class="pg-lv-row"><h2>Lv ${lvl} &middot; ${esc(titleForLevel(lvl))}</h2>
-          <span class="pg-n">${xp.toLocaleString()} XP &middot; ${toNext} to Lv ${lvl + 1}</span></div>
-        <div class="pg-load" role="img" aria-label="${xp % 250} of 250 XP to the next level"><i style="width:${((xp % 250) / 250 * 100).toFixed(1)}%"></i></div>
-        <div class="silk">level progress ${xp % 250} / 250 XP</div>
-      </section>`;
+  const lastExport = localStorage.getItem("sd_last_export");
+  const stale = history.length > 0 && (!lastExport || daysBetweenISO(lastExport, todayISO()) > 30);
+  const saved = lastExport ? `Last backup: ${fmtDate(lastExport)}.` : "No backup yet.";
+  const subject = (x) => `<button class="subj" data-section="${x.s}">
+      ${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span>
+      <span class="meter" role="img" aria-label="${x.held} of ${x.mods} topics held"><i style="width:${(x.share * 100).toFixed(1)}%"></i></span>
+      <span class="subj-due">${x.due ? `${x.due} due` : ""}</span><span class="subj-word">${x.word}</span></button>`;
+  const idle = (x) => `<button class="subj idle" data-section="${x.s}">${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span></button>`;
 
-    // Readiness, in plain words, from numbers already computed.
-    const scored = Object.keys(secs).map((s) => {
-      const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-      return { s, seen: st.seen || 0, acc: st.seen ? st.correct / st.seen : null };
-    });
-    const solid = scored.filter((x) => x.seen >= 10 && x.acc >= 0.8).sort((a, b) => b.acc - a.acc).slice(0, 3);
-    const thin = scored.filter((x) => x.seen >= 5 && x.acc < 0.6).sort((a, b) => a.acc - b.acc).slice(0, 2);
-    const never = scored.filter((x) => !x.seen);
-    const listOf = (a) => a.map((x) => esc(label(x.s))).reduce((acc, cur, i, arr) =>
-      i === 0 ? cur : i === arr.length - 1 ? `${acc} and ${cur}` : `${acc}, ${cur}`, "");
-    const sentence = [
-      solid.length ? `Solid on ${listOf(solid)}.` : "",
-      thin.length ? `Thin on ${listOf(thin)}.` : "",
-      never.length ? `${never.length} section${never.length === 1 ? "" : "s"} you have never opened.` : "",
-    ].filter(Boolean).join(" ") || "Nothing measured yet. Answer a blitz and this sentence fills in.";
+  paintProgress("overview", `
+    <h1 class="h1">${esc(title)}</h1><p class="lede">${esc(lede)}</p>
+    ${due ? `<button class="pill" id="progReview">Start review</button>` : !top ? `<button class="pill" id="progStart">Start a quiz</button>` : ""}
+    ${stale ? `<p class="stale">${saved} <button class="quiet" id="exportTop">Export a backup</button></p>` : ""}
+    <div class="subjects">${rows.map(subject).join("")}</div>
+    ${restFold(rest, idle)}
+    ${forecastHTML()}
+    ${slip.length ? `<h2 class="h2">Slipping from memory</h2>
+      <ul class="topic-list">${slip.map((m) => topicRowHTML(m.module, `${label(m.section)}, last seen ${plural(m.days, "day")} ago`)).join("")}</ul>
+      <button class="quiet more" id="slipCta">Review these</button>` : ""}
+    ${leechesHTML()}
+    <h2 class="h2">Backup</h2>
+    <p class="backup">Your progress lives only in this browser.${stale ? "" : ` ${saved}`}</p>
+    <div class="backup-act"><button class="quiet" id="exportBtn">Export</button><button class="quiet" id="importBtn">Import</button></div>
+    <input type="file" id="importFile" accept="application/json,.json" hidden />
+    <div id="importNote" role="alert"></div>`);
 
-    const slip = slippingModules();
-    const slipQs = slip.reduce((n, m) => n + m.ids.length, 0);
-    const slipHTML = `<section class="pg-slip">
-        <h2>Slipping</h2>
-        ${slip.length ? `<div class="slip-list">${slip.map((m) => `
-          <div class="slip-row">
-            <span class="sl-name">${esc(modDisplay(m.module))}</span>
-            <span class="sl-sec">${esc(label(m.section))}</span>
-            <span class="sl-was">${m.acc == null ? "" : `was ${Math.round(m.acc * 100)}% &middot; `}${m.days}d</span>
-          </div>`).join("")}</div>
-        <button class="cta" id="slipCta">Build a session from these<small>${slipQs} questions across ${slip.length} module${slip.length === 1 ? "" : "s"}</small></button>`
-        : `<p class="hm-empty">Nothing slipping. Reviews you answer keep their intervals long.</p>`}
-      </section>`;
-
-    const lastExport = localStorage.getItem("sd_last_export");
-    const backupStale = !lastExport || daysBetweenISO(lastExport, todayISO()) > 30;
-    const backupRow = `<section class="pg-plate pg-bk">
-        <span class="led" role="img" aria-label="${backupStale ? "backup older than 30 days" : "backup current"}"><i class="on ${backupStale ? "a" : "g"}"></i></span>
-        <div class="pg-bk-copy"><div>Your progress lives only in this browser.</div><div class="silk">Last backup: ${lastExport ? fmtDate(lastExport) : "never"}</div></div>
-        <div class="pg-bk-act">
-          <button class="ghost" id="exportBtn">Export backup</button>
-          <button class="ghost" id="importBtn">Import backup</button>
-          <input type="file" id="importFile" accept="application/json,.json" hidden />
-        </div>
-      </section>`;
-
-    body = `<div class="pg-top">${levelCard}${backupRow}</div>
-      <p class="readiness">${sentence}</p>
-      ${slipHTML}
-      ${rackFillHTML(p)}
-      ${heatmapHTML(p.history)}
-      ${insightsHTML()}`;
-  } else {
-    body = `${ledgerStripHTML()}${skylineSVG(p)}`;
-  }
-
-  app.innerHTML = `<div class="rk-progress pg-${view}">${progressHead(view)}${body}</div>`;
-  wireSubnav();
-  announce("Progress: " + view);
-  refreshStats();
-  if (view === "overview") {
-    el("#exportBtn").addEventListener("click", exportProgress);
-    el("#importBtn").addEventListener("click", () => el("#importFile").click());
-    el("#importFile").addEventListener("change", (e) => { if (e.target.files[0]) importProgress(e.target.files[0]); });
-    const sc = el("#slipCta");
-    if (sc) sc.addEventListener("click", () => startRefresh(slippingModules().flatMap((m) => m.ids)));
-    wireInsights();
-  }
-}
-
-// One cabinet per started section, one slot per module, filled from the bottom:
-// mastered (mean interval 21d+), in review, read with no reviews, untouched.
-function rackFillHTML(p) {
-  const recs = {};
-  for (const rv of Object.values(p.reviews || {})) {
-    if (!rv.module) continue;
-    const r = recs[rv.module] || (recs[rv.module] = { n: 0, iv: 0 });
-    r.n++; r.iv += rv.interval || 0;
-  }
-  const idle = [];
-  const cabs = sectionsInOrder().map((s, i) => {
-    const st = (p.sections && p.sections[s]) || { seen: 0, correct: 0 };
-    const mods = modulesFromIndex(s);
-    const hue = `--h:${(SECTION_IDENTITY[s] || {}).accent || "var(--accent)"}`;
-    if (!st.seen) {
-      idle.push(`<span class="pg-idle-sec" style="${hue}"><i class="pg-hue"></i>${esc(label(s))}<span class="pg-n">${mods.length}U</span></span>`);
-      return "";
-    }
-    let m = 0, r = 0, d = 0;
-    for (const { module } of mods) {
-      const rec = recs[module];
-      if (rec && rec.iv / rec.n >= 21) m++; else if (rec) r++; else if (anyFileRead(module)) d++;
-    }
-    const u = mods.length - m - r - d, tier = sectionTier(st);
-    const lbl = `${label(s)}: ${m} mastered, ${r} in review, ${d} read with no reviews, ${u} untouched, of ${mods.length} modules`;
-    return `<div class="pg-cab-unit" style="${hue};--i:${i}">
-        <div class="pg-slots" role="img" aria-label="${esc(lbl)}" title="${esc(lbl)}">
-          <div class="pg-fill${mods.length > 64 ? " dense" : ""}" style="--u:${Math.max(1, mods.length)}">
-            <i class="sm" style="flex-grow:${m}"></i><i class="sv" style="flex-grow:${r}"></i><i class="sd" style="flex-grow:${d}"></i><i style="flex-grow:${u}"></i>
-          </div>
-        </div>
-        <div class="pg-cl"><i class="pg-hue"></i><span>${esc(label(s))}</span></div>
-        <div class="silk">${m}/${mods.length} &middot; ${Math.round((st.correct / st.seen) * 100)}%</div>
-        <div class="silk">${st.seen} seen</div>
-        ${tier ? `<span class="tier ${tier.toLowerCase()}">${tier}</span>` : `<span class="silk">no tier</span>`}
-      </div>`;
-  }).join("");
-  return `<section class="pg-cab pg-room">
-      <div class="pg-cab-h"><h2>Sections</h2><span class="silk">one cabinet per section &middot; one slot per module &middot; filled from the bottom</span></div>
-      ${cabs ? `<div class="pg-row">${cabs}</div>
-      <div class="pg-leg silk"><span><i class="sm"></i>mastered, mean interval 21d+</span><span><i class="sv"></i>in review</span><span><i class="sd"></i>read, no reviews</span><span><i></i>untouched</span></div>` : ""}
-      ${idle.length ? `<div class="pg-idle"><span class="silk">Not started</span>${idle.join("")}</div>` : ""}
-    </section>`;
+  document.querySelectorAll(".subj").forEach((b) => b.addEventListener("click", () => go("#/study/" + b.dataset.section)));
+  wireTopics();
+  el("#progReview")?.addEventListener("click", () => startReview());
+  el("#progStart")?.addEventListener("click", () => startBlitz(pickSection()));
+  el("#slipCta")?.addEventListener("click", () => startRefresh(slip.flatMap((m) => m.ids)));
+  el("#leechDetails")?.addEventListener("toggle", fillLeeches, { once: true });
+  el("#leechDrill")?.addEventListener("click", () => startRefresh(leechIds()));
+  el("#exportTop")?.addEventListener("click", exportProgress);
+  el("#exportBtn").addEventListener("click", exportProgress);
+  el("#importBtn").addEventListener("click", () => el("#importFile").click());
+  el("#importFile").addEventListener("change", (e) => {
+    if (e.target.files[0]) importProgress(e.target.files[0]);
+    e.target.value = "";                           // the same file must fire change again
+  });
 }
 
 /* ---------- study mode (pure reading) ---------- */
@@ -9411,7 +9267,7 @@ function generateQuests(friKey) {
   // quest (at the real due count) only when there is actually something due.
   const quests = [due > 0 ? {
     id: "q-reviews-" + friKey, type: "reviews", target: due, weekKey: friKey,
-    text: `Clear ${due} review${due === 1 ? "" : "s"}`,
+    text: `Answer ${due} due review${due === 1 ? "" : "s"}`,
   } : {
     id: "q-answers-" + friKey, type: "answers", target: 15, weekKey: friKey,
     text: "Answer 15 fresh questions",
@@ -9420,7 +9276,7 @@ function generateQuests(friKey) {
   if (tierPick) {
     quests.push({
       id: "q-tier-" + friKey, type: "tier", section: tierPick.section, nextTier: tierPick.nextTier,
-      target: tierPick.need.seen, weekKey: friKey, text: `Push ${label(tierPick.section)} to ${tierPick.nextTier}`,
+      target: tierPick.need.seen, weekKey: friKey, text: `Reach ${tierPick.nextTier} in ${label(tierPick.section)}`,
     });
   }
   const touched = touchedModules();
@@ -9430,7 +9286,7 @@ function generateQuests(friKey) {
     const modules = seededShuffle(untouched, rng).slice(0, n);
     quests.push({
       id: "q-modules-" + friKey, type: "modules", modules, target: n, weekKey: friKey,
-      text: `Touch ${n} untouched module${n === 1 ? "" : "s"}`,
+      text: `Start ${n} new topic${n === 1 ? "" : "s"}`,
     });
   }
   return quests;
@@ -9498,20 +9354,15 @@ function questChipsHTML(quests) {
   const rows = quests.map((q) => {
     const { done, target } = questProgress(q);
     const pct = target ? Math.min(100, Math.round((done / target) * 100)) : 0;
-    return `<button class="quest-chip${done >= target ? " done" : ""}" data-qid="${esc(q.id)}"${done >= target ? " disabled" : ""}>
-        <span class="qc-text">${esc(q.text)}</span>
-        <span class="qc-bar"><i style="width:${pct}%"></i></span>
-        <span class="qc-count">${done}/${target}</span>
+    return `<button class="quest-chip" data-qid="${esc(q.id)}"${done >= target ? " disabled" : ""}>
+        <span>${esc(q.text)}</span><span class="meter"><i style="width:${pct}%"></i></span>
+        <span class="quest-n">${done >= target ? "Done" : `${done} of ${target}`}</span>
       </button>`;
   }).join("");
-  return `<div class="quest-row">${rows}</div>`;
+  return `<div class="quests">${rows}</div>`;
 }
 
 /* ---------- [D] Weekly debrief ---------- */
-function moduleLabel(moduleKey) {
-  const parts = (moduleKey || "").split("/");
-  return titleize(parts[1] || parts[0] || moduleKey || "");
-}
 function weekAgg(history, startISO, endISO, section) {
   const rows = history.filter((h) => h.date >= startISO && h.date <= endISO && h.section === section);
   const answered = rows.reduce((s, h) => s + (h.answered || 0), 0);
@@ -9534,14 +9385,6 @@ function reviewsAnsweredInRange(startISO, endISO) {
   }
   return out.sort((a, b) => b.interval - a.interval);
 }
-function debriefHeadline(deltas, held) {
-  const bestUp = deltas.find((d) => d.delta >= 5);
-  if (bestUp) return `${label(bestUp.section)} climbed ${bestUp.delta} points this week. That's the number that moved.`;
-  if (held.length) return `You held ${moduleLabel(held[0].module)} across a ${held[0].interval}-day gap. Spaced repetition, working as designed.`;
-  const worseDown = deltas.find((d) => d.delta <= -8);
-  if (worseDown) return `${label(worseDown.section)} slipped ${Math.abs(worseDown.delta)} points. Worth a look next week.`;
-  return `Quiet week by the numbers. Still logged, still counts.`;
-}
 // Home shows a "Debrief ready" card once a new week's debrief is available and
 // hasn't been opened yet — this naturally covers Fri-Sun of the current week
 // and every day after if a previous week's was never opened.
@@ -9551,77 +9394,43 @@ function debriefReady() {
 }
 
 function renderDebrief() {
-  state.inQuiz = false;
-  refreshStats();
-  const coach = loadCoach();
-  const today = todayISO();
+  const coach = loadCoach(), today = todayISO();
   coach.lastDebrief = mostRecentFriday(today);
   saveCoach(coach);
-
-  const thisStart = weekStart(today), thisStartISO = toISO(thisStart), thisEndISO = toISO(isoAdd(thisStart, 6));
-  const lastStart = isoAdd(thisStart, -7), lastStartISO = toISO(lastStart), lastEndISO = toISO(isoAdd(lastStart, 6));
   const history = state.progress.history || [];
-  const todayDate = new Date(today + "T00:00:00");
+  const start = weekStart(today), from = toISO(start), to = toISO(isoAdd(start, 6));
+  const lastFrom = toISO(isoAdd(start, -7)), lastTo = toISO(isoAdd(start, -1));
 
-  const dayCells = [];
-  for (let i = 0; i < 7; i++) {
-    const d = isoAdd(thisStart, i), iso = toISO(d);
-    const xp = history.filter((h) => h.date === iso).reduce((s, h) => s + (h.xp || 0), 0);
-    const future = d > todayDate;
-    const lvl = future ? -1 : xp === 0 ? 0 : xp < 30 ? 1 : xp < 70 ? 2 : xp < 120 ? 3 : 4;
-    dayCells.push({ iso, xp, lvl, label: d.toLocaleDateString("en-US", { weekday: "short" }) });
-  }
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = isoAdd(start, i), iso = toISO(d);
+    const n = history.filter((h) => h.date === iso).reduce((s, h) => s + (h.answered || 0), 0);
+    return { n, today: iso === today, key: n > 0, label: d.toLocaleDateString("en-US", { weekday: "short" }),
+      title: `${d.toLocaleDateString("en-US", { weekday: "long" })}: ${iso > today ? "not yet" : plural(n, "answer")}` };
+  });
+  const total = days.reduce((s, d) => s + d.n, 0), active = days.filter((d) => d.n).length;
+  const title = `This week${today < to ? " so far" : ""}: ${total ? `${plural(total, "answer")} in ${plural(active, "day")}` : "no answers"}.`;
 
-  const deltas = Object.keys((state.index && state.index.sections) || {}).map((s) => {
-    const thisWk = weekAgg(history, thisStartISO, thisEndISO, s), lastWk = weekAgg(history, lastStartISO, lastEndISO, s);
-    if (thisWk.answered < 5 && lastWk.answered < 5) return null;
-    if (thisWk.acc == null || lastWk.acc == null) return null;
-    return { section: s, delta: Math.round((thisWk.acc - lastWk.acc) * 100), thisAcc: Math.round(thisWk.acc * 100), lastAcc: Math.round(lastWk.acc * 100) };
-  }).filter(Boolean).sort((a, b) => b.delta - a.delta);
+  const held = reviewsAnsweredInRange(from, to).find((r) => r.interval >= 14), best = bestSessionThisWeek(from, to);
+  const lede = held ? `You still knew ${modDisplay(held.module)} after ${held.interval} days.`
+    : best ? `Best round: ${best.correct} of ${best.answered} right in ${label(best.section)}.` : "";
 
-  const held = reviewsAnsweredInRange(thisStartISO, thisEndISO).filter((r) => r.interval >= 14);
-  const momentHTML = held.length
-    ? `You held <b>${esc(moduleLabel(held[0].module))}</b> across a ${held[0].interval}-day gap.`
-    : (() => {
-        const best = bestSessionThisWeek(thisStartISO, thisEndISO);
-        return best
-          ? `Best session this week: <b>${Math.round((best.correct / best.answered) * 100)}%</b> in ${esc(label(best.section))} (${best.correct}/${best.answered}).`
-          : `Quiet week. No sessions recorded yet.`;
-      })();
+  const deltas = Object.keys(state.index.sections).map((s) => {
+    const now = weekAgg(history, from, to, s), was = weekAgg(history, lastFrom, lastTo, s);
+    if (now.answered < 5 || was.answered < 5) return null;
+    return { s, now: Math.round(now.acc * 100), was: Math.round(was.acc * 100) };
+  }).filter(Boolean).sort((a, b) => (b.now - b.was) - (a.now - a.was));
 
-  const headline = debriefHeadline(deltas, held);
-  const quests = ensureQuests();
-  const day = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-  const stripHTML = `<div class="week-strip">${dayCells.map((c) => `
-      <div class="week-cell ${c.lvl < 0 ? "wc-future" : "wc-l" + c.lvl}">
-        ${c.lvl < 0 ? "" : `<span class="wc-xp">${c.xp} XP</span>`}<span class="wc-day">${c.label}</span>
-      </div>`).join("")}</div>`;
-  const deltaHTML = deltas.length ? deltas.map((d) => `
-      <div class="delta-row ${d.delta >= 0 ? "up" : "down"}">
-        <span class="dr-name">${esc(label(d.section))}</span>
-        <span class="dr-num">${d.delta >= 0 ? "+" : ""}${d.delta} pts</span>
-        <span class="dr-sub">${d.lastAcc}% &rarr; ${d.thisAcc}%</span>
-      </div>`).join("") : `<p class="hm-empty">Not enough volume in any section this week or last (5+ answers needed) to compare.</p>`;
-
-  app.innerHTML = `<div class="rk-progress pg-debrief">${progressHead("debrief")}
-    <section class="pg-cab">
-      <div class="pg-cab-h"><h2>Weekly debrief</h2><span class="silk">${day(thisStart)} to ${day(isoAdd(thisStart, 6))}</span></div>
-      <p class="prac-lede">${esc(headline)}</p>
-      ${stripHTML}
-    </section>
-    <div class="pg-split">
-      <section class="pg-cab"><div class="pg-cab-h"><h2>Section deltas</h2><span class="silk">this week vs last</span></div>
-        <div class="delta-list">${deltaHTML}</div></section>
-      <div class="pg-stack">
-        <section class="pg-cab"><div class="pg-cab-h"><h2>Moment of the week</h2></div>
-          <p class="moment-week">${momentHTML}</p></section>
-        <section class="pg-cab"><div class="pg-cab-h"><h2>Quests</h2></div>${questChipsHTML(quests)}</section>
-      </div>
-    </div></div>`;
-  wireSubnav();
+  paintProgress("week", `
+    <h1 class="h1">${esc(title)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}
+    ${barsHTML(days, "Answers each day.")}
+    <h2 class="h2">Do next, before ${mostRecentFriday(today) === today ? "next " : ""}Friday</h2>
+    ${questChipsHTML(ensureQuests())}
+    ${deltas.length ? `<h2 class="h2">Right answers, last week and this week</h2>
+      <table class="plain"><thead class="sr-only"><tr><th scope="col">Subject</th><th scope="col">Last week</th><th scope="col">This week</th></tr></thead>
+      <tbody>${deltas.map((d) => `<tr><th scope="row">${esc(label(d.s))}</th><td>${d.was}%</td><td>${d.now}%</td></tr>`).join("")}</tbody></table>` : ""}
+    ${history.length ? heatmapHTML(history) : ""}
+    ${sessionLogHTML()}${calibrationHTML()}`);
   wireQuestChips();
-  announce("Progress: debrief");
 }
 
 /* ---------- [D] same-day streak nudge (tab-open only) ---------- */
@@ -9929,7 +9738,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ============================================================================
-   [C] PHASE C — Gauntlet · Codex · Skyline · Ledger · Interviewer
+   [C] PHASE C: Gauntlet, Topics, Awards, Interviewer
    Built on the Phase 0/A1 architecture: real cyrb53/mulberry32 + seededShuffle,
    the moments engine (extra moments feed queueMoments), the hash router's
    previously-reserved routes, and the two-step confidence answer flow (hooks
@@ -9951,11 +9760,9 @@ function bumpDeepReads() {
 }
 
 /* ---------- [C] codex model (100% derived from review records) ---------- */
-// needed = 5 captures, or the module's whole bank when it holds fewer than 5.
+// needed = 5 captures, or every question of a module that holds fewer than 5.
 function moduleNeeded(mod) {
-  const sec = mod.split("/")[0], bank = bankCache[sec];
-  if (bank) { const n = bank.filter((q) => q.module === mod).length; if (n && n < 5) return n; }
-  return 5;
+  return Math.min(5, ((state.index && state.index.moduleCounts) || {})[mod] || 5);
 }
 // Modules that can actually be captured: >=1 bank question. Reader-only dirs
 // (nested lld pattern folders, the DDIA master index) are excluded. Falls back
@@ -10141,98 +9948,41 @@ function codexModulesOf(sec) {
   return capturableModules().filter((k) => k.split("/")[0] === sec)
     .sort((a, b) => (order.indexOf(a) === -1 ? 9999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 9999 : order.indexOf(b)));
 }
+// Shape carries the state, so the marks read without colour.
+const TOPIC_MARKS = { none: "not started", part: "started", held: "held", long: "held for 21 days or more" };
+const topicMark = (v) => (v.captured ? (v.foil ? "long" : "held") : v.heldEver ? "part" : "none");
+const markHTML = (m) => `<i class="mk mk-${m}" aria-hidden="true"></i>`;
 function renderCodex() {
-  state.inQuiz = false;
-  refreshStats();
   const cs = codexState(state.progress, capturableModules());
-  let captured = 0, foil = 0;
-  cs.forEach((v) => { if (v.captured) captured++; if (v.foil) foil++; });
-  const shelves = sectionsInOrder().map((sec) => {
-    const mods = codexModulesOf(sec);
-    if (!mods.length) return "";
-    const got = mods.filter((m) => cs.get(m)?.captured).length;
-    const cards = mods.map((mod) => {
-      const v = cs.get(mod) || { held: 0, needed: 5, captured: false, foil: false, tarnished: false };
-      const cls = [v.captured ? "captured" : "", v.foil ? "foil" : "", v.tarnished ? "tarnished" : "",
-        (!v.captured && !v.tarnished) ? "dim" : ""].filter(Boolean).join(" ");
-      const dots = Array.from({ length: v.needed }, (_, i) => `<span class="cx-dot ${i < v.held ? "on" : ""}"></span>`).join("");
-      const cardLbl = `${esc(prettyMod(mod))}: ${v.held}/${v.needed} held${v.foil ? " · foil" : ""}${v.tarnished ? " · fading" : ""}`;
-      return `<button class="cx-card ${cls}" data-mod="${esc(mod)}" title="${cardLbl}" aria-label="${cardLbl}">
-          <span class="cx-name">${esc(prettyMod(mod))}</span>
-          <span class="cx-dots">${dots}</span>
-        </button>`;
-    }).join("");
-    return `<details class="cx-shelf"${got ? " open" : ""}><summary><h2 class="section-h">${esc(label(sec))}</h2><span class="cx-count">${got}/${mods.length} captured</span></summary><div class="cx-grid">${cards}</div></details>`;
-  }).join("");
-  app.innerHTML = `<div class="rk-progress pg-codex">${progressHead("codex")}
-    <p class="prac-lede"><b>${captured}</b>/${cs.size} modules captured &middot; <b>${foil}</b> foil. Captured means 5 questions held (answered and not yet due), or all of them in a smaller module.</p>
-    <div class="cx-legend">
-      <span class="cx-legkey captured"><span class="cx-legdot"></span>captured</span>
-      <span class="cx-legkey foil"><span class="cx-legdot"></span>foil</span>
-      <span class="cx-legkey tarnished"><span class="cx-legdot"></span>fading</span>
-      <span class="cx-legkey dim"><span class="cx-legdot"></span>unexplored</span>
-    </div>
-    ${shelves}</div>`;
-  wireSubnav();
-  announce("Progress: codex");
-  document.querySelectorAll(".cx-card").forEach((b) =>
-    b.addEventListener("click", () => { reader.back = []; openReaderPath(b.dataset.mod + "/" + modulePage(b.dataset.mod), prettyMod(b.dataset.mod)); }));
-}
-
-/* ---------- [C] 3. THE SKYLINE — ambient retention city ---------- */
-// One building per CAPTURED module, grouped into section districts in
-// STUDY_ORDER order. Height tracks held count (3 tiers); windows lit in
-// proportion to current retention (dark = overdue). Neglect darkens windows,
-// never removes buildings. Hidden entirely at 0 captured.
-function skylineSVG(p) {
-  const cs = codexState(p);
-  const captured = [];
-  cs.forEach((v, mod) => { if (v.captured) captured.push({ mod, v }); });
-  if (!captured.length) return "";
-  const secOrder = Object.keys(STUDY_ORDER);
-  const key = (mod) => {
-    const sec = mod.split("/")[0], order = STUDY_ORDER[sec] || [];
-    return [(secOrder.indexOf(sec) === -1 ? 99 : secOrder.indexOf(sec)), (order.indexOf(mod) === -1 ? 999 : order.indexOf(mod))];
+  const all = subjectStats(), held = all.reduce((n, x) => n + x.held, 0), total = all.reduce((n, x) => n + x.mods, 0);
+  const row = (x) => {
+    const mods = codexModulesOf(x.s).map((m) => [m, topicMark(cs.get(m))]);
+    return `<details class="shelf"><summary>${pictogram(x.s)}<span class="subj-name">${esc(label(x.s))}</span>
+        <span class="marks" role="img" aria-label="${x.held} of ${x.mods} topics held">${mods.map(([, k]) => markHTML(k)).join("")}</span></summary>
+      <div class="shelf-names">${mods.map(([m, k]) =>
+        `<button class="topic-open" data-mod="${esc(m)}">${markHTML(k)}<span>${esc(modDisplay(m))}<span class="sr-only">, ${TOPIC_MARKS[k]}</span></span></button>`).join("")}</div></details>`;
   };
-  captured.sort((a, b) => { const ka = key(a.mod), kb = key(b.mod); return ka[0] - kb[0] || ka[1] - kb[1]; });
-  const BW = 13, GAP = 4, DGAP = 12, H = 72, PAD = 6;
-  const rnd = mulberry32(cyrb53("skyline|" + todayISO()) >>> 0);   // seeded flicker picks
-  let x = PAD, prevSec = null, buildings = "";
-  for (const { mod, v } of captured) {
-    const sec = mod.split("/")[0];
-    if (prevSec !== null) x += (sec !== prevSec ? DGAP : GAP);
-    prevSec = sec;
-    const bh = v.held >= 12 ? 56 : v.held >= 8 ? 42 : 30;
-    const by = H - bh - 2;
-    const winTotal = Math.max(2, Math.min(6, v.heldEver || v.needed));
-    const lit = Math.max(0, Math.min(winTotal, Math.round(winTotal * (v.held / Math.max(1, v.heldEver)))));
-    let wins = "";
-    for (let i = 0; i < winTotal; i++) {
-      const col = i % 2, row = (i / 2) | 0;
-      const wx = x + 3 + col * 5, wy = by + 4 + row * 5, on = i < lit;
-      const flick = (!REDUCED() && on && rnd() < 0.18) ? ' class="sky-flicker"' : "";
-      wins += `<rect x="${wx}" y="${wy}" width="3" height="3" fill="${on ? "var(--warn)" : "var(--faint)"}" fill-opacity="${on ? 0.9 : 0.15}"${flick}/>`;
-    }
-    buildings += `<g><title>${esc(prettyMod(mod))}: ${lit}/${winTotal} lit</title>` +
-      `<rect x="${x}" y="${by}" width="${BW}" height="${bh}" rx="2" fill="var(--accent)" fill-opacity="0.14" stroke="var(--accent)" stroke-opacity="0.22"/>${wins}</g>`;
-    x += BW;
-  }
-  return `<div class="skyline" aria-label="Retention skyline: ${captured.length} captured modules">` +
-    `<svg viewBox="0 0 ${x + PAD} ${H}" width="100%" height="${H}" preserveAspectRatio="xMinYMax meet" role="img" aria-hidden="true">${buildings}</svg>` +
-    `<p class="ins-cap">Skyline: one building per captured module. Lit windows show current retention.</p></div>`;
+  paintProgress("topics", `
+    <h1 class="h1">${held ? `${held} of ${total} topics held.` : "No topics held yet."}</h1>
+    <p class="lede">You hold a topic when five of its answers are not yet due again.</p>
+    <p class="mark-key">${Object.entries(TOPIC_MARKS).map(([k, t]) => `<span>${markHTML(k)}${t}</span>`).join("")}</p>
+    ${all.filter((x) => x.started).map(row).join("")}
+    ${restFold(all.filter((x) => !x.started), row)}
+    ${strongestWeakestHTML()}`);
+  wireTopics();
 }
 
-/* ---------- [C] 4. THE LEDGER — achievements certifying learning events ---------- */
+/* ---------- [C] 3. AWARDS ---------- */
 const AWARDS = [
-  { id: "clean_slate", title: "Clean Slate", hint: "Clear every due review with 10+ tracked." },
-  { id: "long_memory", title: "Long Memory", hint: "Answer right at a 30-day interval." },
-  { id: "comeback", title: "Comeback", hint: "3+ misses, then 7 straight correct in a session." },
-  { id: "cold_open", title: "Cold Open", hint: "8/10+ on a gauntlet after a 7-day gap." },
-  { id: "cartographer", title: "Cartographer", hint: "Touch every module of a section once." },
-  { id: "triple_gold", title: "Triple Gold", hint: "Reach Gold tier in three sections." },
-  { id: "restored", title: "Restored", hint: "Revive a 3x-lapsed question to full ease." },
-  { id: "deep_habit", title: "Deep Habit", hint: "Open 10 dive-deepers from misses." },
-  { id: "foil_row", title: "Foil Row", hint: "Hold a 21-day interval in every module of a section." },
+  { id: "clean_slate", title: "Clean slate", hint: "Finish every due review, with 10 or more answers tracked." },
+  { id: "long_memory", title: "Long memory", hint: "Be right about something after 30 days." },
+  { id: "comeback", title: "Comeback", hint: "Miss three, then get seven right in a row." },
+  { id: "cold_open", title: "Cold open", hint: "Score 8 or more in the Gauntlet after a week away." },
+  { id: "cartographer", title: "Cartographer", hint: "Answer a question in every topic of one subject." },
+  { id: "triple_gold", title: "Triple gold", hint: "Reach Gold in three subjects." },
+  { id: "restored", title: "Restored", hint: "Win back a question you missed three times." },
+  { id: "deep_habit", title: "Deep habit", hint: "Open the notes from 10 missed questions." },
+  { id: "foil_row", title: "Deep roots", hint: "Hold every topic of one subject for 21 days." },
 ];
 function comebackHit(seq) {
   let misses = 0, run = 0;
@@ -10271,22 +10021,44 @@ function checkAwards(ctx, stats) {
   }
   return out;
 }
-function ledgerStripHTML() {
-  const awards = (state.progress && state.progress.awards) || {};
-  const lamp = (on) => `<span class="led" aria-hidden="true"><i${on ? ` class="on ${on}"` : ""}></i></span>`;
-  const chips = AWARDS.map((a) => awards[a.id]
-    ? `<div class="ledger-chip earned" title="${esc(a.title)}">${lamp("g")}<span class="lg-t">${esc(a.title)}</span><span class="lg-d">${esc(awards[a.id])}</span></div>`
-    : `<div class="ledger-chip" title="${esc(a.hint)}">${lamp("")}<span class="lg-t">${esc(a.title)}</span><span class="lg-h">${esc(a.hint)}</span></div>`).join("");
-  const passes = Object.keys(awards).filter((k) => k.startsWith("interview_") || k.startsWith("panel_")).map((k) => {
-    const sec = k.replace(/^(interview|panel)_/, ""), kind = k.startsWith("panel_") ? "Panel" : "Interview";
-    return `<div class="ledger-chip earned pass">${lamp("a")}<span class="lg-t">${kind}: ${esc(label(sec))}</span><span class="lg-d">${esc(awards[k])}</span></div>`;
-  }).join("");
-  const earned = AWARDS.filter((a) => awards[a.id]).length;
-  return `<section class="pg-cab"><div class="pg-cab-h"><h2>Ledger</h2><span class="silk">${earned} of ${AWARDS.length} earned</span></div>
-    <div class="ledger-strip">${chips}${passes}</div></section>`;
+// How near each countable award is: { id: [done, needed, unit] }.
+function awardCounts() {
+  const p = state.progress, seen = {}, long = {}, all = {};
+  for (const m of capturableModules()) { const s = m.split("/")[0]; all[s] = (all[s] || 0) + 1; }
+  for (const r of Object.values(p.reviews || {})) {
+    if (!r.module || !all[r.section]) continue;
+    (seen[r.section] || (seen[r.section] = new Set())).add(r.module);
+    if ((r.interval || 0) >= 21) (long[r.section] || (long[r.section] = new Set())).add(r.module);
+  }
+  const nearest = (by) => {
+    const s = Object.keys(by).sort((a, b) => by[b].size / all[b] - by[a].size / all[a])[0];
+    return s && [by[s].size, all[s], `topics in ${label(s)}`];
+  };
+  return {
+    triple_gold: [Object.values(p.sections || {}).filter((s) => sectionTier(s) === "Gold").length, 3, "subjects"],
+    deep_habit: [p.deepReads || 0, 10, "opened"],
+    cartographer: nearest(seen), foil_row: nearest(long),
+  };
+}
+function renderAwards() {
+  const p = state.progress, got = p.awards || {}, counts = awardCounts();
+  const near = (a) => { const c = counts[a.id]; return got[a.id] ? 2 : c ? c[0] / c[1] : 0; };
+  const list = [...AWARDS].sort((a, b) => near(b) - near(a));
+  const earned = AWARDS.filter((a) => got[a.id]).length, lvl = levelFromXP(p.totalXP), left = 250 - ((p.totalXP || 0) % 250);
+  const item = (art, title, text, date) => `<li class="${date ? "" : "off"}">${art}<h3>${esc(title)}</h3><p>${esc(text)}</p>${date ? `<p>${fmtDate(date)}</p>` : `<span class="sr-only">Not earned yet</span>`}</li>`;
+  const passes = Object.keys(got).map((k) => k.match(/^(interview|panel)_(.+)$/)).filter(Boolean);
+  paintProgress("awards", `
+    <h1 class="h1">${earned ? `${earned} of ${AWARDS.length} awards earned.` : "No awards yet."}</h1>
+    <p class="lede">Level ${lvl}, ${titleForLevel(lvl)}. ${left} XP to level ${lvl + 1}.</p>
+    <ul class="awards">${list.map((a) => {
+      const c = !got[a.id] && counts[a.id];
+      return item(pictogram(`aw-${a.id}`, "aw"), a.title, a.hint + (c && c[0] ? ` ${c[0]} of ${c[1]} ${c[2]}.` : ""), got[a.id]);
+    }).join("")}</ul>
+    ${passes.length ? `<h2 class="h2">Interviews passed</h2><ul class="awards">${passes.map(([k, kind, sec]) =>
+      item(pictogram(sec), label(sec), kind === "panel" ? "Panel interview" : "Interview", got[k])).join("")}</ul>` : ""}`);
 }
 
-/* ---------- [C] 5. THE INTERVIEWER — graph-driven boss battle ---------- */
+/* ---------- [C] 4. THE INTERVIEWER — graph-driven boss battle ---------- */
 const IV_AVATAR_SVG = `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
     <defs><linearGradient id="ivg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs>
     <circle cx="32" cy="22" r="12" fill="url(#ivg)" fill-opacity="0.5"/>
