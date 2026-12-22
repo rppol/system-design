@@ -1,6 +1,6 @@
 # GPU: new graduate
 
-You finished the base, or you come from another track. At the end, you write C++ under a clock, and one GPU program of yours beats a fair CPU version. Plan 300 to 600 hours: about 112 in the tasks below, and the rest in weekly practice, repeats, and mocks. This is an estimate.
+You finished the base, or you come from another track. At the end, you write C++ under a clock, and one GPU program of yours beats a fair CPU version. We estimate 300 to 600 hours, 112 of them in the tasks.
 
 This market is thin. NVIDIA calls its internship the main source of new graduates, and we found no story of a complete beginner who got a GPU job. Prepare for [Backend: new graduate](../backend/entry.md) at the same time. The shared proofs count for both.
 
@@ -27,17 +27,17 @@ Pass when all three are true on two days, with a different part each day:
 
 Tasks:
 
-1. **Move from C to C++** (20 hours): ten small programs with functions, references, and pointers. This repo has no C++ course. Read [LearnCpp](https://www.learncpp.com/), chapters 1 to 12. It is free.
+1. **Move from C to C++** (20 hours): ten small programs with functions, references, and pointers. This repo has no C++ course. Read the free [LearnCpp](https://www.learncpp.com/), chapters 1 to 12.
 2. **Write classes** (15 hours): a class that opens and closes something by itself. Use chapters 14, 15, and 21.
 3. **Own the memory** (15 hours): an array of numbers that grows, copies, and moves. Remove the copy constructor, and see which test fails. Use chapters 19 and 22.
-4. **Put two threads in order** (6 hours): two threads that print 1 to 100 in turn. Read [Deadlocks and Synchronization: Semaphore](../../cs_fundamentals/deadlocks_and_synchronization/deadlocks_and_synchronization.md). Its code is Python. In C++, use `std::binary_semaphore`.
+4. **Put two threads in order** (6 hours): two threads that print 1 to 100 in turn. Read [Deadlocks and Synchronization: Semaphore](../../cs_fundamentals/deadlocks_and_synchronization/deadlocks_and_synchronization.md). Its code is Python. In C++20, use `std::binary_semaphore`.
 5. **Do five timed rounds** (8 hours): five recordings, each with another part.
 
 ## Kernel against a fair CPU
 
 `gpu-kernel` build, AI on
 
-A kernel is a function that runs on the GPU. A fair CPU version uses `-O3` and all cores of your own computer. A free notebook has a small CPU, so it flatters the GPU.
+A kernel is a function that runs on the GPU. A fair CPU version uses `-O3 -ffast-math` and all cores of your own computer. Without `-ffast-math`, one core took 171 ms and not 70 in our test. A free notebook has a small CPU, which flatters the GPU.
 
 Pass when all three are true:
 
@@ -54,7 +54,7 @@ Tasks:
 5. **Time it with the copies** (8 hours): the table. Read [GPU Profiling: Timing a Kernel Correctly](../../cuda/profiling_and_performance_analysis/profiling_and_performance_analysis.md).
 6. **Write it up** (4 hours): a README with the hardware, the compiler flags, the table, and the limit.
 
-We ran 16,384 bodies. All cores of an Apple M5 needed 24 ms, and a Tesla T4 in Compiler Explorer needed 2.95 ms with copies. One core without `-O3` needed 3,464 ms, so a weak baseline shows 1,200 times and not 8. We did not run the Colab steps.
+We ran 16,384 bodies. All cores of an Apple M5 needed 24 ms, and a Tesla T4 in Compiler Explorer needed 2.95 ms with copies. One core without `-O3` needed 3,464 ms, so a weak baseline shows 1,200 times and not 8. We ran nothing else on this page.
 
 ## The same in every track
 

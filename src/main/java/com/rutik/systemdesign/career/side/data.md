@@ -6,12 +6,14 @@ Parent: `backend`
 
 "Feature owned", "Project led", "Incident owned", and the shared proofs stay. A wrong number in a report counts for "Incident owned". Start at your level: [New graduate](../backend/entry.md), [Mid](../backend/mid.md), or [Senior](../backend/senior.md).
 
-First jobs are rare. In US posts of spring 2026, 21.8% of the data analyst posts were for entry level, 14.3% for software engineers, and much less for data engineers. Apply for all three.
+Nobody tried these tasks.
+
+In US posts of spring 2026, 21.8% of the data analyst posts were for entry level, 14.3% for software engineers, and much less for data engineers. Apply for all three.
 
 ## Data rounds
 
 - Amazon, new graduate: one interview, then three or four more, on SQL, data models, moving data, one programming language, and the Leadership Principles.
-- Meta: a screen with 25 minutes of SQL and 25 of Python. Then three interviews of one hour, each with product questions, a data model, SQL, and Python. Two guides agree.
+- Meta: a screen with 25 minutes of SQL and 25 of Python. Then three or four interviews on product questions, a data model, SQL, and Python, and one on behavior.
 - Google: one or two screens with SQL and code, then four or five interviews, in one guide. You often cannot run the code.
 
 ## Pipeline that runs every day
@@ -28,14 +30,14 @@ Pass when all four are true:
 Tasks:
 
 1. **Choose it** (3 hours): one page with two users, a question from each, and a free source that changes daily. [Earthquakes](https://earthquake.usgs.gov/fdsnws/event/1/) need no key, and old records get corrections. Ask an engineer now for the talk.
-2. **Load one day** (10 hours): the raw file as it came, one table, and a test that counts the rows. Use DuckDB or PostgreSQL on your computer.
+2. **Load one day** (10 hours): the raw file as it came, one table, and a test that counts the rows. Use DuckDB or PostgreSQL.
 3. **Model it** (12 hours): one event table, two tables that describe it, and a sentence that says what one row is. Read [Warehouse: The four-step dimensional design process](../../database/data_warehouse_modeling/data_warehouse_modeling.md).
 4. **Make it safe to repeat** (12 hours): a test that loads one day twice, and a command that reloads 30 days. Read [Batch Jobs: Late data and Backfills](../../backend/batch_processing_and_scheduling/batch_processing_and_scheduling.md).
 5. **Check the data** (8 hours): four checks that stop the load: a missing key, a double row, an old file, and a strange number of rows. Read [Warehouse: Data quality](../../database/data_warehouse_modeling/data_warehouse_modeling.md).
-6. **Run it every day** (8 hours): a schedule, an alert when it fails, and a page with the answer. GitHub Actions is [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Read [Batch Jobs: Make silence loud](../../backend/batch_processing_and_scheduling/batch_processing_and_scheduling.md).
+6. **Run it every day** (8 hours): a schedule, an alert when it fails, and a page with the answer. GitHub Actions is [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Keep each key in its secrets.
 7. **Watch it for 30 days** (8 hours): half a page about one failure.
 
-If your target posts name [Airflow](../../technologies/apache_airflow/apache_airflow.md) or [Spark](../../technologies/apache_spark/apache_spark.md), move the pipeline to it.
+If your target posts name [Airflow](../../technologies/apache_airflow/apache_airflow.md) or [Spark](../../technologies/apache_spark/apache_spark.md), move the pipeline to it. [Airflow in Docker](https://airflow.apache.org/docs/apache-airflow/stable/howto/docker-compose/index.html) needs 4 GB of memory, and `docker compose down --volumes --rmi all` removes it.
 
 ## SQL and Python screen
 
@@ -50,8 +52,8 @@ One guide gives these numbers for Meta.
 
 Tasks:
 
-1. **Learn the parts** (12 hours): joins and aggregates in [PostgreSQL Exercises](https://pgexercises.com/), solved in the browser. Read [SQL: Window Functions](../../database/sql_query_optimization/sql_query_optimization.md).
-2. **Do ten rounds** (10 hours): ten results, with questions that a friend picks. For Google, write all answers before you run one.
+1. **Learn the parts** (12 hours): joins and aggregates in [PostgreSQL Exercises](https://pgexercises.com/). Read [SQL: Window Functions](../../database/sql_query_optimization/sql_query_optimization.md).
+2. **Do ten rounds** (10 hours): ten results, with questions from a friend or an AI tool. For Google, write all answers before you run one.
 
 ## Data model for one product
 
@@ -92,11 +94,9 @@ Tasks:
 ## Why people stop here
 
 - They code before they ask a question, in one guide about Meta.
-- They name tools, but not what one row is.
 
 ## Sources
 
 - [Amazon, data roles for students](https://amazon.jobs/content/en/how-we-hire/university/data) (official, 2026-12)
-- Meta: [Prepfully](https://prepfully.com/interview-guides/facebook-data-engineer.md) and [Aced](https://www.aced.io/guides/meta-data-engineer-interview) (guide, 2026-12)
-- [Google, Aced](https://www.aced.io/guides/google-data-engineer-interview) (guide, 2026-12)
+- Meta: [Prepfully](https://prepfully.com/interview-guides/facebook-data-engineer.md) and [Aced](https://www.aced.io/guides/meta-data-engineer-interview). [Google](https://www.aced.io/guides/google-data-engineer-interview) (guide, 2026-12)
 - [Entry posts, Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)

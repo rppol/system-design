@@ -1,6 +1,6 @@
 # Trading and payments
 
-You build systems where a wrong number costs money. Payments and trading share one core skill: a rule that stays true after a crash, a repeat, and a busy minute. Follow the backend track, and replace some of its proofs with these three. We estimate 105 hours, without C++.
+You build systems where a wrong number costs money. Payments and trading share one core skill: a rule that stays true after a crash, a repeat, and a busy minute. Follow the backend track, and replace some of its proofs with these three. We estimate 105 hours, without C++. Nobody tried these tasks.
 
 Parent: `backend`
 
@@ -11,7 +11,7 @@ Parent: `backend`
 | | Payments | Trading |
 |---|---|---|
 | First test | Stripe: one problem in three or four parts, 60 minutes | Two or three hard problems, 60 to 120 minutes |
-| New graduate | Stripe: code in parts, a bug round, and a small build with an unknown API | Code and data structures |
+| New graduate | Stripe: code in parts, a bug round, a small build with an unknown API, and sometimes a design question | Code and data structures |
 | Mid and senior | Stripe: often a design round too. Two guides name a ledger | Also threads, memory, and an order book or a matching engine |
 | Language | Stripe: any | Mostly C++. Jane Street accepts any |
 | Source | Two guides about Stripe. We found none for other payment companies | One guide, and official pages of two firms |
@@ -35,7 +35,7 @@ Tasks:
 
 1. **Choose the rule** (2 hours): one page with three actions, the rule, and what you leave out. Ask an engineer now for the talk.
 2. **Build three actions** (16 hours): pay, refund, and pay out, or add, cancel, and match. Each has a test. Store whole numbers of cents or ticks. Read [Ledger: Posting through one function](../../fintech/double_entry_ledger_design/double_entry_ledger_design.md) or [Order Matching Engine](../../lld/system_design_problems/OrderMatchingEngine.md).
-3. **Send random actions** (12 hours): a test with a fixed seed that checks the rule after each action. Read [Order Books: Testing with generated order streams](../../fintech/order_books_and_matching_engines/order_books_and_matching_engines.md). It also works for a ledger.
+3. **Send random actions** (12 hours): a test with a fixed seed that checks the rule after each action. Read [Order Books: Testing a matcher with generated order streams](../../fintech/order_books_and_matching_engines/order_books_and_matching_engines.md). It also works for a ledger.
 4. **Send an action twice** (8 hours): a test where the second copy changes nothing. Read [Money Movement: The key chain](../../fintech/idempotency_and_exactly_once_money_movement/idempotency_and_exactly_once_money_movement.md).
 5. **Stop it halfway** (10 hours): a test that ends the program and starts it again. Read [Exchange Architecture: Journal, snapshot and replay](../../fintech/exchange_architecture_and_determinism/exchange_architecture_and_determinism.md).
 6. **Find three errors** (12 hours): a bank file or a trade file with three errors that a friend added, and a program that lists them. Read [Reconciliation: Match in SQL](../../fintech/reconciliation_and_settlement_files/reconciliation_and_settlement_files.md).
