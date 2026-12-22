@@ -30,4 +30,4 @@ node scripts/build_icons.mjs
 npx --yes puppeteer browsers install chrome >/dev/null
 
 npm test
-node scripts/build_diagrams.mjs
+node scripts/build_diagrams.mjs --strict
