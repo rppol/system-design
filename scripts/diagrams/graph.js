@@ -1008,10 +1008,11 @@
     const same = (p, q) => Math.abs(p.x - q.x) < 1 && Math.abs(p.y - q.y) < 1, joined = (a, b) => (a.from === b.from && same(ahead(a, 0)[0], ahead(b, 0)[0])) || (a.to === b.to && same(ahead(a, 1)[0], ahead(b, 1)[0]));
     const boxes = d.nodes.map((n) => ({ n, ...bodyOf(n) })), wide = (r) => ({ x0: r.x0 - 5, x1: r.x1 + 5, y0: r.y0 - 5, y1: r.y1 + 5 });
     let touches = 0, soft = 0;
+    const off = (o) => o.x0 < -1 || o.y0 < -1 || o.x1 > d.w + 1 || o.y1 > d.h + 1;
     const heads = nodes.length ? names(d) : [];
     for (const n of nodes) {
       const own = boxes.find((b) => b.n === n), path = m.path(n.id);
-      touches += boxes.filter((b) => b.n !== n && meets({ ...own, x0: own.x0 - 12, x1: own.x1 + 12 }, b)).length + d.nodes.filter((o) => o !== n && meets(area(n, 1), area(o, 1))).length * 20 + hits(own, tags) + hits(own, heads) + (n.x < -8 || n.y < -8 || n.x + n.width > d.w + 8 || n.y + n.height > d.h + 8) * 20 + d.edges.filter((e) => e.from !== n.id && e.to !== n.id && hits(own, runsOf(e))).length * 5;   // a line through a node is worse than a tight place
+      touches += boxes.filter((b) => b.n !== n && meets({ ...own, x0: own.x0 - 12, x1: own.x1 + 12 }, b)).length + d.nodes.filter((o) => o !== n && meets(area(n, 1), area(o, 1))).length * 20 + hits(own, tags) + hits(own, heads) + off(area(n, n.node.shape === "class" ? 0 : GAP - 2)) * 20 + d.edges.filter((e) => e.from !== n.id && e.to !== n.id && hits(own, runsOf(e))).length * 5;   // a line through a node is worse than a tight place
       for (const g of d.groups) { const f = area(g); touches += path.includes(g.id) ? own.x0 < f.x0 + 6 || own.x1 > f.x1 - 6 || own.y0 < f.y0 + 6 || own.y1 > f.y1 - 6 : meets(own, f); }
     }
     for (const e of edges) {
