@@ -1656,7 +1656,7 @@ Reach for it when analytics should be a service with no infrastructure and elast
 **Lang:** *
 **Roles:** data-stores/graph-db @1
 
-### spring-ai-starter-vectorstore-pgvector
+### spring-ai-starter-vector-store-pgvector
 **Short:** Spring AI starter backing a VectorStore with Postgres pgvector for similarity search from Java.
 **Kind:** tech
 **Lang:** java
@@ -1666,7 +1666,7 @@ The starter wires a pgvector-backed bean behind Spring AI's `VectorStore` interf
 
 Reach for it when a Java service already runs PostgreSQL: the embeddings sit beside the business rows, inside the same transaction, backup and access control, and there is no second datastore to operate. The caveats are pgvector's — choose HNSW or IVFFlat deliberately and tune the recall dial — plus the reminder that automatic schema initialisation is convenient in development and should be a migration in production.
 
-### spring-ai-starter-vectorstore-redis
+### spring-ai-starter-vector-store-redis
 **Short:** Spring AI starter for a Redis vector store.
 **Kind:** tech
 **Lang:** java
