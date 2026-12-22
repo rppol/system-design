@@ -5,7 +5,6 @@ import { appPage } from "./harness.mjs";
 let page, close;
 before(async () => {
   ({ page, close } = await appPage());
-  await page.evaluate(async () => { window.mermaid ??= await ensureMermaid(); });
 });
 after(() => close?.());
 const kit = (name, ...args) => page.evaluate((n, a) => DIA_kit[n](...a), name, args);

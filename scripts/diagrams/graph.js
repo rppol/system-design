@@ -1,24 +1,25 @@
-// Draws flowchart and state diagrams: Mermaid parses them, ELK places them, this file sizes and paints them.
+// Draws flowchart, state and class diagrams: Mermaid parses them, ELK places them, this file sizes and paints them.
 (() => {
   const { esc, HUES, INK, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
-  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, PAD = 16;
+  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, PAD = 16, ROW = { x: 14, y: 8 };
   const SHAPES = {
     squareRect: "rect", roundedRect: "round", stadium: "stadium", diamond: "diamond", circle: "circle", doublecircle: "double",
     cylinder: "cylinder", subroutine: "subroutine", hexagon: "hexagon", lean_right: "slant", iconSquare: "icon",
-    rect: "round", note: "note", stateStart: "start", stateEnd: "end", choice: "choice", fork: "bar", join: "bar",
+    rect: "round", classBox: "class", note: "note", stateStart: "start", stateEnd: "end", choice: "choice", fork: "bar", join: "bar",
   };
-  const HEADS = { none: "none", "": "none", undefined: "none", arrow_point: "arrow", arrow_barb: "arrow", arrow_circle: "circle", arrow_cross: "cross" };
-  const LINES = { normal: "solid", dotted: "dotted", thick: "thick", invisible: "hidden" };
+  const HEADS = { none: "none", "": "none", undefined: "none", arrow_point: "arrow", arrow_barb: "arrow",
+    extension: "triangle-open", composition: "diamond", aggregation: "diamond-open", dependency: "arrow", arrow_circle: "circle", arrow_cross: "cross" };
+  const LINES = { normal: "solid", dotted: "dotted", solid: "solid", dashed: "dotted", thick: "thick", invisible: "hidden" };
   const BLANK = new Set(["start", "end", "choice", "bar"]);   // their labels are ids
 
   window.DIA_graphModel = async (src) => {
     const { nodes, edges, groups } = await read(src);
-    return { nodes, groups, edges: edges.filter((e) => e.line !== "hidden") };
+    return { nodes, groups, edges: edges.filter((e) => e.line !== "hidden").map((e) => ({ ...e, cards: e.cards.filter(Boolean) })) };
   };
 
   window.DIA_graph = async (src, { dir, width, id }) => {
     const d = await fit({ ...scopes(await read(src)), seen: new Map() }, null, dir, width);
-    return { svg: await paint(d, id), cost: Math.ceil(d.cost), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.lines.length) ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
+    return { svg: await paint(d, id), cost: Math.ceil(d.cost), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.tags.length) || d.nodes.some((n) => n.node.shape === "class" || n.node.shape === "note") ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
   };
 
   async function read(src) {
@@ -30,16 +31,23 @@
       const shape = SHAPES[n.shape];
       if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
       else if (!shape) throw new Error(`no drawing for the shape ${n.shape}`);
+      else if (shape === "class") nodes.push(classNode(n, base));
       else nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape: n.icon && !(await icon(n.icon, 0, 0, 1, "")) ? "round" : shape, icon: n.icon });
     }
     const notes = new Set(nodes.filter((n) => n.shape === "note").map((n) => n.id));
     const edges = data.edges.map((e) => ({
       from: e.start, to: e.end, label: plain(e.label), start: HEADS[e.arrowTypeStart], end: HEADS[e.arrowTypeEnd],
-      line: notes.has(e.start) || notes.has(e.end) ? "dotted" : LINES[e.pattern ?? "normal"],
+      line: notes.has(e.start) || notes.has(e.end) ? "dotted" : LINES[e.pattern ?? "normal"], cards: [e.startLabelRight, e.endLabelLeft].map(plain),
     }));
     const odd = edges.find((e) => !e.line || !e.start || !e.end);
     if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
     return { nodes, edges, groups };
+  }
+
+  function classNode(n, base) {
+    const row = (q) => ({ label: plain(q.text.replace(/^\\/, "")), look: { $: 'text-decoration="underline"', "*": 'font-style="italic"' }[q.classifier] || "" });
+    const kind = n.annotations.map((a) => `«${plain(a)}»`), name = plain(n.text), parts = [n.members.map(row), n.methods.map(row)].filter((p) => p.length);
+    return { ...base, shape: "class", kind, name, parts, label: [...kind, name, ...parts.flat().map((q) => q.label)].join("\n") };
   }
 
   // Adds what the layout needs: the children of each scope in source order, the scope that holds both
@@ -112,7 +120,7 @@
     const move = (o) => ({ ...o, x: o.x + dx, y: o.y + dy });
     out.nodes.push(...p.nodes.map(move));
     out.groups.push(...p.groups.map((g) => ({ ...move(g), depth: g.depth + depth })));
-    out.edges.push(...p.edges.map((e) => ({ ...e, tag: e.tag && move(e.tag), routes: e.routes.map((r) => r.map(move)) })));
+    out.edges.push(...p.edges.map((e) => ({ ...e, tags: e.tags.map(move), routes: e.routes.map((r) => r.map(move)) })));
   }
 
   // Full-size text first, then the shorter drawing. A plan with a cost must be that much shorter to win.
@@ -120,7 +128,7 @@
     const nested = ids.some((id) => m.kids.has(id)), tangled = ids.some((id) => m.open.has(id));
     let win = null, fault;
     const run = async (plan) => {
-      const d = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400 })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
+      const d = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!d) return null;
       d.fit = Math.min(1, width / d.w); d.cost = d.h * (plan.cost || 1);
       const gain = win && win.cost - d.cost;
@@ -132,7 +140,7 @@
     for (const room of rooms) {
       const flat = await run({ room });
       if (flat?.fit === 1) break;
-      if (flat && dir === "RIGHT" && !tangled && ids.length > 2) {
+      if (flat && dir === "RIGHT" && !tangled && ids.length > 2 && m.all.get(ids[0]).shape !== "class") {
         const rows = Math.ceil(flat.w / width), chained = !m.edges.some((e) => e.back) && m.edges.length <= m.all.size;
         for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6 }))?.fit === 1) break;
       }
@@ -182,11 +190,15 @@
     const mine = m.edges.filter((e) => boxes.has(e.home) && (cells.has(e.from) || boxes.has(e.from)) && (cells.has(e.to) || boxes.has(e.to)));
     const ends = bundles(mine, cells), spine = new Set(plan.dense ? spines(mine) : []);
     mine.forEach((e, k) => {
-      const lines = e.label ? wrap(e.label, EDGE, plan.tight ? 90 : 120) : [];
+      const room = plan.tight ? 90 : dir === "RIGHT" ? 120 : plan.room - 20;
+      const tag = (label, layoutOptions) => ({ ...tagSize(wrap(label, EDGE, room)), text: "t", layoutOptions });
       boxes.get(e.home).edges.push({
-        layoutOptions: plan.dense && spine.has(e) ? { "elk.layered.priority.straightness": "20" } : {},
-        id: `e${k}`, sources: [ends[k].from], targets: [ends[k].to], edge: e, lines,
-        labels: lines.length ? [{ text: "t", width: Math.ceil(longest(lines, EDGE)) + 10, height: lines.length * lead(EDGE) + 4, layoutOptions: { "elk.edgeLabels.inline": "true" } }] : [],
+        id: `e${k}`, sources: [ends[k].from], targets: [ends[k].to], edge: e,
+        layoutOptions: spine.has(e) ? { "elk.layered.priority.straightness": "20" } : {},
+        labels: [
+          e.label && tag(e.label, { "elk.edgeLabels.inline": "true" }),
+          ...e.cards.map((c, end) => { const t = tag(c, { "elk.edgeLabels.placement": end ? "HEAD" : "TAIL" }); return c && { ...t, width: t.width + 6, beside: true }; }),
+        ].filter(Boolean),
       });
     });
     return collect(await elk.layout(root));
@@ -195,7 +207,7 @@
   // A tree as an indented list: children below their parent, each on a branch of its trunk.
   async function outline(m, ids, room, width) {
     const mine = m.edges.filter((e) => ids.includes(e.from));
-    if (mine.length !== ids.length - 1 || new Set(mine.map((e) => e.to)).size !== mine.length) throw new Error("not a tree");
+    if (mine.length !== ids.length - 1 || mine.some((e) => e.cards.some(Boolean)) || new Set(mine.map((e) => e.to)).size !== mine.length) throw new Error("not a tree");
     const out = { w: 0, h: 0, groups: [], nodes: [], edges: [] };
     const put = (id, x) => {
       const n = m.all.get(id), box = { ...size(n, room, width), id, node: n, x, y: out.h };
@@ -203,20 +215,20 @@
       out.w = Math.max(out.w, x + box.width); out.h += box.height + 16;
       const trunk = x + Math.min(30, box.width / 2), foot = box.y + box.height, kids = mine.filter((e) => e.from === id);
       for (const e of kids) {
-        const lines = e.label ? wrap(e.label, EDGE, 90) : [], tag = { width: Math.ceil(longest(lines, EDGE)) + 8, height: lines.length * lead(EDGE) + 4 };
+        const tag = tagSize(e.label ? wrap(e.label, EDGE, 90) : []);
         let route;
         if (kids.length === 1) {   // an only child stands straight below
-          out.h = foot + (lines.length ? tag.height + 34 : 28);
+          out.h = foot + (e.label ? tag.height + 34 : 28);
           Object.assign(tag, { x: Math.max(0, trunk - tag.width / 2), y: foot + 11 });
           route = [{ x: trunk, y: foot }, { x: trunk, y: put(e.to, x).y }];
         } else {
           out.h = Math.max(out.h, foot + 14) + Math.max(0, (tag.height - size(m.all.get(e.to), room, width).height) / 2);
-          const kid = put(e.to, trunk + (lines.length ? tag.width + 34 : 28)), y = kid.y + kid.height / 2;
+          const kid = put(e.to, trunk + (e.label ? tag.width + 34 : 28)), y = kid.y + kid.height / 2;
           Object.assign(tag, { x: trunk + 12, y: y - tag.height / 2 });
           out.h = Math.max(out.h, tag.y + tag.height + 16);
           route = [{ x: trunk, y: foot }, { x: trunk, y }, { x: kid.x, y }];
         }
-        if (e.i >= 0) out.edges.push({ ...e, lines, tag, routes: [route] });
+        if (e.i >= 0) out.edges.push({ ...e, tags: e.label ? [tag] : [], routes: [route] });
       }
       return box;
     };
@@ -225,12 +237,12 @@
     return out;
   }
 
-  function options(dir, { aspect, bound, dense, tight }, root = true) {
+  function options(dir, { aspect, bound, dense, tight, tagged }, root = true) {
     return {
       "elk.algorithm": "layered", "elk.direction": dir, "elk.edgeRouting": "ORTHOGONAL", "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.json.edgeCoords": "ROOT", "elk.json.shapeCoords": "ROOT", "elk.padding": "[top=1,left=1,bottom=1,right=1]",
       "elk.spacing.nodeNode": tight ? "14" : "20", "elk.spacing.edgeNode": tight ? "12" : "16", "elk.spacing.edgeEdge": "12", "elk.spacing.edgeLabel": "0",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "36", "elk.layered.spacing.edgeNodeBetweenLayers": "18", "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
+      "elk.layered.spacing.nodeNodeBetweenLayers": tagged ? "28" : "36", "elk.layered.spacing.edgeNodeBetweenLayers": tagged ? "14" : "18", "elk.spacing.nodeSelfLoop": "22", "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
       ...(root && { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.considerModelOrder.crossingCounterNodeInfluence": "0.1" }),   // ELK rejects this on a group laid out with its parent
       "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST", "elk.layered.nodePlacement.strategy": dense ? "NETWORK_SIMPLEX" : "BRANDES_KOEPF", "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED", "elk.separateConnectedComponents": "false",
       ...(aspect && { "elk.aspectRatio": String(aspect), "elk.layered.wrapping.strategy": "MULTI_EDGE", "elk.layered.wrapping.additionalEdgeSpacing": "12" }),
@@ -238,6 +250,7 @@
     };
   }
 
+  const tagSize = (lines) => ({ lines, width: Math.ceil(longest(lines, EDGE)) + 10, height: lines.length * lead(EDGE) + 4 });
   const longest = (lines, px, weight) => Math.max(0, ...lines.map((l) => measure(l, px, weight)));
   const title = (g, room) => (g.label ? wrap(g.label, TITLE, room, 500) : []);
 
@@ -262,7 +275,7 @@
       cell.ports.push(port);
       list.forEach((i) => { ends[i][end] = port.id; });
     };
-    const split = (end, pick) => Map.groupBy(edges.keys().filter((i) => !edges[i].back && edges[i].from !== edges[i].to && pick(edges[i], i)),
+    const split = (end, pick) => Map.groupBy(edges.keys().filter((i) => !edges[i].back && edges[i].from !== edges[i].to && !edges[i].cards.some(Boolean) && pick(edges[i], i)),
       (i) => `${edges[i][end]}\0${edges[i].line}\0${edges[i][end === "from" ? "start" : "end"]}`).values();
     for (const list of split("from", () => true)) join(list, "from");
     for (const list of split("to", (e, i) => ends[i].from === e.from && e.line !== "dotted")) join(list, "to");
@@ -295,6 +308,14 @@
     const lines = wrap(n.label || " ", NODE, n.shape === "circle" || n.shape === "double" ? Math.min(room, 110) : Math.max(room, wide), 500);
     const w = Math.ceil(longest(lines, NODE, 500)), h = lines.length * lead(NODE);
     switch (n.shape) {
+      case "class": {
+        const most = Math.max(room, 126) + 40, rows = n.parts.map((p) => p.map((q) => ({ ...q, lines: wrap(q.label, EDGE, most) })));
+        const name = wrap(n.name, NODE, most, 500), all = [...n.kind, ...rows.flat().flatMap((q) => q.lines)];
+        return {
+          lines: name, rows, width: Math.ceil(Math.max(longest(name, NODE, 500), longest(all, EDGE))) + 2 * ROW.x,
+          height: 2 * ROW.y + n.kind.length * lead(EDGE) + name.length * lead(NODE) + rows.reduce((h, p) => h + 2 * ROW.y + p.reduce((k, q) => k + q.lines.length, 0) * lead(EDGE), 0),
+        };
+      }
       case "start": case "end": return { lines: [], width: 20, height: 20 };
       case "choice": return { lines: [], width: 28, height: 28 };
       case "bar": return { lines: [], width: 70, height: 6 };
@@ -319,9 +340,9 @@
         if (c.children) walk(c, depth + 1);
         else if (c.body) add(out, c.body, c.x + PAD, c.y + c.top, depth + 1);
       }
-      for (const { edge, lines, labels, sections } of box.edges) {
+      for (const { edge, labels, sections } of box.edges) {
         if (!sections?.length) throw new Error(`no route for the link ${edge.from} to ${edge.to}`);
-        if (edge.i >= 0) out.edges.push({ ...edge, lines, tag: labels[0], routes: sections.map((s) => [s.startPoint, ...(s.bendPoints || []), s.endPoint]) });
+        if (edge.i >= 0) out.edges.push({ ...edge, tags: labels, routes: sections.map((s) => [s.startPoint, ...(s.bendPoints || []), s.endPoint]) });
       }
     })(root, 0);
     return out;
@@ -333,11 +354,12 @@
     d.groups.sort((a, b) => a.depth - b.depth);
     const arrow = `${id}a`, at = new Map(d.nodes.map((n) => [n.id, n]));
     const names = d.groups.filter((g) => g.lines.length).map((g) => ({ x0: g.x + PAD - 5, x1: g.x + PAD + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + g.lines.length * lead(TITLE) }));
+    const lines = d.edges.map((e) => edgeSvg(e, at, arrow, names, under));
     const parts = [
       ...d.groups.map(groupSvg),
-      `<g fill="none" stroke="${INK.edge}" stroke-width="1.5">${d.edges.map((e) => edgeSvg(e, at, arrow, names)).join("")}</g>`,
+      `<g fill="none" stroke="${INK.edge}" stroke-width="1.5">${lines.map((l) => l.path).join("")}${[...new Set(lines.flatMap((l) => l.heads))].join("")}</g>`,
       ...await Promise.all(d.nodes.map((n, i) => nodeSvg(n, `${id}-${i}-`))),
-      ...d.edges.filter((e) => e.lines.length).map((e) => tagSvg(e, under)),
+      ...d.edges.flatMap((e) => e.tags.map((t) => tagSvg(e.i, t, under))),
     ];
     const heads = d.edges.some((e) => e.start === "arrow" || e.end === "arrow") ? DIA_kit.arrow(arrow, INK.edge) : "";
     return DIA_kit.svg(d.w, d.h, heads + parts.join(""));
@@ -352,9 +374,24 @@
     return `<g data-g="${esc(id)}">${rect(b.x, b.y, b.width, b.height, 16, tone(b))}${title}</g>`;
   }
 
-  function tagSvg(e, under) {
-    const { x, y, width, height } = e.tag, cx = x + width / 2, cy = y + height / 2;
-    return rect(x, y, width, height, 0, under(cx, cy)) + text(e.lines, cx, cy, EDGE, INK.edgeLabel, { attrs: `data-e="${e.i}"` });
+  function tagSvg(i, { x, y, width, height, lines, beside }, under) {
+    const cx = x + width / 2, cy = y + height / 2;
+    return (beside ? "" : rect(x, y, width, height, 0, under(cx, cy))) + text(lines, cx, cy, EDGE, INK.edgeLabel, { attrs: `data-e="${i}"` });
+  }
+
+  function classSvg(b, fill, ink) {
+    const { node: n, x, y, width: w, height: h, lines, rows } = b, mid = x + w / 2;
+    let at = y + ROW.y, out = rect(x, y, w, h, 10, fill);
+    const put = (ls, size, look) => { const tall = ls.length * lead(size); out += text(ls, look ? x + ROW.x : mid, at + tall / 2, size, ink, look || { weight: size === NODE ? 500 : 400 }); at += tall; };
+    n.kind.forEach((k) => put([k], EDGE));
+    put(lines, NODE);
+    for (const part of rows) {
+      at += ROW.y;
+      out += `<path d="M${num(x)} ${num(at)}h${num(w)}" stroke="${ink}" stroke-opacity="0.2"/>`;
+      at += ROW.y;
+      part.forEach((q) => put(q.lines, EDGE, { anchor: "start", attrs: q.look }));
+    }
+    return `<g data-n="${esc(n.id)}">${out}</g>`;
   }
 
   async function nodeSvg(b, id) {
@@ -363,6 +400,7 @@
     const seam = `fill="none" stroke="${ink}" stroke-opacity="0.35" stroke-width="1.5"`;
     let shape, cy = y + h / 2;
     switch (n.shape) {
+      case "class": return classSvg(b, fill, ink);
       case "start": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="9" fill="${INK.edgeLabel}"/>`; break;
       case "end": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="9" fill="none" stroke="${INK.edgeLabel}" stroke-width="1.5"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="5" fill="${INK.edgeLabel}"/>`; break;
       case "choice": shape = `<path d="M${num(x + w / 2)} ${num(y)}l14 14l-14 14l-14-14z" fill="${INK.edgeLabel}"/>`; break;
@@ -384,18 +422,19 @@
     return `<g data-n="${esc(n.id)}">${shape}${lines.length ? text(lines, x + w / 2, cy, NODE, ink, { weight: 500 }) : ""}</g>`;
   }
 
+  const REACH = { arrow: 5, "triangle-open": 12, diamond: 16, "diamond-open": 16, circle: 8 };   // the part of a line that its head covers
   const STROKE = { solid: "", dotted: ' stroke-dasharray="4 4"', thick: ' stroke-width="3"' };
 
-  function edgeSvg(e, at, arrow, names) {
-    let heads = "";
+  function edgeSvg(e, at, arrow, names, under) {
+    const heads = [];
     const d = e.routes.map((route) => {
       const p = route.map((q) => ({ ...q }));
       touch(p, 0, at.get(e.from)); touch(p, p.length - 1, at.get(e.to));
-      heads += head(e.end, p.at(-2), p.at(-1)) + head(e.start, p[1], p[0]);
-      return bend(p, e.start === "arrow", e.end === "arrow", names);
+      heads.push(head(e.end, p.at(-2), p.at(-1), under), head(e.start, p[1], p[0], under));
+      return bend(p, REACH[e.start] || 0, REACH[e.end] || 0, names);
     }).join("");
     const mark = (kind, side) => (kind === "arrow" ? ` marker-${side}="url(#${arrow})"` : "");
-    return `<path data-e="${e.i}" data-s="${e.start}" data-t="${e.end}" d="${d}"${STROKE[e.line]}${mark(e.start, "start")}${mark(e.end, "end")}/>${heads}`;
+    return { path: `<path data-e="${e.i}" data-s="${e.start}" data-t="${e.end}" d="${d}"${STROKE[e.line]}${mark(e.start, "start")}${mark(e.end, "end")}/>`, heads };
   }
 
   // ELK ends an edge on the box of a node. Move the end onto the slanted or round side.
@@ -408,12 +447,12 @@
     end.x += end.x > near.x ? gap : -gap;
   }
 
-  // The line stops under an arrow head, so its square end does not show at the tip. It leaves a gap at a group title.
+  // The line stops where its head starts, and leaves a gap at a group title.
   function bend(p, tail, tip, names) {
     const len = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
     const to = (a, b, r) => { const l = len(a, b) || 1; return { x: a.x + ((b.x - a.x) / l) * r, y: a.y + ((b.y - a.y) / l) * r }; };
     const at = ({ x, y }) => `${num(x)} ${num(y)}`;
-    let from = to(p[0], p[1], tail ? 5 : 0), d = `M${at(from)}`;
+    let from = to(p[0], p[1], tail), d = `M${at(from)}`;
     const line = (end) => {
       const hits = names.map((n) => gap(from, end, n)).filter(Boolean).sort((a, b) => len(from, a[0]) - len(from, b[0]));
       for (const [a, b] of hits) d += `L${at(a)}M${at(b)}`;
@@ -425,7 +464,7 @@
       from = to(p[i], p[i + 1], r);
       d += `Q${at(p[i])} ${at(from)}`;
     }
-    line(to(p.at(-1), p.at(-2), tip ? 5 : 0));
+    line(to(p.at(-1), p.at(-2), tip));
     return d;
   }
 
@@ -443,10 +482,12 @@
     return a.x < b.x ? cut : cut.reverse();
   }
 
-  function head(kind, from, tip) {
+  function head(kind, from, tip, under) {
     if (kind === "none" || kind === "arrow") return "";
-    const turn = Math.round((Math.atan2(tip.y - from.y, tip.x - from.x) * 180) / Math.PI);
-    const at = `transform="translate(${num(tip.x)} ${num(tip.y)}) rotate(${turn})"`;
-    return kind === "cross" ? `<path d="M-11-4l8 8m0-8l-8 8" ${at}/>` : `<circle cx="-4" r="4" ${at} fill="${INK.edge}"/>`;
+    const at = `transform="translate(${num(tip.x)} ${num(tip.y)}) rotate(${Math.round((Math.atan2(tip.y - from.y, tip.x - from.x) * 180) / Math.PI)})"`;
+    if (kind === "cross") return `<path d="M-11-4l8 8m0-8l-8 8" ${at}/>`;
+    if (kind === "circle") return `<circle cx="-4" r="4" ${at} fill="${INK.edge}"/>`;
+    const d = kind === "triangle-open" ? "M0 0L-12-7V7z" : "M0 0L-8-5L-16 0L-8 5z";
+    return `<path d="${d}" ${at} fill="${kind === "diamond" ? INK.edge : under((from.x + tip.x) / 2, (from.y + tip.y) / 2)}"/>`;
   }
 })();

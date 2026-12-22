@@ -5,7 +5,6 @@ import { appPage } from "./harness.mjs";
 let page, close;
 before(async () => {
   ({ page, close } = await appPage());
-  await page.evaluate(async () => { window.mermaid ??= await ensureMermaid(); });
 });
 after(() => close?.());
 
@@ -150,4 +149,48 @@ test("choice, fork and join states have their own shapes", async () => {
   const src = "stateDiagram-v2\nstate c <<choice>>\nstate f <<fork>>\nstate j <<join>>\nA --> c\nc --> f: yes\nf --> B\nf --> C\nB --> j\nC --> j";
   assert.deepEqual((await model(src)).nodes.map((n) => n.shape).filter((s) => s !== "round").sort(), ["bar", "bar", "choice"]);
   assert.deepEqual(await faults((await draw(src)).svg), { n: 0, why: [] });
+});
+
+const CLASS = `classDiagram
+  class Shape {
+    <<interface>>
+    -tags List~String~
+    +area() double
+  }
+  class Circle
+  class Group
+  Shape <|.. Circle
+  Group "1" *-- "many" Shape : contains
+  Group o-- Circle
+  Circle ..> Group : uses
+  note for Circle "keeps its radius"`;
+
+test("a class box keeps all its rows, and generics are written as code", async () => {
+  const m = await model(CLASS);
+  assert.equal(m.nodes.find((n) => n.id === "Shape").label, "«interface»\nShape\n-tags List<String>\n+area() : double");
+  const { svg } = await draw(CLASS, "DOWN", 588);
+  assert.match(svg, /-tags List&lt;String&gt;/);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+});
+
+test("class relations keep their heads, line styles and cardinalities", async () => {
+  const m = await model(CLASS);
+  assert.deepEqual(m.edges.map((e) => [e.start, e.end, e.line, e.label, e.cards.join()]), [
+    ["none", "none", "dotted", "", ""], ["triangle-open", "none", "dotted", "", ""], ["diamond", "none", "solid", "contains", "1,many"],
+    ["diamond-open", "none", "solid", "", ""], ["none", "arrow", "dotted", "uses", ""],
+  ]);
+  const { svg } = await draw(CLASS, "DOWN", 588);
+  assert.deepEqual((await edges(svg)).sort(), ["0 none none", "1 triangle-open none", "2 diamond none", "3 diamond-open none", "4 none arrow"]);
+  assert.equal((svg.match(/<text data-e="2"/g) || []).length, 3);
+});
+
+test("a cardinality has no patch, so it never hides the head beside it", async () => {
+  const { svg } = await draw('classDiagram\nOrder "1" *-- "many" Item', "DOWN", 588);
+  assert.equal((svg.match(/<rect/g) || []).length, 2);
+});
+
+test("class boxes are never folded into rows", async () => {
+  const { svg } = await draw("classDiagram\n" + ["A", "B", "C", "D", "E"].map((n) => `class ${n}LongEnoughName {\n +doSomethingUseful(argument) void\n}`).join("\n") + "\nALongEnoughName --> BLongEnoughName\nBLongEnoughName --> CLongEnoughName\nCLongEnoughName --> DLongEnoughName\nDLongEnoughName --> ELongEnoughName", "RIGHT", 588);
+  const tops = await page.evaluate((s) => { document.body.innerHTML = s; return [...document.querySelectorAll("[data-n]")].map((n) => Math.round(n.getBBox().y)); }, svg);
+  assert.equal(new Set(tops).size, 1);
 });
