@@ -1,6 +1,6 @@
 # Security engineer
 
-You find how a system can be attacked, and help its team to repair it. Follow the backend track, and replace some of its proofs with these five. We estimate 145 hours.
+You find how a system can be attacked, and help its team to repair it. Follow the backend track, and replace some of its proofs with these five. We estimate 145 hours. Nobody tried these tasks.
 
 **Attack only a system that you own, or a training target that permits it.** For any other system, get written permission first. Without it, a test can be a crime.
 
@@ -8,13 +8,12 @@ Parent: `backend`
 
 "Project led", "Incident owned", and the shared proofs stay. For "Project led", remove one kind of flaw from all services. Start at your level: [New graduate](../backend/entry.md), [Mid](../backend/mid.md), or [Senior](../backend/senior.md).
 
-First jobs are rare. In a 2026 study of the G7 countries, 0.7% of security posts had a junior title. Apply for software posts too, and ask for security work there.
+In a 2026 study of the G7, 0.7% of security posts had a junior title. Apply for software posts too, and ask for security work there.
 
 ## Security rounds
 
-- Amazon: one or two phone screens, then five interviews, on code review, scripts, threat models, security tests, web flaws, and cryptography.
-- Google: one guide, with reports from mostly 2019 to 2022. Security questions, with easy and medium code.
-- Meta: we found no source that we could open.
+- Amazon: one or two phone screens, then five interviews, on code review, scripts, threat models, security tests, web flaws, cryptography, and work stories.
+- Google: security questions, with easy and medium code, in reports from mostly 2019 to 2022. In one guide, the lowest post asks for one year of experience.
 
 ## Service that you attack and repair
 
@@ -28,13 +27,13 @@ Pass when all three are true:
 
 Tasks:
 
-1. **Build a small service** (20 hours): sign-in, private notes, and a file upload, on your computer. Read [REST APIs: Resource Modeling](../../backend/rest_api_design/rest_api_design.md).
+1. **Build a small service** (20 hours): sign-in, private notes, and a file upload, on your computer.
 2. **Draw the threats** (6 hours): one page with the data, the places where trust changes, and three threats in order. Read [OWASP Threat Modeling](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html).
 3. **Learn the attacks** (20 hours): 12 labs on access control, SQL injection, and sign-in, in the [Web Security Academy](https://portswigger.net/web-security), free with an account.
-4. **Attack your copy** (15 hours): one test for each attack, and a list of those that got in. A host can forbid attacks, so stay on your computer. Read [Backend Security: A01 to A10](../../backend/backend_security_owasp/backend_security_owasp.md).
-5. **Repair it** (12 hours): one change for each hole. Read [Backend Security: Broken and Fixed](../../backend/backend_security_owasp/backend_security_owasp.md).
-6. **Let a friend try** (6 hours): your written permission, and an answer to each finding.
-7. **Publish it** (6 hours): the repaired code, and a page about what you did not fix.
+4. **Attack your copy** (15 hours): one test for each attack, and a list of those that got in. A host can forbid attacks, so stay on your computer. Read [Security: section 4](../../backend/backend_security_owasp/backend_security_owasp.md).
+5. **Repair it** (12 hours): one change for each hole. Read [Security: SQL Injection, Broken and Fixed](../../backend/backend_security_owasp/backend_security_owasp.md).
+6. **Let a friend try** (6 hours): your written permission, and an answer to each finding. The friend works at your computer, so no port is open.
+7. **Publish it** (6 hours): the repaired code without secrets, and a page about what you did not fix.
 
 ## Flaw in given code
 
@@ -103,7 +102,6 @@ Tasks:
 ## Why people stop here
 
 - They struggle with code. A Google security engineer calls this the main reason.
-- They list many threats without an order.
 
 ## Sources
 

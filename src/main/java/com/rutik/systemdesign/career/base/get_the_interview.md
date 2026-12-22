@@ -2,7 +2,7 @@
 
 You have a program that another person uses, or results at work. At the end, you have a resume that a stranger understands in 30 seconds, and a log that shows the next date for each company. Plan about 20 hours, and then two hours a week. This is an estimate.
 
-Good preparation does not bring a reply by itself. These proofs check your part. The reply depends on the company, on open seats, and on luck.
+These proofs check your part. The reply also depends on the company, on open seats, and on luck.
 
 ## Resume that a stranger understands
 
@@ -13,7 +13,7 @@ Pass when both are true:
 - A person who does not know your work read the page for 30 seconds. Then, without the page, they named what you built, who uses it, and one result.
 - You talked about each line for two minutes, without notes.
 
-In a 2024 study of 76 recruiters, a resume got 30 seconds on average.
+In a 2024 study of 76 recruiters, a resume got 30 seconds on average. Most looked for known companies and schools. If you have none, put more time into the people in your log.
 
 Tasks:
 
@@ -45,10 +45,10 @@ Tasks:
 1. **Make the log** (1 hour): a table with these five columns and one line.
 2. **Find ten posts** (4 hours): ten lines from the job pages of companies. Include small ones. Read the lines about degree, city, and work permit first.
 3. **Ask for referrals** (2 hours): a message to each person who knows your work, with the link to the post and two facts from your resume.
-4. **Write to three managers** (4 hours): three emails of five sentences: one thing about their work, one fact about yours, and one question. Read [how to write to a hiring manager](https://interviewing.io/blog/how-to-get-in-the-door-at-top-companies-cold-out-reach-to-hiring-managers-part-2).
-5. **Set the dates** (1 hour): the day when you send each application. New graduates follow "When to apply" in [Backend: new graduate](../backend/entry.md).
+4. **Write to three managers** (4 hours): three emails of five sentences: one thing about their work, one fact about yours, and one question. Read [how to write to a hiring manager](https://interviewing.io/blog/how-to-get-in-the-door-at-top-companies-cold-out-reach-to-hiring-managers-part-2). You do not need the paid tools in it.
+5. **Set the dates** (1 hour): the day when you send each application. New graduates follow "When to apply" on the page of their [track](../start/tracks.md).
 
-In a survey of about 500 engineers, two sources worked best: a recruiter of the company who writes first, and a referral from a person who knows you. Applications on the job page and emails to managers also helped. Emails to recruiters and referrals from strangers did not. Most of these people had four or more years of work. The author tells beginners to write to managers.
+In a survey of about 500 engineers, two sources worked best: a recruiter of the company who writes first, and a referral from a person who knows you. Emails to managers helped at the largest companies. Applications on the job page helped there and at small startups. Emails to recruiters and referrals from strangers did not help. Most of these people had four or more years of work. The author tells beginners to write to managers.
 
 ## Follow up
 
@@ -60,7 +60,7 @@ In a survey of about 500 engineers, two sources worked best: a recruiter of the 
 ## After a rejection
 
 1. On the same day, write down each round, each question, and the point where you stopped.
-2. Ask the recruiter two questions: which round decided it, and when can you apply again? Guides disagree on the waiting time, so use the date from the recruiter. You may get no reason.
+2. Ask the recruiter two questions: which round decided it, and when can you apply again? We found no common waiting time.
 3. Find the stage in this table, and do the task before the next application.
 
 | Where it stopped | Do this |

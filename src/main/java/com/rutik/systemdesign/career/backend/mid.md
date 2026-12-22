@@ -32,12 +32,12 @@ Pass when all three are true, on a problem that you never solved:
 - In the last 15 minutes, you added one item from "Follow-Up Extensions" on the page of the problem. You opened the page only then.
 - Before you typed the change, you said which classes change and which stay. You were right.
 
-Amazon and some Microsoft teams test class design. One guide says that Amazon asks for classes and relations, without code. Running code is harder, and it shows whether your classes accept the change.
+Some Amazon loops at this level have a class design round. One guide says that you show classes and relations there, without code. Running code is harder, and it shows whether your classes accept the change.
 
 Tasks:
 
 1. **Do one without a clock** (3 hours): a rate limiter that runs, in any language. Then add limits for free and paid users. Read [Rate Limiter: Requirements and Follow-Up Extensions](../../lld/system_design_problems/RateLimiter.md).
-2. **Learn the clock** (1 hour): your own plan for the 45 minutes, on one card. Read [The 90-Minute Machine-Coding Round](../../lld/system_design_problems/system_design_problems.md).
+2. **Learn the clock** (1 hour): your own plan for the 45 minutes, on one card. Read [LLD Problems: 30-Minute Framework and 90-Minute Round](../../lld/system_design_problems/system_design_problems.md).
 3. **Do four with the clock** (6 hours): four recordings. Start with a [parking lot](../../lld/system_design_problems/ParkingLot.md) and an [elevator](../../lld/system_design_problems/ElevatorSystem.md).
 
 ## First design in 45 minutes

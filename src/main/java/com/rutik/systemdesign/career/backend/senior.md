@@ -80,3 +80,5 @@ Your stories need real work in both cases. If no project of yours fits "Project 
 - [Google L5 guide, Hello Interview](https://www.hellointerview.com/guides/google/l5) (guide, 2026-12)
 - [Google levels, Design Gurus](https://www.designgurus.io/blog/google-software-engineer-levels) (guide, 2026-12)
 - [Amazon levels, Design Gurus](https://www.designgurus.io/blog/amazon-sde-levels) (guide, 2026-12)
+
+Next: [Staff](../top/staff.md)

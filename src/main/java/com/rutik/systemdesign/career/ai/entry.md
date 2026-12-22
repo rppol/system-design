@@ -77,9 +77,10 @@ Tasks:
 
 ## When to apply
 
-1. Apply for backend posts too. In [Backend: new graduate](../backend/entry.md), use your assistant for "Service in public" and do "Bug in unknown code".
-2. Start after "Publish it" and one passed coding day.
-3. If you have an engineering job, ask for AI work there first. One author calls that easier.
+1. If you are a student, first read "When to apply" in [Backend: new graduate](../backend/entry.md) for internships and dates.
+2. Apply for backend posts too. In [Backend: new graduate](../backend/entry.md), use your assistant for "Service in public" and do "Bug in unknown code".
+3. Start after "Publish it" and one passed coding day.
+4. If you have an engineering job, ask for AI work there first. One author calls that easier.
 
 ## Why people stop here
 

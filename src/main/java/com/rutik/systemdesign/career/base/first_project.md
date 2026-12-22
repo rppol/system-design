@@ -1,8 +1,8 @@
 # Base: first project
 
-You finished "Site with a database" in [First programs](first_program.md). At the end, one other person uses a site that you built, and you have a fact for your resume. Plan about 40 hours over four weeks. This is an estimate.
+You finished "Site with a database" in [First programs](first_program.md). At the end, one other person uses a site that you built, and you have a fact for your resume. The tasks take about 36 hours: four weeks at ten hours a week, or eight weeks at five. This is an estimate.
 
-Every track starts from this proof. "Service in public" comes later and is harder: two users, 30 days, tests that run on each push, and a check of the speed.
+Every track starts from this proof. The builds on the [level pages](../start/tracks.md) come later and are harder. Backend asks for two users, 30 days, tests that run on each push, and a check of the speed.
 
 ## Project that one person uses
 
@@ -10,14 +10,14 @@ Every track starts from this proof. "Service in public" comes later and is harde
 
 Pass when all three are true:
 
-- One other person used the site on three days in two weeks, without your help.
+- One other person used the site on three days in two weeks, without your help. The dates that your site saved show it.
 - You shipped one change that this person asked for.
 - You explained each file to another person, without AI.
 
 Tasks:
 
 1. **Ask one person** (2 hours): half a page with the problem in their words, and one action that the site must do. Choose something that they do each week, such as a list or a booking.
-2. **Build the one action** (10 hours): they can save one thing and see it again, on your computer. Start with "Build your own site", or with an empty Flask project.
+2. **Build the one action** (10 hours): they can save one thing and see it again, at cs50.dev or on your computer. Save the date with it. Start with "Build your own site", or with an empty Flask project.
 3. **Test bad input** (6 hours): four tests: empty, too long, the wrong type, and text with an HTML tag. The site refuses each one or shows it as plain text. Read [Testing Flask Applications](https://flask.palletsprojects.com/en/stable/testing/).
 4. **Put it online** (8 hours): an address that opens on another phone. The free plan of PythonAnywhere runs one Flask site with an SQLite database. Read [Flask on PythonAnywhere](https://help.pythonanywhere.com/pages/Flask/).
 5. **Watch them use it** (1 hour): a list of the places where they stopped. Do not help them.
@@ -32,7 +32,7 @@ Tasks:
 
 ## Cost
 
-The free plan needs an account. It gives one site and 512 MB, and the site ends after one month. Look in your account how to extend it. To stop, delete the site and the account. We did not find a cost for this plan, and we did not test the sign-up.
+The plan is free and needs an account. It gives one site and 512 MB. An unused site ends after one month, so sign in each week and look for its end date. Help comes from a forum. To stop, delete the site and the account. We did not test the sign-up.
 
 ## Why people stop here
 
@@ -42,7 +42,7 @@ The free plan needs an account. It gives one site and 512 MB, and the site ends 
 
 ## Sources
 
-- [PythonAnywhere free accounts](https://help.pythonanywhere.com/pages/FreeAccountsFeatures/) (official, 2026-12)
+- PythonAnywhere: [free accounts](https://help.pythonanywhere.com/pages/FreeAccountsFeatures/) and [the changes of 2026](https://blog.pythonanywhere.com/221/) (official, 2026-12)
 - [PythonAnywhere databases](https://help.pythonanywhere.com/pages/KindsOfDatabases/) (official, 2026-12)
 
 Next: [Shared rounds](rounds.md)

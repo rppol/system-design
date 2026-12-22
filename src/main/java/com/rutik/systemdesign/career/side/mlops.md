@@ -1,12 +1,12 @@
 # MLOps and ML platform
 
-You run models that other people train. You know which version answers, can bring an old one back, and notice when the answers go wrong. These five proofs replace five in the SRE track. The others stay, so start with [SRE, DevOps, and platform: new graduate](../sre/entry.md). Hours are estimates.
+You run models that other people train. You know which version answers, can bring an old one back, and notice when the answers go wrong. These five proofs replace five of the SRE track. Start at your level: the first proof is for a [new graduate](../sre/entry.md), the next two for [mid](../sre/mid.md), and the last two for [senior](../sre/senior.md). We estimate 100 hours.
 
 Parent: `sre`
 
-We found one useful guide to these interviews, from a recruiter, and no number of posts for new graduates. So prepare for an SRE or backend loop, and look for a team with models in production. The recruiter finds four different jobs behind this title, so read the duties.
+We found one useful guide to these interviews, from a recruiter. His lowest level has three years of experience, so prepare for an SRE or backend loop, and look for a team with models in production. He finds four different jobs behind this title, so read the duties. He suggests three talks: which model runs and how you replace it, a real fault, and a system of yours.
 
-No proof here needs a GPU. Nobody tried these builds.
+No proof here needs a GPU. Nobody tried these tasks.
 
 ## Model that you can take back
 
@@ -22,10 +22,10 @@ Pass when all four are true:
 Tasks:
 
 1. **Train a small model** (6 hours): the minutes of a taxi ride from its distance, hour, and zones. 50,000 rows of the [New York taxi trips](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) are enough. Keep the next month apart.
-2. **Put it behind an address** (8 hours): a service that loads one version and writes each input, answer, and version to a log.
-3. **Record each version** (6 hours): one file with the hash of the data, the commit, the packages, and the score. Read [Artifact Versioning: Reproducibility manifest](../../mlops/artifact_versioning_and_lineage/artifact_versioning_and_lineage.md).
+2. **Put it behind an address** (8 hours): a service that loads one version and logs each input, answer, and version.
+3. **Record each version** (6 hours): one file with the data hash, the commit, the packages, the random seed, and the score. Read [Versioning: Reproducibility manifest](../../mlops/artifact_versioning_and_lineage/artifact_versioning_and_lineage.md).
 4. **Add the gate** (8 hours): a release that compares with the running model, and one refusal. Read [Model Registry: The promotion gate](../../mlops/model_registry_and_packaging/model_registry_and_packaging.md).
-5. **Go back** (4 hours): the seconds that it took, and a test that the old answers are the same.
+5. **Go back** (4 hours): the seconds, and a test that the old answers are the same.
 
 ## Healthy service, wrong answers
 
@@ -39,8 +39,8 @@ Pass when all three are true on two days:
 
 Tasks:
 
-1. **Compare with training** (6 hours): one page with each input and the answers next to the training data. Read [Production Monitoring: Signal classes](../../mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md).
-2. **Get silent faults** (3 hours): a script from a friend or an AI tool that picks one of eight and hides its name. Examples are kilometers in place of miles, an old model under the new name, and an empty field that becomes zero.
+1. **Compare with training** (6 hours): one page with each input and answer next to the training data. Read [Monitoring: Signal classes](../../mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md).
+2. **Get silent faults** (3 hours): a script from a friend that picks one of eight and hides its name, such as kilometers in place of miles, an old model under the new name, or zero for an empty field.
 3. **Do five rounds** (8 hours): five recordings, and the first number that showed each fault.
 
 ## Release of a new model
@@ -56,8 +56,8 @@ Pass when an engineer confirms all four:
 
 Tasks:
 
-1. **Study the ways** (4 hours): one page with three ways, and the fault that each one misses. Read [Progressive Delivery: Deployment strategy matrix](../../mlops/progressive_delivery_for_model_servers/progressive_delivery_for_model_servers.md).
-2. **Do four aloud** (10 hours): four recordings. Start with a fraud model whose true result comes after 45 days. Do a language model, and compare it with [AI Release Pipeline](../../mlops/case_studies/design_an_ai_release_pipeline.md).
+1. **Study the ways** (4 hours): one page with three ways, and the fault that each one misses. Read [Delivery: Deployment strategy matrix](../../mlops/progressive_delivery_for_model_servers/progressive_delivery_for_model_servers.md).
+2. **Do four aloud** (10 hours): four recordings. Start with a fraud model whose true result comes after 45 days. Compare a language model with [AI Release Pipeline](../../mlops/case_studies/design_an_ai_release_pipeline.md).
 3. **Get a score** (3 hours): a yes or a no for each pass line.
 
 ## Path for model teams
@@ -74,7 +74,7 @@ Tasks:
 
 1. **Watch two releases** (6 hours): one page with each step, its wait, and its owner.
 2. **Choose what not to build** (8 hours): one page with what you buy, build, and leave. Read [ML Platform: What not to build](../../mlops/ml_platform_architecture_and_build_vs_buy/ml_platform_architecture_and_build_vs_buy.md).
-3. **Move two teams** (at work): one release by each while you only watch.
+3. **Move two teams** (at work): one release by each while you watch.
 4. **Write the result** (2 hours): half a page with both numbers and your part.
 
 ## Model service with GPU counts
@@ -83,8 +83,8 @@ Tasks:
 
 Pass when an engineer confirms all four:
 
-- You asked for the requests, their length, and the longest wait.
-- You gave the number of GPUs with the calculation, from a measured rate for one GPU.
+- You asked for the requests and the longest wait.
+- You calculated the number of GPUs, and said how you measure the rate of one.
 - You lost one zone, and the rest carries the load.
 - You said how long a new copy needs to start, and what users get until then.
 
@@ -96,7 +96,6 @@ Tasks:
 
 ## Why people stop here
 
-- They train better models, and the job is to run them.
 - They watch the servers and never the answers.
 
 ## Sources

@@ -1,6 +1,6 @@
 # SRE, DevOps, and platform: mid to senior
 
-You run services with targets and runbooks. At the end, you removed one reliability problem of two or more teams, and you can pass a senior loop in practice. We estimate 120 to 250 hours for interview practice. The work proofs take quarters, and practice cannot replace them.
+You run services with targets and runbooks. At the end, you removed one reliability problem of two or more teams, and you can pass a senior loop in practice. We estimate 120 to 250 hours for interview practice. The work proofs take quarters, and practice cannot replace them. Nobody tried the tasks on this page, and their hours are estimates too.
 
 If you come from another track, first pass "Server that you can rebuild" in [SRE: new graduate](entry.md) and "Simulated outage" in [SRE: new graduate to mid](mid.md).
 

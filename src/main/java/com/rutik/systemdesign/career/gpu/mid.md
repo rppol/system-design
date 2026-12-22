@@ -1,6 +1,6 @@
 # GPU: new graduate to mid
 
-You make code faster when somebody shows you the slow part. At the end, you find the slow part yourself, and you prove the gain with a profile. Plan 100 to 250 hours for interview practice. This is an estimate. The work proof takes months, and practice cannot replace it.
+You make code faster when somebody shows you the slow part. At the end, you find the slow part yourself, and prove the gain with a profile. We estimate 100 to 250 hours for interview practice. The work proof takes months.
 
 From another track, do both proofs in [GPU: new graduate](entry.md) first. That page also shows where to run GPU code for free.
 
@@ -32,20 +32,20 @@ Pass when all three are true:
 
 - You wrote what limits the kernel, with a number from a profile or a test, before you changed the code.
 - The kernel takes half the time or less, as the median of ten runs, and its answers are correct.
-- A table shows each change alone, with the gain that you expected and the gain that you got. It also has the time of a library or of a plain copy of the same data.
+- A table shows each change alone, with the expected and the real gain. It also has the time of a library or of a plain copy of the same data.
 
 Tasks:
 
-1. **Read a timeline** (8 hours): a screenshot of one gap where the GPU waits, and its cause. Do notebook 02.02.03 of the [NVIDIA course](https://github.com/NVIDIA/accelerated-computing-hub/blob/main/tutorials/cuda-cpp/README.md) in Colab, and open the report on your computer. Read [GPU Profiling: The Two-Tool Model](../../cuda/profiling_and_performance_analysis/profiling_and_performance_analysis.md).
+1. **Read a timeline** (8 hours): a screenshot of one gap where the GPU waits, and its cause. Do notebook 02.02.03 of the [NVIDIA course](https://github.com/NVIDIA/accelerated-computing-hub/blob/main/tutorials/cuda-cpp/README.md) in Colab, and open the report in [Nsight Systems](https://developer.nvidia.com/nsight-systems/get-started), also on a Mac. Read [GPU Profiling: The Two-Tool Model](../../cuda/profiling_and_performance_analysis/profiling_and_performance_analysis.md).
 2. **Repeat a known case** (8 hours): your own times for the slow and the fast transpose. Read [Memory Coalescing: Naive vs Tiled Matrix Transpose](../../cuda/memory_coalescing_and_access_patterns/memory_coalescing_and_access_patterns.md).
 3. **Choose an unknown case** (3 hours): a kernel of yours, such as a histogram, a blur, or a sum for each key.
 4. **Find the limit** (8 hours): one sentence with a number. Calculate the bytes and the operations, then halve one of them and time it again. Read [GPU Profiling: The Roofline Model](../../cuda/profiling_and_performance_analysis/profiling_and_performance_analysis.md).
 5. **Change one thing at a time** (15 hours): the table, with one change that did not help.
 6. **Write the note** (4 hours): one page with the hardware, both profiles, and the next change.
 
-Nsight Compute shows why a kernel is slow, but its counters need [administrator rights](https://developer.nvidia.com/ERR_NVGPUCTRPERM). A notebook or a rented container can refuse them. The test in task 4 works without them.
+Nsight Compute shows why a kernel is slow, but its counters need [administrator rights](https://developer.nvidia.com/ERR_NVGPUCTRPERM). A notebook can refuse them. The test in task 4 works without them.
 
-We ran the transpose of 4,096 by 4,096 on a Tesla T4. The slow version took 2.8 ms or 1.3 ms, by block shape. The fast version took 0.83 ms, and a plain copy 0.56 ms. We did not run either profiler.
+We ran the transpose of 4,096 by 4,096 on a Tesla T4. The slow version took 2.8 ms or 1.3 ms, by block shape. The fast version took 0.83 ms, and a plain copy 0.56 ms. We ran nothing else on this page.
 
 ## Unseen kernel in an hour
 
@@ -56,6 +56,8 @@ Pass when all three are true in two rounds:
 - An unseen kernel gives correct answers for a normal size, for a size that is not a multiple of the block, and for one element.
 - You made it faster once, and you said why before you ran it.
 - You named the place where two threads can write to the same address, and what stops them.
+
+This form is ours. In guides, NVIDIA adds CUDA questions to a coding problem, or asks for a matrix multiply in blocks.
 
 Tasks:
 
@@ -69,14 +71,14 @@ Tasks:
 - [Stories, mid](../base/rounds.md): `stories-mid`
 - [Mock, mid](../base/rounds.md): `mock-mid`
 
-Do the coding rounds in C++. One guide says that NVIDIA also asks for parts of the standard library, so repeat "C++ from an empty file".
+Use C++. One guide says that NVIDIA also asks for parts of the standard library, so repeat "C++ from an empty file".
 
 If the company has a design round, do "First design in 45 minutes" in [Backend: new graduate to mid](../backend/mid.md).
 
 ## Two ways up
 
 - Promotion: collect the work proof first, and ask your manager which gaps are left.
-- Change of company: start with the two practice proofs. We found no reliable map from NVIDIA levels to other companies, so ask the recruiter for the level. Read [Companies](../start/companies.md).
+- Change of company: start with the two practice proofs. We found no reliable map of NVIDIA levels, so ask the recruiter for yours. Read [Companies](../start/companies.md).
 
 ## Why people stop here
 
@@ -85,7 +87,7 @@ If the company has a design round, do "First design in 45 minutes" in [Backend: 
 
 ## Sources
 
-- [NVIDIA software engineer, Aced](https://www.aced.io/guides/nvidia-software-engineer-interview) (guide, 2026-12)
+- NVIDIA: [Aced](https://www.aced.io/guides/nvidia-software-engineer-interview) and [Simplify](https://simplify.jobs/blog/nvidia-new-grad-engineer-job) (guide, 2026-12)
 - [Rights for GPU counters](https://developer.nvidia.com/ERR_NVGPUCTRPERM) (official, 2026-12)
 
 Next: [GPU: mid to senior](senior.md)

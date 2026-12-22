@@ -1,8 +1,8 @@
 # ML: mid to senior
 
-You own models. At the end, you led an ML project that others built with you, you repaired a model that failed, and you can pass a senior loop in practice. We estimate 120 to 250 hours for interview practice. The work proofs take quarters, and practice cannot replace them.
+You own models. At the end, you led an ML project that others built with you, repaired a model that failed, and can pass a senior loop in practice. We estimate 120 to 250 hours for interview practice. The work proofs take quarters, and practice cannot replace them.
 
-From a senior job in another track, do "Model launched" in [ML: new graduate to mid](mid.md) first.
+From another track, do "Forecast in service" in [ML: new graduate](entry.md) first, then "Model launched" in [ML: mid](mid.md) if your job allows it. Nobody tried these proofs.
 
 ## Model project led
 
@@ -43,7 +43,7 @@ Tasks:
 4. **Add the check** (10 hours): an alert that fires on the bad data from that day, and stays quiet on a normal week.
 5. **Write the review** (5 hours): a timeline, the causes, and actions with owners. Read [Incidents: Blameless postmortem template](../../devops/incident_management_and_oncall/incident_management_and_oncall.md).
 
-If no model fails, change the unit of one input in a test system. It is good practice, but it does not pass this proof.
+If no model fails, change the unit of one input in a test system. That does not pass this proof.
 
 ## ML design in the domain of the team
 
@@ -56,11 +56,11 @@ Pass when an engineer confirms all four:
 - You went deep on one part for ten minutes, with two options and a reason.
 - You said how the model changes its own later data, and how you find a failure that has no label yet.
 
-Guides say that this round has the most weight at Meta and Microsoft. Meta gives E5 one or two, each in one domain. In 2026, many were about language models.
+Guides by one seller say that this round has the most weight at Microsoft, and mostly decides the level at Meta. Meta gives E5 one or two. In 2026, many were about language models.
 
 Tasks:
 
-1. **Get the domain** (2 hours): the answer of the recruiter: which domain, and how many designs. Then list five problems in it.
+1. **Get the domain** (2 hours): the domain and the number of designs, from the recruiter. Then list five problems in it.
 2. **Do six designs aloud** (18 hours): six recordings of 45 minutes, four of them in your domain. Open the page only after the clock stops. Start with [ads](../../ml/case_studies/design_ads_click_prediction.md), [fraud](../../ml/case_studies/design_fraud_detection.md), or [harmful content](../../ml/case_studies/design_harmful_content_detection.md).
 3. **Add one with a language model** (4 hours): one more recording, or four if the recruiter names this domain. Start with [answers from company documents](../../llm/case_studies/design_rag_pipeline.md).
 4. **Defend a past project** (5 hours): three "why" questions on each of five decisions, answered with numbers. Read [ML Rounds: Project deep dive](../../ml/ml_interview_patterns/ml_interview_formats_and_rounds.md).
@@ -72,7 +72,7 @@ Tasks:
 - [Stories, senior](../base/rounds.md): `stories-senior`
 - [Mock, senior](../base/rounds.md): `mock-senior`
 
-For another company, add "Attention from an empty file" from [the mid page](mid.md) if the loop has ML coding. For a promotion, you can skip these three.
+If the loop has ML coding, add "Attention from an empty file" from [the mid page](mid.md). For a promotion, skip these three.
 
 ## Two ways up
 
@@ -89,3 +89,5 @@ For another company, add "Attention from an empty file" from [the mid page](mid.
 
 - Meta: [Prepfully](https://prepfully.com/interview-guides/meta-machine-learning-engineer.md) and [Aced](https://www.aced.io/guides/meta-machine-learning-engineer-interview) (guide, 2026-12)
 - [Microsoft, Prepfully](https://prepfully.com/interview-guides/microsoft-machine-learning-engineer.md) (guide, 2026-12)
+
+Next: [Staff](../top/staff.md)

@@ -1,8 +1,8 @@
 # GPU: mid to senior
 
-You find a slow part and fix it alone. At the end, you led a speed project that others built with you, and you can size a job for many GPUs. Plan 120 to 250 hours for interview practice. This is an estimate. The work proof takes quarters, and practice cannot replace it.
+You find a slow part and fix it alone. At the end, you led a speed project that others built with you, and you can size a job for many GPUs. We estimate 120 to 250 hours for interview practice. The work proof takes quarters.
 
-One NVIDIA post of 2026 asked for six years of work, profiling with Nsight tools, and CUDA, CUTLASS, or Triton. From another track, do the proofs in [GPU: new graduate to mid](mid.md) first.
+One NVIDIA post of 2026 asked for a master's degree, a PhD, or equal experience, and six years of work. It named Nsight tools, CUDA, CUTLASS, or Triton, and servers for language models such as vLLM. From another track, do the proofs in [GPU: new graduate to mid](mid.md) first.
 
 ## Speed project led
 
@@ -41,7 +41,7 @@ Tasks:
 3. **Show the problem** (10 hours): a small program with the wrong answer or the slow time.
 4. **Ask first** (1 hour): a comment on the issue with your plan, if nobody else works on it.
 5. **Send one small change** (15 hours): the test, and both times from a benchmark that others can run.
-6. **Finish the review** (6 hours): an answer to each comment. All three accept help from AI, but you must explain the change.
+6. **Finish the review** (6 hours): an answer to each comment. All three accept help from AI, but you must understand the change.
 
 ## Multi-GPU design in 45 minutes
 
@@ -59,9 +59,9 @@ Tasks:
 1. **Split one job on two GPUs** (20 hours): a table with the expected and the measured time on one and on two GPUs. Heat that spreads on a grid is a good job, because each GPU needs only the border rows of the other. Read [Multi-GPU: Point-to-point send/recv and Verifying achieved bandwidth](../../cuda/multi_gpu_programming_and_nccl/multi_gpu_programming_and_nccl.md).
 2. **Learn to size** (8 hours): the memory and the time of three jobs. Read [LLM Inference Kernels: The Memory-Bandwidth Wall](../../cuda/case_studies/optimize_llm_inference_kernels.md) and [MoE Dispatch: Time on the wire](../../cuda/case_studies/optimize_moe_expert_parallel_dispatch.md).
 3. **Do six designs aloud** (18 hours): six recordings of 45 minutes. Open the page only after the clock stops. Start with [a GPU inference platform](../../llm/case_studies/design_gpu_inference_platform.md), [kernels for LLM inference](../../cuda/case_studies/optimize_llm_inference_kernels.md), and [a CPU pipeline moved to GPUs](../../cuda/case_studies/port_a_cpu_pipeline_to_gpu.md).
-4. **Get a score** (3 hours): a yes or a no for each of the four pass lines, from an engineer.
+4. **Get a score** (3 hours): a yes or a no for each pass line, from an engineer.
 
-[Kaggle](https://docs.nvidia.com/datascience/deployment/latest/platforms/kaggle/) gives two T4 cards free for 30 hours a week after a phone check, in one guide. Or rent two RTX A5000 cards on Runpod for about 0.54 USD an hour. To stop paying, terminate the pod, because a stopped pod still pays for its disk. We ran no code on two GPUs.
+[Kaggle](https://docs.nvidia.com/datascience/deployment/latest/platforms/kaggle/) gives two T4 cards free for about 30 hours a week after a phone check, in one guide. Or rent two RTX A5000 cards on Runpod for about 0.54 USD an hour. Terminate the pod afterwards, because a stopped pod still pays for its volume disk. Nobody tried the tasks on this page.
 
 ## The same in every track
 

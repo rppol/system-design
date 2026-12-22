@@ -2,7 +2,7 @@
 
 You train models or change them, with help. At the end, you took one model to real users, and you can pass a mid-level loop in practice. We estimate 100 to 250 hours for interview practice. The work proof takes months, and practice cannot replace it.
 
-From another track, do "Forecast in service" in [ML: new graduate](entry.md) first.
+From another track, do "Forecast in service" in [ML: new graduate](entry.md) first. Nobody tried these proofs.
 
 ## Model launched
 
@@ -25,7 +25,7 @@ Tasks:
 6. **Set the alert** (8 hours): one check of the input and one of the result. If the truth comes late, watch a number that comes early. Read [Drift: Proxy Metric Monitoring](../../ml/monitoring_and_drift_detection/monitoring_and_drift_detection.md).
 7. **Write the result** (2 hours): half a page with the numbers and your part.
 
-If your work has no model, offer one for a decision that a colleague makes each week. Your own forecast is practice, and does not pass this proof.
+If your work has no model, offer one for a decision that a colleague makes each week. Your own forecast does not pass this proof.
 
 ## Attention from an empty file
 
@@ -37,7 +37,7 @@ Pass when all three are true on two days:
 - When you change the last token, the results of all earlier tokens stay the same.
 - You said why you divide by a square root, and what memory costs when the text is twice as long.
 
-One guide lists this for special tracks at Meta, such as computer vision. Ask the recruiter. If your loop has no ML coding, do this proof last.
+One guide advises this for special tracks at Meta, such as computer vision. If your loop has no ML coding, do this proof last.
 
 Tasks:
 
@@ -70,12 +70,12 @@ Tasks:
 - [Stories, mid](../base/rounds.md): `stories-mid`
 - [Mock, mid](../base/rounds.md): `mock-mid`
 
-Loops differ. A guide gives Meta two coding rounds, usually one ML design in a domain that the recruiter can name, and one story round. One candidate for Google L4 had a talk about ML and past projects in place of the design. Otherwise use the Meta list.
+At Meta, guides list two coding rounds, one with an AI assistant, usually one ML design, and one story round. Ask for the domain of the design. One Google L4 candidate had a talk about ML and past projects, with only some design. Otherwise use the Meta list.
 
 ## Two ways up
 
 - Promotion: start with "Model launched". Show the user number, not the score.
-- Change of company or track: start with "ML design in 45 minutes" and the shared proofs. Two Google posts ask for a year of ML from data to deployment, so do the work proof too.
+- Change of company or track: start with "ML design in 45 minutes" and the shared proofs. Two Google posts ask for two years of software and one of ML from data to deployment, so do the work proof too.
 
 ## Why people stop here
 

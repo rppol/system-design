@@ -52,7 +52,7 @@ The table links to Backend. In another track, open the same level from [Choose a
 | Staff, at another company | [Staff](../top/staff.md) | "Design your own system again" |
 | Principal | [Principal](../top/principal.md) | "Check the role" |
 
-If you apply for jobs, make the log in [Get the interview](../base/get_the_interview.md), and read your company in [Companies](companies.md). If you are a student, read "When to apply" in [Backend: new graduate](../backend/entry.md) now, because posts can close in days.
+If you apply for jobs, make the log in [Get the interview](../base/get_the_interview.md), and read your company in [Companies](companies.md). If you are a student in any track, read "When to apply" in [Backend: new graduate](../backend/entry.md) now, because posts can close in days.
 
 Each page has proofs. A proof has pass lines, and tasks that lead to them. If you can meet the pass lines today, record the pass and go to the next proof.
 

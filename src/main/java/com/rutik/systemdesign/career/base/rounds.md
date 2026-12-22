@@ -9,7 +9,7 @@ Do the coding, stories, and mock proofs of your level, in that order. Plan 100 t
 3. If the code fails a test, or is slower than the best known solution, the round fails.
 4. If it passes, mark each row in section 2 of the [interview playbook](../../cs_fundamentals/dsa_patterns/interview_execution_playbook.md): weak, borderline, or strong.
 
-The pass marks are ours, not a company rule. Examples:
+The pass marks are ours. Examples:
 
 | Round | Weak | Strong | Passes up to |
 |---|---|---|---|
@@ -153,7 +153,7 @@ Pass when:
 
 Pass when:
 
-- You passed two coding rounds and one story round at this level.
+- You passed two coding rounds and one story round at this level. In SRE, one of the coding rounds is troubleshooting.
 
 ### Mid
 
@@ -182,7 +182,7 @@ Pass when:
 ## Why people stop here
 
 - They count solved problems and never use a clock.
-- They do one mock. A survey of 158 people, published in 2020, predicted a Google phone screen pass rate of 69% after two mocks and 76% after three. The source sells mocks and warns about bias.
+- They do one mock. A survey of 158 people, published in 2020, predicted a Google phone screen pass rate of 69% after two mocks and 76% after three. The source warns about bias.
 
 ## Sources
 
