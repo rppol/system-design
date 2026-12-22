@@ -635,8 +635,7 @@ const curMode = () => {
 
 // [NAV] The Android/PWA status bar had a hard-coded #06070d that matched no
 // ground once the surfaces were lifted off black. Read the live --bg instead, so
-// it follows every one of the eight themes and both modes. Called from the two
-// functions that can change either.
+// it follows both modes.
 function syncThemeColor() {
   const m = document.querySelector('meta[name="theme-color"]');
   if (!m) return;
@@ -726,11 +725,13 @@ function togglePanel(id, anchor, name, body, opts) {
   return node;
 }
 
-// Closes search and any open panel. The Android Back button calls this and goes back only on false.
+// Closes search, help, and any open panel or sheet. The Android Back button calls this and goes back only on false.
 function closeTop(restore = true) {
-  const panels = document.querySelectorAll(".panel:not(.closing)"), open = !!_palette || panels.length > 0;
+  const help = el("#helpOverlay"), layers = [...document.querySelectorAll(":is(.panel, .pause-sheet):not(.closing)")].filter((n) => n._close);
+  const open = !!(_palette || help || layers.length);
   closePalette();
-  panels.forEach((p) => p._close(restore));
+  help?.close();
+  layers.forEach((n) => n._close(restore));
   return open;
 }
 
@@ -907,7 +908,7 @@ const todayISO = () => {
 };
 const el = (sel) => document.querySelector(sel);
 
-// Inline SVG icons (lucide-style paths) — consistent weight in every theme,
+// Inline SVG icons (lucide-style paths) — consistent weight in both modes,
 // unlike platform emoji.
 const ICON = (name, cls = "") => {
   const paths = {
@@ -1056,7 +1057,7 @@ function swipeAway(node, dismiss) {
 }
 
 /* ---------- [E1] first-run coach marks ---------- */
-// A single glass tooltip anchored under/near an element, shown once ever per
+// A single tooltip anchored under/near an element, shown once ever per
 // id (localStorage sd_cm_<id>), dismissed by any click/keydown anywhere.
 // First-run is detected as an empty progress.history at boot; veterans get
 // every id pre-seeded "seen" (see seedCoachMarksIfVeteran, called from boot())
@@ -1327,7 +1328,7 @@ function moduleStats(progress) {
 // Modules with at least one review due today or earlier (same cut as dueReviews).
 const dueModules = () => new Set(dueReviews().map(([, r]) => r.module));
 
-// Rack-unit status lamps. stats = moduleStats(progress), due = dueModules(), both once per render.
+// Health of one module. stats = moduleStats(progress), due = dueModules(), both once per render.
 function unitHealth(id, stats, due) {
   const s = stats[id];
   return { read: anyFileRead(id), health: s && s.retention < 0.5 ? "weak" : due.has(id) ? "due" : "" };
@@ -1733,24 +1734,6 @@ function titleForLevel(lvl) {
   for (const b of LEVEL_TITLES) { if (lvl >= b.at) t = b.title; else break; }
   return t;
 }
-// Progress ring in the topbar Lv chip: fraction of the way through the current level.
-function updateLevelRing() {
-  const ring = el("#lvlRingFg");
-  if (!ring) return;
-  const pct = ((state.progress.totalXP || 0) % 250) / 250;
-  // [NAV] the ring moved from the 22px header chip to the 58px Progress card,
-  // so read the radius off the element rather than hard-coding the old one.
-  const r = parseFloat(ring.getAttribute("r")) || 9, circ = 2 * Math.PI * r;
-  ring.setAttribute("stroke-dasharray", circ.toFixed(1));
-  ring.setAttribute("stroke-dashoffset", (circ * (1 - pct)).toFixed(1));
-  // Give the chip a spoken meaning: the ring's fill is otherwise tooltip-only.
-  const chip = el("#lvlChip");
-  if (chip) {
-    const lvl = levelFromXP(state.progress.totalXP);
-    chip.setAttribute("role", "img");
-    chip.setAttribute("aria-label", `Level ${lvl}, ${titleForLevel(lvl)}. ${Math.round(pct * 100)}% to next level`);
-  }
-}
 
 // Most-invested section not practiced in a week, to nudge a refresh.
 function rustiestSection() {
@@ -1772,7 +1755,6 @@ function refreshStats() {
   set("#streakVal", p.streak || 0);
   set("#lvlVal", lvl);
   set("#lvlTitle", titleForLevel(lvl));  // [B] career ladder
-  updateLevelRing();
 }
 
 /* ---------- [NAV] sub-navigation + breadcrumb primitives ------------------
@@ -2945,8 +2927,7 @@ function isLastInQueue() { return state.cursor >= state.queue.length - 1; }
 function comboMult() { return state.combo >= 5 ? 3 : state.combo >= 3 ? 2 : 1; }
 
 /* ---------- quiz frame ---------- */
-// A double tap or a double key press must not carry over to the control that
-// appears next, so input rests briefly after every change of the screen.
+// A double tap must not carry over to the control that appears next.
 function settle() { state.readyAt = performance.now() + 300; }
 const settling = () => state.inQuiz && performance.now() < (state.readyAt || 0);
 app.addEventListener("click", (e) => {
@@ -3812,7 +3793,7 @@ function importProgress(file) {
 
 /* ---------- session guard: pause sheet + guarded navigation ---------- */
 // Any attempt to leave a live blitz with at least one answered card raises this
-// glass confirm sheet. Zero answered -> leave silently, drop the deck's own snapshot.
+// confirm sheet. Zero answered -> leave silently, drop the deck's own snapshot.
 function answeredCount() {
   const DONE = ["correct", "wrong", "learned"];
   return state.deck.filter((d) => DONE.includes(d.status)).length;
@@ -3899,21 +3880,22 @@ function heatmapHTML(history) {
 
 // Reviews that come due on each of the next 14 days. Today and overdue are not here:
 // a backlog would flatten every other bar.
+// The first day holds everything late as well.
 function forecastData() {
   const today = todayISO(), n = {};
-  for (const rv of Object.values(state.progress.reviews || {})) n[rv.due] = (n[rv.due] || 0) + 1;
-  return Array.from({ length: 14 }, (_, i) => { const iso = toISO(isoAdd(today + "T00:00:00", i + 1)); return { iso, n: n[iso] || 0 }; });
+  for (const { due } of Object.values(state.progress.reviews || {})) if (due) { const day = due < today ? today : due; n[day] = (n[day] || 0) + 1; }
+  return Array.from({ length: 14 }, (_, i) => { const iso = toISO(isoAdd(today + "T00:00:00", i)); return { iso, n: n[iso] || 0 }; });
 }
 function forecastHTML() {
   const days = forecastData(), peak = Math.max(...days.map((d) => d.n));
   if (!peak) return "";
   let marked = false;
-  return `<h2 class="h2">Coming due in the next 14 days</h2>${barsHTML(days.map((d) => {
+  return `<h2 class="h2">Due in the next 14 days</h2>${barsHTML(days.map((d) => {
     const key = !marked && d.n === peak;
     marked = marked || key;
     const at = new Date(d.iso + "T00:00:00");
     return { n: d.n, key, label: at.toLocaleDateString("en-US", { weekday: "narrow" }),
-      title: `${at.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}: ${d.n} due` };
+      title: `${d.iso === todayISO() ? "Today" : at.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}: ${d.n} due` };
   }), "Reviews that come due.")}`;
 }
 
@@ -8322,9 +8304,11 @@ function quizOrigin(h) {
   return h.startsWith("#/reader/") ? null : h;
 }
 // Navigate to a route (adds a history entry). The hashchange listener dispatches.
+let forward = false;                               // go() starts a screen at its top; Back keeps the old place
 function go(route) {
   const r = route.startsWith("#") ? route : "#" + route;
   if (location.hash === r) { onHashChange(); return; }   // same hash fires no event -> dispatch by hand
+  forward = true;
   location.hash = r;
 }
 // Under the reader, repaint the screen beneath it: dispatch() ignores the open reader's own route.
@@ -8340,7 +8324,7 @@ function redirect(route) {
 }
 
 /* ---------- [NAV] five destinations, one model, two surfaces ----------------
-   Same five on every viewport: a left rail at >=47rem, a bottom bar below it.
+   Same five on every viewport: links in the header at >=47rem, a bottom bar below it.
    Every one of the app's routes is OWNED by exactly one destination (destOf),
    so #/gauntlet, #/codex, #/debrief and #/interview/<section> all have a
    permanent door instead of depending on a conditional card. The icon glyphs
@@ -8386,7 +8370,7 @@ function updateNav() {
   const h = location.hash || "#/home";
   /* The QUIZ suppresses the nav — it is a full-screen mode with its own exit.
      The READER does not: it is a right-side pane, the underlying screen is
-     still visible beside it, and hiding the rail would reflow that screen out
+     still visible beside it, and hiding the links would reflow that screen out
      from under it. Immersive/native-fullscreen hides both, in CSS. */
   const mode = h.startsWith("#/quiz");
   document.body.classList.toggle("nav-hidden", mode);
@@ -8406,6 +8390,8 @@ function onHashChange() {
   updateNav();                                    // [E2] keep the mobile tab bar in sync with the route
   if (_navLock) { _navLock = false; return; }       // swallow our own hash restore
   closeTop(false);
+  const top = forward;
+  forward = false;
   const route = location.hash || "#/home";
   const isReaderRoute = route.startsWith("#/reader/");
 
@@ -8428,7 +8414,7 @@ function onHashChange() {
       return;
     }
   }
-  vt(() => dispatch(route));
+  vt(() => { dispatch(route); if (top && !isReaderRoute) scrollTo(0, 0); });
 }
 
 // A new heading names the page, and takes the focus when the button that led here is gone.
@@ -8537,7 +8523,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if (!e.defaultPrevented) guardedNav(() => go(quizExitRoute())); return; }
 
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (settling()) { if (e.key !== "Tab") e.preventDefault(); return; }
+  if (e.repeat && settling()) { e.preventDefault(); return; }
   // Enter and Space on a focused control belong to that control.
   if ((e.key === "Enter" || e.key === " ") && e.target.closest("button, summary, a")) return;
   const press = (sel) => { const b = el(sel); if (b) { e.preventDefault(); b.click(); } };
@@ -8814,7 +8800,7 @@ function checkAwards(ctx, stats) {
     const def = AWARDS.find((a) => a.id === id); if (!def) return;
     p.awards[id] = ctx.today; out.push(def);
   };
-  if (ctx.hadDue && Object.keys(reviews).length >= 10 && dueReviews().length === 0) grant("clean_slate");
+  if (Object.keys(reviews).length >= 10 && dueReviews().length === 0) grant("clean_slate");
   if ((state.sessMaxInterval || 0) >= 30) grant("long_memory");
   if (comebackHit(state.sessSeq)) grant("comeback");
   if (state.section === "gauntlet" && stats.correct >= 8 && stats.total >= 10 && ctx.daysSinceLast >= 7) grant("cold_open");
@@ -8994,7 +8980,7 @@ function cBeforeFinish() {
     const g = loadGauntlet();
     if (g && !g.sealed) state.sessionXp += 40;      // seal bonus (one scored attempt/day)
   }
-  return { today, daysSinceLast, mods, hadDue: dueReviews().length > 0, interviewWon: false };
+  return { today, daysSinceLast, mods, interviewWon: false };
 }
 // Post-save: seal the gauntlet, resolve the interview, detect ledger awards.
 
@@ -9111,9 +9097,9 @@ async function boot() {
     brandB.addEventListener("click", goHome);
     brandB.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goHome(); } });
   }
-  renderNav();                                      // [NAV] paint the rail + bottom bar from one model
+  renderNav();                                      // [NAV] paint the header links + bottom bar from one model
   restoreReaderWidth();
-  applyMode(curMode(), false);     // light/dark surface mode (independent of colour)
+  applyMode(curMode(), false);
   const skb = el("#streakChip");                    // [E1] day chip -> streak/level/XP detail popover
   if (skb) skb.addEventListener("click", toggleStreakPop);
   const moreB = el("#moreBtn");                     // [NAV] the header's one overflow door

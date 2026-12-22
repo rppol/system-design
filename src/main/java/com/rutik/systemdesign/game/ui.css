@@ -13,7 +13,7 @@
 :root[data-mode="light"] { --bronze-medal: #a65a1f; --silver-medal: #7b899b; --gold-medal: #b58500; }
 body { -webkit-tap-highlight-color: transparent; }
 /* Archivo's word space is narrow. The reader keeps its own spacing. */
-:where(body > :not(#reader, .mermaid-overlay, .md-body)) { word-spacing: 0.07em; text-wrap: pretty; }
+:where(body > :not(#reader, .mermaid-overlay, .md-body, [id^="dmm"])) { word-spacing: 0.07em; text-wrap: pretty; }
 :where(button, input, select, textarea) { word-spacing: inherit; }
 button, a, label { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
@@ -59,13 +59,13 @@ body.nav-hidden .topbar { display: none; }
 .lede { color: var(--muted); font-size: 1.125rem; line-height: 1.5; margin: 1rem 0 0; }
 .h2 { font-weight: 500; font-size: 1.0625rem; color: var(--muted); margin: 4.5rem 0 1.5rem; }
 
-.pill, .cta, .next, .row .primary {
+.pill, .next {
   display: inline-flex; align-items: center; justify-content: center; width: auto; margin: 0;
   min-height: 3.5rem; padding: 0 2.5rem; border-radius: 99px;
   background: var(--text); color: var(--bg); font-weight: 600; font-size: 1.125rem; box-shadow: none;
   gap: 0.5rem; letter-spacing: 0.005em; word-spacing: 0.08em; white-space: nowrap; max-width: 100%;
 }
-.cta:hover, .next:hover, .row .primary:hover { box-shadow: none; }
+.next:hover { box-shadow: none; }
 .pill.small { min-height: 3rem; padding: 0 2rem; font-size: 1rem; }
 .quiet {
   display: inline-flex; align-items: center; justify-content: center; width: auto; margin: 0;
@@ -91,11 +91,11 @@ button:active:not(:disabled) { transform: scale(0.97); transition-duration: var(
   .tab span { overflow: visible; }
   .tab.active { color: var(--text); font-weight: 600; }
   .h2 { margin-top: 3.25rem; }
-  .pill, .cta, .next, .row .primary { padding-inline: 1.5rem; }
+  .pill, .next { padding-inline: 1.5rem; }
 }
 /* rem follows the user's text size: with very large text a label may wrap instead of leaving the screen. */
 @media (max-width: 17rem) {
-  .pill, .cta, .next, .row .primary, .quiet { white-space: normal; border-radius: 1.75rem; padding-block: 0.75rem; }
+  .pill, .next, .quiet { white-space: normal; border-radius: 1.75rem; padding-block: 0.75rem; }
 }
 /* [/UI:base] */
 
@@ -809,12 +809,12 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
   width: 100%; max-width: 42rem; min-height: 3.5rem; font-size: 1.0625rem;
 }
 .quest-n { color: var(--muted); font-size: 1rem; font-variant-numeric: tabular-nums; }
-.plain { width: 100%; max-width: 42rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.plain th, .plain td { padding: 0.75rem 1rem 0.75rem 0; text-align: left; font-weight: 400; color: var(--muted); }
-.plain td { white-space: nowrap; }
-.plain tr > :last-child { padding-right: 0; }
-.plain tbody th { color: var(--text); }
-.plain tbody tr + tr > * { border-top: 1px solid var(--line); }
+table.plain { width: 100%; max-width: 42rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.plain th, table.plain td { padding: 0.75rem 1rem 0.75rem 0; text-align: left; font-weight: 400; color: var(--muted); }
+table.plain td { white-space: nowrap; }
+table.plain tr > :last-child { padding-right: 0; }
+table.plain tbody th { color: var(--text); }
+table.plain tbody tr + tr > * { border-top: 1px solid var(--line); }
 .heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-template-columns: repeat(26, minmax(0, 1fr)); gap: 3px; max-width: 32rem; }
 .heat i { aspect-ratio: 1; border-radius: 2px; background: var(--line); }
 .heat .hm1 { background: color-mix(in srgb, var(--mark) 45%, var(--bg)); }
@@ -848,7 +848,7 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
   .shelf > summary::after { grid-area: 1 / 3; }
   .shelf-names { grid-template-columns: 1fr; padding-left: 3.625rem; }
   .bars { gap: 0.25rem; }
-  .plain tr > :not(:last-child) { padding-right: 0.625rem; }
+  table.plain tr > :not(:last-child) { padding-right: 0.625rem; }
   .two { grid-template-columns: 1fr; }
   .quest-chip { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 1rem; padding: 0.75rem 0; }
   .quest-chip .meter { grid-area: 2 / 1 / auto / span 2; }
@@ -869,7 +869,7 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
   .shelf > summary::after { grid-area: 2 / 2; }
   .shelf-names { padding-left: 0; }
   .awards li { display: block; }
-  .plain td { white-space: normal; }
+  table.plain td { white-space: normal; }
   .bar-day span { max-width: 100%; overflow: hidden; }
 }
 /* [/UI:progress] */

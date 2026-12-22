@@ -170,31 +170,7 @@ button:active { transform: scale(0.98); }
 /* [NAV] #moreBtn is now one of the header's two permanent controls. */
 #moreBtn { display: inline-flex; width: 26px; height: 26px; padding: 0; align-items: center; justify-content: center; border-radius: 50%; }
 
-.cta, .row .primary {
-  color: var(--accent-ink); font-weight: 700;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 35%, transparent),
-              inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-.cta:hover, .row .primary:hover {
-  box-shadow: 0 14px 36px color-mix(in srgb, var(--accent) 45%, transparent),
-              inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-
-.cta { display: block; width: 100%; margin-top: 20px; padding: 16px; font-size: 1.0625rem; border-radius: 14px; }
-.cta small { display: block; font-weight: 600; opacity: 0.82; margin-top: 2px; font-size: var(--fs-sm); }
-.cta.inline { width: auto; margin-top: 0; padding: 12px 26px; font-size: 1rem; }
-.cta.inline:disabled { background: var(--glass-2); color: var(--muted); cursor: not-allowed; transform: none; box-shadow: none; }
-
 /* ---------- 5. Home ------------------------------------------------------- */
-
-.hero { text-align: center; margin: 6px 0 24px; }
-.hero h1 {
-  font-size: var(--fs-display); line-height: var(--lh-display); margin: 4px 0 6px;
-  font-weight: 750; letter-spacing: var(--tr-display); text-wrap: balance;
-}
-.hero p { color: var(--muted); margin: 0; }
-.hero p b { color: var(--text); }
 
 /* spaced-repetition / weak-spot cards */
 
@@ -202,20 +178,6 @@ button:active { transform: scale(0.98); }
 
 /* section tiles */
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.25rem), 1fr)); gap: 12px; }
-.tile {
-  text-align: left; padding: 14px 16px;
-  background: var(--glass); border: 1px solid var(--glass-brd); border-radius: var(--radius);
-  -webkit-backdrop-filter: blur(14px) saturate(1.35);
-  backdrop-filter: blur(14px) saturate(1.35);
-  color: var(--text); display: flex; flex-direction: column; gap: 3px;
-  box-shadow: var(--glass-hilite);
-}
-.tile:hover { border-color: var(--glass-brd-hi); background: var(--glass-2); box-shadow: var(--shadow-sm), var(--glass-hilite); }
-.tile.suggested {
-  border-color: color-mix(in srgb, var(--accent-2) 65%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-2) 45%, transparent) inset,
-              0 8px 26px color-mix(in srgb, var(--accent-2) 18%, transparent);
-}
 
 /* ---------- 6. Shared keyframes, picker bar -------------------------------- */
 
@@ -223,25 +185,12 @@ button:active { transform: scale(0.98); }
 
 /* A4: locked pick + confidence bar (two-step answering) */
 
-
 /* ---------- 7. Results ---------------------------------------------------- */
 
 .row { display: flex; gap: 12px; justify-content: center; margin-top: 8px; flex-wrap: wrap; }
 .row button { padding: 12px 20px; font-weight: 700; }
 
 /* ---------- 8. Progress & charts ------------------------------------------ */
-
-.tier {
-  margin-left: 8px; padding: 1px 8px; border-radius: 999px;
-  font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 800; letter-spacing: 0.05em;
-  vertical-align: middle;
-}
-.tier.bronze { color: #f0c089; background: rgba(205, 127, 50, 0.16); border: 1px solid #cd7f32; }
-.tier.silver { color: #d8e0ec; background: rgba(192, 192, 192, 0.14); border: 1px solid #9aa6b8; }
-.tier.gold { color: #ffe08a; background: rgba(251, 191, 36, 0.16); border: 1px solid #fbbf24; }
-:root[data-mode="light"] .tier.bronze { color: color-mix(in srgb, #cd7f32 40%, var(--text)); }
-:root[data-mode="light"] .tier.silver { color: var(--muted); }
-:root[data-mode="light"] .tier.gold { color: var(--warn-text); }
 
 /* ---------- 10. Footer & states ------------------------------------------- */
 
@@ -671,7 +620,7 @@ button:active { transform: scale(0.98); }
    /* [rebrand] byline yields space on narrow viewports */
   .tab { min-width: 0; padding: 0 2px; }
   .tab span { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-  .hero h1 { font-size: 1.625rem; }
+
 }
 
 @media (pointer: coarse) {
@@ -694,9 +643,7 @@ button:active { transform: scale(0.98); }
      content, so each one re-samples and re-blurs its backdrop every frame
      while it moves — the main scroll-jank source on phone GPUs. Fixed chrome (topbar, tabbar)
      and transient overlays keep their glass. */
-  .tile {
-    -webkit-backdrop-filter: none; backdrop-filter: none;
-  }
+
 }
 /* [W3] the mermaid resize grip only appears on :hover — keep it visible on touch. */
 @media (hover: none) { .md-body .mermaid .mm-grip { opacity: 0.5; } }
@@ -786,7 +733,6 @@ button:active { transform: scale(0.98); }
    REDUCED-gated by the global prefers-reduced-motion rule (view transitions gate
    in JS via vt()'s !REDUCED() check).
    ========================================================================== */
-
 
 /* ---------- Mobile bottom tab bar (< 47rem only) ------------------------ */
 .tabbar {
