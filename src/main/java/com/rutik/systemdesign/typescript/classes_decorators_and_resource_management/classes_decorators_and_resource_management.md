@@ -26,7 +26,7 @@ stripping refuses to run.
 | Decorators | **No** | A call per decorator, plus initializer plumbing |
 | `using` / `await using` `[5.2]` | **No** | A disposal stack and a `try`/`finally` |
 
-The target is **TypeScript 7.0** (GA 2026-07-08, native Go compiler). The rule organising
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). The rule organising
 everything below: **if the construct emits code, someone downstream has to agree with it** — your
 bundler, your consumer's transpiler, or Node's stripper, which refuses three of these outright.
 

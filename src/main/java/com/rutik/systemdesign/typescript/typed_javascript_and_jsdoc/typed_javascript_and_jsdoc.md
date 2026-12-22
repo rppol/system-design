@@ -27,7 +27,7 @@ is checked by a `tsconfig.json` with `allowJs`, `checkJs` and `strict`, and the 
 | Check without widening | `satisfies T` | `/** @satisfies {T} */` `[5.0]` |
 | Overloads | Overload signatures | `@overload` tags `[5.0]`, function declarations only in 7.0 |
 
-The target is **TypeScript 7.0** (GA 2026-07-08), and 7.0 changed this area more than any
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0), and 7.0 changed this area more than any
 other. The Go port trimmed JavaScript support toward modern JavaScript: Closure-style type
 syntax, `@enum`, `@class`, constructor functions and several CommonJS patterns are gone. A file
 that checked clean on TypeScript 6.0 can fail on 7.0. §6.8 lists every change, each verified

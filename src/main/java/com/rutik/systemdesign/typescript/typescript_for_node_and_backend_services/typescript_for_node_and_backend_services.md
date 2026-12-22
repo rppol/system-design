@@ -118,7 +118,7 @@ if the codebase already is Express and the migration buys nothing.
 | Public API surface | no | yes |
 | Coupling | client imports server *types* | client imports a document |
 
-tRPC **11.19.0** accepts any Standard Schema validator (`@standard-schema/spec` **1.1.0**)
+tRPC **11.37.2** accepts any Standard Schema validator (`@standard-schema/spec` **1.1.0**)
 natively, so `.input(zodSchema)` needs no adapter. Its whole benefit — and its whole
 constraint — is that the client does `import type { AppRouter }` from the server package.
 That is a monorepo coupling. **It is not a public API surface**: you cannot hand `AppRouter` to
@@ -314,7 +314,7 @@ to be written and therefore no place for it to drift.
 
 ```ts
 // server/router.ts
-import { initTRPC } from "@trpc/server";        // 11.19.0
+import { initTRPC } from "@trpc/server";        // 11.37.2
 import { z } from "zod";
 
 const t = initTRPC.context<{ userId: string }>().create();
@@ -792,20 +792,20 @@ worse than generated code that is not committed at all: it looks reviewed.
 
 | Tool | Role | Relevance here |
 |------|------|----------------|
-| Node.js | Runtime, v26 Current, v24 Active LTS | The deployment target; `--env-file`, `--enable-source-maps` |
+| Node.js | Runtime, v26 Active LTS, v24 Maintenance LTS | The deployment target; `--env-file`, `--enable-source-maps` |
 | TypeScript | Checker and compiler, 7.0 | `tsc --noEmit` in CI is the only type gate |
 | Fastify | HTTP framework, 5.x | Schema-derived handler types and fast serialisation |
 | Express.js | HTTP framework, 5.x | Generics on the request; body stays `any` without a parse |
 | Hono | HTTP framework, 4.x | Typed route chain, one codebase on Node and edge |
 | NestJS | Opinionated framework, 11.x | DI and decorators; pins `experimentalDecorators` |
-| tRPC | End-to-end typed RPC, 11.19.0 | Client infers procedures; Standard Schema input |
+| tRPC | End-to-end typed RPC, 11.37.2 | Client infers procedures; Standard Schema input |
 | Zod | Schema validator, 4.6.7 | Boundary parsing and typed configuration |
 | Standard Schema | Validator interface spec, 1.1.0 | Lets tRPC accept any conforming validator |
 | Kysely | Typed SQL query builder | Result types inferred from the query written |
 | Prisma | Schema-first ORM | Generated client; regenerate in the migration job |
 | Drizzle ORM | Schema-in-TypeScript ORM | Types from the same file that defines the schema |
 | pgtyped | SQL-to-TypeScript generator | Types produced by running queries on a live database |
-| typescript-eslint | Type-aware linting, 8.71.2 | `no-floating-promises`, `no-misused-promises` |
+| typescript-eslint | Type-aware linting, 8.77.0 | `no-floating-promises`, `no-misused-promises` |
 | OpenTelemetry | Tracing and metrics SDK | Request context alongside `AsyncLocalStorage` |
 | Pino | Structured logger | Child logger per request from the async store |
 

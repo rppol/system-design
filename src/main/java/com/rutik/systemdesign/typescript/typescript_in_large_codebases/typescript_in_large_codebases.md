@@ -303,7 +303,7 @@ graph and the tag constraints read:
   "dependencies": { "@acme/ui": "workspace:*", "@acme/core": "workspace:*" } }
 ```
 
-`workspace:*` tells pnpm 12.14.0 to link the local package and refuse to fall back to the
+`workspace:*` tells pnpm 12.30.1 to link the local package and refuse to fall back to the
 registry, so a typo is an install error rather than a silent download of somebody else's
 `@acme/ui`; on publish it is rewritten to the real version. Lockfiles and phantom dependencies
 belong to
@@ -315,7 +315,7 @@ belong to
 exist yet:
 
 ```js
-// eslint.config.js — flat config, typescript-eslint 8.71.2
+// eslint.config.js: flat config, typescript-eslint 8.77.0
 export default [{
   rules: {
     "no-restricted-imports": ["error", { patterns: [
@@ -346,15 +346,21 @@ runtime. This is the layer no comment can suppress. Conditional exports and the 
 hazard are owned by
 [Modules, Resolution and Package Exports](../modules_resolution_and_package_exports/modules_resolution_and_package_exports.md).
 
-**Layer three, the project graph.** Nx 23.2.0 tags express the architectural rule that path
+**Layer three, the project graph.** Nx 24.1.1 tags express the architectural rule that path
 patterns cannot:
 
-```json
-// nx.json — tags live on each project, constraints live once
-{ "constraints": [
-  { "sourceTag": "scope:checkout", "onlyDependOnLibsWithTags": ["scope:checkout", "scope:shared"] },
-  { "sourceTag": "type:feature", "onlyDependOnLibsWithTags": ["type:ui", "type:util", "type:data"] }
-]}
+```js
+// eslint.config.js: the constraints live in one rule, the tags live in each project's project.json
+import nx from "@nx/eslint-plugin";
+
+export default [{
+  files: ["**/*.ts", "**/*.tsx"],
+  plugins: { "@nx": nx },
+  rules: { "@nx/enforce-module-boundaries": ["error", { depConstraints: [
+    { sourceTag: "scope:checkout", onlyDependOnLibsWithTags: ["scope:checkout", "scope:shared"] },
+    { sourceTag: "type:feature", onlyDependOnLibsWithTags: ["type:ui", "type:util", "type:data"] },
+  ] }] },
+}];
 ```
 
 The `type:feature` rule is the valuable one: features may compose shared libraries but may not
@@ -364,7 +370,7 @@ wearing 40 hats. The single-application equivalent is in
 
 ### 6.5 Incremental CI
 
-Two graphs stack. `tsc --build` skips *projects* whose inputs are unchanged; Turborepo 2.10.12
+Two graphs stack. `tsc --build` skips *projects* whose inputs are unchanged; Turborepo 2.11.17
 or Nx skips *tasks* whose whole input hash is unchanged, across machines through a remote cache
 — replaying a cached typecheck is 0.4 seconds against 22 seconds of real work.
 
@@ -491,8 +497,8 @@ owned by
 
 The lint rules that find the leaks — `no-unsafe-assignment`, `no-unsafe-member-access`,
 `no-unsafe-argument`, `no-unsafe-return` — are type-aware, so they need a program and cost
-roughly 4-8x an unaware run. On TypeScript 7.0 they still run on `tsc6`, since there is no
-stable Compiler API until 7.1, so lint does **not** get the Go compiler's 7.7-11.9x and becomes the
+roughly 4-8x an unaware run. By default they run on `tsc6`, since
+typescript-eslint's backend for the 7.1 API is experimental, so lint does **not** get the Go compiler's 7.7-11.9x and becomes the
 longest CI job the week you upgrade. Bounding that cost belongs to
 [Linting, Formatting and Code Quality](../../frontend_platform/linting_formatting_and_code_quality/linting_formatting_and_code_quality.md).
 
@@ -719,12 +725,12 @@ return sdk.track(name, payload, opts);
 
 | Tool | Role | Relevance here |
 |------|------|----------------|
-| TypeScript | Compiler and checker (7.0, native Go) | `composite`, `references`, `tsc --build` |
-| tsc6 | The 6.0 binary as `@typescript/typescript6` | Only stable Compiler API until 7.1 |
-| pnpm | Workspace package manager (12.14.0) | `workspace:*`, strict `node_modules` layout |
-| Turborepo | Task graph and remote caching (2.10.12) | Skips whole typecheck tasks by input hash |
-| Nx | Monorepo graph with affected detection (23.2.0) | Tag-based dependency constraints |
-| typescript-eslint | Type-aware linting (8.71.2) | `no-unsafe-*`, `no-restricted-imports` |
+| TypeScript | Compiler and checker (7.1, native Go) | `composite`, `references`, `tsc --build` |
+| tsc6 | The 6.0 binary as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
+| pnpm | Workspace package manager (12.30.1) | `workspace:*`, strict `node_modules` layout |
+| Turborepo | Task graph and remote caching (2.11.17) | Skips whole typecheck tasks by input hash |
+| Nx | Monorepo graph with affected detection (24.1.1) | Tag-based dependency constraints |
+| typescript-eslint | Type-aware linting (8.77.0) | `no-unsafe-*`, `no-restricted-imports` |
 | type-coverage | Percentage of non-`any` expressions | The trend metric, via `--at-least` |
 | knip | Unused files, exports and dependencies | Finds what a boundary change orphaned |
 | syncpack | Version alignment across workspace manifests | Stops two packages pinning different React |

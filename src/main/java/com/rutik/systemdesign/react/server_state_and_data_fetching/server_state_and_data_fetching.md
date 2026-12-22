@@ -8,7 +8,7 @@ Almost everything a React application displays is not its own. The order list, t
 
 Calling that copy "state" and storing it in `useState` is the single most expensive mistake in front-end architecture, because it hides all four properties. A `useState` value has one owner, never goes stale, and has no notion of refetching — so every one of those behaviours has to be rebuilt by hand, per component, in effects. That is where the loading flags, the error flags, the `isRefetching` flags, the request races, the duplicate in-flight requests and the "why is this list stale after I edited it" bugs all come from. They are not state-management problems. They are cache problems being solved by people who did not know they were writing a cache.
 
-This module is about naming that seam correctly and then using the tools built for it: TanStack Query v5 for REST-shaped data, normalized GraphQL clients when one entity appears in many views, tRPC 11.18.0 when client and server share one TypeScript repository, codegen when they do not, and Server Components when the fetch can happen server-side and never need a client cache at all.
+This module is about naming that seam correctly and then using the tools built for it: TanStack Query v5 for REST-shaped data, normalized GraphQL clients when one entity appears in many views, tRPC 11.37.2 when client and server share one TypeScript repository, codegen when they do not, and Server Components when the fetch can happen server-side and never need a client cache at all.
 
 It owns the boundary with the backend. The contracts themselves belong elsewhere: [REST API Design](../../backend/rest_api_design/rest_api_design.md) and [GraphQL](../../backend/graphql/graphql.md) own how the server exposes data; this module owns consuming it. Suspense mechanics belong to [Suspense and Error Boundaries](../suspense_and_error_boundaries/suspense_and_error_boundaries.md), which names the request waterfall; this module solves it. Genuinely client-owned state belongs to [Client State Management](../client_state_management/client_state_management.md), and form submission to [Forms and Validation](../forms_and_validation/forms_and_validation.md). Target is React 19.2.
 
@@ -72,7 +72,7 @@ It owns the boundary with the backend. The contracts themselves belong elsewhere
 | Apollo Client | GraphQL | normalized | codegen | one entity across many screens, big team |
 | urql | GraphQL | document, normalized opt-in | codegen | GraphQL on a bundle budget, 8-12 KB core |
 | Relay | GraphQL | normalized, compiler-enforced | compiler | very large GraphQL app that will pay for the discipline |
-| tRPC 11.18.0 | HTTP, procedure-shaped | TanStack Query underneath | inferred, no codegen | client and server in one TypeScript repo |
+| tRPC 11.37.2 | HTTP, procedure-shaped | TanStack Query underneath | inferred, no codegen | client and server in one TypeScript repo |
 | RSC only | server `await` | none on the client | direct | read-mostly pages with mutations through Server Functions |
 
 ### 4.4 Ways to kill a waterfall
@@ -369,7 +369,7 @@ function OrderRow({ order }: { order: OrderRow_orderFragment }) {
 
 Two properties follow. Deleting the component deletes its field requirements, so the query shrinks automatically instead of over-fetching forever. And a field a component did not declare is a type error rather than a runtime `undefined`, which is what turns "who still uses this field" from a grep into a compiler question.
 
-### 6.6 tRPC 11.18.0
+### 6.6 tRPC 11.37.2
 
 tRPC removes the schema-and-codegen step entirely when the client and the server are in one TypeScript repository. The server's router type is imported by the client as a *type*, and inference does the rest.
 
@@ -396,7 +396,7 @@ const { data } = useQuery(trpc.order.byId.queryOptions({ id }));  // data is typ
 
 Rename a field on the server and the client fails to compile in the same edit, with no build step in between. That is a strictly tighter loop than codegen, which needs a running server or a committed schema and a regeneration command someone has to remember.
 
-tRPC 11 accepts **any Standard Schema validator** natively — spec 1.1.0, implemented by Zod 4.5.4, Valibot, ArkType and others — so the input validator is a choice rather than a dependency the framework imposes. The constraints are equally real: it requires TypeScript on both ends and a shared repository, it is not a public API contract other languages can consume, and importing server code by value rather than by type drags the whole backend into the client bundle. Type-level plumbing at that scale is [TypeScript for Node and Backend Services](../../typescript/typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md).
+tRPC 11 accepts **any Standard Schema validator** natively (spec 1.1.0, implemented by Zod 4.6.7, Valibot, ArkType and others), so the input validator is a choice rather than a dependency the framework imposes. The constraints are equally real: it requires TypeScript on both ends and a shared repository, it is not a public API contract other languages can consume, and importing server code by value rather than by type drags the whole backend into the client bundle. Type-level plumbing at that scale is [TypeScript for Node and Backend Services](../../typescript/typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md).
 
 ### 6.7 Codegen, and contract drift across deploys
 
@@ -596,8 +596,8 @@ function Results({ q }: { q: string }) {
 | urql | Modular GraphQL client, 8-12 KB core, document cache by default |
 | Graphcache | urql exchange that adds normalization when a document cache is not enough |
 | Relay | Compiler-enforced normalized cache with mandatory fragment colocation |
-| tRPC | 11.18.0 end-to-end inference over TanStack Query, no codegen |
-| Zod | 4.5.4 Standard Schema validator for procedure inputs and response parsing |
+| tRPC | 11.37.2 end-to-end inference over TanStack Query, no codegen |
+| Zod | 4.6.7 Standard Schema validator for procedure inputs and response parsing |
 | openapi-typescript | Generates TypeScript types from an OpenAPI document |
 | openapi-fetch | Typed fetch wrapper that consumes those generated types |
 | graphql-code-generator | Emits typed documents, hooks and per-fragment types from a schema |
@@ -653,7 +653,7 @@ All three parts are load-bearing. Without `cancelQueries`, a refetch that starte
 **Q: How does tRPC differ from a generated client?**
 **Short:** Type inference straight from the server's router type removes the schema, the generation step and the moment where the two can disagree.
 
-The client imports the router as a *type only*, so renaming a server field fails the client compile in the same edit, with no build step and no running server in between. Codegen needs a committed schema or a live spec plus a regeneration command someone must remember, which is a strictly looser loop. The constraints are the price: TypeScript on both ends, one shared repository, and no contract other languages can consume. tRPC 11.18.0 accepts any Standard Schema validator, spec 1.1.0, so Zod 4.5.4 or Valibot is a choice rather than a mandate.
+The client imports the router as a *type only*, so renaming a server field fails the client compile in the same edit, with no build step and no running server in between. Codegen needs a committed schema or a live spec plus a regeneration command someone must remember, which is a strictly looser loop. The constraints are the price: TypeScript on both ends, one shared repository, and no contract other languages can consume. tRPC 11.37.2 accepts any Standard Schema validator, spec 1.1.0, so Zod 4.5.4 or Valibot is a choice rather than a mandate.
 
 **Q: What is contract drift and how do you design for it?**
 **Short:** Two independent deployments guarantee a window where an old bundle talks to a new API, and rollbacks and day-old browser tabs make the reverse ordinary too.

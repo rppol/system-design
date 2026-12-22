@@ -242,7 +242,7 @@ Each patch line supersedes the last; the floor is **19.3.1 / 19.2.9 / 19.1.10 / 
 on 15.5). Never merge the advisories into one, and never quote an older patch as safe. The
 full table is in [Server Components and Server Functions](server_components_and_server_functions/server_components_and_server_functions.md).
 
-### Ecosystem pins — verified 2026-10-20
+### Ecosystem pins: verified 2026-10-20 (Vitest 2026-12-22)
 
 | Area | Pin | Note |
 |------|-----|------|
@@ -257,7 +257,7 @@ full table is in [Server Components and Server Functions](server_components_and_
 | shadcn/ui | defaults to **Base UI** since 2026-07 | Radix is not deprecated; `radix-ui` is now a single package. React Aria is also a first-class option |
 | styled-components | **maintenance mode** (since Jan 2024) | its runtime injection model is fundamentally incompatible with RSC |
 | MUI | **v9** (2026-04-08), current 9.5 — **still defaults to Emotion** | There is no v8: v7 jumped to v9 to re-align with MUI X. Pigment CSS is opt-in since v6 and its repo is alpha/on-hold. Do **not** write that MUI "moved to" Pigment |
-| Testing | RTL **16.3.3**, Vitest **5.0.5**, Jest **30.5.2**, MSW **3.0.3**, Storybook **10** (ESM-only) | Vitest 5 (2026-09-03) needs Node 22.12+ and Vite 6.4+ |
+| Testing | RTL **16.3.3**, Vitest **5.1.2**, Jest **30.5.2**, MSW **3.0.3**, Storybook **10** (ESM-only) | Vitest 5 (2026-09-03) needs Node 22.12+ and Vite 6.4+ |
 
 **REPLACE, DO NOT ANNOTATE.** An answer names the current API, never "`foo()` is
 deprecated, use `bar()`". The three exceptions are in root `CLAUDE.md`.

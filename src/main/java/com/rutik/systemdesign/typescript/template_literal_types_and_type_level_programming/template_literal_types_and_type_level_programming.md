@@ -24,7 +24,7 @@ The techniques stack in five layers — concatenation, destructuring, tuple mani
 over characters, and arithmetic built from tuples of `unknown` used as tally marks — and the cost per
 layer is tabulated in §4.2 alongside the judgment call in §4.4.
 
-The target is **TypeScript 7.0** (GA 2026-07-08). The native Go checker changed how fast these
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). The native Go checker changed how fast these
 resolve, not what they mean, and every limit quoted here holds on `tsc6` as well. Conditional types,
 `infer` mechanics, distribution and mapped types are owned by
 `../conditional_and_mapped_types/conditional_and_mapped_types.md` and used freely below without
@@ -643,7 +643,7 @@ modifier, no lookahead. When you need the last delimiter, recursion on the tail 
 | Tool | Role | Relevance here |
 |------|------|----------------|
 | TypeScript | The compiler and checker (7.0, native Go) | Owns template resolution, TRE, the depth and union caps |
-| tsc6 | The 6.0 binary as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
+| tsc6 | The 6.0 binary as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
 | type-fest | Derived-type library | `CamelCase`, `Split`, `Get`, `Join` — already written and edge-cased |
 | ts-toolbelt | Type-level standard library | Full arithmetic and list algebra; the reference for what is possible |
 | Hono | Web framework | Route-parameter typing straight out of the path string |

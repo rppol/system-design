@@ -24,7 +24,7 @@ compiler can *carry*. A branded type carries "this string was parsed". A discrim
 "only these four combinations exist". None of them are new mechanics — they are the mechanics from
 modules 2 through 15, pointed at the boundary where knowledge is created.
 
-The target is **TypeScript 7.0** (GA 2026-07-08). Nothing here is version-gated: every pattern below
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). Nothing here is version-gated: every pattern below
 worked on 4.9, and every antipattern below was still shipping the week this was written. What 7.0
 changed is the price of getting it wrong — an 7.7-11.9x faster checker means a bad type costs 400ms of
 editor latency instead of 3s, which is worse, because now nobody notices.
@@ -753,7 +753,7 @@ once where an argument infers it, once where it is used. `typescript-eslint`'s
 | Tool | Role | Relevance here |
 |------|------|----------------|
 | TypeScript | The compiler and checker (7.0, native Go) | Owns `satisfies`, `unique symbol`, variance, narrowing |
-| tsc6 | The 6.0 binary as `@typescript/typescript6` | The only stable Compiler API until 7.1; what lint and codemods run on |
+| tsc6 | The 6.0 binary as `@typescript/typescript6` | The 6.0 Compiler API; what lint and most codemods run on |
 | Zod | Runtime schema parsing | `z.infer` for one source of truth, `.brand()` for branded output types |
 | Valibot | Modular schema library | Same contract at roughly a tenth of the bundle, via Standard Schema |
 | Standard Schema | Cross-library validator interface | Lets a framework accept any validator without depending on one |

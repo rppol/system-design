@@ -19,7 +19,7 @@ into production three weeks later.
 
 | Operation | Who does it | What it produces | What it catches |
 |-----------|-------------|------------------|-----------------|
-| **Type checking** | `tsc --noEmit`, `deno check` | nothing on disk | every type error in the program |
+| **Type checking** | `tsc --noEmit`, `deno check`, `bun check` | nothing on disk | every type error in the program |
 | **Type stripping** | Node's `amaro`, Bun, esbuild, `tsx` | JavaScript, per file | syntax errors only |
 | **Transpilation** | `tsc`, SWC, Babel, Node 24's `--experimental-transform-types` | JavaScript, possibly downlevelled | syntax errors only |
 | **Bundling** | esbuild, Rollup, Rolldown | one or more output chunks | unresolved imports |
@@ -78,8 +78,8 @@ Enums fail loudly at the first boundary. Missing type errors fail silently at th
    stack trace is honest without a source map.
 5. **`--erasableSyntaxOnly` `[5.8]` moves the runtime's constraint into the compiler**, so a
    file that will not run is a build error rather than a startup crash.
-6. **A runtime's speed is not a checking strategy.** Bun transpiles in under a millisecond
-   per file and reports exactly as many type errors as Node does: zero.
+6. **A runtime's speed is not a checking strategy.** `bun run` transpiles in under a millisecond
+   per file and reports exactly as many type errors as `node` does: zero.
 7. **No build step is a design constraint, not only a convenience.** It costs you `paths`,
    downlevelling, minification and a single-file artifact.
 
@@ -93,7 +93,7 @@ Enums fail loudly at the first boundary. Missing type errors fail silently at th
 |----------|------|--------------|----------------|--------------|
 | **Native stripping** | `node app.ts` | no | none | ~1-3ms per file, amortised |
 | **Loader / runner** | `tsx app.ts`, `bun app.ts` | no | none | ~1ms per file, cached |
-| **Runtime with a checker** | `deno run` after `deno check` | yes, explicitly | none | check is a separate pass |
+| **Runtime with a checker** | `deno run` after `deno check`, `bun run --check` | yes, explicitly | none | check runs before the program |
 | **Ahead-of-time build** | `tsc`, esbuild, Rolldown | yes, if `tsc` | `dist/` | zero at runtime |
 
 Rows one, two and four are the same transform with different packaging; row three is the only
@@ -125,10 +125,10 @@ break with a module-not-found rather than a syntax error.
 
 | Runner | Version | Watch | Decorators | CJS/ESM interop | Use it when |
 |--------|---------|-------|------------|-----------------|-------------|
-| `node` | 26 / 24 LTS | `--watch` | no | native | erasable code, no `paths` |
-| `tsx` | 4.23.15 | `--watch` | yes | esbuild shims both | you have decorators or `paths` |
+| `node` | 26 LTS | `--watch` | no | native | erasable code, no `paths` |
+| `tsx` | 4.23.16 | `--watch` | yes | esbuild shims both | you have decorators or `paths` |
 | `deno` | 2.9 | `--watch` | yes | npm specifiers | greenfield, checking wanted |
-| `bun` | 1.4.0 | `--watch` | TC39 standard | very broad | speed and one toolchain |
+| `bun` | 1.5.0 | `--watch` | TC39 standard | very broad | speed and one toolchain, checker included |
 
 `ts-node` is not on this list: its last release is **10.9.2**, dated **2023-12-08**. Native
 stripping took its default use case and `tsx` took the rest.
@@ -249,15 +249,15 @@ flowchart LR
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     f(["one file: an enum<br/>plus a type error"]) --> n("node<br/>strip only") --> nr(["crashes on the enum,<br/>never sees the type error"])
     f --> d("deno<br/>check, then transform") --> dr(["reports the type error,<br/>runs the enum"])
-    f --> b("bun<br/>transpile only") --> br(["runs both,<br/>reports neither"])
+    f --> b("bun run<br/>transpile only") --> br(["runs both,<br/>reports neither"])
     class f src
     class n,d,b step
     class dr ok
     class nr,br bad
 ```
 
-Only Deno's branch reports the type error, and only because `deno check` is a distinct pass —
-which is the same reason the other two branches still need `tsc --noEmit` beside them.
+Only Deno's branch reports the type error, because it runs `deno check` as a distinct pass. The other
+two branches need a pass of their own: `tsc --noEmit` for Node, `bun check` or `tsc --noEmit` for Bun.
 
 ---
 
@@ -384,7 +384,7 @@ plain stripping, full stop.
 ### 6.4 `tsx`, and when you still need a real build
 
 ```bash
-npm i -D tsx typescript                  # tsx 4.23.15
+npm i -D tsx typescript                  # tsx 4.23.16
 npx tsx watch src/server.ts              # restart on change, ~90ms
 npx tsc --noEmit --watch                 # the checker, in a second terminal
 ```
@@ -471,18 +471,19 @@ bun install                 # the package manager
 bun run src/server.ts       # the runtime, transpiling on the fly
 bun test                    # the test runner
 bun build --target=node     # the bundler
-bunx tsc --noEmit           # still yours to run
+bun check                   # the type checker, a separate command
 ```
 
-Bun **1.4.0** (2026-08-20) ships the runtime, package manager, bundler and test runner in one
-binary — the release that completed the Zig-to-Rust core rewrite and added TC39 standard
-decorator support. Its transpiler handles enums, namespaces and parameter properties, so §6.2's
-file runs unchanged.
+Bun **1.5.0** (2026-12-18) ships the runtime, package manager, bundler, test runner and a type checker
+in one binary. Its transpiler handles TC39 standard decorators, enums, namespaces and parameter
+properties, so §6.2's file runs unchanged.
 
-The honest position is the last line of that block. Bun **transpiles and strips but does not
-type check**, by default or otherwise; `tsc --noEmit` is exactly as necessary as it is under
-Node. What Bun buys is one toolchain instead of five and install times measured in single-digit
-seconds. What it costs is a smaller-but-real compatibility gap in Node APIs, and a runtime
+The last line of that block is the one teams skip. **`bun run` does not type check by default**: a file
+with `const n: number = "x"` runs and exits 0. `bun check` reads `tsconfig.json`, reports `TS2322` for
+that file and exits 1. `bun run --check`, `bun test --check` and `bun build --check` run the same check
+first. Bun has no language server, so the editor still uses TypeScript, and a disagreement between the
+two checkers is possible. Pick one of them as the CI gate. What Bun buys is one toolchain instead of
+five and install times measured in single-digit seconds. What it costs is a smaller-but-real compatibility gap in Node APIs, and a runtime
 whose behaviour under load your on-call team has less collective experience debugging.
 
 ### 6.8 The dev loop that is actually correct
@@ -586,7 +587,7 @@ everything green, removed the `tsc --noEmit` step from CI as "redundant with the
 the next 19 days, 7 type errors merged — a renamed field on a response type, two `undefined`
 paths, an argument order swap between two `string` parameters. The argument swap reached
 production and mis-attributed 4,100 audit-log entries before a customer noticed. Re-adding
-`bunx tsc --noEmit` cost 11 seconds per pipeline and caught the remaining 6 within an hour.
+a `tsc --noEmit` step cost 11 seconds per pipeline and caught the remaining 6 within an hour.
 
 ---
 
@@ -634,7 +635,8 @@ or `paths` are already load-bearing and rewriting them is not this sprint's work
 Deno when:** the project is new and you want checking and a permission model as defaults.
 **Reach for Bun when:** toolchain consolidation and install speed are the bottleneck.
 
-**Do NOT delete `tsc --noEmit` from CI**, on any runtime, ever. **Do NOT run sources in
+**Do NOT run CI without a type-check command**, on any runtime: `tsc --noEmit`, `deno check` or
+`bun check`. **Do NOT run sources in
 production without `erasableSyntaxOnly`** — the first enum a contributor adds is a crashed
 container. **Do NOT assume `deno check` covers a mixed repo**; it checks what Deno resolves.
 **Do NOT ship a minified production bundle without its source map** uploaded to your error
@@ -714,12 +716,12 @@ resolution rules.
 
 | Tool | Role | Relevance here |
 |------|------|----------------|
-| Node.js | Runtime, v26 Current, v24 Active LTS | Native stripping, `--watch`, `--env-file` |
+| Node.js | Runtime, v26 Active LTS, v24 Maintenance LTS | Native stripping, `--watch`, `--env-file` |
 | amaro | Node's embedded SWC type stripper | Whitespace-preserving erasure, no checking |
-| TypeScript | Checker and compiler, 7.0 | `tsc --noEmit`, `erasableSyntaxOnly` |
-| tsx | esbuild-based TypeScript runner, 4.23.15 | Decorators, `paths`, watch mode |
+| TypeScript | Checker and compiler, 7.1 | `tsc --noEmit`, `erasableSyntaxOnly` |
+| tsx | esbuild-based TypeScript runner, 4.23.16 | Decorators, `paths`, watch mode |
 | Deno | TypeScript-first runtime, 2.9 | `deno check`, permissions, JSR |
-| Bun | Runtime plus toolchain, 1.4.0 | Transpile-only execution, one binary |
+| Bun | Runtime plus toolchain, 1.5.0 | Transpile-only `bun run`, separate `bun check`, one binary |
 | esbuild | Go bundler and transformer | The engine underneath tsx |
 
 ---
@@ -771,14 +773,14 @@ maps on. So does `tsx`, and so does any bundled build.
 
 `--experimental-strip-types` arrived in v22.6.0 and `--experimental-transform-types` in v22.7.0.
 At v24.12.0 and v25.2.0 the opt-out `--no-experimental-strip-types` became `--no-strip-types`.
-Node 26 is Current and Node 24 "Krypton" is Active LTS, started 2025-05-06 on a 30-month
-window. Set `"engines": { "node": ">=24.0.0" }` and you can rely on flagless `node app.ts`
+Node 26 "Lithium" is Active LTS since 2026-10-28, and Node 24 "Krypton" is Maintenance LTS until
+2028-04-30. Set `"engines": { "node": ">=24.0.0" }` and you can rely on flagless `node app.ts`
 without documenting a single flag.
 
 **Q: Where does `tsx` fit now that Node strips types natively, and what happened to `ts-node`?**
 **Short:** Watch mode plus decorators, path aliases and CJS interop are what a loader still adds once the runtime handles plain erasure by itself.
 
-`tsx` 4.23.15 wraps esbuild, transforms rather than strips, and reads `tsconfig.json`, so it
+`tsx` 4.23.16 wraps esbuild, transforms rather than strips, and reads `tsconfig.json`, so it
 runs the code native stripping refuses. It does not type check either. `ts-node` faded because
 native stripping took its default case and faster loaders took the rest; its last release is
 10.9.2 from 2023-12-08.
@@ -791,13 +793,14 @@ executes `.ts` with no configuration. Permissions are the other half — network
 access are denied until granted with `--allow-net` and friends. The cost is interop: `npm:` and
 `node:` specifiers cover most of the ecosystem, but native addons and bundler plugins still break.
 
-**Q: What does Bun give you, and what does it still not do?**
-**Short:** One binary bundles the runtime, package manager, bundler and test runner, and none of those four components performs a type check.
+**Q: What does Bun give you, and does it type check your code?**
+**Short:** One binary bundles the runtime, package manager, bundler, test runner and a checker, but running a file skips the check unless you ask for it.
 
-Bun 1.4.0 (2026-08-20) completed the Zig-to-Rust core rewrite and added TC39 standard decorator
-support. Its transpiler handles enums, namespaces and parameter properties, so code that fails
-under plain `node` runs unchanged. Install times drop to single-digit seconds. You still run
-`bunx tsc --noEmit`, and you still carry a real Node-API compatibility gap.
+Bun 1.5.0 (2026-12-18) added `bun check`, which reads `tsconfig.json` and exits 1 on a type error, and
+a `--check` flag on `bun run`, `bun test` and `bun build`. Plain `bun run` still executes a file with
+type errors and exits 0. Its transpiler handles enums, namespaces and parameter properties, so code
+that fails under plain `node` runs unchanged. Make `bun check` or `tsc --noEmit` a required CI job, and
+test for the Node APIs that Bun does not yet match.
 
 **Q: Why does a class with `constructor(private id: string)` fail under native stripping?**
 **Short:** A constructor parameter marked private is shorthand for a field declaration plus an assignment, both of which are real statements in the emitted output.

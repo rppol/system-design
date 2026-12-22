@@ -832,8 +832,8 @@ its proxy handlers for this reason: a getter on a reactive object must see the p
 |------|------|--------------------------------|
 | V8 | Engine in Chrome, Edge, Node and Deno | Owns prototype lookup and inline caches |
 | JavaScriptCore | Safari and Bun's engine | Second implementation, where conformance gaps surface |
-| Node.js | Server runtime, 26 Current / 24 LTS | ESM-CJS interop, realms via `vm` |
-| Bun | Runtime and toolkit, 1.4.3 | JavaScriptCore semantics, Zig-to-Rust core rewrite |
+| Node.js | Server runtime, 26 Active LTS / 24 Maintenance LTS | ESM-CJS interop, realms via `vm` |
+| Bun | Runtime and toolkit, 1.5.0 | JavaScriptCore semantics, Zig-to-Rust core rewrite |
 | ESLint | Linter, 10, flat config only | `no-prototype-builtins`, `eqeqeq`, `no-var` |
 | Immer | Copy-on-write immutable updates | A `Proxy` draft whose `set` trap clones one branch |
 | Valtio | Proxy state for React | `get`/`set` traps drive per-component subscriptions |
