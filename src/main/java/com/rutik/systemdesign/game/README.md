@@ -104,7 +104,7 @@ and `scripts/prerender_diagrams.sh`, then publishes the whole repo root to Pages
   section's modules and case studies by sub-topic. All of these are in the **View** menu.
 - **Technologies** (`#/tech`): Tools and Tradeoffs tabs, shelves, a subject filter, and
   role facets, from `questions/tech.json` and `tech_index.json`.
-- **Light and dark mode**, in the More menu.
+- **Light, dark and OLED mode**, in the More menu. OLED is dark mode on a pure black ground.
 
 ### The learning engine
 
@@ -244,7 +244,7 @@ numerals, and no emojis.
 | `sd_last_mastery` | `{sec: acc%}` snapshot from the last Home render — drives the mastery-delta shine. |
 | `sd_last_read` | `{ path, title }` for Study's "Continue reading" card. |
 | `sd_theme` | Read once: a saved `daylight` means light mode. |
-| `sd_theme_mode` | `dark` \| `light`. |
+| `sd_theme_mode` | `dark` \| `light` \| `oled`. |
 | `sd_mode` | `quiz` \| `flash` (flashcard self-grade). |
 | `sd_deck_len` | Session length `5` \| `10` \| `20`. |
 | `sd_mute` | Sound on/off. |

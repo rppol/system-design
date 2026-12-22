@@ -105,6 +105,14 @@
   --shadow: 0 16px 48px rgba(20, 33, 61, 0.16);
 }
 
+/* Everything not listed here comes from the dark values. */
+:root[data-mode="oled"] {
+  --bg: #000000;
+  --bg-2: #0f1319;
+  --line: #262d3a;
+  --shadow: 0 0 0 1px var(--line);
+}
+
 /* ---------- 2. Base ------------------------------------------------------ */
 
 * { box-sizing: border-box; }

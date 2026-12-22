@@ -874,7 +874,7 @@ table.plain tbody tr + tr > * { border-top: 1px solid var(--line); }
 /* [UI:reader] */
 @media (min-width: 47rem) {
   body.reader-open main, body.reader-open .topbar { width: auto; margin: 0 var(--reader-w) 0 0; }
-  body.reader-open .stats { display: none; }
+  body.reader-open :is(.stats, .td-art) { display: none; }
   body.reader-open .subject { --art: 4.5rem; --gap: 1rem; }
   body.reader-open .subject-head .h1 { font-size: 1.75rem; }
   body.reader-open .stop.now .stop-name { font-size: 1.5625rem; }
@@ -887,6 +887,7 @@ table.plain tbody tr + tr > * { border-top: 1px solid var(--line); }
   --accent-text: var(--accent); --pop-bg: #171a20; --bar: 3.5rem;
   transition: transform var(--dur-move) var(--ease-sheet);
 }
+:root[data-mode="oled"] #reader { box-shadow: -1px 0 var(--line); }
 @starting-style { #reader { transform: translateX(100%); } }
 [data-input="key"] #reader { transition: none; }
 /* A phone on its side has no room for a page beside the reader. */

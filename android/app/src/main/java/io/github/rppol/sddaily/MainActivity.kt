@@ -127,10 +127,11 @@ class MainActivity : ComponentActivity() {
         webView = WebView(this)
         // WebView's own surface defaults to WHITE until the page's first paint —
         // a visible flash on every cold start of a dark app, and any inset margin
-        // around it would show as white bands. The app's dark ground on both layers closes it.
-        webView.setBackgroundColor(getColor(R.color.ground))
+        // around it would show as white bands. The page's last ground on both layers closes it.
+        val ground = getPreferences(MODE_PRIVATE).getInt("ground", getColor(R.color.ground))
+        webView.setBackgroundColor(ground)
         val root = FrameLayout(this).apply {
-            setBackgroundColor(getColor(R.color.ground))
+            setBackgroundColor(ground)
             addView(
                 webView,
                 FrameLayout.LayoutParams(
@@ -273,7 +274,7 @@ class MainActivity : ComponentActivity() {
                     (() => {
                       const meta = document.querySelector('meta[name="theme-color"]');
                       const send = () => SDAndroid.setGround(
-                        document.body.classList.contains('reader-open') ? '#000000' : meta.content);
+                        document.body.classList.contains('reader-open') ? '#000000' : meta.content, meta.content);
                       const watch = new MutationObserver(send);
                       watch.observe(meta, { attributes: true });
                       watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -448,11 +449,21 @@ class MainActivity : ComponentActivity() {
      * permission on API 29+ (minSdk is 29), then confirms with a Toast.
      */
     private inner class SDAndroid {
-        // Colours the cutout margin around the WebView to match the page.
+        // Colours the cutout margin to match the page, and keeps the page's own
+        // ground for the next launch.
         @JavascriptInterface
-        fun setGround(color: String) {
-            val ground = runCatching { Color.parseColor(color) }.getOrNull() ?: return
-            runOnUiThread { (webView.parent as? View)?.setBackgroundColor(ground) }
+        fun setGround(margin: String, page: String) {
+            val ground = runCatching { Color.parseColor(margin) }.getOrNull() ?: return
+            val next = runCatching { Color.parseColor(page) }.getOrNull() ?: return
+            getPreferences(MODE_PRIVATE).edit().putInt("ground", next).apply()
+            runOnUiThread {
+                (webView.parent as? View)?.setBackgroundColor(ground)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    splashScreen.setSplashScreenTheme(
+                        if (next == Color.BLACK) R.style.Theme_SDDaily_Black else R.style.Theme_SDDaily
+                    )
+                }
+            }
         }
 
         // Returns success synchronously so the page only records/announces a

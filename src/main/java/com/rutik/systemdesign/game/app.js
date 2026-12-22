@@ -625,12 +625,14 @@ function inArea(section, mods) {
   return af ? mods.filter((m) => af.mod(m.module)) : mods;
 }
 
-/* ---------- light and dark ---------- */
+/* ---------- appearance ---------- */
+const MODES = [["light", "Light"], ["dark", "Dark"], ["oled", "OLED"]];
+const asMode = (m) => (MODES.some(([v]) => v === m) ? m : "dark");
 const curMode = () => {
   // NB: sd_mode is the quiz/flash deck mode — light/dark uses its own sd_theme_mode key.
   // one-time migration: a saved "daylight" theme meant light mode.
   if (localStorage.getItem("sd_theme") === "daylight" && !localStorage.getItem("sd_theme_mode")) return "light";
-  return localStorage.getItem("sd_theme_mode") === "light" ? "light" : "dark";
+  return asMode(localStorage.getItem("sd_theme_mode"));
 };
 
 function syncThemeColor() {
@@ -656,7 +658,7 @@ function syncThemeColor() {
 }
 
 function applyMode(mode, save = true) {
-  mode = mode === "light" ? "light" : "dark";
+  mode = asMode(mode);
   const swap = () => { document.documentElement.dataset.mode = mode; syncThemeColor(); };
   if (document.documentElement.dataset.mode === mode) swap(); else vt(swap);
   if (save) safeSet("sd_theme_mode", mode);
@@ -867,7 +869,7 @@ function toggleStreakPop() {
 function toggleMore() {
   const { total, sections } = state.index || {};
   const node = togglePanel("morePop", el("#moreBtn"), "More", `
-    ${settingHTML("mode", "Appearance", [["light", "Light"], ["dark", "Dark"]], curMode())}
+    ${settingHTML("mode", "Appearance", MODES, curMode())}
     ${settingHTML("sound", "Sound", [["on", "On"], ["off", "Off"]], sfx.isOn() ? "on" : "off")}
     <button class="set-act" id="moreHelp">Help</button>
     <p>by Rutik${total ? `. ${total.toLocaleString("en-US")} questions in ${Object.keys(sections).length} subjects` : ""}</p>`);
@@ -4057,7 +4059,7 @@ function palVerbs() {
     run: () => { safeSet("sd_mode", flash ? "quiz" : "flash"); if (el(".today-grid")) renderHome(); } });
   out.push({ label: "Export progress", hint: "Action", run: () => exportProgress() });
 
-  for (const m of ["dark", "light"]) out.push({ label: `Mode: ${m}`, hint: "Appearance", typed: true, run: () => applyMode(m) });
+  for (const [m, name] of MODES) out.push({ label: `Mode: ${name}`, hint: "Appearance", typed: true, run: () => applyMode(m) });
 
   return out;
 }

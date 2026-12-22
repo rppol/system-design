@@ -36,7 +36,9 @@ Each screen has one job. It shows one statement, at most one line under it, one 
 
 ## Colors
 
-The mode is `data-mode` on `<html>`, set before first paint. Dark is the default. Light mode replaces only the values that differ.
+The mode is `data-mode` on `<html>`, set before first paint. Dark is the default. Light and OLED replace only the values that differ.
+
+OLED is dark mode on a black ground: `--bg` is `#000000`, `--bg-2` is `#0f1319` and `--line` is `#262d3a`. A shadow does not show on black, so `--shadow` is a 1px `--line` edge, and the reader has the same edge at its left side.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
@@ -69,7 +71,7 @@ The artwork colours are for pictograms, marks and data:
 
 The milestone screen is the one exception. It fills the screen with `#5aaee6` for 3.2 seconds, or until a tap or a key.
 
-On `--bg`, `--text` and `--muted` pass WCAG AA in both modes, as do `--faint`, `--accent-text`, `--good` and `--bad`. Do not set text in an artwork colour. Light `--next` has a contrast of 4.03 to 1, so use it for graphics only.
+On `--bg`, `--text` and `--muted` pass WCAG AA in all modes, as do `--faint`, `--accent-text`, `--good` and `--bad`. Do not set text in an artwork colour. Light `--next` has a contrast of 4.03 to 1, so use it for graphics only.
 
 ## Typography
 
@@ -169,7 +171,7 @@ To add a mark:
 2. Add a `<symbol id="pg-ID" viewBox="0 0 96 96">`, where `ID` is the section folder name.
 3. Fill the shapes with `var(--pa, currentColor)` and `var(--pb, currentColor)`.
 4. For a subject, add the folder name to its group in `SECTION_GROUPS`. The group sets the colours.
-5. Check it at 20, 40 and 112px in both modes, next to the other marks.
+5. Check it at 20, 40 and 112px in all modes, next to the other marks.
 
 A pictogram is hidden from screen readers. Always put the name next to it.
 
@@ -214,7 +216,7 @@ Put hover styles inside `@media (hover: hover) and (pointer: fine)`. A user must
 
 ### Reader
 
-These rules are fixed in both modes:
+These rules are fixed in all modes:
 
 - The ground is opaque `#000000` (`--rd-bg`). The prose is `#ffffff` (`--rd-text`). Nothing tints them.
 - The prose uses the system font at 14.5px and 1.65. The user can set 12px to 19px, and a serif font.
@@ -228,10 +230,10 @@ A shell change must not touch `.md-body`. The bars around the prose follow the s
 
 - Do remove first, move second and restyle last.
 - Do use the shared parts before you write a style.
-- Do check each change in both modes.
+- Do check each change in all modes.
 - Don't put content in a card, tile, bordered chip or coloured panel.
 - Don't add a second filled pill for a lower-rank action.
-- Don't add a colour theme, or a hex value where a token exists.
+- Don't add a colour theme besides light, dark and OLED, or a hex value where a token exists.
 - Don't use uppercase labels or a small label above a heading.
 - Don't use emoji or text symbols as icons. Use `icon("lucide:...")` or `pictogram()`.
 - Don't use a gradient as decoration.

@@ -15,10 +15,10 @@
         getItem: function (k) { return _s.has(k) ? _s.get(k) : null; }, setItem: function (k, v) { _s.set(k, String(v)); }, removeItem: function (k) { _s.delete(k); },
       } });
     }
-    // Light or dark before first paint, so the page never flashes.
+    // The mode is set before first paint, so the page never flashes.
     var _m = localStorage.getItem("sd_theme_mode");
     if (!_m && localStorage.getItem("sd_theme") === "daylight") _m = "light";
-    document.documentElement.dataset.mode = (_m === "light") ? "light" : "dark";
+    document.documentElement.dataset.mode = (_m === "light" || _m === "oled") ? _m : "dark";
   </script>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
