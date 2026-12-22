@@ -29,7 +29,7 @@ type that carries the proof**. `unknown` and narrowing live in
 `../unions_narrowing_and_exhaustiveness/unions_narrowing_and_exhaustiveness.md`; structural
 typing and `satisfies` in
 `../structural_typing_and_assignability/structural_typing_and_assignability.md`. The target is
-TypeScript 7.0 with Zod 4.6.7.
+TypeScript 7.1 with Zod 4.6.7.
 
 ---
 
@@ -98,9 +98,9 @@ because the value it returns is the value it inspected.
 | Library | Version | Shape of the API | Where it wins |
 |---------|---------|------------------|---------------|
 | Zod | 4.6.7 | chained methods, one namespace import | ecosystem, error tooling, familiarity |
-| Valibot | 1.5.0 | standalone functions composed with `pipe` | bundle size — you import only what you use |
-| ArkType | 2.2.8 | schemas written as TypeScript-shaped strings | syntax closest to the types themselves |
-| Effect Schema | 4.0.5 | bidirectional codecs inside a larger effect system | encode as well as decode, typed errors |
+| Valibot | 1.6.0 | standalone functions composed with `pipe` | bundle size: you import only what you use |
+| ArkType | 3.0.11 | schemas written as TypeScript-shaped strings | syntax closest to the types themselves |
+| Effect Schema | 4.2.1 | bidirectional codecs inside a larger effect system | encode as well as decode, typed errors |
 
 **Choose on four axes.** Bundle size (does this ship to a browser?), error ergonomics (does a
 form need field-level messages?), transform needs (are you only checking, or also converting?),
@@ -176,8 +176,8 @@ flowchart LR
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     z(["Zod 4"]) --> spec("the tilde-standard<br/>property, version 1")
-    val(["Valibot 1.5"]) --> spec
-    ark(["ArkType 2.2"]) --> spec
+    val(["Valibot 1.6"]) --> spec
+    ark(["ArkType 3.0"]) --> spec
     spec --> trpc(["tRPC 11"])
     spec --> forms(["form libraries"])
     spec --> rt(["any framework that<br/>calls validate once"])
@@ -424,7 +424,7 @@ returns either `{ value }` or `{ issues }` — never throws for a validation fai
 return a promise. The tilde prefix sorts the property to the bottom of editor autocomplete so it
 never clutters the schema's own API.
 
-Zod 4, Valibot 1.5 and ArkType 2.2 all implement it. **tRPC 11.19.0 accepts any conforming
+Zod 4, Valibot 1.6 and ArkType 3.0 all implement it. **tRPC 11.37.2 accepts any conforming
 validator natively** in `.input()` and `.output()`, with no adapter package. That is the point:
 the framework author writes one code path, and swapping Zod for Valibot to save bundle size
 becomes a dependency change rather than a migration.
@@ -561,15 +561,17 @@ as a handled banner instead of `NaN`. Contract governance itself lives in
 |----------|----------------------|-------------------|------------|---------------|
 | `as` assertion | 0 bytes | none — it crashes later | none | never |
 | Hand-written type predicates | tens of bytes each | you write them | manual | only what you remember to check |
-| Zod 4 | roughly 13 kB gzipped for the full import | best-in-class: flatten, treeify, prettify | yes, one-way | yes |
-| Valibot 1.5 | roughly 1 kB gzipped for a small schema | good, issue array | yes, one-way | yes |
-| ArkType 2.2 | comparable to Zod, syntax-first | good | yes | yes |
-| Effect Schema 4.0 | the Effect runtime alone is about 7.1 kB min+gz (35.6 kB on 3.x), before any schema code | typed, structured | **bidirectional** | yes |
+| Zod 4 | about 25 kB gzipped for a small login schema | best-in-class: flatten, treeify, prettify | yes, one-way | yes |
+| Valibot 1.6 | about 1.4 kB gzipped for the same schema | good, issue array | yes, one-way | yes |
+| ArkType 3.0 | about 129 kB gzipped for the same schema, or about 4 kB when `@ark/aot` precompiles it | good, `out.issues` array and `out.summary` text | yes | yes |
+| Effect Schema 4.2 | the Effect runtime alone is about 7.1 kB min+gz (35.6 kB on 3.x), before any schema code | typed, structured | **bidirectional** | yes |
 | Generated types only (OpenAPI, GraphQL) | 0 bytes | none | none | never |
 
 Zod Mini (the `zod/mini` entry point, also published as the standalone `@zod/mini` package in
-lockstep with `zod`) trades the chained API for a functional one and drops a small-schema build to
-roughly 2 kB gzipped. On a Node service none of this column matters and familiarity should decide.
+lockstep with `zod`) trades the chained API for a functional one and drops the same build to about
+5 kB gzipped. The Zod, Valibot and ArkType sizes come from one schema, an email plus a password of at
+least 8 characters, bundled with esbuild 0.28.2, minified, with `import * as z` for Zod. ArkType carries
+its parser to the browser unless a build plugin replaces each Type with a generated validator. On a Node service none of this column matters and familiarity should decide.
 
 | Zod execution mode | Valid-input speed | Runs under strict CSP | Error on failure |
 |--------------------|-------------------|-----------------------|------------------|
@@ -682,12 +684,12 @@ on a parameter already typed `Order` is an admission that you do not believe you
 | Tool | Role | Relevance here |
 |------|------|----------------|
 | Zod | Schema validation and inference (4.6.7) | The default choice: `z.infer`, `safeParse`, `z.compile`, error tooling |
-| Zod Mini | Functional Zod API as `@zod/mini` (4.6.7) | Same schemas and `.validate()` at roughly 2 kB gzipped for a small schema |
-| Valibot | Modular schema library (1.5.0) | Tree-shakes to roughly 1 kB — the browser-bundle choice |
-| ArkType | Type-syntax schema library (2.2.8) | Schemas written the way the types are written |
-| Effect Schema | Bidirectional codecs (Effect 4.0.5) | Encode as well as decode, inside a typed effect system; zero-dependency core, 4.x bug fixes to at least 2029-09 |
+| Zod Mini | Functional Zod API as `@zod/mini` (4.6.7) | Same schemas and `.validate()` at about 5 kB gzipped for a small schema |
+| Valibot | Modular schema library (1.6.0) | Tree-shakes to about 1.4 kB, the browser-bundle choice |
+| ArkType | Type-syntax schema library (3.0.11) | Schemas written the way the types are written; precompile with `@ark/aot` for a browser |
+| Effect Schema | Bidirectional codecs (Effect 4.2.1) | Encode as well as decode, inside a typed effect system; zero-dependency core, 4.x bug fixes to at least 2029-09 |
 | Standard Schema | The `~standard` interface spec (1.1.0) | One interface all three implement, and tRPC consumes |
-| tRPC | End-to-end typed RPC (11.19.0) | Accepts any Standard Schema validator with no adapter |
+| tRPC | End-to-end typed RPC (11.37.2) | Accepts any Standard Schema validator with no adapter |
 | openapi-zod-client | OpenAPI to Zod generator | Generated *checking*, not just generated types |
 | Pydantic | The same discipline in Python (v2) | The parallel model, in `../../fastapi/pydantic_v2_deep_dive/` |
 
@@ -739,8 +741,8 @@ any refinement is async, such as a database uniqueness check.
 **Short:** A single interface property lets any conforming library plug into any framework, decoupling the validator choice from the framework choice.
 
 The contract is `~standard: { version: 1, vendor, validate, types }`, where `validate` returns
-`{ value }` or `{ issues }` and may return a promise. Zod 4, Valibot 1.5 and ArkType 2.2 all
-implement it, and tRPC 11.19.0 accepts any of them natively with no adapter package. Swapping
+`{ value }` or `{ issues }` and may return a promise. Zod 4, Valibot 1.6 and ArkType 3.0 all
+implement it, and tRPC 11.37.2 accepts any of them natively with no adapter package. Swapping
 Zod for Valibot to save bundle size becomes a dependency change rather than a migration.
 
 **Q: How does a branded type make "this value was validated" a compile-time fact?**
@@ -762,9 +764,9 @@ something narrows it, which is exactly the prompt you want. The same trick appli
 **Q: When would you choose Valibot over Zod?**
 **Short:** Importing only the validators you use lets the bundler drop the rest, which is why a modular API ships far less browser code.
 
-Valibot 1.5.0 composes standalone functions with `pipe`, so a small login schema lands around
-1 kB gzipped against roughly 13 kB for Zod's full import — material on a landing page, invisible
-in a Node service. Zod's `zod/mini` closes most of the gap at around 2 kB with a functional API.
+Valibot 1.6.0 composes standalone functions with `pipe`, so a small login schema is about
+1.4 kB gzipped against about 25 kB for the same schema in Zod. That matters on a landing page and not
+in a Node service. Zod's `zod/mini` closes most of the gap at about 5 kB with a functional API.
 Both implement Standard Schema, so the switch is a dependency change, not a rewrite.
 
 **Q: Why do `z.input` and `z.output` differ, and where does that bite?**

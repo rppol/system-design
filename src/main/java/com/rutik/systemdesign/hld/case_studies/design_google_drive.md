@@ -354,7 +354,7 @@ sequenceDiagram
     Note over C: persist cursor=8850 locally
 ```
 
-The client's only job on each cycle is to compare cursors and pull the delta — the push notification is just a wake-up nudge (§4.3) that triggers this exact round-trip.
+The client's only job on each cycle is to compare cursors and pull the delta — the push notification is just a wake-up nudge (§4.3) that triggers this exact round-trip. [Sync and Conflict Resolution](../sync_and_conflict_resolution/sync_and_conflict_resolution.md) covers cursors that skip no row and what to do with a cursor that is too old.
 
 **Push vs. poll**: rather than the client polling "anything new?" every few seconds (battery- and bandwidth-expensive at 300M DAU, §2), the **Sync/Notification Service** holds a long-lived connection per active client (long-poll or a persistent websocket, cross-ref [`../../backend/websockets_and_sse/websockets_and_sse.md`](../../backend/websockets_and_sse/websockets_and_sse.md)) and pushes a lightweight "something changed for your account, your cursor is now stale" signal the instant a metadata write occurs. The client then performs **one** delta-sync round-trip to fetch the actual changes — the push is just a "wake up and ask" nudge, not the payload itself. Idle clients (laptop closed, app backgrounded) fall back to periodic polling on reconnect, using the same cursor-based delta mechanism — there is exactly **one** sync algorithm regardless of how the client was notified to run it.
 

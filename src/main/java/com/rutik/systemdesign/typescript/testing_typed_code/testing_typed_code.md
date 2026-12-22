@@ -29,7 +29,7 @@ mode, mocking network traffic and the CI test pyramid belong to
 which owns those for the whole front-end track. Everything here assumes you already have
 a runner and asks only: what do you assert that a runner cannot?
 
-Target is TypeScript 7.0 with Vitest 5.0.
+Target is TypeScript 7.1 with Vitest 5.1.
 
 ---
 
@@ -452,8 +452,8 @@ can dominate a build. Two habits keep it bounded:
 
 ### 6.9 Testing one type surface against several compiler versions
 
-A published `.d.ts` is checked by the **consumer's** compiler, not yours. In October 2026
-consumers are split across TypeScript 5.x, 6.0 and 7.0, and DefinitelyTyped tests
+A published `.d.ts` is checked by the **consumer's** compiler, not yours. In December 2026
+consumers are split across TypeScript 5.x, 6.0 and 7.x, and DefinitelyTyped tests
 `@types` packages against every version less than 2 years old. A suite that runs on one
 compiler misses two kinds of regression: declarations an older compiler cannot read (a
 `const` type parameter `[5.0]`, or a `NoInfer<T>` `[5.4]` that a 5.3 consumer cannot resolve
@@ -486,17 +486,16 @@ test("createClient", () => {
 });
 ```
 
-**The TypeScript 7 leg needs a separate step.** TSTyche drives the compiler through its
-JavaScript API, and TypeScript 7.0 has no stable programmatic API until 7.1. TSTyche 7.x
-(7.2.5, 2026-09-10) therefore tops out at 6.0: its 7.2.2 release made it load TypeScript 6
-when 7 is installed. TS 7 support landed in TSTyche 8.0.0-beta.0 on 2026-10-11 as a breaking
-change. Until 8.0 is stable, cover 7.0 by running `tsc` 7 over a fixture consumer file that
-holds `expectTypeOf` and `@ts-expect-error` assertions, which are plain types any compiler checks.
+**TypeScript 7.0 is the one version that needs a separate step.** TSTyche drives the compiler through
+its JavaScript API. TypeScript 7.0 has none, and 7.1 has a new one. TSTyche 8.0.0 (2026-12-18, Node 24
+or later) supports 7.1 and excludes 7.0 from its peer range. If you support consumers on 7.0, run that
+version's `tsc` over a fixture consumer file that holds `expectTypeOf` and `@ts-expect-error`
+assertions, which are plain types any compiler checks.
 
 | Version leg | Tool | Checks |
 |-------------|------|--------|
-| 5.6 to 6.0 | TSTyche 7.2.5, `"target": ">=5.6"` | the full `.tst.ts` suite per minor |
-| 7.0 | `tsc -p tsconfig.typetest.json` with `typescript@7` | `expectTypeOf` and `@ts-expect-error` fixtures |
+| 5.6 to 6.0, and 7.1 | TSTyche 8.0.0, `"target": ">=5.6"` | the full `.tst.ts` suite per minor |
+| 7.0 | `tsc -p tsconfig.typetest.json` with `typescript@7.0` | `expectTypeOf` and `@ts-expect-error` fixtures |
 | 5.9 only | `tsd` 0.33.0 | its `expectType` / `expectError` assertions |
 
 Which versions belong in `target` is a support-policy decision, covered in
@@ -757,9 +756,9 @@ built artifact, plus `attw`, sees it. See
 | typescript-eslint | Enforces `@ts-expect-error` over `@ts-ignore` | `ban-ts-comment` rule |
 | Zod | Schemas whose inferred types are worth pinning | `z.infer<typeof S>` |
 
-Versions verified 2026-10-19: Vitest 5.0.5, TypeScript 7.0, typescript-eslint 8.71.2
-(which still runs on `tsc6` because TypeScript 7.0 has no stable Compiler API until 7.1),
-Zod 4.6.7, tsd 0.33.0 (embeds TypeScript 5.9), TSTyche 7.2.5 (runs TypeScript 5.4 to 6.0).
+Versions verified 2026-12-22: Vitest 5.1.2, TypeScript 7.1.2, typescript-eslint 8.77.0
+(which runs on `tsc6` by default, with an experimental 7.1 backend), Zod 4.6.7, tsd 0.33.0 (embeds
+TypeScript 5.9), TSTyche 8.0.0 (runs TypeScript 5.4 to 6.0, and 7.1).
 Related reading:
 [`../declaration_files_and_library_authoring/`](../declaration_files_and_library_authoring/declaration_files_and_library_authoring.md)
 and
@@ -823,13 +822,13 @@ never touches an in-repo test. `tsd` resolves the way a consumer does, and
 `@arethetypeswrong/cli` catches the ESM/CJS resolution half.
 
 **Q: `tsd` passes on every commit, yet a consumer on TypeScript 6.0 hits errors inside your shipped `.d.ts`. How?**
-**Short:** tsd 0.33.0 checks with its own embedded TypeScript 5.9 compiler, so a green run says nothing about how the declarations behave on 6.0 or 7.0.
+**Short:** tsd 0.33.0 checks with its own embedded TypeScript 5.9 compiler, so a green run says nothing about how the declarations behave on 6.0 or 7.1.
 
 `tsd` depends on `@tsd/typescript` `^5.9.2` and ignores the `typescript` your project
 installs, and 0.33.0 (2025-08-05) is still its latest release. The consumer's compiler is
 the one that reads your `.d.ts`, so a regression in how 6.0 infers or resolves a type never
 appears in the 5.9 run. Run the type suite once per supported version with TSTyche's `target`
-option, and add a `tsc` 7 fixture check for the 7.0 leg.
+option, and add a `tsc` 7.0 fixture check if you support that version.
 
 **Q: How do you keep a type suite from slowing the build?**
 **Short:** Give the type tests their own tsconfig with a narrow include, so an incremental application build never re-checks them.
@@ -840,14 +839,13 @@ while CI still runs them. Measure before blaming the app: `tsc --extendedDiagnos
 reports instantiation counts and check time per file.
 
 **Q: How do you run one type suite against several TypeScript versions, and where does TypeScript 7 fit?**
-**Short:** TSTyche's target option, such as ">=5.6", downloads each compiler and reruns the suite per version; TSTyche 7.x stops at 6.0, so check 7.0 with tsc 7 directly.
+**Short:** TSTyche's target option, such as ">=5.6", downloads each compiler and reruns the suite on it; TSTyche 8 covers 7.1, and only 7.0 needs a direct tsc run.
 
 `target` accepts minors, patches, dist-tags and ranges joined with `||`, and
 `npx tstyche --list` shows what a range expands to. TSTyche drives the compiler through its
-JavaScript API, which TypeScript 7.0 does not offer as a stable API until 7.1, so TSTyche
-7.2.5 loads TypeScript 6 when 7 is installed. TS 7 support is in TSTyche 8.0.0-beta.0
-(2026-10-11). Until that is stable, run `tsc` 7 over a fixture file of `expectTypeOf` and
-`@ts-expect-error` assertions, which need no API. Take the version list from the package's
+JavaScript API, which 7.0 does not have and 7.1 does. TSTyche 8.0.0 accepts `>=5.4 <7.0 || >=7.1`.
+For 7.0 itself, run that `tsc` over a fixture file of `expectTypeOf` and `@ts-expect-error`
+assertions, which need no API. Take the version list from the package's
 published support window, not from what CI happens to install.
 
 **Q: What does `expectTypeOf(x).not.toBeAny()` guard against?**

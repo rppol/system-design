@@ -211,6 +211,32 @@ impossible at every level it offers.
 - **Lost update**: Two transactions read a value, both modify it, one update overwrites the other.
 - **Write skew**: Two transactions read overlapping data and make decisions that together violate a constraint (classic: two on-call doctors both check "at least one on call" and both go off-call).
 
+**When each level takes its snapshot (PostgreSQL).** The table says which anomalies a level permits. The cause is when the transaction takes its snapshot, and what an `UPDATE` does when the row changed after it:
+
+```mermaid
+sequenceDiagram
+    participant A as Session A<br/>READ COMMITTED
+    participant DB as accounts row<br/>balance = 100
+    participant B as Session B<br/>REPEATABLE READ
+    participant W as Writer
+
+    A->>DB: BEGIN, SELECT balance
+    DB-->>A: 100 (snapshot for this statement)
+    B->>DB: BEGIN, SELECT balance
+    DB-->>B: 100 (snapshot for the transaction)
+    W->>DB: UPDATE balance = 50, COMMIT
+    A->>DB: SELECT balance
+    DB-->>A: 50 (new snapshot, non-repeatable read)
+    B->>DB: SELECT balance
+    DB-->>B: 100 (same snapshot)
+    B->>DB: UPDATE balance = balance - 10
+    DB-->>B: ERROR 40001, could not serialize access
+    A->>DB: UPDATE balance = balance - 10
+    DB-->>A: OK, balance = 40 (uses the latest committed row)
+```
+
+Session A sees 50 on its second read because READ COMMITTED takes a snapshot per statement. Session B keeps reading 100, but PostgreSQL refuses its `UPDATE`, because the row changed after B's snapshot. A REPEATABLE READ application must therefore catch SQLSTATE `40001` and retry the whole transaction. This check fires only when both transactions write the same row, so it does not stop write skew, where they write different rows (section 6 shows that interleaving).
+
 **PostgreSQL default**: READ COMMITTED
 **MySQL/InnoDB default**: REPEATABLE READ
 

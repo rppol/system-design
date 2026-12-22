@@ -30,7 +30,7 @@ What this module does **not** own:
 
 | Topic | Owner |
 |-------|-------|
-| `tsc --noEmit`, type performance, the TypeScript 7 Compiler API gap | [The TypeScript Compiler and Type Performance](../../typescript/the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) |
+| `tsc --noEmit`, type performance, the 6.0 and 7.1 Compiler APIs | [The TypeScript Compiler and Type Performance](../../typescript/the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) |
 | Bundlers stripping types without checking them | [Modules, Bundling and the Build Pipeline](../modules_bundling_and_the_build_pipeline/modules_bundling_and_the_build_pipeline.md) |
 | Test runners, coverage, the shape of a front-end CI pipeline | [Testing and Frontend CI](../../react/testing_and_frontend_ci/testing_and_frontend_ci.md) |
 | The Rules of React and what `eslint-plugin-react-hooks` enforces | [The React Compiler](../../react/the_react_compiler/the_react_compiler.md) |
@@ -95,7 +95,7 @@ It is evidence that you did not do the specific things you told it to check for.
 | Tool | Written in | Formats | Type-aware | Ecosystem |
 |------|-----------|---------|------------|-----------|
 | **ESLint 10** | JavaScript | no | via typescript-eslint | thousands of plugins |
-| **typescript-eslint 8.71.2** | JavaScript | no | yes, the reference implementation | the TypeScript rule set |
+| **typescript-eslint 8.77.0** | JavaScript | no | yes, the reference implementation | the TypeScript rule set |
 | **Prettier 3.9.10** | JavaScript | yes, exclusively | n/a | n/a |
 | **Biome 2.5** | Rust | yes, one binary | yes | small, first-party only |
 | **oxlint** | Rust | no, `oxfmt` is separate | yes, GA 2026-07-22 | small, first-party plus a JS plugin API |
@@ -344,10 +344,13 @@ awaited something that was never a promise, so the code reads asynchronous and i
 **`no-unsafe-*`** family, which tracks an `any` from an untyped `JSON.parse` or a third-party
 `.d.ts` as it flows through three files and lands in a call argument.
 
-**typescript-eslint 8.71.2 does not yet support TypeScript 7 or tsgo**, because TypeScript 7.0
-shipped without a stable Compiler API — that is expected in 7.1. Type-aware linting therefore
-still runs against the TypeScript 6.x checker even in a repository whose `tsc --noEmit` job has
-moved to the native binary. Compiler details belong to
+**typescript-eslint 8.77.0 uses the TypeScript 6.x checker by default.** Its peer range is
+`typescript >=4.8.4 <6.1.0`, because the API in TypeScript 7.1 is not compatible with the 6.0
+Compiler API. A repository whose `tsc --noEmit` job runs the native binary therefore installs both.
+Since 8.73.0 you can opt in to the native checker with
+`projectService: { EXPERIMENTAL_backend: "tsgo" }`. That option needs TypeScript 7.1 installed as
+`@typescript/native` beside TypeScript 6, and it does not support `parserOptions.project` or
+`extraFileExtensions`. The aliases and the tool-by-tool status are in
 [The TypeScript Compiler and Type Performance](../../typescript/the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md).
 
 ### 6.3 The rules that actually catch bugs
@@ -649,7 +652,7 @@ so a comment whose rule no longer fires becomes an error rather than archaeology
 | Tool | Role | Relevance |
 |------|------|-----------|
 | ESLint | Linter | Version 10, flat config only, eslintrc removed |
-| typescript-eslint | Linter plugin | 8.71.2, the reference type-aware rule set |
+| typescript-eslint | Linter plugin | 8.77.0, the reference type-aware rule set |
 | Prettier | Formatter | 3.9.10, deterministic reprint from the AST |
 | eslint-config-prettier | Config | Disables the roughly 40 conflicting style rules |
 | Biome | Linter | 2.5, Rust, linter and formatter in one binary |
@@ -787,12 +790,15 @@ in more than a handful of places, the rule is misconfigured — fix the config, 
 sites.
 
 **Q: Can typescript-eslint use TypeScript 7 and its native compiler?**
-**Short:** Not yet: TypeScript 7.0 shipped without a stable Compiler API, so version 8.71.2 still builds its program with the 6.x checker even where the type-check job has moved.
+**Short:** Only as an experimental opt-in on TypeScript 7.1; by default version 8.77.0 builds its program with the 6.x checker, even where the type-check job runs the native binary.
 
-The stable API is expected in 7.1. The practical consequence is a split: `tsc --noEmit` can run
-on the fast native binary while type-aware linting keeps loading the JavaScript checker, so the
-lint job stays the slow one and its memory profile is unchanged. Plan the migration when 7.1
-lands rather than pinning the linter to a checker your build no longer uses. Compiler mechanics
+TypeScript 7.0 has no programmatic API, and the one in 7.1 is not compatible with the 6.0 Compiler
+API. The practical consequence is a split: `tsc --noEmit` can run on the fast native binary while
+type-aware linting loads the JavaScript checker, so the lint job stays the slow one and its memory
+profile is unchanged. To try the native checker, set
+`projectService: { EXPERIMENTAL_backend: "tsgo" }` and keep TypeScript 6 installed beside 7.1. Compare
+its findings and its time with the default before you make it the required check, because the
+maintainers do not expect a large speedup from the first version. Compiler mechanics
 belong to [The TypeScript Compiler and Type Performance](../../typescript/the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md).
 
 **Q: How do you decide whether a rule belongs in the config at all?**

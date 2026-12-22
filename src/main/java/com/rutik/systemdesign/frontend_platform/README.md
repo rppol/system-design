@@ -224,21 +224,21 @@ approach at what cost, what the failure modes are, and what you tell a team *not
 
 ## 4. Version Notes
 
-Verified 2026-10-18 against each project's registry dist-tags or release page. Re-check against each project's own release page before writing a
-version number into prose — this section pins faster-moving things than any other in the repo.
+Verified 2026-10-18 (the Node.js, typescript-eslint, package manager, Turborepo, Nx and Bun rows on 2026-12-22) against each project's registry dist-tags or release page. Re-check against each project's own release page before writing a
+version number into prose. This section pins faster-moving things than any other in the repo.
 
 | Area | Pin | Note |
 |------|-----|------|
-| Node.js | **26 Current**, **24 "Krypton" Active LTS** | 24 started 2025-05-06, 30-month window |
+| Node.js | **26 "Lithium" Active LTS**, **24 "Krypton" Maintenance LTS** | 26 LTS since 2026-10-28; 24 ends 2028-04-30 |
 | Vite | **8**, on **Rolldown** | Rolldown bundles both dev and build; Oxc transforms and minifies JS and Lightning CSS minifies CSS |
 | ESLint | **10** | flat config only — `eslintrc` fully removed. ESLint 9 reached EOL 2026-08-06 |
-| typescript-eslint | **8.71.2** | does not yet support TypeScript 7 / tsgo |
+| typescript-eslint | **8.77.0** | runs on the TypeScript 6 checker; TypeScript 7.1 support is an experimental opt-in |
 | Biome / oxlint | **2.5** / type-aware **GA 2026-07-22** | oxlint's type-aware linting is no longer alpha; docs still note incomplete rule coverage |
 | esbuild / swc | **0.28.2** / **1.16.18** | neither is declared legacy; Vite 8 calls esbuild only on opt-in (`build.minify: 'esbuild'`), so it is an optional peer dependency |
-| pnpm / npm / Yarn Berry | **12.14.0** / **12.2.0** / **4.18.1** | pnpm 12 (Rust rewrite) is `latest` since 2026-10-15, 11.x is `latest-11` (11.28.6); npm 12 blocks dependency lifecycle scripts unless `allowScripts` permits them |
-| Turborepo / Nx | **2.11.9** / **23.3.0** | |
+| pnpm / npm / Yarn Berry | **12.30.1** / **12.2.3** / **4.19.0** | pnpm 12 (Rust rewrite) is `latest` since 2026-10-15, 11.x is `latest-11` (11.29.1); npm 12 blocks dependency lifecycle scripts unless `allowScripts` permits them |
+| Turborepo / Nx | **2.11.17** / **24.1.1** | |
 | Prettier | **3.9.10** | |
-| Deno / Bun | **2.9** / **1.4.3** | |
+| Deno / Bun | **2.9** / **1.5.0** | |
 
 ### The metric and standard pins that answers are graded against
 
@@ -458,7 +458,7 @@ carrying an authored `**Short:**` line), all 14 template sections.
 | 9 | `http_in_the_browser_and_fetch/http_in_the_browser_and_fetch.md` | 2 | **done** | 23 | 1080 |
 | 10 | `cors_cookies_and_the_same_origin_model/cors_cookies_and_the_same_origin_model.md` | 2 | **done** | 18 | 960 |
 | 11 | `browser_security_and_the_client_threat_model/browser_security_and_the_client_threat_model.md` | 2 | **done** | 22 | 1054 |
-| 12 | `auth_in_the_browser/auth_in_the_browser.md` | 2 | **done** | 18 | 968 |
+| 12 | `auth_in_the_browser/auth_in_the_browser.md` | 2 | **done** | 18 | 971 |
 | 13 | `realtime_in_the_browser/realtime_in_the_browser.md` | 2 | **done** | 19 | 1075 |
 | 14 | `client_memory_and_performance_debugging/client_memory_and_performance_debugging.md` | 3 | **done** | 20 | 991 |
 | 15 | `the_node_and_edge_runtimes/the_node_and_edge_runtimes.md` | 3 | **done** | 21 | 1043 |

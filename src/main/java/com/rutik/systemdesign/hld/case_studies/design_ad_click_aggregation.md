@@ -31,7 +31,7 @@
 ### Out of Scope
 
 - **Ad serving and targeting** — deciding *which* ad to show a user, bidding, auction mechanics, and the real-time bidding (RTB) protocol are a separate system. This design starts from the moment an impression or click event is *emitted*, not from the decision that produced it.
-- **Bidding and budget pacing** — how an advertiser's budget is spent over the course of a day (pacing algorithms) consumes the aggregates this system produces but is itself a distinct optimization/control-loop system.
+- **Bidding and budget pacing** — how an advertiser's budget is spent over the course of a day (pacing algorithms) consumes the aggregates this system produces but is itself a distinct optimization/control-loop system. [Ad Serving with Real-Time Bidding](design_ad_serving_rtb.md) designs both.
 - **The advertiser-facing dashboard UI/UX** — this design covers the backend aggregation pipeline and the OLAP query layer it feeds; the dashboard is a client of that query layer.
 
 ---

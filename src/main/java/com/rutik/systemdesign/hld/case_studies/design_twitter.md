@@ -129,7 +129,7 @@ flowchart LR
 
 ### Feed Generation (The Core Problem)
 
-This is the most important design decision for Twitter. The challenge: when a user opens their home timeline, how do we assemble the feed of tweets from all people they follow?
+This is the most important design decision for Twitter. The challenge: when a user opens their home timeline, how do we assemble the feed of tweets from all people they follow? [Fan-Out and Feeds](../fan_out_and_feeds/fan_out_and_feeds.md) derives the push or pull rule and its arithmetic. This section applies it to Twitter.
 
 ### Option A: Pull Model (Fanout on Read)
 - When user requests their timeline, query tweets from all followees in real time

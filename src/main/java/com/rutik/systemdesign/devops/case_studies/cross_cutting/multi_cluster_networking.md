@@ -369,8 +369,8 @@ Comparison of global-LB strategies:
 | Strategy | Failover speed | Granularity | Caveat |
 |---|---|---|---|
 | Route53 latency + health check | Health-check detection + TTL (60-120s typical) | Per-region | DNS caching delays failover |
-| GCLB (anycast Global LB) | Near-instant | Per-backend | GCP-specific |
-| Anycast (BGP) | Near-instant | Per-PoP | Requires network/BGP control |
+| GCLB (anycast Global LB) | Health-check detection, no DNS TTL | Per-backend | GCP-specific |
+| Anycast (BGP) | Failure detection + BGP convergence, no DNS TTL | Per-PoP | Requires network/BGP control |
 
 ---
 
@@ -395,7 +395,7 @@ Each workload presents a cert during the mTLS handshake, and the verifier must c
 It routes requests to the nearest endpoints — same zone, then same region, then remote — falling over to remote only when local endpoints are unhealthy. Beyond latency (cross-region adds ~60-90ms RTT), it controls cost: inter-region transfer is ~$0.02/GB, so a request path that needlessly crosses regions multiplies your data-transfer bill. You configure it (e.g. Istio `localityLbSetting`) plus outlier detection so failover actually triggers.
 
 **Q: How do you do global load balancing across regional clusters?**
-Above the clusters, use DNS-based steering (Route53 latency/geolocation routing or GCLB) with health checks pointing at each region's ingress, or Anycast advertising one IP from multiple regions. The global LB sends users to the nearest healthy region and removes a region on health-check failure; the mesh then handles east-west routing once traffic lands. DNS-based failover is TTL-bound (tens of seconds) while Anycast is near-instant.
+Above the clusters, use DNS-based steering (Route53 latency/geolocation routing or GCLB) with health checks pointing at each region's ingress, or Anycast advertising one IP from multiple regions. The global LB sends users to the nearest healthy region and removes a region on health-check failure; the mesh then handles east-west routing once traffic lands. DNS-based failover waits for health-check detection plus the TTL. Anycast removes the TTL wait but still needs detection and, when a site withdraws its route, BGP convergence.
 
 **Q: A user request to "payments" is unexpectedly going cross-region. What likely went wrong?**
 Locality-aware routing is probably not configured, so the load balancer spreads across all endpoints including the remote cluster, or outlier detection is missing so unhealthy local endpoints are not ejected and failover/spread behaves oddly. The fix is enabling `localityLbSetting` to prefer local endpoints plus `outlierDetection` to eject unhealthy ones. Verify pod CIDRs and that local `payments` endpoints are actually healthy.

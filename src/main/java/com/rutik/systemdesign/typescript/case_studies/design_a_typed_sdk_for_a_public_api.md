@@ -269,15 +269,15 @@ export class Invoices {
 
 Turning the flag on in the hand-written 6,200 lines produced 212 errors. 180 were return types on public methods, 32 were exported `const` objects. It took one engineer 3 days. Each annotation is a sentence in the public contract that a reviewer can now read in the diff.
 
-TypeScript 7.0 reports these errors from the native compiler. API Extractor (§4.4) runs on `tsc6` because TypeScript 7.0 ships no programmatic API until 7.1, so the SDK's `devDependencies` carry both:
+TypeScript 7 reports these errors from the native compiler. API Extractor (§4.4) runs on the TypeScript 6.0 API, because the API that 7.1 ships is a different one and API Extractor has not ported to it, so the SDK's `devDependencies` carry both:
 
 ```json
 {
   "devDependencies": {
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "typescript6": "npm:@typescript/typescript6@^6.0.2",
-    "@microsoft/api-extractor": "^7.60.2",
-    "@arethetypeswrong/cli": "^0.18.5",
+    "@microsoft/api-extractor": "^7.61.2",
+    "@arethetypeswrong/cli": "^0.18.6",
     "publint": "^0.3.25",
     "tsd": "^0.33.0"
   }
@@ -702,7 +702,7 @@ An SDK whose API team will not pin versions must choose open unions and say so i
 | Tool | Role | Note |
 |------|------|------|
 | TypeScript | Compiler and declaration emitter | 7.0 for the build. `isolatedDeclarations` since 5.5 |
-| @typescript/typescript6 | The 6.0 compiler and API as `tsc6` | Needed by API Extractor until TypeScript 7.1 ships an API |
+| @typescript/typescript6 | The 6.0 compiler and API as `tsc6` | Needed by API Extractor, which has not ported to the 7.1 API |
 | API Extractor | API report (`etc/*.api.md`) and release tags | The reviewable surface the classifier diffs |
 | arethetypeswrong | Resolves the tarball as each consumer would | `--profile esm-only` from 2.0 |
 | publint | Lints `package.json` against the tarball contents | Condition order, missing files, format mismatches |
@@ -802,7 +802,7 @@ Total (serial)                    ~101 s
 Total (matrix parallel)            ~65 s   (budget 4 min)
 ```
 
-API Extractor is the slowest step because it runs on the JavaScript-based `tsc6`. When TypeScript 7.1 ships its API and API Extractor moves to it, this step is the one that gets faster.
+API Extractor is the slowest step because it runs on the JavaScript-based `tsc6`. A port to the TypeScript 7.1 API is the change that could make this step faster.
 
 ### Declaration size budget
 
@@ -884,9 +884,9 @@ The floor is set by the newest construct in your `.d.ts`, not by your own compil
 API Extractor produces the report. The classifier is intentionally blunt: a false positive costs a reviewer 2 minutes, while a false negative breaks every dependent build. `stableTypeOrdering`, always on in TypeScript 7.0, removes most reorder noise from the diff.
 
 **Q: Why do API Extractor and similar tools still need TypeScript 6 in a TypeScript 7 project?**
-**Short:** TypeScript 7.0 ships no programmatic compiler API until 7.1, so tools built on that API run on the `@typescript/typescript6` package and its `tsc6` binary.
+**Short:** The programmatic API in TypeScript 7.1 replaces the 6.0 Compiler API instead of extending it, so a tool that has not ported needs the `@typescript/typescript6` package.
 
-The project builds with the native 7.0 compiler and keeps `typescript6` as an npm alias in `devDependencies` for API Extractor. The report step is the slowest in the gate for this reason.
+API Extractor 7.61.2 pins TypeScript 6.0.3. The project builds with the native compiler and keeps `typescript6` as an npm alias in `devDependencies` for API Extractor. The report step is the slowest in the gate for this reason.
 
 **Q: How do you keep the SDK cheap for consumers to type-check?**
 **Short:** Split the surface into explicit per-resource signatures so the lazy checker only resolves what a consumer touches, and measure a consumer fixture on every release.

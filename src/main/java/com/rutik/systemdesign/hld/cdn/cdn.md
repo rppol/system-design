@@ -767,7 +767,7 @@ a tracking query parameter or an over-broad `Vary`.
 - **Static assets at any real scale** — images, video, JS, CSS, fonts, downloads. This is the default and needs no further justification.
 - **A geographically spread audience.** The further the median user is from the origin, the more the CDN is buying.
 - **Traffic spikes you cannot provision for** — a launch, a viral moment, a live event. The edge absorbs the fan-out.
-- **Egress cost is a material line item.** A media system's bandwidth bill usually dwarfs its compute bill (see [Scalability](../scalability/scalability.md) §4).
+- **Egress cost is a material line item.** A media system's bandwidth bill usually dwarfs its compute bill (see [Scalability](../scalability/scalability.md) §4). [Cost-Aware Architecture](../cost_aware_architecture/cost_aware_architecture.md) has dated prices and the case where a CDN costs more than no CDN.
 - **You want DDoS absorption and a WAF at the edge**, ahead of your own infrastructure.
 - **Even for dynamic responses**, when TLS termination close to the user plus a warm connection over the CDN's backbone beats a cold cross-ocean handshake — dynamic acceleration is real even at a 0% hit rate.
 

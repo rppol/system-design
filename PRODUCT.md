@@ -6,7 +6,7 @@ A personal daily-learning PWA built over the owner's own study repository: the r
 
 ## What It Is
 
-A static single-page application deployed on GitHub Pages. The repository itself is the CMS: every module page and deep-dive sub-file feeds the app, and `game/extract.py` is the build step that turns their interview Q&As, over 19,000 across every content section, into a multiple-choice question bank. On top of that bank sit a 5-minute MCQ blitz, an SM-2 spaced-repetition review deck, and a full-content reader, so studying the repo and playing the game are the same activity.
+A static single-page application deployed on GitHub Pages. The repository itself is the CMS: every module page and deep-dive sub-file feeds the app, and `game/extract.py` is the build step that turns their interview Q&As, over 22,000 across every content section, into a multiple-choice question bank. On top of that bank sit a 5-minute MCQ blitz, an SM-2 spaced-repetition review deck, and a full-content reader, so studying the repo and playing the game are the same activity.
 
 ---
 

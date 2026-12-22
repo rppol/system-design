@@ -6,7 +6,7 @@ A comprehensive, one-stop repository for learning **Low-Level Design (LLD)**, **
 
 ## Learn it daily — LORA, the `game/` section
 
-Reading over a thousand files is not the hard part; showing up every day is. **LORA — Learn Often, Recall Always** (by Rutik; the **[Daily Learning Game](https://rppol.github.io/system-design/src/main/java/com/rutik/systemdesign/game)**) turns this repo's interview Q&As, over 19,000 of them (every module page and its deep-dive sub-files; case studies feed only a separate reader quiz), into a one-click, 5-minute multiple-choice blitz with streaks, XP, and per-section mastery. Pick the coach's suggested topic or choose a section and drill specific sub-topics; skip hard questions to have them taught back at the end. An in-app coach picks the day's topic, and spaced-repetition reviews protect what you already learned. It also ships as a fully-offline sideloadable Android APK — every push to `main` triggers a signed CI build, newest push wins; one tap below downloads the latest build directly (see [`android/README.md`](android/README.md) for install notes).
+Reading over a thousand files is not the hard part; showing up every day is. **LORA: Learn Often, Recall Always** (by Rutik; the **[Daily Learning Game](https://rppol.github.io/system-design/src/main/java/com/rutik/systemdesign/game)**) turns this repo's interview Q&As, over 22,000 of them (every module page and its deep-dive sub-files; case studies feed only a separate reader quiz), into a one-click, 5-minute multiple-choice blitz with streaks, XP, and per-section mastery. Pick the coach's suggested topic or choose a section and drill specific sub-topics; skip hard questions to have them taught back at the end. An in-app coach picks the day's topic, and spaced-repetition reviews protect what you already learned. It also ships as a fully-offline sideloadable Android APK: every push to `main` triggers a signed CI build, newest push wins; one tap below downloads the latest build directly (see [`android/README.md`](android/README.md) for install notes).
 
 [![Download the Android APK](https://img.shields.io/badge/Download-Android%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/rppol/system-design/releases/latest/download/systemdesign-daily.apk) [![Latest build](https://img.shields.io/github/v/release/rppol/system-design?style=for-the-badge&label=Latest&color=1f6feb)](https://github.com/rppol/system-design/releases/latest)
 
@@ -75,6 +75,7 @@ Patterns that deal with communication between objects, defining how objects inte
 | [Pattern Comparisons](src/main/java/com/rutik/systemdesign/lld/pattern_comparisons/pattern_comparisons.md) | Head-to-head comparisons of similar patterns |
 | [Design Principles](src/main/java/com/rutik/systemdesign/lld/design_principles/design_principles.md) | DRY, KISS, YAGNI, Law of Demeter, Composition over Inheritance, Program to Interface, GRASP, principles beyond SOLID (Tell-Don't-Ask, CQS, Fail-Fast, Parse Don't Validate) |
 | [OOP and UML Foundations](src/main/java/com/rutik/systemdesign/lld/oop_and_uml_foundations/oop_and_uml_foundations.md) | Encapsulation, composition vs inheritance, and reading/writing the UML an interview actually uses |
+| [Architecture Patterns](src/main/java/com/rutik/systemdesign/lld/architecture_patterns/architecture_patterns.md) | Layered, hexagonal (ports and adapters), clean and onion architecture, and the dependency rule |
 | [Concurrency Patterns](src/main/java/com/rutik/systemdesign/lld/concurrency_patterns/concurrency_patterns.md) | Thread-Safe Singleton, Producer-Consumer, Read-Write Lock, Thread Pool, coordination patterns, concurrency interview problems (blocking queue, TTL cache, ordering puzzles) |
 | [System Design Problems](src/main/java/com/rutik/systemdesign/lld/system_design_problems/system_design_problems.md) | 30 problems, including Parking Lot, Elevator, Library, Chess, Vending Machine, ATM, Online Booking, Ride Sharing, LRU Cache, Cache Manager, Rate Limiter, Tic-Tac-Toe, Connect Four, Splitwise, Payment Processor, URL Shortener, Car Rental, Online Auction, Feed Generator, Online Stock Brokerage |
 
@@ -101,6 +102,7 @@ Patterns that deal with communication between objects, defining how objects inte
 | [Geospatial Indexing](src/main/java/com/rutik/systemdesign/hld/geospatial_indexing/geospatial_indexing.md) | Geohash, S2, H3, quadtrees; proximity search, k-nearest, and the cell-boundary problem |
 | [Consensus Algorithms](src/main/java/com/rutik/systemdesign/hld/consensus_algorithms/consensus_algorithms.md) | Raft, Paxos, PBFT, etcd/ZooKeeper, split-brain prevention, quorum math |
 | [Multi-Region Architecture and Data Residency](src/main/java/com/rutik/systemdesign/hld/multi_region_and_data_residency/multi_region_and_data_residency.md) | Active-active vs active-passive, write locality, consensus latency, GDPR residency constraints |
+| [Global Traffic Management](src/main/java/com/rutik/systemdesign/hld/global_traffic_management/global_traffic_management.md) | DNS, anycast and global proxy steering, failover time arithmetic, capacity-aware spill, regional evacuation, residency routing |
 | [Event Sourcing & CQRS](src/main/java/com/rutik/systemdesign/hld/event_sourcing_cqrs/event_sourcing_cqrs.md) | Event sourcing, CQRS read/write separation, projections, Saga pattern, snapshots |
 | [Stream Processing](src/main/java/com/rutik/systemdesign/hld/stream_processing/stream_processing.md) | Watermarks, windowing, exactly-once, state backends, and rescaling a stateful job |
 | [Distributed Transactions](src/main/java/com/rutik/systemdesign/hld/distributed_transactions/distributed_transactions.md) | 2PC, 3PC, Saga, TCC, outbox pattern, idempotency keys |
@@ -108,16 +110,21 @@ Patterns that deal with communication between objects, defining how objects inte
 | [Observability](src/main/java/com/rutik/systemdesign/hld/observability/observability.md) | Metrics, logs, traces, SLI/SLO/error budgets, distributed tracing |
 | [Security and Authentication/Authorization](src/main/java/com/rutik/systemdesign/hld/security_and_auth/security_and_auth.md) | AuthN vs AuthZ, OAuth2/OIDC, JWT, mTLS, RBAC vs ABAC, encryption |
 | [Resilience Patterns](src/main/java/com/rutik/systemdesign/hld/resilience_patterns/resilience_patterns.md) | Circuit breaker, bulkhead, retries with backoff + jitter, graceful degradation, failover |
+| [Availability Engineering](src/main/java/com/rutik/systemdesign/hld/availability_engineering/availability_engineering.md) | Series and parallel composition, correlated failure, static stability, dependency tiers, budget as a design input, cost per nine |
 | [Cell-Based Architecture](src/main/java/com/rutik/systemdesign/hld/cell_based_architecture/cell_based_architecture.md) | Cells as blast-radius containment, cell routing, poison-pill isolation, and per-cell capacity |
+| [System Migrations](src/main/java/com/rutik/systemdesign/hld/system_migrations/system_migrations.md) | Strangler fig, change capture and backfill, shadow reads, fenced cutover, reverse sync and rollback |
 | [Large Blobs and Media Pipelines](src/main/java/com/rutik/systemdesign/hld/large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md) | Presigned, multipart and resumable uploads, chunking and dedup, download strategies, media processing pipelines |
 | [Scaling Reads and Writes](src/main/java/com/rutik/systemdesign/hld/scaling_reads_and_writes/scaling_reads_and_writes.md) | The read and write ladders: which rung to climb next and what each costs, plus hot-key handling |
+| [Cost-Aware Architecture](src/main/java/com/rutik/systemdesign/hld/cost_aware_architecture/cost_aware_architecture.md) | Cost per request, egress and zone-crossing charges, storage-tier payback, cache vs replica vs shard cost |
+| [Fan-Out and Feeds](src/main/java/com/rutik/systemdesign/hld/fan_out_and_feeds/fan_out_and_feeds.md) | Push, pull and hybrid fan-out, post-weighted write amplification, inbox trimming and floor, follow and unfollow races, cursors, ranking hand-off |
 | [Search Systems](src/main/java/com/rutik/systemdesign/hld/search_systems/search_systems.md) | Indexing pipeline and freshness, index partitioning, query fan-out, ranking stages |
 | [Long-Running Tasks and Workflows](src/main/java/com/rutik/systemdesign/hld/long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | Async jobs, job tables, result delivery, orchestration vs choreography, workflow engines |
 | [Time, Clocks and Ordering](src/main/java/com/rutik/systemdesign/hld/time_clocks_and_ordering/time_clocks_and_ordering.md) | Clock skew, Lamport and vector clocks, hybrid logical clocks, TrueTime-style bounds, last-writer-wins |
+| [Sync and Conflict Resolution](src/main/java/com/rutik/systemdesign/hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md) | Change feeds and cursors, idempotent upload, tombstones and horizons, LWW vs OT vs CRDT vs three-way merge, device lifecycle |
 | [Failure Detection and Membership](src/main/java/com/rutik/systemdesign/hld/failure_detection_and_membership/failure_detection_and_membership.md) | Heartbeats, gossip, phi accrual, SWIM, membership views, anti-entropy |
 | [Data Platform Architecture](src/main/java/com/rutik/systemdesign/hld/data_platform_architecture/data_platform_architecture.md) | Batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse, medallion layering |
 
-HLD also ships 37 end-to-end case studies; see the [HLD case-study index](src/main/java/com/rutik/systemdesign/hld/case_studies/case_studies.md).
+HLD also ships 39 end-to-end case studies; see the [HLD case-study index](src/main/java/com/rutik/systemdesign/hld/case_studies/case_studies.md).
 
 ---
 
@@ -466,6 +473,9 @@ A comprehensive, one-stop reference for mastering **pure Python** — from langu
 | [stdlib: datetime & Logging](src/main/java/com/rutik/systemdesign/python/stdlib_datetime_and_logging/stdlib_datetime_and_logging.md) | `datetime`/`zoneinfo`/tz pitfalls, structured logging, `argparse`, `subprocess` |
 | [Testing with pytest](src/main/java/com/rutik/systemdesign/python/testing_with_pytest/testing_with_pytest.md) | pytest, fixtures/scopes, `parametrize`, `monkeypatch`, `hypothesis`, `pytest-asyncio` |
 | [Packaging & Project Tooling](src/main/java/com/rutik/systemdesign/python/packaging_and_project_tooling/packaging_and_project_tooling.md) | `pyproject.toml`, `uv`/poetry/pip, `ruff`/mypy, wheels/sdist, dependency resolution |
+| [Debugging & Introspection](src/main/java/com/rutik/systemdesign/python/debugging_and_introspection/debugging_and_introspection.md) | `pdb`/`breakpoint()`, `faulthandler`, `inspect`, `sys.monitoring`, attaching to a live process (`sys.remote_exec`, py-spy) |
+
+Python also ships 6 pure-Python case studies; see the [Python case-study index](src/main/java/com/rutik/systemdesign/python/case_studies/case_studies.md).
 
 See the [Python Master Index](src/main/java/com/rutik/systemdesign/python/README.md) for the full learning path, version matrix, build tracker, and cross-reference map.
 
@@ -624,7 +634,7 @@ See the [Rust Master Index](src/main/java/com/rutik/systemdesign/rust/README.md)
 The language half of the front-end track. Covers **TypeScript as a language** — structural
 typing and assignability, narrowing, generics and variance, conditional and mapped types,
 the runtime boundary where types stop existing, and the compiler that checks them. Targets
-**TypeScript 7.0** (GA 2026-07-08 — the compiler is now a native Go binary, 8-12x faster).
+**TypeScript 7.1** (2026-12-17), on the native Go compiler that 7.0 introduced.
 JavaScript language semantics and the JS toolchain deliberately live in
 [Frontend Platform](#frontend-platform--senior-engineer--interview-prep-guide) so they are
 taught once rather than three times.

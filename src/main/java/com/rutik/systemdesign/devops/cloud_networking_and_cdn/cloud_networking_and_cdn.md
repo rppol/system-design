@@ -2,7 +2,7 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Prices and product facts checked against AWS pricing and documentation on this date: **CloudFront invalidations** are free for the first 1,000 paths or tags a month, then **$0.005 per path**; CloudFront also sells flat-rate plans (Free, $15, $200 and $1,000 a month, no overage charges) alongside pay-as-you-go. **AWS Cloud WAN** charges **$0.50 per hour per core network edge** in any Region plus $0.065 per hour per VPC attachment in us-east-1. Every public IPv4 address costs **$0.005 per hour** (since 2024-02-01).
+> **Version anchor (2026-11-25).** Prices and product facts checked against AWS pricing and documentation on this date: **CloudFront invalidations** are free for the first 1,000 paths or tags a month, then **$0.005 per path**; CloudFront also sells flat-rate plans (Free, $15, $200 and $1,000 a month, no overage charges) alongside pay-as-you-go. **AWS Cloud WAN** charges **$0.50 per hour per core network edge** in any Region plus $0.065 per hour per VPC attachment in us-east-1. Every public IPv4 address costs **$0.005 per hour** (since 2024-02-01). The CNAME flattening and Route 53 health check facts in §6 were checked against Cloudflare and AWS documentation on 2026-12-22.
 
 Once you have more than one VPC, account, or Region, the central problem becomes connecting them securely and cheaply, and serving content to users worldwide with low latency. This module covers **VPC peering**, **Transit Gateway** (hub-and-spoke), **PrivateLink** (private service access), **CDNs** (CloudFront, Cloudflare), **global load balancing**, and **DNS strategies** (latency/geo/failover routing). The recurring theme: keep traffic private, avoid the public internet where possible, push static and cacheable content to the edge, and route users to the nearest healthy endpoint — all while controlling the data-transfer costs that quietly dominate cloud bills.
 
@@ -119,7 +119,9 @@ flowchart TD
 | Approach | How it routes | Failover speed |
 |----------|---------------|----------------|
 | DNS-based (Route 53 latency/failover) | Resolver gets nearest IP | TTL-bound (seconds-minutes) |
-| Anycast (Global Accelerator, Cloudflare, GCP Global LB) | Single IP, BGP routes to nearest edge | Near-instant (no DNS TTL) |
+| Anycast (Global Accelerator, Cloudflare, GCP Global LB) | Single IP, BGP routes to an edge, and the edge proxy picks the Region | No DNS TTL. Region failure: health check detection, then new connections move. Edge site failure: BGP withdrawal and convergence |
+
+**Anycast failover is two separate events.** When a **Region** fails, BGP does nothing. The edge proxy sees failed health checks and sends new connections to another endpoint. For Global Accelerator, detection takes the interval times the threshold: 30 s x 3 = 90 s by default, or 10 s x 3 = 30 s with the shorter interval. AWS documents that traffic for new connections moves at once after detection, while an established TCP connection stays on the failed endpoint until its 340-second idle timeout or until the client reconnects. When an **edge site** fails, its route must be withdrawn and other networks must converge on a new path before packets reach another site. No provider setting bounds that time, because it depends on every network in between.
 
 ---
 
@@ -247,7 +249,7 @@ flowchart LR
     class Origin frozen
 ```
 
-*A cache HIT is served straight from the nearest edge, offloading the origin; a cache MISS falls through to the regional origin over the backbone. Global Accelerator's anycast IP steers around a failed Region via BGP withdrawal — near-instant, unlike DNS-TTL-bound failover.*
+*A cache HIT is served straight from the nearest edge, offloading the origin; a cache MISS falls through to the regional origin over the backbone. Global Accelerator keeps the same anycast IP when a Region fails: its edge sends new connections to a healthy Region after health checks detect the failure, so no DNS TTL applies.*
 
 ---
 
@@ -521,6 +523,133 @@ resource "aws_route53_record" "us" {
 # A matching record for eu-west-1; resolvers get the lowest-latency healthy Region.
 ```
 
+### CNAME flattening at the zone apex
+
+A CDN gives you a hostname, such as `d111111abcdef8.cloudfront.net`, because the addresses behind it change. A CNAME can point `www.example.com` at that name. It cannot do so for `example.com`, because the apex must also hold NS and SOA records and a CNAME cannot share a name with other records (the rule is explained in [networking_for_devops](../networking_for_devops/networking_for_devops.md)). **Flattening** moves the CNAME lookup from the client to the authoritative DNS server:
+
+```mermaid
+sequenceDiagram
+    participant U as User's resolver
+    participant D as Authoritative DNS<br/>(flattening)
+    participant C as CDN's DNS
+    U->>D: A example.com?
+    D->>C: A example.cdn.net?
+    C-->>D: 203.0.113.10, TTL 60
+    D-->>U: A 203.0.113.10
+    Note over U,D: The resolver sees an A record,<br/>never a CNAME
+```
+
+*The zone stores a CNAME, but the answer on the wire is an A or AAAA record, so the apex stays valid.*
+
+| | Cloudflare flattening | Route 53 alias record |
+|---|---|---|
+| Target | Any hostname | Selected AWS resources, or a record in the same hosted zone |
+| Setup | Automatic at the apex. Optional for other names on paid plans | `alias` block on an A or AAAA record |
+| Follows IP changes | Yes, by looking up the target | Yes, from AWS's own data |
+| TTL | Set by the DNS provider | Fixed by the AWS target. You cannot set it |
+
+```bash
+dig +short CNAME example.com      # empty: the CNAME is hidden
+dig +short A example.com          # the CDN's addresses
+```
+
+Three failure modes follow from the lookup moving to the server:
+
+- **Wrong edge location.** Some CDNs choose an edge from the address of the resolver that asks. With flattening, the DNS provider asks, so a user in Mumbai can receive the edge nearest to the provider's server. Anycast CDNs are not affected, because every user gets the same addresses.
+- **Hidden verification records.** A service that checks domain ownership by looking for a CNAME finds only an A record. Turn flattening off for that name.
+- **A dangling target.** If the target has no A or AAAA record, the answer is empty (`NODATA`), which looks like a DNS change that has not spread yet.
+
+The standards-based alternative is an `HTTPS` record in alias mode (RFC 9460): `example.com. HTTPS 0 example.cdn.net.` It is legal at the apex. Clients that do not query `HTTPS` records ignore it, so publish A and AAAA records too.
+
+### Multi-CDN failover
+
+A single CDN is a dependency that no multi-Region origin can fix. A second CDN covers a provider outage, and the steering is done in DNS:
+
+```hcl
+resource "aws_route53_health_check" "cdn_a" {
+  fqdn              = "d111111abcdef8.cloudfront.net"   # the CDN's own name, not www
+  type              = "HTTPS"
+  port              = 443
+  resource_path     = "/healthz-edge"
+  request_interval  = 10
+  failure_threshold = 3
+}
+
+resource "aws_route53_record" "www_primary" {
+  zone_id         = var.zone
+  name            = "www.example.com"
+  type            = "CNAME"
+  ttl             = 60
+  set_identifier  = "cdn-a"
+  records         = ["d111111abcdef8.cloudfront.net"]
+  health_check_id = aws_route53_health_check.cdn_a.id
+  failover_routing_policy { type = "PRIMARY" }
+}
+
+resource "aws_route53_record" "www_secondary" {
+  zone_id        = var.zone
+  name           = "www.example.com"
+  type           = "CNAME"
+  ttl            = 60
+  set_identifier = "cdn-b"
+  records        = ["www.example.com.cdn-b.example.net"]
+  failover_routing_policy { type = "SECONDARY" }
+}
+```
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    user(["User"]) --> dns{"DNS steering<br/>+ health checks"}
+    dns -->|"healthy"| a("CDN A")
+    dns -.->|"A is down"| b("CDN B")
+    a --> shield("Shared shield<br/>cache")
+    b --> shield
+    shield --> origin(["Origin"])
+
+    class user io
+    class dns mathOp
+    class a train
+    class b lossN
+    class shield frozen
+    class origin base
+```
+
+*Without the shared cache tier, CDN B starts cold when a failover happens and sends every miss to the origin.*
+
+**How long a failover takes.** Detection time is the check interval times the failure threshold. Add the DNS TTL, because a resolver can hold the old answer for that long:
+
+```
+  worst case  =  interval x threshold  +  TTL
+
+  10 s checks, threshold 3, TTL 60     ->  30 +  60  =   90 s
+  30 s checks, threshold 3, TTL 60     ->  90 +  60  =  150 s
+  10 s checks, threshold 3, TTL 3600   ->  30 + 3600 = 3630 s   (about an hour)
+```
+
+Some resolvers and long-lived client processes hold an answer longer than its TTL, so expect a tail after that time.
+
+**Failover or active-active.** An idle CDN fails in ways that nobody sees: an expired certificate, a missing WAF rule, an origin that does not allow its addresses. Use weighted records and send CDN B a constant share, such as 5 to 10%. That share keeps its cache warm and tests its configuration every day.
+
+**What must match on both CDNs** before a switch is safe:
+
+- TLS certificates for the same names. Use DNS validation, because HTTP validation fails for a CDN that receives no traffic.
+- Cache key, TTL rules, and compression. A different key means a different hit ratio or, worse, a wrong response.
+- WAF rules, rate limits, and redirects. An attacker will use the weaker CDN.
+- Origin access. If the origin accepts only CDN A's addresses or signed header, CDN B gets 403.
+- Purge. The deploy pipeline must purge both, or a failover serves old content.
+- Edge code. CloudFront Functions, Workers, and Fastly VCL are not portable, so keep edge logic small.
+
+**The apex limits your choice.** A Route 53 alias can point `example.com` at CloudFront and not at another vendor's hostname. For a multi-CDN site, serve from `www` and redirect the apex to it, or use a DNS provider that flattens any target.
+
+**The health check must test the CDN alone.** If `/healthz-edge` is fetched from the origin, an origin outage marks both CDNs as down and the switch achieves nothing. Serve it from the edge, and monitor the origin separately.
+
 ### Cache invalidation
 
 ```bash
@@ -571,8 +700,10 @@ Versioned URLs move you permanently into the first two rows: a new content hash 
 | Service exposure | Peering (whole network) | PrivateLink (one service) | Least exposure vs simplicity |
 | Service-to-service across accounts | PrivateLink per service | VPC Lattice service network | One endpoint per service vs one association per VPC plus IAM auth per request |
 | Multi-Region backbone | TGW per Region + TGW peering | Cloud WAN core network | Hand-synced route tables vs one policy and a $0.50/hour floor per Region |
-| Global routing | DNS-based (Route 53) | Anycast (Global Accelerator) | TTL-bound failover vs near-instant |
+| Global routing | DNS-based (Route 53) | Anycast (Global Accelerator) | Failover after detection plus TTL vs after detection only, for new connections |
 | CDN provider | CloudFront (AWS-native) | Cloudflare/Fastly (multi-origin) | Integration vs flexibility/features |
+| CDN count | One CDN | Two CDNs with DNS steering | One configuration vs survival of a provider outage, at double the configuration |
+| Two CDNs | Primary and standby | Weighted, both serving | Volume discount on one vs a warm cache and a configuration tested daily |
 | Cache strategy | Versioned URLs (cache forever) | Invalidation | Simplicity/hit ratio vs control |
 | Egress | NAT/internet | VPC Endpoints/PrivateLink | Cost + security |
 | Cache key | Narrow (high hit ratio) | Broad (per-user) | Hit ratio vs correctness |
@@ -693,7 +824,7 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "c" {
 
 **Pitfall 3 — CDN cache key too broad (caching per-user).** Including `Authorization` or all cookies/query strings in the cache key makes every request unique, dropping hit ratio to ~0% and hammering the origin. FIX: cache only on the headers/query params that actually vary the response; strip the rest. Conversely, caching authenticated/personalized responses with a narrow key serves one user's data to another — exclude truly per-user content from caching.
 
-**Pitfall 4 — Long DNS TTL defeats failover.** A 3600s TTL on a failover record means clients keep hitting the dead Region for up to an hour. FIX: use short TTLs (30-60s) on records used for failover, or use anycast (Global Accelerator) for near-instant failover independent of DNS caching.
+**Pitfall 4 — Long DNS TTL defeats failover.** A 3600s TTL on a failover record means clients keep hitting the dead Region for up to an hour. FIX: use short TTLs (30-60s) on records used for failover, or use an anycast proxy (Global Accelerator), whose failover waits for health check detection and not for DNS caches.
 
 **What it means.** "Your failover time is not decided by your health check — it is bounded below by the TTL you published to every resolver on the internet."
 
@@ -707,7 +838,7 @@ average client blackhole    = TTL / 2      (outages land uniformly inside the ca
 | `TTL` | Seconds a resolver is allowed to reuse the cached answer before re-querying |
 | `worst case = TTL` | A resolver that cached one second before the failure waits a full TTL |
 | `TTL / 2` | Mean wait across clients, since failures land uniformly in the window |
-| anycast | No cached answer to expire — BGP withdraws the route, so the bound disappears |
+| anycast proxy | No cached answer to expire, so the TTL term is 0. Health check detection time remains |
 
 **Walk one example.** The two TTLs this module uses, on a Region that dies at t = 0:
 
@@ -717,7 +848,7 @@ average client blackhole    = TTL / 2      (outages land uniformly inside the ca
         60            60s =  1m            30s = 0.5m              60x faster
 ```
 
-Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is exactly the "up to an hour" to "under a minute" result in section 14. But note the floor: 60s of blackholed users is still 60s of errors, and no health check anywhere makes it smaller. Anycast is qualitatively different rather than just faster — there is no cached answer to expire, so section 4's "near-instant (no DNS TTL)" is a statement about the formula not applying at all.
+Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is the DNS part of the section 14 result. But note the floor: 60s of blackholed users is still 60s of errors, and no health check anywhere makes it smaller. An anycast proxy removes the TTL term completely, because the IP address does not change. Detection time still applies to both designs, and section 4 gives the numbers.
 
 
 **Pitfall 5: Origin Shield turned on for an API.** A team enables Origin Shield on every origin, including a JSON API that sends `Cache-Control: no-store`. The API's hit ratio stays at 0%, but every request now pays the shield charge and takes one more hop. FIX: enable the shield only on origins with cacheable content and a real duplicate-fetch problem, set its Region to the origin's Region, and confirm the gain with `OriginShieldHit` counts in the standard logs before you keep it.
@@ -733,11 +864,12 @@ Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, w
 | PrivateLink / PSC / Private Link | Private single-service exposure |
 | CloudFront / Cloudflare / Fastly | CDN, edge TLS/WAF/DDoS, edge compute |
 | CloudFront Origin Shield / Cloudflare Tiered Cache / Fastly shielding | Single mid-tier cache in front of the origin that collapses duplicate misses |
-| Global Accelerator | Anycast global routing, near-instant failover |
+| Global Accelerator | Anycast entry to an edge proxy, Region failover with no DNS TTL |
 | Route 53 / Cloud DNS / Traffic Manager | DNS + routing policies + health checks |
 | Direct Connect / VPN | Hybrid on-prem connectivity |
 | VPC Lattice | Service-to-service networking with IAM auth policies across VPCs and accounts |
 | Cloud WAN | Policy-driven global WAN with segments across Regions and on-prem |
+| CNAME flattening / Route 53 alias / `HTTPS` record | Point the zone apex at a hostname |
 | ACM / Let's Encrypt | TLS certificates |
 | AWS IPAM | Non-overlapping CIDR planning |
 
@@ -766,8 +898,8 @@ A CDN caches content at edge locations geographically close to users, so request
 The cache key is the set of attributes (path, plus chosen headers/query strings/cookies) the CDN uses to decide whether a request matches a cached object. If the key is too broad — e.g., including `Authorization` or a unique session cookie — every request looks unique, the hit ratio collapses toward 0%, and traffic floods the origin. If too narrow on personalized content, one user could receive another's cached response, so you must cache only on attributes that genuinely vary the response and exclude per-user data.
 
 **Q: Compare DNS-based global routing with anycast-based (Global Accelerator).**
-**Short:** DNS-based routing returns the nearest healthy Region's IP but failover is bounded by DNS TTL, while anycast advertises one static IP and reroutes via BGP for near-instant failover.
-DNS-based routing (Route 53 latency/failover policies) returns the nearest/healthy Region's IP to the resolver, but failover is bounded by DNS TTL and resolver caching — clients can keep hitting a dead Region for the TTL duration. Anycast (Global Accelerator, Cloudflare, GCP Global LB) advertises a single static IP and uses BGP to route each user to the nearest healthy edge, so failover is near-instant with no DNS-cache delay. Use anycast when fast, reliable failover and stable IPs matter; DNS routing is simpler and often sufficient.
+**Short:** DNS-based routing returns the nearest healthy Region's IP but failover is bounded by DNS TTL, while an anycast proxy keeps one static IP and moves new connections once health checks detect the failure.
+DNS-based routing (Route 53 latency/failover policies) returns the nearest/healthy Region's IP to the resolver, but failover is bounded by DNS TTL and resolver caching — clients can keep hitting a dead Region for the TTL duration. Anycast (Global Accelerator, Cloudflare, GCP Global LB) advertises a single static IP and uses BGP to bring each user to an edge, where a proxy picks a healthy Region. A Region failure therefore costs only health check detection, 30 to 90 seconds on Global Accelerator with a threshold of 3, and then new connections move with no DNS-cache delay. The loss of an edge site is different, because BGP must withdraw the route and converge first. Use anycast when failover independent of DNS caches and stable IPs matter; DNS routing is simpler and often sufficient.
 
 **Q: How do you choose between the Route 53 routing policies?**
 **Short:** Route 53 policies map to a goal — simple for one endpoint, weighted for gradual rollout, latency for performance, geolocation for compliance, failover for active-passive DR — paired with health checks.
@@ -793,6 +925,14 @@ Without a shield, each regional edge cache that misses on an object fetches it f
 **Short:** Pick us-east-1, the Region with the lowest latency to the origin; requests that reach the regional edge cache in that same Region skip the shield and are not billed for it.
 AWS tells you to enable Origin Shield in the same Region as the origin when CloudFront offers it there, or in the lowest-latency Origin Shield Region for other origins, including on-premises ones. A shield far from the origin adds a long hop on every miss and removes most of the gain. Requests that would naturally go to the regional edge cache in the shield's own Region bypass the shield, so they carry no Origin Shield charge and appear as a regular `Hit` rather than `OriginShieldHit` in the logs. Origin Shield is set per origin, so a distribution with an S3 origin in one Region and an ALB in another can shield each in its own Region.
 
+**Q: How do you design failover between two CDNs, and how fast is it?**
+**Short:** Steer with DNS records and health checks on each CDN's own hostname. The switch takes the check interval times the failure threshold plus the DNS TTL, about 90 seconds with 10-second checks.
+Put both CDNs behind one name with failover or weighted DNS records, and attach a health check that probes each CDN's own hostname. With 10-second checks, a threshold of 3 and a 60-second TTL, the worst case is 90 seconds, plus a tail of clients that ignore the TTL. The harder part is parity: certificates, cache keys, WAF rules, origin allowlists and purges must match on both. Send the second CDN a constant 5 to 10% of traffic so that its cache is warm and its faults show before you need it. Share one shield cache in front of the origin, or the failover itself can overload the origin.
+
+**Q: What does CNAME flattening do, and what can it break?**
+**Short:** The authoritative DNS server resolves the CNAME target itself and returns plain A or AAAA records, which makes a hostname target legal at the zone apex.
+Flattening makes the authoritative server look up the CNAME target and answer with its A or AAAA records, so the client never sees a CNAME. That is what lets `example.com` point at a CDN hostname. It can break three things. A CDN that picks an edge from the resolver's address sees the DNS provider's address instead of the user's. A service that verifies ownership through a CNAME does not find one. A target with no address records produces an empty answer. Route 53 alias records solve the same problem, but only for AWS targets and records in the same zone.
+
 **Q: How do you handle cache invalidation after a deploy?**
 **Short:** Versioning asset URLs with a content hash lets a deploy produce new URLs so old cached objects simply age out, avoiding invalidation, which is slower and costs per path.
 The cleanest approach is to avoid invalidation entirely by versioning asset URLs (e.g., `app.a1b2c3.js`) so a deploy produces new URLs and old cached objects simply age out — you can then cache assets for a year. When you must invalidate (e.g., a fixed path like `/index.html`), issue a CDN invalidation, but it's slower and, beyond the free tier, costs per path (~$0.005 on CloudFront). Prefer content-hashed filenames for static assets and short TTLs only for genuinely dynamic content.
@@ -806,8 +946,8 @@ When the content is fully dynamic and per-user (e.g., a personalized authenticat
 A TGW route table controls which attachments (VPCs/VPNs) can route to which others, enabling network segmentation — for example, allowing prod spokes to reach a shared-services spoke but not each other, or isolating dev from prod. You associate attachments with route tables and propagate routes selectively, so the hub doesn't become a flat any-to-any network. This is how you enforce blast-radius boundaries in a hub-and-spoke topology.
 
 **Q: How does global load balancing interact with health checks for failover?**
-**Short:** Both DNS-based and anycast global load balancers stop routing to a failed backend, with Route 53 bounded by TTL and anycast withdrawing its BGP route almost immediately.
-Both DNS-based and anycast global LBs continuously health-check each Regional backend and stop directing traffic to one that fails — Route 53 removes the unhealthy record from responses (subject to TTL), while anycast withdraws the BGP route from the failed edge/Region almost immediately. This automatic, health-driven steering is what turns multi-Region deployments into active-passive or active-active DR. Tune TTLs short for DNS-based failover, or use anycast when you need failover faster than DNS caching allows — see [disaster_recovery_and_resilience](../disaster_recovery_and_resilience/disaster_recovery_and_resilience.md).
+**Short:** Both DNS-based and anycast global load balancers stop routing to a failed backend, with Route 53 bounded by detection plus TTL and an anycast proxy by detection alone for new connections.
+Both DNS-based and anycast global LBs continuously health-check each Regional backend and stop directing traffic to one that fails — Route 53 removes the unhealthy record from responses (subject to TTL), while an anycast proxy keeps the same IP and sends new connections to another Region as soon as its health checks fail. BGP is involved only when an edge site itself goes away, and then the route must converge. This automatic, health-driven steering is what turns multi-Region deployments into active-passive or active-active DR. Tune TTLs short for DNS-based failover, or use anycast when you need failover faster than DNS caching allows — see [disaster_recovery_and_resilience](../disaster_recovery_and_resilience/disaster_recovery_and_resilience.md).
 
 **Q: What is the difference between a Gateway VPC endpoint and an Interface VPC endpoint (PrivateLink)?**
 **Short:** A Gateway endpoint is a free route-table entry limited to S3 and DynamoDB, while an Interface endpoint is a billed, ENI-backed PrivateLink connection to nearly every other service.
@@ -835,8 +975,9 @@ AWS Transit Gateway maps to GCP Network Connectivity Center and Azure Virtual WA
 - **Keep traffic private**: VPC endpoints/PrivateLink over internet egress to cut cost and risk.
 - **Front user traffic with a CDN**; version asset URLs to cache forever and avoid invalidations.
 - **Tune cache keys narrowly** for high hit ratio; never cache per-user data on a shared key.
-- **Use short TTLs (30-60s) for failover DNS**, or anycast for near-instant failover.
+- **Use short TTLs (30-60s) for failover DNS**, or an anycast proxy when failover must not depend on DNS caches. Set short health check intervals for both.
 - **Pair global routing with health checks** for automatic multi-Region failover.
+- **If you run two CDNs, serve real traffic from both**, and keep certificates, cache keys, WAF rules, and purges in one shared configuration source.
 
 ---
 
@@ -882,7 +1023,7 @@ resource "aws_cloudfront_distribution" "cdn" {
   }
 }
 
-# FIX 3: short TTL + health-checked failover (or Global Accelerator for instant failover)
+# FIX 3: short TTL + health-checked failover (or Global Accelerator, with no TTL to wait for)
 resource "aws_route53_record" "app" {
   zone_id        = var.zone
   name           = "app.example.com"
@@ -895,9 +1036,9 @@ resource "aws_route53_record" "app" {
 }
 ```
 
-The team replaced the unmanageable mesh with a single Transit Gateway: each VPC attaches once, and TGW route tables segment prod from dev while allowing access to shared services — onboarding a new VPC became one attachment, and transitive routing "just worked." CloudFront fronted the app with content-hashed asset URLs, pushing the static cache hit ratio above 90% and slashing origin load and global latency. DNS TTL dropped to 60s with health-checked failover (later upgraded to Global Accelerator for near-instant failover).
+The team replaced the unmanageable mesh with a single Transit Gateway: each VPC attaches once, and TGW route tables segment prod from dev while allowing access to shared services — onboarding a new VPC became one attachment, and transitive routing "just worked." CloudFront fronted the app with content-hashed asset URLs, pushing the static cache hit ratio above 90% and slashing origin load and global latency. DNS TTL dropped to 60s with health-checked failover (later upgraded to Global Accelerator, which removes the TTL wait).
 
-**Outcome:** connectivity went from 435 hypothetical peerings to 30 TGW attachments with clean segmentation, global page-load latency dropped sharply as the CDN served most requests from the edge, the origin ALB was no longer saturated, and Regional failover went from up to an hour to under a minute. The lessons: **hub-and-spoke beats a mesh at scale, the edge beats the origin for cacheable content, and failover speed is bounded by your DNS TTL unless you use anycast.**
+**Outcome:** connectivity went from 435 hypothetical peerings to 30 TGW attachments with clean segmentation, global page-load latency dropped sharply as the CDN served most requests from the edge, the origin ALB was no longer saturated, and the DNS wait in a Regional failover went from up to an hour to at most 60 s, plus health check detection time. The lessons: **hub-and-spoke beats a mesh at scale, the edge beats the origin for cacheable content, and failover speed is bounded by detection time plus your DNS TTL, or by detection time alone behind an anycast proxy.**
 
 **Discussion questions:**
 1. Why does a peering mesh become unmanageable, and how does a Transit Gateway change the math?

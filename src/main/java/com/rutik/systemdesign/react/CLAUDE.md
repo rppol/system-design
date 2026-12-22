@@ -79,7 +79,7 @@ Each patch line supersedes the last; the floor is **19.3.1 / 19.2.9 / 19.1.10 / 
 on 15.5). Never merge the advisories into one, and never quote an older patch as safe. The
 full table lives in `server_components_and_server_functions` §12 and §10.
 
-### Ecosystem pins — verified 2026-10-20
+### Ecosystem pins: verified 2026-10-20 (Vitest 2026-12-22)
 
 | Area | Pin | Note |
 |------|-----|------|
@@ -92,7 +92,7 @@ full table lives in `server_components_and_server_functions` §12 and §10.
 | shadcn/ui | defaults to **Base UI** since 2026-07 | Radix is **not** deprecated; `radix-ui` is now a single package. React Aria is also first-class |
 | styled-components | **maintenance mode** (since Jan 2024) | runtime injection is fundamentally incompatible with RSC — a good teaching point, not a slur |
 | MUI | **v9** (2026-04-08), current 9.5 — **still defaults to Emotion** | There is no v8: v7 jumped to v9 to re-align with MUI X. Pigment CSS is opt-in since v6, repo alpha/on-hold. **Do not write that MUI "moved to" Pigment** |
-| Testing | RTL **16.3.3**, Vitest **5.0.5**, Jest **30.5.2**, MSW **3.0.3**, Storybook **10** (ESM-only) | Vitest 5 (2026-09-03) needs Node 22.12+ and Vite 6.4+ |
+| Testing | RTL **16.3.3**, Vitest **5.1.2**, Jest **30.5.2**, MSW **3.0.3**, Storybook **10** (ESM-only) | Vitest 5 (2026-09-03) needs Node 22.12+ and Vite 6.4+ |
 | Forms | React Hook Form, TanStack Form v1, Conform | Zod v4 via `@hookform/resolvers` v5 / Standard Schema |
 
 ---

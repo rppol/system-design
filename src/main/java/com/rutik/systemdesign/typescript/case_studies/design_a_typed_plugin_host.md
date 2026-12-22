@@ -628,7 +628,7 @@ in an iframe for this reason. Types for authors still help, and the host still t
 ## 6. Real-World Implementations
 
 **VS Code.** Extensions run in a separate extension host process. The API types are published as
-`@types/vscode` (version 1.146.0), and an extension declares the editor versions it supports in
+`@types/vscode` (version 1.150.0), and an extension declares the editor versions it supports in
 `engines.vscode`. The `vsce` packaging tool refuses to package an extension whose `@types/vscode`
 version is newer than its `engines.vscode`, because the types would promise APIs that older
 editors lack. Authors get types. The host gets a declared range and checks it.

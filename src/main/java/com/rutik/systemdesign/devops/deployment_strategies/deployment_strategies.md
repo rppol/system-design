@@ -2,7 +2,7 @@
 
 > Phase 3 — CI/CD & GitOps · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Progressive-delivery controllers named on this page: **Argo Rollouts v1.10.2** (2026-11-04), whose Gateway API support ships as the separate `argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi` plugin (**v0.18.0**, 2026-11-18), and **Flagger v1.45.0** (2026-09-01). Gateway API itself is at **v1.7.0** (2026-10-29), see [kubernetes_networking](../kubernetes_networking/kubernetes_networking.md).
+> **Version anchor (2026-12-22).** Progressive-delivery controllers named on this page: **Argo Rollouts v1.11.0** (2026-12-09), whose Gateway API support ships as the separate `argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi` plugin (**v0.18.0**, 2026-11-18), and **Flagger v1.45.0** (2026-09-01). Gateway API itself is at **v1.7.1** (2026-12-18), with `sessionPersistence` still in its experimental channel, see [kubernetes_networking](../kubernetes_networking/kubernetes_networking.md).
 
 How you *release* a new version determines your blast radius when (not if) a deploy is bad. Rolling, blue-green, canary, and feature-flag strategies trade off speed, cost, rollback time, and risk exposure. Progressive delivery automates the safest of these — shifting a small fraction of traffic to the new version, watching metrics, and promoting or aborting automatically. Choosing and tuning the right strategy is a core production-readiness skill.
 
@@ -76,6 +76,7 @@ quadrantChart
 | Feature flags | No | Instant (toggle) | 1x | Controlled per cohort | Medium (flag mgmt) |
 | Traffic shadowing (mirroring) | No | Nothing to roll back; users never see v2 | ~1x extra for the shadow fleet | 0% of user responses (side effects can still leak) | High (side-effect isolation, response diffing) |
 | Cell / wave rollout with bake time | No | Fast per cell; stop the pipeline | ~1x | One cell, AZ, or Region at a time | High (cell routing, long pipeline) |
+| Ring rollout | No | Fast; move the ring back | ~1x | One user group at a time, staff first | Medium (ring membership per user or tenant) |
 
 ### Progressive delivery (automated canary)
 
@@ -353,6 +354,120 @@ flowchart LR
 
 Bake time exists because some failures need time or traffic to appear: a memory leak, a cache that expires after 6 hours, a nightly batch job, a daily traffic peak in a timezone that has not woken up yet. A canary that runs 10 minutes catches none of these; a 12-hour bake after the first wave covers one peak and one off-peak period.
 
+### Ring rollout: expand by user group
+
+A **ring** is a named group of users or tenants. A release goes to the smallest and most tolerant group first and moves outward. The difference from a canary is who sees the version: a canary takes a random share of requests, and a ring takes people you chose.
+
+| Ring | Example members | What it finds | Exit criterion (example) |
+|------|-----------------|---------------|--------------------------|
+| 0 | The team that built it | Broken basics | Smoke tests pass, 1 day |
+| 1 | All staff | Workflow bugs, reported directly | No open high-severity bug, 2 days |
+| 2 | Customers who opted in to early access | Real data shapes and integrations | Error rate within SLO, 3 days |
+| 3 | 10% of the remaining tenants | Problems that depend on scale | Error rate and support tickets flat, 2 days |
+| 4 | Everyone else | | |
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    r0(["Ring 0<br/>the team"]) -->|"gate"| r1("Ring 1<br/>all staff")
+    r1 -->|"gate"| r2("Ring 2<br/>early access")
+    r2 -->|"gate"| r3("Ring 3<br/>10% of tenants")
+    r3 -->|"gate"| r4(["Ring 4<br/>everyone"])
+    r1 -.->|"gate fails"| stop(["Hold the release,<br/>fix, restart at ring 0"])
+    r2 -.->|"gate fails"| stop
+    r3 -.->|"gate fails"| stop
+
+    class r0 io
+    class r1,r2,r3 base
+    class r4 train
+    class stop lossN
+```
+
+Assign the ring to the **tenant**, store it as data, and compute the percentage ring from a hash so that membership does not change between requests:
+
+```python
+import hashlib
+
+def ring(tenant):
+    if tenant.is_owning_team: return 0
+    if tenant.is_staff:       return 1
+    if tenant.early_access:   return 2
+    # The salt changes per release, so the same tenants are not always first.
+    bucket = int(hashlib.sha256(f"2026-12-checkout:{tenant.id}".encode()).hexdigest(), 16) % 100
+    return 3 if bucket < 10 else 4
+
+def sees_new_version(tenant, released_ring):
+    return ring(tenant) <= released_ring
+```
+
+The function can run in two places. In a **feature flag**, one build runs everywhere and the flag decides the code path. At the **router**, the gateway sets a header such as `x-ring` and an `HTTPRoute` header match sends the request to the matching deployment. A flag is enough for one feature. Routing is needed when the whole build differs.
+
+Ring, canary, and wave limit different things, and large systems combine them: rings by user, waves by location (previous section), and a canary by request share inside each step. Rings suit products with identifiable tenants. They give weak signals for a service with anonymous traffic, and staff are poor test users for a feature that they do not use themselves.
+
+### Session affinity during a canary
+
+A weighted route decides for each **request**, so one user can meet both versions in one page load. With a 5% canary and a page that makes 20 requests:
+
+```
+  P(all 20 on stable)  =  0.95^20   =  35.8%
+  P(all 20 on canary)  =  0.05^20   ~   0%
+  P(a mix of both)     =              64.2%
+```
+
+A mix breaks real things. The HTML from v2 asks for `app.9f3c.js`, the request lands on v1, and v1 answers 404. A multi-step form saves a field that the other version does not know. Error metrics do not explain it, because each version is healthy alone. The fix is to choose the version once per user and then keep it.
+
+Two decisions happen in order, and both can be sticky: **which version**, then **which pod**. The common mistake is to set the second one and expect the first.
+
+| Mechanism | What it pins | Note |
+|-----------|--------------|------|
+| ALB target group stickiness (`AWSALBTG` cookie) | The version | Set on the listener rule. Target stickiness (`AWSALB`) alone pins only the pod |
+| Flagger `sessionAffinity` | The version | Istio and Gateway API providers |
+| Istio `consistentHash` in a DestinationRule | The pod, inside the chosen subset | The weighted route still picks the subset for each request |
+| Gateway API `sessionPersistence` (experimental) | The pod, inside the chosen backend | The specification says it must not override the weights |
+| Hash of the user ID, or a header or cookie match | The version | Works with any router, and survives a cleared cookie if the user is logged in |
+
+```yaml
+# Argo Rollouts with an ALB: keep each client on the version it first received.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+spec:
+  strategy:
+    canary:
+      canaryService: app-canary
+      stableService: app-stable
+      trafficRouting:
+        alb:
+          ingress: app
+          servicePort: 443
+          stickinessConfig:
+            enabled: true
+            durationSeconds: 3600
+---
+# Flagger: the cookie keeps a user on the canary once they have seen it.
+apiVersion: flagger.app/v1beta1
+kind: Canary
+spec:
+  analysis:
+    interval: 1m
+    threshold: 10
+    maxWeight: 50
+    stepWeight: 5
+    sessionAffinity:
+      cookieName: app-canary
+      maxAge: 21600
+      primaryCookieName: app-primary      # also hold users on stable within each step
+```
+
+**Stickiness changes the traffic share.** If only canary users are pinned, every new request from the other users is another 5% chance to move to the canary, and nobody moves back. After 20 requests per user, `1 - 0.95^20` = 64% of users are on the canary while the dashboard still shows a weight of 5. Pin both sides, and watch the measured share instead of the configured weight.
+
+**Rollback must break the pin.** A user with a one-hour cookie for a bad version must not stay on it for an hour. Set the cookie duration close to the length of the canary, and test that an abort moves pinned users. Compare metrics per user and not per request, because the pinned group is small and one heavy user can change its averages.
+
+Two habits remove most of the need for affinity: keep session state out of the pod (Redis or a signed token), and upload static assets of **both** versions to shared storage before the first canary step.
+
 ### The compatibility constraint
 
 ```mermaid
@@ -403,6 +518,8 @@ flowchart LR
 | Canary analysis | Time-based (simple) | Metric-based (safe) | Observability maturity |
 | Pre-release validation | Shadow traffic (no user impact) | Canary (real users, real side effects) | Side-effect isolation cost vs testing true end-to-end behavior |
 | Rollout speed | One global rollout in minutes | Cells/waves with hours of bake | Time to ship vs blast radius of a latent bug |
+| Who goes first | Random share of requests (canary) | Chosen user groups (rings) | Statistical signal in minutes vs direct feedback from tolerant users |
+| Canary routing | Per request | Per user (sticky) | Even traffic share vs one consistent version for each user |
 
 ---
 
@@ -436,6 +553,26 @@ ALTER TABLE orders DROP COLUMN total;
 **Pitfall 2 — Time-based "canary" with no metric analysis.** Waiting 5 minutes then promoting regardless of health isn't a canary — it just delays a full rollout of a bad version. FIX: gate promotion on real metrics (error rate, latency, business KPIs) with automated abort (see §6 AnalysisTemplate).
 
 **Pitfall 3 — Stale feature flags.** Flags left on/off forever accumulate as dead code paths and "why is this behaving differently" incidents; a forgotten kill-switch flag defaulting wrong causes an outage. FIX: treat flags as inventory — owner, expiry, and a cleanup task to remove flags once a feature is fully rolled out.
+
+**Pitfall 4: A canary with per-request routing in front of a single-page app.** The new `index.html` names new asset files, and 95% of the asset requests go to the old version, which returns 404. Users see a blank page while both versions report themselves healthy.
+
+```yaml
+# BROKEN: every request picks a version again, including the requests for JS and CSS.
+rules:
+  - backendRefs:
+      - {name: web-stable, port: 80, weight: 95}
+      - {name: web-canary, port: 80, weight: 5}
+```
+
+```yaml
+# FIX: hashed assets come from storage that holds the files of both versions.
+rules:
+  - matches: [{path: {type: PathPrefix, value: /assets/}}]
+    backendRefs: [{name: asset-store, port: 80}]
+  - matches: [{headers: [{name: x-canary, value: "true"}]}]    # set from a per-user cookie or hash
+    backendRefs: [{name: web-canary, port: 80}]
+  - backendRefs: [{name: web-stable, port: 80}]
+```
 
 ---
 
@@ -506,6 +643,14 @@ A complete strategy has a *fast, tested* path to the previous good state: blue-g
 **Short:** Some bugs only show after hours or at a daily peak, and a cell or AZ wave caps the customers a bad version can reach; AWS bakes at least 1 hour after one-box and 12 hours after the first wave.
 A canary limits the fraction of requests exposed, but every customer still shares the same fleet, and a 10-minute analysis cannot catch a slow memory leak, a cache that expires after hours, a nightly job, or the next timezone's peak. Waves split production along fault boundaries (one cell, then one AZ, then one Region, then many), so a latent bug reaches one boundary's customers before the pipeline sees it. AWS's Builders' Library describes its pipelines: a one-box stage takes at most 10% of an AZ's or Region's traffic and bakes at least 1 hour, the first wave goes to one AZ in a low-traffic Region and bakes at least 12 hours, an aggregate high-severity alarm triggers automatic rollback during bake, and a change reaches every Region in about four to five business days. The cost is speed, so pair waves with feature flags for urgent fixes, and keep cells independent so a failure in one cannot spread to the next.
 
+**Q: During a 5% canary, users report broken pages, but both versions look healthy. What is happening?**
+**Short:** Weighted routing picks a version for every request, so one page load mixes both versions. Pin each user to a version with a cookie or a hash of the user ID.
+Weighted routing decides per request, so a page with 20 requests has about a 64% chance of touching both versions at 5%. New HTML then asks the old version for asset files that it does not have. Pin the version per user: target group stickiness on an ALB, `sessionAffinity` in Flagger, or a header set from a hash of the user ID. Do not confuse this with pod affinity, because Istio `consistentHash` and Gateway API `sessionPersistence` act after the weighted choice. Serve static assets of both versions from shared storage as well, which fixes the most common symptom without any affinity.
+
+**Q: How does a ring rollout differ from a canary, and when do you use rings?**
+**Short:** A canary sends a random share of requests to the new version, while a ring rollout sends chosen user groups to it in order, starting with the team and staff.
+A canary samples requests at random and decides from metrics within minutes or hours. A ring rollout expands through named groups, such as the team, all staff, early-access customers, and then everyone, with days between the steps. Rings suit products with known tenants, where a tolerant user can describe a workflow bug that no error-rate metric shows. A canary suits anonymous, high-volume traffic. They combine well: use rings to decide who may get the version and a canary inside the larger rings to protect against a crash.
+
 **Q: How do you choose a strategy for a high-traffic payment service?**
 **Short:** A payment service should favor canary or progressive delivery gated on strict metrics like error rate and payment-success KPIs with automated rollback and expand-contract schema discipline.
 Favor canary/progressive delivery to minimize blast radius (a payment bug must not hit 100% of users), gated on strict metrics (error rate, latency, and payment-success KPIs) with automated rollback. Combine with feature flags for risky logic (toggle off instantly) and strict expand-contract schema discipline. Blue-green is an option if instant full rollback is required and 2x cost is acceptable, but gradual exposure is usually safer for money flows.
@@ -537,6 +682,7 @@ A canary can pass because its small traffic slice happened to miss the specific 
 - Default to **rolling** for stateless services (readiness probes + `maxUnavailable: 0`); upgrade to **canary/progressive delivery** for high-stakes services.
 - **Gate promotion on metrics** (error rate, latency, KPIs) with automated rollback — not on time alone.
 - Keep a **fast, tested rollback** (blue-green switch, canary shift-to-zero, flag toggle).
+- **Route a canary per user** when pages or workflows span several requests, and keep the affinity cookie shorter than the rollout.
 - Use **feature flags** to decouple deploy from release; manage flags as inventory with owners/expiry.
 - Enforce **expand-contract** for schema/API changes so coexisting versions stay compatible.
 - Keep the previous version **warm** (blue-green `scaleDownDelay`) for instant rollback.

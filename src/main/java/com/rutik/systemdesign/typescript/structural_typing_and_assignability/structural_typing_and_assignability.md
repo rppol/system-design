@@ -22,9 +22,9 @@ Six rules sit around that core relation and generate most day-to-day surprises:
 | `strictFunctionTypes` | Makes standalone function parameters contravariant | 2.6 |
 | `satisfies` | Checks assignability without replacing the inferred type | 4.9 |
 
-The target is **TypeScript 7.0** (GA 2026-07-08), whose native Go compiler rewrote the checker
-but changed no assignability rule — the relation caches got 7.7-11.9x faster and the semantics are
-identical to 6.0. Every example below type-checks under `strict`.
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). The native compiler rewrote
+the checker but changed no assignability rule in this module: full builds got 7.7-11.9x faster on 7.0,
+and the semantics match 6.0. Every example below type-checks under `strict`.
 
 ---
 
@@ -588,8 +588,8 @@ set, and `noUncheckedIndexedAccess` when the keys are genuinely dynamic.
 | Tool | Role | Relevance to assignability |
 |------|------|---------------------------|
 | TypeScript | The compiler and checker (7.0, native Go binary) | Owns the relation; `--checkers` parallelises it |
-| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
-| typescript-eslint | Type-aware linting (8.71.2) | `no-unsafe-assignment` catches `any` crossing boundaries |
+| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
+| typescript-eslint | Type-aware linting (8.77.0) | `no-unsafe-assignment` catches `any` crossing boundaries |
 | ts-morph | Programmatic AST and type manipulation | Queries checker assignability results in codemods |
 | Vitest | Test runner with `expectTypeOf` | `toMatchTypeOf` is an assignability assertion |
 | Zod | Runtime schema validation | Closes the gap assignability leaves at the network edge |

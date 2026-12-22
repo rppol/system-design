@@ -229,21 +229,21 @@ Track completion status across sessions.
 | `cross_cutting/experimentation_and_online_evaluation.md` | done | 14-section, 13 Q&As |
 | `cross_cutting/drift_monitoring_and_retraining.md` | done | 14-section, 12 Q&As |
 | `cross_cutting/cross_cutting.md` | done | Index table |
-| `design_churn_prediction.md` | done | 11-section principal template, 11 Q&As |
-| `design_credit_risk_scoring.md` | done | 11-section principal template, 11 Q&As |
-| `design_eta_prediction.md` | done | 11-section principal template, 10 Q&As |
-| `design_marketplace_matching.md` | done | 11-section principal template, 10 Q&As |
+| `design_churn_prediction.md` | done | 11-section principal template, 17 Q&As |
+| `design_credit_risk_scoring.md` | done | 11-section principal template, 17 Q&As |
+| `design_eta_prediction.md` | done | 11-section principal template, 18 Q&As |
+| `design_marketplace_matching.md` | done | 11-section principal template, 16 Q&As |
 | `ml/model_selection_and_algorithm_choice/model_selection_and_algorithm_choice.md` | done | 14-section module, 19 Q&As |
-| `design_customer_ltv_prediction.md` | done | 11-section principal template, 10 Q&As |
-| `design_multi_touch_attribution.md` | done | 11-section principal template, 10 Q&As |
-| `design_dynamic_pricing.md` | done | 11-section principal template, 8 Q&As |
-| `design_nlp_classification_pipeline.md` | done | 11-section principal template, 9 Q&As |
-| `design_real_time_personalization.md` | done | 11-section principal template, 9 Q&As |
-| `design_semantic_search_engine.md` | done | 11-section principal template, 8 Q&As |
-| `design_ner_pipeline.md` | done | 11-section principal template, 10 Q&As |
-| `design_question_answering_system.md` | done | 11-section principal template, 10 Q&As |
-| `design_video_recommendation.md` | done | 11-section principal template, 14 Q&As |
-| `design_harmful_content_detection.md` | done | 11-section principal template, 13 Q&As |
+| `design_customer_ltv_prediction.md` | done | 11-section principal template, 15 Q&As |
+| `design_multi_touch_attribution.md` | done | 11-section principal template, 14 Q&As |
+| `design_dynamic_pricing.md` | done | 11-section principal template, 12 Q&As |
+| `design_nlp_classification_pipeline.md` | done | 11-section principal template, 13 Q&As |
+| `design_real_time_personalization.md` | done | 11-section principal template, 14 Q&As |
+| `design_semantic_search_engine.md` | done | 11-section principal template, 14 Q&As |
+| `design_ner_pipeline.md` | done | 11-section principal template, 14 Q&As |
+| `design_question_answering_system.md` | done | 11-section principal template, 14 Q&As |
+| `design_video_recommendation.md` | done | 11-section principal template, 19 Q&As |
+| `design_harmful_content_detection.md` | done | 11-section principal template, 20 Q&As |
 | `design_llm_hybrid_support_triage.md` | done | 11-section principal template, 15 Q&As |
 | `design_experimentation_platform.md` | done | 11-section principal template, 24 Q&As |
 | `design_document_ai_extraction.md` | done | 11-section principal template, 13 Q&As |

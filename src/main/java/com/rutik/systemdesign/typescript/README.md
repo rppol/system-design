@@ -28,7 +28,7 @@ This section covers:
   slow and how to measure it, typed backend services, project references, and the patterns
   and antipatterns that separate a codebase you can refactor from one you cannot
 
-**Primary target: TypeScript 7.0** (GA 2026-07-08). Inline `[5.x]` / `[6.0]` / `[7.0]` tags
+**Primary target: TypeScript 7.1** (2026-12-17). Inline `[5.x]` / `[6.0]` / `[7.0]` / `[7.1]` tags
 mark the version a feature arrived in.
 
 **JavaScript language semantics** — prototypes, closures, `this`, `Proxy`/`Reflect` — are
@@ -59,7 +59,7 @@ below is the study position from `STUDY_ORDER`, not this ID.
 | 8 | [modules_resolution_and_package_exports](modules_resolution_and_package_exports/modules_resolution_and_package_exports.md) | 2 — The Runtime Boundary | Advanced | ESM vs CJS, `moduleResolution`, `exports` maps, the dual-package hazard, `verbatimModuleSyntax` |
 | 9 | [declaration_files_and_library_authoring](declaration_files_and_library_authoring/declaration_files_and_library_authoring.md) | 2 — The Runtime Boundary | Advanced | `.d.ts` authoring, declaration merging, module augmentation, `isolatedDeclarations` `[5.5]` |
 | 10 | [runtime_validation_and_parse_dont_validate](runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) | 2 — The Runtime Boundary | Intermediate | The type/runtime gap, Zod v4, Standard Schema v1, branded types, trust boundaries |
-| 11 | [typescript_at_runtime_node_deno_bun](typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md) | 2 — The Runtime Boundary | Intermediate | Node type stripping, `--erasableSyntaxOnly` `[5.8]`, Deno's type-check, Bun's strip-only |
+| 11 | [typescript_at_runtime_node_deno_bun](typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md) | 2 - The Runtime Boundary | Intermediate | Node type stripping, `--erasableSyntaxOnly` `[5.8]`, Deno's type-check, Bun's opt-in check |
 | 12 | [the_typescript_compiler_and_type_performance](the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md) | 3 — Compiler, Scale & Server | Advanced | The compiler pipeline, the TS 7 Go port, `--checkers`, why builds are slow, `skipLibCheck` |
 | 13 | [typescript_for_node_and_backend_services](typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | 3 — Compiler, Scale & Server | Advanced | Typed HTTP servers, end-to-end contracts with tRPC and OpenAPI codegen, typed env, error types |
 | 14 | [typescript_in_large_codebases](typescript_in_large_codebases/typescript_in_large_codebases.md) | 3 — Compiler, Scale & Server | Advanced | Project references, composite builds, enforced module boundaries, incremental CI, JS to TS migration |
@@ -117,7 +117,7 @@ flowchart LR
 | 13 | [TypeScript for Node & Backend Services](typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md) | The section's claim to full-stack: typed servers and end-to-end contracts |
 | 14 | [TypeScript in Large Codebases](typescript_in_large_codebases/typescript_in_large_codebases.md) | Project references, enforced boundaries, and migrating a JavaScript codebase |
 | 18 | [Typed JavaScript & JSDoc](typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md) | The JSDoc syntax that `checkJs` reads, for a migration or a codebase that stays JavaScript |
-| 19 | [Compiler API & Codemods](compiler_api_and_codemods/compiler_api_and_codemods.md) | The codemods that large migrations depend on, written against `tsc6` until tools port to the 7.1 API |
+| 19 | [Compiler API & Codemods](compiler_api_and_codemods/compiler_api_and_codemods.md) | The codemods that large migrations depend on, written against `tsc6`, with the same rename on the 7.1 API |
 
 ### Phase 4 — Practice & Judgment (2 modules)
 
@@ -132,7 +132,7 @@ flowchart LR
   module 5's `infer`.
 - Module 9 assumes module 8's resolution model — you cannot ship types correctly without
   knowing how they are found.
-- Module 19 assumes module 12's `tsc6` API gap and module 14's migration plan.
+- Module 19 assumes module 12's split between the 6.0 and 7.1 APIs and module 14's migration plan.
 - **This section is a prerequisite for [`../react/`](../react/README.md)**, whose every
   example is TypeScript. It is *not* a prerequisite for
   [`../frontend_platform/`](../frontend_platform/README.md) Phase 1, which is browser-level.
@@ -194,9 +194,14 @@ what build-time price, and what you tell a team *not* to reach for.
 
 ## 4. Version Notes
 
-**Primary target: TypeScript 7.0**, GA **2026-07-08**. The compiler is now a native Go
-binary (internally "Project Corsa"): 7.7-11.9x faster full builds, memory down 6-26%, with
-`--checkers` / `--builders` / `--singleThreaded` controlling parallelism.
+**Primary target: TypeScript 7.1**, stable **2026-12-17** as 7.1.2 on npm. It adds a programmatic API,
+`es2026` as a `target` and `lib` (and the default `target`), content mappers behind
+`--runExternalCode`, `import source`, and a stricter check on distributed type parameters. Against 7.0,
+Microsoft measured 1.2-2.2x faster checks and 27-49% less memory.
+
+**TypeScript 7.0** (GA 2026-07-08) made the compiler a native Go binary (internally "Project Corsa"):
+7.7-11.9x faster full builds than 6.0, memory down 6-26%, with `--checkers` / `--builders` /
+`--singleThreaded` controlling parallelism.
 
 **TypeScript 6.0** (2026-03-23) was the last JavaScript-codebase release and an explicit
 deprecation bridge, and the removed/deprecated split is load-bearing — most write-ups get
@@ -208,23 +213,24 @@ it wrong by putting too much in the first list.
   `target: es5`, `--downlevelIteration`.
 - **On `tsc` 6.0.3** each one is error TS5101 or TS5107 until `"ignoreDeprecations": "6.0"`
   silences it and restores the old behaviour.
-- **On 7.0** each one fails with TS5102 or TS5108 ("has been removed"), and
+- **On 7.0 and later** each one fails with TS5102 or TS5108 ("has been removed"), and
   `ignoreDeprecations` does not help.
 
 New 6.0 defaults: `strict: true`, `module: esnext`, `target` floating to the
-current year (`es2025`), `types: []`, `rootDir: "."`, `noUncheckedSideEffectImports: true`.
+current year (`es2025` on 6.0 and 7.0, `es2026` on 7.1), `types: []`, `rootDir: "."`, `noUncheckedSideEffectImports: true`.
 
-**The TS 7.0 caveat that matters most in practice:** 7.0 ships no programmatic Compiler
-API. The new API comes with 7.1 (RC published 2026-12-04), and the tools have not ported to
-it. typescript-eslint (8.74.0), ts-jest, ts-morph (28.0.0) and framework template checkers
-therefore still run on the aliased `typescript@npm:@typescript/typescript6` package (binary
-`tsc6`).
+**The TS 7 caveat that matters most in practice:** the 7.1 API is not compatible with the 6.0 Compiler
+API, and 7.0 has no API. ts-jest (29.4.15), ts-morph (29.0.1), API Extractor (7.61.2), the Vue, Astro
+and Angular template checkers, and typescript-eslint (8.77.0) by default still run on 6.0, through the
+aliased `typescript@npm:@typescript/typescript6` package (binary `tsc6`) or a bundled copy. svelte-check
+(4.8.2) and TSTyche (8.0.0) accept 7.1. typescript-eslint has an experimental 7.1 backend.
 
 Releases now land every 3-4 months, so this pin goes stale several times a year. Verify
 against the TypeScript devblog rather than memory.
 
 | Tag | What it gates |
 |-----|---------------|
+| `[7.1]` | `typescript/sync`, `typescript/async` and `typescript/ast` API; `es2026` target and lib; content mappers |
 | `[7.0]` | Native Go compiler; `--checkers` / `--builders` / `--singleThreaded` |
 | `[6.0]` | New strict defaults; ES2025 target; `Map`/`WeakMap` `getOrInsert`; Temporal types; `--stableTypeOrdering` |
 | `[5.8]` | `--erasableSyntaxOnly` |
@@ -237,23 +243,23 @@ against the TypeScript devblog rather than memory.
 **REPLACE, DO NOT ANNOTATE.** An answer names the current API, never "`foo()` is
 deprecated, use `bar()`". The three exceptions are in root `CLAUDE.md`.
 
-### Ecosystem pins (verified 2026-10-18, typescript-eslint and ts-morph 2026-12-06)
+### Ecosystem pins (verified 2026-12-22)
 
 Re-check any of these against the project's own release page before writing a version
 number into prose.
 
 | Tool | Version | Note |
 |------|---------|------|
-| Node.js | **26 Current / 24 "Krypton" Active LTS** | type stripping non-experimental at v24.12.0 / v25.2.0; flag removed at v26.0.0 |
-| Deno / Bun | **2.9** / **1.4.0** | Bun 1.4.0 (2026-08-20) is the Zig to Rust core rewrite |
-| Zod / Valibot / ArkType | **4.6.7** / **1.5.0** / **2.2.8** | no Zod v5 |
+| Node.js | **26 "Lithium" Active LTS / 24 "Krypton" Maintenance LTS** | type stripping non-experimental at v24.12.0 / v25.2.0; flag removed at v26.0.0 |
+| Deno / Bun | **2.9** / **1.5.0** | Bun 1.5.0 (2026-12-18) added `bun check`; `bun run` still does not check by default |
+| Zod / Valibot / ArkType | **4.6.7** / **1.6.0** / **3.0.11** | no Zod v5; ArkType 3.0.0 shipped 2026-12-02 with a new error API |
 | `@standard-schema/spec` | **1.1.0** | a spec, not a runtime library — the `~standard` interface |
-| tRPC | **11.19.0** | accepts any Standard Schema validator natively |
-| typescript-eslint | **8.74.0** | peer range `typescript <6.1.0`, so no TS 7 support |
-| ts-morph | **28.0.0** | bundles TypeScript 6.0.2 through `@ts-morph/common` 0.29.0 |
-| Vitest | **5.0.5** | 5.0.0 shipped 2026-09-03; 4.1.11 is the last 4.x |
-| pnpm / npm / Yarn Berry | **12.14.0** / **12.0.2** / **4.18.0** | pnpm 12 (Rust) holds the `latest` tag; 11.x ships under `next-11` |
-| ts-node / tsup | **10.9.2** / **9.0.0** | ts-node's last release is 2023-12-08; prefer `tsx` (4.23.15) or native stripping to run code |
+| tRPC | **11.37.2** | accepts any Standard Schema validator natively |
+| typescript-eslint | **8.77.0** | peer range `typescript <6.1.0`; TS 7.1 only through `projectService.EXPERIMENTAL_backend` |
+| ts-morph | **29.0.1** | bundles TypeScript 6.0.3 through `@ts-morph/common` 0.30.0 |
+| Vitest | **5.1.2** | 5.0.0 shipped 2026-09-03; 4.1.11 is the last 4.x |
+| pnpm / npm / Yarn Berry | **12.30.1** / **12.2.3** / **4.19.0** | pnpm 12 (Rust) holds the `latest` tag; 11.x is `latest-11` |
+| ts-node / tsup | **10.9.2** / **9.0.0** | ts-node's last release is 2023-12-08; prefer `tsx` (4.23.16) or native stripping to run code |
 
 ### Spec status
 
@@ -380,31 +386,31 @@ carrying an authored `**Short:**` line), all 14 template sections.
 
 | # | File | Phase | Status | Q&As | Lines |
 |---|------|-------|--------|-----:|------:|
-| 1 | `typescript_fundamentals_and_tsconfig/typescript_fundamentals_and_tsconfig.md` | 1 | **done** | 16 | 869 |
+| 1 | `typescript_fundamentals_and_tsconfig/typescript_fundamentals_and_tsconfig.md` | 1 | **done** | 17 | 898 |
 | 2 | `structural_typing_and_assignability/structural_typing_and_assignability.md` | 1 | **done** | 18 | 850 |
 | 3 | `unions_narrowing_and_exhaustiveness/unions_narrowing_and_exhaustiveness.md` | 1 | **done** | 18 | 900 |
 | 4 | `generics_and_type_parameters/generics_and_type_parameters.md` | 1 | **done** | 18 | 889 |
-| 5 | `conditional_and_mapped_types/conditional_and_mapped_types.md` | 1 | **done** | 18 | 879 |
-| 6 | `template_literal_types_and_type_level_programming/template_literal_types_and_type_level_programming.md` | 1 | **done** | 16 | 880 |
-| 7 | `classes_decorators_and_resource_management/classes_decorators_and_resource_management.md` | 2 | **done** | 16 | 880 |
-| 8 | `modules_resolution_and_package_exports/modules_resolution_and_package_exports.md` | 2 | **done** | 18 | 890 |
-| 9 | `declaration_files_and_library_authoring/declaration_files_and_library_authoring.md` | 2 | **done** | 18 | 876 |
-| 10 | `runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md` | 2 | **done** | 16 | 870 |
-| 11 | `typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md` | 2 | **done** | 16 | 880 |
-| 12 | `the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md` | 3 | **done** | 18 | 879 |
-| 13 | `typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md` | 3 | **done** | 16 | 893 |
-| 14 | `typescript_in_large_codebases/typescript_in_large_codebases.md` | 3 | **done** | 16 | 878 |
-| 15 | `testing_typed_code/testing_typed_code.md` | 4 | **done** | 16 | 851 |
-| 16 | `typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md` | 4 | **done** | 16 | 889 |
-| 17 | `asynchrony_in_the_type_system/asynchrony_in_the_type_system.md` | 2 | **done** | 16 | 851 |
+| 5 | `conditional_and_mapped_types/conditional_and_mapped_types.md` | 1 | **done** | 18 | 898 |
+| 6 | `template_literal_types_and_type_level_programming/template_literal_types_and_type_level_programming.md` | 1 | **done** | 17 | 911 |
+| 7 | `classes_decorators_and_resource_management/classes_decorators_and_resource_management.md` | 2 | **done** | 16 | 1007 |
+| 8 | `modules_resolution_and_package_exports/modules_resolution_and_package_exports.md` | 2 | **done** | 18 | 1010 |
+| 9 | `declaration_files_and_library_authoring/declaration_files_and_library_authoring.md` | 2 | **done** | 20 | 950 |
+| 10 | `runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md` | 2 | **done** | 17 | 917 |
+| 11 | `typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md` | 2 | **done** | 18 | 976 |
+| 12 | `the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md` | 3 | **done** | 18 | 1018 |
+| 13 | `typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md` | 3 | **done** | 16 | 1040 |
+| 14 | `typescript_in_large_codebases/typescript_in_large_codebases.md` | 3 | **done** | 18 | 998 |
+| 15 | `testing_typed_code/testing_typed_code.md` | 4 | **done** | 18 | 1035 |
+| 16 | `typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md` | 4 | **done** | 16 | 991 |
+| 17 | `asynchrony_in_the_type_system/asynchrony_in_the_type_system.md` | 2 | **done** | 16 | 853 |
 | 18 | `typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md` | 3 | **done** | 16 | 849 |
-| 19 | `compiler_api_and_codemods/compiler_api_and_codemods.md` | 3 | **done** | 16 | 912 |
+| 19 | `compiler_api_and_codemods/compiler_api_and_codemods.md` | 3 | **done** | 16 | 948 |
 | - | `case_studies/design_a_typed_sdk_for_a_public_api.md` | case study | **done** | 13 | 904 |
 | - | `case_studies/migrate_a_400k_line_javascript_monorepo.md` | case study | **done** | 15 | 905 |
 | - | `case_studies/design_the_type_layer_for_a_schema_driven_form_engine.md` | case study | **done** | 14 | 905 |
-| - | `case_studies/diagnose_a_fourteen_minute_type_check.md` | case study | **done** | 12 | 1003 |
-| - | `case_studies/design_an_end_to_end_contract_for_three_consumers.md` | case study | **done** | 12 | 945 |
-| - | `case_studies/design_a_typed_plugin_host.md` | case study | **done** | 11 | 918 |
+| - | `case_studies/diagnose_a_fourteen_minute_type_check.md` | case study | **done** | 12 | 1005 |
+| - | `case_studies/design_an_end_to_end_contract_for_three_consumers.md` | case study | **done** | 12 | 947 |
+| - | `case_studies/design_a_typed_plugin_host.md` | case study | **done** | 11 | 920 |
 
 ### Conventions reminder (for future batch agents)
 

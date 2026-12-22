@@ -31,23 +31,23 @@ applies to any framework, or to none.
 
 ## PRIMARY TARGET VERSIONS
 
-This section pins faster-moving things than any other in the repo. Verified 2026-10-18 —
-**verify against each project's own release page before writing a version number, never
+This section pins faster-moving things than any other in the repo. Verified 2026-10-18 (the Node.js, typescript-eslint, package manager, Turborepo, Nx and Bun rows on 2026-12-22).
+**Verify against each project's own release page before writing a version number, never
 from memory.**
 
 | Area | Pin | Note |
 |------|-----|------|
-| Node.js | **26 Current**, **24 "Krypton" Active LTS** | 24 started 2025-05-06, 30-month window; 22 in Maintenance |
+| Node.js | **26 "Lithium" Active LTS**, **24 "Krypton" Maintenance LTS** | 26 LTS since 2026-10-28; 24 ends 2028-04-30, 22 ends 2027-04-30 |
 | Vite | **8**, on **Rolldown** | Rolldown bundles both dev and build; Oxc transforms and minifies JS, Lightning CSS minifies CSS |
 | ESLint | **10** | flat config only, `eslintrc` fully removed; ESLint 9 EOL 2026-08-06 |
-| typescript-eslint | **8.71.2** | does **not** yet support TypeScript 7 / tsgo — no Compiler API until 7.1 |
+| typescript-eslint | **8.77.0** | peer range `typescript <6.1.0`; TypeScript 7.1 only through the opt-in `projectService.EXPERIMENTAL_backend` |
 | Biome | **2.5** | |
 | oxlint type-aware | **GA 2026-07-22** | no longer alpha; docs still note incomplete rule coverage and memory use on very large repos |
 | esbuild / swc | **0.28.2** / **1.16.18** | neither is declared legacy; Vite 8 calls esbuild only on opt-in (`build.minify: 'esbuild'`) |
-| pnpm / npm / Yarn Berry | **12.14.0** / **12.2.0** / **4.18.1** | pnpm 12 (Rust rewrite) is `latest` since 2026-10-15; 11.x is `latest-11` (11.28.6) |
-| Turborepo / Nx | **2.11.9** / **23.3.0** | |
+| pnpm / npm / Yarn Berry | **12.30.1** / **12.2.3** / **4.19.0** | pnpm 12 (Rust rewrite) is `latest` since 2026-10-15; 11.x is `latest-11` (11.29.1). pnpm settings live in `pnpm-workspace.yaml`, not `.npmrc` or `package.json` |
+| Turborepo / Nx | **2.11.17** / **24.1.1** | |
 | Prettier | **3.9.10** | |
-| Deno / Bun | **2.9** / **1.4.3** | Bun 1.4.0 (2026-08-20) is the Zig to Rust core rewrite |
+| Deno / Bun | **2.9** / **1.5.0** | Bun 1.5.0 (2026-12-18) added the `bun check` type checker |
 
 ### The two standards every answer is graded against
 

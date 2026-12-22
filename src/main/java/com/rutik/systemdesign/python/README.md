@@ -16,7 +16,7 @@ This section covers:
 - **Concurrency and async** — `threading`, `multiprocessing`, `concurrent.futures`; `asyncio` event loop internals, coroutines, `TaskGroup` (3.11), structured concurrency; blocking-in-async pitfalls, backpressure, retries
 - **Python ecosystem** — `itertools`, `collections`, `functools`, `contextlib`; `pytest` + `hypothesis`; `pyproject.toml`, `uv`, `ruff`, `mypy`; design patterns in Pythonic idioms
 
-**Primary language:** Python 3.15 is the current stable release (3.15.0, 2026-10-09). Examples run on 3.14 and later; inline `[3.X]` tags mark the version each feature was introduced in, so a `[3.15]` feature needs 3.15. Python 3.10 reaches end-of-life on 2026-10-31, so 3.11 is the oldest version any example targets.
+**Primary language:** Python 3.15 is the current stable release (3.15.0, 2026-10-09). Examples run on 3.14 and later; inline `[3.X]` tags mark the version each feature was introduced in, so a `[3.15]` feature needs 3.15. Python 3.10 reached end-of-life on 2026-10-31, so 3.11 is the oldest version any example targets.
 
 ---
 
@@ -335,7 +335,7 @@ A 3-week plan over the Senior Path.
 | Upgraded experimental JIT | 3.15 | pyperformance: 7-8% geometric mean over the standard interpreter on x86-64 Linux; 11-12% over the tail-calling interpreter on AArch64 macOS (What's New in 3.15). Still marked experimental |
 
 Python 3.15.0 was released on 2026-10-09; the 3.15 rows need that interpreter. Python **3.10
-reaches end-of-life on 2026-10-31**, so 3.11 is the oldest version worth targeting.
+reached end-of-life on 2026-10-31**, so 3.11 is the oldest version worth targeting.
 
 **On version claims in this section:** CPython publishes an official cumulative
 pyperformance figure only for **3.11, at 25% faster than 3.10** (range 10-60%). There is no
@@ -409,10 +409,10 @@ against, or do not state it.
 | 13 | `metaclasses_and_metaprogramming/metaclasses_and_metaprogramming.md` | 2 | 3 | done | 21 | 1,385 |
 | 14 | `the_type_system_and_typing/the_type_system_and_typing.md` | 2 | 1 | done | 19 | 1,856 |
 | 15 | `performance_and_profiling/performance_and_profiling.md` | 2 | 3 | done | 22 | 1,231 |
-| 16 | `c_extensions_and_native_interop/c_extensions_and_native_interop.md` | 2 | 6 | done | 17 | 1,520 |
+| 16 | `c_extensions_and_native_interop/c_extensions_and_native_interop.md` | 2 | 6 | done | 17 | 1,522 |
 | 17 | `functional_programming/functional_programming.md` | 2 | 3 | done | 17 | 1,219 |
 | 18 | `threading_and_multiprocessing/threading_and_multiprocessing.md` | 3 | 4 | done | 18 | 1,218 |
-| 19 | `asyncio_and_event_loop/asyncio_and_event_loop.md` | 3 | 1 | done | 21 | 1,546 |
+| 19 | `asyncio_and_event_loop/asyncio_and_event_loop.md` | 3 | 1 | done | 21 | 1,548 |
 | 20 | `async_patterns_and_pitfalls/async_patterns_and_pitfalls.md` | 3 | 4 | done | 17 | 1,712 |
 | 21 | `design_patterns_in_python/design_patterns_in_python.md` | 3 | 4 | done | 16 | 1,308 |
 | 22 | `stdlib_datetime_and_logging/stdlib_datetime_and_logging.md` | 3 | 4 | done | 20 | 1,459 |
@@ -493,7 +493,7 @@ QUALITY BAR:
   - At least 1 BROKEN->FIX block in §10 and at least 1 in §14 (files here carry 5-7)
   - Python 3.15 is the current stable release (3.15.0, 2026-10-09); examples run
     on 3.14 and later. Mark every version-gated feature with an inline "[3.X]"
-    tag. Python 3.10 reaches EOL on 2026-10-31 — do not write to it.
+    tag. Python 3.10 reached EOL on 2026-10-31, so do not write to it.
   - Type hints on ALL function signatures (use X | None not Optional[X])
   - Concrete numbers everywhere (no "a few", "some", "significant")
   - Horizontal rules (---) between every top-level section

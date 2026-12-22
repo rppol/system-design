@@ -23,7 +23,7 @@ distinct fix:
 | One argument poisoning another's inference | Two competing inference sites | `NoInfer<T>` `[5.4]` |
 | `unknown`, or the default, with no error | Nothing to infer from | Stop inferring from the return position |
 
-The target is **TypeScript 7.0** (GA 2026-07-08). The native Go checker re-implemented inference
+The target is **TypeScript 7.1** (2026-12-17, on the native Go compiler from 7.0). The native Go checker re-implemented inference
 without changing its rules, so everything here holds on `tsc6` as well. This module assumes
 assignability and literal widening from
 `../structural_typing_and_assignability/structural_typing_and_assignability.md` and narrowing from
@@ -640,8 +640,8 @@ accumulator's initial value last and pays for it with an annotation on almost ev
 | Tool | Role | Relevance to generics |
 |------|------|----------------------|
 | TypeScript | The compiler and checker (7.0, native Go binary) | Owns inference, variance and overload resolution |
-| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The only stable Compiler API until 7.1 |
-| typescript-eslint | Type-aware linting (8.71.2) | `no-unnecessary-type-parameters` finds single-use parameters |
+| tsc6 | The 6.0 binary shipped as `@typescript/typescript6` | The 6.0 Compiler API that ts-morph and typescript-eslint load by default |
+| typescript-eslint | Type-aware linting (8.77.0) | `no-unnecessary-type-parameters` finds single-use parameters |
 | Vitest | Test runner exposing `expectTypeOf` | Asserts an inferred instantiation is what you expected |
 | tsd | Type-level assertion runner | `expectType` on a published generic signature |
 | ts-morph | Compiler-API wrapper for codemods | Rewriting overload sets to union parameters at scale |

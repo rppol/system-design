@@ -27,11 +27,14 @@ overlapping runtime semantics.
 
 ---
 
-## PRIMARY TARGET VERSION — TypeScript 7.0
+## PRIMARY TARGET VERSION: TypeScript 7.1
 
-GA **2026-07-08**. The compiler is a native Go binary (internally "Project Corsa"): 7.7-11.9x
-faster full builds, memory down 6-26%, `--checkers` / `--builders` / `--singleThreaded`
-controlling parallelism. Releases now land **every 3-4 months**, so this pin goes stale
+Stable **2026-12-17**, published as 7.1.2. It adds a programmatic API, `es2026` as a `target` and `lib`
+(and the default `target`), content mappers, and a stricter check on distributed type parameters.
+Against 7.0 it measured 1.2-2.2x faster with 27-49% less memory. **7.0** (GA 2026-07-08) made the
+compiler a native Go binary (internally "Project Corsa"): 7.7-11.9x faster full builds than 6.0, memory
+down 6-26%, `--checkers` / `--builders` / `--singleThreaded` controlling parallelism. Measured figures
+keep the version they were measured on. Releases now land **every 3-4 months**, so this pin goes stale
 several times a year — verify against the TypeScript devblog before writing anything
 version-gated, never from memory.
 
@@ -47,22 +50,24 @@ section to state wrongly:
 - **On `tsc` 6.0.3** each one is error TS5101 or TS5107 until `"ignoreDeprecations": "6.0"`
   silences it and restores the old behaviour. The 6.0 release notes call `classic` and
   `outFile` removed, but the 6.0 compiler still runs both behind that flag.
-- **On 7.0** each one fails with TS5102 or TS5108 ("has been removed"), and
+- **On 7.0 and later** each one fails with TS5102 or TS5108 ("has been removed"), and
   `ignoreDeprecations` does not help. `moduleResolution: "node10"` gives
   `error TS5108: Option 'moduleResolution=node10' has been removed`.
 
-Do not write "still compiles" for any option in the list on 7.0, the primary target.
+Do not write "still compiles" for any option in the list on 7.0 or 7.1.
 Modules 1 and 8 carry the tested detail.
 
-**The practical TS 7.0 caveat.** 7.0 ships no programmatic Compiler API. The new API comes
-with 7.1 (RC published 2026-12-04), and the tools have not ported to it. typescript-eslint
-(8.74.0, peer range `typescript <6.1.0`), ts-jest, ts-morph (28.0.0 bundles TypeScript 6.0.2)
-and framework template checkers still run on
-`typescript@npm:@typescript/typescript6` (binary `tsc6`). Any module that discusses tooling
+**The practical TS 7 caveat.** The 7.1 API (`typescript/sync`, `typescript/ast` and others) is not
+compatible with the 6.0 Compiler API, and 7.0 has no API. ts-jest, ts-morph (29.0.1 bundles TypeScript
+6.0.3), API Extractor, the Vue, Astro and Angular checkers, and typescript-eslint by default (8.77.0,
+peer range `typescript <6.1.0`) still run on 6.0, usually through
+`typescript@npm:@typescript/typescript6` (binary `tsc6`). svelte-check 4.8.2 and TSTyche 8.0.0 accept
+7.1, and typescript-eslint has an experimental 7.1 backend. Module 12 §6.5 has the table. Any module that discusses tooling
 must say this; it is the single most consequential fact for a team on TS 7 today.
 
 | Tag | What it gates |
 |-----|---------------|
+| `[7.1]` | `typescript/sync`, `typescript/async` and `typescript/ast` API; `es2026` target and lib; content mappers |
 | `[7.0]` | Native Go compiler; `--checkers` / `--builders` / `--singleThreaded` |
 | `[6.0]` | New strict defaults; ES2025 target; `Map`/`WeakMap` `getOrInsert`; Temporal types |
 | `[5.8]` | `--erasableSyntaxOnly` |
@@ -117,7 +122,7 @@ module 8 on.
 | 8 | `modules_resolution_and_package_exports/` | 2 | ESM vs CJS, `moduleResolution`, `exports` maps, the dual-package hazard, `verbatimModuleSyntax`, `arethetypeswrong` |
 | 9 | `declaration_files_and_library_authoring/` | 2 | `.d.ts`, declaration merging, module augmentation, `isolatedDeclarations` `[5.5]`, versioning a type surface |
 | 10 | `runtime_validation_and_parse_dont_validate/` | 2 | The type/runtime gap, Zod v4, Standard Schema v1, branded types, trust boundaries |
-| 11 | `typescript_at_runtime_node_deno_bun/` | 2 | Node type stripping, `--erasableSyntaxOnly` `[5.8]`, Deno's type-check, Bun's strip-only |
+| 11 | `typescript_at_runtime_node_deno_bun/` | 2 | Node type stripping, `--erasableSyntaxOnly` `[5.8]`, Deno's type-check, Bun's opt-in check |
 | 12 | `the_typescript_compiler_and_type_performance/` | 3 — Compiler, Scale & Server | The pipeline, the TS 7 Go port, `--checkers`, union blowup, `skipLibCheck`, `--generateTrace` |
 | 13 | `typescript_for_node_and_backend_services/` | 3 | Typed HTTP servers, tRPC and OpenAPI codegen, typed env, error types across the wire |
 | 14 | `typescript_in_large_codebases/` | 3 | Project references, composite builds, enforced module boundaries, incremental CI, JS to TS migration |
@@ -286,7 +291,7 @@ ASCII. Use `/visual-intuition-diagrams`; conventions (no tabs, no emojis, widest
 
 1. Create `<module_name>/<module_name>.md` — the 14-section template. The page is named for
    its folder; a `README.md` here is invisible to `extract.py`
-2. Target TypeScript 7.0; verify anything version-gated against the devblog before writing it
+2. Target TypeScript 7.1; verify anything version-gated against the devblog before writing it
 3. Meet the Q&A minimum above, every answer opening with its `**Short:**` line
 4. Add the module dir to `STUDY_ORDER.typescript` in `game/app.js` at its phase position — a
    module missing from it falls to the 9999 sort (dead-last in Study) and fails `--strict`
