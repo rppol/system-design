@@ -404,11 +404,11 @@ flowchart LR
 
     S(["Sort edges<br/>by weight asc"]) --> N("Take next<br/>edge u, v, w")
     N --> U{"different<br/>components?"}
-    U -->|"yes — True"| A("Accept edge<br/>total += w")
-    U -->|"no — False"| SK("Skip edge<br/>would cycle")
+    U -->|"yes, True"| A("Accept edge<br/>total += w")
+    U -->|"no, False"| SK("Skip edge<br/>would cycle")
     A --> C{"count == 1?"}
     C -->|"no"| N
-    C -->|"yes — MST<br/>complete"| D(["Return total"])
+    C -->|"yes, MST<br/>complete"| D(["Return total"])
     SK -.-> N
 
     class S,D io

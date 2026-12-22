@@ -57,8 +57,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start(["words / prefixes /<br/>dictionary mentioned"]) --> q1{"need prefix or<br/>startsWith queries?"}
-    q1 -->|"no: exact match only"| hashA("hashing_patterns.md")
-    q1 -->|"no: anagram grouping"| hashB("hashing_patterns.md")
+    q1 -->|"no"| hash("hashing_patterns.md<br/>exact match or<br/>anagram grouping")
     q1 -->|"yes"| q2{"single pattern P<br/>inside one text T?"}
     q2 -->|"yes"| kmp("KMP / Z-algorithm")
     q2 -->|"no"| q3{"subsets/permutations,<br/>no dictionary?"}
@@ -70,7 +69,7 @@ flowchart TD
 
     class start io
     class q1,q2,q3,q4 mathOp
-    class hashA,hashB,kmp,back frozen
+    class hash,kmp,back frozen
     class trie,bintrie,triebt train
 ```
 
@@ -504,7 +503,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    x(["query x = 100, i.e. 4"]) --> r(("root"))
+    x(["query x = 100<br/>decimal 4"]) --> r(("root"))
     r -->|"bit2: pick 0<br/>opposite of x"| n0("0")
     r -.->|"bit2: 1, skipped"| skip1("1-subtree, num 4")
     n0 -->|"bit1: pick 1<br/>opposite of x"| n01("1")

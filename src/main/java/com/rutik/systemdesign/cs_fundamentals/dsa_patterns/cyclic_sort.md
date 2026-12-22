@@ -340,10 +340,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start(["array of size n"]) --> bound{"values bounded<br/>by range 1..n?"}
-    bound -->|"no, arbitrary range"| kth{"need kth smallest<br/>or largest?"}
+    bound -->|"no"| kth{"need kth smallest<br/>or largest?"}
     kth -->|"yes"| topk(["Top K Elements"])
     kth -->|"no"| hash1(["Hashing Patterns<br/>O(n) space"])
-    bound -->|"yes, candidate"| mutate{"array may be<br/>mutated in place?"}
+    bound -->|"yes"| mutate{"array may be<br/>mutated in place?"}
     mutate -->|"no"| duponly{"need only the<br/>single duplicate?"}
     duponly -->|"yes"| fastslow(["Fast and Slow Pointers<br/>no mutation needed"])
     duponly -->|"no"| hash2(["Hashing Patterns<br/>O(n) space"])

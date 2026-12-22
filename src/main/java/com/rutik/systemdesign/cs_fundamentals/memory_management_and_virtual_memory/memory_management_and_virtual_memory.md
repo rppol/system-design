@@ -205,25 +205,28 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    cpu(["CPU accesses<br/>virtual address V"]) --> tlbq{"TLB hit?"}
-    tlbq -->|"yes"| usepfn1(["Use PFN"])
-    tlbq -->|"no"| walk["Page table walk"]
-    walk --> pteq{"PTE present=1?"}
-    pteq -->|"yes"| usepfn2(["Use PFN"])
-    pteq -->|"no"| fault(["PAGE FAULT<br/>exception"])
+    subgraph lookup["Address lookup"]
+        direction TB
+        cpu(["CPU accesses<br/>virtual address V"]) --> tlbq{"TLB hit?"}
+        tlbq -->|"yes"| usepfn1(["Use PFN"])
+        tlbq -->|"no"| walk["Page table<br/>walk"]
+        walk --> pteq{"PTE<br/>present=1?"}
+        pteq -->|"yes"| usepfn2(["Use PFN"])
+        pteq -->|"no"| fault(["PAGE FAULT<br/>exception"])
+    end
 
     subgraph handler["OS fault handler"]
         direction TB
         vma{"in process VMA?"}
         vma -->|"no"| segv(["SIGSEGV"])
         vma -->|"yes"| src["Find page source<br/>swap / file / zero"]
-        src --> alloc["Allocate physical frame"]
+        src --> alloc["Allocate<br/>physical frame"]
         alloc --> load["Load page<br/>~100us SSD I/O"]
-        load --> setpte["Set PTE present=1"]
+        load --> setpte["Set PTE<br/>present=1"]
         setpte --> retry(["Retry instruction"])
     end
 
-    fault --> vma
+    lookup -->|"on a<br/>page fault"| handler
 
     class cpu io
     class tlbq,pteq,vma mathOp

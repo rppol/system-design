@@ -717,8 +717,7 @@ flowchart LR
         Head("head sentinel<br/>MRU end") --> N1("node key A") --> N2("node key B") --> Tail("tail sentinel<br/>LRU end")
     end
 
-    HM -->|"O(1) jump"| N1
-    N1 -.->|"move to front<br/>on every access"| Head
+    HM -->|"O(1) jump, then<br/>move to front"| N1
     Tail -->|"evict when<br/>over capacity"| Drop(["evicted"])
 
     class Client io

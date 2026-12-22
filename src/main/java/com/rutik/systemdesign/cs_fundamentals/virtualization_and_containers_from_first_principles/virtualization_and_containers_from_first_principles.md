@@ -145,10 +145,10 @@ flowchart LR
 
     subgraph vm["Virtual machines"]
         direction TB
-        va(["App A"]) --> gka("Guest kernel A")
         vb(["App B"]) --> gkb("Guest kernel B")
-        gka --> hv("Hypervisor<br/>KVM + VMM")
-        gkb --> hv
+        va(["App A"]) --> gka("Guest kernel A")
+        gkb --> hv("Hypervisor<br/>KVM + VMM")
+        gka --> hv
     end
     subgraph ct["Containers"]
         direction TB

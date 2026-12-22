@@ -157,24 +157,26 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    v1(["v1 root 50"]) --> n30("30")
-    v1 --> n70("70 shared")
-    n30 --> n20("20 shared")
+    v1(["v1"]) --> r1("50")
+    v2(["v2"]) --> r2("50")
+    r1 --> n30("30")
+    r1 --> n70("70")
+    r2 --> n30b("30")
+    r2 --> n70
+    n30 --> n20("20")
     n30 --> n40("40")
-    v2(["v2 root 50'"]) --> n30b("30'")
-    v2 --> n70
     n30b --> n20
-    n30b --> n40b("40'")
-    n40b --> n45("45 new")
-    n70 --> n60("60 shared")
-    n70 --> n80("80 shared")
+    n30b --> n40b("40")
+    n40b --> n45("45")
+    n70 --> n60("60")
+    n70 --> n80("80")
 
     class v1,v2 io
-    class n30,n40 frozen
-    class n30b,n40b,n45 train
+    class r1,n30,n40 frozen
+    class r2,n30b,n40b,n45 train
     class n70,n20,n60,n80 base
 ```
-*Only the search path 50 -> 30 -> 40 is copied (green), plus the new leaf 45. Version 2 shares the untouched nodes 20, 70, 60 and 80 with version 1, and v1 still reads exactly as before. The Section 6 code counts 4 shared and 4 new nodes for this insert.*
+*Only the search path 50 -> 30 -> 40 is copied (green), plus the new leaf 45. The old path (purple) belongs to version 1 only. Version 2 shares the untouched nodes 20, 70, 60 and 80 (gold) with version 1, and v1 still reads exactly as before. The Section 6 code counts 4 shared and 4 new nodes for this insert.*
 
 ### Bit-partitioned vector trie (32-way)
 

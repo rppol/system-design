@@ -97,7 +97,7 @@ That reframing matters because it collapses six structures into one question. Yo
 **Left-Left case (single right rotation at z):**
 
 ```mermaid
-flowchart LR
+flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -106,28 +106,23 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph B1["Before: left-left heavy"]
-        direction TB
+    B1(["Before<br/>left-left heavy"]) -.-> Z1
         Z1("z") --> Y1("y")
         Z1 --> T4a(["T4"])
         Y1 --> X1("x")
         Y1 --> T3a(["T3"])
         X1 --> T1a(["T1"])
         X1 --> T2a(["T2"])
-    end
 
-    subgraph A1["After: rotated"]
-        direction TB
+    A1(["After<br/>rotate right at z"]) -.-> Y2
         Y2("y") --> X2("x")
         Y2 --> Z2("z")
         X2 --> T1b(["T1"])
         X2 --> T2b(["T2"])
         Z2 --> T3b(["T3"])
         Z2 --> T4b(["T4"])
-    end
 
-    B1 -.->|"rotate right at z"| A1
-
+    class B1,A1 io
     class Z1 lossN
     class Y1 mathOp
     class X1 base
@@ -140,7 +135,7 @@ flowchart LR
 **Left-Right case (left-rotate y, then right-rotate z):**
 
 ```mermaid
-flowchart LR
+flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -149,28 +144,23 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph B2["Before: left-right heavy"]
-        direction TB
+    B2(["Before<br/>left-right heavy"]) -.-> Z3
         Z3("z") --> Y3("y")
         Z3 --> T4c(["T4"])
         Y3 --> T1c(["T1"])
         Y3 --> X3("x")
         X3 --> T2c(["T2"])
         X3 --> T3c(["T3"])
-    end
 
-    subgraph A2["After: double rotation"]
-        direction TB
+    A2(["After<br/>double rotation"]) -.-> X4
         X4("x") --> Y4("y")
         X4 --> Z4("z")
         Y4 --> T1d(["T1"])
         Y4 --> T2d(["T2"])
         Z4 --> T3d(["T3"])
         Z4 --> T4d(["T4"])
-    end
 
-    B2 -.->|"double rotate"| A2
-
+    class B2,A2 io
     class Z3 lossN
     class Y3 mathOp
     class X3 base
@@ -330,7 +320,7 @@ Read the `O(log n)` column against the `O(n)` column: 20 versus 1,000,000. The f
 ### B+Tree Leaf Linked List (Database Index)
 
 ```mermaid
-flowchart LR
+flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -339,14 +329,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Root("10, 20, 30<br/>routing keys") -->|"under 10"| L1(["1, 2, 3"])
-    Root -->|"10-19"| L2(["10, 11, 12"])
-    Root -->|"20-29"| L3(["20, 21, 22"])
-    Root -->|"30 and up"| L4(["30, 31, 32"])
-    L1 <--> L2
-    L2 <--> L3
-    L3 <--> L4
-    L4 -.-> More(["more leaf pages"])
+    Root("10, 20, 30<br/>routing keys") -->|"one leaf for each key range"| Leaves
+    subgraph Leaves["Leaf pages, linked in key order"]
+        direction LR
+        L1(["under 10<br/>1, 2, 3"]) <--> L2(["10-19<br/>10, 11, 12"]) <--> L3(["20-29<br/>20, 21, 22"]) <--> L4(["30 and up<br/>30, 31, 32"]) -.-> More(["more leaf<br/>pages"])
+    end
 
     class Root mathOp
     class L1,L2,L3,L4 base
@@ -380,7 +367,7 @@ flowchart TD
     R34 --> R33("3-3<br/>sum = 7")
     R34 --> R44("4-4<br/>sum = 9")
 
-    class R05,R02,R35,R55,R00,R34,R44 base
+    class R05,R02,R35,R01,R55,R00,R34,R44 base
     class R11,R22,R33 train
 ```
 

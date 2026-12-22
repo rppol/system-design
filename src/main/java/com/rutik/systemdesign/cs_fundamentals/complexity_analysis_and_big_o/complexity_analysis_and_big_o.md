@@ -323,13 +323,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    start(["T(n) = aT(n/b) + f(n)"]) --> cmp{"compare f(n)<br/>to n^(log_b a)"}
-    cmp -->|"f(n) = O(n^(log_b a - ε))"| c1["Case 1<br/>subproblems dominate"]
-    cmp -->|"f(n) = Θ(n^(log_b a))"| c2["Case 2<br/>balanced"]
-    cmp -->|"f(n) = Ω(n^(log_b a + ε))"| c3["Case 3<br/>merge cost dominates"]
-    c1 --> r1(["T(n) = Θ(n^(log_b a))"])
-    c2 --> r2(["T(n) = Θ(n^(log_b a) · log n)"])
-    c3 --> r3(["T(n) = Θ(f(n))"])
+    start(["T(n) = aT(n/b) + f(n)"]) --> cmp{"compare f(n)<br/>to n^(log_b#nbsp;a)"}
+    cmp -->|"f(n) =<br/>O(n^(log_b#nbsp;a#nbsp;-#nbsp;ε))"| c1["Case 1<br/>subproblems<br/>dominate"]
+    cmp -->|"f(n) =<br/>Θ(n^(log_b#nbsp;a))"| c2["Case 2<br/>balanced"]
+    cmp -->|"f(n) =<br/>Ω(n^(log_b#nbsp;a#nbsp;+#nbsp;ε))"| c3["Case 3<br/>merge cost<br/>dominates"]
+    c1 --> r1(["T(n) =<br/>Θ(n^(log_b#nbsp;a))"])
+    c2 --> r2(["T(n) =<br/>Θ(n^(log_b#nbsp;a)<br/>· log#nbsp;n)"])
+    c3 --> r3(["T(n) =<br/>Θ(f(n))"])
 
     class start io
     class cmp mathOp

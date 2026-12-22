@@ -832,25 +832,25 @@ flowchart TD
     Q0 -->|"DAG must be<br/>linearly ordered"| TOPO(["Topological sort<br/>(Kahn's algorithm)"])
 
     Q0 -->|"prefix, autocomplete,<br/>longest-prefix match"| TRIE([Trie])
-    TRIE -.->|"only exact match needed"| HM([use HashMap instead])
+    TRIE -.->|"exact match<br/>only"| HM([hash map])
 
     Q0 -->|"connectivity, grouping,<br/>dynamic edge additions"| UF(["Union-Find / DSU"])
-    UF -->|"sort edges by weight"| MST(["Kruskal's MST"])
+    UF -->|"sort edges by weight"| MST(["Kruskal<br/>MST"])
 
     Q0 -->|"range query with<br/>point updates"| RQ{"need min or max,<br/>or lazy range updates?"}
     RQ -->|"yes"| SEG([Segment tree])
     RQ -->|"no, sum only"| FEN(["Fenwick tree / BIT"])
-    RQ -.->|"array never changes"| PSA([use prefix-sum array])
+    RQ -.->|"array never changes"| PSA(["prefix<br/>sums"])
 
     Q0 -->|"probabilistic set<br/>membership"| BLOOM([Bloom filter])
-    BLOOM -.->|"need exact answer<br/>or deletion"| EXACT([use hash set instead])
+    BLOOM -.->|"exact answer<br/>or deletion"| EXACT([hash set])
 
     class Q0,GQ,RQ mathOp
     class DIJ,BFS,TOPO,TRIE,UF,MST,SEG,FEN,BLOOM train
     class HM,PSA,EXACT frozen
 ```
 
-Solid arrows lead to the recommended structure for that problem shape; dotted arrows mark the anti-signal — the edge case where a simpler structure (HashMap, prefix-sum array, hash set) beats the one this module covers.
+Solid arrows lead to the recommended structure for that problem shape; dotted arrows mark the anti-signal — the edge case where a simpler structure (hash map, prefix sums, hash set) beats the one this module covers.
 
 **Graphs:**
 - Use when entities have pairwise relationships (dependencies, routes, social connections)

@@ -238,10 +238,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph MAP["HashMap: key to Node pointer"]
-        direction LR
-        KA(["key A"])
-        KB(["key B"])
-        KD(["key D"])
+        direction TB
+        KD(["key D<br/>pointer to node D"])
+        KB(["key B<br/>pointer to node B"])
+        KA(["key A<br/>pointer to node A"])
     end
 
     subgraph LIST["Doubly-Linked List: MRU to LRU"]
@@ -249,9 +249,7 @@ flowchart LR
         HEAD(["head<br/>sentinel"]) --> ND("node D<br/>val 4") --> NB("node B<br/>val 2") --> NA("node A<br/>val 1") --> TAIL(["tail<br/>sentinel"])
     end
 
-    KA -.-> NA
-    KB -.-> NB
-    KD -.-> ND
+    MAP -.->|"O(1) jump<br/>to the node"| LIST
 
     class KA,KB,KD mathOp
     class HEAD,TAIL base
@@ -260,7 +258,7 @@ flowchart LR
     class NA lossN
 ```
 
-`head.next` is the MRU node (green); `tail.prev` is the LRU node (red) — the next eviction target. HashMap entries (orange) hold O(1) pointers straight to their list node, shown as dotted references, so both `get` and `put` never scan.
+`head.next` is the MRU node (green); `tail.prev` is the LRU node (red) — the next eviction target. Each HashMap entry (orange) holds a pointer straight to its list node, the O(1) jump on the dotted line, so both `get` and `put` never scan.
 
 ### Algorithm
 
