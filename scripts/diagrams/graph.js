@@ -1,7 +1,7 @@
 // Draws flowchart, state and class diagrams: Mermaid parses them, ELK places them, this file sizes and paints them.
 (() => {
   const { esc, HUES, INK, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
-  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, PAD = 16, ROW = { x: 14, y: 8 };
+  const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, MARK = 24, PAD = 16, ROW = { x: 14, y: 8 };
   const SHAPES = {
     squareRect: "rect", roundedRect: "round", stadium: "stadium", diamond: "diamond", circle: "circle", doublecircle: "double",
     cylinder: "cylinder", subroutine: "subroutine", hexagon: "hexagon", lean_right: "slant", iconSquare: "icon",
@@ -9,6 +9,7 @@
   };
   const HEADS = { none: "none", "": "none", undefined: "none", arrow_point: "arrow", arrow_barb: "arrow",
     extension: "triangle-open", composition: "diamond", aggregation: "diamond-open", dependency: "arrow", arrow_circle: "circle", arrow_cross: "cross" };
+  const NAMED = new Set(["rect", "round", "stadium", "cylinder", "subroutine"]);   // shapes that show a logo beside their label
   const LINES = { normal: "solid", dotted: "dotted", solid: "solid", dashed: "dotted", thick: "thick", invisible: "hidden" };
   const BLANK = new Set(["start", "end", "choice", "bar"]);   // their labels are ids
 
@@ -19,6 +20,7 @@
 
   window.DIA_graph = async (src, { dir, width, id }) => {
     const d = await fit({ ...scopes(await read(src)), seen: new Map() }, null, dir, width);
+    seat(d);
     return { svg: await paint(d, id), cost: Math.ceil(d.cost), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.tags.length) || d.nodes.some((n) => n.node.shape === "class" || n.node.shape === "note") ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
   };
 
@@ -32,13 +34,20 @@
       if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
       else if (!shape) throw new Error(`no drawing for the shape ${n.shape}`);
       else if (shape === "class") nodes.push(classNode(n, base));
-      else nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape: n.icon && !(await icon(n.icon, 0, 0, 1, "")) ? "round" : shape, icon: n.icon });
+      else {
+        const logo = n.icon || (n.shape !== "rect" && NAMED.has(shape)) ? DIA_logo(n.icon, base.label) : null, art = logo && (await icon(logo, 0, 0, 1, "", INK.ground));   // "rect" is a state, not a product
+        nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape: n.icon && !art ? "round" : shape, logo: art ? logo : null });
+      }
     }
     const notes = new Set(nodes.filter((n) => n.shape === "note").map((n) => n.id));
     const edges = data.edges.map((e) => ({
       from: e.start, to: e.end, label: plain(e.label), start: HEADS[e.arrowTypeStart], end: HEADS[e.arrowTypeEnd],
       line: notes.has(e.start) || notes.has(e.end) ? "dotted" : LINES[e.pattern ?? "normal"], cards: [e.startLabelRight, e.endLabelLeft].map(plain),
     }));
+    for (const n of nodes) {   // a class box is wide enough for a cardinality between two of its lines
+      const sides = [edges.filter((e) => e.from === n.id), edges.filter((e) => e.to === n.id)];
+      n.least = Math.min(300, Math.max(...sides.map((side) => { const card = longest(side.flatMap((e) => e.cards), EDGE); return card && (side.length + 1) * (card + 18); })));
+    }
     const odd = edges.find((e) => !e.line || !e.start || !e.end);
     if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
     return { nodes, edges, groups };
@@ -197,7 +206,7 @@
         layoutOptions: spine.has(e) ? { "elk.layered.priority.straightness": "20" } : {},
         labels: [
           e.label && tag(e.label, { "elk.edgeLabels.inline": "true" }),
-          ...e.cards.map((c, end) => { const t = tag(c, { "elk.edgeLabels.placement": end ? "HEAD" : "TAIL" }); return c && { ...t, width: t.width + 6, beside: true }; }),
+          ...e.cards.map((c, end) => { const t = tag(c, { "elk.edgeLabels.placement": end ? "HEAD" : "TAIL" }); return c && { ...t, end }; }),
         ].filter(Boolean),
       });
     });
@@ -305,14 +314,15 @@
 
   function size(n, room, width) {
     const wide = Math.min(width - 60, Math.sqrt(measure(n.label.replace(/\n/g, " "), NODE, 500) * 34));   // long text gets a wide box, not a tall one
+    const beside = n.logo && n.shape !== "icon" ? MARK + 8 : 0;
     const lines = wrap(n.label || " ", NODE, n.shape === "circle" || n.shape === "double" ? Math.min(room, 110) : Math.max(room, wide), 500);
-    const w = Math.ceil(longest(lines, NODE, 500)), h = lines.length * lead(NODE);
+    const w = Math.ceil(longest(lines, NODE, 500)) + beside, h = lines.length * lead(NODE);
     switch (n.shape) {
       case "class": {
         const most = Math.max(room, 126) + 40, rows = n.parts.map((p) => p.map((q) => ({ ...q, lines: wrap(q.label, EDGE, most) })));
         const name = wrap(n.name, NODE, most, 500), all = [...n.kind, ...rows.flat().flatMap((q) => q.lines)];
         return {
-          lines: name, rows, width: Math.ceil(Math.max(longest(name, NODE, 500), longest(all, EDGE))) + 2 * ROW.x,
+          lines: name, rows, width: Math.ceil(Math.max(n.least - 2 * ROW.x, longest(name, NODE, 500), longest(all, EDGE))) + 2 * ROW.x,
           height: 2 * ROW.y + n.kind.length * lead(EDGE) + name.length * lead(NODE) + rows.reduce((h, p) => h + 2 * ROW.y + p.reduce((k, q) => k + q.lines.length, 0) * lead(EDGE), 0),
         };
       }
@@ -348,18 +358,37 @@
     return out;
   }
 
+  // ELK can put a cardinality on the line of a neighbour. Take the free place nearest to the box, on either side of its own line.
+  function seat(d) {
+    const hits = (b, o) => b.x < o.x + o.width && o.x < b.x + b.width && b.y < o.y + o.height && o.y < b.y + b.height;
+    const runs = d.edges.flatMap((e) => e.routes.flatMap((r) => r.slice(1).map((q, i) => ({ x: Math.min(q.x, r[i].x), y: Math.min(q.y, r[i].y), width: Math.abs(q.x - r[i].x), height: Math.abs(q.y - r[i].y) }))));
+    const taken = [...runs, ...d.nodes, ...d.edges.flatMap((e) => e.tags.filter((t) => t.end === undefined))];
+    for (const e of d.edges) for (const t of e.tags) if (t.end !== undefined) {
+      const route = t.end ? e.routes.at(-1).toReversed() : e.routes[0], [p, q] = route, upright = p.x === q.x, way = Math.sign(upright ? q.y - p.y : q.x - p.x);
+      const width = t.width - 6, places = [1, 8, 16, 24, 32, 44].flatMap((far) => [8, -8].map((off) => {
+        const x = upright ? p.x + off + Math.sign(off) * width / 2 : p.x + way * (far + width / 2), y = upright ? p.y + way * (far + t.height / 2) : p.y + off * 0.5 + Math.sign(off) * t.height / 2;
+        const box = { x: x - width / 2, y: y - t.height / 2, width, height: t.height };
+        const out = box.x < 0 || box.y < 0 || box.x + width > d.w || box.y + t.height > d.h;
+        return { x: x - t.width / 2, y: box.y, bad: out * 9 + taken.filter((o) => hits(box, o)).length };
+      }));
+      const { x, y } = places.reduce((a, b) => (b.bad < a.bad ? b : a));
+      taken.push(Object.assign(t, { x, y }));
+    }
+  }
+
   // ---------- paint ----------
   async function paint(d, id) {
     const under = (x, y) => { const g = d.groups.filter((b) => x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height).at(-1); return g ? tone(g) : INK.ground; };
     d.groups.sort((a, b) => a.depth - b.depth);
     const arrow = `${id}a`, at = new Map(d.nodes.map((n) => [n.id, n]));
     const names = d.groups.filter((g) => g.lines.length).map((g) => ({ x0: g.x + PAD - 5, x1: g.x + PAD + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + g.lines.length * lead(TITLE) }));
-    const lines = d.edges.map((e) => edgeSvg(e, at, arrow, names, under));
+    const lines = d.edges.map((e) => edgeSvg(e, at, arrow, names, under)), tags = d.edges.flatMap((e) => e.tags.map((t) => ({ ...t, i: e.i })));
     const parts = [
       ...d.groups.map(groupSvg),
       `<g fill="none" stroke="${INK.edge}" stroke-width="1.5">${lines.map((l) => l.path).join("")}${[...new Set(lines.flatMap((l) => l.heads))].join("")}</g>`,
+      ...tags.filter((t) => t.end === undefined).map((t) => rect(t.x, t.y, t.width, t.height, 0, under(t.x + t.width / 2, t.y + t.height / 2))),
       ...await Promise.all(d.nodes.map((n, i) => nodeSvg(n, `${id}-${i}-`))),
-      ...d.edges.flatMap((e) => e.tags.map((t) => tagSvg(e.i, t, under))),
+      ...tags.map((t) => text(t.lines, t.x + t.width / 2, t.y + t.height / 2, EDGE, INK.edgeLabel, { attrs: `data-e="${t.i}"` })),
     ];
     const heads = d.edges.some((e) => e.start === "arrow" || e.end === "arrow") ? DIA_kit.arrow(arrow, INK.edge) : "";
     return DIA_kit.svg(d.w, d.h, heads + parts.join(""));
@@ -372,11 +401,6 @@
     const { id, hue } = b.group, { lines } = b;
     const title = lines.length ? text(lines, b.x + PAD, b.y + 12 + (lines.length * lead(TITLE)) / 2, TITLE, HUES[hue]?.[0] || INK.groupTitle, { weight: 500, anchor: "start" }) : "";
     return `<g data-g="${esc(id)}">${rect(b.x, b.y, b.width, b.height, 16, tone(b))}${title}</g>`;
-  }
-
-  function tagSvg(i, { x, y, width, height, lines, beside }, under) {
-    const cx = x + width / 2, cy = y + height / 2;
-    return (beside ? "" : rect(x, y, width, height, 0, under(cx, cy))) + text(lines, cx, cy, EDGE, INK.edgeLabel, { attrs: `data-e="${i}"` });
   }
 
   function classSvg(b, fill, ink) {
@@ -412,14 +436,22 @@
       case "double": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2 - 5)}" ${seam}/>`; break;
       case "cylinder": shape = `<path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 1 ${num(w)} 0v${num(h - 16)}a${num(w / 2)} 8 0 0 1 ${num(-w)} 0z" fill="${fill}"/><path d="M${num(x)} ${num(y + 8)}a${num(w / 2)} 8 0 0 0 ${num(w)} 0" ${seam}/>`; cy += 5; break;
       case "subroutine": shape = rect(x, y, w, h, 10, fill) + `<path d="M${num(x + 11)} ${num(y)}v${num(h)}M${num(x + w - 11)} ${num(y)}v${num(h)}" ${seam}/>`; break;
-      case "icon": {
-        const art = await icon(n.icon, x + w / 2 - 14, y + 18, 28, id);
-        if (!art) throw new Error(`unknown icon ${n.icon}`);
-        shape = rect(x, y, w, h, 10, fill) + rect(x + (w - LOGO) / 2, y + 12, LOGO, LOGO, 9, "#ffffff") + art; cy = y + h - 12 - (lines.length * lead(NODE)) / 2; break;
-      }
+      case "icon": shape = rect(x, y, w, h, 10, fill) + await logo(n, x + w / 2, y + 12 + LOGO / 2, LOGO, id); cy = y + h - 12 - (lines.length * lead(NODE)) / 2; break;
       default: shape = rect(x, y, w, h, n.shape === "stadium" ? Math.min(h / 2, 22) : 10, fill);
     }
-    return `<g data-n="${esc(n.id)}">${shape}${lines.length ? text(lines, x + w / 2, cy, NODE, ink, { weight: 500 }) : ""}</g>`;
+    let mid = x + w / 2;
+    if (n.logo && n.shape !== "icon") {
+      const wide = longest(lines, NODE, 500);
+      shape += await logo(n, mid - wide / 2 - 4, cy, MARK, id);
+      mid += (MARK + 8) / 2;
+    }
+    return `<g data-n="${esc(n.id)}">${shape}${lines.length ? text(lines, mid, cy, NODE, ink, { weight: 500 }) : ""}</g>`;
+  }
+
+  // A logo in a square slot. On a colour it stands on a white tile, on the neutral fill it needs none.
+  async function logo(n, cx, cy, slot, id) {
+    const tile = HUES[n.hue] ? rect(cx - slot / 2, cy - slot / 2, slot, slot, slot / 4, "#ffffff") : "";
+    return tile + await icon(n.logo, cx, cy, slot * (tile ? 0.68 : 0.8), id, tile ? "#ffffff" : INK.neutral);
   }
 
   const REACH = { arrow: 5, "triangle-open": 12, diamond: 16, "diamond-open": 16, circle: 8 };   // the part of a line that its head covers

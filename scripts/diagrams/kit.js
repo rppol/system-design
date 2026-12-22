@@ -104,14 +104,17 @@
   const arrow = (id, color) => `<marker id="${id}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-3-4.5L5 0L-3 4.5z" fill="${color}"/></marker>`;
 
   const packs = {};
-  async function icon(name, x, y, size, prefix) {
+  async function icon(name, x, y, size, prefix, ground) {
     const [pack, key] = name.split(":");
     packs[pack] ??= fetch(`vendor/icons-${pack}.json`).then((r) => { if (!r.ok) throw new Error(`no icon pack ${pack}`); return r.json(); });
     const set = await packs[pack], art = set.icons[key] || set.icons[set.aliases?.[key]?.parent];
     if (!art) return null;
-    const body = art.body.replace(/\bid="([^"]+)"/g, `id="${prefix}$1"`).replace(/url\(#([^)]+)\)/g, `url(#${prefix}$1)`)
-      .replace(/href="#([^"]+)"/g, `href="#${prefix}$1"`).replace(/currentColor/g, "#000000");
-    return `<svg x="${num(x)}" y="${num(y)}" width="${size}" height="${size}" viewBox="0 0 ${art.width || set.width || 16} ${art.height || set.height || 16}" color="#000000">${body}</svg>`;
+    const wide = art.width || set.width || 16, tall = art.height || set.height || 16, ratio = Math.sqrt(wide / tall);
+    const side = size * Math.min(1, 1.2 / Math.max(ratio, 1 / ratio)), w = side * ratio, h = side / ratio;   // equal area for every logo, up to 1.2 times the size
+    const { body, color } = DIA_logoArt(name, art.body, ground);
+    const own = body.replace(/\bid="([^"]+)"/g, `id="${prefix}$1"`).replace(/url\(#([^)]+)\)/g, `url(#${prefix}$1)`)
+      .replace(/href="#([^"]+)"/g, `href="#${prefix}$1"`).replace(/currentColor/g, color || (ground === "#ffffff" ? INK.neutral : INK.onNeutral));
+    return `<svg x="${num(x - w / 2)}" y="${num(y - h / 2)}" width="${num(w)}" height="${num(h)}" viewBox="0 0 ${wide} ${tall}">${own}</svg>`;
   }
 
   window.DIA_kit = { parse, FONT, HUES, INK, hueOf, plain, measure, wrap, svg, text, arrow, icon, esc, lead, num };

@@ -184,13 +184,29 @@ test("class relations keep their heads, line styles and cardinalities", async ()
   assert.equal((svg.match(/<text data-e="2"/g) || []).length, 3);
 });
 
-test("a cardinality has no patch, so it never hides the head beside it", async () => {
-  const { svg } = await draw('classDiagram\nOrder "1" *-- "many" Item', "DOWN", 588);
-  assert.equal((svg.match(/<rect/g) || []).length, 2);
+test("a cardinality stands beside its line, with no patch that could hide a head", async () => {
+  const src = 'classDiagram\nA "1" *-- "many" C\nB "many" --> "many" C\nB "many" --> "1" D\nB "many" --> E';
+  const { svg } = await draw(src, "DOWN", 588);
+  assert.equal((svg.match(/<rect/g) || []).length, 5);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
 });
 
 test("class boxes are never folded into rows", async () => {
   const { svg } = await draw("classDiagram\n" + ["A", "B", "C", "D", "E"].map((n) => `class ${n}LongEnoughName {\n +doSomethingUseful(argument) void\n}`).join("\n") + "\nALongEnoughName --> BLongEnoughName\nBLongEnoughName --> CLongEnoughName\nCLongEnoughName --> DLongEnoughName\nDLongEnoughName --> ELongEnoughName", "RIGHT", 588);
   const tops = await page.evaluate((s) => { document.body.innerHTML = s; return [...document.querySelectorAll("[data-n]")].map((n) => Math.round(n.getBBox().y)); }, svg);
   assert.equal(new Set(tops).size, 1);
+});
+
+test("a logo stands on a white tile only when its box has a colour", async () => {
+  const src = (style) => `flowchart LR\nk@{ icon: "logos:kafka-icon", form: "square", label: "Kafka", pos: "b" }${style}`;
+  assert.doesNotMatch((await draw(src(""))).svg, /fill="#ffffff"\/>/);
+  assert.match((await draw(src("\nstyle k fill:#61afef"))).svg, /<rect[^>]*fill="#ffffff"\/>/);
+});
+
+test("a box named after a product shows its logo beside the label, a state does not", async () => {
+  const { svg } = await draw("flowchart LR\nA[Redis<br/>sessions] --> B[Redis pool]");
+  assert.match(svg, /data-n="A"(?:(?!data-n).)*<svg /);
+  assert.doesNotMatch(svg, /data-n="B".*<svg /);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+  assert.doesNotMatch((await draw("stateDiagram-v2\n[*] --> Redis")).svg, /<svg .*<svg /);
 });

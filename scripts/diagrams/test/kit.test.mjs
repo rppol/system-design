@@ -52,13 +52,13 @@ test("wrap balances the lines, keeps every word and splits a long identifier", a
 });
 
 test("icon resolves an alias, prefixes its ids and rejects an unknown name", async () => {
-  const svg = await kit("icon", "logos:python", 0, 0, 28, "k1");
+  const svg = await kit("icon", "logos:python", 0, 0, 28, "k1", "#ffffff");
   assert.match(svg, /^<svg /);
   const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(ids.length);
   for (const id of ids) assert.match(id, /^k1/);
   for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.match(id, /^k1/);
-  assert.equal(await kit("icon", "logos:no-such-logo", 0, 0, 28, "k1"), null);
+  assert.equal(await kit("icon", "logos:no-such-logo", 0, 0, 28, "k1", "#ffffff"), null);
 });
 
 test("DIA_draw and DIA_model pick the drawer by type", async () => {
@@ -75,4 +75,12 @@ test("DIA_draw and DIA_model pick the drawer by type", async () => {
 test("text writes only what differs from the root", async () => {
   assert.equal(await kit("text", ["Go"], 10, 20, 15, "#fff", { weight: 500 }), '<text x="10" y="25.3" fill="#fff">Go</text>');
   assert.match(await kit("text", ["a", "b"], 10, 20, 13, "#fff", { anchor: "start" }), /^<text font-size="13" font-weight="400" text-anchor="start" fill="#fff"><tspan x="10" y="[\d.]+">a<\/tspan><tspan/);
+});
+
+test("logos of different proportions cover the same area and are never black", async () => {
+  for (const [name, ground] of [["logos:python", "#ffffff"], ["simple-icons:apachekafka", "#1b2947"], ["logos:cloudflare-icon", "#1b2947"]]) {
+    const svg = await kit("icon", name, 50, 50, 28, "k1", ground), [w, h] = ["width", "height"].map((k) => +svg.match(new RegExp(`${k}="([^"]+)"`))[1]);
+    assert.ok(Math.max(w, h) <= 34 && w * h > 28 * 28 * 0.6 && w * h < 28 * 28 * 1.01, `${name} ${w}x${h}`);
+    assert.doesNotMatch(svg, /#000000|currentColor/);
+  }
 });
