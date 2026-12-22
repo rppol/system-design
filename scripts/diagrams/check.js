@@ -64,8 +64,8 @@
       for (const id of drawn.keys()) diffs.push(`${name} ${id}: not in the model`);
     }
     // Series share one axis, so all bars go together and all points go together.
-    for (const [name, marks] of Map.groupBy(svg.querySelectorAll("[data-v]"), (el) => el.tagName)) {
-      const diff = misplaced(marks, model.log);
+    for (const [name, marks] of Map.groupBy(svg.querySelectorAll("[data-v]"), (el) => el.closest("[data-mark]")?.dataset.mark ?? el.tagName)) {
+      const diff = misplaced(marks, name, model.log);
       if (diff) diffs.push(`${name} marks: ${diff}`);
     }
     return model.messages && !diffs.length ? misrouted(svg, model) : diffs;
@@ -118,28 +118,27 @@
   }
 
   // The size or the position of the marks on one axis must follow their values in a straight line.
-  function misplaced(marks, log) {
+  function misplaced(marks, kind, log) {
     const rows = marks.map((el) => ({ b: el.getBBox(), el, v: el.dataset.value.split(",").map(Number) })).filter((r) => r.v.every(Number.isFinite));
     if (rows.length < 2) return "";
     const x = rows.map(({ b }) => b.x + b.width / 2), y = rows.map(({ b }) => -b.y - b.height / 2), v = rows.map((r) => (log ? Math.log(r.v[0]) : r.v[0]));
     if (rows[0].v.length === 2) return follows(v, x) && follows(rows.map((r) => r.v[1]), y) ? "" : "a point is not at its x and y";
     const same = (k) => rows.every((r) => Math.abs(r.b[k] - rows[0].b[k]) < 1), paths = rows[0].el.tagName === "path" ? rows.map((r) => r.el) : [];
     const band = paths.map((el) => +/v([\d.]+)C/.exec(el.getAttribute("d"))?.[1]);
-    let sizes = [rows.map(({ b }) => (same("x") ? b.width : b.height))], want = v.map(Math.abs);
+    let sizes = [rows.map(({ b }) => b.height), rows.map(({ b }) => b.width)], want = v.map(Math.abs);
     if (paths.length) sizes.push(paths.map((el) => el.getTotalLength()));                  // the outline of a pie slice grows with its angle
     if (band.length && band.every(Number.isFinite)) sizes = [band];                        // a sankey band is as thick as its value
-    else if (same("width") && same("height") && !paths.some((el) => /a/i.test(el.getAttribute("d")))) { sizes = even(y) ? (even(x) ? [x, y] : [x]) : [y]; want = v; }   // points
-    return sizes.some((s) => follows(want, s)) ? "" : `sizes ${sizes[0].map((s) => s.toFixed(1))} for values ${rows.map((r) => r.v[0])}`;
+    else if (kind === "point" || kind !== "bar" && same("width") && same("height") && !paths.some((el) => /a/i.test(el.getAttribute("d")))) { sizes = [y, x]; want = v; }   // points; the middle of a triangle is a little off
+    return sizes.some((s) => follows(want, s, want === v ? 1.5 : SLACK)) ? "" : `sizes ${sizes[0].map((s) => s.toFixed(1))} for values ${rows.map((r) => r.v[0])}`;
   }
 
-  function follows(v, size) {
+  function follows(v, size, slack = SLACK) {
     const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length, mv = mean(v), ms = mean(size);
     const spread = Math.max(...v) > Math.min(...v) && v.reduce((a, x) => a + (x - mv) ** 2, 0);
     const slope = spread ? v.reduce((a, x, i) => a + (x - mv) * (size[i] - ms), 0) / spread : 0;
-    return (slope > 0 || !spread) && v.every((x, i) => Math.abs(size[i] - ms - slope * (x - mv)) <= SLACK);
+    return (slope > 0 || !spread) && v.every((x, i) => Math.abs(size[i] - ms - slope * (x - mv)) <= slack);
   }
 
-  const even = (l) => l.every((x, i) => i < 2 || Math.abs(x - 2 * l[i - 1] + l[i - 2]) < 1);
   const differ = (got, want) => got !== want && `${got} for ${want}`;
   const frame = (el) => el && (el.querySelector("rect,path,circle,ellipse,polygon") || el).getBoundingClientRect();
 
