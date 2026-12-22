@@ -121,18 +121,16 @@ flowchart TD
 
     IN(["Text + voice_id\n(or audio sample)"]) --> GW["API Gateway\nmTLS termination · API key auth\nrate limiting (chars/min) · SSML preprocessing"]
     GW --> VR["Voice Router\nresolve voice_id · consent check (clones)\nlanguage detection · route to TTS cluster"]
-    VR --> CV["Consent Verifier\n(clone requests only)"]
-    VR --> VE["Voice Embedding Store\n(Redis + S3 backup)"]
-    VR --> TTS["TTS Inference Engine\n(Cartesia Sonic / XTTS v2 / custom)\nA10G GPU cluster · sentence chunker"]
-    CV --> BUF["Audio Stream Buffer\nchunk accumulator\nformat transcoding (PCM → MP3/Opus/WAV)"]
-    VE --> BUF
-    TTS --> BUF
+    VR -->|"cloned voice"| CV["Consent Verifier\n(clone requests only)"]
+    VR -->|"stock voice"| VE["Voice Embedding Store\n(Redis + S3 backup)"]
+    CV -->|"consent valid"| VE
+    VE --> TTS["TTS Inference Engine\n(Cartesia Sonic / XTTS v2 / custom)\nA10G GPU cluster · sentence chunker"]
+    TTS --> BUF["Audio Stream Buffer\nchunk accumulator\nformat transcoding (PCM → MP3/Opus/WAV)"]
     BUF --> WM["Audio Watermarker\n(spread-spectrum)"]
-    BUF --> C2PA["C2PA Metadata Embedder\n(container)"]
-    BUF --> CDN
+    WM --> C2PA["C2PA Metadata Embedder\n(container)"]
+    C2PA -->|"stored file"| CDN
     CDN@{ icon: "logos:aws-cloudfront", form: "square", label: "CloudFront<br/>(presigned links)", pos: "b", h: 44 }
-    WM --> CL(["Client (WebSocket /\nSSE audio stream)"])
-    C2PA --> CL
+    C2PA -->|"live stream"| CL(["Client (WebSocket /\nSSE audio stream)"])
 
     class IN,CL io
     class GW,CV req
@@ -141,7 +139,7 @@ flowchart TD
     class TTS base
 ```
 
-The synthesis path fans out at the Voice Router (consent check for clones, embedding lookup, GPU synthesis) and reconverges at the Audio Stream Buffer; watermarking and C2PA embedding run inline before audio reaches the client, so every hop must fit inside the 200 ms TTFB budget.
+A cloned voice passes the consent check before its embedding is read, and a stock voice goes straight to the lookup. Synthesis, watermarking and C2PA embedding then run in line before audio reaches the client, so every hop must fit inside the 200 ms TTFB budget.
 
 ### Voice Cloning Enrollment Flow
 ```

@@ -183,11 +183,13 @@ flowchart LR
     SH(["Shadow traffic<br/>compare outputs"]):::io
     CAN(["Canary<br/>small traffic share"]):::io
     PROD(["Alias: current"]):::frozen
+    RJ(["Rejected<br/>alias stays"]):::danger
     RB(["Rollback<br/>repoint alias to prior"]):::danger
 
     CAND --> G1 --> G2 --> G3 --> SH --> CAN --> PROD
-    G2 -. "fail" .-> RB
-    G3 -. "fail" .-> RB
+    G1 -. "fail" .-> RJ
+    G2 -. "fail" .-> RJ
+    G3 -. "fail" .-> RJ
     CAN -. "fail: guardrail" .-> RB
 ```
 
