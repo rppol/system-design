@@ -4344,11 +4344,11 @@ function calibrationHTML() {
 function sessionLogHTML() {
   const rows = (state.progress.history || []).slice(-10).reverse().map((e) => {
     const t = e.durationSec || 0;
-    return `<tr><th scope="row">${esc(label(e.section))}</th><td>${new Date(e.date + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</td>
+    return `<tr><th scope="row">${esc(label(e.section))}<small>${new Date(e.date + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small></th>
       <td>${e.correct} of ${e.answered}</td><td>${t ? `${Math.max(1, Math.round(t / 60))} min` : ""}</td></tr>`;
   }).join("");
   return rows && `<details class="fold"><summary>Last ten rounds</summary>
-    <table class="plain"><thead><tr><th scope="col">Round</th><th scope="col">Day</th><th scope="col">Right</th><th scope="col">Time</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+    <table class="plain"><thead><tr><th scope="col">Round</th><th scope="col">Right</th><th scope="col">Time</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 /* ---------- [E2] Cmd+K command palette ---------- */
@@ -9419,12 +9419,11 @@ function renderDebrief() {
     if (now.answered < 5 || was.answered < 5) return null;
     return { s, now: Math.round(now.acc * 100), was: Math.round(was.acc * 100) };
   }).filter(Boolean).sort((a, b) => (b.now - b.was) - (a.now - a.was));
-  const until = isoAdd(mostRecentFriday(today) + "T00:00:00", 7);
 
   paintProgress("week", `
     <h1 class="h1">${esc(title)}</h1>${lede ? `<p class="lede">${esc(lede)}</p>` : ""}
     ${barsHTML(days, "Answers each day.")}
-    <h2 class="h2">Do next, before ${until.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h2>
+    <h2 class="h2">Do next, before ${mostRecentFriday(today) === today ? "next " : ""}Friday</h2>
     ${questChipsHTML(ensureQuests())}
     ${deltas.length ? `<h2 class="h2">Right answers, last week and this week</h2>
       <table class="plain"><thead class="sr-only"><tr><th scope="col">Subject</th><th scope="col">Last week</th><th scope="col">This week</th></tr></thead>

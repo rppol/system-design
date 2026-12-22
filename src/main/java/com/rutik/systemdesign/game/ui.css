@@ -114,6 +114,7 @@ button:active:not(:disabled) { transform: scale(0.97); transition-duration: var(
 .prog { --mark: var(--sky); }
 [data-mode="light"] .prog { --mark: var(--blue); }
 .prog .subnav { margin-bottom: 3rem; }
+.prog :is(.lede, .topic-open, small, summary), .awards p { text-wrap: balance; }
 .prog .pill { margin-top: 2rem; }
 .prog button:not(.pill, .quiet, .subtab) { padding-inline: 0; text-align: left; }
 .prog small { display: block; margin-top: 0.125rem; color: var(--muted); font-size: 1rem; font-weight: 400; }
