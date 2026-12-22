@@ -68,7 +68,7 @@
     return { nodes, edges, groups, dir: FLOW[db.getDirection?.()] };
   }
 
-  const GOOD = /success|succeed|(?<!in)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
+  const GOOD = /success|succeed|(?<!in|auto)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
   const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blost\b|\bloses?\b|(data|packet|message) loss|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|timed?.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
   // A link that is one of several ways out takes the red or the green of its end when the words at its end or on it say failure or success.
   const YES = /^(yes|true)\b(?!\s+[a-z])/i, NO = /^(no|false)\b(?!\s+[a-z])/i;   // no green on a "no", no red on a "yes"
@@ -306,7 +306,7 @@
       return [id, { id, b, low: down ? b.cx : b.cy, high: down ? b.width - b.cx : b.height - b.cy }];
     }));
     for (const e of m.edges) if (items.has(e.to) && items.has(e.from)) { const it = items.get(e.to), tag = tagSize(e.label ? fold(e, narrow ? 90 : room) : []), half = (down ? tag.width : tag.height) / 2; Object.assign(it, { e, tag, low: Math.max(it.low, half), high: Math.max(it.high, half) }); }
-    const space = !narrow ? 16 : ids.every((id) => m.all.get(id).value) ? 0 : 8, number = (id) => +m.all.get(id).label;
+    const space = !narrow ? 16 : ids.every((id) => m.all.get(id).value) ? 0 : 8, number = (id) => +m.all.get(id).label, chain = ids.length - out.size === 1 && ids.some((id) => /^(null|nil|none)$/i.test(m.all.get(id).label));   // a linked list does not lean
     const grow = (id) => {
       const list = (out.get(id) || []).map((e) => ({ id: e.to, label: e.label, ...grow(e.to) })), it = items.get(id), low = [it.low], high = [it.high], far = [];
       for (const kid of list) {
@@ -314,7 +314,7 @@
         far.push(at);
         kid.low.forEach((v, i) => { low[i + 1] = Math.max(low[i + 1] ?? -Infinity, v - at); high[i + 1] = Math.max(high[i + 1] ?? -Infinity, at + kid.high[i]); });
       }
-      const middle = (far[0] + far.at(-1)) / 2, near = far.length > 2 && far.find((x) => Math.abs(x - middle) < 14), lean = list.length === 1 && m.all.get(id).value ? (/\bright\b/i.test(list[0].label) || number(list[0].id) > number(id)) - (/\bleft\b/i.test(list[0].label) || number(list[0].id) < number(id)) : 0;
+      const middle = (far[0] + far.at(-1)) / 2, near = far.length > 2 && far.find((x) => Math.abs(x - middle) < 14), lean = list.length === 1 && m.all.get(id).value && !chain ? (/\bright\b/i.test(list[0].label) || number(list[0].id) > number(id)) - (/\bleft\b/i.test(list[0].label) || number(list[0].id) < number(id)) : 0;
       const root = list.length ? (near || middle) - lean * 26 : 0;
       it.kids = list.map((kid, i) => [kid.id, far[i] - root]);
       for (let i = 1; i < low.length; i++) { low[i] += root; high[i] -= root; }
@@ -1190,6 +1190,8 @@
     return `<g data-n="${esc(n.id)}">${out}</g>`;
   }
 
+  const SHADES = { white: "#fff", gray: "#7d879b", grey: "#7d879b", black: "#000" };   // the states of a graph search
+
   async function nodeSvg(b, id, use) {
     const { node: n, x, y, width: w, height: h, art } = b, cx = num(x + b.cx), cy = num(y + b.cy), color = HUES[n.hue]?.[0] || INK.plain;
     const ax = num(x + art.x), ay = num(y + art.y), size = `width="${num(art.w)}" height="${num(art.h)}"`;
@@ -1208,7 +1210,7 @@
     }
     if (n.logo) mark = `<g data-p="">${await icon(n.logo, x + b.cx, y + b.cy, art.h * 0.8, id, INK.ground)}</g>`;
     else if (n.art) mark = `<use data-p="" href="#${use(n)}" x="${ax}" y="${ay}" ${size} color="${color}"/>`;
-    else if (n.shape === "state") mark = `<rect data-p="" x="${num(x + art.x + 1.5)}" y="${num(y + art.y + 1.5)}" width="${num(art.w - 3)}" height="${num(art.h - 3)}" rx="9" fill="${color}" fill-opacity=".24" stroke="${color}" stroke-width="2.6"/>`;
+    else if (n.shape === "state") mark = `<rect data-p="" x="${num(x + art.x + 1.5)}" y="${num(y + art.y + 1.5)}" width="${num(art.w - 3)}" height="${num(art.h - 3)}" rx="9" ${SHADES[n.label.toLowerCase()] ? `fill="${SHADES[n.label.toLowerCase()]}" stroke="${INK.plain}"` : `fill="${color}" fill-opacity=".24" stroke="${color}"`} stroke-width="2.6"/>`;
     else if (n.shape === "decision" && art.w === art.h) mark = `<path data-p="" d="M${cx} ${num(y + art.y + 1.5)}l7 7l-7 7l-7-7z" fill="${color}" stroke="${color}" stroke-opacity=".3" stroke-width="4" stroke-linejoin="round"/>`;
     else mark = `<rect data-p="" x="${num(x + art.x + 2.5)}" y="${num(y + art.y + 2.5)}" width="${num(art.w - 5)}" height="${num(art.h - 5)}" rx="6" fill="${color}" stroke="${color}" stroke-opacity=".3" stroke-width="5"/>`;
     return `<g data-n="${esc(n.id)}">${mark}${captions(b).map((t) => text(t.lines, x + b.tx, t.y + tall(t.lines, t.size) / 2, t.size, t.fill, { weight: t.weight, anchor: b.beside ? "start" : "middle" })).join("")}</g>`;
