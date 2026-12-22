@@ -74,10 +74,9 @@ Tasks:
 
 ## When to apply
 
-1. If you are a student, first read "When to apply" in [Backend: new graduate](../backend/entry.md) for internships and dates.
+1. Students: first read "When to apply" in [Backend: new graduate](../backend/entry.md).
 2. Start after "Put it in service" and one passed coding day.
 3. For backend posts, do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). For data posts, practice SQL with [Data engineer](../side/data.md).
-4. In another job, ask to work near the ML team.
 
 ## Why people stop here
 

@@ -64,7 +64,7 @@ Tasks:
 
 ## Setup for the broken server
 
-We ran all five faults on a Mac. A repair and a reset each brought the server back. It took 17 MB of memory and 360 MB of disk. Nobody tried the timed tasks. Docker Desktop, free for personal use, needs 4 GB on a Mac, or 8 GB and WSL on Windows.
+We ran all five faults, repairs, and resets on a Mac. It took 17 MB of memory and 360 MB of disk. Nobody tried the timed tasks. Docker Desktop, free for personal use, needs 4 GB on a Mac, or 8 GB and WSL on Windows.
 
 ```bash
 mkdir -p outage && cd outage
@@ -115,14 +115,13 @@ docker run -d --name outage --add-host app:127.0.0.1 --tmpfs /data:size=32m -p 1
 
 ## When to apply
 
-1. If you are a student, first read "When to apply" in [Backend: new graduate](../backend/entry.md) for internships and dates.
-2. Apply for backend posts too, and do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md). In one US count, 2.9% of platform posts were for beginners, the lowest share.
+1. Students: first read "When to apply" in [Backend: new graduate](../backend/entry.md).
+2. Apply for backend posts too, and do "Bug in unknown code" in [Backend: new graduate](../backend/entry.md).
 3. Start after "Delete it" and one passed coding day.
 
 ## Sources
 
 - [The three names](https://www.designgurus.io/blog/devops-vs-sre-vs-platform-engineer-interview) (guide that sells a course, 2026-12)
 - [Google](https://prepfully.com/interview-guides/google-site-reliability-engineer.md) and [Meta](https://prepfully.com/interview-guides/meta-production-engineer.md) rounds (guide, 2026-12)
-- [Entry level posts](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
 
 Next: [SRE: new graduate to mid](mid.md)
