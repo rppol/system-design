@@ -5283,13 +5283,14 @@ const MM_FLOOR = 11;        // smallest text on screen, in px
 const MM_FULL = 0.93;       // a drawing at this scale or more counts as full size
 
 const mmKey = (src) => `${cyrb53(src).toString(36)}-${MM_REV}`;
+window.mmKey = mmKey;       // the build names its files with it
 
 // .mermaid container -> { src, views, pick, loaded, near, full, avail, extra, drag, fit }
 const _mm = new WeakMap();
 const _diagramCache = {};                          // key -> promise of an asset, or of null
 let _mmRO = null, _mmIO = null, _mmFrame = 0;
 
-// `sizes`: key -> [w, h, t, dir] per view. Without it a diagram takes its room when it loads.
+// `sizes`: key -> [w, h, t, dir, cost?] per view. Without it a diagram takes its room when it loads.
 function renderMermaid(root, sizes) {
   _mmRO?.disconnect();                             // observe only the live page's diagrams
   _mmIO?.disconnect();
@@ -5297,7 +5298,7 @@ function renderMermaid(root, sizes) {
   if (!nodes.length) return;
   for (const n of nodes) {
     const src = n.textContent.trim();
-    _mm.set(n, { src, views: (sizes?.[mmKey(src)] || []).map(([w, h, t, dir]) => ({ w, h, t, dir })) });
+    _mm.set(n, { src, views: (sizes?.[mmKey(src)] || []).map(([w, h, t, dir, cost]) => ({ w, h, t, dir, cost })) });
   }
   mmMeasure(nodes).forEach(mmShow);
   const body = root.closest(".reader-body");
@@ -5339,8 +5340,13 @@ async function mmLoad(n) {
     n.outerHTML = `<p class="mm-fail">The drawing for this diagram is missing. This is its source.</p><pre><code>${esc(s.src)}</code></pre>`;
     return;
   }
-  s.loaded = true;
-  s.views = asset.views;
+  injectPrerendered(n, asset);
+}
+
+// The build report calls this on a bare container, so it may have to make the state.
+function injectPrerendered(n, asset) {
+  if (!_mm.has(n)) { _mm.set(n, { near: true }); mmMeasure([n]); }
+  Object.assign(_mm.get(n), { loaded: true, views: asset.views });
   n.tabIndex = 0;
   n.setAttribute("role", "button");
   n.setAttribute("aria-label", "Diagram, open zoom view");
@@ -5405,19 +5411,18 @@ function mmShow(n) {
     const svg = full ? v.svg : `<svg viewBox="0 0 ${v.w} ${v.h}"></svg>`;
     if (s.pick === undefined) { n.innerHTML = svg; mmAddGrip(n); mmAddFit(n); } else n.firstElementChild.outerHTML = svg;
     Object.assign(s, { pick, full });
+    n.dataset.mmVariant = pick;
   }
   mmLayout(n);
 }
 
-// The shortest view that fits at full size. If none fits, the one with the largest text.
+// The cheapest view that fits at full size. If none fits, the one with the largest text.
+// The build chooses the views to store by the same rule: pick() in build_diagrams.mjs.
 function mmPick(views, room) {
-  const dir = { lr: "across", td: "down" }[diagramDir()];
+  const dir = { lr: "across", td: "down" }[diagramDir()], cost = (v) => v.cost ?? v.h;
   const some = views.some((v) => v.dir === dir) ? views.filter((v) => v.dir === dir) : views;
-  const k = (v) => Math.min(1, room / v.w);
-  return views.indexOf(some.reduce((a, b) => {
-    const text = (k(b) >= MM_FULL) - (k(a) >= MM_FULL) || (k(a) < MM_FULL && b.t * k(b) - a.t * k(a));
-    return text > 0 || (!text && b.h * k(b) < a.h * k(a)) ? b : a;
-  }));
+  const full = some.filter((v) => v.w * MM_FULL <= room);
+  return views.indexOf(full.length ? full.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : some.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a)));
 }
 
 function mmWidth({ views, pick, avail, extra, drag, fit }) {
