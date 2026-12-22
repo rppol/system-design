@@ -110,7 +110,7 @@ term is easy to omit and hard to debug.
 
 **Online softmax:** The key algorithmic insight behind Flash Attention. Softmax requires knowing all scores to compute the denominator (exp(x_i) / Σ exp(x_j)). Online softmax computes a numerically stable softmax incrementally by tracking running maximum and running sum, updating both as new blocks of scores are processed.
 
-**KV cache:** During autoregressive generation, each new token requires attention to all previous tokens. Recomputing K and V for past tokens at each step costs O(N²T) total for a sequence of length T. The KV cache stores K and V for all past positions, reducing to O(N) per decoding step. For LLaMA-3-70B the cache is 320KB/token with its 8 GQA KV heads (it would be 2.6MB/token with 64 MHA heads), making it the primary memory bottleneck in long-context serving.
+**KV cache:** During autoregressive generation, each new token requires attention to all previous tokens. Without a cache, each step runs the whole sequence again, which costs O(N²) attention per step at length N. The KV cache stores K and V for all past positions, so a step computes one new K, V pair and reads the stored ones: O(N) per decoding step, and still O(N²) over N steps. For LLaMA-3-70B the cache is 320KB/token with its 8 GQA KV heads (it would be 2.6MB/token with 64 MHA heads), making it the primary memory bottleneck in long-context serving.
 
 ---
 

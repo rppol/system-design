@@ -87,7 +87,7 @@ The overlap is the whole point. Two groups that each contain more than half of `
 
 The result is why 3, 5, 7 are the only sizes you see in production: odd `N` buys a full extra failure per two nodes added, even `N` buys nothing.
 
-**Term / Epoch numbers:** A monotonically increasing counter, incremented on each leadership change. Any message carrying a *lower* term is from a stale leader and is rejected; any message with a *higher* term forces the receiver to step down. This single mechanism is what prevents two leaders from both committing.
+**Term / Epoch numbers:** A monotonically increasing counter. In Raft, a node adds one each time it starts an election, so a term in which nobody wins ends with no leader. Any message carrying a *lower* term is from a stale leader and is rejected; any message with a *higher* term forces the receiver to step down. This single mechanism is what prevents two leaders from both committing.
 
 ---
 

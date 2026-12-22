@@ -160,19 +160,19 @@ Engineers conflate all three constantly, and the conflation is expensive: it pro
 **Why bandwidth alone never predicts throughput.** The sender transmits one window, then *stops* and waits a full RTT for the ACK before it may send more. Bandwidth sets how fast that window drains onto the wire; RTT sets how long the sender idles afterwards. On a short link the wait is negligible and throughput approaches bandwidth; on a long link the wait dominates and throughput is pinned to `rwnd / RTT` no matter how wide the pipe is. This is the "long fat network" problem, and it is why RFC 7323 window scaling exists, why bulk transfers use many parallel streams, and why moving the data closer (CDN, regional replica) beats buying more bandwidth almost every time. Note the asymmetry in the numbers above: doubling bandwidth changed nothing, while cutting RTT by 10x gave a clean 10x.
 
 **Congestion control**:
-- Slow start: begin with cwnd=1 MSS (max segment size, typically 1460 B), double per RTT
-- Congestion avoidance (AIMD): once cwnd exceeds ssthresh, increase by 1 MSS per RTT; halve on packet loss
+- Slow start: begin with cwnd=10 MSS on Linux (RFC 6928; MSS is the max segment size, typically 1460 B), double per RTT
+- Congestion avoidance (AIMD): once cwnd exceeds ssthresh, increase by 1 MSS per RTT; on packet loss, cut to half of the data in flight
 - Modern: CUBIC (default Linux), BBR (Google, latency-based)
 
 ```mermaid
 xychart-beta
     title "TCP Congestion Window (cwnd) Growth Per RTT"
     x-axis [RTT1, RTT2, RTT3, RTT4, RTT5, RTT6, RTT7, RTT8, RTT9, RTT10]
-    y-axis "cwnd (MSS)" 0 --> 20
-    line [1, 2, 4, 8, 16, 17, 18, 19, 9, 10]
+    y-axis "cwnd (MSS)" 0 --> 90
+    line [10, 20, 40, 80, 81, 82, 83, 84, 42, 43]
 ```
 
-The classic TCP sawtooth: slow start doubles cwnd every RTT (1 to 2 to 4 to 8 to 16 MSS) until it nears ssthresh, congestion avoidance then creeps up by 1 MSS per RTT, and a packet loss halves cwnd — after which the AIMD climb starts again.
+The classic TCP sawtooth: slow start doubles cwnd every RTT (10 to 20 to 40 to 80 MSS) until it reaches ssthresh, 80 MSS in this example. Congestion avoidance then adds 1 MSS per RTT. A packet loss at 84 MSS, with a full window in flight, cuts cwnd to 42, and the AIMD climb starts again.
 
 **Use cases**: HTTP, HTTPS, database connections, SSH, email — anything requiring reliable ordered delivery.
 
@@ -1140,8 +1140,8 @@ The backlog argument to `listen(N)` sets the maximum size of the kernel's queue 
 MSS is the maximum amount of data in a single TCP segment, negotiated during the handshake. It is typically MTU - IP header (20 B) - TCP header (20 B) = 1500 - 40 = 1460 bytes on Ethernet. Sending more than the MSS causes IP fragmentation, which is expensive and fragile (firewalls drop fragments). TCP uses MSS to avoid fragmentation by design. PMTUD (Path MTU Discovery) finds the minimum MTU along a path for VPNs or tunnels with smaller MTUs.
 
 **Q: How does slow start work, and why does it matter for large file transfers?**
-**Short:** Slow start begins the congestion window around 10 MSS and doubles it each RTT until ssthresh, so a 10 Gbps link at 100 ms RTT needs about 15 RTTs to reach full throughput.
-Slow start initializes TCP's congestion window (cwnd) to 1 MSS (later defaults raised to 10 MSS by RFC 6928). Per RTT, cwnd doubles until it reaches ssthresh, then grows linearly (AIMD). On a 10 Gbps link with 100 ms RTT, it takes ~15 RTTs (1.5 s) for cwnd to reach the bandwidth-delay product (10 Gbps × 0.1 s / 8 = 125 MB). This is why small, long-lived connections (database connection pools) dramatically outperform many short-lived connections for bulk transfers.
+**Short:** Slow start begins the congestion window around 10 MSS and doubles it each RTT until ssthresh, so a 10 Gbps link at 100 ms RTT needs about 14 RTTs to reach full throughput.
+Slow start begins with a congestion window (cwnd) of 10 MSS on Linux (RFC 6928 allows up to 10; RFC 5681 allowed up to 4). Per RTT, cwnd doubles until it reaches ssthresh, then grows linearly (AIMD). On a 10 Gbps link with 100 ms RTT, it takes 14 RTTs (1.4 s) with no loss for cwnd to reach the bandwidth-delay product: 10 Gbps × 0.1 s / 8 = 125 MB, or about 85,600 segments, and 10 × 2^13 = 81,920 is still too small. This is why small, long-lived connections (database connection pools) dramatically outperform many short-lived connections for bulk transfers.
 
 **Q: What is QUIC, and why was it built on UDP instead of TCP?**
 **Short:** QUIC runs over UDP because changing TCP itself needs slow kernel updates, while UDP lets it ship as a user-space library with per-stream loss recovery and one combined handshake.

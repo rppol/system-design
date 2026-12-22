@@ -129,7 +129,7 @@ That last line is the whole reason logistic regression is called a *log-odds* mo
 
 **Maximum Likelihood Estimation**: both OLS (under Gaussian noise) and logistic regression (under Bernoulli likelihood) are instances of MLE. The squared error loss IS the negative log-likelihood under Gaussian noise.
 
-**Convexity**: both loss functions are convex in w, guaranteeing that gradient descent finds the global optimum.
+**Convexity**: both loss functions are convex in w, so every local minimum is global, and gradient descent with a small enough learning rate approaches it.
 
 ---
 
@@ -946,7 +946,7 @@ Sigmoid is used for binary classification: it maps a single scalar to (0, 1), re
 **Q: Why does logistic regression require iterative optimization while linear regression has a closed-form solution?**
 **Short:** Logistic regression's log-loss gradient is non-linear in w, so no closed-form solution exists.
 
-Linear regression with MSE loss produces a quadratic function of w, so setting the gradient to zero yields a linear system of equations solvable in closed form (Normal Equation). Logistic regression's cross-entropy loss involves log(sigma(w^T x)), which is non-linear in w. Setting the gradient to zero does not produce a linear system — the equation has no closed-form solution. However, the loss is convex, so iterative methods (gradient descent, L-BFGS, Newton's method) are guaranteed to find the global optimum.
+Linear regression with MSE loss produces a quadratic function of w, so setting the gradient to zero yields a linear system of equations solvable in closed form (Normal Equation). Logistic regression's cross-entropy loss involves log(sigma(w^T x)), which is non-linear in w. Setting the gradient to zero does not produce a linear system — the equation has no closed-form solution. However, the loss is convex, so every local minimum is global, and iterative methods approach it: gradient descent with a small enough learning rate, or L-BFGS and Newton's method with a line search.
 
 **Q: What is regularization path and how is it used for feature selection?**
 **Short:** The regularization path tracks how Lasso coefficients shrink to zero as its penalty strength increases.

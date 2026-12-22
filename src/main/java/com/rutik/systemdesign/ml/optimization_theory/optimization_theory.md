@@ -27,7 +27,7 @@ Understanding optimization theory explains why models sometimes fail to train (l
 - **Gradient descent**: theta = theta - lr * grad_theta(L). The gradient points toward steepest ascent; we go the opposite direction.
 - **Learning rate (lr)**: the most important hyperparameter; too large = divergence; too small = slow convergence.
 - **Stochastic gradient**: instead of computing the gradient on the entire dataset (expensive), use a mini-batch of 32-256 samples. Gradient estimate is noisy but unbiased.
-- **Convergence for convex functions**: gradient descent converges to the global minimum; for strongly convex functions, the convergence rate is geometric (linear convergence).
+- **Convergence for convex functions**: gradient descent converges to the global minimum if the learning rate is small enough: below 2/c, where c is the largest curvature of the loss. The bowl `theta^2` below has c = 2, so a rate above 1.0 diverges. For strongly convex functions, the convergence rate is geometric (linear convergence).
 - **Non-convex landscape**: neural network loss has many local minima, saddle points, and plateaus. SGD noise helps escape saddle points.
 - **Gradient clipping**: if ||gradient|| > threshold, rescale gradient so its norm = threshold. Prevents gradient explosion in RNNs and transformers during early training.
 - **Weight initialization**: critical for training dynamics; bad initialization puts you in pathological regions of the loss landscape before training begins.
@@ -437,9 +437,9 @@ xychart-beta
 ```
 
 The convex curve (logistic regression) is a single bowl with one global minimum
-at theta=0 — gradient descent always reaches it. The non-convex curve (a neural
-network slice) has a shallow local minimum near theta=-4, a flat plateau around
-theta=-1 to 1, and the true global minimum near theta=4; first-order methods can
+at theta=0. Gradient descent with a small enough learning rate reaches it. The
+non-convex curve (a neural network slice) has a shallow local minimum near
+theta=-4, a flat plateau around theta=-1 to 1, and the true global minimum near theta=4; first-order methods can
 stall in the local minimum or crawl across the plateau, and it is SGD's
 mini-batch noise that perturbs parameters out of them (Section 2 key insight,
 Section 3).
@@ -485,7 +485,7 @@ Now the non-convex curve from the chart above, using its own plotted values — 
   theta=4 is a wall gradient descent has no way to see over.
 ```
 
-**Why this test is the one that matters for optimization.** Convexity is what licenses the guarantee in Section 3 — "gradient descent converges to the global minimum." The proof needs exactly this property: if the curve can never rise above a chord, then any point where the gradient vanishes must be the global minimum, so "keep going downhill until you stop" is a complete algorithm. Break the chord test even once, as the second walk does, and a vanishing gradient no longer proves anything about where you are. That is the entire theoretical gap between logistic regression and a neural network.
+**Why this test is the one that matters for optimization.** Convexity is what licenses the guarantee in Section 3 — "gradient descent converges to the global minimum if the learning rate is small enough." The proof needs exactly this property: if the curve can never rise above a chord, then any point where the gradient vanishes must be the global minimum, so "keep going downhill until you stop" is a complete algorithm. Break the chord test even once, as the second walk does, and a vanishing gradient no longer proves anything about where you are. That is the entire theoretical gap between logistic regression and a neural network.
 
 ---
 
@@ -922,7 +922,7 @@ A saddle point is a point where the gradient is zero but which is not a local mi
 **Q: What is the difference between convex and non-convex optimization, and how does it affect training?**
 **Short:** Convex optimization guarantees every local minimum is global, while non-convex neural network losses offer no such guarantee.
 
-A function is convex if the line segment between any two points on the function lies above the function: f(lambda*x + (1-lambda)*y) <= lambda*f(x) + (1-lambda)*f(y). For convex functions, every local minimum is a global minimum, and gradient descent is guaranteed to converge. Logistic regression loss is convex; neural network loss is not. Non-convex optimization offers no global convergence guarantee, but in practice overparameterized networks seem to have many equivalent global minima, and SGD noise helps avoid poor local minima.
+A function is convex if the line segment between any two points on the function lies above the function: f(lambda*x + (1-lambda)*y) <= lambda*f(x) + (1-lambda)*f(y). For convex functions, every local minimum is a global minimum, and gradient descent with a small enough learning rate is guaranteed to converge. Logistic regression loss is convex; neural network loss is not. Non-convex optimization offers no global convergence guarantee, but in practice overparameterized networks seem to have many equivalent global minima, and SGD noise helps avoid poor local minima.
 
 **Q: How does the learning rate schedule affect training, and what is warmup?**
 **Short:** Warmup ramps the learning rate up gradually early in training, preventing divergence while Adam's variance estimate stabilizes.

@@ -229,7 +229,7 @@ Notice all three cut points differ on the *same* distribution: 4, 2, and 5 token
 
 ### 4.3 KV Cache — Internals & Memory
 
-The KV cache stores the K and V tensors computed during prefill so that decode only computes K/V for the *new* token and attends over the cached rest — turning O(n²) redundant recomputation into O(n) total work (see Section 4.7 for the Q/K/V asymmetry that makes this possible).
+The KV cache stores the K and V tensors computed during prefill so that decode only computes K/V for the *new* token and attends over the cached rest. Over n tokens, this cuts the K/V computations from O(n²) to O(n). Attention still reads every cached pair, which is O(n) per token and O(n²) over the whole response (see Section 4.7 for the Q/K/V asymmetry that makes this possible).
 
 **Canonical memory formula:**
 ```
@@ -1400,8 +1400,8 @@ def answer_stream(prompt: str) -> Iterator[str]:
 A: During decode, each token generation requires loading all model weights from HBM. For a 70B BF16 model that is 140GB of data. An A100 loads this in 70ms (140GB / 2TB/s bandwidth) but computes it in 0.45ms (140B FLOPs / 312 TFLOPS). The GPU's compute units are idle 99.4% of the time waiting for data. The primary optimization lever is therefore reducing data movement: quantization (load INT4 instead of BF16, 4× fewer bytes), batching (amortize the 140GB weight load across many requests so each request "pays" 1/N of the bandwidth cost), and KV cache efficiency (fewer KV bytes transferred per step). Compute-bound optimizations like better algorithms have near-zero impact on memory-bandwidth-bound workloads.
 
 **Q: What is the KV cache and why is it important?**
-**Short:** The KV cache stores past keys and values so decoding needs only O(n) work instead of O(n^2), at the cost of hundreds of kilobytes of GPU memory per token.
-A: The KV cache stores the key and value tensors computed for each token during the prefill phase. During decoding, each step computes the query, key and value of the new token only, appends its key and value to the cache, then attends to all cached K, V tensors. Without KV cache, you'd recompute K and V for all past tokens at every decoding step — O(n²) work for a length-n response. With KV cache, it's O(n) total. The trade-off: KV cache consumes significant GPU memory (320KB per token for LLaMA 3 70B in BF16; at 8K context and 100 concurrent users, that is 256GB just for KV — more than the model weights).
+**Short:** The KV cache stores past keys and values, so each step computes them only for the new token and costs O(n) instead of O(n^2), for hundreds of kilobytes of GPU memory per token.
+A: The KV cache stores the key and value tensors computed for each token during the prefill phase. During decoding, each step computes the query, key and value of the new token only, appends its key and value to the cache, then attends to all cached K, V tensors. Without KV cache, you'd recompute K and V for all past tokens at every decoding step: O(n²) K and V computations for a length-n response. With KV cache, it's O(n), because each token's K and V are computed once. Attention still reads all cached pairs, so it costs O(n) per token and O(n²) over the whole response. The trade-off: KV cache consumes significant GPU memory (320KB per token for LLaMA 3 70B in BF16; at 8K context and 100 concurrent users, that is 256GB just for KV — more than the model weights).
 
 **Q: What is the difference between TTFT and TPOT, and how do you optimize each independently?**
 **Short:** TTFT is prefill time dominated by input length, while TPOT is per-token decode time dominated by batch size and memory bandwidth, each needing separate optimization.

@@ -5,7 +5,7 @@ Deep-dive sub-file of [Inference & Decoding](inference_and_decoding.md). Covers 
 
 ## 1. Concept Overview
 
-The KV cache stores the key and value projections computed for every token, at every layer, for every attention head — so that decoding the next token never has to recompute attention over the entire prefix. This is the single optimization that makes autoregressive decoding tractable (Section 4.7 of the [parent README](inference_and_decoding.md)). But the cache is not free: it grows **linearly with sequence length and linearly with concurrent requests**, and for large models at long context, it routinely exceeds the memory footprint of the model weights themselves.
+The KV cache stores the key and value projections computed for every token, at every layer, for every attention head, so that decoding the next token never has to compute them again for the prefix. This is the single optimization that makes autoregressive decoding tractable (Section 4.7 of the [parent README](inference_and_decoding.md)). But the cache is not free: it grows **linearly with sequence length and linearly with concurrent requests**, and for large models at long context, it routinely exceeds the memory footprint of the model weights themselves.
 
 This file is about everything that follows from that fact: how to compute exactly how much memory a deployment needs (the formula every capacity-planning spreadsheet is built on), what happens when the cache doesn't fit (eviction and compression), and architectural changes that shrink the cache before it's even allocated (cross-layer sharing — GQA/MQA/MLA are covered in depth elsewhere, see the breadcrumb above).
 

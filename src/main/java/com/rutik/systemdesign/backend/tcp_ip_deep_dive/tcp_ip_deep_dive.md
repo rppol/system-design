@@ -212,9 +212,9 @@ stateDiagram-v2
     SlowStart --> SlowStart: cwnd doubles per RTT
     SlowStart --> CongestionAvoidance: cwnd reaches<br/>ssthresh (e.g. 64 KB)
     CongestionAvoidance --> CongestionAvoidance: cwnd += MSS·(MSS/cwnd)<br/>per ACK
-    CongestionAvoidance --> FastRecovery: triple dup ACK<br/>ssthresh = cwnd × 0.5
+    CongestionAvoidance --> FastRecovery: triple dup ACK<br/>ssthresh = FlightSize / 2
     FastRecovery --> CongestionAvoidance: cwnd = ssthresh
-    CongestionAvoidance --> SlowStart: timeout<br/>ssthresh = cwnd × 0.5, cwnd = 1 MSS
+    CongestionAvoidance --> SlowStart: timeout<br/>ssthresh = FlightSize / 2,<br/>cwnd = 1 MSS
 
     class SlowStart mathOp
     class CongestionAvoidance train
@@ -226,8 +226,10 @@ Slow start doubles cwnd every RTT from an initial window of 10 MSS on Linux (10,
 | Event | Reno (RFC 5681) | CUBIC (RFC 9438) |
 |-------|-----------------|------------------|
 | Growth in congestion avoidance | Linear, about 1 MSS per RTT | A cubic curve of the time since the last cut, or a Reno-like linear estimate when that is larger |
-| Triple-duplicate ACK | `ssthresh = cwnd × 0.5`, `cwnd = ssthresh` | `ssthresh = cwnd × 0.7`, `cwnd = ssthresh` |
-| Timeout | `ssthresh = cwnd × 0.5`, `cwnd = 1 MSS` | `ssthresh = cwnd × 0.7`, `cwnd = 1 MSS` |
+| Triple-duplicate ACK | `ssthresh = max(FlightSize / 2, 2 MSS)`, `cwnd = ssthresh` | `ssthresh = max(FlightSize × 0.7, 2 MSS)`, `cwnd = ssthresh` |
+| Timeout | `ssthresh = max(FlightSize / 2, 2 MSS)`, `cwnd = 1 MSS` | `ssthresh = max(FlightSize × 0.7, 2 MSS)`, `cwnd = 1 MSS` |
+
+`FlightSize` is the data that is sent but not acknowledged. It equals `cwnd` only when the sender fills its window. RFC 5681 calls the use of `cwnd` in its place "an easy mistake". Linux does compute the cut from `cwnd`, but it lets `cwnd` grow only while the sender uses it.
 
 **What this actually says.** "Probe aggressively while you know nothing, then creep once you have found the edge — and treat a lost packet as proof you went too far."
 
@@ -585,7 +587,7 @@ Nagle's algorithm holds small TCP writes in a buffer until a full MSS is availab
 **Q: Explain TCP slow start and congestion avoidance.**
 **Short:** Slow start doubles cwnd each RTT until ssthresh, then congestion avoidance grows it more slowly: one MSS per RTT under Reno, a cubic curve under CUBIC.
 
-Slow start begins each new connection with an initial window of 10 MSS on Linux (RFC 6928; RFC 5681 allows up to 4) and doubles cwnd per RTT until reaching the slow start threshold (ssthresh). This avoids overwhelming the network immediately. Once ssthresh is reached, congestion avoidance takes over: Reno increases cwnd by 1 MSS per RTT (linear), and CUBIC, the Linux default, follows a cubic curve of the time since the last cut. On packet loss (triple duplicate ACK), ssthresh drops to half the window under Reno (0.7 times under CUBIC) and cwnd is reduced to it; on timeout, ssthresh drops by the same factor and cwnd is reset to 1 MSS (full slow start restart).
+Slow start begins each new connection with an initial window of 10 MSS on Linux (RFC 6928; RFC 5681 allows up to 4) and doubles cwnd per RTT until reaching the slow start threshold (ssthresh). This avoids overwhelming the network immediately. Once ssthresh is reached, congestion avoidance takes over: Reno increases cwnd by 1 MSS per RTT (linear), and CUBIC, the Linux default, follows a cubic curve of the time since the last cut. On packet loss (triple duplicate ACK), ssthresh is set to half of the unacknowledged data in flight under Reno (0.7 times under CUBIC), but at least 2 MSS, and cwnd is reduced to it; on timeout, ssthresh is set the same way and cwnd is reset to 1 MSS (full slow start restart).
 
 **Q: What is the difference between FIN and RST?**
 **Short:** FIN starts a graceful close where data can still flow one way; RST aborts the connection immediately.
