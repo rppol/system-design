@@ -38,6 +38,7 @@ A sync design has five parts, and this module takes them in order:
 | Lamport clocks, version vectors, HLC, why wall clocks misorder writes | [Time, Clocks and Ordering](../time_clocks_and_ordering/time_clocks_and_ordering.md) |
 | OT transform functions, sequence CRDT internals, live co-editing | [Design Google Docs](../case_studies/design_google_docs.md) |
 | Yjs structure, cursors and presence in the editor UI | [Design a Realtime Collaborative Editor](../../react/case_studies/design_a_realtime_collaborative_editor.md) |
+| Moving authority from an old system to a new one: backfill, cutover, rollback | [System Migrations](../system_migrations/system_migrations.md) |
 | File chunks, dedup, and conflicted copies of whole files | [Design Google Drive](../case_studies/design_google_drive.md) |
 | IndexedDB, quota, and eviction | [Client Storage and IndexedDB](../../frontend_platform/client_storage_and_indexeddb/client_storage_and_indexeddb.md) |
 | Service workers, the browser outbox, Background Sync | [PWA, Service Workers and Offline](../../frontend_platform/pwa_service_workers_and_offline/pwa_service_workers_and_offline.md) |

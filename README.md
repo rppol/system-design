@@ -102,6 +102,7 @@ Patterns that deal with communication between objects, defining how objects inte
 | [Geospatial Indexing](src/main/java/com/rutik/systemdesign/hld/geospatial_indexing/geospatial_indexing.md) | Geohash, S2, H3, quadtrees; proximity search, k-nearest, and the cell-boundary problem |
 | [Consensus Algorithms](src/main/java/com/rutik/systemdesign/hld/consensus_algorithms/consensus_algorithms.md) | Raft, Paxos, PBFT, etcd/ZooKeeper, split-brain prevention, quorum math |
 | [Multi-Region Architecture and Data Residency](src/main/java/com/rutik/systemdesign/hld/multi_region_and_data_residency/multi_region_and_data_residency.md) | Active-active vs active-passive, write locality, consensus latency, GDPR residency constraints |
+| [Global Traffic Management](src/main/java/com/rutik/systemdesign/hld/global_traffic_management/global_traffic_management.md) | DNS, anycast and global proxy steering, failover time arithmetic, capacity-aware spill, regional evacuation, residency routing |
 | [Event Sourcing & CQRS](src/main/java/com/rutik/systemdesign/hld/event_sourcing_cqrs/event_sourcing_cqrs.md) | Event sourcing, CQRS read/write separation, projections, Saga pattern, snapshots |
 | [Stream Processing](src/main/java/com/rutik/systemdesign/hld/stream_processing/stream_processing.md) | Watermarks, windowing, exactly-once, state backends, and rescaling a stateful job |
 | [Distributed Transactions](src/main/java/com/rutik/systemdesign/hld/distributed_transactions/distributed_transactions.md) | 2PC, 3PC, Saga, TCC, outbox pattern, idempotency keys |
@@ -109,16 +110,21 @@ Patterns that deal with communication between objects, defining how objects inte
 | [Observability](src/main/java/com/rutik/systemdesign/hld/observability/observability.md) | Metrics, logs, traces, SLI/SLO/error budgets, distributed tracing |
 | [Security and Authentication/Authorization](src/main/java/com/rutik/systemdesign/hld/security_and_auth/security_and_auth.md) | AuthN vs AuthZ, OAuth2/OIDC, JWT, mTLS, RBAC vs ABAC, encryption |
 | [Resilience Patterns](src/main/java/com/rutik/systemdesign/hld/resilience_patterns/resilience_patterns.md) | Circuit breaker, bulkhead, retries with backoff + jitter, graceful degradation, failover |
+| [Availability Engineering](src/main/java/com/rutik/systemdesign/hld/availability_engineering/availability_engineering.md) | Series and parallel composition, correlated failure, static stability, dependency tiers, budget as a design input, cost per nine |
 | [Cell-Based Architecture](src/main/java/com/rutik/systemdesign/hld/cell_based_architecture/cell_based_architecture.md) | Cells as blast-radius containment, cell routing, poison-pill isolation, and per-cell capacity |
+| [System Migrations](src/main/java/com/rutik/systemdesign/hld/system_migrations/system_migrations.md) | Strangler fig, change capture and backfill, shadow reads, fenced cutover, reverse sync and rollback |
 | [Large Blobs and Media Pipelines](src/main/java/com/rutik/systemdesign/hld/large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md) | Presigned, multipart and resumable uploads, chunking and dedup, download strategies, media processing pipelines |
 | [Scaling Reads and Writes](src/main/java/com/rutik/systemdesign/hld/scaling_reads_and_writes/scaling_reads_and_writes.md) | The read and write ladders: which rung to climb next and what each costs, plus hot-key handling |
+| [Cost-Aware Architecture](src/main/java/com/rutik/systemdesign/hld/cost_aware_architecture/cost_aware_architecture.md) | Cost per request, egress and zone-crossing charges, storage-tier payback, cache vs replica vs shard cost |
+| [Fan-Out and Feeds](src/main/java/com/rutik/systemdesign/hld/fan_out_and_feeds/fan_out_and_feeds.md) | Push, pull and hybrid fan-out, post-weighted write amplification, inbox trimming and floor, follow and unfollow races, cursors, ranking hand-off |
 | [Search Systems](src/main/java/com/rutik/systemdesign/hld/search_systems/search_systems.md) | Indexing pipeline and freshness, index partitioning, query fan-out, ranking stages |
 | [Long-Running Tasks and Workflows](src/main/java/com/rutik/systemdesign/hld/long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | Async jobs, job tables, result delivery, orchestration vs choreography, workflow engines |
 | [Time, Clocks and Ordering](src/main/java/com/rutik/systemdesign/hld/time_clocks_and_ordering/time_clocks_and_ordering.md) | Clock skew, Lamport and vector clocks, hybrid logical clocks, TrueTime-style bounds, last-writer-wins |
+| [Sync and Conflict Resolution](src/main/java/com/rutik/systemdesign/hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md) | Change feeds and cursors, idempotent upload, tombstones and horizons, LWW vs OT vs CRDT vs three-way merge, device lifecycle |
 | [Failure Detection and Membership](src/main/java/com/rutik/systemdesign/hld/failure_detection_and_membership/failure_detection_and_membership.md) | Heartbeats, gossip, phi accrual, SWIM, membership views, anti-entropy |
 | [Data Platform Architecture](src/main/java/com/rutik/systemdesign/hld/data_platform_architecture/data_platform_architecture.md) | Batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse, medallion layering |
 
-HLD also ships 37 end-to-end case studies; see the [HLD case-study index](src/main/java/com/rutik/systemdesign/hld/case_studies/case_studies.md).
+HLD also ships 39 end-to-end case studies; see the [HLD case-study index](src/main/java/com/rutik/systemdesign/hld/case_studies/case_studies.md).
 
 ---
 

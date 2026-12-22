@@ -27,6 +27,7 @@ follow and unfollow, cursors, and the hand-off to ranking. It does not teach a f
 | Class design of a feed generator | [Feed Generator](../../lld/system_design_problems/FeedGenerator.md) |
 | Ranking models and features | [Content Feed Ranking](../../ml/case_studies/design_content_feed_ranking.md) |
 | Client list, virtualization, optimistic updates | [News Feed UI](../../react/case_studies/design_a_news_feed_with_infinite_scroll.md) |
+| One request to many services, with a deadline for the answers | [Tail Latency and Fan-Out](../../backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md), applied in [Ad Serving with Real-Time Bidding](../case_studies/design_ad_serving_rtb.md) |
 | Delivery to an open connection | [Realtime Updates](../realtime_updates/realtime_updates.md) |
 
 ---

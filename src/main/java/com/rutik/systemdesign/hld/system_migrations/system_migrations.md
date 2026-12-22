@@ -26,6 +26,7 @@ This module owns the sequence, the authority rules and the go or no-go decisions
 | Where to cut a monolith | [Microservices](../microservices/microservices.md), [Microservices Fundamentals](../../backend/microservices_fundamentals/microservices_fundamentals.md) |
 | Change data capture tooling | [Debezium](../../technologies/debezium_change_data_capture/debezium_change_data_capture.md) |
 | Canary and blue-green releases of one service | [Deployment Strategies](../../devops/deployment_strategies/deployment_strategies.md) |
+| Copies that all keep accepting writes, with no cutover | [Sync and Conflict Resolution](../sync_and_conflict_resolution/sync_and_conflict_resolution.md) |
 | Moving one tenant between cells | [Cell-Based Architecture](../cell_based_architecture/cell_based_architecture.md) |
 
 ---

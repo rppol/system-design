@@ -7,7 +7,7 @@ HLD is the architectural overview layer. The `backend/` section contains product
 
 ---
 
-## Module List — 32 Modules
+## Module List: 38 Modules
 
 | Module | Key Concepts |
 |--------|-------------|
@@ -28,6 +28,7 @@ HLD is the architectural overview layer. The `backend/` section contains product
 | `geospatial_indexing/` | Geohash, S2, H3, quadtrees; proximity and k-nearest search, cell-boundary handling |
 | `consensus_algorithms/` | Raft leader election + log replication, Paxos variants, PBFT, ZAB, etcd/ZooKeeper internals, quorum sizing, term numbers |
 | `multi_region_and_data_residency/` | Active-active vs active-passive, write locality, consensus latency, residency constraints |
+| `global_traffic_management/` | Steering policies, DNS vs anycast vs global proxy, failover sum, capacity-aware spill, evacuation, home-region gate |
 | `event_sourcing_cqrs/` | Event sourcing (append-only log, projections, snapshots), CQRS (command/query separation), Saga pattern, eventual consistency |
 | `stream_processing/` | Watermarks, windowing, exactly-once, state backends, rescaling a stateful job |
 | `distributed_transactions/` | 2PC, 3PC, Saga (orchestration vs choreography), TCC, outbox pattern, idempotency keys |
@@ -35,15 +36,20 @@ HLD is the architectural overview layer. The `backend/` section contains product
 | `observability/` | Three pillars (metrics, logs, traces), RED/USE methods, SLI/SLO/error budgets, cardinality, sampling, distributed tracing |
 | `security_and_auth/` | AuthN vs AuthZ, OAuth2/OIDC, JWT vs sessions, mTLS, RBAC vs ABAC, encryption at rest/in transit, secrets management |
 | `resilience_patterns/` | Circuit breaker, bulkhead, retry with backoff + jitter, timeouts, graceful degradation, failover, load shedding |
+| `availability_engineering/` | Composition, common-cause failure, redundancy models, static stability, dependency tiers, budget split, cost per nine |
 | `cell_based_architecture/` | Cells as blast-radius containment, cell routing, poison-pill isolation, per-cell capacity |
+| `system_migrations/` | Strangler fig, change capture with backfill, shadow reads, fenced cutover, reverse sync, rollback by state |
 | `large_blobs_and_media_pipelines/` | Proxy vs presigned upload, multipart and resumable sessions, content-defined chunking, download strategies, processing pipelines, metadata-to-blob consistency |
 | `scaling_reads_and_writes/` | The read ladder and the write ladder (which rung next, what it costs), the hot-key toolkit |
+| `cost_aware_architecture/` | Cost per request, egress, storage tiers, cache vs replica vs shard cost |
+| `fan_out_and_feeds/` | Push vs pull vs hybrid, write amplification, inbox trimming and floor, backfill on follow, cursors, ranking hand-off |
 | `search_systems/` | The system around the search engine: getting changes into the index, freshness, index partitioning, cluster topology, query types, ranking stages |
 | `long_running_tasks_and_workflows/` | Sync-with-timeout vs async job, job table + worker pool, database as queue, poll/push/callback delivery, orchestration vs choreography, workflow engines |
 | `time_clocks_and_ordering/` | Physical and monotonic clocks, Lamport and vector clocks, HLC, TrueTime-style bounds, last-writer-wins, sequencers, the ordering-guarantee ladder |
+| `sync_and_conflict_resolution/` | Change feeds, per-space cursors, tombstones and horizon, conflict policy per field, CRDT vs OT vs LWW, device lifecycle |
 | `failure_detection_and_membership/` | Heartbeat vs ping, gossip, phi accrual, SWIM and Lifeguard, membership views, anti-entropy and repair, leader leases |
 | `data_platform_architecture/` | Batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse, ingestion patterns, medallion layering, serving layers |
-| `case_studies/` | HLD case study problems — 37 (see `case_studies/case_studies.md`) |
+| `case_studies/` | HLD case study problems: 39 (see `case_studies/case_studies.md`) |
 
 **Ownership notes for the 2026-11-25 modules.** Each stays at architectural-overview depth and
 links out for the mechanics: `search_systems/` owns the system around the engine (indexing
@@ -59,18 +65,30 @@ owns the theory (FLP, impossibility results) and links here. `data_platform_arch
 the platform shape; engines and table formats live in `../database/analytical_databases_and_olap/`
 and `../database/lakehouse_and_table_formats/`.
 
+**Ownership notes for the 2026-12-22 modules.** `cost_aware_architecture/` owns the design choices that set the
+number of billed units, and `../devops/cloud_cost_optimization_finops/` owns the price and the practice around the bill.
+`fan_out_and_feeds/` owns the push or pull decision and its arithmetic. A fan-out that waits for answers under a
+deadline belongs to `../backend/tail_latency_and_fan_out/`. `availability_engineering/` owns the arithmetic of a
+design, and SLO choice and burn rates stay in `../devops/sre_principles_and_slos/`. `global_traffic_management/` owns
+the steering tier. Replication, promotion, RPO and residency law stay in `multi_region_and_data_residency/`, and
+provider configuration stays in `../devops/cloud_networking_and_cdn/`. `system_migrations/` owns the sequence that
+replaces one system with another. `sync_and_conflict_resolution/` owns the sync protocol and the policy choice for
+replicas that all keep accepting writes. Clocks stay in `time_clocks_and_ordering/`, and OT and sequence CRDT
+internals stay in `case_studies/design_google_docs.md`.
+
 ---
 
 ## Learning Paths (Full + Senior + Principal)
 
-`README.md` documents the **Full Path** (all 32 modules and 34 module files, the
+`README.md` documents the **Full Path** (all 38 modules and 40 module files, the
 "Recommended Learning Order") plus two curated tiers. The tiers nest (owner rule,
-2026-12-07). **Senior** (29 modules, 30 files) is everything a senior engineer needs for
-interviews and production: build it, debug it, say why it broke. **Principal** (32 modules,
-34 files) is every Senior file plus the judgment material: which approach at what cost,
+2026-12-07). **Senior** (32 modules, 33 files) is everything a senior engineer needs for
+interviews and production: build it, debug it, say why it broke. **Principal** (38 modules,
+40 files) is every Senior file plus the judgment material: which approach at what cost,
 what failure domains, what migration, what you tell a team *not* to do. So every file
 tagged `senior` in the block also carries `principal`. Principal adds
-`cell_based_architecture`, `multi_region_and_data_residency`,
+`cost_aware_architecture`, `cell_based_architecture`, `system_migrations`,
+`multi_region_and_data_residency`, `global_traffic_management`,
 `data_platform_architecture` and `resilience_patterns/backpressure_and_load_shedding.md`.
 Membership is declared ONCE per section, in the `<!-- study-paths -->` block in this
 section's `README.md`, naming the files each tier takes; listing a tier joins it, omitting
@@ -81,8 +99,8 @@ markers and emits the gitignored `questions/paths.json`, which the game fetches 
 The tier tables in `README.md` sit between `<!-- study-path-table <tier> -->` markers and
 are **generated** — regenerate with `python3 game/extract.py --write-paths`; a
 hand-edited or stale block fails `extract.py --strict` and the Pages deploy. Case studies
-are tiered in the same README block under `case_studies` (32 senior / 36 principal of
-the 37, nested the same way), driving the Level filter on the game's Case Studies tab. The
+are tiered in the same README block under `case_studies` (33 senior / 38 principal of
+the 39, nested the same way), driving the Level filter on the game's Case Studies tab. The
 Case Studies track ORDER comes from the link order of the "Full Learning Path" in
 `case_studies/case_studies.md`, which runs in four stages by the modules each study needs
 (foundations only, then Phase 3 building blocks, then one or two Phase 4 modules, then
@@ -94,17 +112,10 @@ also carries a Knowledge-Question Map and a 6-week Study Plan (prose; no path im
 
 ## Planned / Missing Topics (not yet created)
 
-The 2026-12-07 structure review found these gaps (full table with links and tiers in the
-review report). High priority:
-
-| Topic | Kind | Covers | Tiers |
-|-------|------|--------|-------|
-| `cost_aware_architecture/` | module | Cost per request, egress, storage tiers, cache vs replica vs shard cost | principal |
-| `system_migrations/` | module | Strangler fig, dual writes with backfill and shadow reads, cutover and rollback | principal |
-| `sync_and_conflict_resolution/` | module | Offline and multi-device sync, delta sync, CRDT vs OT vs last-writer-wins | senior, principal |
-
-Medium priority: `fan_out_and_feeds/`, `global_traffic_management/`, `availability_engineering/`,
-and the case studies `design_ad_serving_rtb.md` and `design_offline_first_notes_sync.md`.
+No topic is open. The 2026-12-07 structure review found eight gaps, and all eight were built by 2026-12-22: 6 modules
+(`cost_aware_architecture/`, `system_migrations/`, `sync_and_conflict_resolution/`, `fan_out_and_feeds/`,
+`global_traffic_management/`, `availability_engineering/`) and 2 case studies (`design_ad_serving_rtb`,
+`design_offline_first_notes_sync`).
 
 The 2026-11-25 gap pass found 14 missing topics and all 14 were built that day: 7 modules (`large_blobs_and_media_pipelines/`, `scaling_reads_and_writes/`,
 `search_systems/`, `long_running_tasks_and_workflows/`, `time_clocks_and_ordering/`,
@@ -144,6 +155,12 @@ HLD modules intentionally stay at architectural-overview depth. For implementati
 | `time_clocks_and_ordering/` | — | `../database/consistency_models_and_consensus/` |
 | `failure_detection_and_membership/` | `../backend/service_mesh_and_service_discovery/` | — |
 | `data_platform_architecture/` | `../backend/privacy_engineering_and_data_lifecycle/` | `../database/analytical_databases_and_olap/`, `../database/lakehouse_and_table_formats/` |
+| `cost_aware_architecture/` | `../devops/cloud_cost_optimization_finops/`, `../devops/serverless_and_faas/` | - |
+| `fan_out_and_feeds/` | `../backend/tail_latency_and_fan_out/`, `../backend/case_studies/design_feed_service/` | `../database/case_studies/design_social_media_feed_storage/` |
+| `availability_engineering/` | `../devops/sre_principles_and_slos/`, `../backend/latency_budgets_and_slo_math/`, `../backend/chaos_engineering/` | - |
+| `system_migrations/` | `../backend/microservices_fundamentals/`, `../backend/case_studies/design_microservices_migration/`, `../devops/deployment_strategies/` | `../database/database_migrations_zero_downtime/`, `../database/case_studies/design_monolith_to_polyglot_migration/` |
+| `sync_and_conflict_resolution/` | - | `../database/embedded_and_edge_databases/` |
+| `global_traffic_management/` | `../devops/cloud_networking_and_cdn/`, `../devops/disaster_recovery_and_resilience/` | - |
 
 The payment, wallet and exchange case studies (`case_studies/design_payment_system.md`, `case_studies/design_digital_wallet.md`, `case_studies/design_stock_exchange.md`) stay here. The domain concepts and the dated rule facts live in `../fintech/` (see `../fintech/CLAUDE.md`). Do not add rail or regulation facts to these studies. Link the `fintech/` module that owns the fact.
 

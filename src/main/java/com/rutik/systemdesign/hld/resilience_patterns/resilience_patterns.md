@@ -147,7 +147,7 @@ A regional active-passive failover, with asynchronous database replication and D
   t = 210s   standby region serves traffic at full capacity                        -> RTO ~3.5 min
 ```
 
-Detection and DNS take most of the RTO, so a lower TTL and a faster health check shorten it more than a faster promotion does. RPO is set by replication lag, so watch the lag metric, not the failover runbook. Quorum placement across three regions, the full RPO and RTO budgets and residency limits are in [Multi-Region and Data Residency](../multi_region_and_data_residency/multi_region_and_data_residency.md) (§6.6 and §6.7).
+Detection and DNS take most of the RTO, so a lower TTL and a faster health check shorten it more than a faster promotion does. RPO is set by replication lag, so watch the lag metric, not the failover runbook. Quorum placement across three regions, the full RPO and RTO budgets and residency limits are in [Multi-Region and Data Residency](../multi_region_and_data_residency/multi_region_and_data_residency.md) (§6.6 and §6.7). [Availability Engineering](../availability_engineering/availability_engineering.md) covers redundancy models and how many minutes each one saves. [Global Traffic Management](../global_traffic_management/global_traffic_management.md) covers how users move between regions.
 
 ### 4.8 Load Shedding
 

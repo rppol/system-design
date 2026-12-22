@@ -20,6 +20,7 @@ Four choices decide most of the bill for a typical web system:
 This module owns those design choices. [Cloud Cost Optimization and FinOps](../../devops/cloud_cost_optimization_finops/cloud_cost_optimization_finops.md)
 owns the practice around the bill: tagging, commitments, Spot, rightsizing and anomaly alerts. The two act at different times.
 FinOps lowers the price of the units you use. Architecture lowers the number of units.
+The cost of each extra nine is in [Availability Engineering](../availability_engineering/availability_engineering.md).
 
 All dollar figures in this module are us-east-1, on demand, from the AWS Price List files published between 2026-12-10 and
 2026-12-22, unless a line says otherwise. Free tiers and negotiated discounts are left out. Prices change, so refresh them

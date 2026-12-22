@@ -11,6 +11,8 @@
 |---|---|
 | Counting events at a million per second: windows, watermarks, rollups, HyperLogLog | [Ad Click Event Aggregation](design_ad_click_aggregation.md) |
 | CTR model training, calibration, feature serving | [Ads Click Prediction](../../ml/case_studies/design_ads_click_prediction.md) |
+| Why the slowest of many calls decides the wait | [Tail Latency and Fan-Out](../../backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md) |
+| Fan-out that copies one event to many readers | [Fan-Out and Feeds](../fan_out_and_feeds/fan_out_and_feeds.md) |
 | Auctions with a long bidding period and people as bidders | [Online Auction](design_online_auction.md) |
 | Cards, invoices, ledgers in general | [Payment System](design_payment_system.md) |
 

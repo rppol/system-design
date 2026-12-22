@@ -194,7 +194,8 @@ column) and in DynamoDB global tables in multi-Region eventual consistency mode 
 modification with the latest internal timestamp on a per-item basis"). LWW is correct only
 if "largest timestamp" means "the write the business wanted to survive". Under clock skew,
 an older write from a fast clock beats a newer write from a slow clock, and the loser
-disappears with no error (§5.1).
+disappears with no error (§5.1). [Sync and Conflict Resolution](../sync_and_conflict_resolution/sync_and_conflict_resolution.md)
+compares LWW with merges, CRDTs and OT, one field at a time.
 
 ### 4.8 Sequencers and Log Offsets
 
@@ -512,7 +513,8 @@ the state so the merge function is **commutative, associative and idempotent**:
 | Balance updated by deltas | `a + delta` | No — duplicate or replayed deltas double-count |
 | Status updated by "set to X" | last arrival | No — a late CREATED overwrites CANCELLED |
 
-These are the shapes behind CRDTs; the local-first sync material in
+These are the shapes behind CRDTs. [Sync and Conflict Resolution](../sync_and_conflict_resolution/sync_and_conflict_resolution.md)
+uses them in a sync protocol for offline devices. The local-first sync material in
 [Embedded and Edge Databases](../../database/embedded_and_edge_databases/embedded_and_edge_databases.md)
 and the convergence discussion in
 [Consistency Models and Consensus](../../database/consistency_models_and_consensus/consistency_models_and_consensus.md)

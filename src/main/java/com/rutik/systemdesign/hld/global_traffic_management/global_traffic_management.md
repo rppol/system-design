@@ -30,6 +30,7 @@ Three mechanisms can carry the decision:
 | Edge caching and how a CDN picks a point of presence | [CDN](../cdn/cdn.md) |
 | Provider configuration, multi-CDN | [Cloud Networking and CDN](../../devops/cloud_networking_and_cdn/cloud_networking_and_cdn.md) |
 | DR tiers, zonal shift, drills | [Disaster Recovery and Resilience](../../devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md) |
+| Composition, dependency tiers, static stability in general | [Availability Engineering](../availability_engineering/availability_engineering.md) |
 | Steering between cells in a region | [Cell-Based Architecture](../cell_based_architecture/cell_based_architecture.md) |
 
 Provider limits and defaults in this page come from the vendor documents linked beside them, read in December 2026.
@@ -79,6 +80,9 @@ interval, the failure threshold, the TTL and the keep-alive limit are all config
 | Moves a client after | Detection plus TTL | Route withdrawal and convergence | Detection only, for new connections |
 | Protocols | Any | Any, most used for UDP and short TCP | TCP, UDP or HTTP, by product |
 | Main risk | Clients that keep old answers | One bad route change reaches every site | The proxy provider is a shared dependency |
+
+[Multi-Region and Data Residency](../multi_region_and_data_residency/multi_region_and_data_residency.md) §6.4 gives measured convergence times for
+an anycast withdrawal.
 
 A global proxy normally uses anycast to reach its own edge. The two are separate decisions: anycast picks the **edge**, and the
 proxy picks the **region**. AWS Global Accelerator works this way. It gives you two static anycast IPv4 addresses, ends the

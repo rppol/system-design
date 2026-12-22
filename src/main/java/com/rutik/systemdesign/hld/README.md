@@ -112,14 +112,20 @@ Pick 2-3 components to go deep on (interviewer often guides):
 | [Observability](observability/observability.md) | Three pillars (metrics, logs, traces), RED/USE methods, SLI/SLO/error budgets, cardinality, distributed tracing | Intermediate |
 | [Security and Authentication/Authorization](security_and_auth/security_and_auth.md) | AuthN vs AuthZ, OAuth2/OIDC, JWT vs sessions, mTLS, RBAC vs ABAC, encryption at rest/in transit | Intermediate |
 | [Resilience Patterns](resilience_patterns/resilience_patterns.md) | Circuit breaker, bulkhead, retry with backoff + jitter, timeouts, graceful degradation, failover | Intermediate |
+| [Availability Engineering](availability_engineering/availability_engineering.md) | Series and parallel composition, correlated failure, static stability, dependency tiers, budget as a design input, cost per nine | Advanced |
 | [Cell-Based Architecture](cell_based_architecture/cell_based_architecture.md) | Cells as blast-radius containment, cell routing, poison-pill isolation | Advanced |
+| [System Migrations](system_migrations/system_migrations.md) | Strangler fig, change capture and backfill, shadow reads, fenced cutover, reverse sync and rollback | Advanced |
 | [Multi-Region and Data Residency](multi_region_and_data_residency/multi_region_and_data_residency.md) | Active-active vs active-passive, write locality, residency constraints | Advanced |
+| [Global Traffic Management](global_traffic_management/global_traffic_management.md) | DNS, anycast and global proxy steering, failover time arithmetic, capacity-aware spill, regional evacuation, residency routing | Advanced |
 | [Stream Processing](stream_processing/stream_processing.md) | Watermarks, windowing, exactly-once, state backends | Advanced |
 | [Large Blobs and Media Pipelines](large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md) | Proxy vs presigned upload, multipart and resumable sessions, content-defined chunking and dedup, download strategies, processing pipelines | Intermediate |
 | [Scaling Reads and Writes](scaling_reads_and_writes/scaling_reads_and_writes.md) | The read ladder and the write ladder (which rung to climb next and what it costs), plus the hot-key toolkit that breaks both | Intermediate |
+| [Cost-Aware Architecture](cost_aware_architecture/cost_aware_architecture.md) | Cost per request, egress and zone-crossing charges, storage-tier payback, cache vs replica vs shard cost | Advanced |
+| [Fan-Out and Feeds](fan_out_and_feeds/fan_out_and_feeds.md) | Push, pull and hybrid fan-out, post-weighted write amplification, inbox trimming and floor, follow and unfollow races, cursors, ranking hand-off | Intermediate |
 | [Search Systems](search_systems/search_systems.md) | Indexing pipeline and freshness, CDC into the index, query fan-out across shards, ranking stages, typeahead vs full-text | Intermediate |
 | [Long-Running Tasks and Workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | Sync-with-timeout vs async job (queue, worker pool, job table), database as the queue, poll/push/callback delivery, orchestration vs choreography, workflow engines | Intermediate |
 | [Time, Clocks and Ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | Physical and monotonic clocks, Lamport and vector clocks, hybrid logical clocks, TrueTime-style bounds, last-writer-wins, sequencers | Advanced |
+| [Sync and Conflict Resolution](sync_and_conflict_resolution/sync_and_conflict_resolution.md) | Change feeds and cursors, idempotent upload, tombstones and horizons, LWW vs OT vs CRDT vs three-way merge, device lifecycle | Advanced |
 | [Failure Detection and Membership](failure_detection_and_membership/failure_detection_and_membership.md) | Heartbeats vs pings, gossip, phi accrual, SWIM and Lifeguard, membership views, anti-entropy and repair, leader leases | Advanced |
 | [Data Platform Architecture](data_platform_architecture/data_platform_architecture.md) | Batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse, ingestion patterns, medallion layering, serving layers | Advanced |
 
@@ -147,25 +153,31 @@ Pick 2-3 components to go deep on (interviewer often guides):
 13. Consistent Hashing — elegant distributed data placement
 14. Database Sharding — scaling writes
 15. Scaling Reads and Writes — the read and write ladders: which rung to climb next and what it costs
-16. Geospatial Indexing — geohash, S2, H3, quadtrees, k-nearest search
-17. Search Systems — the system around the search engine: indexing pipeline, freshness, query fan-out, ranking hooks
-18. Microservices — large-scale architecture
-19. Distributed Transactions — consistency across service boundaries (2PC, Saga, TCC, outbox)
-20. Coordination and Contention — distributed locks, leases, fencing tokens, hot keys
-21. Long-Running Tasks and Workflows — async jobs, result delivery, orchestration, workflow engines
-22. Observability — instrumenting and operating what you've built (metrics, logs, traces, SLOs)
-23. Security and Authentication/Authorization — securing the system end-to-end
-24. Resilience Patterns — designing for graceful failure (circuit breakers, bulkheads, retries)
+16. Cost-Aware Architecture: cost per request, and which charge dominates the bill
+17. Fan-Out and Feeds: push, pull or hybrid, write amplification, inboxes and cursors
+18. Geospatial Indexing — geohash, S2, H3, quadtrees, k-nearest search
+19. Search Systems — the system around the search engine: indexing pipeline, freshness, query fan-out, ranking hooks
+20. Microservices — large-scale architecture
+21. Distributed Transactions — consistency across service boundaries (2PC, Saga, TCC, outbox)
+22. Coordination and Contention — distributed locks, leases, fencing tokens, hot keys
+23. Long-Running Tasks and Workflows — async jobs, result delivery, orchestration, workflow engines
+24. Observability — instrumenting and operating what you've built (metrics, logs, traces, SLOs)
+25. Security and Authentication/Authorization — securing the system end-to-end
+26. Resilience Patterns — designing for graceful failure (circuit breakers, bulkheads, retries)
+27. Availability Engineering: composition, shared causes, static stability, cost per nine
 
 **Phase 4: Distributed-Systems Internals and Platform Architecture**:
-25. Cell-Based Architecture — cells as blast-radius containment, cell routing
-26. Time, Clocks and Ordering — physical vs logical time, HLC, TrueTime-style bounds, last-writer-wins hazards
-27. Failure Detection and Membership — heartbeats, phi accrual, SWIM, membership views, anti-entropy
-28. Consensus Algorithms — Raft/Paxos leader election, log replication, quorum sizing, etcd/ZooKeeper
-29. Multi-Region and Data Residency — active-active vs active-passive, write locality, residency constraints
-30. Event Sourcing & CQRS — append-only event log, projections, snapshots, command/query separation
-31. Stream Processing — watermarks, windowing, exactly-once, stateful rescaling
-32. Data Platform Architecture — batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse
+28. Cell-Based Architecture — cells as blast-radius containment, cell routing
+29. System Migrations: strangler fig, backfill, shadow reads, fenced cutover and rollback
+30. Time, Clocks and Ordering — physical vs logical time, HLC, TrueTime-style bounds, last-writer-wins hazards
+31. Sync and Conflict Resolution: offline and multi-device copies, change feeds, tombstones, conflict policy per field
+32. Failure Detection and Membership — heartbeats, phi accrual, SWIM, membership views, anti-entropy
+33. Consensus Algorithms — Raft/Paxos leader election, log replication, quorum sizing, etcd/ZooKeeper
+34. Multi-Region and Data Residency — active-active vs active-passive, write locality, residency constraints
+35. Global Traffic Management: DNS, anycast and proxy steering, failover time, evacuation
+36. Event Sourcing & CQRS — append-only event log, projections, snapshots, command/query separation
+37. Stream Processing — watermarks, windowing, exactly-once, stateful rescaling
+38. Data Platform Architecture — batch vs stream, Lambda vs Kappa, warehouse vs lake vs lakehouse
 
 **Phase 5: Apply to Case Studies**, in four stages. Each stage needs the modules of the stages before it.
 
@@ -205,6 +217,7 @@ Stage 3, adds one or two Phase 4 modules:
 - [Design Instagram Photo Sharing](case_studies/design_instagram_photo_sharing.md)
 - [Design Video Conferencing](case_studies/design_video_conferencing.md)
 - [Design Google Docs](case_studies/design_google_docs.md)
+- [Design an Offline-First Notes App with Multi-Device Sync](case_studies/design_offline_first_notes_sync.md)
 - [Design an Online Auction](case_studies/design_online_auction.md)
 - [Design a Local Delivery Service](case_studies/design_local_delivery_service.md)
 
@@ -212,9 +225,10 @@ Stage 4, builds on several Phase 4 modules:
 - [Design a Distributed Key-Value Store](case_studies/design_key_value_store.md)
 - [Design a Distributed Message Queue](case_studies/design_distributed_message_queue.md)
 - [Design an Ad Click Event Aggregation System](case_studies/design_ad_click_aggregation.md)
+- [Design Ad Serving with Real-Time Bidding](case_studies/design_ad_serving_rtb.md)
 - [Design a Stock Exchange](case_studies/design_stock_exchange.md)
 
-See [case_studies/case_studies.md](case_studies/case_studies.md) for the full learning path, cross-cutting primitives map, and "Design X" interview shortcuts across all 37 case studies.
+See [case_studies/case_studies.md](case_studies/case_studies.md) for the full learning path, cross-cutting primitives map, and "Design X" interview shortcuts across all 39 case studies.
 
 ---
 
@@ -263,6 +277,10 @@ database_sharding
   database_sharding.md                    senior, principal
 scaling_reads_and_writes
   scaling_reads_and_writes.md             senior, principal
+cost_aware_architecture
+  cost_aware_architecture.md              principal
+fan_out_and_feeds
+  fan_out_and_feeds.md                    senior, principal
 geospatial_indexing
   geospatial_indexing.md                  senior, principal
 search_systems
@@ -286,17 +304,25 @@ security_and_auth
 resilience_patterns
   resilience_patterns.md                  senior, principal
   backpressure_and_load_shedding.md       principal
+availability_engineering
+  availability_engineering.md             senior, principal
 cell_based_architecture
   cell_based_architecture.md              principal
+system_migrations
+  system_migrations.md                    principal
 @distributed  Distributed internals
 time_clocks_and_ordering
   time_clocks_and_ordering.md             senior, principal
+sync_and_conflict_resolution
+  sync_and_conflict_resolution.md         senior, principal
 failure_detection_and_membership
   failure_detection_and_membership.md     senior, principal
 consensus_algorithms
   consensus_algorithms.md                 senior, principal
 multi_region_and_data_residency
   multi_region_and_data_residency.md      principal
+global_traffic_management
+  global_traffic_management.md            principal
 event_sourcing_cqrs
   event_sourcing_cqrs.md                  senior, principal
 stream_processing
@@ -333,23 +359,25 @@ case_studies
   design_instagram_photo_sharing.md       senior, principal
   design_video_conferencing.md            senior, principal
   design_google_docs.md                   senior, principal
+  design_offline_first_notes_sync.md      senior, principal
   design_online_auction.md                senior, principal
   design_local_delivery_service.md        principal
   design_key_value_store.md               senior, principal
   design_distributed_message_queue.md     senior, principal
   design_ad_click_aggregation.md          principal
+  design_ad_serving_rtb.md                principal
   design_stock_exchange.md                principal
 -->
 ## Learning Paths
 
-The section has 32 modules, from scalability fundamentals to consensus, event sourcing and data platform architecture, plus 37 case studies. The browser learning game's **Study** view offers three paths through it as a **Full / Senior / Principal** toggle (Full is the default). The paths nest. Principal holds every Senior file, and Full holds every file.
+The section has 38 modules, from scalability fundamentals to consensus, event sourcing and data platform architecture, plus 39 case studies. The browser learning game's **Study** view offers three paths through it as a **Full / Senior / Principal** toggle (Full is the default). The paths nest. Principal holds every Senior file, and Full holds every file.
 
-### Full Path (32 modules)
+### Full Path (38 modules)
 
-Every file in the section, from the foundations to the principal material, in the order of [Recommended Learning Order](#recommended-learning-order), with all 37 case studies. Use it for complete coverage. Beyond the Principal Path it adds one file: the Digital Wallet case study, which repeats the ledger and idempotency moves of the Payment System.
+Every file in the section, from the foundations to the principal material, in the order of [Recommended Learning Order](#recommended-learning-order), with all 39 case studies. Use it for complete coverage. Beyond the Principal Path it adds one file: the Digital Wallet case study, which repeats the ledger and idempotency moves of the Payment System.
 
 <!-- study-path-table senior -->
-### Senior Path (29 modules)
+### Senior Path (32 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -368,25 +396,28 @@ Every file in the section, from the foundations to the principal material, in th
 | 13 | [consistent_hashing](consistent_hashing/consistent_hashing.md) | module page only |
 | 14 | [database_sharding](database_sharding/database_sharding.md) | module page only |
 | 15 | [scaling_reads_and_writes](scaling_reads_and_writes/scaling_reads_and_writes.md) | module page only |
-| 16 | [geospatial_indexing](geospatial_indexing/geospatial_indexing.md) | module page only |
-| 17 | [search_systems](search_systems/search_systems.md) | module page only |
-| 18 | [microservices](microservices/microservices.md) | module page only |
-| 19 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
-| 20 | [coordination_and_contention](coordination_and_contention/coordination_and_contention.md) | module page only |
-| 21 | [long_running_tasks_and_workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | module page only |
-| 22 | [observability](observability/observability.md) | 2 files |
-| 23 | [security_and_auth](security_and_auth/security_and_auth.md) | module page only |
-| 24 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | module page only |
-| 26 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
-| 27 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
-| 28 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
-| 30 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
-| 31 | [stream_processing](stream_processing/stream_processing.md) | module page only |
+| 17 | [fan_out_and_feeds](fan_out_and_feeds/fan_out_and_feeds.md) | module page only |
+| 18 | [geospatial_indexing](geospatial_indexing/geospatial_indexing.md) | module page only |
+| 19 | [search_systems](search_systems/search_systems.md) | module page only |
+| 20 | [microservices](microservices/microservices.md) | module page only |
+| 21 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
+| 22 | [coordination_and_contention](coordination_and_contention/coordination_and_contention.md) | module page only |
+| 23 | [long_running_tasks_and_workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | module page only |
+| 24 | [observability](observability/observability.md) | 2 files |
+| 25 | [security_and_auth](security_and_auth/security_and_auth.md) | module page only |
+| 26 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | module page only |
+| 27 | [availability_engineering](availability_engineering/availability_engineering.md) | module page only |
+| 30 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
+| 31 | [sync_and_conflict_resolution](sync_and_conflict_resolution/sync_and_conflict_resolution.md) | module page only |
+| 32 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
+| 33 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
+| 36 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
+| 37 | [stream_processing](stream_processing/stream_processing.md) | module page only |
 
-**Not in this path** (3 of 32): `cell_based_architecture`, `multi_region_and_data_residency`, `data_platform_architecture`
+**Not in this path** (6 of 38): `cost_aware_architecture`, `cell_based_architecture`, `system_migrations`, `multi_region_and_data_residency`, `global_traffic_management`, `data_platform_architecture`
 <!-- /study-path-table -->
 
-Everything a senior engineer needs to pass a system design round and to run the result in production: build it, debug it, and say why it broke. It is the Full Path in the same order, without the three modules whose subject is a cost or architecture decision at organization scale. Each group below says why it is in the Senior Path.
+Everything a senior engineer needs to pass a system design round and to run the result in production: build it, debug it, and say why it broke. It is the Full Path in the same order, without the six modules whose subject is a cost, migration or architecture decision at organization scale. Each group below says why it is in the Senior Path.
 
 | Group | Why it's tested |
 |-------|-----------------|
@@ -395,10 +426,13 @@ Everything a senior engineer needs to pass a system design round and to run the 
 | Protecting the System | The two standard "how do you protect and scale reads at the edge" follow-ups — token bucket vs sliding window, push vs pull edge caching |
 | Moving Big Bytes | The "users upload photos or video" follow-up — presigned and resumable uploads, and why the application servers never touch the bytes |
 | Distributed Data Placement | The standard answer to "how do you scale writes past one machine" — hash ring + virtual nodes, shard-key selection, resharding cost — and the read/write ladder that says which rung to climb first |
+| Feeds | The "should a post be copied to every follower" question behind Twitter, Instagram and notification designs: write amplification, the hybrid rule, and cursors that survive new posts |
 | Search | The "add search to this" follow-up — getting changes into the index, freshness, and query fan-out across shards |
 | Large-Scale Architecture | Service decomposition, bounded contexts, and data ownership — the senior-level "monolith vs microservices, and why" discussion |
 | Cross-Service Consistency & Failure Handling | 2PC/Saga/TCC/outbox for consistency across service boundaries, plus circuit breakers/bulkheads/retries for the "what if this call fails" probe every interviewer asks |
+| Availability Math | "How do you reach 99.95%?" Composition, shared causes and dependency tiers turn the target into a list of changes |
 | Async Work & Ordering | "This takes five minutes, what does the API return?" (job table, polling vs push, workflow engines), and "which write wins?" (clock skew, logical clocks, last-writer-wins) |
+| Offline & Multi-Device Sync | The "it must work on a plane" follow-up: change feeds, tombstones, and a conflict policy that loses no edit |
 | Location | The Uber, Yelp and nearby-friends questions: geohash, S2 and H3 cells, k-nearest search, and the cell-boundary bug |
 | Security | AuthN vs AuthZ, sessions vs JWT, OAuth2/OIDC flows, and mTLS between services. Every design needs an answer to "who can call this" |
 | Operating the System | Metrics, logs, traces and SLOs, plus continuous profiling to find the function that burns the CPU in production |
@@ -406,7 +440,7 @@ Everything a senior engineer needs to pass a system design round and to run the 
 | Event Logs & Streams | The append-only event log with replay and projections, which the Google Docs operation log and the payment ledger use, then watermarks, windows and exactly-once state in stream processing |
 
 <!-- study-path-table principal -->
-### Principal Path (32 modules)
+### Principal Path (38 modules)
 
 | # | Module | Files |
 |---|--------|-------|
@@ -425,26 +459,32 @@ Everything a senior engineer needs to pass a system design round and to run the 
 | 13 | [consistent_hashing](consistent_hashing/consistent_hashing.md) | module page only |
 | 14 | [database_sharding](database_sharding/database_sharding.md) | module page only |
 | 15 | [scaling_reads_and_writes](scaling_reads_and_writes/scaling_reads_and_writes.md) | module page only |
-| 16 | [geospatial_indexing](geospatial_indexing/geospatial_indexing.md) | module page only |
-| 17 | [search_systems](search_systems/search_systems.md) | module page only |
-| 18 | [microservices](microservices/microservices.md) | module page only |
-| 19 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
-| 20 | [coordination_and_contention](coordination_and_contention/coordination_and_contention.md) | module page only |
-| 21 | [long_running_tasks_and_workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | module page only |
-| 22 | [observability](observability/observability.md) | 2 files |
-| 23 | [security_and_auth](security_and_auth/security_and_auth.md) | module page only |
-| 24 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | 2 files |
-| 25 | [cell_based_architecture](cell_based_architecture/cell_based_architecture.md) | module page only |
-| 26 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
-| 27 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
-| 28 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
-| 29 | [multi_region_and_data_residency](multi_region_and_data_residency/multi_region_and_data_residency.md) | module page only |
-| 30 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
-| 31 | [stream_processing](stream_processing/stream_processing.md) | module page only |
-| 32 | [data_platform_architecture](data_platform_architecture/data_platform_architecture.md) | module page only |
+| 16 | [cost_aware_architecture](cost_aware_architecture/cost_aware_architecture.md) | module page only |
+| 17 | [fan_out_and_feeds](fan_out_and_feeds/fan_out_and_feeds.md) | module page only |
+| 18 | [geospatial_indexing](geospatial_indexing/geospatial_indexing.md) | module page only |
+| 19 | [search_systems](search_systems/search_systems.md) | module page only |
+| 20 | [microservices](microservices/microservices.md) | module page only |
+| 21 | [distributed_transactions](distributed_transactions/distributed_transactions.md) | module page only |
+| 22 | [coordination_and_contention](coordination_and_contention/coordination_and_contention.md) | module page only |
+| 23 | [long_running_tasks_and_workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) | module page only |
+| 24 | [observability](observability/observability.md) | 2 files |
+| 25 | [security_and_auth](security_and_auth/security_and_auth.md) | module page only |
+| 26 | [resilience_patterns](resilience_patterns/resilience_patterns.md) | 2 files |
+| 27 | [availability_engineering](availability_engineering/availability_engineering.md) | module page only |
+| 28 | [cell_based_architecture](cell_based_architecture/cell_based_architecture.md) | module page only |
+| 29 | [system_migrations](system_migrations/system_migrations.md) | module page only |
+| 30 | [time_clocks_and_ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | module page only |
+| 31 | [sync_and_conflict_resolution](sync_and_conflict_resolution/sync_and_conflict_resolution.md) | module page only |
+| 32 | [failure_detection_and_membership](failure_detection_and_membership/failure_detection_and_membership.md) | module page only |
+| 33 | [consensus_algorithms](consensus_algorithms/consensus_algorithms.md) | module page only |
+| 34 | [multi_region_and_data_residency](multi_region_and_data_residency/multi_region_and_data_residency.md) | module page only |
+| 35 | [global_traffic_management](global_traffic_management/global_traffic_management.md) | module page only |
+| 36 | [event_sourcing_cqrs](event_sourcing_cqrs/event_sourcing_cqrs.md) | module page only |
+| 37 | [stream_processing](stream_processing/stream_processing.md) | module page only |
+| 38 | [data_platform_architecture](data_platform_architecture/data_platform_architecture.md) | module page only |
 <!-- /study-path-table -->
 
-The Senior Path plus the judgment material a principal engineer needs: which approach at what cost, which failure domains, which migration, and what to tell a team not to do. The additions are cell-based architecture (blast-radius sizing), multi-region and data residency (active-active cost and legal limits), data platform architecture (Lambda vs Kappa, warehouse vs lakehouse), and the backpressure and load-shedding deep dive (which work to drop under overload). In the case studies it adds Google Maps, Local Delivery, Ad Click Aggregation and Stock Exchange.
+The Senior Path plus the judgment material a principal engineer needs: which approach at what cost, which failure domains, which migration, and what to tell a team not to do. The additions are cost-aware architecture (cost per request and what drives it), cell-based architecture (blast-radius sizing), system migrations (cutover and the way back), multi-region and data residency (active-active cost and legal limits), global traffic management (steering and regional evacuation), data platform architecture (Lambda vs Kappa, warehouse vs lakehouse), and the backpressure and load-shedding deep dive (which work to drop under overload). In the case studies it adds Google Maps, Local Delivery, Ad Click Aggregation, Ad Serving with Real-Time Bidding and Stock Exchange.
 
 ---
 
@@ -474,12 +514,18 @@ The highest-frequency HLD interview questions mapped to the module that answers 
 | How do you decompose a monolith into microservices — what defines a bounded context? | [Microservices](microservices/microservices.md) |
 | 2PC vs Saga vs TCC — how do you keep data consistent across service boundaries? | [Distributed Transactions](distributed_transactions/distributed_transactions.md) |
 | Circuit breaker vs bulkhead vs retry-with-backoff — which failure mode does each defend against? | [Resilience Patterns](resilience_patterns/resilience_patterns.md) |
+| What availability can this design reach, and which change buys the most minutes? | [Availability Engineering](availability_engineering/availability_engineering.md) |
+| How do you replace a live system and keep a way back? | [System Migrations](system_migrations/system_migrations.md) |
 | How do you let users upload multi-gigabyte files without routing the bytes through your API servers? | [Large Blobs and Media Pipelines](large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md) |
 | Reads (or writes) are outgrowing the database — which rung do you climb first: index, cache, replica, queue, or shard? | [Scaling Reads and Writes](scaling_reads_and_writes/scaling_reads_and_writes.md) |
+| What does this design cost per million requests, and which charge dominates? | [Cost-Aware Architecture](cost_aware_architecture/cost_aware_architecture.md) |
+| Should a post be copied to every follower or collected when the feed opens? | [Fan-Out and Feeds](fan_out_and_feeds/fan_out_and_feeds.md) |
 | How do changes in the primary store reach the search index, and how fresh can search results be? | [Search Systems](search_systems/search_systems.md) |
 | An operation takes minutes — what does the API return, and how does the client learn it finished? | [Long-Running Tasks and Workflows](long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) |
 | Why can't you order events across machines by wall-clock timestamp, and what do you use instead? | [Time, Clocks and Ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) |
+| How do several offline devices end up with the same data without losing an edit? | [Sync and Conflict Resolution](sync_and_conflict_resolution/sync_and_conflict_resolution.md) |
 | How does a cluster decide a node is dead without false positives on every GC pause? | [Failure Detection and Membership](failure_detection_and_membership/failure_detection_and_membership.md) |
+| How does a request reach the right region, and how do you move it when that region fails? | [Global Traffic Management](global_traffic_management/global_traffic_management.md) |
 | Lambda vs Kappa, warehouse vs lakehouse — where should analytics live relative to the services that produce the data? | [Data Platform Architecture](data_platform_architecture/data_platform_architecture.md) |
 
 ---
@@ -493,11 +539,11 @@ A 6-week plan over the Senior Path. Each week covers its modules in learning ord
 | 1 | Foundations | Scalability, Capacity Estimation, Load Balancing, Caching, Database Design | [URL Shortener](case_studies/design_url_shortener.md) |
 | 2 | Core Tradeoffs & Communication | CAP Theorem, API Design, Message Queues, Realtime Updates, Rate Limiting | [Notification System](case_studies/design_notification_system.md) |
 | 3 | Edge, Big Bytes & Data Placement | CDN, Large Blobs and Media Pipelines, Consistent Hashing, Database Sharding, Scaling Reads and Writes | [Video Upload and Transcoding Pipeline](case_studies/design_youtube_upload_pipeline.md) |
-| 4 | Location, Search & Services | Geospatial Indexing, Search Systems, Microservices, Security and Auth | [Proximity Service](case_studies/design_proximity_service.md) |
-| 5 | Cross-Service Consistency & Failure Handling | Distributed Transactions, Coordination and Contention, Long-Running Tasks and Workflows, Observability, Resilience Patterns | [Payment System](case_studies/design_payment_system.md) |
-| 6 | Cluster Internals & Streams | Time, Clocks and Ordering, Failure Detection and Membership, Consensus Algorithms, Event Sourcing & CQRS, Stream Processing | [Distributed Key-Value Store](case_studies/design_key_value_store.md) |
+| 4 | Feeds, Location, Search & Services | Fan-Out and Feeds, Geospatial Indexing, Search Systems, Microservices, Security and Auth | [Proximity Service](case_studies/design_proximity_service.md) |
+| 5 | Cross-Service Consistency & Failure Handling | Distributed Transactions, Coordination and Contention, Long-Running Tasks and Workflows, Observability, Resilience Patterns, Availability Engineering | [Payment System](case_studies/design_payment_system.md) |
+| 6 | Cluster Internals & Streams | Time, Clocks and Ordering, Sync and Conflict Resolution, Failure Detection and Membership, Consensus Algorithms, Event Sourcing & CQRS, Stream Processing | [Distributed Key-Value Store](case_studies/design_key_value_store.md) |
 
-For the Principal Path, add a seventh week: Cell-Based Architecture, Multi-Region and Data Residency, Data Platform Architecture and the backpressure deep dive, with [Ad Click Event Aggregation](case_studies/design_ad_click_aggregation.md) as the case study.
+For the Principal Path, add a seventh week: Cost-Aware Architecture, Cell-Based Architecture, System Migrations, Multi-Region and Data Residency, Global Traffic Management, Data Platform Architecture and the backpressure deep dive, with [Ad Click Event Aggregation](case_studies/design_ad_click_aggregation.md) as the case study.
 
 ---
 
@@ -692,3 +738,9 @@ HLD stays at architectural-overview depth. For production-grade implementation d
 | [Time, Clocks and Ordering](time_clocks_and_ordering/time_clocks_and_ordering.md) | — | [Consistency Models & Consensus](../database/consistency_models_and_consensus/consistency_models_and_consensus.md) |
 | [Failure Detection and Membership](failure_detection_and_membership/failure_detection_and_membership.md) | [Service Mesh & Service Discovery](../backend/service_mesh_and_service_discovery/service_mesh_and_service_discovery.md) | — |
 | [Data Platform Architecture](data_platform_architecture/data_platform_architecture.md) | [Privacy Engineering and Data Lifecycle](../backend/privacy_engineering_and_data_lifecycle/privacy_engineering_and_data_lifecycle.md) | [Analytical Databases and OLAP](../database/analytical_databases_and_olap/analytical_databases_and_olap.md), [Lakehouse and Table Formats](../database/lakehouse_and_table_formats/lakehouse_and_table_formats.md) |
+| [Cost-Aware Architecture](cost_aware_architecture/cost_aware_architecture.md) | [Cloud Cost Optimization and FinOps](../devops/cloud_cost_optimization_finops/cloud_cost_optimization_finops.md), [Serverless and FaaS](../devops/serverless_and_faas/serverless_and_faas.md) | - |
+| [Fan-Out and Feeds](fan_out_and_feeds/fan_out_and_feeds.md) | [Tail Latency and Fan-Out](../backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md), [Feed Service](../backend/case_studies/design_feed_service/design_feed_service.md) | [Social Media Feed Storage](../database/case_studies/design_social_media_feed_storage/design_social_media_feed_storage.md) |
+| [Availability Engineering](availability_engineering/availability_engineering.md) | [SRE Principles and SLOs](../devops/sre_principles_and_slos/sre_principles_and_slos.md), [Latency Budgets and SLO Math](../backend/latency_budgets_and_slo_math/latency_budgets_and_slo_math.md), [Chaos Engineering](../backend/chaos_engineering/chaos_engineering.md) | - |
+| [System Migrations](system_migrations/system_migrations.md) | [Microservices Fundamentals](../backend/microservices_fundamentals/microservices_fundamentals.md), [Microservices Migration](../backend/case_studies/design_microservices_migration/design_microservices_migration.md), [Deployment Strategies](../devops/deployment_strategies/deployment_strategies.md) | [Zero-Downtime Database Migrations](../database/database_migrations_zero_downtime/database_migrations_zero_downtime.md), [Monolith to Polyglot Migration](../database/case_studies/design_monolith_to_polyglot_migration/design_monolith_to_polyglot_migration.md) |
+| [Sync and Conflict Resolution](sync_and_conflict_resolution/sync_and_conflict_resolution.md) | - | [Embedded and Edge Databases](../database/embedded_and_edge_databases/embedded_and_edge_databases.md) |
+| [Global Traffic Management](global_traffic_management/global_traffic_management.md) | [Cloud Networking and CDN](../devops/cloud_networking_and_cdn/cloud_networking_and_cdn.md), [Disaster Recovery and Resilience](../devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md) | - |
