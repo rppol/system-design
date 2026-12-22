@@ -222,6 +222,10 @@ These rules are fixed in all modes:
 - The prose uses the system font at 14.5px and 1.65. The user can set 12px to 19px, and a serif font.
 - The text column fills the pane by default. The user can set it to 620, 760 or 960px. In full screen the default is 860px.
 - Code, tables and diagrams keep their dark colours in light mode.
+- Labels and buttons in the text use the UI font in sentence case. They have no border and no fill.
+- A table has row lines only. A code name in a cell does not split.
+- A code block or table that scrolls sideways shows a light edge until the end.
+- The back-to-top button hides on scroll down, with the bars.
 - The pane is `min(58%, 760px)` wide, and the user can drag its edge. It takes the full width on a phone.
 
 A shell change must not touch `.md-body`. The bars around the prose follow the shell rules with `#ffffff` text, `#a0a9ba` muted text and `#262a32` lines. The module list is closed by default. The contents show as a thin rail with one tick for each section. On a phone the bars hide on scroll down.

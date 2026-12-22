@@ -159,6 +159,13 @@ const ACRONYMS = new Map(Object.entries({
   // fix and fx are global: a future slug word "fix" (bug_fix) would also render as "FIX".
   psps: "PSPs", kyc: "KYC", aml: "AML", pci: "PCI", dss: "DSS", "3ds": "3DS", ach: "ACH", sepa: "SEPA", fx: "FX", fix: "FIX", ccp: "CCP", onchain: "On-Chain",
   opentelemetry: "OpenTelemetry",
+  mongodb: "MongoDB", dynamodb: "DynamoDB", innodb: "InnoDB", newsql: "NewSQL", oltp: "OLTP", olap: "OLAP", cdc: "CDC", btree: "B-Tree", indexeddb: "IndexedDB",
+  sqlalchemy: "SQLAlchemy", websocket: "WebSocket", websockets: "WebSockets", webflux: "WebFlux", webmvc: "WebMVC", rsocket: "RSocket", openapi: "OpenAPI", hateoas: "HATEOAS", rpc: "RPC", jsonrpc: "JSON-RPC", oauth2: "OAuth2",
+  graalvm: "GraalVM", aot: "AOT", gc: "GC", jfr: "JFR", jmh: "JMH", jmx: "JMX", jca: "JCA", cgo: "cgo", asyncio: "asyncio", jsdoc: "JSDoc", tsconfig: "tsconfig", dsl: "DSL", grasp: "GRASP", yagni: "YAGNI",
+  xgboost: "XGBoost", lightgbm: "LightGBM", mlflow: "MLflow", automl: "AutoML", jax: "JAX", xla: "XLA", ann: "ANN", bert: "BERT", nlp: "NLP", ner: "NER", rl: "RL", grpo: "GRPO", peft: "PEFT", qlora: "QLoRA", tts: "TTS", seq2seq: "Seq2Seq", crf: "CRF", ltv: "LTV",
+  langchain: "LangChain", langgraph: "LangGraph", llamaindex: "LlamaIndex", litellm: "LiteLLM", dspy: "DSPy", crewai: "CrewAI", autogen: "AutoGen", adk: "ADK", smolagents: "smolagents", chatgpt: "ChatGPT", chatdev: "ChatDev", promptops: "PromptOps", openvino: "OpenVINO",
+  ebpf: "eBPF", gitops: "GitOps", finops: "FinOps", devsecops: "DevSecOps", argocd: "Argo CD", dra: "DRA", nvidia: "NVIDIA", amd: "AMD", mps: "MPS", gemm: "GEMM", mi300: "MI300",
+  gdpr: "GDPR", pki: "PKI", cve: "CVE", redos: "ReDoS", rtb: "RTB", rfcs: "RFCs", adrs: "ADRs", l7: "L7", lru: "LRU", bfs: "BFS", dfs: "DFS", ddia: "DDIA", youtube: "YouTube", atm: "ATM", cfo: "CFO", ecommerce: "E-Commerce", pubsub: "Pub/Sub",
 }));
 
 // Small words stay lowercase inside a title, but never as the first word.
@@ -6455,14 +6462,14 @@ function wireDiagramsAndCopy(root) {
     if (!code) return;
     const btn = document.createElement("button");
     btn.className = "codecopy";
-    btn.textContent = "copy";
+    btn.textContent = "Copy";
     btn.title = "Copy to clipboard";
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       navigator.clipboard?.writeText(code.textContent).then(() => {
-        btn.textContent = "copied ✓"; btn.classList.add("ok");
-        setTimeout(() => { btn.textContent = "copy"; btn.classList.remove("ok"); }, 1400);
-      }).catch(() => { btn.textContent = "blocked"; setTimeout(() => { btn.textContent = "copy"; }, 1400); });
+        btn.textContent = "Copied"; btn.classList.add("ok");
+        setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("ok"); }, 1400);
+      }).catch(() => { btn.textContent = "Blocked"; setTimeout(() => { btn.textContent = "Copy"; }, 1400); });
     });
     pre.appendChild(btn);
     if (code.classList.contains("diagram")) {
@@ -6851,15 +6858,12 @@ function buildToc(tocEl, main) {
   return heads.length;
 }
 
-// Masthead: the designed opening of every page — section badge (glyph + label in
-// the section hue), the lead h1 (moved in, not cloned, so find/TOC keep the live
-// node), an ornament rule, and the "~N min read · M sections" meta (rendered text
-// at ~200wpm so code/diagram noise is included at roughly the right weight).
+// The head of a page: subject, title, reading time at 200 words a minute. The h1 is
+// moved in, not cloned, so find and the contents list keep the live node.
 function buildMasthead(main, path) {
   const words = (main.textContent.trim().match(/\S+/g) || []).length;
   const mins = Math.max(1, Math.round(words / 200));
   const secs = main.querySelectorAll("h2[id]").length;
-  const ident = sectionIdentity(path);
   const label = SECTION_LABELS[(path || "").split("/")[0]];
   let h1 = null;
   for (const ch of main.children) {
@@ -6869,11 +6873,10 @@ function buildMasthead(main, path) {
   const head = document.createElement("header");
   head.className = "rd-masthead";
   head.innerHTML =
-    (ident && label ? `<div class="rd-mast-badge"><span class="rd-mast-glyph" aria-hidden="true">${esc(ident.glyph)}</span><span>${esc(label)}</span></div>` : "") +
+    (label ? `<div class="rd-mast-badge">${esc(label)}</div>` : "") +
     (h1 ? "" : `<h1>${esc(reader.titleText)}</h1>`) +
-    `<div class="rd-mast-rule" aria-hidden="true"></div>
-    <div class="rd-mast-meta"><span>~${mins} min read</span>${secs ? `<span class="rm-dot">·</span><span>${secs} section${secs > 1 ? "s" : ""}</span>` : ""}</div>`;
-  if (h1) head.insertBefore(h1, head.querySelector(".rd-mast-rule"));
+    `<div class="rd-mast-meta">${mins} min read${secs ? `, ${secs} section${secs > 1 ? "s" : ""}` : ""}</div>`;
+  if (h1) head.insertBefore(h1, head.querySelector(".rd-mast-meta"));
   main.insertBefore(head, main.firstChild);
 }
 
@@ -7634,13 +7637,13 @@ async function openReaderPath(path, title, navCtx, frag) {
         if (reader._spy) reader._spy();
         maybeMarkRead(reader.path, body);            // reading feeds the game (Phase 6)
         prog.style.transform = `scaleX(${max > 0 ? st / max : 0})`;
-        top.classList.toggle("show", st > 600);
         // Bars leave after 8 px down and return after 8 px up; only a narrow pane hides them.
         if (lastST === null) lastST = st;            // the first event is the restored position
         const step = st - lastST;
         if (st <= 80 || step < -8 || (max > 0 && st > max - 8)) panel.classList.remove("chrome-hide");
         else if (step > 8) panel.classList.add("chrome-hide");
         if (Math.abs(step) > 8) lastST = st;
+        top.classList.toggle("show", st > 600 && !panel.classList.contains("chrome-hide"));
         panel.classList.remove("head-peek");
         scheduleScrollSave(reader.path, st);
         if (reader._read && !reader._closed) { reader._closed = true; haptic("correct"); }
