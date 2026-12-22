@@ -248,7 +248,7 @@
     const roots = treeOf(m, ids, dir);
     const run = async (plan) => {
       const beside = !!(plan.beside || plan.outline);
-      if (side !== undefined && side !== beside && ids.length > 1) return null;
+      if (side !== undefined && side !== beside) return null;
       const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.ladder ? ladder(m, plan.ladder, plan.room, plan.aside, width) : plan.steps ? steps(m, plan.steps, plan.across, width) : place(m, scope, ids, dir, width, { ...plan, roots, tight: narrow || plan.tight, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!found) return null;
       const over = Math.max(1, found.w / width), d = { ...found, beside, fit: (over * (scope === null ? 0.93 : 1) <= 1 ? 1 : 1 / over) * (found.mixed > 2 ? 0.4 : 1), cost: found.h * (plan.cost || 1) * (found.mixed || 1) * over ** 2 };   // the reader takes 0.93 as full size
