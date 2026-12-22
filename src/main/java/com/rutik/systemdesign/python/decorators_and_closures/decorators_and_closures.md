@@ -705,10 +705,10 @@ flowchart TD
     closureNode["closure<br/>lightweight local state"]
     factoryDec["parametrized factory<br/>retry, roles, limits"]
     classDec["class-based decorator<br/>__init__ + __call__"]
-    simpleDec["simple decorator<br/>+ functools.wraps"]
+    simpleDec["simple decorator<br/>with functools.wraps"]
     avoidLru["avoid lru_cache<br/>mutable args or side effects"]
-    cachedPropNode["functools.cached_property"]
-    lruNode["functools.lru_cache"]
+    cachedPropNode["cached_property<br/>in functools"]
+    lruNode["lru_cache<br/>in functools"]
 
     root -->|"wrap or intercept<br/>behavior"| q1
     root -->|"cache a<br/>return value"| memoQ

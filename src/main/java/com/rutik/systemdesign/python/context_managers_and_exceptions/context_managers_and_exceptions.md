@@ -174,10 +174,10 @@ flowchart LR
     class BE base
     class SE,KI,GX frozen
     class EX,AE,LE,IM,OS,RT,VA,NM mathOp
-    class SI,ZD,OV,IX,KY,AT,MN,FN,PM,TO,RC,TY,UN,UL,MM,EO,XG lossN
+    class SI,ZD,OV,IX,KY,AT,MN,FN,PM,TO,RC,TY,UN,UL,MM,EO,XG req
 ```
 
-`BaseException` splits into three signal exceptions that `except Exception` never catches (purple — `SystemExit`, `KeyboardInterrupt`, `GeneratorExit`) and the `Exception` branch (orange routing nodes) that fans out into the everyday catchable error types (red leaves). This is exactly why `except Exception` is safe for broad handlers but `except BaseException` is not (see Q7).
+`BaseException` splits into three signal exceptions that `except Exception` never catches (purple — `SystemExit`, `KeyboardInterrupt`, `GeneratorExit`) and the `Exception` branch (orange routing nodes) that fans out into the everyday catchable error types (teal leaves). This is exactly why `except Exception` is safe for broad handlers but `except BaseException` is not (see Q7).
 
 ### ExitStack unwinding order
 

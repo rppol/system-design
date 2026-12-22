@@ -489,7 +489,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Src([Source code]) --> Chk["mypy / pyright<br/>resolves Protocol members"]
-    Chk --> Q{"call site:<br/>has_all_members(Protocol)?"}
+    Chk --> Q{"call site has all<br/>Protocol members?"}
     Q -->|"YES"| OK(("OK"))
     Q -->|"NO"| Err[["error:<br/>incompatible type"]]
     Chk --> Run["Runtime<br/>(Python interpreter)"]
@@ -506,7 +506,7 @@ flowchart LR
     class NoAware frozen
 ```
 
-*mypy/pyright and the Python runtime are two independent checks: mypy verifies full signatures at every call site, while the runtime only gains any Protocol awareness at all when the class is `@runtime_checkable` — and even then it runs only a shallow `hasattr()` loop (§4.2).*
+*mypy/pyright and the Python runtime are two independent checks: mypy verifies full signatures at every call site, while the runtime only gains any Protocol awareness at all when the class is `@runtime_checkable` — and even then it runs only a shallow `getattr_static()` loop (§4.2).*
 
 ### Protocol Composition
 
@@ -883,7 +883,7 @@ hierarchy.
 | Dimension | `typing.Protocol` | `abc.ABC` |
 |---|---|---|
 | **Coupling** | Zero — implementor needs no import | Hard — implementor must inherit |
-| **Runtime check** | Shallow (`@runtime_checkable` + `hasattr`) | Full (`isinstance` via MRO) |
+| **Runtime check** | Shallow (`@runtime_checkable` + `getattr_static`) | Full (`isinstance` via MRO) |
 | **Retroactive conformance** | Yes — existing classes satisfy automatically | Only via `register()` |
 | **IDE autocomplete** | Full support in VS Code / PyCharm / vim-lsp | Full support |
 | **Error messages** | mypy shows first missing member | `TypeError` at instantiation |
@@ -1411,12 +1411,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph FW["Framework (defines Protocols)"]
+        PR(["PipelineRunner"])
         SC["SourceConnector<br/>(Protocol)"]
         SK["SinkConnector<br/>(Protocol)"]
-        PR(["PipelineRunner"])
     end
 
-    subgraph PLG["External Plugins (no framework import)"]
+    subgraph PLG["Plugins, no framework import"]
         Kafka["KafkaSource"]
         S3["S3Source"]
         BQ["BigQuerySink"]
@@ -1424,18 +1424,18 @@ flowchart LR
         Future(("any future<br/>connector"))
     end
 
+    PR -->|"constructor<br/>takes one"| SC
+    PR -->|"constructor<br/>takes one"| SK
     SC -.->|"satisfied by"| Kafka
     SC -.->|"satisfied by"| S3
     SK -.->|"satisfied by"| BQ
     SK -.->|"satisfied by"| CH
-    PR -->|"injects via constructor"| Kafka
-    PR -->|"injects via constructor"| BQ
 
     class SC,SK,PR base
     class Kafka,S3,BQ,CH,Future train
 ```
 
-*The framework owns `SourceConnector`/`SinkConnector` as Protocols; third-party plugins like `KafkaSource` and `BigQuerySink` satisfy them without ever importing the framework, and `PipelineRunner` injects whichever concrete connector it receives.*
+*The framework owns `SourceConnector`/`SinkConnector` as Protocols; third-party plugins like `KafkaSource` and `BigQuerySink` satisfy them without ever importing the framework, and the `PipelineRunner` constructor takes one source and one sink of any class that fits.*
 
 ### Implementation
 

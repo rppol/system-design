@@ -116,15 +116,14 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    baseV("base_validator<br/>(schema, strict, value)") -->|"partial(schema=USER_SCHEMA)"| schemaV("schema_validator<br/>(strict, value)")
-    schemaV -->|"partial(strict=True)"| strictV("strict_user_validator<br/>(value)")
-    strictV -->|"called with<br/>actual record"| outD{"validate(value)"}
-    outD -->|"valid"| trueN(["True"])
-    outD -->|"invalid"| falseN(["False"])
-    outD -->|"unexpected keys"| errN(["raise<br/>ValidationError"])
+    baseV("base_validator<br/>(schema, strict, value)") -->|"partial binds<br/>schema"| schemaV("schema_validator<br/>(strict, value)")
+    schemaV -->|"partial binds<br/>strict"| strictV{"strict_user_validator<br/>(value), called with a record"}
+    strictV -->|"valid"| trueN(["True"])
+    strictV -->|"invalid"| falseN(["False"])
+    strictV -->|"unexpected keys"| errN(["raise<br/>ValidationError"])
 
     class baseV base
-    class schemaV,strictV,outD mathOp
+    class schemaV,strictV mathOp
     class trueN train
     class falseN,errN lossN
 ```

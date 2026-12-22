@@ -151,7 +151,7 @@ flowchart LR
     src(["class Foo(Base,<br/>metaclass=Meta): x = 1"]) --> S1["Step 1: determine metaclass<br/>bases + metaclass= kwarg to Meta"]
     S1 --> S2["Step 2: Meta.__prepare__<br/>returns namespace (default: empty dict)"]
     S2 --> S3["Step 3: exec(class_body, namespace)<br/>populates x=1, __module__, __qualname__"]
-    S3 --> S4["Step 4: Meta.__new__ allocates,<br/>then Meta.__init__ configures"]
+    S3 --> S4["Step 4: Meta.__new__<br/>allocates, then Meta.__init__ configures"]
     S4 --> out(["Foo class object"])
 
     class src io

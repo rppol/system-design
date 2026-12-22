@@ -866,7 +866,7 @@ Feed 100,000 distinct events through both. Each list call scans the whole list b
 
 ```mermaid
 xychart-beta
-    title "100,000 Membership Checks: list scan vs set hash (log scale, seconds)"
+    title "100,000 Membership Checks: list scan vs set hash"
     x-axis ["list O(n)", "set O(1)"]
     y-axis "Total time (seconds)" 0 --> 18
     bar [16, 0.004]

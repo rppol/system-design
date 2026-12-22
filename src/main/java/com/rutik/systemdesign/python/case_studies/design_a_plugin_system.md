@@ -153,9 +153,9 @@ flowchart LR
     start(["CLI process start"]) --> scan["Scan installed distributions<br/>importlib.metadata.entry_points()"]
     scan --> match{"Distribution declares<br/>host's entry-point group?"}
     match -->|"no"| skip(["not a plugin,<br/>ignored"])
-    match -->|"yes"| load["Import target module<br/>ep.load(), one at a time"]
-    load --> ok{"Import succeeded AND<br/>API version compatible?"}
-    ok -->|"no — ImportError<br/>or version mismatch"| isolate["Log failure with<br/>plugin name, continue"]
+    match -->|"yes"| load["Import the module<br/>ep.load(), one at a time"]
+    load --> ok{"Import succeeded,<br/>API compatible?"}
+    ok -->|"no, ImportError<br/>or version mismatch"| isolate["Log failure with<br/>plugin name, continue"]
     ok -->|"yes"| register[("Add to plugin registry<br/>dict: name to class")]
     isolate --> scan
     register --> ready(["Registry ready,<br/>CLI dispatches command"])
@@ -176,8 +176,8 @@ isolated rather than aborting the whole scan — the loop keeps going.*
 sequenceDiagram
     participant Host
     participant Meta as importlib.metadata
-    participant PluginA as export_csv (healthy)
-    participant PluginB as export_parquet (broken)
+    participant PluginA as csv plugin<br/>(healthy)
+    participant PluginB as parquet plugin<br/>(broken)
 
     Host->>Meta: entry_points(group="mytool.plugins")
     Meta-->>Host: [export_csv ep, export_parquet ep]
@@ -186,7 +186,7 @@ sequenceDiagram
     Host->>Host: version check passes, register("csv", ExportCSV)
     Host->>PluginB: ep.load()
     PluginB--xHost: ImportError, missing transitive dependency
-    Host->>Host: catch, log "export_parquet failed to load", continue
+    Host->>Host: catch, log that<br/>export_parquet<br/>failed to load, continue
     Host->>PluginA: invoke command, dispatch to registered plugin
     PluginA-->>Host: export result
 ```
@@ -472,11 +472,11 @@ surfaces on a source-order change in a file the plugin author never touches.
 sequenceDiagram
     participant Caller
     participant Registry as mytool.registry (executing)
-    participant Plugin as mytool_csv_export.plugin
+    participant Plugin as Plugin module
 
     Caller->>Registry: import mytool.registry
     Registry->>Registry: entry_points() scan reached before class ExportPlugin is defined
-    Registry->>Plugin: ep.load() triggers import
+    Registry->>Plugin: ep.load() imports<br/>mytool_csv_export.plugin
     Plugin->>Registry: from mytool.registry import ExportPlugin
     Registry-->>Plugin: ExportPlugin not defined yet in this partial module
     Plugin--xCaller: ImportError, cannot import name ExportPlugin

@@ -155,7 +155,8 @@ flowchart LR
 
     class start io
     class hasBool,hasLen,lenResult mathOp
-    class boolResult,trueResult1,trueResult2 train
+    class boolResult base
+    class trueResult1,trueResult2 train
     class falseResult lossN
 ```
 *`bool(x)` tries `__bool__` first; if that protocol is absent it falls back to `__len__` (zero is falsy); if neither is defined the object is truthy by default.*

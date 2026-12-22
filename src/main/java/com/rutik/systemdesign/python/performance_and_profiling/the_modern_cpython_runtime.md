@@ -179,13 +179,13 @@ flowchart LR
 
     Src(["Python Source"]) --> Compile("compile call<br/>bytecode generation")
     Compile --> Bytecode("Code Object<br/>bytecode array")
-    Bytecode --> Adaptive("Specializing Adaptive<br/>Interpreter [3.11]<br/>always on")
+    Bytecode --> Adaptive("Specializing Adaptive<br/>Interpreter<br/>3.11, always on")
     Adaptive --> TailChoice{"Build flag:<br/>tail-call loop?"}
-    TailChoice -->|"--with-tail-call-interp"| TailCall("Tail-Call<br/>Interpreter [3.14]<br/>Clang 19+ or MSVC 18 [3.15]")
+    TailChoice -->|"--with-tail-call-interp"| TailCall("Tail-Call Interpreter<br/>3.14 with Clang 19+,<br/>3.15 with MSVC 18")
     TailChoice -->|"default build"| StdLoop("Standard ceval<br/>dispatch loop")
     TailCall --> JITCheck{"Build flag:<br/>JIT enabled?"}
     StdLoop --> JITCheck
-    JITCheck -->|"experimental,<br/>opt-in"| JIT("Copy-and-Patch<br/>JIT [PEP 744, Draft]")
+    JITCheck -->|"experimental,<br/>opt-in"| JIT("Copy-and-Patch JIT<br/>PEP 744, Draft")
     JITCheck -->|"default, off"| Exec(["Bytecode Execution"])
     JIT --> Exec
 

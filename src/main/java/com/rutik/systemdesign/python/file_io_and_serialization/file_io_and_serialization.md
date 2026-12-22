@@ -181,16 +181,16 @@ flowchart LR
 
     fastapi@{ icon: "logos:fastapi", form: "square", label: "FastAPI /<br/>Starlette", pos: "b", h: 44 }
 
-    client(["HTTP Client"]) -->|"multipart/<br/>form-data"| fastapi
+    client(["Client"]) -->|"multipart/<br/>form-data"| fastapi
     fastapi -->|"UploadFile<br/>async chunks"| step1
 
     subgraph handler["Endpoint handler"]
-        step1["1. NamedTemporaryFile<br/>delete=False"] --> step2["2. chunk loop<br/>read, tmp.write"]
-        step2 --> step3["3. csv.DictReader<br/>parse rows"]
-        step3 --> step4["4. json.dumps<br/>DecimalEncoder"]
+        step1["1. temp file<br/>NamedTemporaryFile"] --> step2["2. chunk loop<br/>read, tmp.write"]
+        step2 --> step3["3. parse rows<br/>csv.DictReader"]
+        step3 --> step4["4. serialize<br/>json.dumps,<br/>DecimalEncoder"]
     end
 
-    step4 --> response(["JSON response<br/>to client"])
+    step4 --> response(["JSON<br/>response"])
 
     class client,response io
     class step1,step2,step3,step4 mathOp
@@ -212,7 +212,7 @@ flowchart LR
 
     prod(["Production:<br/>open(real_path, 'rb')"]) --> iface(("same API"))
     test(["Test:<br/>io.BytesIO(fake content)"]) --> iface
-    iface --> ops["f.read()<br/>f.seek(0)<br/>f.write(...)"]
+    iface --> ops["f.read(),<br/>f.seek(0),<br/>f.write(...)"]
 
     class prod,test io
     class iface mathOp
