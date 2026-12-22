@@ -63,9 +63,10 @@
       });
       for (const id of drawn.keys()) diffs.push(`${name} ${id}: not in the model`);
     }
-    for (const [name, marks] of Map.groupBy(svg.querySelectorAll("[data-v]"), (el) => String(model.values?.[el.dataset.v]?.series))) {
+    // Series share one axis, so all bars go together and all points go together.
+    for (const [name, marks] of Map.groupBy(svg.querySelectorAll("[data-v]"), (el) => el.tagName)) {
       const diff = misplaced(marks, model.log);
-      if (diff) diffs.push(`series ${name}: ${diff}`);
+      if (diff) diffs.push(`${name} marks: ${diff}`);
     }
     return model.messages && !diffs.length ? misrouted(svg, model) : diffs;
   };
@@ -116,7 +117,7 @@
       row([item.line, item.start, item.end], [item.label, ...(item.cards || [])]));
   }
 
-  // The size or the position of the marks of one series must follow their values in a straight line.
+  // The size or the position of the marks on one axis must follow their values in a straight line.
   function misplaced(marks, log) {
     const rows = marks.map((el) => ({ b: el.getBBox(), el, v: el.dataset.value.split(",").map(Number) })).filter((r) => r.v.every(Number.isFinite));
     if (rows.length < 2) return "";

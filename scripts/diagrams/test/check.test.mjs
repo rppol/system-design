@@ -208,6 +208,11 @@ test("mark sizes: a bar below zero is as long as its value", async () => {
   assert.deepEqual(await scale([-20, 10, 40], (d, v, i) => `<rect ${d} x="${i * 30}" y="${v < 0 ? 50 : 50 - v}" width="20" height="${Math.abs(v)}"/>`), []);
 });
 
+test("mark sizes: short bars next to a long one of another series", async () => {
+  const list = [10, 500, 100000], m = { values: list.map((value, i) => ({ series: i < 2 ? "a" : "b", value })) };
+  assert.deepEqual(await parity(list.map((v, i) => `<rect data-v="${i}" data-value="${v}" x="${i * 30}" y="0" width="20" height="${Math.max(1, v / 1000)}"/>`).join(""), m), []);
+});
+
 test("mark sizes: a flat series is flat", async () => {
   const flat = Array(11).fill(0.05);
   assert.deepEqual(await scale(flat, (d, v, i) => `<circle ${d} cx="${i * 9}" cy="50" r="3"/>`), []);
