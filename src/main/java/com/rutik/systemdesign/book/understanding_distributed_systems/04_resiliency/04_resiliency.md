@@ -1405,7 +1405,7 @@ Caption: with a *separate* bounded pool per dependency, a gray-failing X saturat
 xychart-beta
     title "Service availability = (dependency availability)^N"
     x-axis "Number of hard dependencies (N)" [1, 5, 10, 20, 30, 40, 50]
-    y-axis "Effective availability (%)" 98 --> 100
+    y-axis "Effective availability (%)" 99.4 --> 100
     line [99.99, 99.95, 99.90, 99.80, 99.70, 99.60, 99.50]
 ```
 

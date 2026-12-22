@@ -681,7 +681,7 @@ is exactly the wrong reward.
 xychart-beta
     title "Relative cost per generated output"
     x-axis "output type" ["one 512px image", "one 720p image", "16-frame clip", "96-frame clip", "96-frame 720p clip"]
-    y-axis "relative GPU cost, log-ish" 0 --> 100
+    y-axis "relative GPU cost, one 512px image = 1" 0 --> 100
     bar [1, 4, 18, 55, 95]
 ```
 

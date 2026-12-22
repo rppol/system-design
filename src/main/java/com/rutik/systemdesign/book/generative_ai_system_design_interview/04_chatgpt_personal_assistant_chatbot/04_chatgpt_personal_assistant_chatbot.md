@@ -691,7 +691,7 @@ flowchart LR
     class PT,SFT,RM,PPO train
     class BASE,SFTM,RMM base
     class REF frozen
-    class FINAL lossN
+    class FINAL io
 ```
 
 Caption: the SFT model appears three times — as the policy's starting point, as the reward

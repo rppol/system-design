@@ -384,7 +384,7 @@ flowchart LR
     IN(["input<br/>activation"]) --> W["frozen W<br/>(d x k)"]
     IN --> A["trainable A<br/>(r x k)"]
     A --> B["trainable B<br/>(d x r)"]
-    W --> SUM(("+"))
+    W --> SUM(("add both"))
     B --> SUM
     SUM --> OUT(["output<br/>= Wx + BAx"])
 
@@ -400,7 +400,7 @@ they collect no gradient.
 
 ```mermaid
 xychart-beta
-    title "Full-finetuning state memory vs. LoRA state memory, 7B model (log-scale intuition)"
+    title "Full-finetuning state memory vs. LoRA state memory, 7B model"
     x-axis ["Weights", "Gradients", "Optimizer states", "Total (excl. activations)"]
     y-axis "GB (approx.)" 0 --> 120
     bar "full finetuning" [14, 28, 56, 112]

@@ -812,7 +812,7 @@ quadrantChart
     quadrant-4 Real-time analytics
     OLTP order/booking: [0.82, 0.85]
     OLAP quarterly report: [0.15, 0.18]
-    HTAP hybrid engine: [0.55, 0.6]
+    HTAP hybrid engine: [0.4, 0.62]
     Streaming dashboard: [0.6, 0.82]
 ```
 

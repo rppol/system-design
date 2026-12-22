@@ -502,7 +502,7 @@ flowchart LR
   ESC(["Clear escalation paths"]) --> SAFE(["Reduced stress,<br/>deliberate mode preserved"])
   IMP(["Well-defined incident<br/>management procedures"]) --> SAFE
   PM(["Blameless postmortem<br/>culture"]) --> SAFE
-  SAFE --> HORM
+  SAFE -->|"prevents"| HORM
 
   classDef gold fill:#e5c07b,stroke:#f39c12,color:#1a1a1a,font-weight:bold
   classDef orange fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold

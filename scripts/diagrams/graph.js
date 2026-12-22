@@ -60,6 +60,7 @@
     }
     const odd = edges.find((e) => !e.line || !e.start || !e.end);
     if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
+    if (nodes.some((n) => n.shape === "state" && /half.?open/i.test(n.label))) for (const n of nodes) if (n.hue === "blue" && /^(open|closed)\b/i.test(n.label)) n.hue = /^open/i.test(n.label) ? "red" : "green";   // a circuit breaker
     titles(nodes);
     equals(nodes, edges);
     outcomes(nodes, edges);
@@ -67,7 +68,7 @@
   }
 
   const GOOD = /success|succeed|(?<!in)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
-  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blos[te]|crash|unhealthy|expired|abandon|escalat|abort|dead|time.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
+  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blos[tes]|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|time.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
   // A link from a decision to a failure or a success takes the colour of its end, and so does any link to a failure that is one of several ways out.
   const YES = /^(yes|true)\b(?!\s+[a-z])/i, NO = /^(no|false)\b(?!\s+[a-z])/i;   // no green on a "no", no red on a "yes"
   function outcomes(nodes, edges) {
@@ -90,7 +91,8 @@
   }
 
   function classNode(n, base) {
-    const row = (q) => ({ label: plain(q.text.replace(/^\\/, "")), look: { $: 'text-decoration="underline"', "*": 'font-style="italic"' }[q.classifier] || "" });
+    const generic = (s) => { while (/~.*~/.test(s)) s = s.replace(/~(.*)~/, "<$1>"); return s; };   // Mermaid leaves the outer pair of a nested type
+    const row = (q) => ({ label: plain(generic(q.text.replace(/^\\/, ""))), look: { $: 'text-decoration="underline"', "*": 'font-style="italic"' }[q.classifier] || "" });
     const kind = n.annotations.map((a) => `«${plain(a)}»`), name = plain(n.text), parts = [n.members.map(row), n.methods.map(row)].filter((p) => p.length);
     return { ...base, shape: "class", kind, name, parts, label: [...kind, name, ...parts.flat().map((q) => q.label)].join("\n") };
   }
@@ -470,12 +472,15 @@
     const next = new Map(spines(mine).map((e) => [e.from, e])), steps = [];
     const line = (e) => { const more = out.get(e.to) || []; return more.length ? more.length === 1 && [e, ...line(more[0]) || [null]] : [e]; };
     for (let id = ids.find((k) => !mine.some((e) => e.to === k)); id !== undefined; id = next.get(id)?.to) {
-      const ends = out.get(id) || [];   // the last step goes down on the same answer as the step before it
-      if (ends.length && ends.every((e) => !out.has(e.to))) next.set(id, ends.find((e) => e.label && e.label === steps.at(-1)?.down.label) || ends.at(-1));
+      const ends = out.get(id) || [];
+      if (ends.length && ends.every((e) => !out.has(e.to))) {   // three or more last answers are equal and stand in one list, two go on like the step before them
+        if (ends.length > 2) next.delete(id);
+        else next.set(id, ends.find((e) => e.label && e.label === steps.at(-1)?.down.label) || ends.at(-1));
+      }
       steps.push({ id, down: next.get(id), exits: (out.get(id) || []).filter((e) => e !== next.get(id)).map(line) });
     }
     const exits = steps.flatMap((s) => s.exits);
-    return exits.length > 1 && exits.every((l) => l && !l.includes(null)) && steps.every((s) => s.exits.length < 4) ? steps : null;
+    return exits.length > 1 && exits.every((l) => l && !l.includes(null)) && steps.every((s) => s.exits.length < (s.down ? 4 : 7)) ? steps : null;
   }
 
   // Decisions in one straight column, with the exits of each one to its right.
@@ -986,6 +991,7 @@
   }
 
   const area = (o, by = 0) => ({ x0: o.x + by, x1: o.x + o.width - by, y0: o.y + by, y1: o.y + o.height - by });
+  const bodyOf = (n) => area(n, n.node.shape === "class" ? -5 : GAP - 2);   // a class box has no margin of its own
   const meets = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
   const runsOf = (e) => e.routes.flatMap((r) => r.slice(1).map((q, i) => ({ x0: Math.min(q.x, r[i].x), x1: Math.max(q.x, r[i].x), y0: Math.min(q.y, r[i].y), y1: Math.max(q.y, r[i].y) })));
   const crossed = (a, b) => {
@@ -999,7 +1005,7 @@
 
   function harm(d, m, edges, nodes, tags = d.edges.flatMap((e) => e.tags.filter((t) => t.end === undefined).map((t) => ({ e, ...area(t, 1) })))) {
     const same = (p, q) => Math.abs(p.x - q.x) < 1 && Math.abs(p.y - q.y) < 1, joined = (a, b) => (a.from === b.from && same(ahead(a, 0)[0], ahead(b, 0)[0])) || (a.to === b.to && same(ahead(a, 1)[0], ahead(b, 1)[0]));
-    const boxes = d.nodes.map((n) => ({ n, ...area(n, GAP - 2) })), wide = (r) => ({ x0: r.x0 - 5, x1: r.x1 + 5, y0: r.y0 - 5, y1: r.y1 + 5 });
+    const boxes = d.nodes.map((n) => ({ n, ...bodyOf(n) })), wide = (r) => ({ x0: r.x0 - 5, x1: r.x1 + 5, y0: r.y0 - 5, y1: r.y1 + 5 });
     let touches = 0, soft = 0;
     const heads = nodes.length ? names(d) : [];
     for (const n of nodes) {
@@ -1041,13 +1047,13 @@
   function seat(d) {
     const at = new Map(d.nodes.map((n) => [n.id, n]));
     for (const e of d.edges) e.path = e.routes.map((r) => trace(e, r, at));
-    const runs = d.edges.map((e) => ({ e, list: runsOf({ routes: e.path }) })), solid = [...d.nodes.map((n) => area(n, GAP - 2)), ...names(d)], frames = d.groups.map((g) => area(g));
-    const inside = ({ e, list }) => e.from !== e.to && d.nodes.some((n) => hits(area(n, GAP - 2), n.id === e.from ? list.slice(1) : n.id === e.to ? list.slice(0, -1) : list));
+    const runs = d.edges.map((e) => ({ e, list: runsOf({ routes: e.path }) })), solid = [...d.nodes.map(bodyOf), ...names(d)], frames = d.groups.map((g) => area(g));
+    const inside = ({ e, list }) => e.from !== e.to && d.nodes.some((n) => hits(bodyOf(n), n.id === e.from ? list.slice(1) : n.id === e.to ? list.slice(0, -1) : list));
     let worst = runs.some(inside) ? 10 : 0;
     for (const { e, list } of runs) for (const t of e.tags) if (t.end === undefined) {
       const near = { x: t.x + t.width / 2, y: t.y + t.height / 2 }, others = runs.filter((r) => r.e !== e).flatMap((r) => r.list);
       const spots = e.from === e.to ? [{ ...near, off: 0 }] : e.path.flatMap((p) => p.slice(1).flatMap((b, i) => {
-        const a = p[i], [k, side, size, wide] = Math.abs(a.x - b.x) < 0.5 ? ["y", "x", t.height, t.width] : ["x", "y", t.width, t.height], way = Math.sign(b[k] - a[k]), first = a[k] + way * 12, last = b[k] - way * (i === p.length - 2 ? 22 : 12);
+        const a = p[i], [k, side, size, wide] = Math.abs(a.x - b.x) < 0.5 ? ["y", "x", t.height, t.width] : ["x", "y", t.width, t.height], way = Math.sign(b[k] - a[k]), first = a[k] + way * (k === "x" && !i && at.get(e.from)?.beside ? 22 : 12), last = b[k] - way * (i === p.length - 2 ? 22 : 12);
         const lo = Math.min(first, last) + size / 2, hi = Math.max(first, last) - size / 2, short = (last - first) * way < size ? size - (last - first) * way : 0, middle = (first + last) / 2;
         const own = list.filter((_, j) => j !== i), along = short ? [middle] : [Math.min(hi, Math.max(lo, near[k])), middle, lo, hi];
         const spot = (v, by) => ({ [k]: v, [side]: a[side] + by, own, short: by ? 0 : short, beside: by, off: Math.hypot(near[k] - v, near[side] - a[side] - by) });
@@ -1217,10 +1223,14 @@
       const [k, half] = flat ? ["x", b.node.size[0]] : ["y", b.node.size[1]], mid = b[k] + b[`c${k}`], by = half * b.art.h * 0.4;
       Object.assign(solid[0], { [`${k}0`]: mid - by, [`${k}1`]: mid + by });
     }
-    if (b.head) for (const t of captions(b)) t.lines.forEach((l, k) => {
-      const w = measure(l, t.size, t.weight), x0 = b.x + b.tx - (b.beside ? 0 : w / 2), y0 = t.y + k * lead(t.size) + (t.lines.drop?.[k] || 0);
-      solid.push({ x0, x1: x0 + w, y0, y1: y0 + lead(t.size) });
-    });
+    if (b.head) {
+      const said = captions(b).flatMap((t) => t.lines.map((l, k) => {
+        const w = measure(l, t.size, t.weight), x0 = b.x + b.tx - (b.beside ? 0 : w / 2), y0 = t.y + k * lead(t.size) + (t.lines.drop?.[k] || 0);
+        return { x0, x1: x0 + w, y0, y1: y0 + lead(t.size) };
+      }));
+      if (flat && said.length) for (const l of said) Object.assign(l, { x0: Math.min(...said.map((q) => q.x0)), x1: Math.max(...said.map((q) => q.x1)) });   // no line starts between two lines of text
+      solid.push(...said);
+    }
     const hits = solid.filter((r) => (flat ? end.y > r.y0 - 3 && end.y < r.y1 + 3 : end.x > r.x0 - 3 && end.x < r.x1 + 3)).map((r) => (way > 0 ? far(r)[1] : -far(r)[0]));
     if (hits.length) end[flat ? "x" : "y"] = way * (Math.max(...hits) + (b.head ? GAP : 0));
   }

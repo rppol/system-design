@@ -709,7 +709,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    RAW(["Raw (7d)<br/>every 10s<br/>~8.6M pts/series/day"]) -->|"batch rollup"| MIN["1-min rollup (30d)<br/>avg/min/max per minute<br/>1,440 pts/series/day"]
+    RAW(["Raw (7d)<br/>every 10s<br/>8,640 pts/series/day"]) -->|"batch rollup"| MIN["1-min rollup (30d)<br/>avg/min/max per minute<br/>1,440 pts/series/day"]
     MIN -->|"batch rollup"| HOUR[("1-hour rollup (1yr)<br/>avg/min/max per hour<br/>24 pts/series/day")]
 
     class RAW io

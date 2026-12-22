@@ -312,6 +312,12 @@ test("a chain of decisions is one straight column with its exits beside it", asy
 
 const chosen = 'flowchart LR\na[Redis<br/>sessions] -->|reads| b[Worker]\nb --> c[Worker two]\nc --> d[Plain step]';
 
+test("three equal last answers stand in one list", async () => {
+  const { svg } = await draw('flowchart TD\nQ{"Which one do you need most?"} -->|"first long reason"| A["Answer one"]\nQ -->|"second long reason"| B["Answer two"]\nQ -->|"third long reason"| C["Answer three"]');
+  const [a, b, c] = await inPage(svg, (root) => ["A", "B", "C"].map((n) => { const r = root.querySelector(`[data-n="${n}"] [data-p]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2].map(Math.round); }));
+  assert.ok(Math.abs(a[0] - b[0]) < 3 && Math.abs(b[0] - c[0]) < 3 || Math.abs(a[1] - b[1]) < 3 && Math.abs(b[1] - c[1]) < 3, JSON.stringify([a, b, c]));
+});
+
 test("a node shows its picture, and equal pictures share one symbol", async () => {
   const { svg } = await draw(chosen, "RIGHT", 588, { b: "scene:worker", c: "scene:worker", d: "gear" });
   const ids = [...svg.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]);

@@ -390,7 +390,7 @@ freezes it past T; meanwhile the cluster elected a new leader, but the paused no
 
 ```mermaid
 sequenceDiagram
-    participant A as Old Leader
+    participant A as Old leader A
     participant B as Cluster
 
     Note over A: t=0 — holds lease until t=10,<br/>checks it, believes it can write

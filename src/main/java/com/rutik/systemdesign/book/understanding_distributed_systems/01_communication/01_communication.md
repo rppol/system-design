@@ -1099,13 +1099,13 @@ sequenceDiagram
     S->>DB: seen key abc-123?
     DB-->>S: no — first time
     S->>S: charge card, create payment
-    S->>DB: store abc-123 → response(201, payment#42)
-    S-->>C: 201 Created (payment#42)
+    S->>DB: store abc-123 → response(201, payment#35;42)
+    S-->>C: 201 Created (payment#35;42)
     Note over C,S: response lost — client times out and retries
     C->>S: POST /payments  Idempotency-Key: abc-123 (retry)
     S->>DB: seen key abc-123?
     DB-->>S: yes — return stored response
-    S-->>C: 201 Created (payment#42)  — no second charge
+    S-->>C: 201 Created (payment#35;42)  — no second charge
 ```
 
 Caption: the client attaches a unique **idempotency key** per logical operation; the server records

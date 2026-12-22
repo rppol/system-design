@@ -1774,11 +1774,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    C(["Client<br/>one request"]) --> G(["API gateway<br/>auth, rate limit,<br/>routing, composition"])
+    C(["Client<br/>one request"]) --> G(["API gateway<br/>auth, rate limit,<br/>routing, composition<br/>availability 0.999^3"])
     G --> S1(["Orders svc"])
     G --> S2(["Users svc"])
     G --> S3(["Inventory svc"])
-    S1 -.->|"availability<br/>multiplies:<br/>0.999^3"| G
 
     class C io
     class G req
@@ -2103,6 +2102,7 @@ flowchart LR
     T --> P1(["Partition 1"])
     P0 --> GA(["Consumer group A<br/>own offsets"])
     P1 --> GA
+    P1 --> GB
     P0 --> GB(["Consumer group B<br/>independent offsets"])
 
     class P io

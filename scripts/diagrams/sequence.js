@@ -182,7 +182,7 @@
         const most = i !== j ? xs[j] - xs[i] + 2 * NOTE.over : n.place === "over" ? 2 * Math.min(left, right, edge / 2 + GAP + NOTE.x) - 2 * GAP : Math.min(n.place === "left" ? left : right, edge + 2 * (GAP + NOTE.x)) - 2 * GAP;
         const lines = wrap(n.label, SMALL, most - 2 * NOTE.x + 0.5), w = i !== j ? most : wide(lines, SMALL) + 2 * NOTE.x;
         const at = n.place === "over" ? (xs[i] + xs[j]) / 2 : n.place === "left" ? xs[i] - GAP - w / 2 : xs[i] + GAP + w / 2;
-        const text = near && w > near / 2 ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
+        const text = near && w > near ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
         return grow({ lines, at: text, x0: at - w / 2, x1: at + w / 2 });
       }
       if (s.kind === "open") open.push({ x0: Infinity, x1: -Infinity, titles: [] });

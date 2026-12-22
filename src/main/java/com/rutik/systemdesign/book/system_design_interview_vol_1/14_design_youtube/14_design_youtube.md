@@ -607,7 +607,7 @@ CDN bandwidth is the \$150K/day line item, so the whole cost strategy rests on o
 xychart-beta
     title "Video popularity is long-tailed — serve the head from CDN"
     x-axis ["Top 1%", "Next 9%", "Next 40%", "Tail 50%"]
-    y-axis "Share of total views" 0 --> 100
+    y-axis "Share of total views (%)" 0 --> 100
     bar [80, 15, 4, 1]
 ```
 

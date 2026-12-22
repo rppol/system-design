@@ -366,7 +366,7 @@ flowchart LR
   class PK purple
   class CN orange
   class SY teal
-  class PR red
+  class PR green
 ```
 
 *Rapid orchestrates the whole chain from blueprints; note that the cherry pick re-enters at the

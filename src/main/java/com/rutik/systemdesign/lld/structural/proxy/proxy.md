@@ -282,7 +282,7 @@ sequenceDiagram
     Bean-->>Proxy: result
     Proxy-->>Caller: result
 
-    Note over Bean: anti-pattern fix #1 — this.cachedMethod()<br/>called from inside Bean skips the proxy layer entirely (BAD)
+    Note over Bean: anti-pattern fix #35;1 — this.cachedMethod()<br/>called from inside Bean skips the proxy layer entirely (BAD)
 ```
 
 The caller obtains the CGLIB proxy via `ctx.getBean()`; the proxy runs its interceptor chain (transaction, cache, validation) before invoking the real `OrderServiceImpl` method. A self-invocation like `this.cachedMethod()` from inside the bean never reaches the proxy, so none of those interceptors run — the anti-pattern detailed later in this section.

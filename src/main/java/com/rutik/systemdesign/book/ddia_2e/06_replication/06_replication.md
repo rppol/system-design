@@ -490,8 +490,8 @@ flowchart LR
         A1 --- A3
     end
 
-    A1 -.->|"fast link"| A2X["A's insert<br/>arrives first"]
-    A3 -.->|"slow link"| A2Y["B's update<br/>arrives first"]
+    A1 -.->|"slow link"| A2X["A's insert<br/>arrives late"]
+    A3 -.->|"fast link"| A2Y["B's update<br/>arrives first"]
     A2X -.-> WRONG(("wrong order at<br/>leader 2: update<br/>before insert"))
     A2Y -.-> WRONG
 

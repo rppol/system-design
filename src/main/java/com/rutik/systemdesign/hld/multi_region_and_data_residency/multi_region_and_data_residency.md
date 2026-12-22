@@ -241,10 +241,10 @@ sequenceDiagram
     participant B as Region B - standby
 
     Note over A,B: t=0, Region A fails silently
-    DNS->>A: health check #1, fails
+    DNS->>A: health check #35;1, fails
     Note over DNS: t=0-30s, 30s check interval
-    DNS->>A: health check #2, fails
-    DNS->>A: health check #3, fails
+    DNS->>A: health check #35;2, fails
+    DNS->>A: health check #35;3, fails
     Note over DNS: 3 consecutive failures at t=90s, marks A unhealthy
     DNS->>B: promote B to primary
     Note over B: t=90-150s, promotion, catch up replication lag
