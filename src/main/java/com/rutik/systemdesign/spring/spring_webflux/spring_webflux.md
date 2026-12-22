@@ -274,14 +274,14 @@ flowchart TD
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
 
-    A["HTTP Request"] --> B["Reactor Netty EventLoop accepts connection - 1 thread per CPU core, min 4"]
+    A["HTTP Request"] --> B["Reactor Netty EventLoop\naccepts the connection, 1 thread\nper CPU core, min 4"]
     B --> C["HttpHandler - Spring WebFlux entry point"]
     C --> D["WebFilter chain - reactive equivalent of Servlet filters"]
     D --> E["DispatcherHandler - routes to RouterFunction or @Controller"]
     E --> F["HandlerAdapter"]
-    F --> G["Handler method returns Mono&lt;T&gt; or Flux&lt;T&gt; - nothing executes yet, a recipe is returned"]
-    G --> H["Result Handler subscribes to the Mono/Flux - data flows when source emits"]
-    H --> I["Netty writes bytes to socket - non-blocking NIO"]
+    F --> G["Handler method\nreturns a Mono or Flux,\nnothing runs yet"]
+    G --> H["Result handler\nsubscribes, data flows\nwhen the source emits"]
+    H --> I["Netty writes the bytes\nnon-blocking NIO"]
 
     class A io
     class B base
@@ -302,9 +302,9 @@ flowchart TD
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["subscribe(subscriber) - Context{traceId=abc123} written (downstream/subscriber side)"] --> B["Context flows UPSTREAM - against the data flow direction"]
-    B --> C["Operators read Context via Mono.deferContextual(...) or contextWrite(ctx -> ctx.put(k,v))"]
-    C --> D["Source publisher accesses Context (upstream/publisher side) - e.g. inject traceId into DB query log"]
+    A["Subscriber side\nsubscribe() writes the Context,\ntraceId=abc123"] --> B["Context flows upstream\nagainst the data flow"]
+    B --> C["Operators\nread it with deferContextual(),\nadd to it with contextWrite()"]
+    C --> D["Publisher side\nthe source reads the Context,\nputs traceId in the query log"]
 
     class A io
     class B base
@@ -1031,15 +1031,15 @@ flowchart TD
 
     A["POST /checkout"] --> B["CheckoutController - WebFlux @RestController"]
     B --> C["Mono.zip - 4 concurrent validations"]
-    C --> D1["inventoryClient.validate(items)"]
-    C --> D2["paymentClient.validate(method)"]
-    C --> D3["fraudClient.check(userId, amount)"]
-    C --> D4["addressClient.getDefault(userId)"]
-    D1 --> E["All 4 subscribe simultaneously - total latency = max(individual latencies); any failure cancels the rest via zip semantics"]
+    C --> D1["inventoryClient\nvalidate(items)"]
+    C --> D2["paymentClient\nvalidate(method)"]
+    C --> D3["fraudClient\ncheck(userId, amount)"]
+    C --> D4["addressClient\ngetDefault(userId)"]
+    D1 --> E["All 4 run at once\nlatency = the slowest one,\na failure cancels the rest"]
     D2 --> E
     D3 --> E
     D4 --> E
-    E --> F["Mono&lt;CheckoutResult&gt; - 200 OK or 422 Unprocessable"]
+    E --> F["CheckoutResult\n200 OK or\n422 Unprocessable"]
 
     class A req
     class B train

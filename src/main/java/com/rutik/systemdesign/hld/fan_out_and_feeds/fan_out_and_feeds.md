@@ -162,13 +162,15 @@ flowchart LR
     end
     exp --> box("Inboxes<br/>capped")
 
+    open(["Open feed"])
     subgraph R["Read path"]
-        open(["Open feed"]) --> merge(("Merge"))
+        merge(("Merge"))
         merge --> filt("Filter by<br/>current edges")
         filt --> rank("Rank or<br/>keep order")
         rank --> hyd("Load post<br/>content")
         hyd --> page(["Page and<br/>cursor"])
     end
+    open --> merge
     box --> merge
     tl -->|"pulled authors,<br/>cached"| merge
 

@@ -128,11 +128,13 @@ flowchart LR
     researcher(["Prospect Researcher<br/>Clay, Hunter.io,<br/>LinkedIn data, News API"])
     persona(["Personalization Engine LLM<br/>subject A/B test<br/>80-120 word body"])
     seqstate(["Sequence State Machine"])
-    redis@{ icon: "logos:redis", form: "square", label: "Redis (hot)", pos: "b", h: 44 }
-    pg@{ icon: "logos:postgresql", form: "square", label: "Postgres (durable)", pos: "b", h: 44 }
+    redis@{ icon: "logos:redis", form: "square", label: "Redis<br/>hot state", pos: "b", h: 44 }
+    pg@{ icon: "logos:postgresql", form: "square", label: "Postgres<br/>durable state", pos: "b", h: 44 }
+    subgraph SEND["Channel senders"]
     emailSender(["Email Sender<br/>SendGrid"])
     liDM(["LinkedIn DM Bot<br/>PhantomBuster"])
     smsSender(["SMS Sender<br/>Twilio"])
+    end
     replyMonitor(["Reply Monitor<br/>email / LinkedIn / SMS"])
     replyClassifier(["Reply Classifier<br/>POSITIVE_INTEREST / OBJECTION<br/>HARD_NO or OOO / UNSUBSCRIBE"])
     dnc(["DNC Scrubber<br/>record opt-out"])
@@ -142,12 +144,8 @@ flowchart LR
     import --> researcher --> persona --> seqstate
     seqstate --- redis
     seqstate --- pg
-    seqstate --> emailSender
-    seqstate --> liDM
-    seqstate --> smsSender
-    emailSender --> replyMonitor
-    liDM --> replyMonitor
-    smsSender --> replyMonitor
+    seqstate --> SEND
+    SEND --> replyMonitor
     replyMonitor --> replyClassifier
     replyClassifier -->|opt-out| dnc
     replyClassifier -->|positive / objection| responseGen

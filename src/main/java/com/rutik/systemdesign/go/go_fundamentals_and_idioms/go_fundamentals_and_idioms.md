@@ -235,6 +235,7 @@ flowchart LR
     classDef caller fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef copyN  fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef share  fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef part   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef heap   fill:#c678dd,stroke:#9b59b6,color:#fff
 
     C(["caller's<br/>variable"]) --> T1(["struct value<br/>copies all bytes"])
@@ -250,7 +251,8 @@ flowchart LR
     class C caller
     class T1,T2,T3,T4 copyN
     class R1 heap
-    class R2,R3,R4 share
+    class R2,R4 share
+    class R3 part
 ```
 
 A map and a channel behave like references because the value you copy is already a pointer to a runtime
@@ -535,7 +537,7 @@ while `errgroup.WithContext(ctx)` returns the cancelling variant. Same type, two
 
 ```mermaid
 quadrantChart
-    title Go declaration and receiver choices — clarity vs mutation control
+    title Go declaration and receiver choices: clarity vs mutation control
     x-axis "Copies the value" --> "Shares the value"
     y-axis "Reads as noise" --> "Reads as intent"
     quadrant-1 "Shared and intentional"

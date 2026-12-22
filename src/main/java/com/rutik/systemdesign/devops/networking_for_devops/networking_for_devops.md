@@ -624,10 +624,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    dns(["payments-api.vendor.com<br/>DNS lookup"]) --> resolve{"round-robin<br/>4 IPs, TTL 3600s"}
+    dns(["DNS lookup<br/>payments-api.vendor.com"]) --> resolve{"round-robin<br/>4 IPs, TTL 3600s"}
     resolve -->|"2 healthy"| healthy(["CDN edge<br/>~80ms"])
-    resolve -->|"2 stale<br/>old resolver entry"| stale(["dead IP"])
-    stale --> timeout("TCP timeout / retry<br/>~3s")
+    resolve -->|"2 stale"| stale(["dead IP"])
+    stale --> timeout("TCP timeout<br/>~3s, then retry")
     dns -.->|"ndots:5"| ndotsNode("search-domain<br/>lookups per call")
 
     class dns req

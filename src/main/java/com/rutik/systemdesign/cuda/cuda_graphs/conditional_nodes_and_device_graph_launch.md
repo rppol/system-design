@@ -148,6 +148,7 @@ flowchart TD
     P --> K1 --> C1
     P --> K2
     P --> PDONE --> C2
+    K2 -.->|"queues g2"| C2
 
     class P parent
     class K1,C1 fnf
@@ -164,15 +165,15 @@ flowchart LR
     classDef ctrl fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef host fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
 
-    H(["Host: ONE<br/>cudaGraphLaunch call"])
-    D1["Decode-step kernels<br/>(60 nodes, per parent module)"]
-    CK["Check kernel: EOS<br/>or max_len reached?"]
-    RL["Relaunch kernel:<br/>cudaGraphLaunch(<br/>cudaGetCurrentGraphExec(),<br/>TailLaunch)"]
-    STOP(["Stop -- no<br/>relaunch issued"])
+    H(["Host: ONE<br/>graph launch"])
+    D1["Decode step<br/>(60 kernel nodes)"]
+    CK["EOS or<br/>max_len<br/>reached?"]
+    RL["Relaunch kernel<br/>cudaGraphLaunch(<br/>cudaGetCurrentGraphExec(),<br/>TailLaunch)"]
+    STOP(["Stop"])
 
     H --> D1 --> CK
-    CK -->|"no, keep going"| RL
-    RL -.->|"tail launch,<br/>after this graph completes"| D1
+    CK -->|"no"| RL
+    RL -.->|"tail launch, after<br/>this graph completes"| D1
     CK -->|"yes"| STOP
 
     class H host

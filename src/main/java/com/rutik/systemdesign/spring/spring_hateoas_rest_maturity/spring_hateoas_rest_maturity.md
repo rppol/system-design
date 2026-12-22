@@ -199,13 +199,13 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     ORD([Order from service])
-    ASM("OrderModelAssembler\ntoModel(order)")
-    LINK("WebMvcLinkBuilder\nlinkTo(methodOn(...)).withRel(...)")
-    EM("EntityModel(OrderDto)\ncontent + links")
-    CONV("HAL message converter\nHalJacksonModule")
+    ASM("Model assembler\nOrderModelAssembler")
+    LINK("WebMvcLinkBuilder\nlinkTo(...).withRel(...)")
+    EM("EntityModel\nOrderDto + links")
+    CONV("HAL converter\nHalJacksonModule")
     HAL([HAL response\napplication/hal+json])
 
-    ORD --> ASM --> LINK --> EM --> CONV --> HAL
+    ORD -->|"toModel(order)"| ASM --> LINK --> EM --> CONV --> HAL
 
     class ORD,HAL io
     class ASM,EM train

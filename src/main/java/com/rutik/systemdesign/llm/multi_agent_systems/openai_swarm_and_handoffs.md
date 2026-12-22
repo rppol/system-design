@@ -178,8 +178,8 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Caller(["Caller\nmessages + context_variables"]) --> RunCall["Client.run(triage_agent, messages, ctx)"]
-    RunCall --> Triage["Triage Agent LLM call"]
-    Triage -- "tool call: transfer_to_billing_agent()" --> Detect["Runner detects Handoff(agent=billing_agent)"]
+    RunCall --> Triage["Triage Agent LLM call\ncalls transfer_to_billing_agent()"]
+    Triage -- "tool call" --> Detect["Runner detects Handoff(agent=billing_agent)"]
     Detect --> Billing["Billing Agent LLM call\nnew system prompt, same messages"]
     Billing -- "'Your refund is $45.'" --> Response["Response(messages=(...), context_variables={...})"]
     Response --> Caller2(["Caller appends messages\ncalls Client.run again for next turn"])
@@ -203,18 +203,18 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Input([User Input]) --> RunnerRun["Runner.run(triage_agent, input)"]
+    Input([User Input]) --> RunnerRun["Runner.run\n(triage_agent, input)"]
     RunnerRun --> Guard{"input_guardrail"}
     Guard -- "InputGuardrailTripwireTriggered" --> Blocked([Blocked])
     Guard -- pass --> LLMCall["LLM Call (triage_agent)"]
     LLMCall --> ToolCalls{"tool calls?"}
     ToolCalls -- YES --> ExecTools["execute tools\nappend results"] --> LLMCall
-    ToolCalls -- handoff --> Switch["switch active_agent\ncarry context_variables"] --> LLMCall
+    ToolCalls -- handoff --> Switch["switch agent\nkeep context"] --> LLMCall
     ToolCalls -- "final text" --> OutGuard["output_guardrails"] --> Result["RunResult\n.final_output | .last_agent\n.new_items | .to_input_list()"]
 
     class Input,Result io
-    class RunnerRun req
-    class Guard,OutGuard,Blocked lossN
+    class RunnerRun,Guard,OutGuard req
+    class Blocked lossN
     class LLMCall base
     class ToolCalls,ExecTools,Switch mathOp
 ```

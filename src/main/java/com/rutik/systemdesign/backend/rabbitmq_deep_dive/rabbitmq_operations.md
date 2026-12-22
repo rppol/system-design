@@ -62,13 +62,13 @@ Credit flows backwards along the chain from queue to socket. When the queue proc
 
 ```mermaid
 flowchart LR
-    pub(["Publisher"]) -->|"TCP"| rdr(["Reader process"])
-    rdr -->|"frames"| ch(["Channel process"])
-    ch -->|"messages"| q(["Queue process"])
-    q -->|"writes"| disk(["Disk / Raft WAL"])
+    pub(["Publisher"]) -->|"TCP"| rdr(["Reader"])
+    rdr -->|"frames"| ch(["Channel"])
+    ch -->|"messages"| q(["Queue"])
+    q --> disk(["Disk or<br/>Raft WAL"])
     q -.->|"credit"| ch
     ch -.->|"credit"| rdr
-    alarm{"Memory or disk alarm"} -.->|"connection.blocked"| pub
+    alarm{"Memory or<br/>disk alarm"} -.->|"blocked"| pub
 
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a

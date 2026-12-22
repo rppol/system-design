@@ -125,7 +125,7 @@ flowchart LR
     ScanB --> Join
     Join --> CK[("checkpoint_storage<br/>superstep saved")]
     CK --> Risk{"risky_action?"}
-    Risk -- "yes" --> Req["ctx.request_info#quot;approve?#quot;"]
+    Risk -- "yes" --> Req["ctx.request_info<br/>(#quot;approve?#quot;)"]
     Req --> Human(["human reviewer"])
     Human --> Resp["@response_handler<br/>resumes workflow"]
     Resp --> Done(["end_executor"])
@@ -686,7 +686,7 @@ flowchart LR
 
     subgraph AF["After: AF Workflow, typed edges"]
         direction LR
-        A1["intake_executor"] --> A2["extraction_executor"] --> A3["compliance_executor"] --> A4["risk_router"] --> A5{"request_info#quot;approve?#quot;"} --> A6["notification_executor"]
+        A1["Intake<br/>executor"] --> A2["Extraction<br/>executor"] --> A3["Compliance<br/>executor"] --> A4["Risk<br/>router"] --> A5{"Approval<br/>request_info<br/>(#quot;approve?#quot;)"} --> A6["Notification<br/>executor"]
     end
 
     class B1,B2,B3,B4,B6 before

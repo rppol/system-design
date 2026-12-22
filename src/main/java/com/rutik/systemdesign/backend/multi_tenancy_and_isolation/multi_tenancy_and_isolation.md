@@ -219,7 +219,7 @@ sequenceDiagram
     C->>F: Request with subdomain or JWT
     F->>F: Resolve tenant ID exactly once
     F->>S: Bind tenant context for the call tree
-    S->>L: MDC tenant_id, metric tag
+    S->>L: MDC tenant_id<br/>and metric tag
     S->>W: Submit async task
     Note over W: Decorator rebinds context<br/>on the worker thread
     W->>K: Publish event with tenant-id header

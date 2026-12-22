@@ -84,11 +84,11 @@ flowchart LR
 
     Start([start]) --> Flags(set -euo pipefail<br/>guardrails ON)
     Flags --> Render(render config from env<br/>via envsubst)
-    Render -.-> ConfigFile(/etc/app/config.yaml)
-    Render --> Wait(wait-for dependency<br/>nc -z db 5432, looped)
+    Render -.-> ConfigFile(config.yaml<br/>in /etc/app)
+    Render --> Wait(wait for db<br/>nc -z db 5432)
     Wait -.-> Timeout{"ready within 30s?"}
     Timeout -- "no" --> Fail(exit 1)
-    Timeout -- "yes" --> Trap(trap graceful_shutdown<br/>TERM INT)
+    Timeout -- "yes" --> Trap(trap TERM INT<br/>graceful_shutdown)
     Trap --> Exec(["exec $@ <br/>app becomes PID 1"])
 
     class Start io
@@ -162,13 +162,13 @@ flowchart LR
     subgraph WO["without pipefail"]
         C1(curl -s health) --> G1(grep -q pattern<br/>fails, exit 1)
         G1 --> T1(tee /dev/null<br/>exit 0)
-        T1 --> R1(["$? = 0 - reports success"])
+        T1 --> R1(["$? = 0<br/>reports success"])
     end
 
     subgraph WP["with set -o pipefail"]
         C2(curl -s health) --> G2(grep -q pattern<br/>fails, exit 1)
         G2 --> T2(tee /dev/null<br/>exit 0)
-        T2 --> R2(["$? = 1 - set -e aborts"])
+        T2 --> R2(["$? = 1<br/>set -e aborts"])
     end
 
     WO ~~~ WP

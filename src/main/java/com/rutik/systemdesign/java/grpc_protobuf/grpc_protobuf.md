@@ -242,7 +242,7 @@ sequenceDiagram
     Note right of Client: 300ms budget travels in the grpc-timeout header
     A->>A: spends 50ms
     A->>B: call, remaining deadline = 250ms
-    B->>B: spends 250ms - deadline hit
+    Note over A,B: B spends 250ms, deadline hit
     B-->>A: DEADLINE_EXCEEDED
     A-->>Client: DEADLINE_EXCEEDED
     Note over A,B: cancellation propagates back up automatically, B stops work and A stops waiting

@@ -147,7 +147,7 @@ flowchart LR
     class goal mathOp
     class p1 base
     class p2 train
-    class p3 lossN
+    class p3 io
     class p4 frozen
     class p5 req
 ```

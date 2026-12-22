@@ -197,11 +197,11 @@ flowchart TD
 
     IN(["LocalDateTime + ZoneId\ne.g. 02:30 on a US spring-forward night"])
     CHK{"Does this local time exist\nexactly once in the zone?"}
-    GAP{"In a spring-forward GAP\nclock jumps 02:00 to 03:00?"}
-    OVL{"In a fall-back OVERLAP\n01:00-02:00 occurs twice?"}
+    GAP{"In a spring-forward GAP?\nclock jumps 02:00 to 03:00"}
+    OVL{"In a fall-back OVERLAP?\n01:00-02:00 occurs twice"}
     NORMAL["Unique instant\nZonedDateTime resolves directly"]
-    GAPFIX["GAP: local time shifted FORWARD by the offset\n02:30 becomes 03:30, later offset applied"]
-    OVLFIX["OVERLAP: EARLIER offset chosen by default\nuse withEarlierOffsetAtOverlap / withLaterOffsetAtOverlap"]
+    GAPFIX["Shifted forward by the gap\n02:30 becomes 03:30 at the later offset"]
+    OVLFIX["Earlier offset by default\nchoose with\nwithEarlierOffsetAtOverlap\nwithLaterOffsetAtOverlap"]
 
     IN --> CHK
     CHK -->|"yes: one instant"| NORMAL
@@ -213,7 +213,7 @@ flowchart TD
     class IN req
     class CHK,GAP,OVL mathOp
     class NORMAL frozen
-    class GAPFIX,OVLFIX lossN
+    class GAPFIX,OVLFIX base
 ```
 
 `ZonedDateTime.of(...)` never throws on a bad local time — it silently applies these rules. The red nodes are exactly where a "same wall-clock time tomorrow" scheduler produces a wrong or duplicate firing if you ignore DST.

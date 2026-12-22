@@ -362,9 +362,9 @@ quadrantChart
     quadrant-4 Injection detection only
     "CVE scan (Trivy)": [0.1, 0.85]
     "SBOM": [0.15, 0.55]
-    "Signature + identity": [0.85, 0.12]
-    "SLSA L3 provenance": [0.88, 0.2]
-    "Reproducible build": [0.92, 0.3]
+    "Signature + identity": [0.92, 0.13]
+    "SLSA L3 provenance": [0.92, 0.26]
+    "Reproducible build": [0.92, 0.39]
 ```
 
 *Reading the table above as coordinates: scanning and SBOMs land in the vuln-detection-only quadrant while signing, SLSA L3 provenance, and reproducible builds land in the injection-detection-only quadrant — no single control reaches "catches both," which is exactly why Core Principle #6 (defense in depth) requires layering controls from each side.*

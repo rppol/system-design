@@ -93,32 +93,34 @@ flowchart TD
 
     subgraph reu["eu-west-1"]
         E1@{ icon: "logos:envoy", form: "square", label: "Envoy Proxy", pos: "b", h: 44 }
-        E1 --> P1a["pod0\nGPU · KV cache"]
-        E1 --> P1b["pod1\nGPU · KV cache"]
+        E1 --> P1["pod0, pod1\nGPU · KV cache"]
         R1@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     end
     subgraph rus["us-east-1"]
         E2@{ icon: "logos:envoy", form: "square", label: "Envoy Proxy", pos: "b", h: 44 }
-        E2 --> P2a["pod0\nGPU · KV cache"]
-        E2 --> P2b["pod1\nGPU · KV cache"]
+        E2 --> P2["pod0, pod1\nGPU · KV cache"]
         R2@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     end
     subgraph rap["ap-northeast-1"]
         E3@{ icon: "logos:envoy", form: "square", label: "Envoy Proxy", pos: "b", h: 44 }
-        E3 --> P3a["pod0\nGPU · KV cache"]
-        E3 --> P3b["pod1\nGPU · KV cache"]
+        E3 --> P3["pod0, pod1\nGPU · KV cache"]
         R3@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     end
 
+    P1 --> R1
+    P2 --> R2
+    P3 --> R3
     LB --> E1
     LB --> E2
     LB --> E3
-    R1 <-.->|"cross-region replication\n(async, lag ~100-300 ms)"| R2
-    R2 <-.->|"cross-region replication\n(async, lag ~100-300 ms)"| R3
+    REP["Cross-region replication\nasync, lag 100-300 ms"]
+    R1 <-.-> REP
+    R2 <-.-> REP
+    R3 <-.-> REP
 
     class EU,US,AP req
-    class LB mathOp
-    class P1a,P1b,P2a,P2b,P3a,P3b base
+    class LB,REP mathOp
+    class P1,P2,P3 base
 ```
 
 The anycast LB picks the nearest healthy region while honoring `X-Session-ID`; inside each region an Envoy ring-hash maps the session to the pod holding its KV cache. Only the Redis session history crosses regions — asynchronously, with ~100–300 ms lag — so the expensive per-GPU KV cache never has to.

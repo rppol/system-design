@@ -82,7 +82,8 @@ flowchart LR
     API --> STORE("Schedule Store<br/>partitioned, §4.1")
 
     LM("Lease Manager<br/>partition ownership, §4.6") -.->|"fencing tokens"| STORE
-    SCAN("Due-Job Scanner<br/>partitioned SKIP LOCKED, §4.1") -->|"claims"| STORE
+    SCAN("Due-Job Scanner<br/>partitioned SKIP LOCKED, §4.1")
+    STORE -->|"claimed due jobs"| SCAN
     LM -.->|"owns partitions"| SCAN
 
     SCAN --> DAG("DAG Resolver<br/>dependency check, §4.4")
@@ -99,7 +100,8 @@ flowchart LR
     class API,SCAN mathOp
     class Q,W train
     class STORE,HIST base
-    class LM,DAG,RETRY,DLQ frozen
+    class LM,DAG,RETRY frozen
+    class DLQ lossN
 ```
 
 Submitters create or update job schedules through the **Submission API**, which writes to the partitioned **Schedule Store** — the source of truth for every job's `next_run_at`. The **Lease Manager** hands out time-bounded, fenced ownership of schedule-store partitions to **Due-Job Scanner** instances (never more than one live owner per partition at a time, §4.6), each of which polls its owned partitions for due rows and atomically claims them (§4.1). A claimed job passes through the **DAG Resolver** (§4.4), which either forwards it to the **Work Queue** (dependencies satisfied) or leaves it pending (dependencies not yet met, re-checked on the next poll). The **Worker Fleet** consumes the queue, executes the job handler, and writes an immutable row to **Execution History**; a failure routes to the **Retry Scheduler** (§4.3), which either reschedules with backoff or, past the retry budget, moves the execution to the **Dead-Letter Queue** for alerting and manual triage.
@@ -344,7 +346,7 @@ stateDiagram-v2
     PENDING_DEPENDENCY --> DISPATCHED: dependencies SUCCEEDED
     PENDING_DEPENDENCY --> SKIP_UPSTREAM_FAILED: upstream FAILED<br/>or DEAD_LETTERED
 
-    CLAIMED --> DISPATCHED: no dependencies,<br/>recordExecutionStart passes fencing, §4.2
+    CLAIMED --> DISPATCHED: no dependencies,<br/>fencing check<br/>passes, §4.2
 
     DISPATCHED --> RUNNING: worker picks up from queue
     RUNNING --> SUCCEEDED: handler completes

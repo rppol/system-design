@@ -708,7 +708,7 @@ flowchart LR
     ROUTE["Route to language-specific<br/>KB index<br/>(EN, ES, FR, DE, JA, ZH, etc.)"]
     RETRIEVE["Retrieve KB articles<br/>in detected language<br/>translated by localization team"]
     GEN["Generate response<br/>in detected language<br/>system prompt: respond in lang_code"]
-    QC{"Quality check:<br/>response language matches<br/>CJK/Latin regex check"}
+    QC{"Quality check<br/>response language matches,<br/>CJK/Latin regex check"}
 
     MSG --> LD
     LD -->|"confidence < 0.8"| CLARIFY
@@ -717,7 +717,7 @@ flowchart LR
 
     class MSG io
     class LD,QC mathOp
-    class CLARIFY lossN
+    class CLARIFY req
     class ROUTE,RETRIEVE,GEN base
 ```
 

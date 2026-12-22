@@ -320,10 +320,10 @@ flowchart LR
     CO --> BLAME
     ANS -.->|"all checks pass"| LASTMILE["Last-mile<br/>generation failure"]
 
-    class Q,ANS io
+    class Q io
     class P,R,T,O,G req
     class CP,CR,CT,CO mathOp
-    class BLAME lossN
+    class ANS,BLAME lossN
     class LASTMILE base
 ```
 

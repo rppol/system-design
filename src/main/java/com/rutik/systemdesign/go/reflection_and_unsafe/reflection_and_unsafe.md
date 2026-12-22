@@ -222,12 +222,12 @@ flowchart TD
 
     top{"I want to write<br/>through a reflect.Value"}
     top --> q1{"Did I start from<br/>a POINTER?"}
-    q1 -- "no, ValueOf(x)" --> p1("PANIC: using<br/>unaddressable value<br/>I hold a copy")
-    q1 -- "yes, ValueOf and x" --> e1("call Elem<br/>now addressable")
+    q1 -- "no, ValueOf(x)" --> p1("PANIC<br/>using unaddressable<br/>value, I hold a copy")
+    q1 -- "yes, ValueOf(&amp;x)" --> e1("call Elem<br/>now addressable")
     e1 --> q2{"Is the field<br/>EXPORTED?"}
-    q2 -- "no, lowercase" --> p2("PANIC: value obtained<br/>using unexported field<br/>CanSet reports false")
+    q2 -- "no, lowercase" --> p2("PANIC<br/>value obtained using<br/>unexported field,<br/>CanSet reports false")
     q2 -- "yes" --> q3{"Is it a map<br/>element?"}
-    q3 -- "yes" --> p3("not addressable, ever<br/>rehashing moves buckets<br/>read, modify, SetMapIndex")
+    q3 -- "yes" --> p3("PANIC<br/>never addressable,<br/>rehashing moves buckets:<br/>so read, modify, then SetMapIndex")
     q3 -- "no" --> ok("CanSet is true<br/>SetInt, SetString, Set")
 
     class top,q1,q2,q3 q

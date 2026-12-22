@@ -221,7 +221,7 @@ flowchart LR
     aff --> pod2
     adapter -->|escalation| gate
     gate --> cloud
-    mirror --> lsrv
+    lsrv -->|pulls models| mirror
     mirror --> pod1
     mirror --> pod2
     evalg --> mirror
@@ -230,7 +230,7 @@ flowchart LR
     class adapter,aff mathOp
     class lsrv,pod1,pod2 train
     class sbx,proxy req
-    class gate lossN
+    class gate req
     class cloud frozen
     class mirror,evalg base
 ```

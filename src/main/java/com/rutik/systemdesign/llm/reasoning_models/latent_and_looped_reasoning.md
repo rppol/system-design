@@ -211,14 +211,14 @@ flowchart LR
     classDef io    fill:#282c34,stroke:#61afef,color:#abb2bf
     classDef proc  fill:#1e2127,stroke:#98c379,color:#abb2bf
     classDef llm   fill:#1e2127,stroke:#c678dd,color:#abb2bf
-    classDef warn  fill:#1e2127,stroke:#e06c75,color:#abb2bf
+    classDef decide fill:#1e2127,stroke:#e5c07b,color:#abb2bf
 
     X(["Tokens x"]):::io
     P("Prelude P<br/>2 layers"):::llm
     E("e = P of x<br/>re-injected each step"):::proc
     S0("s0 = random noise<br/>or last state of previous token"):::proc
     R("Core R<br/>4 layers, adapter on concat s and e"):::llm
-    CHK{"KL of successive<br/>outputs below 5e-4?"}:::warn
+    CHK{"KL of successive<br/>outputs below 5e-4?"}:::decide
     C("Coda C<br/>2 layers and head"):::llm
     Y(["Next-token<br/>distribution"]):::io
 
@@ -571,12 +571,12 @@ What a principal engineer should say about "who uses this": frontier assistants 
 flowchart LR
     classDef io    fill:#282c34,stroke:#61afef,color:#abb2bf
     classDef proc  fill:#1e2127,stroke:#98c379,color:#abb2bf
-    classDef warn  fill:#1e2127,stroke:#e06c75,color:#abb2bf
+    classDef decide fill:#1e2127,stroke:#e5c07b,color:#abb2bf
     classDef store fill:#1e2127,stroke:#56b6c2,color:#abb2bf
 
-    Q{"Does a human or monitor<br/>need to read the reasoning?"}:::warn
+    Q{"Does a human or monitor<br/>need to read the reasoning?"}:::decide
     TOK("Token CoT<br/>log raw trace<br/>keep monitor out of reward"):::proc
-    LAT{"Opaque reasoning<br/>still required?"}:::warn
+    LAT{"Opaque reasoning<br/>still required?"}:::decide
     COMP("Action monitors<br/>activation probes<br/>depth caps<br/>human approval"):::store
     FREE(["Latent model<br/>acceptable"]):::io
     OUT(["Ship"]):::io

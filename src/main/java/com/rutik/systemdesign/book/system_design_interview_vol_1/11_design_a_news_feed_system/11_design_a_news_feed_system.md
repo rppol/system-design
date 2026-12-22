@@ -754,8 +754,7 @@ flowchart LR
     PULL --> W2["read = merge<br/>celebrity posts live"]
 
     class Q mathOp
-    class PUSH train
-    class PULL lossN
+    class PUSH,PULL io
     class W1,W2 base
 ```
 

@@ -121,20 +121,17 @@ flowchart LR
     CF -->|yes| MM{"matches<br/>Method, Class?"}
     MM -->|no| Skip
     MM -->|yes| RT{"isRuntime?"}
-    RT -->|false| Stat["Bare MethodInterceptor<br/>in cached chain"]
-    RT -->|true| Dyn["InterceptorAndDynamic<br/>MethodMatcher in chain"]
-    Stat --> Call1(["Every call:<br/>dispatch only"])
-    Dyn --> Res["Every call:<br/>matchesJoinPoint<br/>+ bindParameters"]
-    Res --> Call2(["Advice or skip"])
+    RT -->|false| Stat["Bare interceptor<br/>every call:<br/>dispatch only"]
+    RT -->|true| Dyn["Runtime matcher<br/>every call: match, bind,<br/>then advice or skip"]
 
-    class Bean,Call1,Call2 io
+    class Bean io
     class CF,MM,RT mathOp
     class Skip train
     class Stat req
-    class Dyn,Res lossN
+    class Dyn lossN
 ```
 
-`execution`, `within` and `bean` exit at the `isRuntime? = false` branch and never re-enter. Everything else takes the red path on every invocation for the life of the process.
+`execution`, `within` and `bean` exit at the `isRuntime? = false` branch and never re-enter. The runtime matcher is an `InterceptorAndDynamicMethodMatcher` in the cached chain. Everything else takes the red path on every invocation for the life of the process.
 
 ### What that costs, measured
 
@@ -163,10 +160,10 @@ flowchart LR
     subgraph C["CGLIB proxy"]
         CP(["Impl$$SpringCGLIB$$0<br/>extends AccountServiceImpl"]) --> CT["AccountServiceImpl<br/>the target"]
     end
-    JP --> JThis["this(AccountServiceImpl)<br/>NO MATCH"]
-    JT --> JTgt["target(AccountServiceImpl)<br/>match"]
-    CP --> CThis["this(AccountServiceImpl)<br/>match"]
-    CT --> CTgt["target(AccountServiceImpl)<br/>match"]
+    JP --> JThis["NO MATCH<br/>this(AccountServiceImpl)"]
+    JT --> JTgt["match<br/>target(AccountServiceImpl)"]
+    CP --> CThis["match<br/>this(AccountServiceImpl)"]
+    CT --> CTgt["match<br/>target(AccountServiceImpl)"]
 
     class JP,CP io
     class JT,CT frozen

@@ -237,7 +237,7 @@ flowchart LR
 
     subgraph L["Transformer decoder layer (one of L layers)"]
         LN1(["LayerNorm"]) --> QKV(["Q,K,V<br/>projections"])
-        QKV --> FA(["FlashAttention<br/>kernel<br/>(this case study)"])
+        QKV --> FA(["Flash attention<br/>(this study)"])
         FA --> OP(["output<br/>projection"])
         OP --> R1(["Residual add"])
         R1 --> LN2(["LayerNorm"])

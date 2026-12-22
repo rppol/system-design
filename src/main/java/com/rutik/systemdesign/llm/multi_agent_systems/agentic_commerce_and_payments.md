@@ -272,15 +272,15 @@ sequenceDiagram
     participant S as Resource Server
     participant F as Facilitator
     A->>S: GET /premium-data
-    S-->>A: 402 + PAYMENT-REQUIRED header {accepts:[{amount:"10000", asset:USDC, network:"eip155:8453"}]}
-    Note over A: Sign EIP-3009 transferWithAuthorization over the chosen `accepted` requirement
-    A->>S: GET /premium-data + PAYMENT-SIGNATURE header (base64 PaymentPayload)
+    S-->>A: 402<br/>PAYMENT-REQUIRED<br/>amount 10000, USDC<br/>eip155:8453
+    Note over A: Sign EIP-3009<br/>transferWithAuthorization<br/>over the chosen<br/>accepts entry
+    A->>S: GET /premium-data<br/>PAYMENT-SIGNATURE<br/>(base64 payload)
     S->>F: POST /verify (signature, balance, amount, window, simulate)
     F-->>S: {isValid: true}
     Note over S: Do the work FIRST — only then charge
-    S->>F: POST /settle (broadcast transferWithAuthorization)
+    S->>F: POST /settle <br/>(broadcast the signed<br/>authorization)
     F-->>S: {success: true, transaction: "0x..."}
-    S-->>A: 200 OK + data + PAYMENT-RESPONSE header
+    S-->>A: 200 OK + data<br/>PAYMENT-RESPONSE
 ```
 
 ### 5.3 Direct (Human-Present) vs. Autonomous (Human-Not-Present)
@@ -299,7 +299,7 @@ flowchart LR
 
     subgraph HNP["Autonomous — near-zero latency, bounded by open-mandate tightness"]
         direction LR
-        hnp1["User signs OPEN<br/>mandates once — amount range,<br/>line items, payees, expiry"] --> hnp2["Agent runs<br/>autonomously"] --> hnp3["Agent signs CLOSED<br/>Checkout Mandate"] --> hnp4{"Meets open<br/>constraints?"}
+        hnp1["User signs OPEN<br/>mandates once<br/>amount range, line items,<br/>payees, expiry"] --> hnp2["Agent runs<br/>autonomously"] --> hnp3["Agent signs CLOSED<br/>Checkout Mandate"] --> hnp4{"Meets open<br/>constraints?"}
         hnp4 -->|"yes"| hnp5["Proceed,<br/>no human call"]
         hnp4 -->|"no"| hnp6["Escalate<br/>to human"]
     end
@@ -325,8 +325,8 @@ flowchart TD
     l2("Transport: A2A / MCP<br/>how agents and tools communicate")
     l3("Commerce: UCP or ACP<br/>discovery, cart, checkout object")
     l4("Authorization: AP2 mandates<br/>open then closed, Checkout + Payment<br/>OR ACP Shared Payment Token")
-    l5("Identity, optional layer: Skyfire KYA<br/>or Visa Trusted Agent Protocol<br/>is this a real, registered agent?")
-    l6("Settlement rail: card network<br/>Visa/Mastercard agent tokens<br/>OR stablecoin x402, USDC OR bank transfer")
+    l5("Identity (optional layer)<br/>Skyfire KYA or Visa<br/>Trusted Agent Protocol<br/>is this a real, registered agent?")
+    l6("Settlement rail<br/>card network, Visa/Mastercard agent tokens<br/>OR stablecoin x402, USDC<br/>OR bank transfer")
 
     l1 --> l2 --> l3 --> l4 --> l5 --> l6
 

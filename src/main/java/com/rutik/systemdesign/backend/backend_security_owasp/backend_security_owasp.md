@@ -147,8 +147,8 @@ sequenceDiagram
     participant S as Application Server
     participant M as AWS Metadata Endpoint
 
-    A->>S: POST /fetch?url=http://169.254.169.254/...iam/security-credentials/
-    S->>M: GET /latest/meta-data/iam/security-credentials/
+    A->>S: POST /fetch?url=<br/>http://169.254.169.254/...
+    S->>M: GET /latest/<br/>meta-data/iam/...
     M-->>S: IAM credentials
     S-->>A: 200 OK (credentials leaked)
 ```
@@ -167,7 +167,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    reqIn(["POST /fetch?url=169.254.169.254/..."]) --> allow{"URL allowlist<br/>check"}
+    reqIn(["POST /fetch?url=<br/>169.254.169.254/..."]) --> allow{"URL allowlist<br/>check"}
     allow -->|"host not allowlisted"| blocked(["403 Forbidden"])
     allow -->|"passes"| ipcheck{"Private IP<br/>range check"}
     ipcheck -->|"link-local<br/>169.254.x.x"| blocked

@@ -669,9 +669,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CH(["New env var<br/>ENABLE_CACHE added"]) --> DEV("k8s/dev/*.yaml<br/>20 files, updated")
-    CH --> STG("k8s/staging/*.yaml<br/>20 files, updated")
-    CH --> PROD("k8s/prod/*.yaml<br/>20 files, NOT updated")
+    CH(["New env var<br/>ENABLE_CACHE added"]) --> DEV("k8s/dev/<br/>20 files, updated")
+    CH --> STG("k8s/staging/<br/>20 files, updated")
+    CH --> PROD("k8s/prod/<br/>20 files, NOT updated")
     DEV --> DEVOK("Dev: OK")
     STG --> STGOK("Staging: OK")
     PROD --> CRASH("App reads missing var<br/>Prod: crashloop")

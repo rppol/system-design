@@ -684,7 +684,7 @@ flowchart TD
     COMB["Combined Loss\nα × KL + (1−α) × CE"]
     UPD["Update Student Weights\n(backprop)"]
 
-    DATA --> TCH & STU
+    DATA --> STU & TCH
     TCH --> TL
     STU --> SL
     TL & SL --> KL

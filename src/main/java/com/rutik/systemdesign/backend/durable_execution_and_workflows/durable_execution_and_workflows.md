@@ -136,12 +136,12 @@ flowchart LR
     classDef ext fill:#3b4048,stroke:#c678dd,stroke-width:2px,color:#abb2bf
     classDef note fill:#3b4048,stroke:#56b6c2,stroke-width:2px,color:#abb2bf
 
-    subgraph WF["Workflow code - deterministic zone"]
+    subgraph WF["Workflow code"]
         A(Branch on order total)
         B(Loop over line items)
         C(Decide the next step)
     end
-    subgraph ST["Step code - I-O zone"]
+    subgraph ST["Step code"]
         D(Call the payment gateway)
         E(Write to the database)
         F(Read the wall clock)
@@ -152,7 +152,7 @@ flowchart LR
     E -->|"result recorded"| C
     C --> F
     F -->|"result recorded"| A
-    N(No direct I-O, no clock,<br/>no random past this wall)
+    N(Deterministic zone:<br/>no direct I-O, no clock,<br/>no random)
     N -.-> WF
 
     class A,B,C proc

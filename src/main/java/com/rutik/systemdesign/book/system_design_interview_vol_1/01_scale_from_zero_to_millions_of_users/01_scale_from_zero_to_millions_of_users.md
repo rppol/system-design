@@ -45,8 +45,8 @@ machine. To understand the setup, follow one request end to end.
 
 ```mermaid
 sequenceDiagram
-    participant U as User (browser/mobile)
-    participant DNS as DNS (3rd party)
+    participant U as User<br/>(browser/mobile)
+    participant DNS as DNS<br/>(3rd party)
     participant WS as Web Server (one box)
 
     U->>DNS: resolve api.mysite.com
@@ -1033,7 +1033,7 @@ flowchart LR
         F4(["Queue + workers"])
         F5(["Multi data center"])
     end
-    E1 ==>|"grow one<br/>bottleneck<br/>at a time"| F1
+    EARLY ==>|"grow one<br/>bottleneck<br/>at a time"| FINAL
 
     class E1 lossN
     class F1,F2,F4 train

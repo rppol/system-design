@@ -112,13 +112,13 @@ flowchart TD
 
     UIN(["User Browser / API Client"]) --> GW["Research API GW\nPOST /research\nrate limiting, auth, task ID assignment"]
     GW --> ORCH["Task Orchestrator\ndurable task graph\ntask state in Redis + Postgres\ncheckpoint on every phase"]
-    ORCH --> PLAN["Query Planner\n(LLM: gpt-6.2-sol)\noutputs sub-Q priority list"]
     ORCH --> CRAWL["Parallel Web Crawler\n(asyncio semaphore 100)\nfetches 50-200 URLs in parallel"]
+    CRAWL --> SYN
+    ORCH --> PLAN["Query Planner\n(LLM: gpt-6.2-sol)\noutputs sub-Q priority list"]
     ORCH --> EVAL["Source Evaluator\ndomain quality · recency score\nrelevance BM25 · NLI dedup"]
     EVAL --> SYN["Citation-Grounded Synthesizer\n(section-by-section)"]
-    PLAN --> GD["Gap Detector\ncompleteness score per sub-Q\n→ follow-up Qs"]
-    CRAWL --> GD
-    SYN --> GD
+    PLAN --> SYN
+    SYN --> GD["Gap Detector\ncompleteness score per sub-Q\n→ follow-up Qs"]
     GD -.->|"iterate max 3x or\nuntil budget/time"| CRAWL
     GD --> CV["Citation Validator\n(NLI entailment per claim)"]
     CV --> FMT["Report Formatter\nMarkdown + PDF export"]
@@ -130,7 +130,7 @@ flowchart TD
     class EVAL,GD,CV,FMT mathOp
 ```
 
-The orchestrator fans out to planning, parallel crawling, and source evaluation; everything converges on the gap detector, whose dotted back edge to the crawler is the iterative-deepening loop (max 3 iterations or until the token/time budget runs out) before the citation validator and formatter finalize the report.
+The orchestrator fans out to planning, parallel crawling, and source evaluation; their results go to the synthesizer and then to the gap detector, whose dotted back edge to the crawler is the iterative-deepening loop (max 3 iterations or until the token/time budget runs out) before the citation validator and formatter finalize the report.
 
 ### Iterative Deepening Loop
 

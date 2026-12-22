@@ -328,8 +328,7 @@ flowchart LR
 
     class SR io
     class FORK mathOp
-    class MGR base
-    class STAFF lossN
+    class MGR,STAFF frozen
     class TL,ARCH,SOLVE,RH train
 ```
 

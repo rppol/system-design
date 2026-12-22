@@ -70,7 +70,7 @@ flowchart LR
     end
 
     PodA -->|"plain TCP,<br/>node-level redirect"| zA
-    zA -->|"HBONE mTLS,<br/>HTTP/2 CONNECT :15008"| zB
+    zA -->|"HBONE mTLS,<br/>port 15008"| zB
     zA -.->|"HBONE, only if L7<br/>policy attached"| wp
     wp -.->|"HBONE"| zB
     zB -->|"plain TCP,<br/>node-level redirect"| PodB

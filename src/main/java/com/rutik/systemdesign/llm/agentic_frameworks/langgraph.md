@@ -110,7 +110,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     S([START]) --> AgentNode["agent_node"]
-    AgentNode --> Interrupt[/"interrupt_before\nhuman_review"/]
+    AgentNode --> Interrupt[/"Interrupt\ninterrupt_before\nhuman_review"/]
     Interrupt --> Human["human_review\n(approve / modify state)"]
     Human --> AgentNode2["agent_node\n(resume)"]
     AgentNode2 --> E([END])

@@ -147,8 +147,8 @@ flowchart LR
 
     SELL(["Seller tools"])
     WAPI(["Listing write API"])
-    PG(["Postgres<br/>listings + outbox"])
-    CDC(["Debezium<br/>outbox router"])
+    PG(["Postgres"])
+    CDC(["Debezium<br/>reads the outbox"])
     K(["Kafka<br/>listing-changes<br/>key = listing id"])
     IDX(["Indexer<br/>lanes by priority"])
     ES(["Search cluster<br/>alias catalog"])
@@ -162,8 +162,8 @@ flowchart LR
     SHOP --> SAPI --> ES
     SAPI --> CLK --> LTR -.->|"model deploy"| ES
     IDX -.->|"indexed version"| PG
-    REC -.-> PG
     REC -.-> ES
+    REC -.-> PG
 
     class SELL,SHOP io
     class K,CLK queue

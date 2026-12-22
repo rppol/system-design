@@ -163,9 +163,9 @@ flowchart TD
 
     TASK(["Task: search LLM scaling laws,<br/>then summarize the top 3"])
     S1["Step 1: search('LLM scaling laws')<br/>returns 5 article URLs + snippets"]
-    F1["fetch_article(url_1)"]
-    F2["fetch_article(url_2)"]
-    F3["fetch_article(url_3)"]
+    F1["fetch_article<br/>url_1"]
+    F2["fetch_article<br/>url_2"]
+    F3["fetch_article<br/>url_3"]
     S3(["Step 3: no tool call<br/>summarize from context"])
 
     TASK --> S1

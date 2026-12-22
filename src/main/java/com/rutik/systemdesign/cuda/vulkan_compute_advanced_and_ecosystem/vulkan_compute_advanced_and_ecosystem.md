@@ -175,9 +175,9 @@ sequenceDiagram
     participant App as Vulkan compute app
     participant R as Mesa RADV driver
     participant RGP as Radeon GPU Profiler
-    Dev->>App: run with MESA_VK_TRACE=rgp
-    Dev->>App: and MESA_VK_TRACE_PER_SUBMIT=1
-    App->>R: vkQueueSubmit with dispatches
+    Note over Dev,RGP: set MESA_VK_TRACE=rgp and<br/>MESA_VK_TRACE_PER_SUBMIT=1
+    Dev->>App: run
+    App->>R: vkQueueSubmit<br/>with dispatches
     R->>R: capture one submit as an RGP trace
     R-->>Dev: trace file written to /tmp
     Dev->>RGP: open the .rgp file

@@ -201,7 +201,7 @@ sequenceDiagram
     participant ZK as Zookeeper
     participant DB as Cassandra
 
-    Note over ZK,CS: Setup - Zookeeper pre-assigns disjoint ID ranges<br/>A: 1-1,000,000 · B: 1,000,001-2,000,000 · C: 2,000,001-3,000,000
+    Note over ZK,CS: Setup - Zookeeper pre-assigns disjoint ID ranges<br/>A: 1 to 1M<br/>B: 1M+1 to 2M<br/>C: 2M+1 to 3M
 
     API->>CS: request next ID
     CS->>CS: atomically increment local counter

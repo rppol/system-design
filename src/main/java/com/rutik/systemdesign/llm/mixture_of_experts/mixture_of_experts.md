@@ -140,10 +140,10 @@ MoE TRANSFORMER LAYER
 %%{init: {'flowchart': {'curve': 'basis'}, 'theme': 'dark'}}%%
 flowchart TD
     Token(["Token: 'mitochondrial'"]) --> Router
-    Router["Router: linear 4096x8 (~32K params)"] --> Logits["Logits: E1=0.2  E2=0.9  E3=0.1  E4=0.5\n        E5=0.3  E6=0.8  E7=0.2  E8=0.1"]
+    Router["Router: linear 4096x8 (~32K params)"] --> Logits["Logits\nE1=0.2 E2=0.9\nE3=0.1 E4=0.5\nE5=0.3 E6=0.8\nE7=0.2 E8=0.1"]
     Logits --> TopK["Softmax over top-k=2"]
     TopK --> E2["Expert E2\nweight = 0.53"] & E6["Expert E6\nweight = 0.47"]
-    E2 --> Combine["output = 0.53 × E2_out + 0.47 × E6_out"]
+    E2 --> Combine["output =\n0.53 × E2_out\n+ 0.47 × E6_out"]
     E6 --> Combine
     Combine --> Out([Layer output])
 

@@ -149,20 +149,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph SubOn["subscribeOn(boundedElastic) — position does NOT matter"]
+    subgraph SubOn["subscribeOn(boundedElastic): position does not matter"]
         direction LR
-        S1["source"] --> S2["map(A)"] --> S3["publishOn(parallel)\nswitch here"] --> S4["map(B)"]
+        S1["source\nelastic"] --> S2["map(A)\nelastic"] --> SX["subscribeOn\nelastic"] --> S3["publishOn\nparallel"] --> S4["map(B)\nparallel"]
     end
 
-    subgraph PubOn["publishOn(parallel) — position MATTERS"]
+    subgraph PubOn["publishOn: position matters"]
         direction LR
-        P1["source"] --> P2["publishOn(parallel)\nswitch here"] --> P3["map(A)\nparallel thread"] --> P4["map(B)\nparallel thread"]
+        P1["source\ncaller thread"] --> P2["publishOn\nparallel"] --> P3["map(A)\nparallel"] --> P4["map(B)\nparallel"]
     end
 
     class S1,P1 io
-    class S2,S4 base
-    class S3,P2 mathOp
-    class P3,P4 train
+    class S2 base
+    class SX,S3,P2 mathOp
+    class S4,P3,P4 train
 ```
 
 `subscribeOn` affects the source and everything until the first `publishOn` —

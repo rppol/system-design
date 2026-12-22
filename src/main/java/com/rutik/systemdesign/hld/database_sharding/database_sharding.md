@@ -27,10 +27,7 @@ flowchart LR
         S4(["Shard 4<br/>75-99M users<br/>2.5TB · 12.5k QPS"])
     end
 
-    Single -->|"split ×4"| S1
-    Single --> S2
-    Single --> S3
-    Single --> S4
+    Single --> After
 
     class Single lossN
     class S1,S2,S3,S4 train
@@ -609,23 +606,20 @@ flowchart LR
     app(["Application"])
     router(["Shard router<br/>Vitess VTGate / Citus coordinator"])
     map[["Shard map<br/>key range to shard"]]
-    s1(["Shard 1<br/>users 0-999"])
-    s2(["Shard 2<br/>users 1000-1999"])
-    s3(["Shard 3<br/>users 2000-2999"])
-    r1(["Replica"])
+    s1(["Shard 1<br/>users 0-999<br/>+ async replica"])
+    s2(["Shard 2<br/>users 1000-1999<br/>+ async replica"])
+    s3(["Shard 3<br/>users 2000-2999<br/>+ async replica"])
 
     app -->|"query with shard key"| router
     router -->|"lookup"| map
     router --> s1
     router --> s2
     router --> s3
-    s2 -.->|"async replication"| r1
 
     class app app
     class router route
     class map meta
     class s1,s2,s3 shard
-    class r1 rep
 ```
 
 The shard key is the only thing that lets the router avoid fanning out. A query that does not
@@ -830,21 +824,17 @@ Production resharding must be done online, without service interruption:
 stateDiagram-v2
     [*] --> DualWrite
 
-    state "Dual-write" as DualWrite
+    state "Dual-write<br/>old shard<br/>serves reads" as DualWrite
     state "Backfill" as Backfill
-    state "Verify" as Verify
-    state "Cutover" as Cutover
+    state "Verify<br/>shadow-read,<br/>compare results" as Verify
+    state "Cutover<br/>watch for errors<br/>before old writes stop" as Cutover
     state "Cleanup" as Cleanup
 
-    DualWrite --> Backfill: writes go to both shards
-    Backfill --> Verify: historical data migrated
-    Verify --> Cutover: checksums match
-    Cutover --> Cleanup: reads switched, writes stopped
-    Cleanup --> [*]: old shard data deleted
-
-    note right of DualWrite: old shard still authoritative for reads
-    note right of Verify: shadow-read + compare results
-    note right of Cutover: monitor for errors before stopping old writes
+    DualWrite --> Backfill: writes go to<br/>both shards
+    Backfill --> Verify: history<br/>migrated
+    Verify --> Cutover: checksums<br/>match
+    Cutover --> Cleanup: reads switched,<br/>writes stopped
+    Cleanup --> [*]: old data<br/>deleted
 ```
 *Zero-downtime resharding moves through five gated phases — dual-write, backfill, verify, cutover, cleanup — each phase only starts once the previous one's data-consistency guarantee holds.*
 

@@ -108,8 +108,8 @@ flowchart TD
     EXE --> LOAD["Program load\n(CUDA driver)"]
     LOAD --> MATCH{"Matching SASS\nfor this GPU in fatbin?"}
     MATCH -->|"yes"| RUNSASS["Run embedded cubin directly\n(zero JIT cost)"]
-    MATCH -->|"no, PTX present"| JIT["Driver JIT-compiles PTX -> SASS\n(cached in ~/.nv/ComputeCache)"]
-    MATCH -->|"no PTX either"| FAIL["cudaErrorNoKernelImageForDevice"]
+    MATCH -->|"no, PTX present"| JIT["Driver JIT:\nPTX -> SASS\n(cached)"]
+    MATCH -->|"no PTX either"| FAIL["Load fails\ncudaErrorNoKernelImageForDevice"]
     JIT --> RUNSASS
 
     class CU,EXE io
@@ -158,14 +158,14 @@ The set of legal values is also finite and shrinks over time: current `nvcc` acc
 stateDiagram-v2
     [*] --> Loaded: exe/.so loaded
     Loaded --> ScanFatbin: driver scans<br/>embedded cubins+PTX
-    ScanFatbin --> RunNative: SASS matches<br/>this GPU
+    ScanFatbin --> RunNative: SASS<br/>matches
     ScanFatbin --> HasPTX: no SASS match --<br/>check for PTX
     HasPTX --> JITCompile: PTX embedded
     HasPTX --> HardFail: no PTX embedded
-    JITCompile --> CacheStore: cache result in<br/>~/.nv/ComputeCache
+    JITCompile --> CacheStore: cache the<br/>result
     CacheStore --> RunNative
     RunNative --> [*]: kernel launches
-    HardFail --> [*]: cudaErrorNoKernel<br/>ImageForDevice
+    HardFail --> [*]: no kernel<br/>image error
 ```
 
 Caption: the driver only pays JIT cost on the middle branch — an exact SASS match runs natively for free, and the failure state is only reached when neither a matching cubin nor a PTX fallback exists in the fatbinary.
@@ -477,11 +477,11 @@ sequenceDiagram
     participant App as App code
     participant RT as Runtime API<br/>(cudart)
     participant Drv as Driver<br/>(libcuda.so)
-    participant GPU as GPU<br/>(SMs)
+    participant GPU as GPU
 
-    App->>RT: vecAdd<<<blocks,threads>>>(args)
+    App->>RT: vecAdd<<<...>>>(args)
     Note over RT: implicit context +<br/>module already resident
-    RT->>Drv: cuLaunchKernel(...)
+    RT->>Drv: cuLaunchKernel
     Drv->>GPU: dispatch grid to SMs
     GPU-->>Drv: completion signal
     Drv-->>RT: CUDA_SUCCESS
@@ -1000,13 +1000,13 @@ flowchart LR
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     subgraph broken["BROKEN build -- shipped v1.0"]
-        B1(["libkernel.whl v1.0"]) --> B2["fatbin: sm_75, sm_80 SASS only"]
+        B1(["wheel v1.0"]) --> B2["SASS for sm_75\nand sm_80 only"]
         B2 --> B3{"H100 (sm_90)\nload"}
         B3 --> B4["cudaErrorNoKernelImageForDevice"]
     end
 
     subgraph fixed["FIXED build -- shipped v1.1"]
-        F1(["libkernel.whl v1.1"]) --> F2["fatbin: sm_75, sm_80, sm_90 SASS\n+ compute_90 PTX fallback"]
+        F1(["wheel v1.1"]) --> F2["SASS for sm_75, sm_80,\nsm_90 + compute_90 PTX"]
         F2 --> F3{"H100 (sm_90)\nload"}
         F3 --> F4["Exact sm_90 SASS match -- runs natively"]
         F2 --> F5{"Next-gen GPU\n(not yet released)"}

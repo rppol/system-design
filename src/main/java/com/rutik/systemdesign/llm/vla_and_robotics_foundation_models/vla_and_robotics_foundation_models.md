@@ -429,11 +429,14 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    pA(["Robot Platform A\n7-DOF arm, 2 cameras"]) --> schema
-    pB(["Robot Platform B\nmobile manipulator"]) --> schema
-    pC(["Robot Platform C\nhumanoid dual-arm"]) --> schema
-    pV(["... Robot Platform V\n(22 total)"]) --> schema
-    schema["UNIFIED SCHEMA: (image(s), language instruction, proprioception, action vector)\nper-embodiment action spaces normalized/padded to a common interface"]
+    subgraph robots["22 robot platforms"]
+        pA(["Robot Platform A\n7-DOF arm, 2 cameras"])
+        pB(["Robot Platform B\nmobile manipulator"])
+        pC(["Robot Platform C\nhumanoid dual-arm"])
+        pV(["... Robot Platform V\n(22 total)"])
+    end
+    robots --> schema
+    schema["UNIFIED SCHEMA\nimage(s), language instruction, proprioception, action vector\naction spaces normalized/padded to a common interface"]
     schema --> dataset["Open X-Embodiment:\n1M+ trajectories, 22 embodiments, 527 skills"]
     dataset --> model["Single model (RT-1-X / RT-2-X / OpenVLA / Octo)\ntrained across ALL embodiments"]
     model -->|"fine-tune for deployment on a\nSPECIFIC target embodiment"| deploy(["Deployed policy — outperforms a model trained ONLY\non the target embodiment's own data (positive transfer, §3.5)"])

@@ -164,23 +164,22 @@ previous algorithm — worth having in your pocket as an A/B lever, not as a def
 ```mermaid
 stateDiagram-v2
     classDef idle    fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef stw     fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef stw     fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef conc    fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef lazy    fill:#c678dd,stroke:#9b59b6,color:#ffffff
-    classDef trigger fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    state "SweepTerm<br/>stop the world" as SweepTerm
+    state "MarkTerm<br/>stop the world" as MarkTerm
 
     [*] --> Off
-    Off --> Trigger : pacer decides heap will<br/>reach the goal soon
-    Trigger --> SweepTerm : begin cycle
-    SweepTerm --> MarkPhase : write barrier ON<br/>roots queued grey
+    Off --> SweepTerm : pacer, or<br/>runtime.GC
+    SweepTerm --> MarkPhase : write barrier<br/>ON, roots grey
     MarkPhase --> MarkPhase : drain grey queues<br/>plus mark assists
-    MarkPhase --> MarkTerm : grey work exhausted
-    MarkTerm --> SweepPhase : write barrier OFF<br/>next heap goal computed
+    MarkPhase --> MarkTerm : no grey<br/>left
+    MarkTerm --> SweepPhase : write barrier<br/>OFF, next goal
     SweepPhase --> Off : spans reclaimed lazily<br/>as allocation demands
-    Off --> Trigger : or runtime.GC forces one
 
     class Off idle
-    class Trigger trigger
     class SweepTerm stw
     class MarkTerm stw
     class MarkPhase conc
@@ -195,8 +194,8 @@ expensive lives in `MarkPhase`, which runs while your goroutines do.
 ```mermaid
 flowchart LR
     classDef white  fill:#abb2bf,stroke:#5c6370,color:#1a1a1a
-    classDef grey   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-    classDef black  fill:#282c34,stroke:#61afef,color:#ffffff
+    classDef grey   fill:#abb2bf,stroke:#5c6370,color:#1a1a1a
+    classDef black  fill:#282c34,stroke:#5c6370,color:#ffffff
     classDef root   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef danger fill:#e06c75,stroke:#c0392b,color:#ffffff
     classDef safe   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -269,7 +268,7 @@ bytes. Past `t5` the two curves nearly touch, which is the death-spiral warning 
 
 ```mermaid
 pie showData
-    title "RSS of a typical Go service with a 300 MiB live heap"
+    title "RSS in MiB of a typical Go service with a 300 MiB live heap"
     "Live heap objects" : 300
     "Garbage awaiting sweep" : 300
     "Goroutine stacks (20k x 8 KiB)" : 160

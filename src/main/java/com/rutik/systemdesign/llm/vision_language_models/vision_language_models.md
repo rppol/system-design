@@ -338,7 +338,7 @@ flowchart LR
 
     query(["Query text:<br/>'red sneakers with white sole'"]) --> textEnc["Text Encoder"]
     textEnc --> textEmb(["text_emb (512-d)"])
-    textEmb --> cosSim["Cosine similarity vs<br/>50M cached image embeddings"]
+    textEmb --> cosSim["Cosine similarity<br/>vs 50M cached image embeddings"]
     cosSim --> topk(["Top-K results<br/>(ANN via FAISS)"])
 
     class query,textEmb,topk io

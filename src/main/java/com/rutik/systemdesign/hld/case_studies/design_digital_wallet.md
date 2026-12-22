@@ -566,19 +566,14 @@ A digital wallet is a regulated money-transmission product in most jurisdictions
 stateDiagram-v2
     [*] --> Tier0
 
-    state "Tier 0 - unverified" as Tier0
-    state "Tier 1 - basic" as Tier1
-    state "Tier 2 - verified" as Tier2
-    state "Tier 3 - enhanced" as Tier3
+    state "Tier 0 - unverified<br/>balance $0<br/>top-up/transfer disabled" as Tier0
+    state "Tier 1 - basic<br/>balance up to $1,000<br/>$500 per transfer" as Tier1
+    state "Tier 2 - verified<br/>balance up to $10,000<br/>$5,000 per transfer" as Tier2
+    state "Tier 3 - enhanced<br/>balance $50,000+<br/>$25,000 per transfer" as Tier3
 
     Tier0 --> Tier1: phone + email +<br/>name/DOB/SSN
     Tier1 --> Tier2: government ID +<br/>selfie match
     Tier2 --> Tier3: proof of address +<br/>source of funds
-
-    note right of Tier0: balance $0<br/>top-up/transfer disabled
-    note right of Tier1: balance up to $1,000<br/>single transfer up to $500
-    note right of Tier2: balance up to $10,000<br/>single transfer up to $5,000
-    note right of Tier3: balance $50,000+<br/>single transfer up to $25,000
 ```
 
 *Each KYC tier gates both the wallet's maximum balance and its maximum transfer size (table above) -- a user climbs this ladder by completing progressively stronger identity verification, never the reverse.*

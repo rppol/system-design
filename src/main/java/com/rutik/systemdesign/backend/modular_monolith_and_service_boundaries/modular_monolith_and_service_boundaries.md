@@ -179,11 +179,13 @@ flowchart LR
     orl -->|"ALL"| os("schema orders")
     brl -->|"ALL"| bs("schema billing")
     orl -.->|"SELECT on views only"| bv("schema billing_read<br/>published views")
-    orl -->|"denied"| bs
+    orl -->|"denied"| no("schema billing<br/>no direct access")
 
+    classDef bad   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     class oc,bc app
     class orl,brl role
     class os,bs,bv sch
+    class no bad
 ```
 *Each module connects with its own role. A stray `JOIN billing.invoice` from orders code fails with `permission denied for schema billing` in the first test run, not in a production incident two years later. The owner publishes a stable read view if other modules need its data.*
 

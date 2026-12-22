@@ -99,8 +99,8 @@ flowchart TD
     RC["RestClient (sync, fluent)"]
     RT["RestTemplate (sync, template, maintenance mode)"]
     WC["WebClient (reactive)"]
-    CHRF["ClientHttpRequestFactory (sync transport SPI)"]
-    CHC["ClientHttpConnector (reactive transport SPI)"]
+    CHRF["Sync transport SPI\nClientHttpRequestFactory"]
+    CHC["Reactive transport\nClientHttpConnector"]
     APACHE["Apache HttpClient 5 (pooled, HTTP/1.1 + HTTP/2)"]
     JDKH["java.net.http.HttpClient (Java 11+)"]
     SIMPLE["HttpURLConnection (SimpleClientHttpRequestFactory)"]
@@ -923,9 +923,9 @@ It does not implement real, application-managed pooling in the first place. Inst
 ```mermaid
 flowchart LR
     CO["CheckoutController"]
-    FRAUD["FraudCheckClient - @HttpExchange"]
-    AUTH["CardAuthClient - @HttpExchange"]
-    LOY["LoyaltyLedgerClient - @HttpExchange"]
+    FRAUD["Fraud client\nFraudCheckClient\n@HttpExchange"]
+    AUTH["Auth client\nCardAuthClient\n@HttpExchange"]
+    LOY["Loyalty client\nLoyaltyLedgerClient\n@HttpExchange"]
     RC1["RestClient - fraud pool (maxTotal 60)"]
     RC2["RestClient - auth pool (maxTotal 80)"]
     RC3["RestClient - loyalty pool (maxTotal 40)"]

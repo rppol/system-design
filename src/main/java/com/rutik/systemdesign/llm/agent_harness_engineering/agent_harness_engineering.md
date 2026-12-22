@@ -229,7 +229,7 @@ sequenceDiagram
 ```mermaid
 xychart-beta
     title "Per-trial success 0.75: pass@k rises, pass^k falls"
-    x-axis [1, 2, 3, 4, 5]
+    x-axis "k (number of trials)" [1, 2, 3, 4, 5]
     y-axis "probability" 0 --> 1
     line "pass@k" [0.75, 0.9375, 0.984, 0.996, 0.999]
     line "pass^k" [0.75, 0.5625, 0.4219, 0.3164, 0.2373]

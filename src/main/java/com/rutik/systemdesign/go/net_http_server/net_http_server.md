@@ -264,7 +264,7 @@ chart looked good.
 flowchart LR
     classDef edge  fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef obs   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef guard fill:#e06c75,stroke:#c0392b,color:#fff
+    classDef guard fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef route fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef work  fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
@@ -767,7 +767,7 @@ flowchart LR
     M -->|"yes"| A1(["allow"])
     M -->|"no"| S{"Sec-Fetch-Site"}
     S -->|"same-origin or none"| A2(["allow"])
-    S -->|"same-site or cross-site"| EX{"bypass pattern or<br/>trusted Origin?"}
+    S -->|"same-site or cross-site"| EX{"bypass pattern or<br/>approved Origin?"}
     S -->|"absent"| O{"Origin header"}
     O -->|"absent"| A3(["allow: not a browser"])
     O -->|"host equals Host"| A4(["allow"])

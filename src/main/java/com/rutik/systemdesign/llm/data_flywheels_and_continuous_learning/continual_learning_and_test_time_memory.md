@@ -149,12 +149,12 @@ flowchart LR
     X(["Segment of tokens"]):::io
     P(["Persistent memory<br/>fixed learned tokens"]):::frozen
     R(["Read memory<br/>M of query"]):::train
-    ATT(["Attention over<br/>local window"]):::mathOp
+    ATT(["Attention<br/>over local window"]):::mathOp
     Y(["Output"]):::io
     S(["Surprise<br/>grad of ||M k - v||^2"]):::mathOp
     U(["Update M<br/>momentum + decay"]):::train
 
-    X --> R
+    X -->|"query"| R
     P --> ATT
     X --> ATT
     R --> ATT
@@ -188,7 +188,7 @@ flowchart LR
     CAND --> G1 --> G2 --> G3 --> SH --> CAN --> PROD
     G2 -. "fail" .-> RB
     G3 -. "fail" .-> RB
-    CAN -. "guardrail breach" .-> RB
+    CAN -. "fail: guardrail" .-> RB
 ```
 
 Rollback is an alias flip to an artefact that is still on disk, which is why adapters and merges are released as new versioned artefacts instead of in-place weight updates.

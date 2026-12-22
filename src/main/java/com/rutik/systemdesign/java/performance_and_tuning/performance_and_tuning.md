@@ -498,23 +498,26 @@ restoring inlining also restored the optimizations that were blocked behind it.
 ### Tiered Compilation
 
 Tiered compilation (Java 7+, default since Java 8) starts every method at Tier 0
-(interpreter) and progressively recompiles hot methods to higher tiers as invocation
-counts cross thresholds:
+(interpreter). The common path is 0 -> 3 -> 4: a method moves up when its invocation or
+loop counts cross a threshold. Tier 2 is used while the C2 queue is long, and Tier 1 is
+the end state for trivial methods:
 
 ```mermaid
 stateDiagram-v2
     [*] --> Tier0
-    Tier0 --> Tier1: gets hot
-    Tier1 --> Tier2
-    Tier2 --> Tier3
-    Tier3 --> Tier4: ~15K invocations (-XX:CompileThreshold)
+    Tier0 --> Tier3: 200 invocations
+    Tier3 --> Tier4: 5,000 invocations
+    Tier0 --> Tier2: C2 queue is long
+    Tier2 --> Tier3: C2 queue is short again
+    Tier0 --> Tier1: trivial method
+    Tier1 --> [*]
     Tier4 --> [*]
 
-    state "Tier 0 - Interpreter\nevery bytecode interpreted; slowest; all methods start here" as Tier0
-    state "Tier 1 - C1, no profiling\nfast compile; constant folding, dead code\n~1K invocations" as Tier1
-    state "Tier 2 - C1 with invocation/backedge counters\ncounts invocation frequency" as Tier2
-    state "Tier 3 - C1 with full profiling\ntype profiles, branch probabilities; feeds C2\n~2K invocations" as Tier3
-    state "Tier 4 - C2 (server compiler)\ninlining, escape analysis, loop unrolling;\nuses Tier 3 profile data speculatively" as Tier4
+    state "Tier 0\nInterpreter,\nall methods start here" as Tier0
+    state "Tier 1\nC1, no profiling,\nend state" as Tier1
+    state "Tier 2\nC1, invocation and\nloop counters" as Tier2
+    state "Tier 3\nC1, full profiling,\nfeeds C2" as Tier3
+    state "Tier 4\nC2, uses the Tier 3 profile:\ninlining, escape analysis,\nloop unrolling" as Tier4
 ```
 
 Tiered compilation flags:

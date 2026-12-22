@@ -108,7 +108,7 @@ flowchart LR
         T2["Thread 2"]
         T10["Thread 10"]
     end
-    subgraph Pool["HikariCP Pool (min idle = 5, max = 10)"]
+    subgraph Pool["HikariCP pool, max 10"]
         C1["Connection 1"]
         C2["Connection 2"]
         C10["Connection 10"]
@@ -117,7 +117,7 @@ flowchart LR
     T2 -->|"getConnection() → execute → return to pool"| C2
     T10 -->|"getConnection() → execute → return to pool"| C10
     T11["Thread 11"] -->|"getConnection()"| Wait{"pool full: WAIT"}
-    Wait -->|"connectionTimeout exceeded"| TO["SQLTransientConnectionException"]
+    Wait -->|"connectionTimeout exceeded"| TO["getConnection() throws\nSQLTransientConnectionException"]
 
     class T1,T2,T10,T11 req
     class C1,C2,C10 train

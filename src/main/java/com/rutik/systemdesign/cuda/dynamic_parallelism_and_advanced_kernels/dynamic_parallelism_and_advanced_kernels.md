@@ -374,7 +374,7 @@ flowchart LR
     subgraph flat["Flat grid -- launch cost paid once"]
         direction TB
         H1["Host launches ONE grid\nsized for the worst case"]
-        F1["Every thread processes\none cell, most doing no-op work"]
+        F1["Every thread processes one cell\nmost do no-op work"]
         H1 --> F1
     end
 
@@ -874,9 +874,7 @@ flowchart LR
     Q4 -->|"no"| Flat2(["Default: flat grid,<br/>re-profile later"])
 
     class Q1,Q2,Q3,Q4 io
-    class Graphs,Flat,Persist fast
-    class CDP gpu
-    class Flat2 slow
+    class Graphs,Flat,CDP,Persist,Flat2 gpu
 ```
 
 This is the same decision procedure the prose below walks through, collapsed

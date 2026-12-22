@@ -168,19 +168,18 @@ flowchart LR
 
     subgraph CHORO["Choreography (no service knows the others)"]
         OS(["Order Svc"]) -->|"OrderPlaced"| BK1
-        BK1 -->|"OrderPlaced"| IV1(["Inventory Svc"])
-        BK1 -->|"OrderPlaced"| PV1(["Payment Svc"])
+        BK1 --> IV1(["Inventory Svc"])
+        BK1 --> PV1(["Payment Svc"])
         IV1 -.->|"InventoryReserved"| BK1
         PV1 -.->|"PaymentCharged"| BK1
     end
 
     subgraph ORCH["Orchestration (central coordinator)"]
-        SO(["Order Saga<br/>Orchestrator"]) -->|"ReserveInventory cmd"| IV2(["Inventory Svc"])
-        IV2 -.->|"InventoryReserved event"| BK2("Broker")
-        BK2 -.->|"InventoryReserved event"| SO
-        SO -->|"ChargeCard cmd"| PV2(["Payment Svc"])
-        PV2 -.->|"PaymentCharged event"| BK2
-        BK2 -.->|"PaymentCharged event"| SO
+        SO(["Order Saga<br/>Orchestrator"]) -->|"ReserveInventory"| IV2(["Inventory Svc"])
+        IV2 -.->|"InventoryReserved"| BK2("Broker")
+        BK2 -.->|"both events"| SO
+        SO -->|"ChargeCard"| PV2(["Payment Svc"])
+        PV2 -.->|"PaymentCharged"| BK2
     end
 
     class OS io

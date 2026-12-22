@@ -231,9 +231,9 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A([Application]) -->|write| P(Primary)
-    A -->|read| R1(Replica 1)
-    A -->|read| R2(Replica 2)
+    A([Application]) --> P("Primary<br/>takes writes")
+    A --> R1("Replica 1<br/>serves reads")
+    A --> R2("Replica 2<br/>serves reads")
     P -.->|async replication| R1
     P -.->|async replication| R2
 

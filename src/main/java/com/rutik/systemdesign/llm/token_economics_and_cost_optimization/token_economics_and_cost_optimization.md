@@ -436,7 +436,11 @@ flowchart TD
 %%{init: {'flowchart': {'curve': 'basis'}, 'theme': 'dark'}}%%
 flowchart TD
     Req([Request]) --> Split
-    Split["Prompt structure\n──────────────────────────────────────\nCacheable prefix (static)\nSystem prompt + few-shot examples\n1,000–10,000 tokens — cached after first call\n──────────────────────────────────────\nDynamic suffix (per request)\nUser query + retrieved docs\n200–2,000 tokens — always billed at full rate\n──────────────────────────────────────"] --> Lookup
+    subgraph Split["Prompt structure"]
+        Prefix["Cacheable prefix (static)\nsystem prompt + few-shot examples\n1,000-10,000 tokens, cached after first call"]
+        Suffix["Dynamic suffix (per request)\nuser query + retrieved docs\n200-2,000 tokens, billed at full rate"]
+    end
+    Split --> Lookup
     Lookup["Provider cache lookup"] --> Hit{"prefix\ncached?"}
     Hit -- YES --> Discount["Read from KV cache\nAnthropic: 90% discount, TTL 5 min (1h option)\nOpenAI: 50% on GPT-4o, 90% on GPT-5.x"] --> Response([Response])
     Hit -- NO --> Full["Full prefix processing\n(first call — caches prefix for next requests)"] --> Response
@@ -447,7 +451,7 @@ flowchart TD
     classDef decide fill:#1e2127,stroke:#e5c07b,color:#abb2bf
 
     class Req,Response io
-    class Split proc
+    class Prefix,Suffix proc
     class Lookup,Discount store
     class Hit decide
     class Full proc

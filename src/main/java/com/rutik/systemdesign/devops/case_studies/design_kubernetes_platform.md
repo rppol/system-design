@@ -255,7 +255,7 @@ flowchart LR
         capicore("CAPI core")
         xplane2("Crossplane")
         capa("CAPA · AWS provider<br/>AWSManagedControlPlane")
-        pool("AWSManagedMachinePool<br/>Karpenter NodePool")
+        pool("Karpenter NodePool<br/>AWSManagedMachinePool")
         capicore --> capa
         xplane2 --> pool
     end

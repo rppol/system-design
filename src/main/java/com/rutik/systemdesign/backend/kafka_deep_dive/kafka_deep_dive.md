@@ -354,7 +354,7 @@ sequenceDiagram
     participant B as Kafka Broker
     participant C as Consumer
 
-    Note over P: enable.idempotence=true<br/>transactional.id=producer-instance-1
+    Note over P: enable.idempotence=true<br/>transactional.id=<br/>producer-instance-1
 
     P->>TC: initTransactions, get PID + epoch
     P->>B: send partition-0 (seq=0)

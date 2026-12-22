@@ -419,12 +419,12 @@ Asymmetric behavior — **fast up, slow down** — is the single most important 
 
 ```mermaid
 stateDiagram-v2
+    state "Zero<br/>0 pods, no cost" as Zero
     [*] --> Zero
     Zero --> Active: lag above activationLagThreshold<br/>(10 msgs)
     Active --> Idle: lag drains to 0
     Idle --> Active: new lag arrives
     Idle --> Zero: idle exceeds cooldownPeriod (300s)
-    note right of Zero: scale to 0 pods, no cost
     note right of Active: desiredReplicas = ceil(lag/500)<br/>capped at maxReplicaCount (50)
 ```
 

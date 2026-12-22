@@ -617,8 +617,9 @@ flowchart LR
 
     class dg io
     class flag,batch mathOp
-    class noretx,rate1 train
-    class retx,dedupe,rate2 lossN
+    class noretx,rate1 req
+    class retx,dedupe frozen
+    class rate2 train
     class ackrate base
 ```
 

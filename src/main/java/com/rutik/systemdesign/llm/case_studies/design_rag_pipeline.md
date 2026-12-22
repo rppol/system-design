@@ -83,17 +83,17 @@ flowchart TD
 
     subgraph qp["Query Pipeline"]
         UQ([User Query]) --> GW["API Gateway + Auth"]
-        GW --> QS["Query Service\nquery preprocessing · multi-query expansion\ntenant context injection"]
+        GW --> QS["Query Service\npreprocessing,\nmulti-query,\ntenant context"]
         QS --> EMB["Embedding Service\ndense search (semantic)"]
         QS --> KW["Keyword Service\nBM25/sparse (lexical)"]
         QS --> MF["Metadata Filter\ndate, type, author filters"]
         EMB --> FUSE["Hybrid results\n(RRF fusion)"]
         KW --> FUSE
         MF --> FUSE
-        FUSE --> RR["Reranking Service\ncross-encoder reranker\ntop-50 → top-5"]
-        RR --> CA["Context Assembly Service\nfetch full chunk text · add surrounding context\nformat with citations"]
-        CA --> GEN["LLM Generation Service\nGPT-6.2 Sol / Claude Sonnet 5.5\ngrounded response generation"]
-        GEN --> PP["Response Post-processing\ncitation formatting · factuality check\nsource verification"]
+        FUSE --> RR["Reranking Service\ncross-encoder\ntop-50 → top-5"]
+        RR --> CA["Context Assembly\nfull chunk text,\nsurrounding context,\ncitations"]
+        CA --> GEN["LLM Generation\nGPT-6.2 Sol or\nClaude Sonnet 5.5,\ngrounded answer"]
+        GEN --> PP["Post-processing\ncitation format,\nfactuality check,\nsource check"]
         PP --> UR(["User Response\nanswer + citations"])
     end
 

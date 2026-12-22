@@ -154,9 +154,7 @@ stateDiagram-v2
     Opening --> InUse : dial, TLS, auth<br/>then hand to the caller
     InUse --> Idle : rows closed, tx ended,<br/>or Exec returned
     Idle --> InUse : next query takes it
-    Idle --> Retired : older than<br/>ConnMaxLifetime
-    Idle --> Retired : unused longer than<br/>ConnMaxIdleTime
-    Idle --> Retired : over MaxIdleConns<br/>when returned
+    Idle --> Retired : over ConnMaxLifetime,<br/>ConnMaxIdleTime,<br/>or MaxIdleConns
     InUse --> Leaked : rows never closed
     Leaked --> [*] : only at process exit
     Retired --> [*]
@@ -213,7 +211,7 @@ flowchart LR
     c1 --> t1("BeginTx<br/>UPDATE accounts<br/>row lock held")
     t1 --> good("tx.QueryContext<br/>same connection,<br/>sees its own write")
     t1 --> wrong("db.QueryContext<br/>DIFFERENT connection,<br/>blocks on the row lock<br/>the tx still holds")
-    wrong --> stuck(["deadlock: the tx cannot<br/>commit until this query<br/>returns, and the query<br/>cannot return until<br/>the tx commits"])
+    wrong --> stuck(["deadlock<br/>the tx cannot commit<br/>until this query returns,<br/>and the query cannot<br/>return until the tx commits"])
     good --> done(["tx.Commit<br/>connection returns<br/>to the pool"])
 
     class dbp,c2 pool

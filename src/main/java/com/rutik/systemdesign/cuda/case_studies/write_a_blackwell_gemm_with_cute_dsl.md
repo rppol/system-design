@@ -230,9 +230,7 @@ flowchart LR
 
     MK --> LAUNCH
     MMA --> LAUNCH
-    LAUNCH --> TMAW
-    LAUNCH --> MMAW
-    LAUNCH --> EPIW
+    LAUNCH --> CTA
     GMEM -->|"cp.async.bulk.tensor"| SMEM
     TMAW -->|"issues"| SMEM
     SMEM -->|"tcgen05.mma reads"| MMAW

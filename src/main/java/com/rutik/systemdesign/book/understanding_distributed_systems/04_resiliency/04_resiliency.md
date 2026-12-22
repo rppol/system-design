@@ -1387,14 +1387,14 @@ flowchart LR
     R --> PY(["Pool for Y<br/>(bounded)"])
     R --> PZ(["Pool for Z<br/>(bounded)"])
     PX --> X(["Dep X<br/>GRAY / slow"])
-    PY --> Y(["Dep Y — healthy"])
-    PZ --> Z(["Dep Z — healthy"])
+    PY --> Y(["Dep Y<br/>healthy"])
+    PZ --> Z(["Dep Z<br/>healthy"])
 
     class R io
     class PX lossN
     class PY,PZ train
     class X lossN
-    class Y,Z base
+    class Y,Z train
 ```
 
 Caption: with a *separate* bounded pool per dependency, a gray-failing X saturates only X's pool — calls to healthy Y and Z keep flowing through their own threads; with one *shared* pool, X's blocked calls would consume every thread and take down Y and Z too (the §4.1 exhaustion cascade).
@@ -1404,9 +1404,9 @@ Caption: with a *separate* bounded pool per dependency, a gray-failing X saturat
 ```mermaid
 xychart-beta
     title "Service availability = (dependency availability)^N"
-    x-axis "Number of hard dependencies (N)" [1, 5, 10, 20, 30, 40, 50]
+    x-axis "Number of hard dependencies (N)" [1, 10, 20, 30, 40, 50]
     y-axis "Effective availability (%)" 99.4 --> 100
-    line [99.99, 99.95, 99.90, 99.80, 99.70, 99.60, 99.50]
+    line [99.99, 99.90, 99.80, 99.70, 99.60, 99.50]
 ```
 
 Caption: with each dependency at 99.99% (four nines), your own availability is 0.9999^N — ten hard dependencies already cost you a full nine (down to ~99.9%), and fifty drop you to ~99.5%; this is why reducing *hard* dependencies (constant work, degrade-instead-of-fail, control-plane splits) matters more than perfecting any single one.

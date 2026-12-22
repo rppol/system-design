@@ -716,12 +716,12 @@ swizzle mode in a descriptor, and the shared layout must match that mode bit for
 
 ```mermaid
 sequenceDiagram
-    participant Py as Python host
-    participant JIT as cute.compile
+    participant Py as Python
+    participant JIT as CuTe compiler
     participant GPU as GPU
     Py->>JIT: call @cute.jit function with from_dlpack tensors
-    JIT->>JIT: trace Python, static values fold, print() fires here
-    JIT->>JIT: lower through MLIR to PTX and cubin
+    JIT->>JIT: trace Python,<br/>fold static values,<br/>print() fires
+    JIT->>JIT: lower to PTX<br/>and cubin
     JIT-->>Py: compiled callable, cached
     Py->>GPU: launch @cute.kernel with dynamic shapes
     GPU-->>Py: cute.printf output, results in device tensors

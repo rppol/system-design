@@ -177,33 +177,20 @@ flowchart TD
     FW["Framework layer\nPyTorch / CuPy / NumPy-like API"]
     APP --> FW
 
-    FW --> CUDA["CUDA C++\n(NVIDIA-native, reference platform)"]
-    FW --> HIP["HIP\n(hipify-translated CUDA source)"]
-    FW --> SYCL["SYCL / oneAPI\n(single-source, multi-backend)"]
-    FW --> METAL["Metal + MSL\n(Apple-only)"]
-    FW --> WGPU["WebGPU + WGSL\n(browser-sandboxed)"]
-    FW --> OCL["OpenCL\n(legacy, verbose, C99 kernels)"]
-
-    CUDA --> NV
-    NV@{ icon: "logos:nvidia", form: "square", label: "NVIDIA SM<br/>(warp = 32)", pos: "b", h: 44 }
-    HIP --> AMD["AMD CU\n(wavefront = 64)"]
-    SYCL --> NV
-    SYCL --> AMD
-    SYCL --> INTEL["Intel Xe-core"]
-    METAL --> APPLEGPU["Apple GPU\n(unified memory)"]
-    WGPU --> NATIVE["Native backend\n(Metal / Vulkan / D3D12)"]
-    OCL --> NV
-    OCL --> AMD
-    OCL --> INTEL
+    FW --> CUDA["CUDA C++\nNVIDIA-native reference\nruns on NVIDIA SM (warp 32)"]
+    FW --> HIP["HIP\nhipify-translated CUDA source\nruns on AMD CU (wavefront 64)"]
+    FW --> SYCL["SYCL / oneAPI\nsingle-source, multi-backend\nruns on NVIDIA, AMD, Intel"]
+    FW --> OCL["OpenCL\nlegacy, verbose, C99 kernels\nruns on NVIDIA, AMD, Intel"]
+    FW --> METAL["Metal + MSL\nApple-only\nruns on Apple GPU"]
+    FW --> WGPU["WebGPU + WGSL\nbrowser-sandboxed\nruns on Metal, Vulkan, D3D12"]
 
     class APP,FW io
     class CUDA train
     class HIP,SYCL,OCL mathOp
     class METAL,WGPU req
-    class AMD,INTEL,APPLEGPU,NATIVE base
 ```
 
-Caption: the framework layer is where most engineers' portability decision actually lives — everything below it is a choice the framework's own backend maintainers made once; the further right a path runs (SYCL/OpenCL touching three hardware targets from one source), the more the abstraction has to assume nothing vendor-specific about any of them.
+Caption: the framework layer is where most engineers' portability decision actually lives — everything below it is a choice the framework's own backend maintainers made once; the more hardware targets a layer lists (SYCL and OpenCL reach three vendors from one source), the more the abstraction has to assume nothing vendor-specific about any of them.
 
 ### Subgroup width across the portable layers
 
@@ -231,12 +218,12 @@ quadrantChart
     quadrant-3 Avoid, worst of both
     quadrant-4 Broad-reach portable layer
     CUDA C++: [0.12, 0.95]
-    HIP native-tuned: [0.30, 0.85]
-    HIP hipify untuned: [0.30, 0.65]
+    HIP tuned: [0.30, 0.85]
+    HIP untuned: [0.30, 0.62]
     SYCL/oneAPI: [0.55, 0.62]
     OpenCL: [0.70, 0.45]
     WebGPU/WGSL: [0.85, 0.35]
-    Metal Apple-only: [0.20, 0.80]
+    Metal: [0.12, 0.75]
 ```
 
 Caption: nothing sits in the top-right — the further a layer reaches across vendors, the more peak it typically gives up; the practical strategy in §9 is to keep a CUDA (or native HIP) fast path for the workload that matters most and accept the portable layer's discount everywhere reach matters more than the last 10-20%.

@@ -578,14 +578,14 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph TL["Records written over time"]
-        v1a(["v1"]) --> v1b(["v1"]) --> v2a(["v2<br/>adds email field"]) --> v2b(["v2"])
+        v1a(["v1"]) --> v1b(["v1"]) --> v2a(["v2, adds<br/>email field"]) --> v2b(["v2"])
     end
 
     newCode(["New code v2"]) -->|"reads OLD data"| v1b
     oldCode(["Old code v1"]) -->|"reads NEW data"| v2a
 
-    v1b -->|"BACKWARD compat:<br/>email missing"| backOut["field must be<br/>optional + default"]
-    v2a -->|"FORWARD compat:<br/>email unknown"| fwdOut["must ignore field,<br/>preserve on rewrite"]
+    v1b -->|"BACKWARD:<br/>email missing"| backOut["field optional<br/>+ default"]
+    v2a -->|"FORWARD:<br/>email unknown"| fwdOut["ignore the field,<br/>keep on rewrite"]
 
     class v1a,v1b,v2a,v2b base
     class newCode,oldCode req

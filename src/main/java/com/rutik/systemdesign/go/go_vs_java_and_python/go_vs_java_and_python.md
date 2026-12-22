@@ -274,6 +274,7 @@ lives entirely to the right of it.*
 flowchart LR
     classDef plain  fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef col    fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef aio    fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef rt     fill:#61afef,stroke:#2e86c1,color:#1a1a1a
 
     subgraph NOCOL["Go and Loom: no colouring"]
@@ -292,7 +293,7 @@ flowchart LR
     end
 
     class H1,S1,R1,IO1 plain
-    class H2,S2,R2,IO2 col
+    class H2,S2,R2,IO2 aio
     class BLK col
     class NOCOL,COL rt
 ```
@@ -316,7 +317,8 @@ flowchart LR
     Q1 -->|"greenfield or<br/>real blocker"| Q2{"what shape<br/>is the workload?"}
 
     Q2 -->|"network service<br/>CLI, infra agent"| GOPICK(["Go"])
-    Q2 -->|"large domain model<br/>data platform, long-lived"| JVPICK(["JVM"])
+    JVPICK@{ icon: "logos:java", form: "square", label: "JVM", pos: "b", h: 44 }
+    Q2 -->|"large domain model<br/>data platform, long-lived"| JVPICK
     Q2 -->|"data science, ML<br/>notebooks, glue"| PYPICK(["Python"])
     Q2 -->|"CPU-bound numerics<br/>or GUI"| OTHER(["none of the three<br/>consider Rust or C++"])
 

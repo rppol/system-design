@@ -409,7 +409,7 @@ flowchart LR
     classDef store   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
     q(["query lat,lng,<br/>radius"]) --> enc["pick precision,<br/>encode center cell"]
-    enc --> nb["expand to center<br/>+ 8 neighbor cells"]
+    enc --> nb["add the 8<br/>neighbor cells"]
     nb --> lookup[("geo-index<br/>lookup, per cell")]
     lookup --> merge["merge candidate<br/>sets (superset)"]
     merge --> filt{"Haversine <=<br/>radius?"}

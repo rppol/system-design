@@ -83,7 +83,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     RUN(["Runner.run(agent, input, context)"]) --> IG["Input guardrails"]
-    IG -->|"TripwireTriggered?"| TRIP(["raise GuardrailTripwireTriggered"])
+    IG -->|"blocked: tripwire"| TRIP(["Run stops\ntripwire exception"])
     IG --> MODEL["Call active model\n(agent.model with agent.instructions)"]
     MODEL -->|"tool calls"| EXEC["Execute tools\nparallel"]
     MODEL -->|"handoff()"| SWITCH["Switch active agent to target\nCarry context"]
@@ -94,14 +94,15 @@ flowchart TD
     FINAL -->|"final output"| OG["Output guardrails\nruns on final output"]
     OG --> RES(["RunResult"])
 
-    class RUN req
-    class IG,OG,TRIP lossN
+    class RUN io
+    class IG,OG req
+    class TRIP lossN
     class MODEL base
     class EXEC,SWITCH,HIST,FINAL mathOp
     class RES io
 ```
 
-The runner loops model call → tool execution / handoff → append to history until the active agent emits a final output or `max_turns` is exceeded; input guardrails can abort the run before the first model call, and output guardrails validate only the final output.
+The runner loops model call → tool execution / handoff → append to history until the active agent emits a final output or `max_turns` is exceeded; input guardrails can abort the run with `InputGuardrailTripwireTriggered` before the first model call, and output guardrails validate only the final output.
 
 ```
 Handoff vs Tool Call

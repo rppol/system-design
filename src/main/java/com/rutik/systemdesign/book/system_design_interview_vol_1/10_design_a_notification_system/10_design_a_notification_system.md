@@ -860,12 +860,12 @@ flowchart LR
         N3(["Inline provider calls:<br/>bottleneck"])
     end
     subgraph Fixed["Improved — 3 fixes"]
-        F1(["DB + cache<br/>pulled out"])
         F2(["Many stateless<br/>servers, autoscale"])
+        F1(["DB + cache<br/>pulled out"])
         F3(["Per-channel queues<br/>+ worker pools"])
     end
-    N2 -->|"move data out"| F1
     N1 -->|"add redundancy"| F2
+    N2 -->|"move data out"| F1
     N3 -->|"decouple"| F3
 
     class N1,N2,N3 lossN

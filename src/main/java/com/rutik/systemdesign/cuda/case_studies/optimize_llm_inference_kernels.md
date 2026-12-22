@@ -172,7 +172,7 @@ flowchart TD
     QKV --> ATT
     KVW -.->|"paged K,V read"| ATT
     ATT --> OPROJ --> RES1 --> RMS2 --> MLP --> RES2
-    RES2 -->|"next layer or"| LOGIT
+    RES2 -->|"after last layer"| LOGIT
     LOGIT --> SAMPLE --> OUT
     OUT -.->|"CUDA-graph-captured\nreplay loop"| TOK
 

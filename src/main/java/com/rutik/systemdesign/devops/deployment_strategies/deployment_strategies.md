@@ -133,7 +133,7 @@ stateDiagram-v2
     GreenLive --> BlueLive: bad? flip router to BLUE<br/>(instant rollback)
     GreenLive --> [*]: healthy, keep serving
 
-    class BlueLive base
+    class BlueLive io
     class GreenLive train
 ```
 

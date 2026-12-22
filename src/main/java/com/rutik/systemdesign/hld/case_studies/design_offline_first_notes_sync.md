@@ -125,9 +125,9 @@ flowchart LR
     gw --> sync
     sync --> ndb
     sync -.->|"notebook changed"| hub
-    hub -.->|"app open"| eng
+    hub -.->|"app open"| D
     sync -.-> push
-    push -.->|"app closed"| eng
+    push -.->|"app closed"| D
     eng <-->|"signed URL"| blob
     ndb --> hist
 

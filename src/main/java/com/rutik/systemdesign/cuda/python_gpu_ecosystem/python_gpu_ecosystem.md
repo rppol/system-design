@@ -168,22 +168,22 @@ flowchart TD
 
     NP["NumPy code\n(CPU only, no GPU)"]
     CP["CuPy\ndrop-in NumPy on GPU"]
-    NB["Numba @cuda.jit\nPython-authored kernels"]
+    subgraph OWN["Write the kernel yourself"]
+        NB["Numba @cuda.jit\nPython-authored kernels"]
+        PC["PyCUDA\nraw driver API"]
+        CC["CUDA C++\nfull manual control"]
+    end
     PT@{ icon: "logos:pytorch-icon", form: "square", label: "PyTorch ops<br/>(ATen / cuBLAS / cuDNN)", pos: "b", h: 44 }
     TC["torch.compile / Inductor\nauto-generated fused kernels"]
-    EXT@{ icon: "logos:pytorch-icon", form: "square", label: "PyTorch C++/CUDA<br/>extension (.cu op)", pos: "b", h: 44 }
+    EXT@{ icon: "logos:pytorch-icon", form: "square", label: "PyTorch C++/CUDA extension<br/>(.cu op)", pos: "b", h: 44 }
     TR["Triton\nPython-embedded kernel DSL"]
-    PC["PyCUDA\nraw driver API"]
-    CC["CUDA C++\nfull manual control"]
     K[("Compiled kernel\nPTX -> SASS on the GPU")]
 
     NP -->|"move array to device"| CP --> K
-    NB --> K
-    PC --> K
+    OWN --> K
     PT --> TC --> K
     TC -->|"op missing / not fused enough"| EXT --> K
     EXT -.->|"often re-targets"| TR --> K
-    CC --> K
 
     class NP highLevel
     class CP,NB,TC midLevel

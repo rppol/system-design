@@ -547,14 +547,12 @@ flowchart LR
         MC(["Machine ID<br/>5 bits · 1 of 32"])
     end
     subgraph RUNTIME["Computed per ID at runtime"]
-        TS(["Timestamp<br/>41 bits · wall clock ms"])
-        SEQ(["Sequence<br/>12 bits · per-ms counter"])
+        TS(["Timestamp<br/>41 bits<br/>wall clock ms"])
+        SEQ(["Sequence<br/>12 bits<br/>per-ms counter"])
     end
     SIGN(["Sign bit<br/>always 0"]) --> PACK(("pack bits<br/>shift and OR"))
-    TS --> PACK
-    DC --> PACK
-    MC --> PACK
-    SEQ --> PACK
+    RUNTIME --> PACK
+    STARTUP --> PACK
     PACK --> ID(["64-bit ID<br/>positive · time-sorted"])
 
     class DC,MC frozen
@@ -690,7 +688,7 @@ flowchart TD
     START(["nextId called"]) --> NOW(["ts = currentTimeMillis"])
     NOW --> CMP{"compare ts to<br/>lastTimestamp"}
     CMP -->|"ts &lt; last<br/>clock went back"| ERR(["refuse / wait<br/>never mint"])
-    CMP -->|"ts == last<br/>same ms"| INC(["sequence = seq+1 &amp; 4095"])
+    CMP -->|"ts == last<br/>same ms"| INC(["sequence =<br/>seq+1 &amp; 4095"])
     INC --> ROLL{"sequence == 0<br/>all 4096 used?"}
     ROLL -->|"yes"| WAIT(["spin to next ms"])
     ROLL -->|"no"| PACK(["pack fields"])

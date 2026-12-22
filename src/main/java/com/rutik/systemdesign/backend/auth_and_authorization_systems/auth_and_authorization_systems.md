@@ -113,15 +113,15 @@ sequenceDiagram
     participant C as Client App
     participant A as Auth Server
 
-    C->>C: generate code_verifier<br/>code_challenge = SHA256(code_verifier)
-    C-->>B: redirect to /authorize<br/>+ code_challenge, state
+    C->>C: generate<br/>code_verifier,<br/>SHA256 it to<br/>code_challenge
+    C-->>B: redirect to<br/>/authorize with<br/>code_challenge<br/>and state
     B->>A: GET /authorize
     A-->>B: login page
     B->>A: credentials + consent
     A-->>B: redirect to redirect_uri<br/>?code=xyz&state
     B->>C: deliver code=xyz
     C->>A: POST /token<br/>code, code_verifier, client_id
-    A->>A: SHA256(code_verifier)<br/>== code_challenge?
+    A->>A: SHA256 of<br/>verifier ==<br/>challenge?
     A-->>C: access_token + refresh_token
 ```
 

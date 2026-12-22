@@ -356,8 +356,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    query("Raw query:<br/>best noise cancelling<br/>headphones under $300<br/>with good bass") --> intent("Intent Classification<br/>product search, Q&A,<br/>navigational, etc.")
-    intent -- "product_search 0.94" --> entity("Entity Extraction<br/>headphones, $300 max,<br/>noise cancelling, bass")
+    query("Raw query<br/>best noise cancelling<br/>headphones under $300<br/>with good bass") --> intent("Intent Classification<br/>product search, Q&A,<br/>navigational, etc.")
+    intent -- "score 0.94" --> entity("Entity Extraction<br/>headphones, $300 max,<br/>noise cancelling, bass")
     entity --> rewrite("Query Rewriting +<br/>Expansion<br/>add: ANC, Bluetooth,<br/>audiophile, review")
     rewrite -- "3 rewritten<br/>variants" --> retrieval("Retrieval<br/>BM25 + Dense HNSW<br/>per rewritten variant")
     retrieval -- "top-50 docs<br/>union" --> rerank("Cross-Encoder Rerank<br/>top-50 to top-10")

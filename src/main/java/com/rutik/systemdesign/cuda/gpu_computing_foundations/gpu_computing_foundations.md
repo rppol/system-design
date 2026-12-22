@@ -418,13 +418,13 @@ pipeline fully fed — this is exactly what
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Queued : kernel launch call issued
-    Queued --> HostContinues : launch returns (async)
-    Queued --> Executing : driver dispatches warps
-    Executing --> Completed : all warps retire
-    HostContinues --> Syncing : cudaMemcpy D2H reached
-    Completed --> Syncing : results ready in HBM
-    Syncing --> [*] : host resumes with data
+    [*] --> Queued : launch
+    Queued --> HostContinues : launch returns
+    Queued --> Executing : dispatch
+    Executing --> Completed : warps retire
+    HostContinues --> Syncing : cudaMemcpy D2H
+    Completed --> Syncing : results
+    Syncing --> [*] : host resumes
 ```
 
 `HostContinues` and `Executing` run concurrently — the host keeps issuing other work while the

@@ -138,7 +138,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     R["HTTP Request"] --> T["Tomcat Thread Pool\nmax: 200 threads"]
-    T -->|"thread acquires DB connection"| H["HikariCP Connection Pool\nmaximumPoolSize: 10\n10 idle, up to 190 pending"]
+    T -->|"thread acquires DB connection"| H["HikariCP Connection Pool\nmaximumPoolSize: 10\n10 in use, up to 190 pending"]
     H -->|"JDBC connection"| D@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>max_connections: 100", pos: "b", h: 44 }
 
     class R req

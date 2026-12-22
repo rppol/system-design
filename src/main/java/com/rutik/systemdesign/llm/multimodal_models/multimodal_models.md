@@ -660,19 +660,19 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    UserUpload(["User Upload<br/>jpg/png/webp"]) --> ImgValid["Image Validation<br/>reject if greater than 5MB<br/>or non-image MIME"]
-    ImgValid --> CLIPVision["CLIP Vision Encoder<br/>ViT-L/14, 224x224, fp16"]
-    ImgValid --> CLIPText["CLIP Text Encoder<br/>same embedding space, 768-d"]
-    CLIPVision --> QueryFusion["Query Fusion Layer<br/>concat img_emb, text_emb<br/>-&gt; MLP -&gt; 768-d"]
+    UserUpload(["User Upload"]) --> ImgValid["Image Validation<br/>max 5MB,<br/>image MIME"]
+    ImgValid --> CLIPVision["CLIP Vision<br/>ViT-L/14,<br/>224x224, fp16"]
+    ImgValid --> CLIPText["CLIP Text<br/>same space,<br/>768-d"]
+    CLIPVision --> QueryFusion["Query Fusion<br/>concat, MLP,<br/>768-d"]
     CLIPText --> QueryFusion
-    QueryFusion --> FAISSIdx["FAISS HNSW Index<br/>400M product vectors, fp16<br/>768-d, ef_search=128"]
-    QueryFusion --> BM25Idx["BM25 Text Index<br/>title+description tokens<br/>field-boosted, title x3"]
-    FAISSIdx --> RRF["RRF Score Fusion<br/>alpha=0.65 dense, 0.35 sparse"]
+    QueryFusion --> FAISSIdx["FAISS HNSW Index<br/>400M vectors, fp16,<br/>768-d, ef_search=128"]
+    QueryFusion --> BM25Idx["BM25 Text Index<br/>title, description,<br/>title boosted x3"]
+    FAISSIdx --> RRF["RRF Fusion<br/>0.65 dense,<br/>0.35 sparse"]
     BM25Idx --> RRF
-    RRF --> Filter["Price + Category Filter<br/>post-FAISS metadata filter"]
-    Filter --> Rerank["Cross-Encoder Reranker<br/>MiniLM-L12, top-50 -&gt; top-10"]
-    Rerank --> Personalize["Personalization Layer<br/>user embedding x0.2 blend"]
-    Personalize --> Results(["Ranked Results, 10"])
+    RRF --> Filter["Metadata Filter<br/>price, category"]
+    Filter --> Rerank["Reranker<br/>MiniLM-L12<br/>top-50 to top-10"]
+    Rerank --> Personalize["Personalization<br/>user emb x0.2"]
+    Personalize --> Results(["Top 10"])
 
     class UserUpload,Results io
     class ImgValid,Filter req

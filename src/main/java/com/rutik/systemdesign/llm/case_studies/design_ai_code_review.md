@@ -151,16 +151,12 @@ flowchart TD
         aggregator(["Finding Aggregator<br/>merge, dedup, confidence score"])
         commentgen(["Comment Generator<br/>suggestions, capped at 25/review"])
         diffparser --> ctxloader --> ctxassembler --> passes
-        security --> aggregator
-        perfan --> aggregator
-        logicAn --> aggregator
-        styleAn --> aggregator
-        secretAn --> aggregator
+        passes --> aggregator
         aggregator --> commentgen
     end
 
     prapi(["PR API Client<br/>post review + status via provider API"])
-    feedback(["Feedback Collector<br/>async: resolved / accepted / hidden"])
+    feedback(["Feedback Collector<br/>resolved / accepted / hidden"])
     pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
     learning(["Learning Pipeline<br/>offline daily batch"])
 

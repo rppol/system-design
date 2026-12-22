@@ -105,9 +105,9 @@ sequenceDiagram
     participant Controller as PaymentController
     participant Filter as IdempotencyFilter
     participant Service as PaymentService
-    participant DB as Postgres<br/>(payments, idempotency_keys, outbox)
-    participant Poller as OutboxPoller (background)
-    participant Kafka as Apache Kafka (PaymentTopic)
+    participant DB as Postgres
+    participant Poller as OutboxPoller<br/>(background)
+    participant Kafka as Apache Kafka
 
     Client->>Controller: POST /payments + Idempotency-Key
     Controller->>Filter: extract key + client_id
@@ -126,7 +126,7 @@ sequenceDiagram
 
     loop every 100 ms
         Poller->>DB: SELECT unprocessed outbox
-        Poller->>Kafka: publish event
+        Poller->>Kafka: publish to PaymentTopic
         Kafka-->>Poller: ack
         Poller->>DB: DELETE after ACK
     end

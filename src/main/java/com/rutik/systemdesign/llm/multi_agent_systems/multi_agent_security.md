@@ -293,9 +293,7 @@ flowchart TD
     B -->|"t2"| D
     C -->|"t2"| D
 
-    class INJ req
-    class A lossN
-    class B,C,D frozen
+    class INJ,A,B,C,D lossN
 ```
 
 The agent network is fully connected (each node can message any other), so by t3 the entire

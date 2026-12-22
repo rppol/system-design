@@ -125,10 +125,10 @@ Where the money actually goes on an under-managed fleet — the three-number rec
 sankey-beta
 GPU-hours paid for,Allocated to a Pod,88
 GPU-hours paid for,Idle unallocated,12
-Allocated to a Pod,Live process on GPU,71
+Allocated to a Pod,Live on GPU,71
 Allocated to a Pod,Idle notebook or leaked claim,17
-Live process on GPU,Useful work SM-active,26
-Live process on GPU,Host-bound stall,45
+Live on GPU,Useful work SM-active,26
+Live on GPU,Host-bound stall,45
 ```
 
 *Every stage looks healthy from the stage above it. Allocation is 88%, which is the number that reaches the budget meeting; useful work is 26%, which is the number that determines cost per token. The largest single loss is host-bound stall inside processes that are genuinely running.*

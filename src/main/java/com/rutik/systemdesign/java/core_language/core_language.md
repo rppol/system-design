@@ -122,7 +122,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    OBJ["java.lang.Object"] --> EQ["equals(Object o): boolean\ndefault: identity (==)"]
+    OBJ["java.lang.Object"] --> EQ["equals(Object): boolean\ndefault: identity (==)"]
     OBJ --> HC["hashCode(): int\ndefault: identity hash, JVM-generated"]
     OBJ --> TS["toString(): String\ndefault: ClassName@hexHashCode"]
     OBJ --> CL["clone(): Object\nprotected; shallow copy; needs Cloneable"]
@@ -131,8 +131,7 @@ flowchart TD
     OBJ --> GC["getClass(): Class&lt;?&gt;\nruntime type"]
 
     class OBJ base
-    class EQ,HC lossN
-    class TS,GC io
+    class EQ,HC,TS,GC io
     class CL,FI frozen
     class WN req
 ```
@@ -750,7 +749,7 @@ flowchart TD
 
     PE["Pricing Engine\nHashMap&lt;Money,LineItem&gt;\nlookup by hashCode+equals"] --> MONEY
     DR["Discount Resolver\nTreeSet&lt;Money&gt; (sorted)\nnavigation by compareTo"] --> MONEY
-    MONEY["commons-money.jar : Money (final)\namount: BigDecimal (normalized) · currency: Currency\nequals · hashCode · compareTo · toString"]
+    MONEY["Money (final)\nin commons-money.jar\namount: BigDecimal (normalized)\ncurrency: Currency\nequals, hashCode, compareTo, toString"]
     KAFKA@{ icon: "logos:kafka", form: "square", label: "Kafka", pos: "b", h: 44 }
     KAFKA --> MONEY
     FX["FX conversion service\ncompareTo for thresholds"] --> MONEY

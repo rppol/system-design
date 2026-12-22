@@ -618,7 +618,7 @@ flowchart LR
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    STD(["The standard"]) -->|"team has a good<br/>reason to deviate"| EXC(["Exception raised"])
+    STD(["The standard"]) -->|"team has a good<br/>reason to deviate"| EXC(["Exception"])
     EXC -->|"log it, never just<br/>permit or refuse"| REC(["Recorded"])
     REC -->|"only one<br/>team asked"| ISO(["Isolated case<br/>standard holds"])
     REC -->|"several teams<br/>asked"| PAT(["A pattern<br/>the standard<br/>was wrong"])

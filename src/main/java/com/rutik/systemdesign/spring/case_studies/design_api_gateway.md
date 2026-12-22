@@ -141,8 +141,8 @@ flowchart TD
         Tracing["1. TracingFilter\ninjects trace/span IDs\n(order HIGHEST_PRECEDENCE)"]
         Auth["2. AuthFilter\nvalidates JWT\n(order 0)"]
         Metrics["3. MetricsFilter\nrecords counters/timers\n(order HIGHEST+1)"]
-        Logging["4. LoggingFilter\ntimes request, logs\n(order LOWEST_PRECEDENCE)"]
-        RouteFilters["RouteFilters:\nRateLimiter, CircuitBreaker,\nRewritePath, AddHeader"]
+        Logging["4. LoggingFilter\ntimes request, logs\n(order LOWEST)"]
+        RouteFilters["RouteFilters\nRateLimiter, CircuitBreaker,\nRewritePath, AddHeader"]
         Tracing --> Auth --> Metrics --> RouteFilters
     end
 

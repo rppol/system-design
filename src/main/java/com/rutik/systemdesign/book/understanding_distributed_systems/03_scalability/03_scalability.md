@@ -1907,11 +1907,8 @@ flowchart LR
         D2(["Node 2"])
         D3(["Node 3"])
     end
-    ST -.->|"soft dependency:<br/>poll last-known-good"| D1
-    ST -.-> D2
-    ST -.-> D3
-    U(["User traffic"]) --> D1
-    U --> D2
+    ST -.->|"soft dependency:<br/>poll last-known-good"| DP
+    U(["User traffic"]) --> DP
 
     class M mathOp
     class ST train
@@ -2530,10 +2527,10 @@ quadrantChart
     quadrant-2 Scales freely
     quadrant-3 Avoid at scale
     quadrant-4 Correct but capped
-    CDN and caching: [0.12, 0.9]
-    Consistent hashing shards: [0.35, 0.78]
-    Leader-follower replicas: [0.5, 0.6]
-    Message broker decoupling: [0.28, 0.82]
+    CDN and caching: [0.12, 0.94]
+    Consistent hashing: [0.35, 0.7]
+    Leader-follower replicas: [0.52, 0.6]
+    Message broker: [0.28, 0.82]
     Cross-partition 2PC: [0.9, 0.2]
 ```
 

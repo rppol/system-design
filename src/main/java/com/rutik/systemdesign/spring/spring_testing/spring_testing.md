@@ -97,25 +97,26 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph SBT["@SpringBootTest — full context"]
-        sbt1["All @Configuration, @Component,\n@Service, @Repository beans"]
-        sbt2["Real DataSource (or Testcontainers)\nReal Kafka (or EmbeddedKafka / Testcontainers)"]
-        sbt3["@MockitoBean replaces specific beans"]
+        sbt1["All beans\n@Configuration, @Component,\n@Service, @Repository"]
+        sbt2["Real DataSource\nor Testcontainers"]
+        sbt4["Real Kafka\nor EmbeddedKafka,\nTestcontainers"]
+        sbt3["@MockitoBean\nreplaces single beans"]
     end
 
     subgraph WMT["@WebMvcTest — MVC slice"]
-        wmt1["@Controller, @ControllerAdvice,\nFilter, HandlerInterceptor,\nWebMvcConfigurer, Spring Security (if present)"]
-        wmt2["Services: NOT loaded — must @MockitoBean"]
-        wmt3["Repositories: NOT loaded — must @MockitoBean"]
+        wmt1["MVC beans\n@Controller, @ControllerAdvice,\nFilter, HandlerInterceptor,\nWebMvcConfigurer,\nSpring Security if present"]
+        wmt2["Services\nNOT loaded,\nneed @MockitoBean"]
+        wmt3["Repositories\nNOT loaded,\nneed @MockitoBean"]
     end
 
     subgraph DJT["@DataJpaTest — JPA slice"]
-        djt1["@Entity, @Repository (JPA),\nJPA auto-configuration"]
-        djt2["Embedded H2 (default) or\nconfigured DataSource"]
-        djt3["@Service: NOT loaded"]
-        djt4["Web layer: NOT loaded"]
+        djt1["JPA beans\n@Entity, @Repository,\nJPA auto-configuration"]
+        djt2["Embedded H2\nby default, or the\nconfigured DataSource"]
+        djt3["Services\nNOT loaded"]
+        djt4["Web layer\nNOT loaded"]
     end
 
-    class sbt1,sbt2 train
+    class sbt1,sbt2,sbt4 train
     class sbt3 mathOp
     class wmt1 train
     class wmt2,wmt3 lossN
@@ -137,13 +138,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["Test Class A\n@SpringBootTest\n@MockitoBean(ServiceX)"] -->|"creates (slow: 8s)"| C1["Context 1"]
-    B["Test Class B\n@SpringBootTest\n@MockitoBean(ServiceX)"] -->|"cache hit (instant: 0ms)"| C1
-    D["Test Class C\n@SpringBootTest\n@MockitoBean(ServiceX, ServiceY) — different signature"] -->|"different key → creates (slow: 8s)"| C2["Context 2"]
+    A["Test Class A\n@SpringBootTest\n@MockitoBean(ServiceX)"] -->|"creates<br/>(slow: 8 s)"| C1["Context 1"]
+    B["Test Class B\n@SpringBootTest\n@MockitoBean(ServiceX)"] -->|"cache hit<br/>(0 ms)"| C1
+    D["Test Class C\n@SpringBootTest\n@MockitoBean(ServiceX,\nServiceY)"] -->|"different key,<br/>creates (slow: 8 s)"| C2["Context 2"]
 
     class A,B,D req
     class C1 train
-    class C2 lossN
+    class C2 mathOp
 ```
 
 Same set of `@MockitoBean`s plus the same `@SpringBootTest` config produces the same context key, so Test Class B gets a free cache hit; Test Class C's extra `@MockitoBean(ServiceY)` changes the key and forces an expensive second context.
@@ -160,12 +161,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    T["Test Method\nmockMvc.perform(get('/orders/123'))"] --> D["DispatcherServlet\n(in-memory, no real HTTP socket)"]
+    T["Test method\nmockMvc.perform(\nget('/orders/123'))"] --> D["DispatcherServlet\nin memory,\nno HTTP socket"]
     D --> H["HandlerMapping"]
-    H --> OC["OrderController.getOrder(123)"]
-    OC --> OS["OrderService\n(real or @MockitoBean)"]
+    H --> OC["OrderController\ngetOrder(123)"]
+    OC --> OS["OrderService\nreal or @MockitoBean"]
     OS --> R["MockHttpServletResponse"]
-    R --> E["andExpect(status().isOk())\nandExpect(jsonPath('$.id').value(123))"]
+    R --> E["Assertions\nandExpect(status().isOk())\nandExpect(jsonPath('$.id')\n.value(123))"]
 
     class T req
     class D,H mathOp
@@ -187,18 +188,18 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    S["Test Suite Start\n@Testcontainers @SpringBootTest"] --> DC["Docker: start PostgreSQLContainer\n(once per class, or suite w/ static @Container)"]
-    DC --> DPS["@DynamicPropertySource sets\nspring.datasource.url = jdbc:postgresql://localhost:port/test"]
-    DPS --> CTX["Spring ApplicationContext starts\nwith real PostgreSQL connection"]
+    S["Test Suite Start\n@Testcontainers @SpringBootTest"] --> DC["Start the container\nPostgreSQLContainer, once per class\nwith a static @Container"]
+    DC --> DPS["@DynamicPropertySource\nsets spring.datasource.url\nto the container's port"]
+    DPS --> CTX["ApplicationContext starts\nwith a real PostgreSQL connection"]
     CTX --> TM{"Each @Test method"}
-    TM -->|"@Transactional: auto-rollback at end"| END["Test Suite End\nDocker: stop container"]
-    TM -->|"@Sql('cleanup.sql'): explicit cleanup"| END
+    TM -->|"@Transactional:<br/>auto-rollback"| END["Test Suite End\nDocker stops the container"]
+    TM -->|"@Sql: explicit<br/>cleanup"| END
 
     class S req
     class DC,DPS mathOp
     class CTX train
     class TM frozen
-    class END lossN
+    class END req
 ```
 
 ---

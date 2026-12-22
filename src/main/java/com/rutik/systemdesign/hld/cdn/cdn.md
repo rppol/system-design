@@ -508,11 +508,15 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    T(["Tokyo Resolver"]) -->|"DNS query"| TIP(["203.0.113.1<br/>Tokyo PoP"])
-    N(["NY Resolver"]) -->|"DNS query"| NIP(["198.51.100.1<br/>NY PoP"])
-    E(["EU Resolver"]) -->|"DNS query"| EIP(["192.0.2.1<br/>Frankfurt PoP"])
+    T(["Tokyo Resolver"]) -->|"DNS query"| G{"GeoDNS<br/>looks up the<br/>resolver location"}
+    G -->|"for Tokyo"| TIP(["203.0.113.1<br/>Tokyo PoP"])
+    N(["NY Resolver"]) -->|"DNS query"| G
+    G -->|"for NY"| NIP(["198.51.100.1<br/>NY PoP"])
+    E(["EU Resolver"]) -->|"DNS query"| G
+    G -->|"for EU"| EIP(["192.0.2.1<br/>Frankfurt PoP"])
 
     class T,N,E io
+    class G mathOp
     class TIP,NIP,EIP req
 ```
 

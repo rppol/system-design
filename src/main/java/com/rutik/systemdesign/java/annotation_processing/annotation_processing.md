@@ -154,10 +154,10 @@ stateDiagram-v2
     Round3 --> FinalRound: no new files -> convergence
     FinalRound --> [*]: compile everything
 
-    state "Round 1 - original .java\nProcessor.process() writes Generated1.java via Filer" as Round1
-    state "Round 2 - Generated1.java\nProcessor.process() writes Generated2.java via Filer" as Round2
-    state "Round 3 - Generated2.java\nProcessor.process() emits no new files" as Round3
-    state "Final round - processingOver() == true\nlast chance to emit, then compile all" as FinalRound
+    state "Round 1\noriginal .java\nwrites Generated1.java via Filer" as Round1
+    state "Round 2\nGenerated1.java\nwrites Generated2.java via Filer" as Round2
+    state "Round 3\nGenerated2.java\nemits no new files" as Round3
+    state "Final round\nprocessingOver() == true\nlast chance to emit, then compile all" as FinalRound
 ```
 
 Each generated file becomes input to the next round, so a processor can generate code

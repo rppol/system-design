@@ -244,11 +244,11 @@ sequenceDiagram
     participant O as Orchestrator
     participant S as Specialist
     participant R as Resource Server
-    U->>O: Task request, Bearer T-alice, aud=orchestrator
+    U->>O: Task request<br/>Bearer T-alice<br/>aud claim:<br/>orchestrator
     Note over O: anti-pattern, forward T-alice unchanged
-    O->>S: Bearer T-alice, same token, same aud
+    O->>S: Bearer T-alice<br/>same token<br/>same aud
     Note over S: anti-pattern, forward T-alice unchanged
-    S->>R: Bearer T-alice, same token, same aud
+    S->>R: Bearer T-alice<br/>same token<br/>same aud
     R-->>S: 200 OK, data returned
     Note over R: R's log shows caller alice only. Orchestrator and Specialist are both invisible in the record, R cannot scope trust to Specialist alone, and three services can now each replay Alice's original token.
 ```

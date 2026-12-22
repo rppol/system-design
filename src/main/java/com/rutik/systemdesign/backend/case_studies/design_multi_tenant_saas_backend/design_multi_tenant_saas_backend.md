@@ -585,8 +585,10 @@ stateDiagram-v2
     TierAllocated --> SsoConfigured
     SsoConfigured --> DefaultsSeeded
     DefaultsSeeded --> BillingLinked
-    BillingLinked --> Active: cache invalidated, TenantProvisionedEvent emitted
+    BillingLinked --> Active: cache invalidated
     Active --> [*]
+
+    state "Active<br/>(emits<br/>TenantProvisionedEvent)" as Active
 
     TierAllocated --> RollingBack: infra provisioning failed
     SsoConfigured --> RollingBack: IdP metadata invalid

@@ -69,7 +69,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    P["Parent Agent (Claude Opus)"] -->|"asyncio.gather()"| S1["Sub 1"]
+    P["Parent Agent (Claude Opus)\nasyncio.gather()"] --> S1["Sub 1"]
     P --> S2["Sub 2"]
     P --> S3["Sub 3"]
     P --> S4["Sub 4"]

@@ -182,19 +182,19 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph S1["Order Service"]
-        o1("App") --> o2("Envoy Proxy")
+        o1("App") --> o2("Envoy")
     end
     subgraph S2["Payment Service"]
-        p1("App") --> p2("Envoy Proxy")
+        p1("App") --> p2("Envoy")
     end
     subgraph S3["Inventory Service"]
-        i1("App") --> i2("Envoy Proxy")
+        i1("App") --> i2("Envoy")
     end
 
     o2 <-->|"mTLS"| p2
     p2 <-->|"mTLS"| i2
 
-    o2 -.-> cp("istiod Control Plane<br/>xDS config · CA · telemetry")
+    o2 -.-> cp("istiod<br/>xDS, CA,<br/>telemetry")
     p2 -.-> cp
     i2 -.-> cp
 
@@ -674,10 +674,10 @@ sequenceDiagram
     participant Inv as Inventory Service
     participant Ship as Shipping Service
 
-    Ord->>Pay: OrderPlaced (event)
-    Pay->>Inv: PaymentCharged (event)
-    Inv->>Ship: InventoryReserved (event)
-    Ship-->>Ord: ShipmentCreated (event)
+    Ord->>Pay: OrderPlaced
+    Pay->>Inv: PaymentCharged
+    Inv->>Ship: StockReserved
+    Ship-->>Ord: ShipmentCreated
     Note over Pay,Ord: If Payment fails: PaymentFailed -> Order Service cancels order
 ```
 

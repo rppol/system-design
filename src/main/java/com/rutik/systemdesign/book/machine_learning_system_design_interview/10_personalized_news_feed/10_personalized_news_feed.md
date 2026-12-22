@@ -224,20 +224,17 @@ flowchart LR
     UP(["user features"]) --> SB["Shared bottom<br/>embeddings + hidden layers"]
     PP(["post features"]) --> SB
     AFF(["user-author<br/>affinity"]) --> SB
-    SB --> HC["P(click) head"]
-    SB --> HL["P(like) head"]
-    SB --> HM["P(comment) head"]
-    SB --> HS["P(share) head"]
-    SB --> HH["P(hide) head"]
-    SB --> HD["dwell-time head<br/>(regression)"]
-    SB --> HK["P(skip) head"]
-    HC --> SCORE(("weighted<br/>engagement<br/>score"))
-    HL --> SCORE
-    HM --> SCORE
-    HS --> SCORE
-    HH --> SCORE
-    HD --> SCORE
-    HK --> SCORE
+    subgraph HEADS["Seven task heads"]
+        HC["P(click) head"]
+        HL["P(like) head"]
+        HM["P(comment) head"]
+        HS["P(share) head"]
+        HH["P(hide) head"]
+        HD["dwell-time head<br/>(regression)"]
+        HK["P(skip) head"]
+    end
+    SB --> HEADS
+    HEADS --> SCORE(("weighted<br/>engagement<br/>score"))
 
     class UP,PP,AFF io
     class SB base

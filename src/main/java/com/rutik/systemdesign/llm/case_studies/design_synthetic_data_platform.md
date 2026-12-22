@@ -142,27 +142,23 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     genresult(GenerationResult)
+    subgraph stages["Filter stages, each passes to the next"]
     s1(Stage 1: Format Check<br/>rule-based, under 1ms<br/>min length 50 tokens, no truncation,<br/>valid UTF-8)
     s2(Stage 2: Toxicity Filter<br/>about 5ms<br/>keyword blocklist, DistilBERT classifier,<br/>threshold P toxic above 0.15)
-    s3(Stage 3: LLM-as-Judge<br/>about 200ms<br/>GPT-6 Luna judges helpfulness,<br/>accuracy, clarity; reject if score below 3)
+    s3(Stage 3: LLM-as-Judge<br/>about 200ms<br/>GPT-6 Luna judges helpfulness,<br/>accuracy, clarity,<br/>reject if score below 3)
     s4(Stage 4: Embedding Diversity Check<br/>about 10ms<br/>sentence-transformers embedding,<br/>reject if max similarity above 0.95)
     s5(Stage 5: PII Scrubber<br/>about 15ms<br/>presidio entity detection,<br/>replace with synthetic tokens)
+    s1 --> s2 --> s3 --> s4 --> s5
+    end
     deadletter[(Dead-letter store)]
     humanreview(Human Review<br/>flagged for residual uncertainty)
     kafkatopic@{ icon: "logos:kafka", form: "square", label: "Kafka topic", pos: "b", h: 44 }
     dedup(Deduplicator)
 
     genresult --> s1
-    s1 -->|PASS| s2
-    s1 -->|FAIL| deadletter
-    s2 -->|PASS| s3
-    s2 -->|FAIL| deadletter
-    s3 -->|PASS| s4
-    s3 -->|FAIL| deadletter
-    s4 -->|PASS| s5
-    s4 -->|FAIL| deadletter
-    s5 -->|PASS| kafkatopic
-    s5 -->|FLAG| humanreview
+    stages -->|PASS| kafkatopic
+    stages -->|"FLAG<br/>by stage 5"| humanreview
+    stages -->|"FAIL in<br/>stages 1 to 4"| deadletter
     kafkatopic --> dedup
 
     class genresult req

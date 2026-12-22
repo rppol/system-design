@@ -534,7 +534,7 @@ The mechanism:
 
 ```mermaid
 sequenceDiagram
-    participant F1 as Server 1 (follower→candidate)
+    participant F1 as Server 1<br/>(follower →<br/>candidate)
     participant F2 as Server 2 (follower)
     participant F3 as Server 3 (follower)
 
@@ -637,7 +637,7 @@ flowchart LR
     end
 
     subgraph FIXED["Fixed — fencing tokens"]
-        A2(["Old leader A<br/>token = 33"]) -->|"write X, tok 33"| RES2{"Storage keeps<br/>max token seen = 34<br/>reject tok < 34"}
+        A2(["Old leader A<br/>token = 33"]) -->|"write X, tok 33"| RES2{"Storage<br/>keeps max token seen = 34<br/>rejects tok < 34"}
         B2(["New leader B<br/>token = 34"]) -->|"write Y, tok 34"| RES2
         RES2 -->|"tok 33 &lt; 34"| REJ(["A's write REJECTED ✓"])
         RES2 -->|"tok 34 ok"| ACC(["B's write applied ✓"])
@@ -725,12 +725,12 @@ sequenceDiagram
     F1-->>L: ok — log matched at 7, persisted 8
     Note over F2: log mismatch at 7 — reject
     F2-->>L: reject (need earlier entry)
-    L->>F2: AppendEntries(prevIdx 6, entries 7,8) — backfill
+    L->>F2: AppendEntries(<br/>prevIdx 6, entries 7,8)<br/>backfill
     F2-->>L: ok — persisted
     Note over L: majority (L + F1) persisted ⇒ COMMIT index 8, apply x=5
     L-->>C: ack (committed)
-    L->>F1: AppendEntries(commitIndex 8) — apply
-    L->>F2: AppendEntries(commitIndex 8) — apply
+    L->>F1: AppendEntries(<br/>commitIndex 8)<br/>apply
+    L->>F2: AppendEntries(<br/>commitIndex 8)<br/>apply
 ```
 
 Caption: the leader commits an entry only after a *majority* durably store it, and the
@@ -942,8 +942,8 @@ flowchart TD
     EC -->|"C"| ECON(["strong consistency<br/>coordinate every op"])
 
     class Q,PC,EC mathOp
-    class PA,EL train
-    class PCON,ECON lossN
+    class PA,EL io
+    class PCON,ECON frozen
 ```
 
 Caption: CAP is only the top branch (partition ⇒ A-or-C); PACELC adds the bottom branch — the
@@ -976,13 +976,13 @@ flowchart LR
     W(["Write request"]) -->|"enter"| H(["Head"])
     H -->|"propagate"| M(["Middle"])
     M -->|"propagate"| T(["Tail"])
-    T -->|"ack write"| W
+    T -->|"ack write"| ACK(["Write<br/>acknowledged"])
     R(["Read request"]) -->|"served locally"| T
     CP(["Control plane<br/>consensus service"]) -.->|"reconfigure<br/>on failure"| H
     CP -.-> M
     CP -.-> T
 
-    class W,R io
+    class W,R,ACK io
     class H mathOp
     class M req
     class T train
@@ -1494,8 +1494,8 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Co as Coordinator (replicated)
-    participant P1 as Participant 1 (Paxos group)
-    participant P2 as Participant 2 (Paxos group)
+    participant P1 as Participant 1<br/>(Paxos group)
+    participant P2 as Participant 2<br/>(Paxos group)
 
     Note over Co,P2: Fixed — replicate the coordinator's decision log via consensus
     Co->>P1: Prepare
@@ -1609,15 +1609,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    APP(["Service<br/>handle request"]) -->|"one local txn"| DB[("Database")]
-    DB --- BIZ(["business row<br/>e.g. new order"])
-    DB --- OUT(["outbox row<br/>OrderPlaced event"])
+    APP(["Service<br/>handle request"]) -->|"one local txn"| DB
+    subgraph DB["Database"]
+        BIZ(["business row<br/>e.g. new order"])
+        OUT(["outbox row<br/>OrderPlaced event"])
+    end
     OUT -->|"relay polls / CDC"| REL(["Message relay"])
-    REL -->|"publish at-least-once"| BR(["Broker"])
-    BR -->|"consume + dedup"| CON(["Consumer<br/>idempotent"])
+    REL -->|"publish<br/>at-least-once"| BR(["Broker"])
+    BR -->|"consume<br/>+ dedup"| CON(["Consumer<br/>idempotent"])
 
     class APP io
-    class DB base
     class BIZ,OUT train
     class REL mathOp
     class BR req
@@ -1949,7 +1950,7 @@ quadrantChart
     title Coordination approaches by availability and consistency
     x-axis Low Availability --> High Availability
     y-axis Weak Consistency --> Strong Consistency
-    quadrant-1 Available and strong — rare and costly
+    quadrant-1 Both, but costly
     quadrant-2 Strong but fragile
     quadrant-3 Weak and fragile
     quadrant-4 Available and weak
@@ -1957,7 +1958,7 @@ quadrantChart
     Spanner 2PC over Paxos: [0.55, 0.92]
     Dynamo AP quorum: [0.85, 0.35]
     Saga / eventual: [0.88, 0.25]
-    Causal COPS: [0.80, 0.60]
+    Causal COPS: [0.80, 0.70]
 ```
 
 Caption: no approach sits in the top-right for free — strong-consistency systems (Raft, Spanner) buy

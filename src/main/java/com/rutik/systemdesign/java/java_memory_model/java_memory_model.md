@@ -136,7 +136,7 @@ sequenceDiagram
     A->>A: this.x = 3 (write final field x)
     A->>A: this.y = 4 (write final field y)
     Note over A: freeze action fires when constructor exits normally
-    A->>B: ref = new SafePoint(3, 4) — publish reference
+    A->>B: publish ref = new SafePoint(3,4)
     B->>B: read ref.x --> guaranteed to see 3
     B->>B: read ref.y --> guaranteed to see 4
 ```
@@ -156,22 +156,22 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph VW["Volatile Write"]
-        vw1["store(value)"] --> vw2["StoreStore barrier:\nall prior stores committed"]
+        vw1["store(value)"] --> vw2["StoreStore barrier\nall prior stores committed"]
         vw2 --> vw3["store(volatileField, value)"]
-        vw3 --> vw4["StoreLoad barrier:\nvisible to all threads"]
+        vw3 --> vw4["StoreLoad barrier\nvisible to all threads"]
     end
 
     subgraph VR["Volatile Read"]
-        vr3["load(volatileField)"] --> vr1["LoadLoad barrier:\nlater loads cannot move up"]
-        vr1 --> vr2["LoadStore barrier:\nlater stores cannot move up"]
+        vr3["load(volatileField)"] --> vr1["LoadLoad barrier\nlater loads cannot move up"]
+        vr1 --> vr2["LoadStore barrier\nlater stores cannot move up"]
     end
 
     subgraph SE["synchronized entry (monitorenter)"]
-        se1["LoadLoad + LoadStore:\nacquire semantics — see all writes\nfrom thread that unlocked"]
+        se1["LoadLoad + LoadStore\nacquire: sees all writes\nof the thread that unlocked"]
     end
 
     subgraph SX["synchronized exit (monitorexit)"]
-        sx1["StoreStore + StoreLoad:\nrelease semantics — flush all\nwrites before unlock"]
+        sx1["StoreStore + StoreLoad\nrelease: flushes all\nwrites before unlock"]
     end
 
     class vw1,vr3 io

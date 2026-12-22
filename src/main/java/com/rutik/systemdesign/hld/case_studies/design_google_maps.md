@@ -80,7 +80,7 @@ flowchart LR
     end
 
     subgraph Services["API Services · ~20K req/sec peak"]
-        GW("API Gateway")
+        GW("Gateway")
         Geocode("Geocoding Service")
         Places("Places / POI Search")
         Routing("Routing Service")

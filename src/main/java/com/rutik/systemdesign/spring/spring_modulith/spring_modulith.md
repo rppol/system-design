@@ -207,9 +207,9 @@ flowchart LR
 
     subgraph Dag["WITH events - DAG, verify() passes"]
         O2["Order"] -->|"publishes"| E1(["OrderPlaced"])
-        E1 -.->|"listens"| I2["Inventory"]
+        I2["Inventory"] -.->|"listens"| E1
         I2 -->|"publishes"| E2(["StockReserved"])
-        E2 -.->|"listens"| O2
+        O2 -.->|"listens"| E2
     end
 
     class O1,I1 lossN

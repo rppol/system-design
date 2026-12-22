@@ -136,14 +136,16 @@ flowchart LR
     git(["Fleet repo<br/>clusters, versions,<br/>labels, policies"]) --> capi(["Cluster API<br/>management cluster"])
     git --> argo(["Argo CD or Flux<br/>fan-out"])
     git --> hub(["Karmada or OCM hub<br/>placement"])
-    capi -->|"create, upgrade,<br/>replace"| c1(["Cluster eu-1<br/>prod"])
-    capi --> c2(["Cluster us-1<br/>prod"])
-    capi --> c3(["Cluster canary<br/>staging"])
-    argo -->|"Applications"| c1
-    argo --> c2
+    c3(["Cluster canary<br/>staging"])
+    subgraph PROD["Production clusters"]
+        c1(["Cluster eu-1<br/>prod"])
+        c2(["Cluster us-1<br/>prod"])
+    end
+    capi -->|"create, upgrade,<br/>replace"| PROD
+    capi --> c3
+    argo -->|"Applications"| PROD
     argo --> c3
-    hub -->|"Work, policies"| c1
-    hub --> c2
+    hub -->|"Work, policies"| PROD
     c1 <-->|"MCS, ClusterMesh,<br/>Istio east-west"| c2
 
     class git io
@@ -199,13 +201,13 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     set(["ManagedClusterSet<br/>global"]) --> pl(["Placement<br/>predicates, prioritizers,<br/>decisionStrategy"])
-    pl --> g0(["Decision group 0<br/>prod-canary-west"])
-    pl --> g1(["Decision group 1<br/>prod-canary-east"])
-    pl --> g2(["Groups 2..n<br/>150 clusters each"])
+    pl -->|"decisions"| mw(["Rollout<br/>ManifestWorkReplicaSet<br/>ProgressivePerGroup"])
+    mw --> g0(["Decision group 0<br/>prod-canary-west"])
+    g1(["Decision group 1<br/>prod-canary-east"])
+    g2(["Groups 2..n<br/>150 clusters each"])
     g0 -->|"minSuccessTime 5m"| g1
     g1 --> g2
     g2 -.->|"maxFailures<br/>breached"| halt(["Rollout stops"])
-    mw(["ManifestWorkReplicaSet<br/>type ProgressivePerGroup"]) --> pl
 
     class set,mw io
     class pl mathOp
@@ -676,7 +678,8 @@ sequenceDiagram
     B->>S: ServiceExport rebel-base created
     S->>A: ServiceImport rebel-base plus EndpointSlices from B
     S->>B: ServiceImport rebel-base plus EndpointSlices from A
-    A->>A: DNS rebel-base.default.svc.clusterset.local
+    A->>A: look up DNS name
+    Note over A,B: rebel-base.default.svc.clusterset.local
     A->>B: traffic to a merged backend set
 ```
 

@@ -975,7 +975,8 @@ split                  = short pool 300 slots (estimated under 1M rows)
 flowchart LR
     classDef client fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef api fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
-    classDef store fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef store fill:#e5c07b,stroke:#f39c12,color:#1a1a1a,font-weight:bold
+    classDef bad fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef work fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef out fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
 
@@ -1000,7 +1001,8 @@ flowchart LR
     class api api
     class db,obj store
     class relay,qs,ql,ws,wl work
-    class notify,dlq out
+    class notify out
+    class dlq bad
 ```
 
 ### Component Deep Dives

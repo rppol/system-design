@@ -128,7 +128,7 @@ flowchart TD
     VE --> BUF
     TTS --> BUF
     BUF --> WM["Audio Watermarker\n(spread-spectrum)"]
-    BUF --> C2PA["C2PA Metadata\nEmbedder (container)"]
+    BUF --> C2PA["C2PA Metadata Embedder\n(container)"]
     BUF --> CDN
     CDN@{ icon: "logos:aws-cloudfront", form: "square", label: "CloudFront<br/>(presigned links)", pos: "b", h: 44 }
     WM --> CL(["Client (WebSocket /\nSSE audio stream)"])

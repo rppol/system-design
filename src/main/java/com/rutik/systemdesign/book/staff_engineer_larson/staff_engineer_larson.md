@@ -63,10 +63,6 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     root(["Staff Engineer<br/>(Larson, 2021)"]) --> P1
-    root --> P2
-    root --> P3
-    root --> P4
-    root --> P5
 
     P1("Part 1<br/>Overview<br/><br/>what the role is,<br/>four archetypes,<br/>does the title matter")
     P2("Part 2<br/>Operating at Staff<br/><br/>eight competencies<br/>of doing the job")
@@ -80,7 +76,7 @@ flowchart TD
     class P1 io
     class P2 train
     class P3 mathOp
-    class P4 lossN
+    class P4 frozen
     class P5 base
 ```
 

@@ -105,12 +105,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A(["span A · GET /checkout<br/>820ms total"]) --> B("span B · auth-svc.verify<br/>40ms")
-    A --> C("span C · cart-svc.get<br/>120ms")
-    A --> D("span D · order-svc.create<br/>610ms · hot path")
-    D --> E("span E · db.insert order<br/>30ms")
-    D --> F("span F · payment-svc.charge<br/>560ms · the culprit")
-    F --> G("span G · db.SELECT x3<br/>N+1 query · 510ms")
+    A(["span A<br/>GET /checkout<br/>820ms total"]) --> B("span B<br/>auth-svc.verify<br/>40ms")
+    A --> C("span C<br/>cart-svc.get<br/>120ms")
+    A --> D("span D<br/>order-svc.create<br/>610ms · hot path")
+    D --> E("span E<br/>db.insert order<br/>30ms")
+    D --> F("span F<br/>payment-svc.charge<br/>560ms · the culprit")
+    F --> G("span G<br/>db.SELECT x3<br/>N+1 query · 510ms")
 
     class A io
     class B,C,E train

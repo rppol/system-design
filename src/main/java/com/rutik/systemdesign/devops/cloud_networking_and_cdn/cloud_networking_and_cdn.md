@@ -141,16 +141,10 @@ flowchart LR
 
     subgraph Mesh["Peering mesh — 5 VPCs = 10 peerings"]
         direction LR
-        MA(["A"]) --- MB(["B"])
-        MA --- MC(["C"])
-        MA --- MD(["D"])
-        MA --- ME(["E"])
-        MB --- MC
-        MB --- MD
-        MB --- ME
-        MC --- MD
-        MC --- ME
-        MD --- ME
+        MA(["A"]) --- PA("B, C, D, E<br/>4 peerings")
+        MB(["B"]) --- PB("C, D, E<br/>3 more")
+        MC(["C"]) --- PC("D, E<br/>2 more")
+        MD(["D"]) --- PD("E<br/>1 more")
     end
 
     subgraph Hub["Transit Gateway hub-and-spoke — 5 attachments"]
@@ -162,12 +156,12 @@ flowchart LR
         HE(["E"]) --- TGW
     end
 
-    class MA,MB,MC,MD,ME lossN
+    class MA,MB,MC,MD,PA,PB,PC,PD lossN
     class HA,HB,HC,HD,HE train
     class TGW mathOp
 ```
 
-*A 5-VPC mesh needs 10 peering connections (N(N-1)/2); the same 5 VPCs need only 5 attachments through a Transit Gateway hub, and route tables still segment which spokes can reach which.*
+*A 5-VPC mesh needs 10 peering connections (N(N-1)/2 = 4 + 3 + 2 + 1); the same 5 VPCs need only 5 attachments through a Transit Gateway hub, and route tables still segment which spokes can reach which.*
 
 **In plain terms.** "Peering cost grows like every VPC shaking hands with every other VPC; a hub costs one handshake per VPC."
 
@@ -604,6 +598,7 @@ flowchart LR
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     user(["User"]) --> dns{"DNS steering<br/>+ health checks"}
@@ -616,7 +611,7 @@ flowchart LR
     class user io
     class dns mathOp
     class a train
-    class b lossN
+    class b req
     class shield frozen
     class origin base
 ```

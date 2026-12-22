@@ -76,15 +76,15 @@ flowchart TD
     A(["HTTP Request"]) --> B["Filter Chain\n(servlet container filters, Spring Security)"]
     B --> C["DispatcherServlet.doDispatch()"]
     C --> D["1. HandlerMapping.getHandler()\nreturns HandlerExecutionChain\n(handler + interceptors)"]
-    D --> E["2. HandlerAdapter.supports(handler)?\nfind adapter that can invoke it"]
+    D --> E["2. HandlerAdapter.supports()\nfind adapter that can invoke it"]
     E --> F["3. HandlerInterceptor.preHandle()\n(all interceptors)"]
     F -->|"false returned"| Z(["abort - response already set"])
-    F --> G["4. HandlerAdapter.handle()\nresolves @RequestParam/@RequestBody/@PathVariable,\ninvokes controller method,\nreturns ModelAndView or null"]
-    G --> H["5. HandlerInterceptor.postHandle()\n(reverse order, only if no exception)"]
+    F --> G["4. HandlerAdapter.handle()\nresolves @RequestParam,\n@RequestBody, @PathVariable,\ninvokes controller method,\nreturns ModelAndView or null"]
+    G --> H["5. postHandle()\nHandlerInterceptor,\nreverse order, only\nif no exception"]
     H --> I{"ModelAndView\nhas view name?"}
-    I -->|"yes"| J["6. ViewResolver.resolveViewName()"]
-    I -->|"no - @ResponseBody/ResponseEntity"| K["6. HttpMessageConverter.write()"]
-    J --> L["7. HandlerInterceptor.afterCompletion()\n(always, reverse order)"]
+    I -->|"yes"| J["6. Render a view\nViewResolver"]
+    I -->|"no, @ResponseBody"| K["6. Write the body\nHttpMessageConverter"]
+    J --> L["7. afterCompletion()\nHandlerInterceptor,\nalways, reverse order"]
     K --> L
     L --> M(["HTTP Response"])
 
@@ -568,14 +568,14 @@ Virtual threads remove the Tomcat thread cap but not the Little's Law limit. Eve
 sequenceDiagram
     participant Client
     participant DS as DispatcherServlet
-    participant HM as HandlerMapping
-    participant HI as HandlerInterceptor
-    participant HA as HandlerAdapter
+    participant HM as Handler mapping
+    participant HI as Interceptor
+    participant HA as Handler adapter
     participant C as "@RestController"
-    participant RVH as ReturnValueHandler
+    participant RVH as Return value handler
 
     Client->>DS: HTTP request
-    DS->>HM: 1. getHandler() (RequestMappingHandlerMapping)
+    DS->>HM: 1. getHandler()
     HM-->>DS: HandlerMethod
     DS->>HI: 2. preHandle() (timing start)
     DS->>HA: 3. handle()

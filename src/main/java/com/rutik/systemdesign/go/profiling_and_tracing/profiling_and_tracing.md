@@ -209,7 +209,7 @@ flowchart LR
     classDef opt    fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef away   fill:#c678dd,stroke:#9b59b6,color:#ffffff
 
-    S(["symptom:<br/>service is slow or fat"]) --> Q1{"CPU high?"}
+    S(["symptom<br/>service is slow or fat"]) --> Q1{"CPU high?"}
     Q1 -->|"yes"| CPU(["CPU profile<br/>100 Hz sampling"])
     Q1 -->|"no"| Q2{"memory<br/>growing?"}
     Q2 -->|"yes, unbounded"| INU(["heap inuse_space<br/>what is still live"])
@@ -249,7 +249,8 @@ sequenceDiagram
     H->>H: walk the stack, gather PCs and labels
     H->>B: append one lock-free record
     Note over H,M: handler returns, goroutine resumes exactly where it was
-    W->>B: drain in the background
+    W->>B: drain the records
+    Note over B,W: runs in the background
     W->>W: resolve PCs to function and line
     W->>W: aggregate identical stacks, emit protobuf
 ```

@@ -166,18 +166,18 @@ DEVICE-INITIATED -- a kernel issues put() the instant ITS tile is ready:
 
 ```mermaid
 sequenceDiagram
-    participant Host as Host process, rank 0
+    participant Host as Host, rank 0
     participant G0 as GPU0 window
     participant G1 as GPU1 window
     participant K as Kernel on GPU0
 
-    Note over Host,G1: One-time setup, host-side, before any kernel launches
-    Host->>G0: ncclCommWindowRegister, buffer A
-    Host->>G1: ncclCommWindowRegister, buffer A
+    Note over Host,G1: One-time setup before any launch:<br/>ncclCommWindowRegister on every rank
+    Host->>G0: register buffer A
+    Host->>G1: register buffer A
     Note over G0,G1: Same relative layout on every rank -- this is what "symmetric" means
 
-    Note over K,G1: Steady state, device-side, no host involvement per call
-    K->>G1: ncclGetLsaPointer, peer rank 1
+    Note over K,G1: Steady state, no host call:<br/>ncclGetLsaPointer
+    K->>G1: get pointer, peer rank 1
     G1-->>K: local-addressable pointer into GPU1's window
     K->>G1: direct store through that pointer
 ```

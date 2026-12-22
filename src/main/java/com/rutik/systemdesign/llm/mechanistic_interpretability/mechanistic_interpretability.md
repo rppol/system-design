@@ -218,7 +218,8 @@ flowchart TD
     Sparse["Sparsity-inducing nonlinearity\n– ReLU + L1 penalty\n– TopK (keep top k)\n– JumpReLU (per-feature threshold)\n– Gated (separate gate/magnitude)"] --> Codes
     Codes["f(x) — sparse codes\n(mostly zeros, few nonzero active features)\nd_sae >> d_model (16× – 64×)"] --> Dec
     Dec["W_dec (d_model × d_sae)\n+ b_dec"] --> Output(["Reconstruction x_hat ∈ R^d_model"])
-    Codes & Output --> Loss["Loss = ||x – x_hat||² + sparsity_term(f(x))"]
+    Codes -->|"sparsity term"| Loss
+    Output -->|"reconstruction error"| Loss["Loss = ||x – x_hat||² + sparsity_term(f(x))"]
 
     class Input,Output,Codes io
     class Enc,Dec train
@@ -309,7 +310,7 @@ flowchart TD
     Mover["Name Mover Heads (layer ~9-11)<br/>at END position, attend to all earlier<br/>names EXCEPT the inhibited one -> copy 'Mary'"] --> NegMover
     NegMover["Negative Name Mover Heads<br/>small correction: slightly down-weight<br/>the copied name (calibration)"] --> Result
 
-    Result(["logit(' Mary') > logit(' John')"])
+    Result(["logit Mary ><br/>logit John"])
 
     class Prompt,Result io
     class Dup,Inhib,Mover,NegMover frozen
@@ -1361,11 +1362,11 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Q(["User query (long-tail SKU)"]) --> M["Llama-3-70B\n(vLLM serving)"]
-    M --> Gen(["generation continues"])
+    M --> Gen(["generation\ncontinues"])
     M -.->|"layer 41 forward hook"| Mon["Feature-18331 monitor\n(proj onto SAE decoder dir)"]
     Mon --> D{"activation > 3.0 AND\norder_count < 50 ?"}
-    D -->|"yes"| RAG[["RAG fallback:\nretrieve actual policy record"]]
-    D -->|"no — return generation as-is"| Gen
+    D -->|"yes"| RAG[["RAG fallback\nretrieve actual\npolicy record"]]
+    D -->|"no"| Gen
     Gen --> R([Final response to user])
     RAG --> R
 

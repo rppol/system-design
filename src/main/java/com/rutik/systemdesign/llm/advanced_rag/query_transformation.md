@@ -564,10 +564,10 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     ticket([Customer Support Ticket — raw text]) --> qc["Query Classifier\nfeatures: query length, error codes, product-specific terms"]
-    qc -->|"precise_technical\nerror codes, exact API method names"| direct["Direct Retrieval\nno transformation — query already in\ndocument vocabulary · top-5"]
-    qc -->|"vague_symptom\n'my integration stopped working'"| cascade["Query Rewriting + HyDE Cascade\n1. rewrite to technical language\n2. HyDE generation\n3. embed HyDE text → retrieve top-10"]
-    qc -->|"how_to\n'How do I configure SSO with SAML?'"| mq["Multi-Query Expansion\ngenerate 4 variants · retrieve 20 per variant\nmerge → dedup → top-10"]
-    qc -->|"multi_issue\n'cannot log in AND API calls are slow'"| dq["Query Decomposition\nanswer each sub-question independently\nsynthesize combined response"]
+    qc -->|"precise technical:\nerror codes, exact API method names"| direct["Direct Retrieval\nno transformation — query already in\ndocument vocabulary · top-5"]
+    qc -->|"vague symptom:\n'my integration stopped working'"| cascade["Query Rewriting + HyDE Cascade\n1. rewrite to technical language\n2. HyDE generation\n3. embed HyDE text → retrieve top-10"]
+    qc -->|"how-to:\n'How do I configure SSO with SAML?'"| mq["Multi-Query Expansion\ngenerate 4 variants · retrieve 20 per variant\nmerge → dedup → top-10"]
+    qc -->|"multi-issue:\n'cannot log in AND API calls are slow'"| dq["Query Decomposition\nanswer each sub-question independently\nsynthesize combined response"]
     direct --> rr["Reranker (Cohere Rerank API) → Top-5"]
     cascade --> rr
     mq --> rr

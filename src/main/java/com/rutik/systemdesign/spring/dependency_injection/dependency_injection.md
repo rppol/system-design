@@ -77,16 +77,14 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Point(["Injection point:<br/>@Autowired PaymentService p"]) --> Find("Find all beans<br/>of the type")
+    Point(["Injection point<br/>@Autowired PaymentService p"]) --> Find("Find all beans<br/>of the type")
     Find --> Qual{"@Qualifier on the<br/>injection point?"}
     Qual -->|"yes"| Filter("Keep only<br/>qualified beans")
     Qual -->|"no"| Count
     Filter --> Count{"How many<br/>candidates left?"}
     Count -->|"1"| Inject(["Inject"])
-    Count -->|"0"| ReqCheck{"required=false?"}
+    Count -->|"0"| ThrowNSBDE(["No candidate<br/>NoSuchBeanDefinitionException,<br/>or null if required=false"])
     Count -->|"2+"| Primary{"Exactly one<br/>@Primary?"}
-    ReqCheck -->|"yes"| OkNull(["OK, field stays null"])
-    ReqCheck -->|"no"| ThrowNSBDE(["throw NoSuchBean-<br/>DefinitionException"])
     Primary -->|"yes"| Inject
     Primary -->|"none"| Fallback{"Exactly one bean<br/>without @Fallback?"}
     Fallback -->|"yes"| Inject
@@ -94,12 +92,12 @@ flowchart TD
     NameMatch -->|"yes"| Inject
     NameMatch -->|"no"| Priority{"Single highest<br/>@Priority?"}
     Priority -->|"yes"| Inject
-    Priority -->|"no"| ThrowNUBDE(["throw NoUniqueBean-<br/>DefinitionException"])
+    Priority -->|"no"| ThrowNUBDE(["Still ambiguous<br/>NoUniqueBeanDefinitionException"])
 
     class Point req
     class Find,Filter base
-    class Qual,Count,ReqCheck,Primary,Fallback,NameMatch,Priority mathOp
-    class Inject,OkNull io
+    class Qual,Count,Primary,Fallback,NameMatch,Priority mathOp
+    class Inject io
     class ThrowNSBDE,ThrowNUBDE lossN
 ```
 

@@ -793,7 +793,7 @@ flowchart LR
     THR --> PR["TP / FP<br/>-> precision, recall"]
     PR --> AP(["AP<br/>area under PR curve<br/>(one class)"])
     AP --> MAP(["mAP<br/>mean AP<br/>across classes"])
-    MAP --> COCO(["mAP@0.5:0.95<br/>avg over 10 IoU thresholds"])
+    MAP --> COCO(["COCO mAP<br/>mAP over 10<br/>thresholds,<br/>0.5 to 0.95"])
 
     class IOU,AP,MAP,COCO io
     class THR mathOp
@@ -820,8 +820,7 @@ flowchart TD
     Q -->|"No<br/>(offline batch, Street View)"| TWO(["Two-stage<br/>Faster R-CNN<br/>accurate, slower"])
 
     class Q mathOp
-    class ONE lossN
-    class TWO train
+    class ONE,TWO io
 ```
 
 Caption: the architecture choice reduces to one question — is there a latency budget? Street View's

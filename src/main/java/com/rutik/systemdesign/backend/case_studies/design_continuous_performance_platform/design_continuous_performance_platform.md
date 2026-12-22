@@ -672,6 +672,7 @@ The ratchet is the workflow for accepting a regression on purpose, and it exists
 ```mermaid
 stateDiagram-v2
     direction LR
+    classDef good fill:#98c379,stroke:#27ae60,color:#1a1a1a
     [*] --> Green
     Green --> Blocked: gate fires, delta above threshold
     Blocked --> Reverted: author reverts or fixes
@@ -679,6 +680,8 @@ stateDiagram-v2
     RatchetRequested --> Green: reviewer approves, new baseline written
     RatchetRequested --> Blocked: reviewer rejects
     Reverted --> Green
+
+    class Green good
 ```
 
 The rules that keep the ratchet from becoming a rubber stamp — and the drift in §9.5 is what happens without them:

@@ -578,10 +578,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     BIG([Large trained model]) --> C{Which compression?}
-    C -->|"factor big<br/>convolutions"| LRF["Low-rank<br/>factorization<br/>MobileNet ~9×/layer"]
-    C -->|"student mimics<br/>teacher"| KD["Knowledge<br/>distillation<br/>DistilBERT 40%/60%/97%"]
-    C -->|"drop weights<br/>or neurons"| PR["Pruning<br/>sparse up to ~30×<br/>lottery ticket"]
-    C -->|"fewer bits<br/>per weight"| QT["Quantization<br/>fp32-fp16-int8-binary<br/>most general"]
+    C -->|"factor big<br/>convolutions"| LRF["Low-rank<br/>factorization<br/>MobileNet<br/>~9×/layer"]
+    C -->|"student mimics<br/>teacher"| KD["Knowledge<br/>distillation<br/>DistilBERT<br/>40%/60%/97%"]
+    C -->|"drop weights<br/>or neurons"| PR["Pruning<br/>up to ~30×<br/>sparse,<br/>lottery ticket"]
+    C -->|"fewer bits<br/>per weight"| QT["Quantization<br/>fp32, fp16,<br/>int8, binary,<br/>most general"]
     LRF --> SMALL([Small, fast model])
     KD --> SMALL
     PR --> SMALL
@@ -589,9 +589,7 @@ flowchart LR
 
     class BIG,SMALL io
     class C mathOp
-    class LRF,PR train
-    class KD frozen
-    class QT base
+    class LRF,KD,PR,QT frozen
 ```
 
 Caption: the four compression families all map a large model to a small fast one, but differ

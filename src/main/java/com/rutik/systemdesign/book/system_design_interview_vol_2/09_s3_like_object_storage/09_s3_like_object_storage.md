@@ -618,19 +618,21 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     OBJ(["Object<br/>(the bytes)"]) --> SPLIT(["Split into<br/>4 data chunks"])
-    SPLIT --> D1(["d1"])
-    SPLIT --> D2(["d2"])
-    SPLIT --> D3(["d3"])
-    SPLIT --> D4(["d4"])
+    SPLIT --> DATA
     SPLIT --> EC(["Reed-Solomon<br/>compute parity"])
-    EC --> P1(["p1<br/>parity"])
-    EC --> P2(["p2<br/>parity"])
-    D1 --> N(["6 nodes<br/>1 chunk each<br/>lose any 2 = OK"])
-    D2 --> N
-    D3 --> N
-    D4 --> N
-    P1 --> N
-    P2 --> N
+    EC --> PARITY
+    subgraph DATA["Data"]
+        D1(["d1"])
+        D2(["d2"])
+        D3(["d3"])
+        D4(["d4"])
+    end
+    subgraph PARITY["Parity"]
+        P1(["p1"])
+        P2(["p2"])
+    end
+    DATA --> N(["6 nodes<br/>1 chunk each<br/>lose any 2 = OK"])
+    PARITY --> N
 
     class OBJ io
     class SPLIT req

@@ -125,8 +125,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    App(["@SpringBootApplication"]) --> Selector["AutoConfigurationImportSelector"]
-    Selector --> ForEach["for each AutoConfiguration class"]
+    App(["@SpringBootApplication"]) --> Selector["Read the list\nAutoConfiguration.imports"]
+    Selector --> ForEach["For each\nauto-configuration class"]
     ForEach --> Cond1["OnClassCondition (runs FIRST)\nis DataSource on classpath?"]
     Cond1 --> Cond2["OnPropertyCondition\nis the feature toggled on?"]
     Cond2 --> Cond3["OnBeanCondition (runs LAST)\nis a DataSource already defined?"]

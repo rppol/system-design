@@ -86,24 +86,25 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     registry(["Dataset Registry<br/>(versioned golden sets)"])
-    runner("Eval Runner<br/>(batch mode)")
-    judge("Judge Orchestrator<br/>lexical / semantic /<br/>LLM-as-judge")
+    runner("Eval Runner<br/>batch mode, emits<br/>question, context,<br/>expected_answer,<br/>model_output")
+    judge("Judge Orchestrator<br/>lexical / semantic /<br/>LLM-as-judge,<br/>scores per example")
     aggregator("Metric Aggregator<br/>mean, P10/P50/P90,<br/>pass rate")
     detector("Regression Detector<br/>t-test, p &lt; 0.05")
     gate("CI Gate")
     block("Block merge +<br/>notify Slack")
     dashboard(["Dashboard<br/>(Braintrust / LangSmith / Arize)"])
 
-    registry -->|"load version=v2.1.0"| runner
-    runner -->|"question, context,<br/>expected_answer,<br/>model_output"| judge
-    judge -->|"scores per example<br/>per metric"| aggregator
+    registry -->|"v2.1.0"| runner
+    runner --> judge
+    judge --> aggregator
     aggregator --> detector
     detector -->|pass| gate
     detector -->|fail| block
     gate --> dashboard
 
     class registry,dashboard io
-    class runner,judge,aggregator,detector,gate,block base
+    class runner,judge,aggregator,detector,gate base
+    class block lossN
 ```
 
 ### Online Shadow Eval Architecture

@@ -155,8 +155,7 @@ flowchart LR
 
     class p1,p2,g1,g2 io
     class sm1 warn
-    class smA proc
-    class smB bad
+    class smA,smB mem
 ```
 
 The dashed arrows in the top half are deliberately drawn as *hints*: a low-priority prefill kernel already resident on an SM is never evicted, so the decode kernel's "high priority" is a preference the scheduler honors only at dispatch time, not a reservation. The solid arrows in the bottom half show why a green context removes the ambiguity entirely — group B's SMs are never candidates for ctx A's launches, so there is no dispatch-time decision to make.
@@ -379,8 +378,8 @@ quadrantChart
     y-axis "Weak memory isolation" --> "Strong memory isolation"
     quadrant-1 "MIG territory"
     quadrant-2 "Not offered by any of these"
-    quadrant-3 "Stream priority"
-    quadrant-4 "Green context blind spot"
+    quadrant-3 "Hints and soft limits"
+    quadrant-4 "Memory still shared"
     Stream priority: [0.15, 0.1]
     Green context: [0.85, 0.15]
     MPS: [0.45, 0.2]

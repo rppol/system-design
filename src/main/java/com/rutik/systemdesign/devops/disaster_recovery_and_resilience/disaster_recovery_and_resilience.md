@@ -71,7 +71,7 @@ quadrantChart
     quadrant-2 Ideal Rare Zone
     quadrant-3 Cheap and Slow
     quadrant-4 Overpriced and Slow
-    Backup and Restore: [0.12, 0.08]
+    Backup and Restore: [0.12, 0.2]
     Pilot Light: [0.38, 0.42]
     Warm Standby: [0.62, 0.72]
     Active-Active: [0.90, 0.95]

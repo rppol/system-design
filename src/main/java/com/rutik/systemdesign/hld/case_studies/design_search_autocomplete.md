@@ -101,16 +101,16 @@ flowchart LR
 
     Client(["Client<br/>debounces ~100-150ms"])
 
-    subgraph READ["Read Path (hot, under 100ms p99)"]
-        LB{"Load Balancer"}
-        Redis@{ icon: "logos:redis", form: "square", label: "Redis hot-prefix<br/>cache", pos: "b", h: 44 }
-        TS["Typeahead Service<br/>Replica 1..N<br/>full trie, ~1.25GB"]
-    end
-
     subgraph WRITE["Write / Update Path (offline)"]
         Kafka@{ icon: "logos:kafka", form: "square", label: "Kafka Topic<br/>query-log events", pos: "b", h: 44 }
         Agg["Aggregator Pipeline<br/>Spark/Flink, ~10 min"]
         Trend["Trending Detector<br/>~1-min window"]
+    end
+
+    subgraph READ["Read Path (hot, under 100ms p99)"]
+        LB{"Load Balancer"}
+        Redis@{ icon: "logos:redis", form: "square", label: "Redis hot-prefix<br/>cache", pos: "b", h: 44 }
+        TS["Typeahead Service<br/>Replica 1..N<br/>full trie, ~1.25GB"]
     end
 
     Client -->|"GET /autocomplete<br/>?q=prefix"| LB
@@ -120,8 +120,8 @@ flowchart LR
     TS -.->|"logs query events"| Kafka
     Kafka --> Agg
     Kafka --> Trend
-    Agg -.->|"hot-swap snapshot<br/>every ~10 min"| TS
-    Trend -.->|"overlay trending<br/>overrides"| TS
+    Agg -.->|"hot-swap snapshot<br/>every ~10 min"| READ
+    Trend -.->|"overlay trending<br/>overrides"| READ
 
     class Client io
     class LB mathOp
@@ -130,7 +130,7 @@ flowchart LR
     class Trend mathOp
 ```
 
-The read path (left) never waits on the write path (right): every replica already holds a complete trie, so the only synchronous hop is client to load balancer to Typeahead Service, while the Aggregator Pipeline and Trending Detector update that trie's contents out of band.
+The read path never waits on the write path: every replica already holds a complete trie, so the only synchronous hop is client to load balancer to Typeahead Service, while the Aggregator Pipeline and Trending Detector update that trie's contents out of band.
 
 ### Read Path (the hot path — must be <100ms p99)
 1. Client debounces keystrokes (waits ~100-150ms after the last keystroke before firing a request) — see §11 for why this matters on both sides.

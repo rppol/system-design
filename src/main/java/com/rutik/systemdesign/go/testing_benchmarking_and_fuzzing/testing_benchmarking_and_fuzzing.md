@@ -419,7 +419,7 @@ running, not seconds.
 
 ```mermaid
 flowchart LR
-    classDef real   fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef real   fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef fake   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef gor    fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef clock  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a

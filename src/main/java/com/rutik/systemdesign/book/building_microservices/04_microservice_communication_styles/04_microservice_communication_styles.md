@@ -615,6 +615,9 @@ stateDiagram-v2
     AsyncReqResp --> [*]
     EventDriven --> [*]
     CommonData --> [*]
+
+    classDef io fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    class SyncBlocking io
 ```
 
 *The decision tree the chapter implies. The first question is never "which technology" — it is

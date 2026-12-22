@@ -114,13 +114,14 @@ flowchart TD
         Q["User query"]
         EMB_Q["Same embedding model\n(CRITICAL: identical model at query time)"]
         QVEC["Query vector\n(same dimensionality)"]
-        ANN["ANN search\n→ top-100 candidate chunks"]
-        RERANK["Reranker\n→ top-5 final chunks"]
-        LLM["LLM generation"]
-        Q --> EMB_Q --> QVEC --> ANN --> RERANK --> LLM
+        Q --> EMB_Q --> QVEC
     end
 
+    ANN["ANN search\n→ top-100 candidate chunks"]
+    RERANK["Reranker\n→ top-5 final chunks"]
+    LLM["LLM generation"]
     VDB --> ANN
+    QVEC --> ANN --> RERANK --> LLM
 
     class CHUNKS,VECS,QVEC io
     class Q req
@@ -201,7 +202,7 @@ flowchart LR
     INPUT(["Input text: CLS token1 token2 ... tokenN SEP"]) --> ENC(["BERT / RoBERTa / DistilBERT<br/>encoder"])
     ENC --> TOK(["Token embeddings:<br/>h_cls, h_1, h_2, ..., h_N"])
     TOK --> POOL(["Pooling - choose one method"])
-    subgraph POOLOPTS ["Pooling strategies"]
+    subgraph POOLOPTS ["Pooling"]
         MEANP(["Mean pooling<br/>average all tokens"])
         CLSP(["CLS pooling<br/>use CLS-token embedding"])
         MAXP(["Max pooling<br/>element-wise max"])

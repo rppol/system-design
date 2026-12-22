@@ -162,7 +162,7 @@ it is the only way to meet the requirement at all.
 ```mermaid
 flowchart LR
     classDef api      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef durable  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef durable  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef memres   fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
     classDef bg       fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef disk     fill:#c678dd,stroke:#9b59b6,color:#fff

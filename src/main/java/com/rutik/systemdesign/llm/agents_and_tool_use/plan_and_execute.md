@@ -101,11 +101,11 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     TASK["Input: Task"]
-    PLAN["Phase 1 — Planner\nfrontier model (e.g. GPT-5.6 Sol / Claude Opus 5.5)\nstrategic planning\n→ Step 1…Step N"]
-    EXEC["Phase 2 — Executor\ncheap model per step (e.g. GPT-5.6 Luna)\nexecute with tools available"]
+    PLAN["Phase 1: Planner\nfrontier model (e.g. GPT-5.6 Sol / Claude Opus 5.5)\nstrategic planning\n→ Step 1…Step N"]
+    EXEC["Phase 2: Executor\ncheap model per step (e.g. GPT-5.6 Luna)\nexecute with tools available"]
     VAL{"Validate step output\nShould replan?"}
     REPLAN["Replan\n(revise remaining steps)"]
-    SYNTH["Phase 3 — Synthesis\ncombine all step outputs\n→ final deliverable"]
+    SYNTH["Phase 3: Synthesis\ncombine all step outputs\n→ final deliverable"]
     OUT["Output: Final answer"]
 
     TASK --> PLAN --> EXEC --> VAL

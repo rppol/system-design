@@ -254,7 +254,7 @@ flowchart LR
     q3 -->|"Yes"| stage("Stage through<br/>shared memory")
     q3 -->|"No"| q4{"Issue-bound and<br/>4-wide data?"}
     q4 -->|"Yes"| vec("Vectorize<br/>float4/int4")
-    q4 -->|"No"| pad("Pad rows with<br/>cudaMallocPitch")
+    q4 -->|"No"| pad("Pad rows<br/>(pitched)")
 
     class prob io
     class q1,q2,q3,q4 mathOp

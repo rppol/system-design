@@ -280,7 +280,7 @@ other into `runnext` and total starvation of everything in the global queue.
 
 ```mermaid
 xychart-beta
-    title "Bytes reserved per unit of concurrency (log-ish scale, KB)"
+    title "Kilobytes reserved per unit of concurrency"
     x-axis ["Goroutine (2 KB stack)", "JVM virtual thread (~4 KB)", "Linux pthread (1 MB)"]
     y-axis "Kilobytes" 0 --> 1100
     bar [2, 4, 1024]

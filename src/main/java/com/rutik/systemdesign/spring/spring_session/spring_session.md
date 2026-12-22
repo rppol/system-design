@@ -82,7 +82,7 @@ Pick `indexed` only when you need concurrent-session control, logout-everywhere,
 ### SessionRepositoryFilter Swaps the HttpSession into Redis
 
 ```mermaid
-flowchart TD
+flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -91,14 +91,14 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    REQ([HTTP Request\ncookie SESSION=abc]) --> SRF["SessionRepositoryFilter\nOncePerRequestFilter, very high precedence"]
-    SRF --> WRAP["Wrap request in\nSessionRepositoryRequestWrapper\noverrides getSession()"]
-    WRAP --> CHAIN["filterChain.doFilter(wrapped)"]
+    REQ([HTTP Request\ncookie SESSION=abc]) --> SRF["SessionRepositoryFilter\nOncePerRequestFilter,\nvery high precedence"]
+    SRF --> WRAP["Wrap the request\nSessionRepositoryRequestWrapper\noverrides getSession()"]
+    WRAP --> CHAIN["filterChain.doFilter()\nwith the wrapped request"]
     CHAIN --> CTRL["Controller / Security\ncalls request.getSession()"]
-    CTRL --> REPO["SessionRepository.findById('abc')\ncontainer HttpSession never touched"]
+    CTRL --> REPO["Find the session\nSessionRepository.findById('abc'),\nHttpSession never touched"]
     REPO --> REDIS
     REDIS --> SESS([Session object\nattributes + lastAccessedTime])
-    SESS --> SAVE["On response commit:\nrepository.save(session)"]
+    SESS --> SAVE["On response commit\nrepository.save(session)"]
     SAVE --> REDIS
 
     REDIS@{ icon: "logos:redis", form: "square", label: "Redis<br/>sessions:abc", pos: "b", h: 44 }
@@ -126,7 +126,7 @@ flowchart LR
     U([User]) --> LB{"LB sticky\nby JSESSIONID"}
     LB --> NA["Node A\nHttpSession in JVM heap"]
     LB -.->|"cannot reroute:\nsession lives only on A"| NB["Node B\nno copy of session"]
-    NA --> CRASH["Node A dies or redeploys\n→ its sessions vanish\n→ forced re-login"]
+    NA --> CRASH["Node A dies or redeploys\nits sessions vanish,\nusers log in again"]
 
     class U io
     class LB mathOp
@@ -172,20 +172,20 @@ sequenceDiagram
     participant F as SessionRepositoryFilter
     participant S as Spring Security
     participant R as Redis
-    B->>F: POST /login (credentials, anon SESSION=old)
+    B->>F: POST /login<br/>cookie: old id
     F->>R: findById('old') → anonymous session
     S->>S: authenticate() succeeds
-    S->>F: changeSessionId() (fixation defense)
+    S->>F: new session id<br/>(stops fixation)
     F->>R: DEL spring:session:sessions:old
-    F->>R: SET spring:session:sessions:new (authenticated attrs)
-    F-->>B: Set-Cookie SESSION=new (Base64 id)
+    F->>R: SET spring:session:sessions:new
+    F-->>B: Set-Cookie:<br/>new id (Base64)
     Note over B,R: next request may land on a different node
-    B->>F: GET /account (cookie SESSION=new)
+    B->>F: GET /account<br/>cookie: new id
     F->>R: findById('new') → authenticated session
     F-->>B: 200 OK (resolved from Redis on any node)
 ```
 
-On authentication the id is rotated (a new key replaces the old one) so a pre-login id an attacker planted is worthless. The rotated id resolves from Redis, so the follow-up request authenticates on whichever node the balancer chooses.
+On authentication `changeSessionId()` rotates the id (a new key replaces the old one) so a pre-login id an attacker planted is worthless. The rotated id resolves from Redis, so the follow-up request authenticates on whichever node the balancer chooses.
 
 ---
 
@@ -831,8 +831,8 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     USERS([Clients]) --> LB{"L7 LB\nround-robin"}
-    LB --> APP1["app-1 … app-12\nstateless Spring MVC"]
-    APP1 --> SR["SessionRepositoryFilter\n+ RedisIndexedSessionRepository"]
+    LB --> APP1["app-1 to app-12\nstateless Spring MVC"]
+    APP1 --> SR["Session filter\nSpring Session\nwraps the request"]
     SR --> SENTINEL
     SENTINEL --> PRIMARY
     SENTINEL -.->|"promotes on failure"| REPLICA
@@ -846,6 +846,8 @@ flowchart TD
     class APP1 base
     class SR req
 ```
+
+The session filter is `SessionRepositoryFilter`, and it stores sessions through `RedisIndexedSessionRepository`.
 
 **Implementation Highlights:**
 

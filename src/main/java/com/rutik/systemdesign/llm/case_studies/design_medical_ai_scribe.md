@@ -120,10 +120,11 @@ flowchart TD
     audit[("Audit Log<br/>S3 Object Lock, immutable 6yr+<br/>Every PHI access + EHR write")]
 
     app -->|"Audio stream<br/>TLS 1.3, chunked upload"| gateway
-    gateway <--> vault
+    gateway --> vault
     gateway --> stt --> diar --> nlp
-    nlp <--> icd
+    nlp --> icd
     nlp --> review
+    icd --> review
     review -->|"Physician sign-off event"| ehr
     ehr <--> audit
 

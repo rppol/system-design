@@ -195,7 +195,7 @@ flowchart LR
     classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a,font-weight:bold
     classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef idle   fill:#5c6370,stroke:#7f848e,color:#fff
     classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
 
     subgraph SR["Single-region"]
@@ -224,7 +224,7 @@ flowchart LR
 
     class u1,u2,u3a,u3b,u4a,u4b req
     class r1,r2 base
-    class r3 lossN
+    class r3 idle
     class r4,r5 train
     class r6,r7 mathOp
 ```

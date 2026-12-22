@@ -243,9 +243,7 @@ stateDiagram-v2
     InFlight --> Idle: response body read<br/>AND closed
     InFlight --> Discarded: body left unread<br/>or Close never called
     Idle --> InFlight: reused by the<br/>next request
-    Idle --> Discarded: pool already holds<br/>MaxIdleConnsPerHost
-    Idle --> Discarded: IdleConnTimeout fires
-    Idle --> Discarded: server closed it first
+    Idle --> Discarded: over MaxIdleConnsPerHost,<br/>IdleConnTimeout fired,<br/>or the server closed it
     Discarded --> [*]: socket enters TIME_WAIT
 
     class InFlight busy
@@ -254,8 +252,8 @@ stateDiagram-v2
     class Discarded gone
 ```
 
-Three of the four arrows into `Discarded` are configuration, not failure. The default
-`MaxIdleConnsPerHost` of 2 makes the second one fire on almost every completion, which is why
+Of the four ways into `Discarded`, three are configuration, not failure. The default
+`MaxIdleConnsPerHost` of 2 discards a connection on almost every completion, which is why
 a healthy-looking service can be dialing thousands of connections per second.
 
 ### The RoundTripper stack

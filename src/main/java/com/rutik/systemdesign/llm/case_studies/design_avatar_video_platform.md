@@ -204,19 +204,18 @@ flowchart LR
 ### Job State Machine
 ```mermaid
 stateDiagram-v2
-    [*] --> QUEUED
     QUEUED --> TTS_RUNNING
     TTS_RUNNING --> LIPSYNC_RUNNING
     TTS_RUNNING --> TTS_FAILED
-    TTS_FAILED --> FAILED: retryable
+    TTS_FAILED --> FAILED
     LIPSYNC_RUNNING --> COMPOSITING
     LIPSYNC_RUNNING --> LIPSYNC_FAILED
-    LIPSYNC_FAILED --> FAILED: retryable
+    LIPSYNC_FAILED --> FAILED
     COMPOSITING --> UPLOADING
     COMPOSITING --> COMPOSITE_FAILED
-    COMPOSITE_FAILED --> FAILED: retryable
+    COMPOSITE_FAILED --> FAILED
+    FAILED : FAILED<br/>retryable
     UPLOADING --> COMPLETE
-    COMPLETE --> [*]
 ```
 
 Every stage failure routes to a retryable FAILED terminal state rather than aborting silently — retries re-enter at the failed stage, not from QUEUED, because earlier stage outputs are already in S3.

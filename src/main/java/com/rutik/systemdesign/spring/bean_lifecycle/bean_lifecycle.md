@@ -653,22 +653,30 @@ The lifecycle hooks (`@PostConstruct`, `@PreDestroy`) and a `BeanPostProcessor` 
 ### Architecture Overview
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Instantiated: 1 instantiate\nconstructor: config only, no I/O
-    Instantiated --> PropertiesPopulated: 2 populate properties\n@Value max-size, timeouts
-    PropertiesPopulated --> AwareCallbacks: 3 Aware callbacks\nBeanNameAware, etc.
-    AwareCallbacks --> BPPBefore: 4 BPP.postProcessBeforeInitialization
-    BPPBefore --> PostConstructed: 5 @PostConstruct\nopens 10 connections, blocks until up
-    PostConstructed --> PropertiesSet: 6 InitializingBean.afterPropertiesSet
-    PropertiesSet --> BPPAfter: 7 BPP.postProcessAfterInitialization\nMetricsProxy wraps the DataSource
-    BPPAfter --> Ready: 8 BEAN READY\nsingleton in context
-    Ready --> PreDestroyed: 9 context close / SIGTERM
-    PreDestroyed --> Destroyed: 10 @PreDestroy\ndrains + closes all 10 connections
-    Destroyed --> DestroyMethodRun: 11 DisposableBean.destroy
-    DestroyMethodRun --> [*]: 12 GC
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+
+    s1["1. Instantiate\nconstructor: config\nonly, no I/O"] --> s2["2. Set properties\n@Value max-size,\ntimeouts"]
+    s2 --> s3["3. Aware callbacks\nBeanNameAware, etc."]
+    s3 --> s4["4. Before init\nBeanPostProcessor"]
+    s4 --> s5["5. @PostConstruct\nopens 10 connections,\nblocks until up"]
+    s5 --> s6["6. Properties set\nInitializingBean"]
+    s6 --> s7["7. After init\nBeanPostProcessor,\nwraps the DataSource\nin MetricsProxy"]
+    s7 --> s8["8. Ready\nsingleton in context"]
+    s8 --> s9["9. Context close\nafter SIGTERM"]
+    s9 --> s10["10. @PreDestroy\ndrains, closes all\n10 connections"]
+    s10 --> s11["11. destroy()\nDisposableBean"]
+    s11 --> s12["12. GC"]
+
+    class s1,s2,s3,s5,s6 io
+    class s4,s7 mathOp
+    class s8 train
+    class s9,s10,s11,s12 io
 ```
 
-The pool serves ~3,000 queries/sec while in the `Ready` state; SIGTERM (Kubernetes grace period) drives it through the mirrored teardown sequence so all 10 connections close cleanly instead of leaking.
+Step 4 is `postProcessBeforeInitialization`, step 6 is `afterPropertiesSet`, and step 7 is `postProcessAfterInitialization`. The pool serves ~3,000 queries/sec while it is ready; SIGTERM (Kubernetes grace period) drives it through the mirrored teardown sequence so all 10 connections close cleanly instead of leaking.
 
 ### Implementation
 

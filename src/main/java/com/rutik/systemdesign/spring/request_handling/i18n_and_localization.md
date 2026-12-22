@@ -132,10 +132,9 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Req(["HTTP request\nAccept-Language: fr-FR\nor ?lang=fr"]) --> LR["LocaleResolver\nresolveLocale(request)"]
-    LR --> LCH["LocaleContextHolder\nThreadLocal Locale + TimeZone"]
-    LCH --> Ctrl["Controller / service"]
-    Ctrl --> MS["MessageSource\ngetMessage(code, args, locale)"]
-    LCH -.->|"getLocale()"| MS
+    LR --> LCH["LocaleContextHolder\nThreadLocal Locale\n+ TimeZone"]
+    LCH --> Ctrl["Controller / service\ncalls getLocale()"]
+    Ctrl --> MS["MessageSource\ngetMessage(code,\nargs, locale)"]
     MS --> Bundle["messages_fr.properties\nuser.greeting=Bonjour {0}"]
     Bundle --> Out(["localized string\n'Bonjour Marie'"])
 

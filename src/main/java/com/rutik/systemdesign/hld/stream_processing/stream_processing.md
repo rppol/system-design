@@ -316,12 +316,12 @@ sequenceDiagram
     Src->>Op: barrier N flows downstream with the records
     Note over Op: on receiving barrier N, snapshot<br/>keyed state to durable storage
     Op->>Sink: barrier N reaches the sink
-    Sink->>Sink: flush buffered writes, pre-commit
+    Sink->>Sink: flush,<br/>pre-commit
     Sink-->>CK: ack, checkpoint N complete
     Note over CK: every operator has acked barrier N
-    CK->>Sink: notifyCheckpointComplete(N)
-    Sink->>Sink: commit transaction N
-    Note over Src,Sink: a crash before commit rolls back to<br/>checkpoint N-1. source offsets rewind,<br/>the sink discards the uncommitted write.
+    CK->>Sink: tell sink: checkpoint N<br/>is complete
+    Sink->>Sink: commit N
+    Note over Src,Sink: a crash before commit rolls back to checkpoint N-1. source offsets rewind, the sink discards the uncommitted write.
 ```
 
 *A checkpoint barrier flows through the job graph like a special record embedded in the stream; each operator snapshots its own state the moment the barrier passes, and only once every operator (source through sink) has acknowledged does the coordinator tell the sink it's safe to commit — which is what lets a mid-stream crash roll everything back to one single, globally consistent point instead of a mismatched patchwork of partially-updated state.*
@@ -752,7 +752,7 @@ flowchart LR
     class kafka base
     class sw mathOp
     class fs train
-    class score lossN
+    class score mathOp
 ```
 
 *The expensive part — maintaining "transactions in the last 5 minutes" as a continuously updated aggregate — happens entirely off the request path, in the streaming job's sliding windows (§4.1); the synchronous scoring call only ever performs a fast, keyed point read against already-computed state, which is what makes a 200ms budget achievable at all.*

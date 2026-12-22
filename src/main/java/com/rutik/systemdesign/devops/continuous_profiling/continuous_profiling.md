@@ -189,7 +189,7 @@ sequenceDiagram
     S->>T: start root span (span_id=ab12)
     T->>P: set pprof labels span_id=ab12, trace_id=9f3c
     Note over S,P: CPU samples taken during the span carry the labels
-    T->>T: set span attribute pyroscope.profile.id=ab12
+    T->>T: set span attribute<br/>pyroscope.profile.id<br/>= ab12
     S-->>C: 200 OK
     T->>B: export span
     P->>B: upload profile with labeled samples

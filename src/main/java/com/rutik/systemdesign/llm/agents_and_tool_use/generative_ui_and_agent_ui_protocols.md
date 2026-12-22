@@ -160,7 +160,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph AGENT["Agent side"]
-        LLM(["LLM + domain tools"])
+        LLM(["LLM<br/>with domain tools"])
         SDK("A2UI agent SDK<br/>compile + validate")
         MCPS("MCP server<br/>tools + ui:// resources")
     end
@@ -178,12 +178,11 @@ flowchart LR
     LLM --> MCPS
     SDK -->|"updateComponents"| AGUI
     MCPS -->|"tool result"| AGUI
-    AGUI --> CLI
+    AGUI <-->|"events out,<br/>RunAgentInput + resume in"| CLI
     CLI --> REN
     CLI --> BR
     BR --> IFR
     REN -->|"action"| CLI
-    CLI -->|"RunAgentInput + resume"| AGUI
 
     class LLM io
     class SDK mathOp

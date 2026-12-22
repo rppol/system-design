@@ -686,7 +686,7 @@ flowchart LR
     class FS base
     class M req
     class C mathOp
-    class K lossN
+    class K train
 ```
 
 Caption: the three problems a feature store *may* solve. A product might do one, two, or all three, so

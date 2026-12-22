@@ -114,24 +114,27 @@ The SQL-level mechanics of each `ALTER` variant — which ones are instant metad
 
 ```mermaid
 flowchart TD
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+
     A["Application starts"] --> B["DataSourceAutoConfiguration\ncreates HikariDataSource"]
     B --> C{"Flyway or Liquibase\non the classpath?"}
-    C -->|Flyway| D["FlywayAutoConfiguration\nflyway.migrate()"]
-    C -->|Liquibase| E["LiquibaseAutoConfiguration\nSpringLiquibase.afterPropertiesSet()"]
-    C -->|Neither| F["No migration step"]
-    D --> G["flyway_schema_history updated"]
-    E --> H["DATABASECHANGELOG updated"]
+    C -->|Flyway| D["Flyway runs\nflyway.migrate()"]
+    C -->|Liquibase| E["Liquibase runs\nafterPropertiesSet()\nof SpringLiquibase"]
+    C -->|Neither| I
+    D --> G["Flyway history\ntable updated"]
+    E --> H["Liquibase history\ntable updated"]
     G --> I["EntityManagerFactory bean\nis @DependsOn the migration bean"]
     H --> I
-    F --> I
     I --> J["HibernateJpaAutoConfiguration\nbuilds EntityManagerFactory"]
     J --> K{"ddl-auto=validate:\nentities match schema?"}
-    K -->|yes| L["ApplicationContext refresh completes"]
-    K -->|no| M["SchemaManagementException\ncontext startup fails"]
+    K -->|yes| L["Refresh completes\nApplicationContext"]
+    K -->|no| M["Startup fails\nSchemaManagementException"]
     L --> N["Pod passes readiness probe,\nreceives traffic"]
+
+    class M lossN
 ```
 
-The dependency edge into node I is the whole point of this diagram: Spring Boot forces migrations to complete *before* Hibernate ever inspects the schema, so `validate` is checking post-migration reality, never a stale pre-migration snapshot.
+The history table is `flyway_schema_history` for Flyway and `DATABASECHANGELOG` for Liquibase. The edge into the `EntityManagerFactory` node is the whole point of this diagram: Spring Boot forces migrations to complete *before* Hibernate ever inspects the schema, so `validate` is checking post-migration reality, never a stale pre-migration snapshot.
 
 ### Flyway `migrate()` Sequence
 
@@ -140,12 +143,12 @@ sequenceDiagram
     participant App as Spring Boot App
     participant Flyway
     participant FS as Classpath db/migration
-    participant DB as flyway_schema_history
+    participant DB as Database
 
     App->>Flyway: migrate()
-    Flyway->>DB: SELECT version, checksum, success
+    Flyway->>DB: SELECT from flyway_schema_history
     DB-->>Flyway: applied migrations (V1..V19)
-    Flyway->>FS: scan db/migration/*.sql
+    Flyway->>FS: scan for *.sql scripts
     FS-->>Flyway: resolved migrations (V1..V21)
     Flyway->>Flyway: validate() - compare checksums\nof V1..V19 applied vs resolved
     Flyway->>Flyway: diff -> pending = [V20, V21]
@@ -155,7 +158,7 @@ sequenceDiagram
         Flyway->>DB: INSERT INTO flyway_schema_history (checksum, success=true)
         Flyway->>DB: COMMIT
     end
-    Flyway-->>App: MigrateResult(migrationsExecuted=2, success=true)
+    Flyway-->>App: MigrateResult: 2 executed, success
 ```
 
 ### Liquibase Changelog Lock Lifecycle
@@ -165,10 +168,10 @@ stateDiagram-v2
     [*] --> Unlocked
     Unlocked --> Locked: pod A calls update(),\nsets LOCKED=true, LOCKEDBY=host/pid
     Locked --> Unlocked: changelog applied,\nlock released
-    Locked --> Locked: pods B, C... poll and wait\n(changeLogLockWaitTimeMinutes)
+    Locked --> Locked: pods B, C... poll and wait\n(up to 5 min by default)
     Locked --> Stuck: pod A killed mid-migration,\nlock row never cleared
     Stuck --> Unlocked: operator runs\nliquibase releaseLocks
-    Stuck --> Stuck: every new deploy fails fast\nwith LockException
+    Stuck --> Stuck: every new deploy waits,\nthen fails with LockException
 ```
 
 ### Blocking Duration by Approach
@@ -793,7 +796,7 @@ A migration's checksum is fixed the moment it first runs, so any later edit — 
 **Q: What is `DATABASECHANGELOGLOCK`, and what happens when a pod crashes while holding it?**
 **Short:** It is Liquibase's mutex table; a pod crashing while it holds the lock blocks every future deploy until manually released.
 
-`DATABASECHANGELOGLOCK` is Liquibase's mutex table — every instance must acquire it before applying changesets, preventing two application instances from racing the same changelog concurrently. If the pod holding the lock is killed mid-migration before releasing it, the `LOCKED` flag never clears, and every subsequent deploy fails fast with `LockException: Could not acquire change log lock` — the database is not damaged, but the release pipeline is stuck. Recovery is a manual operator step: confirm the previous attempt did not leave the schema half-applied, then run `liquibase releaseLocks`.
+`DATABASECHANGELOGLOCK` is Liquibase's mutex table — every instance must acquire it before applying changesets, preventing two application instances from racing the same changelog concurrently. If the pod holding the lock is killed mid-migration before releasing it, the `LOCKED` flag never clears, and every subsequent deploy waits for the lock (5 minutes by default), then fails with `LockException: Could not acquire change log lock` — the database is not damaged, but the release pipeline is stuck. Recovery is a manual operator step: confirm the previous attempt did not leave the schema half-applied, then run `liquibase releaseLocks`.
 
 **Q: Why does adding a `NOT NULL` column in one migration break a live rolling deployment, and what fixes it?**
 **Short:** Old-code pods keep running against the same schema during a rollout, so a single breaking migration crashes them mid-deploy.

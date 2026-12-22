@@ -83,12 +83,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Config(["Configuration Metadata\nXML / @Configuration / @Component"]) --> Reader["BeanDefinitionReader\nParses config, creates BeanDefinition objects"]
+    Config(["Configuration Metadata\nXML / @Configuration / @Component"]) -->|"read by"| Reader["BeanDefinitionReader\nParses config, creates BeanDefinition objects"]
     Reader --> Registry["BeanDefinitionRegistry\nStores all BeanDefinitions\n(name to definition map)"]
-    Registry --> BFPP["BeanFactoryPostProcessor\nConfigurationClassPostProcessor, PSPC\nModifies BeanDefinitions BEFORE any bean is created"]
+    Registry --> BFPP["BeanFactoryPostProcessor\nConfigurationClassPostProcessor\nedits BeanDefinitions\nBEFORE any bean is created"]
     BFPP --> BPPReg["BeanPostProcessor Registration\nRegisters post-processors for init hooks\n(@Autowired, @Value, @PostConstruct)"]
     BPPReg --> Singleton["Singleton Instantiation\nfinishBeanFactoryInitialization\nInstantiates all non-lazy singletons"]
-    Singleton --> Finish["finishRefresh\nPublishes ContextRefreshedEvent; starts lifecycle beans"]
+    Singleton --> Finish["finishRefresh\nPublishes ContextRefreshedEvent,\nstarts lifecycle beans"]
     Finish --> Ready(["READY"])
 
     class Config,Ready io
@@ -110,8 +110,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Parent["Root ApplicationContext (parent)\n@Service, @Repository, DataSource\nSecurityConfig, TransactionManager"] -->|"child can see parent"| Child["WebApplicationContext (child)\n@Controller, ViewResolver\nHandlerMapping, HandlerAdapter"]
-    Child --> Dispatcher(["DispatcherServlet"])
+    Dispatcher(["DispatcherServlet"]) --> Child
+    Child["WebApplicationContext (child)\n@Controller, ViewResolver\nHandlerMapping, HandlerAdapter"] -->|"child can see parent"| Parent["Root ApplicationContext (parent)\n@Service, @Repository, DataSource\nSecurityConfig, TransactionManager"]
 
     class Parent frozen
     class Child train
@@ -549,7 +549,7 @@ The container publishes: `ContextRefreshedEvent` (refresh complete), `ContextSta
 ### Architecture
 
 ```mermaid
-flowchart TD
+flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -558,18 +558,15 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Request(["Request: X-Tenant-Id=acme"]) --> Registry["TenantDataSourceRegistry"]
-    Registry --> Exists{"bean ds-acme exists?"}
-    Exists -->|"no"| Register["registerBeanDefinition(ds-acme, ...)"]
-    Exists -->|"yes, cached"| GetBean["ctx.getBean(ds-acme)"]
-    Register --> DLBF["DefaultListableBeanFactory\n(singleton scope)"]
-    DLBF --> GetBean
-    GetBean --> BPP["TenantContextBPP\ninjects TenantContext into every tenant bean"]
+    Request(["Request: X-Tenant-Id=acme"]) --> Registry["Tenant registry\nTenantDataSourceRegistry"]
+    Registry --> Register["Register ds-acme\nonly if it is not there yet"]
+    Register --> DLBF["Bean factory\nDefaultListableBeanFactory,\nsingleton scope"]
+    DLBF --> GetBean["getBean(ds-acme)\nevery request"]
+    GetBean --> BPP["TenantContextBPP\ninjects TenantContext\ninto every tenant bean"]
     BPP --> Jdbc["JdbcTemplate"] --> Warehouse(["tenant warehouse"])
 
     class Request req
     class Registry base
-    class Exists mathOp
     class Register train
     class DLBF base
     class GetBean req

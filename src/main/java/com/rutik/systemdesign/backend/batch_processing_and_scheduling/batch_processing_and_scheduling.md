@@ -201,7 +201,7 @@ stateDiagram-v2
 ```mermaid
 xychart-beta
     title "Scheduled job starts per minute, one shared cluster (illustrative)"
-    x-axis ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"]
+    x-axis "Minute of the hour" ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"]
     y-axis "Jobs started" 0 --> 900
     bar [840, 60, 45, 210, 40, 35, 260, 30, 40, 180, 35, 30]
 ```

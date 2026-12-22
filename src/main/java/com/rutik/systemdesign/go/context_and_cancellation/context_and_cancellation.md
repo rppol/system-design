@@ -188,9 +188,9 @@ flowchart TD
     classDef work fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
     bg("context.Background<br/>no deadline<br/>never cancelled")
-    req("http Request ctx<br/>cancels on client<br/>disconnect")
-    trc("WithValue traceID<br/>adds data only<br/>no cancel of its own")
-    api("WithTimeout 2s<br/>the whole request<br/>budget")
+    req("http Request ctx<br/>cancels when the<br/>client leaves")
+    trc("WithValue traceID<br/>adds data only<br/>cannot cancel")
+    api("WithTimeout 2s<br/>the request<br/>budget")
     db("WithTimeout 800ms<br/>one query")
     fan("WithCancel<br/>owns the fan-out")
     w1("pricing worker")

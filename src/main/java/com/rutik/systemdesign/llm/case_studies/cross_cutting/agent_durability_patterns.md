@@ -75,19 +75,16 @@ flowchart TD
 
     subgraph Normal["Normal Execution"]
         direction LR
-        start(["Start"]) --> t1["Tool 1"] --> t2["Tool 2"] --> t3["Tool 3"]
-        t1 -.-> cp1["Checkpoint<br/>step = 1"]
-        t2 -.-> cp2["Checkpoint<br/>step = 2"]
-        t3 -.-> cp3["Checkpoint<br/>step = 3"]
-        cp1 --> pg
-        cp2 --> pg
-        cp3 --> pg
+        start(["Start"]) --> t1["Tool 1"] --> cp1["Checkpoint<br/>step = 1"] --> t2["Tool 2"] --> cp2["Checkpoint<br/>step = 2"] --> t3["Tool 3"] --> cp3["Checkpoint<br/>step = 3"]
+        cp1 -.-> pg
+        cp2 -.-> pg
+        cp3 -.-> pg
         pg@{ icon: "logos:postgresql", form: "square", label: "Checkpoint Store<br/>thread_id · step · state_json · ts", pos: "b", h: 44 }
     end
 
     subgraph Crash["Crash at Step 2"]
         direction LR
-        crash["Process crash<br/>between Tool 2 and Tool 3"] --> held["DB holds checkpoint<br/>at step = 2"]
+        crash["Process crash<br/>before Tool 3"] --> held["DB checkpoint<br/>step = 2"]
     end
 
     subgraph Recovery["Recovery"]
@@ -105,7 +102,8 @@ flowchart TD
     class start,done io
     class t1,t2,t3,resume train
     class cp1,cp2,cp3,skip,chk mathOp
-    class crash,held lossN
+    class crash lossN
+    class held mathOp
     class restart,load req
 ```
 
@@ -121,23 +119,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    issue["Agent issues write tool call<br/>idempotency_key = SHA256(git_commit + diff_hash)"] --> check["IdempotentToolExecutor.execute()<br/>1. CHECK cache: GET idempotency:{key}"]
+    issue["Agent issues write tool call<br/>idempotency_key = <br/>SHA256(git_commit +<br/>diff_hash)"] --> check["IdempotentToolExecutor<br/>GET idempotency:{key}"]
     check --> redis
     redis@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     redis --> hit{"Cache hit?<br/>TTL 24h"}
-    hit -->|"HIT"| cached["Return cached ToolResult<br/>NO tool re-execution"]
-    hit -->|"MISS"| exec["Execute tool<br/>SET idempotency:{key} = result<br/>EXPIRE key 86400"]
-    exec --> result["Return ToolResult"]
-    cached --> agentResult["ToolResult returned to agent"]
-    result --> agentResult
-    agentResult --> ckpt["Agent checkpoints state<br/>with result"]
+    hit -->|"HIT"| cached["Return cached result<br/>no tool re-execution"]
+    hit -->|"MISS"| exec["Execute tool<br/>SET idempotency:{key}<br/>EXPIRE 86400"]
+    cached --> ckpt["Agent checkpoint<br/>state with ToolResult"]
+    exec --> ckpt
 
     class issue,check req
     class hit mathOp
     class cached train
-    class exec,result base
-    class agentResult io
-    class ckpt lossN
+    class exec base
+    class ckpt io
 ```
 
 ### Temporal Workflow for Durable Agent Execution
@@ -149,18 +144,18 @@ sequenceDiagram
     participant W as Worker Process
 
     C->>T: StartWorkflow
-    T->>T: Persist WorkflowStarted event to history
+    T->>T: Persist event:<br/>workflow started
     T->>W: Schedule Activity (tool_call_activity)
     W->>W: Execute tool call (actual side effect)
     W-->>T: Activity completed
-    T->>T: Persist ActivityCompleted event to history
+    T->>T: Persist event:<br/>activity completed
     T->>W: Signal: "interrupt"
-    W->>W: sets interrupt_requested = True — agent loop halts cleanly
-    T->>T: Persist SignalReceived
+    W->>W: Set interrupt flag,<br/>agent loop<br/>halts cleanly
+    T->>T: Persist event:<br/>signal received
     T->>W: WorkflowQuery: status
     W-->>T: Return "interrupted"
 
-    Note over C,W: CRASH RECOVERY — Worker restarts — Temporal replays the event history<br/>deterministically from memory with no re-execution of activities — Worker resumes at next pending activity
+    Note over C,W: CRASH RECOVERY: worker restarts, Temporal replays the event history<br/>deterministically from memory with no re-execution of activities, worker resumes at next pending activity
 ```
 
 Every state transition — workflow start, activity completion, signal receipt — is persisted to the immutable event history before execution proceeds, which is what makes deterministic replay possible after a worker crash. Replay re-runs only the workflow function, substituting stored results for completed activities, so it is bounded by history length rather than by the original wall-clock duration — a multi-hour workflow typically replays in well under a second.

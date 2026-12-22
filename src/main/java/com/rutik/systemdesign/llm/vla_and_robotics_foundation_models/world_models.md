@@ -327,7 +327,7 @@ why it can sit inside a per-step planning loop.
 
 ```mermaid
 flowchart LR
-    tele(["Small teleop set<br/>one task, one scene"]):::io --> ft("Fine-tune video<br/>world model on<br/>this embodiment"):::core
+    tele(["Small teleop set<br/>one task, one scene"]):::io --> ft("Fine-tune video<br/>world model<br/>on this embodiment"):::core
     ft --> gen("Generate videos<br/>new tasks, new scenes"):::core
     gen --> idm("Recover pseudo-actions<br/>latent action model<br/>or inverse dynamics"):::use
     idm --> filt("Filter clips<br/>feasibility and quality"):::use

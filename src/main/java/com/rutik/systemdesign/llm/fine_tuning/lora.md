@@ -99,7 +99,7 @@ flowchart LR
         x1([x]) --> W["W\nfrozen — no gradient"]
         x1 --> A["A · r×k\ntrainable"]
         A --> B["B · d×r\ntrainable"]
-        B -->|"× alpha/r"| plus((" + "))
+        B -->|"× alpha/r"| plus((" "))
         W --> plus
         plus --> h1([h])
     end
@@ -135,7 +135,7 @@ flowchart LR
     x([x]) --> Wx["W·x\nfrozen"]
     x --> A["A matrix\ntrainable"]
     A --> B["B matrix\ntrainable"]
-    Wx --> plus((" + "))
+    Wx --> plus((" "))
     B --> plus
     plus --> h([h])
     h --> loss([Loss])
@@ -145,7 +145,7 @@ flowchart LR
 
     class x,h io
     class Wx frozen
-    class A,B train
+    class A,B base
     class plus mathOp
     class loss lossN
 ```
@@ -851,10 +851,10 @@ flowchart TD
         sh --> oa["billing / tech-docs / returns adapters"]
     end
     subgraph ev["  Evaluation  "]
-        e1["JSON format adherence  91%  ←  61%"]
-        e2["Terminology accuracy   88%  ←  72%"]
-        e3["Response ≤200 words    94%  ←  78%"]
-        e4["System prompt tokens   120  ←  800"]
+        e1["JSON format adherence\n91% ← 61%"]
+        e2["Terminology accuracy\n88% ← 72%"]
+        e3["Response ≤200 words\n94% ← 78%"]
+        e4["System prompt tokens\n120 ← 800"]
     end
     dp --> ft
     ft --> sv

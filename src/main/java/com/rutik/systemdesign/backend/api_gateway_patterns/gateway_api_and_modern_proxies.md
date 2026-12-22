@@ -75,7 +75,7 @@ flowchart LR
         svc2(["Service: web-v2"]):::store
     end
     subgraph otherteam["App developer, ns: payments"]
-        rg(["ReferenceGrant<br/>allow shop -> payments"]):::ext
+        rg(["ReferenceGrant<br/>allows ns shop"]):::ext
         svc3(["Service: pay-api"]):::store
     end
 
@@ -84,7 +84,7 @@ flowchart LR
     hr -->|"backendRefs, weight: 90"| svc1
     hr -->|"backendRefs, weight: 10"| svc2
     hr -.->|"backendRefs, cross-ns,<br/>requires grant"| svc3
-    rg -.->|"permits reference<br/>from ns: shop"| hr
+    rg -.->|"permits reference<br/>from ns: shop"| svc3
 ```
 
 Ownership flows left to right: the infra provider never touches routing rules, the app team never touches listener or TLS config, and a cross-namespace `backendRef` (dashed) is inert until the target namespace's `ReferenceGrant` explicitly permits it.

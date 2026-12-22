@@ -54,20 +54,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph ST1["Stage 1: Builder (JDK)"]
-        jdk(["FROM ...25-jdk"]) --> pomCache["COPY pom.xml<br/>+ go-offline<br/>cached layer"]
-        pomCache --> srcBuild["COPY src<br/>mvn package<br/>rebuilds on change"]
-        srcBuild --> extract["jarmode=tools<br/>extract --layers"]
+    subgraph ST1["Stage 1: builder"]
+        jdk(["JDK 25"]) --> pomCache["COPY pom<br/>cached<br/>layer"]
+        pomCache --> srcBuild["COPY src<br/>mvn<br/>package"]
+        srcBuild --> extract["extract<br/>--layers"]
     end
 
-    subgraph ST2["Stage 2: Runtime (JRE only)"]
-        jre(["FROM ...25-jre"]) --> stableLayers["COPY deps + loader<br/>layers, rarely change"]
-        stableLayers --> appLayer["COPY application<br/>layer, smallest,<br/>changes most"]
-        appLayer --> entry(["ENTRYPOINT<br/>java -jar<br/>application.jar"])
+    subgraph ST2["Stage 2: runtime"]
+        jre(["JRE 25"]) --> stableLayers["COPY deps<br/>rarely<br/>change"]
+        stableLayers --> appLayer["COPY app<br/>changes<br/>often"]
+        appLayer --> entry(["java -jar"])
     end
 
     extract -.-> jre
-    entry --> result(["~180MB image<br/>vs ~800MB w/ JDK"])
+    entry --> result(["~180MB<br/>vs ~800MB"])
 
     class jdk,jre base
     class pomCache,stableLayers frozen
@@ -331,6 +331,8 @@ faster than you conclude "dead."
 
 ```mermaid
 stateDiagram-v2
+    classDef warn fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+    classDef good fill:#98c379,stroke:#27ae60,color:#1a1a1a
     [*] --> Starting
     Starting --> NotReady: startup probe passes<br/>(failureThreshold 30 x 10s = 5 min max)
     NotReady --> Ready: readiness probe passes<br/>(warm-up done)
@@ -338,6 +340,9 @@ stateDiagram-v2
     NotReady --> Restarting: liveness fails 3x<br/>(JVM deadlocked)
     Ready --> Restarting: liveness fails 3x<br/>(JVM deadlocked)
     Restarting --> Starting: container restarted
+
+    class NotReady warn
+    class Ready good
 ```
 *Before the startup probe passes, liveness and readiness are not evaluated. After that, a readiness failure only pulls the pod out of the Service endpoint list, while a liveness failure restarts the container. That is why a database check never belongs in liveness: a database outage would restart every pod at once.*
 

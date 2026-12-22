@@ -157,8 +157,8 @@ flowchart TD
     NORM["Normalization\nUnicode normalization · optional lowercasing"]
     PRE["Pre-tokenization\nsplit on whitespace / punctuation"]
     ENC["BPE / WordPiece / Unigram Encoding\nsubword merge rules → 'The', 'quick', 'brown', 'fox'"]
-    ID["ID Lookup\ntoken strings → integer IDs  (464, 2068, 7586, 21831)"]
-    EMB["Embedding Lookup\nIDs → dense vectors  shape: (4, d_model)"]
+    ID["ID Lookup\ntoken strings → integer IDs\n(464, 2068, 7586, 21831)"]
+    EMB["Embedding Lookup\nIDs → dense vectors\nshape: (4, d_model)"]
     TFM["Transformer Input"]
 
     RAW --> NORM --> PRE --> ENC --> ID --> EMB --> TFM

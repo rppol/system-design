@@ -673,7 +673,8 @@ flowchart TD
     PROMPT["Prompt (math / code problem)"]
     GEN["Policy LLM\ngenerate G responses (group)"]
     REW["Reward Function\nr_i = 1 if answer == ground truth, else 0\n+ format bonus if think…/think used"]
-    ADV["Advantage Computation\nA_i = (r_i − mean(r)) / std(r)\n(no value function needed)"]
+    ADV["Advantage Computation\nA_i =
+(r_i − mean(r)) / std(r)\n(no value function needed)"]
     LOSS["GRPO Loss\nmaximise Σ_i A_i × log π_θ(response_i)\nKL(π_θ ‖ π_ref) < ε"]
     UPD["Updated Policy"]
 

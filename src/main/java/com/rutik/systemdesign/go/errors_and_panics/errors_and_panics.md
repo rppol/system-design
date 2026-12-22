@@ -209,7 +209,7 @@ flowchart LR
     q2 -- "no, just identity" --> sentinel("Exported sentinel<br/>var ErrNoRows<br/>matched by errors.Is")
     q2 -- "yes, fields" --> q3{"Is the field set<br/>stable forever?"}
     q3 -- "yes" --> typedErr("Exported struct type<br/>matched by errors.As<br/>or errors.AsType")
-    q3 -- "no" --> behaviour("Unexported type with<br/>an exported method<br/>matched on a local<br/>one-method interface")
+    q3 -- "no" --> behaviour("Unexported type<br/>with exported method,<br/>matched on a local<br/>one-method interface")
 
     class start,q1,q2,q3 q
     class opaque opaq

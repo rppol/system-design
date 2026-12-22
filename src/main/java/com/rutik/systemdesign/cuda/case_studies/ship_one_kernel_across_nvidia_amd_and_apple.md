@@ -142,13 +142,15 @@ flowchart LR
 
     SPEC(["Kernel contract<br/>math, dtypes, eps,<br/>tolerances"])
     REF(["FP32 reference<br/>and test vectors"])
-    TRI(["Triton kernel<br/>one source"])
-    CPP(["CUDA and HIP<br/>single-source C++"])
-    MSL(["MSL kernel<br/>MLX and Swift"])
-    GLSL(["GLSL to SPIR-V<br/>Vulkan fallback"])
-    NV(["NVIDIA H100<br/>warp 32"])
-    AMD(["AMD MI300X<br/>wave 64"])
-    APL(["Apple M5<br/>SIMD-group 32"])
+    TRI(["Triton kernel<br/>for NVIDIA, AMD"])
+    CPP(["CUDA and HIP C++<br/>for NVIDIA, AMD"])
+    MSL(["MSL kernel<br/>for Apple"])
+    GLSL(["GLSL to SPIR-V<br/>for all three, Apple<br/>by Vulkan on Metal"])
+    subgraph GPUS["GPUs under test"]
+        NV(["NVIDIA H100<br/>warp 32"])
+        AMD(["AMD MI300X<br/>wave 64"])
+        APL(["Apple M5<br/>SIMD-group 32"])
+    end
     CI(["Multi-vendor CI<br/>correctness and perf"])
 
     SPEC --> REF
@@ -156,18 +158,12 @@ flowchart LR
     SPEC --> CPP
     SPEC --> MSL
     SPEC --> GLSL
-    TRI --> NV
-    TRI --> AMD
-    CPP --> NV
-    CPP --> AMD
-    MSL --> APL
-    GLSL --> NV
-    GLSL --> AMD
-    GLSL -->|"Vulkan on Metal"| APL
+    TRI --> GPUS
+    CPP --> GPUS
+    MSL --> GPUS
+    GLSL --> GPUS
     REF --> CI
-    NV --> CI
-    AMD --> CI
-    APL --> CI
+    GPUS --> CI
 
     class SPEC frozen
     class REF base

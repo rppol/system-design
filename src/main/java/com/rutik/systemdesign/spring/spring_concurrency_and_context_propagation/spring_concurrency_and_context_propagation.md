@@ -152,17 +152,15 @@ flowchart LR
 
     a([Async call]) --> q{"Qualifier in<br/>the annotation?"}
     q -->|"yes"| named(Named bean)
-    q -->|"no"| cfg{"AsyncConfigurer<br/>executor?"}
+    q -->|"no"| cfg{"Configurer has<br/>an executor?"}
     cfg -->|"yes"| custom(Its executor)
-    cfg -->|"no"| one{"One TaskExecutor<br/>bean?"}
+    cfg -->|"no"| one{"One TaskExecutor bean,<br/>or a bean named<br/>taskExecutor?"}
     one -->|"yes"| only(That bean)
-    one -->|"no"| te{"Bean named<br/>taskExecutor?"}
-    te -->|"yes"| teb(That bean)
-    te -->|"no"| bad(New SimpleAsync<br/>TaskExecutor<br/>no limit)
+    one -->|"no"| bad(No thread limit<br/>new SimpleAsyncTaskExecutor)
 
     class a io
-    class q,cfg,one,te mathOp
-    class named,custom,only,teb train
+    class q,cfg,one mathOp
+    class named,custom,only train
     class bad lossN
 ```
 

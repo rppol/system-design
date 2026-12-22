@@ -76,7 +76,7 @@ sequenceDiagram
     participant I as Service Implementation
 
     C->>S: userService.getUser(id=123)
-    Note over S: serialize to protobuf bytes<br/>set method=POST, path=/users.UserService/GetUser
+    Note over S: serialize to protobuf bytes<br/>set method=POST,<br/>path=/users.UserService<br/>/GetUser
     S->>H: send over multiplexed TLS stream
     H->>G: forward frame (Netty / OkHttp)
     Note over G: deserialize protobuf<br/>apply interceptors (auth, logging, tracing)
@@ -201,14 +201,14 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Change(["proto schema change"]) --> Decision{"safe or breaking?"}
-    Decision -->|"safe"| S1["add field<br/>new number"]
-    Decision -->|"safe"| S2["add enum value"]
-    Decision -->|"safe"| S3["add new RPC"]
-    Decision -->|"safe"| S4["rename field<br/>number unchanged"]
-    Decision -->|"breaking"| B1["remove field<br/>without reserving number"]
-    Decision -->|"breaking"| B2["change to an<br/>incompatible field type"]
-    Decision -->|"breaking"| B3["reuse a field number"]
+    Change(["proto schema change"]) --> Decision{"safe change?"}
+    Decision -->|"yes"| S1["add field<br/>new number"]
+    Decision -->|"yes"| S2["add enum value"]
+    Decision -->|"yes"| S3["add new RPC"]
+    Decision -->|"yes"| S4["rename field<br/>number unchanged"]
+    Decision -->|"no, breaking"| B1["remove field<br/>without reserving number"]
+    Decision -->|"no, breaking"| B2["change to an<br/>incompatible field type"]
+    Decision -->|"no, breaking"| B3["reuse a field number"]
 
     class Change io
     class Decision mathOp

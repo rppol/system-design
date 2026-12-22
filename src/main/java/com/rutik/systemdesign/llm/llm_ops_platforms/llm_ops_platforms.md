@@ -110,7 +110,7 @@ flowchart TD
     CI --> Golden["Run golden dataset (200 examples)\nthrough new prompt"]
     Golden --> Compare["Compare scores vs baseline\n(production prompt)"]
     Compare --> Verdict{"Pass / Fail?"}
-    Verdict -- "Pass (delta < −2%)" --> Deploy([Deploy])
+    Verdict -- "Pass (drop ≤ 2%)" --> Deploy([Deploy])
     Verdict -- "Fail (quality drop > 2%\non primary metric)" --> Block(["Block PR\nPost score diff as comment"])
 
     class PR,Deploy io

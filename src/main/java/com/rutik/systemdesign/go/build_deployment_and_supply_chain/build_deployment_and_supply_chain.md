@@ -197,10 +197,10 @@ flowchart LR
     classDef run     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
     SRC(["source<br/>plus go.mod"]) --> DL(["go mod download<br/>cached layer"])
-    DL --> COMP(["CGO_ENABLED=0<br/>go build"])
+    DL --> COMP(["go build<br/>cgo disabled"])
     COMP --> BIN(["one static binary<br/>8.9 MB"])
     BIN --> VULN(["govulncheck<br/>reachability gate"])
-    VULN --> IMG(["COPY into<br/>distroless/static"])
+    VULN --> IMG(["final image<br/>distroless/static"])
     IMG --> SIGN(["cosign sign<br/>plus SLSA provenance"])
     SIGN --> REG(["registry<br/>11 MB image"])
     REG --> POD(["kubelet pulls<br/>under 1 second"])
@@ -222,7 +222,7 @@ the signature you attach at `SIGN` still means something at `POD`.*
 xychart-beta
     title "Final image size by runtime base, same 8.9 MB binary"
     x-axis ["golang 1.27", "debian slim", "alpine 3", "distroless static", "scratch"]
-    y-axis "Image size in MB (log-ish scale by eye)" 0 --> 1010
+    y-axis "Image size in MB" 0 --> 1010
     bar [1010, 84, 17, 11, 9]
 ```
 
@@ -235,7 +235,7 @@ alpine, distroless and scratch is far less important than the argument for multi
 ```mermaid
 flowchart LR
     classDef stable  fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef churn   fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef churn   fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef cache   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     L1(["FROM golang<br/>changes on toolchain bump"]) --> L2(["COPY go.mod go.sum<br/>changes on dep bump"])

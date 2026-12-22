@@ -309,9 +309,9 @@ deadlocking against each other.
 
 ```mermaid
 xychart-beta
-    title "Nanoseconds per operation, order of magnitude — measure on your own box"
+    title "Cost of one operation"
     x-axis ["atomic.AddInt64", "sync.Mutex uncontended", "buffered chan same goroutine", "unbuffered chan ping-pong"]
-    y-axis "ns per op" 0 --> 120
+    y-axis "ns per op, order of magnitude, measure on your own box" 0 --> 120
     bar [5, 18, 45, 80]
 ```
 

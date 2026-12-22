@@ -112,8 +112,8 @@ flowchart LR
 
     cg(["cgroup v2<br/>cpu.max"]) --> read(["UseContainerSupport<br/>reads at startup"])
     mem(["cgroup v2<br/>memory.max"]) --> read
-    read --> apc(["availableProcessors<br/>= quota / period"])
-    read --> heap(["Max heap<br/>= MaxRAMPercentage"])
+    read --> apc(["CPU count<br/>quota / period"])
+    read --> heap(["Max heap<br/>percent of limit"])
     apc --> gc(["GC threads"])
     apc --> jit(["JIT compiler<br/>threads"])
     apc --> fjp(["commonPool<br/>parallelism"])
@@ -123,14 +123,14 @@ flowchart LR
     fjp --> froze
     vt --> froze
     heap --> froze
-    froze -.->|"never resized"| resize(["Pod resized<br/>later"])
+    resize(["Pod resized<br/>later"]) -.->|"no effect"| froze
 
     class cg,mem io
     class read mathOp
     class apc,heap train
     class gc,jit,fjp,vt base
     class froze frozen
-    class resize lossN
+    class resize mathOp
 ```
 
 Every box downstream of `availableProcessors` is decided in the first few milliseconds of the process and is immutable afterwards. Vertical-scaling a pod changes the cgroup, and a later `availableProcessors()` call returns the new count, but no pool in the diagram is resized.
@@ -161,10 +161,11 @@ This is the throttling paradox: the more threads you run against a fixed quota, 
 ```mermaid
 sequenceDiagram
     participant K as kubelet
-    participant EP as Endpoints
+    participant EP as Endpoint<br/>controller
     participant P as PID 1
     participant J as JVM
-    K->>EP: remove pod from Service endpoints
+    Note over K,EP: pod is marked terminating, both act at the same time
+    EP->>EP: remove pod from EndpointSlices
     K->>P: preStop hook (if configured)
     K->>P: SIGTERM
     Note over P,J: only reaches the JVM if PID 1 is java, or forwards
@@ -172,7 +173,7 @@ sequenceDiagram
     J->>J: run shutdown hooks concurrently
     J->>J: drain in-flight requests, flush, close pools
     J-->>K: exit 143 (128 + SIGTERM)
-    Note over K: at terminationGracePeriodSeconds, unconditionally
+    Note over K: when the grace period ends
     K-->>P: SIGKILL, exit 137, nothing runs
 ```
 
@@ -486,7 +487,7 @@ Shutdown hooks run on `SIGTERM`, `SIGINT`, and normal `System.exit()`. They do *
 **Q: Requests are dropped during rolling deploys even though the JVM shuts down gracefully. Why?**
 **Short:** Endpoint removal and SIGTERM are issued concurrently, so traffic can still be routed to a pod that has already begun shutting down.
 
-The kubelet removes the pod from Service endpoints and sends `SIGTERM` at the same time, and it does not wait for the removal to propagate through kube-proxy, every node's iptables or IPVS rules, and every ingress controller. That propagation takes hundreds of milliseconds to seconds, during which new connections are still routed to a pod that has already stopped accepting them. The standard fix is a `preStop` hook that sleeps a few seconds before `SIGTERM` is delivered, giving the removal time to land while the server is still serving. The grace period must then cover both the `preStop` sleep and the drain.
+The EndpointSlice controller removes the pod from the Service endpoints while the kubelet sends `SIGTERM`, and the kubelet does not wait for the removal to propagate through kube-proxy, every node's iptables or IPVS rules, and every ingress controller. That propagation takes hundreds of milliseconds to seconds, during which new connections are still routed to a pod that has already stopped accepting them. The standard fix is a `preStop` hook that sleeps a few seconds before `SIGTERM` is delivered, giving the removal time to land while the server is still serving. The grace period must then cover both the `preStop` sleep and the drain.
 
 **Q: Why should you not autoscale a JVM service on a memory metric?**
 **Short:** The JVM commits heap and is reluctant to return it, so memory is a high-water mark that scales up and never back down.

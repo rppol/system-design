@@ -851,7 +851,7 @@ sequenceDiagram
 
     Ops->>Git: merge flag change to main
     Git->>CS: webhook -> POST /actuator/busrefresh on any replica (<1s)
-    CS->>Kafka: publish RefreshRemoteApplicationEvent (<100ms)
+    CS->>Kafka: publish refresh event (<100ms)
     Kafka->>Svc: fan out event to all 200 services (<1s)
     Svc->>Svc: rebuild only @RefreshScope beans, lazy on next access (<200ms)
     Note over Ops,Svc: Total: ~3s merge-to-effect across the fleet

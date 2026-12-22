@@ -437,7 +437,7 @@ flowchart LR
 
     UP(["user uploads<br/>10-20 photos"]) --> PREP(["detect, crop,<br/>filter, cluster"])
     PREP --> TQ(["training job<br/>queue"])
-    TQ --> TRAIN(("per-user LoRA<br/>training, 5-15 min"))
+    TQ --> TRAIN(("per-user LoRA training<br/>5-15 min"))
     CLS(["class images<br/>from base model"]) --> TRAIN
     TRAIN --> STORE(["adapter store<br/>keyed by user id"])
     PROMPT(["style prompt"]) --> INF(("inference worker<br/>base model resident"))

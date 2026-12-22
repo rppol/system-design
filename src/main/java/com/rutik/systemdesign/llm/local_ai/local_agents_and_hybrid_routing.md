@@ -242,7 +242,7 @@ sequenceDiagram
     R->>L: POST /v1/chat/completions
     Note over L: prefix matches turn 40, prefill only 600 new tokens
     L-->>R: tool_call edit_file with invalid JSON
-    R->>R: validation fails, reason = INVALID_TOOL_CALL
+    R->>R: validation fails<br/>INVALID_TOOL_CALL
     R->>G: redact secrets, keep allowed fields
     G->>C: redacted request, ZDR contract
     C-->>G: valid tool_call

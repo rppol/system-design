@@ -190,15 +190,9 @@ flowchart LR
         gw4("GW4")
     end
 
-    lb --> gw1
-    lb --> gw2
-    lb --> gw3
-    lb --> gw4
+    lb --> GWT
 
-    gw1 --> mesh{"Service Mesh /<br/>Internal LB"}
-    gw2 --> mesh
-    gw3 --> mesh
-    gw4 --> mesh
+    GWT --> mesh{"Service Mesh /<br/>Internal LB"}
 
     subgraph SVC["Downstream Services"]
         sa("SvcA")
@@ -207,10 +201,7 @@ flowchart LR
         sd("SvcD")
     end
 
-    mesh --> sa
-    mesh --> sb
-    mesh --> sc
-    mesh --> sd
+    mesh --> SVC
 
     class net io
     class lb,mesh mathOp
@@ -893,15 +884,11 @@ flowchart LR
         pbff("Partner BFF<br/>API key + quota")
     end
 
-    alb --> mbff
-    alb --> wbff
-    alb --> pbff
+    alb --> GWT
 
     net("Internal Network<br/>Redis rate limits")
 
-    mbff --> net
-    wbff --> net
-    pbff --> net
+    GWT --> net
 
     subgraph SVC["35 Downstream Services"]
         us("UserSvc")
@@ -911,11 +898,7 @@ flowchart LR
         more("...32 more")
     end
 
-    net --> us
-    net --> os
-    net --> ps
-    net --> cs
-    net --> more
+    net --> SVC
 
     class mbff,wbff,pbff req
     class net base

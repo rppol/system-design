@@ -125,34 +125,28 @@ flowchart TD
     CL(["Clients\nOpenAI SDK · curl · gRPC"])
     GW["API Gateway (per-region)\nmTLS termination · JWT / API key auth\nper-tenant rate limits · request normalization"]
     RT["Model Router\nmodel_id resolution · adapter_id lookup\nconsistent hash → pod · fallback on pod failure"]
-    H100["H100 Cluster (70B)\nvLLM engine"]
-    A10G["A10G Cluster (7B)\nvLLM engine"]
-    SG["Streaming Gateway (SSE)\nper-tenant token count · SSE frame assembly\nfinish_reason inject"]
-    OUT(["Clients\n(streamed tokens)"])
+    subgraph CLUS["GPU clusters"]
+    H100["H100 Cluster\n70B, vLLM engine"]
+    A10G["A10G Cluster\n7B, vLLM engine"]
+    end
+    SG["Streaming Gateway (SSE)\nper-tenant token count · SSE frame assembly\nfinish_reason inject\nstreams tokens to clients"]
 
-    subgraph SUP["Supporting systems — async, off critical path"]
-        LAS[("LoRA Adapter Store\nS3 + NVMe cache · LRU eviction (60)")]
-        MWS[("Model Weight Store\nS3 + NVMe cache · preload top-10")]
-        BIL["Billing Pipeline\nKafka billing_events → ClickHouse\n→ daily invoice generator"]
-        OBS["Metrics / Observability\nDCGM → Prometheus → Grafana\nOTel traces → Tempo · alerts → PagerDuty"]
+    subgraph STO["Supporting stores, off critical path"]
+        LAS[("LoRA Adapter Store\nS3 + NVMe cache\nLRU eviction (60)")]
+        MWS[("Model Weight Store\nS3 + NVMe cache\npreload top-10")]
+    end
+    subgraph TEL["Supporting pipelines, async, off critical path"]
+        BIL["Billing Pipeline\nKafka → ClickHouse\ndaily invoices"]
+        OBS["Metrics / Observability\nPrometheus, Grafana\nTempo, PagerDuty"]
     end
 
     CL --> GW --> RT
-    RT --> H100
-    RT --> A10G
-    H100 --> SG
-    A10G --> SG
-    SG --> OUT
-    LAS -.-> H100
-    LAS -.-> A10G
-    MWS -.-> H100
-    MWS -.-> A10G
-    H100 -.-> BIL
-    A10G -.-> BIL
-    H100 -.-> OBS
-    A10G -.-> OBS
+    RT --> CLUS
+    CLUS --> SG
+    STO -.-> CLUS
+    CLUS -.-> TEL
 
-    class CL,OUT io
+    class CL io
     class GW,RT req
     class H100,A10G base
     class SG mathOp

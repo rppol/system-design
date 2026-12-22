@@ -211,7 +211,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    users(["Users / Clients"]) --> cdn["CDN<br/>Edge Cache"]
+    users(["Clients"]) --> cdn["CDN<br/>edge cache"]
     cdn --> lb{"Load Balancer"}
 
     subgraph AppTier["Stateless App Tier"]
@@ -241,13 +241,13 @@ flowchart TD
 
     subgraph DataLayer["Data Layer"]
         direction LR
-        dbp[("DB Primary")]
-        dbr[("DB Read<br/>Replica")]
+        dbp[("Primary DB")]
+        dbr[("Replica")]
     end
 
     cache --> dbp
     queue --> dbp
-    dbp -.->|"replication"| dbr
+    dbp -.-> dbr
 
     class users io
     class cdn base

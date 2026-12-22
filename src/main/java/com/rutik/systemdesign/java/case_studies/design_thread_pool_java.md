@@ -87,21 +87,18 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     submit(["submit(task)"]) --> d1{"fewer workers than corePoolSize?"}
-    d1 -->|"yes"| coreW["create core worker thread"]
+    d1 -->|"yes"| coreW["new core worker\nruns the task, then\ntakes from the queue"]
     d1 -->|"no"| d2{"queue not full?"}
-    d2 -->|"yes"| enqueue["enqueue task"]
+    d2 -->|"yes, enqueue"| queue[("bounded queue\nArrayBlockingQueue")]
     d2 -->|"no"| d3{"fewer workers than maximumPoolSize?"}
-    d3 -->|"yes"| nonCoreW["create non-core worker thread"]
-    d3 -->|"no"| reject["RejectedExecutionHandler"]
+    d3 -->|"yes"| nonCoreW["new extra worker\nruns the task, then\ntakes from the queue"]
+    d3 -->|"no"| reject["reject task\nRejectedExecutionHandler"]
 
-    enqueue --> queue[("BlockingQueue of Runnable\n(bounded ArrayBlockingQueue)")]
-    queue --> workers["Workers W1..Wn\n(platform threads)"]
-    coreW --> workers
-    nonCoreW --> workers
+    queue -->|"take()"| workers["Workers W1..Wn\n(platform threads)"]
 
     class submit io
     class d1,d2,d3 req
-    class coreW,nonCoreW,enqueue train
+    class coreW,nonCoreW train
     class reject lossN
     class queue,workers base
 ```

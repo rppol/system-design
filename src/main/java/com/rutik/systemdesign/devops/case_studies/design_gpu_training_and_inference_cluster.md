@@ -198,7 +198,7 @@ flowchart LR
         BURST(["Burst pool<br/>spot, checkpointed"])
     end
     subgraph Data["State"]
-        FSX(["FSx for Lustre<br/>datasets + checkpoints"])
+        FSX(["FSx for Lustre<br/>datasets,<br/>checkpoints"])
         S3(["S3<br/>archive, model registry"])
     end
     subgraph Ops["Health and cost"]

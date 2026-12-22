@@ -178,9 +178,9 @@ flowchart TD
     PROMPTS["Red-team prompts\n(designed to elicit harmful responses)"]
     BASE["Base SL Model\n(helpful but not safe)"]
     HARM["Initial harmful / problematic response"]
-    CRIT["Critique Prompt\n\"Given principle P, identify specific harms…\""]
-    COT["Chain-of-thought critique\n\"This response is harmful because X…\""]
-    REV["Revision Prompt\n\"Revise to address all concerns in the critique…\""]
+    CRIT["Critique Prompt\n#quot;Given principle P,\nidentify specific harms…#quot;"]
+    COT["Chain-of-thought critique\n#quot;This response is\nharmful because X…#quot;"]
+    REV["Revision Prompt\n#quot;Revise to address all\nconcerns in the critique…#quot;"]
     REVISED["Revised response"]
     LOOP{"Principle\ncoverage\ncomplete?"}
     PAIRS["(prompt, revised_response) training pairs"]
@@ -188,7 +188,7 @@ flowchart TD
     SLCAI["SL-CAI Model\n(helpful and harmless from the start)"]
 
     PROMPTS --> BASE --> HARM --> CRIT --> COT --> REV --> REVISED --> LOOP
-    LOOP -->|"no — apply next principle"| CRIT
+    LOOP -->|"no, next principle"| CRIT
     LOOP -->|"yes"| PAIRS --> SFT --> SLCAI
 
     class PROMPTS,BASE io
@@ -212,19 +212,17 @@ flowchart TD
     PROMPTS["Diverse prompts"]
     A["Response A\nSL-CAI model, seed 1"]
     B["Response B\nSL-CAI model, seed 2"]
-    EVAL["AI Evaluator\n\"Given principle P:\nwhich response is more compliant?\""]
-    PREF["Preference label A>B or B>A\n+ brief explanation  (millions of labels)"]
-    RM_T["Reward Model Training\nLM + linear head\nbinary CE on (preferred, rejected)"]
-    RM["Trained Reward Model"]
-    PPO["PPO Training\npolicy: SL-CAI model  ·  reward: RM score\nKL constraint from SL-CAI reference"]
+    EVAL["AI Evaluator\n#quot;Given principle P:\nwhich response is\nmore compliant?#quot;"]
+    PREF["Preference labels\nA>B or B>A,\nmillions of\nlabels"]
+    RM_T["Reward Model Training\nLM + linear head,\nbinary CE on pairs"]
+    PPO["PPO Training\npolicy: SL-CAI model\nreward: RM score\nKL to reference"]
     RLCAI["RL-CAI Model\n(constitutionally aligned)"]
 
-    PROMPTS --> A & B --> EVAL --> PREF --> RM_T --> RM --> PPO --> RLCAI
+    PROMPTS --> A & B --> EVAL --> PREF --> RM_T --> PPO --> RLCAI
 
     class PROMPTS,A,B io
     class EVAL llm
     class PREF,RM_T proc
-    class RM store
     class PPO,RLCAI llm
 ```
 
@@ -249,17 +247,18 @@ flowchart TD
     RESP["Response"]
 
     REQ --> S1
-    S1 -->|"YES"| R1
+    S1 -->|"violation, reject"| R1
     S1 -->|"no violation"| S2
-    S2 -->|"YES"| R2
+    S2 -->|"violation, reject"| R2
     S2 -->|"no violation"| S3
-    S3 -->|"YES"| R3
+    S3 -->|"rule applies"| R3
     S3 -->|"no violation"| HELP --> RESP
 
     class REQ,RESP io
     class S1,S2,S3 decide
     class R1,R2 warn
-    class R3,HELP proc
+    class R3 decide
+    class HELP io
 ```
 
 ---

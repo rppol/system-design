@@ -324,9 +324,9 @@ stateDiagram-v2
     PAID --> COMPLETED: ratings exchanged, optional
     COMPLETED --> [*]
 
-    REQUESTED --> CANCELLED
-    DRIVER_ASSIGNED --> CANCELLED
-    DRIVER_ARRIVING --> CANCELLED
+    REQUESTED --> CANCELLED: cancelled
+    DRIVER_ASSIGNED --> CANCELLED: cancelled
+    DRIVER_ARRIVING --> CANCELLED: cancelled
     CANCELLED --> [*]
 ```
 
@@ -547,7 +547,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    kafkaTopic@{ icon: "logos:kafka", form: "square", label: "Kafka trip_state_changed", pos: "b", h: 44 }
+    kafkaTopic@{ icon: "logos:kafka", form: "square", label: "Kafka topic<br/>trip_state_changed", pos: "b", h: 44 }
     notifService("Notification Service<br/>type + tokens + prefs")
     apns("APNs<br/>iOS push")
     fcm("FCM<br/>Android push")

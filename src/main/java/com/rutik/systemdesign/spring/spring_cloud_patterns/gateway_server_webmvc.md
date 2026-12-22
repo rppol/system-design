@@ -149,9 +149,8 @@ flowchart LR
 
     subgraph mvc ["server-webmvc — thread per request"]
         direction LR
-        vt(["Virtual thread<br/>one per request"]) --> hff("HandlerFilterFunction<br/>returns ServerResponse")
-        hff --> rc("RestClient<br/>parks the thread")
-        rc -.->|"unmount<br/>while parked"| vt
+        vt(["Virtual thread<br/>one per request"]) --> hff("Filter function<br/>runs in the<br/>same thread")
+        hff --> rc("RestClient<br/>parks the thread,<br/>carrier is free")
         vtb(["A block here<br/>costs one thread"])
     end
 
@@ -183,9 +182,9 @@ flowchart LR
     sf --> pred{"DispatcherServlet<br/>RequestPredicate match?"}
     pred -->|"no"| miss(["404"])
     pred -->|"yes"| pre("before filters<br/>stripPrefix, uri, lb")
-    pre --> around("HandlerFilterFunction<br/>circuitBreaker, rateLimit, retry")
-    around --> peh("ProxyExchangeHandlerFunction<br/>RestClientProxyExchange")
-    peh --> down(["Downstream"]) --> post("after filters<br/>addResponseHeader, setStatus")
+    pre --> around("HandlerFilterFunction<br/>circuitBreaker,<br/>rateLimit, retry")
+    around --> peh("Proxy the call<br/>ProxyExchangeHandlerFunction<br/>RestClientProxyExchange")
+    peh --> down(["Downstream"]) --> post("after filters<br/>addResponseHeader,<br/>setStatus")
     post --> out(["Response"])
 
     class inreq,out,down io

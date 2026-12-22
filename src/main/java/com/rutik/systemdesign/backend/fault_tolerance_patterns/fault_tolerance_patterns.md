@@ -134,7 +134,7 @@ flowchart LR
     CR([Client Request]) --> RT("Retry<br/>maxAttempts=3<br/>full jitter backoff")
     RT --> CB{"Circuit<br/>Breaker"}
     CB -->|"CLOSED: pass through"| TG("Timeout Guard<br/>connect=2s, read=5s")
-    CB -.->|"OPEN: reject immediately"| FB("Fallback<br/>stale cache / default value")
+    CB -.->|"OPEN: reject immediately"| FB("Fallback<br/>stale cache<br/>or default")
     TG --> SUC{"Call<br/>succeeded?"}
     SUC -->|"yes"| RESP([Response to Client])
     SUC -.->|"no"| FB

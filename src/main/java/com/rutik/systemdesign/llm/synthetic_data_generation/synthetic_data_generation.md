@@ -239,17 +239,17 @@ flowchart LR
     classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     repo(["Repo with<br/>passing tests"])
-    env("One Docker env<br/>per repo")
-    bugs("Make candidate bugs:<br/>LM rewrite, AST edit,<br/>combine, revert a PR")
+    env("Docker env<br/>per repo")
+    bugs("Make bugs<br/>LM rewrite, AST edit,<br/>combine, revert a PR")
     check("Run tests")
     drop(["Discard"])
-    task("Task = bug +<br/>failing tests +<br/>LM-written issue")
-    traj("Agent attempts<br/>with a strong model")
-    keep(["Keep resolved<br/>trajectories for SFT"])
+    task("Task<br/>bug, failing tests,<br/>LM-written issue")
+    traj("Agent attempts<br/>strong model")
+    keep(["Keep resolved<br/>runs for SFT"])
 
     repo --> env --> bugs --> check
-    check -->|"no test breaks"| drop
-    check -->|"tests break"| task --> traj --> keep
+    check -->|"none break"| drop
+    check -->|"some break"| task --> traj --> keep
 
     class repo io
     class env req
@@ -332,7 +332,7 @@ flowchart TD
 
     SEED["Seed Instructions\n175 human-written examples"]
     SAMPLE["Sample 6 seeds"]
-    GEN["LLM Generation\n\"Generate 4 new diverse instructions\""]
+    GEN["LLM Generation\n#quot;Generate 4 new diverse instructions#quot;"]
     SIM{"Similarity filter\nROUGE > 0.7?"}
     DISCARD["Discard (too similar)"]
     RESP["Response Generation\nLLM generates response per instruction"]

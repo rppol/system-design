@@ -200,7 +200,7 @@ flowchart LR
 
     cli(["gRPC clients<br/>TLS 1.3 + HTTP/2"])
     lis(["Listener<br/>SO_REUSEPORT<br/>or inherited fd"])
-    tlsn(["TLS terminate<br/>GetConfigForClient by SNI<br/>cert from atomic.Pointer"])
+    tlsn(["TLS terminate<br/>GetConfigForClient<br/>by SNI, cert from<br/>atomic.Pointer"])
     h2(["grpc-go Server<br/>ForceServerCodecV2 rawCodec<br/>MaxConcurrentStreams 4096"])
     chain(["Interceptor chain<br/>metrics, recover, trace<br/>authn, authz, limits"])
     unk(["UnknownServiceHandler<br/>the transparent forwarder"])

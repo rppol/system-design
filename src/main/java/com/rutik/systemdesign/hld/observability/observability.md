@@ -343,7 +343,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    RATE(["Observed error rate"]) --> CALC{"Burn rate =<br/>error rate / (1 - SLO)"}
+    RATE(["Observed error rate"]) --> CALC{"Burn rate<br/>= error rate / (1 - SLO)"}
     CALC -->|"about 100x<br/>10% for 1h"| FAST{"5m AND 1h windows<br/>both breach?"}
     CALC -->|"about 2x<br/>0.2% for 6h"| SLOW{"1h AND 6h windows<br/>both breach?"}
     FAST -->|"yes"| PAGE(["PAGE immediately<br/>budget gone in about 6.7 h"])

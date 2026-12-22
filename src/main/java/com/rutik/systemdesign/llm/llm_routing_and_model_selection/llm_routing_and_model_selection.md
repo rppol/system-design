@@ -280,8 +280,8 @@ flowchart TD
     Tertiary["Tertiary Provider\n(Gemini)"] --> Resp
 
     class Query,Resp io
-    class Primary base
-    class Secondary,Tertiary lossN
+    class Primary,Secondary,Tertiary base
+
 ```
 
 ---

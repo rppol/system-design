@@ -168,9 +168,9 @@ The API thread cost drops from 800 seconds to milliseconds, and a failure costs 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant A as Upload API
-    participant S as Object storage
-    participant Q as Job queue
+    participant A as Upload<br/>API
+    participant S as Object<br/>storage
+    participant Q as Job<br/>queue
     C->>A: POST /uploads (size 1.2 GB, sha256)
     A->>S: CreateMultipartUpload
     A-->>C: uploadId and first batch of part URLs
@@ -179,7 +179,7 @@ sequenceDiagram
         C->>S: PUT part 2
     end
     S-->>C: ETag per part
-    C->>A: POST /uploads/{id}/complete (part ETags)
+    C->>A: POST .../complete<br/>(part ETags)
     A->>S: ListParts, compare count and total size
     A->>S: CompleteMultipartUpload
     A->>Q: enqueue verify job (key = uploadId)

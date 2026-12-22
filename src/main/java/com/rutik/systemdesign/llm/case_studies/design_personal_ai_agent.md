@@ -184,7 +184,8 @@ flowchart LR
     AGT("Agent run<br/>reader then actor"):::core
     MEM[("Memory vault<br/>per-user key")]:::store
     POL{"Policy gate<br/>tiers, grants,<br/>taint"}:::gate
-    APP(["Approval card<br/>out of band"]):::danger
+    APP(["Approval card<br/>out of band"]):::gate
+    DEN(["Denied<br/>no side effect"]):::danger
     OUT[("Outbox<br/>idempotent<br/>effects")]:::store
     CON("Connector tier<br/>token exchange,<br/>MCP, quota"):::out
     AUD[("Audit log<br/>hash chained")]:::store
@@ -207,7 +208,8 @@ flowchart LR
     APP -- "approved" --> OUT
     OUT --> CON
     CON --> AUD
-    POL -- "deny" --> AUD
+    POL -- "deny" --> DEN
+    DEN --> AUD
 ```
 
 **Reading the diagram.** Left of the bus is cheap and deterministic. The bus partition key is the user id, which gives the one ordering guarantee the design depends on: events for one user are processed one at a time, so two workers can never race to answer the same email. The model sits behind the triage and budget gate. Every side effect goes through the outbox, never straight from the agent to a provider. The lease manager has dotted edges because it acts on the provider subscriptions out of band of the event path.

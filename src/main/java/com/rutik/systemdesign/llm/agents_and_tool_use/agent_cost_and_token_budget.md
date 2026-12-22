@@ -119,7 +119,7 @@ Mark system prompt + tools + conversation prefix as cacheable. Anthropic: 5-min 
 ```mermaid
 xychart-beta
     title "Per-call cost by agent step (Sonnet 4.6, no cache)"
-    x-axis ["1", "2", "3", "4", "5", "6", "7", "8 (compact)", "9", "10"]
+    x-axis "agent step" ["1", "2", "3", "4", "5", "6", "7", "8 (compact)", "9", "10"]
     y-axis "cost per call (USD)" 0 --> 0.35
     line [0.006, 0.012, 0.024, 0.048, 0.096, 0.150, 0.210, 0.300, 0.090, 0.105]
 ```

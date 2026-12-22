@@ -174,8 +174,8 @@ stateDiagram-v2
     [*] --> Healthy
     Healthy --> Triggered: deploy or GC pause<br/>adds latency
     Triggered --> Overloaded: timeouts fire,<br/>clients retry
-    Overloaded --> Overloaded: retry traffic adds<br/>to arrival rate,<br/>latency rises further,<br/>more timeouts
-    Overloaded --> Recovering: EXTERNAL fix -<br/>shed load, restart,<br/>or throttle clients
+    Overloaded --> Overloaded: retries add load,<br/>more timeouts
+    Overloaded --> Recovering: external fix:<br/>shed, restart<br/>or throttle
     Recovering --> Healthy: queue drains,<br/>retry storm subsides
 
     note right of Triggered: original cause may<br/>already be resolved here

@@ -905,7 +905,7 @@ flowchart LR
 
     probe(["SWIM probing<br/>1 s interval,<br/>3 indirect probes"]) --> sus(["Suspicion with<br/>Lifeguard timeout"])
     sus --> gos(["Gossip membership<br/>incarnation numbers"])
-    gos --> route(["Clients skip suspect<br/>node for reads,<br/>keep ring position"])
+    gos --> route(["Clients skip<br/>suspect node<br/>for reads, keep<br/>ring position"])
     gos --> timer{"Dead for<br/>over 5 minutes?"}
     timer -->|"yes"| ring(["Remove from ring<br/>via control plane"])
     timer -->|"no, it returned"| warm(["Resume serving,<br/>no remap"])

@@ -138,7 +138,7 @@ flowchart LR
     pdev --> dev(["VkDevice<br/>features enabled"])
     dev --> q(["VkQueue<br/>compute family"])
     dev --> mem(["VkDeviceMemory"])
-    mem --> buf(["VkBuffer<br/>STORAGE_BUFFER"])
+    mem --> buf(["VkBuffer<br/>storage buffer"])
     dev --> dsl(["Descriptor set<br/>layout"])
     dsl --> pl(["Pipeline layout<br/>+ push constants"])
     spv(["SPIR-V<br/>shader module"]) --> pipe(["Compute pipeline<br/>SPIR-V to ISA"])
@@ -172,8 +172,8 @@ flowchart LR
     hlsl(["HLSL"]) -->|"dxc -spirv"| spv
     slang(["Slang"]) -->|"slangc -target spirv"| spv
     spv -->|"spirv-val, spirv-opt"| spv2(["Validated SPIR-V"])
-    spv2 -->|"vkCreateShaderModule"| drv(["Driver compiler"])
-    drv -->|"vkCreateComputePipelines"| isa(["Native ISA<br/>SASS, AMDGPU, Xe,<br/>Adreno, AGX"])
+    spv2 -->|"vkCreateShaderModule"| drv(["Driver compiler<br/>at pipeline creation"])
+    drv --> isa(["Native ISA<br/>SASS, AMDGPU, Xe,<br/>Adreno, AGX"])
 
     class glsl,hlsl,slang io
     class spv,spv2 req

@@ -717,7 +717,7 @@ flowchart LR
         RF("Replica F")
     end
 
-    StaleRead(["LOCAL_QUORUM read here<br/>misses user:42 until stream lands"])
+    StaleRead(["Stale local read<br/>misses user:42<br/>until stream lands"])
 
     Client --> CoordE
     CoordE --> RA

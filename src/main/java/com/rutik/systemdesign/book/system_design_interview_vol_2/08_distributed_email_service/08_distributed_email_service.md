@@ -422,7 +422,7 @@ flowchart LR
 
     Client(["Web / mobile<br/>client"]) --> LB(["Load<br/>balancer"])
     LB --> Web["Web servers<br/>auth, validation"]
-    Web --> RT["Real-time servers<br/>WebSocket push"]
+    Web --> RT["Real-time<br/>WebSocket<br/>servers"]
     Web --> OQ[["Outgoing<br/>queue"]]
     OQ --> SMTPout["SMTP outgoing<br/>workers"]
     SMTPout --> World(["Recipient<br/>mail servers"])
@@ -662,9 +662,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Q(["Query:<br/>Alice Inbox"]) -->|"partition key<br/>= user_id"| P1[("Node A<br/>Alice: all folders,<br/>reads, threads")]
-    Q2(["Query:<br/>Bob Inbox"]) -->|"partition key<br/>= user_id"| P2[("Node B<br/>Bob: all folders,<br/>reads, threads")]
-    P1 -.->|"no cross-user<br/>query ever"| P2
+    Q(["Query:<br/>Alice Inbox"]) -->|"partition key<br/>= user_id"| P1
+    Q2(["Query:<br/>Bob Inbox"]) -->|"partition key<br/>= user_id"| P2
+    subgraph NODES["No cross-user query ever"]
+        P1[("Node A<br/>Alice: all folders,<br/>reads, threads")]
+        P2[("Node B<br/>Bob: all folders,<br/>reads, threads")]
+    end
 
     class Q,Q2 io
     class P1,P2 frozen

@@ -472,7 +472,7 @@ flowchart LR
     GW --> HS(["Hotel Service"])
     GW --> RS(["Rate Service"])
     GW --> RES(["Reservation Service"])
-    GW --> PS(["Payment Service"])
+    GW --> PS(["Payment<br/>Service"])
     GW --> HMS(["Hotel Mgmt Service"])
     RES -->|"gRPC"| PS
     HS --> CACHE@{ icon: "logos:redis", form: "square", label: "Redis<br/>cache", pos: "b", h: 44 }

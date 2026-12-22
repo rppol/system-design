@@ -89,7 +89,7 @@ flowchart TD
     pack["bit-pack: ts / dc / w / seq"] --> id(["64-bit unique ID (long)"])
 
     subgraph startup["Node ID Assignment (startup only)"]
-        cfg["env var / config file /\nK8s downward API pod ordinal"] --> ctor["SnowflakeIdGenerator(nodeId)"]
+        cfg["env var / config file /\nK8s downward API pod ordinal"] --> ctor["constructor call\nsets nodeId once"]
     end
     ctor -.-> gen
 

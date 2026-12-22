@@ -118,11 +118,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    start(["Reconcile(req)"]) --> get("cr := get(req)")
+    start(["Reconcile"]) --> get("get the CR")
     get --> exists{"CR exists?"}
     exists -->|"no, deleted"| cleanup("Finalizer cleanup,<br/>return")
-    exists -->|"yes"| observe("actual := observeRealWorld(cr)")
-    observe --> diff("diff(cr.spec, actual)")
+    exists -->|"yes"| observe("observe<br/>actual state")
+    observe --> diff("diff spec<br/>and actual")
     diff --> apply("apply(step)<br/>idempotent: skip if correct")
     apply --> upd("cr.status = actual<br/>update(cr)")
     upd --> requeue(["requeue after 30s"])

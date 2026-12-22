@@ -644,7 +644,7 @@ flowchart TD
     R4 -.->|"bridge"| CL(["Ch 9 · continual<br/>learning"])
 
     class SYS base
-    class R1 lossN
+    class R1 mathOp
     class R2 io
     class R3 train
     class R4 req

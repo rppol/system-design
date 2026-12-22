@@ -127,13 +127,13 @@ stateDiagram-v2
     state "container restarted" as Restart
 
     [*] --> Startup: container start
-    Startup --> Restart: fail x failureThreshold
+    Startup --> Restart: fails, limit<br/>reached
     Restart --> Startup: restartPolicy
     Startup --> Active: success
 
-    Active --> NoTraffic: readinessProbe fails<br/>(no restart)
-    NoTraffic --> Active: readinessProbe<br/>passes again
-    Active --> Restart: livenessProbe fails<br/>x failureThreshold
+    Active --> NoTraffic: readiness fails<br/>(no restart)
+    NoTraffic --> Active: readiness<br/>passes again
+    Active --> Restart: liveness fails,<br/>limit reached
 ```
 
 *A startupProbe failure restarts the container before liveness or readiness ever switch on; once active, a failing readinessProbe only pulls traffic and rejoins once healthy (no restart), while a failing livenessProbe restarts the container outright — conflating the two is what turns one slow dependency into a restart storm.*

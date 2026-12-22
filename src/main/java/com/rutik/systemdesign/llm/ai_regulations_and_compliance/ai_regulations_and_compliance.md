@@ -267,22 +267,23 @@ flowchart TD
     EU{"Deployed to\nEU users?"}
     OTHER["Other jurisdictions\nUS state AI laws · FTC/EEOC"]
     RISK{"EU AI Act\nrisk tier?"}
-    BANNED["BANNED\nStop — cannot deploy\n(social scoring, real-time biometrics,\nsubliminal manipulation)"]
+    BANNED["Banned use case\nstop, cannot deploy\n(social scoring, real-time biometrics,\nsubliminal manipulation)"]
     HIGH["High Risk (Annex III)\nconformity assessment · QMS docs\ndata governance · 6-month logging\nhuman oversight · CE marking\nregister in EU AI Act database by Dec 2027"]
-    GPAI["GPAI Model (any general-purpose model)\ntransparency report · copyright policy\nSystemic risk (> 10^25 FLOPs):\nadversarial testing · EU AI Office reporting\ncybersecurity for weights"]
+    GPAI["GPAI Model\n(any general-purpose model)\ntransparency report · copyright policy\nSystemic risk, above 10^25 FLOPs:\nadversarial testing · EU AI Office reporting\ncybersecurity for weights"]
     LTD["Limited Risk\n(chatbot, deepfake, emotion recognition)\ndisclose AI nature at first interaction\nlabel AI-generated content"]
-    MIN["Minimal Risk\nno specific obligations — deploy"]
+    MIN["Minimal Risk\nno specific obligations, deploy"]
 
     EU -->|"NO"| OTHER
     EU -->|"YES"| RISK
-    RISK -->|"banned use case"| BANNED
-    RISK -->|"high-risk"| HIGH
-    RISK -->|"GPAI"| GPAI
-    RISK -->|"limited risk"| LTD
-    RISK -->|"minimal risk"| MIN
+    RISK --> BANNED
+    RISK --> HIGH
+    RISK --> GPAI
+    RISK --> LTD
+    RISK --> MIN
 
     class EU,RISK mathOp
-    class HIGH,GPAI,LTD,MIN io
+    class HIGH,GPAI,LTD io
+    class MIN train
     class OTHER frozen
     class BANNED lossN
 ```
@@ -1329,10 +1330,10 @@ flowchart TD
     SHAP(["Score + SHAP<br/>explanation generated"])
     AUDIT[("Decision logged to<br/>immutable audit store")]
     QUEUE(["SHORTLIST QUEUE<br/>human recruiter review"])
-    VIEW(["Recruiter views: AI score,<br/>top 5 SHAP factors,<br/>candidate profile"])
-    ACTION(["Recruiter can: approve,<br/>reject (override reason logged),<br/>request info, or escalate"])
-    APPROVED(["Human APPROVED:<br/>interview invitation sent"])
-    REJECTED(["Human REJECTED:<br/>rejection email sent<br/>(never without human confirmation)"])
+    VIEW(["Recruiter views<br/>AI score,<br/>top 5 SHAP factors,<br/>candidate profile"])
+    ACTION(["Recruiter can<br/>approve,<br/>reject (override reason logged),<br/>request info, or escalate"])
+    APPROVED(["Human APPROVED<br/>interview invitation sent"])
+    REJECTED(["Human REJECTED<br/>rejection email sent<br/>(never without human confirmation)"])
 
     CAND --> PARSE --> AISCORE
     AISCORE --> SHAP

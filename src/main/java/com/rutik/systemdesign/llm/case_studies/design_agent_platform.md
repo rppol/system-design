@@ -152,8 +152,8 @@ flowchart LR
     gw(["Model Gateway<br/>external"])
 
     api --> policy --> runtime
-    runtime --> reg
-    runtime --> ledger
+    reg <--> runtime
+    ledger <--> runtime
     runtime -->|"needs code exec"| sandbox
     runtime --> gw
     runtime --> trace

@@ -119,28 +119,28 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     app(["torch.nn.Linear /<br/>scaled_dot_product_attention"]) --> aten("ATen dispatch<br/>torch.cuda namespace")
-    aten --> blasPick("BLAS backend pick<br/>preferred_blas_library<br/>or TunableOp")
-    aten --> faPick("Attention backend pick<br/>preferred_rocm_fa_library")
-    aten --> convPick("Convolution")
-    blasPick --> rocblas("rocBLAS")
-    blasPick --> hipblaslt("hipBLASLt")
-    blasPick --> ckGemm("Composable Kernel GEMM")
-    rocblas --> tensile("Tensile kernels")
-    rocblas --> hipblaslt
-    faPick --> aot("AOTriton<br/>default")
-    faPick --> ckFa("CK flash attention")
-    convPick --> miopen("MIOpen<br/>find mode + PerfDb")
-    hipblaslt --> codeobj(["gfx942 / gfx950<br/>code objects"])
-    tensile --> codeobj
-    ckGemm --> codeobj
-    aot --> codeobj
-    ckFa --> codeobj
+
+    subgraph BLAS["BLAS backend: setting or TunableOp"]
+        rocblas("rocBLAS<br/>Tensile kernels, or<br/>passes to hipBLASLt")
+        hipblaslt("hipBLASLt")
+        ckGemm("Composable Kernel<br/>GEMM")
+    end
+    subgraph FA["Attention backend: setting"]
+        aot("AOTriton<br/>default")
+        ckFa("Composable Kernel<br/>flash attention")
+    end
+    miopen("MIOpen<br/>find mode + PerfDb")
+
+    aten -->|"GEMM"| BLAS
+    aten -->|"attention"| FA
+    aten -->|"convolution"| miopen
+    BLAS --> codeobj(["gfx942 / gfx950<br/>code objects"])
+    FA --> codeobj
     miopen --> codeobj
 
     class app,codeobj io
     class aten req
-    class blasPick,faPick,convPick mathOp
-    class rocblas,hipblaslt,tensile,miopen base
+    class rocblas,hipblaslt,miopen base
     class ckGemm,ckFa,aot frozen
 ```
 
@@ -164,7 +164,7 @@ flowchart LR
     q2 -->|"yes"| aiter("AITER op<br/>MHA, MLA, fused MoE")
     q2 -->|"no"| tri("Write it in Triton<br/>autotune for wave64")
     tri --> q3("Profiler shows MFMA<br/>or layout bound?")
-    q3 -->|"no"| ship(["Ship Triton kernel"])
+    q3 -->|"no"| ship(["Ship the kernel"])
     q3 -->|"layouts or LDS"| gluon("Gluon")
     q3 -->|"needs CK pipelines"| ck("Composable Kernel<br/>CK Tile")
     lt --> ship

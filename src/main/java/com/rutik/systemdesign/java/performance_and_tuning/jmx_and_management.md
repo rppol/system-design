@@ -118,6 +118,7 @@ flowchart TD
         App["application objects"]
         MB["MBeans\nMXBean / Standard / Dynamic"]
         Plat["platform MXBeans\nMemory / Thread / GC / OS"]
+        VM["attach listener\nthread dump, heap info"]
         App --> MB
     end
     subgraph L2["Agent Level (in-JVM)"]
@@ -128,7 +129,7 @@ flowchart TD
     Plat --> Srv
     Srv --> Conn
 
-    subgraph L3["Remote Management Level"]
+    subgraph L3["Remote Level"]
         JC(["JConsole"])
         VVM(["VisualVM"])
         Exp["jmx_exporter\nJMX to Prometheus"]
@@ -136,19 +137,19 @@ flowchart TD
     Conn --> JC
     Conn --> VVM
     Conn --> Exp
-    Local(["jcmd / jstack\nlocal attach, no port"]) --> Srv
+    Local(["jcmd / jstack\nlocal attach, no port"]) --> VM
 
     class App train
-    class MB,Plat base
+    class MB,Plat,VM base
     class Srv req
     class Conn frozen
     class JC,VVM,Local io
     class Exp mathOp
 ```
 
-Local tools (`jcmd`, `jstack`) reach the MBeanServer through the attach API with
-no network listener; remote tools must go through a connector, which is the
-surface you must authenticate and encrypt.
+Local tools (`jcmd`, `jstack`) talk straight to the JVM through the attach API, not
+to the MBeanServer, and need no network listener; remote tools must go through a
+connector, which is the surface you must authenticate and encrypt.
 
 ### JConsole querying a platform MXBean
 
@@ -156,15 +157,15 @@ surface you must authenticate and encrypt.
 sequenceDiagram
     participant JC as JConsole
     participant Conn as RMI Connector
-    participant Srv as MBeanServer
-    participant MX as MemoryMXBean
-    JC->>Conn: connect(service:jmx:rmi URL, credentials)
+    participant Srv as MBean server
+    participant MX as Memory MXBean
+    JC->>Conn: connect with URL and credentials
     Conn->>Srv: authenticated session established
-    JC->>Conn: getAttribute(java.lang:type=Memory, "HeapMemoryUsage")
+    JC->>Conn: get the heap usage attribute
     Conn->>Srv: route by ObjectName
-    Srv->>MX: getHeapMemoryUsage()
-    MX-->>Srv: CompositeData {used, committed, max}
-    Srv-->>Conn: CompositeData (Open Type, no app classes needed)
+    Srv->>MX: read heap usage
+    MX-->>Srv: used, committed, max
+    Srv-->>Conn: same data, an Open Type, no app classes needed
     Conn-->>JC: render used / max on the Memory tab
 ```
 
@@ -622,7 +623,7 @@ Bind the connector to localhost, require authentication, and enable TLS — the 
 **Q: Can you monitor and inspect a JVM without opening any remote JMX port?**
 **Short:** Yes, local tools like jcmd, jstack, and jmap use the attach API, needing no remote JMX port.
 
-Yes — local tools (`jcmd`, `jstack`, `jmap`, and same-host VisualVM) use the attach API over a local socket, so they read the MBeanServer with no `jmxremote` flags and no network listener. This is both the safest and the most common way to inspect a JVM in production: `jcmd <pid> Thread.print` for a thread dump, `jcmd <pid> GC.heap_info` for heap state, `jcmd <pid> JFR.start` to begin a recording. Opening a remote JMX port is only necessary for interactive GUI tools connecting from another host.
+Yes — local tools (`jcmd`, `jstack`, `jmap`, and same-host VisualVM) use the attach API over a local socket, so they need no `jmxremote` flags and no network listener. `jcmd`, `jstack`, and `jmap` talk straight to the JVM and do not go through the MBeanServer. This is both the safest and the most common way to inspect a JVM in production: `jcmd <pid> Thread.print` for a thread dump, `jcmd <pid> GC.heap_info` for heap state, `jcmd <pid> JFR.start` to begin a recording. Opening a remote JMX port is only necessary for interactive GUI tools connecting from another host.
 
 **Q: What is the RMI connector, and are there alternatives?**
 **Short:** The default RMI connector's two-port scheme causes firewall issues; JMXMP or an HTTP bridge avoid it.

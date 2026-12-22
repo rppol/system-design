@@ -222,7 +222,7 @@ Two distinct dashboard audiences:
 flowchart TD
     User([User / Client]) --> Gateway
     Gateway["API Gateway / LLM Proxy Layer\n(token counting, cost calc, trace init, rate limiting)"] --> Embed & VDB & Rerank & LLMProv
-    Embed["Embedding Model\n(text-embedding-3-small, Cohere)"]
+    Embed["Embedding Model\n(OpenAI, Cohere)"]
     VDB[("Vector DB\n(Pinecone, Weaviate)")]
     Rerank["Reranker\n(Cohere, BGE)"]
     LLMProv["LLM Provider\n(OpenAI, Anthropic, self-hosted)"]
@@ -853,15 +853,22 @@ TTFT is measured at the client side -- the time from sending the request to rece
 flowchart TD
     Cust(["Customers<br/>10K conv/day"]) --> Frontend["Chat Frontend<br/>session_id, user_id tags"]
     Frontend --> Gateway["LLM Gateway<br/>token counting - cost calc<br/>budget enforcement - trace ID<br/>prompt version tag"]
-    Gateway --> Embed["Embedding API<br/>text-embedding-3-small"] & VDB2[("Vector DB<br/>Pinecone")] & Rerank2["Rerank API<br/>Cohere"] & LLMProv2["LLM Provider<br/>gpt-6-luna"]
-    Embed & VDB2 & Rerank2 & LLMProv2 -- telemetry --> TraceCollector["Trace Collector<br/>Langfuse - self-hosted"]
-    Embed & VDB2 & Rerank2 & LLMProv2 -- telemetry --> QualEval2["Quality Eval Workers - async<br/>groundedness, safety"]
-    TraceCollector --> pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
-    TraceCollector --> ch@{ icon: "simple-icons:clickhouse", form: "square", label: "ClickHouse", pos: "b", h: 44 }
-    QualEval2 --> pg
-    QualEval2 --> ch
-    pg --> graf@{ icon: "logos:grafana", form: "square", label: "Grafana", pos: "b", h: 44 }
-    ch --> graf
+    subgraph SVC["Services per request"]
+        Embed["Embedding API<br/>text-embedding-3-small"]
+        VDB2[("Vector DB<br/>Pinecone")]
+        Rerank2["Rerank API<br/>Cohere"]
+        LLMProv2["LLM Provider<br/>gpt-6-luna"]
+    end
+    Gateway --> SVC
+    SVC -- telemetry --> TraceCollector["Trace Collector<br/>Langfuse - self-hosted"]
+    SVC -- telemetry --> QualEval2["Quality Eval Workers - async<br/>groundedness, safety"]
+    subgraph STORES["Telemetry stores"]
+        pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
+        ch@{ icon: "simple-icons:clickhouse", form: "square", label: "ClickHouse", pos: "b", h: 44 }
+    end
+    TraceCollector --> STORES
+    QualEval2 --> STORES
+    STORES --> graf@{ icon: "logos:grafana", form: "square", label: "Grafana", pos: "b", h: 44 }
 
     classDef io   fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef req  fill:#56b6c2,stroke:#0097a7,color:#1a1a1a

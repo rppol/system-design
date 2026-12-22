@@ -231,8 +231,8 @@ sequenceDiagram
     Note over A: quorum = 2 ACKs, commit idx=4, apply x=5 to SM
 
     A-->>Client: OK
-    A->>B: AppendEntries(commit=4)
-    A->>C: AppendEntries(commit=4)
+    A->>B: AppendEntries<br/>(commit=4)
+    A->>C: AppendEntries<br/>(commit=4)
 ```
 
 Commit requires a quorum of ACKs (2 of 3 nodes here) before the leader applies the entry and replies to the client; `leaderCommit` is then piggybacked to the remaining followers on the next `AppendEntries`.
@@ -352,7 +352,7 @@ flowchart LR
     start(["5-node cluster<br/>Leader=A, term=3"]) --> split{"network<br/>partition"}
 
     split --> ab["side A,B:<br/>A still thinks<br/>it is Leader"]
-    ab --> abq{"quorum=3 needs<br/>3 nodes,<br/>only 2 reachable"}
+    ab --> abq{"needs quorum of 3<br/>only 2 nodes<br/>reachable"}
     abq --> abr(("writes stay<br/>uncommitted"))
 
     split --> cde["side C,D,E:<br/>C times out,<br/>elects term=4"]
@@ -382,7 +382,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    heal(["partition<br/>heals"]) --> msg["A receives<br/>message, term=4"]
+    heal(["partition<br/>heals"]) --> msg["A receives message<br/>term=4"]
     msg --> step["A reverts to Follower,<br/>adopts term=4"]
     step --> repair["log-repair walk-back<br/>overwrites A's<br/>uncommitted entries"]
     repair --> ok(("no split-brain:<br/>C,D,E quorum wins"))

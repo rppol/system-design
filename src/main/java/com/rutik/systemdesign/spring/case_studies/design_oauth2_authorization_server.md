@@ -108,7 +108,7 @@ sequenceDiagram
     participant ClientApp as Client App
     participant ResourceServer as Resource Server (API)
 
-    Note over AuthServer: endpoints - /oauth2/authorize, /oauth2/token,<br/>/oauth2/jwks, /oauth2/introspect, /.well-known/openid-configuration
+    Note over AuthServer: endpoints<br/>/oauth2/authorize<br/>/oauth2/token<br/>/oauth2/jwks<br/>/oauth2/introspect<br/>OpenID discovery
 
     Browser->>AuthServer: (1) Authorization Request + PKCE code_challenge
     AuthServer->>IdP: authenticate user

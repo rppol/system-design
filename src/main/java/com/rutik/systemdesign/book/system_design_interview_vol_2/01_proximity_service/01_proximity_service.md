@@ -1058,7 +1058,7 @@ flowchart LR
     Q -->|"halve + interleave<br/>+ base32"| GH(["Geohash string<br/>prefix = proximity"])
     Q -->|"split on density<br/>threshold 100"| QT(["Quadtree leaf<br/>deep where dense"])
     Q -->|"Hilbert curve<br/>on cube faces"| S2(["S2 cell id<br/>best locality"])
-    GH --> IDX([1-D key the DB<br/>can range-scan])
+    GH --> IDX([1-D key<br/>the DB can range-scan it])
     QT --> IDX
     S2 --> IDX
 

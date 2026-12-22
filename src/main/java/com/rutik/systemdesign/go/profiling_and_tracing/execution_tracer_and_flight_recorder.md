@@ -219,7 +219,7 @@ active at a time, and `WriteTo` is safe to call concurrently with recording.
 ```mermaid
 stateDiagram-v2
     classDef born     fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-    classDef queued   fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef queued   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef live     fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef parked   fill:#c678dd,stroke:#9b59b6,color:#ffffff
     classDef kern     fill:#d19a66,stroke:#e67e22,color:#1a1a1a
@@ -247,7 +247,7 @@ stateDiagram-v2
     class GCAssist coll
 ```
 
-The red state is the one that matters most and the one no other Go tool reports: **Runnable**
+**Runnable** is the state that matters most and the one no other Go tool reports: it
 means the goroutine has work to do and is waiting for a processor. Time spent there is pure
 loss, and the scheduler latency profile in `go tool trace` is a ranked list of exactly it.
 
