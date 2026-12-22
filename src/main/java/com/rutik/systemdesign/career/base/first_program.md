@@ -101,4 +101,4 @@ Tasks:
 - [CS50x honesty rules](https://cs50.harvard.edu/x/honesty/) (official, 2026-12)
 - [Missing Semester](https://missing.csail.mit.edu/) (official, 2026-12)
 
-Next: [Shared rounds](rounds.md)
+Next: [First project](first_project.md)

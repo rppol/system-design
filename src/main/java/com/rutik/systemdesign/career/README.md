@@ -13,11 +13,25 @@ The build reads the pages and their order from the links in this list.
 <!-- career-path -->
 
 - [Start](start/start.md): four questions, and what luck decides
+- [Choose a track](start/tracks.md): the work, the first interviews, and one hour to try
 - [Companies](start/companies.md): the rounds and AI rules of each company group
 - [First program](base/first_program.md): from no code to small programs
+- [First project](base/first_project.md): a site that one other person uses
 - [Shared rounds](base/rounds.md): the coding, story, and mock proofs of every track
+- [Get the interview](base/get_the_interview.md): the resume, the referral, and the log
 - [Backend: new graduate](backend/entry.md)
+- [Backend: new graduate to mid](backend/mid.md)
 - [Backend: mid to senior](backend/senior.md)
+- [Frontend: new graduate](frontend/entry.md)
+- [Frontend: new graduate to mid](frontend/mid.md)
+- [Frontend: mid to senior](frontend/senior.md)
+- [AI: new graduate](ai/entry.md)
+- [AI: new graduate to mid](ai/mid.md)
+- [AI: mid to senior](ai/senior.md)
+- [Forward deployed engineer](side/forward_deployed.md)
+- [Mobile](side/mobile.md)
+- [Staff](top/staff.md): one page for every track
+- [Principal](top/principal.md)
 
 <!-- /career-path -->
 

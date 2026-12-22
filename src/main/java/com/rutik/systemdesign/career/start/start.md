@@ -10,7 +10,7 @@ Choose the last line that is true for you. The bold word is your next level. You
 
 - I do not write code yet: **Base**
 - I write scripts, or I finished a course: **Base**
-- I built a program that other people use: **New graduate**
+- I built a program that another person uses: **New graduate**
 - I finish small changes at a job, with tests and review: **Mid**
 - I took a feature from design to launch: **Senior**
 - I led a project that two or more engineers built with me: **Staff**
@@ -23,9 +23,9 @@ Choose the last line that is true for you. The bold word is your next level. You
 
 ## Which track do you want?
 
-The level pages are for backend work. The other pages apply to every software track.
+Read [Choose a track](tracks.md). It has one hour of work to try for each track, and links to the level pages. If you are not sure, take Backend.
 
-If you come from another track, such as frontend, keep your level. Your first task is "Choose it" in [Backend: new graduate](../backend/entry.md). Pass "Service in public" there, and then answer the next question.
+If you change from one track to another, keep your level. First pass the first proof on the new graduate page of the other track. In Backend, that is "Service in public". Then answer the next question.
 
 ## Did you solve an unseen medium problem in the last 60 days?
 
@@ -36,21 +36,23 @@ Medium is a LeetCode rating. Count it only if you finished in 35 minutes, withou
 
 ## Your next task
 
+The table links to Backend. In another track, open the same level from [Choose a track](tracks.md), and start with the first task there.
+
 | Your level | Open | Do this first |
 |---|---|---|
 | Base, no code yet | [First programs](../base/first_program.md) | The steps in "Your first hour" |
 | Base, with scripts or a course | [First programs](../base/first_program.md) | The timed test in "Programs from an empty file". If you fail it, do "Open the code editor" |
 | New graduate, no job yet | [Backend: new graduate](../backend/entry.md) | "Choose it" |
 | New graduate, with a job | [Shared rounds](../base/rounds.md) | "Coding, new graduate". Your work replaces "Service in public" |
-| Mid, by promotion | [Scope and Impact](../../soft_skills/scope_impact_and_ownership/scope_impact_and_ownership.md) | Ask your manager for one feature to take from design to launch |
-| Mid, at another company | [Shared rounds](../base/rounds.md) | "Coding, mid". Then do "Design in 45 minutes" in [Backend: mid to senior](../backend/senior.md) |
+| Mid, by promotion | [Backend: new graduate to mid](../backend/mid.md) | "Ask for one feature" |
+| Mid, at another company | [Backend: new graduate to mid](../backend/mid.md) | "Study one design" |
 | Senior, by promotion | [Backend: mid to senior](../backend/senior.md) | "Ask for the problem" |
 | Senior, at another company | [Backend: mid to senior](../backend/senior.md) | "Learn to size" |
-| Staff, by promotion | [Technical strategy: Diagnosis](../../soft_skills/technical_strategy_and_vision/technical_strategy_and_vision.md) | Write one page for your manager: a problem that costs two or more teams, and a number for each team |
-| Staff, at another company | [Shared rounds](../base/rounds.md) | "Mock, staff" |
-| Principal | [Staff and above: Choosing your archetype](../../soft_skills/staff_plus_archetypes/staff_plus_archetypes.md) | Write half a page: which kind your company needs, and why. Ask your manager if that role is open |
+| Staff, by promotion | [Staff](../top/staff.md) | "Name the problem" |
+| Staff, at another company | [Staff](../top/staff.md) | "Design your own system again" |
+| Principal | [Principal](../top/principal.md) | "Check the role" |
 
-If you apply for jobs, also read your company in [Companies](companies.md). If you are a student, read "When to apply" in [Backend: new graduate](../backend/entry.md) now, because posts can close in days.
+If you apply for jobs, make the log in [Get the interview](../base/get_the_interview.md), and read your company in [Companies](companies.md). If you are a student, read "When to apply" in [Backend: new graduate](../backend/entry.md) now, because posts can close in days.
 
 Each page has proofs. A proof has pass lines, and tasks that lead to them. If you can meet the pass lines today, record the pass and go to the next proof.
 
@@ -60,14 +62,14 @@ These hours are our estimates. We found no survey.
 
 | Goal | Hours |
 |---|---|
-| From no code to the end of the base | 550 to 1,000 |
+| From no code to the end of the base | 600 to 1,050 |
 | From the base to a new graduate interview | 300 to 600 |
 | Same level at another company | 100 to 250 of interview practice |
 | Senior interviews | 120 to 250 of interview practice |
 | Staff interviews | 80 to 200 of interview practice |
 | Another track at the same level | 200 to 600 |
 
-From no code to a new graduate interview is 850 to 1,600 hours. That is 1.6 to 3.1 years at 10 hours a week, or 10 to 18 months at 20. Plan for the upper end.
+From no code to a new graduate interview is 900 to 1,650 hours. That is 1.7 to 3.2 years at 10 hours a week, or 10 to 19 months at 20. Plan for the upper end.
 
 Two people wrote down their own numbers. One planned 900 to 1,100 hours for a first job, and 500 to 600 more for a large company. The other took 3.5 years to reach Google, beside a job.
 
