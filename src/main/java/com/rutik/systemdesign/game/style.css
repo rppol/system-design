@@ -10,8 +10,7 @@
   --muted: #a3afc6;
   --faint: #8d9ab4;
   --line: #2b3855;
-  --ui-muted: var(--muted);
-  --ui-faint: var(--faint);
+
   --accent: #8ab8ff;
   --accent-2: var(--accent);
   --accent-ink: #101a30;
@@ -27,7 +26,7 @@
   --sky: #5aaee6; --blue: #6f9cf0; --green: #58b368; --lime: #a9d15c;
   --orange: #f58a3c; --yellow: #ffc247; --silver: #b5c1d0;
 
-  --mesh-1: var(--blue); --mesh-2: var(--sky); --mesh-3: var(--green);
+--mesh-2: var(--sky); --mesh-3: var(--green);
   --door: var(--bg); --face: var(--bg);
   --glass: transparent;
   --glass-2: color-mix(in srgb, var(--text) 8%, var(--bg));
@@ -158,10 +157,6 @@ html, body { overflow-x: clip; }
 /* inline SVG icon system */
 svg.icon { width: 15px; height: 15px; vertical-align: -2px; flex: 0 0 auto; }
 .i-flame { color: var(--flame); }
-.i-bolt { color: var(--warn-text); }
-.i-snow { color: var(--accent-text); }
-
-.rusty-note svg.icon { width: 14px; height: 14px; color: var(--faint); }
 
 main { flex: 1; width: 100%; max-width: 48.75rem; margin: 0 auto; padding: 30px 22px 48px; }
 
@@ -210,49 +205,10 @@ button:active { transform: scale(0.98); }
 }
 .hero p { color: var(--muted); margin: 0; }
 .hero p b { color: var(--text); }
-.hero-row { display: flex; align-items: center; gap: 18px; justify-content: center; flex-wrap: wrap; }
-.hero-row > div { min-width: 0; }
-.hero-row h1, .hero-row p { text-align: left; }
-
-.eyebrow {
-  color: var(--accent-text); font-family: var(--mono); font-size: var(--fs-eyebrow); font-weight: 700;
-  text-transform: uppercase; letter-spacing: var(--tr-eyebrow); line-height: var(--lh-eyebrow);
-}
-.eyebrow.good { color: var(--good-text); }
-.eyebrow.warn { color: var(--warn-text); }
 
 /* spaced-repetition / weak-spot cards */
-.review-card {
-  display: flex; width: 100%; text-align: left; align-items: center; justify-content: space-between;
-  gap: 14px; margin: 0 0 16px; padding: 18px 20px; border-radius: var(--radius);
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--good) 13%, transparent),
-    color-mix(in srgb, var(--accent) 9%, transparent));
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  backdrop-filter: blur(18px) saturate(1.4);
-  border: 1px solid color-mix(in srgb, var(--good) 45%, transparent);
-  color: var(--text); cursor: pointer; box-shadow: var(--shadow-sm), var(--glass-hilite);
-}
-.review-card:hover { border-color: var(--good); }
-.review-card h2 { margin: 4px 0 2px; font-size: 1.1875rem; letter-spacing: -0.01em; }
-.review-card .msg { color: var(--muted); margin: 4px 0 0; font-size: 0.875rem; }
 
-
-.rusty-note {
-  display: block; width: 100%; text-align: left; margin: 0 0 16px; padding: 12px 16px;
-  border-radius: var(--radius-sm); font-size: 0.875rem; color: var(--muted);
-  background: var(--glass); border: 1px dashed var(--glass-brd-hi);
-}
-.rusty-note:hover { color: var(--text); border-color: var(--accent); background: var(--glass-2); }
-.rusty-note b { color: var(--text); }
-
-.section-h { margin: 22px 0 10px; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 700; letter-spacing: var(--tr-section); }
-.sec-group {
-  margin: 18px 0 8px; color: var(--accent-text); font-family: var(--mono); font-size: var(--fs-eyebrow);
-  font-weight: 700; text-transform: uppercase; letter-spacing: var(--tr-eyebrow); line-height: var(--lh-eyebrow);
-}
 /* auto-fill, not auto-fit: a 2-tile group keeps the same tile width as a 6-tile one */
-.grid.sec-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.25rem), 1fr)); }
 
 /* section tiles */
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.25rem), 1fr)); gap: 12px; }
@@ -270,7 +226,6 @@ button:active { transform: scale(0.98); }
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-2) 45%, transparent) inset,
               0 8px 26px color-mix(in srgb, var(--accent-2) 18%, transparent);
 }
-.tile .tname { font-weight: 700; letter-spacing: -0.01em; }
 
 /* ---------- 6. Shared keyframes, picker bar -------------------------------- */
 
@@ -278,10 +233,6 @@ button:active { transform: scale(0.98); }
 
 /* A4: locked pick + confidence bar (two-step answering) */
 
-
-.qactions { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; min-height: 46px; gap: 10px; }
-
-@keyframes pop-in { from { opacity: 0; transform: scale(0.7); } }
 
 /* ---------- 7. Results ---------------------------------------------------- */
 
@@ -302,16 +253,6 @@ button:active { transform: scale(0.98); }
 :root[data-mode="light"] .tier.silver { color: var(--muted); }
 :root[data-mode="light"] .tier.gold { color: var(--warn-text); }
 
-.stat.lvl {
-  padding: 2px 10px; border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-2) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent-2) 55%, transparent);
-  color: color-mix(in srgb, var(--accent-2) 65%, var(--text));
-  font-size: 0.8125rem; font-weight: 700;
-}
-
-.hm-empty { color: var(--faint); font-size: var(--fs-md); margin: 6px 0 0; }
-
 /* ---------- 9. Study & topic picker --------------------------------------- */
 
 .topicbar { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; }
@@ -319,7 +260,7 @@ button:active { transform: scale(0.98); }
 
 /* Study Full/Interview learning-path switch */
 .pathswitch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pathswitch-label { color: var(--muted); font-size: 0.8125rem; margin-right: 2px; }
+
 .pathopt {
   padding: 6px 14px; font-weight: 700; font-family: var(--mono); font-size: 0.8125rem;
   background: var(--glass); color: var(--muted); border: 1px solid var(--glass-brd);
@@ -350,7 +291,7 @@ button:active { transform: scale(0.98); }
 
 /* The surface and its aliases. The bars, lists and layout are in ui.css. */
 #reader {
-  --od-bg: var(--rd-bg); --od-bg2: var(--rd-bg2); --od-line: var(--rd-line);
+--od-bg2: var(--rd-bg2); --od-line: var(--rd-line);
   --od-text: var(--rd-text); --od-muted: var(--rd-muted);
 }
 
@@ -750,13 +691,7 @@ button:active { transform: scale(0.98); }
   main { padding-bottom: calc(40px + var(--tabbar-h)); }
   #tabbar { display: flex; }
   /* sticky quiz actions ride just above the tab bar */
-  .qactions {
-    position: sticky; bottom: var(--tabbar-h); z-index: 3;
-    margin-left: -16px; margin-right: -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
-    background: var(--topbar-bg);
-    -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
-    border-top: 1px solid var(--glass-brd);
-  }
+
 }
 
 /* Phone-only typography and density (unchanged threshold). */
@@ -764,7 +699,7 @@ button:active { transform: scale(0.98); }
   main { padding: 22px 16px calc(40px + var(--tabbar-h)); }
   .topbar { padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); }
   .brand { font-size: 1.0625rem; }
-  .brand .byline { display: none; }   /* [rebrand] byline yields space on narrow viewports */
+   /* [rebrand] byline yields space on narrow viewports */
   .tab { min-width: 0; padding: 0 2px; }
   .tab span { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .hero h1 { font-size: 1.625rem; }
@@ -792,24 +727,22 @@ button:active { transform: scale(0.98); }
      content, so each one re-samples and re-blurs its backdrop every frame
      while it moves — the main scroll-jank source on phone GPUs. Fixed chrome (topbar, tabbar)
      and transient overlays keep their glass. */
-  .topic-card, .tile, .review-card, .sectiontile, .modrow {
+  .tile {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
 /* [W3] the mermaid resize grip only appears on :hover — keep it visible on touch. */
 @media (hover: none) { .md-body .mermaid .mm-grip { opacity: 0.5; } }
 /* [W3] keyboard hints are noise on touch devices with no physical keyboard. */
-@media (hover: none) and (pointer: coarse) {
-}
 
 /* On touch, :hover fires on tap and sticks, so the lifts only apply to a real hover. */
 @media (hover: hover) {
-  .cta:hover, .row .primary:hover, .review-card:hover { transform: translateY(-1px); }
+  .cta:hover, .row .primary:hover { transform: translateY(-1px); }
   .tile:hover { transform: translateY(-2px); }
 }
 /* After the lifts: equal specificity, so source order makes the press win. */
 .cta:active, .row .primary:active { transform: translateY(0) scale(0.99); }
-.tile:active, .review-card:active, .iv-card:active {
+.tile:active {
   transform: scale(0.97); transition-duration: var(--dur-press); transition-timing-function: var(--ease-out);
 }
 
@@ -860,19 +793,18 @@ button:active { transform: scale(0.98); }
 /* ---------- 16. Graphics & delight (round 2) ------------------------------- */
 
 /* pointer spotlight: specular highlight tracking the cursor on glass cards */
-.tile, .topic-card, .review-card, .modrow, .sectiontile {
+.tile {
   position: relative; overflow: hidden;
 }
-.tile::after, .topic-card::after, .review-card::after, .modrow::after, .sectiontile::after {
+.tile::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
   transition: opacity 0.3s ease; border-radius: inherit;
   background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), var(--spot), transparent 65%);
 }
-.tile:hover::after, .topic-card:hover::after, .review-card:hover::after, .modrow:hover::after, .sectiontile:hover::after { opacity: 1; }
+.tile:hover::after { opacity: 1; }
 
 /* @keyframes shimmer drives the capsule/gauntlet foil sweeps (c-flip cards) */
 @keyframes shimmer { to { background-position: -200% 0; } }
-
 
 /* filter inputs (topic picker + study) */
 .filter {
@@ -889,8 +821,6 @@ button:active { transform: scale(0.98); }
 }
 
 /* ---------- 18. Session guard, moments, durability (Phase 0) --------------- */
-
-
 
 /* pause confirm sheet (models the help overlay/card) */
 .pause-sheet {
@@ -913,8 +843,6 @@ button:active { transform: scale(0.98); }
 
 /* ---------- 19. Phase B: ladder, boss staging, combo HUD, double-down, comeback, capsules ---------- */
 
-.stat.lvl { gap: 7px; }
-
 /* ---------- [D] Coach ---------- */
 
 /* ============================================================================
@@ -926,15 +854,7 @@ button:active { transform: scale(0.98); }
 
 /* ---- [C] gauntlet card + banners ---- */
 
-.eyebrow.gold { color: #fbbf24; }
-:root[data-mode="light"] .eyebrow.gold { color: #8a6d00; }
-
 /* ---- [C] chips ---- */
-.c-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.6875rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
-.c-chip.pass { color: #ffe08a; background: rgba(251, 191, 36, 0.16); border: 1px solid #fbbf24; }
-:root[data-mode="light"] .c-chip.pass { color: #8a6d00; }
-
-.c-chip.lock { color: var(--faint); background: var(--glass); border: 1px dashed var(--glass-brd-hi); }
 
 /* ==========================================================================
    [E2] PHASE E2 — Insights · Command palette · Mobile tab bar · Beauty
@@ -958,7 +878,7 @@ button:active { transform: scale(0.98); }
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   color: var(--faint); font-size: 0.6875rem; font-weight: 600; border-radius: 0;
 }
-.tab .tabicon { width: 22px; height: 22px; }
+
 .tab.active { color: var(--accent-text); }
 .tab:active { background: var(--glass); }
 
@@ -982,20 +902,13 @@ button:active { transform: scale(0.98); }
 body.nav-hidden #tabbar { display: none !important; }
 @media (max-width: 46.99rem) {
   body.nav-hidden main { padding-bottom: 40px; }
-  body.nav-hidden .qactions { bottom: 0; }
+
 }
 .tab { min-height: 46px; }
 
 /* --- secondary button (the calm sibling of .cta) ------------------------- */
-.btn2 {
-  display: block; width: 100%; margin-top: 10px; padding: 11px 16px;
-  border-radius: var(--radius-sm); background: var(--glass); color: var(--muted);
-  border: 1px solid var(--glass-brd); font-size: var(--fs-md); font-weight: 600;
-}
-.btn2:hover { color: var(--text); border-color: var(--glass-brd-hi); background: var(--glass-2); }
 
 /* ---------- 18. [NAV] Practice ------------------------------------------- */
-.prac-lede { color: var(--muted); margin: 0 0 16px; }
 
 /* ============================================================================
    22. [NAV] Sizing rule — NOTHING IS SIZED TO A DEVICE
