@@ -364,7 +364,7 @@
     const runs = d.edges.flatMap((e) => e.routes.flatMap((r) => r.slice(1).map((q, i) => ({ x: Math.min(q.x, r[i].x), y: Math.min(q.y, r[i].y), width: Math.abs(q.x - r[i].x), height: Math.abs(q.y - r[i].y) }))));
     const taken = [...runs, ...d.nodes, ...d.edges.flatMap((e) => e.tags.filter((t) => t.end === undefined))];
     for (const e of d.edges) for (const t of e.tags) if (t.end !== undefined) {
-      const route = t.end ? e.routes.at(-1).toReversed() : e.routes[0], [p, q] = route, upright = p.x === q.x, way = Math.sign(upright ? q.y - p.y : q.x - p.x);
+      const route = t.end ? e.routes.at(-1).toReversed() : e.routes[0], [p, q] = route, upright = Math.abs(q.x - p.x) < Math.abs(q.y - p.y), way = Math.sign(upright ? q.y - p.y : q.x - p.x);
       const width = t.width - 6, places = [1, 8, 16, 24, 32, 44].flatMap((far) => [8, -8].map((off) => {
         const x = upright ? p.x + off + Math.sign(off) * width / 2 : p.x + way * (far + width / 2), y = upright ? p.y + way * (far + t.height / 2) : p.y + off * 0.5 + Math.sign(off) * t.height / 2;
         const box = { x: x - width / 2, y: y - t.height / 2, width, height: t.height };
