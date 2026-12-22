@@ -2,7 +2,7 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Intermediate
 
-> **Version anchor (2026-11-25).** The Bicep snippets pin **`Microsoft.ContainerService/managedClusters@2026-08-01`**, the newest non-preview API version on the ARM template reference (page updated 2026-10-20; `2026-08-02-preview` is newer but preview). Product names checked the same day: Google renamed **Vertex AI** to **Gemini Enterprise Agent Platform** (vertex-ai URLs now redirect there); Microsoft's AI platform is **Microsoft Foundry** (formerly Azure AI Foundry); AWS's is **Amazon Bedrock** plus **Amazon SageMaker AI**. GPU VM families: AWS **P6-B200, P6-B300, P6e-GB200 and P6e-GB300**; GCP **A4 (B200), A4X (GB200), A4X Max (GB300)** and **A5X (Vera Rubin)**; Azure **ND GB200 v6, ND H200 v5, ND MI300X v5**. GCP Infrastructure Manager is the Terraform-based successor to the retired Deployment Manager.
+> **Version anchor (2026-11-25).** The Bicep snippets pin **`Microsoft.ContainerService/managedClusters@2026-08-01`**, the newest non-preview API version on the ARM template reference (page updated 2026-10-20; `2026-08-02-preview` is newer but preview). Product names checked the same day: Google renamed **Vertex AI** to **Gemini Enterprise Agent Platform** (vertex-ai URLs now redirect there); Microsoft's AI platform is **Microsoft Foundry** (formerly Azure AI Foundry); AWS's is **Amazon Bedrock** plus **Amazon SageMaker AI**. GPU VM families: AWS **P6-B200, P6-B300, P6e-GB200 and P6e-GB300**; GCP **A4 (B200), A4X (GB200), A4X Max (GB300)** and **A5X (Vera Rubin)**; Azure **ND GB200 v6, ND H200 v5, ND MI300X v5**. GCP Infrastructure Manager is the Terraform-based successor to the retired Deployment Manager. The Shared VPC, VPC Service Controls and Azure Policy facts, the Cloud Run prices (us-central1) and the NAT and GKE address figures in §6 were checked against provider documentation on 2026-12-22.
 
 Most architects work primarily on AWS, but real organizations run multi-cloud or migrate between clouds, and interviews probe whether you can map concepts across providers. This module covers the **Google Cloud Platform** (GKE, GCS, Cloud Run, Cloud IAM, BigQuery) and **Microsoft Azure** (AKS, Blob Storage, Microsoft Entra ID, Azure Functions) essentials, and — most importantly — a thorough **AWS ↔ GCP ↔ Azure service-mapping table** so you can translate any design instantly. AWS remains the default reference; this module is about transferring that knowledge.
 
@@ -63,6 +63,9 @@ See [cloud_fundamentals_and_aws](../cloud_fundamentals_and_aws/cloud_fundamental
 | Block storage | EBS | Persistent Disk | Managed Disks |
 | File storage | EFS | Filestore | Azure Files |
 | Virtual network | VPC (regional) | VPC (global) | Virtual Network (VNet) |
+| Network shared by many accounts | VPC subnet sharing (AWS RAM) | Shared VPC | Hub-and-spoke VNet peering |
+| Organization guardrails | SCPs, AWS Config rules | Organization Policy | Azure Policy |
+| Data perimeter for managed services | RCPs + VPC endpoint policies | VPC Service Controls | Network Security Perimeter, Private Link |
 | L7 load balancer | ALB | Application Load Balancer (global external) | Application Gateway |
 | L4 load balancer | NLB | Network Load Balancer | Azure Load Balancer |
 | DNS | Route 53 | Cloud DNS | Azure DNS |
@@ -227,12 +230,13 @@ resource "google_project_iam_member" "app_reads_bucket" {
 ### GCP: Cloud Run (serverless container, scales to zero)
 
 ```bash
+# min-instances 0 scales to zero (cold start). concurrency is requests per container instance.
 gcloud run deploy orders \
   --image us-docker.pkg.dev/proj/repo/orders:v1 \
   --region us-central1 \
-  --min-instances 0 \           # scale to zero (cold start) or set >0 to keep warm
+  --min-instances 0 \
   --max-instances 100 \
-  --concurrency 80 \            # requests handled per container instance
+  --concurrency 80 \
   --memory 512Mi --cpu 1
 ```
 
@@ -291,6 +295,170 @@ az role assignment create \
   --scope /subscriptions/<sub>/resourceGroups/orders-rg
 ```
 
+### GCP: Shared VPC
+
+A project is the unit of billing and IAM on GCP, so a company has hundreds of them. **Shared VPC** lets them use one network. A **host project** owns the VPC, and **service projects** attach to it and put their VMs and clusters in its subnets.
+
+```bash
+# The network team, with roles/compute.xpnAdmin on the organization or a folder:
+gcloud compute shared-vpc enable net-host-prod
+gcloud compute shared-vpc associated-projects add orders-prod --host-project net-host-prod
+
+# Let the orders team use ONE subnet, and not the whole host project:
+gcloud compute networks subnets add-iam-policy-binding orders-us \
+  --project net-host-prod --region us-central1 \
+  --member "group:orders-team@example.com" --role "roles/compute.networkUser"
+
+# GKE in a service project: its two service agents (container-engine-robot and cloudservices)
+# need networkUser on the subnet too, and the GKE agent needs this role on the host project:
+gcloud projects add-iam-policy-binding net-host-prod \
+  --member "serviceAccount:service-<ORDERS_PROJECT_NUMBER>@container-engine-robot.iam.gserviceaccount.com" \
+  --role "roles/container.hostServiceAgentUser"
+```
+
+The split of duties is the reason to use it. The network team controls subnets, routes, firewall rules, and NAT, and an application team can create a VM and cannot open a port to the internet. Three rules limit the layout: a project cannot be host and service at once, a service project attaches to one host project only, and both must be in the same organization. Use one host project for production and another for everything else.
+
+### GCP: VPC Service Controls
+
+IAM answers "may this identity read this bucket?". It does not ask where the request comes from or where the data goes. A stolen service account key works from any laptop, and an employee with read access can copy a bucket to a private project. **VPC Service Controls** draws a **service perimeter** around projects and checks each call to a Google API against it, independently of IAM.
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    laptop(["Stolen key,<br/>unknown network"])
+    ext(["Bucket in an<br/>outside project"])
+    ci(["CI runner,<br/>known IP range"])
+    subgraph P["Service perimeter"]
+        vm("VM in<br/>orders-prod") --> bq("BigQuery<br/>dataset")
+        vm --> gcs("Storage<br/>bucket")
+    end
+    laptop -.->|"blocked, valid IAM"| gcs
+    gcs -.->|"copy blocked"| ext
+    ci -->|"ingress rule"| gcs
+
+    class laptop,ext lossN
+    class ci io
+    class vm train
+    class bq,gcs base
+```
+
+*Calls inside the perimeter are free to run. A call that crosses it in either direction needs an ingress or egress rule, whatever IAM allows.*
+
+```yaml
+# ingress.yaml: the CI deployer may write to one project's buckets from a known IP range.
+- ingressFrom:
+    identities:
+      - serviceAccount:ci-deployer@build-prod.iam.gserviceaccount.com
+    sources:
+      - accessLevel: accessPolicies/330193482019/accessLevels/ci_ip_range
+  ingressTo:
+    operations:
+      - serviceName: storage.googleapis.com
+        methodSelectors:
+          - method: "*"
+    resources:
+      - projects/12345
+```
+
+```bash
+# Start in dry run: violations are logged and nothing is blocked.
+gcloud access-context-manager perimeters dry-run create ProdPerimeter \
+  --perimeter-title="Production" --perimeter-type="regular" \
+  --perimeter-resources=projects/12345,projects/67890 \
+  --perimeter-restricted-services=storage.googleapis.com,bigquery.googleapis.com \
+  --perimeter-ingress-policies=ingress.yaml \
+  --policy=330193482019
+
+# Read the audit log for calls that would fail, add rules for the valid ones, then enforce.
+gcloud access-context-manager perimeters dry-run enforce ProdPerimeter --policy=330193482019
+```
+
+A perimeter breaks more than people expect: CI in another project, a BI tool on the public internet, and developers in the Cloud console are all outside it. Keep the dry run long enough to cover month-end jobs. A change can take up to 30 minutes to take effect, so plan the rollback with that delay in mind. A perimeter controls the movement of data and does not fully control metadata such as bucket names, and it protects only the services that you list and that the product supports.
+
+### Azure Policy and how it differs from RBAC
+
+RBAC decides **who may act**. Azure Policy decides **what a resource may look like**, no matter who creates it. An Owner of a subscription passes every RBAC check and is still blocked by a `deny` policy.
+
+| | Azure RBAC | Azure Policy |
+|---|---|---|
+| Question | May this principal do this action here? | Is this resource configuration allowed here? |
+| Looks at | The principal, the action, the scope | The properties of the resource |
+| Default | Deny until a role allows it | Allow until a policy denies it |
+| Existing resources | Not relevant | Reported as non-compliant, not deleted |
+| Can change a resource | No | Yes, with `modify` and `deployIfNotExists` |
+| AWS counterpart | IAM policy | SCP and AWS Config rule |
+
+The **effect** sets what happens on a match. `audit` records it. `deny` returns 403 on create or update. `modify` changes the request, for example to add a tag. `deployIfNotExists` deploys a missing companion resource, such as a diagnostic setting.
+
+```bash
+# Built-in definition "Allowed locations", assigned to a management group.
+az policy assignment create --name allowed-locations \
+  --policy e56962a6-4747-49cd-b67b-bf8b01975c4c \
+  --scope /providers/Microsoft.Management/managementGroups/prod \
+  --params '{"listOfAllowedLocations": {"value": ["eastus", "westeurope"]}}'
+
+# Existing resources are only reported. Look at them before you rely on the policy.
+az policy state summarize --management-group prod
+```
+
+Three facts help in operations. Assign a new policy with `audit` first and switch to `deny` when the report is clean. A `modify` or `deployIfNotExists` assignment runs as a **managed identity** that needs its own RBAC roles, and it fixes existing resources only when you start a **remediation task**. Several policies combine to the most restrictive result, so two `deny` policies that allow different Regions block everything.
+
+### Sizing arithmetic that differs per cloud
+
+**Usable addresses in a subnet.** GCP reserves 4 addresses in a primary range (the first two and the last two). AWS and Azure reserve 5.
+
+```
+  /24  ->  256 - 4 = 252 (GCP)      256 - 5 = 251 (AWS, Azure)
+  /28  ->   16 - 4 =  12 (GCP)       16 - 5 =  11 (AWS, Azure)
+```
+
+**GKE nodes per pod range.** GKE gives each node its own block from the subnet's secondary range. The block is at least twice the pod limit, and the default of 110 pods per node takes a `/24`:
+
+```
+  nodes  =  2 ^ (node_block_prefix - pod_range_prefix)
+
+  pod range /16, 110 pods per node (/24)   ->  2^(24-16)  =    256 nodes
+  pod range /16,  32 pods per node (/26)   ->  2^(26-16)  =  1,024 nodes
+  pod range /14, 110 pods per node (/24)   ->  2^(24-14)  =  1,024 nodes
+```
+
+On EKS with the VPC CNI, a pod takes one address from the subnet, so there is no per-node block to waste. On GKE, lower `--max-pods-per-node` before you ask for a larger range.
+
+**Cloud NAT ports.** One NAT address has 64,512 usable source ports per protocol, and Cloud NAT reserves a minimum for each VM:
+
+```
+  VMs per NAT address  =  floor(64,512 / min_ports_per_vm)
+
+  static default, 64 ports     ->  64,512 / 64     =  1,008 VMs
+  raised to 1,024 ports        ->  64,512 / 1,024  =     63 VMs
+  300 VMs at 1,024 ports       ->  ceil(300 / 63)  =      5 NAT addresses
+```
+
+64 ports allow only 64 simultaneous connections from one VM to the same destination IP and port, and a busy GKE node passes that quickly. Turn on dynamic port allocation or raise the minimum. Azure NAT Gateway also has 64,512 ports per address and shares them across the subnet on demand, with no reservation per VM.
+
+**Cloud Run cost and concurrency.** Take 10 million requests a month, each 200 ms long, on 1 vCPU and 512 MiB, with request-based billing and the free tier ignored:
+
+```
+  price: $0.000024 per vCPU-s, $0.0000025 per GiB-s, $0.40 per million requests
+
+  concurrency 1:   10M x 0.2 s              = 2,000,000 instance-seconds
+     CPU     2,000,000 x 1   x 0.000024     = $48.00
+     memory  2,000,000 x 0.5 x 0.0000025    = $ 2.50
+     requests                               = $ 4.00
+                                      total   $54.50
+
+  20 requests in flight per instance:         100,000 instance-seconds
+     CPU + memory  $2.40 + $0.125           = $ 2.53
+     requests                               = $ 4.00
+                                      total   $ 6.53
+```
+
+An instance is billed once while it serves any number of requests, so concurrency is the largest cost control for a service that waits on I/O. For CPU-bound work the requests compete for the one vCPU, and high concurrency only makes each of them slower.
+
 ---
 
 ## 7. Real-World Examples
@@ -312,6 +480,8 @@ az role assignment create \
 | Identity | Native IAM per cloud | Federated identity broker | Native fit vs unified SSO |
 | Serverless container | Cloud Run (true scale-to-zero) | Fargate (needs ECS/EKS) | Simplicity vs AWS-ecosystem integration |
 | Data warehouse | BigQuery (serverless) | Redshift / Synapse | Serverless scaling vs ecosystem |
+| Network for many GCP projects | Shared VPC | A VPC per project with peering | Central control and one address plan vs team autonomy |
+| Protecting managed data services | IAM only | IAM + service perimeter | Less setup vs protection from stolen keys and copies to outside projects |
 | Multi-cloud | Single cloud | Multi-cloud | Resilience/negotiation vs complexity/cost |
 
 ---
@@ -402,6 +572,8 @@ resource "google_compute_subnetwork" "eu" {
 
 **Pitfall 4 — Forgetting Cloud Run/Functions cold starts when scaling to zero.** `min-instances 0` saves cost but adds latency on the first request. FIX: set `min-instances` > 0 for latency-sensitive endpoints — see [serverless_and_faas](../serverless_and_faas/serverless_and_faas.md).
 
+**Pitfall 5: A VPC Service Controls perimeter enforced with no dry run.** The team protects Cloud Storage in the production project, and the deploy pipeline in the build project starts to fail with 403 errors that mention an organization policy. IAM looks correct, because it is. FIX: run the perimeter in dry run mode, turn each valid cross-perimeter call in the audit log into an ingress or egress rule, and only then enforce.
+
 ---
 
 ## 11. Technologies & Tools
@@ -413,6 +585,9 @@ resource "google_compute_subnetwork" "eu" {
 | Cloud Run functions / Azure Functions | FaaS |
 | GCS / Blob Storage | Object storage |
 | Cloud IAM / Microsoft Entra ID + RBAC | Identity |
+| GCP Organization Policy / Azure Policy | Limits on resource configuration, for every identity |
+| VPC Service Controls / Access Context Manager | Data perimeter around Google APIs, and its access levels |
+| Shared VPC | One GCP network for many projects |
 | Cloud SQL / Azure SQL | Managed relational DB ([../../database/](../../database/README.md)) |
 | BigQuery / Synapse | Data warehouse |
 | Cloud DNS / Azure DNS | DNS ([cloud_networking_and_cdn](../cloud_networking_and_cdn/cloud_networking_and_cdn.md)) |
@@ -447,6 +622,18 @@ AWS IAM attaches policies to users/roles and evaluates them per request with exp
 **Q: What is the GCP/Azure equivalent of AWS IRSA for giving pods cloud permissions?**
 **Short:** GKE uses Workload Identity Federation, which grants IAM roles directly to a Kubernetes service account; Azure uses Microsoft Entra Workload ID, which federates a Kubernetes service account to an Entra identity.
 GKE uses Workload Identity Federation for GKE: IAM grants roles directly to a Kubernetes service account through a `principal://iam.googleapis.com/projects/NUM/locations/global/workloadIdentityPools/PROJECT.svc.id.goog/subject/ns/NS/sa/KSA` identifier, with no GCP service account in between, so pods get short-lived GCP credentials with no static keys. Linking the KSA to a GCP service account through `roles/iam.workloadIdentityUser` remains the fallback for APIs that federation does not support. Same-named KSAs in the same namespace share one identity across every cluster in the project. Azure uses Workload Identity (federated) or Managed Identities, mapping a Kubernetes service account to an Entra ID identity via the cluster's OIDC issuer. All three (IRSA, Workload Identity) achieve the same goal: per-pod least-privilege cloud access without embedding keys.
+
+**Q: What is the difference between Azure Policy and Azure RBAC?**
+**Short:** RBAC controls who may perform an action at a scope, while Azure Policy controls what a resource may look like, so even a subscription Owner is blocked by a deny policy.
+RBAC checks the principal and denies by default until a role allows the action. Azure Policy checks the resource's properties and allows by default until a policy denies them. A create request must pass both. Policy can also act on resources: `modify` changes the request and `deployIfNotExists` adds a missing companion resource, each through a managed identity with its own roles. A `deny` policy leaves existing resources in place and marks them as non-compliant. Start with `audit`, clean up, and then switch to `deny`.
+
+**Q: What does VPC Service Controls protect against that IAM and firewall rules do not?**
+**Short:** It blocks calls to Google APIs that cross a perimeter, so a stolen key used from outside or a copy to an outside project fails even when IAM allows it.
+IAM checks the identity, and VPC firewall rules filter packets between VMs. Neither stops a valid identity from calling the Cloud Storage API from an unknown network, or from copying a bucket to a personal project. A service perimeter checks every call to the listed Google services and rejects those that cross it without an ingress or egress rule. It works in addition to IAM, so you need both. Introduce it in dry run mode, because CI pipelines and BI tools in other projects are usually the first callers to break.
+
+**Q: How does GCP Shared VPC work, and what is the closest AWS equivalent?**
+**Short:** A host project owns the VPC and service projects place resources in its subnets with the networkUser role. The closest AWS feature is VPC subnet sharing through AWS RAM.
+One host project owns the network, and attached service projects create VMs and clusters in its subnets. Grant `roles/compute.networkUser` on single subnets, so that each team sees only its own. The network team keeps control of firewall rules, routes and NAT, while each application team keeps its own project for billing and IAM. AWS offers subnet sharing through Resource Access Manager. Azure has no direct match, and a hub-and-spoke design with VNet peering fills the same role. A common failure is a GKE cluster that cannot start in a service project because its service agent lacks `roles/container.hostServiceAgentUser` on the host project.
 
 **Q: When would you choose Azure over AWS or GCP?**
 **Short:** Choose Azure when the organization is heavily invested in Microsoft identity and licensing, since Entra ID integrates natively and Azure Hybrid Benefit lowers cost for existing Windows/AD estates.
@@ -495,6 +682,8 @@ All three clouds charge for data leaving their network, while inbound transfer i
 - **Maintain a service-mapping table** and design through it; don't relearn each cloud from scratch.
 - **Grant identity at the narrowest scope** (GCP lowest Project/resource; Azure Resource Group) and use workload identity, not static keys.
 - **Separate environments** by Project (GCP) or Subscription (Azure), mirroring AWS account separation.
+- **Set guardrails above the project or subscription**: Organization Policy or Azure Policy, `audit` or dry run first, then enforce.
+- **Compute address and NAT port needs before you create a GKE cluster**, because the pod range and the pods-per-node limit set the maximum node count.
 - **Use Terraform** for cloud-agnostic IaC ([infrastructure_as_code_terraform](../infrastructure_as_code_terraform/infrastructure_as_code_terraform.md)); keep provider-specific modules isolated.
 - **Exploit each cloud's strength**: BigQuery on GCP, Entra ID/hybrid on Azure, breadth on AWS.
 - **Prefer portable layers** (managed K8s, object storage) for multi-cloud; accept lock-in only where the managed service is clearly worth it.
