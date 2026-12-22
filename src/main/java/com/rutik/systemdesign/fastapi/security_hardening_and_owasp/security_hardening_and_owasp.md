@@ -1054,6 +1054,7 @@ flowchart LR
         Resp --> ExcHandler(Global exception<br/>handler)
     end
 
+    CF --> SecHead
     ExcHandler -->|"RFC 9457<br/>problem+json"| ClientOut([Client])
     Fetch -.-> PG
     RateLim -.-> Redis
