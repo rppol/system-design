@@ -27,8 +27,10 @@ import puppeteer from "puppeteer";
 // roughly halves the raw SVG. Combined with gzip it takes the whole tree from
 // ~650MB to ~55MB. Assets are stored gzipped (.mmz) and gunzipped at runtime via
 // DecompressionStream — small enough for the offline APK and CI regeneration.
-const _numRe = /-?\d+\.\d{2,}/g;
-const shrink = (svg) => (svg ? svg.replace(_numRe, (m) => (+m).toFixed(1)) : svg);
+const _numRe = /(?:scale|matrix)\([^)]*\)|-?\d+\.\d{2,}/g;
+// Tags only: the text between them is the label the reader sees ("99.99", an IP address).
+// A scale or matrix keeps its digits, because 0.17 rounded to 0.2 changes the drawn size.
+const shrink = (svg) => (svg ? svg.replace(/<[^>]+>/g, (tag) => tag.replace(_numRe, (m) => (m.endsWith(")") ? m : (+m).toFixed(1)))) : svg);
 
 const ROOT = join(fileURLToPath(import.meta.url), "..", "..");
 const SECTION_DIR = join(ROOT, "src/main/java/com/rutik/systemdesign");
