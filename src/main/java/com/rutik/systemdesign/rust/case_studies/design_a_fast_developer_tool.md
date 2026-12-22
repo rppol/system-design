@@ -147,7 +147,7 @@ flowchart LR
     RULES(["one visitor pass<br/>120 rules"]):::frozen
     MERGE(["merge + sort<br/>by path, line, col"]):::base
     OUT(["stdout"]):::io
-    STORE(["cache write<br/>atomic rename"]):::lossN
+    STORE(["cache write<br/>atomic rename"]):::io
 
     ARGS --> WALK --> JOBS --> CACHE
     CACHE -->|"yes"| HIT --> MERGE

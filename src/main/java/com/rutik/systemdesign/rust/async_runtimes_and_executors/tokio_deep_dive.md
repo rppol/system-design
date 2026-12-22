@@ -150,10 +150,10 @@ sequenceDiagram
     participant W as Worker 1
     participant D as DB client task
     H->>D: send query on mpsc
-    Note over W: D goes to the LIFO slot, not the queue tail
+    Note over W: DB client task goes to the LIFO slot, not the queue tail
     W->>D: poll next, cache is warm
     D-->>H: reply on oneshot
-    Note over W: H goes to the LIFO slot
+    Note over W: Handler task goes to the LIFO slot
     W->>H: poll next
     Note over W: after 3 LIFO polls in a row, the slot pauses until a queue task runs
 ```

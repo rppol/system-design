@@ -131,9 +131,9 @@ quadrantChart
     quadrant-2 Opaque struct with a small kind
     quadrant-3 One report type
     quadrant-4 Typed enums at module seams
-    thiserror non_exhaustive enum: [0.82, 0.85]
-    opaque Error plus ErrorKind: [0.62, 0.92]
-    snafu context selectors: [0.7, 0.6]
+    thiserror non_exhaustive enum: [0.82, 0.74]
+    opaque Error plus ErrorKind: [0.62, 0.81]
+    snafu context selectors: [0.7, 0.59]
     miette diagnostics: [0.3, 0.55]
     anyhow: [0.15, 0.15]
     eyre and color-eyre: [0.25, 0.3]
@@ -167,7 +167,7 @@ flowchart LR
     class lib base
     class svc frozen
     class edge mathOp
-    class h404,h503 train
+    class h404,h503 mathOp
     class h500 lossN
 ```
 

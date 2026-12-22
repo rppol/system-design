@@ -151,7 +151,7 @@ sequenceDiagram
     Note over App,Kernel: Path A, the common one. handle_alloc_error never runs.
     App->>Alloc: Vec with capacity 64 TiB
     Alloc-->>App: null pointer
-    App->>App: handle_alloc_error prints to stderr and aborts
+    Note over App,Alloc: handle_alloc_error prints to stderr and aborts
     Note over App,Kernel: Path B, only when the request itself is impossible.
 ```
 

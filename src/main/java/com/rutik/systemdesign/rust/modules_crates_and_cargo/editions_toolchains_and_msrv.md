@@ -119,7 +119,7 @@ in the cycle it lands.
 timeline
     title Rust stable releases on the six-week train
     2026-05-28 : 1.96 : assert_matches
-    2026-07-09 : 1.97 : CARGO_BUILD_WARNINGS
+    2026-07-09 : 1.97 : build.warnings
     2026-08-20 : 1.98 : format_into
     2026-10-01 : 1.99 : C-variadic definitions
     2026-10-15 : 1.99.1 : point release

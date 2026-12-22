@@ -162,7 +162,7 @@ flowchart LR
     class api,rtx,wtx io
     class tree,cache train
     class alloc,reg mathOp
-    class commit lossN
+    class commit mathOp
     class backend base
     class pread,uring,sim frozen
 ```
