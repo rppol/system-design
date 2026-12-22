@@ -692,7 +692,7 @@ flowchart LR
     class B1,B2,B3,B4,B6 before
     class B5 human
     class A1,A2,A3,A4,A6 after
-    class A5 human
+    class A5 after
 ```
 
 The shape of the pipeline barely changed — six stages, one human gate — but the `Approval` stage went from a blocking in-process wait with no recovery story to a checkpointed `request_info()`/`@response_handler` pair that survives a restart.

@@ -1048,7 +1048,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    PR(["GitHub PR: change to\nprompts/support_agent_v1.4.0.yaml"]) --> Detect["CI: detect prompt file change"]
+    PR(["GitHub PR: prompt change\nsupport_agent v1.4.0"]) --> Detect["CI: detect prompt file change"]
     Detect --> Eval["Launch eval job (GitHub Actions, 8-min timeout)\n1. Load new prompt version from PR branch\n2. Run 200 golden examples through full RAG pipeline\n3. Score: faithfulness (LLM judge)\n   answer_relevancy (LLM judge)\n   retrieval_hit_rate | format_validity (rule-based)"]
     Eval --> Compare{"Compare vs baseline\n(current production prompt)"}
     Compare -- "all deltas within threshold\nfaithfulness +0.02, relevancy +0.01" --> PassCheck["Post eval summary as PR comment\nmark CI check green"]

@@ -172,7 +172,7 @@ flowchart LR
     r2["request  tag: chat"]
     r3["request  tag: legal"]
     r4["request  tag: ..."]
-    base["Base Model\n14 GB · frozen\nloaded once on GPU"]
+    base["Base Model\n14 GB · frozen\nloaded once on GPU\nroutes by adapter_id"]
     a1["sql_adapter\n~34 MB\nB, A only"]
     a2["chat_adapter\n~34 MB\nB, A only"]
     a3["legal_adapter\n~34 MB\nB, A only"]
@@ -181,7 +181,7 @@ flowchart LR
     r2 --> base
     r3 --> base
     r4 --> base
-    base -->|"route by adapter_id"| a1
+    base --> a1
     base --> a2
     base --> a3
     base --> a4
@@ -851,10 +851,10 @@ flowchart TD
         sh --> oa["billing / tech-docs / returns adapters"]
     end
     subgraph ev["  Evaluation  "]
-        e1["JSON format adherence\n91% ← 61%"]
-        e2["Terminology accuracy\n88% ← 72%"]
-        e3["Response ≤200 words\n94% ← 78%"]
-        e4["System prompt tokens\n120 ← 800"]
+        e1["JSON format adherence\n61% → 91%"]
+        e2["Terminology accuracy\n72% → 88%"]
+        e3["Response ≤200 words\n78% → 94%"]
+        e4["System prompt tokens\n800 → 120"]
     end
     dp --> ft
     ft --> sv

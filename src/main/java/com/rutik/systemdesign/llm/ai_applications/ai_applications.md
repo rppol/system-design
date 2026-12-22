@@ -394,7 +394,7 @@ flowchart TD
     class Classify,Escalate mathOp
     class Human req
     class RAG base
-    class Guard lossN
+    class Guard mathOp
 ```
 
 ### Socratic Tutoring Pipeline

@@ -94,7 +94,7 @@ flowchart LR
     RES{"resolve<br/>JLS 18.4"} --> LUB
     RES --> GLB
     RES --> FAIL
-    LUB(["lower bounds exist<br/>take lub"]) --> SUB
+    LUB(["lower bounds exist:<br/>take lub"]) --> SUB
     GLB(["none: fall back<br/>to the bound"]) --> SUB
     FAIL(["contradiction:<br/>incompatible bounds"])
     SUB["substitute and<br/>emit erased descriptor"]

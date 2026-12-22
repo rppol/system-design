@@ -167,7 +167,7 @@ flowchart LR
     class DEVEX req
     class SPACE mathOp
     class CORE frozen
-    class PLAT lossN
+    class PLAT train
     class ACT train
 ```
 

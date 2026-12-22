@@ -58,7 +58,6 @@
 "23xpwzxvdfv-r2": {"PT":"file-text","DEK":"key|1","ENC":"lock-key|1","KEK":"vault|1","WRAP":"package|1","STORE":"database"},
 "26qb957ljxt-r2": {"pubs":"scene:threads|1","bus":"broadcast|1","entry":"scene:pointer|1"},
 "26r93cssppl-r2": {"A1":"target","A2":"scene:array","A3":"check-circle","B1":"function","B2":"scene:array","B3":"check-circle","C1":"target","C2":"scene:array","C3":"wall","C4":"warning"},
-"28c9cnevo10-r2": {"ARG":"brackets-curly|1","RED":"funnel|2","TGT":"target|1","DEC":"tag|1","BS":"list-checks|2","RES":"equals|1","LUB":"arrows-merge|9","GLB":"parachute|9","FAIL":"x-circle|9","SUB":"swap|9"},
 "28e3k9gf814-r2": {"IFACE":"scene:class|1","NEWPROXY":"factory|1","PROXY":"door-open|1","ENTRY":"signpost|1","LOG1":"scroll","DELEGATE":"gear-six|1","LOG2":"scroll","RETURN":"scene:response"},
 "28qrx23fawz-r2": {"submit":"paper-plane-right","coreCheck":"scales","newCore":"scene:threads|1","queueCheck":"scene:slots","enqueue":"scene:queue|1","maxCheck":"scales","newExtra":"scene:threads|1","reject":"prohibit|1"},
 "2a2xrs17yio-r2": {"APP":"code|1","API":"plug|1","BIND":"plugs-connected|1","LOGBACK":"scroll|1","LOG4J2":"scroll|1","JUL":"bridge|1","CONSOLE":"terminal-window","FILE":"file-text","ASYNC":"scene:slots|1","NET":"broadcast","SINK1":"scene:container","SINK2":"hard-drive","SINK3":"scene:searchindex"},
@@ -96,5 +95,6 @@
 "tfxvkjb8dg-r2": {"IR":"scene:request","MK":"scene:buckets","TB":"scene:tokenbucket"},
 "tokcd2byw4-r2": {"submit":"paper-plane-right","d1":"scales","coreW":"scene:worker|1","d2":"scene:slots","d3":"scales","nonCoreW":"scene:worker|1","reject":"prohibit|1","queue":"scene:queue|1","workers":"scene:threads|1"},
 "x6ss2wavjq-r2": {"Src":"scene:array","Spl":"scissors","Pool":"scene:threads","W1":"scene:worker","W2":"scene:worker","W3":"scene:worker","W4":"scene:worker","Comb":"arrows-merge"},
-"zry67s5756-r2": {"In":"text-t","Compile":"hammer","Pos":"scene:pointer","Try":"equals","Consume":"bookmark","Done":"flag","Ok":"check-circle","Back":"arrow-counter-clockwise","More":"signpost","Fail":"x-circle"}
+"zry67s5756-r2": {"In":"text-t","Compile":"hammer","Pos":"scene:pointer","Try":"equals","Consume":"bookmark","Done":"flag","Ok":"check-circle","Back":"arrow-counter-clockwise","More":"signpost","Fail":"x-circle"},
+"zu0nc16owo-r2": {"ARG":"brackets-curly|1","RED":"funnel|2","TGT":"target|1","DEC":"tag|1","BS":"list-checks|2","RES":"equals|1","LUB":"arrows-merge|9","GLB":"parachute|9","FAIL":"x-circle|9","SUB":"swap|9"}
 }
