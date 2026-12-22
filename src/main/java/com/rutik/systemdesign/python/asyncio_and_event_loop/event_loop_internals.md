@@ -18,7 +18,7 @@ CPython's `asyncio` event loop is not magic — it is roughly 1,500 lines of Pyt
 
 Understanding these three queues — how items enter, when they drain, and what happens when they
 fire — explains every observable behaviour: why `asyncio.sleep(0)` yields once, why a busy
-`_ready` queue starves I/O, and why `call_soon_threadsafe` needs a socket self-pipe trick.
+`_ready` queue delays I/O, and why `call_soon_threadsafe` needs a socket self-pipe trick.
 
 Scope: CPython 3.13/3.14. Source file references point to `Lib/asyncio/` without reproducing
 full source.
@@ -62,7 +62,9 @@ docstring in `base_events.py` calls the drain "the only place where callbacks ar
 **Why it matters.** The `_ready` drain is where your code runs, so CPU-bound work that never yields
 holds Phase 4 open indefinitely and the next tick's `select()` is never reached — I/O starves.
 Knowing this lets you fix it: insert `await asyncio.sleep(0)` every N iterations, which ends the
-current handle and lets the loop reach Phase 2 again.
+current handle and lets the loop reach Phase 2 again. In that first pause the job still goes first.
+Its next step is already in `_ready` when the poll runs, and Phase 3 adds the I/O callbacks behind it,
+so they run after the next part of the job (section 6.4).
 
 **Key insight.** `asyncio.Task` is just a coroutine driver built on `call_soon`. Every time a Task
 resumes, it calls `send()` on its coroutine inside a `call_soon` callback. `Future.set_result()`
@@ -79,16 +81,17 @@ comes from voluntarily suspending at `await` boundaries.
 **Callbacks are atomic.** A `Handle` in `_ready` runs to completion before the next one starts.
 There is no preemption within a single callback.
 
-**No starvation guarantee.** CPython processes the *entire* `_ready` deque before calling
-`selector.select`. A flood of `call_soon` callbacks can postpone I/O indefinitely.
+**No fairness guarantee.** Each tick runs every callback that was in `_ready` when the drain began,
+then polls again. A long batch delays I/O until the batch ends, and one callback that never returns
+stops I/O completely.
 
 **Futures are edge-triggered.** `Future.set_result()` fires done-callbacks immediately via
 `call_soon`; there is no polling. Once a Future transitions from PENDING to FINISHED, it never
 changes state again.
 
 **Thread-safety is opt-in.** `call_soon` is not thread-safe. The thread-safe variant
-`call_soon_threadsafe` writes a byte to a self-pipe to wake the sleeping selector, then appends to
-`_ready` under a lock.
+`call_soon_threadsafe` appends the handle to `_ready`, then writes one byte to a socket pair to wake
+the sleeping selector. The append takes no lock.
 
 ---
 
@@ -225,16 +228,14 @@ sequenceDiagram
     participant B as Thread B EventLoop
 
     Note over B: selector.select(timeout=60s)<br/>blocked in epoll_wait
-    A->>A: acquire _write_lock
-    A->>A: _ready.append(Handle(cb))
-    A->>B: _write_to_self() — 1 byte
-    A->>A: release _write_lock
-    Note over B: epoll returns — _csock readable
-    B->>B: _read_from_self() drains byte
-    B->>B: next _run_once tick — cb fires
+    A->>A: _ready.append(handle of cb)
+    A->>B: _write_to_self() sends 1 byte on _csock
+    Note over B: epoll returns, _ssock is readable
+    B->>B: the same tick drains _ready, cb fires first
+    B->>B: then _read_from_self() empties _ssock
 ```
 
-*`call_soon_threadsafe` is the only thread-safe entry point into the loop: it appends under a lock, then writes one byte to a self-pipe so the blocked `epoll_wait` returns immediately instead of waiting out the full timeout.*
+*`call_soon_threadsafe` is the thread-safe entry point into the loop. It appends the handle first, then writes one byte to a socket pair, so the blocked `epoll_wait` returns at once and does not wait for the full timeout.*
 
 ---
 
@@ -482,6 +483,22 @@ def __sleep0():
 `await asyncio.sleep(0)` suspends the current Task for exactly one event loop tick. The Task is
 re-added to `_ready` via `call_soon`, so it runs on the *next* `_run_once()` call.
 
+That call polls before it runs the Task, but the Task stays in front. It is in `_ready` before the
+poll, and `_process_events` appends the I/O callbacks behind it. So in the first pause of a long job
+A, the next part of A runs before the callbacks of the requests B and C:
+
+```
+  part 1 of A runs          the requests of B and C arrive
+  A awaits sleep(0)         _ready = [A]
+  select() finds B and C    _ready = [A, read B, read C]
+  the drain runs            part 2 of A, then read B, then read C
+```
+
+A plain `add_reader` or `data_received` callback can answer in that drain. A handler that awaits a
+stream needs one more tick, so one more part of A runs before it. On CPython 3.15.2, with parts of
+80 ms and a byte sent just after a poll, the plain callback waited 2.0 parts and the stream handler
+3.0 parts. With no `sleep(0)` the callback waited until A was done.
+
 ### 6.5 I/O Integration: `add_reader` and `add_writer`
 
 ```python
@@ -664,7 +681,7 @@ is why the memory gap is orders of magnitude even when the thread-stack figure i
 
 | Pattern | Pros | Cons |
 |---|---|---|
-| `asyncio.gather` | simple, returns list in order | one exception cancels all (default) |
+| `asyncio.gather` | simple, returns list in order | on the first exception the other awaitables keep running |
 | `asyncio.TaskGroup` | structured, exception propagation, cancellation safe | errors arrive as an `ExceptionGroup` |
 | `asyncio.wait` | fine-grained control (FIRST_COMPLETED, FIRST_EXCEPTION) | more boilerplate |
 | `loop.run_in_executor` | offload CPU/blocking work to thread pool | GIL still held for CPU |
@@ -915,7 +932,7 @@ asyncio.run(main(), debug=True)
 **Q2: Why does `asyncio` process the entire `_ready` deque before calling `selector.select`?**
 **Short:** asyncio drains all of _ready before selecting so already-runnable callbacks aren't delayed.
 
-Callbacks in `_ready` represent work that is already known to be runnable (either explicitly scheduled or awoken by a past I/O event). Skipping to the selector before draining them would mean re-entering the kernel unnecessarily and potentially missing an already-enqueued done-callback. The cost is that a burst of `call_soon` callbacks can starve the selector — there is no preemption.
+Callbacks in `_ready` represent work that is already known to be runnable (either explicitly scheduled or awoken by a past I/O event). Skipping to the selector before draining them would mean re-entering the kernel unnecessarily and potentially missing an already-enqueued done-callback. The cost is latency: the next poll waits until the whole batch is done, because there is no preemption.
 
 **Q3: Explain how `Future.__await__` suspends a coroutine.**
 **Short:** Future.__await__ yields itself, which Task.__step turns into a done-callback registration.
@@ -925,12 +942,12 @@ Callbacks in `_ready` represent work that is already known to be runnable (eithe
 **Q4: What is `asyncio.sleep(0)` doing at the bytecode level?**
 **Short:** asyncio.sleep(0) does a bare yield, so Task.__step reschedules it via call_soon for the next tick.
 
-`asyncio.sleep(0)` calls the `@types.coroutine`-decorated `__sleep0()`, which executes a bare `yield`. This causes `Task.__step` to receive `None` as the yielded result (not a Future), which triggers the branch `result is None → loop.call_soon(self.__step)`. The Task is re-added to `_ready` and resumes on the *next* tick. Exactly one selector pass happens between the suspend and the resume (assuming nothing else is in `_ready`).
+`asyncio.sleep(0)` calls the `@types.coroutine`-decorated `__sleep0()`, which executes a bare `yield`. This causes `Task.__step` to receive `None` as the yielded result (not a Future), which triggers the branch `result is None → loop.call_soon(self.__step)`. The Task is re-added to `_ready` and resumes on the *next* tick. Exactly one selector pass happens between the suspend and the resume. The I/O callbacks from that pass still run after the Task, because the Task was in `_ready` before them.
 
 **Q5: Why is `call_soon` not thread-safe, and how does `call_soon_threadsafe` fix it?**
-**Short:** call_soon_threadsafe adds a lock and wakes select() via a byte written to a loopback socket pair.
+**Short:** call_soon leaves a sleeping selector asleep, while call_soon_threadsafe also writes a byte to a socket pair that wakes it.
 
-`call_soon` appends a `Handle` to `_ready` (a `deque`) and does not hold a lock. A concurrent write from another thread while the event loop thread is iterating `_ready` in Phase 5 would corrupt the deque (CPython's deque append is thread-safe at the C level, but the loop's `ntodo` snapshot would miss the appended item). `call_soon_threadsafe` appends under `self._write_lock` and then writes one byte to `self._ssock` (a loopback socket pair). The event loop's selector watches `self._csock`; the byte makes `select()` return immediately, so the new callback runs in the next tick without waiting for the full timeout.
+`call_soon` does not wake the loop, so a callback that another thread adds can sit in `_ready` until the next I/O event or timer. The append itself is safe: `deque.append` is atomic, and the drain in Phase 4 works on a snapshot of the length, which the source calls "an idiom that is thread-safe without using locks". `call_soon_threadsafe` appends the handle in the same way, with no lock, and then writes one byte to `self._csock`, one end of a socket pair. The loop's selector watches the other end, `self._ssock`, so `select()` returns at once and the callback runs in that same tick. In a test with a 1 s timer pending, a callback from another thread ran after about 0.94 s with `call_soon` and after less than 3 ms with `call_soon_threadsafe`. In debug mode `call_soon` checks the thread and raises `RuntimeError`, so run your tests with `debug=True` to find such calls.
 
 **Q6: What is `Task.__step` and when is it called?**
 **Short:** Task.__step is the callback that drives a coroutine forward by calling coro.send(None).
@@ -965,7 +982,7 @@ It is the marker that tells `Task.__step` a yielded object is a schedulable asyn
 **Q12: What does `loop.add_reader(fd, cb)` do internally?**
 **Short:** loop.add_reader() registers the file descriptor with the selector so ready events enqueue its callback.
 
-It calls `self._selector.register(fd, selectors.EVENT_READ, (cb, None))` (or `modify` if already registered for write). The key–data pair maps the file descriptor to `(reader_handle, writer_handle)`. In Phase 4 of `_run_once`, `_process_events` iterates the list returned by `selector.select`, looks up the key data, and appends the appropriate handle to `_ready`.
+It calls `self._selector.register(fd, selectors.EVENT_READ, (cb, None))` (or `modify` if already registered for write). The key–data pair maps the file descriptor to `(reader_handle, writer_handle)`. In Phase 3 of `_run_once`, `_process_events` iterates the list returned by `selector.select`, looks up the key data, and appends the appropriate handle to `_ready`.
 
 **Q13: How do you run asyncio code from a synchronous context when a loop is already running?**
 **Short:** You cannot re-enter a running loop, so use run_coroutine_threadsafe from a separate thread instead.
@@ -1001,7 +1018,7 @@ The GIL ensures only one Python thread runs bytecode at any instant. Two threads
 
 **The idea behind it.** The "every N iterations" advice is a division: yielding costs a roughly fixed
 `c`, so spreading that cost over `N` iterations makes the per-iteration tax `c / N`. Picking `N`
-simultaneously chooses your CPU overhead *and* your worst-case I/O stall — the two trade directly
+simultaneously chooses your CPU overhead *and* your worst-case I/O wait — the two trade directly
 against each other.
 
 The size of `c` depends on something people rarely account for: whether your yield gets a whole
@@ -1016,7 +1033,8 @@ busy; a background job yielding into an otherwise idle loop pays the high end.
 | `N` | Iterations of real work between two `await asyncio.sleep(0)` calls |
 | `c` | Cost of one yield: `call_soon` plus a tick of `_run_once`. ~7 µs amortised, ~66 µs alone |
 | `c / N` | Overhead tax per iteration. Falls as `N` grows |
-| `N x w` | Worst-case I/O stall, where `w` is the wall time of one iteration of your own work |
+| `N x w` | Length of one part, where `w` is the wall time of one iteration of your own work |
+| `2 x N x w` | Worst-case wait of an I/O callback. Its data arrives just after a poll, so it waits for the rest of this part and for the whole next part |
 | `(ops / N) x c` | Aggregate cost of every yield across the whole loop |
 
 **Walk one example.** Pitfall 2's 10,000,000-iteration accumulator, at the optimistic `c = 7 us`:
@@ -1030,8 +1048,8 @@ busy; a background job yielding into an otherwise idle loop pays the high end.
 
   the other side of the trade, at ~50 ns per accumulator iteration
     (Pitfall 2's own figures: 10M iterations in ~0.5 s)
-    N = 100,000  ->  worst-case stall  =  100,000 x 50 ns  =  5 ms
-    N = 1        ->  worst-case stall  =  50 ns, but the job now takes 70 s
+    N = 100,000  ->  one part  =  100,000 x 50 ns  =  5 ms   ->  worst-case wait  =  10 ms
+    N = 1        ->  one part  =  50 ns, but the job now takes 70 s
 ```
 
 **Why `N = 1` is the classic wrong answer.** Yielding on every iteration looks maximally cooperative
@@ -1039,10 +1057,10 @@ and is catastrophic: a `7 µs` yield dwarfs the ~50 ns of real work by **140x**,
 0.5 s now takes 70 s and the process spends over 99% of its life in scheduling overhead — and that
 is the *favourable* estimate, since a job hogging the loop this way is exactly the case where each
 yield gets its own selector pass and `c` climbs toward 66 µs. `N = 100,000` costs 0.7 ms of yield
-overhead *in total* while capping any single stall near 5 ms — comfortably under the 100 ms
-slow-callback warning threshold. Tune `N` so `N x w` lands near your acceptable stall, then confirm
-`(ops / N) x c` is negligible; if both cannot hold at once, the work belongs in a
-`ProcessPoolExecutor`, not in the loop.
+overhead *in total*. Each part lasts about 5 ms, well under the 100 ms slow-callback warning
+threshold, and an I/O callback waits 10 ms at most. A handler that awaits a stream waits for one more
+part. Tune `N` so `2 x N x w` stays below the wait that you accept, then confirm `(ops / N) x c` is
+negligible; if both cannot hold at once, the work belongs in a `ProcessPoolExecutor`, not in the loop.
 
 **Profile before switching to uvloop.** uvloop adds a C extension dependency and complicates debugging. Measure first; most applications are not I/O-throughput-limited.
 
@@ -1072,7 +1090,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-**Avoid mixing asyncio and threading without `call_soon_threadsafe`.** Using `call_soon` from a background thread is a data race. The correct pattern:
+**Avoid mixing asyncio and threading without `call_soon_threadsafe`.** `call_soon` from a background thread does not wake the loop, so the callback can wait until the next I/O event or timer. The correct pattern:
 
 ```python
 import asyncio

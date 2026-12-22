@@ -59,8 +59,8 @@ not-yet-ready Future it yields that Future up to the loop, which registers the F
 with the I/O poller and moves on.
 
 **Event loop runs in a single thread.** It calls `select()`/`epoll_wait()`/`kqueue` with a timeout
-equal to the nearest scheduled callback. Each iteration: (1) collect ready I/O events, (2) run all
-ready callbacks, (3) run expired timers. A single iteration takes ~5–50 µs on idle; under load with
+equal to the nearest scheduled callback. Each iteration: (1) collect ready I/O events, (2) move
+expired timers to the ready queue, (3) run all ready callbacks. A single iteration takes ~5–50 µs on idle; under load with
 thousands of ready sockets it can stretch to low milliseconds.
 
 **Tasks wrap coroutines and schedule them.** `asyncio.create_task(coro)` wraps the coroutine in a
@@ -182,9 +182,9 @@ flowchart LR
     Create --> S1
 
     subgraph Iteration["each iteration, ~5-50 µs on idle"]
-        S1("1. epoll_wait<br/>collect ready I/O events") --> S2("2. resolve Futures<br/>schedule callbacks on _ready")
-        S2 --> S3("3. run _ready callbacks<br/>Task.__step drives coro.send")
-        S3 --> S4("4. run expired timers<br/>call_later callbacks")
+        S1("1. epoll_wait<br/>collect ready I/O events") --> S2("2. append I/O callbacks<br/>to _ready")
+        S2 --> S3("3. append expired timers<br/>to _ready")
+        S3 --> S4("4. run _ready callbacks<br/>Task.__step drives coro.send")
     end
 
     S4 -.->|"repeat"| S1
@@ -193,10 +193,10 @@ flowchart LR
     class Start,Done io
     class Create base
     class S1 req
-    class S2,S4 mathOp
-    class S3 train
+    class S2,S3 mathOp
+    class S4 train
 ```
-*Each iteration polls for ready I/O, resolves and runs the `_ready` callback queue, then fires expired timers before looping back — roughly 5–50 µs per cycle on an idle loop.*
+*Each iteration polls for ready I/O, appends the I/O callbacks and then the expired timers to `_ready`, and runs `_ready` last: roughly 5–50 µs per cycle on an idle loop.*
 
 ### Coroutine State Machine
 
@@ -512,8 +512,8 @@ async def multi_error_example() -> None:
     # 'except*' syntax (3.11+) matches individual exception types within ExceptionGroup
 ```
 
-Key differences: `gather` with `return_exceptions=False` cancels all remaining awaitables on the
-first failure and raises only that exception. `TaskGroup` always cancels siblings and raises an
+Key differences: `gather` with `return_exceptions=False` raises the first exception at once and
+leaves the other awaitables running, with nobody to read their results. `TaskGroup` always cancels siblings and raises an
 `ExceptionGroup` containing all exceptions, enabling handling each type separately with `except*`.
 
 ### Cancellation Deep Dive
@@ -835,12 +835,12 @@ flowchart TD
 ```
 *`download_broken`'s bare `except Exception` correctly lets `CancelledError` propagate, but
 `download_broken_v2`'s `except BaseException` catches it too — silently swallowing the
-cancellation and leaving the Task permanently hung.*
+cancellation, so the Task keeps running or ends with a normal result.*
 
 ```python
 # BROKEN: `CancelledError` inherits from `BaseException`, so `except Exception`
 # does not catch it — but a bare `except:` or `except BaseException` does, and
-# swallowing it leaves the Task permanently hung.
+# after that the Task keeps running or ends with a normal result, never as cancelled.
 
 async def download_broken(url: str) -> bytes:
     try:
@@ -1014,19 +1014,19 @@ does not execute until driven by an event loop or awaited by another coroutine. 
 
 The event loop maintains two queues: `_ready` (callbacks to run immediately) and `_scheduled`
 (timers). Each iteration it calls `epoll_wait()` (Linux), `kqueue` (macOS), or `select()` with a
-timeout equal to the nearest scheduled callback, collects I/O-ready file descriptors, resolves
-their associated Futures, runs all `_ready` callbacks (which includes `Task.__step` calls that
-drive coroutines forward), and then processes expired timers. One event loop iteration takes
+timeout equal to the nearest scheduled callback, appends the callbacks of the I/O-ready file
+descriptors to `_ready`, moves expired timers there too, and then runs all `_ready` callbacks (which
+includes `Task.__step` calls that drive coroutines forward). One event loop iteration takes
 roughly 5–50 µs on an idle modern server; a heavily loaded loop with thousands of ready sockets
 can stretch to low milliseconds. The key point for interviews: it is single-threaded and
 cooperative — there are no preemptions, only voluntary `await`-point yields.
 
 **Q3: What is the difference between asyncio.gather() and asyncio.TaskGroup?**
-**Short:** TaskGroup is a structured concurrency scope, while gather() just cancels the rest on the first error.
+**Short:** TaskGroup cancels the sibling tasks when one fails, while gather() raises the first error and leaves the others running.
 
 `gather()` runs awaitables concurrently and returns an ordered list of results; on the first
-exception it cancels all remaining awaitables and re-raises only that one exception (unless
-`return_exceptions=True`). `TaskGroup` (3.11+) is a structured concurrency scope: all tasks
+exception it re-raises only that one and leaves the other awaitables running (unless
+`return_exceptions=True`, which returns exceptions as values). `TaskGroup` (3.11+) is a structured concurrency scope: all tasks
 spawned inside the `async with` block are cancelled when any one fails, and all exceptions are
 collected into a single `ExceptionGroup` so callers can handle multiple simultaneous failures with
 `except*`. The practical guidance: prefer `TaskGroup` for new code because it
@@ -1348,12 +1348,11 @@ concurrency limit of 3.
 
 ---
 
-#### Step 3: BROKEN — Missing CancelledError Handling
+#### Step 3: BROKEN — Swallowed CancelledError
 
 ```python
-# BROKEN: if the outer task is cancelled (e.g. client disconnect in FastAPI),
-# CancelledError propagates into gather but the except block swallows it,
-# leaving the HTTP client in an unknown state and the Task silently hanging.
+# BROKEN: when the outer task is cancelled (e.g. by a deadline), gather cancels each _fetch,
+# but the except block turns that cancellation into a normal "ERROR" result.
 
 async def fetch_with_rate_limit_broken(
     urls: list[str],
@@ -1368,17 +1367,18 @@ async def fetch_with_rate_limit_broken(
                 async with httpx.AsyncClient(timeout=5.0) as client:
                     resp = await client.get(url)
                     return resp.text[:20]
-            except Exception:            # BROKEN: swallows CancelledError (BaseException)
+            except BaseException:        # BROKEN: also catches CancelledError
                 return "ERROR"
 
     return await asyncio.gather(*[_fetch(url) for url in urls])
 ```
 
-When the parent task is cancelled (FastAPI request disconnected), `CancelledError` is raised inside
-`_fetch` at `await client.get(url)`. The bare `except Exception` does not catch it (since
-`CancelledError` inherits from `BaseException`), so it propagates — which is actually fine in this
-case. But if the developer changes it to `except BaseException: return "ERROR"`, cancellation is
-silently swallowed and the parent task never terminates.
+When the parent task is cancelled, `CancelledError` is raised inside `_fetch` at
+`await client.get(url)`. `except BaseException` catches it, so the child ends as a normal task with
+the result `"ERROR"`, and `task.cancelled()` is `False`. `gather` still cancels the parent once its
+children end, but a task that is awaited directly returns `"ERROR"` to its caller as if the supplier
+had failed. In a retry loop the same line keeps the work alive after the cancel. `except Exception`
+does not have this fault, because `CancelledError` inherits from `BaseException`.
 
 ---
 
@@ -1445,7 +1445,7 @@ async def fetch_with_taskgroup(
 # Usage
 import time
 start = time.monotonic()
-results = asyncio.run(fetch_with_taskgroup(URLS, max_concurrent=3))
+results = asyncio.run(fetch_with_taskgroup(URLS, max_concurrent=3, overall_timeout=10.0))
 elapsed = time.monotonic() - start
 print(f"TaskGroup + Semaphore(3): {elapsed:.1f}s")   # ~4.0s (10 URLs / 3 concurrent × 1s = ~4s)
 # With max_concurrent=10: ~1.0s
@@ -1495,7 +1495,7 @@ finished in time.*
 | Approach | Wall time (10 × 1s URLs) | Concurrency | Error handling |
 |---|---|---|---|
 | Sequential | ~10.0s | 1 | Full, sequential |
-| gather (unlimited) | ~1.0s | 10 | First exception cancels all |
+| gather (unlimited) | ~1.0s | 10 | First exception raised, the rest keep running |
 | TaskGroup + Semaphore(3) | ~4.0s | 3 (rate-limited) | All exceptions collected |
 | TaskGroup + Semaphore(3) + timeout(2s) | ~2.0s | 3 | Partial results, deadline enforced |
 

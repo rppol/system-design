@@ -1485,8 +1485,8 @@ async def test_circuit_opens_after_threshold():
 1. The route sets `return_exceptions=True` in `asyncio.gather`. What happens if you omit this flag
    and one provider raises an exception?
 
-   Without `return_exceptions=True`, any exception in any gathered task cancels the others and
-   re-raises in the calling coroutine. The user gets a 500 even if two of three providers returned
+   Without `return_exceptions=True`, the first exception re-raises in the calling coroutine at
+   once, and the other calls keep running with nobody to read their results. The user gets a 500 even if two of three providers returned
    data. Setting `return_exceptions=True` converts exceptions to values, enabling partial response
    logic.
 
