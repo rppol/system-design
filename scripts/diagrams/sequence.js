@@ -240,6 +240,7 @@
         const short = (h) => h === "none" ? 0 : h === "cross" ? 9 : h === "open" ? 1 : HEAD;
         if (a === b) {
           const h = Math.max(LOOP.h, tall), out = edge(a, 1) + (m.number ? DISC + 1 : 0), to = edge(a, 1, extra) + short(m.end), far = xs[a] + LOOP.w;
+          if (m.number && k) y = Math.max(y, last + 2 * DISC - 4 - (h - LOOP.h) / 2);   // two numbers in a column do not touch
           lineY = y + 7 + (h - LOOP.h) / 2;
           d = `M${num(out)} ${num(lineY)}H${num(far - 6)}q6 0 6 6v${LOOP.h - 12}q0 6-6 6H${num(to)}`;
           if (row.lines.length) labels.push(say(row, row.at - x0, lineY + LOOP.h / 2, mark, "start"));
