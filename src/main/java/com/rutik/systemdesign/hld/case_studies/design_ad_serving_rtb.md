@@ -510,6 +510,11 @@ for seed in range(5):
     ledger, late = storm(seed, faults=True)
     assert late > 0 and ledger.spent <= ledger.budget + late        # the bound
     assert ledger.uncovered <= late
+
+ledger = BudgetLedger(budget=10)                 # a bill below the bid frees the rest at once
+server = BidServer("s", ledger, lease_size=10)
+assert ledger.bill(server.hold(10, now=1), price=4, now=2) == "ok"
+assert ledger.lease(10, now=2).left == 6
 ```
 
 Without faults, this test spends 97% to 99% of the budget and never passes it. With 7.5% of wins released by mistake and one third of the bills late, it spends 125% to 133%, and every dollar above the budget is in `late`. The fault rates are far above real ones. They show that the bound holds when the budget is broken.
