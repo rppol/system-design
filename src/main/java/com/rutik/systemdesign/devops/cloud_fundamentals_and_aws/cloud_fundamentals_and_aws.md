@@ -2,7 +2,7 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Intermediate
 
-> **Version anchor (2026-10-19).** **Graviton5** runs the **M9g, C9g and R9g** families (EC2 instance-type docs, Nitro v6); Graviton4 runs the 8g generation (c8g, r8g, i8g). **EKS Pod Identity** is the default way to give EKS pods IAM roles: no per-cluster OIDC provider, one trust principal `pods.eks.amazonaws.com`, up to 5,000 associations per cluster. It does not run on Fargate, Windows EC2 nodes, Outposts, EKS Anywhere or self-managed clusters, where IRSA remains the mechanism. The IMDSv2 facts in §6 (token TTL up to 21,600 seconds, default hop limit 1, account-level `HttpTokensEnforced`) were checked against the EC2 User Guide on 2026-12-06.
+> **Version anchor (2026-10-19).** **Graviton5** runs the **M9g, C9g and R9g** families (EC2 instance-type docs, Nitro v6); Graviton4 runs the 8g generation (c8g, r8g, i8g). **EKS Pod Identity** is the default way to give EKS pods IAM roles: no per-cluster OIDC provider, one trust principal `pods.eks.amazonaws.com`, up to 5,000 associations per cluster. It does not run on Fargate, Windows EC2 nodes, Outposts, EKS Anywhere or self-managed clusters, where IRSA remains the mechanism. The IMDSv2 facts in §6 (token TTL up to 21,600 seconds, default hop limit 1, account-level `HttpTokensEnforced`) were checked against the EC2 User Guide on 2026-12-06. The SCP, permissions boundary and VPC Flow Logs facts in §6 were checked against the AWS Organizations, IAM and VPC user guides on 2026-12-22.
 
 AWS is the dominant public cloud, and its primitives — **IAM** for identity, **VPC** for networking, **EC2** for compute, **S3/EBS** for storage, **ELB** for load balancing, **Route 53** for DNS, **RDS** for managed databases, and **EKS** for Kubernetes — are the building blocks every cloud architect composes. This module covers what each service does, how they fit together, the concrete limits and pricing that drive design decisions, and the **Well-Architected Framework** lens (six pillars) that ties them into defensible architectures.
 
@@ -293,6 +293,119 @@ flowchart LR
 
 An explicit Deny anywhere in the evaluated policies wins immediately; otherwise the request needs at least one explicit Allow or IAM denies it by default — the precedence that makes a stray wildcard Deny airtight but a missing Allow silently block access (Pitfall 3).
 
+### SCPs and permissions boundaries: caps on top of the Allow
+
+The diagram above is complete for one standalone account and one identity policy. In an organization, two more policy types can cap the result. Neither grants anything.
+
+| | Service control policy (SCP) | Permissions boundary |
+|---|---|---|
+| Attached to | The organization root, an OU, or an account | One IAM user or role |
+| Caps | Every user and role in the member accounts, including the root user | The identity policies of that one user or role |
+| Written by | The organization's central team | The account's administrator |
+| Typical job | "Nobody in this OU leaves these Regions" | "Developers may create roles, but not powerful ones" |
+| Does not cover | The management account and service-linked roles | Some same-account resource policies (see below) |
+
+A request must pass every layer that applies:
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+
+    req(["API request"]) --> deny{"Deny in<br/>any policy?"}
+    deny -->|"no"| scp{"SCP allows at<br/>every level?"}
+    scp -->|"yes"| pb{"Boundary<br/>allows?"}
+    pb -->|"yes"| idp{"Identity policy<br/>allows?"}
+    idp -->|"yes"| ok(["ALLOW"])
+    deny -->|"yes"| no(["DENY"])
+    scp -->|"no"| no
+    pb -->|"no"| no
+    idp -->|"no"| no
+
+    class req io
+    class deny,scp,pb,idp mathOp
+    class ok train
+    class no lossN
+```
+
+*The effective permission is the intersection of the three policy types. `AdministratorAccess` on a role gives nothing that the SCP or the boundary leaves out.*
+
+**SCP example: a Region guardrail.** The `NotAction` list exempts global services, whose API calls go to `us-east-1`. Without it, the policy blocks IAM and Route 53 for the whole OU.
+
+```hcl
+resource "aws_organizations_policy" "region_guard" {
+  name = "region-guard"
+  type = "SERVICE_CONTROL_POLICY"
+  content = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "DenyOutsideApprovedRegions"
+      Effect    = "Deny"
+      NotAction = ["iam:*", "organizations:*", "route53:*", "cloudfront:*", "sts:*", "support:*"]
+      Resource  = "*"
+      Condition = {
+        StringNotEquals = { "aws:RequestedRegion" = ["us-east-1", "eu-west-1"] }
+        ArnNotLike      = { "aws:PrincipalARN" = "arn:aws:iam::*:role/break-glass" }
+      }
+    }]
+  })
+}
+
+resource "aws_organizations_policy_attachment" "workloads" {
+  policy_id = aws_organizations_policy.region_guard.id
+  target_id = var.workloads_ou_id
+}
+```
+
+Three SCP rules cause most incidents:
+
+1. **Allow must exist at every level, and Deny needs only one.** AWS attaches `FullAWSAccess` to the root, each OU, and each account. If you detach it from one OU and attach nothing that allows, every account below that OU loses every action.
+2. **An SCP cannot protect the management account.** Run no workloads there.
+3. **The size is limited.** A policy holds 10,240 characters, and one root, OU, or account takes at most 10 SCPs. Merge statements before you reach the limit.
+
+Test a new SCP on an OU that holds one account, and read CloudTrail for denied calls before you attach it higher. SCPs that force cost tags are in [cloud_cost_optimization_finops](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md). A **resource control policy (RCP)** is the counterpart for resources: it caps access to supported resources in your accounts even when the caller is outside the organization, which an SCP cannot do.
+
+**Boundary example: let developers create roles without letting them become admin.** The permission `iam:CreateRole` with `iam:AttachRolePolicy` normally equals administrator access, because the holder can create an admin role and assume it. The boundary closes that path:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateRolesOnlyWithTheBoundary",
+      "Effect": "Allow",
+      "Action": ["iam:CreateRole", "iam:AttachRolePolicy", "iam:PutRolePolicy"],
+      "Resource": "arn:aws:iam::111122223333:role/app/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::111122223333:policy/app-boundary"
+        }
+      }
+    },
+    {
+      "Sid": "NeverRemoveOrEditTheBoundary",
+      "Effect": "Deny",
+      "Action": [
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:CreatePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:DeletePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::111122223333:role/app/*",
+        "arn:aws:iam::111122223333:policy/app-boundary"
+      ]
+    }
+  ]
+}
+```
+
+The developer can attach `AdministratorAccess` to a role under `app/`, and the role still does only what `app-boundary` allows. The second statement matters as much as the first, because a developer who can edit `app-boundary` can remove the cap. Scope `iam:PassRole` to `role/app/*` as well, or the developer can hand an older privileged role to a Lambda function.
+
+**The resource policy exception.** In the same account, a bucket policy that names an IAM **user** or a role **session** ARN grants access directly, and an implicit deny in the boundary does not stop it. A bucket policy that names the **role** ARN stays limited by the boundary. An explicit `Deny` in the boundary stops all of them, so write hard limits as `Deny` statements.
+
 ### IMDSv2: how an instance gets its role credentials
 
 An instance profile does not put keys on disk. The Instance Metadata Service (IMDS) serves them over HTTP at the link-local address `169.254.169.254` (IPv6 `[fd00:ec2::254]` on Nitro instances, off by default). The SDK credential chain reads `iam/security-credentials/<role>` from it and refreshes the STS credentials before they expire. Any process that can send an HTTP request from the instance can do the same, so IMDS is the most common target of a server-side request forgery (SSRF) attack on AWS.
@@ -421,6 +534,54 @@ Security groups are **stateful** (return traffic auto-allowed) and allow-only; N
 ```
 
 The fixed 5-address reservation is the term to remember, because it is a *constant* subtracted from an *exponential*: negligible in a /24 but a third of a /28. Sizing EKS subnets is where this bites hardest — with the VPC CNI every pod consumes a subnet IP, so a /24 per AZ caps you near 251 pods regardless of how much CPU the nodes have, and the failure mode is pods stuck in `ContainerCreating` with no obvious cause.
+
+### VPC Flow Logs: which rule dropped the packet
+
+A flow log records the metadata of IP traffic at a network interface: addresses, ports, protocol, bytes, and `ACCEPT` or `REJECT`. It does not record payloads. AWS collects it outside the traffic path, so it adds no latency.
+
+```hcl
+resource "aws_flow_log" "vpc" {
+  vpc_id                   = aws_vpc.main.id
+  traffic_type             = "ALL"
+  log_destination_type     = "s3"
+  log_destination          = aws_s3_bucket.flow_logs.arn
+  max_aggregation_interval = 60       # seconds: 60 or 600 (default 600)
+
+  # $$ stops Terraform from interpolating. The default format lacks the last four fields.
+  log_format = "$${interface-id} $${srcaddr} $${dstaddr} $${srcport} $${dstport} $${protocol} $${packets} $${bytes} $${start} $${end} $${action} $${log-status} $${pkt-srcaddr} $${pkt-dstaddr} $${flow-direction} $${traffic-path}"
+
+  destination_options {
+    file_format                = "parquet"
+    hive_compatible_partitions = true
+    per_hour_partition         = true
+  }
+}
+```
+
+You cannot change the format after creation, so choose the fields first. `pkt-srcaddr` and `pkt-dstaddr` are the ones people miss. Behind a NAT gateway, `srcaddr` and `dstaddr` can show the gateway's address, and only the `pkt-` fields show the real endpoint. For traffic between EKS pods, the format also has fields such as `eks-pod-name` and `eks-pod-namespace`.
+
+**Read the pattern, because the record does not name the rule.** Security groups are stateful and NACLs are stateless, and that difference shows in the records:
+
+| Records for one connection attempt | Likely cause |
+|---|---|
+| One inbound `REJECT` | A security group or an inbound NACL rule blocks it |
+| Inbound `ACCEPT`, then outbound `REJECT` for the reply | The NACL has no outbound rule for ephemeral ports. A security group would have allowed the reply |
+| Inbound `ACCEPT` only, with no reply | The packet reached the interface. Check the application and the host firewall |
+| No record at all | Routing, DNS, or a path that never reached this interface |
+
+```sql
+-- Athena: top rejected sources for one database subnet
+SELECT pkt_srcaddr, dstport, count(*) AS attempts
+FROM flow_logs
+WHERE action = 'REJECT' AND dstport = 5432
+GROUP BY pkt_srcaddr, dstport
+ORDER BY attempts DESC
+LIMIT 20;
+```
+
+**What a flow log does not show.** It skips queries to the Amazon DNS server, instance metadata at `169.254.169.254`, Amazon Time Sync, and DHCP. DNS exfiltration through the VPC resolver is therefore invisible here, so turn on Route 53 Resolver query logging for that. Delivery is best effort: about 5 minutes to CloudWatch Logs and about 10 minutes to S3. A record with the status `SKIPDATA` means that some flows were lost.
+
+**Cost control.** Flow logs are billed as vended logs by ingested volume. A 60-second interval produces more records than a 600-second one. On Nitro instances the interval is always 60 seconds or less, whatever you set. Send full logs to S3 for Athena, and if you need alarms, send only `REJECT` traffic to CloudWatch Logs.
 
 ### EC2 launch + Auto Scaling
 
@@ -652,6 +813,8 @@ Durability that high means media failure stops being the risk worth designing ag
 | Tool/Service | Purpose |
 |--------------|---------|
 | IAM / IAM Identity Center | Identity, roles, SSO |
+| AWS Organizations (SCPs, RCPs) | Permission caps for every account in an OU |
+| VPC Flow Logs + Athena | Record accepted and rejected flows, and query them |
 | EC2 Instance Metadata Service (IMDSv2) | Instance role credentials and metadata, session-token access |
 | VPC, Security Groups, NACLs | Networking and isolation |
 | EC2 / Auto Scaling / EKS | Compute (VMs, scaling, Kubernetes) |
@@ -735,6 +898,22 @@ Keep traffic in-Region and in-AZ where possible (cross-AZ transfer is billed, in
 **Short:** An explicit Deny in any evaluated IAM policy always wins over an Allow, and if neither an explicit Deny nor Allow exists, IAM denies the request by default.
 An explicit Deny in any evaluated policy always wins, overriding any Allow; if no explicit Deny exists, the request needs at least one explicit Allow or IAM denies it by default. This is the evaluation order shown in the module's IAM decision flowchart in section 6: check for an explicit Deny first, then check for an explicit Allow, defaulting to Deny if neither is found. The practical trap is asymmetric — a single stray wildcard Deny statement is airtight and blocks access everywhere it applies, while a missing Allow silently blocks access too, since IAM never grants access by default. This is also why Pitfall 3's wildcard `"Action": "*", "Resource": "*"` policy is so dangerous: an overly broad Allow with no offsetting Deny grants everything a leaked key's holder could want. When debugging an unexplained "access denied," look for an explicit Deny before assuming an Allow is simply missing.
 
+**Q: A role has AdministratorAccess but gets AccessDenied. What do you check?**
+**Short:** Check what caps the role: an SCP on the account or a parent OU, a permissions boundary, a session policy, or an explicit Deny in the resource policy or an endpoint policy.
+Check the policies that cap a role, because an identity policy alone does not decide the result. An SCP must allow the action at the root, at every OU on the path, and at the account. If the role has a permissions boundary, the boundary must allow it too, and so must any session policy passed at `AssumeRole`. Then look for an explicit Deny in the bucket, key, or VPC endpoint policy. The error text often names the type of policy that denied the call, so read it before you change anything. An account administrator cannot fix an SCP denial, because only the organization's administrators can edit SCPs.
+
+**Q: What is the difference between an SCP and a permissions boundary?**
+**Short:** An SCP caps every user and role in an account or OU and is set by the organization, while a permissions boundary caps one IAM user or role and is set inside the account.
+Both set a maximum and grant nothing. The difference is the scope and the owner. An SCP is attached in AWS Organizations and covers every principal in the member accounts, including the root user. A permissions boundary is a managed policy attached to a single user or role. Use an SCP for rules with no exceptions, such as allowed Regions or "nobody disables CloudTrail". Use a boundary to delegate role creation to developers. Remember the gaps: an SCP does not affect the management account or service-linked roles.
+
+**Q: How do you let developers create IAM roles without giving them a path to admin?**
+**Short:** Allow iam:CreateRole only with a condition that the new role carries a fixed permissions boundary, and deny any call that removes or edits that boundary.
+Allow `iam:CreateRole`, `iam:AttachRolePolicy` and `iam:PutRolePolicy` only when the condition key `iam:PermissionsBoundary` equals your boundary policy's ARN. Any role they create is then capped by that boundary, even if they attach `AdministratorAccess`. Deny `iam:DeleteRolePermissionsBoundary` and every action that creates a new version of the boundary policy, or they can lift the cap. Restrict `iam:PassRole` to the same role path, because passing an existing privileged role to a compute service is the other way to escalate.
+
+**Q: How do you use VPC Flow Logs to tell a security group block from a NACL block?**
+**Short:** An inbound ACCEPT followed by an outbound REJECT for the reply points to a NACL, because security groups are stateful and would let the reply through.
+Look at both directions of the connection. Security groups allow return traffic automatically, so a security group block appears as a single inbound REJECT. A NACL checks each direction, so a missing outbound rule for ephemeral ports appears as an inbound ACCEPT and an outbound REJECT. A single inbound REJECT alone does not separate the two, so check the inbound NACL rules as well. If there is no record at all, the packet never reached the interface, and you should check routes and DNS.
+
 **Q: How do you choose an EC2 instance family for a given workload?**
 **Short:** Match the family to the bottleneck — compute-optimized for CPU-bound jobs, memory-optimized for in-memory databases, storage-optimized for local IOPS — but start on general purpose until profiling says otherwise.
 Match the family to the resource the workload is bound by: compute-optimized (c) for CPU-bound jobs, memory-optimized (r/x) for in-memory databases, and accelerated (p/g/inf) for GPU workloads. General purpose (m, t) covers balanced web/app servers: t3.micro is burstable for spiky-but-light traffic, while m8i.large (Intel Xeon 6) suits steady balanced load. Storage-optimized (i, d) instances like i8g.large add local NVMe for high local IOPS workloads such as caches or scratch space. Graviton (ARM) variants of most families give better price-performance for workloads that don't need x86-specific binaries: c8g/r8g/i8g on Graviton4, and m9g/c9g/r9g on Graviton5. Default to general purpose until profiling shows you're actually CPU-, memory-, or IOPS-bound, then move to the matching specialized family.
@@ -752,6 +931,8 @@ On-Demand offers full flexibility at the highest price, Savings Plans cut cost v
 ## 13. Best Practices
 
 - **Least privilege everywhere**: scoped IAM policies, roles over keys, IAM Access Analyzer, MFA on root.
+- **Cap permissions above the account**: SCPs for rules with no exceptions, permissions boundaries wherever developers create roles.
+- **Turn on VPC Flow Logs** before you need them, with the `pkt-srcaddr` and `pkt-dstaddr` fields.
 - **Multi-AZ by default**: ASG across 2+ AZs, RDS `multi_az = true`, AZ-aware NAT.
 - **Private by default**: DBs/app tiers in private subnets; only LBs/bastions are public.
 - **Provision with IaC** ([infrastructure_as_code_terraform](../infrastructure_as_code_terraform/infrastructure_as_code_terraform.md)); never click-ops production.
