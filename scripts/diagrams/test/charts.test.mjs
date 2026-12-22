@@ -138,3 +138,9 @@ test("gantt bars start and end on the scale of the dates", async () => {
     near(d.marks[2].cx, d.marks[1].x + d.marks[1].w, 1);
   }
 });
+
+test("large values print with thousands separators in bars, pies and sankeys", async () => {
+  for (const src of ['xychart-beta\n x-axis [a, b]\n bar [1234567.5, 900000]', 'pie\n "a" : 1234567.5\n "b" : 900000', "sankey-beta\nIn,a,1234567.5\nIn,b,900000"]) {
+    for (const d of await sound(src)) assert.match(d.printed.join("\n"), /^1,234,567\.5/m);
+  }
+});

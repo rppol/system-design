@@ -13,7 +13,9 @@
     const { texts, values } = await read(src);
     return { texts, values };
   };
-  window.DIA_charts = { ...window.DIA_charts, SERIES, put, stack, head };
+  window.DIA_charts = { ...window.DIA_charts, SERIES, put, stack, head, grouped };
+
+  function grouped(raw) { return raw.replace(/^-?\d+/, (n) => n.replace(/\B(?=(\d{3})+$)/g, ",")); }
 
   async function read(src) {
     const { type, db } = await parse(src), kind = Object.keys(READ).find((k) => type.startsWith(k));

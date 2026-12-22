@@ -190,7 +190,7 @@
     return [bars.length && lo < 0 ? Math.min(0, ...all) : lo, bars.length ? Math.max(max, Math.min(0, hi)) : max > lo ? max : hi];
   }
 
-  const shown = (v) => v.raw + (v.note || "");
+  const shown = (v) => window.DIA_charts.grouped(v.raw) + (v.note || "");
 
   // A line with one value all along is a limit, not a trend.
   const flat = (s, m) => m.series.length > 1 && s.type === "line" && s.vals.length > 1 && s.vals.every((v) => v.n === s.vals[0].n);

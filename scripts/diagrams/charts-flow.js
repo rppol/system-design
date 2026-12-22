@@ -79,14 +79,14 @@
 
   // ---- pie: a ring with its values, or bars when a slice is too thin to see ----
   function drawPie(m, width) {
-    const { SERIES, put, head, xychart } = window.DIA_charts, sum = m.slices.reduce((a, s) => a + s.n, 0);
+    const { SERIES, put, head, xychart, grouped } = window.DIA_charts, sum = m.slices.reduce((a, s) => a + s.n, 0);
     const share = (s) => { const p = (s.n / sum) * 100; return p < 0.1 ? "under 0.1%" : `${+p.toFixed(1)}%`; }, whole = Math.abs(sum - 100) < 1e-9;
     if (m.slices.some((s) => s.n / sum < 0.04)) {
       const by = [...m.slices].sort((a, b) => b.n - a.n), note = (s) => (whole ? "%" : `  (${share(s)})`);
       return xychart({ title: m.title, cats: by.map((s) => s.name), range: [0, by[0].n], down: true, series: [{ type: "bar", vals: by.map((s) => ({ ...s, note: note(s) })) }] }, width);
     }
     const top = head(m.title, null, width), body = [top.body], R = width < 400 ? 62 : 84, cy = R, gap = 28, from = 2 * R + gap;
-    const nums = m.slices.map((s) => (whole ? `${s.raw}%` : s.raw)), numW = Math.max(...nums.map((s) => measure(s, 14, 500))), x = from + 18 + numW + 12, room = width - x;
+    const nums = m.slices.map((s) => (whole ? `${s.raw}%` : grouped(s.raw))), numW = Math.max(...nums.map((s) => measure(s, 14, 500))), x = from + 18 + numW + 12, room = width - x;
     const rows = m.slices.map((s) => wrap(s.name.s, 13, room)), extra = whole ? 0 : lead(12), tall = rows.map((r) => r.length * lead(13) + extra), high = tall.reduce((a, b) => a + b + 10, -10);
     const y0 = top.h + Math.max(0, (high - 2 * R) / 2), mid = [R, y0 + cy];
     let turn = 0, y = top.h + Math.max(0, (2 * R - high) / 2), w = top.w;
@@ -102,7 +102,7 @@
         text([nums[i]], from + 18, first, 14, INK.onNeutral, { anchor: "start", weight: 500 }),
         put(s.name, x, y + (rows[i].length * lead(13)) / 2, 13, INK.edgeLabel, { lines: rows[i], anchor: "start" }));
       if (!whole) body.push(text([share(s)], x, y + tall[i] - lead(12) / 2, 12, INK.groupTitle, { anchor: "start" }));
-      w = Math.max(w, x + Math.max(...rows[i].map((l) => measure(l, 13))));
+      w = Math.max(w, x + Math.max(...rows[i].map((l) => measure(l, 13)), whole ? 0 : measure(share(s), 12)));
       y += tall[i] + 10;
     });
     return { body: body.join(""), w: Math.min(w + 1, width), h: top.h + Math.max(high, 2 * R) + 1 };
@@ -151,18 +151,18 @@
       hidden += lanes.filter((p) => p[0] > n.x && p[0] < n.x + wide && p[1] > y - 2 && p[1] < n.y - HEAD + 2).length;
       body.push(put(n.name, n.x, y + (n.lines.length * lead(13)) / 2, 13, INK.edgeLabel, { lines: n.lines, anchor: "start" }));
       body.push(text([sumOf(n)], n.x, y + (n.lines.length + 0.5) * lead(13), 13, INK.onNeutral, { anchor: "start", weight: 500 }));
-      w = Math.max(w, n.x + 8, n.x + wide);
+      w = Math.max(w, n.x + 8, n.x + wide, n.x + measure(sumOf(n), 13, 500));
     }
     return { body: body.join(""), w: Math.min(w + 1, width), h: H + 1, hidden };
   }
 
-  const sumOf = (n) => String(+n.sum.toFixed(6));
+  const sumOf = (n) => window.DIA_charts.grouped(String(+n.sum.toFixed(6)));
 
   function flowTree(m, width) {
-    const { put } = window.DIA_charts, body = [], big = Math.max(...m.nodes.map((n) => n.sum)), seen = new Set(), IN = 18;
+    const { put, grouped } = window.DIA_charts, body = [], big = Math.max(...m.nodes.map((n) => n.sum)), seen = new Set(), IN = 18;
     let y = 0;
     const row = (n, link, deep) => {
-      const x = deep * IN, val = link ? link.raw : sumOf(n), vw = measure(val, 14, 500), ls = wrap(n.name.s, 14, width - x - vw - 14), first = !seen.has(n);
+      const x = deep * IN, val = link ? grouped(link.raw) : sumOf(n), vw = measure(val, 14, 500), ls = wrap(n.name.s, 14, width - x - vw - 14), first = !seen.has(n);
       const top = y, full = width - x, len = Math.max(((link ? link.n : n.sum) / big) * (width - IN * 4), 1);
       seen.add(n);
       const o = { lines: ls, anchor: "start" }, at = y + (ls.length * lead(14)) / 2;
