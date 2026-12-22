@@ -562,11 +562,11 @@ xychart-beta
     x-axis ["p25", "p50", "p75", "p90"]
     y-axis "LCP (s)" 0 --> 5
     bar "before" [1.4, 2.1, 2.9, 4.1]
-    line "Fix A" [1.1, 1.8, 2.6, 3.8]
-    line "Fix B" [1.3, 1.8, 2.2, 3.2]
+    bar "Fix A" [1.1, 1.8, 2.6, 3.8]
+    bar "Fix B" [1.3, 1.8, 2.2, 3.2]
 ```
 
-The bars are the starting distribution. The first line is Fix A, a flat 0.3 s off every percentile. The second line is Fix B, which helps the tail more than the middle. At p50 both fixes give about 1.8 s. At p75, Fix A gives 2.6 s, which still fails, and Fix B gives 2.2 s, which passes.
+In each group, the first bar is the starting distribution. The second bar is Fix A, a flat 0.3 s off every percentile. The third bar is Fix B, which helps the tail more than the middle. At p50 both fixes give about 1.8 s. At p75, Fix A gives 2.6 s, which still fails, and Fix B gives 2.2 s, which passes.
 
 The rule generalizes. **A fix whose saving scales with network or CPU slowness moves p75 more than p50. A fix that saves a fixed amount for everyone moves every percentile equally.** Because the grade is p75, prefer the first kind. INP follows the same logic: main-thread work that costs 40 ms on a fast phone can cost four or five times as much on a low-end one, so removing JavaScript helps the p75 user far more than it helps the developer testing on a new laptop.
 

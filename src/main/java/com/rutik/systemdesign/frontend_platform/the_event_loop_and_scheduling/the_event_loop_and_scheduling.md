@@ -191,25 +191,20 @@ taken.
 
 ```mermaid
 flowchart LR
-    classDef hi fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef mid fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef lo fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     classDef loop fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     U(["user interaction<br/>click, keydown"])
     N(["networking<br/>fetch settled"])
     D(["DOM manipulation<br/>observers, events"])
-    TM(["timers<br/>setTimeout, setInterval"])
-    BG(["postTask background"])
+    TM(["timers<br/>setTimeout,<br/>setInterval"])
+    BG(["postTask<br/>background"])
     L(["event loop<br/>chooses a source"])
     U --> L
     N --> L
     D --> L
     TM --> L
     BG --> L
-    class U hi
-    class N,D mid
-    class TM mid
-    class BG lo
+    class U,N,D,TM,BG mid
     class L loop
 ```
 
@@ -280,7 +275,7 @@ sequenceDiagram
     L->>MQ: task ends, drain the queue
     MQ->>MQ: run step 1, it enqueues step 2
     MQ->>MQ: 500 steps, the queue is never empty
-    Note over L,RD: the loop cannot leave the drain, so RD is never reached
+    Note over L,RD: the loop cannot leave the drain, so rendering is never reached
     L-->>RD: no rendering opportunity for 500 ms
 ```
 

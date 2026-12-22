@@ -137,13 +137,9 @@ flowchart LR
     lay -->|yes| brow(["Vitest browser mode<br/>20-200 ms"])
     lay -->|no| e2e(["Playwright end to end<br/>2-15 s"])
     classDef ask  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
-    classDef fast fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef mid  fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef slow fill:#2c313a,stroke:#e06c75,color:#abb2bf
     class q,logic,dom,lay ask
-    class node,jsd fast
-    class brow mid
-    class e2e slow
+    class node,jsd,brow,e2e mid
 ```
 
 The question is never "unit or integration". It is which environment holds the fact, and the

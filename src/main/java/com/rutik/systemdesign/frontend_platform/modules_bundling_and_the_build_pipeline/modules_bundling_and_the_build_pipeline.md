@@ -119,8 +119,7 @@ flowchart LR
     SRC --> RSP --> OUT
     SRC --> TSC
     class SWC xform
-    class ROL,RSP bund
-    class TPK dev
+    class ROL,TPK,RSP bund
     class TSC chk
     class SRC,OUT dev
 ```

@@ -228,12 +228,12 @@ flowchart LR
 stateDiagram-v2
     direction LR
     [*] --> Inventory
-    Inventory --> DualBuild: libraries ready
-    DualBuild --> Parity: both arms build
-    Parity --> Canary: diff reviewed
-    Canary --> Full: gate green at 50%
+    Inventory --> DualBuild: libs ready
+    DualBuild --> Parity: both build
+    Parity --> Canary: reviewed
+    Canary --> Full: green at 50%
     Canary --> DualBuild: rollback
-    Full --> Retired: 2 weeks at 100%
+    Full --> Retired: 2 weeks
     Retired --> [*]
 ```
 

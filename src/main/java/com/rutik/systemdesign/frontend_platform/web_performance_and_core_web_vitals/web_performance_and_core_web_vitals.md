@@ -132,11 +132,12 @@ flowchart LR
     a(["TTFB<br/>40 percent<br/>1000ms of 2500ms"]) --> b(["Resource<br/>load delay<br/>10 percent"])
     b --> c(["Resource<br/>load duration<br/>40 percent"])
     c --> d(["Element<br/>render delay<br/>10 percent"])
+    d --> fd
     d --> e(["LCP<br/>2500ms budget"])
     a --> fa(["Edge cache HTML<br/>kill redirects<br/>stream response"])
     b --> fb(["Hero in raw HTML<br/>fetchpriority high<br/>never a CSS background"])
     c --> fc(["AVIF and WebP<br/>srcset and sizes<br/>nearer CDN edge"])
-    d --> fd(["Unblock CSS<br/>defer client hydration<br/>font-display swap"])
+    fd(["Unblock CSS<br/>defer client hydration<br/>font-display swap"])
     class a net
     class b delay
     class c load

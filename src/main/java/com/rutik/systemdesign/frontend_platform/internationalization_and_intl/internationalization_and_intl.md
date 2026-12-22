@@ -228,8 +228,8 @@ sentence keeps its order.
 sequenceDiagram
     participant App
     participant Date as Date (local)
-    participant T as Temporal.ZonedDateTime
-    App->>T: from 2026-03-08 02:30 in America/New_York
+    participant T as Temporal
+    App->>T: ZonedDateTime from 2026-03-08 02:30 in America/New_York
     T-->>App: 03:30-04:00, the 02:00 to 03:00 hour does not exist
     App->>T: 01:30-05:00 add 1 day
     T-->>App: 2026-03-09 01:30-04:00, same wall time

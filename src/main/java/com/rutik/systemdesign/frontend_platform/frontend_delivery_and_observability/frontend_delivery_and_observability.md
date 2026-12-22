@@ -540,7 +540,7 @@ registerInstrumentations({
 sequenceDiagram
     autonumber
     participant B as Browser tracer
-    participant A as api.example.com
+    participant A as Orders API
     participant D as Postgres
     B->>A: OPTIONS /orders, preflight because traceparent is a custom header
     A-->>B: Allow-Headers includes traceparent and tracestate

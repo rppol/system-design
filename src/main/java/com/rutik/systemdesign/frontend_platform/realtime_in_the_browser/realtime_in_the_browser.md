@@ -206,10 +206,10 @@ xychart-beta
     x-axis "Attempt" [1, 2, 3, 4, 5, 6, 7, 8]
     y-axis "Delay in seconds" 0 --> 70
     bar "capped at 30 s" [0.5, 1, 2, 4, 8, 16, 30, 30]
-    line "uncapped" [0.5, 1, 2, 4, 8, 16, 32, 64]
+    bar "uncapped" [0.5, 1, 2, 4, 8, 16, 32, 64]
 ```
 
-Bars are capped at 30 s, the line is uncapped doubling: by attempt 8 that client is 64
+The first bar is capped at 30 s, the second is uncapped doubling: by attempt 8 that client is 64
 seconds from noticing the server returned. Jitter then picks uniformly in `[0, delay]`.
 
 ### Two channels, two sets of guarantees
@@ -217,7 +217,7 @@ seconds from noticing the server returned. Jitter then picks uniformly in `[0, d
 ```mermaid
 flowchart LR
     subgraph dur["Durable channel"]
-        d1(["Document edits<br/>invoices, acks"]) --> d2(["Sequenced,<br/>replayed on resume"])
+        d1(["Document edits,<br/>invoices, acks"]) --> d2(["Sequenced,<br/>replayed on resume"])
     end
     subgraph eph["Ephemeral channel"]
         e1(["Cursors, typing,<br/>presence"]) --> e2(["Coalesced, dropped<br/>freely, never replayed"])

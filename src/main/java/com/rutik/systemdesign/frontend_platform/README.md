@@ -78,7 +78,7 @@ flowchart LR
     p2 --> p3(["Phase 3<br/>Runtimes, Build<br/>and Toolchain<br/>6 modules"])
     p3 --> p4(["Phase 4<br/>Quality and<br/>Delivery<br/>6 modules"])
     classDef brow fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef netw fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef netw fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef buil fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef qual fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     class p1 brow

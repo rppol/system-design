@@ -418,18 +418,19 @@ customElements.define("toggle-switch", ToggleSwitch);   // name MUST contain a h
 ```mermaid
 stateDiagram-v2
     [*] --> Undefined: parsed before define
-    Undefined --> Constructed: customElements.define upgrades it
+    Undefined --> Constructed: define() upgrades it
     Constructed --> Connected: connectedCallback
     Connected --> Connected: attributeChangedCallback
     Connected --> Disconnected: disconnectedCallback
-    Disconnected --> Connected: re-inserted, connectedCallback AGAIN
-    Connected --> Adopted: adoptedCallback, moved to another document
+    Disconnected --> Connected: re-inserted
+    Connected --> Adopted: adoptedCallback
     Adopted --> Connected
 ```
 
 Four rules that are not obvious. **The name needs a hyphen** — the platform will never ship a
 hyphenated tag, which is the forward-compatibility guarantee. **`connectedCallback` can run many
-times**, so it must be idempotent and `disconnectedCallback` must undo everything it did. **The
+times**, once for each insert, so it must be idempotent and `disconnectedCallback` must undo
+everything it did. `adoptedCallback` runs when the element moves to another document. **The
 constructor may not touch attributes or children**, since it can run during parsing before
 children exist. **`composed: true` is required** for an event to escape a shadow root, and such
 an event is *retargeted* — outside the boundary `event.target` reads as the host.
