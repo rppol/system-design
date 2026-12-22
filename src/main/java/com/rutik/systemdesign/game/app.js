@@ -1173,7 +1173,7 @@ const keepHyphens = (html) => html.replace(/<[^>]*>|\w+(?:-\w+)+/g, (m) => (m[0]
 function qInline(t) {
   return keepHyphens(esc(t == null ? "" : t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/<code>.*?<\/code>|\*\*([^*]+)\*\*/g, (m, txt) => (txt ? `<strong>${txt}</strong>` : m))
     .replace(/<code>.*?<\/code>|(^|[\s(;])\*([^\s*<](?:[^*<]*[^\s*<])?)\*(?=$|[\s.,;:!?)&])/g,
       (m, pre, txt) => (txt ? `${pre}<em>${txt}</em>` : m)));
 }
@@ -5273,16 +5273,18 @@ const stripMd = (t) => t.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*_]/
 const slug = (t) => stripMd(t).toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").slice(0, 80) || "section";
 
 function mdInline(t) {
+  const code = [];           // set aside first: a * or a [ in code is not Markdown
   return esc(t)
-    .replace(/`([^`]+)`/g, (m, c) => `<code>${c}</code>`)
+    .replace(/`([^`]+)`/g, (m, c) => `\0${code.push(c) - 1}\0`)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/(^|[^*])\*(?!\s)([^*\n]*[^*\s])\*/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, url) => {
       if (/^(https?:|mailto:)/i.test(url)) return `<a href="${esc(url)}" target="_blank" rel="noopener">${txt}</a>`;
       if (url[0] === "#") return `<a class="md-anchor" data-frag="${esc(url.slice(1))}" href="#">${txt}</a>`;
       const [path, frag] = url.split("#");                       // relative repo link -> open in reader
       return `<a class="md-link" data-rel="${esc(path)}"${frag ? ` data-frag="${esc(frag)}"` : ""} href="#">${txt}</a>`;
-    });
+    })
+    .replace(/\0(\d+)\0/g, (m, i) => `<code>${code[i]}</code>`);
 }
 
 // Lazy Mermaid renderer. Only fetches mermaid.js the first time a page with a
