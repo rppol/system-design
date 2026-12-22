@@ -1,5 +1,7 @@
 # GPGPU Multi-vendor Expansion Implementation Plan
 
+> **Status 2026-12-22:** Done. Merged in `448d61f8`; all 12 modules, 3 case studies and the cross-cutting file exist. Later commits grew `cuda/` to 39 modules in 11 phases.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** Add AMD ROCm, Apple Metal and Vulkan compute phases, a cross-vendor concept map and 3 case studies to the `cuda/` section, rebranded "GPGPU Programming", without changing any existing question id.
@@ -41,59 +43,59 @@ Case-study template: `## Intuition`, `## 1. Requirements Clarification`, `## 2. 
 
 ### Task 1: Cross-vendor concept map + terminology reference
 Files: create `cross_vendor_gpu_concept_map\cross_vendor_gpu_concept_map.md` (18 Q&As) and `case_studies\cross_cutting\vendor_terminology_and_numbers_reference.md`.
-- [ ] Fetch numbers: warp 32; CDNA wavefront 64, RDNA wave32/wave64; Apple SIMD-group 32; Vulkan subgroup size range; LDS per CU (MI300X, MI355X); Apple threadgroup memory limit; shared memory per SM (H100, B200); typical Vulkan `maxComputeSharedMemorySize`; matrix units (Tensor Core, MFMA, `simdgroup_matrix`, `VK_KHR_cooperative_matrix`).
-- [ ] Module: master mapping table (execution unit, thread group, memory spaces, sync, atomics, matrix units, queue/stream model, profiler, compiler and IR: PTX/SASS vs AMDGPU ISA/code object vs AIR/metallib vs SPIR-V); numbers table; vector-add and reduction in CUDA, HIP, MSL, GLSL; porting traps (wave width, ballot mask width, memory-model scopes, missing features).
-- [ ] Cross-cutting reference: 14-section template, compact quick-lookup version for case studies.
-- [ ] Mermaid check both files; report fetched pins (tool, version/fact, URL).
+- [x] Fetch numbers: warp 32; CDNA wavefront 64, RDNA wave32/wave64; Apple SIMD-group 32; Vulkan subgroup size range; LDS per CU (MI300X, MI355X); Apple threadgroup memory limit; shared memory per SM (H100, B200); typical Vulkan `maxComputeSharedMemorySize`; matrix units (Tensor Core, MFMA, `simdgroup_matrix`, `VK_KHR_cooperative_matrix`).
+- [x] Module: master mapping table (execution unit, thread group, memory spaces, sync, atomics, matrix units, queue/stream model, profiler, compiler and IR: PTX/SASS vs AMDGPU ISA/code object vs AIR/metallib vs SPIR-V); numbers table; vector-add and reduction in CUDA, HIP, MSL, GLSL; porting traps (wave width, ballot mask width, memory-model scopes, missing features).
+- [x] Cross-cutting reference: 14-section template, compact quick-lookup version for case studies.
+- [x] Mermaid check both files; report fetched pins (tool, version/fact, URL).
 
 ### Task 2: AMD architecture + HIP
 Files: `amd_gpu_architecture_cdna_and_rdna\…md`, `hip_programming_and_porting\…md` (18 Q&As).
-- [ ] Fetch: CDNA 3/4 whitepapers, MI300X/MI325X/MI355X specs, RDNA 4 basics, current ROCm release, HIP docs, hipify docs, `--offload-arch`, current `warpSize` semantics.
-- [ ] Write both. HIP covers the CUDA→HIP API map, hipcc/amdclang++, hipify-clang vs hipify-perl, wave64 traps (64-bit ballot masks, shuffle widths, LDS banks), code objects and gfx targets, HIP on NVIDIA, a `HIP_CHECK` macro.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: CDNA 3/4 whitepapers, MI300X/MI325X/MI355X specs, RDNA 4 basics, current ROCm release, HIP docs, hipify docs, `--offload-arch`, current `warpSize` semantics.
+- [x] Write both. HIP covers the CUDA→HIP API map, hipcc/amdclang++, hipify-clang vs hipify-perl, wave64 traps (64-bit ballot masks, shuffle widths, LDS banks), code objects and gfx targets, HIP on NVIDIA, a `HIP_CHECK` macro.
+- [x] Mermaid check; report pins.
 
 ### Task 3: ROCm libraries + profiling
 Files: `rocm_libraries_and_kernel_dsls\…md`, `rocm_profiling_and_debugging\…md`.
-- [ ] Fetch: hipBLASLt, rocBLAS, MIOpen, rocPRIM, hipCUB, rocWMMA, Composable Kernel, AITER, Triton AMD backend, PyTorch ROCm; rocprofv3, rocprof-compute, rocprof-sys, rocgdb, amd-smi.
-- [ ] Write both: library ↔ CUDA equivalent table and when to drop to CK vs Triton vs hipBLASLt; a profiling loop mirroring the Nsight workflow, counters, rocprof-compute roofline.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: hipBLASLt, rocBLAS, MIOpen, rocPRIM, hipCUB, rocWMMA, Composable Kernel, AITER, Triton AMD backend, PyTorch ROCm; rocprofv3, rocprof-compute, rocprof-sys, rocgdb, amd-smi.
+- [x] Write both: library ↔ CUDA equivalent table and when to drop to CK vs Triton vs hipBLASLt; a profiling loop mirroring the Nsight workflow, counters, rocprof-compute roofline.
+- [x] Mermaid check; report pins.
 
 ### Task 4: AMD multi-GPU + ROCm case study
 Files: `multi_gpu_on_amd_rccl_and_xgmi\…md`, `case_studies\port_an_llm_kernel_to_amd_mi300.md`.
-- [ ] Fetch: RCCL docs, MI300X platform xGMI topology and bandwidth (state direction convention), rocSHMEM, peer access APIs.
-- [ ] Write module and case study.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: RCCL docs, MI300X platform xGMI topology and bandwidth (state direction convention), rocSHMEM, peer access APIs.
+- [x] Write module and case study.
+- [x] Mermaid check; report pins.
 
 ### Task 5: Apple architecture + Metal compute
 Files: `apple_silicon_gpu_architecture\…md`, `metal_compute_programming\…md` (18 Q&As).
-- [ ] Fetch: Metal docs, MSL spec version, Metal 4 compute and tensor APIs, Apple-published M-series GPU facts, Dynamic Caching, SIMD-group functions, `simdgroup_matrix`, storage modes, threadgroup memory limit.
-- [ ] Write both: Swift host snippets, MSL kernels, command-buffer lifecycle diagram, unified memory and zero-copy.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: Metal docs, MSL spec version, Metal 4 compute and tensor APIs, Apple-published M-series GPU facts, Dynamic Caching, SIMD-group functions, `simdgroup_matrix`, storage modes, threadgroup memory limit.
+- [x] Write both: Swift host snippets, MSL kernels, command-buffer lifecycle diagram, unified memory and zero-copy.
+- [x] Mermaid check; report pins.
 
 ### Task 6: MPS/MLX/PyTorch MPS + Metal profiling
 Files: `metal_performance_shaders_mlx_and_pytorch_mps\…md`, `metal_profiling_and_debugging\…md`.
-- [ ] Fetch: MPS, MPSGraph, MLX latest release and `mx.fast.metal_kernel`, PyTorch MPS backend docs, Xcode GPU tools (frame capture, Metal System Trace, shader cost graph, validation).
-- [ ] Write both.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: MPS, MPSGraph, MLX latest release and `mx.fast.metal_kernel`, PyTorch MPS backend docs, Xcode GPU tools (frame capture, Metal System Trace, shader cost graph, validation).
+- [x] Write both.
+- [x] Mermaid check; report pins.
 
 ### Task 7: Vulkan compute
 Files: `vulkan_compute_fundamentals\…md`, `vulkan_compute_advanced_and_ecosystem\…md`.
-- [ ] Fetch: Vulkan 1.4, `VK_KHR_cooperative_matrix`, subgroups, `VK_KHR_shader_integer_dot_product`, buffer device address, timeline semaphores, Slang, glslang/DXC, MoltenVK, llama.cpp Vulkan backend, IREE, ncnn, RenderDoc, RGP / Nsight Graphics.
-- [ ] Write both: minimal C++ host dispatch, GLSL kernels, barrier and memory-model section.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: Vulkan 1.4, `VK_KHR_cooperative_matrix`, subgroups, `VK_KHR_shader_integer_dot_product`, buffer device address, timeline semaphores, Slang, glslang/DXC, MoltenVK, llama.cpp Vulkan backend, IREE, ncnn, RenderDoc, RGP / Nsight Graphics.
+- [x] Write both: minimal C++ host dispatch, GLSL kernels, barrier and memory-model section.
+- [x] Mermaid check; report pins.
 
 ### Task 8: Apple + cross-vendor case studies
 Files: `case_studies\run_llm_inference_on_apple_silicon.md`, `case_studies\ship_one_kernel_across_nvidia_amd_and_apple.md`.
-- [ ] Fetch: MLX LM, Apple memory-bandwidth figures, llama.cpp Metal backend, Triton backend status.
-- [ ] Write both.
-- [ ] Mermaid check; report pins.
+- [x] Fetch: MLX LM, Apple memory-bandwidth figures, llama.cpp Metal backend, Triton backend status.
+- [x] Write both.
+- [x] Mermaid check; report pins.
 
 ### Task 9: Integration (after Tasks 1-8)
 Files: `cuda\CLAUDE.md`, `cuda\README.md`, `cuda\case_studies\case_studies.md`, `game\app.js`, root `README.md`, root `CLAUDE.md`, 10 existing modules (§4 table only), `gpu_portability_hip_sycl_and_beyond.md` (trim prose, keep every Q&A).
-- [ ] `game\app.js`: `SECTION_LABELS.cuda = "GPGPU Programming"`; `STUDY_ORDER.cuda` adds phases 7-10, portability moved after the concept map; acronym map adds missing keys among `rocm, hip, msl, mlx, lds, mfma, spirv, xgmi, rccl, cdna, rdna`; `LANG_ALIAS` adds `hip, metal, msl, glsl, hlsl, slang` → `"cpp"`.
-- [ ] README: H1, overview, module table, 10-phase path, study-paths block (new files; senior tags per spec), reference table rows, cross-ref map, §8 rows done; keep the generated Senior table consistent by hand.
-- [ ] CLAUDE.md: scope, 36-module 10-phase list, Q&A floors, per-phase content rules, merged pin table, boundary rows.
-- [ ] case_studies.md: all 5 sections.
-- [ ] 10 existing modules: "On other vendors" table at end of §4.
-- [ ] Root README/CLAUDE rows.
-- [ ] Mermaid check every touched file. Commit locally on `feat/gpgpu-multivendor` with the Co-authored-by trailer. No push.
+- [x] `game\app.js`: `SECTION_LABELS.cuda = "GPGPU Programming"`; `STUDY_ORDER.cuda` adds phases 7-10, portability moved after the concept map; acronym map adds missing keys among `rocm, hip, msl, mlx, lds, mfma, spirv, xgmi, rccl, cdna, rdna`; `LANG_ALIAS` adds `hip, metal, msl, glsl, hlsl, slang` → `"cpp"`.
+- [x] README: H1, overview, module table, 10-phase path, study-paths block (new files; senior tags per spec), reference table rows, cross-ref map, §8 rows done; keep the generated Senior table consistent by hand.
+- [x] CLAUDE.md: scope, 36-module 10-phase list, Q&A floors, per-phase content rules, merged pin table, boundary rows.
+- [x] case_studies.md: all 5 sections.
+- [x] 10 existing modules: "On other vendors" table at end of §4.
+- [x] Root README/CLAUDE rows.
+- [x] Mermaid check every touched file. Commit locally on `feat/gpgpu-multivendor` with the Co-authored-by trailer. No push.
