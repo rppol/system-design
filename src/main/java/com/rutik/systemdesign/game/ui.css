@@ -9,7 +9,8 @@
 }
 
 /* [UI:base] */
-:root { --gutter: 2.5rem; --head-h: 5rem; }
+:root { --gutter: 2.5rem; --head-h: 5rem; --bronze-medal: #cd7f32; --silver-medal: #c9d3e0; --gold-medal: #ffc93c; }
+:root[data-mode="light"] { --bronze-medal: #a65a1f; --silver-medal: #7b899b; --gold-medal: #b58500; }
 body { -webkit-tap-highlight-color: transparent; }
 /* Archivo's word space is narrow. The reader keeps its own spacing. */
 :where(body > :not(#reader, .mermaid-overlay, .md-body)) { word-spacing: 0.07em; text-wrap: pretty; }
@@ -25,6 +26,9 @@ main { max-width: 65rem; padding: 4.5rem 1.5rem 7.5rem; }
 .pg-ai { --pa: var(--blue); --pb: var(--orange); }
 .pg-infra { --pa: var(--silver); --pb: var(--sky); }
 .pg-domain { --pa: var(--orange); --pb: var(--lime); }
+.pg:has(use[href$="bronze"]) { --pa: var(--bronze-medal); }
+.pg:has(use[href$="silver"]) { --pa: var(--silver-medal); }
+.pg:has(use[href$="gold"]) { --pa: var(--gold-medal); }
 
 .topbar {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
