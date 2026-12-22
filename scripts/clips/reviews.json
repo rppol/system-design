@@ -1,14 +1,14 @@
 {
-"btree-split": {"source":"1c31916312be","facts":{"verdict":"right","by":"facts-03"}},
-"event-loop-freeze": {"source":"c4c2de6d0f83","facts":{"verdict":"right","by":"facts-05"}},
-"gradient-descent-rate": {"source":"e1b9f927b140","facts":{"verdict":"right","by":"facts-03"}},
-"id-clock-steps-back": {"source":"30495a664156","facts":{"verdict":"right","by":"facts-03"}},
-"kv-cache": {"source":"422b594f3ab6","facts":{"verdict":"right","by":"facts-03"}},
-"monotonic-reads": {"source":"174a8a4a39b6","facts":{"verdict":"right","by":"facts-03"}},
-"raft-election": {"source":"a45164f698cf","facts":{"verdict":"right","by":"facts-03"}},
-"ring-one-server-leaves": {"source":"239b10df7d47","facts":{"verdict":"right","by":"facts-03"}},
-"rolling-update": {"source":"686c93af2020","facts":{"verdict":"right","by":"facts-03"}},
-"tcp-congestion-window": {"source":"32591c59966b","facts":{"verdict":"right","by":"facts-05"}},
-"two-pointers": {"source":"e6ec425df273","facts":{"verdict":"right","by":"facts-03"}},
-"warp-divergence": {"source":"90dc87f8fc2d","facts":{"verdict":"right","by":"facts-03"}}
+"btree-split": {"source":"1c31916312be","facts":{"verdict":"right","by":"facts-03"},"picture":"f6ca53b1ff96","view":{"verdict":"right","by":"view-02"}},
+"event-loop-freeze": {"source":"c4c2de6d0f83","facts":{"verdict":"right","by":"facts-05"},"picture":"1c750ba5c2e2","view":{"verdict":"right","by":"view-02"}},
+"gradient-descent-rate": {"source":"e1b9f927b140","facts":{"verdict":"right","by":"facts-03"},"picture":"a16fcbc9a882","view":{"verdict":"right","by":"view-02"}},
+"id-clock-steps-back": {"source":"30495a664156","facts":{"verdict":"right","by":"facts-03"},"picture":"b5fff659cf6d","view":{"verdict":"right","by":"view-02"}},
+"kv-cache": {"source":"422b594f3ab6","facts":{"verdict":"right","by":"facts-03"},"picture":"3577819f387d","view":{"verdict":"right","by":"view-02"}},
+"monotonic-reads": {"source":"174a8a4a39b6","facts":{"verdict":"right","by":"facts-03"},"picture":"890fbfa75ab0","view":{"verdict":"right","by":"view-02"}},
+"raft-election": {"source":"a45164f698cf","facts":{"verdict":"right","by":"facts-03"},"picture":"2da69364bca0","view":{"verdict":"right","by":"view-02"}},
+"ring-one-server-leaves": {"source":"239b10df7d47","facts":{"verdict":"right","by":"facts-03"},"picture":"a60dc117cbf8","view":{"verdict":"right","by":"view-02"}},
+"rolling-update": {"source":"686c93af2020","facts":{"verdict":"right","by":"facts-03"},"picture":"5aa36f792dca","view":{"verdict":"right","by":"view-02"}},
+"tcp-congestion-window": {"source":"32591c59966b","facts":{"verdict":"right","by":"facts-05"},"picture":"a84766e05840","view":{"verdict":"right","by":"view-02"}},
+"two-pointers": {"source":"e6ec425df273","facts":{"verdict":"right","by":"facts-03"},"picture":"d5d1153a3505","view":{"verdict":"right","by":"view-02"}},
+"warp-divergence": {"source":"90dc87f8fc2d","facts":{"verdict":"right","by":"facts-03"},"picture":"fc67472ac798","view":{"verdict":"right","by":"view-02"}}
 }
