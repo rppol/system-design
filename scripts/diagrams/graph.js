@@ -1,13 +1,15 @@
-// Draws a flowchart: Mermaid parses it, ELK places it, this file sizes and paints it.
+// Draws flowchart and state diagrams: Mermaid parses them, ELK places them, this file sizes and paints them.
 (() => {
   const { esc, HUES, INK, hueOf, plain, measure, wrap, text, icon, lead, num } = DIA_kit;
   const NODE = 15, EDGE = 13, TITLE = 14, LOGO = 40, PAD = 16;
   const SHAPES = {
     squareRect: "rect", roundedRect: "round", stadium: "stadium", diamond: "diamond", circle: "circle", doublecircle: "double",
     cylinder: "cylinder", subroutine: "subroutine", hexagon: "hexagon", lean_right: "slant", iconSquare: "icon",
+    rect: "round", note: "note", stateStart: "start", stateEnd: "end", choice: "choice", fork: "bar", join: "bar",
   };
-  const HEADS = { none: "none", arrow_point: "arrow", arrow_circle: "circle", arrow_cross: "cross" };
+  const HEADS = { none: "none", "": "none", undefined: "none", arrow_point: "arrow", arrow_barb: "arrow", arrow_circle: "circle", arrow_cross: "cross" };
   const LINES = { normal: "solid", dotted: "dotted", thick: "thick", invisible: "hidden" };
+  const BLANK = new Set(["start", "end", "choice", "bar"]);   // their labels are ids
 
   window.DIA_graphModel = async (src) => {
     const { nodes, edges, groups } = await read(src);
@@ -21,13 +23,20 @@
 
   async function read(src) {
     const data = (await DIA_kit.parse(src)).db.getData(), nodes = [], groups = [];
+    const holders = new Map(data.nodes.filter((n) => n.shape === "noteGroup").map((n) => [n.id, n.parentId]));   // Mermaid boxes a state with its note
     for (const n of data.nodes) {
-      const base = { id: n.id, label: plain(n.label), group: n.parentId ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
+      if (holders.has(n.id)) continue;
+      const base = { id: n.id, label: plain(n.label), group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
+      const shape = SHAPES[n.shape];
       if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
-      else if (!SHAPES[n.shape]) throw new Error(`no drawing for the shape ${n.shape}`);
-      else nodes.push({ ...base, shape: n.icon && !(await icon(n.icon, 0, 0, 1, "")) ? "round" : SHAPES[n.shape], icon: n.icon });
+      else if (!shape) throw new Error(`no drawing for the shape ${n.shape}`);
+      else nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape: n.icon && !(await icon(n.icon, 0, 0, 1, "")) ? "round" : shape, icon: n.icon });
     }
-    const edges = data.edges.map((e) => ({ from: e.start, to: e.end, label: plain(e.label), line: LINES[e.pattern], start: HEADS[e.arrowTypeStart], end: HEADS[e.arrowTypeEnd] }));
+    const notes = new Set(nodes.filter((n) => n.shape === "note").map((n) => n.id));
+    const edges = data.edges.map((e) => ({
+      from: e.start, to: e.end, label: plain(e.label), start: HEADS[e.arrowTypeStart], end: HEADS[e.arrowTypeEnd],
+      line: notes.has(e.start) || notes.has(e.end) ? "dotted" : LINES[e.pattern ?? "normal"],
+    }));
     const odd = edges.find((e) => !e.line || !e.start || !e.end);
     if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
     return { nodes, edges, groups };
@@ -286,6 +295,10 @@
     const lines = wrap(n.label || " ", NODE, n.shape === "circle" || n.shape === "double" ? Math.min(room, 110) : Math.max(room, wide), 500);
     const w = Math.ceil(longest(lines, NODE, 500)), h = lines.length * lead(NODE);
     switch (n.shape) {
+      case "start": case "end": return { lines: [], width: 20, height: 20 };
+      case "choice": return { lines: [], width: 28, height: 28 };
+      case "bar": return { lines: [], width: 70, height: 6 };
+      case "note": { const small = wrap(n.label, EDGE, room); return { lines: small, width: Math.ceil(longest(small, EDGE)) + 24, height: small.length * lead(EDGE) + 16 }; }
       case "diamond": return { lines, width: w + 60, height: h + 28 };
       case "hexagon": return { lines, width: w + 48, height: h + 22 };
       case "slant": case "subroutine": return { lines, width: w + 48, height: h + 22 };
@@ -350,6 +363,11 @@
     const seam = `fill="none" stroke="${ink}" stroke-opacity="0.35" stroke-width="1.5"`;
     let shape, cy = y + h / 2;
     switch (n.shape) {
+      case "start": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="9" fill="${INK.edgeLabel}"/>`; break;
+      case "end": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="9" fill="none" stroke="${INK.edgeLabel}" stroke-width="1.5"/><circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="5" fill="${INK.edgeLabel}"/>`; break;
+      case "choice": shape = `<path d="M${num(x + w / 2)} ${num(y)}l14 14l-14 14l-14-14z" fill="${INK.edgeLabel}"/>`; break;
+      case "bar": shape = rect(x, y, w, h, 3, INK.edgeLabel); break;
+      case "note": return `<g data-n="${esc(n.id)}">${rect(x, y, w, h, 6, INK.groups[1])}${text(lines, x + w / 2, cy, EDGE, INK.edgeLabel)}</g>`;
       case "diamond": case "hexagon": { const k = n.shape === "diamond" ? 24 : 12; shape = poly([x + k, y + 2], [x + w - k, y + 2], [x + w - 2, cy], [x + w - k, y + h - 2], [x + k, y + h - 2], [x + 2, cy]); break; }
       case "slant": shape = poly([x + 16, y + 2], [x + w - 2, y + 2], [x + w - 16, y + h - 2], [x + 2, y + h - 2]); break;
       case "circle": shape = `<circle cx="${num(x + w / 2)}" cy="${num(cy)}" r="${num(w / 2)}" fill="${fill}"/>`; break;
@@ -363,7 +381,7 @@
       }
       default: shape = rect(x, y, w, h, n.shape === "stadium" ? Math.min(h / 2, 22) : 10, fill);
     }
-    return `<g data-n="${esc(n.id)}">${shape}${text(lines, x + w / 2, cy, NODE, ink, { weight: 500 })}</g>`;
+    return `<g data-n="${esc(n.id)}">${shape}${lines.length ? text(lines, x + w / 2, cy, NODE, ink, { weight: 500 }) : ""}</g>`;
   }
 
   const STROKE = { solid: "", dotted: ' stroke-dasharray="4 4"', thick: ' stroke-width="3"' };
@@ -386,7 +404,7 @@
     if (!box || near.y !== end.y) return;
     const off = Math.abs(end.y - box.y - box.height / 2), half = box.height / 2, { shape } = box.node;
     const round = (r) => { const past = off - (half - r); return past > 0 ? r - Math.sqrt(Math.max(0, r * r - past * past)) : 0; };
-    const gap = shape === "diamond" || shape === "hexagon" ? (shape === "diamond" ? 22 : 10) * (off / half) : shape === "slant" ? 7 : shape === "stadium" ? round(Math.min(half, 22)) : shape === "circle" || shape === "double" ? round(half) : round(10);
+    const gap = shape === "diamond" || shape === "hexagon" ? (shape === "diamond" ? 22 : 10) * (off / half) : shape === "slant" ? 7 : shape === "stadium" ? round(Math.min(half, 22)) : shape === "circle" || shape === "double" || shape === "start" || shape === "end" ? round(half) : round(10);
     end.x += end.x > near.x ? gap : -gap;
   }
 

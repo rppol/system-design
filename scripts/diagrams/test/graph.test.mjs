@@ -118,3 +118,36 @@ test("unlinked boxes fill the width in even rows", async () => {
   const r = await draw("flowchart LR\n" + ["a", "b", "c", "d", "e", "f"].map((n) => `${n}[Service ${n}]`).join("\n"));
   assert.ok(r.w <= 358 && r.h < 160, `${r.w}x${r.h}`);
 });
+
+const STATE = `stateDiagram-v2
+  classDef bad fill:#e06c75
+  [*] --> Open
+  Open --> Closed: probe passed
+  Closed --> [*]
+  note right of Open
+    requests fail fast
+  end note
+  class Open bad`;
+
+test("a state diagram draws its discs, its states and its notes", async () => {
+  const m = await model(STATE);
+  assert.deepEqual(m.nodes.map((n) => [n.label, n.shape, n.group]).sort(), [["", "end", null], ["", "start", null], ["Closed", "round", null], ["Open", "round", null], ["requests fail fast", "note", null]]);
+  assert.deepEqual(m.groups, []);
+  assert.equal(m.nodes.find((n) => n.label === "Open").hue, "red");
+  assert.deepEqual(m.edges.map((e) => [e.label, e.line, e.end]).sort(), [["", "dotted", "none"], ["", "solid", "arrow"], ["", "solid", "arrow"], ["probe passed", "solid", "arrow"]]);
+  const { svg } = await draw(STATE);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+  assert.doesNotMatch(svg, />root_(start|end)</);
+});
+
+test("a composite state is a group", async () => {
+  const src = "stateDiagram-v2\n[*] --> Active\nstate Active {\n  [*] --> Idle\n  Idle --> Busy\n}\nActive --> [*]";
+  assert.deepEqual((await model(src)).groups.map((g) => g.label), ["Active"]);
+  assert.deepEqual(await faults((await draw(src)).svg), { n: 0, why: [] });
+});
+
+test("choice, fork and join states have their own shapes", async () => {
+  const src = "stateDiagram-v2\nstate c <<choice>>\nstate f <<fork>>\nstate j <<join>>\nA --> c\nc --> f: yes\nf --> B\nf --> C\nB --> j\nC --> j";
+  assert.deepEqual((await model(src)).nodes.map((n) => n.shape).filter((s) => s !== "round").sort(), ["bar", "bar", "choice"]);
+  assert.deepEqual(await faults((await draw(src)).svg), { n: 0, why: [] });
+});
