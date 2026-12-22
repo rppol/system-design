@@ -69,7 +69,7 @@
   }
 
   const GOOD = /success|succeed|(?<!in)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
-  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blost\b|\bloses?\b|(data|packet|message) loss|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|time.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
+  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blost\b|\bloses?\b|(data|packet|message) loss|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|timed?.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
   // A link that is one of several ways out takes the red or the green of its end when the words at its end or on it say failure or success.
   const YES = /^(yes|true)\b(?!\s+[a-z])/i, NO = /^(no|false)\b(?!\s+[a-z])/i;   // no green on a "no", no red on a "yes"
   const PASS = /^(pass(es|ed)?|ok|valid|allow(ed)?|accept(ed)?|hit)\b/i;
