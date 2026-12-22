@@ -170,7 +170,7 @@
         }
         const lines = m.label ? wrap(m.label, SMALL, Math.abs(b - a) - 2 * GAP - disc + 0.5) : [];
         const side = Math.sign(b - a), half = wide(lines, SMALL) / 2;
-        // In a drawing that scrolls, the middle of a long line can be out of sight, so its label starts at the left end.
+        // In a drawing that scrolls, the middle of a long line can be out of sight, so its text starts at the left end.
         const at = near && Math.abs(b - a) > near / 2 ? Math.min(a, b) + half + GAP + (a < b ? disc : 0) : (a + b + side * disc) / 2;
         return grow({ lines, x0: Math.min(a, b) - 8 - (a < b ? disc : 0), x1: Math.max(a, b) + 8 + (a > b ? disc : 0), at });
       }
@@ -180,7 +180,8 @@
         const most = i !== j ? xs[j] - xs[i] + 2 * NOTE.over : n.place === "over" ? 2 * Math.min(left, right, edge / 2 + GAP + NOTE.x) - 2 * GAP : Math.min(n.place === "left" ? left : right, edge + 2 * (GAP + NOTE.x)) - 2 * GAP;
         const lines = wrap(n.label, SMALL, most - 2 * NOTE.x + 0.5), w = i !== j ? most : wide(lines, SMALL) + 2 * NOTE.x;
         const at = n.place === "over" ? (xs[i] + xs[j]) / 2 : n.place === "left" ? xs[i] - GAP - w / 2 : xs[i] + GAP + w / 2;
-        return grow({ lines, at, x0: at - w / 2, x1: at + w / 2 });
+        const text = near && w > near / 2 ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
+        return grow({ lines, at: text, x0: at - w / 2, x1: at + w / 2 });
       }
       if (s.kind === "open") open.push({ x0: Infinity, x1: -Infinity, titles: [] });
       if (s.kind === "open" || s.kind === "section") {

@@ -24,7 +24,7 @@ const draw = (body, width = 588) => app.page.evaluate(async (src, width) => {
   });
   const { cut, overlap, through, fo, why } = DIA_check(svg);
   try {
-    return { ...r, faults: cut + overlap + through + fo, why, actors: of("[data-a]"), lines: of("path[data-m]").sort((a, b) => a.m - b.m), texts: of("text[data-m]"), numbers: of("[data-k]"), notes: of("[data-note]"), frames: of("[data-f]"), titles: of("[data-l]"), repeats: of("use").length };
+    return { ...r, faults: cut + overlap + through + fo, why, actors: of("[data-a]"), lines: of("path[data-m]").sort((a, b) => a.m - b.m), texts: of("text[data-m]"), numbers: of("[data-k]"), notes: of("[data-note]"), noteTexts: of("[data-note] text"), frames: of("[data-f]"), titles: of("[data-l]"), repeats: of("use").length };
   } finally { box.remove(); }
 }, SRC(body), width);
 
@@ -120,11 +120,12 @@ test("many participants make the drawing wider and never shrink the text", async
   assert.equal(d.t, 13);
 });
 
-test("in a drawing that scrolls, the label of a long line starts at its left end", async () => {
+test("in a drawing that scrolls, the text of a long line or note starts at its left end", async () => {
   const wide = Array.from({ length: 7 }, (_, i) => `Service${i}->>Service${i + 1}: call`).join("\n");
-  const d = await draw(`${wide}\nService7-->>Service0: done`, 358);
+  const d = await draw(`${wide}\nService7-->>Service0: done\nNote over Service0,Service7: seen`, 358);
   const last = d.lines.at(-1), label = d.texts.find((t) => t.m === last.m);
   assert.ok(label.x - last.x < 20, `${label.x} ${last.x}`);
+  assert.ok(d.noteTexts[0].x - d.notes[0].x < 20, `${d.noteTexts[0].x}`);
 });
 
 test("a tall drawing repeats the names at the bottom", async () => {
