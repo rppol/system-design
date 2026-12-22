@@ -252,7 +252,7 @@ number into prose.
 | typescript-eslint | **8.74.0** | peer range `typescript <6.1.0`, so no TS 7 support |
 | ts-morph | **28.0.0** | bundles TypeScript 6.0.2 through `@ts-morph/common` 0.29.0 |
 | Vitest | **5.0.5** | 5.0.0 shipped 2026-09-03; 4.1.11 is the last 4.x |
-| pnpm / npm / Yarn Berry | **12.14.0** / **12.0.2** / **4.18.0** | pnpm 12 (Rust) holds the `latest` tag; 11.x ships under `next-11` |
+| pnpm / npm / Yarn Berry | **12.14.0** / **12.2.0** / **4.18.1** | pnpm 12 (Rust) holds the `latest` tag; 11.x is `latest-11` |
 | ts-node / tsup | **10.9.2** / **9.0.0** | ts-node's last release is 2023-12-08; prefer `tsx` (4.23.15) or native stripping to run code |
 
 ### Spec status
@@ -380,31 +380,31 @@ carrying an authored `**Short:**` line), all 14 template sections.
 
 | # | File | Phase | Status | Q&As | Lines |
 |---|------|-------|--------|-----:|------:|
-| 1 | `typescript_fundamentals_and_tsconfig/typescript_fundamentals_and_tsconfig.md` | 1 | **done** | 16 | 869 |
+| 1 | `typescript_fundamentals_and_tsconfig/typescript_fundamentals_and_tsconfig.md` | 1 | **done** | 17 | 895 |
 | 2 | `structural_typing_and_assignability/structural_typing_and_assignability.md` | 1 | **done** | 18 | 850 |
 | 3 | `unions_narrowing_and_exhaustiveness/unions_narrowing_and_exhaustiveness.md` | 1 | **done** | 18 | 900 |
 | 4 | `generics_and_type_parameters/generics_and_type_parameters.md` | 1 | **done** | 18 | 889 |
 | 5 | `conditional_and_mapped_types/conditional_and_mapped_types.md` | 1 | **done** | 18 | 879 |
-| 6 | `template_literal_types_and_type_level_programming/template_literal_types_and_type_level_programming.md` | 1 | **done** | 16 | 880 |
-| 7 | `classes_decorators_and_resource_management/classes_decorators_and_resource_management.md` | 2 | **done** | 16 | 880 |
-| 8 | `modules_resolution_and_package_exports/modules_resolution_and_package_exports.md` | 2 | **done** | 18 | 890 |
-| 9 | `declaration_files_and_library_authoring/declaration_files_and_library_authoring.md` | 2 | **done** | 18 | 876 |
-| 10 | `runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md` | 2 | **done** | 16 | 870 |
-| 11 | `typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md` | 2 | **done** | 16 | 880 |
-| 12 | `the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md` | 3 | **done** | 18 | 879 |
-| 13 | `typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md` | 3 | **done** | 16 | 893 |
-| 14 | `typescript_in_large_codebases/typescript_in_large_codebases.md` | 3 | **done** | 16 | 878 |
-| 15 | `testing_typed_code/testing_typed_code.md` | 4 | **done** | 16 | 851 |
-| 16 | `typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md` | 4 | **done** | 16 | 889 |
+| 6 | `template_literal_types_and_type_level_programming/template_literal_types_and_type_level_programming.md` | 1 | **done** | 17 | 911 |
+| 7 | `classes_decorators_and_resource_management/classes_decorators_and_resource_management.md` | 2 | **done** | 16 | 1007 |
+| 8 | `modules_resolution_and_package_exports/modules_resolution_and_package_exports.md` | 2 | **done** | 18 | 1010 |
+| 9 | `declaration_files_and_library_authoring/declaration_files_and_library_authoring.md` | 2 | **done** | 20 | 950 |
+| 10 | `runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md` | 2 | **done** | 17 | 915 |
+| 11 | `typescript_at_runtime_node_deno_bun/typescript_at_runtime_node_deno_bun.md` | 2 | **done** | 18 | 973 |
+| 12 | `the_typescript_compiler_and_type_performance/the_typescript_compiler_and_type_performance.md` | 3 | **done** | 18 | 980 |
+| 13 | `typescript_for_node_and_backend_services/typescript_for_node_and_backend_services.md` | 3 | **done** | 16 | 1040 |
+| 14 | `typescript_in_large_codebases/typescript_in_large_codebases.md` | 3 | **done** | 18 | 992 |
+| 15 | `testing_typed_code/testing_typed_code.md` | 4 | **done** | 18 | 1037 |
+| 16 | `typescript_patterns_and_antipatterns/typescript_patterns_and_antipatterns.md` | 4 | **done** | 16 | 991 |
 | 17 | `asynchrony_in_the_type_system/asynchrony_in_the_type_system.md` | 2 | **done** | 16 | 851 |
 | 18 | `typed_javascript_and_jsdoc/typed_javascript_and_jsdoc.md` | 3 | **done** | 16 | 849 |
 | 19 | `compiler_api_and_codemods/compiler_api_and_codemods.md` | 3 | **done** | 16 | 912 |
 | - | `case_studies/design_a_typed_sdk_for_a_public_api.md` | case study | **done** | 13 | 904 |
 | - | `case_studies/migrate_a_400k_line_javascript_monorepo.md` | case study | **done** | 15 | 905 |
 | - | `case_studies/design_the_type_layer_for_a_schema_driven_form_engine.md` | case study | **done** | 14 | 905 |
-| - | `case_studies/diagnose_a_fourteen_minute_type_check.md` | case study | **done** | 12 | 1003 |
-| - | `case_studies/design_an_end_to_end_contract_for_three_consumers.md` | case study | **done** | 12 | 945 |
-| - | `case_studies/design_a_typed_plugin_host.md` | case study | **done** | 11 | 918 |
+| - | `case_studies/diagnose_a_fourteen_minute_type_check.md` | case study | **done** | 12 | 1005 |
+| - | `case_studies/design_an_end_to_end_contract_for_three_consumers.md` | case study | **done** | 12 | 947 |
+| - | `case_studies/design_a_typed_plugin_host.md` | case study | **done** | 11 | 920 |
 
 ### Conventions reminder (for future batch agents)
 

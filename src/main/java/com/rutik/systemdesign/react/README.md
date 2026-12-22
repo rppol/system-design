@@ -486,11 +486,11 @@ lines**, 11-section principal template, 10-16 Q&As.
 | C0 | `case_studies/case_studies.md` (index) | CS | **done** | n/a | 126 |
 | C1 | `case_studies/design_a_news_feed_with_infinite_scroll.md` | CS | **done** | 14 | 929 |
 | C2 | `case_studies/design_a_checkout_and_payment_flow.md` | CS | **done** | 14 | 937 |
-| C3 | `case_studies/design_a_search_and_typeahead_experience.md` | CS | **done** | 15 | 921 |
-| C4 | `case_studies/design_a_realtime_collaborative_editor.md` | CS | **done** | 16 | 925 |
+| C3 | `case_studies/design_a_search_and_typeahead_experience.md` | CS | **done** | 14 | 921 |
+| C4 | `case_studies/design_a_realtime_collaborative_editor.md` | CS | **done** | 14 | 925 |
 | C5 | `case_studies/design_a_dashboard_with_server_components.md` | CS | **done** | 16 | 1010 |
 | C6 | `case_studies/design_a_micro_frontend_platform.md` | CS | **done** | 16 | 903 |
-| C7 | `case_studies/design_an_ai_chat_streaming_ui.md` | CS | **done** | 15 | 976 |
+| C7 | `case_studies/design_an_ai_chat_streaming_ui.md` | CS | **done** | 14 | 976 |
 | C8 | `case_studies/design_a_data_grid_and_spreadsheet.md` | CS | **done** | 13 | 915 |
 
 ### Conventions reminder (for future batch agents)
