@@ -133,3 +133,9 @@ test("a tall drawing repeats the names at the bottom", async () => {
   assert.equal((await draw(many(5))).repeats, 0);
   assert.equal((await draw(many(25))).repeats, 1);
 });
+
+test("a name stays whole on a phone when small text makes room for it", async () => {
+  const r = await draw("participant T as 50 threads\nparticipant H as HikariCP Pool\nparticipant D as Database\nT->>H: borrow()\nH-->>D: execute query\nH--xT: ConnectionTimeoutException after 5000ms", 358);
+  assert.match(r.texts.find((t) => t.m === "2").text, /ConnectionTimeoutException/);
+  assert.ok(r.w <= 358 * 13 / 11, String(r.w));
+});

@@ -30,6 +30,7 @@
     { column: 112, label: 2, note: 3, word: 200, most: 260, name: 132, edge: 220 },
     { column: 160, label: 1, note: 2, word: 260, most: 360, name: 132, edge: 300 },
   ];
+  const WHOLE = [[190, 160], [190, 104], [130, 104], [105, 104], [PLANS[0].word, PLANS[0].edge]];   // the widest word and the outer edge of the tightest plan, the best first
   const LEAST = 11 / SMALL;   // the reader may shrink a drawing until its small text is 11px
 
   window.DIA_sequence = async (src, { width, id }) => {
@@ -42,7 +43,12 @@
     };
     let lo = 0, hi = PLANS.length - 1, best = at(hi);
     if (best.w > width) {
-      best = at(lo);
+      for (const [word, edge] of WHOLE) {   // small text before a name in two pieces
+        const plan = { ...PLANS[0], word, edge };
+        plans[0] = { ...plan, gaps: gaps(model, plan) };
+        best = at(lo);
+        if (best.w * LEAST <= width) break;
+      }
       if (best.w * LEAST > width) best = at(1, width);
       else if (best.w <= width) while (hi - lo > 0.02) {
         const mid = (lo + hi) / 2, trial = at(mid);
@@ -167,7 +173,7 @@
       if (s.kind === "message") {
         const m = messages[s.i], a = xs[col.get(m.from)], b = xs[col.get(m.to)], disc = m.number ? DISC : 0;
         if (a === b) {
-          const room = (xs[col.get(m.from) + 1] ?? Infinity) - a - LOOP.w - 2 * GAP;
+          const room = (xs[col.get(m.from) + 1] ?? Infinity) - a - LOOP.w - 2 * GAP + 0.5;
           const lines = wrap(m.label, SMALL, Math.min(room, edge)), at = a + LOOP.w + GAP;
           return grow({ lines, x0: a - 8 - disc, x1: at + wide(lines, SMALL), at });
         }

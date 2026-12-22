@@ -406,3 +406,22 @@ for (const [name, dir, width, pictured, src] of [
   assert.deepEqual(await wrong(svg, src), []);
   if (name.includes("list")) assert.ok(w <= Math.max(width / 0.93, 960), `${w} wide`);
 });
+
+test("a picture entry can say how many lines are the name", async () => {
+  const src = 'flowchart TD\nA["Dimensionality<br/>reduction"] --> B["Partition layer<br/>single writer, seq N"]', sizes = (svg) => inPage(svg, (root) => [...root.querySelectorAll("[data-n]")].map((n) => new Set([...n.querySelectorAll("text")].map((t) => t.getAttribute("font-size"))).size));
+  assert.deepEqual(await sizes((await draw(src, "DOWN", 358, { A: "graph|2", B: "stack|1" })).svg), [1, 2]);
+});
+
+test("a line is green or red only when its words say success or failure", async () => {
+  const hues = async (src) => inPage((await draw(`flowchart LR\nclassDef g fill:#98c379\nclassDef r fill:#e06c75\n${src}`)).svg, (root) => [...root.querySelectorAll("path[data-e]")].map((n) => n.hasAttribute("stroke")));
+  assert.deepEqual(await hues("A{Static?} -->|yes| B[Use a grid]\nA -->|no| C[Default grid]\nclass B g\nclass C r"), [false, false]);
+  assert.deepEqual(await hues("A{Check} -->|pass| B[Deploy]\nA -->|fail| C[Page a human]\nclass B g\nclass C r"), [true, true]);
+});
+
+test("a line that crosses a group title goes on below it", async () => {
+  const src = 'flowchart TD\nR[Request] --> A\nR --> B\nR --> C\nsubgraph S["Feature Assembly, below 10 ms"]\nA["Historical Features"]\nB["Session Features"]\nC["Context Features"]\nend';
+  const { svg } = await draw(src);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+  const left = await inPage(svg, (root) => { const t = root.querySelector("[data-g] > text").getBBox(); return [...root.querySelectorAll("path[data-e]")].map((p) => p.getAttribute("d").split("M").at(-1)).filter((d) => !d.includes("Q")).map((d) => { const y = d.split("L").map((q) => +q.split(" ")[1]); return y.at(-1) - y[0]; }); });
+  assert.ok(left.every((l) => l > 8), JSON.stringify(left));
+});

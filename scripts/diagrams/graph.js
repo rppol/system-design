@@ -36,14 +36,14 @@
     const holders = new Map(data.nodes.filter((n) => n.shape === "noteGroup").map((n) => [n.id, n.parentId]));   // Mermaid boxes a state with its note
     for (const n of data.nodes) {
       if (holders.has(n.id)) continue;
-      const label = plain(n.label), named = !n.isGroup && PICTURED.has(SHAPES[n.shape]) && splitName(label);
-      const base = { id: n.id, label: named || label, titled: !!named, group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
+      const [pictured, lines] = (pictures[n.id] || "-").split("|"), label = plain(n.label), named = lines ? headline(label, +lines) : !n.isGroup && PICTURED.has(SHAPES[n.shape]) && splitName(label);
+      const base = { id: n.id, label: named || label, titled: lines ? named.includes("\n") : !!named, fixed: !!lines, group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
       const shape = SHAPES[n.shape];
       if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
       else if (!shape) throw new Error(`no drawing for the shape ${n.shape}`);
       else if (shape === "class") nodes.push(classNode(n, { ...base, hue: base.hue === "neutral" ? KINDS[n.annotations[0]?.toLowerCase()] || "blue" : base.hue }));
       else {
-        const said = pictures[n.id] || "-", brand = shape === "part" && said[0] !== "=" ? DIA_logo(n.icon, base.label) : null, drawn = brand && (await icon(brand, 0, 0, 100, "", INK.ground)), logo = drawn ? brand : null, size = drawn && drawn.match(/ (width|height)="[\d.]+/g).slice(0, 2).map((s) => +s.split('"')[1] / 100);
+        const said = pictured, brand = shape === "part" && said[0] !== "=" ? DIA_logo(n.icon, base.label) : null, drawn = brand && (await icon(brand, 0, 0, 100, "", INK.ground)), logo = drawn ? brand : null, size = drawn && drawn.match(/ (width|height)="[\d.]+/g).slice(0, 2).map((s) => +s.split('"')[1] / 100);
         const name = said.replace("=", ""), art = PICTURED.has(shape) && !logo && name !== "-" && (await picture(name));   // "=" keeps the logo away from a label that only looks like a product
         if (shape === "state" && base.hue === "neutral") { const [name] = label.split("\n"); base.hue = FAIL.test(name) ? "red" : GOOD.test(name) ? "green" : "blue"; }
         nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape, logo, size, product: !!n.icon, art: art ? { name, ...art } : null, value: PICTURED.has(shape) && !logo && !art && VALUE.test(base.label) });
@@ -68,14 +68,16 @@
   }
 
   const GOOD = /success|succeed|(?<!in)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
-  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blos[tes]|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|time.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
-  // A link from a decision to a failure or a success takes the colour of its end, and so does any link to a failure that is one of several ways out.
+  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blost\b|\bloses?\b|(data|packet|message) loss|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|time.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
+  // A link that is one of several ways out takes the red or the green of its end when the words at its end or on it say failure or success.
   const YES = /^(yes|true)\b(?!\s+[a-z])/i, NO = /^(no|false)\b(?!\s+[a-z])/i;   // no green on a "no", no red on a "yes"
+  const PASS = /^(pass(es|ed)?|ok|valid|allow(ed)?|accept(ed)?|hit)\b/i;
   function outcomes(nodes, edges) {
     const at = new Map(nodes.map((n) => [n.id, n])), out = Map.groupBy(edges, (e) => e.from);
     for (const e of edges) {
-      const from = at.get(e.from), hue = at.get(e.to)?.hue;
-      if (from && PICTURED.has(from.shape) && from.hue !== hue && out.get(e.from).length > 1 && (from.shape === "decision" ? hue === "red" || hue === "green" : hue === "red" && FAIL.test(at.get(e.to).label)) && !(hue === "green" ? NO : YES).test(e.label)) e.hue = hue;
+      const from = at.get(e.from), { hue, label = "" } = at.get(e.to) || {}, good = GOOD.test(e.label) || PASS.test(e.label), bad = FAIL.test(e.label);
+      if (!from || !PICTURED.has(from.shape) || from.hue === hue || out.get(e.from).length < 2) continue;
+      if (hue === "red" ? (bad || FAIL.test(label)) && !good && !YES.test(e.label) : hue === "green" && from.shape === "decision" && (good || GOOD.test(label)) && !bad && !NO.test(e.label)) e.hue = hue;
     }
   }
 
@@ -246,7 +248,7 @@
     const run = async (plan) => {
       const beside = !!(plan.beside || plan.outline);
       if (side !== undefined && side !== beside && ids.length > 1) return null;
-      const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.ladder ? ladder(m, plan.ladder, plan.room, plan.aside, width) : plan.steps ? steps(m, plan.steps, plan.across, width) : place(m, scope, ids, dir, width, { ...plan, roots, tight: narrow, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
+      const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.ladder ? ladder(m, plan.ladder, plan.room, plan.aside, width) : plan.steps ? steps(m, plan.steps, plan.across, width) : place(m, scope, ids, dir, width, { ...plan, roots, tight: narrow || plan.tight, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!found) return null;
       const over = Math.max(1, found.w / width), d = { ...found, beside, fit: (over * (scope === null ? 0.93 : 1) <= 1 ? 1 : 1 / over) * (found.mixed > 2 ? 0.4 : 1), cost: found.h * (plan.cost || 1) * (found.mixed || 1) * over ** 2 };   // the reader takes 0.93 as full size
       const gain = win && win.cost - d.cost;
@@ -275,6 +277,7 @@
       if (win.w <= width) break;
     }
     if (win?.fit < 1 || win?.mixed > 1.2) await run({ room: 120, dense: true });
+    if (win?.fit < 1 && dir === "RIGHT" && !narrow) await run({ room: 90, tight: true });
     if (win?.fit < 0.85 && dir === "DOWN") for (const room of [160, 120]) if ((await run({ room, outline: true, cost: 1.5 }))?.w <= width) break;
     if (win?.fit < 0.85 || win?.mixed > 1.2) for (const bound of [4, 3, 2]) await run({ room: 120, bound, dense: true, turn: nested, cost: 1.5 });
     if (win?.h > TALL && !narrow) {
@@ -668,10 +671,13 @@
   const CODE = /[._(@]|[a-z][A-Z]/;
   const DETAIL = /^[(§–•·→-]|[,·=:%]|\d| [+/] /;
   function titles(nodes) {
-    const several = nodes.filter((n) => !n.titled && n.shape !== "class" && n.shape !== "note" && n.label.includes("\n")).map((n) => ({ n, sure: titled(n) }));
+    const several = nodes.filter((n) => !n.titled && !n.fixed && n.shape !== "class" && n.shape !== "note" && n.label.includes("\n")).map((n) => ({ n, sure: titled(n) }));
     const sure = several.filter((o) => o.sure).length + nodes.filter((n) => n.titled).length, no = several.filter((o) => o.sure === false).length;
     for (const o of several) o.n.titled = o.sure ?? sure > no;
   }
+
+  // The first `count` lines are the name, in one line.
+  const headline = (label, count) => { const all = label.split("\n"); return [all.slice(0, count).join(" "), ...all.slice(count)].join("\n"); };
 
   // "Name - what it does" and "Name (what it does)" on one line: the name is the title. Null for any other label.
   function splitName(label) {
@@ -1038,10 +1044,20 @@
       let side = PAD + 8;
       while (side < width && !clear(side)) side += 4;
       const more = Math.ceil(side + wide + PAD - g.width), strip = { x0: own.x1 + 1, x1: own.x1 + more + 12, y0: own.y0, y1: own.y1 };
-      if (side >= width || (more > 0 && (g.depth || g.x + g.width + more > width || [others, boxes, lines, tags].some((list) => hits(strip, list))))) continue;
+      if (side >= width || (more > 0 && (g.depth || g.x + g.width + more > width || [others, boxes, lines, tags].some((list) => hits(strip, list))))) { drop(d, g, lines); continue; }
       g.side = side;
       if (more > 0) { g.width += more; d.w = Math.max(d.w, g.x + g.width); }
     }
+  }
+
+  // A line that crosses a title goes on below it for a visible length: all that is lower moves down.
+  function drop(d, g, lines) {
+    const name = nameAt(g), mid = (name.y0 + name.y1) / 2, low = (o) => o.y > mid, ends = lines.filter((l) => l.x1 - l.x0 < 1 && l.x0 > name.x0 && l.x0 < name.x1 && l.y0 < name.y0 && l.y1 > name.y1).map((l) => l.y1);
+    const by = Math.ceil(name.y1 + 26 - Math.min(...ends));
+    if (!(by > 0) || !Number.isFinite(by) || d.nodes.some((n) => !low(n) && n.y + n.height > mid)) return;
+    for (const o of d.groups) if (!low(o) && o.y + o.height > mid) o.height += by;
+    for (const o of [...d.nodes, ...d.groups, ...d.edges.flatMap((e) => [...e.tags, ...e.routes.flat()])].filter(low)) o.y += by;
+    d.h += by;
   }
 
   // Puts the text of each link on a straight part of its line, near the place that the layout gave it, with some line before it and after it.
