@@ -39,7 +39,7 @@ const view = (name, w, h, dir = null, t = 15) => ({
 const PHONE = view("phone", 300, 900, "down"), READER = view("reader", 580, 500, "down"), WIDE = view("wide", 880, 220, "across");
 const ONE = [WIDE];
 const asset = (views) => ({ v: 2, ctype: "flowchart", views });
-const sizes = (views) => views.map((v) => [v.w, v.h, v.t, v.dir]);
+const sizes = (views) => views.map((v) => [v.w, v.h, v.t, v.dir, ...(v.cost ? [v.cost] : [])]);
 
 // Mounts blocks in a column. A block is { src, views, wait }: no views means no file, wait holds its file back.
 const mount = async (blocks, width, { reserve = true } = {}) => {
@@ -107,6 +107,27 @@ test("a column a little narrower than its view still takes that view", async () 
 test("with no view at full size the largest text wins", async () => {
   await mount([{ src: FLOW, views: [view("a", 600, 300), view("b", 900, 100)] }], 400);
   assert.equal(await pick(), "a");
+});
+
+test("a view that costs more than its height loses, before and after its file is here", async () => {
+  const folded = { ...view("folded", 560, 300), cost: 700 };
+  await mount([{ src: FLOW, views: [folded, view("plain", 400, 500)], wait: true }], 588);
+  const shown = () => page.evaluate(() => { const n = document.querySelector("#t .mermaid"); return [n.dataset.mmVariant, n.querySelector("svg").viewBox.baseVal.width]; });
+  assert.deepEqual(await shown(), ["1", 400]);
+  await page.evaluate(() => { release.forEach((ok) => ok()); for (const f of Object.values(files)) delete f.wait; }); await settle();
+  assert.deepEqual(await shown(), ["1", 400]);
+  assert.equal(await pick(), "plain");
+});
+
+test("injectPrerendered mounts at once and tells which view shows", async () => {
+  const got = await page.evaluate((asset) => {
+    const col = document.createElement("div"), n = document.createElement("div");
+    col.id = "t"; col.className = "md-body"; col.style.width = "900px"; n.className = "mermaid";
+    col.append(n); document.body.prepend(col);
+    injectPrerendered(n, asset);
+    return [n.dataset.mmVariant, n.querySelector("svg").dataset.pick, typeof window.mmKey];
+  }, asset([PHONE, READER, WIDE]));
+  assert.deepEqual(got, ["2", "wide", "function"]);
 });
 
 test("across and down take a view of that direction", async () => {
