@@ -1,10 +1,10 @@
 # Companies
 
-Rounds change by company, level, and team.
+Rounds change by company, level, and team. These lists are for general software posts.
 
 1. Find your company and your level. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) gives its level numbers.
 2. Ask the recruiter in writing: which rounds, which level, and is AI allowed in each round?
-3. Do the extra practice in the month before the interviews.
+3. Do the extra practice in the last month.
 
 Agree on the level first. Guides describe offers one level lower at Google, Meta, and Microsoft.
 
@@ -16,7 +16,7 @@ Agree on the level first. Guides describe offers one level lower at Google, Meta
 - Senior: five to seven interviews: three or more on code, one on design, one on leadership, and sometimes one on your own field.
 - Staff: phone screens, then two design rounds, one or two coding rounds, one leadership round, and often one on your own field.
 - AI: Google permits no AI tools in interviews. A pilot for junior and mid levels in some US teams gives you Gemini in one round, to read and fix code.
-- After the rounds: a committee that never met you decides, and it can lower the level. The search for a team takes days or months.
+- After the rounds: a committee that never met you decides, and it can lower the level. The team search can take months.
 - Extra practice: "Bug in unknown code" in [Backend: new graduate](../backend/entry.md).
 
 ## Amazon
@@ -24,9 +24,9 @@ Agree on the level first. Guides describe offers one level lower at Google, Meta
 - New graduate: an online test with 70 minutes of code, a work style part, and for full-time jobs a work simulation. One guide then lists a phone screen and four interviews, one on class design.
 - Mid (SDE II): an online test with two problems in 90 minutes and 20 minutes of design scenarios. Then four interviews of 55 minutes, with at least one design question.
 - Senior (SDE III): a 60-minute phone screen, then five interviews with at least one design question.
-- Staff: no such level. Principal (L7) is next. One report of 2022 lists two coding rounds, two design rounds, and talks with a manager.
-- AI: a 2025 press report quotes a ban, unless the interview permits AI. In 2026, Amazon described technical tests with an AI assistant. Ask for each round.
-- What differs: each interviewer asks two or three questions about the Leadership Principles. One interviewer, the bar raiser, comes from another team.
+- Staff: no such level. [Principal](../top/principal.md) (L7) is next.
+- AI: a 2025 press report quotes a ban, unless the interview permits AI. In 2026, Amazon described technical tests with an AI assistant.
+- What differs: each interviewer asks two or three questions about the Leadership Principles.
 - Extra practice: stories that cover all 16 principles. Read [the principles](../../soft_skills/behavioral_interview_systems/behavioral_interview_systems.md) and [the Amazon loop](../../soft_skills/case_studies/the_amazon_loop.md).
 
 ## Meta
@@ -35,18 +35,16 @@ Agree on the level first. Guides describe offers one level lower at Google, Meta
 - Mid: a coding screen, one coding round, one coding round with AI, one design round, and one behavioral round.
 - Senior: the same. Design and behavior decide the level.
 - Staff: a coding screen, two design rounds, one or two coding rounds, one behavioral round, and sometimes a talk about a past project.
-- AI: many rounds have an assistant in the editor, design rounds too, and Meta expects you to use it. Other AI tools are not allowed.
+- AI: many rounds have an assistant in the editor, design rounds too, and Meta expects you to use it. Other AI tools are not allowed. Its frontend guides rule out AI.
 - Extra practice: two medium problems in 35 minutes, and one round with AI on. Read the [AI round playbook](../../cs_fundamentals/dsa_patterns/ai_assisted_round_playbook.md).
 
 ## Microsoft, Apple, Netflix, and NVIDIA
 
-Loops differ by team.
-
 - New graduate: mostly code. Some Microsoft teams add class design. NVIDIA often starts with a timed test in C or C++.
 - Mid: Microsoft has two coding rounds. Some Apple ICT3 loops have a design round.
 - Senior: design is standard at Apple from ICT4 and has more weight at Microsoft from level 63. Netflix and NVIDIA take the design problem from the work of the team.
-- Staff: more design. Apple often has more than one design round.
-- AI: at Apple, assume no. Some Microsoft and Netflix rounds use it. Ask each team.
+- Staff: Apple often has more than one design round.
+- AI: at Apple, assume no. Some Microsoft and Netflix rounds use it.
 - Extra practice: explain one project for 20 minutes to a person who asks "why".
 
 ## Stripe, Databricks, Uber, Airbnb, OpenAI, and Anthropic
@@ -55,25 +53,26 @@ Loops differ by team.
 - Mid: add one design round at Uber and Stripe.
 - Senior: some Stripe loops skip design.
 - Staff: some Stripe loops add a talk about a past project.
-- No level named: Databricks lists four to six one-hour interviews, from code with threads to architecture. Airbnb has five, and pseudocode does not count.
-- AI: Uber says no, unless the recruiter says yes. Anthropic says no, except in a pilot. Stripe has a round with AI in 2026 reports. At OpenAI, ask.
-- Extra practice: one problem that grows in four stages, in 90 minutes. Some Anthropic teams start with a test of this form.
+- No level named: Databricks lists four to six one-hour interviews, from code with threads to architecture. Airbnb has five, and pseudocode does not count. One guide adds a review of a pull request.
+- AI: Uber says no, unless the recruiter says yes. Anthropic says no, except in a pilot. Stripe has a round with AI in 2026 reports.
+- Extra practice: one problem that grows in four stages, in 90 minutes. Some Anthropic teams start with such a test.
 
-## Trading firms
+## Other tracks
 
-- New graduate: a timed test with two or three hard problems in 60 to 120 minutes, then data structures.
-- Mid and senior: add systems design, threads, and C++. The systems round decides senior offers.
-- AI: ask.
-- Extra practice: solve one hard problem, then change it three times to meet a new limit.
+- Frontend: read the page for [new graduates](../frontend/entry.md), [mid](../frontend/mid.md), or [senior](../frontend/senior.md).
+- SRE: Google and Meta add Linux and an unhealthy service to repair. Read [SRE](../sre/entry.md).
+- ML: Meta has one or two ML design rounds. Microsoft adds a round of ML questions or code. Read [ML](../ml/mid.md).
+- Forward deployed: Palantir asks you to split a vague problem, and permits no AI. Read [the side page](../side/forward_deployed.md).
+- Trading: a timed test with two or three hard problems comes first. Read [Trading](../side/trading.md).
 
 ## Sources
 
 - Google: [new graduate](https://simplify.jobs/blog/google-new-grad-swe-interview-guide), [L4](https://www.hellointerview.com/guides/google/l4), [L5](https://www.hellointerview.com/guides/google/l5), [L6](https://www.hellointerview.com/guides/google/l6), [process](https://interviewlegend.com/guides/companies/google/overview/process-overview) (guide, 2026-12)
 - Google: [AI pilot](https://www.aced.io/blog/google-ai-coding-interview) (guide that cites the press, 2026-12) and [how we hire](https://www.google.com/about/careers/applications/how-we-hire) (official, 2026-12)
-- Amazon: [students](https://atoz.amazon/en-us/jobs/hiring-process/online-assessment/university/software-development-engineer), [SDE II](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/software-development-engineer-ii), [SDE III](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/software-development-engineer-iii), [bar raisers](https://www.aboutamazon.com/news/workplace/amazon-job-interview-questions-tips-bar-raisers), [AI in tests](https://www.aboutamazon.com/news/workplace/artificial-intelligence-resume-jobs-hiring-amazon) (official, 2026-12)
-- Amazon: [L4](https://www.hellointerview.com/guides/amazon/l4) (guide, 2026-12), [AI ban](https://www.itpro.com/business/careers-and-training/amazon-bans-ai-tools-during-job-interviews) (one press report of 2025, 2026-12), [principal](https://www.teamblind.com/post/amazon-pe-loop-7-rounds-xfrokgps) (one report of 2022, 2026-12)
+- Amazon: [students](https://atoz.amazon/en-us/jobs/hiring-process/online-assessment/university/software-development-engineer), [SDE II](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/software-development-engineer-ii), [SDE III](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/software-development-engineer-iii), [AI in tests](https://www.aboutamazon.com/news/workplace/artificial-intelligence-resume-jobs-hiring-amazon) (official, 2026-12)
+- Amazon: [L4](https://www.hellointerview.com/guides/amazon/l4) (guide, 2026-12), [AI ban](https://www.itpro.com/business/careers-and-training/amazon-bans-ai-tools-during-job-interviews) (one press report of 2025, 2026-12)
 - Meta: [process](https://www.metacareers.com/hiring-process/) (official, 2026-12)
-- Meta: [new graduate](https://simplify.jobs/blog/meta-new-grad-swe-interview), [E4](https://www.hellointerview.com/guides/meta/e4), [E5](https://www.hellointerview.com/guides/meta/e5), [E6](https://www.hellointerview.com/guides/meta/e6) (guide, 2026-12)
-- [Microsoft](https://prepfully.com/interview-guides/microsoft-software-engineer-interview-guide.md), [Apple](https://prepfully.com/interview-guides/apple-software-engineer.md), [Stripe](https://prepfully.com/interview-guides/stripe-software-engineer.md), [Uber](https://prepfully.com/interview-guides/uber-software-engineer.md), [OpenAI](https://www.educative.io/guide/openai-software-engineer-interview), [Anthropic](https://interviewing.io/anthropic-interview-questions), [trading firms](https://www.aced.io/blog/quant-developer-interview-guide) (guide, 2026-12)
-- [Netflix](https://www.aced.io/guides/netflix-software-engineer-interview), [NVIDIA](https://www.aced.io/guides/nvidia-software-engineer-interview), [Airbnb](https://www.aced.io/guides/airbnb-software-engineer-interview) (guide, part needs an account, 2026-12)
+- Meta: [new graduate](https://simplify.jobs/blog/meta-new-grad-swe-interview), [E4](https://www.hellointerview.com/guides/meta/e4), [E5](https://www.hellointerview.com/guides/meta/e5), [E6](https://www.hellointerview.com/guides/meta/e6), [frontend](https://frontendatlas.com/companies/meta/preview), [SRE](https://prepfully.com/interview-guides/meta-production-engineer.md), [ML](https://prepfully.com/interview-guides/meta-machine-learning-engineer.md) (guide, 2026-12)
+- [Microsoft](https://prepfully.com/interview-guides/microsoft-software-engineer-interview-guide.md) and its [ML rounds](https://prepfully.com/interview-guides/microsoft-machine-learning-engineer.md), [Google SRE](https://prepfully.com/interview-guides/google-site-reliability-engineer.md), [Palantir](https://www.aced.io/guides/palantir-forward-deployed-engineer-interview), [Apple](https://prepfully.com/interview-guides/apple-software-engineer.md), [Stripe](https://prepfully.com/interview-guides/stripe-software-engineer.md), [Uber](https://prepfully.com/interview-guides/uber-software-engineer.md), [OpenAI](https://www.educative.io/guide/openai-software-engineer-interview), [Anthropic](https://interviewing.io/anthropic-interview-questions), [trading firms](https://www.aced.io/blog/quant-developer-interview-guide) (guide, 2026-12)
+- [Netflix](https://www.aced.io/guides/netflix-software-engineer-interview), [NVIDIA](https://www.aced.io/guides/nvidia-software-engineer-interview), [Airbnb](https://www.aced.io/guides/airbnb-software-engineer-interview) (guide, part needs an account, 2026-12), [Airbnb code review](https://www.techinterview.org/post/3233476842/airbnb-interview-guide/) (guide, 2026-12)
 - [Databricks](https://www.databricks.com/sites/default/files/2025-04/engineering-careers-site-interview-prep-april-2025-002.pdf) (official, file of April 2025, 2026-12)

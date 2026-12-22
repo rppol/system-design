@@ -91,7 +91,8 @@ Read by the build. A proof is a `##` heading with a line below it that starts wi
 - A `mock` always needs another person, so do not write that rule for it. For all other kinds,
   the reader can score the proof unless the line says `scored by another person`.
 - An id has small letters, digits, and hyphens, and occurs once in the section. Start a track id
-  with `be-`, `fe-`, `sre-`, `ai-`, `ml-`, or `gpu-`, and a base id with `base-`.
+  with `be-`, `fe-`, `sre-`, `ai-`, `ml-`, or `gpu-`, a base id with `base-`, and a staff or
+  principal id with `top-`.
 - Never change an id after a release. The app stores results under it.
 
 ### Task

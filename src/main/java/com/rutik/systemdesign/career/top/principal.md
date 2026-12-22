@@ -38,11 +38,11 @@ Do these in order:
 What the sources say:
 
 - Amazon: two coding rounds, two design rounds, a walk through the resume, and a talk with the hiring manager. The person did not get the job. A commenter expects design questions that go deep into any part, and questions about large groups that you led.
-- Google L7: one guide gives two design rounds, a leadership round, and at most one coding round. It says that the design round asks about several services, migration, cost, and failure.
+- Google L7: one guide gives two design rounds, a technical leadership round, and often one or no coding round. It says that the design round asks about several services, migration, cost, and failure.
 
 ## Two ways up
 
-- Promotion: a former Amazon principal calls the step from senior one of the hardest in the industry. Strong engineers can get stuck below it.
+- Promotion: the page of a talk with a former Amazon principal calls the step from senior one of the hardest in the industry. It says that strong engineers can get stuck below it.
 - Change of company: one guide says that people hired at Google L7 usually had the same role somewhere else. So a change can keep your level more easily than raise it.
 
 ## Why people stop here

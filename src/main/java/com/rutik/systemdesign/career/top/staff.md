@@ -1,6 +1,6 @@
 # Staff: every track
 
-You led a project that other engineers built with you. At the end, two other teams changed their work because of you, and you can pass a staff loop in practice. Plan 80 to 200 hours for interview practice. This is an estimate. The work proof takes quarters or years, and practice cannot replace it.
+You led a project that other engineers built with you. At the end, two other teams changed their work because of you, and you can pass a staff loop in practice. We estimate 80 to 200 hours for interview practice. The work proof takes quarters or years, and practice cannot replace it.
 
 Only the design prompt differs by track. If you change track, first pass the design proof on the senior page of the other track.
 
@@ -28,7 +28,7 @@ Tasks:
 
 Pass when a senior or staff engineer confirms all four:
 
-- You chose the scope without a question from your partner, and said what you leave out.
+- You chose the scope alone, and said what you leave out.
 - You showed the way from the old system to yours, in steps with a way back.
 - Your partner changed one limit halfway, and you changed the design for it.
 - You said what breaks first at ten times the load, what the design costs, and which team owns each part.
@@ -46,7 +46,7 @@ Tasks:
 
 1. **Design your own system again** (4 hours): the system of your team at ten times the load, with the steps to get there. Read [System Migrations: Overall strategy](../../hld/system_migrations/system_migrations.md).
 2. **Do your prompt aloud** (2 hours): one recording, and a yes or a no for each pass line.
-3. **Do five more** (15 hours): five recordings with the other prompts.
+3. **Do five more** (15 hours): five recordings. Use prompts that you understand, or yours with half the money.
 4. **Get a score** (3 hours): a partner who changes one limit after 20 minutes, without a warning.
 
 ## Talk about one project
@@ -57,7 +57,7 @@ Pass when an engineer from another team confirms all three:
 
 - You drew the system from memory, and you named the teams that it changed.
 - You explained two decisions, the option that you refused in each, and what you would change.
-- They asked "why" until you did not know, and then you said so.
+- They asked "why" until you did not know, and you said so.
 
 Tasks:
 
@@ -74,9 +74,9 @@ Tasks:
 ## Two ways up
 
 - Promotion: start your [promotion packet](../../soft_skills/case_studies/writing_the_promotion_packet.md) this month, with gaps, and fill it with your manager. Your manager is almost always the person who must speak for you. If that relation stays bad for six months, look at other teams.
-- Change of company: start with the two timed proofs here. Agree on the level first. Read [Companies](../start/companies.md).
+- Change of company: agree on the level first, then do the two timed proofs here. Google design rounds take 60 minutes. At Meta, the project round is optional. Read [Companies](../start/companies.md).
 
-The sources disagree on which way is easier. In one author's survey of staff engineers, two thirds got the title in their own company. Another engineer, promoted twice, says that it is almost always easier to be hired into it.
+In one survey, two thirds of staff engineers got the title in their own company. But another engineer, promoted twice, says that it is almost always easier to be hired.
 
 Amazon has no staff level. Read [Principal](principal.md).
 

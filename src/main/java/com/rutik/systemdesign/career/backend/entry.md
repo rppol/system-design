@@ -67,3 +67,5 @@ Read [Companies](../start/companies.md) for the rounds at the company that you w
 - [How to get in the door](https://interviewing.io/blog/how-to-get-in-the-door-at-top-companies-part-1) (data from a survey by a mock seller, page of 2024, 2026-12)
 - [Google new graduate, Simplify](https://simplify.jobs/blog/google-new-grad-swe-interview-guide) (guide, 2026-12)
 - [Google AI round, Aced](https://www.aced.io/blog/google-ai-coding-interview) (guide that cites the press, 2026-12)
+
+Next: [Backend: new graduate to mid](mid.md)
