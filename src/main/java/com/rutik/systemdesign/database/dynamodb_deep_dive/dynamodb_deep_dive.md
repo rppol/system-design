@@ -309,12 +309,12 @@ flowchart LR
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    A1(["App in us-east-1"]) --> R1("Replica<br/>us-east-1")
-    A2(["App in us-east-2"]) --> R2("Replica<br/>us-east-2")
+    A1(["App<br/>us-east-1"]) --> R1("Replica<br/>us-east-1")
+    A2(["App<br/>us-east-2"]) --> R2("Replica<br/>us-east-2")
     R1 <-->|"sync before ack"| R2
-    R1 <-->|"sync"| W("Witness<br/>us-west-2<br/>no reads or writes")
+    R1 <-->|"sync"| W("Witness<br/>us-west-2, no<br/>reads or writes")
     R2 <-->|"sync"| W
-    X("Concurrent write<br/>same item") -.->|"ReplicatedWriteConflict"| R2
+    X("Concurrent write<br/>same item, gets<br/>ReplicatedWriteConflict") -.-> R2
 
     class A1,A2 req
     class R1,R2 train
@@ -330,7 +330,7 @@ acknowledged data. The price is a cross-Region round trip on every write and str
 ```mermaid
 xychart-beta
     title "1,000 x 1 KB writes/s for a month, us-east-1 list price"
-    x-axis ["10%", "20%", "30%", "40%", "50%", "70%", "90%"]
+    x-axis "average utilization of provisioned capacity" ["10%", "20%", "30%", "40%", "50%", "70%", "90%"]
     y-axis "USD per month" 0 --> 5000
     line "provisioned" [4745, 2373, 1582, 1186, 949, 678, 527]
     line "on-demand" [1643, 1643, 1643, 1643, 1643, 1643, 1643]

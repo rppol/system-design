@@ -201,6 +201,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
+    subgraph index["Indexing"]
+    direction LR
     Upload(["Document<br/>upload"]) --> Chunk("Chunker<br/>420 tokens")
     Chunk --> Embed("Embedding<br/>service")
     Chunk --> Lex("Lexical<br/>indexer")
@@ -211,14 +213,21 @@ flowchart LR
     Chunk --> S3
     S3@{ icon: "logos:aws-s3", form: "square", label: "Chunk text<br/>+ originals", pos: "b", h: 44 }
 
+    end
+
+    subgraph search["Query"]
+    direction LR
     Q(["Query"]) --> Router("Retrieval API<br/>tenant + ACL resolve")
     Router --> QEmbed("Embed query")
-    QEmbed --> VStore
-    Router --> ES
-    VStore --> RRF("RRF fusion<br/>1/(60+rank)")
-    ES --> RRF
+    QEmbed --> VStore2
+    Router --> ES2
+    VStore2@{ icon: "logos:postgresql", form: "square", label: "Vector store<br/>tiered", pos: "b", h: 44 }
+    ES2@{ icon: "logos:elasticsearch", form: "square", label: "BM25 index", pos: "b", h: 44 }
+    VStore2 --> RRF("RRF fusion<br/>1/(60+rank)")
+    ES2 --> RRF
     RRF --> Rescore("Rescore<br/>full-precision")
     Rescore --> Rerank(["Cross-encoder<br/>rerank -> top 8"])
+    end
 
     class Upload,Q,Rerank io
     class Chunk,Embed,QEmbed,Lex req

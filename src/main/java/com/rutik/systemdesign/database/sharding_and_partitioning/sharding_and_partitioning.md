@@ -59,15 +59,15 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    W1(["Write<br/>user_id=12345"]) --> H1{"hash(id) % 4"}
+    W1(["Write<br/>user_id=12344"]) --> H1{"hash(id) % 4"}
     W2(["Write<br/>user_id=99999"]) --> H2{"hash(id) % 4"}
-    R1(["Read WHERE<br/>user_id=12345"]) --> H1
+    R1(["Read WHERE<br/>user_id=12344"]) --> H1
     R2(["Read WHERE<br/>age over 30<br/>(no shard key)"]) --> SG{"scatter-gather"}
 
-    H1 -->|"= 1"| S1("Shard 1")
+    H1 -->|"= 0"| S0("Shard 0")
     H2 -->|"= 3"| S3("Shard 3")
-    SG --> S0("Shard 0")
-    SG --> S1
+    SG --> S0
+    SG --> S1("Shard 1")
     SG --> S2("Shard 2")
     SG --> S3
     S0 & S1 & S2 & S3 --> M(("merge"))
@@ -414,15 +414,15 @@ flowchart LR
     F1 --> F1a["write: pick 1 of N<br/>sub-shards"]
     F1 --> F1b["read: scatter-gather<br/>N sub-shards"]
     F2 --> F2a["directory lookup routes<br/>to dedicated shard"]
-    F3 --> F3a["hot user (over 10K<br/>followers): fan-out at write"]
-    F3 --> F3b["cold user:<br/>fan-in at read"]
+    F3 --> F3a["over 10K followers:<br/>fan-in at read"]
+    F3 --> F3b["other users:<br/>fan-out at write"]
 
     class HS lossN
     class F1,F2,F3 mathOp
     class F1a,F1b,F2a,F3a,F3b req
 ```
 
-Three independent fixes for a celebrity-tenant hotspot: shard writes across random sub-shard suffixes, pin the hot tenant to a dedicated shard through directory routing, or switch between push (fan-out) and pull (fan-in) delivery at the 10K-follower threshold.
+Three independent fixes for a celebrity-tenant hotspot: shard writes across random sub-shard suffixes, pin the hot tenant to a dedicated shard through directory routing, or switch from push (fan-out at write) to pull (fan-in at read) for accounts over the 10K-follower threshold.
 
 ### PostgreSQL Declarative Partitioning
 
@@ -646,9 +646,9 @@ Consistent hashing maps both keys and nodes to a circular ring using a hash func
 The Vitess `Reshard` workflow copies data from source shards to target shards in the background using VReplication (which reads the MySQL binlog as a change stream). During the copy: (1) Historical data is bulk-copied. (2) Incremental changes are captured via binlog and applied to target. (3) Once the target catches up (lag < 1 second), a brief "traffic cutover" switches reads and writes to the new shards. The cutover involves a short read-only window (typically < 5 seconds) to drain in-flight transactions, then atomically updating VTGate's routing table. The old shards are kept for a rollback window before being decommissioned. `MoveTables` is the sibling VReplication workflow that moves whole tables from one keyspace to another (for example, splitting a table out of an unsharded keyspace into a sharded one), rather than changing a keyspace's shard count.
 
 **Q: What is the celebrity shard problem and how do you handle it?**
-**Short:** A celebrity shard problem is handled with dedicated replicas, write fan-out, caching, or precomputed feed pushes.
+**Short:** A celebrity shard problem is handled with a dedicated shard and replicas, random-suffix write sharding, caching, or pulling celebrity posts at read time.
 
-A celebrity user (10M followers, high activity) generates orders of magnitude more read/write traffic than average users. Since all their data is on one shard, that shard becomes a bottleneck regardless of cluster size. Solutions: (1) Dedicated shard with additional replicas for heavy reads. (2) Write sharding with random suffix keys for fan-out data (posts, activity) — writes go to N sub-shards randomly, reads scatter-gather. (3) Application-level caching (Redis) absorbs celebrity read traffic before it hits the database shard. (4) Hybrid fan-out: pre-compute and push celebrity posts to follower feeds at write time, so feed reads are local to each follower's shard.
+A celebrity user (10M followers, high activity) generates orders of magnitude more read/write traffic than average users. Since all their data is on one shard, that shard becomes a bottleneck regardless of cluster size. Solutions: (1) Dedicated shard with additional replicas for heavy reads. (2) Write sharding with random suffix keys for fan-out data (posts, activity) — writes go to N sub-shards randomly, reads scatter-gather. (3) Application-level caching (Redis) absorbs celebrity read traffic before it hits the database shard. (4) Hybrid fan-out: push posts from ordinary users to follower feeds at write time, but pull celebrity posts at read time and merge them, so one celebrity post does not cause millions of feed writes.
 
 **Q: What is the difference between vertical and horizontal partitioning?**
 **Short:** Vertical partitioning splits a table by columns; horizontal partitioning (sharding) splits it by rows.

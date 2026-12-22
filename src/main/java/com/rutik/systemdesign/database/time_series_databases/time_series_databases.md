@@ -119,10 +119,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     raw([Raw column values]) --> pick{Column<br/>behavior?}
-    pick -->|"slowly-changing<br/>number"| delta["Delta encoding"]
-    pick -->|"floating-point<br/>metric"| xor["XOR / Gorilla<br/>~1.37 bytes/point"]
-    pick -->|"low-cardinality<br/>string"| dict["Dictionary encoding"]
-    pick -->|"long runs,<br/>same value"| rle["Run-length encoding"]
+    pick -->|"slow<br/>number"| delta["Delta<br/>encoding"]
+    pick -->|"float<br/>metric"| xor["XOR / Gorilla<br/>~1.37 bytes<br/>per point"]
+    pick -->|"few distinct<br/>strings"| dict["Dictionary<br/>encoding"]
+    pick -->|"long<br/>runs"| rle["Run-length<br/>encoding"]
     delta --> zstd(("LZ4 / ZSTD<br/>final pass"))
     xor --> zstd
     dict --> zstd

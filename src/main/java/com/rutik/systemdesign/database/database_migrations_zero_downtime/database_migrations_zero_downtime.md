@@ -93,8 +93,7 @@ flowchart LR
     AlterType --> Safe
 
     class Op mathOp
-    class AddCol,DropCol,AddIdx,Rename train
-    class AlterType lossN
+    class AddCol,DropCol,AddIdx,Rename,AlterType train
     class Safe io
 ```
 
@@ -332,10 +331,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Blue(["Blue env v1.0<br/>SELECT name"]) -->|"10% to 100%<br/>traffic cutover"| DB(["shared DB<br/>both columns live"])
-    Green(["Green env v2.0<br/>SELECT full_name"]) --> DB
+    Blue(["Blue env v1.0<br/>SELECT name"]) -->|"90% to 0%<br/>of traffic"| DB(["shared DB<br/>both columns live"])
+    Green(["Green env v2.0<br/>SELECT full_name"]) -->|"10% to 100%<br/>of traffic"| DB
 
-    class Blue frozen
+    class Blue io
     class Green train
     class DB base
 ```

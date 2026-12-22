@@ -254,11 +254,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    merchant(["Merchant"]) --> updateApi("Product Update API")
+    merchant(["Merchant"]) --> updateApi("Product<br/>Update API")
     updateApi --> pg
     pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>source of truth", pos: "b", h: 44 }
-    pg -->|"WAL tail"| debezium("Debezium CDC")
-    debezium -->|"within 100ms"| kafka
+    pg --> debezium("Debezium CDC<br/>tails the WAL")
+    debezium -->|"100ms"| kafka
     kafka@{ icon: "logos:kafka", form: "square", label: "Kafka:<br/>product.events", pos: "b", h: 44 }
     kafka --> esIdx("ES Indexer")
     kafka --> priceWriter("Price History<br/>Writer")
@@ -524,7 +524,7 @@ flowchart LR
     flag -->|"yes, limited-edition"| pgLock
     pgLock@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>SELECT FOR UPDATE", pos: "b", h: 44 }
     pgLock --> positive{"quantity<br/>positive?"}
-    positive -->|"yes"| commit("UPDATE - 1<br/>COMMIT")
+    positive -->|"yes"| commit("UPDATE −1,<br/>COMMIT")
     positive -->|"no"| rollback("ROLLBACK<br/>insufficient stock")
 
     class purchase req

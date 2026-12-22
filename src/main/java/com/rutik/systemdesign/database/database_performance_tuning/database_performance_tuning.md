@@ -41,17 +41,15 @@ flowchart LR
     Diagnose -->|"I/O bound"| HwIo("Hardware / I-O tuning<br/>1.5-3x")
     Diagnose -->|"memory misconfigured"| Cfg("Configuration changes<br/>work_mem · shared_buffers<br/>2-10x")
     Diagnose -->|"lock contention"| Lock("Lock timeouts &<br/>VACUUM tuning<br/>10-100x")
-    Idx -.->|remeasure| Instrument
-    HwIo -.->|remeasure| Instrument
-    Cfg -.->|remeasure| Instrument
-    Lock -.->|remeasure| Instrument
+    Idx --> Again(["Measure again"])
+    HwIo --> Again
+    Cfg --> Again
+    Lock --> Again
+    Again -.-> Instrument
 
-    class Instrument io
+    class Instrument,Again io
     class Diagnose mathOp
-    class Idx train
-    class HwIo base
-    class Cfg base
-    class Lock lossN
+    class Idx,HwIo,Cfg,Lock base
 ```
 
 Tuning is iterative: instrument first, diagnose which resource is the actual bottleneck, then apply the matching fix and remeasure. Index and lock fixes typically return 10-100x, dwarfing the 1.5-3x and 2-10x available from hardware and configuration changes alone — the numeric reason this module says "index first, configure second."
@@ -372,9 +370,9 @@ flowchart TD
     Limit("Limit<br/>234.128ms total · rows=10") --> Sort("Sort<br/>top-N heapsort · 25kB")
     Sort --> HashAgg("HashAggregate<br/>233.9ms · peak 2049kB")
     HashAgg --> HashJoin("Hash Join<br/>220.3ms · read=8834 pages")
-    HashJoin --> SeqScan("Seq Scan on orders<br/>180.4ms · read=6000 pages<br/>full table scan")
+    HashJoin --> SeqScan("Seq Scan<br/>on orders<br/>180.4ms<br/>read=6000 pages<br/>full table scan")
     HashJoin --> Hash("Hash<br/>5.1ms · 73kB")
-    Hash --> IdxScan("Index Scan on users<br/>idx_users_created_at")
+    Hash --> IdxScan("Index Scan<br/>on users<br/>idx_users_created_at")
 
     class Limit,Sort,HashAgg,HashJoin mathOp
     class SeqScan lossN

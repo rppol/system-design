@@ -433,7 +433,7 @@ flowchart LR
 
     P(Primary<br/>slot cdc, failover=true) -->|"WAL via<br/>standby1_slot"| S(Standby<br/>slotsync worker)
     S -->|"copies cdc slot<br/>synced = true"| S
-    P -->|"logical changes only after<br/>standby1_slot confirms"| G{synchronized_<br/>standby_slots}
+    P -->|"logical changes only after<br/>standby1_slot confirms"| G{synchronized_standby_slots}
     G --> C(Subscriber<br/>or Debezium)
 
     class P io

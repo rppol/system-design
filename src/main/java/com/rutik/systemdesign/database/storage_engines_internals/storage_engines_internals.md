@@ -311,18 +311,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CQ([Client Query]) --> BP["Buffer Pool<br/>shared_buffers<br/>25% RAM, 8KB pages"]
-    BP -->|"cache hit"| WAL1["WAL<br/>Write-Ahead Log<br/>pg_wal/, sequential"]
+    CQ([Client read]) --> BP["Buffer Pool<br/>shared_buffers<br/>25% RAM, 8KB pages"]
+    BP -->|"cache hit"| ROWS([Rows returned])
     BP -->|"cache miss"| DIO["Disk I/O<br/>heap or index file"]
-    DIO --> WAL1
+    DIO --> ROWS
+    CW([Client write]) -->|"changes page"| BP
+    CW -->|"log record,<br/>fsync at commit"| WAL1["WAL<br/>Write-Ahead Log<br/>pg_wal/, sequential"]
 
-    class CQ io
+    class CQ,CW,ROWS io
     class BP base
     class DIO lossN
     class WAL1 train
 ```
 
-A cache hit is served straight from the 25%-RAM buffer pool; a miss falls through to disk I/O before either path reaches the WAL for durability.
+A read that hits the 25%-RAM buffer pool needs no disk I/O; a miss first loads the page from the heap or index file. The WAL is on the write path only: a write changes the page in the buffer pool, and its log record is fsynced at commit.
 
 **LSM-Tree Engine (RocksDB):**
 

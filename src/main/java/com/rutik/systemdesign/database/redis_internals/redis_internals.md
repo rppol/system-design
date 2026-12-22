@@ -578,7 +578,7 @@ flowchart LR
     BS --> REPL("propagate to<br/>replicas + AOF")
     BS --> WR("write pending<br/>replies to clients")
     WR --> POLL
-    TIM(["serverCron<br/>hz times per second"]) -.-> EXEC
+    TIM(["serverCron<br/>hz times per second"]) -.->|"timer"| POLL
 
     class POLL,TIM io
     class READ,WR req

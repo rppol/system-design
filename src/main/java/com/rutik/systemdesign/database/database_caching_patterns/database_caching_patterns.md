@@ -497,7 +497,8 @@ flowchart LR
     class D,F base
     class C lossN
     class H frozen
-    class E,G,I train
+    class E,I train
+    class G mathOp
 ```
 
 A single key at 500K ops/second exceeds one Redis node's ~100K ops/second limit and makes that node CPU-bound; a local L1 cache, key replication across shards, and reading from replicas each redistribute the load differently.

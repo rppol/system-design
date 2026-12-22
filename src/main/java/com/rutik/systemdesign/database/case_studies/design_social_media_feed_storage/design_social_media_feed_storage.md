@@ -207,11 +207,11 @@ flowchart TD
     subgraph readFlow["READ feed"]
         direction LR
         rClient(["Client"]) --> rApi("API") --> rRedis
-        rRedis@{ icon: "logos:redis", form: "square", label: "Redis feed cache<br/>top 50 posts, 60s TTL", pos: "b", h: 44 }
-        rRedis -->|"cache hit"| rReturn(["Return to client"])
-        rRedis -.->|"cache miss"| rCass
-        rCass@{ icon: "logos:cassandra", form: "square", label: "Cassandra<br/>user_feed partition", pos: "b", h: 44 }
-        rCass --> rPaginate("Paginate by<br/>timestamp cursor") --> rFetch("Fetch post details<br/>Redis or PostgreSQL") --> rMerge("Merge celebrity posts<br/>fan-out on read") --> rReturn
+        rRedis@{ icon: "logos:redis", form: "square", label: "Redis feed cache<br/>top 50 posts,<br/>60s TTL", pos: "b", h: 44 }
+        rRedis -->|"hit"| rReturn(["Return<br/>to client"])
+        rRedis -.->|"miss"| rCass
+        rCass@{ icon: "logos:cassandra", form: "square", label: "Cassandra<br/>user_feed, paged by<br/>timestamp cursor", pos: "b", h: 44 }
+        rCass --> rMerge("Fetch and merge<br/>post details,<br/>celebrity posts") --> rReturn
     end
 
     subgraph trendFlow["Trending pipeline"]
@@ -223,7 +223,7 @@ flowchart TD
 
     class pClient,rClient,rReturn,tPost io
     class pApi,rApi req
-    class pFanout,rPaginate,rFetch,rMerge,tAgg,tScore mathOp
+    class pFanout,rMerge,tAgg,tScore mathOp
     class pAgg frozen
 ```
 
@@ -394,7 +394,7 @@ sequenceDiagram
     D->>R1: DELETE user_feed row (post deleted)
     D->>R2: DELETE user_feed row
     D-->>R3: DELETE lost, node down
-    Note over R1,R2: tombstone written, gc_grace_seconds = 10 days window opens
+    Note over R1,R2: tombstone written,<br/>10-day gc grace<br/>window opens
     R3->>R3: node rejoins, still holds the live row
     Rep->>R3: repair inside the window streams the tombstone
     Note over R3: without repair in time, compaction purges the<br/>tombstones on R1 and R2 and R3's live row resurrects

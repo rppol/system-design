@@ -388,10 +388,10 @@ The gap compounds with depth: at page 1,000, OFFSET has already discarded 20,000
 ```mermaid
 xychart-beta
     title "Rows touched per page: OFFSET grows linearly, keyset stays flat"
-    x-axis "Page number" [1, 100, 1000, 5000]
+    x-axis "Page number" [1, 1000, 2000, 3000, 4000, 5000]
     y-axis "Rows touched to build the page" 0 --> 100000
-    line "OFFSET" [20, 2000, 20000, 100000]
-    line "keyset" [20, 20, 20, 20]
+    line "OFFSET" [20, 20000, 40000, 60000, 80000, 100000]
+    line "keyset" [20, 20, 20, 20, 20, 20]
 ```
 
 ### N+1 Detection and Fix

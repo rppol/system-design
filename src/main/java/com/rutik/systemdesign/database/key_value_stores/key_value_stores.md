@@ -177,7 +177,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    SG["Sentinel 1<br/>Sentinel 2<br/>Sentinel 3<br/>quorum monitor"] --> PR(["Primary<br/>writes"])
+    SG["3 Sentinels<br/>quorum monitor"] --> PR(["Primary<br/>writes"])
     SG --> R1(["Replica 1<br/>reads"])
     SG --> R2(["Replica 2<br/>reads"])
     SG -.->|"primary down,<br/>quorum agrees"| FO["Promote replica<br/>to primary"]
@@ -465,8 +465,8 @@ sequenceDiagram
     participant A as Node A - stale map
 
     Note over C: key "user:42:cart"<br/>CRC16(key) % 16384 = 7890
-    C->>B: direct connect (slot map: node2 owns 7890)
-    B-->>C: execute command
+    C->>B: command (slot map: node2 owns 7890)
+    B-->>C: result
 
     Note over C,A: later - slot map outdated after resharding
     C->>A: command (stale slot map)
@@ -538,10 +538,10 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    T1(["Get timestamp T1"]) --> ACQ["Acquire lock on<br/>all N=5 instances"]
-    ACQ --> CNT["Count successful<br/>acquisitions"]
+    T1(["Get timestamp T1"]) --> ACQ["Acquire lock on<br/>N=5 instances"]
+    ACQ --> CNT["Count locks<br/>acquired"]
     CNT --> EL["Elapsed = now - T1"]
-    EL --> DEC{"acquired greater than N/2<br/>AND elapsed less than ttl?"}
+    EL --> DEC{"more than N/2<br/>AND elapsed<br/>below ttl?"}
     DEC -->|"yes"| OK(["Lock acquired<br/>validity = ttl - elapsed"])
     DEC -->|"no"| REL["Release all<br/>acquired locks"]
     REL -.->|"retry"| T1
