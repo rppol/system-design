@@ -29,12 +29,12 @@ test("plain turns a parsed label into text with line breaks", async () => {
 test("measure matches the drawn SVG text", async () => {
   const [want, got] = await page.evaluate(() => {
     const s = "Redis caches the session token", d = document.createElement("div");
-    d.innerHTML = `<svg font-family="Archivo">${DIA_kit.text([s], 0, 20, 15, "#fff")}</svg>`;
+    d.innerHTML = DIA_kit.svg(300, 90, DIA_kit.text([s], 0, 20, 15, "#fff", { weight: 500 }) + DIA_kit.text([s], 0, 50, 13, "#fff"));
     document.body.append(d);
-    const w = d.querySelector("text").getComputedTextLength(); d.remove();
-    return [w, DIA_kit.measure(s, 15)];
+    const w = [...d.querySelectorAll("text")].map((t) => t.getComputedTextLength()); d.remove();
+    return [w, [DIA_kit.measure(s, 15, 500), DIA_kit.measure(s, 13)]];
   });
-  assert.ok(Math.abs(want - got) < 0.6, `${want} against ${got}`);
+  want.forEach((w, i) => assert.ok(Math.abs(w - got[i]) < 0.6, `${want} against ${got}`));
 });
 
 test("measure budgets 1.05em for a glyph that Archivo does not have", async () => {
@@ -71,4 +71,9 @@ test("DIA_draw and DIA_model pick the drawer by type", async () => {
     return out;
   });
   assert.deepEqual(picked, ["graph", "graph model", "graph", "graph model", "graph", "graph model", "sequence", "sequence model", "chart", "chart model"]);
+});
+
+test("text writes only what differs from the root", async () => {
+  assert.equal(await kit("text", ["Go"], 10, 20, 15, "#fff", { weight: 500 }), '<text x="10" y="25.3" fill="#fff">Go</text>');
+  assert.match(await kit("text", ["a", "b"], 10, 20, 13, "#fff", { anchor: "start" }), /^<text font-size="13" font-weight="400" text-anchor="start" fill="#fff"><tspan x="10" y="[\d.]+">a<\/tspan><tspan/);
 });

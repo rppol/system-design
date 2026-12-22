@@ -1,7 +1,7 @@
 // Picks the drawer for a block, and holds the colours, text and logos that the drawers share.
 (() => {
   const FONT = "Archivo, system-ui, sans-serif";
-  const SPACE = 0.07;   // word spacing in em
+  const SPACE = 1;   // word spacing in px
   const HUES = {
     blue: ["#5aaee6", 207], green: ["#58b368", 95], orange: ["#f58a3c", 29], gold: ["#ffc247", 39],
     purple: ["#8971d0", 286], red: ["#d94a6e", 355], teal: ["#9bd4c9", 187],
@@ -56,7 +56,7 @@
   function measure(s, size, weight = 400) {
     pen ??= document.createElement("canvas").getContext("2d");
     pen.font = `${weight} ${size}px ${FONT}`;
-    pen.wordSpacing = `${size * SPACE}px`;
+    pen.wordSpacing = `${SPACE}px`;
     const lost = s.match(NO_GLYPH)?.length || 0;
     return pen.measureText(lost ? s.replace(NO_GLYPH, "") : s).width + lost * size * 1.05;
   }
@@ -89,12 +89,19 @@
   const num = (v) => +v.toFixed(1);
   const lead = (size) => Math.round(size * 1.4);
 
+  // The root of every drawing. It holds the defaults that text() leaves out.
+  const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}" font-family="${FONT}" font-size="15" font-weight="500" word-spacing="${SPACE}" text-anchor="middle">${body}</svg>`;
+
   // Lines of text centred on y.
   function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "" } = {}) {
-    const top = y - ((lines.length - 1) * lead(size)) / 2 + size * 0.35;
-    return `<text ${attrs} text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" word-spacing="${SPACE}em" fill="${fill}">`
-      + lines.map((l, i) => `<tspan x="${num(x)}" y="${num(top + i * lead(size))}">${esc(l)}</tspan>`).join("") + "</text>";
+    const top = y - ((lines.length - 1) * lead(size)) / 2 + size * 0.35, at = (i) => `x="${num(x)}" y="${num(top + i * lead(size))}"`;
+    const own = [attrs, size !== 15 && `font-size="${size}"`, weight !== 500 && `font-weight="${weight}"`, anchor !== "middle" && `text-anchor="${anchor}"`,
+      lines.length === 1 && at(0), fill && `fill="${fill}"`].filter(Boolean).join(" ");
+    return `<text ${own}>${lines.length === 1 ? esc(lines[0]) : lines.map((l, i) => `<tspan ${at(i)}>${esc(l)}</tspan>`).join("")}</text>`;
   }
+
+  // One arrow head for all the lines of a colour. The line ends 5px before its tip.
+  const arrow = (id, color) => `<marker id="${id}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible"><path d="M-3-4.5L5 0L-3 4.5z" fill="${color}"/></marker>`;
 
   const packs = {};
   async function icon(name, x, y, size, prefix) {
@@ -107,5 +114,5 @@
     return `<svg x="${num(x)}" y="${num(y)}" width="${size}" height="${size}" viewBox="0 0 ${art.width || set.width || 16} ${art.height || set.height || 16}" color="#000000">${body}</svg>`;
   }
 
-  window.DIA_kit = { parse, FONT, HUES, INK, hueOf, plain, measure, wrap, text, icon, esc, lead, num };
+  window.DIA_kit = { parse, FONT, HUES, INK, hueOf, plain, measure, wrap, svg, text, arrow, icon, esc, lead, num };
 })();
