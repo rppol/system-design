@@ -1,0 +1,42 @@
+name: Diagram check
+
+# Draws every diagram and makes review sheets. It publishes nothing.
+on:
+  push:
+    branches: ["ci/diagram-check-2026-12"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagram-check
+  cancel-in-progress: true
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/build_icons.mjs
+      - run: npx --yes puppeteer browsers install chrome >/dev/null
+      - run: mkdir -p review
+      - name: Tests
+        if: always()
+        run: npm test 2>&1 | tee review/tests.txt; exit ${PIPESTATUS[0]}
+      - name: Full build
+        if: always()
+        run: node scripts/build_diagrams.mjs --full --strict --report review/report.json 2>&1 | tee review/build.txt; exit ${PIPESTATUS[0]}
+      - name: Review sheets
+        if: always()
+        run: node scripts/diagrams/sheets.mjs 2>&1 | tee review/sheets.txt; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review
+          path: review
+          retention-days: 7
