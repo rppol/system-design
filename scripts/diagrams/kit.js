@@ -53,7 +53,9 @@
     return box.value.trim();
   }
 
-  const NO_GLYPH = /[^\x20-\x7e\xa0-\xffıŒœ–—‘-‚“-„•…′″‹›€™↑↓−]/gu;
+  // The second line holds the unicode-range of symbols.woff2 in ui.css.
+  const NO_GLYPH = new RegExp("[^\\x20-\\x7e\\xa0-\\xffıŒœ–—‘-‚“-„•…′″‹›€™↑↓−"
+    + "\u0177\u0391-\u03a1\u03a3-\u03c9\u1d40\u1d62\u2016\u2070\u2074-\u207b\u207f-\u2089\u2096\u2099\u209c\u2190\u2192\u2194\u21a6\u21d0\u21d2\u21d4\u2200\u2202-\u2203\u2205\u2207-\u2209\u220f\u2211\u221a\u221d-\u221e\u2223\u2227-\u222b\u2248\u2260-\u2261\u2264-\u2265\u2282\u2286\u2295\u2297\u2299\u2308-\u230b\u25a0-\u25a1\u25b2\u25b6\u25bc\u25c0\u25cb\u25cf\u2605\u2713\u2717\u2c7c]", "gu");
   let pen;
   function measure(s, size, weight = 400) {
     pen ??= document.createElement("canvas").getContext("2d");
@@ -94,9 +96,9 @@
   // The root of every drawing. It holds the defaults that text() leaves out.
   const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(w)} ${Math.ceil(h)}" font-family="${FONT}" font-size="15" font-weight="500" word-spacing="${SPACE}" text-anchor="middle">${body}</svg>`;
 
-  // Lines of text centred on y.
+  // Lines of text centred on y. lines.drop holds an extra distance down for each line.
   function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "" } = {}) {
-    const top = y - ((lines.length - 1) * lead(size)) / 2 + size * 0.35, at = (i) => `x="${num(x)}" y="${num(top + i * lead(size))}"`;
+    const drop = (i) => i * lead(size) + (lines.drop?.[i] || 0), top = y - drop(lines.length - 1) / 2 + size * 0.35, at = (i) => `x="${num(x)}" y="${num(top + drop(i))}"`;
     const own = [attrs, size !== 15 && `font-size="${size}"`, weight !== 500 && `font-weight="${weight}"`, anchor !== "middle" && `text-anchor="${anchor}"`,
       lines.length === 1 && at(0), fill && `fill="${fill}"`].filter(Boolean).join(" ");
     return `<text ${own}>${lines.length === 1 ? esc(lines[0]) : lines.map((l, i) => `<tspan ${at(i)}>${esc(l)}</tspan>`).join("")}</text>`;

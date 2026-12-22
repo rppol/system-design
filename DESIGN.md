@@ -75,7 +75,7 @@ On `--bg`, `--text` and `--muted` pass WCAG AA in all modes, as do `--faint`, `-
 
 ## Typography
 
-Archivo is a local variable font, `assets/fonts/archivo.woff2`. The UI uses it at normal width. Weight and size show rank. Use the monospace stack `--mono` only for code.
+Archivo is a local variable font, `assets/fonts/archivo.woff2`. The arrows, Greek and maths signs that it does not have come from `assets/fonts/symbols.woff2`, a subset of Inter and Noto Sans Math, under the same family name. The UI uses it at normal width. Weight and size show rank. Use the monospace stack `--mono` only for code.
 
 | Role | Size | Weight | Line height |
 |---|---|---|---|

@@ -36,8 +36,21 @@ test("measure matches the drawn SVG text", async () => {
   want.forEach((w, i) => assert.ok(Math.abs(w - got[i]) < 0.6, `${want} against ${got}`));
 });
 
-test("measure budgets 1.05em for a glyph that Archivo does not have", async () => {
-  assert.equal(Math.round((await kit("measure", "→", 20)) * 10) / 10, 21);
+test("measure budgets 1.05em for a glyph that no app font has", async () => {
+  assert.equal(Math.round((await kit("measure", "中", 20)) * 10) / 10, 21);
+});
+
+test("measure knows every sign of the symbol font", async () => {
+  const wrong = await page.evaluate(() => {
+    const face = [...document.fonts].find((f) => f.family === "Archivo" && f.unicodeRange !== "U+0-10FFFF"), pen = document.createElement("canvas").getContext("2d"), wrong = [];
+    pen.font = "500 20px Archivo";
+    for (const part of face.unicodeRange.split(",")) {
+      const [a, b = a] = part.trim().slice(2).split("-").map((x) => parseInt(x, 16));
+      for (let c = a; c <= b; c++) { const s = String.fromCodePoint(c); if (Math.abs(pen.measureText(s).width - DIA_kit.measure(s, 20, 500)) > 0.1) wrong.push(s); }
+    }
+    return wrong;
+  });
+  assert.deepEqual(wrong, []);
 });
 
 test("wrap balances the lines, keeps every word and splits a long identifier", async () => {

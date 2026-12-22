@@ -44,9 +44,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src/main/java/com/rutik/systemdesign/game/diagrams
-          key: diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/archivo.woff2') }}-${{ github.run_id }}
+          key: diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/*.woff2') }}-${{ github.run_id }}
           restore-keys: |
-            diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/archivo.woff2') }}-
+            diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/*.woff2') }}-
 
       - name: Draw the diagrams
         # prerender_diagrams.sh is shared with the Android APK build, the same way

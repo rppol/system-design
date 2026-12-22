@@ -83,9 +83,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src/main/java/com/rutik/systemdesign/game/diagrams
-          key: diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/archivo.woff2') }}-${{ github.run_id }}
+          key: diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/*.woff2') }}-${{ github.run_id }}
           restore-keys: |
-            diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/archivo.woff2') }}-
+            diagrams-${{ hashFiles('scripts/diagrams/*.js', 'scripts/build_diagrams.mjs', 'scripts/build_icons.mjs', 'package-lock.json', 'src/main/java/com/rutik/systemdesign/game/assets/fonts/*.woff2') }}-
 
       - name: Build WebView asset payload
         # build_android_assets.sh calls scripts/build_banks.sh itself, which is
@@ -129,7 +129,7 @@ jobs:
           APK=android/app/build/outputs/apk/release/systemdesign-daily.apk
           for f in assets/www/game/index.html assets/www/game/app.js \
                    assets/www/game/style.css assets/www/game/ui.css assets/www/game/sw.js \
-                   assets/www/game/assets/fonts/archivo.woff2 assets/www/game/assets/pictograms.svg \
+                   assets/www/game/assets/fonts/archivo.woff2 assets/www/game/assets/fonts/symbols.woff2 assets/www/game/assets/pictograms.svg \
                    assets/www/game/vendor/icons-ui.json \
                    assets/www/game/vendor/icons-tech.json \
                    assets/www/game/questions/index.json \

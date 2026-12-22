@@ -22,7 +22,7 @@ export async function appPage({ base } = {}) {
     for (const path of scripts()) await page.addScriptTag({ path });
     const ready = await page.evaluate(async () => {
       mermaid.initialize({ startOnLoad: false, suppressErrorRendering: true });
-      for (const w of [400, 500, 600]) if (!(await document.fonts.load(`${w} 16px Archivo`)).length) return `Archivo ${w} did not load`;
+      for (const w of [400, 500, 600]) if ((await document.fonts.load(`${w} 16px Archivo`, "a→")).length < 2) return `Archivo ${w} did not load`;
       return "";
     });
     if (ready) throw new Error(ready);

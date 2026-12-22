@@ -7,6 +7,17 @@
   font-family: Archivo; src: url("assets/fonts/archivo.woff2") format("woff2");
   font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
 }
+/* The arrows, Greek and maths signs that Archivo does not have. Load it before the text shows:
+   for a missing sign the browser searches every system font, which holds up the page. */
+@font-face {
+  font-family: Archivo; src: url("assets/fonts/symbols.woff2") format("woff2");
+  font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+  unicode-range: U+177, U+391-3A1, U+3A3-3C9, U+1D40, U+1D62, U+2016, U+2070, U+2074-207B, U+207F-2089, U+2096,
+    U+2099, U+209C, U+2190, U+2192, U+2194, U+21A6, U+21D0, U+21D2, U+21D4, U+2200, U+2202-2203,
+    U+2205, U+2207-2209, U+220F, U+2211, U+221A, U+221D-221E, U+2223, U+2227-222B, U+2248,
+    U+2260-2261, U+2264-2265, U+2282, U+2286, U+2295, U+2297, U+2299, U+2308-230B, U+25A0-25A1,
+    U+25B2, U+25B6, U+25BC, U+25C0, U+25CB, U+25CF, U+2605, U+2713, U+2717, U+2C7C;
+}
 
 /* [UI:base] */
 :root { --gutter: 2.5rem; --head-h: 5rem; --bronze-medal: #cd7f32; --silver-medal: #c9d3e0; --gold-medal: #ffc93c; }
