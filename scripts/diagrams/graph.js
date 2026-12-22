@@ -25,7 +25,7 @@
   window.DIA_graph = async (src, { dir, width, id, pictures }) => {
     if (last.src !== src || last.pictures !== pictures) last = { src, pictures, m: { ...scopes(await read(src, pictures)), laid: new Map() } };
     last.m.side = pictureSize(last.m.all.size - last.m.kids.size + 1, width);
-    const laid = await unbroken(last.m, dir, width), tries = [[gather, centre], [gather], []].map((steps) => () => { const d = { ...copy(laid), cost: laid.cost }; steps.forEach((f) => f(d, last.m)); return { d, bad: seat(d) }; });
+    const laid = await unbroken(last.m, dir, width), tries = [[gather, centre], [gather], []].map((steps) => () => { const d = { ...copy(laid), cost: laid.cost }; steps.forEach((f) => f(d, last.m)); aside(d, width); return { d, bad: seat(d) }; });
     let { d, bad } = tries[0]();
     if (bad >= 10) for (const next of tries.slice(1)) { const found = next(); if (found.bad < 10) { ({ d } = found); break; } }   // a step that takes the room of a text is not worth it
     return { svg: await paint(d, id), cost: Math.ceil(d.cost * (last.m.own && last.m.own !== dir ? 2 : 1)), w: Math.ceil(d.w), h: Math.ceil(d.h), t: d.edges.some((e) => e.tags.length) || d.nodes.some((n) => n.body?.length || n.node.shape === "class" || n.node.shape === "note") ? EDGE : d.groups.some((g) => g.lines.length) ? TITLE : NODE };
@@ -61,6 +61,7 @@
     const odd = edges.find((e) => !e.line || !e.start || !e.end);
     if (odd) throw new Error(`no drawing for the link ${odd.from} to ${odd.to}`);
     titles(nodes);
+    equals(nodes, edges);
     outcomes(nodes, edges);
     return { nodes, edges, groups, dir: FLOW[db.getDirection?.()] };
   }
@@ -74,6 +75,17 @@
     for (const e of edges) {
       const from = at.get(e.from), hue = at.get(e.to)?.hue;
       if (from && PICTURED.has(from.shape) && from.hue !== hue && out.get(e.from).length > 1 && (from.shape === "decision" ? hue === "red" || hue === "green" : hue === "red" && FAIL.test(at.get(e.to).label)) && !(hue === "green" ? NO : YES).test(e.label)) e.hue = hue;
+    }
+  }
+
+  // Three or more equal choices share one colour: a red or a green one would read as the wrong or the right answer.
+  function equals(nodes, edges) {
+    const at = new Map(nodes.map((n) => [n.id, n])), verdict = (s) => YES.test(s) || NO.test(s) || GOOD.test(s) || FAIL.test(s);
+    for (const [id, list] of Map.groupBy(edges, (e) => e.from)) {
+      const ends = [...new Set(list.map((e) => at.get(e.to)))], hues = new Set(ends.map((n) => n?.hue));
+      if (ends.length < 3 || !PICTURED.has(at.get(id)?.shape) || !list.every((e) => e.label) || !(hues.has("red") || hues.has("green")) || hues.size < 2) continue;
+      if (ends.some((n) => !n || !PICTURED.has(n.shape) || verdict(n.label)) || list.some((e) => verdict(e.label))) continue;
+      for (const n of ends) n.hue = at.get(id).hue === "blue" ? "teal" : "blue";
     }
   }
 
@@ -525,7 +537,7 @@
 
   // A chain in rows of equal columns, each row read from the left.
   async function steps(m, chain, across, width) {
-    const col = Math.min(210, Math.floor((width - 2) / across)), out = { w: 0, h: 0, groups: [], nodes: [], edges: [] };
+    const col = Math.min(chain.some((c) => c.down?.label) ? 280 : 210, Math.floor((width - 2) / across)), out = { w: 0, h: 0, groups: [], nodes: [], edges: [] };
     const cells = chain.map(({ id, down }) => ({ box: { ...block(m.all.get(id), { room: col - 22, width: col + 38, side: m.side }), id }, down }));
     for (const c of cells) if (c.box.width > col - 8) throw new Error("a step is wider than its column");
     const join = (e, tag, route) => out.edges.push({ ...e, tags: e.label ? [tag] : [], routes: [route] });
@@ -536,7 +548,7 @@
       for (const c of row) out.nodes.push(Object.assign(c.box, { x: c.x - c.box.cx, y: axis - c.box.cy }));
       inner.forEach((c, k) => {
         const from = c.x + c.box.art.w / 2 + GAP, to = row[k + 1].x - row[k + 1].box.art.w / 2 - GAP;
-        if (c.tag.lines.length && (c.tag.width > to - from - 32 || c.tag.lines.length > 2)) throw new Error("a label is wider than its link");
+        if (c.tag.lines.length && (c.tag.width > to - from - 32 || c.tag.lines.length > 3)) throw new Error("a label is wider than its link");
         Object.assign(c.tag, { x: (from + to - 8 - c.tag.width) / 2, y: axis - c.tag.height / 2 });
         join(c.down, c.tag, [{ x: from, y: axis }, { x: to, y: axis }]);
       });
@@ -630,17 +642,24 @@
     };
   }
 
-  // The lines of a label. Authored lines are often a list, so when one of them wraps the others stand 5px apart from it.
+  // The lines of a label. When a line of a list wraps, the entries of the list stand 5px apart. A line that continues the one above it is not an entry.
   function fold(item, room, of = () => [EDGE, 400]) {
     const said = (item.label || " ").split("\n"), keep = said.length > 1 || !/\s/.test(item.label), parts = said.map((s, i) => wrap(s, of(i)[0], Math.max(room, item.room || 0), of(i)[1])), lines = parts.flat(), torn = [...new Set(parts.flatMap((p) => p.torn))].sort((a, b) => b - a);
     if (keep && lines.length > said.length) Object.assign(lines, { of: item, cut: [...torn, ...said.map((s, i) => parts[i].length > 1 && measure(s, ...of(i)) + 0.5)].filter(Boolean).sort((a, b) => b - a) });
     else if (torn.length) Object.assign(lines, { of: item, cut: torn, once: true });
-    if (said.length > 2 && lines.length > said.length && keep) lines.drop = parts.flatMap((p, i) => p.map(() => i * 5));
+    if (said.length > 2 && lines.length > said.length && keep) {
+      let drop = 0;
+      const drops = parts.flatMap((p, i) => { drop += i && entry(said[i - 1], said[i]) ? 5 : 0; return p.map(() => drop); });
+      if (drop) lines.drop = drops;
+    }
     return Object.assign(lines, { first: parts[0].length, deep: parts.reduce((n, p) => n + p.deep, 0) });
   }
+  const entry = (above, line) => !/[,:(+&/-]$/.test(above) && !JOIN.test(above.split(" ").at(-1)) && /^([^a-z(+&/]|[a-z]\w*[._(@=])/.test(line) && !/^[A-Z]{2,}\b/.test(line);
+
   // Authors also break one sentence or a plain list over lines. So a first line is a title only when the next line looks like detail,
   // or when it could be a title and most of the boxes in the drawing have one.
-  const JOIN = /^(a|an|the|and|or|of|to|from|for|in|on|with|into|at|by|is|as|are|per|via|when|than|plus|if|then|only)$/i;
+  const JOIN = /^(a|[Aa]n|[Tt]he|and|or|of|to|from|for|in|on|with|into|at|by|is|as|are|per|via|when|than|plus|if|then|only)$/;   // "Team A" ends in a name
+  const CODE = /[._(@]|[a-z][A-Z]/;
   const DETAIL = /^[(§–•·→-]|[,·=:%]|\d| [+/] /;
   function titles(nodes) {
     const several = nodes.filter((n) => !n.titled && n.shape !== "class" && n.shape !== "note" && n.label.includes("\n")).map((n) => ({ n, sure: titled(n) }));
@@ -658,7 +677,7 @@
   // true: a title. false: none. null: it could be one.
   function titled({ label, product }) {
     const [first, next, ...more] = label.split("\n"), words = first.split(" ");
-    if (/[·,:;&+/–(-]$/.test(first) || (first + next).includes("?") || words.length > 4 || JOIN.test(words.at(-1)) || JOIN.test(next.split(" ")[0])) return false;
+    if (/[·,:;&+/–(-]$/.test(first) || label.includes("?") || /^[a-z][\w' -]*:/.test(next) || (/^[a-z]/.test(next) && /^[a-z]/.test(first) && !product && !CODE.test(first)) || words.length > 4 || JOIN.test(words.at(-1)) || JOIN.test(next.split(" ")[0])) return false;
     if (/: |^\W/.test(first)) return more.length > 0;
     if (/^[A-Z]\w+ \d+$/.test(first) || DETAIL.test(next) || (more.length && [next, ...more].every((l) => /^[A-Z]/.test(l))) || (/^[a-z]/.test(next) && (product || /^[A-Z][\w-]*( [A-Z][\w-]*)+$/.test(first)))) return true;
     return /^[a-z]/.test(next) || more.some((l) => DETAIL.test(l)) || (words.length > 1 && words.every((w) => /^[A-Z]/.test(w))) ? null : false;
@@ -999,7 +1018,23 @@
   }
 
   const hits = (box, list) => list.filter((o) => meets(box, o)).length;
-  const names = (d) => d.groups.filter((g) => g.lines.length).map((g) => ({ x0: g.x + PAD - 5, x1: g.x + PAD + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + tall(g.lines, TITLE) }));
+  const names = (d) => d.groups.filter((g) => g.lines.length).map((g) => nameAt(g));
+  const nameAt = (g, side = g.side ?? PAD) => ({ x0: g.x + side - 5, x1: g.x + side + longest(g.lines, TITLE, 500) + 5, y0: g.y + 10, y1: g.y + 14 + tall(g.lines, TITLE) });
+
+  // A group title that a line crosses moves along the top edge to the first free place. The group grows for it when nothing is beside it.
+  function aside(d, width) {
+    const lines = d.edges.flatMap(runsOf), boxes = d.nodes.map((n) => area(n, GAP - 2)), tags = d.edges.flatMap((e) => e.tags.map((t) => area(t)));
+    for (const g of d.groups.filter((b) => b.lines.length && hits(nameAt(b), lines))) {
+      const others = d.groups.filter((o) => o !== g).map((o) => area(o)), inner = d.groups.filter((o) => o.depth > g.depth).map((o) => area(o)), own = area(g), wide = longest(g.lines, TITLE, 500);
+      const clear = (side) => { const r = nameAt(g, side); return !hits({ ...r, x0: r.x0 - 5, x1: r.x1 + 5 }, lines) && !hits(r, boxes) && !hits(r, inner); };
+      let side = PAD + 8;
+      while (side < width && !clear(side)) side += 4;
+      const more = Math.ceil(side + wide + PAD - g.width), strip = { x0: own.x1 + 1, x1: own.x1 + more + 12, y0: own.y0, y1: own.y1 };
+      if (side >= width || (more > 0 && (g.depth || g.x + g.width + more > width || [others, boxes, lines, tags].some((list) => hits(strip, list))))) continue;
+      g.side = side;
+      if (more > 0) { g.width += more; d.w = Math.max(d.w, g.x + g.width); }
+    }
+  }
 
   // Puts the text of each link on a straight part of its line, near the place that the layout gave it, with some line before it and after it.
   // It stands beside the line only where nothing else is free. Returns the fault of the worst place: 10 and more is a touch.
@@ -1069,7 +1104,7 @@
 
   function groupSvg(b) {
     const { id, hue } = b.group, { lines } = b;
-    const title = lines.length ? text(lines, b.x + PAD, b.y + 12 + tall(lines, TITLE) / 2, TITLE, HUES[hue]?.[0] || INK.groupTitle, { weight: 500, anchor: "start" }) : "";
+    const title = lines.length ? text(lines, b.x + (b.side ?? PAD), b.y + 12 + tall(lines, TITLE) / 2, TITLE, HUES[hue]?.[0] || INK.groupTitle, { weight: 500, anchor: "start" }) : "";
     return `<g data-g="${esc(id)}">${rect(b.x, b.y, b.width, b.height, 14, tone(b))}${title}</g>`;
   }
 
