@@ -10,7 +10,7 @@ Most of that is a client concern, and this module owns it. The pieces that look 
 
 Three decisions determine whether a form is pleasant or a support burden, and they are usually made accidentally. **Where the value lives** — in React state on every keystroke, or in the DOM until submit — sets the render cost of the whole screen. **When validation runs** decides whether the form feels like a coach or a critic. **Where the schema lives** decides whether the client and the server can ever disagree about what a valid order looks like. This module takes each one on numbers, then covers the four things that turn a working form into a shippable one: dynamic field arrays, accessibility, async server checks, and durability across steps and refreshes.
 
-Target is React 19.2, whose `useActionState`, `useFormStatus` and `useOptimistic` changed what the submit half of a form looks like. Zod 4.5.4 is the schema, and Standard Schema v1 (spec 1.1.0) is the interface that decouples the form library from the validator.
+Target is React 19.2, whose `useActionState`, `useFormStatus` and `useOptimistic` changed what the submit half of a form looks like. Zod 4.6.7 is the schema, and Standard Schema v1 (spec 1.1.0) is the interface that decouples the form library from the validator.
 
 ---
 
@@ -280,7 +280,7 @@ A form doing custom validation should also carry `noValidate` so the browser's o
 
 ### 6.3 One schema, shared, behind Standard Schema
 
-The schema is an ordinary Zod 4.5.4 object in code both runtimes import. Parsing at the boundary into a typed value, rather than checking and passing the raw input on, is the rule this section applies to forms. [Runtime Validation and Parse, Don't Validate](../../typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) teaches it for every trust boundary.
+The schema is an ordinary Zod 4.6.7 object in code both runtimes import. Parsing at the boundary into a typed value, rather than checking and passing the raw input on, is the rule this section applies to forms. [Runtime Validation and Parse, Don't Validate](../../typescript/runtime_validation_and_parse_dont_validate/runtime_validation_and_parse_dont_validate.md) teaches it for every trust boundary.
 
 ```ts
 // shared/order-schema.ts — imported by the client form and the server handler.
@@ -680,8 +680,8 @@ function Checkout() {
 | React Hook Form | Uncontrolled fields, proxy-based `formState` subscriptions, `useFieldArray` |
 | TanStack Form | v1 signals-based per-field store, framework-portable, native Standard Schema |
 | Conform | `FormData`-first validation with progressive enhancement and Server Functions |
-| Zod | 4.5.4 schema, top-level formats, `z.flattenError` for field-keyed errors |
-| Valibot | Modular Standard Schema validator, tree-shakes to roughly a tenth of Zod |
+| Zod | 4.6.7 schema, top-level formats, `z.flattenError` for field-keyed errors |
+| Valibot | Modular Standard Schema validator, about 1.4 kB gzipped for a small login schema, against about 25 kB for Zod |
 | ArkType | Type-syntax Standard Schema validator with 1:1 TypeScript parity |
 | Standard Schema | The v1 spec that makes validators interchangeable behind one interface |
 | React Hook Form Resolvers | v5 `standardSchemaResolver` plus per-library resolvers |

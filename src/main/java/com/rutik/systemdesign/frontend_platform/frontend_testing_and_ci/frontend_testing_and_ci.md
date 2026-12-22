@@ -24,8 +24,8 @@ This module is the platform layer under every framework's testing story:
 | Visual regression | When does a screenshot diff pay for its false positives? | §6.7 |
 | CI | How do shards, retries, reports and budget gates fit together? | §6.8 |
 
-Versions this module is written against, from each project's npm registry entry on 2026-10-19:
-**Vitest 5.0.5** (5.0.0 released 2026-09-03), **MSW 3.0.3** (3.0.0 released 2026-09-28),
+Versions this module is written against, from each project's npm registry entry on 2026-10-19 (Vitest on 2026-12-22):
+**Vitest 5.1.2** (5.0.0 released 2026-09-03), **MSW 3.0.3** (3.0.0 released 2026-09-28),
 **Playwright 1.64.1**, **jsdom 30.1.3** and **happy-dom 21.0.3**.
 
 What this module does **not** own: the React-specific layer (Testing Library queries, `act()`,
@@ -252,7 +252,7 @@ export default defineConfig({
             enabled: true,
             provider: playwright(),
             instances: [{ browser: "chromium" }, { browser: "webkit" }],
-            traceView: true,
+            traceView: "on",   // every test; the 5.1 default is "failure-only"
           },
         },
       },
@@ -274,8 +274,9 @@ each file in a fresh `vm` context, which is faster, but every file then has its 
 `isolate: false` is the fastest setting and is safe only for suites with no module-level state.
 
 **Browser mode** runs the same test file inside a real page driven by Playwright. Locators match
-exact text by default, and `browser.traceView` records every interaction and assertion as a DOM
-snapshot you can step through after a CI failure. The cost is measurable: on the Vitest 5
+exact text by default, and `browser.traceView` records a trace you can step through after a CI failure. The
+default mode, `failure-only`, keeps the steps of each failed test and one page snapshot at the
+failure. `on` records every test, with a DOM snapshot at each step. The cost is measurable: on the Vitest 5
 benchmark's 92-module React app on an Apple M4, the whole run took 1.07 s in jsdom (`vmThreads`)
 and 2.01 s in Browser Mode on Chromium. That is cheap enough for the tests whose subject is a
 browser fact and too expensive to be the default for all of them.
@@ -642,7 +643,7 @@ symptom is a test that fails only on shard 3. Run `--sequence.shuffle` in Vitest
 
 | Tool | What it is for | How you invoke it |
 |------|---------------|-------------------|
-| Vitest | Test runner on Vite's transform pipeline, 5.0.5 | `vitest run`, `--shard=1/4`, `--merge-reports` |
+| Vitest | Test runner on Vite's transform pipeline, 5.1.2 | `vitest run`, `--shard=1/4`, `--merge-reports` |
 | Playwright | Browser automation and test runner, 1.64.1 | `npx playwright test`, `--shard`, `merge-reports` |
 | MSW | Request interception at the network boundary, 3.0.3 | `setupServer` from `msw/node`, `setupWorker` from `msw/browser` |
 | jsdom | DOM and HTML implemented in JavaScript, 30.1.3 | `environment: "jsdom"` |

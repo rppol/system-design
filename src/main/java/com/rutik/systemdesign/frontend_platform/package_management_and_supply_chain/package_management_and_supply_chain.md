@@ -124,9 +124,9 @@ a promise from a stranger — a patch release can and does break you.
 
 | Tool | Version | Model | Cache key |
 |------|---------|-------|-----------|
-| **Turborepo** | 2.11.9 | task graph from `dependsOn`, `^build` meaning "upstream first" | hashed inputs, declared `env`, task config, upstream hashes |
-| **Nx** | 23.3.0 | project graph inferred from imports plus explicit targets | same shape plus inferred and named input sets |
-| **plain workspaces** | npm 12, pnpm 12, Yarn 4.18 | `--workspaces --if-present`, topological order only | none |
+| **Turborepo** | 2.11.17 | task graph from `dependsOn`, `^build` meaning "upstream first" | hashed inputs, declared `env`, task config, upstream hashes |
+| **Nx** | 24.1.1 | project graph inferred from imports plus explicit targets | same shape plus inferred and named input sets |
+| **plain workspaces** | npm 12, pnpm 12, Yarn 4.19 | `--workspaces --if-present`, topological order only | none |
 
 ---
 
@@ -282,10 +282,10 @@ silently picks up an incompatible API. Neither `package.json` nor your diff show
 pnpm removes the accident. Its `node_modules/` holds a symlink for **each declared dependency
 and nothing else**; the real trees live under `node_modules/.pnpm/<name>@<version>/`,
 hard-linked from a global content-addressed store, so twelve checkouts share one copy of every
-file. Packages relying on phantom resolution genuinely break, which is why `.npmrc` keeps escape
-hatches — `public-hoist-pattern[]=*eslint*`, or the bluntly named `shamefully-hoist=true`. Note
-which pnpm you get: `pnpm@latest` is **12.14.0** (2026-10-15), the Rust rewrite that went
-stable on **2026-08-26**; the 11.x line moved to the **`latest-11`** dist-tag. Pin it in
+file. Packages relying on phantom resolution genuinely break, which is why `pnpm-workspace.yaml` has
+escape hatches: `publicHoistPattern: ["*eslint*"]`, or the bluntly named `shamefullyHoist: true`. pnpm
+12 ignores both settings in `.npmrc`. Note which pnpm you get: `pnpm@latest` is **12.30.1**, on the
+Rust rewrite that went stable on **2026-08-26**; the 11.x line moved to the **`latest-11`** dist-tag. Pin it in
 `packageManager` so Corepack gives every developer and CI runner the same binary.
 
 Yarn Berry's **Plug'n'Play** deletes `node_modules` altogether. Packages stay zipped in
@@ -387,10 +387,12 @@ Reason 3 is the one actually happening most of the time. The escape hatch forces
 across the whole tree; each manager spells it differently and all three rewrite the resolution
 rather than the declared ranges:
 
-```json
-{ "overrides":   { "react": "19.2.0" },
-  "pnpm":        { "overrides": { "react": "19.2.0" } },
-  "resolutions": { "react": "19.2.0" } }
+```yaml
+# npm, package.json:           { "overrides":   { "react": "19.2.0" } }
+# Yarn Berry, package.json:    { "resolutions": { "react": "19.2.0" } }
+# pnpm 12, pnpm-workspace.yaml (it ignores a "pnpm" field in package.json):
+overrides:
+  react: 19.2.0
 ```
 
 An override claims the pinned version satisfies everyone, and nothing verifies it. Comment which
@@ -421,7 +423,7 @@ moment it is deployed alone. pnpm's layout prevents it; under npm or Yarn worksp
 each app from a fresh isolated install in CI is the only reliable detector.
 
 **Task orchestration.** `pnpm -r build` runs in topological order and nothing more. Turborepo
-2.11.9 and Nx 23.3.0 add the two things that matter at 40 packages: a **task graph** and
+2.11.17 and Nx 24.1.1 add the two things that matter at 40 packages: a **task graph** and
 **content-addressed caching**.
 
 ```json
@@ -658,12 +660,12 @@ scope. This is the configuration that would have stopped every case in Birsan's 
 
 | Tool | Role | Relevance |
 |------|------|-----------|
-| npm | Package manager | 12.2.0, flat `node_modules`, `overrides`, default-deny `allowScripts`, provenance |
-| pnpm | Package manager | 12.14.0 on `latest`, 11.x on `latest-11`; content-addressed store, strict |
-| Yarn | Package manager | Yarn Berry 4.18.1, Plug'n'Play, `resolutions`, zero-install |
+| npm | Package manager | 12.2.3, flat `node_modules`, `overrides`, default-deny `allowScripts`, provenance |
+| pnpm | Package manager | 12.30.1 on `latest`, 11.x on `latest-11`; content-addressed store, strict |
+| Yarn | Package manager | Yarn Berry 4.19.0, Plug'n'Play, `resolutions`, zero-install |
 | Corepack | Version pinning | Pins the manager itself via `packageManager` |
-| Turborepo | Task orchestration | 2.11.9, task graph and content-addressed cache |
-| Nx | Task orchestration | 23.3.0, inferred project graph, distributed cache |
+| Turborepo | Task orchestration | 2.11.17, task graph and content-addressed cache |
+| Nx | Task orchestration | 24.1.1, inferred project graph, distributed cache |
 | Sigstore | Signing | Keyless signing and transparency log behind npm provenance |
 | Renovate | Update automation | Grouped PRs, scheduling, cooling-off windows |
 | Socket.dev | Supply-chain analysis | Flags install scripts, network use and obfuscation in a PR |
@@ -758,7 +760,7 @@ proceeds. `--legacy-peer-deps` disables the check and ships duplicates on a gree
 **Q: When is `overrides` or `resolutions` the right answer, and what is the risk?**
 **Short:** Overrides force one version across the whole tree regardless of declared ranges, which unblocks a stale peer range but asserts a compatibility that nothing verifies.
 
-npm uses `overrides`, pnpm `pnpm.overrides`, Yarn Berry `resolutions`; all three rewrite
+npm uses `overrides`, pnpm `overrides` in `pnpm-workspace.yaml`, Yarn Berry `resolutions`; all three rewrite
 resolution rather than the ranges. They are correct for pinning a single React across a monorepo
 or forcing a patched transitive dependency ahead of an upstream release. Comment which dependency
 forced each one and delete it when that dependency updates.
@@ -768,8 +770,8 @@ forced each one and delete it when that dependency updates.
 
 The real trees live under `node_modules/.pnpm/<name>@<version>/`, hard-linked from a global
 content-addressed store, so twelve checkouts share one copy of each file — roughly 340 MB against
-3.6 GB. What breaks is anything relying on phantom resolution; `public-hoist-pattern[]` and
-`shamefully-hoist` are the escape hatches. `pnpm@latest` resolves to pnpm 12, the Rust rewrite,
+3.6 GB. What breaks is anything relying on phantom resolution; `publicHoistPattern` and
+`shamefullyHoist` in `pnpm-workspace.yaml` are the escape hatches. `pnpm@latest` resolves to pnpm 12, the Rust rewrite,
 so pin the version in `packageManager`.
 
 **Q: What does Yarn Plug'n'Play remove, and what does that cost?**
