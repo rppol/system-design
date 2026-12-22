@@ -262,6 +262,24 @@ test("a block without a drawing, or with an old one, shows its text", async () =
   }
 });
 
+test("a drawing waits for the symbol font, and shows without it when the font fails", async () => {
+  const got = await page.evaluate(async (src, body) => {
+    files[`diagrams/${mmKey(src)}.mmz`] = { body };
+    const face = [...document.fonts].find((f) => f.unicodeRange !== "U+0-10FFFF");
+    const asked = [];
+    let fail, done = false;
+    document.fonts.load = (font, text) => { asked.push([font, text]); return new Promise((_, no) => { fail = no; }); };
+    try {
+      const asset = loadDiagramAsset(src).then((a) => { done = true; return a; });
+      await new Promise((r) => setTimeout(r, 200));
+      const early = done;
+      fail?.(new Error("offline"));
+      return { early, views: (await asset).views.length, font: asked[0]?.[0], covered: face.unicodeRange.includes(`U+${asked[0]?.[1].codePointAt(0).toString(16).toUpperCase()}`) };
+    } finally { delete document.fonts.load; }
+  }, FLOW, asset(ONE));
+  assert.deepEqual(got, { early: false, views: 1, font: "1em Archivo", covered: true });
+});
+
 test("the app has no Mermaid engine", async () => {
   const src = await page.evaluate(() => fetch("app.js").then((r) => r.text()));
   assert.doesNotMatch(src, /mermaid\.min\.js|npm\/mermaid|mermaid\.initialize|__mmBuildVariants|ensureMermaid/);

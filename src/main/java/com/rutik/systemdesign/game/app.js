@@ -5319,7 +5319,10 @@ function loadDiagramAsset(src) {
 
 async function fetchDiagram(key) {
   try {
-    const r = await fetch(`diagrams/${key}.mmz`, { cache: "force-cache" });
+    const [r] = await Promise.all([
+      fetch(`diagrams/${key}.mmz`, { cache: "force-cache" }),
+      document.fonts.load("1em Archivo", "→").catch(() => {}),   // the symbol font: see ui.css
+    ]);
     if (!r.ok) return null;
     const asset = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
     return asset.v === 2 && asset.views?.length ? asset : null;
