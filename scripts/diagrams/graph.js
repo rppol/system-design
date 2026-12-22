@@ -181,7 +181,7 @@
     const nested = ids.some((id) => m.kids.has(id)), tangled = ids.some((id) => m.open.has(id));
     let win = null, fault;
     const run = async (plan) => {
-      const found = await (plan.outline ? outline(m, ids, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
+      const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.steps ? ladder(m, plan.steps, plan.room, width) : place(m, scope, ids, dir, width, { ...plan, tight: width < 400, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!found) return null;
       const over = Math.max(1, found.w / width), d = { ...found, fit: over * (scope === null ? 0.93 : 1) <= 1 ? 1 : 1 / over, cost: found.h * (plan.cost || 1) * over ** 2 };   // the reader takes 0.93 as full size
       const gain = win && win.cost - d.cost;
@@ -199,6 +199,8 @@
         for (const r of [0, 1, 2, 3].map((k) => rows + k)) if ((await run({ room, aspect: flat.w / r / (flat.h * r), cost: chained ? 1.2 : 1.6, split: split && r <= ids.length / 3 }))?.w <= width) break;
       }
     }
+    const steps = dir === "DOWN" && decisions(m, ids);
+    if (steps) for (const room of rooms) if ((await run({ room, steps }))?.w <= width) break;
     if (nested && (win.fit < 1 || win.h > 300)) for (const room of rooms) {
       await run({ room, turn: true, cost: 1.25 });
       await run({ room, turn: true, share: true, cost: 1.25 });
@@ -273,6 +275,62 @@
     return { id: n.id, group: n, lines, body, top, width: Math.ceil(Math.max(body.w, longest(lines, TITLE, 500))) + 2 * PAD, height: Math.ceil(body.h) + top + PAD };
   }
 
+  // The longest path of a tree, when the other branches are at most three short exits beside each step.
+  function decisions(m, ids) {
+    const mine = m.edges.filter((e) => ids.includes(e.from)), out = Map.groupBy(mine, (e) => e.from);
+    if (mine.length !== ids.length - 1 || ids.some((id) => m.kids.has(id) || m.all.get(id).shape === "class") || new Set(mine.map((e) => e.to)).size !== mine.length || mine.some((e) => !ids.includes(e.to) || e.line === "hidden")) return null;
+    const next = new Map(spines(mine).map((e) => [e.from, e])), steps = [];
+    const line = (e) => { const more = out.get(e.to) || []; return more.length ? more.length === 1 && [e, ...line(more[0]) || [null]] : [e]; };
+    for (let id = ids.find((k) => !mine.some((e) => e.to === k)); id !== undefined; id = next.get(id)?.to) {
+      const ends = out.get(id) || [];   // the last step goes down on the same answer as the step before it
+      if (ends.length && ends.every((e) => !out.has(e.to))) next.set(id, ends.find((e) => e.label && e.label === steps.at(-1)?.down.label) || ends.at(-1));
+      steps.push({ id, down: next.get(id), exits: (out.get(id) || []).filter((e) => e !== next.get(id)).map(line) });
+    }
+    const exits = steps.flatMap((s) => s.exits);
+    return exits.length > 1 && exits.every((l) => l && !l.includes(null)) && steps.every((s) => s.exits.length < 4) ? steps : null;
+  }
+
+  // Decisions in one straight column, with the exits of each one to its right.
+  async function ladder(m, steps, room, width) {
+    const out = { w: 0, h: 0, groups: [], nodes: [], edges: [] };
+    const box = (id) => ({ ...size(m.all.get(id), room, width), id, node: m.all.get(id) }), mark = (e) => tagSize(e?.label ? fold(e, EDGE, width < 400 ? 70 : 110) : []);
+    const span = ({ e, tag }) => (e.label ? tag.width + 34 : 34), put = (b, x, y) => out.nodes.push(Object.assign(b, { x, y: y - b.height / 2 }));
+    const join = (e, tag, route) => out.edges.push({ ...e, tags: e.label ? [tag] : [], routes: [route] });
+    const rows = steps.map(({ id, down, exits }) => ({ box: box(id), down, note: mark(down), exits: exits.map((line) => line.map((e) => ({ e, tag: mark(e), box: box(e.to) }))) }));
+    const mid = Math.max(...rows.map((r) => Math.max(r.box.width, r.note.width))) / 2 + 1;
+    const from = Math.max(...rows.flatMap((r) => r.exits.map(([x]) => mid + r.box.width / 2 + span(x) + (r.exits.length > 1 ? 12 : 0))));
+    let y = 1, last;
+    for (const r of rows) {
+      const tall = r.exits.map((line) => Math.max(...line.map((x) => Math.max(x.box.height, x.tag.height)))), side = tall.reduce((h, t) => h + t + 14, -14);
+      const at = y + Math.max(r.box.height, side) / 2, edge = mid + r.box.width / 2;
+      put(r.box, mid - r.box.width / 2, at);
+      if (last) {
+        const foot = last.box.y + last.box.height;
+        Object.assign(last.note, { x: mid - last.note.width / 2, y: (foot + r.box.y - 6 - last.note.height) / 2 });
+        join(last.down, last.note, [{ x: mid, y: foot }, { x: mid, y: r.box.y }]);
+      }
+      let top = at - side / 2;
+      r.exits.forEach((line, i) => {
+        const level = top + tall[i] / 2;
+        let route = Math.abs(level - at) > 1 ? [{ x: edge, y: at }, { x: edge + 12, y: at }, { x: edge + 12, y: level }] : [{ x: edge, y: level }], to = from;
+        for (const x of line) {
+          if (x !== line[0]) to += span(x);
+          Object.assign(x.tag, { x: (route.at(-1).x + to - 6 - x.tag.width) / 2, y: level - x.tag.height / 2 });
+          join(x.e, x.tag, [...route, { x: to, y: level }]);
+          put(x.box, to, level);
+          to += x.box.width;
+          route = [{ x: to, y: level }];
+        }
+        top += tall[i] + 14;
+      });
+      y = Math.max(y + Math.max(r.box.height, side) + 14, at + r.box.height / 2 + (r.down?.label ? r.note.height + 28 : 28));
+      last = r;
+    }
+    out.w = Math.max(...out.nodes.map((n) => n.x + n.width)) + 1;
+    out.h = Math.max(...out.nodes.map((n) => n.y + n.height)) + 1;
+    return out;
+  }
+
   // A tree as an indented list: children below their parent, each on a branch of its trunk. Where the
   // width allows it, a long list of children stands in columns.
   async function outline(m, ids, room, width) {
@@ -331,7 +389,7 @@
       "elk.algorithm": "layered", "elk.direction": dir, "elk.edgeRouting": "ORTHOGONAL", "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.json.edgeCoords": "ROOT", "elk.json.shapeCoords": "ROOT", "elk.padding": "[top=1,left=1,bottom=1,right=1]",
       "elk.spacing.nodeNode": tight ? "14" : "20", "elk.spacing.edgeNode": tight ? "12" : "16", "elk.spacing.edgeEdge": "12", "elk.spacing.edgeLabel": "0",
-      "elk.layered.spacing.nodeNodeBetweenLayers": tagged ? "28" : "36", "elk.layered.spacing.edgeNodeBetweenLayers": tagged ? "14" : "18", "elk.spacing.nodeSelfLoop": "22", "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
+      "elk.layered.spacing.nodeNodeBetweenLayers": tagged ? "22" : "28", "elk.layered.spacing.edgeNodeBetweenLayers": tagged ? "12" : "14", "elk.spacing.nodeSelfLoop": "22", "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
       ...(root && { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.considerModelOrder.crossingCounterNodeInfluence": "0.1" }),   // ELK rejects this on a group laid out with its parent
       "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST", "elk.layered.nodePlacement.strategy": dense ? "NETWORK_SIMPLEX" : "BRANDES_KOEPF", "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED", "elk.separateConnectedComponents": "false",
       ...(aspect && { "elk.aspectRatio": String(aspect), "elk.layered.wrapping.strategy": "MULTI_EDGE", "elk.layered.wrapping.additionalEdgeSpacing": "12" }),

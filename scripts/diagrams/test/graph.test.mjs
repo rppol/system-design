@@ -286,3 +286,15 @@ test("a name without spaces stays whole when the view still fits", async () => {
   const name = "cross_vendor_gpu_concept_map", r = await draw(`flowchart TD\na[${name}] --> b[Next]`);
   assert.match(r.svg, new RegExp(`>${name}<`));
 });
+
+test("a chain of decisions is one straight column with its exits beside it", async () => {
+  const steps = [0, 1, 2, 3, 4], src = "flowchart TD\n" + steps.map((i) => `Q${i}{Is it case ${i}?} -->|yes| R${i}[Answer for case ${i}]\nQ${i} -->|no| Q${i + 1}${i === 4 ? "[None of them]" : ""}`).join("\n");
+  const { svg, w } = await draw(src, "DOWN", 588), at = Object.fromEntries((await boxes(svg, "[data-n]")).map((b) => [b.n, { x: b.x + b.w / 2, y: b.y + b.h / 2, left: b.x, right: b.x + b.w }]));
+  assert.ok(w <= 588);
+  for (const i of steps) {
+    assert.ok(Math.abs(at[`Q${i}`].x - at[`Q${i + 1}`].x) < 1, "one column");
+    assert.ok(Math.abs(at[`Q${i}`].y - at[`R${i}`].y) < 1 && at[`R${i}`].left > at[`Q${i}`].right, "beside");
+  }
+  assert.equal((await edges(svg)).length, 10);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+});
