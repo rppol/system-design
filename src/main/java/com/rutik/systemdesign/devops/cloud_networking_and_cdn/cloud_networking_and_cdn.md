@@ -2,7 +2,7 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Prices and product facts checked against AWS pricing and documentation on this date: **CloudFront invalidations** are free for the first 1,000 paths or tags a month, then **$0.005 per path**; CloudFront also sells flat-rate plans (Free, $15, $200 and $1,000 a month, no overage charges) alongside pay-as-you-go. **AWS Cloud WAN** charges **$0.50 per hour per core network edge** in any Region plus $0.065 per hour per VPC attachment in us-east-1. Every public IPv4 address costs **$0.005 per hour** (since 2024-02-01).
+> **Version anchor (2026-11-25).** Prices and product facts checked against AWS pricing and documentation on this date: **CloudFront invalidations** are free for the first 1,000 paths or tags a month, then **$0.005 per path**; CloudFront also sells flat-rate plans (Free, $15, $200 and $1,000 a month, no overage charges) alongside pay-as-you-go. **AWS Cloud WAN** charges **$0.50 per hour per core network edge** in any Region plus $0.065 per hour per VPC attachment in us-east-1. Every public IPv4 address costs **$0.005 per hour** (since 2024-02-01). The CNAME flattening and Route 53 health check facts in §6 were checked against Cloudflare and AWS documentation on 2026-12-22.
 
 Once you have more than one VPC, account, or Region, the central problem becomes connecting them securely and cheaply, and serving content to users worldwide with low latency. This module covers **VPC peering**, **Transit Gateway** (hub-and-spoke), **PrivateLink** (private service access), **CDNs** (CloudFront, Cloudflare), **global load balancing**, and **DNS strategies** (latency/geo/failover routing). The recurring theme: keep traffic private, avoid the public internet where possible, push static and cacheable content to the edge, and route users to the nearest healthy endpoint — all while controlling the data-transfer costs that quietly dominate cloud bills.
 
@@ -521,6 +521,133 @@ resource "aws_route53_record" "us" {
 # A matching record for eu-west-1; resolvers get the lowest-latency healthy Region.
 ```
 
+### CNAME flattening at the zone apex
+
+A CDN gives you a hostname, such as `d111111abcdef8.cloudfront.net`, because the addresses behind it change. A CNAME can point `www.example.com` at that name. It cannot do so for `example.com`, because the apex must also hold NS and SOA records and a CNAME cannot share a name with other records (the rule is explained in [networking_for_devops](../networking_for_devops/networking_for_devops.md)). **Flattening** moves the CNAME lookup from the client to the authoritative DNS server:
+
+```mermaid
+sequenceDiagram
+    participant U as User's resolver
+    participant D as Authoritative DNS<br/>(flattening)
+    participant C as CDN's DNS
+    U->>D: A example.com?
+    D->>C: A example.cdn.net?
+    C-->>D: 203.0.113.10, TTL 60
+    D-->>U: A 203.0.113.10
+    Note over U,D: The resolver sees an A record,<br/>never a CNAME
+```
+
+*The zone stores a CNAME, but the answer on the wire is an A or AAAA record, so the apex stays valid.*
+
+| | Cloudflare flattening | Route 53 alias record |
+|---|---|---|
+| Target | Any hostname | Selected AWS resources, or a record in the same hosted zone |
+| Setup | Automatic at the apex. Optional for other names on paid plans | `alias` block on an A or AAAA record |
+| Follows IP changes | Yes, by looking up the target | Yes, from AWS's own data |
+| TTL | Set by the DNS provider | Fixed by the AWS target. You cannot set it |
+
+```bash
+dig +short CNAME example.com      # empty: the CNAME is hidden
+dig +short A example.com          # the CDN's addresses
+```
+
+Three failure modes follow from the lookup moving to the server:
+
+- **Wrong edge location.** Some CDNs choose an edge from the address of the resolver that asks. With flattening, the DNS provider asks, so a user in Mumbai can receive the edge nearest to the provider's server. Anycast CDNs are not affected, because every user gets the same addresses.
+- **Hidden verification records.** A service that checks domain ownership by looking for a CNAME finds only an A record. Turn flattening off for that name.
+- **A dangling target.** If the target has no A or AAAA record, the answer is empty (`NODATA`), which looks like a DNS change that has not spread yet.
+
+The standards-based alternative is an `HTTPS` record in alias mode (RFC 9460): `example.com. HTTPS 0 example.cdn.net.` It is legal at the apex. Clients that do not query `HTTPS` records ignore it, so publish A and AAAA records too.
+
+### Multi-CDN failover
+
+A single CDN is a dependency that no multi-Region origin can fix. A second CDN covers a provider outage, and the steering is done in DNS:
+
+```hcl
+resource "aws_route53_health_check" "cdn_a" {
+  fqdn              = "d111111abcdef8.cloudfront.net"   # the CDN's own name, not www
+  type              = "HTTPS"
+  port              = 443
+  resource_path     = "/healthz-edge"
+  request_interval  = 10
+  failure_threshold = 3
+}
+
+resource "aws_route53_record" "www_primary" {
+  zone_id         = var.zone
+  name            = "www.example.com"
+  type            = "CNAME"
+  ttl             = 60
+  set_identifier  = "cdn-a"
+  records         = ["d111111abcdef8.cloudfront.net"]
+  health_check_id = aws_route53_health_check.cdn_a.id
+  failover_routing_policy { type = "PRIMARY" }
+}
+
+resource "aws_route53_record" "www_secondary" {
+  zone_id        = var.zone
+  name           = "www.example.com"
+  type           = "CNAME"
+  ttl            = 60
+  set_identifier = "cdn-b"
+  records        = ["www.example.com.cdn-b.example.net"]
+  failover_routing_policy { type = "SECONDARY" }
+}
+```
+
+```mermaid
+flowchart LR
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+
+    user(["User"]) --> dns{"DNS steering<br/>+ health checks"}
+    dns -->|"healthy"| a("CDN A")
+    dns -.->|"A is down"| b("CDN B")
+    a --> shield("Shared shield<br/>cache")
+    b --> shield
+    shield --> origin(["Origin"])
+
+    class user io
+    class dns mathOp
+    class a train
+    class b lossN
+    class shield frozen
+    class origin base
+```
+
+*Without the shared cache tier, CDN B starts cold when a failover happens and sends every miss to the origin.*
+
+**How long a failover takes.** Detection time is the check interval times the failure threshold. Add the DNS TTL, because a resolver can hold the old answer for that long:
+
+```
+  worst case  =  interval x threshold  +  TTL
+
+  10 s checks, threshold 3, TTL 60     ->  30 +  60  =   90 s
+  30 s checks, threshold 3, TTL 60     ->  90 +  60  =  150 s
+  10 s checks, threshold 3, TTL 3600   ->  30 + 3600 = 3630 s   (about an hour)
+```
+
+Some resolvers and long-lived client processes hold an answer longer than its TTL, so expect a tail after that time.
+
+**Failover or active-active.** An idle CDN fails in ways that nobody sees: an expired certificate, a missing WAF rule, an origin that does not allow its addresses. Use weighted records and send CDN B a constant share, such as 5 to 10%. That share keeps its cache warm and tests its configuration every day.
+
+**What must match on both CDNs** before a switch is safe:
+
+- TLS certificates for the same names. Use DNS validation, because HTTP validation fails for a CDN that receives no traffic.
+- Cache key, TTL rules, and compression. A different key means a different hit ratio or, worse, a wrong response.
+- WAF rules, rate limits, and redirects. An attacker will use the weaker CDN.
+- Origin access. If the origin accepts only CDN A's addresses or signed header, CDN B gets 403.
+- Purge. The deploy pipeline must purge both, or a failover serves old content.
+- Edge code. CloudFront Functions, Workers, and Fastly VCL are not portable, so keep edge logic small.
+
+**The apex limits your choice.** A Route 53 alias can point `example.com` at CloudFront and not at another vendor's hostname. For a multi-CDN site, serve from `www` and redirect the apex to it, or use a DNS provider that flattens any target.
+
+**The health check must test the CDN alone.** If `/healthz-edge` is fetched from the origin, an origin outage marks both CDNs as down and the switch achieves nothing. Serve it from the edge, and monitor the origin separately.
+
 ### Cache invalidation
 
 ```bash
@@ -573,6 +700,8 @@ Versioned URLs move you permanently into the first two rows: a new content hash 
 | Multi-Region backbone | TGW per Region + TGW peering | Cloud WAN core network | Hand-synced route tables vs one policy and a $0.50/hour floor per Region |
 | Global routing | DNS-based (Route 53) | Anycast (Global Accelerator) | TTL-bound failover vs near-instant |
 | CDN provider | CloudFront (AWS-native) | Cloudflare/Fastly (multi-origin) | Integration vs flexibility/features |
+| CDN count | One CDN | Two CDNs with DNS steering | One configuration vs survival of a provider outage, at double the configuration |
+| Two CDNs | Primary and standby | Weighted, both serving | Volume discount on one vs a warm cache and a configuration tested daily |
 | Cache strategy | Versioned URLs (cache forever) | Invalidation | Simplicity/hit ratio vs control |
 | Egress | NAT/internet | VPC Endpoints/PrivateLink | Cost + security |
 | Cache key | Narrow (high hit ratio) | Broad (per-user) | Hit ratio vs correctness |
@@ -738,6 +867,7 @@ Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, w
 | Direct Connect / VPN | Hybrid on-prem connectivity |
 | VPC Lattice | Service-to-service networking with IAM auth policies across VPCs and accounts |
 | Cloud WAN | Policy-driven global WAN with segments across Regions and on-prem |
+| CNAME flattening / Route 53 alias / `HTTPS` record | Point the zone apex at a hostname |
 | ACM / Let's Encrypt | TLS certificates |
 | AWS IPAM | Non-overlapping CIDR planning |
 
@@ -793,6 +923,14 @@ Without a shield, each regional edge cache that misses on an object fetches it f
 **Short:** Pick us-east-1, the Region with the lowest latency to the origin; requests that reach the regional edge cache in that same Region skip the shield and are not billed for it.
 AWS tells you to enable Origin Shield in the same Region as the origin when CloudFront offers it there, or in the lowest-latency Origin Shield Region for other origins, including on-premises ones. A shield far from the origin adds a long hop on every miss and removes most of the gain. Requests that would naturally go to the regional edge cache in the shield's own Region bypass the shield, so they carry no Origin Shield charge and appear as a regular `Hit` rather than `OriginShieldHit` in the logs. Origin Shield is set per origin, so a distribution with an S3 origin in one Region and an ALB in another can shield each in its own Region.
 
+**Q: How do you design failover between two CDNs, and how fast is it?**
+**Short:** Steer with DNS records and health checks on each CDN's own hostname. The switch takes the check interval times the failure threshold plus the DNS TTL, about 90 seconds with 10-second checks.
+Put both CDNs behind one name with failover or weighted DNS records, and attach a health check that probes each CDN's own hostname. With 10-second checks, a threshold of 3 and a 60-second TTL, the worst case is 90 seconds, plus a tail of clients that ignore the TTL. The harder part is parity: certificates, cache keys, WAF rules, origin allowlists and purges must match on both. Send the second CDN a constant 5 to 10% of traffic so that its cache is warm and its faults show before you need it. Share one shield cache in front of the origin, or the failover itself can overload the origin.
+
+**Q: What does CNAME flattening do, and what can it break?**
+**Short:** The authoritative DNS server resolves the CNAME target itself and returns plain A or AAAA records, which makes a hostname target legal at the zone apex.
+Flattening makes the authoritative server look up the CNAME target and answer with its A or AAAA records, so the client never sees a CNAME. That is what lets `example.com` point at a CDN hostname. It can break three things. A CDN that picks an edge from the resolver's address sees the DNS provider's address instead of the user's. A service that verifies ownership through a CNAME does not find one. A target with no address records produces an empty answer. Route 53 alias records solve the same problem, but only for AWS targets and records in the same zone.
+
 **Q: How do you handle cache invalidation after a deploy?**
 **Short:** Versioning asset URLs with a content hash lets a deploy produce new URLs so old cached objects simply age out, avoiding invalidation, which is slower and costs per path.
 The cleanest approach is to avoid invalidation entirely by versioning asset URLs (e.g., `app.a1b2c3.js`) so a deploy produces new URLs and old cached objects simply age out — you can then cache assets for a year. When you must invalidate (e.g., a fixed path like `/index.html`), issue a CDN invalidation, but it's slower and, beyond the free tier, costs per path (~$0.005 on CloudFront). Prefer content-hashed filenames for static assets and short TTLs only for genuinely dynamic content.
@@ -837,6 +975,7 @@ AWS Transit Gateway maps to GCP Network Connectivity Center and Azure Virtual WA
 - **Tune cache keys narrowly** for high hit ratio; never cache per-user data on a shared key.
 - **Use short TTLs (30-60s) for failover DNS**, or anycast for near-instant failover.
 - **Pair global routing with health checks** for automatic multi-Region failover.
+- **If you run two CDNs, serve real traffic from both**, and keep certificates, cache keys, WAF rules, and purges in one shared configuration source.
 
 ---
 
