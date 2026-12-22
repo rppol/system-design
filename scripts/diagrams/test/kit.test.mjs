@@ -1,0 +1,74 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { appPage } from "./harness.mjs";
+
+let page, close;
+before(async () => {
+  ({ page, close } = await appPage());
+  await page.evaluate(async () => { window.mermaid ??= await ensureMermaid(); });
+});
+after(() => close?.());
+const kit = (name, ...args) => page.evaluate((n, a) => DIA_kit[n](...a), name, args);
+
+test("hueOf keeps the hue of the fill, or of the stroke on a dark fill", async () => {
+  const cases = {
+    "#61afef": "blue", "#98c379": "green", "#d19a66": "orange", "#e5c07b": "gold",
+    "#c678dd": "purple", "#e06c75": "red", "#56b6c2": "teal", "#eb7099": "red", "#3d4451": "neutral", "#abb2bf": "neutral",
+  };
+  for (const [fill, hue] of Object.entries(cases)) assert.equal(await kit("hueOf", [`fill:${fill}`]), hue, fill);
+  assert.equal(await kit("hueOf", ["fill:#2c313a", "stroke:#98c379"]), "green");
+  assert.equal(await kit("hueOf", []), "neutral");
+});
+
+test("plain turns a parsed label into text with line breaks", async () => {
+  assert.equal(await kit("plain", "a<br/>b \\n c"), "a\nb\nc");
+  assert.equal(await kit("plain", "say ﬂ°quot¶ßhiﬂ°quot¶ß ﬂ°°35¶ß1 &amp; List&lt;T&gt;"), 'say "hi" #1 & List<T>');
+  assert.equal(await kit("plain", "p99 < 3ms and <b>bold</b>"), "p99 < 3ms and bold");
+});
+
+test("measure matches the drawn SVG text", async () => {
+  const [want, got] = await page.evaluate(() => {
+    const s = "Redis caches the session token", d = document.createElement("div");
+    d.innerHTML = `<svg font-family="Archivo">${DIA_kit.text([s], 0, 20, 15, "#fff")}</svg>`;
+    document.body.append(d);
+    const w = d.querySelector("text").getComputedTextLength(); d.remove();
+    return [w, DIA_kit.measure(s, 15)];
+  });
+  assert.ok(Math.abs(want - got) < 0.6, `${want} against ${got}`);
+});
+
+test("measure budgets 1.05em for a glyph that Archivo does not have", async () => {
+  assert.equal(Math.round((await kit("measure", "→", 20)) * 10) / 10, 21);
+});
+
+test("wrap balances the lines, keeps every word and splits a long identifier", async () => {
+  const lines = await kit("wrap", "DISJOINT - one table per key", 15, 170);
+  assert.equal(lines.length, 2);
+  assert.notEqual(lines[1], "key");
+  assert.equal(lines.join(" "), "DISJOINT - one table per key");
+  const long = "org.springframework.transaction.interceptor.TransactionInterceptor";
+  const parts = await kit("wrap", long, 15, 150);
+  assert.ok(parts.length > 2);
+  assert.equal(parts.join(""), long);
+});
+
+test("icon resolves an alias, prefixes its ids and rejects an unknown name", async () => {
+  const svg = await kit("icon", "logos:python", 0, 0, 28, "k1");
+  assert.match(svg, /^<svg /);
+  const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.length);
+  for (const id of ids) assert.match(id, /^k1/);
+  for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.match(id, /^k1/);
+  assert.equal(await kit("icon", "logos:no-such-logo", 0, 0, 28, "k1"), null);
+});
+
+test("DIA_draw and DIA_model pick the drawer by type", async () => {
+  const picked = await page.evaluate(async () => {
+    const real = { ...window }, out = [];
+    for (const k of ["graph", "sequence", "chart"]) { window[`DIA_${k}`] = () => k; window[`DIA_${k}Model`] = () => `${k} model`; }
+    for (const src of ["flowchart LR\nA-->B", "stateDiagram-v2\na --> b", "classDiagram\nclass A", "sequenceDiagram\nA->>B: x", "pie\n\"a\": 1"]) out.push(await DIA_draw(src, {}), await DIA_model(src));
+    for (const k of ["graph", "sequence", "chart"]) { window[`DIA_${k}`] = real[`DIA_${k}`]; window[`DIA_${k}Model`] = real[`DIA_${k}Model`]; }
+    return out;
+  });
+  assert.deepEqual(picked, ["graph", "graph model", "graph", "graph model", "graph", "graph model", "sequence", "sequence model", "chart", "chart model"]);
+});

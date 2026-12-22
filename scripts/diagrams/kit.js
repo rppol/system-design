@@ -1,0 +1,111 @@
+// Picks the drawer for a block, and holds the colours, text and logos that the drawers share.
+(() => {
+  const FONT = "Archivo, system-ui, sans-serif";
+  const SPACE = 0.07;   // word spacing in em
+  const HUES = {
+    blue: ["#5aaee6", 207], green: ["#58b368", 95], orange: ["#f58a3c", 29], gold: ["#ffc247", 39],
+    purple: ["#8971d0", 286], red: ["#d94a6e", 355], teal: ["#9bd4c9", 187],
+  };
+  const INK = {
+    neutral: "#1b2947", onHue: "#000000", onNeutral: "#ffffff", ground: "#000000",
+    edge: "#8d9ab4", edgeLabel: "#c9d3e4", groupTitle: "#a3afc6", groups: ["#0c1322", "#131d33"],
+  };
+
+  window.DIA_draw = async (src, options) => window[`DIA_${await family(src)}`](src, options);
+  window.DIA_model = async (src) => window[`DIA_${await family(src)}Model`](src);
+
+  async function family(src) {
+    const { type } = await parse(src);
+    return /^(flowchart|state|class)/.test(type) ? "graph" : type === "sequence" ? "sequence" : "chart";
+  }
+
+  const parse = (src) => window.mermaid.mermaidAPI.getDiagramFromText(src);
+
+  // The palette hue of a list of CSS declarations. A dark or grey fill takes the hue of its stroke.
+  function hueOf(styles) {
+    const css = styles.join(";");
+    for (const key of ["fill", "stroke"]) {
+      const hue = near([...css.matchAll(new RegExp(`(?:^|;)\\s*${key}:\\s*#(\\w{6})\\b`, "g"))].at(-1)?.[1]);
+      if (hue) return hue;
+    }
+    return "neutral";
+  }
+
+  function near(hex) {
+    if (!hex) return null;
+    const [r, g, b] = hex.match(/../g).map((x) => parseInt(x, 16) / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, light = (max + min) / 2;
+    if (light < 0.35 || d / (1 - Math.abs(2 * light - 1)) < 0.25) return null;
+    const at = 60 * (max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    const gap = (h) => Math.abs(((at - h + 540) % 360) - 180);
+    return Object.keys(HUES).sort((x, y) => gap(HUES[x][1]) - gap(HUES[y][1]))[0];
+  }
+
+  // Mermaid swaps #quot; for markers before it parses, so a label needs them swapped back.
+  function plain(label) {
+    const box = document.createElement("textarea");
+    box.innerHTML = String(label ?? "").replace(/ﬂ°°/g, "&#").replace(/ﬂ°/g, "&").replace(/¶ß/g, ";")
+      .replace(/\s*(<br\s*\/?>|\\n|\n)\s*/gi, "\n")
+      .replace(/^[─━—-]{4,}$/gm, "")
+      .replace(/<\/?(b|i|u|em|strong|code|small|span|sub|sup)(\s[^>]*)?>/gi, "").replace(/</g, "&lt;");
+    return box.value.trim();
+  }
+
+  const NO_GLYPH = /[^\x20-\x7e\xa0-\xffıŒœ–—‘-‚“-„•…′″‹›€™↑↓−]/gu;
+  let pen;
+  function measure(s, size, weight = 400) {
+    pen ??= document.createElement("canvas").getContext("2d");
+    pen.font = `${weight} ${size}px ${FONT}`;
+    pen.wordSpacing = `${size * SPACE}px`;
+    const lost = s.match(NO_GLYPH)?.length || 0;
+    return pen.measureText(lost ? s.replace(NO_GLYPH, "") : s).width + lost * size * 1.05;
+  }
+
+  // Lines no wider than max, of even length. Only a word wider than max is split, at its punctuation.
+  function wrap(s, size, max, weight = 400) {
+    const fill = (words, room) => {
+      const lines = [];
+      for (const { text, glue } of words) {
+        const last = lines.at(-1), joined = last === undefined ? text : last + (glue ? "" : " ") + text;
+        if (last !== undefined && measure(joined, size, weight) <= room) lines[lines.length - 1] = joined;
+        else lines.push(text);
+      }
+      return lines;
+    };
+    return s.split("\n").flatMap((par) => {
+      const words = par.split(/\s+/).flatMap((w) => measure(w, size, weight) <= max ? [{ text: w }]
+        : w.split(/(?<=[^\p{L}\p{N}])(?=[\p{L}\p{N}])|(?<=\p{Ll})(?=\p{Lu})/u).map((text, i) => ({ text, glue: i > 0 })));
+      const lines = fill(words, max);
+      let lo = 0, hi = Math.max(...lines.map((l) => measure(l, size, weight)));
+      if (lines.length > 1) while (hi - lo > 2) {
+        const mid = (lo + hi) / 2, trial = fill(words, mid);
+        if (trial.length > lines.length || trial.some((l) => measure(l, size, weight) > mid)) lo = mid; else hi = mid;
+      }
+      return fill(words, hi + 0.01);
+    });
+  }
+
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const num = (v) => +v.toFixed(1);
+  const lead = (size) => Math.round(size * 1.4);
+
+  // Lines of text centred on y.
+  function text(lines, x, y, size, fill, { weight = 400, anchor = "middle", attrs = "" } = {}) {
+    const top = y - ((lines.length - 1) * lead(size)) / 2 + size * 0.35;
+    return `<text ${attrs} text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" word-spacing="${SPACE}em" fill="${fill}">`
+      + lines.map((l, i) => `<tspan x="${num(x)}" y="${num(top + i * lead(size))}">${esc(l)}</tspan>`).join("") + "</text>";
+  }
+
+  const packs = {};
+  async function icon(name, x, y, size, prefix) {
+    const [pack, key] = name.split(":");
+    packs[pack] ??= fetch(`vendor/icons-${pack}.json`).then((r) => { if (!r.ok) throw new Error(`no icon pack ${pack}`); return r.json(); });
+    const set = await packs[pack], art = set.icons[key] || set.icons[set.aliases?.[key]?.parent];
+    if (!art) return null;
+    const body = art.body.replace(/\bid="([^"]+)"/g, `id="${prefix}$1"`).replace(/url\(#([^)]+)\)/g, `url(#${prefix}$1)`)
+      .replace(/href="#([^"]+)"/g, `href="#${prefix}$1"`).replace(/currentColor/g, "#000000");
+    return `<svg x="${num(x)}" y="${num(y)}" width="${size}" height="${size}" viewBox="0 0 ${art.width || set.width || 16} ${art.height || set.height || 16}" color="#000000">${body}</svg>`;
+  }
+
+  window.DIA_kit = { parse, FONT, HUES, INK, hueOf, plain, measure, wrap, text, icon, esc, lead, num };
+})();
