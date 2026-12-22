@@ -528,7 +528,7 @@
       last = r;
     }
     out.w = Math.max(...out.nodes.map((n) => n.x + n.width));
-    out.h = Math.max(...out.nodes.map((n) => n.y + n.height));
+    out.h = Math.max(...[...out.nodes, ...out.edges.flatMap((e) => e.tags)].map((n) => n.y + n.height));
     return out;
   }
 
@@ -549,12 +549,13 @@
     let y = 0, turn;
     for (let i = 0; i < cells.length; i += across) {
       const row = cells.slice(i, i + across).map((c, k, all) => ({ ...c, x: col * (k + 0.5), tag: tagSize(c.down?.label ? k < all.length - 1 && k < across - 1 ? fold(c.down, col - 54 - (c.box.art.w + all[k + 1].box.art.w) / 2) : fold(c.down, Math.max(80, col * k - 40)) : []) }));
-      const inner = row.slice(0, -1), axis = y + Math.max(...row.map((c) => c.box.cy), ...inner.map((c) => c.tag.height / 2));
+      const inner = row.slice(0, -1), tight = (c, k) => { const over = c.tag.width + (c.box.width + row[k + 1].box.width) / 2 - col; return over > -8 && c.tag.height > Math.min(c.box.art.h, row[k + 1].box.art.h) + (over > 30 ? 14 : 20); };   // a tall text between two wide names stands above its line
+      const axis = y + Math.max(...row.map((c) => c.box.cy), ...inner.map((c, k) => (tight(c, k) ? c.tag.height + 6 : c.tag.height / 2)));
       for (const c of row) out.nodes.push(Object.assign(c.box, { x: c.x - c.box.cx, y: axis - c.box.cy }));
       inner.forEach((c, k) => {
         const from = c.x + c.box.art.w / 2 + GAP, to = row[k + 1].x - row[k + 1].box.art.w / 2 - GAP;
         if (c.tag.lines.length && (c.tag.width > to - from - 32 || c.tag.lines.length > 3)) throw new Error("a label is wider than its link");
-        Object.assign(c.tag, { x: (from + to - 8 - c.tag.width) / 2, y: axis - c.tag.height / 2 });
+        Object.assign(c.tag, { x: (from + to - 8 - c.tag.width) / 2, y: axis - (tight(c, k) ? c.tag.height + 4 : c.tag.height / 2), above: tight(c, k) });
         join(c.down, c.tag, [{ x: from, y: axis }, { x: to, y: axis }]);
       });
       if (turn) turn(row[0].box.y);
@@ -1010,7 +1011,7 @@
     const heads = nodes.length ? names(d) : [];
     for (const n of nodes) {
       const own = boxes.find((b) => b.n === n), path = m.path(n.id);
-      touches += boxes.filter((b) => b.n !== n && meets({ ...own, x0: own.x0 - 12, x1: own.x1 + 12 }, b)).length + hits(own, tags) + hits(own, heads) + (own.x0 < -1 || own.y0 < -1 || own.x1 > d.w + 1 || own.y1 > d.h + 1) + d.edges.filter((e) => e.from !== n.id && e.to !== n.id && hits(own, runsOf(e))).length * 5;   // a line through a node is worse than a tight place
+      touches += boxes.filter((b) => b.n !== n && meets({ ...own, x0: own.x0 - 12, x1: own.x1 + 12 }, b)).length + d.nodes.filter((o) => o !== n && meets(area(n, 1), area(o, 1))).length * 20 + hits(own, tags) + hits(own, heads) + (n.x < -8 || n.y < -8 || n.x + n.width > d.w + 8 || n.y + n.height > d.h + 8) * 20 + d.edges.filter((e) => e.from !== n.id && e.to !== n.id && hits(own, runsOf(e))).length * 5;   // a line through a node is worse than a tight place
       for (const g of d.groups) { const f = area(g); touches += path.includes(g.id) ? own.x0 < f.x0 + 6 || own.x1 > f.x1 - 6 || own.y0 < f.y0 + 6 || own.y1 > f.y1 - 6 : meets(own, f); }
     }
     for (const e of edges) {
@@ -1047,10 +1048,10 @@
   function seat(d) {
     const at = new Map(d.nodes.map((n) => [n.id, n]));
     for (const e of d.edges) e.path = e.routes.map((r) => trace(e, r, at));
-    const runs = d.edges.map((e) => ({ e, list: runsOf({ routes: e.path }) })), solid = [...d.nodes.map(bodyOf), ...names(d)], frames = d.groups.map((g) => area(g));
+    const runs = d.edges.map((e) => ({ e, list: runsOf({ routes: e.path }) })), solid = [...d.nodes.map(bodyOf), ...names(d), ...d.edges.flatMap((e) => e.tags.filter((t) => t.above).map((t) => area(t, 1)))], frames = d.groups.map((g) => area(g));
     const inside = ({ e, list }) => e.from !== e.to && d.nodes.some((n) => hits(bodyOf(n), n.id === e.from ? list.slice(1) : n.id === e.to ? list.slice(0, -1) : list));
     let worst = runs.some(inside) ? 10 : 0;
-    for (const { e, list } of runs) for (const t of e.tags) if (t.end === undefined) {
+    for (const { e, list } of runs) for (const t of e.tags) if (t.end === undefined && !t.above) {
       const near = { x: t.x + t.width / 2, y: t.y + t.height / 2 }, others = runs.filter((r) => r.e !== e).flatMap((r) => r.list);
       const spots = e.from === e.to ? [{ ...near, off: 0 }] : e.path.flatMap((p) => p.slice(1).flatMap((b, i) => {
         const a = p[i], [k, side, size, wide] = Math.abs(a.x - b.x) < 0.5 ? ["y", "x", t.height, t.width] : ["x", "y", t.width, t.height], way = Math.sign(b[k] - a[k]), first = a[k] + way * (k === "x" && !i && at.get(e.from)?.beside ? 22 : 12), last = b[k] - way * (i === p.length - 2 ? 22 : 12);
