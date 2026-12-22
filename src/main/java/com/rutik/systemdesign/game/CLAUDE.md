@@ -119,6 +119,14 @@ The `game/` directory is an application, not study content — see
   `sourceFile`, `difficulty`, `question`/`questionMd`, `answerFull`/`answerFullMd`,
   `correct`/`correctMd`, `distractors`/`distractorsMd`, `distractorIds`, `concepts`.
   **Re-run `python3 extract.py` after editing any module's Q&A**, then reload.
+- **`index["career"]` comes from `build_career.py`**, which reads the page list in
+  `career/README.md` and the pages. It holds `levels`, `placement`, `tracks` (each with its
+  step keys, and `parent` for a side track), `steps`, `shared` (the proof ids for each level)
+  and `proofs` with their tasks. A side track has its own steps with the proofs already
+  replaced, so a reader of the index needs no special case.
+  `career` is in `SKIP_SECTIONS`, so it has no bank, no `STUDY_ORDER` entry and no quiz.
+  A format error fails `--strict`. A source older than 180 days only prints a warning. The
+  format is in `career/CLAUDE.md`. After a parser change, run `python3 test_career.py`.
 - **`tech_index.json` is GENERATED and gitignored, like every other bank artifact.**
   Its source is `technologies/tech_bank/*.md` (a taxonomy file plus 19 tier shards);
   `build_tech.py`'s `build_tech_bank()` parses it, validates it, and writes the JSON at the

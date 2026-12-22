@@ -1592,6 +1592,8 @@ Each chapter covers the book's sections in depth with Mermaid/ASCII diagrams, a 
 
 ### By role
 
+To go from your level to the next one, start with the [career path](src/main/java/com/rutik/systemdesign/career/README.md). It gives you one task at a time, from no code to staff engineer. The table below gives reading orders.
+
 | You are... | Start here |
 |------------|-----------|
 | **Java/Spring backend engineer** | `java/` phases 1-4 → `spring/` phases 1-5 → `hld/` case studies |

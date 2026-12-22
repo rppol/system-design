@@ -261,6 +261,15 @@ that uses the word "Googleyness" or confirms a formal renaming — treat the G&L
 commonly reported terminology, not a quoted company statement, and treat the underlying
 four-way split of what gets evaluated as reliable.
 
+**The design talk in the 2026 pilot.** Google plans to add a technical design conversation to
+the Googleyness and Leadership round. It is about work that you did before
+([Entrepreneur](https://www.entrepreneur.com/business-news/google-is-testing-a-new-rule-transform-job-interviews),
+press report of an internal document, May 2026, opened December 2026). The report describes a
+pilot for early-career and mid-career roles in selected US teams, and no report says which
+teams have the talk. Prepare one project that you designed: the options, your choice, and what
+you learned after it shipped. The same pilot permits Gemini in a code round, which the
+[AI round playbook](../../cs_fundamentals/dsa_patterns/ai_assisted_round_playbook.md) describes.
+
 **The hiring committee.** Your interviewers do not decide whether you're hired. Each
 writes a structured evaluation; a hiring committee that was not in any of your interviews
 reads the packet and makes the call. The practical consequence is identical to Amazon's:
