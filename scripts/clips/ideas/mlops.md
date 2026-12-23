@@ -104,8 +104,8 @@ B clips
 ### Clips
 
 No new A clip. The arithmetic sits in tables and blocks that show it well. Three ideas belong to other pages:
-- 6.7 "per-call caps only": use llm list `context-grows-as-a-triangle` or `every-step-pays-for-all-earlier-steps` (36,000 + 1,500 x 78 against 360,000 + 1,500 x 7,260).
-- 10 pitfall 2, timestamp at the top of the prompt: use llm list `one-edit-to-tools-breaks-the-whole-cached-prefix`.
+- 6.7 "per-call caps only": use llm list `context-grows-as-a-triangle` or `every-step-pays-for-earlier-steps` (36,000 + 1,500 x 78 against 360,000 + 1,500 x 7,260).
+- 10 pitfall 2, timestamp at the top of the prompt: use llm list `edited-tool-breaks-the-cache`.
 - 6.9 burn-rate pair of windows: use devops list `two-windows-before-the-page`.
 
 B clips
@@ -1497,7 +1497,7 @@ B clips
 B clips
 - **small-losses-pass-a-gate-against-the-parent** (B): 6.3, ten changes each lose 0.5. See the doubt below before using.
 - **config-changes-under-the-same-version-number** (B): 6.1 and 10, `model_config` edited, only the hash check sees it.
-- Reuse: **one-edit-to-tools-breaks-the-whole-cached-prefix** (llm) for 5 cache prefix.
+- Reuse: **edited-tool-breaks-the-cache** (llm) for 5 cache prefix.
 - Reuse: **gateway-ttls-expire-one-by-one** (this list) for 6.4 and 10 rollback TTL.
 - Reuse: **rename-column-two-versions** (database) for 6.2 expand and contract on a variable.
 - Reuse: **good-average-hides-a-bad-class** (ml) for 6.6 the refunds slice.

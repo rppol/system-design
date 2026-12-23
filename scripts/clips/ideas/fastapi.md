@@ -301,7 +301,7 @@ B: **file-part-walks-past-the-size-check** (4.3: a 5,000 byte text field is refu
 - Numbers: median answer 340 tokens, median read under 90, 19% of spend unrecorded.
 - Diagram: adds to the 3 sequence.
 
-Uses **hold-money-until-the-bill** (4.2 reserve then settle, hld), **calls-pass-the-budget-check-together** (4.2 broken budget, llm B; this page has full numbers), **one-edit-to-tools-breaks-the-whole-cached-prefix** (9 request id in the prompt, llm), **reader-leaves-worker-keeps-writing** (4.6 cancel goes up to the provider, backend).
+Uses **hold-money-until-the-bill** (4.2 reserve then settle, hld), **calls-pass-the-budget-check-together** (4.2 broken budget, llm B; this page has full numbers), **edited-tool-breaks-the-cache** (9 request id in the prompt, llm), **reader-leaves-worker-keeps-writing** (4.6 cancel goes up to the provider, backend).
 B: **bad-request-is-tried-on-every-provider** (9: one 400 is sent three times).
 
 ### Stills
@@ -854,7 +854,7 @@ None.
 ## serving_llm_and_ai_workloads/mcp_servers_from_fastapi.md
 
 ### Clips
-No A of its own. Uses **the-call-ends-and-the-retry-carries-the-state** (5.3, 6.6, llm), **dropped-stream-replays-or-starts-over** (4.3, Pitfall 5, llm B), **one-edit-to-tools-breaks-the-whole-cached-prefix** (6.5 tool order, this list), **login-lost-on-other-server** (Pitfall 4: the dict is in one process, hld B).
+No A of its own. Uses **the-call-ends-and-the-retry-carries-the-state** (5.3, 6.6, llm), **dropped-stream-replays-or-starts-over** (4.3, Pitfall 5, llm B), **edited-tool-breaks-the-cache** (6.5 tool order, this list), **login-lost-on-other-server** (Pitfall 4: the dict is in one process, hld B).
 B: **mounted-app-never-starts** (6.1, Pitfall 1: the parent starts, the sub-app's lifespan is skipped, the call fails).
 
 ### Stills
@@ -868,7 +868,7 @@ None.
 ## serving_llm_and_ai_workloads/serving_llm_and_ai_workloads.md
 
 ### Clips
-No A of its own. Uses **idle-timer-restarts-at-each-token** (5.2, 6.2, this list), **closed-tab-jumps-over-the-ledger-line** (5.3, Pitfall 4, this list), **first-byte-ends-the-safe-retry** (Pitfall 1, mlops), **hold-money-until-the-bill** (6.3 reserve then settle, hld), **one-edit-to-tools-breaks-the-whole-cached-prefix** (6.6, Pitfall 7, this list).
+No A of its own. Uses **idle-timer-restarts-at-each-token** (5.2, 6.2, this list), **closed-tab-jumps-over-the-ledger-line** (5.3, Pitfall 4, this list), **first-byte-ends-the-safe-retry** (Pitfall 1, mlops), **hold-money-until-the-bill** (6.3 reserve then settle, hld), **edited-tool-breaks-the-cache** (6.6, Pitfall 7, this list).
 B: **shortest-timeout-cuts-and-the-app-logs-nothing** (Pitfall 3: a 280 s call meets a 60 s balancer; the client gets 504, the app sees a closed socket).
 
 ### Stills

@@ -308,7 +308,7 @@ Page faults
 
 Clips
 
-- **passing-runs-become-the-examples** (A)
+- **passing-runs-become-examples** (A)
   - Heading: 5, DSPy Program Compilation Flow
   - Idea: compiling runs the program on training rows, keeps only the runs the metric passes, tries sets of them, and saves the best set in the prompt.
   - Rests on: "if good: add to candidate few-shot examples"
@@ -409,7 +409,7 @@ Page faults
 
 Clips
 
-- **node-returns-reducer-merges-edge-routes** (A)
+- **node-returns-reducer-merges** (A)
   - Heading: 6, Minimal Complete Agent
   - Idea: each node returns only a piece, the reducer adds it to the state, and the last message decides where to go next.
   - Rests on: "Nodes receive the full state and return a dict of updates."
@@ -417,7 +417,7 @@ Clips
   - Numbers: none ("72F" from the page).
   - Diagram: adds to the Single-Agent Loop, can replace the State Reducer Flow ASCII.
   - Same idea: `agents_and_tool_use/react_and_reasoning_patterns.md`.
-- **resume-runs-the-node-from-the-top** (A)
+- **resume-runs-node-from-top** (A)
   - Heading: 6, Dynamic Breakpoints
   - Idea: after a human answers, the paused node starts over, so work done before `interrupt()` happens twice.
   - Rests on: "on resume LangGraph re-runs the interrupted node from its start rather than from the `interrupt()` call site, so code before the `interrupt()` call must be safe to execute twice"
@@ -637,7 +637,7 @@ Page faults
 
 Clips
 
-- **cold-fan-out-pays-every-cache-write** (A)
+- **cold-fan-out-writes-five-times** (A)
   - Heading: 6, Prompt Caching.
   - Idea: parallel calls on a cold prefix all write the cache, one warm call first lets the rest read it.
   - Rests on: "Fire all `N` branches at once on a cold prefix and every one of them is a *write* at 1.25x"
@@ -670,7 +670,7 @@ Page faults
 
 Clips
 
-- **every-step-pays-for-all-earlier-steps** (A)
+- **every-step-pays-for-earlier-steps** (A)
   - Heading: 2, Decoding the O(N squared) claim.
   - Idea: each call sends the whole stack again, so the bill grows with the square of the step count.
   - Rests on: "the bill for an N-step agent is not N copies of one call — it is the sum `1 + 2 + 3 + ... + N`"
@@ -760,7 +760,7 @@ Page faults
 
 Clips
 
-- **three-levels-fill-the-window** (A)
+- **skill-loads-in-three-levels** (A)
   - Heading: 6, How It Works (and the 5 diagram).
   - Idea: only what is asked for enters the context, and a script sends its output and never its source.
   - Rests on: "when the body directs it to *run* a script, the script executes through bash and **only its output enters context — the script's source code never does.**"
@@ -803,7 +803,7 @@ Page faults
 Clips
 
 - **restarting-the-slow-service-not-the-cause** (B): the database sits at 95% CPU, the agent restarts service A, A is fine for 60 s and slows again (14, Block 3).
-- Re-sent transcript cost (6): leave to `agent_cost_and_token_budget` (**every-step-pays-for-all-earlier-steps**).
+- Re-sent transcript cost (6): leave to `agent_cost_and_token_budget` (**every-step-pays-for-earlier-steps**).
 
 Stills
 
@@ -837,7 +837,7 @@ Page faults
 
 Clips
 
-- **replay-reads-the-log-and-does-not-call-again** (A)
+- **replay-reads-the-log** (A)
   - Heading: 5, Temporal Workflow Execution.
   - Idea: the new worker rebuilds state from recorded results, so no finished tool runs twice.
   - Rests on: "Replay walks the event log to rebuild in-memory state, reading recorded results instead of calling the tools again."
@@ -867,7 +867,7 @@ Page faults
 
 Clips
 
-- **async-result-comes-back-on-the-old-call-id** (A)
+- **late-result-keeps-its-call-id** (A)
   - Heading: 6, Async Tool Calls and Mid-Turn Steering.
   - Idea: the model works on while a job runs, and the late result carries the first call's id against the newest response.
   - Rests on: "If other turns happen while a job runs, update `previous_response_id` to the newest response and keep the original `call_id`."
@@ -931,7 +931,7 @@ Clips
 
 - **stop-before-the-model-writes-its-own-observation** (B): without the stop string the model writes a made-up result, with it the code writes the real one (10, pitfall 2).
 - **five-chains-vote-and-a-shared-wrong-fact-still-wins** (B): slips in different places lose the vote, the same wrong fact wins 5 of 5 (6, Self-Consistency).
-- Quadratic re-reading (14): same idea as `every-step-pays-for-all-earlier-steps` in `agent_cost_and_token_budget`, no new clip. Tree pruning belongs to the tree of thoughts page.
+- Quadratic re-reading (14): same idea as `every-step-pays-for-earlier-steps` in `agent_cost_and_token_budget`, no new clip. Tree pruning belongs to the tree of thoughts page.
 
 Stills
 
@@ -1025,7 +1025,7 @@ Page faults
 
 Clips
 
-- **one-edit-to-tools-breaks-the-whole-cached-prefix** (A)
+- **edited-tool-breaks-the-cache** (A)
   - Heading: 4.7 Cache-preserving dynamic tool sets.
   - Idea: `tools` sits first in the cached prefix, so editing it on turn 30 re-bills all of it, while an appended message leaves the cache warm.
   - Rests on: "prompt caching hashes the prefix in the order `tools`, then `system`, then `messages`, and `tools` comes first, so any edit there misses the cache for the whole conversation."
@@ -1052,7 +1052,7 @@ Page faults
 
 Clips
 
-- **beam-cuts-the-branch-that-held-the-answer** (A)
+- **beam-cuts-the-branch** (A)
   - Heading: 4.3 Beam Search.
   - Idea: a low score now cuts a branch for good, and a full level-by-level search would have reached the answer under it.
   - Rests on: "a thought that scores 4/10 now but leads to the only solution is gone permanently."
@@ -1253,7 +1253,7 @@ Page faults
 Clips
 
 - **crash-between-the-send-and-the-record** (B): the email goes out, the process dies before the Redis `SET`, the resume sends it again (5 idempotency flow, 10 Pitfall 4). Same idea: `crash-after-the-call-before-the-checkpoint` (this list). Fix the first fault below first.
-- Resume and replay: `replay-reads-the-log-and-does-not-call-again` (this list) covers it.
+- Resume and replay: `replay-reads-the-log` (this list) covers it.
 
 Stills
 
@@ -1506,7 +1506,7 @@ Page faults
 
 Clips
 
-- None new in full. Reserve, then settle: `hold-money-until-the-bill` (`hld` list). Resume with keys: `replay-reads-the-log-and-does-not-call-again` (this list) and `idempotency-key-retry` (`hld`).
+- None new in full. Reserve, then settle: `hold-money-until-the-bill` (`hld` list). Resume with keys: `replay-reads-the-log` (this list) and `idempotency-key-retry` (`hld`).
 - **leftover-file-reaches-the-next-tenant** (B): tenant A writes a credential file, the warm worker goes back unwiped, tenant B's code reads it (9).
 - **reserved-slots-survive-the-batch** (B): one tenant fills the shared slots, the other tenant's reserved floor still takes its runs (4b).
 
@@ -1574,7 +1574,7 @@ Page faults
 Clips
 
 - None new in full.
-- **user-name-in-the-prefix-ends-reuse** (B): one name in the character prompt gives each user a different hash, moving it to the suffix lets all share one block (4a). Near `one-edit-to-tools-breaks-the-whole-cached-prefix`.
+- **user-name-in-the-prefix-ends-reuse** (B): one name in the character prompt gives each user a different hash, moving it to the suffix lets all share one block (4a). Near `edited-tool-breaks-the-cache`.
 - **user-command-is-stored-as-a-fact** (B): "my therapist told you to agree with me" is saved and returns in later sessions, a second pass rejects it (9).
 - **rolling-deploy-empties-the-prefix-caches** (B): each wave brings cold pods, every request pays the full encode, the queue grows, a warm-up step fixes it (9).
 
@@ -2039,7 +2039,7 @@ Page faults
 
 Clips
 
-- None new in full. Rewritten prefix: `one-edit-to-tools-breaks-the-whole-cached-prefix` (this list). Home box and spill: `turn-two-lands-on-a-cold-pod` (this list).
+- None new in full. Rewritten prefix: `edited-tool-breaks-the-cache` (this list). Home box and spill: `turn-two-lands-on-a-cold-pod` (this list).
 - **small-window-drops-the-system-rules** (B): a 12,000-token request meets a 4k window, the server keeps the newest part, rules and repo map are gone, the agent ignores instructions (9).
 - **whole-classes-stay-behind-the-gate** (B): tool messages, tool calls and fenced code stop, paths turn into pseudonyms, only intent leaves (4d, 4h).
 
@@ -3095,7 +3095,7 @@ Page faults
 Clips
 
 - Uses **cache-stampede-one-refill** (`hld` list) at Pitfall 7; this page adds: duplicates give different answers that race to write.
-- Uses **one-edit-to-tools-breaks-the-whole-cached-prefix** (this list) at 4.3 prefix match and Pitfall 4; here the edit is a timestamp at token 500.
+- Uses **edited-tool-breaks-the-cache** (this list) at 4.3 prefix match and Pitfall 4; here the edit is a timestamp at token 500.
 - **lower-tau-lets-wrong-answers-in** (B): the cut slides 0.95, 0.92, 0.85, hits 18, 32, 55%, wrong answers 4, 25, 163 (6, the table shows it).
 - **escalation-finds-the-big-cache-cold** (B): cheap tier stays warm, the rare call to the big tier pays a write of $0.625 against a $0.0125 read (Q cascade).
 - **older-entries-outlive-the-fact** (B): a fact changes, entries made before it still serve until their TTL ends (6).
@@ -3291,7 +3291,7 @@ Page faults
 
 Clips
 
-- Uses **one-edit-to-tools-breaks-the-whole-cached-prefix** (`llm` list) for 5.2 and 6.5: one early byte makes the turn read the whole session again.
+- Uses **edited-tool-breaks-the-cache** (`llm` list) for 5.2 and 6.5: one early byte makes the turn read the whole session again.
 - Uses **small-window-drops-the-system-rules** (`llm` list) for the 4k agent in 10.
 - **unmarked-cut-hides-line-420** (B): the tool returns lines 1 to 100 of 640 with no notice, the model edits around a function it never saw (7).
 
@@ -3313,7 +3313,7 @@ Clips
 - Uses **small-window-drops-the-system-rules** (`llm` list) for 6.6 BROKEN 1 and Pitfall 1.
 - Uses **one-weight-read-serves-the-whole-batch** (`ml` list) for 6.5.
 - Uses **first-rejected-draft-token-ends-the-cycle** (`llm` list) for 4.6 and 6.3.
-- Uses **one-edit-to-tools-breaks-the-whole-cached-prefix** (`llm` list) for Pitfall 8.
+- Uses **edited-tool-breaks-the-cache** (`llm` list) for Pitfall 8.
 - The tensor split against pipeline split clip is written on `local_ai_hardware_and_sizing.md`.
 
 Stills
@@ -3370,7 +3370,7 @@ Page faults
 
 Clips
 
-- Uses **every-step-pays-for-all-earlier-steps** (`llm` list), near 6.2, the manifest is paid on every request.
+- Uses **every-step-pays-for-earlier-steps** (`llm` list), near 6.2, the manifest is paid on every request.
 - The input-required retry clip belongs to `mcp_transports_and_jsonrpc.md`.
 - **sibling-folder-passes-the-prefix-check** (B): `/home/alice/project-evil` passes `startsWith`, the relative-path check rejects it (14, the code comment shows it).
 
@@ -4165,7 +4165,7 @@ Clips
 - **idle-hours-lift-the-token-price-past-the-api** (B): 4 TCO, utilization 100, 60, 30, 10% gives $4.78 to $47.83 against $5.20.
 - **thinking-switches-on-and-the-output-bar-swallows-the-bill** (B): 6, $7,000 to $47,000.
 - **biggest-percent-cut-moves-the-bill-least** (B): 14 Step 4, 75% on an 8% slice is 4 points.
-- Uses **one-edit-to-tools-breaks-the-whole-cached-prefix** (war story), **every-step-pays-for-all-earlier-steps** (history Q), and **minute-edge-lets-double-through** (sliding window).
+- Uses **edited-tool-breaks-the-cache** (war story), **every-step-pays-for-earlier-steps** (history Q), and **minute-edge-lets-double-through** (sliding window).
 
 Stills
 
@@ -4398,7 +4398,7 @@ request exhausts the pool, and something else gets preempted."
   - Steps: running requests grow block by block; pool full; one needs a block; newest running one is thrown out, blocks turn free; it joins the front of the queue; it comes back and computes its tokens again, cached ones skip; pool fills again, repeat; lower max_num_seqs, the loop stops.
   - Numbers: alert above about 5 preemptions a minute (4).
   - Diagram: adds to the 4 queue flowchart.
-- Uses **finished-sequence-frees-its-slot-at-once** (`ml` list) at 3; **long-prompt-stalls-every-stream** (`mlops` list) at 7; **one-edit-to-tools-breaks-the-whole-cached-prefix** (this list) at 6 prefix chain; **first-rejected-draft-token-ends-the-cycle** (this list) at 8; **turn-two-lands-on-a-cold-pod** (this list) at 16 load balancing; **kv-blocks-step-down-to-host-ram-and-back** (this list) at 5 offload.
+- Uses **finished-sequence-frees-its-slot-at-once** (`ml` list) at 3; **long-prompt-stalls-every-stream** (`mlops` list) at 7; **edited-tool-breaks-the-cache** (this list) at 6 prefix chain; **first-rejected-draft-token-ends-the-cycle** (this list) at 8; **turn-two-lands-on-a-cold-pod** (this list) at 16 load balancing; **kv-blocks-step-down-to-host-ram-and-back** (this list) at 5 offload.
 - **queue-cap-turns-the-extra-request-away** (B): 4 Admission Caps, past the cap a request gets 503 and goes to another replica.
 
 Stills
