@@ -1,0 +1,110 @@
+# A program saves a file while another one reads it. Who gets half a file?
+writer python-04
+page python/file_io_and_serialization/file_io_and_serialization.md
+stage 3.6 4.86 100
+example 4 the parts of the small file in this drawing
+example 2 the parts that are written when the reader comes
+R user 2.3,0.82 grey h=34 "reader" ""
+P gear 2.3,4.22 grey h=34 "program" "saves the config"
+N value 1.35,1.7 gold "config.json"
+M value 3.25,1.7 grey hidden "config.tmp"
+A cells 1.35,3 blue "old|old|old|old" side=84 tall=36
+B cells 3.25,3 grey hidden "_|_|_|_" side=84 tall=36
+o1 value 2.05,2.5 blue hidden "4 of 4 old"
+h1 value 2.05,2.5 red hidden "2 of 4 new"
+o2 value 2.05,2.5 blue hidden "4 of 4 old"
+w1 value 2.55,2.5 green hidden "4 of 4 new"
+c1 value 2.3,3.75 green hidden "new"
+c2 value 2.3,3.75 green hidden "new"
+d1 value 2.3,3.75 green hidden "new"
+d2 value 2.3,3.75 green hidden "new"
+d3 value 2.3,3.75 green hidden "new"
+d4 value 2.3,3.75 green hidden "new"
+lg text 0.56,4.8 left "blue: old text, green: new, red: half a file"
+r1 text 0.56,5 left ""
+r2 text 0.56,5.2 left ""
+
+> The file has four parts of old text. A reader opens the name and gets them all.
+quote the name `config.json` belongs to the old complete file
+link N A
+send R N "open"
+then show o1
+then move o1 2.3,1.5
+then set R "ok"
+expect 4 A blue "old"
+
+> A program saves new text in the same file. Opening it with "w" empties it first.
+quote empties the file before the first new byte arrives
+hide o1
+set R ""
+send P A[3] "w"
+then set A[0..3] ""
+paint A[0..3] grey
+
+> The new text comes in several writes. Two of the four parts are in the file now.
+quote a large text arrives in several writes
+show c1 from P
+then move c1 A[0]
+then show c2 from P
+then move c2 A[1]
+expect 2 c1+c2 green
+
+> A reader comes now. It gets half a config, and it cannot use it.
+quote A reader that opens the file in this time gets an empty or half-written config
+send R N "open"
+then show h1
+then move h1 2.3,1.5
+then paint R red
+set R "error"
+then set r1 "same file: a reader can get half of it"
+expect 1 h1 red
+
+> Start again. The program writes the new text into a second file, config.tmp.
+quote write to .tmp, then replace
+hide h1+c1+c2
+paint R grey
+set R ""
+paint A[0..3] blue
+set A[0..3] "old"
+then show B+M
+link M B
+then show d1 from P
+then move d1 B[0]
+then show d2 from P
+then move d2 B[1]
+expect 2 d1+d2 green
+
+> A reader comes now. The name still leads to the old file, and that one is whole.
+quote belongs to the old complete file until `replace()` gives it to the new complete file
+send R N "open"
+then show o2
+then move o2 2.3,1.5
+then set R "ok"
+expect 4 A blue "old"
+
+> The last two parts go in. Then replace() moves the name to the new file.
+quote Write atomically: write to .tmp, then replace.
+hide o2
+set R ""
+show d3 from P
+then move d3 B[2]
+then show d4 from P
+then move d4 B[3]
+then set P "calls replace()"
+then unlink M B
+hide M
+unlink N A
+then move N 3.25,1.7
+dim A
+then link N B
+expect 4 d1+d2+d3+d4 green
+
+> The next reader gets the whole new text. This way, no reader sees half a file.
+quote A reader gets the whole old text or the whole new text
+set P "saved"
+send R N "open"
+then show w1
+then move w1 2.3,1.5
+then set R "ok"
+then set r2 "second file and replace(): all old or all new"
+expect 1 w1 green

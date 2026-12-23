@@ -117,7 +117,7 @@ flowchart LR
         c1 --> c2 --> c3 --> c4
     end
 
-    subgraph Setup["Setup Phase<br/>per test"]
+    subgraph Setup["Setup Phase<br/>only what is not<br/>made yet"]
         direction TB
         s1["session-scoped<br/>fixtures"]
         s2["module-scoped<br/>fixtures"]
@@ -133,7 +133,7 @@ flowchart LR
         r1 --> r2
     end
 
-    subgraph Teardown["Teardown Phase<br/>reverse order"]
+    subgraph Teardown["Teardown Phase<br/>reverse order,<br/>when a scope ends"]
         direction TB
         t1["function<br/>yield-cleanup"]
         t2["class<br/>yield-cleanup"]
@@ -154,7 +154,7 @@ flowchart LR
     class t1,t2,t3,t4 frozen
 ```
 
-The four phases run in strict order for every test; Setup instantiates fixtures from widest scope to narrowest (session to function) and Teardown reverses that order, so a function-scoped fixture is always torn down before the session-scoped one it depends on.
+Collection runs once. Then every test goes through Setup, Call and Teardown. Setup creates fixtures from the widest scope to the narrowest, and it reuses a session, module or class fixture that exists already. Teardown runs in the reverse order and only for the scopes that end with this test: a function fixture after each test, a session fixture once, after the last test.
 
 ### conftest.py Scope Resolution
 
@@ -305,20 +305,12 @@ import pytest
 def test_square(x: int, expected: int) -> None:
     assert x ** 2 == expected
 
-# Boundary condition parametrize — test ValueError for invalid inputs
-@pytest.mark.parametrize("value, exc", [
-    (0,  ValueError),
-    (-1, ValueError),
-    (1,  None),       # no exception expected
-])
-def test_sqrt(value: int, exc: type | None) -> None:
+# The code under test raises. The test only calls it.
+@pytest.mark.parametrize("value", [-1, -0.5])
+def test_sqrt_rejects_negative(value: float) -> None:
     import math
-    if exc:
-        with pytest.raises(exc):
-            if value <= 0:
-                raise ValueError(f"sqrt undefined for {value}")
-    else:
-        assert math.isclose(math.sqrt(value), 1.0)
+    with pytest.raises(ValueError):
+        math.sqrt(value)
 
 # Cartesian product: two @parametrize decorators produce 2×3 = 6 test cases
 @pytest.mark.parametrize("fmt", ["json", "csv"])
@@ -457,7 +449,7 @@ def test_magic_mock_context_manager() -> None:
         content = f.read()
     assert content == "hello"
 
-# --- patch as decorator (patches in the module under test) ---
+# --- patch as decorator (replaces post on the shared requests module) ---
 @patch("app.services.payment.requests.post")
 def test_payment_http_call(mock_post: Mock) -> None:
     mock_post.return_value.status_code = 200
@@ -684,6 +676,8 @@ $ mutmut run
 Mutation score: 1/2 killed = 50%
 ```
 
+<!-- clip planted-bug-survives-a-weak-test -->
+
 This is the direct answer to "100% coverage that asserts nothing" — a suite that executes
 every line but never asserts anything precise about the result reaches 100% line coverage
 while killing zero mutants. The cost is real: `mutmut` reruns the entire test suite once per
@@ -762,6 +756,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 @pytest_asyncio.fixture
 async def seeded_db(db: AsyncSession) -> None:
     from app.models import Item
+    # The db fixture opens its session with join_transaction_mode="create_savepoint",
+    # so this commit stays inside the outer transaction that the fixture rolls back.
     db.add(Item(id=1, name="widget", price=9.99))
     await db.commit()
 
@@ -852,7 +848,7 @@ async def test_rate_limit(
 
 **Do NOT use `unittest.mock.patch` as a default reflex.** If a function is hard to patch in a test, the real problem is a design issue — the dependency should be injected, not monkey-patched at the module level.
 
-**Do NOT assume `pytest-xdist -n auto` is free.** `-n auto` forks N worker processes, and a `scope="session"` fixture is created **once per worker**, not once per run — so a session fixture that creates a schema, seeds reference data, binds a port, or writes to a fixed temp path now runs N times concurrently against the same resource, and the failures look like flakiness rather than a config error. Give each worker its own namespace, keyed off the `PYTEST_XDIST_WORKER` environment variable (`gw0`, `gw1`, …): a per-worker database name, a per-worker Redis DB index, a port of `0` so the OS assigns one. Where a step genuinely must happen once for the whole run — a migration, a downloaded fixture corpus — guard it with a file lock on a path derived from `tmp_path_factory.getbasetemp().parent`, which is shared across workers while `tmp_path` is not. Ordering assumptions break too: xdist distributes tests across workers, so any test that depends on an earlier test having run is now a coin flip. Run the suite once with `-p no:randomly -n 0` and once with `-n auto` before trusting either result.
+**Do NOT assume `pytest-xdist -n auto` is free.** `-n auto` starts N new Python processes, and a `scope="session"` fixture is created **once per worker**, not once per run — so a session fixture that creates a schema, seeds reference data, binds a port, or writes to a fixed temp path now runs N times concurrently against the same resource, and the failures look like flakiness rather than a config error. Give each worker its own namespace, keyed off the `PYTEST_XDIST_WORKER` environment variable (`gw0`, `gw1`, …): a per-worker database name, a per-worker Redis DB index, a port of `0` so the OS assigns one. Where a step genuinely must happen once for the whole run — a migration, a downloaded fixture corpus — guard it with a file lock on a path derived from `tmp_path_factory.getbasetemp().parent`, which is shared across workers while `tmp_path` is not. Ordering assumptions break too: xdist distributes tests across workers, so any test that depends on an earlier test having run is now a coin flip. Run the suite once with `-p no:randomly -n 0` and once with `-n auto` before trusting either result.
 
 ---
 
@@ -887,6 +883,8 @@ def db(db_engine):
 ```
 
 **Why it matters:** With session scope, insert in `test_a` is visible to `test_b`. Debugging this class of failure takes hours because the tests pass when run individually but fail in suite order.
+
+<!-- clip row-left-behind-fails-the-next-test -->
 
 ---
 
@@ -931,7 +929,7 @@ def test_email_sent_once() -> None:
 
 ### Pitfall 3: Forgetting asyncio_mode or Mixing Sync and Async Fixtures
 
-`pytest-asyncio` defaults to `asyncio_mode = strict`, where an async fixture declared with a plain `@pytest.fixture` is never awaited — pytest fails setup with `'test_x' requested an async fixture 'y', with no plugin or hook that handled it`, and an unmarked async test is skipped as an uncollected coroutine. Either set `asyncio_mode = "auto"` globally in `pyproject.toml`, or stay in strict mode and decorate every async test with `@pytest.mark.asyncio` and every async fixture with `@pytest_asyncio.fixture`. Also set `asyncio_default_fixture_loop_scope` explicitly so the fixture event-loop scope does not shift under you on a future upgrade.
+`pytest-asyncio` defaults to `asyncio_mode = strict`, where an async fixture declared with a plain `@pytest.fixture` is never awaited — pytest fails setup with `'test_x' requested an async fixture 'y', with no plugin or hook that handled it`, and an unmarked async test fails with `async def functions are not natively supported`. Either set `asyncio_mode = "auto"` globally in `pyproject.toml`, or stay in strict mode and decorate every async test with `@pytest.mark.asyncio` and every async fixture with `@pytest_asyncio.fixture`. Also set `asyncio_default_fixture_loop_scope` explicitly so the fixture event-loop scope does not shift under you on a future upgrade.
 
 ### Pitfall 4: Patching the Wrong Namespace
 
@@ -945,9 +943,11 @@ def test_send(mock_send): ...
 def test_send(mock_send): ...
 ```
 
+<!-- clip patch-swaps-the-name-nobody-reads -->
+
 ### Pitfall 5: hypothesis and Database Side Effects
 
-`hypothesis` runs each `@given` test up to `max_examples` times. If a test writes to a database inside a `@given` block without rollback, it accumulates rows across iterations. Always use function-scoped transactional fixtures, or use an in-memory fake.
+`hypothesis` runs each `@given` test up to `max_examples` times. If a test writes to a database inside a `@given` block without rollback, it accumulates rows across iterations. A function-scoped fixture does not help: pytest creates it once for the whole test, not once per example, and `hypothesis` fails such a test with the `function_scoped_fixture` health check. Open and roll back a transaction inside the test body, or build a new in-memory fake there.
 
 ---
 
@@ -1157,7 +1157,7 @@ Module-scoped fixtures are shared across all tests in a file. Pollution occurs w
 **Q13: What is a "Fake" test double, and why does the case study use `fakeredis.FakeRedis()` instead of a `Mock`?**
 **Short:** A Fake, like fakeredis.FakeRedis, actually executes real dependency logic instead of returning canned Mock values.
 
-A Fake is a working, simplified implementation of a real dependency that actually executes the logic rather than returning pre-programmed canned values like a Stub or recording calls like a Mock. It earns that behavior by doing real work — incrementing a counter, applying a TTL — instead of returning canned data. `fakeredis.FakeRedis()` implements Redis's real command semantics in memory, so `incr()` and `expire()` behave identically to production Redis, which lets the rate-limiter test suite catch real off-by-one bugs in the sliding-window logic that a `Mock` would simply never notice because a `Mock` has no actual counting behavior. The trade-off is that a Fake must be maintained to track the real dependency's behavior as it evolves, while a `Mock` requires no such upkeep. Prefer a Fake over a Mock for any dependency with meaningful internal logic — persistence layers, caches, message queues — and reserve `Mock`/`MagicMock` for verifying that a call happened with the right arguments.
+A Fake is a working, simplified implementation of a real dependency that actually executes the logic rather than returning pre-programmed canned values like a Stub or recording calls like a Mock. It earns that behavior by doing real work — incrementing a counter, applying a TTL — instead of returning canned data. `fakeredis.FakeRedis()` implements Redis's real command semantics in memory, so `incr()` and `expire()` behave identically to production Redis, which lets the rate-limiter test suite catch real off-by-one bugs in the fixed-window logic that a `Mock` would simply never notice because a `Mock` has no actual counting behavior. The trade-off is that a Fake must be maintained to track the real dependency's behavior as it evolves, while a `Mock` requires no such upkeep. Prefer a Fake over a Mock for any dependency with meaningful internal logic — persistence layers, caches, message queues — and reserve `Mock`/`MagicMock` for verifying that a call happened with the right arguments.
 
 **Q14: What happens when you stack two `@pytest.mark.parametrize` decorators on the same test function?**
 **Short:** Stacking two parametrize decorators runs the test once for every combination in their Cartesian product.
@@ -1170,9 +1170,9 @@ Stacking two `@parametrize` decorators produces the Cartesian product of both pa
 Setting `filterwarnings = ["error"]` in `pyproject.toml` converts every Python warning raised during a test run into a test failure instead of a silently-printed message. Deprecation notices from dependencies then stop the build immediately rather than scrolling past in CI logs. This catches deprecated API usage — a library function slated for removal, an implicit type coercion — while it is still a warning, giving the team time to fix it before the next dependency upgrade turns it into a hard breaking change. Without this setting, warnings accumulate silently for months and then surface all at once as a wall of failures during a routine dependency upgrade. Combine it with narrower `filterwarnings` entries (ignoring one known third-party warning by module) when a specific dependency cannot be fixed immediately.
 
 **Q16: In the rate-limiter case study, why does `test_limit_five_broken` pollute later tests, and how does `monkeypatch.setattr` fix it?**
-**Short:** monkeypatch.setattr changes a module attribute for one test only, automatically restoring the original value after.
+**Short:** The broken test leaves LIMIT at 5 on the shared module object; monkeypatch.setattr puts the original value back when the test ends.
 
-`test_limit_five_broken` sets `limiter.LIMIT = 5` directly on the module object, and because Python modules are singletons shared across the test session, that change persists for every later test. This silently corrupts tests such as `test_rate_limit_boundary`, which then checks against the wrong limit with no indication of why. `monkeypatch.setattr("app.limiter.LIMIT", 5)` makes the same change but records the original value first, and pytest automatically restores it when the test function returns, regardless of whether the test passed or failed. This is the same automatic-teardown guarantee that makes `monkeypatch.setenv` and `monkeypatch.setattr` on object methods safe to use freely. Never mutate a module-level constant or global directly in a test; always route the change through `monkeypatch` so cleanup is guaranteed.
+`test_limit_five_broken` sets `limiter.LIMIT = 5` directly on the module object, and because Python modules are singletons shared across the test session, that change persists for every later test. This silently corrupts every test that runs later and counts on the limit of 10. `test_rate_limit_boundary` stands above it in the file, so it passes in file order and fails when a plugin such as `pytest-randomly` or a second test file runs it later. `monkeypatch.setattr("app.limiter.LIMIT", 5)` makes the same change but records the original value first, and pytest automatically restores it when the test function returns, regardless of whether the test passed or failed. This is the same automatic-teardown guarantee that makes `monkeypatch.setenv` and `monkeypatch.setattr` on object methods safe to use freely. Never mutate a module-level constant or global directly in a test; always route the change through `monkeypatch` so cleanup is guaranteed.
 
 **Q: What is the difference between line coverage and branch coverage, and what does branch coverage catch that line coverage misses?**
 **Short:** Line coverage checks a statement ran once; branch coverage checks every branch, like both arms of an if, ran.
@@ -1220,7 +1220,7 @@ Use a real dependency, via `testcontainers`, when the behavior under test lives 
 
 #### Problem
 
-A FastAPI service exposes `GET /resource` protected by a Redis-backed sliding-window rate limiter: 10 requests per user per minute. The test suite must cover the happy path, the 429 boundary, error handling when Redis is unavailable, and correct time-window rollover — all without hitting a real Redis instance and with full test isolation.
+A FastAPI service exposes `GET /resource` protected by a Redis-backed fixed-window rate limiter: 10 requests per user per minute. The test suite must cover the happy path, the 429 boundary, error handling when Redis is unavailable, and correct time-window rollover — all without hitting a real Redis instance and with full test isolation.
 
 ```mermaid
 sequenceDiagram
@@ -1275,7 +1275,7 @@ def check_rate_limit(client: CacheClient, user_id: str) -> bool:
 
 **In plain terms.** "Chop the epoch clock into fixed 60-second slabs and name the counter after the slab number — when the clock crosses into the next slab, the name changes and the old count is simply left behind."
 
-The single expression `int(time.time()) // WINDOW_SECONDS` is the entire sliding-window implementation. No timer, no cleanup job, no explicit reset: the counter resets because the *key* changes.
+The single expression `int(time.time()) // WINDOW_SECONDS` is the entire window implementation. No timer, no cleanup job, no explicit reset: the counter resets because the *key* changes.
 
 | Symbol | What it is |
 |--------|------------|
@@ -1311,6 +1311,8 @@ The single expression `int(time.time()) // WINDOW_SECONDS` is the entire sliding
 **Why the test advances by 61 and not by 60.** The frozen timestamp sits 20 seconds into its slab, so a `+41` jump would already have crossed the boundary — but the test author cannot know that offset without doing this arithmetic, and picking a value below `WINDOW_SECONDS` would make the test depend on where in the slab the frozen timestamp happens to land. Advancing by `WINDOW_SECONDS + 1 = 61` guarantees a bucket change from *any* starting offset, because any 61-second span must contain a multiple of 60. That is what makes the test deterministic rather than accidentally passing.
 
 This is also the honest limitation of the design worth raising in an interview: these are **fixed** windows, not truly sliding ones. A user can send 10 requests at `1700000039` and 10 more at `1700000040` — 20 requests in two seconds, both allowed, because the bucket number changed between them. Real sliding-window limiters keep a sorted set of timestamps or two adjacent counters with weighted interpolation; this bucket trick is chosen for being one line and O(1), not for being exact.
+
+<!-- clip minute-edge-lets-double-through -->
 
 ```python
 # app/main.py
@@ -1444,8 +1446,8 @@ async def test_cache_unavailable_returns_500(
 # ---------------------------------------------------------------------------
 
 # BROKEN: modifying the module-level LIMIT constant directly.
-# test_limit_five runs fine, but it permanently changes LIMIT for
-# every subsequent test in the session — breaking test_rate_limit_boundary.
+# This test passes, but LIMIT stays 5 for every test that runs after it.
+# test_rate_limit_boundary would now fail if it ran later.
 def test_limit_five_broken() -> None:
     import app.limiter as limiter
     limiter.LIMIT = 5                    # BROKEN: no cleanup
@@ -1478,7 +1480,7 @@ def test_limit_five_fixed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 #### Key design decisions in this test suite
 
-- `fakeredis.FakeRedis()` is a **fake** (not a mock): it implements the real Redis protocol in memory. This means `incr` and `expire` behave identically to production, catching off-by-one bugs in the sliding-window logic that a `Mock` would miss.
+- `fakeredis.FakeRedis()` is a **fake** (not a mock): it implements the real Redis protocol in memory. This means `incr` and `expire` behave identically to production, catching off-by-one bugs in the fixed-window logic that a `Mock` would miss.
 - `monkeypatch.setattr("app.limiter.time.time", ...)` resolves `app.limiter.time` to the `time` module object itself — `import time` binds the one shared module — so this replaces `time.time` process-wide for the duration of the test, and `monkeypatch` restores it afterwards. If you want a patch that is genuinely confined to one module, the module must import the function by name (`from time import time`) and the test must target `app.limiter.time`.
 - `app.dependency_overrides.clear()` in the `client` fixture teardown (after `yield`) ensures the override does not leak to tests that run after the fixture is torn down.
 - The BROKEN→FIX block demonstrates the single most common source of test-suite flakiness in FastAPI projects: direct mutation of module-level configuration without cleanup.

@@ -1,0 +1,111 @@
+# A retry fails with 401, the first try did not. What changed?
+writer lld2-01
+page lld/structural/decorator/decorator.md
+stage 3.6 5.75 50
+example 0 25 50 75 200 time steps of the wait, a token with 50 ms left, and an accepted call
+example 1 2 the names of the two tokens and tries
+app user 0.72,2.55 grey h=34 "app"
+A cells 1.4,2.2 purple "_" side=66 tall=92 "auth"
+R cells 2.5,2.2 orange "_" side=66 tall=92 "retry"
+sv server 3.78,2.5 blue h=42 "server"
+q value 0.72,2.2 blue hidden "call"
+t1 value 1.4,2.62 gold hidden "T1"
+t2 value 2.5,2.62 gold hidden "T2"
+tb bar 2.25,4 gold w=110 1/2 "token T1" "50 ms left"
+w bar 2.25,4.5 orange w=110 0 "retry waits" "0 of 100 ms"
+r text 2.3,5.3 ""
+r2 text 2.3,5.68 ""
+
+> Each call needs a token. Auth is the outer layer, so it adds token T1 first.
+quote AuthClient is outside RetryClient
+quote outermost — token added once, never refreshed on retry
+show q from app
+then move q 1.4,1.78
+then show t1 from A
+then move q 2.5,1.78
+move t1 2.5,2.62
+expect 1 t1 gold
+
+> Retry is inside. It sends the call with T1. The server is busy: 503.
+quote s == 502 || s == 503 || s == 504
+send R sv "T1"
+then send sv R "503" red
+
+> Retry waits 100 ms before the next try. In this time token T1 expires.
+quote new RetryClient(c, 3, Duration.ofMillis(100))
+quote even when it expired during the backoff
+fill w 1/4
+set w "25 of 100 ms"
+fill tb 1/4
+set tb "25 ms left"
+then fill w 1/2
+set w "50 of 100 ms"
+fill tb 0
+set tb "expired"
+paint t1 red
+then fill w 3/4
+set w "75 of 100 ms"
+then fill w 1
+set w "100 of 100 ms"
+expect 1 t1 red
+
+> It sends the same call again. Auth never sees it, so the old T1 goes out: 401.
+quote Each retry sends the same token
+quote and the 401 that comes back is not retried
+send R sv "T1" red
+then send sv R "401" red
+then paint q red
+set r "auth outside: the retry has an old token, 401"
+expect 2 q+t1 red
+
+> Start again and swap the layers: retry is outside now, auth is inside.
+quote Auth innermost (per attempt), retry next
+hide q+t1
+fill tb 1/2
+set tb "50 ms left"
+fill w 0
+set w "0 of 100 ms"
+then move A 2.5,2.2
+move R 1.4,2.2
+then paint q blue
+move q 1.4,1.78
+paint t1 gold
+then show q from app
+expect 1 q blue
+
+> The first try goes through auth and gets T1. The server says 503 again.
+quote Auth innermost (per attempt), retry next
+send R A "try 1"
+then show t1 from A
+then send A sv "T1"
+then send sv A "503" red
+then send A R "503" red
+
+> Retry waits, and T1 expires. But the second try goes through auth: it gets T2.
+quote retry wraps auth so each retry re-adds a fresh token
+fill w 1/4
+set w "25 of 100 ms"
+fill tb 1/4
+set tb "25 ms left"
+then fill w 1/2
+set w "50 of 100 ms"
+fill tb 0
+set tb "expired"
+paint t1 red
+then fill w 3/4
+set w "75 of 100 ms"
+then fill w 1
+set w "100 of 100 ms"
+then send R A "try 2"
+then hide t1
+then show t2 from A
+expect 1 t2 gold
+
+> T2 is fresh, so the server takes the call.
+quote The supplier must return a valid token
+send A sv "T2"
+then send sv A "200" green
+then send A R "200" green
+then paint q green
+set r2 "auth inside: each try gets a valid token, 200"
+expect 1 q green

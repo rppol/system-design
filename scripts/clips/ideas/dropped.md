@@ -7,6 +7,34 @@ prune-takes-the-copied-claim | false with the default tracking of Argo CD (track
 alias-moves-the-pinned-model-stays | same idea as new-pods-load-whatever-the-alias-says-now (mlops); its marker is on devops/case_studies/design_ml_platform_infrastructure.md 4.7
 two-zones-must-already-hold-three | same idea as zone-loss-spare-capacity, marker added to devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md (6, Zonal shift)
 new-partitions-send-the-key-elsewhere | backend clip more-lines-split-one-customer shows the same idea; its marker is now in event_streaming_operations.md 14 Fix 1
+old-drain-timer-empties-the-live-slot | same mechanism as hld/old-timer-closes-too-early (an old timer acts on a newer state), and the page's code now checks the model before it empties the slot
+four-tickets-never-fill-a-batch-of-eight | same idea as mlops/five-request-cap-starves-the-batch, its marker is now in 4.3 of design_ml_inference_api_fastapi.md
+fresh-sdk-from-a-frozen-spec | a stale document gives a stale client, clear in the case study; which side moves first is readers-first-or-writers-first, on this page
+shared-ip-spends-both-users-budget | what is in the key of the bucket, clear in two sentences; the bucket is hld/tokens-fill-the-bucket
+outer-future-finishes-with-an-inner-future | a box in a box, the type in the code shows it (`CompletableFuture<CompletableFuture<Order>>`)
+sign-in-sends-two-tokens-on-different-paths | two tokens for two readers, clear in two sentences, a flowchart
+request-arrives-before-the-browser | the sequence diagram "PAR + RAR Combined Flow" on the page shows each step
+sign-in-works-after-offboarding-breaks | a story of a broken connector, clear in words, no mechanism with a turn
+one-transaction-token-two-workload-checks | the drawing in 5 shows the token on both links; the token that changes at each hop is each-hop-asks-for-a-smaller-token, on this page
+request-arrives-response-stops-at-browser | keep fastapi/body-with-no-type-skips-the-preflight (planned): the server has done the work, and the browser hides the answer. The page says it in one sentence, and the flowchart in frontend_platform/cors_cookies_and_the_same_origin_model, section 5, shows both places where a call can stop. This is the closest call of the list.
+successful-login-replaces-the-old-hash | clear in the paragraph (check at the old cost, then write at the new cost)
+consumer-contract-travels-to-provider-ci | a document that goes from one CI to the other, a flowchart
+profiler-charges-for-every-allocation | clear in three sentences (90 ns for each allocation, only one side allocates)
+waiters-bypass-the-live-lock | the clip exists: hld/cache-stampede-one-refill -> caching_strategies_deep_dive/caching_strategies_deep_dive.md, "### 6.3 Distributed Cache Stampede Prevention with Lua", below the Java block. The clip shows the lock, the one refill, and the others that wait at the cache, as the code does. The page has no clip. That the wait can end too early stays in the code comment, which is clear.
+one-blob-evicts-five-entries | one large thing takes the room of five small ones, clear in words
+duplicate-key-forces-a-fresh-read | the sequence diagram at this heading shows the two inserts, the violation, the rollback, and the new read
+profiles-get-names-before-queries | do the work once at the write, clear from the sums on the page
+late-debuginfo-names-saved-frames | keep the raw data and look it up later, one sentence
+one-runner-change-cuts-many-series | a new line starts when the machine changes, a still; the cause "it was not the code" is in mlops/fixed-canary-rows-show-the-judge-moved
+one-author-two-post-paths | the clip exists: hld/celebrity-fan-out -> case_studies/design_feed_service/design_feed_service.md, "### 4.2 Hybrid Fan-out Strategy", below the paragraph "Celebrity users". The clip shows both paths and the feed that joins inbox and star list by time. The page has no clip. The author who crosses the limit stays in the text.
+newest-post-stays-behind-the-cap | a list that is cut at 50, clear in one sentence
+rank-change-rewrites-the-copies | work at the write or at the read, clear in words; the copies are in hld/celebrity-fan-out
+many-erasure-requests-hit-the-same-file | arithmetic (170 TB or 1,200 rows), the block on the page shows the sum; the erase by key is restored-key-opens-old-data, on this page
+held-store-keeps-the-frozen-identifiers | one task waits and the others go on, clear in the table row
+a-success-receipt-sends-one-store-back | "do not trust the receipt, look yourself", clear in two sentences
+tokens-reset-one-clock-and-the-other-cuts-the-line | keep fastapi/idle-timer-restarts-at-each-token (planned): the same two clocks side by side. When it is built, its marker also fits design_llm_serving_api.md, section 9, "A 60-second response timeout in a proxy killed long generations". It should then also show that the total clock can cut a healthy stream.
+resume-fills-holes-between-stored-parts | "ask the store what is missing", clear in one sentence; the lost answer is hld/lost-answer-doubles-a-piece
+the-object-list-misses-the-unfinished-parts | what a list shows and what it does not show, clear in one sentence with its two rules
 image-crosses-without-its-signature | clear in one sentence ("copy the referrers too"); the rest is a list of what is on the disk
 mirror-serves-bytes-but-cannot-resolve-tags | a capability setting in two sentences; the mirror in the page's own example has `resolve`
 the-default-limit-blocks-the-request | a comparison of two numbers (700m against 500m), a still
@@ -79,6 +107,135 @@ one-mount-cannot-take-two-labels | a static conflict
 the-hook-can-reach-the-port-before-it-opens | "started is not ready", clear in words; near check-gives-up-before-the-app-boots
 the-leaders-success-stops-the-workers | one sentence
 the-slow-pull-holds-off-the-group-restart | same mechanism as mlops/liveness-kill-restarts-the-load-forever (a kill during a slow start, again and again)
+mig-reprofile-clears-the-node | the page says it in one code comment: drain, change the cards, advertise again
+cloud-takes-the-overflow-and-lets-go-first | fill here first, the rest there, clear in one sentence
+the-load-balancer-opens-or-forwards-the-envelope | three paths side by side, a still; the diagram at this heading shows it
+one-nat-destination-fills-the-other-keeps-going | closed-sockets-refill-the-port-pool-too-slowly is on this page, and its step 4 shows it: "Calls to API 2 still work, because each destination has its own 55,000 ports."
+one-log-builds-two-search-paths | the diagram at this heading shows both paths
+bloom-check-keeps-chunks-closed | same mechanism as database/lsm-read-skips-files (ask a small filter first, skip the file)
+short-job-leaves-a-result-for-the-next-scrape | clear in one sentence of the table; something short between two looks is short-span-slips-between-samples
+the-query-reaches-through-the-payment-span | the meaning of two operators, a tree with one marked path is a still
+the-filter-arrives-after-the-series-exist | clear in one sentence (the SDK has already allocated the series)
+the-exemplar-points-to-an-empty-store | clear in the sentence that it rests on
+one-baggage-value-leaves-many-copies | one value on each call, clear in words
+the-client-brings-the-answer-back | the clip exists: llm/the-call-ends-and-the-retry-carries-the-state -> platform_engineering_and_idp/ai_workloads_and_agent_operations.md, "What the 2026-07-28 rewrite changed, and why a platform team cares", below the table with the row "Multi Round-Trip Requests". The clip shows the same exchange, also that another server can take the second call.
+the-job-keeps-going-after-scale-down | a story of three actions, clear in one sentence
+the-docs-build-moves-off-the-request-path | build before or at the first request, clear in words
+one-rule-takes-two-registry-lists | one template, two inputs, a still
+the-policy-stays-after-its-engine-stops-reading-it | clear in one sentence: "They stay in the cluster ..., but they enforce nothing."
+the-sensor-keeps-blocking-after-its-reader-exits | clear in one sentence, at two places of the page
+a-decoy-read-closes-the-network-gate | clear in one sentence; the vendor docs call it "not a production policy"
+the-secret-opens-on-either-side-of-apply | the diagram at this heading shows both paths
+the-bill-pauses-during-the-fetch | CPU time or wall time, the numbers on the page say it
+the-error-pushes-out-the-order-id | one option, clear in one sentence of the case study
+the-child-shell-sends-back-output-after-failure | a line of a table of exceptions; die-never-runs-after-a-failed-apply is at this heading
+the-health-check-skips-the-failing-path | clear in the one sentence that it rests on
+the-format-switch-rebuilds-the-object-graph | new IDs in the whole chain, one sentence; rare in practice
+the-real-page-lands-in-the-noise | a story; the page says it in one sentence
+refund-changes-the-order-not-the-receipt | clear in the answer ("a receipt, not the live state"); idempotency-key-retry on this page shows the replay from memory
+same-failure-one-more-request | same mechanism as zone-loss-spare-capacity, on this page (what is left must carry the load); the new part is two numbers of a table, 5.2 or 515 minutes
+commit-log-clears-shared-caches | a log that feeds a fan-out of deletes, clear in one paragraph and no turn; a fan-out is a flowchart
+open-sockets-fill-the-fleet | two sums and "take the larger", a comparison of counts; work in progress is littles-law-shop, on this page
+fraud-credit-leaves-the-click-count | two numbers kept apart, a bookkeeping rule that is clear in words
+idle-server-holds-unspent-budget | clear in one sentence of 5.2, and the page says that the lease ends by itself
+bid-rate-spreads-each-release | the chart in 4.6 shows both curves, and one sentence gives the cause
+wins-that-never-render | the wrong event is booked, clear in the four lines of the war story; the hold and the bill are hold-money-until-the-bill, on this page
+impressions-cost-money-before-clicks | arithmetic on two prices ($1.50 or $500)
+unclaimed-money-returns-from-escrow | one debit and many credits, clear in words, no turn
+delete-follows-the-old-copies | "delete all copies, also those of before", clear in the paragraph below the code; the copies are in one-hot-key-many-copies, on this page
+tracking-table-evicts-a-client-copy | clear in one sentence of 4.8, an edge case of a mode that the page does not choose
+resume-rebuilds-the-missed-dates | a choice between two rules, clear in the comments and the text
+success-goes-to-its-own-run | a join on the run date, one column of the SQL; the gate that waits for all inputs is dag-task-fires-when-its-inputs-are-ready (planned)
+partition-moves-while-the-export-runs | the clip exists: hld/lease-ends-before-the-job -> case_studies/design_distributed_job_scheduler.md, "### War Story 4: A Lease TTL Shorter Than the Job's Own Runtime", below the AFTER block. The clip shows a lease that is shorter than the job, the second run, and the repair of the page: the worker renews its own lease while it works. The clip has a queue and minutes, the page a scheduler and 15 s against 20 minutes; the handover of the partition stays in the text.
+partition-turns-per-batch | two layouts and a count of packets, clear in the code comment; the batch that leaves when it is full or late is an idea of ml (batch-leaves-when-full-or-late)
+returning-reader-keeps-its-partition | clear in one sentence (back in time, no rebalance); what a rebalance costs is rebalance-stops-the-group, on this page
+fresh-ticket-hits-an-occupied-slot | a remainder and a check, the page explains it in 4.2, in War Story 2 and in the answer; two owners of one slot is two-nodes-one-number (B idea on this page)
+unused-worker-slots-move-to-live-datacenters | arithmetic (128 or 1,024), the bar chart at this heading shows it
+bounce-returns-to-the-list | the page has no mailing list that sets its own return address, only "back to the envelope sender"; a flow with no turn
+reply-links-keep-threads-apart | two ways to group five cards, before and after is a still
+mail-detours-back-to-its-home-region | one more hop, clear in one sentence
+position-polls-block-checkout | same mechanism as slow-service-takes-all-threads (one shared pool, filled by one caller, stops the other); the story is clear in words
+two-tickets-share-an-estimate | a rounding detail, the page says "estimate" and gives the formula
+late-letter-finds-a-deleted-anchor | letters-with-names, on this page, shows exactly this: R is deleted, keeps its name, and the offline T finds it
+revert-goes-to-the-end-of-the-log | "a revert is a new edit", clear in the bullet; the log and the state at a point are replay-shows-the-past
+one-parent-link-moves-the-folder | a tree before and after, the drawing at this heading shows it
+wrong-file-gets-the-sync-bookmark | one bug of one client (a number saved in the wrong row), and the page tells it step by step; two devices with one file are two-offline-edits-two-files (B idea on this page)
+hilbert-walk-keeps-each-step-local | two lines on a grid, a still. It is a good one: Z-order and Hilbert side by side below the first bullet, the page has no picture of them.
+one-shortcut-unfolds-into-three-turns | clear in one sentence, and it is side-street-becomes-a-shortcut (B idea on this page) in reverse
+five-pings-pull-the-pin-onto-the-road | clear in one sentence of 4.6 (one point can fool you, five in a line do not); a still shows it
+expired-room-waits-for-the-worker | a late reply that a check refuses, clear in the paragraph; the race is lld/cancel-crosses-a-fill and hld/old-timer-closes-too-early
+hotel-key-keeps-the-nights-together | which row lies on which shard, a still
+turn-the-pixels-then-strip-the-tags | the order of two steps, clear in words
+old-photo-moves-back-to-hot-storage | a move back at a threshold, clear in one sentence; the page gives no threshold
+two-signed-urls-share-one-cache-entry | what is in the cache key, clear in two sentences; a wrong key is backend/two-companies-one-cache-key
+encoded-frames-move-into-streaming-parts | one step left out, clear in words with both times (86.17 s or 0.36 s)
+ring-walk-skips-a-repeat-owner | "the first N distinct machines", clear in the code and its comment; the ring with many points is many-points-share-the-load
+each-restart-fails-the-other-check | the page says it in one sentence; a start that needs itself is static-init-reads-zero on this page and devops/the-kubelet-starts-the-missing-api-server
+retry-limit-adds-workers | clear in one sentence of the answer (raise the retries, get two more workers)
+rounded-cache-key-breaks-the-result-limit | same mechanism as backend/two-companies-one-cache-key (the key leaves out what makes two requests different)
+order-event-cuts-the-count-callback | one line of a list; two arrows or one is a still
+address-edit-locks-order-history | clear in words; other work that waits at a lock is backend/holder-on-the-phone-more-people-in-line
+seventh-peer-adds-one-link | a count of lines, 15 or 6; the diagram at this heading shows it
+undo-deletes-the-neighbor | the clip exists: hld/two-edits-one-text -> behavioral/command/command.md, "### Production Scenario: Collaborative Document Editor — Undo/Redo Command Log (100k ops/hour)", below the Java block with `InsertTextCommand` and `DocumentCommandInvoker`. The code comment there says "shift it first (operational transformation)", and the clip shows that shift. It shows an insert, not an undo.
+split-gives-away-the-unread-prefix | a range cut in half for two workers, clear in the code comments; a stream splits before it reads, so the "rows still in the page" case is rare
+only-the-editor-opens-the-snapshot | an access rule, clear in words; snapshot-shares-the-live-list is on this page
+the-noop-still-opens-a-connection | clear in one sentence
+unmatched-event-gets-a-wrapper | a fallback route, one code comment is enough
+one-rule-tree-filters-in-two-places | the flowchart at this heading shows it
+pass-the-order-drop-the-back-link | a link that is there or not, a still; the two code blocks show it
+the-child-hook-skips-the-timer | the broken and fixed code shows it line by line
+a-predicate-joins-the-query-tree | a small change in a tree, before and after is a still
+one-permit-makes-the-threads-alternate | a token goes back and forth; the sequence diagram and the code pair show it
+writers-move-bins-while-readers-follow | keep database/rehash-one-bucket-per-command (planned): a table grows while it works, and each visitor moves one bucket. The note in the moved bucket is the redirect of database/slot-moves-while-clients-ask (planned). This is the closest call of the list.
+failed-key-stays-in-the-ready-set | the page says it in one sentence at three places; it does not say why the loop never sleeps, and that is the hard part
+readiness-sends-a-notice-completion-sends-data | keep cs_fundamentals/ring-me-or-bring-it (planned), the same two sides; the sequence diagram on this page shows it too
+put-and-take-pass-at-opposite-ends | one lock or two, clear in two sentences of the answer
+failed-stamp-sends-the-reader-to-the-lock | keep cs_fundamentals/odd-number-means-look-again (planned): read two fields, a writer comes between, the number changed, read again. Only the lock for the second read is new.
+read-resolve-swaps-the-copy-for-the-original | clear in words, one object takes the place of another
+two-literals-send-threads-to-one-lock | two names for one object, clear in two sentences
+empty-queue-reports-full | the clip exists: lld/queue-fills-before-the-pool-grows -> concurrency_patterns/concurrency_patterns.md, "## 10. Common Pitfalls", below "The ThreadPoolExecutor that never scaled". The clip has this case (no limit on the queue, the pool stays small). With it, the Tomcat sentence in section 7 is clear in words.
+inner-race-stops-at-its-scope | the parts exist: one-call-fails-the-others-keep-running on this page, and backend/second-copy-after-a-short-wait (first answer wins, the other is cancelled); the scope tree shows the rest
+one-factory-supplies-fitting-parts | two parts that fit or do not fit, a still
+archers-skip-the-load-queue | pay once, copy often: clear in words, and the diagram shows it
+one-clone-closes-the-other-socket | one sentence; two owners of one object is snapshot-shares-the-live-list
+the-balance-read-waits-for-the-expiry-check | one limit of a design, clear in one sentence; no steps on the page
+the-bus-keeps-the-inner-listener | same mechanism as self-call-skips-the-proxy (the inner object uses `this`, so the call goes past the wrapper); no marker, that clip is about a Spring cache
+the-default-method-stops-at-the-wrapper | one call that ends one step too early, clear in two sentences
+the-report-reads-the-discount-that-was-charged | fix-reaches-one-copy-of-three is on this page; to store the value of the moment is handler-reads-a-newer-status
+swapped-ids-send-money-backwards | clear in one sentence
+each-object-makes-its-own-call | the sequence diagram at this heading shows it
+the-gift-label-follows-the-order | a story, no mechanism with a turn
+debug-takes-the-next-ticket | the code comment says it ("skips a ticket when DEBUG is on")
+a-trailing-comma-becomes-required | a slow habit of many people, clear in words
+billing-cutoffs-go-around-the-engine | a story of a project
+scattered-fields-join-back-into-a-row | three rows or one row, a still; the database list has that still at "EAV Anti-Pattern"
+a-side-door-puts-the-newest-item-last | the class diagram and one sentence show it
+theater-starts-from-one-button | the sequence diagram shows all seven calls
+the-chain-sends-a-command-back | the sequence diagram shows it
+two-input-orders-leave-the-same-history | clear in words; what undo needs is in undo-redo-two-stacks and snapshot-shares-the-live-list
+one-branch-logs-its-size-request | clear in one sentence (wrap one node, the tree stays as it is); a value that goes up a tree is value-climbs-the-tree
+one-recipe-builds-two-houses | the same calls to two builders, a still; the page says it in one sentence
+one-event-copy-drops-one-gets-through | one inbox for each observer, the other half of slow-subscriber-holds-the-payment; the drop at a full inbox is one line of a list
+same-hub-two-kinds-of-message | copies or an instruction, clear in the one sentence that it rests on
+failed-call-skips-the-audit | clear in the code: the event comes after the call returns; the page does not speak of the failed call
+two-bean-names-two-shared-instances | two names, two objects, a still
+forgotten-mode-swap-keeps-the-music-playing | the page says it in one sentence; the state swap is same-call-new-answer
+plugin-enters-but-has-no-visit-slot | a method that is there or not; the answer says it with the method names
+new-widget-pulls-both-factories-into-the-build | "Every new widget edits every concrete factory" is enough
+payment-leaves-between-polls | ask again and again or be told, clear in words and in the code before and after
+jdbc-connection-crosses-the-port | one parameter in a signature, a still
+stapler-change-rebuilds-the-print-client | clear in the one sentence of the Xerox story
+equal-one-way-stays-separate-the-other | true one way and false the other way, one sentence; no time in it
+sentinel-hits-a-fixed-list | the page says it in one sentence
+jar-follows-the-child-list | it shows a fault of the page (`executeSafe()` never reads `dependencies()`), so correct the page
+connections-wait-while-config-is-shared | shared or lent, clear in one sentence; the wait at an empty pool is database/slow-call-holds-the-connection (planned)
+sizing-loads-the-unseen-images | the page does not speak of a layout pass; the idea rests only on one line of code, `width()` calls `load()`
+adapter-sends-one-error-back-to-retry | two errors, two routes, clear in the code of the adapter
+expiry-leaves-the-minimum-pointer-behind | a saved number that nobody updates, clear in one sentence of the answer
+late-return-pushes-cleaning-past-pickup | three times of day, clear in words; cancel-strands-the-next-pickup is on this page
+all-exits-close-and-the-draw-never-fires | a call that is missing in `makeMove`; the page says it in one sentence, and the board position is a still
+one-pop-completes-two-lines | clear in the answer (the column falls one row, check each disc in it); one variant of one game
+hall-panel-groups-passengers-before-boarding | group by floor before boarding, clear in one sentence
 one-court-mention-opens-three-paths | a lookup by topic, clear in the code comments
 one-edge-counts-for-less-between-hubs | static arithmetic of one formula, and the hub numbers on the page are impossible (two degrees of 18 with 2m = 20)
 one-query-finds-nodes-and-edges | two lookups and a join, a flowchart does it
@@ -200,3 +357,7 @@ unheld-task-is-collected | same mechanism and same repair as python/value-dies-o
 lock-held-across-the-fetch | same mechanism as holder-on-the-phone-more-people-in-line (backend): a lock held during a slow call makes all others wait one by one, and the fix is the same, call first and lock after. No marker: that clip shows a database row lock and pods, the page a thread lock in a cache
 one-next-call-pulls-one-record | same mechanism as database/volcano-one-row-per-call (the top asks, one row passes per call, no ask no work) and python-04 generator-pauses-and-keeps-its-place; the database clip shows a LIMIT on a join, so no marker on the ETL page
 retry-appends-the-same-rows-twice | same as mlops/retry-writes-aside-and-commits-once; its marker is now at War story 4 of python/case_studies/design_a_streaming_etl.md, and database/external-merge-sort is at 4.7
+one-default-list-fills-up-across-calls | same mechanism and same repair as lld/fresh-bean-handed-over-only-once: one object is made once at set-up, the item of each user lands in it, the fix makes a new one per call. snapshot-shares-the-live-list is close too. No marker: that clip shows Spring
+two-threads-both-find-no-instance | same mechanism and same repair as hld/last-item-sold-twice (both read before one writes) and python/key-evicted-between-the-check-and-the-read (switch between check and use, then a lock around both). No marker: they show a stock and a cache
+switch-lands-between-read-and-write | same mechanism as lld/two-bits-one-word-one-lost (both threads read, the older copy is written back, one change is lost) and python/key-evicted-between-the-check-and-the-read (the GIL goes over between two steps, then a lock around both); the check point is now in waiting-thread-asks-for-the-lock on this page. No marker: those clips show a Bloom filter and a cache
+two-imports-each-hold-one-lock | same mechanism and same repair as database/deadlock-two-transfers (two locks in opposite order, a ring, one side is stopped, then one order for all). No marker: that clip shows two bank accounts

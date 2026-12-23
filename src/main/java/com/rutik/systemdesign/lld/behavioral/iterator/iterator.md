@@ -310,11 +310,11 @@ The same `uniq` as a decorator iterator needs a lookahead field, a `hasNext()` t
 
 A data export pipeline must stream 50 million order records from PostgreSQL without loading all
 rows into heap memory. Loading all 50M rows at once would require ~25 GB heap (500 bytes/row);
-a paginated cursor fetches 1,000 rows per page, keeping heap usage to ~500 KB at any moment.
+a paginated cursor fetches 1,000 rows per page, keeping heap usage to ~500 KB for each reading thread.
 
 The implementation is a custom `Spliterator<Order>` that runs one JDBC query for each page, and
 only when `tryAdvance()` needs it. This plugs directly into `StreamSupport.stream()`, enabling
-Java Stream operations (filter, map, collect) over the 50M-row dataset with full backpressure.
+Java Stream operations (filter, map, collect) over the 50M-row dataset, and a page is fetched only on demand.
 `trySplit()` partitions the key range for parallel stream processing: 8 parallel threads each
 own a non-overlapping `(lo, hi]` id range. One thread reads ~500k records/sec; eight reach ~4M/sec
 only when the database keeps up.
@@ -323,7 +323,7 @@ only when the database keeps up.
 not a published benchmark; the parallel figure in particular assumes the database is not the
 bottleneck, which on a single local PostgreSQL it usually is):
 - 50M records; page size 1,000 rows; 50,000 JDBC fetches total
-- Memory footprint: ~500 KB (one page in memory at a time; GC'd after processing)
+- Memory footprint: ~500 KB for one thread (one page at a time), ~4 MB for 8 threads (one page each)
 - Throughput: 500,000 records/sec at p99 < 2 ms per page fetch from local PostgreSQL
 - Parallel stream with 8 threads: ~4,000,000 records/sec (linear scaling to thread count)
 - `Spliterator.trySplit()` overhead: ~0.1 ms per split (range arithmetic only)
@@ -353,11 +353,11 @@ flowchart LR
     class AGG req
 ```
 
-*`OrderPageSpliterator` lazily pages the 50M-row table into a parallel `Stream`, holding only ~500 KB (one page) in heap at a time instead of the ~25 GB a full load would need; `trySplit()` then hands each of 8 threads a disjoint key range.*
+*`OrderPageSpliterator` lazily pages the 50M-row table into a parallel `Stream`, holding only ~500 KB (one page) in heap for each thread instead of the ~25 GB a full load would need; `trySplit()` then hands each of 8 threads a disjoint key range.*
 
 ```java
 // Java 25 LTS — Custom Spliterator for lazy paginated PostgreSQL cursor
-// Streams 50M records with constant ~500 KB heap usage
+// Streams 50M records with ~500 KB of heap for each thread
 
 public class OrderPageSpliterator implements Spliterator<Order> {
 
@@ -473,7 +473,7 @@ public class OrderExportService {
 // BROKEN — removing elements from a List while iterating with for-each (enhanced for loop).
 // ArrayList.Itr checks modCount on every next(); structural modification increments modCount.
 // Result: the next() after the first remove() throws. Removing the second-last element
-// ends the loop early instead, with no exception.
+// ends the loop early instead, with no exception: hasNext() is only `cursor != size`.
 
 List<Order> orders = new ArrayList<>(loadOrders());
 for (Order order : orders) {
@@ -496,7 +496,7 @@ while (it.hasNext()) {
     }
 }
 
-// FIX Option B — Java 8+ Collection.removeIf() (uses Iterator internally)
+// FIX Option B — Java 8+ Collection.removeIf() (no loop of your own)
 orders.removeIf(o -> "CANCELLED".equals(o.status()));
 
 // FIX Option C — Stream filter into a new list (immutable source, no CME possible)
@@ -504,6 +504,8 @@ List<Order> active = orders.stream()
     .filter(o -> !"CANCELLED".equals(o.status()))
     .collect(Collectors.toList());
 ```
+
+<!-- clip last-item-slips-behind-the-cursor -->
 
 ---
 
@@ -550,7 +552,8 @@ Spliterator<Order> split = root.trySplit();  // splits ownership — no shared s
 // (a Hibernate PersistentBag/PersistentSet, not a detached query result) while the
 // loop mutates that same collection. The fail-fast iterator throws
 // ConcurrentModificationException inside the transaction; the transaction rolls back.
-// NOTE: repository.findAll() returns a plain detached ArrayList — that one is safe.
+// NOTE: the list from repository.findAll() is no managed collection, so a remove on it deletes
+// no rows. A remove inside for-each on it still throws or skips an item (Anti-Pattern 1).
 
 @Transactional
 public void cancelBackorderedLines(long orderId) {
@@ -589,7 +592,7 @@ public void cancelBackorderedLines(long orderId) {
 | `ArrayList.Itr` (fail-fast) | None | `ConcurrentModificationException` | ~32 bytes |
 | `CopyOnWriteArrayList` iterator | Safe (snapshot) | Allowed (new array created) | O(n) per write |
 | `Spliterator` (parallel) | Safe via `trySplit()` ownership | Not allowed post-split | ~64 bytes |
-| Custom paginated Spliterator | Safe per thread | N/A (reads from DB) | ~500 KB (1 page) |
+| Custom paginated Spliterator | Safe per thread | N/A (reads from DB) | ~500 KB (1 page) per thread |
 | `java.sql.ResultSet` (JDBC) | Not thread-safe | N/A (DB cursor) | Controlled by fetchSize |
 
 ### Migration Story
@@ -694,7 +697,7 @@ A: External iteration (`while (it.hasNext()) { T x = it.next(); ... }`) puts the
 
 **Q: What are the general "iterator invalidation" rules — when does an iterator become unsafe to use?**
 **Short:** An iterator becomes unsafe once the collection is changed outside that iterator's own remove/add methods, throwing CME later.
-A: An iterator becomes invalid the moment the underlying collection is structurally modified through any path other than that iterator's own `remove()`/`add()` methods — this includes another thread's modification, the same thread calling `collection.add()`/`remove()` directly, or (subtly) a framework-triggered side effect like a Hibernate auto-flush during a `@Transactional` loop. Once invalid, fail-fast iterators throw CME on the *next* `hasNext()`/`next()` call (not immediately at the point of modification), which can make the stack trace misleading — the exception surfaces far from the actual mutation. The safe patterns are: use `Iterator.remove()`/`ListIterator.add()` for in-loop mutation, take a defensive copy (`new ArrayList<>(source)`) before iterating if the source might change, or use `Collection.removeIf()` which handles the iteration internally and correctly.
+A: An iterator becomes invalid the moment the underlying collection is structurally modified through any path other than that iterator's own `remove()`/`add()` methods — this includes another thread's modification, the same thread calling `collection.add()`/`remove()` directly, or (subtly) a framework-triggered side effect like a Hibernate auto-flush during a `@Transactional` loop. Once invalid, fail-fast iterators throw CME on the *next* `next()` call, not at the point of modification (`ArrayList.Itr.hasNext()` checks only `cursor != size`), which can make the stack trace misleading — the exception surfaces far from the actual mutation. The safe patterns are: use `Iterator.remove()`/`ListIterator.add()` for in-loop mutation, take a defensive copy (`new ArrayList<>(source)`) before iterating if the source might change, or use `Collection.removeIf()` which handles the iteration internally and correctly.
 
 **Q: Implement an in-order iterator over a binary tree without recursion — why is this non-trivial?**
 **Short:** It's non-trivial because in-order traversal is naturally recursive, so an explicit stack must hold the paused state instead.

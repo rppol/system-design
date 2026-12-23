@@ -704,3 +704,617 @@ none
 **Page faults**
 
 - "Each call returns `this` (the builder)." The shown chain ends in `.build()`, whose result is assigned to `User user`. The setters return the builder.
+
+## design_principles/PrinciplesBeyondSolid.md
+**Clips**
+
+- **debug-takes-the-next-ticket** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: A debug read takes an invoice number from the same counter that issues invoices.
+  - Rests on: "Enabling DEBUG logging, which called it inside a log statement, skipped every second invoice number for a day and broke the gapless numbering an auditor required."
+  - Steps: 1. The counter offers ticket 1. 2. The debug call pulls it into the log. 3. The invoice call takes ticket 2. 4. The log takes 3 and the next invoice gets 4. 5. With `peekNextTicket()`, a copy goes to the log and the original goes to the invoice.
+  - Numbers: The counter starts at 1 in §6.2. One debug read before each issue sends 1 and 3 to the log and 2 and 4 to invoices.
+  - Nearest: `number-is-gone-after-rollback`. Here the debug read takes the ticket before the invoice call starts.
+
+- **a-trailing-comma-becomes-required** (A)
+  - Heading: 6.4 Postel's Law and its reassessment
+  - Idea: A receiver accepts malformed JSON, senders keep producing it, and a second receiver has to copy the workaround.
+  - Rests on: "RFC 9413 (Thomson and Schinazi, IAB, June 2023) records the cost of reading it too generously: lenient receivers let senders ship malformed data, the malformations become de facto requirements that every new implementation must copy, and the protocol's real specification drifts away from its written one."
+  - Steps: 1. A sender puts a trailing comma before the closing brace. 2. The first receiver drops the comma and passes the payload. 3. More payloads with the comma follow. 4. The same payload hits a new receiver and bounces back. 5. The comma-dropping step moves into the new receiver, and the payload passes.
+  - Numbers: One trailing comma from the page's JSON example. Two receivers show what happens when a new implementation joins.
+  - Nearest: `old-reader-steps-over-the-new-field`. Here a syntax workaround spreads from one receiver to another because senders depend on it.
+
+**Page faults**
+
+- "A connection modelled as one class with a status enum and nullable fields admits dozens of combinations; only three are legal:" The table gives 1 + 2 + 2 = 5 legal combinations across three states.
+- `"1,234.50" becomes 1.2345` The replacement produces `1.234.50`. `Double.parseDouble` throws before rounding.
+- "A `Captured` without an `authCode` cannot exist, so no code checks for it." The record accepts `null` for `authCode`. The connection records also accept `null` for required fields through their shown constructors.
+- "14. Case Study: The Shipment Table That Allowed 43 Impossible States" The case has five statuses and eight nullable columns, for 5 × 2⁸ = 1,280 status and null combinations. `SHIPPED` with missing tracking alone gives 2⁷ = 128 invalid combinations. The figure 43 comes from the connection example.
+- "A report of "delivered in under one hour" turned out to be shipments with `deliveredAt` set and `shippedAt` null, defaulting to the epoch in the report's arithmetic." Subtracting the epoch from a delivery timestamp decades later gives decades of elapsed time.
+
+## design_principles/ProgramToInterface.md
+none
+
+## design_principles/YAGNI.md
+**Clips**
+
+- **billing-cutoffs-go-around-the-engine** (A)
+  - Heading: 14. Case Study: Tenant Configuration Engine Built Before the Second Tenant
+  - Idea: Two of the first three real override requests need code outside the engine built to handle them.
+  - Rests on: "The engine could not express two of them (billing cut-off times that depend on the tenant's time zone), so those were written as code anyway."
+  - Steps: 1. Four engineers build a rack for 200 settings. 2. The rack waits for the second tenant. 3. Three override cards arrive and one goes into the rack. 4. Two cards with time-zone clocks bounce out and take a side path into code. 5. The team removes the rack and puts a 12-column table in its place.
+  - Numbers: Four engineers and three months to build. The second tenant signs nine months later. Three overrides, two outside the engine, and 12 replacement columns. All figures come from the case study.
+  - Nearest: `merged-tax-function-grows-flags`. Here the first real requests arrive after the engine is built, and two have to go around it.
+
+- **scattered-fields-join-back-into-a-row** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: A report gathers fields stored on separate rows by joining the same table to itself.
+  - Rests on: "Every query needed several self-joins, and reports ran about 20 times slower than the same reports over plain columns."
+  - Steps: 1. Three fields for one entity land on separate rows in one table. 2. Three scans each pull out one field. 3. Two joins match the entity IDs and assemble the report row. 4. In the plain-column layout, one row carries all three fields straight to the report.
+  - Numbers: Three fields and two joins are illustrative. The page reports about 20 times slower.
+  - Nearest: `join-doubles-the-revenue`. Here joins assemble one row from scattered fields without multiplying the output.
+
+**Page faults**
+
+- "If the guess is wrong, you pay all four." The page gives two ways the guess can be wrong. The "need never comes" row has no repair cost. Repair applies when the need arrives in a different shape.
+
+## design_principles/design_principles.md
+**Clips**
+
+- **a-side-door-puts-the-newest-item-last** (A)
+  - Heading: Composition over Inheritance — Stack Example
+  - Idea: An inherited list method lets a caller insert the newest item under the stack, so it comes out last.
+  - Rests on: "BrokenStack inherits Vector's entire public surface (solid triangle), so callers can still call `add(0, item)` and bypass stack discipline."
+  - Steps: 1. Push A, then B, onto the top. 2. Slide C in at index 0 below A. 3. Pop B, A, then C. 4. Try the same side entry on `FixedStack` and stop at its interface. 5. Push C onto the top and pop C, B, then A.
+  - Numbers: Index 0 comes from `add(0, item)`. A, B, and C are sample items.
+  - Nearest: `setter-allows-illegal-order`. Here an inherited operation puts the newest item at the opposite end from `pop()`.
+
+**Page faults**
+
+- "YAGNI wins at the first duplication; DRY wins at the third." Section 9 gives the test as "whether one rule change must reach both copies". A third copy can still belong to a separate rule.
+
+## oop_and_uml_foundations/oop_and_uml_foundations.md
+none
+
+**Page faults**
+
+- "Every relationship type from §4 appears exactly once: composition (`Hotel`/`Room`, rooms don't survive the hotel record), plain association (`Booking`/`Room` and `Booking`/`Guest`, neither side owns the other's lifecycle), dependency (`Booking`/`PaymentGateway`, called through an interface with no stored field), and realization (`StripeGateway`/`RazorpayGateway` implementing `PaymentGateway`)." Section 4 lists six types. The example uses four, with two associations and two realizations. Aggregation and generalization are absent.
+
+## pattern_comparisons/Adapter_vs_Bridge_vs_Facade.md
+**Clips**
+
+- **theater-starts-from-one-button** (A)
+  - Heading: Facade — Home theater system
+  - Idea: One button starts an ordered sequence across four devices, and a second control can still reach the amplifier directly.
+  - Rests on: "One `watchMovie("Inception")` call fans out to seven calls across four subsystem objects, in an order `Client` never has to know."
+  - Steps: 1. The client sends one call to the facade. 2. A call goes to the lights and dims them. 3. Two calls start the projector and set widescreen mode. 4. Two calls start the amplifier and set its volume. 5. Two calls start the DVD player and play the movie. 6. A separate volume call goes straight from the client to the amplifier.
+  - Numbers: One client call. The code makes 1 + 2 + 2 + 2 = 7 device calls across four devices.
+  - Nearest: `four-calls-or-one-page-call`. Here the calls start devices in order, and the client can still adjust one device directly.
+
+**Page faults**
+
+- "Each problem statement maps to exactly one pattern." The page gives a combined solution in which a Facade uses Adapters to offer one entry point over incompatible subsystems.
+
+## pattern_comparisons/ChainOfResponsibility_vs_Command.md
+**Clips**
+
+- **the-chain-sends-a-command-back** (A)
+  - Heading: Can They Work Together?
+  - Idea: A ticket travels down the chain, and a command travels back for the orchestrator to execute and store for undo.
+  - Rests on: "Use **CoR to route** the request to the right handler, then use a **Command to execute** the action in an undoable, loggable way."
+  - Steps: 1. A severity-1 ticket reaches `AutomatedRouter`, which sends back an auto-resolve command. 2. A severity-3 ticket passes through `AutomatedRouter` to `HumanRouter`. 3. An assignment command goes back along the chain to the orchestrator. 4. The orchestrator executes it, and the ticket enters the agent queue. 5. The command moves onto `auditLog`. 6. Rollback pops the command and calls its `undo()`.
+  - Numbers: Severity 1 matches the first router. Severity 3 comes from the support example and reaches the second router in the combined code.
+  - Nearest: `request-falls-off-the-end`. Here the chain sends back work that the caller executes and stores.
+
+**Page faults**
+
+- "`AutomatedRouter` either resolves the ticket itself (severity 1) or delegates down the chain to `HumanRouter`; either way `SupportOrchestrator` only ever calls `execute()` on whatever `Command` comes back, then logs it so `rollbackLast()` can undo it later." The router constructs the command. The orchestrator executes it and also calls `undo()` on rollback.
+- "In Command, execute() is always called (eventually)." A command can stay in a queue or be discarded before execution.
+- "A Command is a serializable object capturing exactly what happened, while a CoR request is transient input." The shown commands hold live receiver references and have no serialization contract. A queued command can also describe work that has yet to happen.
+
+## pattern_comparisons/Command_vs_Strategy.md
+**Clips**
+
+- **two-input-orders-leave-the-same-history** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: Two different input orders leave the same sorted array and the same strategy entry, so undo needs the saved input.
+  - Rests on: "`SortStrategy.sort(data)` is stateless: it rearranges the array and keeps nothing, so a stack of strategies can only replay "QuickSort ran here" and has no prior order to restore."
+  - Steps: 1. Send the sample array to quicksort in one lane and its sorted form to quicksort in another. 2. Watch the first lane's values move until both lanes match. 3. Push the same strategy card onto both history stacks. 4. Pop the cards and show that neither carries the old order. 5. Replay with `SortCommand` and copy each input into its own backup before sorting. 6. Send each backup into its array on undo.
+  - Numbers: The demo starts with `5, 3, 8, 1, 9, 2`. Sorting gives `1, 2, 3, 5, 8, 9`, which is also the input to the demo's second sort.
+  - Nearest: `snapshot-shares-the-live-list`. Here two different inputs leave identical history entries because the stack only keeps the algorithm.
+
+**Page faults**
+
+- "Strategy is stateless and interchangeable." The page later says "A Strategy is usually stateless." The interface allows implementations to keep state.
+- "Once a Context needs a history, the objects it stores have become Commands, and the class should be renamed and reshaped as an Invoker that orchestrates a sequence of reversible operations." The same answer shows that pushing a `SortStrategy` onto a stack leaves it without the receiver state needed for undo.
+
+## pattern_comparisons/Composite_vs_Decorator.md
+**Clips**
+
+- **one-branch-logs-its-size-request** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: A wrapper sends a log entry from one branch while both branches still return sizes to the same parent.
+  - Rests on: "Wrap an individual Composite node in a Decorator to add behavior like logging to just that node, without touching the tree structure."
+  - Steps: 1. Slide `LoggedComponent` between `project` and `confidential`. 2. Send a size request from `project` down both branches. 3. Send a log slip from the wrapper to the log and pass the request to `confidential`. 4. Send the size from `salaries.csv` back through the wrapper. 5. Send the size from `README.md` straight to `project`. 6. Join the two sizes at `project`.
+  - Numbers: The example gives `salaries.csv` 4096 bytes and `README.md` 1024 bytes. The total is 5120 bytes.
+  - Nearest: `value-climbs-the-tree`. Here one branch also sends a log slip sideways at its wrapper.
+
+**Page faults**
+
+- "The structural difference: Composite nodes have *multiple* children; Decorator wrappers have exactly *one* wrapped component." A `Directory` starts with an empty list, and `confidential` has one child.
+
+## pattern_comparisons/DecisionFlowchart.md
+none
+
+**Page faults**
+
+- The Abstract Factory row lists "Cheap addition of product types, in exchange for cheap addition of families" under what you lose. Below, the page says "**Abstract Factory** makes adding a family cheap and adding a product type expensive".
+- The Visitor row lists "Cheap addition of element types, in exchange for cheap addition of operations" under what you lose. Below, the page says "**Visitor** makes adding an operation cheap and adding an element type expensive."
+
+## pattern_comparisons/Decorator_vs_Proxy.md
+none
+
+**Page faults**
+
+- "A Virtual Proxy can avoid expensive work entirely if never used, while a Decorator's added behavior always runs at wrap time." The coffee constructors store the wrapped object. The topping text and cost are added when `getDescription()` and `getCost()` run.
+
+## pattern_comparisons/Factory_vs_AbstractFactory_vs_Builder.md
+**Clips**
+
+- **one-recipe-builds-two-houses** (A)
+  - Heading: Intuition
+  - Idea: The same director sends the same build steps to two builders, which assemble different houses.
+  - Rests on: "Builder's hallmark is the optional step-by-step configuration that culminates in a `build()` call."
+  - Steps: 1. Send the same wall step from the director to both builders. 2. Move each builder's wall set onto its own base. 3. Send the same roof step to both builders. 4. Move each builder's roof onto its walls. 5. Send `build()` to both builders and move the two finished houses out to the client.
+  - Numbers: The page gives two outcomes, a simple house and a mansion. Walls and roof are illustrative steps.
+  - Nearest: `one-factory-supplies-fitting-parts`. Here the same ordered calls assemble one product per builder before either product leaves.
+
+**Page faults**
+
+- "Abstract Factory picks which family of document components to use; Builder assembles one document from those components step by step." The example's `DocumentFactory.createBuilder(DocumentType.PDF)` selects one builder. It shows no factory calls that produce a family of document components.
+
+## pattern_comparisons/InterviewQuestions.md
+**Clips**
+
+- **one-event-copy-drops-one-gets-through** (A)
+  - Heading: Medium Questions
+  - Idea: Separate observer inboxes let the fast observer get an event even when the slow observer's full inbox drops its copy.
+  - Rests on: "Provides back-pressure by bounding queue size (drop or block on overflow)."
+  - Steps: 1. Split the first event into two copies and send one to each observer. 2. Let the fast observer finish while the slow observer still holds its copy. 3. Split the second event and leave one copy waiting in the slow inbox while the fast observer finishes its copy. 4. Split the third event and let its slow copy fall at the full inbox. 5. Send its fast copy through the empty inbox to the fast observer.
+  - Numbers: Two observers, one waiting slot per inbox, and three events are illustrative. The page supplies the drop policy.
+  - Nearest: `slow-subscriber-holds-the-payment`. Here each event splits into copies, and only the copy headed to the full inbox drops.
+
+**Page faults**
+
+- "[Medium Questions (20)](#medium-questions)" lists 20 questions. The section has 18.
+- "Follow-up: What are the downsides? (Memory leaks from unregistered observers, notification storms, unpredictable ordering.)" The slow-observer answer identifies observers that "forget to unregister" as the leak risk.
+- "Factory Method: `resolve(Class<T> type)` is a factory method that looks up the registered factory and calls it." The design uses a supplier registry. The page defines Factory Method as letting subclasses decide which class to instantiate.
+
+## pattern_comparisons/Observer_vs_Mediator.md
+**Clips**
+
+- **same-hub-two-kinds-of-message** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: An event bus copies an input event to its subscribers, while the login mediator reads both fields and sends the button its own instruction.
+  - Rests on: "A bus only fans an event out by type and does not decide what any subscriber does."
+  - Steps: 1. Send a username change into each hub. 2. Split the bus event into identical copies and send them to two registered listeners. 3. Send reads from `LoginDialog` to both fields, bring back the filled username and empty password, and send a disable instruction to the button. 4. Send a password change into both hubs and split the bus event again. 5. Bring both filled values back to `LoginDialog` and send an enable instruction to the button.
+  - Numbers: Two fields and one button come from `LoginDialog`. Two bus listeners are illustrative.
+  - Nearest: `seventh-peer-adds-one-link`. Here the same hub shape carries copies in one case and gathers field values to issue a targeted instruction in the other.
+
+**Page faults**
+
+- "Mediator avoids this by centralizing all logic." The page later shows a checkbox and a text field sending changes back through the mediator until the calls recurse.
+- "Adding observers scales linearly with no shared bottleneck; adding components to a Mediator concentrates all new routing logic in one class." `notifyObservers()` calls observers in one loop, so a slow observer delays the ones after it.
+- "Adjust session timeout based on checkbox state" describes the `rememberMe` branch. The branch only prints the checkbox state.
+
+## pattern_comparisons/PatternCombinations.md
+**Clips**
+
+- **failed-call-skips-the-audit** (A)
+  - Heading: 9. Proxy + Observer
+  - Idea: The audit event leaves the proxy only after the target returns successfully.
+  - Rests on: "Proxy intercepts method calls and fires Observer notifications as a side effect."
+  - Steps: 1. A call travels from the client through the proxy to the target. 2. The result returns to the proxy. 3. The proxy sends an event to the audit log and the result to the client. 4. A second call follows the same route, but the target throws. 5. The exception travels back to the client. No event reaches the log.
+  - Numbers: Use 2 calls and 1 observer. The code creates 1 event after a normal return and 0 when the target throws.
+  - Nearest: `one-branch-logs-its-size-request` logs one tree branch. Here, two calls take the same route and the target's outcome determines which call reaches the log.
+
+**Page faults**
+
+- "Command + Memento gives you a full undo/redo stack." The example only implements undo. `undo()` pops a snapshot and saves nothing for redo.
+
+## pattern_comparisons/Singleton_vs_DI_Container.md
+**Clips**
+
+- **two-bean-names-two-shared-instances** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: A registry sends repeat requests for each bean name to the same instance, while a second name gets its own instance of the same class.
+  - Rests on: "A `DataSource` class can back both a `primaryDataSource` bean and a `readOnlyDataSource` bean, each singleton-scoped, each a distinct instance the container constructed once and caches under its own name."
+  - Steps: 1. Two bean definitions point to the same `DataSource` class. 2. The container builds one object for each definition and puts it in the named slot. 3. A lookup for `primaryDataSource` returns a reference from the first slot. 4. A lookup for `readOnlyDataSource` returns a reference from the second slot. 5. Repeat both lookups and trace each reference back to its original object.
+  - Numbers: The page names 2 beans of 1 class. Show 2 lookups per name and 2 objects in total.
+  - Nearest: `first-call-decides-the-client` sends requests for both providers to one static object. Here, repeated requests converge separately at two named slots in one container.
+
+**Page faults**
+
+- "The class is identical either way; only where the "there shall be one" decision lives has moved." The comparison gives the classic class a private constructor and the DI class a public constructor.
+- "A classic `getInstance()` Singleton cannot be constructed any other way, ever, by design." The enum answer says reflection or deserialization can break a plain-class Singleton's uniqueness.
+- "// The test supplies its own instance — no container, no file on disk" The test passes `fixtures/test-config.properties` to a constructor that opens it with `FileInputStream`.
+
+## pattern_comparisons/Strategy_vs_State.md
+**Clips**
+
+- **forgotten-mode-swap-keeps-the-music-playing** (A)
+  - Heading: Solution with Strategy (wrong fit — included for comparison)
+  - Idea: Playback resumes, but the pause request still goes to the paused strategy when the client forgets to swap it.
+  - Rests on: "A Strategy-based media player leaves the mode switch to the client: after `pressPlay()` on `PausedStrategy`, the player stays in `PausedStrategy` until the client remembers to call `setStrategy(new PlayingStrategy())`."
+  - Steps: 1. Start two playheads in pause. 2. Send Play to both players and start both playheads. 3. Leave the strategy link pointing to `PausedStrategy` and show `PausedState` hand control to `PlayingState`. 4. Send Pause to both players. 5. The first Pause reaches `PausedStrategy` and the playhead keeps moving. The second reaches `PlayingState`, which stops the playhead and hands control back to `PausedState`.
+  - Numbers: Show 2 players and the same 2 presses, Play then Pause. The missed swap comes from the media-player answer.
+  - Nearest: `same-call-new-answer` shows a state swap redirecting the next coin. Here, the missing client swap sends Pause to the old handler while playback continues.
+
+**Page faults**
+
+- "If not, it's Strategy." This rule asks whether the current object triggers a transition to a sibling. The table also allows the Context to drive a State transition.
+
+## pattern_comparisons/Template_vs_Strategy.md
+none
+
+**Page faults**
+
+- "This hybrid keeps the pipeline structure locked (Template Method) while making each step independently replaceable (Strategy) — the best of both worlds." One `final` strategy supplies all three middle steps. The code has no way to replace one step or swap the strategy on a live processor.
+- "By making the template method `final` and only the individual steps (`readData()`, `processData()`) abstract or overridable, the base class guarantees every subclass follows the same sequence: read, process, save." The example also lets `CsvDataProcessor` override `saveData()`.
+
+## pattern_comparisons/Visitor_vs_PatternMatching.md
+**Clips**
+
+- **plugin-enters-but-has-no-visit-slot** (A)
+  - Heading: The Expression Problem, Framed Honestly
+  - Idea: An open interface admits a plugin type, but the classic visitor needs a matching method or a fallback to receive it.
+  - Rests on: "In the classic GoF form the visitor interface names one `visitX` per element type, so a third party's new element has no `visitX` of its own to call from `accept()`; designs that must stay open add a generic fallback such as `visitOther(Element)` or use the Acyclic Visitor variant, which tests the visitor for a per-type interface with `instanceof`."
+  - Steps: 1. Send `Literal` and `Add` through their matching visitor methods. 2. Send a plugin `Multiply` toward the sealed `Expr` declaration and stop it at `permits`. 3. Send a copy through the open `Expr` interface. 4. Trace `accept()` to the visitor interface, where there is no `visitMultiply()` method. 5. Add a `visitOther()` route and send the plugin element through it.
+  - Numbers: The first examples have 2 types. Reuse `Multiply`, the page's third type, as the plugin.
+  - Nearest: `new-case-falls-into-default` starts after a type joins the sealed list. This clip shows where an outside type stops and how an open visitor can receive it.
+
+**Page faults**
+
+- "Visitor's `accept()`/`visit()` double dispatch means any class, anywhere, including one you never wrote, can implement the element interface and plug into the existing visitor infrastructure." The expression-problem section says a new type has no matching `visitX()` in the classic interface and needs an extension mechanism.
+- "The Java 21 floor covers reference types only: a `switch` on a `long`, `float`, `double`, or `boolean` selector, or a primitive type pattern that tests a narrowing conversion such as `case int i` on a `double`, still needs `--enable-preview` in JDK 27." The page later lists `byte`, `short`, `char`, and `int` as valid Java 21 selectors.
+- "A visitor instance holds fields across the whole walk; a switch-based recursive function needs an explicit accumulator parameter threaded through every call." The page's own `eval()` adds results returned by its children. A node count can use the same flow and return `1 + count(left) + count(right)`.
+
+## pattern_comparisons/pattern_comparisons.md
+**Clips**
+
+- **new-widget-pulls-both-factories-into-the-build** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: Adding a product to the factory interface sends a required change to every existing theme factory.
+  - Rests on: "Every new widget edits every concrete factory."
+  - Steps: 1. Send a button request through each theme factory and return two themed buttons. 2. Add a slider method to the shared factory interface. 3. Send the new requirement to both factories. 4. Add a slider implementation to the first factory and leave the build waiting on the second. 5. Add the second implementation and send a slider request down both paths.
+  - Numbers: The page gives 2 themes and 1 new widget per sprint. Use a slider for the new widget. It takes 2 factory edits.
+  - Nearest: `one-new-format-three-new-classes` shows new combinations adding classes. Here, the factory count stays at two and the new method forces edits to both existing factories.
+
+**Page faults**
+
+- "Two removed one (the Singleton and the event mesh), one replaced one (Strategy to State), and one only renamed a class." The table also replaces Observer with Mediator. It shows one pattern removal, two replacements, and one rename.
+
+## refactoring/refactoring.md
+**Clips**
+
+- **payment-leaves-between-polls** (A)
+  - Heading: Example 3: Polling → Observer
+  - Idea: A payment lands between polls, while `markAsPaid()` sends the news to observers as soon as it runs.
+  - Rests on: "Following §7 Example 3, each side effect became an `OrderObserver` implementation, registered once at startup."
+  - Steps: 1. The old checker sends a query to the database and gets an empty result. 2. A payment reaches the order between ticks. 3. The payment waits on the polling side while its twin reaches `markAsPaid()` on the observer side. 4. Calls walk from the order to email, warehouse, and analytics in turn. 5. The old checker's next query leaves at the next tick.
+  - Numbers: The code polls at 0 and 5 seconds. Put payment at 1 second to show a 4-second wait for the next query. The code shows three observers.
+  - Nearest: `order-event-cuts-the-count-callback`. This clip shows payment waiting for the next scheduled query and three observers already receiving calls.
+
+**Page faults**
+
+- "`null` customerType silently returns `0.0` rather than throwing" conflicts with Example 1. Its first `customerType.equals("REGULAR")` call throws on `null`.
+- "Artificial 5-second delay before action" gives the poll interval as the delay. Payment 1 second after a tick waits 4 seconds for the next poll. If `findPendingOrders()` returns only `PENDING` rows, the loop also misses `PAID` rows entirely.
+- "A refactoring changes structure, never observable output." Example 4 changes both log messages. Section 10 itself names log format as observable behavior.
+
+## solid_principles/DependencyInversion.md
+**Clips**
+
+- **jdbc-connection-crosses-the-port** (A)
+  - Heading: Common Violations in Enterprise Code
+  - Idea: A JDBC parameter makes the caller carry a database connection through the interface even when the repository uses an in-memory map.
+  - Rests on: "The interface itself must not leak implementation specifics, like a JDBC Connection parameter, into its method signatures."
+  - Steps: 1. The caller picks up a user ID and a JDBC connection. 2. Both pass through `UserRepository` to the JDBC repository. 3. An in-memory repository takes its place and receives the same pair, but sets the connection aside. 4. Move the connection source inside the JDBC repository. 5. Send only the ID through the interface, first to JDBC and then to the map.
+  - Numbers: `findById(long id, Connection connection)` takes two arguments. `findById(long id)` takes one.
+  - Nearest: `new-database-new-adapter-only`. This clip shows a database-specific object crossing the port and where it goes when the contract is fixed.
+
+**Page faults**
+
+- "Unit testing `UserService.registerUser()` requires a running MySQL instance and SMTP server" conflicts with the example. Both concrete methods only print, so the shown call needs neither server.
+- "Constructor injection of the `UserRepository` interface makes the dependency visible in the signature, lets Spring wire a single constructor with no annotation at all, and allows the field to be `final` and therefore guaranteed non-null after construction." The shown constructor accepts `null` and stores it. `final` prevents reassignment.
+
+## solid_principles/InterfaceSegregation.md
+**Clips**
+
+- **stapler-change-rebuilds-the-print-client** (A)
+  - Heading: Definition and Intent
+  - Idea: A stapling change sends rebuild work to the print client through a shared contract, then a split stops that rebuild while both clients still use the same `Job`.
+  - Rests on: "Their printer software had one `Job` class that every task used, so a change made for one task, such as stapling, forced every other task to rebuild and redeploy."
+  - Steps: 1. Print and staple requests reach the same `Job`. 2. A stapling change reaches `Job` and sends rebuild tickets back to both clients. 3. Put `PrintJob` and `StapleJob` in front of the same class. 4. Send the stapling contract change through `StapleJob` and pass a rebuild ticket to the staple client. 5. Send another print request through `PrintJob` to the same `Job`.
+  - Numbers: The page names one `Job` class and two task interfaces. With the two clients shown, client rebuilds drop from two to one.
+  - Nearest: `new-widget-pulls-both-factories-into-the-build`. This clip follows rebuilds to an unrelated caller, then shows both callers still reaching the same implementation through separate interfaces.
+
+**Page faults**
+
+- "Testing `UserReportService` means mocking two methods instead of four, and the mock can't accidentally call a write method the test never intended to exercise." `generateReport()` calls only `findAll()`. A mock needs one stub with either interface. Two and four count available methods.
+
+## solid_principles/LiskovSubstitution.md
+**Clips**
+
+- **equal-one-way-stays-separate-the-other** (A)
+  - Heading: LSP Breaks in the JDK
+  - Idea: A list-based duplicate check keeps one item or two depending on which of two matching time objects arrives first.
+  - Rests on: "`Timestamp.equals` returns `true` only for another `Timestamp`, so `date.equals(ts)` can return `true` while `ts.equals(date)` returns `false`."
+  - Steps: 1. Put a `Timestamp` in the first list and a `Date` in the second. 2. Send a `Date` to the first list and a `Timestamp` to the second. 3. Each arriving object calls `equals` on its stored counterpart. 4. The first list rejects the arriving `Date` as a duplicate. 5. The second list admits the arriving `Timestamp` beside its `Date`.
+  - Numbers: Use 1,000 ms for both objects. Each list starts with one item. The two comparison directions in the page leave one and two items.
+  - Nearest: `equal-keys-land-in-two-buckets`. This clip reverses the equality call to change which item gets through, with no hash or bucket lookup.
+
+**Page faults**
+
+- "Overriding add()/remove() to throw breaks List's contract; the fix is a narrower interface with no mutators." The page later says `List` permits those methods to throw. `ArrayList` is the stronger contract the override breaks.
+- "the assertion the caller trusted about `Rectangle` breaks at that instant" conflicts with the shown `new Square()`. Both fields start at zero. Doubling the width gives zero, so the height stays zero and the assertion passes.
+- "Minimum deposit is $100" conflicts with `amount <= 100`. The code rejects exactly $100.
+
+## solid_principles/OpenClosed.md
+none
+
+**Page faults**
+
+- "it never needs to change again" overstates what the `Shape` interface protects. A change to the total calculation still touches `AreaCalculator`. The page later says, "You cannot close for all possible changes, so you prioritize the most likely ones."
+
+## solid_principles/SingleResponsibility.md
+none
+
+**Page faults**
+
+- "Unit testing `calculatePay()` requires the class to be instantiable with all DB concerns too" conflicts with the shown `Employee`. It has no database setup, and `saveToDatabase()` only prints SQL. The pay test can run with the three employee fields.
+
+## solid_principles/solid_principles.md
+**Clips**
+
+- **sentinel-hits-a-fixed-list** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: A helper can append to every list in its tests, then fail when a production caller gives it a fixed-size list.
+  - Rests on: "One production path passes `Arrays.asList(ids)`, which is fixed-size, and the helper throws `UnsupportedOperationException` only on that path."
+  - Steps: 1. An `ArrayList` moves from the test to the helper. 2. The sentinel slides into a new slot. 3. The production array-backed list reaches the same helper. 4. The sentinel hits the fixed edge and bounces back as an error. 5. On replay, the IDs move to a growable copy and the sentinel slides in.
+  - Numbers: One sentinel from the page. Three starting IDs for the demo.
+  - Nearest: `fake-keeps-order-the-database-does-not`. This shows the same write succeeding on one list and hitting a fixed boundary on the other.
+
+**Page faults**
+
+- "one class became seven types" counts seven only with two implementations. The code wires three: `JdbcInvoiceRepository`, `SmtpNotifier`, and `SmsNotifier`. Two classes plus three interfaces plus three implementations gives eight types.
+
+## structural/adapter/adapter.md
+none
+
+**Page faults**
+
+- "code checking `instanceof` Adaptee will fail" conflicts with the class adapter shown as `class Adapter extends Adaptee implements Target`. That adapter passes the check.
+- "Month 2-3: add `OAuth2AuthProvider`; enable for 1% of internal users via flag; compare results in shadow mode (call both, log mismatches)." The shown `AuthConfig` selects one provider when it creates the bean. It has no per-user route or path that calls both providers.
+- "rollback is a config flip" stops applying after Month 6 deletes `LdapAuthProviderAdapter` and `LdapAuthService`. The LDAP route then needs those classes restored.
+
+## structural/bridge/bridge.md
+none
+
+**Page faults**
+
+- "Using inheritance to handle both leads to an exponential growth in the number of subclasses." The page gives a product. With `n` variants on each axis, there are `n²` combinations.
+- "One `send()` call crosses the bridge exactly once, at `formatter.format()`" conflicts with `EmailSender.send()`, which calls both `formatter.format(m)` and `formatter.contentType()`.
+- "Each channel can carry the message in Markdown, Plain text, or HTML" conflicts with `SmsSender`, which strips HTML tags before sending plain text.
+
+## structural/composite/composite.md
+**Clips**
+
+- **jar-follows-the-child-list** (A)
+  - Heading: Production Anchor: Gradle-Style Build Task Graph
+  - Idea: `TaskGroup` follows its child list, so a task can reach execution before either of its declared dependencies.
+  - Rests on: "`execute()` recurses the tree."
+  - Steps: 1. Lay out the root's children in the code's order: `compile`, `test`, `jar`. 2. Draw two dependency links from `jar` back to `compile` and `test`. 3. Move `jar` to the front of the child list and leave its links in place. 4. Send `execute()` down the first child slot into `jar`. 5. Hold on `compile` and `test` with neither task started.
+  - Numbers: Three root children and two `jar` dependencies from the code. Moving `jar` first is the demo change.
+  - Nearest: `tasks-unlock-as-their-dependencies-finish`. Here the call travels down a separate child list and reaches the task while both dependency links still lead to unfinished work.
+
+**Page faults**
+
+- "`BuildTask` is the leaf (a single executable unit), `TaskGroup` is the composite (an aggregation that runs children in dependency order)." `BuildTask` is the shared interface and `LeafTask` is the leaf. `executeSafe()` walks `children` in list order and never reads `dependencies()`. Its cycle check therefore covers child links only.
+
+## structural/decorator/decorator.md
+**Clips**
+
+- **retry-picks-up-a-fresh-token** (A)
+  - Heading: Anti-patterns
+  - Idea: A retry inside the auth wrapper resends the old header, while a retry outside it passes through auth again.
+  - Rests on: "Auth innermost (per attempt), retry next, circuit breaker outside retry, metrics outermost."
+  - Steps: 1. In both stacks, auth stamps the request and sends it to the server. 2. The server sends a `503` back to retry. 3. The token expires during the wait. 4. In the broken stack, the retry carries the expired header straight back to the server and gets a `401`. 5. In the fixed stack, the retry passes through auth, picks up a fresh token from the supplier, and reaches the server.
+  - Numbers: The builder allows three attempts with 100 ms base backoff. The first wait is 100 to 149 ms. The `503` is retryable. The `401` ends the broken path after two attempts.
+  - Nearest: `retry-outside-the-breaker`. This shows which token travels on the second attempt. The existing clip counts failures at the breaker.
+
+**Page faults**
+
+- "With 7 features, you'd need up to 2^7 = 128 classes to cover every combination." The list has one mandatory file reader and six optional features. It gives 64 combinations, or 128 after adding one optional feature.
+- "Metrics decorator: emits 4 timer samples and 1 counter per call" conflicts with `MetricsClient.call()`. It starts one sample, stops it once on either path, and increments no counter.
+
+## structural/facade/facade.md
+none
+
+**Page faults**
+
+- "Without a facade, every client that wants to "watch a movie" must know and invoke all these steps in the correct order." Section 6 starts with the lights instead of the projector, and leaves out the popcorn popper.
+- "Splitting the 80-method `OrderFacade` into the 3 focused facades of the migration story below" points to a story that starts with a 78-method `OrderManager`. The anti-pattern gives 4,000 lines. The migration story gives 3,800.
+
+## structural/flyweight/flyweight.md
+**Clips**
+
+- **connections-wait-while-config-is-shared** (A)
+  - Heading: Cross-Perspective: HLD Connections
+  - Idea: Two borrowers use the same read-only config at once, while a third waits for a physical connection to come back.
+  - Rests on: "A connection pool is often called a Flyweight, but it is an object pool: each physical DB connection is lent to one caller at a time and returned, while a flyweight is shared by many callers at once."
+  - Steps: 1. Two connections move from the pool to two callers. 2. Both follow links to the same config and begin work. 3. A third caller reaches the empty pool and waits. 4. The first caller returns its connection. 5. The pool hands that connection to the third caller while the second still runs.
+  - Numbers: Two connections, three callers, and one config for the demo.
+  - Nearest: `slow-call-holds-the-connection`. This adds a shared object both borrowers can read while a third caller waits for an exclusive lease.
+
+**Page faults**
+
+- "Memory consumption grows with the number of *unique* intrinsic states, not total object count." The page's formula also adds 32 bytes per instance. At 10 million instances, that term is 320 MB.
+- "5ms x 2 = 10ms wasted CPU" counts both rasterizations as waste. One is needed, so 10 ms is the total and 5 ms is wasted.
+- "for 128, false" conflicts with the same bullet's raised cache limit. With the upper bound set to 1023, 128 is also cached.
+
+## structural/proxy/proxy.md
+**Clips**
+
+- **sizing-loads-the-unseen-images** (A)
+  - Heading: Production Anchor: Spring AOP + Hibernate Lazy Loading
+  - Idea: A layout pass that asks every proxy for its width can load every image before the first render.
+  - Rests on: "When the client first accesses a method that requires the real object (e.g., `display()`), the proxy instantiates the real object and delegates the call."
+  - Steps: 1. Fill a document with empty image placeholders. 2. Send a `width()` request from layout into each proxy. 3. Each proxy sends a load to disk and moves the full image into memory. 4. Widths return to layout. 5. The viewport reaches only three images while the rest stay loaded.
+  - Numbers: 50 embedded images and three viewed images from the scenario. The demo layout asks for one width per image. The shown `width()` calls `load()`.
+  - Nearest: `lazy-moves-the-failure`. This shows a layout pass triggering all the deferred loads before the user views the images.
+
+**Page faults**
+
+- "A proxy always has a reference to the real object it controls" conflicts with the virtual proxy. Its `real` field starts null and receives the reference on first load.
+
+## structural/structural.md
+**Clips**
+
+- **adapter-sends-one-error-back-to-retry** (A)
+  - Heading: Payment provider integration in a checkout service
+  - Idea: The adapter turns a declined card and a temporary provider failure into errors that take different paths through the same retry wrapper.
+  - Rests on: "Each adapter translates one SDK, including its exceptions."
+  - Steps: 1 Send two checkout requests through the retry wrapper to `StripeGateway`. 2 Send a card decline and a temporary failure back from Stripe. 3 Swap each SDK error for its domain error at the adapter. 4 Send `PaymentDeclined` straight back to checkout. 5 Hold `GatewayUnavailable` at the retry wrapper, then send its request back through the adapter. 6 Send the successful result back to checkout.
+  - Numbers: The factory passes `3` and `100 ms` to `RetryingGateway`. The clip uses two example requests, one of which succeeds on its second attempt.
+  - Nearest: `retry-outside-the-breaker` changes what the breaker counts. Here the adapter's output decides which request goes around the loop.
+
+**Page faults**
+
+- "The caller depends on an interface, not on the wrapped class." The page says this applies to all seven patterns, then gives CGLIB as a proxy that stands in through a generated subclass.
+- "The cost of each move is one extra call per layer, plus the memory of the wrapper, as the table below shows." The Facade row says "None (just delegation)" for per-call cost. The delegation is the extra call.
+- "Recursive traversal proportional to tree depth" A root with 100 leaf children can visit all 100 at the same depth as a root with one leaf. A full traversal costs work per node.
+- "Retry and metrics are written once per provider." The starting code repeats the metrics call. One `for` loop and one `catch` already serve both providers.
+- "Yes, three times" The loop makes three attempts, which are one initial call and two retries.
+- "And the provider call sits inside the database transaction, which holds a connection for up to the provider's p99." The illustrative p99 of about 300 ms is a percentile. Calls in the tail can take longer.
+
+## system_design_problems/ATM.md
+none
+
+**Page faults**
+
+- "`ejectCard()` and three wrong PIN attempts always fall back to `IDLE`" The same sentence and the transition table say that `OUT_OF_CASH` rejects all customer actions, including `ejectCard()`.
+- "Clean state management so invalid transitions (e.g., withdraw without a card) are silently rejected" The State Pattern section says, "Invalid actions print a message and do nothing". Printing a message is visible feedback.
+- "A single high-to-low pass finds a valid combination only when the denominations are *canonical* (each note divides evenly into the ones above it, as US $100/$50/$20/$10 nearly is) **and** every needed note is in stock." Canonical means greedy is optimal with unlimited stock. The stated divisibility test already fails for the listed notes because $50 ÷ $20 = 2.5.
+- "Binary floating point cannot exactly represent values like 0.10 or 0.25" Binary floating point represents 0.25 exactly because it is 1/4.
+- "The subtlety the page names explicitly: a timed-out call might have actually succeeded on the backend even though the response never arrived, so a naive retry could double-process the transaction" The proposed key is "per transaction attempt". The original call and its resubmission must use the same key for the bank to recognize them as the same transaction.
+
+## system_design_problems/CacheManager.md
+**Clips**
+
+- **second-load-winner-finds-the-filled-cache** (A)
+  - Heading: Single-flight load (`getOrLoad`)
+  - Idea: A caller paused after a miss can win a fresh load slot after the first loader has already filled the cache.
+  - Rests on: "The double-check `get` after winning the race covers a thread that finished and removed its future between our first miss and our `putIfAbsent`."
+  - Steps: 1 Send caller A to the empty cache and pause it after the miss. 2 Send caller B through the same miss to the `inFlight` map. 3 Let B fetch the value, put it in the cache, and remove its future. 4 Resume A and let it claim the empty slot. 5 Show A's request heading to the loader on one path and back to the cache for the value on the path with the second check.
+  - Numbers: Two callers are enough to show the race. The demo uses 16 callers. The second check saves one load in this example.
+  - Nearest: `cache-stampede-one-refill` makes callers wait on a load in progress. Here the first load is over and its future is gone before the next caller claims the slot.
+
+- **expiry-leaves-the-minimum-pointer-behind** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: Expiry pulls the last key out of the lowest LFU bucket, leaving a saved minimum pointing at an empty bucket.
+  - Rests on: "With expiry and explicit removal, the key in the only count-1 bucket can disappear while count-5 is the next populated bucket, and nothing updates `minFreq`."
+  - Steps: 1 Put one key in bucket 1 and another in bucket 5. 2 Send an expiry notice to bucket 1 and pull its key out. 3 Send a test call to `victim()` through the saved minimum and watch it reach the empty bucket. 4 Replay the expiry with the `TreeMap` and remove the empty bucket. 5 Send the same test call to `firstEntry()` and return the key in bucket 5.
+  - Numbers: Counts 1 and 5 come from the interview answer. The example uses one key in each bucket.
+  - Nearest: `newcomer-is-its-own-victim` picks a key that was just inserted. Here expiry removes the bucket that the next lookup expects to find.
+
+- **new-key-earns-a-place-outside-the-main-cache** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: A new key gets a turn in the LRU window and can build an access count even while it is out of the cache.
+  - Rests on: "The sketch counts accesses for keys not in the cache too, so a key that keeps coming back is admitted."
+  - Steps: 1 Put a resident in the main cache and a new key in the window. 2 Send another arrival into the window and push the new key to the admission check. 3 Return the resident to its slot and send the low-count key out. 4 Send more requests for that key through the sketch. 5 Push the key out of the window again, now with the higher count. 6 Move it into the main cache and send the old resident out.
+  - Numbers: One window slot and one main slot are for the clip. The candidate loses at 1 against 3 and wins at 4 against 3. The page supplies the count comparison rule.
+  - Nearest: `newcomer-is-its-own-victim` puts the newcomer straight into the eviction pool. Here it travels through a window and can earn credit while absent.
+
+**Page faults**
+
+- "a naive get-then-put loads 16 times while `getOrLoad` loads once" The output says "loader ran more than once = true". The page later says the exact count depends on scheduling.
+- "The price is honest and measurable: every operation does two hash lookups instead of one, and every key is referenced twice." FIFO's `recordAccess` is a no-op. A FIFO hit needs the entry lookup and no policy lookup.
+- "`get` and `put` are O(1) for LRU and FIFO, O(log F) for LFU where F is the number of distinct access counts" Those bounds omit TTL heap work. Scheduling a deadline can cost O(log H), where H is the number of queued deadlines.
+- "Memory bounded by the configured size, per segment" Repeated replacements can keep one live entry and add one deadline per `put` until the sweeper drains them.
+
+## system_design_problems/CarRental.md
+**Clips**
+
+- **late-return-pushes-cleaning-past-pickup** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: A late return moves the cleaning window past the next pickup, and the alert gives staff a reason to send a different car.
+  - Rests on: "In section 5, the 13:00 return collides with carol's 12:00 pickup."
+  - Steps: 1 Lay the planned return at 10:00 and the cleaning block from 10:00 to 12:00 on the car's calendar. 2 Bring Carol to the counter at 12:00 while the car is still out. 3 Bring the car back at 13:00 and slide the cleaning block to 13:00 through 15:00. 4 Send `NEXT_PICKUP_AT_RISK` from the return desk to fleet operations. 5 Show the proposed response by bringing a spare economy car to Carol.
+  - Numbers: The demo has a 10:00 booked return, a 12:00 pickup, and a 13:00 actual return. The 2-hour turnaround gives a 15:00 ready time, 3 hours after pickup.
+  - Nearest: `cancel-strands-the-next-pickup` leaves a car in the wrong city. Here the car reaches the right branch and its time block runs past the pickup.
+
+- **short-bookings-move-to-free-one-car** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: Assigning short bookings to specific cars too early can leave no car free for a long booking, even when the fleet has room for it.
+  - Rests on: "Its weakness is fragmentation: three short bookings spread over three cars can block a long booking that one well-chosen assignment would have allowed."
+  - Steps: 1 Drop one short booking onto each of three car calendars at the same branch. 2 Send a long request across all three calendars and let it hit a block in each. 3 Move the short bookings onto one calendar before any pickup. 4 Keep each cleaning block attached as it moves and show the blocks meet without overlap. 5 Slide the long request onto an empty calendar.
+  - Numbers: The page gives three short bookings, three cars, and a 2-hour turnaround. Example rentals are 09:00 to 10:00, 12:00 to 13:00, and 15:00 to 16:00. The long request runs from 09:00 to 16:00.
+  - Nearest: `free-cards-scattered-across-nodes` shows spare capacity split across machines. Here moving disjoint time blocks onto one car frees a continuous interval on another.
+
+**Page faults**
+
+- "the only block that can overlap a new request is the last one starting before the request's padded end" A December 4 request from 09:00 to 13:00 overlaps both R-101 and R-105. The last block is the only one the search needs to check to establish that a conflict exists.
+
+## system_design_problems/ChessGame.md
+**Clips**
+
+- **all-exits-close-and-the-draw-never-fires** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: The king can be safe on its square while every exit is attacked, so a checkmate-only game leaves the turn stuck.
+  - Rests on: "A genuinely stalemated position (no legal moves, king not in check) therefore keeps reporting `WHITE_TURN`/`BLACK_TURN` forever instead of transitioning to `GAME_OVER`."
+  - Steps: 1 Move White's queen from f5 to g6, with the white king on f7 and the black king on h8. 2 Trace White's attacks and leave h8 clear. 3 Send three trial kings from h8 toward g8, g7, and h7, and turn each back at an attacked square. 4 Show Black's turn waiting on the checkmate-only path. 5 Replay the move with the stalemate check connected and send the game to its end state.
+  - Numbers: The page gives an 8x8 board and a king that moves one square. The example uses three pieces and leaves Black three candidate squares, all attacked.
+  - Nearest: `try-the-move-then-take-it-back` rejects one move that exposes the king. Here every exit closes while the king's square stays safe, and that combination ends the game in a draw.
+
+**Page faults**
+
+- "It demonstrates six `Piece` subclasses each validating their own movement, `ChessMoveCommand` plus `MoveHistory` giving undo, and `GameLogger` and `GameClock` attached as `GameObserver`s" The class diagram says `ChessGame` holds and calls `GameClock` directly.
+- "Only one board per game; prevents duplicate state" The Singleton answer says one board per JVM. Two games in that JVM share the grid.
+- "O(L × P × M) where L=legal moves for all pieces" The search tries candidate moves before it knows whether they are legal. In checkmate there are zero legal moves, but the search still has to rule out candidates.
+- "Each move is an immutable event; replaying the event log from any point rebuilds board state." Replay from the middle needs the board state at that point. A suffix of the move log alone omits the earlier moves.
+
+## system_design_problems/ConnectFour.md
+**Clips**
+
+- **one-pop-completes-two-lines** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: Removing one bottom disc drops two discs into separate winning lines, one for each colour.
+  - Rests on: "Every disc above it falls one row, so many cells change at once and lines through any of them may have formed."
+  - Steps: 1 Drop the example discs in turn and stop with two rows each showing three matching discs on the left. 2 Pull Yellow's bottom disc out of column 3. 3 Drop the red disc above it into row 0 and the yellow disc above that into row 1. 4 Walk left from each moved disc and light both lines of four. 5 Send both wins to the game's result check.
+  - Numbers: The page gives 7 columns, 6 rows, and a win length of 4. The example uses the legal drop sequence `0,3,3,3,1,0,2,1,5,2,6`, then Yellow pops column 3. Six red and five yellow discs become six red and four yellow.
+  - Nearest: `disc-fills-the-gap` drops one disc into one winning line. Here a bottom removal moves two discs and completes two lines for opposite players.
+
+**Page faults**
+
+- "The middle-of-the-line case is the only one that separates the two checks, which is why tests that build lines left to right never catch the bug." Sample step 1 also separates them. The last disc is at the top-right end, and only the downward-left walk finds the other three.
+- "The minimal table is: each direction x the new disc at each of the 4 positions in the line, plus lines that touch the board edges, plus near-misses (three in a row with a gap or an opponent's disc)." In a vertical line the new disc can only be at the top. Gravity rules out the other three positions.
+- "`play()` validates, drops, records the move and updates the state, and only then calls `onMove` and `onGameOver`." The shown `play()` calls `onMove` and then returns. It has no `onGameOver` call.
+- "Undo is the only way out of a terminal state, and it always lands back in `IN_PROGRESS` because removing one disc removes the only line it could have completed." One drop can complete several intersecting lines. Lifting that disc breaks all of them. In a draw, undo frees a cell.
+
+## system_design_problems/ElevatorSystem.md
+**Clips**
+
+- **hall-panel-groups-passengers-before-boarding** (A)
+  - Heading: Interview Questions with Answers
+  - Idea: Collecting destination floors at the hall panel lets each car carry a group that needs the same stop.
+  - Rests on: "The scheduler can then group requests heading to the same or nearby floors onto the same car before assignment, minimizing total stops across the fleet rather than optimizing each hall call independently."
+  - Steps: 1 Bring four passengers to the lobby, two headed to floor 3 and two to floor 7. 2 Show mixed pairs boarding two cars and pressing both buttons in each car. 3 Move each car through both stops. 4 Replay with the floor choices entered at the hall panel. 5 Send each pair to its assigned car and move each car to its one stop.
+  - Numbers: Floors 3 and 7 appear in the hall-call sample. The clip uses two cars and four passengers. Destination stops go from 2 + 2 to 1 + 1.
+  - Nearest: `nearest-idle-or-already-passing` chooses a car for one call. Here several passengers join a group before a car is assigned, so the fleet makes fewer stops.
+
+**Page faults**
+
+- "Pluggable scheduling: FCFS and SCAN (elevator algorithm) implementations" The page later says the implementations pick the shortest queue and the lowest distance-plus-reversal cost. They implement neither arrival-order service nor a sweep to the end of the shaft.
+- "Cost: 5 floors of unnecessary travel." Floor 1 to floor 6 is 5 floors total. The comparison car travels 1 floor, so the difference is 4.
+- "a structural change from a plain list to a thread-safe queue" The same answer says the current structure is a `TreeSet<Integer>`.
+- "is structurally identical to a worker node's `DRAINING` state during a rolling deployment" The demo freezes the pending stop at floor 8. The worker example lets existing work finish.

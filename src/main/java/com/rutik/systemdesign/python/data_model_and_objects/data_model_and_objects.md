@@ -100,7 +100,7 @@ See `../metaclasses_and_metaprogramming/metaclasses_and_metaprogramming.md` for 
 
 ### 4.5 `__slots__`
 
-`__slots__` replaces the per-instance attribute store with a C-level array of fixed slots. The saving is real but much smaller than the folklore, because since 3.11 a plain instance does *not* eagerly allocate a `dict` either — its attributes live in an inline values array in the object's preheader, with the key names shared once on the class. Measured on CPython 3.13, 64-bit, for a three-attribute class: **96 bytes per plain instance versus 56 with `__slots__`, a flat 40-byte saving (about 42%)**. For 10 million instances that is ~400 MB. Attribute access speed is a wash — both forms measure around 10 ns, because the specializing adaptive interpreter caches an inline-values load just as effectively as a slot load. Use `__slots__` for memory and for the attribute-typo guard, not for speed.
+`__slots__` replaces the per-instance attribute store with a C-level array of fixed slots. The saving is real but much smaller than the folklore, because since 3.11 a plain instance does *not* eagerly allocate a `dict` either — its attributes live in an inline values array in the object's preheader, with the key names shared once on the class. Measured on CPython 3.15, 64-bit, for a three-attribute class: **96 bytes per plain instance versus 56 with `__slots__`, a flat 40-byte saving (about 42%)**. For 10 million instances that is ~400 MB. Attribute access speed is a wash — both forms measure around 10 ns, because the specializing adaptive interpreter caches an inline-values load just as effectively as a slot load. Use `__slots__` for memory and for the attribute-typo guard, not for speed.
 
 ### 4.6 MRO and C3 Linearization
 
@@ -252,6 +252,8 @@ Everything C3 does follows from one rule: a class may never be linearized before
 `A.method` and never run `C.method` at all. The tail test catches exactly that. This is the
 mechanism behind the cooperative chain shown in Section 6.5: `super()` in `B.who` resolves
 to `C`, not to `B`'s literal parent `A`, because C3 guaranteed `C` sits between them.
+
+<!-- clip merge-takes-a-head-only-when-no-list-holds-it-back -->
 
 When no candidate survives the tail test, there is no ordering that respects every subclass
 relationship, and Python raises `TypeError: Cannot create a consistent method resolution
@@ -426,10 +428,11 @@ never let a `dict` appear for this object at all."
 
 | Symbol | What it is |
 |--------|------------|
-| object header | `ob_refcnt` + `ob_type` + GC bookkeeping — 48 bytes, paid either way |
+| object header | `ob_refcnt` + `ob_type` + GC bookkeeping: 32 bytes, paid either way |
+| dict and weakref pointers | 16 bytes that a plain instance has and a slots instance does not |
 | inline values | The preheader array a plain instance uses instead of a `dict`; keys shared on the class |
 | slot | One 8-byte pointer in a C array, indexed by position instead of hashed by name |
-| 96 bytes | Plain-class layout, measured in bulk: header plus inline values |
+| 96 bytes | Plain-class layout, measured in bulk: 32-byte header, 16 bytes of pointers, 48-byte values array |
 | 56 bytes | Slots layout: 32-byte object base plus 3 x 8-byte slot pointers |
 
 **Walk one example.** The three-attribute class above, at increasing instance counts:
@@ -456,10 +459,9 @@ and a guarantee (no surprise attributes, no `__dict__` for anyone to write to). 
 buying speed: measured attribute reads are ~10 ns either way, because the specializing
 adaptive interpreter emits an inline cache for the plain-instance load too.
 
-The corresponding failure mode is Section 6.4 — inherit from any class that lacks
-`__slots__` and every instance gets a `__dict__` back, dropping the saving to exactly zero
-while the `__slots__` declaration still restricts which attributes you can set. You keep the
-constraint and lose the benefit.
+The corresponding failure mode is Section 6.4: inherit from any class that lacks
+`__slots__` and every instance gets a `__dict__` back. The saving drops to zero, and because
+the `__dict__` accepts any name, the typo guard is gone too.
 
 ### 6.4 `__slots__` Inheritance Footgun
 
@@ -495,27 +497,17 @@ class BothSlots:
 c = Child()
 print(hasattr(c, "__dict__"))       # True — inherited from Base
 
-print(per_instance(Child))          # 400.0 bytes
-print(per_instance(PlainEquivalent))#  88.0 bytes
-print(per_instance(BothSlots))      #  48.0 bytes
+print(per_instance(Child))          # 88.0 bytes
+print(per_instance(PlainEquivalent))# 88.0 bytes
+print(per_instance(BothSlots))      # 48.0 bytes
 ```
 
-This is worse than "no saving": it is a **4.5x regression**. A class that declares
-`__slots__` opts out of the shared-keys / inline-values layout, but its non-slots ancestor
-still forces a `__dict__` — so every instance now pays for a full standalone hash table
-*plus* the slot array, where a plain class would have used the cheap inline path. You keep
-the constraint (no dynamic attributes on the slotted names), pay 4.5x the memory of doing
-nothing, and get a `__dict__` anyway. `__slots__` only pays when **every** class in the MRO
-declares it.
-
-One precision worth keeping, because it decides whether you see 400 bytes or 56: the
-inherited `__dict__` is allocated **lazily**, on first assignment to a name that is not a
-slot. `Child` above pays the full 400 because `Base.__init__` sets `base_attr`, which is not
-in `Child.__slots__`. A subclass that never touches a non-slot name measures ~56 bytes —
-still worse than the 48 of a fully-slotted MRO, but better than the plain class's 88. The
-footgun is real and the default case hits it, since the whole point of inheriting is to use
-the parent's attributes; just do not expect the 4.5x to show up in a micro-example that only
-ever assigns slots.
+The saving is zero. The non-slots ancestor gives every instance its inline values array and a
+`__dict__`, and `__slots__` in the child adds its slots next to them. So `Child` costs as much
+as a class with no `__slots__` at all, and new attributes still land in the `__dict__`.
+`__slots__` only pays when every class in the MRO declares it. These numbers are from 3.15,
+and 3.14 gives the same. On 3.13 the same `Child` takes 400 bytes, because there the mixed
+layout loses the inline values and each instance gets a full `dict`.
 
 ### 6.5 MRO C3 — Verifying the Algorithm
 
@@ -547,6 +539,8 @@ print(d.who())
 # super() in B resolves to C (next in MRO), not A
 # This cooperative chain requires every class to call super()
 ```
+
+<!-- clip super-walks-the-order-not-the-parent -->
 
 ### 6.6 `__eq__` and `__hash__` Contract
 
@@ -597,6 +591,8 @@ print(len(s))    # 1 — correctly deduplicated
 ### 6.7 Operator Overloading with `__add__` and `__radd__`
 
 ```python
+from __future__ import annotations   # needed up to 3.13: the class names itself in its hints
+
 from functools import total_ordering
 
 
@@ -622,12 +618,8 @@ class Vector2D:
             return self
         return NotImplemented
 
-    def __iadd__(self, other: object) -> Vector2D:
-        if isinstance(other, Vector2D):
-            self.x += other.x
-            self.y += other.y
-            return self
-        return NotImplemented
+    # No __iadd__: v += w then makes a new vector with __add__. An in-place change
+    # would change the hash, and a set could no longer find the vector.
 
     def __mul__(self, scalar: float) -> Vector2D:
         return Vector2D(self.x * scalar, self.y * scalar)
@@ -648,7 +640,8 @@ class Vector2D:
 
     def __lt__(self, other: object) -> bool:
         if isinstance(other, Vector2D):
-            return abs(self) < abs(other)
+            # x and y break a tie, so that equal length does not mean "greater" both ways
+            return (abs(self), self.x, self.y) < (abs(other), other.x, other.y)
         return NotImplemented
 
     def __hash__(self) -> int:
@@ -667,6 +660,9 @@ print(sorted([v2, v1])) # [Vector2D(x=1.0, y=2.0), Vector2D(x=3.0, y=4.0)]
 ### 6.8 `__init_subclass__` for Class Registration [3.6]
 
 ```python
+from __future__ import annotations   # needed up to 3.13
+
+
 class PluginBase:
     _registry: dict[str, type[PluginBase]] = {}
 
@@ -697,7 +693,7 @@ print(plugin.process())  # processing json
 
 ## 7. Real-World Examples
 
-**Django ORM models** put a `DeferredAttribute` on the class for every concrete field — `Field.contribute_to_class` does `setattr(cls, self.attname, self.descriptor_class(self))`. `DeferredAttribute` defines only `__get__`, so it is a **non-data descriptor**, and that is exactly the design: `instance.name = "Alice"` writes straight into `instance.__dict__` with no descriptor call at all, and the descriptor only fires on *reads that miss the instance dict* — a deferred column, where it issues `refresh_from_db`. `Model.__eq__` compares primary keys (returning `NotImplemented` for non-`Model` operands, and falling back to identity when the pk is `None`), and `Model.__hash__` hashes the pk, raising `TypeError` outright if the instance has no pk set.
+**Django ORM models** put a `DeferredAttribute` on the class for every concrete field — `Field.contribute_to_class` does `setattr(cls, self.attname, self.descriptor_class(self))`. `DeferredAttribute` defines only `__get__`, so it is a **non-data descriptor**, and that is exactly the design: `instance.name = "Alice"` writes straight into `instance.__dict__` with no descriptor call at all, and the descriptor only fires on *reads that miss the instance dict* — a deferred column, where it issues `refresh_from_db`. `ForeignKey` and `FileField` are the exception: their descriptors also define `__set__`, so they are data descriptors. `Model.__eq__` compares primary keys (returning `NotImplemented` for non-`Model` operands, and falling back to identity when the pk is `None`), and `Model.__hash__` hashes the pk, raising `TypeError` outright if the instance has no pk set.
 
 **Pydantic v2** does *not* make fields descriptors. Field values live in the model's `__dict__` (declared in `BaseModel.__slots__` alongside `__pydantic_fields_set__`, `__pydantic_extra__` and `__pydantic_private__`), assignment goes through a hand-written `BaseModel.__setattr__` that memoises a per-field handler, and validation is executed by a `SchemaValidator` from the Rust `pydantic-core` extension. `ModelMetaclass` itself is ordinary Python, subclassing `ABCMeta`; it forwards `__set_name__` to any *user-supplied* default that implements it, which is the only place the descriptor protocol appears.
 
@@ -705,7 +701,7 @@ print(plugin.process())  # processing json
 
 **`functools.lru_cache`** relies on arguments being hashable (via `__hash__`). Passing unhashable arguments (lists, dicts) raises `TypeError` at call time, not at decoration time. Pass a `tuple` or a `frozendict` `[3.15]` instead; see [Collections and Data Structures](../collections_and_data_structures/collections_and_data_structures.md).
 
-**NamedTuple** sets `__slots__ = ()` and generates `__repr__`, `__getnewargs__` and the field-name properties, inheriting `__eq__` and `__hash__` from `tuple`. A three-field named tuple measures 72 bytes per instance against 96 for the equivalent plain class — 25% smaller — but 56-byte `__slots__` classes beat it, because a tuple stores an `ob_size` and pays 16-byte allocation granularity.
+**NamedTuple** sets `__slots__ = ()` and generates `__repr__`, `__getnewargs__` and the field-name properties, inheriting `__eq__` and `__hash__` from `tuple`. A three-field named tuple measures 80 bytes per instance on 3.15 against 96 for the equivalent plain class, 17% smaller. A 56-byte `__slots__` class beats it, because a tuple also stores its size and its cached hash.
 
 **SQLAlchemy** installs an `InstrumentedAttribute` on the mapped class for each mapped column. It defines `__get__`, `__set__` **and** `__delete__`, so it is a **data descriptor** and always wins over the instance dict — which is what lets the ORM record every attribute write in the unit of work. Reading `User.name` (class access, `instance is None`) returns the `InstrumentedAttribute` itself so it can be used as a SQL expression; reading `user_instance.name` returns the tracked scalar and can trigger a lazy load.
 
@@ -713,7 +709,7 @@ print(plugin.process())  # processing json
 
 ## 8. Tradeoffs
 
-Measured in bulk on CPython 3.13, 64-bit, for a three-attribute class:
+Measured in bulk on CPython 3.15, 64-bit, for a three-attribute class:
 
 | Approach | Memory per instance | Attribute access | Dynamic attrs | Inheritance complexity |
 |----------|-------------------|-----------------|--------------|----------------------|
@@ -721,8 +717,8 @@ Measured in bulk on CPython 3.13, 64-bit, for a three-attribute class:
 | `__slots__` | 56 bytes | ~10 ns | No (by default) | Must propagate slots up MRO |
 | `dataclass` (plain) | 96 bytes | ~10 ns | Yes | Simple |
 | `dataclass(slots=True)` [3.10] | 56 bytes | ~10 ns | No | Same as manual slots |
-| `NamedTuple` | 72 bytes | ~10 ns | No | Limited; tuple semantics |
-| `__slots__` under a non-slots base | 400 bytes | ~10 ns | Yes | The footgun — see Section 6.4 |
+| `NamedTuple` | 80 bytes | ~10 ns | No | Limited; tuple semantics |
+| `__slots__` under a non-slots base | 96 bytes | ~10 ns | Yes | The footgun — see Section 6.4 |
 
 `__slots__` and `dataclass(slots=True)` cut per-instance memory by about 42% — the same 96-to-56-byte drop from the Section 6.3 deep dive, repeated here across every idiom. Attribute-read latency is flat across all of them; the specializing adaptive interpreter caches an inline-values load as cheaply as a slot load, so `__slots__` is a memory decision, not a speed one.
 
@@ -730,20 +726,19 @@ Measured in bulk on CPython 3.13, 64-bit, for a three-attribute class:
 xychart-beta
     title "Memory per Instance by Approach (bytes)"
     x-axis ["Plain class", "__slots__", "dataclass", "dataclass(slots)", "NamedTuple", "slots on plain base"]
-    y-axis "Bytes" 0 --> 420
-    bar [96, 56, 96, 56, 72, 400]
+    y-axis "Bytes" 0 --> 100
+    bar [96, 56, 96, 56, 80, 96]
 ```
 
-**Put simply.** "Four of these idioms are the same two layouts wearing different syntax — and the sixth is the one that makes things worse."
+**Put simply.** "Five of these idioms are two layouts with different syntax, and the sixth row is `__slots__` that saves nothing."
 
 Read the column as clusters, not rows. `dataclass` is a code generator, not a memory strategy; what decides the number is whether `__slots__` ended up on the class — and whether every ancestor has it too.
 
 | Symbol | What it is |
 |--------|------------|
-| 96 bytes | The inline-values cluster: plain class and plain `dataclass` are byte-identical |
+| 96 bytes | The inline-values cluster: plain class, plain `dataclass`, and `__slots__` on a non-slots base |
 | 56 bytes | The `__slots__` cluster: manual `__slots__` and `dataclass(slots=True)`, identical |
-| 72 bytes | `NamedTuple` — a C tuple, values inline, but it pays `ob_size` and 16-byte granularity |
-| 400 bytes | `__slots__` on a non-slots base: a real `dict` *and* the slot array, worst of both |
+| 80 bytes | `NamedTuple`: a C tuple with its values inline, plus its size and its cached hash |
 | ~10 ns | Attribute read, identical for every layout above, thanks to the inline caches |
 
 **Walk one example.** Turn the per-instance gap into the only question that matters in review — *at what scale is this worth arguing about?*
@@ -795,7 +790,7 @@ avoid encapsulation.
 
 **Do NOT use `__slots__` when:**
 - Objects need dynamic attribute addition (plugin systems, monkeypatching, `unittest.mock.patch.object` on an instance).
-- You inherit from a class without `__slots__` — memory use goes *up* about 4.5x, not to zero saving.
+- You inherit from a class without `__slots__`: the saving is zero, and on 3.13 memory use goes up about 4.5x.
 - The attribute set varies per instance.
 - You are reaching for it to make attribute access faster. It does not; see Section 8.
 
@@ -882,10 +877,8 @@ print(d[FixedKey(1)])  # found — equality-based lookup works
 ### Pitfall 3: `__slots__` in Subclass of Non-Slots Base
 
 ```python
-# BROKEN: not merely zero saving — a 4.5x memory REGRESSION vs doing nothing,
-# because the class loses the inline-values fast path AND still gets a __dict__.
-# Note x is set on the INSTANCE: it is not in __slots__, so it lands in the
-# inherited __dict__, which is what actually allocates the hash table.
+# BROKEN: __slots__ saves nothing here, because each instance still gets the
+# inline values array and the __dict__ of the base class.
 class BaseNoSlots:
     def __init__(self) -> None:
         self.x = 0
@@ -899,7 +892,7 @@ class ChildWithSlots(BaseNoSlots):
 
 obj = ChildWithSlots()
 print(hasattr(obj, "__dict__"))  # True — inherited from BaseNoSlots
-# measured in bulk: ~400 bytes/instance, vs ~88 for a plain two-attribute class
+# measured in bulk on 3.15: 88 bytes/instance, the same as a plain two-attribute class
 
 # FIX: give Base __slots__ too
 class BaseWithSlots:
@@ -945,7 +938,7 @@ class A:
 
 class B(A):
     def setup(self) -> None:
-        A.setup(self)   # BROKEN: hardcodes A; if MRO changes, C.setup is skipped
+        A.setup(self)   # BROKEN: hardcodes A, so C.setup is skipped
         print("B.setup")
 
 class C(A):
@@ -955,7 +948,7 @@ class C(A):
 
 class D(B, C):
     def setup(self) -> None:
-        B.setup(self)   # BROKEN: calls A.setup twice; C.setup never called
+        B.setup(self)   # BROKEN: A.setup runs once, C.setup never runs
         print("D.setup")
 
 # FIX: use super() throughout — each class calls the next in MRO
@@ -993,7 +986,7 @@ D2().setup()
 |----------------|---------|---------------------------|
 | `dataclasses` [3.7] | Auto-generate `__init__`, `__repr__`, `__eq__`, `__hash__`, `__slots__` [3.10] | All core dunders |
 | `attrs` | Richer than dataclasses; validators, converters, slots | `__slots__`, `__eq__`, `__hash__` |
-| `pydantic` v2 | Runtime type validation via descriptors + Rust core | Descriptor protocol, `__get__`, `__set__` |
+| `pydantic` v2 | Runtime type validation with a Rust core | `__setattr__`, metaclass |
 | `functools.total_ordering` | Synthesize comparison methods from `__eq__` + one of `__lt__`/`__gt__` | Rich comparisons |
 | `abc.ABCMeta` | Register virtual subclasses | `__subclasshook__` |
 | `collections.abc` | Mixin methods for the container protocols | Container dunders |
@@ -1026,7 +1019,7 @@ Python automatically sets `__hash__ = None` on the class, making instances unhas
 
 **Q5: How does `__slots__` reduce memory, and when does it fail to save memory?**
 **Short:** `__slots__` saves about 40 bytes per instance by replacing the values array with fixed slots.
-`__slots__` stores attributes in a fixed C-level array of slot pointers instead of the inline values array a plain instance uses, saving a flat ~40 bytes per instance. That is 96 bytes down to 56 for a three-attribute class on CPython 3.13, 64-bit. The win is much smaller than the pre-3.11 folklore because plain instances no longer eagerly allocate a `dict` either: their attributes live in a preheader values array with the key names shared once on the class. It does not merely fail when an ancestor lacks `__slots__` — it backfires, because the class loses the shared-keys fast path and still inherits a real `__dict__`, measuring around 400 bytes per instance against 88 for the plain equivalent. Practical guidance: put `__slots__` on every class in the MRO or on none, and measure in bulk with `tracemalloc`, never with `sys.getsizeof(obj.__dict__)`.
+`__slots__` stores attributes in a fixed C-level array of slot pointers instead of the inline values array a plain instance uses, saving a flat ~40 bytes per instance. That is 96 bytes down to 56 for a three-attribute class on CPython 3.15, 64-bit. The win is much smaller than the pre-3.11 folklore because plain instances no longer eagerly allocate a `dict` either: their attributes live in a preheader values array with the key names shared once on the class. It saves nothing when an ancestor lacks `__slots__`, because each instance then inherits the values array and the `__dict__` of that ancestor: 88 bytes for two attributes, the same as the plain class (and 400 bytes on 3.13). Practical guidance: put `__slots__` on every class in the MRO or on none, and measure in bulk with `tracemalloc`, never with `sys.getsizeof(obj.__dict__)`.
 
 **Q: Q5b: Why is `sys.getsizeof(obj.__dict__)` the wrong way to measure an instance?**
 **Short:** `sys.getsizeof(obj.__dict__)` is wrong because reading `__dict__` creates the object it measures.
@@ -1066,7 +1059,7 @@ A function object's class defines `__get__` but not `__set__` or `__delete__`. W
 
 **Q14: Can you add `__slots__` to a class that uses `@dataclass`?**
 **Short:** `@dataclass(slots=True)` adds `__slots__` but builds an entirely new class object to do it.
-Yes, with `@dataclass(slots=True)` [3.10], and it produces exactly the same layout as hand-written `__slots__` — 56 bytes per instance for three fields, against 96 without. Note that `slots=True` cannot mutate the class in place, so the decorator builds and returns a *new* class object; anything that captured the pre-decoration class (a `super()` `__class__` cell in a method defined before the decorator ran, or an already-registered reference) still points at the old one. Practical guidance: prefer `slots=True` over declaring `__slots__` by hand on a dataclass, because the hand-written form collides with class-level defaults — the default value is a class attribute and the slot descriptor of the same name shadows it, giving `ValueError: 'x' in __slots__ conflicts with class variable`.
+Yes, with `@dataclass(slots=True)` [3.10], and it produces exactly the same layout as hand-written `__slots__` — 56 bytes per instance for three fields, against 96 without. Note that `slots=True` cannot mutate the class in place, so the decorator builds and returns a *new* class object; anything that stored the pre-decoration class, such as a registry filled by a decorator below `@dataclass`, still points at the old one. Practical guidance: prefer `slots=True` over declaring `__slots__` by hand on a dataclass, because the hand-written form collides with class-level defaults — the default value is a class attribute and the slot descriptor of the same name shadows it, giving `ValueError: 'x' in __slots__ conflicts with class variable`.
 
 **Q15: What happens if you put a mutable default value as a `dataclass` field?**
 **Short:** `@dataclass` rejects mutable default field values, checking unhashability as a proxy for mutability.
@@ -1082,7 +1075,7 @@ Python raises `ValueError: mutable default <class 'list'> for field items is not
 
 - **Return `NotImplemented` from numeric/comparison dunders** for unsupported types rather than raising `TypeError`. Returning `NotImplemented` allows Python to try the reflected method on the other operand; raising `TypeError` prevents it.
 
-- **Use `__slots__` deliberately, and measure it in bulk.** Never with `sys.getsizeof(obj.__dict__)`, which materialises the dict it is measuring; allocate N instances and diff `tracemalloc.get_traced_memory()`. Ensure the entire MRO uses `__slots__` — if any ancestor lacks it, memory goes up about 4.5x rather than down.
+- **Use `__slots__` deliberately, and measure it in bulk.** Never with `sys.getsizeof(obj.__dict__)`, which materialises the dict it is measuring; allocate N instances and diff `tracemalloc.get_traced_memory()`. Ensure the entire MRO uses `__slots__` — if any ancestor lacks it, the saving is zero.
 
 - **Use `@dataclass(slots=True)` [3.10] instead of manual `__slots__`** for data-holding classes. It is less error-prone and composes correctly with `frozen=True`.
 
@@ -1143,6 +1136,8 @@ that requires leaving the object model entirely -- see Discussion Question 3.
 #### Implementation
 
 ```python
+from __future__ import annotations   # needed up to 3.13
+
 import math
 import sys
 from typing import ClassVar
@@ -1162,8 +1157,8 @@ print(sys.getsizeof(naive))          # 48 — misleading: excludes the inline va
 # Measured in bulk: 96 bytes/object + 3*24 (distinct floats) = 168 bytes per point
 # At 50M points: ~8.4 GB
 
-# Also: NaivePoint3D is not hashable (no __eq__ defined means default id-based
-# hash is used, but objects with same coordinates are not equal)
+# Also: NaivePoint3D has no __eq__, so it is compared and hashed by identity:
+# two points with the same coordinates are not equal
 a, b = NaivePoint3D(1.0, 2.0, 3.0), NaivePoint3D(1.0, 2.0, 3.0)
 print(a == b)    # False (identity comparison)
 print(len({a, b}))  # 2 (not deduplicated)
@@ -1180,7 +1175,8 @@ class DistanceFromOrigin:
         if obj is None:
             return self
         return math.sqrt(obj.x ** 2 + obj.y ** 2 + obj.z ** 2)
-    # No __set__ defined -> non-data descriptor -> instance can override if needed
+    # No __set__ -> non-data descriptor. Point3D has no __dict__ to shadow it,
+    # so p.distance = 0.0 raises AttributeError
 
 
 class Point3D:

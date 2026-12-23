@@ -1,0 +1,116 @@
+# You write "class Foo". In which order does Python build it?
+writer python-04
+page python/metaclasses_and_metaprogramming/metaclasses_and_metaprogramming.md
+stage 3.6 5.8 100
+example 1 the value of x in the class body of the page
+t text 0.56,0.68 left "class Foo(Bar, metaclass=Meta):"
+tc text 1.4,0.7 ""
+S cells 1.18,1.6 grey hidden "x=1|price=Field()|_" side=116 tall=36 below "class body"
+N cells 3.3,1.55 blue hidden "_|_|_" side=100 tall=36 below "namespace: a dict"
+M gear 3.3,2.85 grey h=34 "Meta" ""
+K cells 3.3,4.3 green hidden "_|_|_" side=100 tall=36 below "class object"
+F cells 1.18,2.85 grey hidden "name:?" side=116 tall=36 below "Field object"
+B cells 1.18,3.7 grey "children:none" side=116 tall=36 below "parent class Bar"
+g value 1.18,4.5 green hidden "Foo"
+gt text 1.18,4.85 "module: no Foo yet"
+e1 value 1.98,1.2 blue hidden "x"
+e2 value 1.98,1.6 blue hidden "price"
+e3 value 1.98,2 blue hidden "show"
+q value 2.3,1.1 blue hidden "a dict?"
+n1 value 2.25,2.3 blue hidden "name Foo"
+n2 value 2.25,2.75 blue hidden "bases Bar"
+n3 value 3.3,2.2 blue hidden "dict"
+c1 value 3.3,3.45 green hidden "x"
+c2 value 3.3,3.45 green hidden "price"
+c3 value 3.3,3.45 green hidden "show"
+h1 value 2.5,3.2 orange hidden "price"
+h2 value 2.4,3.75 orange hidden "Foo"
+lg text 0.56,5.36 left "blue: before the class, green: the class is built"
+lg2 text 0.56,5.57 left "gold: runs now, orange: a name on its way"
+r text 0.56,5.82 left ""
+r2 text 0.56,6.03 left ""
+
+> Python meets "class Foo". First it asks the metaclass Meta for an empty dict.
+quote Step 2: Meta.__prepare__ returns namespace (default: empty dict)
+show S
+set S[2] "def show()"
+then show q from tc
+set M "__prepare__"
+then move q M
+then hide q
+then show N from M
+
+> Now the class body runs like normal code. Each name goes into the dict.
+quote Step 3: exec(class_body, namespace)
+set M ""
+paint S[0] gold
+show e1
+then move e1 N[0]
+then paint S[0] grey
+paint S[1] gold
+show e2+F
+then move e2 N[1]
+then paint S[1] grey
+paint S[2] gold
+show e3
+then move e3 N[2]
+then paint S[2] grey
+expect 3 e1+e2+e3 blue
+
+> There is still no class. Meta now gets the name, the bases and the full dict.
+quote Python calls `Meta("Foo", (Bar,), namespace)`
+show n1 from tc
+then move n1 M
+then hide n1
+show n2 from tc
+then move n2 M
+then hide n2
+then show n3
+then move n3 M
+then hide n3
+then paint M gold
+set M "has all 3"
+expect 3 e1+e2+e3 blue
+
+> type.__new__ builds the class object from them, with its own copy of the names.
+quote `super().__new__` call reaches `type.__new__`, which builds the class object
+set M "type.__new__"
+show K from M
+then show c1
+then move c1 K[0]
+show c2
+then move c2 K[1]
+show c3
+then move c3 K[2]
+expect 3 c1+c2+c3 green
+
+> Still inside type.__new__: the field learns its name. __set_name__ gets "price".
+quote first `__set_name__` on each descriptor in the namespace
+show h1
+then move h1 1.98,2.85
+then hide h1
+set F[0] "name:price"
+paint F[0] green
+expect 1 F green
+
+> Then the parent hears of its new child. __init_subclass__ of Bar gets Foo.
+quote then `__init_subclass__` of the parent class
+show h2
+then move h2 1.98,3.7
+then hide h2
+set B[0] "children:Foo"
+paint B[0] green
+expect 1 B green
+
+> Only now Meta.__init__ gets the finished class, and at the end you get its name.
+quote only at the end is the name `Foo` bound in your module
+set M "Meta.__init__"
+then send K M
+then paint M grey
+then show g
+set gt "module: has Foo"
+link g K
+then set r "1 dict, 2 body, 3 class, 4 name of the field,"
+set r2 "5 parent, 6 Meta.__init__, 7 the name Foo"
+example 1..7 the order of the steps in this clip
+expect 1 g green

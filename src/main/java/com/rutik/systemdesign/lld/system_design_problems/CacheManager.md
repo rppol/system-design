@@ -5,7 +5,7 @@
 
 **Key insight**: `LRUCache.md` argues, correctly, that a Strategy interface over LRU and LFU either leaks the node type or forces a slower shared structure. The way out is to **split storage from ordering**. Storage is a plain `HashMap<K, Entry<V>>`. Ordering is an `EvictionPolicy<K>` that owns its **own** key-indexed structure: a `LinkedHashSet<K>` for LRU and FIFO, frequency buckets for LFU. No node crosses the interface, and every policy stays O(1) or O(log F). The price is honest and measurable: every operation does two hash lookups instead of one, and every key is referenced twice. That is the same trade production libraries make in a different shape: Caffeine keeps one hash table plus separate access-order and write-order queues, a timer wheel for variable expiry, and buffers the reorder work instead of locking on every read ([Caffeine wiki: Design](https://github.com/ben-manes/caffeine/wiki/Design)).
 
-**Full runnable implementation:** [`CacheManager.java`](CacheManager.java) — 773 lines, one file, all types nested, `main()` at the bottom. It demonstrates one access sequence run through LRU, LFU and FIFO with the same cache code (three different victims), TTL with lazy expiry on read and an active sweep that skips stale deadlines of replaced values, a stampede where a naive get-then-put loads 16 times while `getOrLoad` loads once, and an 8-thread, 160,000-operation stress run on an 8-segment LFU cache that ends with every segment's policy matching its map.
+**Full runnable implementation:** [`CacheManager.java`](CacheManager.java) — 773 lines, one file, all types nested, `main()` at the bottom. It demonstrates one access sequence run through LRU, LFU and FIFO with the same cache code (three different victims), TTL with lazy expiry on read and an active sweep that skips stale deadlines of replaced values, a stampede of 16 callers where a naive get-then-put loads more than once while `getOrLoad` loads once, and an 8-thread, 160,000-operation stress run on an 8-segment LFU cache that ends with every segment's policy matching its map.
 
 **Who owns what.** [`cs_fundamentals/case_studies/design_lru_cache.md`](../../cs_fundamentals/case_studies/design_lru_cache.md) owns the data structure and its complexity proof. [`LRUCache.md`](LRUCache.md) owns the single-policy class design (sentinels, the Decorator lock, the LRU vs LFU contrast). This page owns the multi-policy, TTL, concurrency and registry design. [`hld/caching`](../../hld/caching/caching.md) and [`database/redis_internals`](../../database/redis_internals/redis_internals.md) own caches that span machines.
 
@@ -37,7 +37,7 @@ Design an in-process cache library with a manager:
 
 ### Non-Functional
 1. `get` and `put` are O(1) for LRU and FIFO, O(log F) for LFU where F is the number of distinct access counts
-2. Memory bounded by the configured size, per segment
+2. Number of entries bounded by the configured size, per segment. The heap of deadlines is not: each `put` with a TTL adds one, and a stale one stays until it is due
 3. A slow loader or a slow listener must not block unrelated keys
 4. Time is injected (a `Ticker`) so TTL is testable without sleeping
 5. Null keys and values are rejected, so `null` can mean "miss"
@@ -281,6 +281,8 @@ sequenceDiagram
 
 *One loader call for 16 callers. The double-check `get` after winning the race covers a thread that finished and removed its future between our first miss and our `putIfAbsent`.*
 
+<!-- clip second-load-winner-finds-the-filled-cache -->
+
 ### TTL timeline from the demo
 
 ```
@@ -422,7 +424,9 @@ The LeetCode-460 trick keeps `minFreq` correct because the only ways it changes 
 **Q: In the LFU demo the newly inserted `d` is already the next victim. Why is that a problem and what fixes it?**
 **Short:** A new key starts at count 1 and is evicted before it can earn hits; an admission filter such as TinyLFU gives it a fair trial.
 
-Plain LFU protects keys with long histories, so a new key that will become hot is evicted on the next insert unless it is read again first. Under churn the cache becomes frozen around old keys. Caffeine's Window TinyLFU puts new entries in a small LRU window and uses a frequency sketch to decide whether a candidate leaving the window beats the main-space victim ([Caffeine wiki: Efficiency](https://github.com/ben-manes/caffeine/wiki/Efficiency)). The sketch counts accesses for keys not in the cache too, so a key that keeps coming back is admitted.
+Plain LFU protects keys with long histories, so a new key that will become hot is evicted on the next insert unless it is read again first. Under churn the cache becomes frozen around old keys. Caffeine's Window TinyLFU puts new entries in a small LRU window and uses a frequency sketch to decide whether a candidate leaving the window beats the main-space victim ([Caffeine wiki: Efficiency](https://github.com/ben-manes/caffeine/wiki/Efficiency)). The sketch keeps the count of a key that has left the cache, and each new load of the key adds one, so a key that keeps coming back is admitted: with a count of 4 it beats a victim with 3. The counts are estimates, and Caffeine halves them from time to time so that old popularity fades.
+
+<!-- clip new-key-earns-a-place-outside-the-main-cache -->
 
 **Q: How does TTL work here, and why are both lazy and active expiry needed?**
 **Short:** `get` removes an expired entry it finds; a sweeper drains a min-heap of deadlines so unread entries do not stay in memory forever.

@@ -1,0 +1,115 @@
+# Python generator: where does the function wait between two values?
+writer python-04
+page python/iterators_and_generators/iterators_and_generators.md
+stage 3.6 4.5 100
+example 0 the start value of the counter
+C user 0.98,0.92 grey h=36 "your code" ""
+gn text 3.05,0.78 "stateful_counter(0)"
+G cells 3.05,1.98 grey hidden "count=0|_|count+=1|yield|return" side=112 tall=36
+T text 2.45,2.36 ""
+p dot 3.8,1.22 gold hidden ""
+F cells 3.05,3.55 grey hidden "count:_" side=112 tall=36 below "frame: its variables"
+w bar 1.05,1.9 green hidden w=84 0 "" ""
+wn text 1.05,2.1 hidden "own work"
+W cells 1.12,3.55 grey "_ _ _" side=38 tall=38 below "values you got"
+v1 value 2.25,2.55 blue hidden "1"
+v2 value 2.25,2.55 blue hidden "2"
+v3 value 2.25,2.55 blue hidden "3"
+z value 1.95,2.75 orange hidden "StopIteration: done"
+lg text 0.56,4.32 left "gold: runs now, orange: paused or ended, green: your work"
+r text 0.56,4.55 left ""
+r2 text 0.56,4.77 left ""
+
+> You call a generator function. You get an object, but no line of it has run yet.
+quote generator object with its own stack frame. No code executes until `next()` is called.
+send C gn "call"
+then show G+F
+set G[1] "while <3?"
+set F[0] "count:_"
+
+> next() starts it. It runs down to yield, gives 1 to you, and stops there.
+quote 1 — count becomes 1, yields, suspends
+send C G[0] "next()"
+then show p
+paint G[0] gold
+then set F[0] "count:0"
+then move p 3.8,1.6
+paint G[0] grey
+paint G[1] gold
+then move p 3.8,1.98
+paint G[1] grey
+paint G[2] gold
+then set F[0] "count:1"
+then move p 3.8,2.36
+paint G[2] grey
+paint G[3] gold
+then show v1
+then move v1 W[0]
+then paint p+G[3] orange
+expect 1 v1 blue "1"
+
+> You go on with your own work. The generator waits at yield and keeps count = 1.
+quote local variables, loop counters, and all intermediate state are preserved on the generator's internal frame
+show w+wn
+then fill w 1/2
+then fill w 1
+set r "between two calls it waits at yield, count is kept"
+expect 1 G orange "yield"
+
+> The next call goes on after yield: back to the loop test, not to the top.
+quote 2 — resumes, count becomes 2, yields
+hide w+wn
+send C T "next()"
+then paint p gold
+paint G[3] grey
+move p 3.8,1.6
+paint G[1] gold
+then move p 3.8,1.98
+paint G[1] grey
+paint G[2] gold
+then set F[0] "count:2"
+then move p 3.8,2.36
+paint G[2] grey
+paint G[3] gold
+then show v2
+then move v2 W[1]
+then paint p+G[3] orange
+expect 1 v2 blue "2"
+
+> The same again: count goes to 3, you get 3, and it stops at yield once more.
+quote print(next(gen))    # 3
+send C T "next()"
+then paint p gold
+paint G[3] grey
+move p 3.8,1.6
+paint G[1] gold
+then move p 3.8,1.98
+paint G[1] grey
+paint G[2] gold
+then set F[0] "count:3"
+then move p 3.8,2.36
+paint G[2] grey
+paint G[3] gold
+then show v3
+then move v3 W[2]
+then paint p+G[3] orange
+expect 3 v1+v2+v3 blue
+
+> Now count is not below 3. It returns, and you get StopIteration: the end.
+quote the fourth next() raises StopIteration("done")
+quote while count < start + 3
+math 3 + 1 = 4
+send C T "next()"
+then paint p gold
+paint G[3] grey
+move p 3.8,1.6
+paint G[1] gold
+then move p 3.8,2.74
+paint G[1] grey
+paint G[4] gold
+then show z
+then move z 1.28,2.75
+then paint p+G[4] orange
+dim F
+set r2 "4 calls of next(): 3 values, then the end"
+expect 3 v1+v2+v3 blue

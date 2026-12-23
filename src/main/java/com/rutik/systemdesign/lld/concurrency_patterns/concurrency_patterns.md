@@ -25,7 +25,7 @@ Concurrency patterns solve the coordination problem: multiple threads competing 
 
 ## 3. Core Principles
 
-1. **Name the hazard first.** Every concurrency bug is one of three kinds. An atomicity bug splits a check-then-act or a read-modify-write across threads. A visibility bug lets one thread never see another thread's write. An ordering bug lets the JIT or the CPU reorder writes, as in DCL without `volatile`. Each pattern on this page fixes one of them.
+1. **Name the hazard first.** Most bugs in shared data are one of three kinds. An atomicity bug splits a check-then-act or a read-modify-write across threads. A visibility bug lets one thread never see another thread's write. An ordering bug lets the JIT or the CPU reorder writes, as in DCL without `volatile`. Each pattern on this page fixes one of them. A deadlock is none of the three: the data is right, but the threads wait for each other for ever.
 2. **Share less before you lock more.** Thread confinement and immutable objects need no synchronization. Use a lock second. Use CAS third, and only after a profiler shows that the lock is the bottleneck.
 3. **Bound every buffer and every pool.** An unbounded queue or an unbounded thread count turns overload into an `OutOfMemoryError`. A bound turns it into a rejection that the caller can handle.
 4. **Recheck guards in a loop.** `wait()` and `Condition.await()` can return while the condition is still false, so the check is `while`, never `if`.
@@ -330,7 +330,9 @@ Before you pick any of the four, check whether the state can stay inside one thr
 
 ## 10. Common Pitfalls
 
-**The shared `HashMap` cache that pinned a CPU core** — A team used `HashMap` as a shared cache across request threads with no synchronization. Under load, `HashMap.get()` entered an infinite loop because another thread's `put()` caused a resize mid-traversal (JDK 7 behavior). Fix: `ConcurrentHashMap`. Lesson: `HashMap` is never safe for concurrent use, even for read-only access during writes.
+**The shared `HashMap` cache that pinned a CPU core** — A team used `HashMap` as a shared cache across request threads with no synchronization. Under load, two `put()` calls resized the table at the same time. In JDK 7 a resize puts each entry at the front of its new bucket, which reverses the list. A thread that was paused in the middle of its resize went on with its old note of the next entry and joined two entries into a circle, so `HashMap.get()` never came to the end of the list. Java 8 keeps the order in a resize, so this circle is gone, but concurrent writes can still lose entries. Fix: `ConcurrentHashMap`. Lesson: `HashMap` is never safe for concurrent use, even for read-only access during writes.
+
+<!-- clip resize-turns-a-bucket-into-a-loop -->
 
 **The ThreadPoolExecutor that never scaled** — Configuration: `corePoolSize=5`, `maxPoolSize=200`, `LinkedBlockingQueue` (unbounded). Load increased to 500 concurrent requests. The pool stayed at 5 threads. Reason: with an unbounded queue, the pool never grows past corePoolSize — the queue never fills. Fix: use a bounded queue (`new ArrayBlockingQueue<>(50)`) so the pool grows when the queue fills under load.
 
@@ -352,7 +354,7 @@ These are the most frequent mistakes found in production code reviews. Each is a
 
 **Creating threads directly instead of using a pool** — one thread per incoming HTTP request or DB query. Under load, the thread count reaches the OS or container limit (`ulimit -u`, the cgroup `pids.max`), and `new Thread()` fails with `OutOfMemoryError: unable to create native thread`. Each platform thread also reserves about 1 MB of stack address space, so 1,000 threads reserve about 1 GB, although only the stack pages a thread touches count as resident memory.
 
-**Sharing mutable state without synchronization** — `ArrayList`, `HashMap`, `SimpleDateFormat` used as static fields read and written by multiple threads. `HashMap` concurrent modification can cause an infinite loop in JDK 7 (a real production incident pattern). Use `ConcurrentHashMap`.
+**Sharing mutable state without synchronization** — `ArrayList`, `HashMap`, `SimpleDateFormat` used as static fields read and written by multiple threads. Two threads that resize a `HashMap` at the same time can cause an infinite loop in JDK 7 (a real production incident pattern). Use `ConcurrentHashMap`.
 
 ---
 
@@ -510,11 +512,11 @@ Virtual threads solve the problem of a thread sitting idle while blocked on I/O 
 
 **Context.** A report-export service takes export requests over HTTP, renders each export on a worker pool, and reads a shared formatting config on every page. Normal load is 40 requests per second. At month end, load reaches 300 requests per second for about 10 minutes.
 
-**Symptoms.** At the month-end peak, heap grew from 1.5 GB to the 4 GB limit in 8 minutes and the pod restarted with `OutOfMemoryError`. Before the crash, p99 latency was 40 s. On normal days the service had no problems.
+**Symptoms.** At the month-end peak, heap grew from 1.5 GB to the 4 GB limit in 8 minutes and the pod restarted with `OutOfMemoryError`. Just before the crash, a new export had about 12 minutes of work ahead of it in the queue. On normal days the service had no problems.
 
 **Diagnosis.**
 
-1. The pool was `Executors.newFixedThreadPool(16)`, which uses an unbounded `LinkedBlockingQueue`. The 16 workers drained 120 exports per second, so the queue grew by 180 entries per second. After 8 minutes it held about 86,000 requests of roughly 50 KB each, which is about 4.3 GB.
+1. The pool was `Executors.newFixedThreadPool(16)`, which uses an unbounded `LinkedBlockingQueue`. The 16 workers drained 120 exports per second, so the queue grew by 180 entries per second. After 8 minutes it held about 86,000 requests of roughly 29 KB each, which is about 2.5 GB: all the heap that was free above the usual 1.5 GB. At 120 exports per second that queue is 12 minutes long.
 2. The config was behind a `synchronized` getter that each export called about 40 times. Profiler samples showed 15% of worker time BLOCKED on that monitor.
 3. A lazily created renderer used DCL without `volatile`. A few times per month a worker saw a renderer with a `null` field and threw a `NullPointerException`.
 

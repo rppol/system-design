@@ -323,8 +323,8 @@ print(greet.__wrapped__)    # <function greet at 0x...>  ← original accessible
 
 `functools.wraps` calls `functools.update_wrapper`, which copies everything in
 `functools.WRAPPER_ASSIGNMENTS` — `__module__`, `__name__`, `__qualname__`, `__doc__`,
-`__annotations__` and `__type_params__` (the last added in 3.12 so PEP 695 generic
-parameters survive the wrap) — updates `wrapper.__dict__` from `wrapped.__dict__`, and sets
+`__annotate__` on 3.14 and later (`__annotations__` up to 3.13), and `__type_params__` (added in 3.12 so
+PEP 695 generic parameters survive the wrap) — updates `wrapper.__dict__` from `wrapped.__dict__`, and sets
 `__wrapped__` to the original function. This matters for introspection tools, Sphinx,
 FastAPI's OpenAPI schema generation, and `help()`.
 
@@ -424,7 +424,7 @@ print(fibonacci.cache_info())
 
 Cache key is built from positional args and keyword args using `_make_key`. All arguments must be **hashable**. Passing a list raises `TypeError: unhashable type: 'list'`. For `maxsize=None` the underlying data structure is a plain dict (O(1) lookup); for finite `maxsize` it uses an internal doubly-linked list to implement LRU eviction (O(1) operations via dict + list).
 
-**Thread safety:** `lru_cache` is thread-safe in CPython — `_lru_cache_wrapper` is a C type that takes an internal lock around the bookkeeping, so concurrent callers cannot corrupt the linked list. It does *not* serialise the wrapped function: two threads that miss on the same key both run the body, and the second store wins. A cache hit costs on the order of tens of nanoseconds — measured 20 ns for a single small-int argument on one machine, and it scales with the number and hashing cost of the arguments, so measure your own rather than reusing that figure.
+**Thread safety:** `lru_cache` is thread-safe in CPython — `_lru_cache_wrapper` is a C type that takes an internal lock around the bookkeeping, so concurrent callers cannot corrupt the linked list. It does *not* serialise the wrapped function: two threads that miss on the same key both run the body. A cache hit costs on the order of tens of nanoseconds — measured 20 ns for a single small-int argument on one machine, and it scales with the number and hashing cost of the arguments, so measure your own rather than reusing that figure.
 
 **Read it like this.** `CacheInfo` is two counters that answer one question: "what fraction of calls
 never had to run your function?" Everything you care about — hit rate, effective latency, whether
@@ -497,7 +497,7 @@ print(c.__dict__)  # {'radius': 5.0, 'area': 78.539...}
 `cached_property` works as a **non-data descriptor**: on first access Python calls `__get__`, computes the value, and stores it directly in the instance `__dict__`. On subsequent accesses the instance dict shadows the descriptor. This means:
 
 - The class must have a writable `__dict__` (no `__slots__` without an explicit `__dict__` slot).
-- **NOT thread-safe.** Two threads racing the first access both compute, and the second store wins. The per-instance lock the implementation used to hold was removed in 3.12 because it serialised *all* instances of the class behind one lock and deadlocked on re-entrant access; there is no lock in `functools.cached_property` today.
+- **NOT thread-safe.** Two threads racing the first access both compute, and the second store wins. The lock that the implementation held before 3.12 belonged to the property, not to the instance, so it serialised *all* instances of the class. 3.12 removed it, and there is no lock in `functools.cached_property` today.
 - Invalidation requires `del instance.area`, which raises `AttributeError: 'Circle' object has no attribute 'area'` if the value was never computed — so guard it or catch it in reset helpers.
 
 ### 6.9 Stacking decorators
@@ -758,6 +758,8 @@ print([f() for f in funcs_fixed])  # [0, 1, 2, 3, 4]  ← correct
 
 Default arguments are evaluated at function definition time, creating a separate binding per iteration. Alternatively, use a factory function: `def make_f(i): return lambda: i`.
 
+<!-- clip five-lambdas-read-one-cell -->
+
 ---
 
 ### Pitfall 2: Mutable default argument captured in decorator closure
@@ -782,8 +784,8 @@ def action_a(): ...
 @tag_with_labels()
 def action_b(): ...
 
-action_a()   # Labels: ['called']   ← accumulated from action_a's decoration
-action_b()   # Labels: ['called', 'called']   ← WRONG
+action_a()   # Labels: ['called', 'called']   WRONG: action_b added the second entry
+action_b()   # Labels: ['called', 'called']   the same list
 ```
 
 The same list object is reused across all calls to `tag_with_labels()` because Python evaluates default arguments once at function definition time.
@@ -832,7 +834,7 @@ del p   # reference count still > 0 due to cache entry
 
 `lru_cache` is a function-level cache. When applied to an unbound function it works fine. When applied inside a class, each call stores `(self, n)` as the cache key, keeping a strong reference to `self`.
 
-**FIX — use `cached_property` for per-instance, or `methodtools.lru_cache`, or cache at class level:**
+**FIX: use `cached_property` for one value per instance, or `methodtools.lru_cache` for a method with arguments:**
 ```python
 import functools
 import math
@@ -845,7 +847,7 @@ class Circle:
     def area(self) -> float:
         return math.pi * self.radius ** 2
 
-# OR: cache the method at the class level with a weak-reference key (methodtools)
+# OR: give each instance its own cache, which is freed with the instance (methodtools)
 # pip install methodtools
 # from methodtools import lru_cache
 # @lru_cache(maxsize=256)
@@ -914,7 +916,7 @@ Always place FastAPI's `@app.get/post/...` as the **outermost** decorator (topmo
 | `wrapt` | Transparent function wrapping | Preserves descriptor protocol, better than `functools.wraps` for class methods |
 | `tenacity` | Production retry with jitter, wait strategies, stop conditions | Better than hand-rolled retry for production services |
 | `cachetools` | LRU, LFU, TTL, RR caches | Thread-safe, TTL expiry, good for methods |
-| `methodtools` | `lru_cache` safe for instance methods via weak references | Prevents memory leaks from caching `self` |
+| `methodtools` | `lru_cache` safe for instance methods: each instance owns its cache | Prevents memory leaks from caching `self` |
 | `async_lru` | `lru_cache` for async functions | `asyncio`-compatible memoization |
 | `typing.ParamSpec` | Preserves parameter types through decorators | Python 3.10+; essential for typed decorator factories |
 | `typing.Concatenate` | Adds parameters to a `ParamSpec` | Used to inject extra args (e.g., `request`) through decorators |
@@ -933,11 +935,11 @@ A closure is a function that keeps access to variables from its enclosing scope 
 
 **Q3: Why does `@decorator` syntax run at import time, not at call time?**
 **Short:** `@decorator` runs at import time because it's sugar for `f = decorator(f)` executed at `def`.
-`@decorator` above `def f` is syntactic sugar for `f = decorator(f)` which Python executes when it encounters the `def` statement during module parsing. This means decorator setup code (outer function body) runs once at import time. The wrapper's body runs per call. This matters in FastAPI: `@app.get("/path")` registers the route immediately when the module is imported, regardless of whether the app has started.
+`@decorator` above `def f` is syntactic sugar for `f = decorator(f)` which Python executes when it runs the `def` statement during the import of the module. This means decorator setup code (outer function body) runs once at import time. The wrapper's body runs per call. This matters in FastAPI: `@app.get("/path")` registers the route immediately when the module is imported, regardless of whether the app has started.
 
 **Q4: What does `functools.wraps` actually do under the hood?**
 **Short:** `functools.wraps` copies `__name__`, `__doc__`, and related metadata from the wrapped function.
-It calls `functools.update_wrapper(wrapper, wrapped, assigned=WRAPPER_ASSIGNMENTS, updated=WRAPPER_UPDATES)`. `WRAPPER_ASSIGNMENTS` is `('__module__', '__name__', '__qualname__', '__doc__', '__annotations__', '__type_params__')` — the last entry added in 3.12 so a PEP 695 generic function keeps its type parameters through the wrap. `WRAPPER_UPDATES` is `('__dict__',)`, so the wrapper's dict is updated from the wrapped function's rather than replaced. It also sets `wrapper.__wrapped__ = wrapped`. Without it, tools like `help()`, Sphinx, and FastAPI's OpenAPI generator see the wrapper's attributes instead of the original function's, producing wrong documentation and schema.
+It calls `functools.update_wrapper(wrapper, wrapped, assigned=WRAPPER_ASSIGNMENTS, updated=WRAPPER_UPDATES)`. `WRAPPER_ASSIGNMENTS` is `('__module__', '__name__', '__qualname__', '__doc__', '__annotate__', '__type_params__')` on 3.14 and later. Up to 3.13 the fifth entry was `__annotations__`; copying `__annotate__` keeps annotations lazy. `__type_params__` (3.12) lets a PEP 695 generic function keep its type parameters through the wrap. `WRAPPER_UPDATES` is `('__dict__',)`, so the wrapper's dict is updated from the wrapped function's rather than replaced. It also sets `wrapper.__wrapped__ = wrapped`. Without it, tools like `help()`, Sphinx, and FastAPI's OpenAPI generator see the wrapper's attributes instead of the original function's, producing wrong documentation and schema.
 
 **Q5: Explain the three-level structure of a parametrized decorator.**
 **Short:** A parametrized decorator nests a factory, a decorator, and a wrapper across three call levels.
@@ -949,7 +951,7 @@ Use a class-based decorator when the decorator needs per-function mutable state 
 
 **Q7: What happens if you apply `@lru_cache` to an instance method without any workaround?**
 **Short:** `@lru_cache` on a method keys on `self`, leaking memory by keeping instances alive indefinitely.
-The cache key becomes `(self, *args, **kwargs)`. The `lru_cache` dictionary holds a strong reference to `self`, preventing garbage collection even after all other references to the instance are dropped. In a web server that creates short-lived objects per request, this is a memory leak — objects accumulate in the cache until `maxsize` evicts them or the process restarts. Fix by using `cached_property` for single computed values, `methodtools.lru_cache` (weak-reference keying), or restructuring the cache to class level with an explicit key that does not include `self`.
+The cache key becomes `(self, *args, **kwargs)`. The `lru_cache` dictionary holds a strong reference to `self`, preventing garbage collection even after all other references to the instance are dropped. In a web server that creates short-lived objects per request, this is a memory leak — objects accumulate in the cache until `maxsize` evicts them or the process restarts. Fix by using `cached_property` for single computed values, `methodtools.lru_cache` (one cache per instance, freed with it), or restructuring the cache to class level with an explicit key that does not include `self`.
 
 **Q8: What is `functools.cached_property` and how does it differ from `@property` + manual caching?**
 **Short:** `cached_property` stores its computed value in the instance `__dict__` after the first access.
@@ -985,8 +987,8 @@ Without a `ParamSpec`, type checkers lose parameter information at the decoratio
 `functools.partial(func, *args, **kwargs)` returns a new callable with some arguments pre-filled. Prefer it over a closure when you only need to bind arguments (not add behavior), when you want the result to be introspectable (`partial_obj.func`, `.args`, `.keywords`), or when the call is hot: `partial` is a C type, and on a trivial target it measured 35 ns per call against 60 ns for an equivalent Python closure wrapper — roughly 40% cheaper, though both are dwarfed by any real function body. Use a closure when you need to add behavior around the call.
 
 **Q13: How would you make a cached_property thread-safe?**
-**Short:** A thread-safe `cached_property` needs a per-instance lock, since 3.12 removed its own class-level lock.
-Wrap it yourself, because the standard library will not do it for you. Three options: (1) implement a custom descriptor that takes a **per-instance** `threading.Lock` before checking and setting the cached value — correct, and the per-instance scope is the important part; (2) accept the duplicate-compute race for idempotent properties where computing twice is harmless and bounded; (3) restructure to compute in `__init__` and store in a plain attribute. Do not expect a future version to fix it: `functools.cached_property` used to hold a lock and it was **removed** in 3.12, precisely because it was a single class-level lock that serialised every instance and could deadlock on re-entrant access. A per-instance lock is the safe replacement.
+**Short:** A thread-safe `cached_property` needs a per-instance lock, since 3.12 removed the one lock that it had per property.
+Wrap it yourself, because the standard library will not do it for you. Three options: (1) implement a custom descriptor that takes a **per-instance** `threading.Lock` before checking and setting the cached value — correct, and the per-instance scope is the important part; (2) accept the duplicate-compute race for idempotent properties where computing twice is harmless and bounded; (3) restructure to compute in `__init__` and store in a plain attribute. Do not expect a future version to fix it: `functools.cached_property` used to hold a lock and it was **removed** in 3.12, precisely because it was a single lock per property that serialised every instance of the class. A per-instance lock is the safe replacement.
 
 **Q14: Explain `__wrapped__` and why it matters.**
 **Short:** `functools.wraps` sets `__wrapped__` so tools like `inspect.unwrap` can recover the original function.
@@ -994,7 +996,7 @@ Wrap it yourself, because the standard library will not do it for you. Three opt
 
 **Q15: What is the difference between a decorator that wraps a function and one that replaces it entirely?**
 **Short:** Most decorators wrap and call the original function, but some, like `@property`, replace it entirely.
-Most decorators return a wrapper that calls the original function (transparent wrapping). A *replacement decorator* returns something entirely different — `@property` returns a descriptor object, not a function at all. Class decorators mostly *mutate and return the same class*: `@functools.total_ordering` adds methods to the class it was given, and plain `@dataclass` adds `__init__`/`__repr__`/`__eq__` in place, so `Cls is decorated_Cls`. The exception worth knowing is `@dataclass(slots=True)` (and `weakref_slot=True`), which cannot add `__slots__` to a live class and therefore builds and returns a **new** class object — any method that captured the old one through a zero-argument `super()` `__class__` cell now points at a stale class. Understanding whether a decorator wraps, mutates, or replaces is critical for debugging: an `isinstance` check that suddenly fails after decoration means replacement.
+Most decorators return a wrapper that calls the original function (transparent wrapping). A *replacement decorator* returns something entirely different — `@property` returns a descriptor object, not a function at all. Class decorators mostly *mutate and return the same class*: `@functools.total_ordering` adds methods to the class it was given, and plain `@dataclass` adds `__init__`/`__repr__`/`__eq__` in place, so `Cls is decorated_Cls`. The exception worth knowing is `@dataclass(slots=True)` (and `weakref_slot=True`), which cannot add `__slots__` to a live class and therefore builds and returns a **new** class object. Anything that stored the first class, such as a registry filled by a decorator below `@dataclass`, now points at a stale class. Understanding whether a decorator wraps, mutates, or replaces is critical for debugging: an `isinstance` check that suddenly fails after decoration means replacement.
 
 **Q16: How would you implement a decorator that works correctly on both regular functions and async functions?**
 **Short:** An async-safe decorator branches once at decoration time on `inspect.iscoroutinefunction`.
@@ -1057,13 +1059,13 @@ This pattern is essential in FastAPI projects where some utilities are sync and 
 
 ### Building a Retry Decorator with Exponential Backoff
 
-**Context:** A FastAPI microservice calls a downstream ML inference API. The inference endpoint is occasionally overloaded, returning HTTP 503 or raising `httpx.ConnectTimeout`. Calls should be retried with exponential backoff — wait 1s after first failure, 2s after second, 4s after third — before propagating the error to the caller.
+**Context:** A FastAPI microservice calls a downstream ML inference API. The inference endpoint is occasionally overloaded, returning HTTP 503 or raising `httpx.ConnectTimeout`. Calls should be retried with exponential backoff — wait 1s after the first failure and 2s after the second, then give the third error to the caller.
 
 **Requirements:**
 - `max_attempts = 3`
 - `initial_delay = 1.0` seconds
 - `backoff_factor = 2.0` (delay doubles each attempt)
-- Only retry on `(httpx.ConnectTimeout, httpx.HTTPStatusError)` — not on all exceptions
+- Only retry a connection timeout or an HTTP 5xx answer, not all exceptions. Most 4xx answers are the same on each try, so this code gives every 4xx to the caller at once. A 429 is the exception: retry it after its `Retry-After` time if the service sends one
 - Must work for both sync and async callables
 - Must preserve function metadata (`__name__`, `__doc__`, type hints)
 - FastAPI route must use it and still generate correct OpenAPI docs
@@ -1191,16 +1193,22 @@ class PredictResponse(BaseModel):
     score: float
 
 
+class UpstreamError(Exception):
+    """The inference service answered with a 5xx status."""
+
+
 @retry(
     max_attempts=3,
     initial_delay=1.0,
     backoff_factor=2.0,
-    exceptions=(httpx.ConnectTimeout, httpx.HTTPStatusError),
+    exceptions=(httpx.ConnectTimeout, UpstreamError),
 )
 async def call_inference(client: httpx.AsyncClient, payload: dict[str, str]) -> dict:
     """Call downstream ML inference endpoint with retry logic."""
     response = await client.post(INFERENCE_URL, json=payload, timeout=5.0)
-    response.raise_for_status()
+    if response.is_server_error:
+        raise UpstreamError(f"inference service: HTTP {response.status_code}")
+    response.raise_for_status()   # 4xx: HTTPStatusError, not retried
     return response.json()
 
 
@@ -1209,7 +1217,7 @@ async def predict(body: PredictRequest) -> PredictResponse:
     """
     Classify text via downstream inference service.
 
-    Retries up to 3 times with exponential backoff (1s, 2s, 4s)
+    Up to 3 attempts, with waits of 1s and 2s between them,
     on connection timeout or HTTP 5xx errors.
     """
     async with httpx.AsyncClient() as client:

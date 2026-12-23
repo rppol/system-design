@@ -161,6 +161,12 @@ flowchart LR
 
 Each step can be intercepted independently — overriding `__prepare__`, `__new__`, or `__init__` lets a metaclass hook in at exactly the stage it needs.
 
+Two more hooks run inside step 4, while `type.__new__` builds the class: first `__set_name__` on
+each descriptor in the namespace, then `__init_subclass__` of the parent class. `Meta.__init__` runs
+after `type.__new__` returns, and only at the end is the name `Foo` bound in your module.
+
+<!-- clip class-body-fills-a-dict-then-becomes-a-class -->
+
 ### 5.3 Attribute lookup chain (MRO + descriptor protocol)
 
 ```mermaid
@@ -177,8 +183,8 @@ flowchart TD
     D1 -->|"yes"| G1["call descriptor.__get__<br/>(obj, type(obj))"]
     D1 -->|"no"| D2{"name in<br/>obj.__dict__?"}
     D2 -->|"yes"| G2["return value<br/>directly"]
-    D2 -->|"no"| D3{"Non-data descriptor<br/>in type(obj).__mro__?"}
-    D3 -->|"yes"| G3["call descriptor.__get__<br/>(obj, type(obj))"]
+    D2 -->|"no"| D3{"name in<br/>type(obj).__mro__?"}
+    D3 -->|"yes"| G3["call its __get__, or<br/>return a plain value"]
     D3 -->|"no"| Err["raise AttributeError<br/>(triggers __getattr__)"]
 
     class Start io
@@ -187,7 +193,7 @@ flowchart TD
     class Err lossN
 ```
 
-Data descriptors are checked first and win even over `instance.__dict__`; only when no data descriptor exists does the instance dictionary get a chance, with non-data descriptors as the final fallback before `__getattr__`.
+Data descriptors are checked first and win even over `instance.__dict__`; only when no data descriptor exists does the instance dictionary get a chance, with non-data descriptors and plain class attributes as the final fallback before `__getattr__`.
 
 ### 5.4 Descriptor classification
 
@@ -208,7 +214,7 @@ Data descriptors are checked first and win even over `instance.__dict__`; only w
 
 ### 5.5 Decoding the lookup order
 
-**What this actually says.** "Ask the class first, but only about the attributes the class insisted on owning; anything else, ask the instance; and only if both come up empty, ask the class again about the leftovers."
+**What this actually says.** "Ask the class first, but only about the attributes the class insisted on owning; anything else, ask the instance; and only if both come up empty, use what the class had, if anything."
 
 The whole priority rule is one sentence: *defining `__set__` is how a class attribute buys the right to be consulted before the instance*. That is why `property` can never be shadowed by an instance attribute while a plain method can.
 
@@ -218,8 +224,8 @@ The whole priority rule is one sentence: *defining `__set__` is how a class attr
 | `obj.__dict__` | The instance's own attribute dictionary — one flat hash lookup, no walking |
 | `__get__` | Makes an object a descriptor at all; without it the attribute is returned as-is |
 | `__set__` / `__delete__` | Either one promotes a descriptor to *data* descriptor, which wins over `obj.__dict__` |
-| Data descriptor | Checked in pass 1, before the instance dict. `property`, `__slots__` members, ORM fields |
-| Non-data descriptor | Checked in pass 3, after the instance dict. Plain functions, `classmethod`, `staticmethod` |
+| Data descriptor | Wins before the instance dict is read. `property`, `__slots__` members, `ForeignKey` in Django |
+| Non-data descriptor | Used only when the instance dict has no such name. Plain functions, `classmethod`, `staticmethod` |
 
 **Walk one example.** Count the dictionary probes for the case-study `Product` class, whose MRO is `(Product, Model, object)` — three entries:
 
@@ -227,20 +233,19 @@ The whole priority rule is one sentence: *defining `__set__` is how a class attr
   MRO = (Product, Model, object)          depth d = 3
 
   p1.price          -- data descriptor, found in Product.__dict__ (MRO slot 1)
-    pass 1 probe Product.__dict__   -> HIT, has __set__  -> data descriptor
+    class: probe Product.__dict__   -> HIT, has __set__  -> data descriptor
     total probes = 1                -> short-circuits, instance dict never read
 
   p1.name           -- same shape
     total probes = 1
 
   p1.missing        -- worst case, attribute exists nowhere
-    pass 1  Product, Model, object  = 3 probes  (data-descriptor scan)
-    pass 2  p1.__dict__             = 1 probe   (instance dict)
-    pass 3  Product, Model, object  = 3 probes  (non-data / plain scan)
-    total probes = 3 + 1 + 3 = 7    -> AttributeError -> __getattr__ fires
+    class     Product, Model, object  = 3 probes  (one walk, the result is kept)
+    instance  p1.__dict__             = 1 probe
+    total probes = 3 + 1 = 4          -> AttributeError -> __getattr__ fires
 ```
 
-A hit on a data descriptor costs `1` probe; a total miss costs `2d + 1 = 7`. This is the arithmetic behind the guidance that `__getattr__`-based proxies are cheap: the fallback only runs after the miss path has already failed, so it is never on the hot path for attributes that actually exist. It is also why deep inheritance chains are measurably slower on *misses* only — `d` grows the `2d + 1`, but a found data descriptor still costs one probe regardless of depth.
+A hit on a data descriptor in the class itself costs `1` probe; a total miss costs `d + 1 = 4`. CPython walks the MRO once per lookup, uses the result for the data-descriptor test and again for the fallback, and keeps it in a per-interpreter type cache, so the next lookup of the same name on the same class skips the walk. This is the arithmetic behind the guidance that `__getattr__`-based proxies are cheap: the fallback only runs after the miss path has already failed, so it is never on the hot path for attributes that actually exist. A deep inheritance chain costs more on the first lookup of a name, and little after that, because the cached result does not depend on `d`.
 
 ### 5.6 The import machinery
 
@@ -350,7 +355,8 @@ class Protocol(metaclass=OrderedMeta):
 
 
 print(Protocol._definition_order)
-# ['__module__', '__qualname__', 'version', 'encoding', 'timeout']
+# ['__module__', '__qualname__', '__firstlineno__', 'version', 'encoding', 'timeout',
+#  '__static_attributes__']   -- the two extra dunder names are there since 3.13
 ```
 
 ### 6.4 `__init_subclass__` [3.6] — plugin registry
@@ -436,34 +442,35 @@ Without `__set_name__`, the descriptor would not know it is stored as `username`
 ### 6.6 Descriptor deep dive — the full lookup simulation
 
 ```python
-# Simulating what type.__getattribute__ does for obj.name
+# Simulating what object.__getattribute__ does for obj.name
+
+MISSING = object()
 
 def simulate_getattr(obj: object, name: str) -> object:
     obj_type = type(obj)
 
-    # Walk MRO looking for a descriptor
+    # One walk of the MRO: the first class that has the name
+    attr = MISSING
     for base in obj_type.__mro__:
         if name in base.__dict__:
             attr = base.__dict__[name]
-            # Check: is it a DATA descriptor?
-            if hasattr(type(attr), "__set__") or hasattr(type(attr), "__delete__"):
-                # Data descriptor wins over instance __dict__
-                return type(attr).__get__(attr, obj, obj_type)
             break
+    kind = type(attr)
 
-    # Check instance __dict__
+    # A DATA descriptor wins over instance __dict__
+    if hasattr(kind, "__get__") and (hasattr(kind, "__set__") or hasattr(kind, "__delete__")):
+        return kind.__get__(attr, obj, obj_type)
+
+    # Then the instance __dict__
     if name in obj.__dict__:
         return obj.__dict__[name]
 
-    # Walk MRO again for NON-DATA descriptor or plain value
-    for base in obj_type.__mro__:
-        if name in base.__dict__:
-            attr = base.__dict__[name]
-            if hasattr(type(attr), "__get__"):
-                return type(attr).__get__(attr, obj, obj_type)
-            return attr
-
-    raise AttributeError(name)
+    # Then what the class had: a NON-DATA descriptor or a plain value
+    if attr is MISSING:
+        raise AttributeError(name)
+    if hasattr(kind, "__get__"):
+        return kind.__get__(attr, obj, obj_type)
+    return attr
 ```
 
 **TypedDescriptor — validated type assignment:**
@@ -650,15 +657,15 @@ Built-in `list[int]`, `dict[str, int]`, etc. all use `__class_getitem__` (PEP 58
 
 ### 7.1 Django ORM `Model`
 
-Django's `ModelBase` metaclass scans the class body for `Field` instances, builds `_meta` (an `Options` object), sets up the `id` auto-field, wires up the manager, and adds the class to the app registry — all at class-definition time, before any object is instantiated. The `__set__` on each `Field` descriptor intercepts attribute assignment to track dirty fields for partial `UPDATE` queries.
+Django's `ModelBase` metaclass scans the class body for `Field` instances, builds `_meta` (an `Options` object), sets up the `id` auto-field, wires up the manager, and adds the class to the app registry — all at class-definition time, before any object is instantiated. A plain field such as `CharField` puts a `DeferredAttribute` on the class: a non-data descriptor that loads a deferred column on first access. Assignment to it is a plain write to the instance `__dict__`. A `ForeignKey` puts descriptors with `__set__` there, which keep the cached related object right. `save()` writes every loaded field unless you pass `update_fields`.
 
 ### 7.2 Pydantic `BaseModel` [v2]
 
-Pydantic v2 uses `ModelMetaclass` to read `__annotations__`, build a `__pydantic_core_schema__` (a Rust-backed validation plan), and generate `__init__`, `model_validate`, and `model_dump`. `__set_name__` lets each `FieldInfo` descriptor self-register. The resulting validation is 5-50x faster than pure Python because the schema is compiled once at class-creation time.
+Pydantic v2 uses `ModelMetaclass` to read `__annotations__`, build a `__pydantic_core_schema__` (a Rust-backed validation plan), and generate `__init__`, `model_validate`, and `model_dump`. The metaclass collects each `FieldInfo` into `model_fields` and takes it out of the class body, so `FieldInfo` is not a descriptor. The resulting validation is 5-50x faster than pure Python because the schema is compiled once at class-creation time.
 
 ### 7.3 Python `enum.Enum`
 
-`EnumMeta` overrides `__prepare__` to return a special `_EnumDict` that intercepts assignments and remembers the definition order, detects duplicate values, and stores member metadata. It also overrides `__new__` to convert all members from plain values into `Enum` instances and `__getitem__` so `Color["RED"]` works.
+`EnumMeta` overrides `__prepare__` to return a special `_EnumDict` that intercepts assignments and remembers the definition order, rejects a member name that is used twice, and stores member metadata. It also overrides `__new__` to convert all members from plain values into `Enum` instances and `__getitem__` so `Color["RED"]` works.
 
 ### 7.4 SQLAlchemy `DeclarativeBase`
 
@@ -727,8 +734,8 @@ FastAPI inspects function signatures using `inspect.signature` and `typing.get_t
 # BROKEN
 class BadProxy:
     def __init__(self, target):
-        self.target = target          # triggers __getattribute__ → __setattr__ → OK
-                                      # but reading self.target below recurses
+        self.target = target          # calls only __setattr__, so this line is fine;
+                                      # reading self.target below recurses
 
     def __getattribute__(self, name):
         # Accessing self.target calls __getattribute__("target") → infinite recursion
@@ -861,12 +868,15 @@ Fix: add `__set__` to make it a data descriptor, or use `__slots__` to eliminate
 # BROKEN: breaks cooperative inheritance
 class A:
     def __init_subclass__(cls, **kwargs):
-        # Forgot super() call — if B also defines __init_subclass__, it never runs
-        pass
+        pass   # no super() call: the chain stops here
 
-class B(A):
+class Mixin:
     def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)   # never reached if A swallows it
+        super().__init_subclass__(**kwargs)
+        print("registered", cls.__name__)
+
+class C(A, Mixin):   # prints nothing: A comes first in the MRO and swallows the call
+    pass
 ```
 
 Always call `super().__init_subclass__(**kwargs)` and `super().__new__(mcs, name, bases, namespace)` to maintain cooperative metaclass behavior.
@@ -893,6 +903,10 @@ def helper():
 ```
 
 **Why mechanically**: say something imports `a` first. `a.py` starts executing, hits `from b import helper`, and Python begins importing `b` — `b` gets bound in `sys.modules` (per §5.6, step 4) with an **empty, partially-populated** `__dict__`, then its body starts running. `b.py`'s first line is `from a import a_func`. Python sees `a` is already a key in `sys.modules` (step 1 — memoized, so it does **not** re-run `a.py`), so it reaches into the existing-but-still-executing `a` module object to grab `a_func`. But `a.py` never got past its own first line — `a_func` was never defined — so the attribute lookup on the partial module fails with `ImportError`.
+
+The clip shows the same fault with other files: `registry.py` is `a`, `plugin.py` is `b`, and the repair is FIX 1.
+
+<!-- clip half-built-module-answers-the-import -->
 
 `import a.b` and `import b` (without `from`) behave differently from `from a import b` here because they only need the **module object** to exist in `sys.modules`, which it does the instant it is bound — they do not need any particular name to already be defined inside it. Only `from a import b` forces an immediate attribute lookup on the (possibly still-empty) module, which is what turns "circular" into a crash.
 
@@ -928,7 +942,7 @@ Fix 1 removes the cycle entirely and is the only one that also improves the desi
 | `dataclasses` (stdlib) | Class decorator; reads `__annotations__` | Python 3.7+; `dataclasses.dataclass` |
 | `typing.Protocol` | `ABCMeta` subclass | Structural subtyping; no registration needed |
 | `enum.Enum` | `EnumMeta` + custom `__prepare__` | `_EnumDict` enforces uniqueness |
-| Pydantic v2 | `ModelMetaclass`; `__set_name__` | Rust core; schema compiled at class time |
+| Pydantic v2 | `ModelMetaclass` | Rust core; schema compiled at class time |
 | Django ORM | `ModelBase` metaclass | `Options` / `_meta`; field registry |
 | SQLAlchemy 2.0 | `__init_subclass__` + descriptors | Replaced metaclass in 2.0 |
 | `attrs` | Class decorator + `__init_subclass__` | Faster than dataclasses for large classes |
@@ -1008,7 +1022,7 @@ When a class defines `__slots__ = ("x",)`, Python creates a `member_descriptor` 
 **Q13: Can a metaclass change what bases a class inherits from?**
 **Short:** A metaclass can replace the bases tuple inside __new__ before calling super().__new__, changing what the class inherits from.
 
-Yes. In `__new__`, the `bases` tuple can be replaced before calling `super().__new__`. This is used by `abc.ABCMeta` to strip `ABC` from `bases` (to avoid diamond problems in the final class MRO) and by some ORMs to inject a mixin automatically. Modifying `bases` is powerful but fragile — always verify MRO correctness with `cls.__mro__` after the fact.
+Yes. In `__new__`, the `bases` tuple can be replaced before calling `super().__new__`. The standard library does it for `typing.NamedTuple`: a class that names `NamedTuple` as its base ends up with `__bases__ == (tuple,)`. Some ORMs inject a mixin the same way. Modifying `bases` is powerful but fragile — always verify MRO correctness with `cls.__mro__` after the fact.
 
 **Q14: What is `typing.Protocol` and how does it differ from `abc.ABC`?**
 **Short:** typing.Protocol enables structural subtyping based on matching methods, while abc.ABC requires explicit nominal inheritance.
@@ -1020,12 +1034,12 @@ Yes. In `__new__`, the `bases` tuple can be replaced before calling `super().__n
 
 1. Python calls `Meta.__prepare__("Foo", (Bar,))` to get the class namespace (default `{}`).
 2. The class body `x = 1` is executed inside that namespace, producing `{"x": 1, "__module__": ..., "__qualname__": "Foo"}`.
-3. Python calls `Meta("Foo", (Bar,), namespace)`, which invokes `Meta.__call__`.
-4. `Meta.__call__` invokes `Meta.__new__(Meta, "Foo", (Bar,), namespace)`, which allocates the class object and returns it.
-5. `Meta.__call__` then invokes `Meta.__init__(Foo, "Foo", (Bar,), namespace)` for post-creation setup.
-6. The name `Foo` in the enclosing scope is bound to the returned class object.
-7. For each value in `namespace` that is a descriptor with `__set_name__`, Python calls `value.__set_name__(Foo, attr_name)`.
-8. `Bar.__init_subclass__` is called with `Foo` as the argument.
+3. Python calls `Meta("Foo", (Bar,), namespace)`, which runs `type.__call__`, because the class of `Meta` is `type`.
+4. `type.__call__` invokes `Meta.__new__(Meta, "Foo", (Bar,), namespace)`, and its `super().__new__` call reaches `type.__new__`, which builds the class object.
+5. Still inside `type.__new__`, Python calls `value.__set_name__(Foo, attr_name)` on each value in `namespace` that defines it.
+6. `type.__new__` then calls `Bar.__init_subclass__` with `Foo` as the argument, and returns the class.
+7. `type.__call__` invokes `Meta.__init__(Foo, "Foo", (Bar,), namespace)` for post-creation setup.
+8. The name `Foo` in the enclosing scope is bound to the finished class object.
 
 **Q16: How does the `property` built-in work as a data descriptor?**
 **Short:** property is a built-in data descriptor whose __set__ makes it win over instance.__dict__ ahead of plain attribute assignment.
@@ -1360,11 +1374,11 @@ Two costs live at two different lifetimes here, and conflating them is the class
     field-discovery work  = 0                -> the registry is already built
 
   the naive alternative: rediscover fields inside __init__ on every instance
-    extra namespace scans = N x 3 = 300,000  -> 150,000x more discovery work
+    extra namespace scans = N x 1 = 100,000  -> 50,000x more discovery work
                                                 than the 2 scans above
 ```
 
-The 300,000 `validate()` calls are irreducible — that is the feature. The 300,000 *rediscovery* scans are pure waste, and moving that work into `ModelMeta.__new__` is what deletes them. This is the general shape of every metaclass-based framework: hoist all per-class work to class-creation time so the per-instance path does nothing but the work that is genuinely per-instance.
+The 300,000 `validate()` calls are irreducible — that is the feature. The 100,000 *rediscovery* scans are pure waste, and moving that work into `ModelMeta.__new__` is what deletes them. This is the general shape of every metaclass-based framework: hoist all per-class work to class-creation time so the per-instance path does nothing but the work that is genuinely per-instance.
 
 **Why `_fields` must be merged, not recomputed.** Without the `inherited_fields` merge, `DiscountedProduct._fields` would hold only `discount_pct`, and `Model.__init__` would silently skip `name`, `price`, and `quantity` — no error, just three attributes that are never set. Silent data loss is the failure mode, which is why the merge is not an optimization but a correctness requirement.
 

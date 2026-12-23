@@ -63,8 +63,8 @@ Since Python 3.2, CPython sets a switch interval of 5 ms (`sys.getswitchinterval
 A thread blocked on the GIL waits on the condition variable with that timeout; when it times out and
 the GIL is still held by the same holder, it sets the `_PY_GIL_DROP_REQUEST_BIT` on the holder's eval
 breaker, and the holder drops the lock at its next eval-breaker check. A thread that is alone therefore
-never drops the GIL on a timer — the 5 ms is the maximum a *contending* thread waits, not a quantum the
-holder spends. The old Python 2 model checked every 100 bytecodes; the 3.2+ model is wall-clock based,
+never drops the GIL on a timer — the 5 ms is how long a *contending* thread waits before it asks, not a
+quantum the holder spends. The old Python 2 model checked every 100 bytecodes; the 3.2+ model is wall-clock based,
 giving fairer scheduling between threads doing different amounts of work per bytecode.
 
 **3. Blocking I/O releases the GIL unconditionally.**
@@ -74,15 +74,18 @@ duration of the system call, allowing other threads to run in parallel. This is 
 well for HTTP servers, database clients, and file I/O.
 
 **4. The GIL does NOT make your data structures thread-safe.**
-`list.append` is protected at the bytecode level, but `counter += 1` compiles to `LOAD`, `ADD`,
-`STORE` — three bytecodes — and the GIL can be released between any two. Application-level compound
-operations require explicit `threading.Lock`.
+`list.append` is protected at the bytecode level, but `counter += 1` reads, adds and stores in
+separate bytecodes. CPython drops the GIL only at an eval-breaker check, which stands at a function
+call and at a loop jump, so a call between the read and the store opens the gap (Section 10,
+Pitfall 2). Application-level compound operations require explicit `threading.Lock`.
 
 **5. C extensions can release the GIL.**
 NumPy, SciPy, OpenCV, and cryptographic libraries wrap their compute in
 `Py_BEGIN_ALLOW_THREADS` / `Py_END_ALLOW_THREADS`. While those C functions run, other Python threads
 can execute bytecode. This is why NumPy matrix operations effectively run in parallel when called from
 multiple threads.
+
+<!-- clip native-call-keeps-the-lock -->
 
 **6. PEP 703 makes the GIL optional, and PEP 779 makes that supported.**
 The free-threaded binary (`python3.14t`) removes the global lock. Each object gets a per-object biased
@@ -140,10 +143,10 @@ genuinely overlap. Memory is shared; communication is cheap.
 `multiprocessing.Pool` and `concurrent.futures.ProcessPoolExecutor` spawn separate OS processes, each
 with its own GIL-protected CPython interpreter. True parallelism on CPU tasks. Overhead: process
 startup, inter-process communication (pickle serialisation), no shared memory by default. Startup cost
-depends entirely on the start method — measured on CPython 3.13, one worker costs a couple of
-milliseconds under `forkserver` and tens of milliseconds under `spawn`, because `spawn` re-executes the
-interpreter and re-imports your modules. Since Python 3.14 the default is `forkserver` on POSIX and
-`spawn` on macOS and Windows; `fork` is no longer the default anywhere.
+depends entirely on the start method. Measured on CPython 3.15 and macOS, a one-worker pool costs about
+16 ms under a warm `forkserver` and about 100 ms under `spawn`, because `spawn` starts a new
+interpreter and re-imports your modules. Since Python 3.14 the default is `spawn` on macOS and Windows
+and `forkserver` on Linux and other POSIX systems; `fork` is no longer the default anywhere.
 
 ### Strategy 3: asyncio — best for high-concurrency I/O
 
@@ -155,7 +158,7 @@ Requires async-native libraries (aiohttp, asyncpg, etc.).
 
 For CPU-bound hotspots in Python code, write a C/Cython/Rust extension that calls
 `Py_BEGIN_ALLOW_THREADS` before the compute block. Other Python threads run while the extension does
-heavy work. Used by NumPy's linear algebra, Pillow's image codecs, and pydantic-core.
+heavy work. Used by NumPy's linear algebra, Pillow's image codecs, and `tiktoken`.
 
 ### Strategy 5: ProcessPoolExecutor + asyncio (mixed workloads)
 
@@ -168,13 +171,16 @@ Install the free-threaded build (`python3.14t`, or configure CPython with `--dis
 with `sys._is_gil_enabled()`. `PYTHON_GIL=1` / `-X gil=1` turns the GIL back on in that same build, which
 is how you A/B the two modes on one binary. True thread parallelism without multiprocessing overhead,
 officially supported since 3.14. The remaining constraint is the C-extension ecosystem: a module that
-does not declare itself GIL-free silently re-enables the GIL for the whole process on import.
+does not declare itself GIL-free re-enables the GIL for the whole process on import, with only a
+`RuntimeWarning`.
 
 ---
 
 ## 5. Architecture Diagrams
 
 ### Diagram 1: Thread state machine — GIL acquisition and release
+
+<!-- clip waiting-thread-asks-for-the-lock -->
 
 ```mermaid
 stateDiagram-v2
@@ -271,15 +277,14 @@ flowchart LR
     subgraph OBJ["Object — free-threaded build, no GIL"]
         L(ob_ref_local<br/>thread-local shard)
         S(ob_ref_shared<br/>cross-thread delta)
-        MU(ob_mutex<br/>PyMutex per object)
+        MU(ob_mutex<br/>guards the contents,<br/>not the counts)
     end
 
     TA -->|"read/write,<br/>no lock (biased)"| L
     TB -->|"atomic CAS,<br/>lock-free"| S
-    MU -.->|"guards sharing"| S
-    L --> GC((GC merge))
+    L --> GC((merge at<br/>local = 0))
     S --> GC
-    GC -->|"ob_ref_total =<br/>local + shared"| TOT([total refcount])
+    GC -->|"free when<br/>shared = 0 too"| TOT([true count =<br/>local + shared])
 
     class TA,TB io
     class L,S,MU base
@@ -289,7 +294,11 @@ flowchart LR
 
 Splitting the refcount into an owner-only local shard and a cross-thread shared delta is what removes
 the lock from the hot path: the owning thread never blocks, and only the rarer cross-thread update
-needs the per-object mutex or an atomic CAS.
+needs an atomic compare-and-swap. When the owner's local count reaches 0, the owner merges the two
+counts, and the object is freed once the shared count is 0 too. The garbage collector is not needed for
+this. The per-object mutex protects the contents of the object, such as the entries of a `dict`.
+
+<!-- clip owner-counts-alone-visitors-count-apart -->
 
 ---
 
@@ -310,15 +319,16 @@ sys.setswitchinterval(0.020)  # 20ms
 sys.setswitchinterval(0.001)  # 1ms — more thrashing, more overhead
 ```
 
-**What this actually says.** "A GIL-holding thread gets at most this many seconds of uninterrupted
-bytecode before it is told to hand the lock over." The knob does not change how much work gets done —
+**What this actually says.** "A thread that waits for the GIL asks for it after this many seconds." The
+holder has no timer: it drops the lock at its next check after the request, so one long C call that
+keeps the GIL can hold it far longer. The knob does not change how much work gets done —
 it only changes how finely that work is chopped up, and every chop costs a handoff.
 
 | Symbol | What it is |
 |--------|------------|
-| `sys.getswitchinterval()` | Current ceiling on one thread's GIL tenure, in seconds. Default `0.005` |
+| `sys.getswitchinterval()` | How long a waiting thread waits before it asks the holder to drop the GIL, in seconds. Default `0.005` |
 | `0.005` | 5 milliseconds — the Python 3.2+ default, replacing Python 2's "every 100 bytecodes" |
-| `1 / interval` | Forced handoffs per second per running thread. The cost driver |
+| `1 / interval` | About the number of forced handoffs per second while another thread waits. The cost driver |
 | handoff | Drop the mutex, signal a waiter, wake it, reload its stack/cache. Not free |
 
 **Walk one example.** Convert the interval into a handoff budget, then price it using the illustrative
@@ -642,7 +652,7 @@ handlers. There is one thread, one GIL holder, and the event loop cooperatively 
 | CPU parallelism | None (GIL) | Full (separate process) | None (single thread) | Full (inside C layer) | Full |
 | I/O concurrency | Good (GIL released) | Good (I/O per process) | Excellent (event loop) | N/A | Good |
 | Memory sharing | Direct (shared heap) | Copy / shared memory | Direct (single thread) | Direct | Direct (but unsafe) |
-| Startup overhead | ~0.1 ms per thread | ms under forkserver, tens of ms under spawn | ~0 ms per coroutine | N/A | ~0.1 ms per thread |
+| Startup overhead | ~0.1 ms per thread | ~16 ms under forkserver, ~100 ms under spawn | ~0 ms per coroutine | N/A | ~0.1 ms per thread |
 | IPC complexity | Low (Queue, Lock) | High (pickle, Pipe) | None (await) | None | Low (but lock needed) |
 | Debugging difficulty | Medium (race conditions) | Low (isolated state) | Medium (callback hell) | High (C/Cython) | High (data races) |
 | Python version | All | All | 3.4+ (mature 3.7+) | All (PyO3 / Cython) | 3.13 experimental, 3.14+ supported |
@@ -696,8 +706,9 @@ top-left (full CPU parallelism, weak I/O overlap), and the free-threading build 
 - You need true parallel CPU execution — use multiprocessing or C extensions instead
 
 ### Do NOT use free-threading when:
-- Any dependency ships a C extension that has not declared itself GIL-free — importing one silently
-  re-enables the GIL for the whole process, so you pay the single-threaded penalty and get nothing
+- Any dependency ships a C extension that has not declared itself GIL-free — importing one
+  re-enables the GIL for the whole process with only a warning, so you pay the single-threaded penalty
+  and get nothing
 - Your codebase has no thread-safety audit (shared mutable state is now genuinely dangerous)
 - The workload is already I/O-bound; asyncio or a thread pool on the standard build is simpler and
   does not cost the free-threaded build's single-threaded penalty
@@ -782,7 +793,7 @@ for t in threads:
     t.start()
 for t in threads:
     t.join()
-print(counter["value"])  # Expected 200000; measured 50054 / 50055 / 50118 on 3.13
+print(counter["value"])  # Expected 200000; measured 50000 / 50025 on 3.15
 ```
 
 ```python
@@ -812,7 +823,8 @@ print(counter["value"])  # Always 200000
 same loop prints the correct `200000` on CPython every time — which is exactly how this bug survives
 code review. The GIL is only relinquished at an *eval-breaker checkpoint*, and the compiled
 subscript-load / add / subscript-store sequence contains none between the read and the write, so the
-window is usually never sampled. It is not closed, only rarely hit. Insert any call that can yield —
+loop never drops the lock there. The gap opens with any function call in the middle: with
+`counter["value"] + step()`, 4 threads lost about half of 8,000,000 increments on 3.15. Insert any call that can yield —
 a log line, a metric, a cache lookup, a `time.sleep(0)` — and the loss appears instantly, as above.
 On a free-threaded build there is no GIL to serialise anything and the loss is constant. Never reason
 about atomicity from "it passed"; wrap every compound operation on shared state in a lock.
@@ -841,13 +853,14 @@ static int shared_counter = 0;
 static pthread_mutex_t c_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static PyObject* fixed_compute(PyObject* self, PyObject* args) {
+    int count;
     Py_BEGIN_ALLOW_THREADS
     pthread_mutex_lock(&c_mutex);   /* C-level lock — independent of the GIL */
-    shared_counter += 1;
+    count = ++shared_counter;       /* copy the value while the mutex is held */
     pthread_mutex_unlock(&c_mutex);
     do_heavy_work();                /* GIL still released during heavy work */
     Py_END_ALLOW_THREADS
-    return PyLong_FromLong(shared_counter);
+    return PyLong_FromLong(count);  /* not shared_counter: another thread may have changed it */
 }
 /* Rule: Py_BEGIN/END_ALLOW_THREADS guards Python objects only.
    All C-level shared state needs its own synchronisation primitive. */
@@ -893,8 +906,8 @@ async def fixed_handler():
 | Tool / Library | GIL impact | Use case | Overhead | Shared state | Python version |
 |---|---|---|---|---|---|
 | `threading.Thread` | Blocked for CPU; released for I/O | I/O-bound concurrent tasks | ~0.1 ms startup | Direct (shared heap) | All |
-| `multiprocessing.Pool` | None (separate processes) | CPU-bound tasks | ~50–100 ms startup; pickle IPC | Copy (pickle) | All |
-| `concurrent.futures.ProcessPoolExecutor` | None (separate processes) | CPU-bound with futures API | ~50–100 ms startup | Copy (pickle) | 3.2+ |
+| `multiprocessing.Pool` | None (separate processes) | CPU-bound tasks | ~16 ms (forkserver) to ~100 ms (spawn) startup; pickle IPC | Copy (pickle) | All |
+| `concurrent.futures.ProcessPoolExecutor` | None (separate processes) | CPU-bound with futures API | ~16 ms (forkserver) to ~100 ms (spawn) startup | Copy (pickle) | 3.2+ |
 | `asyncio` + `aiohttp` | None (single thread) | High-concurrency I/O | Near-zero per coroutine | Direct (single thread) | 3.4+ (mature 3.7+) |
 | `python3.14t` (free-threading) | Removed | CPU-bound Python threads | ~1% (macOS aarch64) to ~8% (x86-64 Linux) single-threaded penalty | Direct (unsafe without locks) | 3.13 experimental, 3.14+ supported |
 | `concurrent.interpreters` | One GIL per interpreter | CPU-bound work without process IPC | Interpreter creation; no pickle for shareable types | Isolated (explicit queues) | 3.14+ |
@@ -935,7 +948,7 @@ The GIL is released on two triggers: a contending thread's drop request, and any
 
 **Q3: Does the GIL make Python's built-in data structures thread-safe?**
 **Short:** The GIL makes single bytecode instructions atomic, but multi-step compound operations like counter += 1 are not.
-No, not for compound operations. Individual bytecode instructions are uninterruptible while the GIL is held, so a single `list.append` or a single `dict.__setitem__` is effectively atomic. But any multi-step operation — read-modify-write, check-then-act, iteration with mutation — is not atomic. The GIL can be released between the bytecodes of `counter += 1` (three bytecodes: LOAD, ADD, STORE). Always use `threading.Lock` or `threading.RLock` for compound operations on shared mutable state.
+No, not for compound operations. Individual bytecode instructions are uninterruptible while the GIL is held, so a single `list.append` or a single `dict.__setitem__` is effectively atomic. But any multi-step operation — read-modify-write, check-then-act, iteration with mutation — is not atomic. CPython drops the GIL only at an eval-breaker check, which stands at a function call and at a loop jump, so `d[k] = d[k] + step()` loses updates, and a free-threaded build loses them even for `d[k] += 1`. Always use `threading.Lock` or `threading.RLock` for compound operations on shared mutable state.
 
 **Q4: I have a CPU-bound program. Will using more threads speed it up?**
 **Short:** More threads do not speed up CPU-bound Python code under the GIL, and can even slow it down slightly from contention.
@@ -947,7 +960,7 @@ GIL thrashing is when multiple threads spend more wall-clock time fighting to ac
 
 **Q6: How does NumPy achieve parallelism despite the GIL?**
 **Short:** NumPy releases the GIL around its C and BLAS compute routines, letting multiple threads run those parts in parallel.
-NumPy's heavy computational routines (matrix multiplication, FFT, sort) are implemented in C and BLAS libraries that call `Py_BEGIN_ALLOW_THREADS` before entering the compute block. While those C functions run, the GIL is free and other Python threads can execute bytecode. If you launch four threads each calling `np.matmul` on independent arrays, all four C-level computations can run simultaneously on four cores. The GIL is only re-acquired when returning Python objects. The same pattern applies to OpenCV, SciPy, pydantic-core (Rust via PyO3), and any C extension doing its own heavy work.
+NumPy's heavy computational routines (matrix multiplication, FFT, sort) are implemented in C and BLAS libraries that call `Py_BEGIN_ALLOW_THREADS` before entering the compute block. While those C functions run, the GIL is free and other Python threads can execute bytecode. If you launch four threads each calling `np.matmul` on independent arrays, all four C-level computations can run simultaneously on four cores. The GIL is only re-acquired when returning Python objects. The same pattern applies to OpenCV, SciPy, Pillow, and any C or Rust extension that releases the GIL around its own heavy work. An extension that works on Python objects all the time, such as pydantic-core, keeps it.
 
 **Q7: What is PEP 703 and what problem does it solve?**
 **Short:** PEP 703 defines CPython's optional free-threaded build, officially supported since 3.14, that removes the GIL entirely.
@@ -963,7 +976,7 @@ Start by comparing CPU time to wall time, because that one ratio separates a GIL
 
 **Q10: When should you use asyncio instead of threading for I/O-bound work?**
 **Short:** Use asyncio for large numbers of concurrent I/O-bound tasks, since each task costs far less memory than a thread.
-Use asyncio when you have hundreds or thousands of concurrent I/O-bound tasks and per-task memory matters. An `asyncio.Task` plus its coroutine frame measures about 1.4 KB on CPython 3.13, while every thread reserves a stack of hundreds of KB up to the platform's 8 MB default — mostly untouched virtual address space, but still one kernel-scheduled thread each. asyncio also avoids race conditions entirely for I/O-bound code because there is no preemption; context switches only happen at explicit `await` points. Use threading when you need to call synchronous blocking libraries that have no async equivalent, or when the number of concurrent tasks is small (fewer than ~100) and thread overhead is acceptable. In FastAPI, handler functions decorated with `async def` run on the event loop; those decorated with `def` are automatically run in a thread pool.
+Use asyncio when you have hundreds or thousands of concurrent I/O-bound tasks and per-task memory matters. An `asyncio.Task` plus its coroutine frame measures about 1.4 KB on CPython 3.13, while every thread reserves a stack of hundreds of KB up to the platform's 8 MB default — mostly untouched virtual address space, but still one kernel-scheduled thread each. asyncio also removes most race conditions, because there is no preemption: context switches only happen at `await` points. Another task can still change shared state between your read before an `await` and your write after it, so hold an `asyncio.Lock` across such a pair. Use threading when you need to call synchronous blocking libraries that have no async equivalent, or when the number of concurrent tasks is small (fewer than ~100) and thread overhead is acceptable. In FastAPI, handler functions decorated with `async def` run on the event loop; those decorated with `def` are automatically run in a thread pool.
 
 **Q11: What is the difference between `threading.Lock` and `threading.RLock`?**
 **Short:** threading.Lock deadlocks if the same thread re-acquires it, while RLock lets the same thread re-acquire it safely.
@@ -974,8 +987,8 @@ Use asyncio when you have hundreds or thousands of concurrent I/O-bound tasks an
 Both spawn worker processes and bypass the GIL for CPU-bound work. `ProcessPoolExecutor` provides a higher-level `Future`-based API, integrates with `asyncio` via `loop.run_in_executor`, and raises exceptions cleanly through the `Future`. `multiprocessing.Pool` provides `map`, `starmap`, `imap_unordered`, and `apply_async`, which are more convenient for bulk data parallelism with streaming results. For new code, prefer `ProcessPoolExecutor`; it is part of the standard library's stable high-level futures API and cooperates with asyncio. Use `multiprocessing.Pool` when you need `imap_unordered` for streaming or when you need `multiprocessing.shared_memory` for zero-copy shared buffers.
 
 **Q13: What does `sys.getswitchinterval()` return and what does it control?**
-**Short:** sys.getswitchinterval returns the 5-millisecond maximum time a thread may hold the GIL before being forced to yield it.
-It returns `0.005` (5 milliseconds), the maximum time a thread holds the GIL before being forced to release it and signal waiting threads. In Python 2 this was controlled by `sys.getcheckinterval()` which returned 100 (bytecodes). The switch to wall-clock-based switching in Python 3.2 improved fairness: a thread doing heavy computation (many bytecodes per ms) and a thread doing light computation (few bytecodes per ms) now get equal wall-clock time instead of equal bytecode counts. You can tune this for specific workloads, but the default 5 ms is appropriate for most production applications.
+**Short:** It returns 0.005 seconds: how long a waiting thread waits before it asks the GIL holder to drop the lock.
+It returns `0.005` (5 milliseconds), the time that a waiting thread waits before it sets a drop request on the holder. The holder has no timer of its own. It drops the GIL at its next eval-breaker check after the request, and a thread that runs alone is never asked. A single C call that keeps the GIL, such as `sum(range(10**8))`, can therefore hold it for about half a second. In Python 2 this was controlled by `sys.getcheckinterval()` which returned 100 (bytecodes). The switch to wall-clock-based switching in Python 3.2 improved fairness: a thread doing heavy computation (many bytecodes per ms) and a thread doing light computation (few bytecodes per ms) now get equal wall-clock time instead of equal bytecode counts. You can tune this for specific workloads, but the default 5 ms is appropriate for most production applications.
 
 **Q14: Can you make a Python dict operation thread-safe without an explicit lock?**
 **Short:** Single-key dict reads and writes are atomic under the GIL, but this is a CPython detail, not a language guarantee.
@@ -1008,7 +1021,7 @@ Measure CPU usage and wall time. If `top` shows one CPU core at 100% and others 
 I/O-bound: `ThreadPoolExecutor`. CPU-bound: `ProcessPoolExecutor`. Both provide the same `Future` API and integrate with asyncio via `run_in_executor`.
 
 **3. Keep process pool workers warm.**
-Creating a `ProcessPoolExecutor` per request adds 50–100 ms overhead. Create pools at module level or application startup and reuse them for the application lifetime.
+Creating a `ProcessPoolExecutor` per request adds about 16 ms (`forkserver`) to 100 ms (`spawn`). Create pools at module level or application startup and reuse them for the application lifetime.
 
 **4. Do not pass large objects across process boundaries unless necessary.**
 Every argument and return value of `ProcessPoolExecutor.submit` is pickled. Passing a 100 MB DataFrame to a worker is slower than processing it in-process. Use shared memory, memory-mapped files, or worker initializers for large read-only data.
@@ -1038,127 +1051,98 @@ Tuning the switch interval is a deployment-level decision. Library code that mod
 ### Parallelizing a CPU-Bound Image Thumbnail Pipeline
 
 **Scenario:**
-An image hosting service needs to generate 1000 thumbnails (resize 4K images to 256x256 JPEG) during
-a batch job. The naive implementation is sequential: each image takes ~35 ms to decode and resize in
-pure Python + Pillow. Total sequential time: ~35 s. The team wants to cut this to under 12 s.
+A batch job makes 200 thumbnails from 4K JPEG files: decode, shrink to 512x288, brighten with a tone
+curve, save. One image costs 46 ms, so the job takes 9.2 s. Two steps share that time: Pillow decodes,
+shrinks, and saves in C (36 ms), and a hand-written Python loop applies the tone curve (10 ms). The team
+wants the job below 3 s.
+
+All times below were measured on an Apple M5 laptop (4 performance and 6 efficiency cores) with
+CPython 3.15.2 and Pillow 13.0.0. The median of three runs is shown.
 
 ---
 
-**Attempt 1 (BROKEN): Adding threads, expecting speedup**
+**Attempt 1 (BROKEN): add threads and hope**
 
 ```python
-# BROKEN — developer assumes threads will parallelize CPU-bound Pillow work
 from concurrent.futures import ThreadPoolExecutor
-import time
 from pathlib import Path
 from PIL import Image
+
+CURVE = bytes(round(255 * (i / 255) ** 0.8) for i in range(256))
 
 
 def make_thumbnail(src: Path, dst: Path) -> None:
     with Image.open(src) as img:
-        img.thumbnail((256, 256), Image.Resampling.LANCZOS)
-        img.save(dst, "JPEG", quality=85)
+        img.thumbnail((512, 512), Image.Resampling.LANCZOS)
+        data = bytearray(img.tobytes())
+        for i, value in enumerate(data):          # 442,368 bytes, one at a time, GIL held
+            data[i] = CURVE[value]
+        Image.frombytes("RGB", img.size, bytes(data)).save(dst, "JPEG", quality=85)
 
 
-def broken_threaded_pipeline(
-    images: list[tuple[Path, Path]],
-    max_workers: int = 4,
-) -> float:
-    start = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = [pool.submit(make_thumbnail, src, dst) for src, dst in images]
-        for f in futures:
-            f.result()
-    return time.perf_counter() - start
+def threaded_pipeline(jobs: list[tuple[Path, Path]], workers: int) -> None:
+    with ThreadPoolExecutor(workers) as pool:
+        list(pool.map(make_thumbnail, *zip(*jobs)))
 
 
-# Result on a 4-core machine (1000 images, ~35ms each):
-# Sequential:          34.8s
-# 4 threads (broken):  36.2s  ← SLOWER — GIL prevents parallel decode/resize
-# 8 threads (broken):  38.5s  ← even worse — more GIL contention, more context switches
-#
-# Why: Pillow's C layer never calls Py_BEGIN_ALLOW_THREADS — not for decode,
-# not for resize, not for encode — so it holds the GIL for the whole operation.
-# See Attempt 3 for how to check that for any extension.
+# Sequential:  9.2s
+# 2 threads:   5.6s   1.6x
+# 4 threads:   3.9s   2.4x
+# 8 threads:   3.3s   2.8x   <- misses the 3 s target
 ```
 
 ---
 
-**Attempt 2 (FIX): ProcessPoolExecutor — correct approach**
+**Attempt 2: find out which step holds the GIL**
+
+Run each step alone in 4 threads and divide CPU time by wall time (Section 6.6):
 
 ```python
-# FIX — separate processes bypass the GIL entirely
-from concurrent.futures import ProcessPoolExecutor, as_completed
-import time
-from pathlib import Path
-from PIL import Image
+# step                         200 images, 4 threads    cpu/wall
+# Pillow: open + thumbnail            2.1s                3.7     <- releases the GIL
+# Python tone curve loop              1.9s                1.0     <- holds the GIL
+```
 
+Pillow is not the problem. Its C code calls `ImagingSectionEnter()`, a small wrapper around
+`PyEval_SaveThread()`, before it decodes or resizes. A search for `ALLOW_THREADS` in
+`_imaging.c`, `decode.c`, and `encode.c` finds nothing, because the wrapper has another name. So measure the ratio, and do not trust a text
+search. The Python loop needs the GIL for all of its 10 ms per image: 200 x 10 ms = 2.0 s that no number
+of threads can overlap.
 
-def make_thumbnail(args: tuple[str, str]) -> str:
-    """Must be a module-level function for pickling."""
-    src_str, dst_str = args
-    src, dst = Path(src_str), Path(dst_str)
+---
+
+**Attempt 3 (FIX A): ProcessPoolExecutor, one GIL per process**
+
+```python
+from concurrent.futures import ProcessPoolExecutor
+
+def process_pipeline(jobs: list[tuple[Path, Path]], workers: int) -> None:
+    with ProcessPoolExecutor(workers) as pool:     # make_thumbnail must be importable
+        list(pool.map(make_thumbnail, *zip(*jobs)))
+
+# 1 process:   9.2s
+# 2 processes: 4.6s   2.0x
+# 4 processes: 2.5s   3.7x   <- meets the target
+# 8 processes: 1.9s   4.8x   <- only 4 of the 10 cores are performance cores
+```
+
+---
+
+**Attempt 4 (FIX B): move the loop into C, then threads are enough**
+
+```python
+def make_thumbnail(src: Path, dst: Path) -> None:
     with Image.open(src) as img:
-        img.thumbnail((256, 256), Image.Resampling.LANCZOS)
-        img.save(dst, "JPEG", quality=85)
-    return dst_str
+        img.thumbnail((512, 512), Image.Resampling.LANCZOS)
+        img.point(CURVE * 3).save(dst, "JPEG", quality=85)   # same bytes as the loop
 
-
-def fixed_process_pipeline(
-    images: list[tuple[Path, Path]],
-    max_workers: int = 4,
-) -> float:
-    start = time.perf_counter()
-    args = [(str(src), str(dst)) for src, dst in images]
-    with ProcessPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(make_thumbnail, a): a for a in args}
-        completed = 0
-        for future in as_completed(futures):
-            future.result()  # raises if worker raised
-            completed += 1
-    return time.perf_counter() - start
-
-
-# Result on a 4-core machine (1000 images):
-# ProcessPoolExecutor(1):  35.1s   baseline
-# ProcessPoolExecutor(2):  17.9s   ~1.96x speedup
-# ProcessPoolExecutor(4):  10.8s   ~3.25x speedup  ← meets the <12s target
-# ProcessPoolExecutor(8):  10.6s   ~3.31x speedup  (diminishing returns, I/O bound)
-#
-# Note: 8 workers gives minimal improvement over 4 because the JPEG save
-# becomes I/O-bound at 8 parallel writers hitting the same disk.
+# Sequential:  7.1s
+# 4 threads:   2.1s   3.4x
+# 8 threads:   1.5s   4.7x   <- no process start, no pickle, one shared heap
 ```
 
----
-
-**Attempt 3: Find out WHY threading failed, before assuming it should have worked**
-
-```python
-# The decisive question is not "is this work in C?" but "does that C code
-# call Py_BEGIN_ALLOW_THREADS?". Being written in C is not enough: an
-# extension that never releases the GIL blocks every other Python thread for
-# the whole call, exactly as if the work were pure Python.
-#
-# Pillow's own C sources answer it directly:
-#
-#   $ grep -c ALLOW_THREADS src/_imaging.c src/decode.c src/encode.c
-#   src/_imaging.c:0        <- resize / thumbnail
-#   src/decode.c:0          <- JPEG decode
-#   src/encode.c:0          <- JPEG encode
-#
-# Zero. Pillow holds the GIL for decode, resize AND encode, so no stage of
-# make_thumbnail() can overlap with another thread. That is the whole
-# explanation for Attempt 1: there was never a gap for a second thread to
-# fill, which is why 4 threads landed on the sequential time.
-#
-# Contrast with NumPy, whose BLAS-backed kernels DO wrap the compute in
-# Py_BEGIN_ALLOW_THREADS -- that is why np.matmul in four threads really does
-# use four cores while Image.thumbnail in four threads uses one.
-#
-# Practical consequence: never infer "C extension, therefore parallel".
-# Grep the extension, or measure the cpu/wall ratio (Section 6.6) -- with
-# 4 threads, a ratio near 1.0 means the extension is holding the GIL.
-```
+`Image.point()` applies the same table in C. The output files are identical, and the only step that
+kept the GIL for long is gone.
 
 ---
 
@@ -1166,60 +1150,46 @@ def fixed_process_pipeline(
 
 ```mermaid
 xychart-beta
-    title "Thumbnail pipeline wall time (1000 images, 4-core)"
-    x-axis ["Sequential", "4 threads", "8 threads", "Pool 2w", "Pool 4w", "Pool 8w"]
-    y-axis "Wall time (seconds)" 0 --> 40
-    bar [34.8, 36.2, 38.5, 17.9, 10.8, 10.6]
+    title "Thumbnail pipeline wall time (200 images)"
+    x-axis ["Sequential", "4 threads", "8 threads", "Pool 4w", "Pool 8w", "8 thr + point()"]
+    y-axis "Wall time (seconds)" 0 --> 10
+    bar [9.2, 3.9, 3.3, 2.5, 1.9, 1.5]
 ```
 
-Threading only makes this CPU-bound pipeline slower (36.2s at 4 threads, 38.5s at 8 — up to 11% worse
-than sequential); `ProcessPoolExecutor(4)` is the sweet spot at 10.8s (3.2x speedup, meeting the
-sub-12s target), with 8 workers gaining almost nothing once JPEG writes become I/O-bound.
-
-**Stated plainly.** "Speedup is just old time divided by new time — and Amdahl's Law says the part you
-could not parallelize sets a hard ceiling no number of workers can break through." Running the pool
-numbers through Amdahl turns "8 workers barely helped" from a shrug into a measurement.
+**Stated plainly.** "Speedup is just old time divided by new time, and Amdahl's Law says the part you
+could not parallelize sets a ceiling no number of workers can break through." Here the loop that holds
+the GIL is that part.
 
 | Symbol | What it is |
 |--------|------------|
-| `S(W)` | Speedup with `W` workers: `T(1) / T(W)`. `3.25` means the job finished 3.25x sooner |
-| `p` | Fraction of the work that genuinely parallelizes |
-| `1 - p` | Serial fraction — setup, spawn, the single-threaded tail. Never shrinks |
+| `S(W)` | Speedup with `W` workers: `T(1) / T(W)` |
+| `1 - p` | Serial fraction. For threads: the share of the time that holds the GIL, `2.0 / 9.2 = 0.22` |
+| `p` | The share that can overlap, `0.78` |
 | `S(W) = 1 / ((1-p) + p/W)` | Amdahl's Law: the best `W` workers can do |
-| `1 / (1-p)` | The ceiling at infinite workers. `p = 0.923` caps you at 13x, forever |
+| `1 / (1-p)` | The ceiling at infinite workers |
 
-**Walk one example.** Fit `p` from the measured 4-worker run, then use it to predict 8 workers and
-compare against what was actually observed:
+**Walk one example.** Predict the thread runs from the GIL share alone, then compare:
 
 ```
-  measured:  Pool(1) = 35.1s   Pool(2) = 17.9s   Pool(4) = 10.8s   Pool(8) = 10.6s
-
-  S(4) = 35.1 / 10.8 = 3.25
-
-  solve 3.25 = 1 / ((1-p) + p/4)
-        (1-p) + p/4 = 1/3.25 = 0.3077
-        1 - 0.75p   = 0.3077
-                  p = 0.9231        ->  serial fraction 1-p = 0.0769  (2.70 s of 35.1 s)
-
-  predict         observed      verdict
-  S(2) = 1.86     1.96          close -- model holds
-  S(4) = 3.25     3.25          fitted here by construction
-  S(8) = 5.20     3.31          OVERSHOOTS BY 1.89 -- a second bottleneck appeared
-  S(inf)= 13.0    --            ceiling: 2.70 s of serial work can never be removed
+                                          predicted      measured
+  S(2)   = 1 / (0.22 + 0.78/2)  =         1.64x          9.2 / 5.6 = 1.64x
+  S(4)   = 1 / (0.22 + 0.78/4)  =         2.41x          9.2 / 3.9 = 2.36x
+  S(8)   = 1 / (0.22 + 0.78/8)  =         3.15x          9.2 / 3.3 = 2.79x
+  S(inf) = 1 / 0.22             =         4.5x           never below 2.0 s
 ```
 
-The 8-worker gap is the finding. If the GIL were the only constraint, Amdahl predicts `5.20x`; the
-run delivers `3.31x`. Something that was not a bottleneck at 4 workers became one at 8 — here, eight
-processes writing JPEGs to the same disk. This is the standard way to use Amdahl in practice: not to
-predict speedup, but to detect the moment your measured curve *stops* following the prediction, which
-is the moment your bottleneck moved.
+The first two rows agree with the model, so the GIL explains the thread runs. At 8 workers the run falls
+behind the prediction, and the process pool gains less there too: 8 workers no longer have 8 equal
+cores. That is how to use Amdahl in practice. Fit the model, then look for the point where the
+measured curve leaves it, because there a second bottleneck starts.
 
 **Key lessons:**
-1. Threading for CPU-bound Pillow work is slower than sequential, because Pillow never releases the
-   GIL — verify that per extension rather than assuming "C means parallel".
-2. `ProcessPoolExecutor(4)` achieves ~3.25x speedup on a 4-core machine with zero code restructuring.
-3. The gain past 4 workers is minimal because the JPEG write path becomes disk I/O bound.
-4. Always measure; do not assume that more concurrency primitives equals more speed.
+1. A thread pool helps exactly as far as the work releases the GIL. Measure the cpu/wall ratio of each
+   step before you choose a pool.
+2. "Written in C" does not prove that the GIL is released, and a failed text search does not prove that
+   it is held.
+3. A process pool works for any mix, and costs process start and pickling.
+4. Moving the one Python loop into C beat the process pool here, with a smaller change.
 
 **Cross-references:**
 - Compare with Java's synchronized blocks and JVM threading model: [`../../java/concurrency/concurrency.md`](../../java/concurrency/concurrency.md)

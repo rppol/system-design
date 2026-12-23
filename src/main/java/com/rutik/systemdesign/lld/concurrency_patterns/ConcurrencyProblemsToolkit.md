@@ -1,6 +1,6 @@
 # Concurrency Problems Toolkit: Blocking Queue, TTL Cache, Concurrent HashMap, Bloom Filter, Ordering Puzzles, Parallel Merge Sort
 
-The nine concurrency problems interviewers actually set, solved from a small kit of primitives: mutex, semaphore, condition variable, reentrant lock, try-lock, compare-and-swap, and the signalling pattern, plus the livelock trap that waits for anyone who gets back-off wrong.
+The ten concurrency problems interviewers actually set, solved from a small kit of primitives: mutex, semaphore, condition variable, reentrant lock, try-lock, compare-and-swap, and the signalling pattern, plus the livelock trap that waits for anyone who gets back-off wrong.
 
 ## 1. Concept Overview
 
@@ -488,7 +488,9 @@ public void oxygen(Runnable releaseOxygen) throws Exception {
 }
 ```
 
-Re-opening admission inside the barrier action, not after `await()` returns, is the subtle part. If each thread released its own permit after `await()`, a fast H from the next molecule could be admitted while a slow O from this molecule is still printing, and the output groups interleave.
+The barrier action gives the permits back in one place: once per molecule, after the third arrival and before any of the three leaves. A release in each thread after `await()` keeps the groups correct too, because all three have printed by then. A release **before** `await()` is the bug: a third H gets the free permit, prints, and takes the place of the O at the barrier.
+
+<!-- clip two-hydrogens-wait-for-one-oxygen -->
 
 ### 6.10 Fizz Buzz Multithreaded (LeetCode 1195)
 
@@ -696,7 +698,7 @@ A: For n = 1,000,000 and p = 0.01, `-n ln p` is 4,605,170 and `(ln 2)^2` is 0.48
 **Q: How do you solve Building H2O so that threads leave in exact groups of two hydrogen and one oxygen?**
 **Short:** Admit with Semaphore(2) for H and Semaphore(1) for O, group with CyclicBarrier(3), and re-open admission in the barrier action so the next molecule cannot start early.
 
-A: Admission and grouping are separate jobs. The semaphores stop a third H or a second O from joining the current molecule. The barrier holds the three admitted threads until all have arrived. The barrier action runs exactly once per trip, after all three arrive and before any is released, so releasing 2 H permits and 1 O permit there starts the next molecule cleanly. Releasing permits after `await()` in each thread lets a fast thread from the next molecule interleave with a slow one from this molecule.
+A: Admission and grouping are separate jobs. The semaphores stop a third H or a second O from joining the current molecule. The barrier holds the three admitted threads until all have arrived. The barrier action runs exactly once per trip, after all three arrive and before any is released, so releasing 2 H permits and 1 O permit there starts the next molecule cleanly. A release after `await()` in each thread is correct too, because all three have printed by then. A release before `await()` breaks the groups: a third H takes the free permit and trips the barrier in place of the O.
 
 **Q: Why does Fizz Buzz Multithreaded need `signalAll()` rather than `signal()`?**
 **Short:** The thread that owns the next number depends on the number, so the signaller cannot know whom to wake; signal() can wake the wrong thread, which goes back to sleep while the owner never wakes.
@@ -804,12 +806,12 @@ public Merchant get(String id) {
     try {
         return f.get(500, TimeUnit.MILLISECONDS).merchant();
     } catch (Exception ex) {
-        map.remove(id, f);                       // drop only this failed attempt
+        if (f.isCompletedExceptionally()) map.remove(id, f);   // a slow load stays in the map
         throw new MerchantUnavailableException(id, ex);
     }
 }
 ```
 
-**Why each change matters.** Storing a `CompletableFuture` makes the first caller start the load and every concurrent caller for that key wait on the same future: single-flight, so 40 callers make 1 API call. The load runs on `loaderPool`, outside the `compute` bin lock, so one slow merchant blocks only its own key. A TTL of 60 plus or minus 6 seconds spreads expiries out. `remove(id, f)` removes a failed attempt without deleting a newer successful one. `clock` is `System::nanoTime` in production and a fake in tests.
+**Why each change matters.** Storing a `CompletableFuture` makes the first caller start the load and every concurrent caller for that key wait on the same future: single-flight, so 40 callers make 1 API call. The load runs on `loaderPool`, outside the `compute` bin lock, so one slow merchant blocks only its own key. A TTL of 60 plus or minus 6 seconds spreads expiries out. `remove(id, f)` removes a failed attempt without deleting a newer successful one. A caller that gives up after 500 ms leaves the running load in the map, so the next caller waits for it and does not start a second one. The API client needs its own timeout, or a load that hangs blocks its key. `clock` is `System::nanoTime` in production and a fake in tests.
 
 **Result.** API calls to the merchant service fell from peaks of 1,100 per second to a steady 40 per second, 429 responses dropped to zero, and p99 latency stayed at 30 to 35 ms through expiry windows. A later migration replaced the hand-written cache with Caffeine's `AsyncLoadingCache` and `refreshAfterWrite`, which provides the same single-flight behaviour; the hand-written version remained as the interview answer.

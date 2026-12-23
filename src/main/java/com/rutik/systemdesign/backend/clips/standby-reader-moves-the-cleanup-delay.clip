@@ -1,0 +1,108 @@
+# PostgreSQL standby: a long report loses its rows, or the primary keeps them
+writer hldbackend2-01
+page backend/batch_processing_and_scheduling/batch_processing_and_scheduling.md
+stage 2 8.4 50
+P database 0.72,1.1 blue h=30 beside "primary" ""
+S database 1.72,1.1 blue h=30 beside "standby" ""
+TP cells 1,2.2 blue "new new new" side=46 tall=26
+TS cells 1.94,2.2 blue "new new new" side=46 tall=26
+OP cells 1,2.8 orange "old old old" side=46 tall=26
+OS cells 1.94,2.8 orange "old old old" side=46 tall=26
+p1 cells 0.722,3.4 orange hidden "old" side=46 tall=26
+p2 cells 1.000,3.4 orange hidden "old" side=46 tall=26
+p3 cells 1.278,3.4 orange hidden "old" side=46 tall=26
+q1 cells 1.662,3.4 orange hidden "old" side=46 tall=26
+q2 cells 1.940,3.4 orange hidden "old" side=46 tall=26
+q3 cells 2.218,3.4 orange hidden "old" side=46 tall=26
+rr text 2.44,2.75 ""
+V gear 0.78,5.55 grey h=30 "VACUUM" ""
+R user 2.32,5.55 purple h=30 "report" "reads old"
+N value 0.98,4.15 red hidden "remove 3 old"
+F value 1.72,4.4 green hidden "still in use"
+b bar 1.8,7.0 gold hidden w=66 0 "standby waits" "0 of 30 s"
+l text 1.5,8.1 "orange: old version of a row"
+s text 1.5,7.0 ""
+s2 text 1.5,7.55 ""
+
+> A long report runs on the standby. It still reads the old versions of 3 rows.
+quote on a hot standby, a long query can conflict with replayed changes
+example 3 old row versions in this example
+send OS[0..2] R orange
+expect 3 OS orange "old"
+
+> The primary does not know about this report. VACUUM removes the old rows there.
+quote The primary does not know which queries run on a standby.
+quote VACUUM removes old row versions on the primary
+move V 0.72,3.7
+then hide OP[0]
+then move V 1,3.7
+hide OP[1]
+then move V 1.28,3.7
+hide OP[2]
+then move V 0.78,5.55
+expect 3 OS orange "old"
+
+> The same removal comes to the standby in the log. But the report still reads.
+quote the removal reaches the standby in the WAL, and the standby must apply it
+show N
+then move N 1.72,4.15
+then send OS[2] R orange
+
+> The standby waits, by default 30 s at most. Then it cancels the report.
+quote It waits at most `max_standby_streaming_delay` (30 seconds by default) and then cancels the query.
+example 0 10 20 points on the way to the 30 seconds
+show b
+then fill b 1/3
+set b "10 of 30 s"
+then fill b 2/3
+set b "20 of 30 s"
+then fill b 1
+set b "30 of 30 s"
+then fail R
+set R "cancelled"
+then move N 1.72,2.8
+then hide OS[0]
+then hide OS[1]
+then hide OS[2]
+hide N
+
+> Start again. Now the standby tells the primary: these rows are still in use.
+quote With `hot_standby_feedback = on` (off by default) the standby reports its oldest running query to the primary
+hide b
+heal R purple
+set R "reads old"
+show OP[0..2]
+show OS[0..2]
+set S "feedback: on"
+then send OS[2] R orange
+then show F
+then move F 1.2,4.4
+expect 3 OP orange "old"
+
+> VACUUM comes to the old rows, hears "still in use" and leaves all 3.
+quote VACUUM leaves the row versions that this query still needs.
+send OS[2] R orange
+move V 0.72,3.75
+then
+then
+then move V 0.78,5.55
+expect 3 OP orange "old"
+
+> The report goes on, and updates leave more old rows. They stay until it ends.
+quote They pile up on the primary until the report ends.
+math 3 + 3 = 6
+link rr R
+then show p1+q1
+then
+then show p2+q2
+then
+then show p3+q3
+then
+then
+then unlink rr R
+then set R "done"
+paint R green
+then hide F
+set s "no feedback: report cancelled"
+set s2 "feedback: report done, 6 old rows left to clean"
+expect 6 OP+p1+p2+p3 orange "old"

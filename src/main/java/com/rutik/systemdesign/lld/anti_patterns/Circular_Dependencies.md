@@ -105,7 +105,7 @@ classDiagram
 // =========================================================================
 // CIRCULAR DEPENDENCY EXAMPLE
 // UserService <-> OrderService form a hard cycle.
-// Neither can be instantiated or tested without the other.
+// Spring cannot create either one without the other.
 // =========================================================================
 
 // -------------------------------------------------------------------------
@@ -183,8 +183,8 @@ public class OrderService {
         Order order = new Order(userId, items);
         orderRepository.save(order);
 
-        // After saving, it calls BACK into UserService to trigger notification.
-        // This makes the cycle bidirectional and creates a call graph loop.
+        // After saving, it calls UserService a second time, to trigger the notification.
+        // The way back is UserService.getUserTier(), which calls getOrderCount() below.
         userService.notifyUserOfOrderConfirmation(userId, order.getId());
 
         return order;
@@ -253,7 +253,7 @@ public class Order {
 
 <!-- clip static-init-reads-zero -->
 
-**The Runtime Call Graph (Why It's a Loop, Not Just a Cycle)**
+**The Runtime Call Graph (Calls Run in Both Directions)**
 
 ```mermaid
 sequenceDiagram
@@ -276,7 +276,7 @@ sequenceDiagram
     US-->>Client: UserTier
 ```
 
-*A single `createOrder()` call already ping-pongs between `OrderService` and `UserService` twice (`getUser()`, then `notifyUserOfOrderConfirmation()`) before `getUserTier()` adds a third cross-call in the opposite direction — the cycle is a live call loop at runtime, not just a compile-time reference.*
+*One `createOrder()` call goes from `OrderService` to `UserService` twice (`getUser()`, then `notifyUserOfOrderConfirmation()`). `getUserTier()` is a call in the opposite direction. So the cycle is not only in the imports: at runtime each service calls the other.*
 
 ---
 
@@ -600,9 +600,9 @@ Adding `@Lazy` to one side of the injection makes Spring inject a lazy-resolutio
 **Short:** It is a design-boundary problem, not a coding problem — a shared concept was never extracted into its own module.
 The fix is almost always to extract the shared concept that both classes depend on into a third module, breaking the cycle by introducing the abstraction that was missing — not to rearrange imports or add workarounds like `@Lazy`. In the worked example, `getUserTier()` living in `UserService` but really depending on `OrderService` data was the actual signal: the responsibility was misplaced, and moving it into a new `UserTierService` that sits above both (and that nothing depends back on) resolved the cycle by fixing the underlying misplaced logic, not by hiding it.
 
-**Q: Walk through why a single `createOrder()` call is a "live call loop," not just a compile-time cycle.**
-**Short:** One createOrder() call crosses the OrderService/UserService boundary twice at runtime — getUser(), then notifyUserOfOrderConfirmation().
-The sequence diagram in this file shows `createOrder()` calling `UserService.getUser()` to validate the user, then later calling back into `UserService.notifyUserOfOrderConfirmation()` after the order is saved — two separate runtime crossings of the same boundary within one logical operation. `getUserTier()` then adds a third cross-call in the opposite direction (`UserService` calling `OrderService.getOrderCount()`). This demonstrates the cycle isn't merely a static reference in code that never actually executes both directions — it's a genuine ping-pong at runtime, which is what makes reasoning about the actual call graph so difficult.
+**Q: Which runtime calls show that the `OrderService`/`UserService` cycle is more than two imports?**
+**Short:** createOrder() calls UserService twice, and getUserTier() calls OrderService back, so each service really runs code in the other one.
+The sequence diagram in this file shows `createOrder()` calling `UserService.getUser()` to validate the user, then calling `UserService.notifyUserOfOrderConfirmation()` after the order is saved. Both calls go from `OrderService` to `UserService`. `getUserTier()` is the call in the opposite direction: `UserService` calls `OrderService.getOrderCount()`. No single request runs round the circle here, but one new call is enough to close it, for example a tier check inside `getUser()` or a notification that reads the order. That is why the call graph of a cycle is hard to reason about.
 
 **Q: How does the static-initialization cycle between `ConfigA` and `ConfigB` produce a silently wrong value?**
 **Short:** JLS 12.4.2 does not re-enter a class already initializing on the same thread; it returns the field's default value (0) instead.
@@ -626,7 +626,9 @@ Structuring packages by feature (`com.example.order`, `com.example.user`) means 
 
 **Q: Why does the database circular-foreign-key example matter for HLD, and what workaround does it force?**
 **Short:** Each table's row needs the other to exist first, so you need a nullable FK column plus a later update, or a constraint deferred until commit.
-If Table A has a foreign key to Table B and Table B has a foreign key to Table A, inserting a new row into either table first would violate the other table's foreign key constraint, since the referenced row doesn't exist yet — you cannot insert both simultaneously in a single atomic statement in most systems. The typical workaround is making one of the foreign key columns nullable, inserting both rows with that column null, then updating it afterward — an application-level two-phase workaround for a schema-level cycle that mirrors the same "there is no valid order" problem circular class dependencies cause at startup. PostgreSQL and Oracle offer a cleaner option: declare one constraint `DEFERRABLE INITIALLY DEFERRED`, insert both rows in one transaction, and the database checks the constraint at commit. MySQL checks foreign keys immediately, so there the nullable-column workaround is the usual answer.
+If Table A has a foreign key to Table B and Table B has a foreign key to Table A, the first insert always violates the foreign key of the table that gets the row, since the row that it points to doesn't exist yet — you cannot insert both simultaneously in a single atomic statement in most systems. The typical workaround is making one of the foreign key columns nullable, inserting that row first with the column null, then the other row, then updating the column — an application-level two-phase workaround for a schema-level cycle that mirrors the same "there is no valid order" problem circular class dependencies cause at startup. PostgreSQL and Oracle offer a cleaner option: declare one constraint `DEFERRABLE INITIALLY DEFERRED`, insert both rows in one transaction, and the database checks the constraint at commit. The row with the deferred constraint must go in first, because the other constraint is still checked right after its own insert. MySQL checks foreign keys immediately, so there the nullable-column workaround is the usual answer.
+
+<!-- clip one-foreign-key-check-waits-for-commit -->
 
 **Q: To break a cycle between two services, when do you publish a domain event and when do you extract an interface?**
 **Short:** Choose the event when the caller needs no return value; choose the interface when the caller needs a synchronous answer back.

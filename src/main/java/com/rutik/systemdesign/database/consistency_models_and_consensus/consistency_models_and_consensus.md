@@ -376,6 +376,8 @@ Remove only removes elements with specific tags seen at remove time
 Concurrent add and remove: the add wins (because the add tag is not in the remove set)
 ```
 
+<!-- clip remove-takes-only-the-add-it-saw -->
+
 ### Hybrid Logical Clocks (HLC)
 
 Section 13's "use logical clocks (Lamport, vector, HLC)" hides a real gap: Lamport clocks capture causality but carry no wall-clock meaning, and wall clocks carry meaning but violate causality under skew — which is exactly the LWW failure in Section 10. HLC (Kulkarni and Demirbas, OPODIS 2014) is the standard resolution and is what CockroachDB, YugabyteDB and MongoDB's causal-consistency sessions actually run.
@@ -415,7 +417,7 @@ What HLC does **not** give you is Spanner's external consistency. HLC bounds the
 
 ### Read Repair and Anti-Entropy
 
-In leaderless systems (Cassandra, DynamoDB), replicas can diverge. Two mechanisms reconcile divergence:
+In leaderless systems (Cassandra, Riak), replicas can diverge. Two mechanisms reconcile divergence:
 
 Whether divergence is even *visible* to a reader is governed by one inequality:
 
@@ -467,9 +469,11 @@ read_tolerance  = n - r             (replicas that may be down and reads still s
 
 Two disjoint sets can exactly partition `n` nodes when `w + r = n`. Only strict inequality forces them to share a member. That off-by-one is the most common quorum bug in configuration files, and it is why Cassandra's `QUORUM` is defined as `floor(RF/2) + 1` on *both* sides — `2+2 > 3` and `3+3 > 5` are satisfied by construction.
 
-**What `w + r > n` still does not give you.** It guarantees the reader *touches* a node with the newest value; it does not guarantee the reader can *tell* which value is newest. That job falls to the conflict-resolution rule — LWW timestamps in Cassandra, version vectors in Dynamo — which is exactly the clock-skew failure mode Section 10 describes. Quorum overlap and conflict resolution are two separate guarantees, and you need both.
+**What `w + r > n` still does not give you.** It guarantees the reader *touches* a node with the newest value; it does not guarantee the reader can *tell* which value is newest. That job falls to the conflict-resolution rule — LWW timestamps in Cassandra, version vectors in Dynamo — which is exactly the clock-skew failure mode Section 10 describes. Quorum overlap and conflict resolution are two separate guarantees, and you need both. It also does not give linearizability: while a write is still on its way, one read can return the new value and a later read the old one, unless the coordinator repairs the stale replicas before it answers.
 
-**Read repair**: When a coordinating node reads from multiple replicas (quorum read), it detects differences and asynchronously writes the most recent value back to the lagging replica. No additional read latency in the happy path.
+<!-- clip second-read-returns-the-older-value -->
+
+**Read repair**: When a coordinating node reads from multiple replicas (quorum read), it detects differences and writes the most recent value back to the lagging replica. Cassandra does this before it answers by default (`read_repair = 'BLOCKING'`), so a later quorum read cannot return an older value. A design that repairs after the answer has a shorter read, but no such promise. When the replicas agree, neither adds latency.
 
 **Anti-entropy**: A background process (Merkle tree-based in Cassandra) compares replica data hashes to detect divergence, then syncs the differing portions. This catches divergence that read repair misses (data not recently read).
 

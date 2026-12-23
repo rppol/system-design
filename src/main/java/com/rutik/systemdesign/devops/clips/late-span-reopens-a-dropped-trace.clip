@@ -1,0 +1,201 @@
+# The sampler dropped this trace. Why is one piece of it stored?
+writer devops2-02
+page devops/observability_tracing_and_otel/opentelemetry_deep_dive.md
+stage 3.6 3.9 100
+example 0 1 4 6 7 8 9 10 12 18 24 30 the numbers of the requests, their parts and moments of the 30 s in this drawing
+math 3 + 1 = 4
+t bar 2.3,0.68 orange w=120 0 "sampler waits" "0 of 30 s"
+A server 0.72,1.52 grey h=28 "apps"
+J gear 1.32,1.52 grey h=28 "sampler" ""
+S cells 2.98,1.5 grey "_ _ _" side=71 tall=46
+sl text 2.98,1.1 "memory: 3 places in this drawing"
+K cells 1.12,2.6 gold "_ _ _ _|_ _ _ _" side=28 tall=22 below "list: dropped" hidden
+D cells 2.67,2.6 grey "_ _ _ _" side=36 tall=38
+dl text 2.67,2.94 "stored of 7: 0 of 4"
+T trash 3.75,2.6 grey h=30 "dropped" ""
+d1 dot 2.21,1.5 blue hidden
+d2 dot 2.36,1.5 blue hidden
+d3 dot 2.51,1.5 blue hidden
+nm text 2.06,1.5 hidden "7:"
+n7 value S[0] grey hidden "7: drop"
+q8 value S[1] blue hidden "8"
+q9 value S[2] blue hidden "9"
+q10 value S[0] blue hidden "10"
+k7 value S[0] gold hidden "7"
+u7 value S[1] grey hidden "7: keep"
+n8 value S[1] grey hidden "8: drop"
+n9 value S[2] grey hidden "9: drop"
+n10 value S[0] grey hidden "10: drop"
+L value 0.72,1.98 red hidden "7"
+lg text 0.53,3.44 left "blue: no error. red: the late part of 7, with an error"
+o1 text 0.53,3.72 left ""
+o2 text 0.53,3.92 left ""
+
+> 3 parts of request 7 come. The sampler holds them for 30 s and looks for errors.
+quote every span of every trace is held in memory for this long
+show d1 from A
+show nm
+then show d2 from A
+then show d3 from A
+then fill t 1/5
+set t "6 of 30 s"
+then fill t 2/5
+set t "12 of 30 s"
+then fill t 3/5
+set t "18 of 30 s"
+then fill t 4/5
+set t "24 of 30 s"
+then fill t 5/5
+set t "30 of 30 s"
+expect 3 d1+d2+d3 blue
+
+> No error, so the parts go. In the memory only a note stays: 7 was dropped.
+quote buffers spans by `trace_id`, waits, then evaluates a policy list against the assembled trace
+move d1 T
+then move d2 T
+then move d3 T
+then hide d1+d2+d3+nm
+set T "3 parts of 7"
+show n7
+expect 1 n7 grey
+
+> New requests need the places. When 10 comes, the oldest note, 7, has to go.
+quote a circular buffer
+fill t 0
+set t "0 of 30 s"
+show q8 from A
+then show q9 from A
+then move n7 T
+then hide n7
+then show q10 from A
+then fill t 1/5
+set t "6 of 30 s"
+then fill t 2/5
+set t "12 of 30 s"
+then fill t 3/5
+set t "18 of 30 s"
+then fill t 4/5
+set t "24 of 30 s"
+then fill t 5/5
+set t "30 of 30 s"
+then move q8 T
+move q9 T
+move q10 T
+then hide q8+q9+q10
+set T "7, 8, 9, 10"
+show n8+n9+n10
+expect 3 n8+n9+n10 grey
+
+> Now a late part of 7 comes, with an error. The memory has no note about 7.
+quote stops a late span resurrecting a dropped trace as a new one
+fill t 0
+set t "0 of 30 s"
+show L from A
+then move L 1.52,2.04
+then send J S "7?" gold
+then send S J "no" grey
+expect 1 L red "7"
+
+> So the sampler takes it for a new request. It waits again, then keeps the error.
+quote stops a late span resurrecting a dropped trace as a new one
+move n8 T
+then hide n8
+then move L S[1]
+then fill t 1/5
+set t "6 of 30 s"
+then fill t 2/5
+set t "12 of 30 s"
+then fill t 3/5
+set t "18 of 30 s"
+then fill t 4/5
+set t "24 of 30 s"
+then fill t 5/5
+set t "30 of 30 s"
+then move L D[3]
+then set dl "stored of 7: 1 of 4"
+show u7
+then set o1 "no list: a broken trace is stored, 1 of 4 parts"
+expect 1 L red "7"
+
+> Start again with a list. It is long, because it keeps only the numbers.
+quote the same for "drop"
+quote decision_cache.non_sampled_cache_size
+hide L+n9+n10+u7
+move L 0.72,1.98
+set dl "stored of 7: 0 of 4"
+set T ""
+fill t 0
+set t "0 of 30 s"
+move d1 2.21,1.5
+move d2 2.36,1.5
+move d3 2.51,1.5
+show K
+move q8 S[1]
+move q9 S[2]
+move q10 S[0]
+then show nm
+show d1 from A
+show d2 from A
+show d3 from A
+then fill t 1/5
+set t "6 of 30 s"
+then fill t 2/5
+set t "12 of 30 s"
+then fill t 3/5
+set t "18 of 30 s"
+then fill t 4/5
+set t "24 of 30 s"
+then fill t 5/5
+set t "30 of 30 s"
+then move d1 T
+move d2 T
+move d3 T
+then hide d1+d2+d3+nm
+set T "3 parts of 7"
+show k7
+then move k7 K[0]
+then hide k7
+set K[0] "7"
+expect 8 K gold
+
+> 8, 9 and 10 are dropped too. Their numbers go behind the 7, and 7 stays.
+quote the same for "drop"
+fill t 0
+set t "0 of 30 s"
+show q8 from A
+show q9 from A
+show q10 from A
+then fill t 1/5
+set t "6 of 30 s"
+then fill t 2/5
+set t "12 of 30 s"
+then fill t 3/5
+set t "18 of 30 s"
+then fill t 4/5
+set t "24 of 30 s"
+then fill t 5/5
+set t "30 of 30 s"
+then move q8 T
+move q9 T
+move q10 T
+then hide q8+q9+q10
+set T "7, 8, 9, 10"
+send S K "8, 9, 10" gold
+then set K[1] "8"
+set K[2] "9"
+set K[3] "10"
+expect 8 K gold
+
+> The late part of 7 comes again. The list knows 7, so this part is dropped too.
+quote which stops a late span resurrecting a dropped trace as a new one
+fill t 0
+set t "0 of 30 s"
+show L from A
+then move L 1.52,2.04
+then send J K[0] "7?" gold
+then send K[0] J "dropped" gold
+then move L 3.4,2.12
+then move L T
+then hide L
+then set o2 "with a list: no broken trace, the late error is lost"
+expect 8 K gold

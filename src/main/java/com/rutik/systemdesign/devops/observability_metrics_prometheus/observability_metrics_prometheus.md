@@ -370,11 +370,11 @@ sum(rate(http_requests_total[5m]))
 
 `rate()` for fast-moving counters and graphs; `increase()` for "how many in this window"; `irate()` only for high-resolution graphs of volatile counters (it uses the last two points and is noisy for alerts).
 
-**Put simply.** "`rate()` draws a straight line through every sample in the window and reports its slope per second; `increase()` reports the same slope multiplied back out over the window." They are one function with two units, which is why `increase(x[5m])` always equals `rate(x[5m]) * 300`.
+**Put simply.** "`rate()` takes the first and the last sample in the window, adds back what counter resets lost, extends the line towards the edges of the window, and reports the slope per second; `increase()` reports the same slope multiplied back out over the window." They are one function with two units, which is why `increase(x[5m])` always equals `rate(x[5m]) * 300`.
 
 | Symbol | What it is |
 |--------|------------|
-| `[5m]` | The range window: how far back the query looks for samples to fit |
+| `[5m]` | The range window: how far back the query looks for samples |
 | `scrape_interval` | How often a new sample lands — 15s in the config above |
 | Samples in window | `window / scrape_interval`; below 2 the function returns nothing at all |
 | Reset correction | `rate()` treats any drop in a counter as a restart and adds the pre-drop value back |
@@ -652,7 +652,7 @@ flowchart LR
     class none train
 ```
 
-Here SLO = 99.9% so the budget is `1 - 0.999 = 0.001`. Multi-window pairing (short + long) avoids both flapping (short-only) and slow detection (long-only). See burn-rate math in [sre_principles_and_slos](../sre_principles_and_slos/sre_principles_and_slos.md) and routing in [visualization_and_alerting](../visualization_and_alerting/visualization_and_alerting.md).
+Here SLO = 99.9% so the budget is `1 - 0.999 = 0.001`. Multi-window pairing (short + long) avoids both flapping (short-only) and a slow reset (long-only). See burn-rate math in [sre_principles_and_slos](../sre_principles_and_slos/sre_principles_and_slos.md) and routing in [visualization_and_alerting](../visualization_and_alerting/visualization_and_alerting.md).
 
 <!-- clip two-windows-before-the-page -->
 
@@ -688,7 +688,7 @@ Here SLO = 99.9% so the budget is `1 - 0.999 = 0.001`. Multi-window pairing (sho
   reference:  burn = 1.0  ->  720 / 1  =  720 h  =  exactly 30 days (by definition)
 ```
 
-Note that neither number is a latency or an error count — they are both *deadlines*, which is why 14.4 pages and 6 only tickets. A 1.44% error rate leaves you ~2 days from a blown budget and warrants waking someone; 0.6% leaves five days and can wait for business hours. The comment in the YAML above ("14.4x burns a 30-day budget in ~2 days") is that `720 / 14.4 = 50 h` line, and the AND-pairing exists because a 5-minute window alone would fire on any brief blip that the 1-hour window proves was not sustained.
+Note that neither number is a latency or an error count — they are both *deadlines*, which is why 14.4 pages and 6 only tickets. A 1.44% error rate leaves you ~2 days from a blown budget and warrants waking someone; 0.6% leaves five days and can wait for business hours. The comment in the YAML above ("14.4x burns a 30-day budget in ~2 days") is that `720 / 14.4 = 50 h` line, and the AND-pairing gives each window one job: the 1-hour window shows that real budget is gone, so a small, short blip does not page, and the 5-minute window shows that the errors still happen, so the alert stops soon after the fix. A short and hard burst still pages: one minute of 100% errors is 1.67% over the hour, above the 1.44% line.
 
 ---
 
@@ -749,13 +749,17 @@ metric_relabel_configs:
 
 Do not use `labeldrop` on `user_id` here. It does not add the series up. The series that are left have the same labels, so Prometheus keeps the first sample of each scrape and drops the others as duplicates, and the count is wrong. `labeldrop` is safe only when the series stay unique without the label.
 
+<!-- clip labeldrop-makes-samples-collide -->
+
 (Per-request identifiers belong in traces/logs, not metrics — see [observability_tracing_and_otel](../observability_tracing_and_otel/observability_tracing_and_otel.md).)
 
 **Pitfall 2 — Alerting on a raw counter or using `irate` for alerts.** A counter only increases, so `http_errors_total > 100` fires forever once crossed; and `irate` over a 5m alert window is noisy/flappy. FIX: alert on `rate(...[5m])` (or a recording rule) with a `for:` clause for sustained-condition de-flapping.
 
-**Pitfall 3 — Pushgateway for long-lived services.** Pushing from a long-running service breaks target-health semantics (`up` is meaningless), keeps stale series alive forever (no automatic expiry), and centralizes a SPOF. FIX: scrape long-lived services directly; reserve Pushgateway strictly for short-lived batch jobs and delete the group on completion.
+**Pitfall 3 — Pushgateway for long-lived services.** Pushing from a long-running service breaks target-health semantics (`up` is meaningless), keeps stale series alive forever (no automatic expiry), and centralizes a SPOF. FIX: scrape long-lived services directly; reserve Pushgateway strictly for short-lived batch jobs, and delete the group only after Prometheus has scraped it, for example just before the next run. A job that deletes its own group at its end can leave nothing to scrape.
 
-**Pitfall 4 — Mismatched histogram buckets.** Default buckets that don't straddle your SLO threshold make `histogram_quantile` interpolate across a too-wide bucket, so your "p99" is fiction. FIX: choose buckets around your target (`le="0.1","0.3","0.5","1"` for a 300ms SLO) and keep bucket sets consistent across instances so `sum by (le)` is valid.
+**Pitfall 4 — Mismatched histogram buckets.** Default buckets that don't straddle your SLO threshold make `histogram_quantile` interpolate across a too-wide bucket, so your "p99" is fiction. FIX: choose buckets around your target (`le="0.1","0.3","0.5","1"` for a 300ms SLO) and keep bucket sets consistent across instances so `sum by (le)` is valid. When one pod has no `le="0.3"` bucket, the sum for 0.3 counts only the other pods, while the total counts all of them, so fast requests look slow.
+
+<!-- clip missing-boundary-loses-one-pods-count -->
 
 ---
 
@@ -818,7 +822,7 @@ Recording rules precompute a PromQL expression on a schedule and store the resul
 **Q: How do multi-window, multi-burn-rate SLO alerts work?**
 **Short:** They fire only when the error-budget burn rate exceeds a threshold over both a long window and a short confirmation window simultaneously, ANDed together.
 
-You alert when the error-budget burn rate exceeds a threshold over both a long window and a short confirmation window simultaneously, ANDed together. A fast page fires at ~14.4x burn over 1h confirmed by a 5m window (consumes ~2% of a 30-day budget in an hour); a slower ticket fires at ~6x over 6h confirmed by 30m. The long window ensures the burn is real and sustained; the short window ensures you alert promptly and stop alerting quickly once it resolves.
+You alert when the error-budget burn rate exceeds a threshold over both a long window and a short confirmation window simultaneously, ANDed together. A fast page fires at ~14.4x burn over 1h confirmed by a 5m window (consumes ~2% of a 30-day budget in an hour); a slower ticket fires at ~6x over 6h confirmed by 30m. The long window ensures that real budget is gone; the short window ensures that the errors still happen, so the alert stops soon after they end.
 
 **Q: How does Prometheus store data, and what limits single-node retention?**
 **Short:** Prometheus writes samples to an in-memory head block backed by a WAL, cuts them into immutable 2-hour blocks, and retention is bounded by local disk.
@@ -951,7 +955,7 @@ groups:
 # - Thanos sidecar ships 2h blocks to S3; Querier gives a global, deduped view + 1y retention.
 ```
 
-After the fixes, active series fell from 6.5M to ~180K, head RAM dropped to ~600 MB, and Prometheus stopped OOMing. The multi-window burn-rate alert paged within 2 minutes of the next error spike, and the HA pair plus Thanos meant no data gaps during the incident. The `user_id`/`tenant_id` analytics that motivated the bad labels moved to the logging/tracing pipeline where per-entity breakdowns belong.
+After the fixes, active series fell from 6.5M to ~180K, head RAM dropped to ~600 MB, and Prometheus stopped OOMing. The multi-window burn-rate alert paged on the next error spike as soon as both windows were over the limit for 2 minutes, and the HA pair plus Thanos meant no data gaps during the incident. The `user_id`/`tenant_id` analytics that motivated the bad labels moved to the logging/tracing pipeline where per-entity breakdowns belong.
 
 ```mermaid
 xychart-beta

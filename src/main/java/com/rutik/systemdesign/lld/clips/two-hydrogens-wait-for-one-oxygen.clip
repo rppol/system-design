@@ -1,0 +1,98 @@
+# Threads that build water: how does no third H slip in?
+writer lld2-01
+page lld/concurrency_patterns/ConcurrencyProblemsToolkit.md
+stage 3.6 6.3 50
+example 0 1 2 3 threads at the barrier, names of the threads and numbers of the molecules
+hp cells 1.75,1.7 grey "_|_" side=30 tall=30 "H permits"
+op cells 1.75,3.4 grey "_" side=30 tall=30 "O permit"
+R cells 2.7,2.4 grey "_|_|_" side=100 tall=46 "this molecule"
+G cells 3.5,2.4 orange "_" side=8 tall=150 below "barrier: 0 of 3"
+q1 dot hp[0] purple ""
+q2 dot hp[1] purple ""
+q3 dot op[0] purple ""
+P cells 2.05,4.9 grey "_ _ _" side=36 tall=36 below "molecule 1"
+Q cells 3.35,4.9 grey "_ _ _" side=36 tall=36 below "molecule 2"
+pt text 0.9,4.9 "printed"
+a value 0.85,1.36 blue hidden "H1"
+b value 0.85,2.04 blue hidden "H2"
+c value 0.85,1.7 blue hidden "H3"
+o value 0.85,3.4 blue hidden "O"
+l1 text 1.65,4.9 hidden "H"
+l2 text 2.05,4.9 hidden "H"
+l3 text 2.45,4.9 hidden "O"
+l4 text 2.95,4.9 hidden "H"
+lg text 2.3,6.05 "blue: runs, orange: waits, green: leaves together"
+r text 2.3,6.42 ""
+
+> Water needs 2 H and 1 O. H1 takes a permit, prints its H, and waits.
+quote groups of exactly two H and one O
+quote private final Semaphore hSlots = new Semaphore(2);
+quote private final Semaphore oSlots = new Semaphore(1);
+quote new CyclicBarrier(3
+show a
+then move a 1.36,1.36
+then move a 2.5,1.4
+move q1 3,1.4
+then show l1 from a
+then paint a orange
+set G "barrier: 1 of 3"
+expect 1 a orange
+
+> H2 takes the last H permit and prints too. Both wait at the barrier for an O.
+quote nobody leaves until all 3 are in
+show b
+then move b 1.36,2.04
+then move b 2.5,2.4
+move q2 3,2.4
+then show l2 from b
+then paint b orange
+set G "barrier: 2 of 3"
+expect 2 a+b orange
+
+> H3 comes. No H permit is left, so it waits outside and prints nothing.
+quote The semaphores stop a third H or a second O from joining the current molecule.
+show c
+then move c 1.36,1.7
+then paint c orange
+expect 3 a+b+c orange
+
+> An O comes. Its permit is still free, so it goes in, prints, and is the third.
+quote Semaphore(1) for O
+show o
+then move o 1.36,3.4
+then move o 2.5,3.4
+move q3 3,3.4
+then show l3 from o
+then set G "barrier: 3 of 3"
+
+> All three are in. The barrier first gives the 2 H permits and the O permit back.
+quote runs once, after all 3 arrive
+quote hSlots.release(2);
+quote oSlots.release(1);
+move q1 hp[0]
+move q2 hp[1]
+move q3 op[0]
+expect 3 q1+q2+q3
+
+> Then the barrier opens, and the three threads leave together.
+quote after the third arrival and before any of the three leaves
+hide G
+then paint a+b+o green
+move a 3.75,1.4
+move b 3.75,2.4
+move o 3.75,3.4
+expect 3 a+b+o green
+
+> Now H3 gets a permit. Its H is the first letter of the next molecule.
+quote releasing 2 H permits and 1 O permit there starts the next molecule cleanly
+hide a+b+o
+then show G
+set G "barrier: 0 of 3"
+paint c blue
+then move c 2.5,1.4
+move q1 3,1.4
+then show l4 from c
+then paint c orange
+set G "barrier: 1 of 3"
+set r "always two H and one O in each group of three"
+expect 1 c orange

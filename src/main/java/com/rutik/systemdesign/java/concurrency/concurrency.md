@@ -892,6 +892,8 @@ Without the timeout, a single hung downstream call would block all 1,000 coalesc
 
 **1. Plain `HashMap` shared across threads.** An early cache used a `HashMap`. Under concurrent `put`, a JDK 7 resize formed a circular linked list in a bucket and a reader spun at 100% CPU forever (infinite loop). Even on JDK 8 (which fixed the cycle) concurrent writes still lose entries and throw `ConcurrentModificationException`.
 
+<!-- clip resize-turns-a-bucket-into-a-loop -->
+
 ```java
 private final Map<K, V> cache = new HashMap<>();          // BROKEN: corrupts under writes
 private final Map<K, V> cache = new ConcurrentHashMap<>();// FIX

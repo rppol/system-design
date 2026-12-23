@@ -3,7 +3,7 @@
 > **A benchmark number without its noise floor is not a measurement, it is an anecdote.**
 > The single most valuable thing you can do to a benchmark is run it against *itself* —
 > same commit, same machine, same config, twice — and look at the delta. If that A/A delta
-> is 6%, every 5% improvement you have ever reported from that harness was noise.
+> is 6%, no 5% improvement from one pair on that harness can be told from noise.
 
 ---
 
@@ -157,6 +157,16 @@ runtimes by several percent — enough, in their example, to **reverse the sign*
 that a single measured configuration is a sample of one from a distribution over layouts,
 and most published benchmarks report that sample of one.
 
+One way it can happen: the environment block is loaded next to the stack, so a longer block moves
+the start of the stack, and each local variable gets another address. The address selects the
+cache set. With an unlucky size, a local variable lands in the same set as other data that the
+loop reads, and they push each other out. A cache set has several ways, so this needs more
+lines than ways. The authors confirmed that the stack address causes the effect. The hardware part
+behind it can also be another one: in the program they examined in detail, the delay probably
+came from loads that waited for earlier stores.
+
+<!-- clip same-access-order-new-cache-collisions -->
+
 ### 4.3 The taxonomy of benchmarks that lie
 
 Each of these produces a number that looks completely normal.
@@ -233,8 +243,8 @@ xychart-beta
 *Twelve A/A comparisons on a shared CI runner: identical code both sides, so every bar is
 noise. The flat line is the 5% regression the team wanted the gate to catch. Three of the
 twelve noise bars (5.9, -6.1 and 6.4) are larger than 5% in magnitude, and several more come
-within a point of it. One pair of runs on this harness cannot show a 5% regression, and a 5%
-gate built on one pair will fire on about one clean commit in four.*
+within a point of it. One pair of runs on this harness cannot show a 5% regression. A gate
+that fires on a 5% slowdown from one pair fires on about one clean commit in six (5.9 and 6.4).*
 
 <!-- clip same-code-against-itself -->
 

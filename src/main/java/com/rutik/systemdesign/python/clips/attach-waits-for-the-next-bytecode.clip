@@ -1,0 +1,72 @@
+# The program hangs and pdb is attached. Why does no prompt come?
+writer python-03
+page python/debugging_and_introspection/debugging_and_introspection.md
+stage 3.6 40 10
+D bug 0.95,7.4 orange hidden h=34 "pdb -p"
+Y eye 0.95,17.4 blue hidden h=34 "py-spy"
+M cells 2.15,12 grey "flag:0|bytecode|recv()" side=96 tall=36 "program"
+t value 3.03,12 blue "thread"
+S server 2.15,24.8 grey h=32 "remote server"
+f value 0.95,2.4 orange hidden "flag=1"
+k value 2.15,16.1 green hidden "in recv()"
+p text 1.45,3.8 ""
+lg text 0.55,30.5 left "blue pill: where the main thread is"
+lg2 text 0.55,32.6 left "orange: a request. Green: done. Red: does not work"
+r1 text 0.55,35.1 left ""
+r2 text 0.55,37.4 left ""
+example 0 1 the two values of the flag: no request, a request
+
+> Again and again between bytecodes, the thread looks at a flag. 0: no request.
+quote flag that the interpreter already checks between bytecodes
+move t 3.03,7.9
+then move t 3.03,12
+then move t 3.03,7.9
+then move t 3.03,12
+expect 3 M grey
+
+> Then the thread calls recv() and waits for a server that does not answer.
+quote The process is blocked in `socket.recv()` with no timeout
+move t 3.03,16.1
+then link M[2] S
+then paint M[2] red
+expect 1 M red "recv()"
+
+> Now pdb attaches: it sets the flag. The thread is in recv() and does not look.
+quote sets the eval-breaker bit, then waits; the main thread never reaches a safe point
+quote debugger_pending_call = 1
+show D
+then show f
+then move f M[0]
+then hide f
+paint M[0] orange
+set M[0] "flag:1"
+then paint D red
+set r1 "pdb: no prompt while recv() waits"
+expect 1 M orange "flag:1"
+
+> py-spy asks the thread for nothing. It reads the stack from outside, at once.
+quote shows the recv() frame and the Python caller
+quote read the target's memory from outside
+show Y
+then send Y M[2] "read"
+then show k
+then move k 0.95,22.8
+then paint Y green
+set r2 "py-spy: shows the recv() call at once"
+expect 1 k green
+
+> The server answers at last. The thread goes on, sees the flag and starts pdb.
+quote runs the script only after the call returns or a signal arrives
+unlink M[2] S
+then send S M[2]
+then paint M[2] grey
+dim k
+move t 3.03,12
+then move t 3.03,7.9
+then paint M[0] green
+then set M[0] "flag:0"
+send M[0] D green
+then paint D green
+set p "prompt"
+set r1 "pdb: the prompt comes after recv() returns"
+expect 1 M green "flag:0"

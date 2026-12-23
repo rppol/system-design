@@ -112,7 +112,7 @@
 "1uttfes388q-r2": {"q":"magnifying-glass","a1":"arrows-clockwise","a2":"arrows-clockwise","a3":"arrows-clockwise","a4":"arrows-clockwise","a5":"globe","ok":"check-circle"},
 "1uv11avakex-r2": {"start":"chart-line-up","chk1":"moon","down":"resize|1","chk2":"cpu","stop":"power|1","ok":"check-circle|1"},
 "1uym58dm2e-r2": {"DRV":"plug|1","RS":"list-checks|1","DC":"funnel|1","RCT":"file-text","POD":"scene:pod|1","GEN":"clipboard-text","SCH":"scene:scheduler|1","ALLOC":"bookmark","NPR":"scene:server|1","CTR":"graphics-card"},
-"1vbuxzglxzw-r2": {"start":"warning","measure":"ruler","unbounded":"tag","dropfix":"trash","fanout":"arrows-split","aggfix":"sigma","histdom":"scene:bars","nativefix":"swap","stillbig":"gauge","scaleout":"scene:autoscale","done":"check-circle"},
+"os4sx0v0q8-r2": {"start":"warning","measure":"ruler","unbounded":"tag","dropfix":"trash","fanout":"arrows-split","aggfix":"sigma","histdom":"scene:bars","nativefix":"swap","stillbig":"gauge","scaleout":"scene:autoscale","done":"check-circle"},
 "1vjl7mabg74-r2": {"S1":"lock-key","M1":"vault","F1":"x-circle","S2":"key","M2":"globe","F2":"x-circle|9","S3":"toggle-right","M3":"sliders","F3":"warning","S4":"scene:container","M4":"scene:registry","F4":"x-circle","S5":"certificate","M5":"map-pin|1","F5":"x-circle"},
 "1w8a4h2xje-r2": {"usage":"chart-line-up","vpa":"lightbulb","cmp":"scales|1","apply":"sliders|1","density":"scene:racks|1"},
 "1wce1w540nc-r2": {"client":"browser","lb":"scene:balancer","ing":"scene:gateway","vip":"signpost","pod":"scene:pod","container":"scene:container"},

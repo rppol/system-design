@@ -799,9 +799,9 @@ void runExport(Job job, long dispatchFencingToken) {
 
 ```java
 // AFTER -- the worker owns and renews its OWN execution-scoped lease,
-// independent of the scheduler node's partition lease. A redispatch
-// attempt now has to pass recordExecutionStart's fencing check against
-// THIS lease, not the (long since renewed or reassigned) partition one.
+// independent of the scheduler node's partition lease. A second worker
+// for the same execution cannot acquire THIS lease while it is renewed,
+// whatever happens to the partition lease.
 void runExport(Job job, long dispatchFencingToken) {
     ExecutionLease lease = executionLeaseManager.acquire(job.executionId());
     try (var renewals = lease.autoRenewEvery(Duration.ofSeconds(10))) {
@@ -810,6 +810,8 @@ void runExport(Job job, long dispatchFencingToken) {
     }
 }
 ```
+
+<!-- clip lease-ends-before-the-job -->
 
 **The generalized lesson**: a lease's TTL must be scoped to exactly the resource it protects — reusing one lease to guard two different lifetimes (here, "who may claim from this partition" and "is this specific execution still in progress") silently drops the correctness guarantee for whichever lifetime is longer than the TTL was actually sized for.
 

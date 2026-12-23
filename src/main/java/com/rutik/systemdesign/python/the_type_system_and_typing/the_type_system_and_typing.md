@@ -79,9 +79,10 @@ audiences prevents the most common category of bugs.
 6. **`Any` is both top and bottom** — `Any` is compatible with every type in both directions,
    making it an escape hatch that silences all static errors at the cost of safety.
 
-7. **TypeVars are scoped per function/class** — a single `T = TypeVar('T')` reused across
-   unrelated generic functions is legal but makes mypy treat them as the same binding in the same
-   scope, causing confusing inference failures.
+7. **TypeVars are scoped per function/class**: each generic function binds `T` anew, so many
+   unrelated functions can use one `T = TypeVar('T')`. A method of a generic class that uses the
+   `T` of the class shares its binding, so a method that needs another type needs a second TypeVar
+   (Pitfall 2).
 
 ---
 
@@ -409,7 +410,8 @@ The `bound` restricts `CT` to subtypes of `Comparable`. Unlike constrained TypeV
 allows any subtype (open set), while constrained TypeVars restrict to an exact closed list. Note what
 the bound does *not* do: it never forces both arguments to be the same type. When they differ, mypy
 solves `CT` to their join — here `Comparable` itself — and the call type-checks. If you need the two
-arguments locked to one type, use a constrained TypeVar (§6.3) or an `@overload`.
+arguments locked to one type, use a constrained TypeVar (§6.3) or an `@overload`. pyright accepts
+the call too and infers `int | str`.
 
 ### 6.3 Constrained TypeVar
 
@@ -418,34 +420,40 @@ from typing import TypeVar
 
 AnyStr = TypeVar("AnyStr", str, bytes)
 
-def decode(data: AnyStr) -> AnyStr:
-    if isinstance(data, bytes):
-        return data.decode()  # type: ignore[return-value] -- constrained TypeVar quirk
-    return data
+def trim(data: AnyStr) -> AnyStr:
+    return data.strip()    # checked twice: once with str, once with bytes
 
-decode(b"hello")   # AnyStr = bytes, return bytes
-decode("hello")    # AnyStr = str, return str
-decode(42)         # mypy ERROR — int is not str or bytes
+trim(b" hello ")   # AnyStr = bytes, returns bytes
+trim(" hello ")    # AnyStr = str, returns str
+trim(42)           # mypy ERROR: int is not str or bytes
 ```
 
-Constrained TypeVars do not allow subtypes of the listed types — if you pass a `UserString`
-subclass of `str`, mypy treats it as `str`, not `UserString`.
+A constrained TypeVar is always solved to one of the listed types. If you pass an instance of
+`class Name(str)`, the result has the type `str`, not `Name`.
 
 ### 6.4 ParamSpec [3.10]
 
 Without `ParamSpec`, decorators that wrap functions lose their parameter signatures:
 
 ```python
-# WITHOUT ParamSpec — loses signature
+# WITHOUT ParamSpec: loses the parameters
+import functools
 from typing import Any, Callable, TypeVar
-F = TypeVar("F", bound=Callable[..., Any])
+R = TypeVar("R")
 
-def log(func: F) -> F:
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
+def log(func: Callable[..., R]) -> Callable[..., R]:
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> R:
         print(f"calling {func.__name__}")
         return func(*args, **kwargs)
-    return wrapper  # type: ignore — wrapper signature is (Any, ...) -> Any
+    return wrapper
+
+# After @log, mypy sees greet as def (*Any, **Any) -> str: a wrong call passes the check
 ```
+
+A TypeVar for the whole function, `def log(func: F) -> F` with `F` bound to `Callable[..., Any]`,
+keeps the signature for callers. But the body needs `cast(F, wrapper)`, so the checker does not
+compare the wrapper with the function, and the decorator cannot declare another return type.
 
 With `ParamSpec` [3.10]:
 
@@ -482,6 +490,7 @@ from typing import Protocol, runtime_checkable
 @runtime_checkable
 class Serializable(Protocol):
     def to_json(self) -> str: ...
+    @classmethod
     def from_json(cls, data: str) -> "Serializable": ...
 
 class User:
@@ -611,6 +620,8 @@ Variance is not a Python quirk — it is the type-level statement of the Liskov 
     but the underlying list may hold a Cat
     result: the same AttributeError from the other direction
 ```
+
+<!-- clip cat-lands-in-the-list-of-dogs -->
 
 `list` fails in **both** directions, and that is precisely what "invariant" means — it is not a stricter version of covariant, it is the absence of any permitted substitution. The `list[Dog]` case above is the Pitfall 1 bug in Section 10, and reading it as "the caller was handed a wider write interface than the object can honour" explains it in one sentence.
 
@@ -759,7 +770,7 @@ build `TypeVar` objects, reachable via `Stack.__type_params__`. Every actively m
 (mypy, pyright, pyrefly, ty) handles it out of the box; mypy turned it on by default in 1.12 (it was
 behind `--enable-incomplete-feature=NewGenericSyntax` in 1.11).
 
-### 4.13 PEP 705 `ReadOnly` [3.13] — TypedDict field-level immutability
+### 6.11 PEP 705 `ReadOnly` [3.13] — TypedDict field-level immutability
 
 ```python
 from typing import TypedDict, ReadOnly  # [3.13]; typing_extensions>=4.9 backports it
@@ -779,7 +790,7 @@ key. `ReadOnly[...]` documents and statically defends that invariant the same wa
 plain variable, but it is checker-enforced only: nothing stops `entry["id"] = 999` at runtime, so it
 catches the mistake in CI, not in production.
 
-### 4.14 PEP 702 `@deprecated` [3.13] — checker-visible deprecation
+### 6.12 PEP 702 `@deprecated` [3.13] — checker-visible deprecation
 
 ```python
 from warnings import deprecated
@@ -800,7 +811,7 @@ the call site, not a comment nobody's tooling reads. Use it to version your own 
 old entry point deprecated the moment the replacement ships, and a checker turns every remaining
 caller into a visible line item instead of a silent liability.
 
-### 4.15 PEP 696 TypeVar Defaults [3.13] — explicit and inline forms
+### 6.13 PEP 696 TypeVar Defaults [3.13] — explicit and inline forms
 
 Explicit `TypeVar` form:
 
@@ -837,7 +848,7 @@ class Bad[T1 = int, T2]: ...     # checker ERROR — T2 has no default but follo
 class Good[T1, T2 = int]: ...    # OK — defaults are trailing
 ```
 
-### 4.16 PEP 728 closed TypedDict and `extra_items` [3.15]
+### 6.14 PEP 728 closed TypedDict and `extra_items` [3.15]
 
 A plain `TypedDict` is open: a structural subtype may carry any extra keys, so a checker treats it
 as having unknown extra items of type `ReadOnly[object]`. Two class arguments change that.
@@ -861,10 +872,10 @@ Point(x=1, y=2, z=3)                                # ERROR: closed, extra key n
 
 `closed=True` is the same as `extra_items=Never` and is the preferred spelling. Passing both
 arguments raises `TypeError` at runtime; nothing else is enforced at runtime. Checker support
-differs: mypy has supported `closed=True` since 2.2, but mypy 2.4 (2026-10-01) still does not
+differs: mypy has supported `closed=True` since 2.2, but mypy 2.5 (2026-12-16) does not
 support `extra_items`.
 
-### 4.17 PEP 747 `TypeForm` and PEP 800 `@disjoint_base` [3.15]
+### 6.15 PEP 747 `TypeForm` and PEP 800 `@disjoint_base` [3.15]
 
 `TypeForm[T]` annotates a value that is itself a type expression, such as `int`, `str | None`, or
 `list[int]`. `type[T]` only accepts classes, so a function like `cast` or a validator factory that
@@ -885,7 +896,7 @@ instances cannot share a layout with another disjoint base, which is how built-i
 impossible and narrow `isinstance(x, int) and isinstance(x, str)` to `Never`; application code
 rarely needs it.
 
-### 6.11 `get_type_hints()` vs `__annotations__`
+### 6.16 `get_type_hints()` vs `__annotations__`
 
 ```python
 from __future__ import annotations  # PEP 563 — stringified annotations
@@ -948,7 +959,7 @@ flowchart LR
     class resolved train
 ```
 
-### 6.12 FastAPI introspection pattern
+### 6.17 FastAPI introspection pattern
 
 FastAPI combines `inspect.signature()` with `get_type_hints()` to extract route parameter types
 for automatic request parsing and OpenAPI schema generation:
@@ -1104,10 +1115,11 @@ safe_query(conn, "users")         # OK — string literal
   `get_type_hints()` calls in hot paths add latency
 - Annotating `self` in every method with `TypeVar` pre-3.11 — use `Self` instead
 
-### Avoid `TypeVar` with overly wide scope:
+### Avoid the class `TypeVar` in a method that needs its own:
 
-- Do not reuse a single `T = TypeVar("T")` across unrelated generic functions in the same file —
-  mypy can mislink bindings; define separate TypeVars per module or use PEP 695 inline syntax.
+- In a class `Generic[T]`, a method parameter of type `T` accepts only the type of that instance.
+  Give a method that takes another type a second TypeVar, or use PEP 695 inline syntax, which
+  declares it on the method (Pitfall 2).
 
 ---
 
@@ -1153,42 +1165,47 @@ all_animals: list[Animal] = [Dog()]
 add_cat(all_animals)   # OK — same list type throughout
 ```
 
-### Pitfall 2: TypeVar re-use across unrelated functions (BROKEN → FIX)
+### Pitfall 2: A method reuses the TypeVar of its class (BROKEN → FIX)
 
 ```python
-# BROKEN — single T reused, mypy can mislink in complex call graphs
-from typing import TypeVar
+# BROKEN: T in the method is the T of the class, not a new one
+from typing import Generic, TypeVar
 T = TypeVar("T")
 
-def box(x: T) -> list[T]:
-    return [x]
+class Box(Generic[T]):
+    def __init__(self, value: T) -> None:
+        self.value = value
 
-def unbox(lst: list[T]) -> T:
-    return lst[0]
+    def replace(self, value: T) -> "Box[T]":
+        return Box(value)
 
-# In the same function, mypy must reconcile both T bindings
-def roundtrip(x: T) -> T:
-    return unbox(box(x))  # fine here, but in larger files becomes a maintenance trap
+Box(1).replace("a")
+# mypy ERROR: Argument 1 to "replace" of "Box" has incompatible type "str"; expected "int"
 ```
 
 ```python
-# FIX — define per-function TypeVars or use PEP 695 inline syntax [3.12]
-BoxT = TypeVar("BoxT")
-UnboxT = TypeVar("UnboxT")
+# FIX: give the method its own type parameter
+U = TypeVar("U")
 
-def box(x: BoxT) -> list[BoxT]:
-    return [x]
+class Box(Generic[T]):
+    def __init__(self, value: T) -> None:
+        self.value = value
 
-def unbox(lst: list[UnboxT]) -> UnboxT:
-    return lst[0]
+    def replace(self, value: U) -> "Box[U]":
+        return Box(value)
 
-# Or with PEP 695 [3.12]
-def box[T](x: T) -> list[T]:
-    return [x]
+# Or with PEP 695 [3.12], where the scope is visible
+class Box[T]:
+    def __init__(self, value: T) -> None:
+        self.value = value
 
-def unbox[T](lst: list[T]) -> T:
-    return lst[0]
+    def replace[U](self, value: U) -> "Box[U]":
+        return Box(value)
+
+Box(1).replace("a")        # OK: Box[str]
 ```
+
+Two separate functions can share one module-level `T`, because each function binds it anew.
 
 ### Pitfall 3: Missing `@runtime_checkable` then using `isinstance` (BROKEN → FIX)
 
@@ -1307,7 +1324,7 @@ its own commit.
 
 | Tool | Role | Strictness | Speed | IDE integration | Runtime overhead |
 |---|---|---|---|---|---|
-| **mypy** | Static type checker (reference implementation of the typing PEPs); 2.4.0 released 2026-10-01 | High (`--strict` mode); gradual by default; 2.0 enabled `--strict-bytes` and `--local-partial-types` by default | Moderate; 2.4 makes the Ruff-based native parser the default and parallel checking (`-n N`, `-n auto`, capped at 8 workers) stable but still opt-in | VS Code via the Mypy Type Checker extension; PyCharm built-in | None |
+| **mypy** | Static type checker (reference implementation of the typing PEPs); 2.5.0 released 2026-12-16 | High (`--strict` mode); gradual by default; 2.0 enabled `--strict-bytes` and `--local-partial-types` by default | Moderate; 2.4 makes the Ruff-based native parser the default and parallel checking (`-n N`, `-n auto`, capped at 8 workers) stable but still opt-in | VS Code via the Mypy Type Checker extension; PyCharm built-in | None |
 | **pyright** | Static type checker (Microsoft) | Very high; stricter than mypy on generics and narrowing | Fast, incremental; written in TypeScript and run on Node, so it needs no Python environment of its own | VS Code Pylance (Pylance is the pyright-backed extension); Neovim via LSP | None |
 | **pyrefly** | Static type checker (Meta), written in Rust; reached v1.0.0 on 2026-05-12, v1.4.0 on 2026-10-15 | High; default checker for Instagram's ~20M-line codebase, also adopted by PyTorch, JAX, and the NumPy/Pandas stubs | Very fast — on pyrefly's own benchmarks, checking pandas takes 1.9s versus pyright's 144s | VS Code extension | None |
 | **ty** | Static type checker (Astral), written in Rust; still beta, 0.0.x versioning with breaking changes possible between releases | Improving, but not yet a safe team default given the beta status | Very fast — Astral claims 10x-100x mypy/pyright on cold checks | VS Code extension | None |
@@ -1389,7 +1406,7 @@ about `0.54 us`, and beartype's own documentation quotes "around 1 us" as the up
                                                                      is now 2x slower
 ```
 
-The guidance in Best Practice 11 — "use `beartype` for runtime enforcement in critical paths" — is really this arithmetic. Decorate the **boundary** functions where untrusted data enters (one call per request, `0.05 %` of budget, catches every bad input), and never decorate the per-row helper inside the loop it feeds (`100,000` calls, the whole request budget consumed twice over). The overhead is not a property of beartype; it is a property of where you put the decorator.
+The guidance in Best Practice 11 — "use `beartype` for runtime enforcement in critical paths" — is really this arithmetic. Decorate the **boundary** functions where untrusted data enters (one call per request, at most `0.001 %` of budget), and never decorate the per-row helper inside the loop it feeds (`100,000` calls at 1 us use up the whole request budget alone). The overhead is not a property of beartype; it is a property of where you put the decorator.
 
 **Why the O(1) strategy matters here.** Checking `list[str]` exhaustively would cost `O(len(list))`, so a 100,000-element list would make a *single* call expensive and `c` would stop being a constant at all. beartype instead samples one element per call, keeping `c` flat regardless of container size. The trade is that a list whose 40,000th element is an `int` may pass — runtime enforcement is a probabilistic net across many calls, not a proof. That is exactly why it complements `mypy --strict` rather than replacing it: the static checker gives you the proof, beartype catches what crosses the boundary from code the checker never saw.
 
@@ -1428,11 +1445,14 @@ for testing (mock objects satisfy protocols without inheriting base classes). Us
 to enforce inheritance hierarchy and provide shared implementation via `@abstractmethod`.
 
 **Q4: What is `ParamSpec` and what problem does it solve that `TypeVar` cannot?**
-**Short:** ParamSpec captures a callable's full parameter list, which a single TypeVar cannot preserve through a wrapper.
+**Short:** ParamSpec captures a callable's parameter list on its own, so a checker can verify the wrapper and the decorator can still change the return type.
 `ParamSpec` [3.10] captures the full parameter list (positional + keyword) of a callable, not just
-a single type. A regular `TypeVar` bound to `Callable[..., R]` loses parameter names and types in
-the wrapper, breaking IDE autocomplete and mypy checks on arguments. `ParamSpec` preserves the
-exact signature through the wrapper function via the `P.args` / `P.kwargs` components.
+a single type. A decorator typed `Callable[..., R] -> Callable[..., R]` loses the parameter names and
+types, which breaks IDE autocomplete and mypy checks on arguments. One `TypeVar` for the whole
+callable (`F -> F`) keeps the signature for callers, but the wrapper inside needs a `cast`, so nothing
+checks it, and the decorator cannot declare another return type. `ParamSpec` separates the parameters
+from the result: with `*args: P.args, **kwargs: P.kwargs` the checker verifies the wrapper, and
+`Callable[P, R] -> Callable[P, Awaitable[R]]` is possible.
 
 **Q5: What does `@runtime_checkable` do and what is its limitation?**
 **Short:** @runtime_checkable enables isinstance checks on a Protocol, but the check only verifies names, not signatures.
@@ -1505,8 +1525,8 @@ relying solely on runtime sanitization.
 Use a constrained TypeVar: `AnyStr = TypeVar("AnyStr", str, bytes)`. This is different from
 `str | bytes` as a return type — with `str | bytes`, a function accepting `str` could be declared
 as returning `bytes`. With `AnyStr`, mypy enforces that the return type matches the input type:
-`def decode(x: AnyStr) -> AnyStr:` will return `str` when given `str` and `bytes` when given
-`bytes`.
+`def trim(x: AnyStr) -> AnyStr:` returns `str` when given `str` and `bytes` when given `bytes`.
+A function that turns `bytes` into `str` does not fit this pattern: its return type is plain `str`.
 
 **Q14: What is `Self` [3.11] and when does it replace a TypeVar?**
 **Short:** Self refers to the current class including subclasses, replacing the manual bound TypeVar builder pattern needed before 3.11.
@@ -1548,7 +1568,7 @@ are all `str` is assignable to `Mapping[str, str]`, and one with `extra_items=st
 direction matters: a closed or `extra_items` TypedDict is assignable to an open one with the same
 keys, but an open one is not assignable to a closed one, because its hidden extras could be
 anything. Construction follows the same rule: `Point(x=1, y=2, z=3)` errors on a closed type.
-None of it is checked at runtime, and mypy 2.4 supports `closed` but not yet `extra_items`.
+None of it is checked at runtime, and mypy 2.5 supports `closed` but not `extra_items`.
 
 **Q17: How does `@deprecated` from PEP 702 change the discipline of retiring an API?**
 **Short:** warnings.deprecated() marks a callable so every static checker flags callers, turning a comment convention into an enforced signal.
@@ -1590,8 +1610,8 @@ parameters trailing, exactly like optional function arguments.
 6. **Use PEP 695 syntax [3.12] for new code** — `def f[T](x: T) -> T:` is cleaner and avoids
    the TypeVar name-string duplication trap.
 
-7. **Never reuse a module-level `T = TypeVar("T")` across unrelated functions in large files** —
-   define per-function TypeVars or use PEP 695 inline syntax.
+7. **Give a method its own TypeVar when its type is not the type of the instance**: a method that
+   uses the class's `T` accepts only that type. PEP 695 inline syntax makes the scope visible.
 
 8. **Use `Self` [3.11] for fluent builders and `classmethod` return types** — avoids a TypeVar
    and correctly types subclass return types.

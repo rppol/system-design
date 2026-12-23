@@ -4,7 +4,7 @@
 
 Python's core language idioms are the idiomatic patterns that distinguish fluent Python from code that merely runs. They cover identity versus equality, how Python evaluates truthiness, two competing philosophies for handling preconditions (EAFP and LBYL), comprehension expressions and their scoping rules, extended unpacking, the walrus assignment operator [3.8], and structural pattern matching [3.10].
 
-Mastering these idioms has three concrete payoffs. First, they produce shorter code with fewer intermediate variables. Second, they expose the CPython object model — understanding why `257 is 257` can return `False` in a fresh REPL tells you far more about Python internals than any textbook summary. Third, interviewers at every level test these patterns directly: the mutable-default-argument trap alone has ended more senior Python interviews than any algorithmic problem.
+Mastering these idioms has three concrete payoffs. First, they produce shorter code with fewer intermediate variables. Second, they expose the CPython object model — understanding why `a is b` can be `False` when both names hold `5000` tells you far more about Python internals than any textbook summary. Third, interviewers at every level test these patterns directly: the mutable-default-argument trap alone has ended more senior Python interviews than any algorithmic problem.
 
 ---
 
@@ -28,7 +28,7 @@ Mastering these idioms has three concrete payoffs. First, they produce shorter c
 
 **EAFP (Easier to Ask Forgiveness than Permission).** Python's preferred style: attempt the operation and catch exceptions when it fails. EAFP is faster when success is the common case because it eliminates a redundant lookup. It also avoids TOCTOU (time-of-check/time-of-use) race conditions present in LBYL code.
 
-**LBYL (Look Before You Leap).** Check a precondition before performing the action. LBYL is appropriate when failure is common (the check is cheaper than constructing an exception) or when the operation has irreversible side effects.
+**LBYL (Look Before You Leap).** Check a precondition before performing the action. LBYL is appropriate when failure is common (the check is cheaper than the failed operation) or when the operation has irreversible side effects.
 
 **Comprehension scoping.** In Python 3, list, dict, set comprehensions and generator expressions each create their own scope. The iteration variable does not leak into the enclosing scope. This is different from Python 2 behaviour and from plain `for` loops.
 
@@ -238,7 +238,7 @@ flowchart LR
 
 ### 6.1 `is` vs `==` and the CPython integer cache
 
-CPython caches small integers in the range **-5 to 256** as singletons at startup. Any reference to these values within a single interpreter session will point to the same object.
+CPython caches small integers as singletons at startup: **-5 to 1024** on 3.15, and -5 to 256 up to 3.14. Any reference to these values within a single interpreter session will point to the same object.
 
 ```python
 # Small integers — cached
@@ -247,10 +247,10 @@ b = 100
 print(a is b)   # True  — same cached object
 
 # Large integers — NOT cached
-a = 257
-b = 257
-print(a is b)   # False in a fresh interpreter / script boundary
-                # (may be True in interactive REPL due to compile-time folding)
+a = 5000
+b = 5000
+print(a is b)   # False when each line is typed on its own in the REPL
+                # (True inside one script: the compiler shares equal constants)
 print(a == b)   # True  — values are equal
 
 # Singletons — always use `is`
@@ -274,24 +274,24 @@ print(s3 is s4)   # False in general — spaces prevent interning
 print(s3 == s4)   # True — always use == for string equality
 ```
 
-**Read it like this.** "CPython builds 262 integers when it starts up and hands out the same ones
-forever; ask for a 263rd value and you get a fresh object every time." `is` is not testing the
+**Read it like this.** "CPython 3.15 builds 1,030 integers when it starts up and hands out the same ones
+forever; ask for any other value and you can get a fresh object every time." `is` is not testing the
 number — it is testing whether you happened to land inside that prebuilt table.
 
 | Symbol | What it is |
 |---|---|
 | `-5` | Bottom of the cache. Negative because `-1` is a ubiquitous sentinel and `-2`..`-5` are cheap |
-| `256` | Top of the cache. One byte's worth of non-negative values, `0x00` through `0xFF` |
-| `256 - (-5) + 1` | Count of preallocated singletons: **262** objects, built once at interpreter startup |
-| `28 bytes` | Size of one CPython `int` object, so the whole table costs `262 x 28` = 7,336 bytes |
-| `257` | The first value above the ceiling — the smallest positive integer where `is` starts lying |
+| `1024` | Top of the cache on 3.15. Up to 3.14 the top is `256` |
+| `1024 - (-5) + 1` | Count of preallocated singletons: 1,030 objects, built once at interpreter startup |
+| `28 bytes` | Size of one small CPython `int` object, so the whole table costs `1,030 x 28` = 28,840 bytes |
+| `1025` | The first value above the top, so the smallest positive integer where `is` can give `False` |
 
 **Walk one example.** Follow two identical assignments across the boundary:
 
 ```
-  a = 256 ; b = 256                      a = 257 ; b = 257
+  a = 1024 ; b = 1024                    a = 1025 ; b = 1025
   ------------------------              ------------------------
-  256 is inside [-5, 256]                257 is outside [-5, 256]
+  1024 is inside [-5, 1024]              1025 is outside [-5, 1024]
   both names bind the SAME               each literal may allocate
   cached object                          its OWN 28-byte int
   a is b  ->  True                       a is b  ->  False
@@ -300,10 +300,10 @@ number — it is testing whether you happened to land inside that prebuilt table
   the only thing that changed between the two columns is +1
 ```
 
-The lesson is not "remember 256". It is that **`is` on integers reports an allocation accident, not
-a value**, and the accident is doubly slippery because the compiler also folds constants inside a
-single code object — so `a is b` for `257` can print `True` when both literals sit in one function
-and `False` when they sit in two. The cache is a memory optimisation (7,336 bytes buys you every
+The lesson is not "remember 1024". It is that **`is` on integers reports an allocation accident, not
+a value**, and the accident is doubly slippery because the compiler also shares equal constants
+inside one module, so `a is b` for `1025` can print `True` when both literals sit in one file
+and `False` when they sit in two. The cache is a memory optimisation (28,840 bytes buys you every small
 loop counter, list index, and small tally in the program); it was never an equality guarantee. Use
 `==` for every numeric comparison and reserve `is` for `None`, `True`, `False`, and sentinels you
 created yourself.
@@ -380,7 +380,7 @@ xychart-beta
     y-axis "Time (microseconds)" 0 --> 6
     bar [1.2, 2.1, 5.0, 1.8]
 ```
-*When the file usually exists, EAFP's happy path (~1.2 µs) beats LBYL's stat-then-open (~2.1 µs); the crossover flips when the file is usually missing, where LBYL's cheap failed check (~1.8 µs) beats EAFP's ~5.0 µs exception cost — the numeric case for using EAFP only when success is common (Section 9).*
+*When the file usually exists, EAFP's happy path (~1.2 µs) beats LBYL's stat-then-open (~2.1 µs); the crossover flips when the file is usually missing, where LBYL's cheap failed check (~1.8 µs) beats EAFP's ~5.0 µs failed `open()`. This is the numeric case for using EAFP only when success is common (Section 9).*
 
 **What this actually says.** "Neither style is faster; each is faster at a different success rate, so
 the only honest comparison is a weighted average." The four bars above are two pairs, and what you
@@ -390,7 +390,7 @@ actually pay is each pair blended by how often your calls succeed.
 |---|---|
 | `p` | Probability a call succeeds — the file exists, the key is present, the attribute is there |
 | `1 - p` | Probability it fails and the failure path is taken |
-| `E_eafp` | `1.2p + 5.0(1-p)` = `5.0 - 3.8p`. Steep line: exceptions are the expensive term |
+| `E_eafp` | `1.2p + 5.0(1-p)` = `5.0 - 3.8p`. Steep line: the failed `open()` is the expensive term |
 | `E_lbyl` | `2.1p + 1.8(1-p)` = `1.8 + 0.3p`. Nearly flat: LBYL pays its check either way |
 | break-even | The `p` where the two lines cross — solve `5.0 - 3.8p = 1.8 + 0.3p` |
 
@@ -410,12 +410,11 @@ actually pay is each pair blended by how often your calls succeed.
   0.99        1.238     2.097    EAFP   (EAFP costs 41% less)
 ```
 
-**A note on the 50% figure.** The code comment above says "use EAFP when success is the common case
-(>50% of calls succeed)", and Section 9 repeats the "majority of the time" framing. Taken as a
-*performance* rule against these four numbers, that threshold is optimistic: with a 5.0 µs failure
+**What "common" means here.** Section 9 says to use EAFP when the operation succeeds "the majority of
+the time". As a *performance* rule against these four numbers, 50% is too low: with a 5.0 µs failure
 path against a 1.8 µs one, EAFP does not pull ahead until roughly `p = 0.78`, and at exactly 50% it
-is 59% *slower*. Between 50% and 78% the two styles stay within 1.15 µs of each other, which is
-the real reason the imprecision is harmless in practice — at that scale neither is your bottleneck.
+is 59% *slower*. Between 50% and 78% the two styles stay within 1.15 µs of each other, so the
+difference rarely matters in practice: at that scale neither is your bottleneck.
 
 That is also why the guidance should not be read as a stopwatch rule. The durable arguments for EAFP
 are that it closes the TOCTOU race window LBYL leaves open between the check and the act, and that
@@ -785,7 +784,7 @@ if name is expected:        # True while both are interned literals...
 ```
 
 Nothing warns here — not the compiler, not `ruff`, not mypy — and it passes every test written with
-literal fixtures. This is the same failure shape as the `257` case in Section 6.1: the comparison is
+literal fixtures. This is the same failure shape as the `5000` case in Section 6.1: the comparison is
 reporting an allocation accident, and the accident stops happening once real data shows up.
 
 ### Pitfall 2 — Mutable default argument
@@ -881,10 +880,10 @@ def get_user_name(data: dict) -> str:
 
 `is` tests object identity; `==` tests value equality. Concretely, `is` asks whether two references point to the same object in memory (`id(a) == id(b)`), while `==` calls `__eq__`. Use `is` only for singletons: `None`, `True`, `False`, and explicitly defined sentinel objects. For all other comparisons — strings, numbers, containers, custom objects — use `==`. Using `is` to compare strings works by accident due to interning and will silently fail with runtime-constructed strings.
 
-**Q2:** Why can `a = 257; b = 257; a is b` return `False`?
-**Short:** CPython only caches small ints -5 to 256 as singletons, so 257 may not be cached.
+**Q2:** Why can `a = 5000; b = 5000; a is b` return `False`?
+**Short:** CPython caches only small ints as singletons (-5 to 1024 on 3.15, -5 to 256 before), so each 5000 can be a new object.
 
-CPython caches integers only in the range -5 to 256 as singletons. Values outside this range are freshly allocated objects each time the literal appears in a new code object. In a script, `257` on line 1 and `257` on line 2 may be the same compile-time constant (the compiler folds constants within a code object), but across a REPL session boundary or separate function bodies they will be different objects. Always use `==` for numeric equality.
+CPython caches only small integers as singletons: -5 to 1024 on 3.15, and -5 to 256 up to 3.14. A value outside this range can be a new object each time code is compiled or the number is computed. In a script, `5000` on line 1 and `5000` on line 2 are usually one compile-time constant, because the compiler shares equal constants inside one module. Two lines typed in the REPL, or two modules, give two objects. Always use `==` for numeric equality.
 
 **Q3:** List all falsy values in Python.
 **Short:** Python has eleven built-in falsy values, plus any object with a false `__bool__` or `__len__`.
@@ -899,7 +898,7 @@ Default argument values are evaluated once when the `def` statement executes, no
 **Q5:** When is EAFP preferred over LBYL, and when is LBYL preferred?
 **Short:** EAFP suits the common-success case; LBYL suits the common-failure case.
 
-EAFP wins when success is the common case; LBYL wins when failure is. The reason is that entering a `try` that does not raise costs on the order of 10 ns since 3.11's zero-cost exceptions, while a precondition check always costs at least one attribute lookup or syscall, on every single call including the successful ones. LBYL is preferred when failure is the common case (making exception construction the bottleneck), when the operation has irreversible side effects, or when you need granular feedback about which precondition failed (common in form validators).
+EAFP wins when success is the common case; LBYL wins when failure is. The reason is that entering a `try` that does not raise costs on the order of 10 ns since 3.11's zero-cost exceptions, while a precondition check always costs at least one attribute lookup or syscall, on every single call including the successful ones. LBYL is preferred when failure is the common case (each miss pays for the failed operation), when the operation has irreversible side effects, or when you need granular feedback about which precondition failed (common in form validators).
 
 **Q6:** Does a list comprehension variable leak into the enclosing scope in Python 3?
 **Short:** Python 3 comprehension variables stay scoped to the comprehension and never leak.
@@ -919,7 +918,7 @@ Literal patterns match exact values (`case 404:`). Capture patterns bind a name 
 **Q9:** When should you use a generator expression instead of a list comprehension?
 **Short:** Generator expressions avoid materializing an intermediate list when a result is consumed once.
 
-Use a generator expression when the result is consumed exactly once and you do not need its length or random access. Passing `(x**2 for x in data)` to `sum()`, `max()`, or `any()` avoids materialising an intermediate list in memory — for 10 million elements this saves roughly 80 MB (8 bytes per Python int reference). Use a list comprehension when you need to iterate the result multiple times, check `len()`, index into it, or pass it to a function that requires a sequence.
+Use a generator expression when the result is consumed exactly once and you do not need its length or random access. Passing `(x**2 for x in data)` to `sum()`, `max()`, or `any()` avoids materialising an intermediate list in memory — for 10 million elements this saves roughly 80 MB for the references (8 bytes each), plus about 30 bytes for each `int` object that the list would keep alive. Use a list comprehension when you need to iterate the result multiple times, check `len()`, index into it, or pass it to a function that requires a sequence.
 
 **Q10:** How does Python determine the truthiness of a custom class instance?
 **Short:** Python checks `__bool__` first, then `__len__` (zero is falsy), else the instance is always truthy.
@@ -1022,7 +1021,7 @@ The boolean-trap is a call site like `f(data, True, False)`, where two positiona
 
 ### Refactoring a Legacy Configuration Parser to Idiomatic Python
 
-**Context.** A FastAPI application reads a YAML-parsed configuration dictionary and dispatches setup logic based on the `type` key. The original code was written by a developer coming from Java and uses explicit length checks, `== None`, string comparison with `is`, and LBYL precondition chains. The goal is to refactor it to idiomatic Python 3.11 without changing observable behaviour.
+**Context.** A FastAPI application reads a YAML-parsed configuration dictionary and dispatches setup logic based on the `type` key. The original code was written by a developer coming from Java and uses explicit length checks, `== None`, string comparison with `is`, and LBYL precondition chains. The goal is to refactor it to idiomatic Python 3.11 that gives the same result for a config with normal values. Falsy values act differently in the new version: a missing `ssl` becomes `False`, and a `port` of 0, an empty `host` or a `max_connections` of 0 is left out.
 
 **BROKEN — legacy version (34 lines of non-idiomatic code, excluding comments).**
 
@@ -1155,7 +1154,7 @@ count is a side effect of removing the defects, not the goal.
 
 Only 3 of those 14 were true *bugs* — the `is`-on-a-string comparisons. Each one passes every test
 where the value is a short literal and fails the first time the config value arrives from a YAML
-parser rather than a source literal, which is exactly the `257` failure mode Section 6.1 walks
+parser rather than a source literal, which is exactly the `5000` failure mode Section 6.1 walks
 through, one type up. The other 11 were merely slower or noisier. Shorter code is the side effect;
 **making the 3 bugs unrepresentable is the result.**
 

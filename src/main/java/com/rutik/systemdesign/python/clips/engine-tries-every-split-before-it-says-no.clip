@@ -1,0 +1,177 @@
+# Regex (a+)+b: why does a short text without a b take so long?
+writer python-05
+page python/strings_bytes_encoding_and_regex/strings_bytes_encoding_and_regex.md
+stage 3.6 40 10
+example 0 1 2 3 4 5 6 7 8 20 25 30 the four letters of this drawing and the count of their ways, and the lengths of the table
+P cells 1.55,3 grey "(a+)+b" side=100 tall=34
+pn text 0.98,3 right "pattern"
+q value 2.5,3 gold hidden "b?"
+A value 0.8,9 blue "a"
+B value 1.1,9 blue "a"
+C value 1.4,9 blue "a"
+D value 1.7,9 blue "a"
+F value 2.0,9 blue hidden "a"
+E cells 3.4,9 grey "end" side=60 tall=34 below "after the letters"
+T cells 2.3,17.4 grey "_ _ _ _|_ _ _ _" side=82 tall=30
+U cells 2.3,24.4 red hidden "aaaa-a aaa-a-a aa-aa-a aa-a-a-a|a-aaa-a a-aa-a-a a-a-aa-a a-a-a-a-a" side=82 tall=30
+b1 bar 2.5,17.2 orange hidden w=150 0 "20 letters" ""
+b2 bar 2.5,20.4 orange hidden w=150 0 "25 letters" ""
+b3 bar 2.5,23.6 orange hidden w=150 0 "30 letters" ""
+k text 1.45,12.9 ""
+lg text 0.56,29.6 left "a gap: a new group begins. red: no b, this way fails"
+r1 text 0.56,32.6 left ""
+r2 text 0.56,35.0 left ""
+r3 text 0.56,37.4 left ""
+
+> The pattern wants groups of a, then a b. First try: one group with all four.
+quote each partition of 'a' chars is tried
+quote the engine tries every way to partition the run of `a` characters before giving up
+show q
+then move q 3.4,5.2
+then set T[0] "aaaa"
+paint T[0] red
+set k "ways tried: 1"
+expect 1 T red "aaaa"
+
+> No b at the end. So the engine cuts the letters another way and looks again.
+quote try all of them before admitting there is no `b`
+math 1 + 1 = 2
+move q 2.5,3
+then move D 1.9,9
+then move q 3.4,5.2
+then set T[1] "aaa-a"
+paint T[1] red
+set k "ways tried: 2"
+expect 2 T red
+
+> It cannot know that no way will help. So it tries all 8, and all 8 fail.
+quote Number of ways to split that run between the inner `a+` and the outer `+`
+math 2 ** (4 - 1) = 8
+move q 2.5,3
+then move C 1.6,9
+then move q 3.4,5.2
+then set T[2] "aa-aa"
+paint T[2] red
+set k "ways tried: 3"
+then move q 2.5,3
+then move D 2.1,9
+then move q 3.4,5.2
+then set T[3] "aa-a-a"
+paint T[3] red
+set k "ways tried: 4"
+then move q 2.5,3
+then move B 1.3,9
+move D 1.9,9
+then move q 3.4,5.2
+then set T[4] "a-aaa"
+paint T[4] red
+set k "ways tried: 5"
+then move q 2.5,3
+then move D 2.1,9
+then move q 3.4,5.2
+then set T[5] "a-aa-a"
+paint T[5] red
+set k "ways tried: 6"
+then move q 2.5,3
+then move C 1.8,9
+then move q 3.4,5.2
+then set T[6] "a-a-aa"
+paint T[6] red
+set k "ways tried: 7"
+then move q 2.5,3
+then move D 2.3,9
+then move q 3.4,5.2
+then set T[7] "a-a-a-a"
+paint T[7] red
+set k "ways tried: 8"
+expect 8 T red
+
+> One more a: it joins the last group or begins a new one. 8 ways become 16.
+quote each character you add doubles the work
+math 8 * 2 = 16
+hide q
+move B 1.1,9
+move C 1.4,9
+move D 1.7,9
+then show F
+set T[0] "aaaaa"
+set T[1] "aaa-aa"
+set T[2] "aa-aaa"
+set T[3] "aa-a-aa"
+set T[4] "a-aaaa"
+set T[5] "a-aa-aa"
+set T[6] "a-a-aaa"
+set T[7] "a-a-a-aa"
+then move F 2.2,9
+show U
+set k "ways: 16"
+expect 8 T red
+expect 8 U red
+
+> 20 letters are done at once. 30 letters keep the program busy for 54 s.
+quote "a" x 20       n=20     ->  524,288              0.05 s
+quote "a" x 25       n=25     -> 16,777,216            1.7 s
+quote 536,870,912           54 s
+quote Assume 10,000,000 paths per second
+example 10 the same number in millions
+math 1.7 / 54 = 0.0315
+example 9 18 27 36 45 six equal steps of the clock up to 54 s
+hide T+U+A+B+C+D+F+E
+move q 2.5,3
+set k "10 million ways in 1 s"
+then show b1
+then fill b1 0.001
+set b1 "0.05 s"
+then show b2
+then fill b2 0.0315
+set b2 "1.7 s"
+then show b3
+then fill b3 1/6
+set b3 "9 s"
+then fill b3 2/6
+set b3 "18 s"
+then fill b3 3/6
+set b3 "27 s"
+then fill b3 4/6
+set b3 "36 s"
+then fill b3 5/6
+set b3 "45 s"
+then fill b3 6/6
+set b3 "54 s"
+then set r1 "(a+)+b, no b: 4 letters 8 ways, 5 letters 16, 30: 54 s"
+expect 3 b1+b2+b3 orange
+
+> Start again, now with a b behind the letters. The first way fits, so it stops.
+quote returns immediately, because the first partition the engine tries succeeds
+hide b1+b2+b3
+set k "ways tried: 0"
+set T[0..7] ""
+paint T[0..7] grey
+move D 1.7,9
+set E[0] "b"
+then show T+A+B+C+D+E+q
+then move q 3.4,5.2
+then paint E[0] green
+set T[0] "aaaa"
+paint T[0] green
+set k "ways tried: 1"
+set r2 "(a+)+b, with a b: the first way fits"
+expect 1 T green "aaaa"
+
+> One fix: a+b has only one +. So there is one way to take the run, then no.
+quote one quantifier, one way to split
+hide q
+set P[0] "a+b"
+set E[0] "end"
+paint E[0] grey
+set T[0] ""
+paint T[0] grey
+set k "ways tried: 0"
+then move q 2.5,3
+then show q
+then move q 3.4,5.2
+then set T[0] "aaaa"
+paint T[0] red
+set k "ways tried: 1"
+set r3 "a+b, no b: 1 way, then it says no"
+expect 1 T red "aaaa"

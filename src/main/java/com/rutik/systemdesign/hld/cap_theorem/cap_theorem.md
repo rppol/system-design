@@ -250,12 +250,12 @@ Many CP systems use quorum reads and writes. With N replicas:
 - Write quorum W: write must be acknowledged by W nodes
 - Read quorum R: read must query R nodes
 
-For strong consistency: `R + W > N`
+For overlap: `R + W > N`. Every read quorum then shares at least one node with every write quorum, so a read meets the last write that is complete. This is not linearizability: while a write is still on its way, one read can return the new value and a later read the old one ([Key-Value Store](../case_studies/design_key_value_store.md) §4.2). Systems that promise linearizable reads use a leader with consensus. A repair of the replicas before the answer stops reads from going back in time, but linearizability also needs each writer to read a quorum first, so that its timestamp is higher than all earlier ones.
 
 Example (N=3, W=2, R=2):
 - Write: node A and B acknowledge → committed
 - Read: query nodes A and B → at least one has the latest write
-- During partition where A is isolated: write to B+C (quorum), read from B+C (quorum) — consistent
+- During partition where A is isolated: write to B+C (quorum), read from B+C (quorum) — the two sets overlap
 - If A is the only reachable node (W=2 not met): write fails — CP system says no
 
 ```mermaid
@@ -270,7 +270,7 @@ flowchart LR
 
     W(["Write quorum W=2<br/>Node A + Node B"]) --> ov{"Do W and R<br/>share a node?"}
     R(["Read quorum R=2<br/>Node B + Node C"]) --> ov
-    ov -->|"yes: Node B<br/>R+W=4, over N=3"| hit("Read sees<br/>latest write")
+    ov -->|"yes: Node B<br/>R+W=4, over N=3"| hit("Read meets last<br/>complete write")
     ov -.->|"no overlap<br/>possible"| miss("Read may return<br/>stale value")
 
     class W,R req
@@ -279,9 +279,11 @@ flowchart LR
     class miss lossN
 ```
 
-*With N=3, W=2, R=2 the write set (Node A + Node B) and read set (Node B + Node C) are forced to overlap at Node B whenever R+W > N — that guaranteed overlap is exactly why a quorum read always sees the latest write.*
+*With N=3, W=2, R=2 the write set (Node A + Node B) and read set (Node B + Node C) are forced to overlap at Node B whenever R+W > N — that guaranteed overlap is why a quorum read always meets the last complete write.*
 
 <!-- clip quorum-read-meets-write -->
+
+<!-- clip second-read-returns-the-older-value -->
 
 **In plain terms.** "A partition cuts the cluster into pieces, and the quorum rule quietly decides which piece is allowed to keep working: whichever side still contains enough nodes to reach the quorum. Every other side must stop — and that stopping is precisely the unavailability CAP is talking about."
 
@@ -343,7 +345,7 @@ LWW vs. CRDT vs. application merge across regions is compared in [Multi-Region a
 
 Data structures that can be merged without conflict resolution logic:
 - **G-Counter**: grow-only counter, merge by taking max of each node's count
-- **OR-Set**: observed-remove set, supports add and remove without conflict
+- **OR-Set**: observed-remove set. Each add has a unique tag, and a remove takes away only the tags it has seen, so a concurrent add wins
 - **LWW-Register**: last-write-wins register with logical timestamps
 
 Used by Riak, Redis Enterprise active-active databases, and collaborative-editing libraries such as Yjs and Automerge. Figma's multiplayer is a common but wrong example — Figma's server is the central authority that orders events, so it is a last-writer-wins design *inspired by* CRDT registers, not a CRDT.
@@ -356,7 +358,7 @@ Gossip, Merkle-tree repair, hints and tombstones are derived in [Failure Detecti
 
 **Hinted Handoff:** If a target node is down, the write is temporarily stored on another node with a "hint." When the target recovers, hints are replayed.
 
-**Read Repair:** When a read detects inconsistency across replicas (stale data on one), it triggers a background write to bring the stale replica up to date.
+**Read Repair:** When a read detects inconsistency across replicas (stale data on one), the coordinator writes the newest value to the stale replica. The original Dynamo does this after the answer, Cassandra does it before the answer by default (`read_repair = 'BLOCKING'`).
 
 ---
 
@@ -531,9 +533,9 @@ Linearizability is a consistency model for individual operations — once an ope
 CAP's "C" and ACID's "C" are different concepts that happen to share the same letter. CAP consistency means linearizability — every node sees the same data at the same time — while ACID consistency means a transaction leaves the database satisfying its defined constraints (foreign keys, checks, uniqueness). Section 10 flags this as the most common CAP misconception. A system can be CAP-consistent (globally agreeing on the latest write) while still violating an ACID invariant if the application logic is buggy, and a single-node database can guarantee ACID consistency without ever facing the CAP tradeoff at all, since it has no partition to survive. Name which "C" you mean explicitly in a design discussion — say "linearizable" or "invariant-preserving" instead of the overloaded word "consistent."
 
 **Q: With N=3 replicas, how do you configure read/write quorums to guarantee strong consistency?**
-**Short:** Strong consistency requires read and write quorums where R + W exceeds the replica count N.
+**Short:** Set R + W > N, such as W=2 and R=2, so each read meets the last complete write; linearizability also needs consensus, or a repair before each answer plus a quorum read before each write.
 
-Set write quorum W and read quorum R so that R + W > N, which forces every read to overlap the most recent write. With N=3, W=2, R=2 satisfies this since 2+2=4 > 3: Section 6's quorum diagram shows a write to Node A + Node B and a read from Node B + Node C are forced to share Node B, so the read always sees the latest value. If you instead set R=1 to shave read latency, R + W = 3 is no longer greater than N, the overlap guarantee disappears, and a read can land on a replica that has not yet received the write — trading consistency for latency, exactly the "else" branch PACELC describes. Pick the quorum split based on your read/write ratio: a read-heavy workload favors a smaller R for cheaper reads, compensated by a larger W.
+Set write quorum W and read quorum R so that R + W > N, which forces every read to overlap the last complete write. With N=3, W=2, R=2 satisfies this since 2+2=4 > 3: Section 6's quorum diagram shows a write to Node A + Node B and a read from Node B + Node C are forced to share Node B, so the read always meets the latest complete value. Overlap alone is not linearizability: while a write has reached only one replica, one read can return the new value and a later read the old one. Cassandra closes that gap for quorum reads with a read repair that finishes before the answer, and etcd uses a Raft leader. The repair alone does not make Cassandra linearizable, because last-write-wins with skewed clocks can still order two writes wrongly. If you instead set R=1 to shave read latency, R + W = 3 is no longer greater than N, the overlap guarantee disappears, and a read can land on a replica that has not yet received the write — trading consistency for latency, exactly the "else" branch PACELC describes. Pick the quorum split based on your read/write ratio: a read-heavy workload favors a smaller R for cheaper reads, compensated by a larger W.
 
 **Q: What is hinted handoff, and how does it differ from read repair?**
 **Short:** Hinted handoff proactively replays a missed write later; read repair reactively fixes staleness detected at read time.
@@ -543,7 +545,7 @@ Hinted handoff temporarily stores a write meant for an unreachable node on anoth
 **Q: What is a CRDT, and why does it eliminate the need for explicit conflict-resolution logic?**
 **Short:** A CRDT's merge function mathematically converges to the same result regardless of update order.
 
-A CRDT (Conflict-free Replicated Data Type) is a data structure whose merge operation mathematically converges to the same result regardless of the order updates arrive in. Section 6 lists three: a G-Counter merges by taking the max of each node's count, an OR-Set supports concurrent add/remove without lost updates, and an LWW-Register uses logical timestamps for last-write-wins at the field level. The shopping-cart case study (§14) uses exactly this pattern — each cart is an OR-Set where concurrent adds from two regions both survive the merge as a union, and a "remove wins" rule keeps a deleted item deleted even if another region concurrently touched it. Reach for a CRDT when conflicting concurrent writes are expected and mergeable, such as counters, sets, or flags — they don't help when resolving a conflict requires business logic, like deciding which of two concurrent balance updates is correct.
+A CRDT (Conflict-free Replicated Data Type) is a data structure whose merge operation mathematically converges to the same result regardless of the order updates arrive in. Section 6 lists three: a G-Counter merges by taking the max of each node's count, an OR-Set supports concurrent add/remove without losing the add, and an LWW-Register uses logical timestamps for last-write-wins at the field level. The shopping-cart case study (§14) uses exactly this pattern — each cart is an OR-Set where concurrent adds from two regions both survive the merge as a union, and a remove takes away only the add tags that it has seen, so an add that another region made at the same time stays ("add wins"). Reach for a CRDT when conflicting concurrent writes are expected and mergeable, such as counters, sets, or flags — they don't help when resolving a conflict requires business logic, like deciding which of two concurrent balance updates is correct.
 
 **Q: How does a distributed system actually detect that a partition has occurred, and why can it never be certain?**
 **Short:** A network partition can never be confirmed with certainty, so systems detect it via timeouts or suspicion scores.
@@ -583,7 +585,7 @@ A distributed lock is not a substitute for database-level serializability becaus
 | Reconciliation Rate | Rate of conflict resolution events | Sustained high rate |
 | Hinted Handoff Queue Depth | Backlog of writes waiting to replay | Growing queue |
 | Node Availability | % of cluster nodes healthy | < 100% (alert immediately) |
-| Read Repair Rate | Background repairs triggered | High rate = high inconsistency |
+| Read Repair Rate | Repairs triggered by reads | High rate = high inconsistency |
 
 ```
 failures/sec = QPS x t
@@ -631,35 +633,37 @@ For a balance-read path, 840 errors per minute is well past "alert" and into "pa
 
 ## 14. Case Study: Designing a Global Shopping Cart
 
-**Problem:** Build a shopping cart system for a global e-commerce platform. The system must handle 100,000 concurrent users across 5 continents. Cart data must never be lost, but brief inconsistency is acceptable.
+**Problem:** Build a shopping cart system for a global e-commerce platform. The system must handle 100,000 concurrent users across 5 continents. A merge must not lose an added item, but brief inconsistency is acceptable.
 
 **CAP Analysis:**
 - Partition tolerance: Required (global multi-region deployment guarantees partitions)
-- Consistency: "Cart must not be lost" suggests we want to prevent data loss, not necessarily strong consistency
+- Consistency: "A merge must not lose an added item" asks for a safe merge, not necessarily strong consistency
 - Availability: Cart operations must work even during regional outages
 
 **Decision: AP with conflict resolution**
 
 **Architecture:**
 - Use DynamoDB Global Tables (AP, multi-region replication)
-- Cart is keyed by `user_id`
-- Each cart item is an OR-Set CRDT: adds and removes are tracked with unique tags
+- The cart is an OR-Set CRDT: adds and removes are tracked with unique tags
+- Partition key `user_id`, sort key the kind and the tag (`add#TAG` or `remove#TAG`), so each add is a table item of its own, and a remove writes one item for each tag it has seen. Global tables settle a conflict on one table item with last-writer-wins, so a whole cart in one table item would lose one of two concurrent adds
 
 **Conflict Resolution:**
 - Two regions accept concurrent writes (user adds item in US, also adds item in EU — both writes succeed)
-- On reconciliation, merge by union of all items
-- Removes are tracked with "remove wins" semantics: if any region removed an item, it stays removed
+- On reconciliation, merge by union of all adds and all removes
+- Concurrent add and remove of one item: "add wins". A remove names the add tags it has seen, so an add from the other region that it has not seen stays. The cost is that a removed item can come back, and the review step before payment lets the user remove it again
+
+<!-- clip remove-takes-only-the-add-it-saw -->
 
 **Consistency Guarantees Provided:**
 - Read-your-own-writes: Achieved by routing reads to the same region as writes during a session
 - Eventual consistency: Both regional writes propagate within seconds after partition heals
-- No data loss: AP system writes succeed locally even during partition
+- No lost merge: writes succeed locally during a partition, and the merge keeps the adds of both regions. The copy to the other region is asynchronous, so a region that is lost for good takes its last uncopied writes with it
 
 **What We Accept:**
 - A user checking out during a partition might have a cart that doesn't include items added on another device in the last few seconds — we handle this by requiring a final cart review step before payment
 - The payment step uses a CP service (inventory lock + payment processing) — the AP cart feeds into a CP checkout
 
-**Outcome:** Cart is always available, never loses data, eventual consistency is acceptable for the browsing/adding flow. The CP boundary is drawn at checkout, where consistency is critical.
+**Outcome:** The cart stays available during a partition, no merge drops an add, and eventual consistency is acceptable for the browsing/adding flow. The CP boundary is drawn at checkout, where consistency is critical.
 
 ---
 

@@ -67,16 +67,17 @@ flowchart LR
 
 **Why it matters.** In long-running FastAPI processes, failing to understand this model
 causes:
-- Memory leaks from uncollected cycles (especially with `__del__` finalizers).
+- Memory leaks from uncollected cycles (for example in a process that turned the GC off).
 - Unexpected GC pauses on large heaps (gen2 collections can take 100 ms or more).
 - Confusion between `is` and `==` due to object interning.
 - Incorrect memory profiling because `sys.getsizeof()` only reports shallow size.
 
 **Key insight.** CPython's allocator gives memory back to the OS only one whole arena at a
 time — a single surviving object anywhere in a 1 MiB arena pins the entire arena. A spike in
-small-object allocation therefore inflates resident set size (RSS) semi-permanently even
-after those objects are freed. Only a process restart, or asking glibc to compact its own
-heap with `ctypes.CDLL("libc.so.6").malloc_trim(0)` on Linux, reclaims that address space.
+small-object allocation can therefore keep resident set size (RSS) high after most of those
+objects are freed. An arena goes back to the OS when its last object is freed, or when the
+process ends. `malloc_trim(0)` on Linux does not help here: it trims the glibc heap, which
+serves objects over 512 bytes, and `pymalloc` gets its arenas from `mmap`.
 
 ---
 
@@ -350,18 +351,18 @@ is paid once per distinct integer *on top of* the pointer array:
     pointer array   1,000,000 x 8 bytes  =   8,000,000 bytes
     sys.getsizeof(the list)              =   8,000,056 bytes   <- shallow, all it reports
 
-    boxed integers    999,743 x 28 bytes =  27,992,804 bytes   <- invisible above
-      (values -5..256 are immortal singletons: 257 of them are free)
+    boxed integers    998,975 x 28 bytes =  27,971,300 bytes   <- invisible above
+      (3.15 keeps -5..1024 as immortal singletons: 1,025 of them are free)
 
-    true resident cost                   =  35,992,860 bytes = 34.3 MiB
+    true resident cost                   =  35,971,356 bytes = 34.3 MiB
 
   array.array('q', range(1_000_000))     ~=   8,000,000 bytes =  7.6 MiB
 
   ratio: 4.5x -- and two thirds of those bytes are PyObject headers, not data
 ```
 
-Check that against the mental model. Of the 35,992,860 bytes, only 4 bytes per integer is
-the actual number: `999,743 x 24 = 23,993,832` bytes, **67%**, is pure per-object header and
+Check that against the mental model. Of the 35,971,356 bytes, only 4 bytes per integer is
+the actual number: `998,975 x 24 = 23,975,400` bytes, **67%**, is pure per-object header and
 refcount. The 8 MB pointer array is the price of indirection on top. This is the concrete
 form of the guidance in Q1 and Q13 — reach for `array.array` or `numpy` for bulk numerics
 not because Python integers are slow, but because two thirds of what you paid for was never
@@ -378,7 +379,7 @@ invoked immediately — no scheduler, no pause.
 import sys
 
 x = object()
-print(sys.getrefcount(x))   # 2: one for 'x', one for the getrefcount argument frame
+print(sys.getrefcount(x))   # 2: one for the global 'x', one for the getrefcount argument
 
 y = x
 print(sys.getrefcount(x))   # 3
@@ -387,8 +388,9 @@ del y
 print(sys.getrefcount(x))   # 2
 
 def holds_ref(obj: object) -> None:
-    # Inside the function, 'obj' is another reference
-    print(sys.getrefcount(obj))   # 3 while inside
+    # Inside the function, the local 'obj' is another reference
+    print(sys.getrefcount(obj))   # 2 on 3.14+: global 'x' and local 'obj'. The argument
+                                  # borrows the local's reference. 3 up to 3.13
 
 holds_ref(x)
 print(sys.getrefcount(x))   # 2 after function returns (frame destroyed)
@@ -433,9 +435,12 @@ print(before)          # 2 — just a and b; since 3.11 instance attributes live
 gc.enable()
 ```
 
-The GC works by computing "effective reference counts": it temporarily subtracts internal
-references within the candidate set. Objects whose adjusted count reaches zero are
-unreachable and can be freed.
+The GC works by computing "effective reference counts": it takes a copy of each count and
+subtracts the internal references within the candidate set. A copy that stays above zero means
+that something outside the set holds the object, so the GC keeps it and all that it reaches.
+The other objects are unreachable and can be freed.
+
+<!-- clip collector-takes-away-the-inside-arrows -->
 
 Default thresholds (as returned by `gc.get_threshold()`):
 - Gen0: 2000 (net object allocations since last gen0 collect)
@@ -622,30 +627,34 @@ The three-level nesting is not the interesting part. The *release condition* is:
       bytes held from the OS 1,048,576
       amplification             32,768x
 
-  Allocate 1,000,000 short-lived 32-byte objects, free all but 64 of them,
+  Allocate 3,000,000 short-lived 32-byte objects (92 arenas), free all but 64 of them,
   and if those 64 survivors land in 64 different arenas:
 
       live data      64 x 32         =      2,048 bytes
       RSS retained   64 x 1,048,576  = 67,108,864 bytes  = 64 MiB
 ```
 
-This is the arithmetic behind the Key Insight in Section 2 and the `big_list` example above:
+This is the arithmetic behind the Key Insight in Section 2 and the `big_list` example below:
 a transient allocation spike does not inflate RSS because the memory is still in use, but
-because *fragmentation* leaves one stubborn survivor in each arena. It also explains why the
-fix is a process restart rather than a `gc.collect()` — the GC frees blocks, and blocks are
-not the unit the OS gets back.
+because *fragmentation* leaves one stubborn survivor in each arena. It also explains why
+`gc.collect()` rarely lowers RSS: the GC frees blocks, and blocks are not the unit the OS
+gets back.
+
+<!-- clip one-survivor-pins-the-arena -->
 
 ```python
 import sys
 
-# Demonstrate that pymalloc memory is not released to OS after del
-# (RSS stays elevated; only pool free-lists are updated)
+# Demonstrate that a few survivors keep pymalloc memory from the OS
 
-big_list: list[int] = [i for i in range(1_000_000)]
+big_list: list[int] = [i for i in range(3_000_000)]
 print(f"Before del: {sys.getsizeof(big_list):,} bytes (shallow)")
+survivors = big_list[::32_640]   # 510 blocks x 64 pools: about one int in each arena
 del big_list
-# RSS as reported by /proc/self/status or psutil will NOT drop significantly
-# because the pools that held the list elements are retained in CPython arenas
+# RSS as reported by /proc/self/status or psutil stays near its peak:
+# 92 small ints keep about 92 arenas of 1 MiB
+del survivors
+# Now those arenas are empty, CPython unmaps them, and RSS falls
 ```
 
 For objects larger than 512 bytes, CPython calls `malloc` directly:
@@ -671,20 +680,20 @@ memory that one surviving object can pin from the OS.
 
 ### 6.5 Object Interning
 
-**Integer interning (-5 to 256):**
+**Integer interning (-5 to 1024 on 3.15, -5 to 256 up to 3.14):**
 
 ```python
 a = 256
 b = 256
-print(a is b)   # True — same singleton object
+print(a is b)   # True: same singleton object
 
-a = 257
-b = 257
+a = 5000
+b = 5000
 print(a is b)   # False in a fresh interactive session (two allocations)
                 # True inside a single compiled code block (constant folding),
                 # e.g. when these three lines run as one module or function body
 
-# The -5..256 range is a CPython implementation detail, not a language guarantee.
+# The range is a CPython implementation detail, not a language guarantee.
 ```
 
 **Immortal objects [3.12].** PEP 683 gave a set of runtime-global objects a sentinel
@@ -694,9 +703,9 @@ never deallocated, and refcounting them costs nothing:
 ```python
 import sys
 
-print(sys.getrefcount(None))    # 4294967295 — the immortal sentinel, not a real count
-print(sys.getrefcount(True))    # 4294967295
-print(sys.getrefcount(42))      # 4294967295 — small ints are immortal singletons
+print(sys.getrefcount(None))    # 3221225472 on 3.14+: the immortal sentinel, not a real count
+print(sys.getrefcount(True))    # 3221225472 (4294967295 on 3.13)
+print(sys.getrefcount(42))      # 3221225472: small ints are immortal singletons
 print(sys.getrefcount([]))      # 1          — an ordinary, mortal object
 ```
 
@@ -707,7 +716,7 @@ multi-process and free-threaded: a refcount that never changes never dirties its
 a pre-fork worker keeps sharing those pages copy-on-write instead of faulting a private
 copy on the first `None` it touches, and free-threaded builds avoid contending on the
 hottest objects in the interpreter. The practical consequence for debugging: a huge
-`sys.getrefcount()` result means "immortal", not "leaked 4 billion times".
+`sys.getrefcount()` result means "immortal", not "leaked 3 billion times".
 
 **String interning:**
 
@@ -772,7 +781,10 @@ def deep_size(obj: object, seen: set[int] | None = None) -> int:
     size = sys.getsizeof(obj)
     if hasattr(obj, "__dict__"):
         size += deep_size(obj.__dict__, seen)
-    if hasattr(obj, "__iter__") and not isinstance(obj, (str, bytes, bytearray)):
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            size += deep_size(key, seen) + deep_size(value, seen)
+    elif hasattr(obj, "__iter__") and not isinstance(obj, (str, bytes, bytearray)):
         try:
             for item in obj:
                 size += deep_size(item, seen)
@@ -956,10 +968,10 @@ memory at a time, relying on refcounting to free each batch immediately.
 | Mechanism | Reclamation Speed | Throughput Cost | Handles Cycles | Memory Returned to OS |
 |---|---|---|---|---|
 | Reference counting | Immediate (O(1)) | 1 read-modify-write per ref gained/lost | No | Only when the whole arena empties |
-| Cyclic GC gen0 | ~1–2 ms pause | Low (runs infrequently) | Yes | Yes (via refcount after cycle broken) |
-| Cyclic GC gen2 | ~50–200 ms pause | High if triggered often | Yes | Yes |
+| Cyclic GC gen0 | ~1–2 ms pause | Low (runs infrequently) | Yes | Only when the whole arena empties |
+| Cyclic GC gen2 | ~50–200 ms pause | High if triggered often | Yes | Only when the whole arena empties |
 | `gc.disable()` | N/A | Zero GC overhead | No — leaks cycles | N/A |
-| `weakref` | Immediate when strong refs gone | Negligible | Prevents cycles forming | Yes |
+| `weakref` | Immediate when strong refs gone | Negligible | Prevents cycles forming | Only when the whole arena empties |
 | `tracemalloc` | N/A (profiling only) | Multiples, not percent — grows with `nframe` | N/A | N/A |
 
 | Object size | Allocator used | Memory returned to OS on free |
@@ -973,7 +985,7 @@ memory at a time, relying on refcounting to free each batch immediately.
 
 ### When to use `gc.disable()`:
 - Short-lived, performance-critical loops (e.g., parsing 100 M records) where you
-  guarantee no cycles are created and no `__del__` methods exist.
+  guarantee no cycles are created.
 - Always re-enable immediately after the loop.
 - Combine with `gc.freeze()` beforehand to lock module-level objects into gen2 so they
   are never rescanned.
@@ -981,7 +993,8 @@ memory at a time, relying on refcounting to free each batch immediately.
 ### When NOT to use `gc.disable()`:
 - Long-running servers, workers, or any code that processes user-supplied objects with
   potential cycles (ORM instances with back-references, linked list nodes).
-- Any code path that uses `__del__` finalizers — these prevent GC from breaking cycles.
+- Code that relies on a `__del__` finalizer of an object in a cycle: with the GC off, it does
+  not run when the last outside name goes away.
 
 ### When to use `weakref`:
 - Caches keyed by objects where you do not want to keep objects alive artificially.
@@ -1114,16 +1127,16 @@ print(sys.getsizeof(data["key"])) # 104 — the list header + slots
 ### Pitfall 4: Using `is` for Equality Outside Singleton Checks
 
 ```python
-# BROKEN: relying on integer interning for values outside [-5, 256]
+# BROKEN: relying on integer interning for values outside the cached range
 def is_admin_id(user_id: int) -> bool:
-    return user_id is 1000   # SyntaxWarning in 3.8+, WRONG behavior
+    return user_id is 5000   # SyntaxWarning in 3.8+, WRONG behavior
 
 # FIX: always use == for value comparison
 def is_admin_id(user_id: int) -> bool:
-    return user_id == 1000   # correct
+    return user_id == 5000   # correct
 ```
 
-### Pitfall 5: `__del__` Breaking the Cyclic GC
+### Pitfall 5: `__del__` in a cycle lengthens the GC pause
 
 A cycle whose members define `__del__` is collectable — PEP 442 gave every object a
 `tp_finalize` slot that the collector calls exactly once, before it breaks the cycle. What
@@ -1217,12 +1230,13 @@ guidance: use `numpy` arrays or `array.array` for bulk numeric storage to avoid 
 PyObject overhead.
 
 **Q2: Why does `sys.getrefcount(x)` report one more than you expect, and when is the number meaningless?**
-**Short:** `sys.getrefcount()` reports one extra for its own argument reference and is meaningless for immortals.
-`getrefcount` receives `x` as a function argument, which creates a temporary reference in
-the call frame, so the reported count is always "true count + 1". Subtract 1 when
-interpreting it. The number is meaningless for immortal objects [3.12]: `None`, `True`,
+**Short:** `sys.getrefcount()` can count its own argument as one extra reference, and its result is meaningless for immortal objects.
+`getrefcount` receives `x` as a function argument, and that argument can be a temporary
+reference of its own. For a global `x` the reported count is "true count + 1". For a local
+variable on 3.14 and later, the argument borrows the reference of the local, so there is no
+extra 1. The number is meaningless for immortal objects [3.12]: `None`, `True`,
 `False`, small ints and static type objects carry a sentinel refcount that never changes,
-and `sys.getrefcount(None)` returns 4294967295. Practical guidance: a result in the
+and `sys.getrefcount(None)` returns 3221225472 on 3.14 and 3.15. Practical guidance: a result in the
 billions means "immortal", not "leaked"; treat any refcount above a few thousand as a
 signal to go look at `gc.get_referrers()` instead.
 
@@ -1263,15 +1277,15 @@ On 64-bit, arenas are 1 MiB regions obtained from the OS, each divided into 64 p
 classes at 16-byte alignment). Allocation is a pointer bump in the current pool's free-list
 — very fast. Freed blocks are returned to the pool's free-list, NOT to the OS. An arena is
 returned to the OS only when all of its pools are fully empty. Practical guidance:
-allocation spikes inflate RSS for the life of the process because one surviving object pins
-a whole 1 MiB arena; `python3 -c "import sys; sys._debugmallocstats()"` shows the live
+an allocation spike can keep RSS high, because one surviving object pins a whole 1 MiB arena
+for as long as it lives; `python3 -c "import sys; sys._debugmallocstats()"` shows the live
 arena and pool census.
 
 **Q7: What is object interning and which objects are interned by default in CPython?**
-**Short:** CPython interns small ints -5 to 256 and many identifier-like string literals by default.
+**Short:** CPython interns small ints (-5 to 1024 on 3.15, -5 to 256 before) and many identifier-like string literals.
 Interning means reusing a single canonical instance for all occurrences of a value instead
-of allocating separate objects. By default, CPython interns integers from -5 to 256 (as
-pre-allocated singletons) and many compile-time string literals that look like identifiers.
+of allocating separate objects. By default, CPython interns integers from -5 to 1024 on 3.15, and -5 to 256 up to 3.14 (as
+pre-allocated singletons), and many compile-time string literals that look like identifiers.
 `None`, `True`, and `False` are always singletons. Since 3.12 those singletons and the
 small-int cache are also *immortal*: they carry a sentinel refcount that `Py_INCREF` and
 `Py_DECREF` leave untouched, so they never dirty their memory page and stay copy-on-write
@@ -1401,7 +1415,7 @@ variable that needs to be checked afterward).
    caches from becoming the only strong reference keeping objects alive indefinitely.
 
 4. **Profile with `tracemalloc`, not just RSS.** RSS includes fragmentation and
-   unmapped-but-retained arenas; `tracemalloc` shows what Python code is actually allocating.
+   arenas that are almost empty; `tracemalloc` shows what Python code is actually allocating.
 
 5. **Avoid `__del__` in classes that might form cycles.** Use `weakref.finalize` instead;
    it registers a cleanup callback that does not participate in cycle resolution.
@@ -1605,6 +1619,7 @@ grows without bound.
 - `tracemalloc.compare_to()` with `"lineno"` resolution pinpoints the exact source line
   within minutes, eliminating guesswork.
 - `WeakValueDictionary` is the idiomatic Python fix for registries and caches that should
-  not control object lifetimes. The fix is a one-line type annotation change.
+  not control object lifetimes. The fix changes one line: the registry is built as a
+  `WeakValueDictionary` and not as a `dict`.
 - Validate the fix with the same load profile: confirm both `size_diff_mib` and
   `count_diff` drop to zero for the suspect allocation site.

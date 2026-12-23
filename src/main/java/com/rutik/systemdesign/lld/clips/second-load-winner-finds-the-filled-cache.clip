@@ -1,0 +1,65 @@
+# One load for each key: how can a late caller load it again?
+writer lld2-01
+page lld/system_design_problems/CacheManager.md
+stage 3.6 6.95 50
+example 0 1 2 loads that the slow source has done
+A user 0.98,3.2 blue h=36 "caller A" ""
+B user 3.62,3.2 blue h=36 "caller B" ""
+C cells 2.3,1.45 grey "_" side=92 tall=42 "cache"
+H cells 2.3,3 grey "_" side=74 tall=44 below "ticket hook"
+S database 2.3,5.7 grey h=40 "source" "loads: 0"
+k value 2.3,3 gold "ticket"
+v value 2.3,1.45 green hidden "value"
+r text 2.3,6.8 ""
+r2 text 2.3,7.16 ""
+
+> Caller A looks in the cache and finds nothing. Then A is paused for a moment.
+quote between our first miss and our `putIfAbsent`
+send A C "look"
+then send C A "empty"
+then set A "saw: empty"
+paint A grey
+expect 1 A grey
+
+> B looks too: empty. So B takes the ticket. Only its holder may load this key.
+quote `inFlight.putIfAbsent(key, future)` is atomic: one thread gets `null` and loads
+send B C "look"
+then send C B "empty"
+then set B "saw: empty"
+move k 3.12,2.95
+expect 1 k gold
+
+> B loads the value and puts it in the cache. Then it gives the ticket back.
+quote a thread that finished and removed its future
+send B S "load"
+then set S "loads: 1"
+send S B "value" green
+then send B C "put" green
+then show v
+set B "has it"
+then move k H[0]
+expect 1 v green
+
+> A wakes up. The ticket is free, so A takes it. But A still believes: empty.
+quote between our first miss and our `putIfAbsent`
+paint A blue
+then move k 1.48,2.95
+expect 1 k gold
+
+> Without a second look, A loads the same value again. The work is done twice.
+quote The double-check `get` after winning the race
+send A S "load" red
+then set S "loads: 2"
+send S A "value"
+then set r "no second look: 2 loads"
+expect 1 v green
+
+> Go back. With the ticket in its hand, A looks in the cache once more: a value.
+quote The winner re-checks the cache after claiming
+set S "loads: 1"
+then send A C "look"
+then send C A "value" green
+then set A "has it"
+then move k H[0]
+set r2 "second look with the ticket: 1 load"
+expect 1 v green

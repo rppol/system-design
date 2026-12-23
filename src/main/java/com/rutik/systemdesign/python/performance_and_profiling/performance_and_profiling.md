@@ -6,7 +6,7 @@
 
 Performance profiling in Python is the practice of measuring where a program spends its time and memory, then applying targeted optimizations to the identified hot paths. The toolchain spans multiple granularities: process-level sampling (`py-spy`), function-level call counting (`cProfile`), line-by-line timing (`line_profiler`), memory allocation tracking (`memory_profiler`, `tracemalloc`), and bytecode inspection (`dis`).
 
-CPython 3.11 introduced the specializing adaptive interpreter — a significant architectural change that makes the interpreter observe frequently-executed bytecode paths and rewrite them to faster, type-specific variants at runtime. This alone delivered ~25% throughput improvement over Python 3.10 on the pyperformance benchmark suite, with hot numeric loops seeing 2-3x speedups. CPython 3.13 introduced an experimental JIT compiler under PEP 744, and CPython 3.14 shipped binary releases of it. The JIT uses copy-and-patch: instead of running a full optimizing compiler backend, it stitches together small pre-compiled machine-code templates — one per bytecode instruction — and patches in the operands at compile time, which is why it compiles fast but only wins modestly (there is no official speedup percentage for the 3.14 JIT, and it was often observed to be slower than the plain interpreter depending on the build's C compiler). CPython 3.14 separately introduced an experimental tail-calling interpreter (`--with-tail-call-interp`, requires Clang 19+), with an official geomean of 3-5% over an equivalent build without the flag.
+CPython 3.11 introduced the specializing adaptive interpreter — a significant architectural change that makes the interpreter observe frequently-executed bytecode paths and rewrite them to faster, type-specific variants at runtime. This alone delivered ~25% throughput improvement over Python 3.10 on the pyperformance benchmark suite, with hot numeric loops seeing 2-3x speedups. CPython 3.13 introduced an experimental JIT compiler under PEP 744, and CPython 3.14 shipped binary releases of it. The JIT turns a hot path into micro-operations, runs a few small optimization passes over them, and then uses copy-and-patch: it stitches together small pre-compiled machine-code templates, one per micro-operation, and patches in the operands. It runs no full compiler backend, so it compiles fast and wins modestly (there is no official speedup percentage for the 3.14 JIT, and it was often observed to be slower than the plain interpreter depending on the build's C compiler). CPython 3.14 separately introduced an experimental tail-calling interpreter (`--with-tail-call-interp`, requires Clang 19+), with an official geomean of 3-5% over an equivalent build without the flag.
 
 Beyond the interpreter itself, Python code performance depends heavily on data structure choice, algorithmic complexity, loop structure, attribute access patterns, and whether the hot path can be offloaded to compiled code via NumPy vectorization, Cython, mypyc, cffi, or C extensions.
 
@@ -44,7 +44,7 @@ Beyond the interpreter itself, Python code performance depends heavily on data s
 
 ### 4.1 Deterministic Profiling (cProfile, line_profiler)
 
-Hooks into every function call and return via `sys.setprofile`. Records exact call counts and cumulative time. Overhead: 1.5-3x slowdown — not suitable for production traffic. Best used in staging with realistic workloads.
+Hooks into every function call and return. `cProfile` (since 3.12) and `line_profiler` (since 5.0, on 3.12 and later) do this through `sys.monitoring`. Records exact call counts and cumulative time. Overhead: 1.5-3x slowdown — not suitable for production traffic. Best used in staging with realistic workloads.
 
 ### 4.2 Statistical (Sampling) Profiling (py-spy)
 
@@ -56,7 +56,7 @@ Samples the call stack at a fixed interval (100 Hz by default). Overhead: <1%. S
 
 ### 4.4 Bytecode Inspection (dis)
 
-`dis.dis(func)` disassembles a function to its bytecode. Useful for understanding the real cost of a Python expression before running it. Key opcodes: `LOAD_FAST` (local, 1 array lookup), `LOAD_GLOBAL` (dict lookup through `__builtins__` and module `__dict__`), `LOAD_ATTR` (type slot + instance dict), `CALL` (argument marshaling + frame push/pop), `BINARY_OP`.
+`dis.dis(func)` disassembles a function to its bytecode. Useful for understanding the real cost of a Python expression before running it. Key opcodes: `LOAD_FAST` (local, 1 array lookup), `LOAD_GLOBAL` (lookup in the module `__dict__`, then in `__builtins__`), `LOAD_ATTR` (type slot + instance dict), `CALL` (argument marshaling + frame push/pop), `BINARY_OP`.
 
 ### 4.5 Compilation-Based Acceleration
 
@@ -86,10 +86,10 @@ flowchart LR
     Src(["Python Source Code"]) --> Comp("CPython Compiler<br/>compile()")
     Comp --> CodeObj("Code Object<br/>bytecode + constants")
     CodeObj --> Loop("CPython Interpreter Loop<br/>ceval.c")
-    Loop --> Spec("Specializing Adaptive<br/>Interpreter (3.11)<br/>~8 warmup runs")
+    Loop --> Spec("Specializing Adaptive<br/>Interpreter (3.11)<br/>2 warmup runs")
     Spec --> Exec(["Execution<br/>frames + value stack"])
-    Exec --> CProf("cProfile hook<br/>sys.setprofile per call/return")
-    Exec --> LineProf("line_profiler hook<br/>sys.settrace per line")
+    Exec --> CProf("cProfile hook<br/>sys.monitoring, call/return")
+    Exec --> LineProf("line_profiler hook<br/>sys.monitoring, per line")
     Exec -.-> PySpy("py-spy<br/>external process sampling")
     Exec --> TraceMalloc("tracemalloc hook<br/>allocation per malloc")
 
@@ -101,7 +101,7 @@ flowchart LR
     class PySpy frozen
 ```
 
-*Source-to-execution pipeline: the specializing adaptive interpreter (3.11) rewrites hot bytecode after roughly 8 observed executions, then four independent hooks attach at the execution stage with very different costs — three instrument the interpreter directly, while py-spy alone samples the process from outside.*
+*Source-to-execution pipeline: the specializing adaptive interpreter (3.11) rewrites hot bytecode after 2 executions (8 in 3.11), then four independent hooks attach at the execution stage with very different costs — three instrument the interpreter directly, while py-spy alone samples the process from outside.*
 
 ```mermaid
 flowchart LR
@@ -139,11 +139,13 @@ stateDiagram-v2
     [*] --> Generic
     state "LOAD_ATTR (generic)" as Generic
     state "LOAD_ATTR_INSTANCE_VALUE<br/>(specialized, type-checked inline)" as Specialized
-    Generic --> Specialized: observed same type<br/>8 times
-    Specialized --> Generic: type mismatch, deoptimize
+    Generic --> Specialized: 2 executions
+    Specialized --> Generic: after about 50 misses, look again
 ```
 
-*Instruction lifecycle for a single `LOAD_ATTR` site [3.11]: it starts generic, specializes after roughly 8 consistent-type observations, and deoptimizes back to generic the instant the observed type changes — the same warmup-then-fallback cycle applies to `CALL`, `BINARY_OP`, and `COMPARE_OP` (see the table in 6.3).*
+*Instruction lifecycle for a single `LOAD_ATTR` site: it starts generic and specializes after 2 executions (8 in 3.11). An object of another type misses the check and runs the generic code once. After 52 such misses, CPython looks at the type again and picks a form for it, or the generic form. The same cycle applies to `CALL`, `BINARY_OP`, and `COMPARE_OP` (see the table in 6.3).*
+
+<!-- clip instruction-rewrites-itself-for-the-type-it-sees -->
 
 ---
 
@@ -208,22 +210,23 @@ def add_global(n: int) -> None:
 
 dis.dis(add_local)
 # Key output:
-#   LOAD_FAST   'x'        <- 1 array index lookup
-#   LOAD_CONST  1
-#   BINARY_OP   +=
-#   STORE_FAST  'x'
-# Total: 3 meaningful ops per iteration for the increment
+#   LOAD_FAST       'x'    <- 1 array index lookup
+#   LOAD_SMALL_INT  1      (LOAD_CONST before 3.14)
+#   BINARY_OP       +=
+#   STORE_FAST      'x'
+# Total: 4 ops for the increment, 2 of which are array operations.
+# CPython can merge neighbours, such as STORE_FAST_LOAD_FAST
 
 dis.dis(add_global)
 # Key output:
-#   LOAD_GLOBAL 'counter'  <- dict lookup in module __dict__
-#   LOAD_CONST  1
-#   BINARY_OP   +=
-#   STORE_GLOBAL 'counter' <- dict store in module __dict__
-# Total: 5 ops, 2 of which are dict operations (slower)
+#   LOAD_GLOBAL     'counter'  <- dict lookup in module __dict__
+#   LOAD_SMALL_INT  1
+#   BINARY_OP       +=
+#   STORE_GLOBAL    'counter'  <- dict store in module __dict__
+# Total: 4 ops too, but 2 of them are dict operations (slower)
 ```
 
-`LOAD_FAST` is an array index into the frame's `fastlocals` — O(1) with no hashing. `LOAD_GLOBAL` performs a dict lookup in `globals()` then `builtins` — two dict operations per access.
+`LOAD_FAST` is an array index into the frame's `fastlocals` — O(1) with no hashing. `LOAD_GLOBAL` looks in `globals()` first, and only when the name is not there in `builtins`. So a module global costs one lookup and a built-in such as `len` costs two. The specialized forms (3.11+) remember the place in the dict and skip the hashing.
 
 Practical implication: hoist frequently-accessed globals into locals at the top of a hot function:
 
@@ -240,13 +243,13 @@ def process_records(records: list[dict]) -> list[str]:
 
 ### 6.3 CPython 3.11 Specializing Adaptive Interpreter [3.11]
 
-CPython 3.11 changed the bytecode dispatch loop from a monomorphic interpreter to one that observes executed instructions and replaces them with faster, type-specific variants after approximately 8 warm-up iterations.
+CPython 3.11 changed the bytecode dispatch loop from a monomorphic interpreter to one that observes executed instructions and replaces them with faster, type-specific variants after 2 warm-up executions (8 in 3.11).
 
 Examples of specializations:
 
 | Generic opcode   | Specialized variant              | Speedup condition                     |
 |------------------|----------------------------------|---------------------------------------|
-| `LOAD_ATTR`      | `LOAD_ATTR_INSTANCE_VALUE`       | attribute in `__dict__` slot 0        |
+| `LOAD_ATTR`      | `LOAD_ATTR_INSTANCE_VALUE`       | value inside the object, at the cached offset |
 | `CALL`           | `CALL_PY_EXACT_ARGS`             | pure Python function, exact arg count |
 | `BINARY_OP`      | `BINARY_OP_ADD_INT`              | both operands are `int`               |
 | `COMPARE_OP`     | `COMPARE_OP_INT`                 | both operands are `int`               |
@@ -283,11 +286,24 @@ def concat_plus(n: int) -> str:
 def concat_join(n: int) -> str:
     return "".join(str(i) for i in range(n))
 
-# n=1000 strings
-slow = timeit.timeit(lambda: concat_plus(1000), number=1000)
-fast = timeit.timeit(lambda: concat_join(1000), number=1000)
-# Typical: slow ~0.28s, fast ~0.028s — 10x speedup
+# The worst case: the text is an attribute of an object
+class Page:
+    def __init__(self) -> None:
+        self.body = ""
+
+    def add(self, text: str) -> None:
+        self.body += text       # copies the whole text on every call
 ```
+
+Building a text from pieces of 10 characters took this long on CPython 3.15 (Apple silicon):
+
+| Pieces | `self.body +=` | local `s +=` | `"".join(list)` |
+|--------|----------------|--------------|-----------------|
+| 1,000 | 0.08 ms | 0.02 ms | 0.01 ms |
+| 10,000 | 7.6 ms | 0.26 ms | 0.13 ms |
+| 100,000 | 679 ms | 2.6 ms | 1.2 ms |
+
+<!-- clip each-append-copies-the-whole-prefix -->
 
 **Read it like this.** "Strings are immutable, so `+=` cannot extend anything — it allocates a brand
 new string and copies everything you already had into it. Do that `n` times and you have copied the
@@ -301,8 +317,9 @@ prefix `n` times." The quadratic is not in the loop count; it is in the bytes mo
 | `L * n(n+1)/2` | Total bytes copied by the `+=` loop — the triangular sum, `O(n^2)` |
 | `L * n` | Total bytes copied by `"".join(...)` — one sizing pass, one buffer, `O(n)` |
 
-**Walk one example.** The `n = 1000` case the benchmark above measures, at `L = 10` bytes per
-fragment:
+With only 4 pieces, `+=` copies 1 + 2 + 3 + 4 = 10 pieces and `join` copies 4.
+
+**Walk one example.** The row with `n = 1000` pieces of `L = 10` bytes, when every `+=` copies:
 
 ```
   iteration i copies the whole prefix built so far:
@@ -319,11 +336,11 @@ fragment:
   ratio = 5,005,000 / 10,000 = 500.5x the bytes moved
 ```
 
-The measured gap is only `10x` (0.28s vs 0.028s), not 500x, and the reason is worth knowing: CPython
-has a private optimization that resizes a string in place when the object's refcount is exactly 1, so
-many of those copies are elided at small `n`. The quadratic still wins eventually — double `n` to
-2000 and the byte count quadruples while `join` merely doubles. Never rely on the refcount trick: it
-vanishes the moment any other name, a debugger, or a list holds a second reference to `s`.
+The local `s +=` in the table does not grow like that, and the reason is worth knowing. CPython can
+resize the string in place when the target is a local variable and no other reference to the string
+exists. Then the old bytes often stay where they are. The attribute `self.body` never gets this, so
+10 times more pieces cost about 90 times more time. A local variable loses it too as soon as a second
+name or a list holds the same string. It is a detail of CPython, so use `join` and do not rely on it.
 
 **Pattern 2: List append vs pre-allocation**
 
@@ -342,8 +359,8 @@ def build_preallocated(n: int) -> list[int]:
         result[i] = i * i
     return result
 
-# n=100_000: append ~8ms, preallocated ~5ms — ~1.6x faster
-# Bigger gains when append triggers more frequent GC or resize
+# n=100_000 on CPython 3.15: append ~2.0ms, preallocated ~1.9ms, about 5% faster
+# append grows the list in steps, so most calls copy nothing
 ```
 
 **Pattern 3: Attribute lookup in tight loop**
@@ -360,7 +377,7 @@ def compute_fast(values: list[float]) -> list[float]:
     sqrt = math.sqrt            # local alias — LOAD_FAST not LOAD_ATTR
     return [sqrt(v) for v in values]
 
-# 1M values: slow ~0.14s, fast ~0.10s — ~30% faster
+# 1M values on CPython 3.15: slow ~20ms, fast ~18ms, about 10% faster
 ```
 
 **Pattern 4: attrgetter over lambda for sort key**
@@ -376,13 +393,13 @@ class Record:
 
 records = [Record(f"user_{i}", float(i % 100)) for i in range(10_000)]
 
-# SLOW: lambda creates a Python function call per comparison
+# SLOW: lambda is a Python function call for each element
 slow = sorted(records, key=lambda r: r.score)
 
 # FAST: attrgetter is a C-level callable — no Python frame per call
 fast = sorted(records, key=attrgetter("score"))
 
-# 10_000 records: lambda ~2.1ms, attrgetter ~1.4ms — 33% faster
+# 10_000 records on CPython 3.15: lambda ~0.28ms, attrgetter ~0.20ms, about 30% less
 ```
 
 **Pattern 5: Generator vs list comprehension for single-pass consumption**
@@ -429,6 +446,8 @@ Key properties:
 100 times a second and reports what fraction of the photographs each function appeared in." That is
 why its cost is independent of how many function calls your program makes, and also why its accuracy
 depends entirely on how long you let it run.
+
+<!-- clip stacks-become-a-flame-graph -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -538,7 +557,7 @@ timeit.timeit(stmt, setup="import gc; gc.enable()", number=10_000)
 
 ### 6.8 `sys.monitoring` [3.12] — the Modern Low-Overhead Hook
 
-Before PEP 669, every instrumentation tool (coverage, debuggers, tracers) had to choose between `sys.settrace` (a single global trace function, invoked on nearly every line, opcode-interpreter overhead measured around 2000% for typical debugger use) and `sys.setprofile` (call/return only, still 1.5-3x). `sys.monitoring`, added in Python 3.12, replaces both with an event-based API that lets a tool subscribe only to the specific events it needs — line, call, jump, exception, and others — and CPython dispatches them through the same specializing interpreter machinery rather than forcing a full de-optimization of every frame. Coverage tools and debuggers have moved to it because the overhead is around 5% instead of orders of magnitude:
+Before PEP 669, every instrumentation tool (coverage, debuggers, tracers) had to choose between `sys.settrace` (a single global trace function, invoked on nearly every line, opcode-interpreter overhead measured around 2000% for typical debugger use) and `sys.setprofile` (call/return only, 1.5-3x). `sys.monitoring`, added in Python 3.12, replaces both with an event-based API that lets a tool subscribe only to the specific events it needs — line, call, jump, exception, and others — and CPython dispatches them through the same specializing interpreter machinery rather than forcing a full de-optimization of every frame. Coverage tools and debuggers have moved to it because the overhead is around 5% instead of orders of magnitude:
 
 ```python
 import sys
@@ -559,7 +578,7 @@ sys.monitoring.set_events(TOOL_ID, sys.monitoring.events.NO_EVENTS)
 sys.monitoring.free_tool_id(TOOL_ID)
 ```
 
-Reach for `sys.monitoring` directly when building a custom tracer, coverage tool, or debugger-style instrumentation; `sys.settrace`/`sys.setprofile` remain what `cProfile` and `line_profiler` are built on today, but any new low-overhead instrumentation should target the `sys.monitoring` API rather than the classic trace functions.
+Reach for `sys.monitoring` directly when building a custom tracer, coverage tool, or debugger-style instrumentation; `cProfile` uses it since 3.12, and `line_profiler` since its version 5.0. `cProfile` still costs 1.5-3x, because it asks for every call and every return.
 
 ### 6.9 PEP 799 — the `profiling` Package and Tachyon `[3.15]`
 
@@ -574,7 +593,7 @@ When profiling points at Python-level overhead that a pure-Python fix cannot clo
 - **PyO3 + maturin** is the modern path for writing a Python extension in Rust; `maturin build` produces an installable wheel directly from a `Cargo.toml` project. `pydantic-core`, `ruff`, `uv`, and `tiktoken` are all Rust extensions built this way.
 - **Cython** and **mypyc** (Section 6.6) stay the Python-source-compatible options — you keep writing Python (with optional Cython type annotations, or plain mypy-annotated code for mypyc) rather than learning a second language.
 - **`Py_LIMITED_API`** restricts an extension to CPython's Stable ABI. A wheel built against it is tagged `abi3` and installs unmodified across CPython minor versions — one wheel for 3.10 through 3.14 instead of one per minor version.
-- On a free-threaded build, an extension must opt in explicitly: declaring `Py_mod_gil = Py_MOD_GIL_NOT_USED` in the module definition tells the free-threaded interpreter the extension is safe without the GIL. An extension that does **not** declare this re-enables the GIL for the *entire process* the moment it is imported (with a `RuntimeWarning`) — one unaudited native dependency silently cancels the entire benefit of a free-threaded build (see `../the_gil_and_free_threading/the_gil_and_free_threading.md`).
+- On a free-threaded build, an extension must opt in explicitly: declaring `Py_mod_gil = Py_MOD_GIL_NOT_USED` in the module definition tells the free-threaded interpreter the extension is safe without the GIL. An extension that does **not** declare this re-enables the GIL for the *entire process* the moment it is imported (with a `RuntimeWarning`) — one unaudited native dependency cancels the entire benefit of a free-threaded build (see `../the_gil_and_free_threading/the_gil_and_free_threading.md`).
 - **PEP 803** defines `abi3t`, a Stable ABI variant for free-threaded builds (`PyObject` becomes opaque under it), with the wheel tag convention `abi3.abi3t` for a single wheel that supports both the normal and free-threaded Stable ABI.
 
 ### 6.11 Native profilers: `perf`, eBPF, and frame pointers `[3.15]`
@@ -826,20 +845,19 @@ find_bottleneck(my_endpoint_handler, sample_request)
 
 ### Pitfall 3: Profiling with cProfile in production
 
-`cProfile` via `sys.setprofile` adds 1.5-3x overhead to every function call. Running it in production causes latency spikes visible to users. Use `py-spy` (sampling, <1% overhead) for production investigation.
+`cProfile` records every call and return and slows the program 1.5-3x. Running it in production causes latency spikes visible to users. Use `py-spy` (sampling, <1% overhead) for production investigation.
 
 ### Pitfall 4: Not accounting for GC in benchmarks
 
 ```python
-# PITFALL: benchmark allocates many objects; GC pauses skew results
-times = timeit.timeit("dict(zip(range(1000), range(1000)))", number=10_000)
-# GC may trigger mid-run, adding 10-50ms spike
+# PITFALL: timeit turns GC off, so this number leaves out the GC work
+# that the same code causes in production
+elapsed = timeit.timeit("[[] for _ in range(1000)]", number=10_000)
 
-# FIX: run with gc enabled and take minimum across repeats
-import gc
-gc.collect()
+# FIX: turn GC on in the setup and take the minimum across repeats
 times = timeit.repeat(
-    "dict(zip(range(1000), range(1000)))",
+    "[[] for _ in range(1000)]",
+    setup="import gc; gc.enable()",
     number=10_000,
     repeat=7,
 )
@@ -952,24 +970,24 @@ flowchart LR
 `tottime` is time spent inside a function excluding callees; `cumtime` is total time including all nested calls. To find the function actually burning CPU cycles, sort by `tottime` — a function with high `cumtime` but low `tottime` is slow only because it calls slow children, not because its own code is inefficient.
 
 **Q2: Why is `LOAD_GLOBAL` slower than `LOAD_FAST`, and how can you exploit this in a hot loop?**
-**Short:** LOAD_GLOBAL costs two dictionary lookups per access while LOAD_FAST is a direct array index, so hoisting globals to locals helps hot loops.
+**Short:** LOAD_GLOBAL looks a name up in a dictionary, or in two for a built-in, while LOAD_FAST is a direct array index, so local aliases help hot loops.
 
-`LOAD_GLOBAL` performs a dictionary lookup in `globals()` and falls through to `builtins` if not found — two dict operations per access. `LOAD_FAST` is a direct array index into the frame's `fastlocals` array. In a tight loop, hoist frequently-accessed globals and built-ins into local variables at function entry: `sqrt = math.sqrt` before the loop reduces each access to a `LOAD_FAST`.
+`LOAD_GLOBAL` performs a dictionary lookup in `globals()` and falls through to `builtins` if not found: one dict operation for a module global, two for a built-in. The specialized forms (3.11+) cache the place in the dict, so the gap is smaller in warm code. `LOAD_FAST` is a direct array index into the frame's `fastlocals` array. In a tight loop, hoist frequently-accessed globals and built-ins into local variables at function entry: `sqrt = math.sqrt` before the loop reduces each access to a `LOAD_FAST`.
 
 **Q3: How does CPython 3.11's specializing adaptive interpreter work, and what speedup does it deliver?**
-**Short:** CPython 3.11's adaptive interpreter specializes hot bytecode after about 8 executions, delivering roughly 25% faster throughput.
+**Short:** It rewrites a bytecode instruction to a form for the types it sees after a few executions (2 since 3.12), for about 25% more speed than 3.10.
 
-The interpreter observes each bytecode instruction at runtime. After approximately 8 executions of the same instruction path, it replaces the generic opcode with a specialized variant — for example, `LOAD_ATTR` becomes `LOAD_ATTR_INSTANCE_VALUE` when the attribute is consistently found in the instance `__dict__` at offset 0. If the type changes, the instruction deoptimizes back to generic. This delivered ~25% throughput improvement over Python 3.10 on the pyperformance benchmark suite, with hot integer loops seeing 2-3x speedup. [3.11]
+The interpreter observes each bytecode instruction at runtime. After 2 executions (8 in 3.11), it replaces the generic opcode with a specialized variant — for example, `LOAD_ATTR` becomes `LOAD_ATTR_INSTANCE_VALUE` when the value is stored inside the object, and it remembers the offset. Each execution first checks that the type still matches. A mismatch runs the generic code once, and after 52 mismatches CPython chooses the form again. This delivered ~25% throughput improvement over Python 3.10 on the pyperformance benchmark suite, with hot integer loops seeing 2-3x speedup. [3.11]
 
 **Q4: When would you choose `py-spy` over `cProfile`, and why?**
 **Short:** py-spy samples a running process via OS-level inspection with under 1% overhead, unlike cProfile's 1.5-3x instrumentation cost.
 
-Use `py-spy` when you need to profile a running production process without modifying code or restarting it, and when you cannot afford >1% latency overhead. `py-spy` uses OS-level process inspection (ptrace on Linux, task_for_pid on macOS) to sample the call stack at 100 Hz — overhead is under 1%. `cProfile` hooks every function call via `sys.setprofile`, adding 1.5-3x overhead and requiring code instrumentation, making it unsuitable for production traffic.
+Use `py-spy` when you need to profile a running production process without modifying code or restarting it, and when you cannot afford >1% latency overhead. `py-spy` uses OS-level process inspection (ptrace on Linux, task_for_pid on macOS) to sample the call stack at 100 Hz — overhead is under 1%. `cProfile` records every function call and return, adding 1.5-3x overhead and requiring code instrumentation, making it unsuitable for production traffic.
 
 **Q5: What is the performance difference between `sorted(key=lambda x: x.attr)` and `sorted(key=attrgetter("attr"))`, and why?**
-**Short:** attrgetter beats an equivalent lambda in sorted(key=...) by roughly 30-40% because it is a C callable with no Python frame per call.
+**Short:** attrgetter takes roughly 30% less time than an equivalent lambda in sorted(key=...), because it is a C callable with no Python frame per call.
 
-`attrgetter` is implemented in C and performs attribute access without creating a Python function frame per comparison. The lambda creates a Python closure and incurs frame push/pop, argument marshaling, and `CALL` opcode overhead on every comparison. For 10,000 records, `attrgetter` is approximately 30-40% faster. The difference grows with list size because `key` is called O(n) times during sort.
+`attrgetter` is implemented in C and performs attribute access without creating a Python function frame. The lambda is a Python function, so each call pushes and pops a frame. `sorted` calls `key` once for each element, not once for each comparison. For 10,000 records on CPython 3.15 the sort took about 0.20 ms with `attrgetter` and 0.28 ms with the lambda. The saving in time grows with the list, and its share stays about the same.
 
 **Q6: How does `tracemalloc` differ from `memory_profiler`, and when would you use each?**
 **Short:** memory_profiler measures OS-level RSS deltas per line, while tracemalloc traces the Python allocator to attribute memory precisely.
@@ -999,12 +1017,12 @@ Step 1: attach `py-spy` to the production worker to get a flamegraph without dis
 **Q11: What does the `dis` module reveal about `x += 1` for a global vs local variable, and what is the opcode count difference?**
 **Short:** A local x += 1 compiles to fast array opcodes, while the global form uses LOAD_GLOBAL/STORE_GLOBAL dictionary operations instead.
 
-For a local variable, `x += 1` compiles to `LOAD_FAST x`, `LOAD_CONST 1`, `BINARY_OP +=`, `STORE_FAST x` — 4 opcodes, 2 of which are fast array operations. For a global variable, it compiles to `LOAD_GLOBAL x`, `LOAD_CONST 1`, `BINARY_OP +=`, `STORE_GLOBAL x` — 4 opcodes but `LOAD_GLOBAL` and `STORE_GLOBAL` each perform a dictionary operation. In a loop executing 10 million iterations, this difference accounts for approximately 15-20% slower execution.
+For a local variable, `x += 1` compiles to `LOAD_FAST x`, `LOAD_SMALL_INT 1`, `BINARY_OP +=`, `STORE_FAST x` — 4 opcodes, 2 of which are fast array operations. For a global variable, it compiles to `LOAD_GLOBAL x`, `LOAD_SMALL_INT 1`, `BINARY_OP +=`, `STORE_GLOBAL x` — 4 opcodes but `LOAD_GLOBAL` and `STORE_GLOBAL` each perform a dictionary operation. On CPython 3.14, one million increments took about 10 ms with the local and 14 ms with the global. So the count of opcodes is the same, and the kind of opcode makes the difference.
 
 **Q12: How does the `join()` pattern for string building avoid the O(n^2) behavior of `+` concatenation?**
 **Short:** "".join(fragments) allocates one buffer after measuring total length, avoiding the O(n^2) copying that += concatenation causes.
 
-Python strings are immutable. Each `s += fragment` allocates a new string object of length `len(s) + len(fragment)`, copies both strings into it, and discards the old `s`. Over `n` fragments, total bytes copied sum to 0 + 1 + 2 + ... + n = O(n^2). `"".join(fragments)` first computes the total length in one pass, allocates one buffer of that size, then copies each fragment once — O(n) total bytes copied. For 1,000 strings of average length 10, join is approximately 10x faster and eliminates quadratic memory allocation.
+Python strings are immutable. In general, each `s += fragment` allocates a new string object of length `len(s) + len(fragment)`, copies both strings into it, and discards the old `s`. Over `n` fragments, total bytes copied sum to 0 + 1 + 2 + ... + n = O(n^2). `"".join(fragments)` first computes the total length in one pass, allocates one buffer of that size, then copies each fragment once — O(n) total bytes copied. CPython can resize in place when `s` is a local variable with no other reference, so there the gap is only about 2x. With an attribute such as `self.body`, every `+=` copies: 10,000 pieces of 10 characters took 7.6 ms, and `join` took 0.13 ms.
 
 **Q13: What does `line_profiler` add over `cProfile`, and what does it cost?**
 **Short:** line_profiler reports per-line timing inside one function at roughly 3-5x overhead, higher than cProfile's per-function view.
@@ -1027,12 +1045,12 @@ Python strings are immutable. Each `s += fragment` allocates a new string object
 `memray` traces every memory allocation, including allocations made inside C extensions, and renders the results as an interactive flamegraph. `memory_profiler` only reports line-by-line RSS deltas measured from the OS, which misses allocations freed within the same line and cannot attribute memory to a call stack inside a C extension like NumPy or a database driver. `memray`, built by Bloomberg, hooks the allocator itself, so it shows exactly which Python and native call stack is responsible for each byte allocated. Use `memray` when investigating a leak involving third-party C extensions; `memory_profiler` remains adequate for quick pure-Python line-level checks.
 
 **Q17: How does the CPython 3.14 JIT deliver a speedup, and why is that speedup modest rather than dramatic?**
-**Short:** The JIT stitches together pre-compiled machine-code templates per bytecode instead of running a full optimizer, so it compiles fast but wins little.
-CPython's JIT (PEP 744, experimental in 3.13, shipping binary releases in 3.14) uses a technique called copy-and-patch: for each bytecode instruction it has a small pre-compiled machine-code template, and at compile time it stitches the relevant templates together and patches in the actual operands, rather than running a traditional optimizing compiler backend that analyzes and rewrites the whole trace. That is fast to compile — there is no expensive optimization pass — but it also means the JIT does not perform the cross-instruction optimizations (register allocation across a whole trace, inlining, dead-code elimination) that give tracing JITs like PyPy's their large wins. There is no official speedup percentage for the 3.14 JIT, and it was observed to be slower than the plain interpreter in some builds depending on the compiler used, which is why it shipped as an opt-in, still-experimental feature rather than the default.
+**Short:** The JIT stitches pre-compiled machine-code templates together after a few small optimization passes, so it compiles fast but wins less than a full tracing JIT.
+CPython's JIT (PEP 744, experimental in 3.13, shipping binary releases in 3.14) translates a hot path into micro-operations, runs a few small optimization passes over them (for example, it removes guards that are already known to pass), and then uses copy-and-patch: it stitches a small pre-compiled machine-code template for each micro-operation together and patches in the actual operands. That is fast to compile, because no full compiler backend runs. It also optimizes far less than a tracing JIT such as PyPy's. The 3.14 JIT has no register allocation; 3.15 adds a basic form. There is no official speedup percentage for the 3.14 JIT, and it was observed to be slower than the plain interpreter in some builds depending on the compiler used, which is why it shipped as an opt-in, still-experimental feature rather than the default.
 
 **Q18: When should you reach for `sys.monitoring` instead of `sys.settrace`, and what does it cost you to keep using `sys.settrace`?**
 **Short:** sys.monitoring costs roughly 5% overhead against sys.settrace's roughly 2000% for typical debugger-style instrumentation.
-`sys.settrace` installs a single global trace function that CPython calls on nearly every line, forcing every frame in the interpreter out of its specialized fast paths for as long as tracing is active — measured overhead for typical debugger use is around 2000%. `sys.monitoring` (PEP 669, added in 3.12) replaces this with an event-subscription API: a tool registers only for the specific events it needs (line, call, exception, and others) and CPython dispatches them without forcing a blanket de-optimization, bringing overhead down to roughly 5%. Reach for `sys.monitoring` directly whenever you are building new instrumentation — a custom tracer, coverage tool, or debugger; `sys.settrace` remains the mechanism `line_profiler` is built on today, but any new tool should target `sys.monitoring`.
+`sys.settrace` installs a single global trace function that CPython calls on nearly every line, forcing every frame in the interpreter out of its specialized fast paths for as long as tracing is active — measured overhead for typical debugger use is around 2000%. `sys.monitoring` (PEP 669, added in 3.12) replaces this with an event-subscription API: a tool registers only for the specific events it needs (line, call, exception, and others) and CPython dispatches them without forcing a blanket de-optimization, bringing overhead down to roughly 5%. Reach for `sys.monitoring` directly whenever you are building new instrumentation — a custom tracer, coverage tool, or debugger; `cProfile` (since 3.12) and `line_profiler` (since 5.0) already use it.
 
 **Q19: What went wrong with the original 9-15% benchmark for CPython 3.14's tail-call interpreter, and what is the real number?**
 **Short:** The 9-15% figure mostly measured an unrelated LLVM 19 compiler regression instead of the tail-call interpreter itself; the real gain is 1-5%.
@@ -1097,7 +1115,7 @@ Crossing the native-extension boundary is the wrong move whenever the actual bot
 
 ### Optimizing a FastAPI JSON Processing Endpoint
 
-**Scenario**: A FastAPI service exposes `POST /process-records` which receives a JSON body containing 10,000 records, validates each one using Pydantic, and returns an aggregated result. P99 latency is 800ms. The SLO requires P99 < 100ms.
+**Scenario**: A FastAPI service exposes `POST /process-records` which receives a JSON body with 100,000 records, validates each one with Pydantic, and returns an aggregated result. The handler needs 70 ms of CPU, and the event loop can serve no other request in that time. The team sets a limit of 50 ms for one handler.
 
 **Step 1: Profile**
 
@@ -1115,8 +1133,8 @@ class Record(BaseModel):
     label: str
 
 # BROKEN: json.loads called once on full body (acceptable),
-# but Pydantic model construction called 10_000 times in a loop
-# with repeated attribute validation overhead
+# but Pydantic model construction called 100_000 times in a loop,
+# and each call goes from Python into Rust and back
 @app.post("/process-records")
 async def process_records(request: Request) -> dict:
     raw_body = await request.body()
@@ -1124,34 +1142,36 @@ async def process_records(request: Request) -> dict:
     data = json.loads(raw_body)
     records = []
     for item in data["records"]:
-        # BROKEN: constructing Pydantic model per item with full validation
-        # triggers __init__, validator chains, field coercion per iteration
+        # BROKEN: one __init__ and one validator call per item
         record = Record(**item)
         records.append(record)
     total = sum(r.value for r in records)
     return {"count": len(records), "total": total}
 ```
 
-cProfile output (simplified, key rows):
+cProfile output (key rows, Pydantic 2 on CPython 3.15, times in seconds):
 
 ```
-   ncalls  tottime  cumtime  filename:function
-    1       0.003    0.798   handler.py:process_records
-10000       0.421    0.511   pydantic/main.py:BaseModel.__init__
-    1       0.089    0.089   json/__init__.py:loads
-10000       0.071    0.210   pydantic/validators.py:validate_float
-    1       0.021    0.021   <listcomp>:sum
+   ncalls  tottime  cumtime  function
+        1    0.073    0.150  handler.py:process_records
+        1    0.034    0.034  json/decoder.py:raw_decode
+   100000    0.020    0.020  SchemaValidator.validate_python (pydantic_core, Rust)
+   100000    0.009    0.029  pydantic/main.py:__init__
+   100001    0.004    0.004  handler.py:<genexpr>
 ```
+
+The profiler doubles the time here, from 70 ms to 150 ms, because it records 400,000 calls. So read
+the order of the rows, and take the times from `timeit`.
 
 Findings:
-- 53% of time in `BaseModel.__init__` — 10,000 individual Pydantic model constructions
-- 11% in stdlib `json.loads`
-- `sum` of a generator over Pydantic model attributes: `.value` attribute access 10,000 times
+- The loop and the 100,000 separate `Record(**item)` calls take most of the time.
+- `json.loads` is the largest single call.
+- The sum over `.value` is small.
 
 **Step 2: Apply Fixes**
 
 ```python
-# FIX: orjson + batch validation + local alias for inner loop
+# FIX: orjson + batch validation
 import orjson                              # pip install orjson
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, TypeAdapter
@@ -1165,25 +1185,21 @@ class Record(BaseModel):
     label: str
 
 # Pre-compile TypeAdapter outside request handler — done once at startup
-# Pydantic v2 TypeAdapter.validate_python() is 2-4x faster than
-# constructing models individually in a loop
+# One validate_python() call for the list is about 1.6x faster than
+# constructing the models one at a time in a loop
 _record_adapter: TypeAdapter[list[Record]] = TypeAdapter(list[Record])
 
 @app.post("/process-records")
 async def process_records(request: Request) -> dict:
     raw_body = await request.body()
 
-    # FIX 1: orjson.loads is 3-5x faster than json.loads for large payloads
+    # FIX 1: orjson.loads is about 2.6x faster than json.loads on this body
     data: dict[str, Any] = orjson.loads(raw_body)
 
     # FIX 2: batch validation via TypeAdapter — single validation pass
-    # instead of 10_000 individual BaseModel.__init__ calls
+    # instead of 100_000 individual BaseModel.__init__ calls
     records: list[Record] = _record_adapter.validate_python(data["records"])
 
-    # FIX 3: local alias for attribute access in tight loop
-    _value = Record.model_fields["value"]  # not needed with sum below
-    # Use direct attribute in generator — CPython optimizes simple attribute
-    # access on known type in tight loop after 3.11 specialization [3.11]
     total = sum(r.value for r in records)
 
     return {"count": len(records), "total": total}
@@ -1201,31 +1217,35 @@ import random
 payload = {
     "records": [
         {"id": i, "value": random.uniform(0, 100), "label": f"item_{i}"}
-        for i in range(10_000)
+        for i in range(100_000)
     ]
 }
 raw = json.dumps(payload).encode()
 
 # Benchmark json.loads vs orjson.loads
-json_time = timeit.timeit(lambda: json.loads(raw), number=100)
-orjson_time = timeit.timeit(lambda: orjson.loads(raw), number=100)
-print(f"json.loads: {json_time/100*1000:.1f}ms  orjson.loads: {orjson_time/100*1000:.1f}ms")
-# Typical output: json.loads: 89.2ms  orjson.loads: 28.4ms  (3.1x speedup)
+json_time = min(timeit.repeat(lambda: json.loads(raw), number=1, repeat=15))
+orjson_time = min(timeit.repeat(lambda: orjson.loads(raw), number=1, repeat=15))
+print(f"json.loads: {json_time*1000:.1f}ms  orjson.loads: {orjson_time*1000:.1f}ms")
+# CPython 3.15: json.loads: 29.7ms  orjson.loads: 11.4ms  (2.6x speedup)
 ```
 
-**Results after all three fixes:**
+**Results after both fixes** (Apple silicon, CPython 3.15, body of 6.6 MB, best of 15 runs):
 
-| Metric                 | Before  | After   | Change      |
-|------------------------|---------|---------|-------------|
-| `json.loads` time      | 89ms    | 28ms    | 3.1x faster |
-| Pydantic validation    | 421ms   | 98ms    | 4.3x faster |
-| Total P99 latency      | 800ms   | 68ms    | 11.7x faster|
-| Memory per request     | 42MB    | 38MB    | 10% less    |
+| Metric                    | Before | After  | Change       |
+|---------------------------|--------|--------|--------------|
+| Parse the JSON            | 30 ms  | 11 ms  | 2.6x faster  |
+| Pydantic validation       | 37 ms  | 23 ms  | 1.6x faster  |
+| Sum of the values         | 3 ms   | 3 ms   | none         |
+| Whole handler             | 70 ms  | 38 ms  | 1.8x faster  |
+| Peak Python memory        | 80 MB  | 109 MB | 36% more     |
 
-P99 dropped from 800ms to 68ms, satisfying the < 100ms SLO.
+The handler is now below the 50 ms limit. The higher peak comes from the parsed dicts and the models,
+which exist at the same time. `TypeAdapter(Body).validate_json(raw_body)`, with a `Body` model that
+holds `records: list[Record]`, skips the dicts. It took 36 ms with a peak of 61 MB, so it is the
+better choice when nothing else needs the dicts.
 
 **Key lessons:**
-1. `cProfile` pointed to `BaseModel.__init__` immediately — no guesswork needed.
-2. `orjson` is a drop-in replacement for stdlib `json` with 3x speedup and minimal API difference (returns `bytes` from `dumps`, not `str`).
-3. Pydantic v2 `TypeAdapter.validate_python()` with a pre-compiled adapter is significantly faster than constructing models individually in a loop — the adapter compiles the validation schema once at import time.
-4. CPython 3.11's specializing adaptive interpreter [3.11] automatically optimized the `r.value` attribute access in the `sum()` generator after warming up, contributing approximately 15% additional speedup over 3.10 with no code change.
+1. `cProfile` showed which calls matter, and `timeit` gave the real times. A profiler with 400,000 calls to record is too slow to measure with.
+2. `orjson` replaces stdlib `json` with few changes: `dumps` returns `bytes`, not `str`.
+3. One `TypeAdapter` call for the whole list crosses from Python to Rust once. The loop crosses 100,000 times.
+4. The parts must add up to the whole. 11 + 23 + 3 ms is close to the measured 38 ms, so no large cost is hidden.

@@ -1,0 +1,77 @@
+# The test passes alone and fails in the full run. What is left behind?
+writer python-05
+page python/testing_with_pytest/testing_with_pytest.md
+stage 3.6 33 10
+example 0 1 rows in the table of this drawing
+X cells 3.4,11.6 purple hidden "_" side=112 tall=126 "transaction"
+A cells 0.95,7.2 grey "test_a" side=80 tall=36
+B cells 0.95,14.8 grey "test_b" side=80 tall=36
+C cells 2.0,11 blue "_|_" side=24 tall=70 "1 connection"
+T cells 3.4,11 grey "_|_" side=90 tall=38 below "table users"
+a value 1.0,3.2 orange hidden "alice"
+lg text 0.56,23.0 left "orange: the row of test_a. green: passes, red: fails"
+r1 text 0.56,25.8 left ""
+r2 text 0.56,28.1 left ""
+r3 text 0.56,30.4 left ""
+
+> All tests use one connection. test_a writes the row alice and finds it: green.
+quote # test_a inserts a row; test_b sees that row unexpectedly.
+show a
+then move a 2.0,7.2
+then move a 3.4,8.9
+then paint A[0] green
+expect 1 A green
+
+> test_b wants an empty table. But alice is still there: it counts 1 and fails.
+quote assert count == 0
+quote no rollback — writes persist across ALL tests in the session
+send B C[1] "count"
+then send C[1] T[1]
+then send T[1] C[1] red
+then send C[1] B "1" red
+then paint B[0] red
+set r1 "after test_a: test_b counts 1 and fails"
+expect 1 B red
+
+> Start again, with test_b alone. Now it counts 0 and passes. So the fault hides.
+quote the tests pass when run individually but fail in suite order
+hide a+A
+paint B[0] grey
+then send B C[1] "count"
+then send C[1] T[1]
+then send T[1] C[1] green
+then send C[1] B "0" green
+then paint B[0] green
+set r2 "alone: test_b counts 0 and passes"
+expect 1 B green
+
+> One fix: each test gets a transaction of its own. test_a writes its row in it.
+quote FIX: use function scope with transactional rollback.
+quote begin() starts a transaction
+paint A[0]+B[0] grey
+move a 1.0,3.2
+then show A
+then show X
+then show a
+then move a 2.0,7.2
+then move a 3.4,8.9
+then paint A[0] green
+expect 1 X purple
+
+> test_a ends. The fixture sends a rollback, and the row goes away with it.
+quote all writes are undone after the test
+send C[0] X "rollback" purple
+then hide a
+dim X
+expect 1 A green
+
+> test_b runs next. It counts 0 and passes, also right after test_a.
+quote rollback from previous test guarantees isolation
+show X
+then send B C[1] "count"
+then send C[1] T[1]
+then send T[1] C[1] green
+then send C[1] B "0" green
+then paint B[0] green
+set r3 "with a rollback: test_b passes after test_a too"
+expect 1 B green

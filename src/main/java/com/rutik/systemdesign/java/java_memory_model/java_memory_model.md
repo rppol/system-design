@@ -549,6 +549,9 @@ hand-rolling a spin.
 
 - **DCL without volatile**: the pattern was so widely copied that a group of JVM and concurrency authors — David Bacon, Joshua Bloch, Cliff Click, Doug Lea, Bill Pugh and others — published "The 'Double-Checked Locking is Broken' Declaration" stating that the idiom cannot be made to work portably in Java without additional synchronization. JSR-133 (Java 5) is what fixed it, by strengthening `volatile` so that a write to a volatile field cannot be reordered with any preceding read or write; declaring the helper field `volatile` makes DCL correct from Java 5 onward.
 - **Shared `HashMap` under concurrent `put()`**: a `HashMap` used as a shared cache without synchronization could spin a CPU at 100% forever. In pre-Java-8 implementations `transfer()` re-inserted each entry at the *head* of its new bucket, reversing the list; two threads resizing simultaneously could interleave that reversal into a cycle, after which `get()` walked the loop forever. Java 8 preserves entry order during resize, so the infinite loop is gone — but `HashMap` is still not thread-safe and concurrent writes still lose entries. Use `ConcurrentHashMap`.
+
+<!-- clip resize-turns-a-bucket-into-a-loop -->
+
 - **Android's ARM architecture exposure**: Many Android apps had bugs that only appeared on ARM devices (weaker memory model than x86). The same code ran perfectly on emulators (x86) but failed on phones. Root cause: data races that x86 tolerated (strong memory model) but ARM did not.
 
 ---

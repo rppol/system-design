@@ -711,7 +711,7 @@ The `+ object overhead` in the first row is the entire story, and it is the term
 | shallow size | What `sys.getsizeof(the_list)` returns — header plus pointer array only |
 | deep size | Shallow size plus every object the pointers reach; the number that hits RSS |
 
-**Walk one example.** One million distinct integers, measured on 64-bit CPython:
+**Walk one example.** One million distinct integers, measured on 64-bit CPython 3.15:
 
 ```
   list(range(1_000_000))
@@ -720,10 +720,10 @@ The `+ object overhead` in the first row is the entire story, and it is the term
     pointer array      1,000,000 x 8 bytes  =   8,000,000 bytes
     sys.getsizeof(the list)                 =   8,000,056 bytes   <- all it reports
 
-    boxed int objects    999,743 x 28 bytes =  27,992,804 bytes   <- invisible above
-      (ints -5..256 are cached singletons, so 257 of the values cost nothing extra)
+    boxed int objects    998,975 x 28 bytes =  27,971,300 bytes   <- invisible above
+      (3.15 caches -5..1024 as singletons, so 1,025 of the values cost nothing extra)
 
-    true total                              =  35,992,860 bytes  = 34.3 MiB
+    true total                              =  35,971,356 bytes  = 34.3 MiB
 
   array.array('l', range(1_000_000))
 
@@ -732,11 +732,11 @@ The `+ object overhead` in the first row is the entire story, and it is the term
 
     true total                              ~=  8,000,000 bytes  =  7.6 MiB
 
-  ratio  35,992,860 / 8,000,000  =  4.5x
+  ratio  35,971,356 / 8,000,000  =  4.5x
 ```
 
 The shallow number understates the real cost by 4.5x here, and the gap is not a constant —
-it grows with how many *distinct* values you store, because only the cached `-5..256` range
+it grows with how many *distinct* values you store, because only the cached range (`-5..1024` on 3.15)
 is shared. Store a million distinct integers and you allocate a million objects; store a
 million copies of `7` and you allocate none. This is why `sys.getsizeof` on a container is
 the wrong tool for a memory budget, and why `array.array` (or `numpy`) is the right answer
@@ -752,7 +752,7 @@ the moment a collection is both large and single-typed.
 | Ordered key-value store | `dict` | Insertion order + O(1) lookup |
 | Top-K queries | `heapq` | O(n log k) vs O(n log n) sort |
 | Sorted insert + binary search | `bisect` on `list` | O(log n) search |
-| Numeric arrays (millions of floats) | `array.array('d')` | ~4.5x less memory than list (see the walk-through above) |
+| Numeric arrays (millions of floats) | `array.array('d')` | ~4x less memory than list (a boxed float is 24 bytes, an int is 28) |
 
 ---
 
@@ -798,7 +798,7 @@ flowchart LR
 ### Do NOT use `list` when:
 - You prepend or remove from the front frequently — use `deque`.
 - You do repeated membership checks — use `set` or `dict`.
-- You store millions of floats — use `array.array('d')` (about 4.5x less memory).
+- You store millions of floats — use `array.array('d')` (about 4x less memory).
 
 ### Use `dict` when:
 - You map arbitrary keys to values with O(1) average lookup.
@@ -1132,9 +1132,9 @@ CPython tracks a dict's size internally and raises `RuntimeError: dictionary cha
 Because `*` on a list repeats references, not objects — all three "rows" are the same list. The inner `[0] * 3` is safe only because `int` is immutable, so its shared references can never be observed; the outer `* 3` is the bug, and `len({id(row) for row in grid})` returns 1 to prove it. Build the grid with `[[0] * 3 for _ in range(3)]`, which re-evaluates the inner expression on every iteration. The same one-level rule explains every shallow copy in the stdlib: a slice, `list(x)`, `dict(d)` and `copy.copy(x)` all duplicate the outer container while sharing whatever is nested inside, which is why `copy.deepcopy` exists — and why it is worth nothing when the elements are immutable.
 
 **Q16: How much memory does `array.array('d', data)` save over a `list` of the same floats, and why?**
-**Short:** array.array saves about 4.5x memory over a list of floats by storing raw doubles with no boxing.
+**Short:** array.array saves about 4x memory over a list of floats by storing raw doubles with no boxing.
 
-About 4.5x: roughly 8 MB versus roughly 36 MB for 1 million floats. The `array` stores raw 8-byte IEEE 754 doubles in a single contiguous C buffer with no per-element Python object, whereas the `list` pays about 8 MB of pointers plus about 28 MB of separately allocated boxed `float` objects. The savings come from eliminating "boxing" — a `list` element is a pointer to a heap-allocated `PyObject`, while an `array.array` element is the raw value packed inline. `array.array` only supports a single declared C type (`'i'` for int32, `'d'` for float64, etc.), so it cannot mix types the way a `list` can. Use `array.array` for large, single-typed numeric buffers, and reach for `numpy.ndarray` once you need vectorized math on top of that memory layout.
+About 4x: roughly 8 MB versus roughly 32 MB for 1 million floats. The `array` stores raw 8-byte IEEE 754 doubles in a single contiguous C buffer with no per-element Python object, whereas the `list` pays about 8 MB of pointers plus about 24 MB of separately allocated boxed `float` objects. The savings come from eliminating "boxing" — a `list` element is a pointer to a heap-allocated `PyObject`, while an `array.array` element is the raw value packed inline. `array.array` only supports a single declared C type (`'i'` for int32, `'d'` for float64, etc.), so it cannot mix types the way a `list` can. Use `array.array` for large, single-typed numeric buffers, and reach for `numpy.ndarray` once you need vectorized math on top of that memory layout.
 
 **Q: What is the difference between `a | b`, `a |= b`, and `a.update(b)` for dicts?**
 **Short:** `a | b` builds a new merged dict, while `a |= b` and `a.update(b)` both mutate `a` in place and return None.
@@ -1157,7 +1157,7 @@ About 4.5x: roughly 8 MB versus roughly 36 MB for 1 million floats. The `array` 
 
 **Avoid sorting a collection on every read.** Sort once after writes complete; or use `bisect.insort` to maintain sorted order incrementally; or use `heapq` if you only need the minimum/maximum, not a full sort.
 
-**Use `array.array` for large numeric datasets where you control element type.** `array.array('d', data)` stores 8-byte IEEE 754 doubles with no PyObject boxing. For 1 million floats: `list` uses ~8 MB (pointers) + ~28 MB (float objects) = ~36 MB; `array.array('d')` uses 8 MB. For larger datasets, prefer `numpy.ndarray` for vectorized math.
+**Use `array.array` for large numeric datasets where you control element type.** `array.array('d', data)` stores 8-byte IEEE 754 doubles with no PyObject boxing. For 1 million floats: `list` uses ~8 MB (pointers) + ~24 MB (float objects) = ~32 MB; `array.array('d')` uses 8 MB. For larger datasets, prefer `numpy.ndarray` for vectorized math.
 
 **Never use mutable default arguments.** Use `None` as default and create a new collection inside the function. This applies to every function parameter of type `list`, `dict`, `set`, or `defaultdict`.
 

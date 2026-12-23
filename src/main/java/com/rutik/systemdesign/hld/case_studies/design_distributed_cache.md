@@ -264,7 +264,9 @@ A reasonable default for this design: **a sidecar router on every application ho
 
 A cache is always full. Eviction is the steady state, not an emergency, so the eviction policy decides the hit ratio as much as the memory size does.
 
-**memcached: slab classes.** memcached carves memory into pages that it assigns to slab classes, each class holding fixed-size chunks; chunk sizes grow by the `-f` factor (default **1.25**) and the maximum item size is set by `-I` (default **1 MB**, minimum 1 KB, maximum 1 GB). Each class runs its own LRU. The classic failure is **slab calcification**: memory was assigned to the 400-byte class during last month's workload, today's values are 2 KB, and the 2 KB class evicts aggressively while the 400-byte class holds cold data. memcached can move pages between classes (the `slabs reassign` command, and the `slab_reassign` and `slab_automove` settings for the automatic mover); the operational lesson is to watch per-class eviction rates, not only the global one.
+**memcached: slab classes.** memcached carves memory into pages that it assigns to slab classes, each class holding fixed-size chunks; chunk sizes grow by the `-f` factor (default **1.25**) and the maximum item size is set by `-I` (default **1 MB**, minimum 1 KB, maximum 1 GB). Each class runs its own LRU. The classic failure is **slab calcification**: memory was assigned to the 400-byte class during last month's workload, today's values are 2 KB, and the 2 KB class evicts aggressively while the 400-byte class holds cold data. memcached can move pages between classes. The automatic mover (`slab_reassign` and `slab_automove`) has been on by default since 1.5.0, and `slabs reassign` moves one page by hand. The mover takes a page from the class whose items are the oldest: it evicts old items of that class, copies the other items of the page to the free chunks, and the page is cut again for the class that needs room. It waits for a clear difference in age over a window of time, so a sudden change of value sizes still causes evictions first; the operational lesson is to watch per-class eviction rates, not only the global one.
+
+<!-- clip slab-page-changes-size-class -->
 
 **Redis / Valkey: approximated LRU and LFU.** Redis does not keep an exact LRU list, because one would cost memory per key. It samples a few keys at random (`maxmemory-samples`, default **5**) and evicts the best candidate, and since Redis 3.0 it also keeps a pool of good candidates across samples, which brings it close to true LRU. The policy is chosen with `maxmemory-policy`. For this tier the relevant choices are:
 
@@ -352,7 +354,7 @@ public final class HotKeyFanout {
 }
 ```
 
-The comment in `delete` is the bug this code exists to avoid: if invalidation only deletes the copies that exist *now*, a key that was hot an hour ago (8 copies) and is normal now (1 copy) leaves 7 stale copies behind, and any router whose registry still says "hot" reads them.
+The comment in `delete` is the bug this code exists to avoid: if invalidation only deletes the copies that exist *now*, a key that was hot an hour ago (8 copies) and is normal now (1 copy) leaves all 8 suffixed copies behind, and any router whose registry still says "hot" reads them.
 
 **Large values are their own hot-key problem.** A 20 KB value at 10k gets/sec is 200 MB/s from one node; the same traffic at 800 B is 8 MB/s. Cap values per pool (this design: 64 KB, with alerts above 16 KB), split larger objects into chunks keyed by part number (mcrouter can split and re-stitch large values automatically), or compress them. The memcached item-size limit of 1 MB is a ceiling, not a target.
 
@@ -726,7 +728,7 @@ The war stories below are **composite, illustrative incidents** that combine com
 
 **Impact**: the NIC saturated, the kernel dropped packets, and every other key on that shard (about 94 million keys) saw p99 rise from 0.8 ms to 400 ms with timeouts. Routers marked the node unhealthy and failed over to the replica, which then saturated in the same way 40 seconds later. Feed requests that touched any key on that shard (about 69% of feed requests, because a 100-key multi-get touches a given shard with probability `1 - (84/85)^100`, §4.2) slowed down for 11 minutes.
 
-**Fixed**: (1) sampled hot-key detection in routers with automatic near caching for flagged keys (1 s TTL, which capped tier reads for that key at about 5,000/sec); (2) automatic 8-way key replication for keys still above 20,000 gets/sec after near caching; (3) a 64 KB value cap with an alert at 16 KB, and fragments rendered from small cached objects instead of cached as large rendered blobs.
+**Fixed**: (1) sampled hot-key detection in routers with automatic near caching for flagged keys (1 s TTL, which capped tier reads for that key at about 5,000/sec); (2) automatic 8-way key replication for flagged keys whose refreshes are still too large for one node, such as 5,000/sec of a 20 KB value; (3) a 64 KB value cap with an alert at 16 KB, and fragments rendered from small cached objects instead of cached as large rendered blobs.
 
 ### War Story 4: The Client Library Upgrade That Changed the Hash
 
@@ -813,7 +815,7 @@ Losing one of 85 shards sends its share of reads, about 212k/sec here, to a data
 **Q: What goes wrong with plain cache-aside plus delete-on-write?**
 **Short:** A slow reader can load the old row, lose a race with a writer's commit and delete, then write the old value back for a full TTL.
 
-The interleaving is read-miss, load v1, writer commits v2 and deletes, reader sets v1. Nothing fails and no alert fires. The fix is a fill token (lease) that the writer's delete revokes, so the slow reader's set is refused (§4.6). It also stops stampedes, because only the token holder queries the database.
+The interleaving is read-miss, load v1, writer commits v2 and deletes, reader sets v1. Nothing fails and no alert fires. The fix is a fill token (lease) that the writer's delete revokes, so the slow reader's set is refused (§4.6). It also stops stampedes, because only the token holder queries the database, as long as its fill ends within the wait of the others (about 60 ms in §4.6).
 
 **Q: How do you handle a single key that receives 180,000 reads per second?**
 **Short:** Detect it automatically, absorb it in a short-TTL near cache on each host, and spread any remaining load over several replicated physical keys.
@@ -846,7 +848,7 @@ Default tracking keeps an invalidation table of keys per client, capped in size,
 Moving 15% at once is up to 2.7M extra database reads/sec here. Either copy the data during migration (about 15 minutes of throttled background copy) or let new owners fill from misses in 1% steps. For a brand-new cluster, use a cold-cache warm-up route that fills from a warm pool instead of the database.
 
 **Q: Why is connection count a scaling limit, and what fixes it?**
-**Short:** Every process connecting to every node multiplies to millions of sockets; a pooling router per host or proxy tier collapses that by one to two orders of magnitude.
+**Short:** Every process connecting to every node multiplies to millions of sockets; a pooling router per host cuts that 2 to 8 times, and a proxy tier cuts it to a few hundred per node.
 
 5,000 hosts x 8 workers x 85 nodes is 3.4M connections, 40,000 per node, against memcached's default limit of 1,024. A sidecar router pools to a few connections per node per host. mcrouter and twemproxy both list connection reduction as a primary reason they exist.
 

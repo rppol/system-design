@@ -260,7 +260,7 @@ flowchart LR
     class ok train
 ```
 
-A single-window alert either flaps on noise or fires too slowly — pairing a short window (proves the burn is still happening) with a long window (proves it's sustained, not a blip) across the three severity tiers from the burn-rate table above is exactly what the alert config in Section 6 implements.
+A single-window alert either flaps on noise or keeps firing long after the errors end. Pairing a short window (proves the burn is still happening) with a long window (proves it's sustained, not a blip) across the three severity tiers from the burn-rate table above is exactly what the alert config in Section 6 implements.
 
 ---
 
@@ -410,7 +410,7 @@ The short window confirms the burn is *current* (and lets the alert resolve quic
 
 Tightening the SLO by one nine makes the page threshold ten times more sensitive automatically, because the multipliers stayed put and only the budget moved. That is the payoff of writing `14.4 * 0.001` rather than the pre-multiplied `0.0144`: the rule stays readable as "14.4x burn" and stays correct after an SLO change.
 
-**What breaks without the `and`.** Keep only the 1h condition and a 3-minute outage stays averaged into the window for a full hour, so the page will not clear long after recovery. Keep only the 5m condition and every deploy blip pages someone at 3am. The conjunction is what buys fast detection and fast resolution at the same time.
+**What breaks without the `and`.** Keep only the 1h condition and a 3-minute outage stays averaged into the window for a full hour, so the page will not clear long after recovery. Keep only the 5m condition and every deploy blip pages someone at 3am. The conjunction is what buys low noise and a quick reset at the same time.
 
 ### Error-budget policy (the document that gives SLOs teeth)
 
@@ -583,9 +583,9 @@ Start from what users actually perceive and what the business needs: pick the lo
 Burn rate is how fast you're consuming the error budget relative to "evenly over the window" — a burn rate of 1x exactly exhausts the budget at the window's end, 2x in half the time, and so on. Google's canonical 14.4x fast-page threshold is the exact answer to "spend at most 2% of the month's budget in a single hour": one hour is 1/720 of a 30-day window, so `burn × (1/720) = 0.02` gives `burn = 14.4`. The rough sanity check is that 14.4x would exhaust the whole budget in `30/14.4 ≈ 2` days. You alert on high burn rates over short windows because that's the only way to detect "we'll breach the SLO soon" before it actually happens.
 
 **Q: Why use multi-window, multi-burn-rate alerts instead of a single threshold?**
-**Short:** A single window either flaps on transient spikes or detects severe burns too slowly; pairing a long confirming window with a short one gives fast, low-noise alerts.
+**Short:** A single short window flaps on brief spikes, and a single long window keeps firing long after the errors end; both together give low noise and a quick reset.
 
-A single short window flaps on transient spikes; a single long window detects severe burns far too slowly. Pairing a long window (confirms the burn is real and sustained) with a short confirmation window (ensures it's still happening and lets the alert clear quickly) gives both fast detection on severe burns and low noise. You then set multiple tiers — 14.4x → page fast, 6x → page/ticket, 1x → slow ticket — so severity matches how urgently the budget is being threatened.
+A single short window flaps on transient spikes; a single long window keeps firing long after the errors end. Pairing a long window (confirms the burn is real and sustained) with a short confirmation window (ensures it's still happening and lets the alert clear quickly) gives low noise and a quick reset. Fast detection of severe burns comes from the tiers. You then set multiple tiers — 14.4x → page fast, 6x → page/ticket, 1x → slow ticket — so severity matches how urgently the budget is being threatened.
 
 **Q: What is toil and why cap it at 50%?**
 **Short:** Toil is manual, repetitive, automatable operational work capped at 50% of an SRE's time so the team keeps investing in automation instead of drowning in ops load.

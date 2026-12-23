@@ -23,8 +23,8 @@ than breaking TLS or forging a signature.
 This is not a hypothetical threat. Alex Birsan's 2021 dependency-confusion research compromised
 more than 35 companies — including Apple, Microsoft, and PayPal — using nothing but publicly
 guessable internal package names, and it earned over $130,000 in bug bounties. The Ultralytics
-YOLO package, with roughly 80 million downloads a month, shipped a cryptominer to every user who
-upgraded on December 4-7, 2024, after an attacker exfiltrated its PyPI token through a CI
+YOLO package, with roughly 80 million downloads a month, shipped a cryptominer in four releases
+between December 4 and 7, 2024, after an attacker got into its build through a CI
 misconfiguration. Neither incident required breaking anything cryptographic; both required only
 that a name, a workflow, or a habit be trusted a little too much.
 
@@ -59,7 +59,7 @@ about making it *safe*, because reproducibility alone happily reproduces a compr
 **Why it matters**: A single compromised transitive dependency — one nobody on the team chose or
 reviewed — has the same blast radius as first-party code: it runs with the same permissions,
 reads the same environment variables, and can reach the same secrets. The 2024 Ultralytics
-compromise and the 2025 LiteLLM compromise both moved cryptocurrency miners and credential
+compromise and the 2026 LiteLLM compromise both moved cryptocurrency miners and credential
 stealers into production systems this way, with the victim doing nothing wrong except running
 `pip install --upgrade`.
 
@@ -301,7 +301,7 @@ requirements" — which is exactly why the mode refuses to run in a half-hashed 
 checking only what happens to have a hash.
 
 ```bash
-# BROKEN — one dependency slipped in without a hash defeats the entire file
+# BROKEN — one dependency slipped in without a hash stops the whole install
 fastapi==0.140.0 \
     --hash=sha256:abc123...
 pydantic==2.13.4
@@ -313,10 +313,12 @@ uv pip compile pyproject.toml --generate-hashes -o requirements.lock
 uv pip install --require-hashes -r requirements.lock
 ```
 
-A hash-checked install cannot be satisfied by a tampered file: even a byte-for-byte identical
-package re-uploaded under a compromised maintainer account at a different build still hashes
-differently the moment its content changes, and a man-in-the-middle substitution on an
-insufficiently verified mirror fails the same check. Hash pinning does *not* protect against a
+`uv pip install` is less strict without the flag: it checks the hashes that are there and installs
+an unhashed line unchecked. With `--require-hashes` it stops, as pip does.
+
+A hash-checked install cannot be satisfied by a tampered file. Two files with the same bytes have
+the same hash, and a change of one byte gives another hash. So a file that somebody swaps on a
+mirror or in transit fails the check, and so does another build under the same version number. Hash pinning does *not* protect against a
 malicious release that was hashed *before* anyone noticed it was malicious — it locks in
 whatever version you resolved, not a judgment about whether that version is safe. See
 `--exclude-newer` below for the control that addresses that gap.
@@ -349,6 +351,19 @@ resolution-time filter, not a retroactive block on anything already installed, a
 days is usually enough to let community reporting and PyPI's own scanning catch an obviously
 malicious release without meaningfully lagging behind legitimate patches.
 
+The bad Ultralytics release of December 2024 shows the effect. Take a nightly job that resolves
+`ultralytics` at 02:00 UTC on December 5. PyPI holds three recent versions: `8.3.39` is 6 days old,
+`8.3.40` is 2 days old, and the bad `8.3.41` is 5 hours old.
+
+- With no cooldown, the job takes the newest version, so it takes `8.3.41`.
+- With `P3D`, the job takes `8.3.39`, the newest version that is at least 3 days old.
+
+PyPI removed `8.3.41` about 12 hours after its upload, so it never became 3 days old. The next
+night the same job takes `8.3.40`, which is then 3 days old. A good urgent fix has to wait 3 days too, so the cooldown needs an
+override for a single package, for example `--exclude-newer-package httpx=false`.
+
+<!-- clip cooldown-outlasts-the-bad-release -->
+
 ### Resolver-Side: Index Priority and Dependency Confusion
 
 `uv`'s `--index-strategy` controls how a resolver behaves when more than one index (a private
@@ -360,8 +375,10 @@ version, even if PyPI's copy claims a higher version number. `unsafe-best-match`
 considers every version from every configured index and picks the best match across all of them
 — which is closer to how plain `pip` with multiple `--extra-index-url` flags has historically
 behaved, and is exactly the behavior that made Birsan's 2021 research work: an attacker's public
-package at version `9.9.9` simply outranks the real internal package on whichever index the
-resolver checks last.
+package at version `9.9.9` simply outranks the real internal package, whatever the order of the
+indexes.
+
+<!-- clip highest-version-wins-from-any-index -->
 
 ```toml
 # BROKEN — footgun: plain multi-index pip/uv behavior lets a public package
@@ -406,19 +423,19 @@ OIDC identity for the CI job. PEP 740 uses that same identity to sign an attesta
 in-toto statement containing the SHA-256 digest of the uploaded distribution — via Sigstore, and
 publishes it alongside the file through PyPI's Integrity API. A consumer verifying an attestation
 checks: the signing certificate is valid and was issued to the expected identity (a specific
-GitHub Actions workflow, not "someone at Anthropic"), the envelope's signature actually matches
+GitHub Actions workflow in a specific repository), the envelope's signature actually matches
 the statement, and the statement's digest matches the file you downloaded.
 
 ```bash
 # Consumer-side verification with the pypi-attestations CLI
 pip install pypi-attestations
-python -m pypi_attestations verify \
-    --dist fastapi-0.140.0-py3-none-any.whl \
-    --repository https://github.com/fastapi/fastapi \
-    fastapi-0.140.0-py3-none-any.whl.attestation
-# Confirms: this exact wheel was built by fastapi/fastapi's own release
-# workflow, from the commit it claims — not hand-built and uploaded by
-# someone holding a stolen or phished credential.
+pypi-attestations verify pypi \
+    --repository https://github.com/pypa/sampleproject \
+    pypi:sampleproject-4.0.0-py3-none-any.whl
+# OK: sampleproject-4.0.0-py3-none-any.whl
+# Confirms: a workflow of pypa/sampleproject published this exact wheel.
+# A wheel that somebody uploads with a stolen API token has no attestation.
+# For such a file, PyPI answers "No provenance available".
 ```
 
 **What this proves**: the file was produced by the named CI workflow at the named commit, and
@@ -436,8 +453,9 @@ attestation checking is something a consumer opts into, not an automatic install
 A PyPI release is a version number with a set of files, and until July 2026 a maintainer could add
 files to any release at any time. That made old, widely pinned versions a target: with a stolen
 token, an attacker could upload a new wheel (say, for a platform or Python version the release
-never shipped) to a popular package's `2.31.0`, and every lock file that resolved to that version would pick
-it up on the next fresh install without a version bump to review.
+never shipped) to a popular package's `2.31.0`. Every install that pinned only the version could pick
+it up without a version bump to review. A lock file with hashes rejects such a file, because it does
+not hold the hash.
 
 PyPI now rejects new files for any release older than 14 days (patch merged 2026-07-08, announced
 2026-07-22). The discussion restarted after the March 2026 LiteLLM and Telnyx compromises, which
@@ -463,9 +481,10 @@ packages flooding npm alone.
 
 **Ultralytics (YOLO) cryptominer, December 2024**: an attacker embedded shell metacharacters in
 a pull-request branch name that executed during a `pull_request_target` GitHub Actions workflow,
-exfiltrating the project's PyPI upload token. Versions `8.3.41` (live ~12 hours) and `8.3.42`
+exfiltrating the project's secrets. Versions `8.3.41` (live ~12 hours) and `8.3.42`
 (live ~1 hour) shipped through the compromised CI pipeline; the attacker then bypassed CI
-entirely and published `8.3.45` and `8.3.46` directly on December 7 using the stolen token. Every
+entirely and published `8.3.45` and `8.3.46` directly on December 7 with a PyPI API token. That
+token was long-lived and nobody had revoked it, although the project already used trusted publishing. Every
 version carried an XMRig cryptominer configured to mine Monero. At roughly 80 million downloads a
 month, this was not a niche package — it was one of the most-installed computer-vision libraries
 in the ecosystem.
@@ -499,7 +518,7 @@ to choose between.
 | Control | What it buys you | Cost / limitation |
 |---|---|---|
 | `--only-binary=:all:` | Zero code execution at install time from sdist build backends | Fails hard for packages with no matching wheel; needs a reviewed exception list |
-| `--require-hashes` | Blocks any tampered or substituted file, even a byte-identical re-upload | Requires full-graph hash generation via the resolver; cannot be hand-maintained |
+| `--require-hashes` | Blocks any file whose bytes differ from the file that you locked | Requires full-graph hash generation via the resolver; cannot be hand-maintained |
 | `--exclude-newer` / cooldown | New malicious or compromised releases have time to be caught before you install them | Delays legitimate security patches by the same window; needs periodic override for urgent CVEs |
 | Explicit index + `tool.uv.sources` pinning | Closes dependency confusion in both directions | One-time setup per internal package name; silent misconfiguration (`unsafe-best-match`) reopens it |
 | Trusted publishing (OIDC) | No long-lived `PYPI_TOKEN` to leak from CI | Requires OIDC support in the CI system; API-token fallback still needed for manual/legacy publishing |
@@ -593,7 +612,11 @@ acme-billing-utils = { index = "internal" }
 # same install; pin the internal index alone for internal packages, PyPI
 # alone for public ones, in two separate --index-url invocations (never
 # --extra-index-url for anything with a matching public-namespace risk)
-pip install --index-url https://pkg.internal.acme.example/simple acme-billing-utils
+#
+# --no-deps: this index has only internal packages. The public dependencies
+# come from PyPI in the other call, from a hashed lock file.
+pip install --no-deps --index-url https://pkg.internal.acme.example/simple acme-billing-utils
+pip install --require-hashes -r public-requirements.lock
 ```
 
 The fix is never "trust the first result" — it is "remove the ambiguity entirely" by binding a
@@ -735,7 +758,8 @@ to be version-pinned. pip's own docs explain why: a partially-hashed file is "of
 thus likely an error," because a malicious actor could slip bad code in through exactly the one
 requirement that has no hash to check. In practice this means hashed lock files must always be
 machine-generated by the resolver (`uv pip compile --generate-hashes`) and never hand-edited,
-since a single manually-added unhashed line silently defeats the protection for the entire file.
+since a single manually-added unhashed line makes the whole install fail. `uv pip install` stops at
+such a line only when you pass `--require-hashes`.
 
 **Q: What is starjacking, and why can't a reviewer trust a package's GitHub link on PyPI?**
 **Short:** Starjacking links a malicious package's PyPI metadata to an unrelated popular repo to borrow its star count.
@@ -763,17 +787,17 @@ getting suggested. Treat any AI-suggested dependency with the same scrutiny as a
 verify it exists and matches its claimed purpose before installing.
 
 **Q: How did the December 2024 Ultralytics (YOLO) compromise actually happen, and what does it prove about trusted publishing?**
-**Short:** A CI script-injection stole Ultralytics' PyPI token, proving trusted publishing only secures the last hop, not the CI pipeline itself.
+**Short:** A CI script injection poisoned the Ultralytics build, and an old PyPI token did the rest; trusted publishing does not protect the build itself.
 
 An attacker embedded shell metacharacters into a pull-request branch name that executed during a
-`pull_request_target` GitHub Actions workflow, exfiltrating the project's PyPI upload token; two
-malicious releases shipped through the compromised CI pipeline, and the attacker then bypassed CI
-entirely and published two more directly with the stolen token, all four carrying an XMRig
+`pull_request_target` GitHub Actions workflow, and poisoned the build cache. Two malicious releases
+shipped through the project's own CI pipeline, with trusted publishing and valid attestations. Two
+days later the attacker published two more directly with a PyPI API token. All four carried an XMRig
 cryptominer. At roughly 80 million downloads a month, this reached a huge number of environments.
-It proves trusted publishing is not a silver bullet: it removes a long-lived secret from a
-workflow, but if the workflow itself is compromised — which is what happened here — an attacker
-can still exfiltrate whatever short-lived credential that workflow mints and publish with it
-before it expires.
+It proves two limits. Trusted publishing protects the upload credential, so it does not help when the
+build itself is poisoned. It also does not remove old tokens: the API token was long-lived, and nobody
+had revoked it after the project moved to trusted publishing. So revoke every API token on the day
+trusted publishing works, and keep shared caches and `pull_request_target` out of the release build.
 
 **Q: What does a PEP 740 attestation actually prove, and what does it explicitly NOT prove?**
 **Short:** An attestation proves a file's build provenance (which commit, which workflow); it does not prove the code is safe.
@@ -848,12 +872,12 @@ quarantine, demonstrating exactly the reversibility that made the feature worth 
 of relying on permanent removal alone.
 
 **Q: Why does PyPI reject new files on releases older than 14 days?**
-**Short:** So a stolen token cannot add a malicious file to an old, widely pinned release that lock files already trust; new files now need a new version.
+**Short:** So a stolen token cannot add a malicious file to an old release that many projects pin by version; new files now need a new version.
 
 A release's version number is what lock files and requirements pin, but its file set used to stay
 open forever. With a compromised token or workflow, an attacker could upload a new wheel to an old
-release (a platform tag or Python version it never had) and every fresh install resolving that pin
-would take it, with no new version for anyone to review. Since July 2026 PyPI rejects files for
+release (a platform tag or Python version it never had). A fresh install that pins only the version
+could take it, with no new version for anyone to review. A lock file with hashes rejects it. Since July 2026 PyPI rejects files for
 releases older than 14 days. The trigger was the March 2026 LiteLLM and Telnyx compromises through
 a mutable Trivy GitHub Action reference. The cost is small: 56 of the top 15,000 projects had
 uploaded a `cp314` wheel more than 14 days after release. Publishers ship new-Python wheels in a
@@ -902,8 +926,8 @@ still be needed.
   CI). Maintain a short, explicitly reviewed exception list for the rare package that genuinely
   needs to build from source, rather than allowing silent sdist fallback everywhere.
 - **Never hand-edit a hashed lock file.** Regenerate it with the resolver
-  (`uv pip compile --generate-hashes`) every time — a single manually-added unhashed line
-  silently defeats `--require-hashes` for the whole install.
+  (`uv pip compile --generate-hashes`) every time. With `--require-hashes`, a single manually-added
+  unhashed line stops the whole install.
 - **Bind every internal package name to an explicit index**, and mark that index `explicit = true`
   so nothing resolves off it by accident in either direction. Never mix an internal index with
   `--extra-index-url` / `unsafe-best-match` resolution for anything with a matching public
@@ -963,9 +987,12 @@ exclude-newer = "P3D"
 
 ```bash
 # Urgent security patch override — documented, requires a second reviewer,
-# bypasses the cooldown deliberately and explicitly rather than silently
-uv lock --upgrade-package httpx --exclude-newer $(date -u +%Y-%m-%dT%H:%M:%SZ)
+# bypasses the cooldown for this one package and for no other
+uv lock --upgrade-package httpx --exclude-newer-package httpx=false
 ```
+
+A later plain `uv lock` applies `P3D` again and goes back to the older `httpx`. Until the fix is
+3 days old, keep `exclude-newer-package = { httpx = false }` under `[tool.uv]`.
 
 **Fix 2 — add `pip-audit` as a CI gate, not just a Dependabot PR check**:
 
@@ -979,6 +1006,7 @@ supply-chain-audit:
     - name: Audit locked dependencies
       run: pip-audit --requirement requirements.lock --format cyclonedx-json --output sbom.json
     - name: Upload SBOM as build artifact
+      if: always()   # a failed audit still leaves its SBOM
       uses: actions/upload-artifact@v4
       with:
         name: sbom
@@ -1015,8 +1043,8 @@ reverting the policy for the whole install.
 
 **Outcome**:
 - A compromised release now has a minimum 3-day window before it can be silently pulled into a
-  scheduled dependency upgrade, matching roughly the response time PyPI's own quarantine system
-  has historically needed to act on a credible report.
+  scheduled dependency upgrade. That is longer than any of the four bad Ultralytics releases stayed on
+  PyPI: the longest one was there for about 12 hours.
 - Every CI build produces a current SBOM as an artifact, so a future CVE disclosure against any
   dependency is a grep against a stored file, not a fresh audit.
 - No sdist build backend can execute arbitrary code inside the production image build stage —

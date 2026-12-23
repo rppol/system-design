@@ -44,7 +44,7 @@ This file is the shared reference for cardinality budgeting, measurement, mitiga
 
 6. **Pre-aggregate with recording rules.** If a dashboard queries a high-cardinality expression every 15s, compute it once per evaluation interval into a low-cardinality series and query that instead.
 
-7. **Drop at ingest, not at query.** `metric_relabel_configs` removes labels or whole series before they enter the TSDB. Dropping at query time still pays the storage and memory cost.
+7. **Drop at ingest, not at query.** `metric_relabel_configs` removes whole series before they enter the TSDB. Dropping at query time still pays the storage and memory cost.
 
 8. **Enforce hard limits.** `sample_limit`, `target_limit`, and `label_limit` are circuit breakers that protect the server from a misbehaving target shipping millions of series.
 
@@ -59,7 +59,7 @@ This file is the shared reference for cardinality budgeting, measurement, mitiga
 - **Histogram bucket fanout** — buckets multiply every other label dimension.
 
 **Mitigation strategies:**
-- **Relabeling drop/replace** — strip bad labels at scrape time with `metric_relabel_configs`.
+- **Relabeling drop/replace** — drop bad metrics at scrape time with `metric_relabel_configs`.
 - **Recording rules** — pre-aggregate to a smaller series set.
 - **Limits** — `sample_limit` / `target_limit` / `label_limit` as guardrails.
 - **Path normalization** — collapse `/users/12345` → `/users/:id` in the app instrumentation layer.
@@ -85,7 +85,7 @@ xychart-beta
     bar [2100000, 8760]
 ```
 
-**Decision order for a cardinality problem:** (1) measure with `count by (__name__)`; (2) if one label is unbounded, drop it via relabeling or move it to an exemplar; (3) if combinatorial fanout, pre-aggregate with recording rules; (4) if histograms dominate, switch to native histograms; (5) only after the above, if real demand still exceeds ~3-5M series, scale out with remote_write to Mimir/Thanos.
+**Decision order for a cardinality problem:** (1) measure with `count by (__name__)`; (2) if one label is unbounded, take it out in the app or move it to an exemplar, and drop the metric via relabeling until then; (3) if combinatorial fanout, pre-aggregate with recording rules; (4) if histograms dominate, switch to native histograms; (5) only after the above, if real demand still exceeds ~3-5M series, scale out with remote_write to Mimir/Thanos.
 
 Diagnostic decision flow for a cardinality incident — cheapest fix first, scale-out last:
 
@@ -101,7 +101,7 @@ flowchart LR
 
     start(["Cardinality<br/>problem reported"]) --> measure["Measure with<br/>count by (__name__)"]
     measure --> unbounded{"One label<br/>unbounded?"}
-    unbounded -->|"yes"| dropfix(["Drop via relabeling<br/>or exemplar"])
+    unbounded -->|"yes"| dropfix(["Fix it in the app,<br/>drop the metric until then"])
     unbounded -->|"no"| fanout{"Combinatorial<br/>fanout?"}
     fanout -->|"yes"| aggfix(["Pre-aggregate with<br/>recording rules"])
     fanout -->|"no"| histdom{"Histograms<br/>dominate?"}
@@ -295,7 +295,7 @@ prometheus_tsdb_head_series
 go_memstats_heap_inuse_bytes{job="prometheus"}
 ```
 
-**Dropping a bad label at ingest with relabeling:**
+**Dropping a bad metric at ingest with relabeling:**
 
 ```yaml
 scrape_configs:
@@ -303,14 +303,19 @@ scrape_configs:
     static_configs:
       - targets: ['api:9090']
     metric_relabel_configs:
-      # drop the user_id label from every metric (keep the series, lose the dimension)
-      - regex: 'user_id'
-        action: labeldrop
+      # drop the metric with the user_id label until the app stops writing the label
+      - source_labels: [__name__]
+        regex: 'http_requests_total'
+        action: drop
       # drop an entire metric that is hopeless
       - source_labels: [__name__]
         regex: 'app_debug_per_request_.*'
         action: drop
 ```
+
+`labeldrop` on `user_id` does not add the series up. After it, all series of one target that differed only in `user_id` have the same labels, so Prometheus keeps the first sample of each scrape and drops the others as duplicates, and the count is wrong. Use `labeldrop` only for a label that the series do not need to stay unique.
+
+<!-- clip labeldrop-makes-samples-collide -->
 
 **Normalizing a path label in app instrumentation (Go):**
 
@@ -386,7 +391,7 @@ When `sample_limit` is exceeded, the entire scrape is dropped and `up{job="api"}
 
 - **A common SaaS postmortem pattern**: a developer adds `customer_email` to a histogram for "easier debugging." With 200k customers and a default 11-boundary histogram (12 `_bucket` series + `_sum` + `_count` = 14), that single change adds 200k × 14 = 2.8M series. The Prometheus head doubles, hits the memory limit, OOM-kills, loses 2 hours of unpersisted head data, and alerting goes blind during the recovery.
 
-- **Kubernetes `kube-state-metrics` + cAdvisor at scale**: a 500-node cluster running 15,000 pods generates millions of series purely from per-pod, per-container labels (`pod`, `container`, `namespace`, `uid`). Teams routinely drop the `id` and `name` cAdvisor labels and the `uid` label via `metric_relabel_configs` to cut this in half, because those labels are unbounded per-container identifiers rarely used in queries.
+- **Kubernetes `kube-state-metrics` + cAdvisor at scale**: a 500-node cluster running 15,000 pods generates millions of series purely from per-pod, per-container labels (`pod`, `container`, `namespace`, `uid`). Teams routinely drop whole cAdvisor metrics that they do not query, and cAdvisor series that have no `pod` label, with `drop` rules in `metric_relabel_configs`.
 
 - **Worked memory estimate**: a service at 2.5M active series, at ~2 KB/series, costs ~5 GB just for the head. Add ~30-40% for query buffers, the symbol table, and Go heap fragmentation, and the realistic resident set is ~7 GB. Sizing a Prometheus pod at a 6 GB cgroup limit for this workload guarantees an OOM the first time a query fans out widely — the lesson is to size for head + query overhead, not head alone.
 
@@ -398,7 +403,7 @@ When `sample_limit` is exceeded, the entire scrape is dropped and `up{job="api"}
 |---|---|---|---|
 | Vertical scale (bigger RAM) | Simple, no new components | Caps ~3-5M series; single point of failure | Series budget under a few million |
 | Recording rules | Cheap, query speedup 10-100x | Loses raw dimension; eval cost | Hot dashboards / repeated queries |
-| metric_relabel drop | Eliminates cost at source | Dimension gone permanently | Label is genuinely unbounded |
+| metric_relabel drop | Eliminates cost at source | The whole metric is missing until the app is fixed | One label is unbounded and the app fix is not out yet |
 | Federation (pull) | Simple rollup of aggregates | Not for raw/long-term; scrape limits | Global view of pre-aggregated KPIs |
 | remote_write to Mimir/Thanos | Horizontal, long retention, dedup | Operational complexity, object storage cost | >5M series or >30d retention |
 | Thanos sidecar + Store | Reuses object storage; downsampling 5m/1h | Query fan-out latency; eventual block upload | Long-term, multi-cluster global query |
@@ -463,7 +468,7 @@ func obs2(route, statusClass, traceID string, s float64) {
 
 3. **Series churn from rolling deploys.** Pod names like `api-7d9f-x2k1` change every deploy; old series stay in the head for the chunk lifetime, doubling apparent cardinality during rollouts. Use stable labels and rely on `up`/`kube_pod` joins.
 
-4. **Dropping labels at query time, not ingest time.** `sum without (user_id) (...)` still required Prometheus to store every `user_id` series. Drop with `metric_relabel_configs`.
+4. **Dropping labels at query time, not ingest time.** `sum without (user_id) (...)` still required Prometheus to store every `user_id` series. Take the label out in the app, and drop the metric with `metric_relabel_configs` until then.
 
 5. **No `sample_limit`.** Without a circuit breaker, one bad deploy ships 10M series and OOM-kills the server, losing the unpersisted head and blinding alerting during the incident.
 
@@ -507,7 +512,7 @@ Run `count({__name__=~".+"})` for the total series count, and `topk(20, count by
 A histogram with B explicit boundaries produces B+3 series per label combination: one `_bucket` series per boundary, one more for the `le="+Inf"` bucket that is always emitted, plus `_sum` and `_count`. So a histogram multiplies the cost of every other label by 14 for the default 11-boundary layout. A counter with the same labels is one series per combination. This is why a high-cardinality label is far more dangerous on a histogram than on a counter — the explosion is amplified 14x.
 
 **Q: What is the difference between `metric_relabel_configs` and `relabel_configs`?**
-`relabel_configs` runs before the scrape, on the target's discovered label set, deciding which targets to scrape and how to label them. `metric_relabel_configs` runs after the scrape, on each individual sample, deciding which series to keep and which labels to drop. To kill a high-cardinality label or a runaway metric you use `metric_relabel_configs` with `labeldrop` or `drop`, because that removes the cost before the data ever enters the TSDB.
+`relabel_configs` runs before the scrape, on the target's discovered label set, deciding which targets to scrape and how to label them. `metric_relabel_configs` runs after the scrape, on each individual sample, deciding which series to keep and which labels to drop. To stop a runaway metric you use `metric_relabel_configs` with `drop`, because that removes the cost before the data ever enters the TSDB. `labeldrop` is safe only when the series stay unique without the label, because it does not add series up.
 
 **Q: How do recording rules help with cardinality?**
 They pre-compute an expensive, high-cardinality query into a small low-cardinality series on a fixed evaluation interval, so dashboards query the cheap pre-aggregated result. For example, `sum by (route, status_class) (rate(http_requests_total[5m]))` reduces millions of per-pod series to a few hundred, evaluated once every 30s instead of on every dashboard refresh. They reduce query cost, not storage cost — the raw series still exist unless you also drop them.
@@ -531,7 +536,7 @@ Series churn is the rate at which old series stop receiving samples and new ones
 Use a histogram with only bounded labels — `route` (normalized to templates like `/users/:id`), `method`, and `status_class` — and attach the `trace_id` as an exemplar rather than a label. The exemplar is a sampled pointer stored alongside a bucket, letting you jump from a metric to a specific trace without creating a series per request. This keeps cardinality at a few thousand while preserving per-request drill-down through tracing.
 
 **Q: A deploy just took Prometheus from 800k to 12M series. Walk through your response.**
-First confirm and locate the offender with `topk(20, count by (__name__)(...))` and `count(count by (label)(metric))` to find the exploding metric and label. Immediately stop the bleeding with `metric_relabel_configs` `labeldrop`/`drop` on that label or metric and reload, or roll back the deploy. Add a `sample_limit` so the bad target fails loudly next time, then fix the root cause in instrumentation (normalize the path / remove the identifier) and add a CI check or `promtool tsdb analyze` gate to catch it pre-merge.
+First confirm and locate the offender with `topk(20, count by (__name__)(...))` and `count(count by (label)(metric))` to find the exploding metric and label. Immediately stop the bleeding by rolling back the deploy, or with a `metric_relabel_configs` `drop` rule on that metric and a reload. Add a `sample_limit` so the bad target fails loudly next time, then fix the root cause in instrumentation (normalize the path / remove the identifier) and add a CI check or `promtool tsdb analyze` gate to catch it pre-merge.
 
 ---
 
@@ -547,7 +552,7 @@ First confirm and locate the offender with `topk(20, count by (__name__)(...))` 
 
 5. **Pre-aggregate hot queries with recording rules.** Any expression that runs on a dashboard or alert eval loop should be a recording rule named with the `level:metric:operation` convention.
 
-6. **Drop bad labels at ingest, not query.** `metric_relabel_configs` removes cost; query-time aggregation does not.
+6. **Drop bad metrics at ingest, not query.** `metric_relabel_configs` removes cost; query-time aggregation does not.
 
 7. **Monitor your monitoring.** Alert on `prometheus_tsdb_head_series` growth, churn rate, and `go_memstats_heap_inuse_bytes`. A cardinality alert should fire before an OOM.
 

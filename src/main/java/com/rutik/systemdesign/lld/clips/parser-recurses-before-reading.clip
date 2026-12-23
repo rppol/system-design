@@ -1,0 +1,119 @@
+# A parser crashes on 1 + 2 + 3 before it reads the 1. Why?
+writer lld2-01
+page lld/behavioral/interpreter/interpreter.md
+stage 3.6 8.35 50
+example 1 2 3 the numbers of a short sum to parse
+example 0..5 tokens read, and a small stack with room for five calls
+tx text 1.2,1.1 "text to read"
+a cells 3.05,1.1 grey "1 + 2 + 3" side=34 tall=32
+m mark a[0] gold "next"
+R cells 1.42,3 purple "expr + number" side=56 tall=32 "rule for a sum: expr"
+N cells 1.42,3 purple hidden "number + number" side=56 tall=32 "new rule: repeat + number"
+K cells 1.34,5.5 grey "_" side=112 tall=164 below "stack: room for 5 calls"
+c1 cells 1.34,6.7 blue hidden "expr()" side=96 tall=26
+c2 cells 1.34,6.1 blue hidden "expr()" side=96 tall=26
+c3 cells 1.34,5.5 blue hidden "expr()" side=96 tall=26
+c4 cells 1.34,4.9 blue hidden "expr()" side=96 tall=26
+c5 cells 1.34,4.3 blue hidden "expr()" side=96 tall=26
+d dot 1.34,6.35 gold hidden ""
+v1 value 2.45,5.4 green hidden "1"
+p1 value 2.8,4.2 green hidden "+"
+v2 value 3.15,5.4 green hidden "2"
+p2 value 3.2,3 green hidden "+"
+v3 value 3.6,4.2 green hidden "3"
+tr text 3.05,6.1 "tree: nothing yet"
+r text 2.3,7.95 "tokens read: 0 of 5"
+r2 text 2.3,8.28 ""
+r3 text 2.3,8.62 ""
+
+> A parser reads 1 + 2 + 3. Its rule says: a sum is a sum, then +, then a number.
+quote Left-recursive grammar rules (e.g., `expr := expr '+' term`)
+show c1
+expect 1 c1
+
+> expr() starts with the first part of its rule. That is expr, so it calls itself.
+quote the first part of the rule is `expr` again, so it calls itself
+show d
+then move d R[0]
+then hide d
+then show c2 from R[0]
+move d 1.34,5.75
+expect 2 c1+c2
+
+> The new call sees the same rule and does the same. The mark stays on the 1.
+quote so it calls itself before it reads a token
+show d
+then move d R[0]
+then hide d
+then show c3 from R[0]
+move d 1.34,5.15
+then show d
+then move d R[0]
+then hide d
+then show c4 from R[0]
+move d 1.34,4.55
+expect 4 c1+c2+c3+c4
+
+> One more call, and the stack is full. The program crashes and has read nothing.
+quote it calls itself before it reads a token, until the stack overflows
+show d
+then move d R[0]
+then hide d
+then show c5 from R[0]
+move d 1.34,3.95
+then paint c1[0]+c2[0]+c3[0]+c4[0]+c5[0] red
+set r2 "expr first: stack full, 0 tokens read"
+expect 5 c1+c2+c3+c4+c5 red
+
+> Start again with a new rule: first a number, then + and a number, repeated.
+quote Write the rule as `expr := term ('+' term)*`
+hide c1+c2+c3+c4+c5
+hide R
+then show N
+paint c1[0] blue
+then show c1
+expect 1 c1 blue
+
+> expr() reads the number 1, and the mark goes on. The 1 is the tree so far.
+quote read a term first
+send c1 N[0]
+then show v1 from a[0]
+move m a[1]
+paint a[0] green
+set r "tokens read: 1 of 5"
+set tr "tree: 1"
+expect 1 v1
+
+> Then comes a loop in the same call: it reads + 2 and puts the 1 on the left.
+quote then read each `'+' term` in a loop that puts the tree so far on the left
+send c1 N[1]
+then show p1 from a[1]
+paint a[1] green
+move m a[2]
+set r "tokens read: 2 of 5"
+then link p1 v1 plain
+then show v2 from a[2]
+paint a[2] green
+move m a[3]
+set r "tokens read: 3 of 5"
+then link p1 v2 plain
+set tr "tree: 1 + 2"
+expect 3 v1+p1+v2
+
+> The loop runs once more for + 3. One call was enough, and all 5 tokens are read.
+quote then read each `'+' term` in a loop that puts the tree so far on the left
+send c1 N[1]
+then show p2 from a[3]
+paint a[3] green
+move m a[4]
+set r "tokens read: 4 of 5"
+then link p2 p1 plain
+then show v3 from a[4]
+paint a[4] green
+set r "tokens read: 5 of 5"
+then link p2 v3 plain
+set tr "tree: (1 + 2) + 3"
+hide m
+set r3 "number first: 1 call, 5 tokens read"
+expect 5 a green
+expect 1 c1+c2+c3+c4+c5 blue

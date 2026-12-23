@@ -1,0 +1,108 @@
+# Five functions made in a loop. Why do all of them answer 4?
+writer python-03
+page python/decorators_and_closures/decorators_and_closures.md
+stage 3.6 38 10
+I cells 2.45,5.6 blue "_" side=60 tall=36 "box of the variable i"
+fl text 0.55,15.2 left "function"
+F cells 2.45,15.2 grey "_ _ _ _ _" side=48 tall=34
+dl text 0.55,19.4 left ""
+D cells 2.45,19.4 grey hidden "_ _ _ _ _" side=48 tall=34
+vl text 0.55,26.4 left "answer"
+V cells 2.45,26.4 grey "_ _ _ _ _" side=48 tall=34
+lg text 0.55,30.4 left "blue: a value of i. Green: wanted answer. Red: wrong"
+r1 text 0.55,33 left ""
+r2 text 0.55,35.4 left ""
+
+> The loop starts with i = 0. It makes a function that will read i when it runs.
+quote All lambdas capture variable 'i', not the value at loop time
+set I[0] "0"
+then set F[0] "f0"
+then link F[0] I[0]
+expect 1 I blue "0"
+
+> The loop goes on and makes 4 more functions. All 5 point to the same box.
+quote All five lambdas share the same cell pointing to `i`
+math 5 - 1 = 4
+set I[0] "1"
+then set F[1] "f1"
+link F[1] I[0]
+then set I[0] "2"
+then set F[2] "f2"
+link F[2] I[0]
+then set I[0] "3"
+then set F[3] "f3"
+link F[3] I[0]
+then set I[0] "4"
+then set F[4] "f4"
+link F[4] I[0]
+expect 1 I blue "4"
+
+> Now the program calls them. Each one looks into the box, and i is 4 there.
+quote After the loop, `i` equals 4
+quote [4, 4, 4, 4, 4]
+send I[0] F[0]
+send I[0] F[1]
+send I[0] F[2]
+send I[0] F[3]
+send I[0] F[4]
+then set V[0..4] "4"
+paint V[0..4] red
+set r1 "read i at the call: 4 4 4 4 4"
+expect 5 V red "4"
+
+> Start again. One fix, i=i: Python copies the value while it makes a function.
+quote Default arguments are evaluated at function definition time
+quote lambda i=i: i for i in range(5)
+unlink F[0] I[0]
+unlink F[1] I[0]
+unlink F[2] I[0]
+unlink F[3] I[0]
+unlink F[4] I[0]
+set F[0..4] ""
+set V[0..4] ""
+paint V[0..4] grey
+set I[0] "0"
+set dl "own copy"
+show D
+then set F[0] "f0"
+then send I[0] F[0]
+then set D[0] "0"
+paint D[0] blue
+then set I[0] "1"
+then set F[1] "f1"
+then send I[0] F[1]
+then set D[1] "1"
+paint D[1] blue
+then set I[0] "2"
+then set F[2] "f2"
+then send I[0] F[2]
+then set D[2] "2"
+paint D[2] blue
+then set I[0] "3"
+then set F[3] "f3"
+then send I[0] F[3]
+then set D[3] "3"
+paint D[3] blue
+then set I[0] "4"
+then set F[4] "f4"
+then send I[0] F[4]
+then set D[4] "4"
+paint D[4] blue
+expect 5 D blue
+
+> The program calls them. Each one reads its own copy, not the shared box.
+quote creating a separate binding per iteration
+quote [0, 1, 2, 3, 4]
+send D[0] V[0]
+send D[1] V[1]
+send D[2] V[2]
+send D[3] V[3]
+send D[4] V[4]
+then set V[0] "0"
+set V[1] "1"
+set V[2] "2"
+set V[3] "3"
+set V[4] "4"
+paint V[0..4] green
+set r2 "copy i in the loop: 0 1 2 3 4"
+expect 5 V green

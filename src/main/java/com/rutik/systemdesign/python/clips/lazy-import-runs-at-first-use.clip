@@ -1,0 +1,106 @@
+# The command needs no big library. Why does it load two of them?
+writer python-05
+page python/the_import_system/the_import_system.md
+stage 3.6 33 10
+example 0 1 2 3.1 16.0 19.1 32.0 35.2 48.1 51.2 64.1 67.2 79.8 95.4 98.4 even steps of the running clock, and the sums of the page
+C cells 1.42,8.2 grey "import_cloud_sdk|import_plotting_lib|run_sync" side=156 tall=32 "cli.py"
+K package 3.55,6.2 grey h=30 "cloud_sdk"
+G package 3.55,13.4 grey h=30 "plotting_lib"
+n1 value 2.72,4.6 blue hidden "name"
+u dot 2.345,11.8 gold hidden
+n2 value 2.72,8.2 blue hidden "name"
+b1 bar 2.3,19.4 orange w=180 0 "eager sync" "0 ms"
+b2 bar 2.3,22.2 green hidden w=180 0 "lazy sync" "0 ms"
+b3 bar 2.3,25.0 green hidden w=180 0 "lazy export" "0 ms"
+lg text 0.56,28.6 left "gold: runs now. green: has run. grey: has not run"
+r1 text 0.56,31.4 left ""
+
+> mytool sync starts. Line 1 loads cloud_sdk, and all code in it runs: 64.1 ms.
+quote cloud_sdk               # 64.1 ms
+set C[0] "import cloud_sdk"
+set C[1] "import plotting_lib"
+set C[2] "run sync"
+paint C[0] gold
+then send C[0] K
+then paint K gold
+then fill b1 0.1629
+set b1 "16.0 ms"
+then fill b1 0.3257
+set b1 "32.0 ms"
+then fill b1 0.4886
+set b1 "48.1 ms"
+then fill b1 0.6514
+set b1 "64.1 ms"
+then paint K+C[0] green
+expect 1 K green
+
+> Line 2 loads plotting_lib: 31.3 ms more. The command has not started yet.
+quote plotting_lib            # 31.3 ms
+math 64.1 + 31.3 = 95.4
+paint C[1] gold
+then send C[1] G
+then paint G gold
+then fill b1 0.8105
+set b1 "79.8 ms"
+then fill b1 0.9695
+set b1 "95.4 ms"
+then paint G+C[1] green
+expect 1 G green
+
+> Now sync runs. It uses none of the two, and it waited 95.4 ms for them.
+quote which needs only `requests` at 2.2 ms
+math 95.4 + 3 = 98.4
+paint C[2] gold
+then fill b1 1.0000
+set b1 "98.4 ms"
+then paint C[2] green
+expect 1 C green "run sync"
+
+> Start again with lazy import. Lines 1 and 2 only set a name. No library runs.
+quote bind the name immediately but defer both the finder/loader lookup
+paint K+G+C[0]+C[1]+C[2] grey
+set C[0] "lazy import cloud_sdk"
+set C[1] "lazy import plotting_lib"
+show b2
+then paint C[0] gold
+then show n1 from C[0]
+then paint C[0] green
+paint C[1] gold
+then show n2 from C[1]
+then paint C[1] green
+expect 2 K+G grey
+
+> sync runs at once. The two libraries stay closed: 3.1 ms and not 98.4 ms.
+quote to 3.1 ms of import overhead
+paint C[2] gold
+then fill b2 0.0315
+set b2 "3.1 ms"
+then paint C[2] green
+expect 2 K+G grey
+
+> mytool export uses the name cloud_sdk. Only now its code runs: 64.1 ms.
+quote cloud_sdk resolves and executes HERE
+math 3.1 + 64.1 = 67.2
+paint C[2] grey
+set C[2] "run export"
+show b3
+then paint C[2] gold
+then fill b3 0.0315
+set b3 "3.1 ms"
+then show u
+then move u 2.345,4.6
+then send n1 K gold
+hide u
+then paint K gold
+then fill b3 0.1944
+set b3 "19.1 ms"
+then fill b3 0.3572
+set b3 "35.2 ms"
+then fill b3 0.5201
+set b3 "51.2 ms"
+then fill b3 0.6829
+set b3 "67.2 ms"
+then paint K+C[2] green
+then set r1 "lazy: a library runs when its name is first used"
+expect 1 K green
+expect 1 G grey

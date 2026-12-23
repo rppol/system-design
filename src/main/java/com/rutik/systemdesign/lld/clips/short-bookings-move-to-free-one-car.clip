@@ -1,0 +1,86 @@
+# Three cars stand still most of the day. Why does no car fit?
+writer lld2-01
+page lld/system_design_problems/CarRental.md
+stage 3.6 6.05 50
+example 1 2 3 4 names of the cars and the number of bookings
+example 9 10 12 13 15 16 18 hours of one day, chosen for this example
+h1 text 1.3,0.9 "09"
+h2 text 2.14,0.9 "12"
+h3 text 2.98,0.9 "15"
+h4 text 3.82,0.9 "18"
+c1 text 0.85,1.7 "car 1"
+c2 text 0.85,2.6 "car 2"
+c3 text 0.85,3.5 "car 3"
+nw text 0.85,4.5 "new"
+R1 cells 2.56,1.7 grey "_" side=254 tall=40
+R2 cells 2.56,2.6 grey "_" side=254 tall=40
+R3 cells 2.56,3.5 grey "_" side=254 tall=40
+L cells 2.28,4.5 purple hidden "_" side=194 tall=34
+M cells 3.54,4.5 grey hidden "clean" side=54 tall=34
+a cells 1.44,1.7 blue hidden "A" side=26 tall=24
+a2 cells 1.86,1.7 grey hidden "clean" side=54 tall=24
+b cells 2.28,2.6 blue hidden "B" side=26 tall=24
+b2 cells 2.7,2.6 grey hidden "clean" side=54 tall=24
+c cells 3.12,3.5 blue hidden "C" side=26 tall=24
+c2x cells 3.54,3.5 grey hidden "clean" side=54 tall=24
+lg text 2.3,5.35 "blue: short, purple: long, red: no place"
+r text 2.3,5.85 ""
+r2 text 2.3,6.22 ""
+
+> Three short bookings, each on its own car. After each one comes 2 h of cleaning.
+quote three short bookings spread over three cars
+quote A returned car needs cleaning and inspection
+quote blocked by the 2-hour turnaround buffer
+show a
+then show a2
+then show b
+then show b2
+then show c
+then show c2x
+expect 3 a+b+c blue
+
+> A long booking wants a car from 09 to 16. It tries each car and hits a block.
+quote can block a long booking
+show L+M
+then move L 2.28,3.5
+move M 3.54,3.5
+then paint L[0]+c[0] red
+then
+paint L[0] purple
+paint c[0] blue
+move L 2.28,2.6
+move M 3.54,2.6
+then paint L[0]+b[0] red
+then
+paint L[0] purple
+paint b[0] blue
+move L 2.28,1.7
+move M 3.54,1.7
+then paint L[0]+a[0] red
+then
+paint a[0] blue
+move L 2.28,4.5
+move M 3.54,4.5
+set r "fixed cars: no car for the long booking"
+expect 1 L red
+
+> Now the app books only a class. No booking has a fixed car, so B can move.
+quote With a class, a booking has no fixed car until pickup
+paint L[0] purple
+then move b 2.28,1.7
+move b2 2.7,1.7
+
+> C moves to car 1 too. The cleaning time between the bookings still fits.
+quote so the three short ones can still move onto one car and free another
+move c 3.12,1.7
+move c2x 3.54,1.7
+expect 3 a+b+c blue
+
+> Car 2 is free all day now, so the long booking fits. All 4 bookings have a car.
+quote that one well-chosen assignment would have allowed
+quote so the three short ones can still move onto one car and free another
+move L 2.28,2.6
+move M 3.54,2.6
+hide nw
+then set r2 "cars chosen later: all 4 bookings fit"
+expect 1 L purple

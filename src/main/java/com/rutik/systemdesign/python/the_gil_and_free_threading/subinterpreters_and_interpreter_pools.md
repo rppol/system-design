@@ -277,7 +277,7 @@ interp.exec("""
 """)                                    # dedent=True (the default) lets you pass
                                          # indented triple-quoted source directly
 
-result = interp.call(lambda: 21 * 2)    # runs a callable in interp, returns the result
+result = interp.call(lambda: 21 * 2)    # 42: a function without globals or closure goes as code
 print(interp.is_running())              # False once call()/exec() returns
 interp.close()                          # finalizes and destroys the interpreter
 ```
@@ -285,9 +285,10 @@ interp.close()                          # finalizes and destroys the interpreter
 Both `exec()` and `call()` run in the *interpreter's* `__main__` module as the globals
 namespace — verified against the stdlib docs, which state this is "the same as how
 scripts invoked from the command-line run in the `__main__` module." That single fact
-explains the biggest gotcha in Section 10: a `call()` target is pickled by reference
-(module name + qualified name), not shipped as bytecode, so it must be resolvable by
-that reference inside the target interpreter's own import of that module.
+explains the biggest gotcha in Section 10. Only a stateless function, one that uses no globals
+of its module, no closure and no default values, is sent as code. Every other `call()` target is
+pickled by reference (module name + qualified name), so the target interpreter must find that
+name in its own import of the module.
 
 ### 6.2 `prepare_main` and the `Queue`
 
@@ -488,33 +489,42 @@ audit of every C extension in the dependency tree instead of a startup-time cost
 
 ## 10. Common Pitfalls
 
-**Pitfall 1 — assuming `call()` ships the function's code, not just a reference.**
-`call()`'s target is pickled the same way `ProcessPoolExecutor.submit()`'s target is:
-by module name and qualified name, then looked up by that reference inside the target
-interpreter. A function defined in `__main__` — an interactive session, a bare script —
-is not resolvable that way, because the target interpreter's own `__main__` never saw
+**Pitfall 1: assuming `call()` ships the function's code and its globals.**
+A function that uses a global of its module is pickled the way `ProcessPoolExecutor.submit()`
+pickles its target: by module name and qualified name. The target interpreter imports that module
+itself and looks the name up there. A function typed into an interactive session has no module
+that the other side can import, because the target interpreter's own `__main__` never saw
 that definition.
 
 ```python
-# BROKEN — defined and run from a script's own __main__
-def read_x():
-    return x
-
-interp.exec("x = 1")
-interp.call(read_x)
+# BROKEN: typed into the interactive interpreter
+>>> RATE = 3
+>>> def scale(n):
+...     return n * RATE
+>>> interp.call(scale, 7)
 # concurrent.interpreters.NotShareableError: func not shareable
-# (raised when the target interpreter's pickle load can't resolve __main__.read_x)
+# (the target interpreter cannot find __main__.scale)
 ```
 ```python
-# FIXED — move the callable into a real, importable module
+# FIXED: move the callable into a real, importable module
 # workers_mod.py
-def square(n):
-    return n * n
+RATE = 3
+
+def scale(n):
+    return n * RATE
 
 # calling code
 import workers_mod
-interp.call(workers_mod.square, 7)   # -> 49, verified on CPython 3.14.5
+interp.call(workers_mod.scale, 7)   # -> 21, verified on CPython 3.15.2
 ```
+
+<!-- clip only-the-name-crosses-the-wall -->
+
+When `__main__` is a script file, the target runs that file again under the name
+`<fake __main__>` and finds the functions defined at its top level. All other top-level code runs
+again too, so keep it below `if __name__ == "__main__":`. A nested function that uses globals, or a
+closure, fails in every case.
+
 This is the exact same class of bug as a `multiprocessing`/`ProcessPoolExecutor` lambda-
 or-closure pickling failure — see
 [Threading and Multiprocessing](../threading_and_multiprocessing/threading_and_multiprocessing.md)
@@ -595,8 +605,8 @@ dynamically without a corresponding `close()`.
 `InterpreterPoolExecutor` is a `ThreadPoolExecutor` subclass, so its workers are OS threads, each running its submitted callables inside its own sub-interpreter rather than a shared one — verified via `InterpreterPoolExecutor.__mro__` showing `ThreadPoolExecutor` as its base. What it saves is the process creation and re-exec that `ProcessPoolExecutor` pays: no `spawn`/`forkserver` startup. Each interpreter still imports its own copy of the modules, inside the one process. What it does NOT save is pickling — arguments and return values still cross the interpreter boundary the same way they cross the process boundary, because there is still no shared mutable heap to pass a live reference through. The mistake to avoid is assuming subinterpreters remove pickling; they only remove the OS process.
 
 **Q: A function works fine when called directly but raises `NotShareableError: func not shareable` when passed to `Interpreter.call()`. What's wrong?**
-**Short:** The function was defined in a script's own __main__, which the target interpreter cannot resolve by reference.
-`call()` pickles its target by module name and qualified name, then looks that name up inside the *target* interpreter's own import of that module — it does not ship bytecode. A function defined in an interactively-run script's `__main__` has no module the target interpreter can import to find it, so the pickle-by-reference fails. The fix is to move the callable into a real, importable module (`import workers_mod; interp.call(workers_mod.square, 7)`), the identical fix `ProcessPoolExecutor`'s lambda/closure pickling failures require.
+**Short:** The function uses globals or a closure and lives where the target interpreter cannot import it, such as an interactive session.
+`call()` sends the code itself only for a stateless function: no globals of its module, no closure, no default values. Any other target is pickled by module name and qualified name, and the *target* interpreter looks that name up in its own import of that module. A function typed into an interactive session has no module to import, and a nested function has no name at module level, so the lookup fails. For a script file, CPython runs the file again in the target as `<fake __main__>` and finds its top-level functions. The fix that works everywhere is to move the callable into a real, importable module (`import workers_mod; interp.call(workers_mod.scale, 7)`), the identical fix `ProcessPoolExecutor`'s lambda/closure pickling failures require.
 
 **Q: I caught an exception from `interp.exec()`. Why does `isinstance(e, ZeroDivisionError)` return False even though the sub-interpreter clearly raised a `ZeroDivisionError`?**
 **Short:** exec() raises ExecutionFailed on the caller's side, a wrapper carrying a snapshot, never the original exception object.
@@ -604,7 +614,7 @@ The caught exception is `ExecutionFailed` — a subclass of `InterpreterError`, 
 
 **Q: Does `concurrent.interpreters` remove the need to worry about pickling, the way people sometimes assume it removes process overhead?**
 **Short:** No, most objects crossing the boundary are still pickled by default; only a few types are actually shared.
-The stdlib docs are explicit: "by default, most objects are copied with pickle when they are passed to another interpreter." A small set of immutable builtins (`None`, `bool`, `bytes`, `str`, `int`, `float`, `tuple` of the same) are shared directly or copied efficiently without the general pickle path, and exactly two mutable types — `memoryview` and `Queue` — genuinely share the same underlying buffer rather than copying. Everything else picklable still goes through pickle; anything unpicklable (a lock, a socket, a generator, a function defined in `__main__`) raises `NotShareableError`.
+The stdlib docs are explicit: "by default, most objects are copied with pickle when they are passed to another interpreter." A small set of immutable builtins (`None`, `bool`, `bytes`, `str`, `int`, `float`, `tuple` of the same) are shared directly or copied efficiently without the general pickle path, and exactly two mutable types — `memoryview` and `Queue` — genuinely share the same underlying buffer rather than copying. Everything else picklable still goes through pickle; anything unpicklable (a lock, a socket, a generator, a closure) raises `NotShareableError`.
 
 **Q: Is `interpreters.create()` cheap enough to call once per incoming request in a server?**
 **Short:** No, measured startup is tens of milliseconds, comparable to spawning a process, not to starting a thread.
@@ -612,7 +622,7 @@ Measured on CPython 3.14.5: a bare `create()`+`close()` costs roughly 19 ms, and
 
 **Q: What happens if a C extension does not declare `Py_mod_multiple_interpreters` at all?**
 **Short:** It defaults to shared-GIL-only support, not to full failure and not to full per-interpreter-GIL support.
-Verified against the CPython C-API docs, an unspecified `Py_mod_multiple_interpreters` slot defaults to `Py_MOD_MULTIPLE_INTERPRETERS_SUPPORTED` — the extension is assumed to work under sub-interpreters, but only ones sharing the main interpreter's GIL, preserving pre-3.12 behavior. It is not assumed to support `Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`, the mode `concurrent.interpreters.create()` actually uses by default. The documentation itself stated the opposite default until a 2026-era fix (gh-129405) corrected it, which is a useful reminder to check current docs rather than trust memory on this exact point.
+Verified against the CPython C-API docs, an unspecified `Py_mod_multiple_interpreters` slot defaults to `Py_MOD_MULTIPLE_INTERPRETERS_SUPPORTED` — the extension is assumed to work under sub-interpreters, but only ones sharing the main interpreter's GIL, preserving pre-3.12 behavior. It is not assumed to support `Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`, the mode `concurrent.interpreters.create()` actually uses by default. The documentation itself stated the wrong default until a fix in February 2025 (gh-129405) corrected it, which is a useful reminder to check current docs rather than trust memory on this exact point.
 
 **Q: What is the real difference between PEP 684 and PEP 703 — are they the same feature under different names?**
 **Short:** PEP 684 gives each sub-interpreter its own GIL; PEP 703 removes the GIL from the process entirely.
@@ -669,9 +679,9 @@ Tracebacks from `concurrent.interpreters` calls show frames inside `_interpreter
 - **Keep a pool warm; never create-and-close per task.** Measured creation cost (Section
   6.6) is tens of milliseconds — pay it once per worker via `InterpreterPoolExecutor`,
   not once per request.
-- **Put every `call()` target in a real, importable module.** Never a lambda, never a
-  closure, never a function defined in an interactively-run `__main__` — the same rule
-  `ProcessPoolExecutor` already trained you to follow, for the same underlying reason.
+- **Put every `call()` target in a real, importable module.** A lambda without globals works,
+  but a closure or a function from an interactive session that uses globals does not. The module
+  is the rule `ProcessPoolExecutor` already trained you to follow, for the same underlying reason.
 - **Treat every module-level global as per-interpreter, not per-process.** Seed shared
   configuration explicitly through `prepare_main()` or a first `exec()` call; never
   assume a value set in one interpreter is visible in another.
@@ -706,32 +716,44 @@ a full OS process per plugin call is too slow for the service's per-request late
 budget (Section 6's measured process-spawn cost of ~36 ms would dominate a sub-
 millisecond scoring function).
 
-**Design:** one warm `InterpreterPoolExecutor`, sized to the service's worker count, with
-each plugin's module loaded once per worker via `initializer`/`prepare_main` rather than
-per call:
+**Design:** one warm `InterpreterPoolExecutor` for each plugin. Plugins that share a pool would
+share its interpreters, and with them the module globals. The `initializer` loads the plugin
+once per worker, not once per call:
 
 ```python
-from concurrent.futures import InterpreterPoolExecutor
+# plugin_host.py: an importable module, because both functions use a global
 import importlib
+from types import ModuleType
 
-_loaded_plugins: dict[str, object] = {}
+_plugin: ModuleType | None = None      # one copy in each sub-interpreter
 
-def _load_plugin(plugin_name: str) -> None:
-    # Runs once per pool worker's sub-interpreter, not once per scoring call.
-    _loaded_plugins[plugin_name] = importlib.import_module(plugin_name)
+def load_plugin(name: str) -> None:
+    global _plugin
+    _plugin = importlib.import_module(name)
 
-def score_row(plugin_name: str, row: dict) -> float:
-    plugin = _loaded_plugins[plugin_name]
-    return plugin.score(row)   # row must itself be shareable — a dict of picklable values
-
-with InterpreterPoolExecutor(
-    max_workers=8,
-    initializer=_load_plugin,
-    initargs=("trusted_scoring_plugin",),
-) as pool:
-    futures = [pool.submit(score_row, "trusted_scoring_plugin", row) for row in rows]
-    scores = [f.result() for f in futures]
+def score_row(row: dict) -> float:
+    return _plugin.score(row)          # row is copied with pickle
 ```
+
+```python
+# service.py
+from concurrent.futures import Future, InterpreterPoolExecutor
+import plugin_host
+
+pools = {
+    name: InterpreterPoolExecutor(
+        max_workers=1, initializer=plugin_host.load_plugin, initargs=(name,)
+    )
+    for name in PLUGIN_NAMES           # raise max_workers for a busy plugin
+}
+
+def submit(name: str, row: dict) -> Future[float]:
+    return pools[name].submit(plugin_host.score_row, row)
+```
+
+Each worker holds one interpreter with its own copy of every imported module. Hundreds of plugins
+therefore mean hundreds of interpreters. Start a pool at the first call of its plugin, and shut
+down the pools that are not used.
 
 **Why this shape and not the alternatives:** a `ThreadPoolExecutor` was rejected first —
 every plugin sharing one heap means one plugin's `random.seed()` or a monkeypatched

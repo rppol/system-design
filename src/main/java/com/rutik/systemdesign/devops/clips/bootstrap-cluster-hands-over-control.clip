@@ -1,0 +1,106 @@
+# A cluster builds all other clusters. But who builds that one?
+writer devops2-02
+page devops/multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+stage 3.6 3.95 100
+example 1 2 the two clusters in this drawing
+math 3 + 3 = 6
+lt text 1.17,0.68 "cluster on a laptop"
+X cells 1.17,1.72 grey "_" side=128 tall=180
+J1 gear 1.17,1.24 grey h=28 "controllers" ""
+p text 1.17,2.42 "plan for cluster 2"
+nt text 3.17,0.68 "cluster 2"
+Y cells 3.17,1.72 grey "_" side=178 tall=180 hidden
+M cells 3.17,1.11 blue "control control control" side=54 tall=26
+W cells 3.17,1.42 blue "worker worker worker" side=54 tall=26
+hide M[0..2]
+hide W[0..2]
+d1 dot J1 blue hidden
+d2 dot J1 blue hidden
+d3 dot J1 blue hidden
+d4 dot J1 blue hidden
+d5 dot J1 blue hidden
+d6 dot J1 blue hidden
+p2 text 3.56,2.36 ""
+J2 gear 2.7,2.14 grey h=28 hidden "controllers" ""
+e dot 2.89,1.8 green hidden
+Z value 1.17,2.14 gold "6 machines"
+S value 1.17,3.06 orange hidden "pause"
+C laptop 1.17,3.06 grey h=26 hidden "" ""
+lg text 0.53,3.42 left "blue: the laptop looks after it. green: cluster 2 does"
+lh text 0.53,3.6 left "gold: the plan. orange: paused"
+o1 text 0.53,3.88 left ""
+o2 text 0.53,4.06 left ""
+
+> A small cluster on a laptop does it. It builds 6 machines from a plan.
+quote a temporary kind cluster creates the real management cluster
+quote --control-plane-machine-count 3 --worker-machine-count 3
+show Y from X
+then paint J1 blue
+show d1
+then move d1 3.73,1.11
+show d2
+then move d2 3.17,1.11
+show d3
+hide d1
+show M[2]
+then move d3 2.61,1.11
+show d4
+hide d2
+show M[1]
+then move d4 3.73,1.42
+show d5
+hide d3
+show M[0]
+then move d5 3.17,1.42
+show d6
+hide d4
+show W[2]
+then move d6 2.61,1.42
+hide d5
+show W[1]
+then hide d6
+show W[0]
+expect 3 M blue
+expect 3 W blue
+
+> Cluster 2 is up. It gets the same controllers, but they have no plan yet.
+quote clusterctl init --kubeconfig mgmt.kubeconfig
+link J1 Y blue
+then show J2 from J1
+expect 1 J2 grey
+
+> The laptop still acts on the plan. So it pauses first: never two for one plan.
+quote sets Cluster.spec.paused on the source first
+show S from C
+then move S 1.17,2.72
+then hide S
+paint Z orange
+unlink J1 Y
+paint J1 orange
+expect 1 Z orange
+
+> Now the plan moves to cluster 2. The laptop has no plan any more.
+quote then hands the objects over
+set p ""
+then move Z 1.9,2.72
+then move Z 3.1,2.72
+then move Z 3.56,2.06
+then paint Z gold
+set p2 "the plan"
+expect 1 Z gold
+
+> Cluster 2 finds its own 6 machines and goes on. The laptop cluster can go.
+quote the bootstrap cluster has nothing left to manage
+quote controllers rebuild it
+paint J2 green
+then show e from J2
+then move e 2.89,1.27
+then paint W[0..2] green
+paint M[0..2] green
+hide e
+then dim X
+dim J1
+set o1 "a small cluster builds the first one,"
+set o2 "hands over the plan, and goes"
+expect 3 M green
+expect 3 W green

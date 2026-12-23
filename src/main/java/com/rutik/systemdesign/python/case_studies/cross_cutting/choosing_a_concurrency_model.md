@@ -630,7 +630,9 @@ fork from it rather than from the (possibly multi-threaded) caller; macOS and Wi
 already on `spawn` and are unaffected by the change. This is covered in full, including the
 symptom of workers silently missing caller-process state under the new default, in
 [Threading and Multiprocessing](../../threading_and_multiprocessing/threading_and_multiprocessing.md)
-§9-10 — cross-linked here rather than restated, since it is not specific to model *choice*.
+§3 and §12 — cross-linked here rather than restated, since it is not specific to model *choice*.
+
+<!-- clip fork-copies-a-held-lock -->
 
 ---
 

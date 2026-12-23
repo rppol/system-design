@@ -4,7 +4,7 @@
 
 ## 1. Concept Overview
 
-Python's iterator protocol provides a unified interface for sequential data access. Any object implementing `__iter__` and `__next__` is an iterator. Generator functions (using `yield`) and generator expressions produce generator objects — lightweight iterators that suspend execution between values, preserving local state on the call stack.
+Python's iterator protocol provides a unified interface for sequential data access. Any object implementing `__iter__` and `__next__` is an iterator. Generator functions (using `yield`) and generator expressions produce generator objects — lightweight iterators that suspend execution between values and keep their local state in a frame of their own.
 
 Key primitives covered in this module:
 
@@ -310,10 +310,10 @@ def stateful_counter(start: int) -> Generator[int, None, str]:
     The type hint triple: Generator[YieldType, SendType, ReturnType]
     """
     count = start
-    while True:
+    while count < start + 3:
         count += 1
         yield count
-    return "done"   # StopIteration("done") when generator finishes
+    return "done"   # the fourth next() raises StopIteration("done")
 
 
 gen = stateful_counter(0)
@@ -327,6 +327,8 @@ import inspect
 frame = gen.gi_frame
 print(frame.f_locals["count"])   # 3
 ```
+
+<!-- clip generator-pauses-and-keeps-its-place -->
 
 `return` inside a generator raises `StopIteration` with the return value:
 
@@ -396,12 +398,12 @@ print(sys.getsizeof(lst))   # 80,000,056 bytes — 56-byte header + 8 bytes per 
 
 # Generator expression: only the generator object exists
 gen = (x for x in range(10_000_000))
-print(sys.getsizeof(gen))   # 192 bytes — the generator object itself
+print(sys.getsizeof(gen))   # 216 bytes on 3.15 (200 on 3.14): the generator object itself
 
 # The values are computed on demand:
 print(next(gen))   # 0
 print(next(gen))   # 1
-# Memory stays at 192 bytes throughout iteration.
+# Memory stays at 216 bytes throughout iteration.
 ```
 
 **What this actually says.** "A list pays for every element the moment it is built; a generator pays
@@ -421,12 +423,12 @@ never rises — that flatness is the entire reason a pipeline can outlive the da
 ```
                              list                          generator expression
   pointer array       8 B x 10,000,000 =  80,000,056 B      none
-  int objects        28 B x  9,999,743 = 279,992,804 B      1 live at a time =        28 B
-    (values -5..256 are immortal singletons: 257 of them are free)
+  int objects        28 B x  9,998,975 = 279,971,300 B      1 live at a time =        28 B
+    (3.15 keeps -5..1024 as immortal singletons: 0..1024, 1,025 values, are free)
   ------------------------------------------------------------------------------------------
-  true resident                          359,992,860 B                          about 220 B
+  true resident                          359,971,356 B                          about 244 B
 
-  n =         10   ->  list      80 B +      280 B      generator   constant
+  n =         10   ->  list      80 B +        0 B      generator   constant
   n =  1,000,000   ->  list   8,000,000 B + 28,000,000 B  generator constant
   n = 10,000,000   ->  list  80,000,000 B + 280,000,000 B generator constant
                              ^ both terms linear in n     ^ no n term at all
@@ -438,7 +440,7 @@ honest figure for the list is 360 MB, roughly 4.5x the number the call prints. (
 also depends on how the list was built — `list(range(...))` is pre-sized exactly at 80,000,056
 bytes, while a comprehension over-allocates as it grows and lands near 89 MB. The slope matters,
 the last digit does not.) Second, the generator's size has no `n` in it anywhere, which is why the
-same 192 bytes covers `n = 10` and `n = 10,000,000` alike.
+same 216 bytes covers `n = 10` and `n = 10,000,000` alike.
 
 Generator expressions support conditions and multiple `for` clauses:
 
@@ -657,8 +659,13 @@ next(gen)          # Prime the generator (advance to first yield). Returns 0.0.
 gen.send(10.0)     # total=10, count=1, yields 10.0
 gen.send(20.0)     # total=30, count=2, yields 15.0
 gen.send(30.0)     # total=60, count=3, yields 20.0
+```
 
+<!-- clip sent-value-lands-at-the-paused-yield -->
 
+`throw()` and `close()` use the same paused `yield`, but they put an exception there:
+
+```python
 def resilient_processor() -> Generator[str, str, None]:
     """Demonstrates throw() — inject an exception into a suspended generator."""
     while True:
@@ -821,7 +828,7 @@ for config in walk_configs(Path("/etc/app")):
 | Readability | Explicit, verbose | Natural | Concise for simple transforms |
 | Public API | Can expose extra methods | Only iteration | Only iteration |
 | State complexity | Explicit attributes | Implicit (frame locals) | None (expression only) |
-| `send()` / `throw()` | Via custom methods | Supported natively | Not supported |
+| `send()` / `throw()` | Via custom methods | Supported natively | Present, but no code can use the sent value |
 | Reusability | Reusable if `__iter__` returns fresh iterator | Single-pass | Single-pass |
 | Debugging | Full frame inspection | `gi_frame` available | Hard to inspect |
 | Performance | Slight overhead (method calls) | Faster than class | Fastest |
@@ -887,9 +894,9 @@ flowchart TD
 - You need to know the length before iterating — `len()` raises `TypeError` on generators
 - The caller needs to inspect or filter the full sequence before acting — materialise it
 - Parallel processing with `concurrent.futures` — `Executor.map` accepts a generator, but it
-  submits every item up front, so the whole sequence is drained into pending futures before the
-  first result arrives and the laziness you wanted is gone. Batch with `itertools.islice` and
-  submit a window at a time if the source is large
+  submits every item up front by default, so the whole sequence is drained into pending futures
+  before the first result arrives and the laziness you wanted is gone. Pass `buffersize=` [3.14] to
+  limit how many submitted items may wait, or submit one `itertools.islice` window at a time
 
 ---
 
@@ -1005,8 +1012,12 @@ not at the call site you wrote. If a stage might ever be sent a value, delegate 
 funcs = [lambda: i for i in range(3)]
 print([f() for f in funcs])   # [2, 2, 2] — i is 2 at call time
 
-# Same issue with generator expressions in a loop
-gens = [(lambda: i)() for i in range(3)]   # same problem
+# Same issue when the lambdas come out of a generator expression and run after it ends
+funcs = list((lambda: i) for i in range(3))
+print([f() for f in funcs])   # [2, 2, 2]
+
+# Not affected: each lambda runs at once, while i still has its value
+print([(lambda: i)() for i in range(3)])   # [0, 1, 2]
 ```
 
 ```python
@@ -1128,10 +1139,10 @@ PEP 479, enforced from Python 3.7, converts any `StopIteration` exception that e
 
 `send(value)` resumes the generator and delivers `value` as the result of the currently-suspended `yield` expression inside the generator. Before the first `send()`, the generator has not yet reached any `yield`, so there is no suspended expression to deliver a value to. Therefore, the first call must be `next(gen)` or `gen.send(None)` to advance to the first `yield`. Sending a non-None value before priming raises `TypeError: can't send non-None value to a just-started generator`.
 
-**Q6: Why does a list of 10 million integers cost hundreds of megabytes while a generator expression over the same range costs 192 bytes?**
-**Short:** A ten-million-element generator expression costs a flat 192 bytes because it stores a bookmark, not the materialized values.
+**Q6: Why does a list of 10 million integers cost hundreds of megabytes while a generator expression over the same range costs about 200 bytes?**
+**Short:** A ten-million-element generator expression costs a flat 200 bytes or so because it stores a bookmark, not the materialized values.
 
-A list evaluates everything eagerly and stores it, while a generator stores only a bookmark. The list is an 80,000,056-byte pointer array — 8 bytes per slot — plus the 10 million `int` objects those pointers reach, 28 bytes each, so the honest total is about 360 MB rather than the 80 MB `sys.getsizeof` reports (it is not recursive). A generator expression is one generator object of 192 bytes: a code pointer, a frame, and flags. Its size has no `n` term at all, so the same 192 bytes covers 10 elements and 10 million alike.
+A list evaluates everything eagerly and stores it, while a generator stores only a bookmark. The list is an 80,000,056-byte pointer array — 8 bytes per slot — plus the 10 million `int` objects those pointers reach, 28 bytes each, so the honest total is about 360 MB rather than the 80 MB `sys.getsizeof` reports (it is not recursive). A generator expression is one generator object of 216 bytes on 3.15: a code pointer, a frame, and flags. Its size has no `n` term at all, so the same 216 bytes covers 10 elements and 10 million alike.
 
 **Q7: When would you use `itertools.tee()` and what is the hidden cost?**
 **Short:** itertools.tee() creates independent iterators from one iterable, but buffers unread elements if the copies fall out of lock-step.
@@ -1141,7 +1152,7 @@ A list evaluates everything eagerly and stores it, while a generator stores only
 **Q8: What is the generator-based coroutine pattern and how does it relate to `async/await`?**
 **Short:** Generator-based coroutines predate async/await, and await expr is essentially syntactic sugar for yield from expr.
 
-Before `async/await` (Python 3.5), coroutines were written as generator functions using `yield` and `yield from`. The event loop would `send()` futures into generators, which would `yield from` them. `await expr` in Python 3.5+ is syntactic sugar for `yield from expr` with additional restrictions (only awaitable objects allowed). Async generators (Python 3.6+) combine `async def` with `yield` and are iterated using `async for`.
+Before `async/await` (Python 3.5), coroutines were written as generator functions using `yield` and `yield from`. A generator would `yield` a future out to the event loop, and the loop would resume it with `send()` when the future was done. `await expr` in Python 3.5+ is syntactic sugar for `yield from expr` with additional restrictions (only awaitable objects allowed). Async generators (Python 3.6+) combine `async def` with `yield` and are iterated using `async for`.
 
 **Q9: How do you handle cleanup (releasing resources) in a generator?**
 **Short:** Cleanup in a generator belongs in a try/finally block, since gen.close() injects GeneratorExit at the suspended yield.
@@ -1149,9 +1160,9 @@ Before `async/await` (Python 3.5), coroutines were written as generator function
 Use a `try`/`finally` block inside the generator. When `gen.close()` is called, Python injects a `GeneratorExit` exception at the suspended `yield`. The `finally` block runs whether the generator is closed early or exhausted normally. This guarantees file handles, database connections, and locks are released even if the caller stops iterating before the generator is exhausted.
 
 **Q10: What are the limitations of generator expressions compared to generator functions?**
-**Short:** Generator expressions cannot use send(), throw(), or close(), and support no multi-line logic or try/finally cleanup.
+**Short:** A generator expression has nowhere to store a sent value, and it allows no multi-line logic or try/finally cleanup.
 
-Generator expressions cannot use `send()`, `throw()`, or `close()` meaningfully — they have no `yield` that can receive a sent value. They do not support multi-line logic, cannot have `try`/`finally` for cleanup, and are harder to debug (no function name, limited tracebacks). Use a generator function when you need bidirectional communication, cleanup guarantees, complex state, or readable multi-step logic.
+A generator expression makes a normal generator object with `send()`, `throw()`, and `close()`, but you write no `yield` in it, so a sent value is lost and an injected exception cannot be caught inside. It does not support multi-line logic, cannot have `try`/`finally` for cleanup, and is harder to debug (no function name, limited tracebacks). Use a generator function when you need bidirectional communication, cleanup guarantees, complex state, or readable multi-step logic.
 
 **Q11: Can a generator be used with `len()`? How do you count elements efficiently?**
 **Short:** len() fails on a generator because it is lazy, so counting elements without materializing means using sum(1 for _ in gen).

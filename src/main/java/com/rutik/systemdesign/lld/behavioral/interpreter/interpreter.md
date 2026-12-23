@@ -173,7 +173,7 @@ sequenceDiagram
     Note over AE,OE: If a were false, AndExpression short-circuits and OrExpression.interpret() never runs
 ```
 
-The recursion bottoms out at the two `VariableExpr` leaves before bubbling results back up through `OrExpression` and `AndExpression`; the short-circuit note is exactly the early `return Boolean.FALSE;` line in the production `AndExpression.interpret()` code in Section 14, and it's the concrete case behind Pitfall #4's warning that evaluation order matters.
+The recursion ends at the three `VariableExpr` leaves before bubbling results back up through `OrExpression` and `AndExpression`; the short-circuit note is exactly the early `return Boolean.FALSE;` line in the production `AndExpression.interpret()` code in Section 14, and it's the concrete case behind Pitfall #4's warning that evaluation order matters.
 
 ---
 
@@ -262,7 +262,9 @@ The recursion bottoms out at the two `VariableExpr` leaves before bubbling resul
 
 5. **Forgetting null-checks for optional sub-expressions:** Some grammar rules have optional parts (e.g., the `ELSE` in `IF-THEN-ELSE`). If the optional child is null and `interpret()` doesn't handle it, you get NullPointerExceptions.
 
-6. **Infinite recursion in recursive grammars:** Left-recursive grammar rules (e.g., `expr := expr '+' term`) map to infinite recursion if naively implemented. Parser construction must handle left-recursion elimination.
+6. **Infinite recursion in left-recursive grammars:** Left-recursive grammar rules (e.g., `expr := expr '+' term`) map to infinite recursion if naively implemented. A recursive-descent parser enters `expr()`, and the first part of the rule is `expr` again, so it calls itself before it reads a token, until the stack overflows. Write the rule as `expr := term ('+' term)*`: read a term first, then read each `'+' term` in a loop that puts the tree so far on the left. ANTLR 4 accepts a rule that starts with itself, because it rewrites the rule in this way.
+
+<!-- clip parser-recurses-before-reading -->
 
 7. **Building the AST manually in production code:** Real applications parse user input, not hardcoded expressions. Make sure you have a proper tokenizer and parser before the AST-building phase.
 

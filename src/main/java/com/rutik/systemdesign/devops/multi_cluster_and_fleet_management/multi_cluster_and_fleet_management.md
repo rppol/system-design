@@ -340,7 +340,10 @@ clusterctl generate cluster mgmt --kubernetes-version v1.37.3 \
   --control-plane-machine-count 3 --worker-machine-count 3 | kubectl apply -f -
 clusterctl init --kubeconfig mgmt.kubeconfig --infrastructure aws   # target must run >= the source's provider versions
 clusterctl move --to-kubeconfig mgmt.kubeconfig           # sets Cluster.spec.paused on the source first
+kind delete cluster                                       # the bootstrap cluster has nothing left to manage
 ```
+
+<!-- clip bootstrap-cluster-hands-over-control -->
 
 Three properties matter for operations. `clusterctl move` pauses reconciliation of each moved `Cluster` in the source and never restores `status` (controllers rebuild it); it was designed and tested for the bootstrap case and is **not** a backup mechanism (`clusterctl move --to-directory` and `--from-directory` exist and carry the same limitations). Upgrading Cluster API itself is limited to skipping at most n-3 minors and **cannot be downgraded**, so the management cluster's upgrade is the one you rehearse. And the manifests in Git must follow the supported API version: `v1beta1` is deprecated since v1.11 and stops being served in v1.16 (April 2027), the project advises using `Patch` instead of `Update` when clients lag, and warns about server-side apply in environments serving several API versions.
 
@@ -393,7 +396,7 @@ spec:
 
 Key behaviours of the scheduler, all from the propagation policy reference:
 
-- **`clusterAffinity` is a candidate set, not a selection.** Filters are `labelSelector`, `fieldSelector` (keys `provider`, `region`, `zone`), `clusterNames` and `exclude`, combined with AND. To force exactly N clusters add `spreadConstraints`. `spreadByField` supports `cluster` and `region`; `zone` and `provider` are not yet implemented, and a region constraint must be paired with a cluster constraint.
+- **`clusterAffinity` is a candidate set, not a selection.** Filters are `labelSelector`, `fieldSelector` (keys `provider`, `region`, `zone`), `clusterNames` and `exclude`, combined with AND. To force exactly N clusters add `spreadConstraints`, which works with `Duplicated` and with dynamic weights, but not with `Aggregated` or static weights. `spreadByField` supports `cluster` and `region`; `zone` and `provider` are not yet implemented, and a region constraint must be paired with a cluster constraint.
 - **`replicaScheduling`** is `Duplicated` (every selected cluster gets the full replica count) or `Divided`. `Divided` takes `Aggregated` (as few clusters as possible, which ignores `spreadConstraints`) or `Weighted` (static weights, or `dynamicWeight: AvailableReplicas` computed from free capacity). Static weights ignore spread constraints too. With `--enable-scheduler-estimator=true` and one `karmada-scheduler-estimator` per member cluster, the scheduler stops assigning more replicas than a cluster can hold.
 - **`clusterAffinities` (plural)** lists ordered groups with fallback: try the first group, move to the next only if it cannot satisfy scheduling. `overflowAffinities` inside a term fills the primary group first and overflows only the remainder, for example from an on-premises GPU cluster to cloud GPU clusters, reclaiming from the cloud first when load falls. Overflow needs capacity awareness, so `Duplicated` and static weights are not supported with it.
 - **Cluster taints.** `karmadactl taint clusters foo dedicated=special-user:NoSchedule`, with `clusterTolerations` in the policy, works like node taints for clusters.
@@ -726,7 +729,7 @@ Known MCS implementations (status from the SIG Multicluster tracker): Google Clo
 
 ```promql
 # Clusters per control-plane version (each cluster's Prometheus adds an external cluster label).
-count by (git_version) (kubernetes_build_info{job="apiserver"})
+count by (git_version) (count by (cluster, git_version) (kubernetes_build_info{job="apiserver"}))
 
 # Clusters not yet on the fleet target minor; 0 means the last wave is done.
 count(count by (cluster) (kubernetes_build_info{job="apiserver", git_version!~"v1\\.37\\..*"})) or vector(0)
@@ -894,11 +897,13 @@ manifestWorkTemplate:
           messageExpression: 'result ? "Applying" : "Completed"'
 ```
 
-**Pitfall 5: a cluster that no wave touches.** With Argo CD `RollingSync`, an Application that matches no step is excluded from the rolling sync, and autosync is forced off on every generated Application. A cluster file added without a `wave` value is therefore never upgraded, and nothing fails: the version histogram just keeps one straggler for a year. FIX: make `wave` a required, validated field of the cluster file (a CI check on `clusters/*.json`) and alert on the "clusters not at the fleet target minor" query from §6.8.
+**Pitfall 5: a cluster that no wave touches.** With Argo CD `RollingSync`, an Application that matches no step is excluded from the rolling sync, and autosync is forced off on every generated Application. A cluster file with a `wave` value that no step lists, such as `"5"` in §6.6, is therefore never upgraded, and nothing fails: the version histogram just keeps one straggler for a year. (A file with no `wave` at all fails loudly, because `missingkey=error` stops the template.) FIX: check in CI that each file in `clusters/*.json` has a `wave` that a step lists, and alert on the "clusters not at the fleet target minor" query from §6.8.
 
-**Pitfall 6: two minors of Cilium between clusters in a mesh.** Upgrading cluster A from 1.18 to 1.20 while cluster B stays on 1.18 breaks the one-minor rule for connected clusters. FIX: walk the mesh through every minor: all clusters to 1.19 (one at a time), then all to 1.20, never leaving two connected clusters two minors apart; do the same for `maxConnectedClusters`, which must be identical everywhere and fixed at install.
+**Pitfall 6: two minors of Cilium between clusters in a mesh.** Upgrading cluster A from 1.18 to 1.20 while cluster B stays on 1.18 breaks the one-minor rule for connected clusters. FIX: walk the mesh through every minor: all clusters to 1.19 (one at a time), then all to 1.20, never leaving two connected clusters two minors apart. `maxConnectedClusters` cannot be walked like this: it must be identical everywhere and is fixed at install, so a change means new clusters.
 
 **Pitfall 7: Istio DNS for a service with no local Pods.** A client in cluster 2 calls `checkout.shop.svc.cluster.local`, and the lookup fails because cluster 2 has no `Service` named `checkout`, even though the mesh knows the endpoints. FIX: create the Kubernetes `Service` (or a `ServiceEntry` with DNS proxying) in every cluster that consumes the service, automated by the same GitOps that deploys the rest, or use the MCS API's `clusterset.local` name.
+
+<!-- clip local-dns-opens-the-remote-path -->
 
 **Pitfall 8: treating the management cluster as a pet.** The Cluster API management cluster is the only place that holds the objects for 60 clusters, it was built by hand, and the "backup" is a nightly `clusterctl move --to-directory`. `move` was designed for the bootstrap-and-pivot case, never restores `status`, and assumes the cluster is stable. FIX: keep every `Cluster`, `ClusterClass` and template in Git and applied by GitOps so the management cluster is rebuildable, back up its etcd like any control plane, and rehearse the restore, since Cluster API cannot be downgraded.
 
@@ -999,7 +1004,7 @@ A cluster manager (OCM since v0.15.0, KubeFleet, GKE fleet sync in preview) crea
 
 **Q: What does fleet observability need beyond per-cluster monitoring?**
 **Short:** A `cluster` label on every signal from the source, a central place to query across clusters, and standing views for version skew, drift, wave status and management-plane health.
-Set Prometheus `external_labels` (a `cluster` identity) so series, alerts and remote-write carry it; adding it later means relabelling history. With it, one query answers fleet questions, for example `count by (git_version) (kubernetes_build_info{job="apiserver"})` for control-plane version spread and a count of clusters not on the target minor for upgrade progress. Track Argo CD or Flux sync state for drift, the wave in flight and its failures, and the management plane itself: reconcile errors, queue depth, agent heartbeat age (Karmada's status refresh defaults to 10 s and an agent silent for 40 s becomes `Unknown`). Watch cardinality: a per-cluster label multiplies series.
+Set Prometheus `external_labels` (a `cluster` identity) so series, alerts and remote-write carry it; adding it later means relabelling history. With it, one query answers fleet questions, for example `count by (git_version) (count by (cluster, git_version) (kubernetes_build_info{job="apiserver"}))` for control-plane version spread (the inner count makes a cluster with three API servers count once) and a count of clusters not on the target minor for upgrade progress. Track Argo CD or Flux sync state for drift, the wave in flight and its failures, and the management plane itself: reconcile errors, queue depth, agent heartbeat age (Karmada's status refresh defaults to 10 s and an agent silent for 40 s becomes `Unknown`). Watch cardinality: a per-cluster label multiplies series.
 
 **Q: How should policy and quota be governed across a fleet?**
 **Short:** Deliver the same admission policies to every cluster by GitOps and evaluate them locally, roll new deny rules out in audit mode as a wave, and use federated quota or hub policy for global budgets.
@@ -1023,7 +1028,7 @@ The hooks are `CanUpdateMachine`, `CanUpdateMachineSet` and `UpdateMachine`, and
 
 - **Count clusters from requirements**, and write down the isolation, location or scale driver for each one; review the list at least yearly.
 - **Template every cluster** (a ClusterClass or a Terraform module) and keep clusters free of unique state, so replacement is always an option.
-- **Declare the fleet in Git**: cluster files with name, version, wave and labels, validated in CI (wave present, versions within policy, PodCIDRs unique).
+- **Declare the fleet in Git**: cluster files with name, version, wave and labels, validated in CI (wave listed by a step, versions within policy, PodCIDRs unique).
 - **Never change a shared template in place.** Version the ClusterClass (`standard-aws-v2`) and rebase clusters in waves.
 - **Roll every fleet-wide change in waves** (canary, non-production, production by Region) with soak time, a health signal that is a real check, and an automatic stop.
 - **Prefer pull** for large, remote or NAT-bound fleets; keep push for small fleets where reachability is simple.
@@ -1096,7 +1101,7 @@ Total work is unchanged at 1,200 machines, but the largest wave is a quarter of 
 
 The first run of the new ApplicationSet advanced through all steps within minutes because the built-in check for the `Cluster` kind reports Healthy while the machines still roll. The fix is the Lua check in §6.6, reading `status.observedGeneration` and the `Available` and `MachinesUpToDate` conditions, together with `TopologyReconciled`.
 
-The second trap was a cluster file added during the migration without a `wave` value: `RollingSync` never touched it. A list of the class names (`kubectl get clusters -A -o custom-columns=NAME:.metadata.name,CLASS:.spec.topology.classRef.name`) caught it a week later as the single cluster still on `standard-aws-v1`, and CI now rejects cluster files without a wave.
+The second trap was a cluster file added during the migration with `"wave": "5"`, a value that no step lists: `RollingSync` never touched it. A list of the class names (`kubectl get clusters -A -o custom-columns=NAME:.metadata.name,CLASS:.spec.topology.classRef.name`) caught it a week later as the single cluster still on `standard-aws-v1`, and CI now rejects cluster files whose wave no step lists.
 
 **Discussion questions.**
 

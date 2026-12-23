@@ -709,6 +709,8 @@ Each part is a small CRDT:
   only when every replica is known to have seen the remove, which needs a device list and an
   expiry rule (§6.7).
 
+<!-- clip remove-takes-only-the-add-it-saw -->
+
 The three laws are commutative (`a+b = b+a`), associative (grouping does not matter), and
 idempotent (`a+a = a`). The loop checks all three because it permutes the updates and includes
 duplicates. For text, use a library. Yjs states that its document updates are "commutative,

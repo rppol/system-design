@@ -1,0 +1,82 @@
+# The mesh knows the pods next door. Why does the call not even start?
+writer devops2-02
+page devops/multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+stage 3.6 4.5 100
+example 0 1 2 10.2.0.9 the two clusters, 0 pods of the Service, and the address that cluster 2 gives to its Service checkout in this drawing
+X cells 2.3,1.75 grey "_" side=352 tall=208
+xt text 0.62,0.6 left "cluster 2"
+C pod 1.06,1.14 grey h=30 "client" ""
+D cells 3.22,1.18 grey "_" side=140 tall=32
+dt text 3.22,0.9 "DNS of cluster 2"
+P gear 1.06,2.36 grey h=30 "Istio proxy" ""
+M cells 3.22,2.36 grey "_ _" side=62 tall=32
+mt text 3.22,2.08 "proxy list for checkout"
+w value 2.05,1.66 gold hidden "checkout"
+S value 2.05,1.66 gold hidden "Service checkout"
+sp text 2.05,1.95 ""
+Y cells 2.3,3.48 grey "_" side=352 tall=88
+yt text 0.7,3.2 left "cluster 1"
+A pod 2.05,3.44 grey h=30 "checkout A" ""
+B pod 3.15,3.44 grey h=30 "checkout B" ""
+K value 1.06,1.61 blue hidden "call"
+lg text 0.53,4.14 left "blue: the call. gold: names, addresses. red: it fails"
+o1 text 0.53,4.42 left ""
+o2 text 0.53,4.6 left ""
+
+> The checkout pods run in cluster 1. A client in cluster 2 has a call for them.
+quote A client in cluster 2 calls `checkout.shop.svc.cluster.local`
+show K from C
+expect 1 K blue
+
+> Istio has a proxy beside the client. It already has the addresses of both pods.
+quote even though the mesh knows the endpoints
+send A M gold
+then set M[0] "pod A"
+paint M[0] gold
+then send B M gold
+then set M[1] "pod B"
+paint M[1] gold
+expect 2 M gold
+
+> But the client first asks the DNS of its own cluster. No such name: no call.
+quote a client's DNS lookup happens in its own cluster
+quote the lookup fails because cluster 2 has no `Service` named `checkout`
+send C D "checkout?" gold
+then paint D[0] red
+set D[0] "no checkout here"
+then send D C "no such name" red
+then paint K red
+set o1 "no Service in cluster 2: no address, no call"
+expect 1 K red
+
+> Now give cluster 2 a Service with this name. It has no pods there.
+quote create the Kubernetes `Service` (or a `ServiceEntry` with DNS proxying) in every cluster that consumes the service
+paint D[0] grey
+set D[0] ""
+paint K blue
+then show S
+set sp "0 pods here"
+then show w
+then move w D[0]
+then hide w
+set D[0] "checkout 10.2.0.9"
+paint D[0] gold
+expect 1 D gold
+
+> The client asks again and gets an address. So the call goes out to the proxy.
+quote Istio load-balances across all known endpoints using the returned virtual IP
+send C D "checkout?" gold
+then send D C "10.2.0.9" gold
+then move K 1.06,1.87
+then paint P blue
+expect 1 P blue
+
+> The proxy takes a pod from its list and sends the call over to cluster 1.
+quote Istio load-balances across all known endpoints using the returned virtual IP
+send P M "who?" gold
+then send M P "pod A" gold
+then move K 1.72,2.64
+then move K 1.54,3.32
+then paint A green
+then set o2 "a Service with 0 pods: the name opens the way"
+expect 1 A green

@@ -25,7 +25,7 @@ The mistakes that follow from blurring them are concrete. Teams pin "OpenTelemet
 Four things, in descending order of how hard they were to obtain any other way:
 
 1. **Semantic conventions.** A published, versioned, machine-readable registry of attribute names. `http.request.method`, `db.query.text`, `service.name`. This is the real product — see §6.29.
-2. **A wire protocol.** OTLP: one protobuf schema, three transports, defined retry and throttle behaviour, so every backend can accept the same bytes.
+2. **A wire protocol.** OTLP: one protobuf schema, two transports (gRPC, and HTTP with a protobuf or JSON body), defined retry and throttle behaviour, so every backend can accept the same bytes.
 3. **An API/SDK split per language.** A library instruments against an API that is a no-op until an application installs an SDK, so instrumentation costs a consumer nothing.
 4. **A processing tier.** The Collector, a single binary that is receiver, transformer, sampler, buffer and fan-out.
 
@@ -289,7 +289,7 @@ sequenceDiagram
     C->>D: HTTP with a re-injected traceparent
 ```
 
-*Queues are where propagation goes wrong most often, for two reasons. First, the carrier is the message, not the transport — the poll loop's own context is meaningless and extracting from it is how you get one enormous trace containing every message the consumer ever handled. Second, batch consumption has no single parent: five hundred messages from five hundred traces arrive in one call, so the correct model is one CONSUMER span per message with a **link** to its producer, not a parent edge.*
+*Queues are where propagation goes wrong most often, for two reasons. First, the carrier is the message, not the transport — the poll loop's own context is meaningless and extracting from it is how you get one enormous trace containing every message the consumer ever handled. Second, batch consumption has no single parent: five hundred messages from five hundred traces arrive in one call, so the correct model is one CONSUMER span per message with a **link** to its producer, or one span for the whole batch with a link to each producer (§6.5; raise `OTEL_SPAN_LINK_COUNT_LIMIT`, default 128, above the batch size), not a parent edge.*
 
 <!-- clip poll-context-glues-every-message-into-one-trace -->
 
@@ -516,7 +516,7 @@ def handle_batch(messages):
             handle_one(m)
 ```
 
-Note that links are set **at span creation and are immutable thereafter** in most SDKs — you cannot discover a causal relationship halfway through and add it. That constraint drives the code shape above: extract everything first, then start the span.
+Note that links are set **at span creation and are immutable thereafter** in most SDKs — you cannot discover a causal relationship halfway through and add it. That constraint drives the code shape above: extract everything first, then start the span. The SDK keeps 128 links per span by default, so a batch of 500 would lose 372 of them: raise `OTEL_SPAN_LINK_COUNT_LIMIT` above the batch size.
 
 ### 6.6 Resource — and `service.name`, the one attribute nothing works without
 
@@ -625,7 +625,7 @@ Two conditions must both hold or you get none, and both are commonly missed:
 1. **The measurement must be recorded on a thread with an active recording span.** Asynchronous instruments cannot produce exemplars; neither can a synchronous instrument called outside a span.
 2. **The transport must carry them.** OTLP does natively. Prometheus needs the exemplar-storage feature enabled and OpenMetrics exposition on the scrape; the `prometheusremotewrite` exporter forwards them only when the receiving store accepts exemplars.
 
-The default exemplar filter is `trace_based` — record an exemplar only when the current span is sampled. That is usually right, and it is also the reason exemplars vanish when you turn head sampling down: at 1% head sampling, 99% of your latency buckets have nothing to point at. `OTEL_METRICS_EXEMPLAR_FILTER=always_on` restores them at the cost of recording on unsampled requests, which is only useful if something downstream keeps those traces.
+The default exemplar filter is `trace_based` — record an exemplar only when the current span is sampled. That is usually right, and it is also the reason exemplars vanish when you turn head sampling down: at 1% head sampling, 99% of requests cannot leave an exemplar, so a bucket with few requests, such as the slowest one, often has nothing to point at. `OTEL_METRICS_EXEMPLAR_FILTER=always_on` restores them at the cost of recording on unsampled requests, which is only useful if something downstream keeps those traces.
 
 ### 6.12 The log data model and the Bridge API
 
@@ -812,6 +812,10 @@ The design, in three moves:
 | `decision_cache.non_sampled_cache_size` | 0 (off) | the same for "drop", which stops a late span resurrecting a dropped trace as a new one |
 | `sample_on_first_match` | false | decide as soon as one policy votes keep, instead of evaluating all |
 
+A late span of a trace that is still in memory gets the decision that was made. When the trace has left the buffer and no cache is set, the span counts as a new trace: it waits `decision_wait` again and gets a decision of its own. A cache keeps only trace IDs, so make both caches much larger than `num_traces`, and the decision outlives the spans.
+
+<!-- clip late-span-reopens-a-dropped-trace -->
+
 Policy types available: `always_sample`, `latency`, `numeric_attribute`, `probabilistic`, `status_code`, `string_attribute`, `trace_state`, `trace_flags`, `rate_limiting`, `bytes_limiting`, `span_count`, `boolean_attribute`, `ottl_condition`, plus the combinators `and`, `not`, `drop`, and `composite` (which allocates a spans-per-second budget across sub-policies).
 
 **The memory arithmetic, with its conditions stated.** Memory held is approximately `arrival_rate_spans_per_sec x decision_wait x average_serialised_span_size`, bounded above by `num_traces` traces. At 50,000 spans/sec, `decision_wait: 30s` and 500 bytes/span, that is `50,000 x 30 x 500 = 750 MB` of span data alone, before Go's allocator overhead and the per-trace bookkeeping — call it 1.5-2x in RSS. That is why the first tuning move on a struggling tail-sampling gateway is to *cut `decision_wait`*, not to add replicas: 30s is the default and most traces complete in under 2s, so 10s usually loses nothing and cuts the buffer by two thirds.
@@ -826,9 +830,9 @@ processors:
     decision_wait: 10s
     num_traces: 200000
     expected_new_traces_per_sec: 5000
-    decision_cache:
-      sampled_cache_size: 200000
-      non_sampled_cache_size: 200000
+    decision_cache:                       # much larger than num_traces
+      sampled_cache_size: 1000000
+      non_sampled_cache_size: 1000000
     policies:
       - name: keep-errors
         type: status_code
@@ -977,7 +981,7 @@ exporters:
       block_on_overflow: false        # NEVER true on a synchronous path
 ```
 
-`max_elapsed_time: 0` means "retry forever" and turns a backend outage into an ever-growing queue that ends as an OOM kill. Bound it.
+`max_elapsed_time: 0` means "retry forever". In a long backend outage the failed requests keep their places, the queue fills to its `queue_size`, and with `block_on_overflow: false` the exporter then refuses all new data. A queue too large for the memory limit can end as an OOM kill before that. Bound both.
 
 ### 6.25 The Collector as a graph, and the two ordering rules
 
@@ -1294,7 +1298,7 @@ extensions:
 ocb --config=builder-config.yaml     # generate, resolve, compile
 ```
 
-Why bother, when contrib exists and works: **the attack surface and the config surface**. Contrib carries hundreds of components at every stability level, most of which you will never configure and all of which are in the image being scanned for CVEs. A built distribution containing eleven components is a fraction of the size, a fraction of the CVE noise, and — the underrated part — a config that cannot accidentally reference a component you did not intend to run.
+Why bother, when contrib exists and works: **the attack surface and the config surface**. Contrib carries hundreds of components at every stability level, most of which you will never configure and all of which are in the image being scanned for CVEs. A built distribution containing the ten components above is a fraction of the size, a fraction of the CVE noise, and — the underrated part — a config that cannot accidentally reference a component you did not intend to run.
 
 The cost is that you now own a build. Every Collector upgrade is a version bump across every `gomod` line plus a compile, and a component whose module path changes breaks your build rather than your config. Most teams should start on contrib and move to OCB once the component list has stopped changing.
 
@@ -1352,7 +1356,7 @@ The practical guidance: **pick one naming regime and apply it to the whole estat
 
 ### 6.38 A complete worked deployment
 
-Agent DaemonSet, gateway Deployment behind a `trace_id`-keyed load balancer, span-derived metrics tapped before sampling, redaction before anything leaves.
+Agent DaemonSet, gateway Deployment behind a `trace_id`-keyed load balancer, span-derived metrics tapped before sampling, redaction at the gateway before anything leaves the platform. Spans travel from the agent to the gateway unredacted, so that hop needs TLS or a trusted network.
 
 ```yaml
 # ---------- AGENT (DaemonSet, one per node) ----------
@@ -1431,7 +1435,7 @@ processors:
     decision_wait: 10s
     num_traces: 200000
     expected_new_traces_per_sec: 5000
-    decision_cache: { sampled_cache_size: 200000, non_sampled_cache_size: 200000 }
+    decision_cache: { sampled_cache_size: 1000000, non_sampled_cache_size: 1000000 }
     policies:
       - name: errors
         type: status_code
@@ -1606,7 +1610,7 @@ quadrantChart
 6. **`num_traces` too small, so traces are evicted before they are decided.** At 5,000 new traces/sec with `decision_wait: 30s` you need 150,000 slots; the default is 50,000. Each trace is pushed out after 10 s, so none is decided and all are silently dropped. **Fix:** size `num_traces` as `new_traces_per_sec x decision_wait` with headroom, and alarm when `otelcol_processor_tail_sampling_sampling_trace_removal_age` falls well below `decision_wait`.
 7. **`span_metrics` placed after the sampler.** RED metrics are computed over survivors. Because tail sampling keeps 100% of errors and 5% of successes, the dashboard reports something near a 40% error rate on a service with a 3% error rate — and it is *stable*, so nobody suspects the pipeline. **Fix:** tap the connector upstream of every sampler.
 8. **Partial success ignored.** The backend returns HTTP 200 with `rejectedSpans: 148` on most requests; nothing logs it; a persistent 6% gap between sent and stored is blamed on the network for months. **Fix:** log `error_message` at warning and alert on the rejected-* counters. Never retry a partial success.
-9. **`max_elapsed_time: 0`.** Retry forever looks conservative. During a two-hour backend outage the queue grows without bound and the Collector is OOM-killed, losing everything queued, including the data that would have been delivered on recovery. **Fix:** bound it (300s default is reasonable) and pair with a persistent queue if the data genuinely must survive.
+9. **`max_elapsed_time: 0`.** Retry forever looks conservative. During a two-hour backend outage old data keeps the queue full and every new span is refused. When the queue is larger than the memory allows, the Collector is OOM-killed first and loses everything queued. **Fix:** bound it (300s default is reasonable) and pair with a persistent queue if the data genuinely must survive.
 10. **`block_on_overflow: true` on a synchronous path.** Someone decides dropping telemetry is unacceptable and makes the queue block. The next backend slowdown becomes application latency and then a cascading timeout — the observability system caused the outage. **Fix:** telemetry drops. Always. Count the drops and alert on them.
 11. **Baggage carrying PII, copied onto spans.** A `user.email` in baggage plus a `BaggageSpanProcessor` that copies everything writes that email onto every span in every downstream service, including the ones in a different compliance scope. **Fix:** allowlist the baggage keys copied to spans; never copy all; audit what leaves your perimeter, because baggage is injected on third-party calls too.
 12. **Span name cardinality.** `GET /users/8331` as a span name creates one group per user. The backend's aggregation view becomes useless and the `span.name` dimension in `span_metrics` becomes a cardinality bomb in Prometheus as well. **Fix:** route templates in names, ids in attributes.
@@ -1719,7 +1723,7 @@ Tracing is complete and under long-term support — API, SDK and protocol all st
 **Q: A queue consumer produces one enormous trace containing every message it has ever handled — what did the developer get wrong?**
 **Short:** They extracted the trace context from the consumer's ambient context instead of from each message's headers; the carrier is the message, not the transport.
 
-In a request-driven service the carrier is the inbound HTTP request. In a message consumer there is no inbound request — the poll loop is long-lived, and whatever context is current belongs to the loop, not to any message. Extracting from it parents every message's span to the same long-lived span, producing one trace that grows forever. The producer must `inject` into the message's headers (Kafka record headers, SQS message attributes, AMQP headers), and the consumer must `extract` from that specific message. The second half of the fix is batch shape: 500 messages from 500 traces cannot share a parent, so create one CONSUMER span per message with a **link** to its producer context rather than a parent edge. Links are immutable after span creation, so extract all the contexts first and pass them into the builder.
+In a request-driven service the carrier is the inbound HTTP request. In a message consumer there is no inbound request — the poll loop is long-lived, and whatever context is current belongs to the loop, not to any message. Extracting from it parents every message's span to the same long-lived span, producing one trace that grows forever. The producer must `inject` into the message's headers (Kafka record headers, SQS message attributes, AMQP headers), and the consumer must `extract` from that specific message. The second half of the fix is batch shape: 500 messages from 500 traces cannot share a parent, so create one CONSUMER span per message with a **link** to its producer context, or one span for the batch with a link to each (raise `OTEL_SPAN_LINK_COUNT_LIMIT`, default 128, above the batch size), rather than a parent edge. Links are immutable after span creation, so extract all the contexts first and pass them into the builder.
 
 **Q: You added an attribute to a span, deployed, and it is not in the backend — no errors anywhere. Why?**
 **Short:** The SDK's default limit of 128 attributes per span truncated it silently and incremented dropped_attributes_count on the span.
@@ -1844,7 +1848,7 @@ An exemplar is a sample measurement stored alongside an aggregated point, carryi
 **Q: Which OTLP responses are retryable, and what message-size limits will you hit?**
 **Short:** Retry on 429, 502, 503 and 504 over HTTP or UNAVAILABLE, ABORTED and DEADLINE_EXCEEDED over gRPC; the trap is gRPC's 4 MiB default receive limit.
 
-Over gRPC the retryable codes are `CANCELLED`, `DEADLINE_EXCEEDED`, `ABORTED`, `OUT_OF_RANGE`, `UNAVAILABLE`, `DATA_LOSS`, and `RESOURCE_EXHAUSTED` only when the server attaches `RetryInfo`. Over HTTP they are `429`, `502`, `503` and `504`. Everything else is permanent — drop it and count it. Throttling is explicit: a server returns `RetryInfo` with `retry_delay` over gRPC, or `Retry-After` with a 429 or 503 over HTTP, and a client that ignores it is how an observability pipeline amplifies an outage. On sizes, the gRPC server default is **4 MiB** per request while the spec recommends 64 MiB, and exceeding it yields `RESOURCE_EXHAUSTED` (HTTP `413`), which is permanent — the batch is dropped, not retried, and the only symptom is a counter. Raise `max_recv_msg_size_mib` on the receiver and cap the sender with `sending_queue.sizer: bytes` so the two agree. On the Collector, bound `retry_on_failure.max_elapsed_time`: setting it to 0 means retry forever and turns a backend outage into an OOM.
+Over gRPC the retryable codes are `CANCELLED`, `DEADLINE_EXCEEDED`, `ABORTED`, `OUT_OF_RANGE`, `UNAVAILABLE`, `DATA_LOSS`, and `RESOURCE_EXHAUSTED` only when the server attaches `RetryInfo`. Over HTTP they are `429`, `502`, `503` and `504`. Everything else is permanent — drop it and count it. Throttling is explicit: a server returns `RetryInfo` with `retry_delay` over gRPC, or `Retry-After` with a 429 or 503 over HTTP, and a client that ignores it is how an observability pipeline amplifies an outage. On sizes, the gRPC server default is **4 MiB** per request while the spec recommends 64 MiB, and exceeding it yields `RESOURCE_EXHAUSTED` (HTTP `413`), which is permanent — the batch is dropped, not retried, and the only symptom is a counter. Raise `max_recv_msg_size_mib` on the receiver and cap the sender with `sending_queue.sizer: bytes` so the two agree. On the Collector, bound `retry_on_failure.max_elapsed_time`: setting it to 0 means retry forever, so a long outage fills the queue and new data is refused.
 
 **Q: Why would you build a custom Collector with OCB instead of running the contrib image?**
 **Short:** Contrib carries hundreds of components at every stability level in the image you must scan and patch; an OCB build contains only the components your config names.

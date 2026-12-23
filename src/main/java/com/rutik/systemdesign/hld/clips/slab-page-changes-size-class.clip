@@ -1,0 +1,107 @@
+# memcached: old small boxes keep the memory that large values need
+writer hldbackend2-01
+page hld/case_studies/design_distributed_cache.md
+stage 4 5.6 58
+A browser 1,0.85 blue h=34 beside "app"
+c text 4.4,0.85 right "month 1: small values, 400 bytes"
+F cells 2.5,2.85 grey "_ _ _ _" side=86 tall=70
+P1 cells 1,2.85 grey "_ _ _ _ _|_ _ _ _ _" side=13 tall=30
+P2 cells 2,2.85 grey "_ _ _ _ _|_ _ _ _ _" side=13 tall=30
+P3 cells 3,2.85 grey "_ _ _ _ _|_ _ _ _ _" side=13 tall=30
+P4 cells 4,2.85 grey "_|_" side=81 tall=30
+P5 cells 3,2.85 grey hidden "_|_" side=81 tall=30
+n1 text 1,3.75 "page 1"
+n2 text 2,3.75 "page 2"
+n3 text 3,3.75 "page 3"
+n4 text 4,3.75 "page 4"
+W cells 1,1.7 orange hidden "A" side=77 tall=26
+X cells 1,1.7 orange hidden "B" side=77 tall=26
+Y cells 1,1.7 orange hidden "C" side=77 tall=26
+Z cells 1,1.7 orange hidden "D" side=77 tall=26
+W2 cells 1,1.7 orange hidden "A" side=77 tall=26
+X2 cells 1,1.7 orange hidden "B" side=77 tall=26
+m text 2.05,1.7 ""
+G gear 3.75,1.7 green hidden h=26
+g text 4.13,1.42 ""
+o text 2.5,4.45 ""
+l text 2.5,5.25 "blue: small, orange: large, purple: old and not read"
+
+> The memory of the cache is cut into pages. Most values are small: small boxes.
+quote memcached carves memory into pages that it assigns to slab classes, each class holding fixed-size chunks
+quote memory was assigned to the 400-byte class during last month's workload
+example 1 2 3 4 the pages of this example
+example 2 4 the large boxes before and after
+send A P1[2] blue
+then paint P1[0..9] blue
+send A P2[2] blue
+then paint P2[0..9] blue
+send A P3[2] blue
+then paint P3[0..9] blue
+expect 30 P1+P2+P3 blue
+
+> A month later the values are large. Only page 4 has boxes of that size.
+quote today's values are 2 KB
+set c "month 2: large values, 2 KB"
+show W
+then move W 4,1.7
+then move W P4[0]
+then show X
+then move X 4,1.7
+then move X P4[1]
+expect 2 W+X orange
+
+> It is full. C needs a box, so A is thrown out. But the app still reads A.
+quote the 2 KB class evicts aggressively
+quote Each class runs its own LRU
+show Y
+then move Y 4,1.7
+then paint W[0] red
+then hide W
+then move Y P4[0]
+then send A P4[0] "A?" 
+then send P4[0] A "miss" red
+then set o "thrown out while in use: A"
+expect 2 X+Y orange
+
+> D does not fit in a small box, though nobody reads the old values in there.
+quote the 400-byte class holds cold data
+paint P1[0..9] purple
+paint P2[0..9] purple
+paint P3[0..9] purple
+show Z
+then move Z 3,1.7
+then set m "too small"
+then move Z 4,1.7
+then set m ""
+paint X[0] red
+then hide X
+then move Z P4[1]
+then set o "thrown out while in use: A and B"
+expect 30 P1+P2+P3 purple
+expect 2 Y+Z orange
+
+> The mover takes a page from the small side. Its old values are thrown out.
+quote The automatic mover (`slab_reassign` and `slab_automove`)
+quote it evicts old items of that class
+show G
+set g "mover"
+then move G 3,2.85
+then hide P3[0..4]
+then move G 3,3.45
+then hide P3[5..9]
+then move G 3.75,1.7
+
+> It cuts the page again, into large boxes. Now A and B come back and find room.
+quote the page is cut again for the class that needs room
+move G 3,3.15
+then move G 3.75,1.7
+show P5
+then show W2
+then move W2 3,1.7
+then move W2 P5[0]
+then show X2
+then move X2 3,1.7
+then move X2 P5[1]
+then set o "before: 2 of 4 large values stay, now 4 of 4"
+math 2 + 2 = 4
+expect 4 W2+X2+Y+Z orange

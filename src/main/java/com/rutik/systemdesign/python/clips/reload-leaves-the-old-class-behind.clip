@@ -1,0 +1,75 @@
+# The code was reloaded. Why does the old object still say v1?
+writer python-05
+page python/the_import_system/the_import_system.md
+stage 3.6 37 10
+example 1 2 the two versions of the class
+M cells 1.1,5 grey hidden "Handler" side=96 tall=36 "module models"
+O cells 1.1,13.2 grey hidden "Handler" side=96 tall=36 "other.py"
+H cells 1.1,21.4 grey hidden "h" side=96 tall=36 "object"
+A cells 2.6,17.6 blue hidden "v1" side=60 tall=36 "class"
+B cells 2.6,6.6 green hidden "v2" side=60 tall=36 "class"
+F file 3.7,11.4 grey h=34 "models.py" "says v1"
+p value 2.6,17.6 blue hidden "v1"
+q value 2.6,6.6 green hidden "v2"
+c value 3.1,26.2 red hidden "False"
+lg text 0.56,29.6 left "an arrow: the class that a name or object uses"
+r1 text 0.56,32.5 left ""
+r2 text 0.56,34.9 left ""
+
+> The import runs models.py. It makes a class and gives it the name Handler.
+quote Every import of the same fully-qualified name after the first one is a single dictionary lookup
+quote class Handler:
+show A from F
+then show M
+then link M A
+expect 1 A blue "v1"
+
+> h is made from this class. And other.py takes the name Handler for itself.
+quote that name is a separate binding in the *other* module's globals
+quote h = models.Handler()
+show H from A
+then link H A
+then show O from M
+then link O A
+expect 1 H grey
+
+> You edit the file and call reload(). A new class takes the name in models.
+quote is a brand-new class object
+quote re-executes the module's top-level code into the **same**
+set F "says v2"
+then show B from F
+then unlink M A
+link M B
+expect 1 B green "v2"
+
+> But h and other.py still use the old class. So h.process() answers v1.
+quote print(h.process())                       # STILL "v1"
+quote still pointing at the pre-reload class
+show p
+then move p 1.1,26.2
+expect 1 p blue
+
+> isinstance(h, models.Handler) compares v1 with v2. They differ: False.
+quote after `reload()` those are two different objects that happen to share a name and source
+show q
+then move q 3.25,16
+then move q 2.1,26.2
+then show c
+then set r1 "reload: h and other.py stay on v1, models has v2"
+expect 1 c red
+
+> One fix: restart the program. All starts new, so every name uses v2.
+quote a process that needs true hot-reload restarts the worker instead
+hide M+A+H+O+B+c+p+q
+unlink M B
+unlink H A
+unlink O A
+then show B from F
+then show M
+then link M B
+then show O from M
+then link O B
+then show H
+then link H B
+then set r2 "restart: all of them use v2"
+expect 1 B green "v2"

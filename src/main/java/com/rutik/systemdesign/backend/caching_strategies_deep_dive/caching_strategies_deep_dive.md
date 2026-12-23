@@ -482,6 +482,8 @@ public String getWithStampedeProtection(String key) throws InterruptedException 
 }
 ```
 
+<!-- clip cache-stampede-one-refill -->
+
 ### 6.4 Cache Invalidation with CDC (Change Data Capture)
 
 ```mermaid

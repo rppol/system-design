@@ -1,0 +1,99 @@
+# A list of dogs is not a list of animals. Why does the type checker say no?
+writer python-06
+page python/the_type_system_and_typing/the_type_system_and_typing.md
+stage 3.6 36 10
+C laptop 0.98,3.8 blue h=34 "your code"
+F gear 3.55,3.8 purple h=34 "add_cat()"
+K shield 2.25,3.8 orange hidden h=30 "checker"
+N1 value 0.98,19 blue hidden "dogs"
+N2 value 3.55,19 purple hidden "animals"
+L cells 2.25,19 grey "_|_" side=76 tall=36 below "one list"
+d value 0.98,15.4 blue hidden "dog"
+c value 3.55,15.4 purple hidden "cat"
+call value 0.98,8.6 blue hidden "the list"
+ta value 0.98,8.4 blue hidden "list[Dog]"
+tp value 3.5,12.2 purple hidden "list[Animal]"
+ts value 3.45,12.2 purple hidden "Sequence[Animal]"
+b value 0.98,22.8 blue hidden "bark"
+lg text 0.55,26.4 left "blue: your code. Purple: the function"
+lg2 text 0.55,28.7 left "orange: type checker. Green: works. Red: fails"
+r1 text 0.55,31.7 left ""
+r2 text 0.55,34 left ""
+
+> Your code makes a list for dogs only. Each thing in it must be able to bark.
+quote dogs: list[Dog] = [Dog()]
+show N1
+then link N1 L
+then show d
+then move d L[0]
+expect 1 d blue
+
+> You give the list to a function. There it is called animals. It is no copy.
+quote def add_cat(animals: list[Animal]) -> None:
+show call
+then move call 3.55,8.6
+then show N2 from call
+hide call
+then link N2 L
+expect 1 N2 purple
+
+> The function puts a cat in. For a list of animals, this is allowed.
+quote animals.append(Cat())      # legal
+quote caller sees list[Animal], so append(Cat()) is legal for them
+show c
+then move c L[1]
+expect 1 c purple
+
+> Your code still sees a list of dogs. It asks each one to bark, and one fails.
+quote a Cat now sits in a list[Dog]; dogs[1].bark() -> AttributeError
+show b
+then move b 1.5,16
+then paint d green
+then move b 1.5,22
+then paint c red
+paint b red
+set r1 "with no check: a cat is in the list of dogs"
+expect 1 c red "cat"
+
+> Start again with a type checker. It compares the two types before the run.
+quote mypy ERROR: Argument 1 has incompatible type "list[Dog]"
+hide c+N2+b
+unlink N2 L
+paint d blue
+set r1 ""
+then show K
+then show ta+tp
+then move ta 2.25,8.4
+move tp 2.25,12.2
+expect 1 tp purple
+
+> This function may put any animal in. So you get an error, before any cat is in.
+quote mypy ERROR: Argument 1 has incompatible type "list[Dog]"
+quote append(Cat()) is legal for them
+paint c purple
+move c 3.55,12.2
+then show c
+then paint ta+tp red
+then dim F+c
+set r1 "list[Animal] can add a cat: refused"
+expect 2 ta+tp red
+
+> Another function only reads. Its type is Sequence, and that has no append.
+quote FIX A — use Sequence (covariant, read-only) for read-only access
+hide c+ta+tp
+show F
+name F "read_all()"
+then paint ta blue
+show ts
+then show ta
+then move ts 2.25,12.2
+expect 1 ts purple
+
+> The checker says yes: the function only looks at a dog, and a dog is an animal.
+quote every Dog is an Animal
+quote OK — Sequence[Dog] is a Sequence[Animal]
+paint ts+ta green
+then show N2
+then send L[0] N2 "dog" green
+set r2 "Sequence[Animal] can only read: allowed"
+expect 1 d blue "dog"

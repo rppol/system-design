@@ -42,7 +42,7 @@ A correct job reads only the data interval it was given, writes output keyed by 
 ## 3. Core Principles
 
 **A run is identified by its data interval.**
-The unit of work is `(job_name, interval_start, interval_end)`. That tuple is the primary key of the run ledger, the partition key of the output, and the argument a backfill passes. Never derive the interval from `now()` inside the job.
+The unit of work is `(job_name, interval_start, interval_end)`. It names the partition of the output and is the argument a backfill passes. The run ledger uses `(job_name, interval_start)` as its primary key, because the start fixes the end for one schedule. Never derive the interval from `now()` inside the job.
 
 **Idempotent effect, not exactly-once execution.**
 You cannot guarantee a job runs exactly once. You can guarantee that running it twice for the same interval produces the same output: overwrite the interval's partition, upsert on a business key, or stage and atomically swap.
@@ -173,7 +173,7 @@ A job keyed on now() - 1 day would read [02:07 on 11-24, 02:07 on 11-25) at 02:0
 different window at 03:15. A job keyed on its interval reads [11-24 00:00, 11-25 00:00)
 every time.
 ```
-*The schedule fires after the interval closes plus the allowed lateness. The wall-clock start time varies from run to run, and an interval-keyed job ignores it, which is why the retry and the backfill produce identical output.*
+*The schedule fires after the interval closes plus the allowed lateness. The wall-clock start time varies from run to run, and an interval-keyed job ignores it, which is why the retry and the backfill read the same interval and produce identical output from the same input.*
 
 <!-- clip window-that-follows-the-clock -->
 
@@ -425,6 +425,10 @@ The arithmetic: with `OFFSET`, page k reads about k x 10,000 rows, so 4,000 page
 | Inconsistent export across tables | each chunk sees a different moment | export by immutable interval (events that will not change), or use a consistent snapshot for a small export, or move to CDC |
 | Connection storm | 50 parallel workers open 50 connections | size the pool (see [Connection Pooling](../connection_pooling_deep_dive/connection_pooling_deep_dive.md)); cap job concurrency |
 
+**Why a PostgreSQL standby cancels a long report.** The primary does not know which queries run on a standby. VACUUM removes old row versions on the primary, the removal reaches the standby in the WAL, and the standby must apply it. It waits at most `max_standby_streaming_delay` (30 seconds by default) and then cancels the query. The time counts from the arrival of the WAL, so a standby that is already behind waits less. With `hot_standby_feedback = on` (off by default) the standby reports its oldest running query to the primary, and VACUUM leaves the row versions that this query still needs. They pile up on the primary until the report ends.
+
+<!-- clip standby-reader-moves-the-cleanup-delay -->
+
 If a job needs a consistent, low-latency copy of most of a database, it is no longer a batch job: use change data capture into the target store.
 
 ### 6.6 Late data, watermarks and reprocessing
@@ -514,7 +518,7 @@ What the Kubernetes documentation says about the edges:
 - If more than 100 schedules were missed, the controller records a `TooManyMissedTimes` warning and starts a Job only for the most recent missed time; earlier missed runs never start.
 - Since Kubernetes 1.32 each Job carries the annotation `batch.kubernetes.io/cronjob-scheduled-timestamp` with the originally scheduled time. Use it, not the pod's start time, to compute the data interval.
 
-So `--interval=previous-day-utc` should be computed from that annotation (passed in through the downward API), and the job still checks the run ledger before doing anything.
+So `--interval=previous-day-utc` should be computed from that annotation, and the job still checks the run ledger before doing anything. The annotation is on the Job, and the downward API gives a container only the fields of its own Pod, so the job reads its Job object from the Kubernetes API (this needs a Role with `get` on `jobs`).
 
 ### 6.9 Observability: make silence loud
 

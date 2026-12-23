@@ -1,0 +1,114 @@
+# A loop skips the last order and shows no error. How?
+writer lld2-01
+page lld/behavioral/iterator/iterator.md
+stage 3.6 6.1 50
+example 0 1 2 3 places and sizes of a list of three orders
+loop gear 1,1.35 blue h=36 "loop"
+cu cells 2.55,1.2 grey "0" side=66 tall=32 below "cursor"
+q text 3.05,1.2 ""
+si cells 3.55,1.2 grey "3" side=66 tall=32 below "size"
+S cells 2.3,3 grey "_ _ _" side=96 tall=48
+p0 text 1.3,3.72 "place 0"
+p1 text 2.3,3.72 "place 1"
+p2 text 3.3,3.72 "place 2"
+T cells 2.8,4.95 grey "_ _" side=80 tall=42
+tt text 1.85,4.95 right "taken out:"
+a cells 1.3,3 blue "A" side=66 tall=32
+b cells 2.3,3 orange "B" side=66 tall=32
+c cells 3.3,3 orange "C" side=66 tall=32
+m mark 1.3,3.5 gold "cursor"
+lg text 2.3,5.68 "orange: cancelled, grey: read and kept"
+r text 2.3,6.03 ""
+r2 text 2.3,6.38 ""
+
+> B and C are cancelled. The loop has to read each order and take out these two.
+quote if ("CANCELLED".equals(order.status()))
+quote for (Order order : orders) {
+send loop a
+then send loop b
+then send loop c
+expect 2 b+c orange
+
+> hasNext() compares the cursor and the size. They differ, so the loop reads A.
+quote hasNext() is only `cursor != size`
+send loop cu "hasNext()?"
+then set q "≠"
+then send cu loop "yes" green
+then send a loop
+then move m 2.3,3.5
+set cu[0] "1"
+paint a[0] grey
+
+> 1 and 3 differ too, so it reads B. The cursor now stands at place 2.
+quote hasNext() is only `cursor != size`
+send loop cu "hasNext()?"
+then send cu loop "yes" green
+then send b loop
+then move m 3.3,3.5
+set cu[0] "2"
+expect 1 cu "2"
+
+> B is cancelled, so the loop calls list.remove(B). The size goes down to 2.
+quote orders.remove(order);  // BROKEN
+send loop S[1] "remove"
+then move b T[0]
+set q ""
+set si[0] "2"
+expect 1 si "2"
+
+> The list closes the gap: C slides to place 1. The cursor stays at place 2.
+quote Removing the second-last element
+move c 2.3,3
+expect 1 cu "2"
+
+> Cursor 2, size 2: they are equal, so the loop ends. Nobody read C, and no error.
+quote // ends the loop early instead, with no exception
+send loop cu "hasNext()?"
+then set q "="
+then send cu loop "no" red
+then paint loop grey
+set r "list.remove(B): C stays in, and there is no error"
+expect 1 c orange
+expect 1 loop grey
+
+> Go back to B, at place 1. This time the iterator removes it.
+quote FIX Option A — use Iterator.remove() which is structurally safe
+set q ""
+paint loop blue
+move c 3.3,3
+set si[0] "3"
+then move b 2.3,3
+then set q "≠"
+then send loop S[1] "it.remove()"
+then move b T[0]
+set q ""
+set si[0] "2"
+
+> C slides to place 1 again. But now the iterator sets its cursor back to 1 too.
+quote safe — Iterator updates its own modCount expectation
+move c 2.3,3
+then move m 2.3,3.5
+set cu[0] "1"
+then set q "≠"
+expect 1 cu "1"
+
+> 1 and 2 differ, so it reads C and removes it too. Then 1 and 1: the loop ends.
+quote it.remove();   // safe
+send loop cu "hasNext()?"
+then send cu loop "yes" green
+then send S[1] loop
+then move m 3.3,3.5
+set cu[0] "2"
+set q ""
+then send loop S[1] "it.remove()"
+then move c T[1]
+set si[0] "1"
+move m 2.3,3.5
+set cu[0] "1"
+then send loop cu "hasNext()?"
+then set q "="
+then send cu loop "no"
+then paint loop grey
+set r2 "it.remove(): B and C are both out"
+expect 2 b+c orange
+expect 2 a+loop grey

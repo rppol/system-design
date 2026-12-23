@@ -300,9 +300,9 @@ public final class BaseHttpClient implements HttpClient {
         try {
             var jdkReq = java.net.http.HttpRequest.newBuilder(URI.create(req.url()))
                 .timeout(Duration.ofSeconds(5))
-                .method(req.method(), BodyPublishers.ofByteArray(req.body()))
-                .build();
-            var resp = jdk.send(jdkReq, BodyHandlers.ofByteArray());
+                .method(req.method(), BodyPublishers.ofByteArray(req.body()));
+            req.headers().forEach(jdkReq::header);   // the headers that the decorators added
+            var resp = jdk.send(jdkReq.build(), BodyHandlers.ofByteArray());
             return new HttpResponse(resp.statusCode(), resp.body());
         } catch (IOException | InterruptedException e) {
             throw new HttpFailure(e);
@@ -429,8 +429,9 @@ public abstract class HttpClientDecorator implements HttpClient {
 **2. Wrong decorator order, silently incorrect behavior**
 ```java
 // BROKEN — retry wraps metrics; metrics records each retry as a separate call,
-// blowing up call counts and skewing dashboards. Worse: auth token cached
-// in AuthClient is reused across retries even after it expires mid-burst.
+// blowing up call counts and skewing dashboards. Worse: AuthClient is outside RetryClient, so it
+// runs once per call. Each retry sends the same token, even when it expired during the backoff,
+// and the 401 that comes back is not retried.
 HttpClient c = new BaseHttpClient();
 c = new MetricsClient(c, registry);                // innermost
 c = new RetryClient(c, 3, Duration.ofMillis(100));
@@ -438,7 +439,10 @@ c = new AuthClient(c, tokenSupplier);              // outermost — token added 
 
 // FIX — document and enforce order via builder (see ResilientHttpClientBuilder above).
 // Auth innermost (per attempt), retry next, circuit breaker outside retry, metrics outermost.
+// The supplier must return a valid token: one that hands out a stored, expired token does not help.
 ```
+
+<!-- clip retry-picks-up-a-fresh-token -->
 
 **3. Decorator depth turning stack traces into a nightmare**
 ```java
@@ -475,7 +479,7 @@ public final class StandardHeadersDecorator extends HttpClientDecorator {   // m
 - Per-call decorator overhead (5-layer stack): ~3µs total — negligible vs. typical 50-200ms HTTP round trips.
 - Retry decorator: dropped the user-visible error rate from 2.0% to 0.10% on a flaky upstream; cost 1.2x extra outbound bandwidth during incident windows.
 - Circuit breaker (sliding window of 100 calls, open at 50% failure rate, half-open after 5s): cut p99 latency during a downstream outage from 30s (timeout) to 5ms (fast-fail) — a 6000x improvement that prevented thread-pool exhaustion in the upstream service.
-- Metrics decorator: emits 4 timer samples and 1 counter per call; ~800ns total overhead with Micrometer + Prometheus registry.
+- Metrics decorator: records 1 timer sample per call, tagged with the status (the timer also keeps the call count); ~800ns overhead with Micrometer + Prometheus registry.
 
 ### Migration Story
 

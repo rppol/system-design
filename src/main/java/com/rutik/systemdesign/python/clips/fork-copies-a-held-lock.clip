@@ -1,0 +1,104 @@
+# A forked worker process waits for a lock for ever. Who has the key?
+writer python-06
+page python/threading_and_multiprocessing/threading_and_multiprocessing.md
+stage 3.6 39.4 10
+example 1 2 the names of the threads in this drawing
+example 0..20 seconds of waiting, chosen for this drawing
+PB cells 2.3,5.7 blue "_" side=336 tall=64 "parent process"
+T1 gear 0.98,5.9 blue h=26 "thread 1"
+T2 gear 3.62,5.9 blue h=26 "thread 2"
+P lock 2.2,5.9 green h=26 "open"
+K key 2.55,5.7 gold h=20
+SB cells 2.3,15.9 purple hidden "_" side=336 tall=64 "fork server"
+S1 gear 0.98,16.1 purple hidden h=26 "thread 1"
+SL lock 2.2,16.1 green hidden h=26 "open"
+SK key 2.55,15.9 gold hidden h=20
+CB cells 2.3,26.1 orange hidden "_" side=336 tall=64 "worker process"
+C1 gear 0.98,26.3 orange hidden h=26 "thread 1"
+C lock 2.2,26.3 red hidden h=26 "shut"
+CK key 2.55,26.1 gold hidden h=20
+n text 3.36,25.7 ""
+w text 3.36,27.7 ""
+j value 1.02,5.9 blue hidden "new worker?"
+q value 0.98,26.1 orange hidden "open?"
+lg text 0.55,31.9 left "lock: green is open. Red: shut, or a thread waits"
+lg2 text 0.55,34.1 left "gold: the key. Only the thread that has it can open"
+r1 text 0.55,36.3 left ""
+r2 text 0.55,38.3 left ""
+
+> Two threads share a lock. Thread 2 takes the key, and the lock is shut.
+quote If a different thread in the parent happened to be holding a lock
+move K 3.2,5.7
+then paint P red
+name P "shut"
+expect 1 P red
+
+> Now thread 1 calls fork(). It copies the memory with the shut lock, but no key.
+quote a plain `fork()` copies whatever state a lock was in at the instant of the fork
+quote it starts the child with exactly one thread
+show CB from PB
+show C1 from T1
+show C from P
+then link PB CB "fork()"
+then set n "no thread 2,"
+set w "so no key"
+expect 1 C red
+
+> Thread 2 is done and opens its lock. The copy is another lock: it stays shut.
+quote the thread that would eventually release it does not exist there
+move K 2.55,5.7
+then paint P green
+name P "open"
+expect 1 C red
+
+> The worker needs the lock. It waits for a thread 2 that it does not have.
+quote Any code in the child that later tries to acquire that same lock blocks forever.
+show q
+then move q 1.66,26.1
+then paint q red
+set n "waits:"
+count w 0..20 "# s, no end"
+then set r1 "fork from a parent with threads: can wait for ever"
+expect 1 q red
+
+> Start again. A small server process starts first. It has one thread, no more.
+quote `forkserver` starts one clean, single-threaded server process at pool creation
+hide q+CB+C1+C
+unlink PB CB
+set n ""
+set w ""
+then show SB
+show S1
+show SL
+show SK
+then move K 3.2,5.7
+then paint P red
+name P "shut"
+expect 1 SL green
+
+> The parent asks this server for a worker. The server forks itself: an open lock.
+quote forks each worker from it
+show j
+then move j 1.02,16.1
+then hide j
+name C "open"
+paint C green
+then show CB from SB
+show C1 from S1
+show C from SL
+show CK from SK
+expect 1 C green
+
+> The worker takes the key and works. Its lock was open at the moment of the fork.
+quote which sidesteps the classic `fork`-in-a-threaded-process deadlock
+move CK 1.4,26.1
+then paint C red
+name C "shut"
+set n "works"
+then
+then move CK 2.55,26.1
+then paint C green
+name C "open"
+set n "done"
+then set r2 "forkserver has one thread: the copied lock is open"
+expect 1 C green

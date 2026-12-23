@@ -1,0 +1,129 @@
+# A rule takes one tag off, and the count is wrong. Where did 7 calls go?
+writer devops2-02
+page devops/observability_metrics_prometheus/observability_metrics_prometheus.md
+stage 3.6 4.5 100
+example 0 4 7 the start of a count, and the calls of the two users in this drawing
+math 4 + 7 = 11
+ua user 1.55,0.78 grey h=28 beside "user a" ""
+ub user 3.12,0.78 grey h=28 beside "user b" ""
+wa value 1.03,0.8 blue hidden "4 calls"
+wb value 2.62,0.8 blue hidden "7 calls"
+A cells 2.3,1.62 grey "_ _" side=150 tall=36
+at text 0.55,1.32 left "app"
+P1 cells 1.55,3.02 grey "_" side=150 tall=36
+P2 cells 3.05,3.02 grey "_" side=150 tall=36
+pt text 0.8,3.32 left "Prometheus"
+gate cells 2.35,2.32 orange "_" side=250 tall=6 hidden
+gear gear 0.8,2.22 orange h=28 hidden "rule" "tag off"
+T trash 3.84,2.32 grey h=28 hidden "" ""
+D browser 1.75,3.86 grey h=32 beside "dashboard" "all calls: ?"
+a value 1.5,1.62 blue hidden "calls 0"
+ga value 2.08,1.62 gold hidden "a"
+b value 3,1.62 blue hidden "calls 0"
+gb value 3.58,1.62 gold hidden "b"
+a1 value a blue hidden "calls 4"
+ga1 value ga gold hidden "a"
+b1 value b blue hidden "calls 7"
+gb1 value gb gold hidden "b"
+lg text 0.53,4.32 left "gold: tag with the user. blue: a count. red: lost or wrong"
+o1 text 0.53,4.56 left ""
+o2 text 0.53,4.74 left ""
+
+> The app has one counter for each user: a makes 4 calls, b makes 7.
+quote http_requests_total{user_id="u-8f3a"
+show a+ga+b+gb
+show wa from ua
+then move wa 1.5,1.62
+then hide wa
+set a "calls 4"
+then show wb from ub
+then move wb 3,1.62
+then hide wb
+set b "calls 7"
+expect 2 a+b blue
+
+> Prometheus copies both lines. The dashboard adds them up: 11 calls.
+quote unbounded labels create one series per unique value
+show a1+ga1
+then move a1 1.5,3.02
+move ga1 2.08,3.02
+then show b1+gb1
+then move b1 3,3.02
+move gb1 3.58,3.02
+then send P1 D "4" blue
+send P2 D "7" blue
+then set D "all calls: 11"
+expect 2 a1+b1 blue
+
+> A line for each user gets too much. So a rule takes the user tag off.
+quote Do not use `labeldrop` on `user_id` here.
+hide a1+ga1+b1+gb1
+set D "all calls: ?"
+show gate+gear+T
+move a1 1.5,1.62
+move ga1 2.08,1.62
+move b1 3,1.62
+move gb1 3.58,1.62
+then show a1+ga1
+then move a1 1.5,2.6
+move ga1 2.08,2.2
+then move ga1 T
+then hide ga1
+then show b1+gb1
+then move b1 3,2.6
+move gb1 3.58,2.2
+then move gb1 T
+then hide gb1
+expect 2 a1+b1 blue
+
+> Both lines now have the same name. The first one, 4, takes the place.
+quote The series that are left have the same labels
+hide P2
+then move a1 1.5,3.02
+expect 1 a1 blue
+
+> Prometheus does not add the second one. It throws it away as a copy.
+quote so Prometheus keeps the first sample of each scrape and drops the others as duplicates
+move b1 2.72,3.02
+then paint b1 red
+then move b1 3.55,2.72
+expect 1 b1 red
+
+> The dashboard gets one number, 4. Seven calls are missing.
+quote and the count is wrong
+send P1 D "4" blue
+then set D "all calls: 4"
+paint D red
+then set o1 "the rule takes the tag off: 4 of 11 calls"
+expect 1 b1 red
+
+> Start again without the rule. The app itself counts with no user tag.
+quote never put unbounded IDs in labels
+hide a1+b1+gate+gear+T+ga+gb+b
+hide A[1]
+set D "all calls: ?"
+paint D grey
+set a "calls 0"
+move wa 1.03,0.8
+move wb 2.62,0.8
+move a1 1.5,1.62
+then show wa from ua
+then move wa 1.5,1.62
+then hide wa
+set a "calls 4"
+then show wb from ub
+then move wb 1.5,1.62
+then hide wb
+set a "calls 11"
+expect 1 a blue
+
+> Now one line comes to Prometheus, and it holds all 11 calls.
+quote http_requests_total{method="GET", route="/orders/:id/items/:item", status="200"}
+set a1 "calls 11"
+then show a1
+then move a1 1.5,3.02
+then send P1 D "11" blue
+then set D "all calls: 11"
+paint D green
+then set o2 "the app counts without the tag: 11 of 11 calls"
+expect 1 a1 blue

@@ -22,7 +22,7 @@
 
 1. **`sys.modules` is authoritative and writable.** It is not an internal implementation detail exposed for convenience — it is the actual source of truth the interpreter consults on every import statement. Code is allowed to read it, delete keys from it (forcing a re-import), and even insert fake entries into it (the technique behind the `RegistryFinder` example and behind most import-based test mocking).
 
-2. **A module's top-level body executes at most once per interpreter process.** Not once per `import` statement — once, full stop, keyed by the fully-qualified dotted name. A second `import x` anywhere, in any file, at any time, is a cache hit.
+2. **The `import` statement runs a module's top-level body at most once per interpreter.** Not once per `import` statement — once, keyed by the fully-qualified dotted name. A second `import x` anywhere, in any file, is a cache hit. Only `importlib.reload()`, or a deleted `sys.modules` key followed by a new import, runs the body again.
 
 3. **Import binds a name in the *importing* namespace, not in the module.** `import x` binds `x` locally to whatever object `sys.modules["x"]` holds. `from x import y` binds `y` locally to whatever `x.y` evaluated to *at the moment of the import statement* — a snapshot, not a live view. This is why rebinding `x.y` later does not update every place that already did `from x import y`.
 
@@ -39,7 +39,7 @@
 | Kind | Marker | What builds it | `__path__` |
 |---|---|---|---|
 | Regular package | `pkg/__init__.py` exists | `SourceFileLoader` executes `__init__.py` | Single-entry list, fixed at import time |
-| **Namespace package** (PEP 420) | Directory, **no** `__init__.py` | `None` loader — no code executes at all | `_NamespacePath`, recomputed lazily; can span **multiple** `sys.path` directories |
+| **Namespace package** (PEP 420) | Directory, **no** `__init__.py` | `NamespaceLoader` — no code executes at all | `NamespacePath`, recomputed lazily; can span **multiple** `sys.path` directories |
 | Frozen module | Bytecode compiled into the interpreter binary | `FrozenImporter`, found via `sys.meta_path`, before the filesystem is even touched | N/A |
 | Extension module | `pkg/_speedups.cpython-314-darwin.so` | `ExtensionFileLoader` calls the compiled `PyInit_*` entry point | N/A — not a package |
 | Built-in module | Statically linked into the interpreter (`sys`, `_thread`) | `BuiltinImporter` | N/A |
@@ -67,7 +67,7 @@ Relative imports only work inside a package (a module with `__package__` set) �
 | Eager (default) | Immediately, at the `import` statement | `import x` at module top level |
 | Deferred, hand-rolled | First call of the function containing the import | `import x` inside a `def` body |
 | Deferred, dynamic | Whenever `importlib.import_module("x")` is called | `importlib.util.find_spec` + `import_module` |
-| **Explicit lazy `[3.15]`** | First **attribute access** on the bound name, anywhere | `lazy import x` at module top level |
+| **Explicit lazy `[3.15]`** | First **use** of the bound name, anywhere | `lazy import x` at module top level |
 
 Function-local imports and PEP 810 lazy imports both defer cost, but they defer it to different triggers — a function-local import pays on every call to a *function*, while a lazy import pays on first *use of the name*, wherever that use appears, including inside the very function it was imported for. §6.6 covers PEP 810's grammar and restrictions in full; §8 compares the runtime cost of all three.
 
@@ -196,7 +196,7 @@ class RegistryFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     """Serves module source out of an in-memory dict instead of the filesystem."""
 
     def __init__(self, registry: dict[str, str]) -> None:
-        self.registry = registry  # {"plugins.greeter": "def hello(): return 'hi'"}
+        self.registry = registry  # {"plugins": "", "plugins.greeter": "def hello(): ..."}
 
     def find_spec(
         self,
@@ -206,7 +206,8 @@ class RegistryFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     ) -> importlib.machinery.ModuleSpec | None:
         if fullname not in self.registry:
             return None  # not ours — the next finder on sys.meta_path gets a turn
-        return importlib.machinery.ModuleSpec(fullname, loader=self)
+        is_package = any(name.startswith(fullname + ".") for name in self.registry)
+        return importlib.machinery.ModuleSpec(fullname, loader=self, is_package=is_package)
 
     def create_module(
         self, spec: importlib.machinery.ModuleSpec
@@ -217,7 +218,11 @@ class RegistryFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         exec(self.registry[module.__name__], module.__dict__)
 
 
-sys.meta_path.insert(0, RegistryFinder({"plugins.greeter": "def hello(): return 'hi'"}))
+# "plugins" needs an entry too: import plugins.greeter imports the parent package first.
+sys.meta_path.insert(
+    0,
+    RegistryFinder({"plugins": "", "plugins.greeter": "def hello(): return 'hi'"}),
+)
 
 import plugins.greeter
 
@@ -290,6 +295,8 @@ print(h.process())                       # STILL "v1" — h is an instance of th
 print(isinstance(h, models.Handler))     # False — models.Handler is now a DIFFERENT object
 print(models.Handler().process())        # "v2" — a NEW instance sees the reloaded code
 ```
+
+<!-- clip reload-leaves-the-old-class-behind -->
 
 `reload()` re-executes the module's top-level code into the **same** `types.ModuleType` object already in `sys.modules`, mutating its `__dict__` in place. `models.Handler` after `reload()` is a brand-new class object — the old `class Handler:` statement ran again and produced a fresh `type` instance — but `h` was constructed from the *previous* `Handler` class object, and Python instances do not migrate to a replacement class definition after the fact. `isinstance(h, models.Handler)` compares `h`'s actual class against whatever `models.Handler` currently names, and after `reload()` those are two different objects that happen to share a name and source. `reload()` also does nothing for any other module that already ran `from models import Handler` — that name is a separate binding in the *other* module's globals, still pointing at the pre-reload class.
 
@@ -418,8 +425,9 @@ This is also how a `.zip` or a `.whl` (itself a zip file) can sit directly on `s
 ```python
 # What "import x.y.z" desugars to, roughly:
 mod = __import__("x.y.z", globals(), locals(), [], 0)
-# __import__ returns the TOP-level package (x), not x.y.z — the import
-# statement's own bytecode does the extra attribute walk to bind x.y.z's name
+# __import__ returns the TOP-level package (x), and the statement binds the name x.
+# Your code walks the attributes itself when it writes x.y.z.
+# (import x.y.z as m walks to the leaf module and binds m.)
 
 # importlib.import_module is the ergonomic wrapper that returns the LEAF module directly:
 import importlib
@@ -525,7 +533,7 @@ import plotting_lib    # only 'plot' needs this
 from mytool.subcommands import export, plot, sync
 ```
 
-`mytool --help` and `mytool sync` end up paying for `cloud_sdk` and `plotting_lib` even though neither invocation touches either — the exact scenario worked through end to end, with measured `-X importtime` numbers, in §14.
+`mytool --help` and `mytool sync` end up paying for `cloud_sdk` and `plotting_lib` even though neither invocation touches either — the exact scenario worked through end to end, with an example `-X importtime` trace, in §14.
 
 ---
 
@@ -535,7 +543,7 @@ from mytool.subcommands import export, plot, sync
 |---|---|---|---|---|
 | Eager import (module top level) | Full cost, every process start, whether used or not | None | Yes | N/A — it's top level |
 | Deferred (import inside a function) | None until the function is first called | Small re-lookup cost — `sys.modules` hit — on every subsequent call | Yes | Yes — that's the point |
-| PEP 810 `lazy import` `[3.15]` | None until first attribute access on the name | One-time reification cost on first use, then normal attribute access forever after | **No** | **No — module top level only** |
+| PEP 810 `lazy import` `[3.15]` | None until the first use of the name | One-time reification cost on first use, then normal attribute access forever after | **No** | **No — module top level only** |
 
 | Package kind | `__init__.py` needed | Can span multiple `sys.path` dirs | Import-time cost | Failure mode when misused |
 |---|---|---|---|---|
@@ -586,6 +594,8 @@ def helper():
 ```
 
 **Why, mechanically:** say something imports `a` first. `a.py` starts executing, reaches `from b import helper`, and Python begins importing `b` — `b` is bound in `sys.modules` (§5.1, step `bind`) with an **empty, partially-populated** `__dict__`, and then its body starts running. `b.py`'s first line is `from a import a_func`. Python sees `a` is already a key in `sys.modules` (a cache hit, so it does **not** re-run `a.py`), so it reaches into the existing-but-still-executing `a` module object to grab `a_func`. But `a.py` never got past its own first line — `a_func` was never defined — so the attribute lookup on the partial module raises `ImportError`.
+
+<!-- clip half-built-module-answers-the-import -->
 
 ```python
 # FIX 1 (preferred) — remove the cycle: move the shared piece into a third module
@@ -763,10 +773,11 @@ def _get_json_module():
 `pkg/sub/__init__.py` contains `from pkg.sub import mod`. Thread A runs `import pkg.sub` while
 thread B runs `import pkg.sub.mod` in the same instant. Before 3.15, each thread could take the
 per-module lock of the name it started with, then wait for the other's: A holds `pkg.sub` and needs
-`pkg.sub.mod`, B holds `pkg.sub.mod` and needs `pkg.sub` to finish. The process either hangs, or
-CPython's import-lock deadlock detection breaks the cycle by handing one thread a partly
-initialised module, which surfaces as an `AttributeError` or `ImportError` that never reproduces
-locally. Since 3.15 the import
+`pkg.sub.mod`, B holds `pkg.sub.mod` and needs `pkg.sub` to finish. CPython's import-lock deadlock
+detection breaks the cycle: on 3.14, one thread got `_DeadlockError: deadlock detected by
+_ModuleLock('pkg.sub.mod')` and its import failed. The detection can also give a thread a partly
+initialised module, which surfaces as an `AttributeError` or `ImportError`. The failure depends on
+timing, so it seldom reproduces locally. Since 3.15 the import
 system takes per-module locks in hierarchical order, parent package before submodule, so this
 cycle cannot form. On older versions, import plugin packages on the main thread before starting
 worker threads.
@@ -788,7 +799,7 @@ worker threads.
 | `-X importtime` (CLI flag) | Per-module self/cumulative import time to stderr, in microseconds | `python -X importtime script.py 2> log`; §6.5 |
 | `-X lazy_imports=<mode>` `[3.15]` | Forces `normal`/`all`/`none` lazy-import behavior process-wide | Also `PYTHON_LAZY_IMPORTS` env var; §6.6 |
 | `tuna` | Flame-chart visualizer for `-X importtime` output | `python -X importtime script.py 2> t.log && tuna t.log` |
-| Python | Verbose import trace to stderr — every finder consulted, every file touched | Noisier and lower-level than `-X importtime`; useful for debugging *which finder* served a module |
+| `python -v` (CLI flag) | Verbose import trace to stderr — every finder consulted, every file touched | Noisier and lower-level than `-X importtime`; useful for debugging *which finder* served a module |
 | PEP 829 `[3.15]` | `name.start` files: `pkg.mod:callable` entry points that `site` calls at startup | PEP 829; replaces `import` lines in `.pth` files; §6.10 |
 
 ---
@@ -830,7 +841,7 @@ A `MetaPathFinder` implements `find_spec(fullname, path, target)` and is registe
 
 Test collection — including `pytest --collect-only` — works by importing every discovered test file, because Python has no way to know what tests a file defines without running its module body (§10, Pitfall 5). If that import chain reaches a module that opens a real database connection, reads a required environment variable, or performs any other side effect at module scope rather than inside a function, that side effect fires during collection, in an environment (CI, a fresh clone, a different developer's machine) that may not have the resource available — and the resulting traceback looks like the target system is broken rather than pointing at the actual defect, which is that the module was never safe to merely import.
 
-**Q: What is the difference between `Path.copy()` cost and import cost when profiling a slow CLI — how do you know imports are the bottleneck?**
+**Q: How do you know that imports are the bottleneck when a CLI starts slowly?**
 **Short:** Run with -X importtime and compare cumulative import time against total wall-clock startup time before assuming imports are the cause.
 
 Do not guess — `-X importtime` (§6.5) prints every module's self and cumulative microsecond cost to stderr; summing the top-level entries (or reading the last line's cumulative figure for the whole run) gives the total time spent purely on imports before the program's own logic starts. If that number accounts for most of the wall-clock time between process start and the first line of real work, imports are the bottleneck and the fix is deferral (§6.3, §14); if it is small relative to the total, the slowness is elsewhere (disk I/O, a slow first database round-trip, JIT/interpreter warm-up) and deferring imports will not meaningfully help. Profiling before optimizing applies here exactly as it does everywhere else — see `../performance_and_profiling/performance_and_profiling.md`.
@@ -856,7 +867,7 @@ A normal failed import raises immediately and there is nothing to retry — the 
 The standard mechanism is `importlib.metadata.entry_points()` (§6.4), not a custom `MetaPathFinder` (§9): each plugin distribution declares itself under an agreed group name in its own `pyproject.toml` — `[project.entry-points."mycli.commands"] export = "myplugin.cmds:ExportCommand"` — and the host CLI calls `entry_points(group="mycli.commands")` at startup, iterating the results and calling `.load()` on each to get the actual class or function. This means adding a new subcommand is `pip install`/`uv add` of a separately-versioned package, with zero edits to the host CLI's source, and the discovery mechanism piggybacks entirely on package metadata that every standard installer already writes — no registry file to maintain by hand, no import-hook machinery to debug.
 
 **Q: What is the practical difference between a function-local import and a PEP 810 `lazy import` for deferring cost?**
-**Short:** A function-local import defers to first call of that function, while a lazy import defers to first attribute access on the name anywhere it is used.
+**Short:** A function-local import defers to first call of that function, while a lazy import defers to the first use of the name anywhere in the module.
 
 A function-local import (`import x` inside a `def` body) pays its cost the first time *that specific function* is called, and every call after the first is a cheap `sys.modules` cache hit inside the function body — this has worked since long before PEP 810 and needs no version gate. A `lazy import x` at module top level defers to the first time the name `x` is *used* — an attribute access, a call, anything — wherever in the module that first happens, including inside a function the import textually has nothing to do with. The practical tradeoff: function-local imports can live inside a `try`/`except` and inside any scope at all, which `lazy import` explicitly cannot (§6.6); `lazy import` reads more cleanly at the top of a file where every other import already lives, at the cost of being restricted to module top level and being new enough (3.15) to need a version-support decision.
 
@@ -921,13 +932,14 @@ file types in site-packages; `python -S` disables both.
 
 ### Cutting a CLI's cold start from import weight
 
-**Scenario.** `mytool` is a data-pipeline CLI with three subcommands — `mytool export` (writes to cloud storage), `mytool plot` (renders a chart), `mytool sync` (talks to a REST API) — dispatched from one `cli.py` that imports every subcommand module at top level so `argparse` can register all three before parsing `sys.argv`. Numbers below are measured on one developer machine (macOS, Apple M-series, CPython 3.14.0, warm disk cache, `python -X importtime -c "import mytool.cli" 2> importtime.log`) — treat them as one concrete, reproducible measurement, not a published benchmark.
+**Scenario.** `mytool` is a data-pipeline CLI with three subcommands — `mytool export` (writes to cloud storage), `mytool plot` (renders a chart), `mytool sync` (talks to a REST API) — dispatched from one `cli.py` that imports every subcommand module at top level so `argparse` can register all three before parsing `sys.argv`. `mytool`, `cloud_sdk`, and `plotting_lib` are stand-ins, and the numbers are an example in the format of `python -X importtime -c "import mytool.cli" 2> importtime.log`. Run the same command on your own CLI.
 
 **Step 1 — measure before touching anything.**
 
 ```
 $ python -X importtime -c "import mytool.cli" 2> importtime.log
 $ sort -t'|' -k2 -n -r importtime.log | head -8
+import time:       210 |       98425 | mytool.cli
 import time:     41820 |      64110 |     cloud_sdk
 import time:     18990 |      31255 |       plotting_lib
 import time:      6104 |       9843 |         numpy
@@ -935,10 +947,9 @@ import time:      2210 |       2210 |     requests
 import time:       340 |        340 |   mytool.subcommands.export
 import time:       190 |        190 |   mytool.subcommands.plot
 import time:       110 |        110 |   mytool.subcommands.sync
-import time:       210 |     108,110 | mytool.cli
 ```
 
-`mytool.cli` costs **108.1 ms cumulative** to import, and the CLI's own code (`export`, `plot`, `sync` combined) is only 640 µs of that — 99.4% of the cost is `cloud_sdk` (64.1 ms) and `plotting_lib` (31.3 ms, which itself drags in `numpy` at 9.8 ms), both imported unconditionally at module top level even though a single invocation only ever runs one subcommand.
+`mytool.cli` costs **98.4 ms cumulative** to import, and the CLI's own code (`export`, `plot`, `sync` combined) is only 640 µs of that — 97% of the cost is `cloud_sdk` (64.1 ms) and `plotting_lib` (31.3 ms, which itself drags in `numpy` at 9.8 ms), both imported unconditionally at module top level even though a single invocation only ever runs one subcommand.
 
 **Step 2 — BROKEN baseline: everything eager.**
 
@@ -959,7 +970,7 @@ def main() -> None:
     {"export": export.run, "plot": plot.run, "sync": sync.run}[args.command]()
 ```
 
-`mytool sync` — which needs only `requests` at 2.2 ms — pays the full 108.1 ms anyway, because `argparse.ArgumentParser` needed nothing from `cloud_sdk` or `plotting_lib` to register the subcommand names; those imports ran purely as an unconditional side effect of importing `cli.py` at all.
+`mytool sync` — which needs only `requests` at 2.2 ms — pays the full 98.4 ms anyway, because `argparse.ArgumentParser` needed nothing from `cloud_sdk` or `plotting_lib` to register the subcommand names; those imports ran purely as an unconditional side effect of importing `cli.py` at all.
 
 **Step 3 — FIX, function-level deferral (works on any supported Python version).**
 
@@ -995,10 +1006,10 @@ def run() -> None:
 ```
 $ python -X importtime -c "import mytool.cli" 2> after.log
 $ tail -1 after.log
-import time:       850 |       3060 | mytool.cli
+import time:       210 |       3060 | mytool.cli
 ```
 
-`mytool.cli` alone (the cost of `mytool --help` or `mytool sync`) drops from **108.1 ms to 3.1 ms cumulative** — a 97% reduction for the two invocations (`sync`, `--help`) that never needed `cloud_sdk` or `plotting_lib` at all. `mytool export` and `mytool plot` are unchanged in total work done — the 64.1 ms and 31.3 ms costs still happen, just moved to inside `export.run()`/`plot.run()`, exactly when the subcommand that needs them actually runs.
+`mytool.cli` alone (the cost of `mytool --help` or `mytool sync`) drops from **98.4 ms to 3.1 ms cumulative** — a 97% reduction for the two invocations (`sync`, `--help`) that never needed `cloud_sdk` or `plotting_lib` at all. `mytool export` and `mytool plot` are unchanged in total work done — the 64.1 ms and 31.3 ms costs still happen, just moved to inside `export.run()`/`plot.run()`, exactly when the subcommand that needs them actually runs.
 
 **Step 5 — PEP 810 alternative on 3.15+.**
 
@@ -1012,7 +1023,9 @@ def run() -> None:
 
 This reads more like an ordinary top-of-file import list than the function-local version, at the cost of requiring 3.15+ and being restricted to module top level — which is not a limitation here, since `lazy import cloud_sdk` at the top of `export.py` and `import cloud_sdk` inside `export.run()` defer the cost to the same practical moment (`export` actually running) either way. §6.6 and §10 (Pitfall 6) cover where the two approaches genuinely diverge — a `try/except ImportError` fallback around an optional dependency, which only the function-local form can express.
 
-**Result.** `mytool sync` and `mytool --help` (the two most frequent invocations in normal CLI use) went from 108.1 ms to 3.1 ms of import overhead — measured, not estimated, on the machine and version named above. `mytool export` and `mytool plot` are unchanged, because they still do the same real work; the fix only removed cost from invocations that never needed it.
+<!-- clip lazy-import-runs-at-first-use -->
+
+**Result.** `mytool sync` and `mytool --help` (the two most frequent invocations in normal CLI use) went from 98.4 ms to 3.1 ms of import overhead. `mytool export` and `mytool plot` are unchanged, because they still do the same real work; the fix only removed cost from invocations that never needed it.
 
 ---
 

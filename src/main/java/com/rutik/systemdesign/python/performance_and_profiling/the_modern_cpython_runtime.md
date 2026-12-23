@@ -58,12 +58,11 @@ your source, without you asking. That is a fundamentally different kind of optim
 rewrite happens one instruction site at a time, live, based on runtime evidence.
 
 **Key insight — everything in this file is a *warm* optimization.** A specialized opcode does
-not exist until the interpreter has watched that instruction execute the same way repeatedly.
+not exist until the instruction has run at least twice (8 times in 3.11).
 A JIT trace does not exist until a loop has run enough to justify compiling it. A cold
 measurement — run the function once, time it, throw away the process — sees none of this
-machinery engage. It measures the compiler-front-door bytecode, the same generic dispatch path
-CPython has always had, and it will report that "3.14 isn't any faster," which is true of that
-specific cold measurement and false as a claim about the interpreter.
+machinery at its full effect. It is one sample that includes the warm-up and cold CPU caches, so it
+does not show the speed that a long-running process has.
 
 ---
 
@@ -89,7 +88,7 @@ because they were built differently.
 
 **Specialization is per call site, not per function.** The interpreter does not decide "this
 function is hot" and specialize the whole thing; it decides "this specific bytecode instruction,
-at this specific location, has consistently seen the same operand types" and specializes just
+at this specific location, is running with these operand types" and specializes just
 that instruction. A single function can be half-specialized and half-generic depending on which
 of its instructions saw consistent types and which did not.
 
@@ -106,8 +105,7 @@ separate build-time configure flags), but no official CPython benchmark exists f
 
 Not a build flag — this is the default `ceval.c` dispatch loop in every CPython 3.11+ binary,
 including the one you already have installed. Bytecode instructions carry an adaptive counter;
-once an instruction has been executed with the same observed types enough times (Section 6.1
-covers the exact threshold and mechanism), CPython rewrites that instruction in place to a
+when the counter runs out, after 2 executions since 3.12 and 8 in 3.11, CPython rewrites that instruction in place to a
 specialized opcode with an inline type guard. There is nothing to enable and nothing to check —
 if you are on 3.11 or later, this is running right now.
 
@@ -116,9 +114,9 @@ if you are on 3.11 or later, this is running right now.
 Experimental since 3.13; Windows and macOS binary releases began shipping the JIT starting in
 3.14 (per the 3.14 "what's new" build-changes section), but it remains opt-in and is not the
 default configuration on any platform. The compilation technique — **copy-and-patch** — is
-detailed in Section 6.4; the short version is that it stitches together small pre-built
-machine-code templates rather than running a traditional optimizing compiler backend, which is
-why it compiles cheaply but does not (yet) deliver a large win. The PEP text itself, describing
+detailed in Section 6.4; the short version is that it runs a few small optimization passes and then
+stitches pre-built machine-code templates together, without a compiler backend. So it compiles
+cheaply and does not (yet) deliver a large win. The PEP text itself, describing
 the state at the time it was written, says the JIT was "about as fast as the existing
 specializing interpreter on most platforms" — and sets the bar for graduating out of
 experimental status at roughly a 5% win on a popular platform, a bar not yet met when that text
@@ -214,16 +212,16 @@ stateDiagram-v2
 
     Generic --> Counting: instruction runs,<br/>counter starts decrementing
     Counting --> Counting: still warming up,<br/>counter above zero
-    Counting --> Specialized: counter hits zero,<br/>same operand types every time
+    Counting --> Specialized: counter hits zero,<br/>pick a form for the types
     Specialized --> Guard: next execution of<br/>this instruction
-    Guard --> Specialized: guard passes,<br/>operand types still match
-    Guard --> Generic: guard fails,<br/>type changed, deoptimize
+    Guard --> Specialized: guard passes, or fails<br/>fewer than 52 times
+    Guard --> Generic: 52 misses,<br/>look at the types again
 ```
 
-*One bytecode instruction's lifecycle at one call site: roughly eight consistent-type
-observations turn a generic opcode into a specialized one with an inline type guard, and the
-very next mismatched type sends it straight back to generic — specialization is earned slowly
-and lost instantly, per Section 6.2.*
+*One bytecode instruction's lifecycle at one call site: two executions (eight in 3.11) turn a generic
+opcode into a specialized one with an inline type guard. A value of another type runs the generic
+code once and the form stays. After 52 such misses, CPython looks at the types again and picks a new
+form (Section 6.3).*
 
 ```mermaid
 xychart-beta
@@ -249,7 +247,7 @@ in the labels instead of being erased by the geometry.*
 
 `dis.dis(fn, adaptive=True)` shows the specialized opcodes a function's bytecode has actually
 been rewritten to, not just the generic opcodes the compiler originally emitted. The two views
-diverge only after the function has been called enough times to warm up:
+diverge only after the instructions have warmed up:
 
 ```python
 import dis
@@ -266,11 +264,13 @@ p, q = Point(1, 2), Point(4, 6)
 
 # Cold — before warm-up, adaptive=True shows the generic family only
 dis.dis(manhattan, adaptive=True)
-#   LOAD_FAST_LOAD_FAST     p, q
+#   LOAD_GLOBAL             abs
+#   LOAD_FAST_BORROW        p
 #   LOAD_ATTR               x  (generic, not yet specialized)
+#   LOAD_FAST_BORROW        q
 #   LOAD_ATTR               x
 #   BINARY_OP               -
-#   CALL_INTRINSIC_1        abs
+#   CALL                    1
 #   ...
 
 for _ in range(30):
@@ -278,22 +278,24 @@ for _ in range(30):
 
 # Warm — the same call, adaptive=True now shows the rewritten instructions
 dis.dis(manhattan, adaptive=True)
-#   LOAD_FAST_LOAD_FAST     p, q
-#   LOAD_ATTR_INSTANCE_VALUE  x   <- specialized: x lives at a known __dict__ offset
+#   LOAD_GLOBAL_BUILTIN       abs <- specialized: the place in builtins is known
+#   LOAD_FAST_BORROW          p
+#   LOAD_ATTR_INSTANCE_VALUE  x   <- specialized: x lives at a known offset
+#   LOAD_FAST_BORROW          q
 #   LOAD_ATTR_INSTANCE_VALUE  x
-#   BINARY_OP_SUBTRACT_INT     <- specialized: both operands observed as int
-#   CALL_PY_EXACT_ARGS       abs  <- specialized: exact argument count, pure-Python callee
+#   BINARY_OP_SUBTRACT_INT    -   <- specialized: both operands are int
+#   CALL_BUILTIN_O            1   <- specialized: a C function with one argument
 #   ...
 ```
 
 The specialized names carry the win in their own naming: `LOAD_ATTR_INSTANCE_VALUE` means "skip
-the general attribute-resolution machinery — this attribute has consistently been found at a
-fixed offset in the instance `__dict__`, so go straight there." `BINARY_OP_ADD_INT` and
+the general attribute-resolution machinery — for objects of this class, the value is at a
+fixed offset inside the object, so go straight there." `BINARY_OP_ADD_INT` and
 `BINARY_OP_SUBTRACT_INT` mean "skip the generic `PyNumber_Add`/`PyNumber_Subtract` dispatch —
-both operands have consistently been `int`, so do the C-level integer arithmetic directly."
-`CALL_PY_EXACT_ARGS` means "skip general call-argument marshaling — this call site has
-consistently invoked a pure-Python function with exactly the expected number of positional
-arguments."
+both operands are `int`, so do the C-level integer arithmetic directly."
+`CALL_BUILTIN_O` calls a C function that takes one argument, such as `abs`, without the general
+call setup. A call of a function written in Python gets `CALL_PY_EXACT_ARGS` when the number of
+positional arguments is exactly right.
 
 ### 6.2 The Inline Cache and the Guard
 
@@ -305,64 +307,73 @@ runs a **guard check**: does the operand actually appearing right now still matc
 inline cache assumed?
 
 A guard check costs a handful of cheap comparisons — typically a type-pointer comparison and,
-for attributes, an offset/version check — always paid on every execution, specialized or not.
+for attributes, a version number of the class. Every execution of a specialized instruction pays it.
+A generic instruction has no guard: it looks up the types and finds the right code each time.
 The win is not "no check ever happens again"; the win is "the check is cheap and, when it
 passes, the rest of the operation skips the generic dispatch machinery entirely." A guard
 failure costs strictly more than the generic path would have: the interpreter discovers the
-mismatch, falls through to the generic implementation for that one call, and — as covered next
-— may deoptimize the site back to generic for future calls too.
+mismatch, runs the generic implementation for that one call, and counts the miss. Section 6.3 shows
+what happens after many misses.
 
-### 6.3 Deoptimization and Why Polymorphic Sites Never Specialize
+### 6.3 What Happens When the Type Changes
 
-A **polymorphic call site** — one bytecode instruction that regularly sees more than one
-operand type — is the case the specializing interpreter cannot help. Concretely:
+Take one `+` instruction that has seen only integers. Its form is `BINARY_OP_ADD_INT`. Now it gets
+two strings. The guard fails, and the general code adds the strings. The result is correct, and the
+instruction keeps its form: one odd value does not undo the work.
 
 ```python
-def describe(x: int | str) -> str:
-    return str(x) + "!"          # BINARY_OP + at this line
+def add(a, b):
+    return a + b                  # one BINARY_OP instruction
 
 for i in range(1_000):
-    describe(i)                   # this call site sees only int
-for s in ("a", "b", "c"):
-    describe(s)                   # now the *same* call site sees only str
+    add(i, i)                     # BINARY_OP_ADD_INT after 2 calls
+for s in ["a"] * 1_000:
+    add(s, s)                     # 52 misses, then BINARY_OP_ADD_UNICODE
 ```
 
-Watching `describe`'s `+` instruction across its whole lifetime: it warms up on `int` during
-the first loop and specializes to a string-concatenation-free integer path (there is no such
-path here since `str(x)` always returns `str`, but the general point holds for a genuinely
-mixed-type site) — the moment a call site's operand types actually alternate call-to-call, the
-guard fails on almost every execution, the instruction deoptimizes back to generic, and the
-interpreter stops attempting to re-specialize a site that keeps disagreeing with itself. The
-practical consequence: a function whose hot loop calls a helper with a genuinely polymorphic
-argument — a duck-typed dispatch, an `Any`-typed container mixing numeric and string entries —
-pays full generic-dispatch cost on every call, and no amount of warm-up time fixes that,
-because the problem is not insufficient observation, it is that there is no single stable
-pattern to observe. A monomorphic site (same type, every call, forever) is what specialization
-is built for; a call site that flips type every few calls is the one case this whole mechanism
-cannot touch.
+CPython counts the misses. After 52 of them, the next execution looks at the types again and picks a
+new form. In the example, the 53rd string changes the instruction to `BINARY_OP_ADD_UNICODE`. When
+there is no form for the types, the instruction becomes the general `BINARY_OP` again. Then CPython
+tries again later, and it waits longer after each failed try. (In 3.11 the warm-up is 8 executions.
+The 52 misses are the same in 3.11 to 3.15.)
+
+<!-- clip instruction-rewrites-itself-for-the-type-it-sees -->
+
+A **polymorphic site** is one instruction that keeps seeing more than one type. It gains the least.
+If integers and strings alternate, about half of the executions miss, and the instruction changes its
+form about every 105 calls. One million additions in a loop took this long on CPython 3.15:
+
+| Values | Time |
+|---|---|
+| only `int` | 4.6 ms |
+| only `float` | 7.8 ms |
+| `int` and `float` in turns | 8.8 ms |
+
+So the mixed site still gives correct results at an acceptable speed, but it loses the fast integer
+path. A longer warm-up does not help. If such a site is hot, split the values by type first and run
+one loop for each type, because then each loop has its own instruction.
 
 ### 6.4 Copy-and-Patch, Explained Properly
 
-The 3.13/3.14 experimental JIT (PEP 744) does not work the way a "JIT compiler" usually
-implies — it does not build an intermediate representation, run register allocation across a
-whole trace, or inline callees into the compiled unit. Instead, CPython pre-compiles a small
-machine-code **template** for each bytecode instruction, generated from the same DSL that
-generates the rest of the interpreter's dispatch table. At runtime, once a code path is judged
-hot enough to compile, the JIT walks the sequence of bytecode instructions and **stitches**
-their pre-built templates together end to end, **patching** the placeholder operands in each
-template with the actual values for that specific call site (a constant, a jump target, a
-cached attribute offset) — hence "copy-and-patch."
+The experimental JIT (PEP 744) works in three steps:
 
-This is why the technique compiles fast (no optimization pass runs — it is closer to assembling
-prefabricated parts than compiling from source) and also why the win is modest compared to a
-tracing JIT such as PyPy's: there is **no cross-instruction optimization**. Two adjacent
-templates are simply glued together; nothing merges redundant loads between them, nothing keeps
-a value in a register across a template boundary instead of round-tripping it through memory,
-nothing inlines a small callee's template into the caller's trace. A tracing JIT that builds and
-optimizes a whole trace as one unit can eliminate exactly this kind of boundary waste; copy-and-
-patch, by construction, cannot — that structural limitation, not an implementation bug, is why
-PEP 744's own text describes the JIT as "about as fast as the existing specializing interpreter
-on most platforms" rather than as a decisive win.
+1. When a loop or a path is hot, CPython translates its specialized bytecode into **micro-operations**.
+   This is a small internal language with simpler steps, also called Tier 2 IR.
+2. A few **optimization passes** run over the micro-operations. For example, they remove a guard that
+   an earlier guard already proved.
+3. For each micro-operation there is a small machine-code **template**, which was compiled when CPython
+   itself was built. The JIT **copies** the templates one after the other and **patches** the real
+   operands into them: a constant, a jump target, a cached attribute offset. Hence "copy-and-patch."
+
+This compiles fast, because no compiler backend such as LLVM runs while your program runs. The price
+is that each template was compiled alone. In 3.14 the values between two templates go through memory,
+because there is no register allocation for the whole path. A tracing JIT such as PyPy's optimizes
+and allocates registers for the whole trace, so its gains can be larger. This is why PEP 744's own text
+describes the JIT as "about as fast as the existing specializing interpreter on most platforms".
+
+CPython 3.15 narrows the gap. It records the path that the code really took, does a basic form of
+register allocation, and removes more reference-count updates. Its published gain is 7-8% on x86-64
+Linux over the standard interpreter.
 
 ### 6.5 Telling Whether the JIT (or the Tail-Call Loop) Is Actually Enabled
 
@@ -503,7 +514,7 @@ version bump.
 **A free-threaded build is a dependency audit before it is a performance decision.** As
 [the C-extension boundary discussion](performance_and_profiling.md#610-the-cnative-extension-boundary)
 already covers, one native dependency that has not declared `Py_mod_gil = Py_MOD_GIL_NOT_USED`
-silently re-enables the GIL for the entire process on import. A team considering `python3.14t`
+re-enables the GIL for the entire process on import, with a `RuntimeWarning`. A team considering `python3.14t`
 in production has to inventory every compiled dependency — ORM drivers, crypto libraries, ML
 runtimes — and confirm free-threading support for each before the 5-10% single-thread cost buys
 anything at all; skipping that audit is how a team pays the tax and gets none of the payoff.
@@ -561,12 +572,11 @@ any benefit shows up.*
 
 ## 10. Common Pitfalls
 
-### Pitfall 1: Benchmarking cold and concluding the specializing interpreter does nothing
+### Pitfall 1: Timing a single first call
 
 ```python
-# BROKEN: single call, no warm-up — the adaptive counter never reaches
-# threshold, so the specialized opcodes never get installed, and this
-# benchmark measures the generic dispatch path on every version tested
+# BROKEN: one sample, and it is the first call. It contains the warm-up,
+# cold CPU caches and any noise of the machine in that moment
 import timeit
 
 def dot(a: list[int], b: list[int]) -> int:
@@ -574,30 +584,25 @@ def dot(a: list[int], b: list[int]) -> int:
 
 a, b = list(range(1000)), list(range(1000))
 elapsed = timeit.timeit(lambda: dot(a, b), number=1)
-print(f"3.10: ... 3.14: ...")  # near-identical numbers, wrongly read as "no progress"
 ```
 
 ```python
-# FIX: warm the call site up first, matching how the interpreter actually
-# behaves in a long-running process, THEN measure the steady state
-import timeit
-
-def dot(a: list[int], b: list[int]) -> int:
-    return sum(x * y for x, y in zip(a, b))
-
-a, b = list(range(1000)), list(range(1000))
-for _ in range(50):        # cross the specialization threshold first
+# FIX: warm up, repeat, and take the minimum. This is the speed that a
+# long-running process has
+for _ in range(50):
     dot(a, b)
 
-elapsed = timeit.timeit(lambda: dot(a, b), number=10_000)
-print(f"warm steady-state: {elapsed/10_000*1e6:.1f}us per call")
-# now the BINARY_OP_MULTIPLY_INT / specialized-zip path is actually engaged
+times = timeit.repeat(lambda: dot(a, b), number=1_000, repeat=5)
+print(f"warm: {min(times) / 1_000 * 1e6:.1f}us per call")
+# CPython 3.15: first call 29.1us, warm 22.2us
 ```
 
-A benchmark harness that measures "first call" latency is measuring something real —
-interpreter startup and import-time cost matter for CLI tools — but it is not measuring
-anything this file describes, and reporting it as evidence about interpreter speedups
-conflates two different questions.
+The gap here is small because `dot` loops 1,000 times inside one call. Its instructions reach the
+specialized form in the second turn of the loop, so most of the first call is already warm. A short
+function without a loop is different: its first call runs only the general forms.
+
+First-call time is a real number too. It matters for command-line tools, and it is the wrong number
+for a claim about steady speed.
 
 ### Pitfall 2: Comparing a 3.13 number to a 3.14 number as though the baseline were shared
 
@@ -624,15 +629,14 @@ conflates two different questions.
 
 The general version of this mistake — and the fix — belongs to
 [Performance & Profiling §10, Pitfall 3](performance_and_profiling.md), which already covers
-the 1.5-3x latency cost of `sys.setprofile`-based tools. The interpreter-internals angle this
+the 1.5-3x latency cost of `cProfile`. The interpreter-internals angle this
 file adds: a deterministic profiler like `cProfile` instruments *every function call and
 return*, which means every profiled call pays both the profiler's own overhead *and* whatever
 specialization state existed for that call site before profiling started — you are not
 comparing "profiled" against "unprofiled but otherwise identical" dispatch, you are adding a
 fixed per-call tax on top of a runtime that was designed to make per-call overhead as close to
-zero as possible. That is precisely why `sys.monitoring` (Section 6.6) exists: to let new
-instrumentation subscribe to only the events it needs instead of taxing every call
-unconditionally.
+zero as possible. `cProfile` uses `sys.monitoring` since 3.12 and still has this cost, because it
+subscribes to every call and every return. A tool that needs fewer events pays less (Section 6.6).
 
 ### Pitfall 4: Assuming the JIT (or tail-call interpreter) is on because the version supports it
 
@@ -642,17 +646,22 @@ unconditionally.
 ```
 
 ```python
-# FIX: as Section 6.5 covers, there is no documented sys/sysconfig runtime
-# check for the JIT or tail-call interpreter (there IS one for free-threading):
+# FIX: ask the process. There is a check for the JIT [3.14] and for the GIL
+# [3.13], and none for the tail-call interpreter (Section 6.5)
 import sys
+
+jit = getattr(sys, "_jit", None)
+if jit is None:
+    print("JIT: no check before 3.14")
+else:
+    print(f"JIT: built in {jit.is_available()}, on {jit.is_enabled()}")
 
 gil_status = "unknown (pre-3.13 build)"
 if hasattr(sys, "_is_gil_enabled"):
     gil_status = "disabled (free-threaded)" if not sys._is_gil_enabled() else "enabled"
 print(f"GIL: {gil_status}")
-# For the JIT and tail-call interpreter, the only reliable source is the
-# specific distribution's release notes or your own build's configure log —
-# "I'm on 3.14" answers neither question.
+# For the tail-call interpreter, read the release notes of the distribution
+# or the configure log of your own build.
 ```
 
 ### Pitfall 5: Reading a third-party "Python 3.N is X% faster" index as an official CPython figure
@@ -684,15 +693,15 @@ benchmark suite, hardware, and baseline produced it before repeating it.
 
 ## 12. Interview Questions with Answers
 
-**Q: Why does a cold, single-call benchmark make CPython 3.11+'s specializing interpreter look like it changed nothing?**
-**Short:** A cold benchmark never crosses the warm-up threshold, so specialized opcodes are never installed and it measures generic dispatch only.
+**Q: Why is the time of a single first call a bad measure of CPython 3.11+'s speed?**
+**Short:** It is one noisy sample that includes the warm-up and cold caches; a warm, repeated run with the minimum shows the steady speed.
 
-Specialization only engages after an instruction has been observed executing the same way roughly eight times; a benchmark that calls a function once and times it never reaches that threshold, so the interpreter is still running the original generic opcodes on every measurement. The fix is to warm the call site up in a loop before timing it, matching how the interpreter actually behaves during the steady state of a long-running process — see Pitfall 1 in Section 10 for the exact broken-then-fixed pattern.
+An instruction gets its specialized form after 2 executions (8 in 3.11). A short function without a loop runs only general forms in its first call. A function with a long loop warms up inside that call, so its first call is closer to the steady speed: in Pitfall 1 of Section 10 it is 29.1 us against 22.2 us. In both cases one call is one sample, with cold CPU caches and the noise of the machine. Warm the function up, use `timeit.repeat`, and take the minimum.
 
-**Q: Why does a call site that alternates between `int` and `str` arguments never get faster under the specializing interpreter, no matter how many times it runs?**
-**Short:** A genuinely polymorphic call site keeps failing its type guard, so it deoptimizes back to generic instead of accumulating warm-up progress.
+**Q: Why does an instruction that sees `int` and `str` in turns gain so little from the specializing interpreter?**
+**Short:** Each form fits one type, so about half of the executions fail the type guard and run the general code after the check.
 
-Specialization requires the same operand type to show up consistently at one bytecode instruction; a site that alternates types fails its guard almost every time it is checked, and CPython responds by deoptimizing that instruction back to the generic implementation rather than repeatedly re-attempting a pattern that keeps disagreeing with itself. The practical consequence is that duck-typed dispatch code or a container mixing numeric and string entries pays full generic-dispatch cost forever — more execution count does not help, because the problem is type instability, not insufficient observation (Section 6.3).
+A specialized instruction fits one combination of types, for example `BINARY_OP_ADD_INT`. When types alternate, every second execution fails the guard and runs the general code. After 52 misses CPython picks the form again, so the instruction switches between the `int` form and the `str` form about every 105 calls. More executions do not help. With `int` and `float` in turns, one million additions took 8.8 ms on CPython 3.15, against 4.6 ms for `int` only. If the site is hot, split the values by type and run one loop for each type (Section 6.3).
 
 **Q: What went wrong with the widely-quoted 9-15% figure for CPython 3.14's tail-call interpreter, mechanically — not just "it was wrong"?**
 **Short:** The comparison build hit an LLVM 19 tail-duplication code-generation regression that the tail-call build happened to route around, inflating the gap.
@@ -710,24 +719,24 @@ CPython publishes exactly one official cumulative pyperformance geomean, 3.11 vs
 The experimental JIT (PEP 744) is compiled in with a build-time configure flag; official Windows and macOS binary releases carry it starting in 3.14, but a Linux distribution package, a container base image, or a self-built interpreter may not, and the version number alone cannot tell you which. Even a JIT-capable build can run with it off, because `PYTHON_JIT=0`/`1` decides at startup. Ask the process instead: `sys._jit.is_available()` says whether the build supports the JIT and `sys._jit.is_enabled()` says whether this process turned it on (both `[3.14]`, a CPython implementation detail, Section 6.5). The tail-call interpreter has no runtime check; for it, the build's release notes or configure log are the only source.
 
 **Q: What actually is "specialization" at the bytecode level, as a mechanism rather than a name?**
-**Short:** CPython rewrites a specific bytecode instruction in place to a type-specific variant after it repeatedly observes the same operand types there.
+**Short:** CPython rewrites one bytecode instruction in place to a variant for the operand types that it sees there, with a cheap check in front.
 
-Each bytecode instruction carries an adaptive counter and, once specialized, an inline cache holding what was last observed at that exact call site — a type, an attribute offset, a callee pointer. After roughly eight consistent-type observations, the interpreter replaces the generic opcode with a specialized variant (`LOAD_ATTR` to `LOAD_ATTR_INSTANCE_VALUE`, `BINARY_OP` to `BINARY_OP_ADD_INT`, `CALL` to `CALL_PY_EXACT_ARGS`, `COMPARE_OP` to `COMPARE_OP_INT`) that checks a cheap guard and then takes a fast, type-specific C code path instead of the fully generic dispatch. This is per instruction site, not per function — a single function can have some instructions specialized and others still generic depending on which ones saw stable types.
+Each bytecode instruction carries an adaptive counter and, once specialized, an inline cache holding what was last observed at that exact call site — a type, an attribute offset, a callee pointer. After 2 executions (8 in 3.11), the interpreter replaces the generic opcode with a specialized variant (`LOAD_ATTR` to `LOAD_ATTR_INSTANCE_VALUE`, `BINARY_OP` to `BINARY_OP_ADD_INT`, `CALL` to `CALL_PY_EXACT_ARGS`, `COMPARE_OP` to `COMPARE_OP_INT`) that checks a cheap guard and then takes a fast, type-specific C code path instead of the fully generic dispatch. This is per instruction site, not per function — a single function can have some instructions specialized and others still generic depending on which ones saw stable types.
 
 **Q: What does the inline cache and guard actually check on every execution of a specialized instruction, and what does a guard failure cost?**
-**Short:** The guard runs a cheap type or offset check every single time, and failing it costs more than the generic path plus a possible deoptimization.
+**Short:** The guard is a cheap type or version check on every execution; when it fails, the general code runs for that one call and the miss is counted.
 
-A specialized instruction carries an inline cache — extra bytes in the instruction stream holding what was last observed there, such as a cached type or a cached attribute offset — and on every execution, before taking the fast path, the interpreter runs a guard: a cheap comparison confirming the current operand still matches what the cache assumed. The check is paid unconditionally, specialized or not; when it passes, the rest of the operation skips generic dispatch entirely, and that is the entire win. When it fails, the interpreter falls through to the generic implementation for that call and, if the mismatch keeps recurring, deoptimizes the site back to generic for future calls too — so a guard failure is strictly more expensive than the generic path would have been on its own, not merely a wasted check.
+A specialized instruction carries an inline cache — extra bytes in the instruction stream holding what was last observed there, such as a cached type or a cached attribute offset — and on every execution, before taking the fast path, the interpreter runs a guard: a cheap comparison confirming the current operand still matches what the cache assumed. Every execution of the specialized form pays this check; when it passes, the rest of the operation skips generic dispatch entirely, and that is the entire win. When it fails, the interpreter runs the generic implementation for that call, so this call costs a little more than the generic form alone. The form stays. After 52 misses, the next execution looks at the types again and picks a new form, or the generic one.
 
-**Q: What is copy-and-patch, and what specific optimization does it forgo compared to a tracing JIT?**
-**Short:** Copy-and-patch stitches pre-built machine-code templates per bytecode and patches in operands, with no cross-instruction register allocation or inlining.
+**Q: What is copy-and-patch, and what does it give up compared to a full tracing JIT?**
+**Short:** Copy-and-patch joins pre-built machine-code templates and patches in the operands; it gives up a compiler backend that optimizes the whole trace.
 
-Rather than compiling a whole trace with an optimizing backend, CPython's JIT keeps one small, pre-compiled machine-code template per bytecode instruction — generated from the same DSL that builds the rest of the interpreter — and at runtime it copies the relevant templates together in sequence and patches in the actual operand values for that call site. What it forgoes is any optimization that spans an instruction boundary: no shared register allocation across adjacent templates, no eliminating a redundant reload between two stitched templates, no inlining a small callee's template into its caller's. That structural limit, not a bug, is why the technique compiles quickly but delivers a modest win rather than a tracing JIT's larger one (Section 6.4).
+CPython's JIT translates a hot path into micro-operations and runs a few small optimization passes over them, for example to remove a guard that is already proved. Then it copies one pre-compiled machine-code template for each micro-operation and patches in the actual operands. No compiler backend runs in your process, so compilation is fast. The price is that each template was compiled alone. In 3.14, values pass between templates through memory, because there is no register allocation for the whole path; 3.15 adds a basic form. A tracing JIT such as PyPy's optimizes the whole trace as one unit, so it can win more (Section 6.4).
 
 **Q: Why does the 3.14 JIT sometimes measure slower than the plain interpreter, and why did CPython still ship it?**
-**Short:** It forgoes cross-instruction optimization so its ceiling is close to the specializing interpreter's, and different C compilers can push it either side of that line.
+**Short:** Its light optimization puts it close to the specializing interpreter, so the workload and the C compiler of the build decide which one is faster.
 
-Because copy-and-patch stitches independently-compiled templates with no cross-instruction optimization, its performance ceiling sits close to the specializing adaptive interpreter's own — PEP 744's text describes it as "about as fast as the existing specializing interpreter on most platforms" at the time it was written — and small differences in which C compiler built a given binary can land the JIT build on either side of that line, occasionally slower. CPython shipped it as opt-in and experimental specifically because of this: it lets the technique mature and be benchmarked in the wild without making it the default configuration before it clears the bar (roughly a 5% win on a popular platform) the PEP itself sets for graduating out of experimental status.
+Because the 3.14 JIT joins templates that were compiled one by one and optimizes little across them, its speed is close to the specializing adaptive interpreter's own — PEP 744's text describes it as "about as fast as the existing specializing interpreter on most platforms" at the time it was written — and small differences in which C compiler built a given binary can land the JIT build on either side of that line, occasionally slower. CPython shipped it as opt-in and experimental specifically because of this: it lets the technique mature and be benchmarked in the wild without making it the default configuration before it clears the bar (roughly a 5% win on a popular platform) the PEP itself sets for graduating out of experimental status.
 
 **Q: What is the CPython 3.14 tail-call interpreter's official speedup number, and what exactly is its baseline?**
 **Short:** A geometric mean of 3-5%, measured against a Clang-19 build of 3.14 with the same flags except the tail-call interpreter itself.
@@ -765,7 +774,7 @@ An ordinary application benchmark mainly needs to hold the code under test const
 
 **Always measure warm, never cold, when the claim is about interpreter behavior.** Warm the
 call site up past the specialization threshold before timing it — a cold measurement answers a
-different, also-legitimate question (startup cost) that this file's numbers do not address.
+different question (startup cost) that this file's numbers do not address.
 
 **State the baseline every time you state a percentage.** "25% faster" is not a complete
 sentence in this domain; "25% faster than 3.10, per CPython's official pyperformance figure" is.
@@ -787,9 +796,8 @@ every compiled dependency for `Py_mod_gil` support before adopting `python3.14t`
 the documented 5-10% single-thread cost regardless of how the audit turns out — it is paid
 whether or not the workload ends up genuinely parallel.
 
-**Reach for `sys.monitoring`, not `sys.settrace`, for any new instrumentation.** `cProfile` and
-`line_profiler` are still built on the older trace functions today, but nothing new should be —
-the per-location `DISABLE` capability is a structural advantage, not just a smaller constant
+**Reach for `sys.monitoring`, not `sys.settrace`, for any new instrumentation.** `cProfile` (since
+3.12) and `line_profiler` (since 5.0) use it already. The per-location `DISABLE` capability is a structural advantage, not just a smaller constant
 factor.
 
 ---
@@ -804,37 +812,27 @@ performance-regression job — which runs a fixed benchmark script against a fix
 compares the result to a stored baseline — reports the new build **11% slower**. The team
 opens an incident, because the immediate assumption is that Python 3.14 itself regressed.
 
-**Step 1 — check what actually changed.** Before touching code, the on-call engineer pulls up
-the CI job's exact commands. The benchmark script imports the module under test, calls the
-scoring function **once** on a small warm-up input, then times a **single call** on the real
-input and exits — a pattern inherited from years ago, when this simply measured wall-clock time
-with no adaptive-interpreter concerns to consider. Cross-referencing against Section 10, Pitfall
-1: a single-call measurement never crosses the specializing interpreter's warm-up threshold, so
-neither the 3.13 nor the 3.14 run in this benchmark was ever measuring steady-state
-specialized dispatch — both runs were measuring cold, generic-opcode execution the entire time.
+**Step 1 — check the measurement.** The on-call engineer reads the commands of the CI job. The script
+imports the module, times **one call** of the scoring function on the real input, and exits. The
+function loops over the batch, so most of its instructions do warm up inside that call. But one call
+is one sample. It contains the first-call work and every disturbance on the shared CI machine. When
+the engineer runs the same image ten times, the numbers spread by several percent. So part of the 11%
+can be noise, but not all of it.
 
-That alone does not explain an 11% *regression*, though — a cold measurement should be roughly
-flat release-to-release, not worse. So there is a second variable hiding in the setup.
-
-**Step 2 — check the build, not just the version.** The engineer diffs the two CI images'
-Dockerfiles. The 3.13 image pulled the distribution's standard `python:3.13-slim` base. The
-3.14 upgrade, done by a different engineer the same week, switched to a base image built with
-`--with-tail-call-interp` enabled — a well-intentioned "let's get the new interpreter feature"
-change — but built with the distribution's default Clang 18, not Clang 19. The tail-call
-interpreter requires Clang 19 or newer; on an unsupported or borderline toolchain, the flag's
-behavior is outside what CPython actually tested and validated (Section 6.5's quote on PGO
-being "the only configuration that has been tested and validated" makes the same point about
-narrow, specific validated configurations). The two builds under comparison differed in **two**
-variables at once — Python version *and* an unsupported experimental build flag — which is
-exactly the "benchmark that measured the compiler, not the change" failure mode the parent
-module's Pitfall 6 names for the tail-call interpreter's own original 9-15% figure.
+**Step 2 — check the build, not just the version.** The engineer compares the Dockerfiles of the two
+CI images. The 3.13 image uses the standard `python:3.13-slim` base, which is built with
+profile-guided optimization (PGO). For the 3.14 image, a different engineer compiled CPython from
+source with Clang 19 and `--with-tail-call-interp`, to get the new interpreter. The command did not
+have `--enable-optimizations`, so this build has no PGO. The CPython docs call PGO "the only
+configuration that has been tested and validated for improved performance" for this interpreter
+(Section 6.5). So the two images differ in more than the Python version. The compiler (the official
+image uses GCC), the interpreter loop, PGO and link-time optimization (LTO) differ too. This is the
+"benchmark that measured the compiler, not the change" failure of the parent module's Pitfall 6.
 
 **Step 3 — isolate the variables and re-measure correctly.**
 
 ```python
-# BROKEN: single cold call, and two builds that differ by more than
-# the one variable ("Python 3.13" vs "Python 3.14") the team thought
-# they were testing
+# BROKEN: one sample, and two builds that differ in more than the Python version
 import time
 
 start = time.time()
@@ -844,46 +842,34 @@ print(f"{elapsed:.3f}s")
 ```
 
 ```python
-# FIX: hold the toolchain constant, warm the call site up, and use
-# a statistically rigorous timer — isolate exactly one variable per run
+# FIX: warm up, repeat, take the minimum, and change one variable per run
 import timeit
 
-# Run 1: 3.13, standard Clang, --with-tail-call-interp OFF (as before)
-# Run 2: 3.14, SAME Clang version as run 1, tail-call interp OFF
-# Run 3: 3.14, Clang 19+, tail-call interp ON  (the actual feature under test)
+# Run 1: 3.13, Clang 19, PGO, tail-call interpreter OFF
+# Run 2: 3.14, Clang 19, PGO, tail-call interpreter OFF  (only the version changed)
+# Run 3: 3.14, Clang 19, PGO, tail-call interpreter ON   (only the flag changed)
 for _ in range(50):
-    score_batch(real_input)                 # cross the warm-up threshold first
+    score_batch(real_input)
 
 times = timeit.repeat(lambda: score_batch(real_input), repeat=7, number=20)
 print(f"steady-state min: {min(times)/20*1000:.2f}ms")
 ```
 
-**Corrected result.** Run 1 vs Run 2 (same toolchain, Python 3.13 to 3.14, both flag-off, both
-warm) showed the expected small improvement consistent with ordinary interpreter maintenance
-between minor releases — no regression at all once the comparison held the compiler constant.
-Run 3 (3.14, Clang 19, tail-call interpreter genuinely on, PGO enabled per the documentation's
-recommendation) landed within CPython's own published 3-5% band versus Run 2's baseline. The
-original "11% slower" alarm was entirely an artifact of comparing a cold, single-call
-measurement across two builds that silently differed in both Python version and an unsupported
-compiler/flag combination at once.
+**Corrected result.** Run 2 against run 1 shows no regression from the version. Run 3 against run 2 is
+in CPython's published 3-5% band. The "11% slower" came from
+the build (another compiler, no PGO, no LTO) and from a single sample.
 
-**Root cause and fix.** The regression was in the benchmark, not the interpreter: (1) a
-single-call measurement that never engaged the specializing interpreter it was implicitly
-claiming to characterize, and (2) a CI image change that introduced an experimental build flag
-on an unsupported compiler version in the same step as an unrelated Python version bump,
-collapsing two variables into one comparison. The fix that shipped was not a Python downgrade —
-it was rewriting the benchmark to warm up before timing, pinning the exact toolchain (compiler
-version, all three build flags) in the CI image's recorded metadata alongside every stored
-baseline, and splitting "upgrade Python version" and "enable an experimental build flag" into
-separate, separately-measured changes going forward, so that any future regression alarm can
-name which single variable actually moved.
+**Root cause and fix.** The regression was in the benchmark and in the image, not in Python 3.14. The
+team changes three things. The benchmark warms up and repeats. Each stored baseline carries the
+compiler, its version and the build flags. A new Python version and a new build flag are two separate
+changes with two separate measurements.
 
 **Key lessons.**
 1. A performance regression report is a claim about a measurement before it is a claim about the
-   interpreter — check the benchmark's own methodology (cold vs warm, single-variable vs not)
+   interpreter — check the benchmark's own methodology (one sample or many, one variable or more)
    before opening an incident against a CPython release.
 2. "We upgraded Python" is not automatically a single-variable change — a base-image switch can
-   silently smuggle in an unrelated, unsupported build-flag change at the same time.
+   bring in another compiler and another build flag, and lose PGO and LTO at the same time.
 3. Every claim in this file's tables came from a benchmark that pinned its toolchain and
    controlled for warm-up; a production regression job that does neither will eventually produce
    a false alarm shaped exactly like this one.

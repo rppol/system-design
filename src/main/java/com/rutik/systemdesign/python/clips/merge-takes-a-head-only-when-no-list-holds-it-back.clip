@@ -1,0 +1,102 @@
+# class D(B, C): how does Python put all the parents in one order?
+writer python-03
+page python/data_model_and_objects/data_model_and_objects.md
+stage 3.6 36.5 10
+F cells 1.8,11 grey "_" side=62 tall=156 "front"
+n1 text 0.55,5.5 left "list of B"
+n2 text 0.55,11 left "list of C"
+n3 text 0.55,16.5 left "parents of D"
+R cells 2.3,27.5 grey "_ _ _ _ _" side=64 tall=38 "the order for D"
+b1 value 1.8,5.5 blue "B"
+a1 value 2.65,5.5 blue "A"
+o1 value 3.5,5.5 blue "object"
+c2 value 1.8,11 blue "C"
+a2 value 2.65,11 blue "A"
+o2 value 3.5,11 blue "object"
+b3 value 1.8,16.5 blue "B"
+c3 value 2.65,16.5 blue "C"
+d value 0.94,27.5 green "D"
+t text 2.3,20.9 ""
+lg text 0.55,32.3 left "blue: waits. Orange: Python looks at it"
+lg2 text 0.55,34.3 left "red: may not go yet. Green: taken"
+
+> D goes first. Then Python merges three lists: B, C, and the parents of D.
+quote L(D) = D + merge(L(B), L(C), [B, C])
+expect 1 d green
+
+> Python looks at the front of the first list: B. No list has B further back.
+quote no  (B is head of list 1 and list 3)
+paint b1+b3 orange
+then set t "B: no list has it further back"
+expect 2 b1+b3 orange
+
+> So it takes B out of all lists. The classes behind B move up.
+quote Take the class at the front of the first list you can
+paint b1+b3 green
+set t ""
+then move b1 2.22,5.5
+then move b1 2.22,19
+then move b1 R[1]
+move b3 R[1]
+then hide b3
+move a1 1.8,5.5
+move o1 2.65,5.5
+move c3 1.8,16.5
+expect 2 d+b1 green
+
+> Now A is at the front. But in the list of C, A stands behind C: not yet.
+quote YES (A is in tail of [C, A, object])
+paint a1 orange
+then send a1 a2 "?" orange
+then send a2 a1 "no" red
+then paint a1 red
+set t "A: stands behind C in the second list"
+expect 1 a1 red
+
+> Python goes on to the next front: C. No list has C further back, so take it.
+quote no  (C is head of list 2, and is
+set t ""
+paint c2+c3 orange
+then set t "C: no list has it further back"
+then
+then
+then paint c2+c3 green
+set t ""
+then move c2 2.22,11
+then move c2 2.22,19
+then move c2 R[2]
+move c3 R[2]
+then hide c3
+move a2 1.8,11
+paint a1 blue
+move o2 2.65,11
+expect 3 d+b1+c2 green
+
+> Back to A. Now it is at the front of both lists, so Python takes it.
+quote no  (both remaining lists are
+set t ""
+paint a1+a2 orange
+then set t "A: no list has it further back"
+then
+then
+then paint a1+a2 green
+set t ""
+then move a1 2.22,8.2
+then move a1 2.22,19
+move a2 R[3]
+then move a1 R[3]
+then hide a2
+move o1 1.8,5.5
+move o2 1.8,11
+expect 4 d+b1+c2+a1 green
+
+> Last comes object. A came after B and after C, because both inherit from A.
+quote a class may never be linearized before something that inherits from it
+set t ""
+paint o1+o2 orange
+then paint o1+o2 green
+then move o1 R[4]
+move o2 R[4]
+then hide o2
+then set t "each class stands before its own parents"
+expect 5 d+b1+c2+a1+o1 green

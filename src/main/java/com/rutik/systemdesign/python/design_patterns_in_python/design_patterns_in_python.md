@@ -413,7 +413,29 @@ class EventBus:
             cb(*args, **kwargs)
 
 
-# Async variant — each subscriber gets its own queue
+# Accepts bound methods too: weak references that follow the object, not the method
+import inspect
+
+def weak_callback(cb: Callable[..., None]) -> weakref.ref[Callable[..., None]]:
+    return weakref.WeakMethod(cb) if inspect.ismethod(cb) else weakref.ref(cb)
+
+class MethodEventBus:
+    def __init__(self) -> None:
+        self._listeners: dict[str, set[weakref.ref[Callable[..., None]]]] = defaultdict(set)
+
+    def subscribe(self, event: str, callback: Callable[..., None]) -> None:
+        self._listeners[event].add(weak_callback(callback))
+
+    def emit(self, event: str, *args: Any, **kwargs: Any) -> None:
+        for ref in list(self._listeners[event]):
+            cb = ref()
+            if cb is None:                          # the owner object is gone
+                self._listeners[event].discard(ref)
+            else:
+                cb(*args, **kwargs)
+
+
+# Async variant: each subscriber gets its own queue
 import asyncio
 
 class AsyncEventBus:
@@ -429,6 +451,11 @@ class AsyncEventBus:
         for q in self._queues[event]:
             await q.put(payload)
 ```
+
+`EventBus` works for functions and callable objects that something else holds. It loses bound
+methods: `bus.subscribe("paid", invoice.on_paid)` makes a new method object, and the `WeakSet` is
+the only one that knows it, so the entry is gone at once although `invoice` still lives.
+`MethodEventBus` stores a `WeakMethod`, which stays valid until `invoice` itself is freed.
 
 ---
 
@@ -536,17 +563,16 @@ class MoveCommand:
     entity_id: int
     dx: float
     dy: float
-    _positions: dict[int, tuple[float, float]] = dataclasses.field(
-        default_factory=dict, repr=False
-    )
+    # the receiver: one dict that all commands share, so moves add up
+    positions: dict[int, tuple[float, float]] = dataclasses.field(repr=False)
 
     def execute(self) -> None:
-        x, y = self._positions.get(self.entity_id, (0.0, 0.0))
-        self._positions[self.entity_id] = (x + self.dx, y + self.dy)
+        x, y = self.positions.get(self.entity_id, (0.0, 0.0))
+        self.positions[self.entity_id] = (x + self.dx, y + self.dy)
 
     def undo(self) -> None:
-        x, y = self._positions.get(self.entity_id, (0.0, 0.0))
-        self._positions[self.entity_id] = (x - self.dx, y - self.dy)
+        x, y = self.positions.get(self.entity_id, (0.0, 0.0))
+        self.positions[self.entity_id] = (x - self.dx, y - self.dy)
 
 
 class CommandHistory:
@@ -709,10 +735,11 @@ class InMemoryUserRepo:
 from fastapi import Depends, FastAPI
 
 app = FastAPI()
+_user_repo = InMemoryUserRepo()   # one store for all requests
 
 def get_user_repo() -> InMemoryUserRepo:
     # In production, replace with SQLAlchemyUserRepo(session)
-    return InMemoryUserRepo()
+    return _user_repo
 
 UserRepo = Repository[User]
 
@@ -752,12 +779,12 @@ async def read_user(
 
 | Pattern | Benefit | Cost | Python-specific note |
 |---|---|---|---|
-| Module singleton | Zero boilerplate, thread-safe by GIL | Hard to replace in tests | Use `importlib.reload` or monkeypatch in tests |
+| Module singleton | Zero boilerplate, thread-safe by the import lock | Hard to replace in tests | Use `importlib.reload` or monkeypatch in tests |
 | Metaclass singleton | Explicit, subclassable | Complex metaclass machinery | Prefer module-level unless subclassing needed |
 | Borg | Multiple instance references OK | Shared mutable state — tricky | Rarely needed; document the intent clearly |
 | Registry factory | Open/closed, extensible | Lookup overhead; typo in name fails at runtime | Add `ValueError` with available keys |
 | Strategy (callable) | Zero classes, composable | No shared interface enforced unless Protocol used | Add `Protocol` type alias for IDE support |
-| Observer (WeakSet) | No memory leaks from listeners | Listeners must be held by caller | Document that lambdas won't survive `WeakSet` |
+| Observer (WeakSet) | No memory leaks from listeners | Listeners must be held by caller | Lambdas and bound methods won't survive `WeakSet`; use `WeakMethod` for methods |
 | Decorator (`@`) | Transparent cross-cutting | Wrapping cost; `__wrapped__` inspection needed | Always use `functools.wraps` |
 | Template Method (ABC) | Enforces hook contract | Locks subclass into a specific load/save flow | Prefer composition when flow varies |
 | Repository (Protocol) | Swappable persistence, test-friendly | Extra indirection layer | Use `@runtime_checkable` for `isinstance` checks |
@@ -800,7 +827,7 @@ class NotSafeSingleton:
 ```
 
 ```python
-# FIX 1: metaclass with double-checked locking
+# FIX 1: metaclass that takes a lock around the check and the creation
 import threading
 
 class SafeSingletonMeta(type):
@@ -813,8 +840,8 @@ class SafeSingletonMeta(type):
                 cls._instances[cls] = super().__call__(*args, **kwargs)
         return cls._instances[cls]
 
-# FIX 2 (simpler): use the module as the singleton — Python's import system
-# guarantees module-level code executes exactly once, protected by the GIL.
+# FIX 2 (simpler): use the module as the singleton. An import takes a lock for that
+# module, so its code runs once and other threads wait until it is complete.
 # config.py
 settings = _Settings()   # one object, created once, thread-safe by import machinery
 ```
@@ -911,8 +938,12 @@ def on_order_created(order: dict) -> None:
     print(order)
 
 bus.subscribe("order.created", on_order_created)
-# on_order_created is a module-level name — strong reference kept
+# on_order_created is a module-level name: strong reference kept
 ```
+
+A bound method such as `handler.on_order_created` is lost in the same way, even while `handler`
+lives, because each access makes a new method object. Use `weakref.WeakMethod` for it
+(`MethodEventBus` in Section 6.4).
 
 ### Pitfall 5: Forgetting `functools.wraps` in Decorator
 
@@ -971,8 +1002,8 @@ Borg is useful when external code passes your class to APIs that call the constr
 Any Python callable — a function, a lambda, a class with `__call__`, a `functools.partial` — satisfies `Callable[[InputType], OutputType]`. The Strategy pattern's only requirement is that behavior is swappable; Python's type system expresses this directly without a marker interface or abstract base class.
 
 **Q4: Why should `WeakSet` be used for Observer listener registries?**
-**Short:** `WeakSet` listener registries let subscribers be garbage-collected instead of leaking memory.
-If the event bus holds a strong reference to each listener, listener objects will not be garbage-collected even after the subscriber (the object owning the listener method) goes out of scope. This leaks memory proportional to the number of transient subscribers. `WeakSet` holds a weak reference so the GC can reclaim the listener when the subscriber is no longer referenced by anything else.
+**Short:** `WeakSet` lets the bus forget a listener that nothing else holds, so it does not leak memory; bound methods need `WeakMethod`.
+If the event bus holds a strong reference to each listener, listener objects will not be garbage-collected even after the subscriber (the object owning the listener method) goes out of scope. This leaks memory proportional to the number of transient subscribers. `WeakSet` holds a weak reference, so a listener function or callable object is freed when nothing else references it. A bound method needs `weakref.WeakMethod` instead: `obj.handle` makes a new method object on each access, so a `WeakSet` drops it at once although `obj` lives.
 
 **Q5: What is the difference between the Python `@decorator` syntax and the GoF Decorator pattern?**
 **Short:** Python's `@` decorator syntax and the GoF Decorator pattern are the same idea at different levels.
@@ -1020,7 +1051,7 @@ Unit of Work tracks every object changed during a business transaction and commi
 
 **Q16: How do you decide whether applying a design pattern is premature abstraction in a Python codebase?**
 **Short:** A pattern is premature abstraction when it adds indirection for variation that doesn't yet exist.
-A pattern is premature abstraction when it adds indirection to handle variation that does not yet exist and is not concretely planned for the next release. The case study's Pitfall 6 — wrapping a script that just reads a CSV and writes a report in a Repository, Factory, and Observer — adds three layers of indirection with no variation to justify any of them. A practical heuristic is the rule of three: introduce the pattern only after the same variation (a second payment provider, a second notification channel) has been written by hand at least twice. Reserve patterns for the parts of the system with a demonstrated or contractually required need to vary.
+A pattern is premature abstraction when it adds indirection to handle variation that does not yet exist and is not concretely planned for the next release. Pitfall 6 in Section 10 is an example: wrapping a script that just reads a CSV and writes a report in a Repository, Factory, and Observer adds three layers of indirection with no variation to justify any of them. A practical heuristic is the rule of three: introduce the pattern only after the same variation (a second payment provider, a second notification channel) has been written by hand at least twice. Reserve patterns for the parts of the system with a demonstrated or contractually required need to vary.
 
 ---
 
@@ -1032,7 +1063,7 @@ A pattern is premature abstraction when it adds indirection to handle variation 
 
 **Always `functools.wraps` your wrapper functions.** Without it, `help()`, introspection tools, and FastAPI's OpenAPI schema generation see the wrapper's signature, not the original function's. One line of `@functools.wraps(fn)` prevents hours of debugging.
 
-**Hold strong references to Observer callbacks when using `WeakSet`.** Document this in the `subscribe()` docstring. For method callbacks, note that `weakref.WeakMethod` is available for bound methods.
+**Hold strong references to Observer callbacks when using `WeakSet`.** Document this in the `subscribe()` docstring. Store a bound method as a `weakref.WeakMethod`, because a `WeakSet` drops it at once.
 
 **Use `dataclasses.field(default_factory=...)` for any mutable default in Command or Value Object classes.** Never use `list`, `dict`, or `set` as default argument values or class-level mutable defaults.
 
@@ -1244,9 +1275,10 @@ class PaymentService:
 from fastapi import Depends, FastAPI
 
 app = FastAPI()
+_payment_repo = InMemoryPaymentRepo()   # one store for all requests
 
 def get_payment_repo() -> InMemoryPaymentRepo:
-    return InMemoryPaymentRepo()
+    return _payment_repo
 
 def get_payment_service(
     repo: InMemoryPaymentRepo = Depends(get_payment_repo),

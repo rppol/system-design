@@ -45,8 +45,9 @@ produces bugs that are difficult to reproduce because they are data-dependent.
 
 **Key insight:** UTF-8 is not the only encoding in the wild. Windows systems frequently produce
 files in `cp1252` (Windows-1252). CSV exports from Excel may include a UTF-8 BOM. APIs from the
-1990s may use `latin-1`. Python's default `open()` uses the locale encoding, which varies by
-platform — meaning code that works on macOS can silently corrupt data on a Windows server.
+1990s may use `latin-1`. Up to Python 3.14, `open()` without `encoding=` uses the locale encoding,
+which varies by platform, so code that works on macOS can corrupt data on a Windows server.
+Since 3.15 the default is UTF-8 on every platform.
 
 ---
 
@@ -66,10 +67,10 @@ platform — meaning code that works on macOS can silently corrupt data on a Win
    `memoryview` slicing creates a view into the same buffer. For large payloads (binary files,
    network frames, audio), this matters for both performance and memory usage.
 
-5. **Compile regexes that are called repeatedly** — `re.match(pattern, text)` recompiles the
-   pattern on every call (the internal cache has a fixed size of 512 entries in CPython 3.11, but
-   cache misses still cost microseconds each). `re.compile()` makes the intent explicit and
-   eliminates repeated compilation.
+5. **Compile regexes that are called repeatedly** — `re.match(pattern, text)` looks the pattern up
+   in an internal cache of 512 entries on every call, and compiles it only on a miss (about 20
+   microseconds for a short email pattern). `re.compile()` makes the intent explicit and skips the
+   lookup.
 
 6. **Never apply untrusted regex patterns to untrusted input without bounds** — a crafted regex
    against a crafted input can consume CPU exponentially (ReDoS). Even a crafted pattern alone,
@@ -113,9 +114,9 @@ flowchart LR
     q1 -->|"yes"| q2{"max code point<br/>over U+FFFF?"}
     q2 -->|"no"| k2["UCS-2 · KIND=2<br/>2 bytes/char"]
     q2 -->|"yes"| k3["UCS-4 · KIND=4<br/>4 bytes/char"]
-    k1 --> e1(["'a'×100 = 149 bytes"])
-    k2 --> e2(["'中'×100 = 250 bytes"])
-    k3 --> e3(["emoji×100 = 448 bytes"])
+    k1 --> e1(["'a'×100 = 141 bytes"])
+    k2 --> e2(["'中'×100 = 258 bytes"])
+    k3 --> e3(["emoji×100 = 460 bytes"])
 
     class s,e1,e2,e3 io
     class q1,q2 mathOp
@@ -161,8 +162,8 @@ each kind (Section 6.1) — one stray emoji widens every character in the string
 | Method | Python version | Speed (relative) | Dynamic width support | Self-documenting |
 |--------|---------------|-----------------|----------------------|-----------------|
 | `%` formatting | All | 1x (baseline) | No | No |
-| `.format()` | 2.6+ / 3.0+ | ~0.8x (slower) | Yes | No |
-| f-strings | 3.6+ | ~3x faster | Yes | `=` specifier [3.8] |
+| `.format()` | 2.6+ / 3.0+ | ~0.5x (slower) | Yes | No |
+| f-strings | 3.6+ | ~1.3x faster | Yes | `=` specifier [3.8] |
 | t-strings | 3.14 | n/a — yields a `Template`, not a `str` | Yes | Yes, keeps the source expression |
 | `string.Template` | 2.4+ | slowest | No | No |
 
@@ -229,6 +230,8 @@ The `(a+)+b` pattern against a trailing-`b`-less input is the textbook catastrop
 shape: the engine tries every way to partition the run of `a` characters before giving up, so the
 branch count doubles with each extra character:
 
+<!-- clip engine-tries-every-split-before-it-says-no -->
+
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -242,7 +245,7 @@ flowchart TD
     start(["Pattern (a+)+b<br/>Input 'aaaaa' (no b)"]) --> b1("branch 1: (aaaaa)+b<br/>fail")
     start --> b2("branch 2: (aaaa)(a)+b<br/>fail")
     start --> b3("branch 3: (aaa)(aa)+b<br/>fail")
-    start --> more(["... 2^n partitions"])
+    start --> more(["... 2^(n-1) = 16 partitions"])
     b1 --> boom("O(2^n) states explored<br/>every partition fails")
     b2 --> boom
     b3 --> boom
@@ -271,9 +274,9 @@ print(len(s1.encode("utf-8")))      # 5  — ASCII: 1 byte/char
 print(len(s2.encode("utf-8")))      # 6  — CJK: 3 bytes/char in UTF-8
 
 # PEP 393 internal width — 1 / 2 / 4 bytes per code point
-print(sys.getsizeof("a" * 100))            # 149  — 1 byte/char + header
-print(sys.getsizeof("中" * 100))           # 250  — 2 bytes/char + header
-print(sys.getsizeof("\U0001F600" * 100))   # 448  — 4 bytes/char + header
+print(sys.getsizeof("a" * 100))            # 141  — 1 byte/char + header
+print(sys.getsizeof("中" * 100))           # 258  — 2 bytes/char + header
+print(sys.getsizeof("\U0001F600" * 100))   # 460  — 4 bytes/char + header
 ```
 
 **Stated plainly.** "One character in the string decides the price of every other character in it."
@@ -284,7 +287,7 @@ cost is `header + width x length` — and `width` is chosen once, globally, not 
 |---|---|
 | `len(s)` | Number of code points. Never a byte count, in any encoding |
 | `width` | 1, 2, or 4 bytes per code point — set by the *maximum* code point in the string |
-| `header` | Fixed `PyUnicodeObject` overhead, roughly 40-80 B depending on kind and CPython version |
+| `header` | Fixed object overhead with the end mark: 41 B for ASCII, 57 to 60 B for the other kinds (CPython 3.12 and later, 64-bit) |
 | `U+00FF` | The Latin-1 ceiling. One code point above it doubles every character to 2 bytes |
 | `U+FFFF` | The BMP ceiling. One code point above it widens every character to 4 bytes |
 
@@ -624,17 +627,17 @@ import re
 # DANGEROUS: (a+)+b — each partition of 'a' chars is tried; O(2^n) paths
 dangerous = re.compile(r"(a+)+b")
 dangerous.match("aaab")       # fine — matches quickly
-# dangerous.match("a" * 30)  # DO NOT RUN — hangs for minutes (exponential)
+# dangerous.match("a" * 30)  # DO NOT RUN: 20 s to a minute, and each extra "a" doubles it
 
 # SAFE: rewrite without nested quantifiers
-safe = re.compile(r"a+b")    # linear NFA — single pass
+safe = re.compile(r"a+b")    # one way to take the run
 
-# Third-party `regex` library: atomic groups prevent backtracking
-# import regex
-# safe_atomic = regex.compile(r"(?>a+)+b")  # committed match, no backtrack
+# Atomic groups and possessive quantifiers never give characters back [3.11]
+safe_atomic = re.compile(r"(?>a+)+b")
+safe_possessive = re.compile(r"a++b")
 
-# Another common ReDoS structure: r"(\w+\s+)+" on long word sequences
-# Fix: r"\w+(?:\s+\w+)*" — unambiguous, linear
+# Another common ReDoS structure: r"(\w+\s*)+$" on a long word that ends in "!"
+# Fix: r"\w+(?:\s+\w+)*$", where a space must stand between two words
 ```
 
 **Put simply.** "`(a+)+` gives the engine two different ways to split every single `a`, and it will
@@ -649,8 +652,8 @@ characters into ordered non-empty groups is `2^(n-1)`, so each character you add
 | the missing `b` | Why it explodes. A match short-circuits; **only a failure forces every path** |
 | `a+b` | The safe rewrite — one quantifier, one way to split, `n` steps instead of `2^(n-1)` |
 
-**Walk one example.** Grow the input one character at a time. Assume a generous 10,000,000
-backtracking steps per second, which is roughly what CPython's `re` manages:
+**Walk one example.** Grow the input one character at a time. Assume 10,000,000 paths per second
+(CPython 3.15 on an Apple M-series laptop did about 28,000,000):
 
 ```
   input          paths explored          wall-clock at 10M steps/sec
@@ -692,13 +695,14 @@ import io
 
 app = FastAPI()
 
-ALLOWED_ENCODINGS = ("utf-8", "utf-8-sig", "latin-1", "cp1252")
+# utf-8-sig also reads files without a BOM. latin-1 accepts every byte, so it must be last.
+ALLOWED_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
 
 @app.post("/upload/csv")
 async def upload_csv(file: UploadFile) -> dict[str, int]:
     raw: bytes = await file.read()
 
-    # Try encodings in order of likelihood
+    # Try the strict encodings first
     text: str | None = None
     for enc in ALLOWED_ENCODINGS:
         try:
@@ -735,7 +739,7 @@ def parse_content_type(header: str) -> tuple[str, str]:
     return mime, charset
 
 print(parse_content_type("text/html; charset=UTF-8"))   # ('text/html', 'utf_8')
-print(parse_content_type("application/json"))            # ('application/json', 'utf-8')
+print(parse_content_type("application/json"))            # ('application/json', 'utf_8')
 ```
 
 ---
@@ -756,11 +760,11 @@ print(parse_content_type("application/json"))            # ('application/json', 
 
 | Feature | `re` (stdlib) | `regex` (third-party) |
 |---------|--------------|----------------------|
-| Possessive quantifiers (`a++`) | No | Yes |
-| Atomic groups (`(?>...)`) | No | Yes |
+| Possessive quantifiers (`a++`) | Yes [3.11] | Yes |
+| Atomic groups (`(?>...)`) | Yes [3.11] | Yes |
 | Unicode categories (`\p{Lu}`) | No (`\w` is Unicode-aware) | Yes |
 | Variable-length lookbehind | No | Yes |
-| ReDoS protection mechanisms | None built-in | Atomic groups help |
+| ReDoS protection mechanisms | Atomic groups help | Atomic groups, and a `timeout=` argument |
 | Installation | None | `pip install regex` |
 | Speed | Fast | Comparable or faster on complex patterns |
 
@@ -769,8 +773,8 @@ print(parse_content_type("application/json"))            # ('application/json', 
 | Method | Readability | Runtime safety | Dynamic spec | Performance |
 |--------|-------------|---------------|-------------|------------|
 | `%` | Low | No (key errors at runtime) | No | Baseline |
-| `.format()` | Medium | No (key errors at runtime) | Yes | ~80% of baseline |
-| f-strings | High | Compile-time (syntax errors caught) | Yes | ~300% of baseline |
+| `.format()` | Medium | No (key errors at runtime) | Yes | ~50% of baseline |
+| f-strings | High | Compile-time (syntax errors caught) | Yes | ~130% of baseline |
 | t-strings | High | Structural — values stay separable from the literal text | Yes | Defers the work to the consumer |
 | `string.Template` | Medium | Safe (no arbitrary expressions) | No | Slowest |
 
@@ -811,7 +815,7 @@ itself comes from untrusted input, since it cannot evaluate arbitrary expression
 - Parsing HTML or XML: never parse HTML with regex; use `lxml`, `html.parser`, or `BeautifulSoup`
 
 ### Do NOT use f-strings when:
-- The template comes from user input or a database — eval-safety concern; use `.format_map()` with a restricted mapping
+- The template comes from user input or a database — eval-safety concern; use `string.Template` (`.format()` and `.format_map()` still allow `{x.__class__}`)
 - Generating SQL or shell commands — use parameterized queries and `shlex.quote()` instead
 
 ---
@@ -820,13 +824,14 @@ itself comes from untrusted input, since it cannot evaluate arbitrary expression
 
 ### Pitfall 1: Default File Encoding on Windows
 
-BROKEN — relies on locale encoding, silently corrupts UTF-8 content on Windows (cp1252 default):
+BROKEN: up to Python 3.14 this relies on the locale encoding, cp1252 on most Windows machines, and
+corrupts UTF-8 content there:
 
 ```python
 # BROKEN
 def read_config(path: str) -> str:
-    with open(path) as f:       # encoding defaults to locale — cp1252 on Windows
-        return f.read()         # silently replaces multibyte UTF-8 sequences
+    with open(path) as f:       # up to 3.14: cp1252 on Windows
+        return f.read()         # "é" becomes "Ã©"; a byte that cp1252 lacks raises
 ```
 
 FIX — always specify encoding explicitly:
@@ -853,16 +858,21 @@ correctly to someone who does not know which interpreter you ship on.
 
 ### Pitfall 2: String Concatenation in a Loop (O(n²) Copies)
 
-BROKEN — each `+` creates a new `str` object, copying all previous content. For n iterations and
+BROKEN: `self.body += piece` creates a new `str` object each time and copies all previous content.
+(CPython can grow the string in place when the target is a local variable that holds the only
+reference. An attribute, a global or a list item never gets this.) For n iterations and
 average length L, total bytes copied = L + 2L + 3L + ... + nL = O(n²·L):
 
 ```python
 # BROKEN — O(n²) string copies
-def build_report(records: list[dict]) -> str:
-    result = ""
-    for rec in records:
-        result += f"ID={rec['id']} NAME={rec['name']}\n"  # new str object each time
-    return result
+class Report:
+    def __init__(self) -> None:
+        self.body = ""
+
+    def build(self, records: list[dict]) -> str:
+        for rec in records:
+            self.body += f"ID={rec['id']} NAME={rec['name']}\n"  # new str object each time
+        return self.body
 ```
 
 FIX — collect into a list and join once. `"".join()` internally computes the total length in one
@@ -876,6 +886,8 @@ def build_report(records: list[dict]) -> str:
         parts.append(f"ID={rec['id']} NAME={rec['name']}\n")
     return "".join(parts)
 ```
+
+<!-- clip each-append-copies-the-whole-prefix -->
 
 **In plain terms.** "Every `+=` rewrites the whole string built so far, so the 9,000th append copies
 9,000 fragments to add one." The output is the same either way; what differs is that `+=` re-copies
@@ -926,17 +938,17 @@ timeout at 100,000 rows in production. Note also that the ~2.5 GB is copy *work*
 resident memory — CPython frees each intermediate immediately, so this shows up as burned CPU and
 allocator churn rather than an OOM, which is exactly why it survives code review.
 
-Benchmark: for 10,000 records of 50 chars each, the join approach is approximately 40x faster,
-allocating a single 500 KB string instead of accumulating ~2.5 GB of intermediate allocation work.
+Benchmark (CPython 3.15, 10,000 records of about 50 characters): `self.body +=` took 37 ms and
+`join` 0.7 ms. With a local variable, `+=` took 0.9 ms, because CPython grew the string in place.
 
 ---
 
 ### Pitfall 3: `re.match()` Without `re.compile()` in a Hot Loop
 
-BROKEN — `re.match()` recompiles (or searches a bounded cache) on every call:
+BROKEN: `re.match()` searches a bounded cache on every call, and compiles again after a miss:
 
 ```python
-# BROKEN — recompiles or cache-looks-up pattern on every call
+# BROKEN: looks the pattern up in the cache on every call
 def count_valid_emails(emails: list[str]) -> int:
     pattern = r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
     return sum(1 for e in emails if re.match(pattern, e))
@@ -947,16 +959,15 @@ FIX — compile once at module level:
 ```python
 # FIXED — compiled once, O(1) lookup on every call
 _EMAIL_RE = re.compile(
-    r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$",
-    re.IGNORECASE,
+    r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
 )
 
 def count_valid_emails(emails: list[str]) -> int:
     return sum(1 for e in emails if _EMAIL_RE.match(e))
 ```
 
-For a batch of 100,000 emails, pre-compilation saves roughly 15–25 ms on CPython 3.11 (varies by
-pattern complexity and cache hit rate).
+For a batch of 100,000 emails, the compiled pattern took 12 ms and the cached lookup 20 ms
+(CPython 3.15). The gap is large only when more than 512 patterns compete for the cache.
 
 ---
 
@@ -981,7 +992,7 @@ print(pattern.fullmatch("2024-01-15"))              # Match object — accepted
 ```python
 # DANGEROUS: latin-1 decodes every byte without error, masking real encoding problems
 raw = b"\xe4\xb8\xad\xe6\x96\x87"  # "中文" in UTF-8
-wrong = raw.decode("latin-1")       # No error, but produces "ä¸­æ–‡" — garbage
+wrong = raw.decode("latin-1")       # No error, but 6 wrong characters: 'ä¸\xadæ\x96\x87'
 correct = raw.decode("utf-8")       # "中文"
 ```
 
@@ -994,8 +1005,8 @@ and always log or alert when replacements occur.
 
 | Tool | Type | ReDoS safe | Unicode categories | Speed | Best use |
 |------|------|-----------|-------------------|-------|----------|
-| `re` | stdlib | No | Limited (`\w` is Unicode) | Fast | Standard text patterns, input validation |
-| `regex` | third-party pip | Atomic groups help | Full `\p{Lu}` etc. | Comparable | Complex Unicode, possessive quantifiers |
+| `re` | stdlib | Atomic groups help [3.11] | Limited (`\w` is Unicode) | Fast | Standard text patterns, input validation |
+| `regex` | third-party pip | Atomic groups help | Full `\p{Lu}` etc. | Comparable | Complex Unicode, a match timeout |
 | `fnmatch` | stdlib | N/A (glob only) | No | Very fast | File glob matching (`*.py`) |
 | `pyparsing` | third-party pip | N/A (PEG parser) | Via Python | Slower | Grammar-based parsing, DSLs |
 | `lark` | third-party pip | N/A (Earley/LALR) | Via Python | Fast on compiled | Complex grammars, language parsing |
@@ -1008,7 +1019,8 @@ and always log or alert when replacements occur.
 - `re.fullmatch()` added in Python 3.4.
 - `re.Pattern` and `re.Match` as proper generic types for annotations: Python 3.8+.
 - `str.removeprefix()` / `str.removesuffix()`: Python 3.9.
-- `re.compile()` cache size: 512 entries (CPython 3.11+, up from 100 in earlier versions).
+- Possessive quantifiers (`a++`) and atomic groups (`(?>...)`) in `re`: Python 3.11.
+- The `re` module's pattern cache holds 512 entries.
 - f-strings: Python 3.6; `f"{x = }"` self-doc: Python 3.8; multi-line f-string with backslash in expression: Python 3.12 (PEP 701).
 - t-strings (`t"..."` yielding a `string.templatelib.Template`): Python 3.14, PEP 750.
 - UTF-8 mode on by default: Python 3.15, PEP 686. Opt out with `PYTHONUTF8=0`.
@@ -1076,14 +1088,14 @@ In `re.sub()`, named back-references are written as `\g<name>`.
 **Short:** Catastrophic backtracking is exponential-time regex matching caused by ambiguous nested quantifiers like (a+)+.
 Catastrophic backtracking occurs when an NFA regex engine explores O(2^n) paths on a non-matching
 input, caused by ambiguous nested quantifiers like `(a+)+`. Prevention: (1) rewrite the pattern —
-`(a+)+` becomes `a+`; (2) use the `regex` library's atomic groups `(?>a+)+` to prevent backtracking
-into a committed match; (3) for user-supplied patterns, run matching in a subprocess with a
+`(a+)+` becomes `a+`; (2) use an atomic group `(?>a+)+` or a possessive quantifier `a++` (in `re`
+since Python 3.11), which never gives characters back; (3) for user-supplied patterns, run matching in a subprocess with a
 hard wall-clock timeout and kill the process if it exceeds it.
 
 **Q9: Why should `re.compile()` be called at module level, and what is the internal cache in the `re` module?**
 **Short:** Compiling patterns at module level with re.compile avoids paying the internal pattern-cache lookup on every call.
 `re.compile()` translates the pattern into a compiled `re.Pattern` object once. Without it,
-`re.match(pattern_str, text)` checks an internal LRU cache (512 entries in CPython 3.11); a cache
+`re.match(pattern_str, text)` checks an internal cache of 512 entries; a cache
 hit still pays a dict-lookup cost, and a miss triggers full recompilation. Module-level
 `re.compile()` is zero overhead at call time, enables `re.VERBOSE` for inline documentation, and
 makes the intent explicit to readers.
@@ -1103,10 +1115,11 @@ from HTML, or capturing a JSON value that contains embedded newlines. Without it
 the first `\n`.
 
 **Q12: How does f-string performance compare to `.format()` and `%` formatting?**
-**Short:** f-strings are the fastest of Python's string formatting methods, roughly 3x faster than .format().
-f-strings are the fastest of the three. On CPython 3.11, micro-benchmarks show f-strings are
-roughly 3x faster than `.format()` and 1.5–2x faster than `%`. f-strings compile to
-`FORMAT_VALUE` / `BUILD_STRING` bytecode opcodes; `.format()` requires a method call plus runtime
+**Short:** f-strings are usually the fastest: joining two short strings took 27 ns, against 34 ns for % and 73 ns for .format() on CPython 3.15.
+f-strings are usually the fastest of the three. On CPython 3.15, `f"{a}: {b}"` with two short
+strings took 27 ns, `%` 34 ns and `.format()` 73 ns. With a number format such as `.2f` the three are
+within about 30% of each other, because the conversion of the number takes most of the time. f-strings
+compile to `FORMAT_SIMPLE` / `FORMAT_WITH_SPEC` and `BUILD_STRING` opcodes; `.format()` requires a method call plus runtime
 format-string parsing; `%` scans the format string at runtime. For most web services the delta is
 negligible, but in tight loops generating thousands of log lines or CSV rows per second it adds up.
 
@@ -1115,8 +1128,8 @@ negligible, but in tight loops generating thousands of log lines or CSV rows per
 `latin-1` maps every possible byte value 0-255 directly to a Unicode code point, so no byte
 sequence is ever invalid for it. This makes it tempting to use as a universal "safe" fallback when
 the real encoding is unknown, but decoding UTF-8 bytes as `latin-1` produces a string that decodes
-successfully while containing garbage characters — UTF-8 `中文` becomes the nonsense string
-`ä¸­æ–‡` with no exception raised to signal the mismatch. Prefer `errors="replace"` with the
+successfully while containing garbage characters — UTF-8 `中文` becomes the 6 characters
+`'ä¸\xadæ\x96\x87'` with no exception raised to signal the mismatch. Prefer `errors="replace"` with the
 correct expected encoding, which fails loudly and visibly, over silently corrupting data with
 `latin-1`.
 
@@ -1181,7 +1194,7 @@ Because `rstrip` takes a **character set**, not a suffix: `"unittest.py".rstrip(
 
 ## 13. Best Practices
 
-1. **Always specify `encoding=` in `open()` calls.** Default locale encoding varies by platform.
+1. **Always specify `encoding=` in `open()` calls.** Up to Python 3.14 the default varies by platform.
    Set `encoding="utf-8"` unless you have a specific reason to use another encoding. For consuming
    Windows-generated CSV, use `encoding="utf-8-sig"`.
 
@@ -1193,8 +1206,9 @@ Because `rstrip` takes a **character set**, not a suffix: `"unittest.py".rstrip(
    module-level compiled constant with `re.compile()` and a descriptive name.
 
 4. **Validate or sandbox user-supplied regex patterns.** At minimum: cap pattern length (e.g.,
-   200 characters), run in a thread or process with a timeout (100–500 ms), and reject patterns
-   with known dangerous constructs (`(.*)+`, `(\w+)+`, etc.) via a static pre-check.
+   200 characters), run in a process that you can kill after a timeout (100–500 ms), and reject
+   patterns with known dangerous constructs (`(.*)+`, `(\w+)+`, etc.) via a static pre-check. A
+   thread does not help: it cannot be stopped, and the match holds the GIL.
 
 5. **Prefer `"".join(parts)` over `result += fragment` in loops.** This applies to both `str`
    and `bytes` building. The join idiom is O(n); repeated concatenation is O(n²).
@@ -1225,8 +1239,8 @@ Because `rstrip` takes a **character set**, not a suffix: `"unittest.py".rstrip(
 ### Building a Safe User-Input Regex Validator in FastAPI
 
 **Context:** A developer tooling platform lets users define text extraction rules as regex patterns.
-A malicious or careless user can submit `(.*)+$`, which takes exponential time on a moderately long
-document. The endpoint must validate syntax, check for ReDoS-prone structures, and enforce a hard
+A malicious or careless user can submit `(.*)+$`, which takes exponential time on a long line that
+is followed by another line. The endpoint must validate syntax, check for ReDoS-prone structures, and enforce a hard
 runtime limit before returning match results.
 
 ---
@@ -1254,15 +1268,16 @@ def validate_rule(req: RuleRequest) -> dict:
     except re.error as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    # PROBLEM 3: applying (a+)+b to a long string of 'a' chars hangs the event loop thread
+    # PROBLEM 3: (a+)+b on a long run of 'a' keeps this worker thread busy, and the match holds the GIL
     match = compiled.search(req.test_input)         # blocks forever on crafted input
 
     return {"matched": match is not None, "span": match.span() if match else None}
 ```
 
 Why this is dangerous: `re.compile(r"(a+)+b")` succeeds — ReDoS patterns are syntactically valid.
-`compiled.search("a" * 50)` blocks for minutes to hours. In Uvicorn's sync worker thread, one
-such request stalls all other requests handled by that thread.
+`compiled.search("a" * 50)` needs about a year. The route is a plain `def`, so it runs in a worker
+thread, but the `re` engine keeps the GIL for the whole match. The event loop and all other threads
+of that Uvicorn process stop until the match ends.
 
 ---
 
@@ -1287,7 +1302,7 @@ MATCH_TIMEOUT_SECS  = 0.5    # 500 ms wall-clock limit
 # Static blocklist of structural ReDoS indicators (heuristic, not exhaustive)
 REDOS_INDICATORS = re.compile(
     r"""
-    (\(.*?[+*]\))+  |   # nested quantifier on a group
+    \([^()]*[+*][^()]*\)[+*{]  |   # a quantifier inside a group and one after it
     (\.\*){2,}          # two or more .* in sequence
     """,
     re.VERBOSE,
@@ -1411,10 +1426,11 @@ flowchart LR
 | Structural ReDoS | Heuristic blocklist on nested quantifiers (first line of defense) |
 | Algorithmic ReDoS | Process isolation + 500 ms `join()` timeout (second line of defense) |
 | Worker startup cost | `multiprocessing.spawn` ~30–80 ms; acceptable for a validation endpoint |
-| Production alternative | Use the `regex` library's atomic groups in the worker to eliminate backtracking for known patterns |
+| Production alternative | The `regex` library's `timeout=` argument stops a match inside the process |
 
 **Why `multiprocessing` and not `threading`?** A CPU-spinning regex in a thread holds the GIL and
 blocks all other threads in the same process. A subprocess has its own GIL and is killed cleanly
 by `proc.kill()`. The 30–80 ms spawn cost on `"spawn"` context is acceptable for a validation
-endpoint. In high-traffic services, use a pre-warmed `ProcessPoolExecutor` and
-`submit(...).result(timeout=0.5)` to reduce per-request overhead to under 5 ms.
+endpoint. A pre-warmed `ProcessPoolExecutor` saves this start time, but a timeout on
+`submit(...).result(timeout=0.5)` only ends the wait: the worker goes on with the match. After a
+timeout, call `executor.kill_workers()` [3.14] and create a new pool.

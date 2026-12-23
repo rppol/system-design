@@ -1,0 +1,83 @@
+# Your program freed its objects. Why does it still hold the memory?
+writer python-03
+page python/cpython_memory_model/cpython_memory_model.md
+stage 3.6 42 10
+example 3 2 1 0 the number of arenas in this drawing
+math 8 * 8 = 64
+math 3 * 32 = 96
+math 2 * 32 = 64
+Z cells 2.3,7.9 grey "_" side=350 tall=104 "operating system"
+Y cells 2.3,24 grey "_" side=350 tall=104 below "your program"
+F1 cells 1.12,7.9 grey "_" side=106 tall=88
+F2 cells 2.3,7.9 grey "_" side=106 tall=88
+F3 cells 3.48,7.9 grey "_" side=106 tall=88
+P1 cells 1.12,7.9 grey "_ _ _ _|_ _ _ _" side=20 tall=34
+P2 cells 2.3,7.9 grey "_ _ _ _|_ _ _ _" side=20 tall=34
+P3 cells 3.48,7.9 grey "_ _ _ _|_ _ _ _" side=20 tall=34
+e1 text 1.12,12.6 ""
+e2 text 2.3,12.6 ""
+e3 text 3.48,12.6 ""
+H bar 2.6,32.3 purple w=110 0 "memory it holds" "0 MiB"
+D bar 2.6,34.5 blue w=110 0 "live objects" "0 bytes"
+lg text 0.55,37 left "big box: 1 arena, 1 MiB. Small box: 8 of its 64 pools"
+lg2 text 0.55,39 left "blue: full of objects. Grey: free"
+lg3 text 0.55,41 left "orange: one object of 32 bytes is left in it"
+
+> Python buys memory from the system in big pieces of 1 MiB: arenas.
+quote Buy memory from the OS in big slabs and hand it out in fixed-size slots
+expect 24 P1+P2+P3 grey
+
+> Your program makes many small objects. They fill 3 arenas, so it holds 3 MiB.
+quote 1 MiB bought from the OS
+move F1+P1 1.12,24
+then paint P1[0..7] blue
+fill H 1/3
+set H "1 MiB"
+fill D 1/3
+set D "about 1 MiB"
+then move F2+P2 2.3,24
+then paint P2[0..7] blue
+fill H 2/3
+set H "2 MiB"
+fill D 2/3
+set D "about 2 MiB"
+then move F3+P3 3.48,24
+then paint P3[0..7] blue
+fill H 1
+set H "3 MiB"
+fill D 1
+set D "about 3 MiB"
+expect 24 P1+P2+P3 blue
+
+> It frees almost all of them. In each arena one object of 32 bytes stays.
+quote One surviving 32-byte object holds its 16 KiB pool open
+paint P1[0..4]+P1[6..7] grey
+paint P1[5] orange
+fill D 2/3
+set D "about 2 MiB"
+then paint P2[0..1]+P2[3..7] grey
+paint P2[2] orange
+fill D 1/3
+set D "about 1 MiB"
+then paint P3[0..3]+P3[5..7] grey
+paint P3[4] orange
+fill D 1/100
+set D "96 bytes"
+expect 3 P1+P2+P3 orange
+
+> Only an empty arena can go back. One object is enough to keep it here.
+quote gives memory back to the OS only one whole arena at a time
+quote a single surviving object anywhere in a 1 MiB arena pins the entire arena
+send F1 e1 "1 left" red lost
+send F2 e2 "1 left" red lost
+send F3 e3 "1 left" red lost
+expect 3 P1+P2+P3 orange
+
+> The last object of the middle arena is freed. Now this arena can go back.
+quote An arena goes back to the OS when its last object is freed
+paint P2[2] grey
+set D "64 bytes"
+then move F2+P2 2.3,7.9
+then fill H 2/3
+set H "2 MiB"
+expect 2 P1+P2+P3 orange

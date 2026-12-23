@@ -1,0 +1,143 @@
+# All calls are fast. Why does the dashboard say that half are slow?
+writer devops2-02
+page devops/observability_metrics_prometheus/observability_metrics_prometheus.md
+stage 3.6 4.45 100
+example 10 20 0 calls for each pod and their sums in this drawing
+example 1 2 the names of the two pods
+math 10 + 10 = 20
+h0 text 2.1,0.94 "up to 0.1 s"
+h1 text 2.9,0.94 "up to 0.3 s"
+h2 text 3.7,0.94 "all calls"
+p1 pod 1.48,1.28 grey h=26 "pod 1" ""
+p2 pod 1.48,2.0 grey h=26 "pod 2" ""
+R1 cells 2.9,1.3 grey "_ _ _" side=76 tall=36
+R2 cells 2.9,2.02 grey "_ _ _" side=76 tall=36
+P logos:prometheus 1.05,2.8 h=26 "Prometheus" "adds up"
+S cells 2.9,2.86 grey "_ _ _" side=76 tall=36
+c1 value 0.8,1.12 blue hidden "10 calls"
+c2 value 0.8,1.84 blue hidden "10 calls"
+v10 value 1.90,1.3 blue hidden "10"
+w10 value 1.90,1.3 blue hidden "10"
+v11 value 2.70,1.3 blue hidden "10"
+w11 value 2.70,1.3 blue hidden "10"
+v12 value 3.50,1.3 blue hidden "10"
+w12 value 3.50,1.3 blue hidden "10"
+v20 value 1.90,2.02 blue hidden "10"
+w20 value 1.90,2.02 blue hidden "10"
+v21 value 2.70,2.02 blue hidden "10"
+w21 value 2.70,2.02 blue hidden "10"
+v22 value 3.50,2.02 blue hidden "10"
+w22 value 3.50,2.02 blue hidden "10"
+b bar 2.4,3.76 green w=150 0 "up to 0.3 s" "?"
+lg text 0.53,4.24 left "blue: calls, all under 0.1 s. red: missing or wrong"
+o1 text 0.53,4.48 left ""
+o2 text 0.53,4.66 left ""
+
+> Each pod gets 10 calls. All of them take less than 0.1 s.
+quote for a 300ms SLO
+show c1+c2
+then move c1 1.08,1.12
+move c2 1.08,1.84
+then hide c1+c2
+paint p1+p2 blue
+expect 2 p1+p2 blue
+
+> Each pod counts how many calls took up to each time. Pod 2 has no 0.3 s count.
+quote choose buckets around your target (`le="0.1","0.3","0.5","1"` for a 300ms SLO)
+quote one pod uses different boundaries
+show v10+v11+v12 from p1
+then show v20+v22 from p2
+then paint R2[1] red
+set R2[1] "none"
+expect 5 v10+v11+v12+v20+v22 blue
+expect 1 R2 red
+
+> Prometheus adds up each column. In the middle it gets only the 10 of pod 1.
+quote `sum by (le)` silently produces nonsense when one pod uses different boundaries
+show w10+w11+w12
+then move w10 2.30,1.3
+move w11 3.10,1.3
+move w12 3.90,1.3
+then move w10 2.30,2.84
+move w11 3.10,2.84
+move w12 3.90,2.84
+then hide w10+w11+w12
+set S[0] "10"
+set S[1] "10"
+set S[2] "10"
+then show w20+w22
+then move w20 1.90,2.84
+move w22 3.50,2.84
+then hide w20+w22
+set S[0] "20"
+set S[2] "20"
+then paint S[1] red
+expect 1 S red "10"
+
+> So 10 of 20 calls seem fast enough. The other half looks slow, but is not.
+quote the question "what fraction is under 300ms?" is answered by a stored count
+send S[1] b "10" red
+send S[2] b "20" blue
+then fill b 1/2
+set b "10 of 20"
+paint b red
+then set o1 "one pod without the 0.3 s count: 10 of 20 calls"
+expect 1 S red "10"
+
+> Start again. Pod 2 now has the same columns as pod 1, and 10 calls come.
+quote keep bucket sets consistent across instances so `sum by (le)` is valid
+hide v10+v11+v12+v20+v22
+set S[0] ""
+set S[1] ""
+set S[2] ""
+paint S[1] grey
+paint R2[1] grey
+set R2[1] ""
+paint p1+p2 grey
+fill b 0
+set b "?"
+paint b green
+move w10 1.90,1.3
+move w11 2.70,1.3
+move w12 3.50,1.3
+move w20 1.90,2.02
+move w22 3.50,2.02
+move c1 0.8,1.12
+move c2 0.8,1.84
+then show c1+c2
+then move c1 1.08,1.12
+move c2 1.08,1.84
+then hide c1+c2
+paint p1+p2 blue
+then show v10+v11+v12 from p1
+then show v20+v21+v22 from p2
+expect 6 v10+v11+v12+v20+v21+v22 blue
+
+> Each column gets a 10 from both pods. All 20 calls are fast enough.
+quote keep bucket sets consistent across instances so `sum by (le)` is valid
+show w10+w11+w12
+then move w10 2.30,1.3
+move w11 3.10,1.3
+move w12 3.90,1.3
+then move w10 2.30,2.84
+move w11 3.10,2.84
+move w12 3.90,2.84
+then hide w10+w11+w12
+set S[0] "10"
+set S[1] "10"
+set S[2] "10"
+then show w20+w21+w22
+then move w20 1.90,2.84
+move w21 2.70,2.84
+move w22 3.50,2.84
+then hide w20+w21+w22
+set S[0] "20"
+set S[1] "20"
+set S[2] "20"
+then send S[1] b "20" green
+send S[2] b "20" blue
+then fill b 1
+set b "20 of 20"
+then set o2 "the same columns in both pods: 20 of 20 calls"
+expect 3 S grey "20"
+

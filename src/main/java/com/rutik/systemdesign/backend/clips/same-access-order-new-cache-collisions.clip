@@ -1,0 +1,156 @@
+# Same program, new environment variable: why it can get slower
+writer hldbackend2-01
+page backend/benchmarking_methodology/benchmarking_methodology.md
+stage 12 10.1 42
+mt text 0.6,0.9 left "memory with its addresses"
+r text 12.4,0.9 right ""
+NA cells 6.5,1.6 grey "0 1 2 3 4 5 6 7 8 9 10 11" side=26 tall=18
+M cells 6.5,2.35 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=26 tall=30
+X cells 2,2.35 blue "X" side=22 tall=26
+Y cells 11,2.35 orange "Y" side=22 tall=26
+e1 cells 12,2.35 purple "_" side=22 tall=26
+e2 cells 11,2.35 purple hidden "_" side=22 tall=26
+e3 cells 10,2.35 purple hidden "_" side=22 tall=26
+e4 cells 9,2.35 purple hidden "_" side=22 tall=26
+ct text 0.6,5.3 left "cache"
+C cells 6.5,5.3 grey "_ _ _ _" side=58 tall=32
+n0 text 2.830,5.3 "0:"
+n1 text 4.897,5.3 "1:"
+n2 text 6.963,5.3 "2:"
+n3 text 9.030,5.3 "3:"
+cx cells 2,2.35 blue hidden "X" side=22 tall=24
+cz cells 11,2.35 orange hidden "Y" side=22 tall=24
+P browser 6.5,7.1 green h=28 beside "program" "slow reads: 0"
+rt text 0.6,8.5 left "runs"
+Q cells 6.5,8.5 grey "_ _ _ _" side=58 tall=26
+l text 6.5,9.35 "purple: environment block"
+l2 text 6.5,9.9 "one possible cause, with 1 value for each place"
+
+> A cache has few places. Here: divide the address by 4, the rest is the place.
+quote The address selects the cache set.
+example 0 1 2 3 4 5 6 7 8 9 10 11 addresses of this example, place = address modulo 4
+math 10 - 8 = 2
+show cx
+set r "1 / 4: rest 1"
+then move cx 5.737,5.3
+then show cz
+set r "10 / 4: rest 2"
+then move cz 7.803,5.3
+expect 1 cx blue "X"
+expect 1 cz orange "Y"
+
+> The program reads X and Y in turn. Both stay in the cache, so reads are quick.
+quote other data that the loop reads
+set r ""
+then send C[1] P blue
+then send C[2] P orange
+then send C[1] P blue
+then send C[2] P orange
+then set Q[0] "quick"
+paint Q[0] green
+expect 1 Q green "quick"
+
+> Somebody adds an environment variable. The block grows and moves Y to address 9.
+quote a longer block moves the start of the stack, and each local variable gets another address
+hide cx+cz
+then move cx 2,2.35
+move cz 10,2.35
+move Y 10,2.35
+then show e2
+expect 2 e1+e2 purple
+
+> The program starts again. X gets place 1. Y gets place 1 too and pushes X out.
+quote With an unlucky size, a local variable lands in the same set as other data
+math 9 - 8 = 1
+show cx
+set r "1 / 4: rest 1"
+then move cx 5.737,5.3
+then show cz
+set r "9 / 4: rest 1"
+then move cz 5.737,4.15
+then paint cx red
+then hide cx
+move cz 5.737,5.3
+then move cx 2,2.35
+paint cx blue
+expect 1 cz orange "Y"
+
+> The same reads: X pushes Y out, Y pushes X out. Each read goes to memory: slow.
+quote and they push each other out
+example 4 the reads of X and Y in turn
+set r ""
+then show cx
+then move cx 5.737,4.15
+then hide cz
+move cx 5.737,5.3
+then send C[1] P
+move cz 10,2.35
+then set P "slow reads: 1"
+then show cz
+then move cz 5.737,4.15
+then hide cx
+move cz 5.737,5.3
+then send C[1] P
+move cx 2,2.35
+then set P "slow reads: 2"
+then show cx
+then move cx 5.737,4.15
+then hide cz
+move cx 5.737,5.3
+then send C[1] P
+move cz 10,2.35
+then set P "slow reads: 3"
+then show cz
+then move cz 5.737,4.15
+then hide cx
+move cz 5.737,5.3
+then send C[1] P
+move cx 2,2.35
+then set P "slow reads: 4"
+then set Q[1] "slow"
+paint Q[1] red
+expect 1 Q red "slow"
+
+> Another length moves Y to address 8. X and Y have a place each: quick again.
+quote The address selects the cache set.
+math 8 - 8 = 0
+set P "slow reads: 0"
+set r ""
+hide cx+cz
+then move cx 2,2.35
+move cz 9,2.35
+move Y 9,2.35
+then show e3
+then show cx
+then move cx 5.737,5.3
+then show cz
+set r "8 / 4: rest 0"
+then move cz 3.670,5.3
+then send C[1] P blue
+then send C[0] P orange
+then set Q[2] "quick"
+paint Q[2] green
+expect 2 Q green "quick"
+
+> The code never changed. So measure with many layouts: here 1 run of 4 is slow.
+quote Randomise across many process launches
+quote a single measured configuration is a sample of one from a distribution over layouts
+math 7 - 4 = 3
+set P "slow reads: 0"
+set r ""
+hide cx+cz
+then move cx 2,2.35
+move cz 8,2.35
+move Y 8,2.35
+then show e4
+then show cx
+then move cx 5.737,5.3
+then show cz
+set r "7 / 4: rest 3"
+then move cz 9.870,5.3
+then send C[1] P blue
+then send C[3] P orange
+then set Q[3] "quick"
+paint Q[3] green
+expect 3 Q green "quick"
+expect 1 Q red "slow"

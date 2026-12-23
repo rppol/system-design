@@ -309,3 +309,306 @@ none.
 - “The operations team kicked off a partition-reassignment plan to rebalance roughly 1,500 partition-replicas onto the new brokers — moving a replica means the destination broker must fully replicate that partition's log from its current leader, from offset 0 to the current end, regardless of retention size (§4.1).” Section 4.1 deletes old segments. If the segment with offsets 0 through 99,999 is gone, the copy starts at the earliest retained offset, which can be 100,000.
 - “effectively doubles read-side network load per additional group” holds when the second group joins. By §2's own numbers, the third group takes fetch traffic from 2 GB/s to 3 GB/s, a 50% increase.
 - `min(partition_count, throughput_needed / per_consumer_throughput)` can yield a group too small for the target. At §2's 1 million messages/s and 500 messages/s per consumer, the group needs at least 2,000 consumers and 2,000 partitions. With 100 partitions, the formula returns 100 consumers, which can process only 50,000 messages/s.
+
+## case_studies/design_distributed_unique_id.md
+**Clips**
+
+- **fresh-ticket-hits-an-occupied-slot** (A)
+  - Heading: Q: Walk me through exactly how ZooKeeper's ephemeral sequential znodes guarantee no two nodes get the same worker ID.
+  - Idea: A fresh claim ticket can fold onto an occupied worker slot while other slots are free.
+  - Rests on: "The correct allocator takes `rawSeq % 1024` and then checks that no *live* child znode folds to the same slot (§4.2): the counter supplies uniqueness of the claim, the live-children check supplies uniqueness of the slot."
+  - Steps: 1. Send ticket 412 to slot 412 and keep its worker there. 2. Move later tickets along the top of the slot ring. 3. Send ticket 1436 around the ring to slot 412. 4. Turn it away at the occupied slot while slot 413 stays empty. 5. Send a retry with ticket 1437 into slot 413.
+  - Numbers: The layout gives 1024 slots. War Story 2 supplies 412 and 1436. The clip keeps 412 live and uses 1437 as a sample retry.
+  - Nearest: `two-nodes-one-number` shows two workers mint with a slot after its lease expires. Here the first lease stays live, and the second worker is turned away despite spare slots.
+
+- **unused-worker-slots-move-to-live-datacenters** (A)
+  - Heading: Worked Example: Allocating the 1024-Identity Budget Across Datacenters
+  - Idea: Moving the bit boundary gives more worker slots to the four datacenters that use them.
+  - Rests on: "Re-splitting to 2-bit-DC + 8-bit-worker (rightmost bar) recovers the full budget for this topology."
+  - Steps: 1. Send workers to the four active datacenters. 2. Fill each rack of 32 slots and queue the rest at its door. 3. Move the 28 empty racks from unused datacenters to the four active ones, seven per datacenter. 4. Move the waiting workers into the added slots.
+  - Numbers: The worked example gives 32 racks of 32 slots and 1,000 workers across four datacenters. With 250 workers each, usable slots rise from 128 to 1024. Each queue has 218 workers, and each datacenter ends with six spare slots.
+  - Nearest: `node-has-cpu-but-no-address` shows a node blocked by address capacity. Here the same slots move from unused groups to the groups with waiting workers.
+
+**Page faults**
+
+- "With no `verifySoleOwnership()` check to catch it, the new instance started happily." ZooKeeper had already deleted `seq-0000000412`. A check of live znodes cannot see that the old worker still uses 412. With a 45-second split, cutting the timeout from 30 to 10 seconds also increases the time between server-side expiry and reconnect from 15 to 35 seconds.
+- "The 1,025th live node finds every slot taken and must fail to start, so re-split the datacenter and worker bits, borrow a sequence bit for 2048 IDs, or move to a Sonyflake-style 16-bit node field." A re-split still gives at most `4 × 256 = 1024` slots. It cannot fit 1,500 nodes.
+- "Move to a larger ID format entirely" conflicts with the proposed Sonyflake layout. Its fields use `39 + 8 + 16 = 63` bits.
+- "the next range is already in hand" fails at the stated traffic spike. At 10,000 requests per second, 100 IDs last 10 ms. A refill can take 15 ms.
+- "812/1024" conflicts with the dashboard's "Ephemeral znode count" of 1,000. The metric uses that count, so utilization is 97.7%.
+- ">99.99%" theoretical throughput headroom rounds up past the actual value. `100 × (1 - 500 / 4,096,000) = 99.9878%`.
+- "ID is always a positive signed long" fails at the custom epoch with node 0 and sequence 0. All fields are zero.
+- "Backing store for `[max_id, max_id + step]` range reservations" includes the last reserved ID and gives `step + 1` IDs. §4.6 starts at `old_max_id + 1`.
+- "The batch job interleaved IDs from eight nodes, so inserts jumped across the key range and split pages like random keys, and sorting the IDs before the bulk insert fixes it." The page's example already sorts in insertion order. At time `T`, node 3 sorts before node 7, and both sort before any ID at `T+1`.
+- "`idA < idB` reliably means "the row behind `idA` was written first"" fails even with synced clocks. Within one millisecond, the node field sorts before the sequence field, regardless of which node wrote first.
+- "you'd need to generate 1 billion UUIDs per second for 100 years to have a 50% chance of one collision" overshoots. With 122 random bits, the chance reaches 50% at about 86 years and 61% at 100 years.
+
+## case_studies/design_email_service.md
+**Clips**
+
+- **bounce-returns-to-the-list** (A)
+  - Heading: (a) Mail Submission and Delivery — MSA, MTA, MDA
+  - Idea: A mailing list keeps the author's name on the message and puts its own return address on the envelope, so delivery failures go back to the list.
+  - Rests on: "The outbound MTA then signs the message with DKIM (§4.f) and relays it toward each recipient domain's MX servers, retrying with exponential backoff on transient failures (a `4xx` SMTP response) and generating a bounce (a Non-Delivery Report back to the envelope sender) on a permanent failure (`5xx`) — the queue itself is a durable, retryable work queue in the same shape as [`../message_queues/message_queues.md`](../message_queues/message_queues.md), not a fire-and-forget call."
+  - Steps: 1. A message moves from the author to the list. 2. The list puts two copies into envelopes with its own return address. 3. One copy reaches an inbox and its envelope peels away, leaving the author's name on the message. 4. The other copy hits a permanent rejection. 5. A bounce follows the return address back to the list.
+  - Numbers: Two recipients for the clip. `5xx` means permanent failure in §4.a.
+  - Nearest: `dead-letters-go-round`. This clip follows the bounce to the list while the delivered copy still shows the author.
+
+- **reply-links-keep-threads-apart** (A)
+  - Heading: War Story 1: Subject-Only Threading Merged Two Customers' Support Tickets
+  - Idea: A common subject pulls two conversations into one stack, while reply links join only the messages that belong together.
+  - Rests on: "Both messages normalize to the identical subject-bucket key, but neither message's `References`/`In-Reply-To` header (RFC 5322 §3.6.4) points at the other's `Message-ID`, so the union-find graph (§4.c) never merges their roots."
+  - Steps: 1. Three blue messages and two orange messages arrive from two pairs of people. 2. All five slide into one tray under their common subject. 3. The five cards move back out of the tray. 4. Each reply sends a line to the earlier message it names. 5. The lines pull the cards into two separate stacks.
+  - Numbers: The §4.c demo puts 3 + 2 messages into one bucket, then separates them into stacks of 3 and 2.
+  - Nearest: `same-job-name-links-the-wrong-model`. Here each reply carries its own link, and those links pull five cards into two conversations.
+
+- **mail-detours-back-to-its-home-region** (A)
+  - Heading: Multi-Region Delivery and Regional Failover
+  - Idea: Mail can enter through another region when its usual relay fails, but it still has to reach the same home mailbox.
+  - Rests on: "An inbound-MTA-only outage in one region is nearly invisible operationally: DNS-level MX failover routes incoming SMTP connections to a healthy region's MTA fleet, which forwards internally to each recipient's home-region shard exactly as it would from any other region, at the cost of a small added relay hop."
+  - Steps: 1. Mail enters region A and reaches its mailbox there. 2. Region A's relay goes dark while its store stays up. 3. The next connection goes to region B. 4. Region B's relay sends the mail back to the same mailbox in A. 5. A's store goes dark, and the next message waits at the relay.
+  - Numbers: Two regions for the clip, one home mailbox, and one added relay hop in §8.
+  - Nearest: `zone-goes-dark-and-traffic-drains`. Here the detour comes back to the original region's store and stops if that store fails.
+
+**Page faults**
+
+- "The 75 KB blended average above hides a distribution shape that matters for §4.b's design: most messages are small, and a minority of attachment-bearing messages carry almost all the bytes." Using the low end of each typical range gives 0.70 × 5 + 0.20 × 200 + 0.09 × 2,000 + 0.01 × 100 = 224.5 KB. The 9% large-attachment class alone contributes 180 KB.
+- "a mailbox's logical footprint is a monotonically increasing function of account age" conflicts with §4.b's `Purged` state. §11 also says users can delete messages.
+- "some replica must always be reachable" conflicts with §8. A home-region storage outage makes its mailboxes unreachable until recovery or replica promotion.
+- "The envelope (`MAIL FROM`) drives routing and SPF" assigns both jobs to the sender address. In §4.a, the MTA routes toward the recipient domain. `RCPT TO` supplies that recipient. `MAIL FROM` supplies the bounce address and the domain for SPF.
+- "use Subject as a sanity check that also happens to catch the no-References edge case." The same section says Gmail requires both compliant reply headers and a matching subject. Its Java demo also has no subject check or fallback.
+- "**Search the entire mailbox**, including years of history, with structured operators (`from:`, `has:attachment`, `before:`) layered over full-text search (§4.d)." The shown indexer reads only the subject and body preview, and it writes no `before:` postings.
+- "narrowing the candidate set with the cheap structured filter first keeps the more expensive text-relevance scoring pass working over a much smaller set." The code ranks after all intersections. Changing their order can shrink intermediate sets, but the same messages reach the scorer.
+- "A message is searchable by the time the next sync poll would even see it" conflicts with §11, which says a delivered message can be visible for seconds before indexing and calls that expected.
+- "one mailbox's load" must "never degrade another user's mailbox" under §1. §8 says a large mailbox can overload the shared indexer fleet, and §9 describes unrelated clients affected by shared pool saturation.
+- "publishing a new public key and immediately switching all outbound signing to it" does not by itself break verification of mail in transit. In §9 War Story 3, verification fails when the old DNS record is removed.
+- "**A `p=reject` DMARC policy adopted before SPF/DKIM coverage is complete silently drops legitimate mail.**" §4.g specifies an SMTP `5xx` rejection. §4.a says a permanent `5xx` sends a bounce to the envelope sender.
+- "billions of small rows per large mailbox over a decade" has no matching rate in the sizing model. At 30 messages per day, a decade gives about 109,500 rows. One billion rows would require about 274,000 messages per day for ten years.
+- "covers roughly two full offline-weekend cycles with margin" overstates a 72-hour window. Two 48-hour weekends total 96 hours.
+- "each free-tier mailbox represents an ongoing multi-dollar-per-year physical storage cost" overstates the listed estimate. At net 1.0×, 6 GB × $0.023 per GB-month × 12 months is about $1.66 per year.
+
+## case_studies/design_flash_sale_ticketing.md
+**Clips**
+
+- **position-polls-block-checkout** (A)
+  - Heading: War Story 1: The Waiting Room Became the Bottleneck It Was Built to Prevent
+  - Idea: Each position poll sends a write into the shared database pool, so waiting buyers can block checkout while the admission gate is still closed.
+  - Rests on: "An early waiting-room implementation stored each buyer's queue position as a row in the same relational database used for checkout, updated via a per-buyer `UPDATE` on every position-poll request (§4.a's client polls every 5 seconds)."
+  - Steps: 1. Buyers enter the waiting room and stop at the gate. 2. Polls leave the waiting buyers in waves. 3. Each poll sends an update into the shared pool. 4. A checkout query reaches the full pool and waits. 5. Replay with polls routed to separate in-memory counters. 6. The checkout query crosses the free pool.
+  - Numbers: War Story 1 gives 1,000,000 buyers polling every 5 seconds, or 200,000 updates per second.
+  - Nearest: `slow-service-takes-all-threads`. Here, routine polls from buyers outside the gate become writes that fill the checkout pool.
+- **two-tickets-share-an-estimate** (A)
+  - Heading: 11. Interview Discussion Points
+  - Idea: Two tickets can land on the same estimated queue position and still leave the gate in distinct draw order.
+  - Rests on: "One join counter for each 5-second window, the buyer's random draw and an admitted-so-far counter (§4.a) give a position estimate that needs no per-buyer state, close enough to be useful, and cannot itself become a bottleneck."
+  - Steps: 1. Four tickets enter one time window. 2. The window closes and the tickets line up by draw. 3. Two tickets send copies to the estimate scale. 4. Both copies land in the same slot. 5. The original tickets pass through the gate one after the other.
+  - Numbers: The window lasts 5 seconds in §4.a. With four example draws of 0.10, 0.40, 0.45, and 0.90, the middle two both give `floor(draw × 4) = 1`. Their actual zero-based positions are 1 and 2.
+  - Nearest: `first-come-or-by-lot`. Here, the estimate puts two tickets in one slot while the lottery gives them separate places.
+
+**Page faults**
+
+- "A flash sale removes that uncertainty and replaces it with something harder: you know the exact instant demand will exceed supply by two orders of magnitude, and you know it days in advance." The opening example gives 2,000,000 ÷ 50,000 = 40 buyers per seat. The worked example gives 20.
+- "This is the layer that must absorb ~99% of the load, because almost none of these 1,000,000 people can be served a seat." The stated rates give about 88% held back at the average rate and 98.2% at the peak. Those are admission figures. Seat supply is a separate count.
+- War Story 2 puts "every one of the first wave of ~30,000 concurrently-admitted buyers" in the opening read burst. At 2,000 admissions per second, at most 4,000 buyers can enter in the first 2 seconds after the gate opens. It takes 15 seconds to admit 30,000.
+- "Polling load became O(1) per request against memory instead of O(1) database writes per request, and the isolation boundary (§3) was enforced by moving the waiting room to entirely separate infrastructure from checkout, so a waiting-room incident could no longer touch inventory even in principle." `estimate()` sums all earlier window counters, so its work grows with the number of earlier windows.
+- "The token's jti claim is checked once with SET NX when it first enters checkout, so the first tab wins the claim and the second tab is rejected before the inventory decrement." The shown purchase method never uses `admissionToken` or calls `TokenReplayGuard`.
+- "Idempotency under retry storms: buyers on a spotty connection will double-tap "Buy," and clients will retry on timeout; the same admission token or the same checkout attempt submitted twice must never charge twice or decrement inventory twice." A saved result skips the decrement, but `checkout()` still repeats authorization and order creation. A crash after the decrement and before `record()` also lets a retry decrement again after the 30-second claim expires.
+- "A few hundred writes/sec (reconciliation + order writes)" understates the durable store load in the full-rate success case. At 2,000 successful checkouts per second, §4.f creates 2,000 durable order rows per second before reconciliation.
+- "Read side by side, the six examples above converge on the same architecture from different starting points" miscounts §6. It has eight bullets, and the last names two products.
+
+## case_studies/design_google_docs.md
+**Clips**
+
+- **late-letter-finds-a-deleted-anchor** (A)
+  - Heading: 4.2 CRDT Alternative — RGA (Replicated Growable Array)
+  - Idea: A deleted letter disappears from the screen but keeps its place so an offline insert can still attach to it.
+  - Rests on: "A tombstone flag (deleted characters are marked, not physically removed, so concurrent operations referencing them remain well-defined)."
+  - Steps: 1. Show `PQ` on two screens. 2. Cut one screen's connection and slide `X` in after `Q` there. 3. On the online screen, fade `Q` out of the text and leave its anchor below the line. 4. Reconnect and send `X` to that anchor. 5. Send the delete back to the offline screen, where `Q` fades and leaves `PX`.
+  - Numbers: Two replicas, two starting letters, one insert, and one delete. The letters are illustrative.
+  - Nearest: `letters-with-names`. This shows a late insert attaching to a letter that has already disappeared from the text.
+
+- **revert-goes-to-the-end-of-the-log** (A)
+  - Heading: 4.7 Version History and Revert
+  - Idea: Restoring a revision sends a new edit down the log so an offline editor can pick it up from its old bookmark.
+  - Rests on: "A past version is a replay of the log up to sequence N, and a revert appends that old state as a new forward operation."
+  - Steps: 1. Put `A` at checkpoint 1. 2. Append an insert for `B` at 2 and show `AB` on both screens. 3. Disconnect one screen with its bookmark at 2. 4. Pull checkpoint 1 into the compare view and send a delete for `B` to slot 3. 5. Reconnect the offline screen, send it entry 3, and show `A` on both screens with all three entries still in the log.
+  - Numbers: Sequences 1, 2, and 3 are illustrative. Sequence 3 changes `AB` back to `A`.
+  - Nearest: `replay-shows-the-past`. This shows the reconstructed state producing a new edit that travels to a replica.
+
+**Page faults**
+
+- “any replica can apply any operation in any order and still converge” conflicts with `insertAfter`. If a child arrives before its `leftOriginId`, `indexOf` throws `Referenced element not found: `.
+- “advance our clock to be greater than the remote element's clock” overstates `observeRemoteClock`. With local clock 10 and remote clock 12, it sets the clock to 12. The next `nextId()` raises it to 13.
+- “replay operations from the log starting at the snapshot's sequence number” replays an edit the snapshot already contains. A snapshot at 500 includes edit 500. Replay starts at 501.
+- “log segments containing operations with sequence < N can be archived to cold storage or deleted” conflicts with restoring any prior revision. If snapshots are at 0 and 500, deleting edits 1 through 499 makes checkpoint 250 impossible to reconstruct from those snapshots.
+
+## case_studies/design_google_drive.md
+**Clips**
+
+- **one-parent-link-moves-the-folder** (A)
+  - Heading: Data Model: Adjacency List with `parent_id`
+  - Idea: Moving one parent link takes a whole folder subtree with it.
+  - Rests on: "This is the concrete reason "moves are metadata-only operations, regardless of subtree size" holds: moving a 10,000-file folder and moving a single file are both one row update in the adjacency-list model."
+  - Steps: 1. Hang `Q3` under `Work` with `report.docx` and `budget.xlsx` under `Q3`. 2. On a copy of the tree that stores full paths, drag `Q3` to `Archive` and send rewrites to both file rows and the folder row. 3. On the parent-link tree, move just the link from `Q3` to `Archive`. 4. Let both files travel with `Q3` and trace a file's links up to `Archive`.
+  - Numbers: The page's tree has two files under `Q3`. The move updates three rows with full paths and one with parent links.
+  - Nearest: `changed-key-rewrites-all-children`. This adds the other path, where one link carries the subtree and its child links with it.
+
+- **wrong-file-gets-the-sync-bookmark** (A)
+  - Heading: War Story 2: Two Devices Stuck in an Infinite Conflicted-Copy Loop — Broken, Then Fixed
+  - Idea: A sync bookmark lands on the conflicted copy, so each pass over the original sends another copy into the folder.
+  - Rests on: "But due to the bug, Device B's local record for the original `report.docx` still shows `baseVersion=v5`, not v6."
+  - Steps: 1. Send device A's edit to the server as v6. 2. Send device B's edit from v5 into a separate conflicted file. 3. Put B's v6 bookmark on the copy's row. 4. Run two more sync passes over the original v5 row and send a stale copy into the folder each time. 5. Replay with the bookmark going to the original row and let the next pass end with an empty upload queue.
+  - Numbers: War Story 2 gives v5 as the shared starting version, v6 as A's saved version, and v1 as the first conflicted copy. Two repeat passes are illustrative.
+  - Nearest: `two-offline-edits-two-files`. This shows the folder filling with stale copies after the pending edit has already left the original.
+
+**Page faults**
+
+- “mean file size of roughly 25 MB” conflicts with the distribution table. If 55% of files account for 2% of bytes, their mean would be `25 MB × 0.02 ÷ 0.55 ≈ 0.91 MB`. That band ends at 100 KB.
+- “1.25 trillion *unique-after-dedup* chunks” uses the pre-dedup count. At 20% dedup, `1.25 trillion × 0.8 = 1 trillion`.
+- “or not at all if the chunk already existed” conflicts with the global refcount rule. A new manifest adds one reference even when the chunk's bytes already exist.
+- “the union of explicit ACL entries on the file itself and on every ancestor folder up to the root” conflicts with “The nearest explicit entry wins”. A union retains the ancestor's editor grant, while the stated override gives the user viewer access.
+- “a small file is a single chunk regardless of chunking strategy” conflicts with the chunker. A 3 MiB file of zero bytes meets the boundary rule at the 2 MiB floor and splits into 2 MiB and 1 MiB.
+- “every chunk boundary after byte 5MB was now at a different absolute file offset than before” reverses what moves. Fixed cuts stay at 4, 8, and 12 MB. The inserted bytes shift the content across those cuts.
+- “30-40x reduction” understates the upper end of the stated range. `192 ÷ 6 = 32` and `192 ÷ 4 = 48`.
+- “rolling back mid-transition would create a *third* set of incompatible boundaries” conflicts with deterministic chunking. Restoring the old parameters restores their cuts for the same bytes.
+- “consuming storage quota and chunk-hash-index entries” conflicts with the copies being identical. Each copy can add quota usage and references. Identical chunks reuse the same hash-index entries.
+
+## case_studies/design_google_maps.md
+**Clips**
+
+- **hilbert-walk-keeps-each-step-local** (A)
+  - Heading: S2 (Google's Production Choice)
+  - Idea: A Hilbert walk moves through shared cell edges, while a Z-order walk can jump between distant cells.
+  - Rests on: "S2 projects the sphere onto the six faces of a cube, then maps each face to a 2D grid traversed by a **Hilbert curve** (rather than geohash's Z-order curve) and encodes the result as a 64-bit cell ID."
+  - Steps: 1. Unfold a cube and enlarge one face into two grids. 2. Send one marker along each grid in its curve order. 3. Follow the Z-order marker as it jumps from `(3,1)` to `(0,2)`. 4. Follow the Hilbert marker through a shared edge on each step. 5. Pull each walk into a strip to show which cells get consecutive positions.
+  - Numbers: The page gives 6 faces and 64-bit IDs. Each demo grid has 4 × 4 = 16 cells.
+  - Nearest: `cells-poured-into-shards` walks one map order to fill shards. This shows how two orders change the distance between successive steps.
+- **one-shortcut-unfolds-into-three-turns** (A)
+  - Heading: Query: Bidirectional Upward Search
+  - Idea: A route made of nested shortcuts expands into the street segments a driver can follow.
+  - Rests on: "**Shortcut unpacking**: the path returned by the search above is expressed in terms of the CH-augmented graph, which includes synthetic shortcut edges that each represent *two or more* original edges."
+  - Steps: 1. Send the search result along a shortcut from A to D. 2. Open that shortcut at C into A to C and C to D. 3. Open A to C at B into A to B and B to C. 4. Lay the three segments end to end on the street map. 5. Send the car along them through B and C.
+  - Numbers: Demo segment times are 2, 3, and 4 minutes. The inner shortcut costs 5 minutes and the outer one costs 9.
+  - Nearest: `side-street-becomes-a-shortcut` folds streets into an edge before the query. This opens nested edges after the query and hands the streets back to the driver.
+- **five-pings-pull-the-pin-onto-the-road** (A)
+  - Heading: 4.6 Traffic Service
+  - Idea: A trail of GPS pings puts a car on the road it followed even when one ping lands closer to a crossing street.
+  - Rests on: "A short sliding window of consecutive pings from the same device improves matching confidence (a single ping might be ambiguous; five consecutive pings tracing a consistent line almost always aren't)."
+  - Steps: 1. Drive a car north through a crossing. 2. Drop one noisy ping closer to the east-west street. 3. Snap a copy of that ping to the crossing street in the single-ping view. 4. Slide five successive pings into the other view, where they trace a northbound line. 5. Snap the middle ping to the northbound road with the rest.
+  - Numbers: The page gives 5-10 m of GPS error and compares one ping with five. The crossing is illustrative.
+  - Nearest: `driver-across-the-cell-edge` finds a nearby point across a boundary. This uses the order and direction of moving points to choose between roads.
+
+**Page faults**
+
+- “These are the highest-traffic tiles (most users start zoomed-out), so pre-rendering guarantees the >99% CDN hit rate even on a cold cache.” A pre-rendered tile in the origin store still misses at an empty CDN edge.
+- “the underlying bisection-by-bisection difference is a single bit” fails at the equator. The first three latitude bits just south and north can be `011` and `100`. All three differ.
+- “any point within `radius` of `(lat, lng)` is guaranteed to fall within the center cell or one of its 8 neighbors” needs a bound on the radius. With 100 m cells, points at 99 m and 201 m are 102 m apart and two cells apart. A 150 m search misses the second point.
+- “at 20,000 routing requests/sec peak (§2)” uses the combined peak for routing, ETA, geocoding, and POI search.
+- “Mark the edge closed in the live overlay, so the CH search treats it as infinite weight and routes around it with no re-preprocessing.” A shortcut of cost 2 can still hide the closed edge and beat an open route of cost 4. Even blocking that shortcut cannot recover a detour that preprocessing omitted.
+- “with the alert threshold from §8's runbook (>5 minutes stale) firing well before the 1-2 minute SLA from §1 is meaningfully violated at scale” reverses the timing. The freshness target is already missed after 2 minutes. §8 also measures the most recent update, while the war story measures the oldest entry.
+- “Only the CH-rebuild path gates the staged, region-by-region rollout that War Story 3 made mandatory after its 100x origin traffic spike.” The code queues the rebuild and schedules the rollout without waiting. The stated gate is the previous region's miss rate.
+
+## case_studies/design_hotel_reservation.md
+**Clips**
+
+- **expired-room-waits-for-the-worker** (A)
+  - Heading: Approach B: Hold-with-TTL (Pessimistic Reservation, This Design's Primary Approach)
+  - Idea: The deadline stops a guest from confirming, while a separate worker must return the room to stock.
+  - Rests on: "The `WHERE status = 'ACTIVE' AND expires_at > now()` guard closes this window."
+  - Steps: 1. Move the last room key from stock into a hold. 2. Let the hold's timer reach expiry while its release waits in the worker queue. 3. Send the late payment reply to confirmation, where it turns back. 4. Send a second guest to the empty stock rack. 5. Run the queued release and move the key back. 6. Let the second guest take it.
+  - Numbers: The code sets a 12-minute hold. The demo puts payment at 12:01 and worker release at 13:00, measured from hold creation.
+  - Nearest: `seat-hold-runs-out` gives the seat back at expiry. This shows the gap when the first guest has lost the room and the next guest still cannot take it.
+- **hotel-key-keeps-the-nights-together** (A)
+  - Heading: 4.5 Sharding
+  - Idea: A hotel key sends every night of one stay to one database, while a date boundary can split the same hold across two.
+  - Rests on: "Sharding by `hotel_id` means the operation that most needs strong consistency (the hold decrement) is **always single-shard**, never a cross-shard transaction."
+  - Steps: 1. Send a Friday-to-Monday booking to the inventory service. 2. Split it into Friday, Saturday, and Sunday cards. 3. On the date-sharded side, send Friday and Saturday to one database and Sunday to another. 4. Stretch the hold across both databases while one waits for the other. 5. On the hotel-sharded side, slide all three cards into one database and commit them together.
+  - Numbers: The page gives 3 nights and excludes Monday checkout. The demo puts the shard boundary before Sunday, so 2 + 1 = 3 nights.
+  - Nearest: `three-nights-or-none` shows two decrements rolling back when the third night is full. This shows how the shard key determines where the decrements run.
+
+**Page faults**
+
+- “a single "search" can imply tens of thousands of inventory-row lookups” outruns the sizing example. At 200 hotels, 3 room types, and 3 nights, the estimate is 1,800 rows.
+- “The <10% cache-miss traffic (~850/sec equivalent in hotel-lookups, translating to a smaller number of actual replica queries after batching) hits read replicas” uses searches as lookups. At 10% of 850,000 lookups/sec, the miss rate is 85,000 lookups/sec before batching.
+- “The cache is allowed to be wrong in one direction only” is followed by both cases. Stale availability can send a guest to a failed hold. Stale sold-out data can hide a room.
+- “Inventory has ALREADY been given back by the expiry worker.” `confirmHold()` can fail after expiry while the worker is behind. It also fails on a repeated confirmation, when the room is booked and a refund would be wrong.
+- “a retried `reserveRoom` call (double-click, client timeout-and-retry) with the same `idempotencyKey` returns the *existing* hold” misses an overlapping retry. Both reads can miss. The second call can then see sold out or hit the unique-key constraint.
+- “Yes, while the lock is held” overstates the date-range lock. Friday-to-Sunday and Saturday-to-Monday take different locks and both cover Saturday.
+- “the rate plan is recorded on the `holds`/`bookings` row” conflicts with the shown hold schema and write path. Neither saves a rate plan or a locked price.
+- “inventory was decremented without a corresponding `holds`/`bookings` row (a silent overbooking risk)” reverses the accounting directions. With 40 rooms and one recorded commitment, 38 available hides one room. With 40 available, the system can sell one extra.
+- “The fix costs nothing extra in the success case (it's the same number of statements)” conflicts with the example. The old path ran `SELECT` and `UPDATE`. The new path runs one conditional `UPDATE`.
+- “the expiry worker must process on the order of **~70-90 expirations/sec average, 300-400/sec at peak**” overstates the average ceiling under the page's own model. At steady state, 93 holds/sec minus 23 confirmations/sec leaves at most 70 expirations/sec, before early releases.
+
+## case_studies/design_instagram_photo_sharing.md
+**Clips**
+
+- **turn-the-pixels-then-strip-the-tags** (A)
+  - Heading: 4.4 Treating Uploads as Hostile: Privacy and Safety
+  - Idea: The worker rotates the pixels before it drops the EXIF block that carries both the turn instruction and the GPS location.
+  - Rests on: "Copy the orientation flag into the pixel data (rotate) before stripping, so images do not appear sideways."
+  - Steps: 1. A sideways photo enters with a turn arrow and a map pin attached. 2. On one lane, both tags fall into a bin and the sideways photo reaches the phone. 3. On the other lane, the turn arrow moves to the pixel grid and turns it upright. 4. Both tags fall into the bin. 5. The upright photo reaches the phone.
+  - Numbers: A quarter turn is an example. The page specifies no angle.
+  - Nearest: `query-gets-the-email-before-redaction`. Here one tag acts on the image before it goes into the same bin as the private tag.
+
+- **old-photo-moves-back-to-hot-storage** (A)
+  - Heading: 4.5 Blob Storage Layout and Tiering
+  - Idea: A burst of origin reads brings an old photo back to the hot tier through the same URL.
+  - Rests on: "The tiering job uses age *and* the recent read rate reported by the origin, and the origin promotes a warm photo's renditions back to the hot tier when its read rate crosses a threshold."
+  - Steps: 1. A photo moves from hot storage to a warm segment. 2. Requests with the same URL follow its media row to the warm tier. 3. A burst of requests crosses the read-rate line. 4. The photo's renditions copy back to hot storage. 5. The next request with the same URL follows the row to the hot copy.
+  - Numbers: The Question to Ask the Interviewer First gives 30 days for the move to warm storage. §4.5 gives no promotion threshold.
+  - Nearest: `more-sizes-when-views-rise`. Here demand moves existing renditions between stores and the same URL follows them.
+
+- **two-signed-urls-share-one-cache-entry** (A)
+  - Heading: 4.6 Delivery: URLs, CDN and Origin
+  - Idea: The edge checks each signed URL, then sends approved requests for the same image to one cache entry.
+  - Rests on: "The edge validates the signature, then looks up the cache by path and content hash only."
+  - Steps: 1. Two viewers send URLs for one image with different signatures. 2. Each signature passes the edge check. 3. The first image key reaches an empty cache slot and pulls in the bytes. 4. The second image key reaches the same slot and takes a copy. 5. An expired request stops at the check while the image stays in cache.
+  - Numbers: §4.6 sets a 6-hour expiry. Two viewers and one image are the example.
+  - Nearest: `cache-poisoned-by-header`. Here a check before cache lookup lets distinct URLs share the same bytes safely.
+
+- **encoded-frames-move-into-streaming-parts** (A)
+  - Heading: 4.9 Short Video: What Differs from Photos
+  - Idea: The streaming packager takes frames from the progressive file and puts them into parts without running the encoder again.
+  - Rests on: "Their fix was to stop transcoding the basic adaptive-bitrate (ABR) encodings separately and instead **repackage the frames of the existing progressive encoding into an ABR-capable structure**."
+  - Steps: 1. A source clip goes to the encoder and comes out as a progressive file. 2. On the old path, the source goes through a second encode before it reaches the streaming packager. 3. On the replacement path, the encoded frames slide straight out of the progressive file into the packager. 4. The packager groups the frames into parts. 5. The parts and their manifest leave together while the second encoder sits idle.
+  - Numbers: §4.9 reports a 23-second clip at 720p, 86.17 CPU seconds to transcode, and 0.36 seconds to package and make the manifest.
+  - Nearest: `cut-lands-between-full-pictures`. Here an existing encode supplies a second delivery format and bypasses a second encode.
+
+**Page faults**
+
+- "Upload must survive flaky mobile networks: a dropped connection resumes instead of restarting." §4.1 sends all 500 KB again for a photo. Resume applies only to video.
+- "allows exactly one `PUT`" conflicts with §4.1, which says the same presigned URL can be reused and can overwrite its object. Accepting one completion event does not limit the URL to one write.
+- "only approved followers may fetch the images, even if a URL is copied out of the app" conflicts with §4.6. The edge checks the signature, and an issued URL works until expiry. The 6-hour expiry also exceeds the deletion requirement of minutes.
+- "Only by CDN purge" is the public URL revocation claim in §5. §4.8 leaves the origin bytes in place for days and specifies no origin check for deleted media. A purge clears the cached copy but gives no rule to stop the origin serving it.
+- "drop posts whose media is not `PUBLISHED`" conflicts with §4.2. The post reaches `PUBLISHED`. Its media items reach `READY`.
+- "If the client never retries, the orphan sweeper (§4.8) collects the whole post's media after 24 hours, including the items that succeeded." §4.8 selects media with no post. These items still belong to a `PENDING` post.
+- "about 12.6 million CDN objects (photos times formats and sizes)" implies 6 objects per affected photo. The ladder lists 4 sizes in 2 formats, which gives 16.8 million objects for 2.1 million photos. The story gives no six-variant purge list.
+- "provision about **9,000 cores** of processing capacity per region pair." The failure estimate gives 1,500 photos/sec per pair. At that rate, `1,500 × 0.6 ÷ 0.60 × 2 = 3,000` cores per pair. The 9,000 figure uses the global peak rate.
+
+## case_studies/design_key_value_store.md
+**Clips**
+
+- **ring-walk-skips-a-repeat-owner** (A)
+  - Heading: 4.1 Consistent Hashing Ring with Virtual Nodes
+  - Idea: The ring walk skips a second token for the same machine so each replica lands on a different machine.
+  - Rests on: "getNodesForKey walks the ring clockwise from hash(key) and collects the first N *distinct physical nodes* it encounters (skipping repeated vnodes of a node already chosen)."
+  - Steps: 1. A key lands just before tokens `A1`, `A2`, `B1`, and `C1`. 2. A walk that takes the first three tokens sends two copies to A and one to B. 3. A goes dark and both its copies disappear. 4. Replay the walk and pass `A2` after taking `A1`. 5. Copies reach A, B, and C, so two survive when A goes dark.
+  - Numbers: `N = 3` is the page's example. The four token positions are illustrative.
+  - Nearest: `many-points-share-the-load`. Here repeat tokens can send two copies to one machine, so the walk counts machines as it picks replicas.
+
+- **second-read-returns-the-older-value** (A)
+  - Heading: 11. Interview Discussion Points
+  - Idea: Two reads can get newer data and then older data while a write is still waiting for its quorum.
+  - Rests on: "It is eventual consistency working as designed: with R less than N, each read can hit a different replica subset before the replicas converge."
+  - Steps: 1. A write sends `v1` to A, B, and C. Only A stores it. 2. The first read gets A and B's replies first and returns `v1`. 3. A repair copy heads toward B but is still in flight. 4. The second read gets B and C's replies first and returns `v0`. 5. B stores `v1`, and the write gets its second acknowledgment.
+  - Numbers: §4.2 uses `N = 3`, `W = 2`, and `R = 2`. Both reads get two replies. The write has only one acknowledgment when they return.
+  - Nearest: `quorum-read-meets-write`. Here the first read sees a write before its quorum forms, then the next read misses it.
+
+**Page faults**
+
+- "each holding tens of millions of keys" conflicts with §4.1. Across 300 to 500 nodes with 128 to 256 tokens each, 20 billion keys give about 156,000 to 521,000 keys per primary range.
+- "Returns the fraction of the ring (0.0-1.0) each physical node currently owns." With one token, `ownedFraction` subtracts the token from itself and returns `0.0`. That token owns the whole ring.
+- "narrowing down to the specific divergent sub-ranges in `O(log n)` comparisons" applies to one differing leaf in a balanced tree. If all leaves differ, the comparison visits the full tree, which takes `O(n)` comparisons.
+- "the very next `get` that fans out to `C` detects the mismatch and repairs it inline." With `R = 2`, A and B can answer first. The coordinator then has no stale reply from C to repair. §4.4 also says the repair write is asynchronous.
+- "with `R=2` of `N=3` replicas typically queried -> 20,000,000 replica-reads/sec" is a two-request sizing assumption. The coordinator shown sends to all three and lets the remaining request run. That path sends 30 million replica reads/sec, about 667 nodes at 45,000 reads/sec per node before headroom.
+- "500 gossip messages/sec" counts one contact per node per round. At the stated 1 to 3 peers per round, 500 nodes start 500 to 1,500 peer contacts/sec before replies.

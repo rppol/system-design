@@ -668,7 +668,8 @@ throughput rather than failing loudly.
 ### Pitfall 1 — `fork` deadlock in a multithreaded parent, and what 3.14 changed
 
 **The mechanism:** `fork()` copies only the calling thread; if another thread in the
-parent held a lock (e.g. inside `logging`, or inside a C extension's internal mutex)
+parent held a lock (for example the lock of a `queue.Queue`, or a mutex inside a C
+extension; `logging` resets its own locks in the child)
 at the exact moment of the fork, that lock is copied in its *locked* state into the
 child, which has no thread left to unlock it. Any child code path that touches that
 lock deadlocks permanently. This is a well-known, long-standing multiprocessing trap
@@ -676,16 +677,17 @@ whenever a `ProcessPoolExecutor` is created inside a process that already has
 background threads running (a logging thread, a metrics-flush thread, a driver
 thread for a database client).
 
+<!-- clip fork-copies-a-held-lock -->
+
 **What 3.14 changed:** `fork` "is no longer the default start method on any
 platform" as of Python 3.14 — code that wants `fork` specifically must request it
 via `get_context()` or `set_start_method()`. On POSIX platforms other than macOS,
 `forkserver` is now the default instead: a small, always-single-threaded helper
 process forks fresh workers on demand, so the "thread held a lock at fork time"
-window closes structurally rather than by convention. **Quantified impact avoided:**
-a pipeline that previously deadlocked roughly once per few thousand pod restarts
-whenever a metrics-flush thread happened to be mid-log-write at fork time — an
-intermittent, hard-to-reproduce failure — stops being possible by construction once
-the default start method is `forkserver`.
+window closes structurally rather than by convention. **Impact in numbers (example):**
+if a metrics thread holds a lock for 1 ms of each second, about 1 fork in 1,000 copies a
+shut lock. That hang is intermittent and hard to reproduce. With `forkserver`, workers no
+longer fork from the process that has this thread, so this cause is gone.
 
 **Macbook/macOS-specific correction, worth stating precisely:** macOS is *not*
 affected by this change — it has defaulted to `spawn` since Python 3.8, and the 3.14

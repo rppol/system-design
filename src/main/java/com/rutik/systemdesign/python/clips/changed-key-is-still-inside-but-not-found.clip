@@ -1,0 +1,101 @@
+# The key is in the dict. Why does no lookup find it?
+writer python-03
+page python/dataclasses_enums_and_data_modeling/dataclasses_enums_and_data_modeling.md
+stage 3.6 37 10
+K cells 1.12,6.3 blue "k|tag:a" side=92 tall=28 "a key object"
+H gear 2.3,15.5 purple h=34
+ht text 2.3,11 "hash"
+T cells 2.3,21.5 grey "_ _ _ _ _ _ _ _" side=38 tall=36 below "slots of the dict"
+s1 text 1.25,24.5 ""
+qt text 3.48,2.1 "lookup"
+wt text 2.3,2.1 "change"
+i value 1.12,6.3 blue hidden "k"
+q value 3.48,5 orange hidden "a?"
+p value 3.48,5 orange hidden "b?"
+w value 2.3,5 orange hidden "tag=b"
+lg text 0.55,28.2 left "arrow: the slot points to the key object"
+lg2 text 0.55,30.2 left "orange: on its way. Green: found. Red: fails"
+r1 text 0.55,32.6 left ""
+r2 text 0.55,34.8 left ""
+
+> A dict keeps each key in a slot. The hash of the key decides which slot.
+quote A dict stores each key under the hash that it had at the insert
+expect 8 T grey
+
+> k has the tag a. The hash of a picks this slot, and the slot points to k.
+quote d = {k: "found"}
+show i
+then move i H
+then move i T[1]
+then hide i
+paint T[1] blue
+set s1 "hash of a"
+link T[1] K
+expect 1 T blue
+
+> Look for the tag a: same hash, same slot, and k has the tag a. Found.
+quote print(d.get(MutableKey("a")))    # 'found'
+show q
+then move q H
+then move q T[1]
+then send T[1] K
+then paint K[1] green
+paint q green
+expect 1 K green "tag:a"
+
+> Now the program changes the tag of k to b. The dict does not hear of it.
+quote mutates the field the hash was computed from
+hide q
+paint K[1] blue
+show w
+then move w K[1]
+then hide w
+set K[1] "tag:b"
+expect 1 T blue
+
+> Look for b: its hash picks another slot. Nothing is there: not found.
+quote print(k in d)                    # False
+show p
+then move p H
+then move p T[5]
+then paint p red
+expect 1 p red
+
+> Look for a: the right slot, but the key there has the tag b now. Not found.
+quote the object becomes unreachable by its own
+quote it is still IN the dict
+hide p
+move q 3.48,5
+paint q orange
+then show q
+then move q H
+then move q T[1]
+then send T[1] K
+then paint K[1] red
+paint q red
+set r1 "k changed: it is in the dict, but no lookup finds it"
+expect 1 K red "tag:b"
+
+> Start again. One fix is a frozen key: Python refuses the change.
+quote FIX: freeze it, so the field the hash depends on cannot change after insertion
+hide q
+paint K[1] blue
+set K[1] "tag:a"
+move w 2.3,5
+move q 3.48,5
+paint q orange
+then show w
+then move w 1.94,7.7
+then paint w red
+expect 1 w red
+
+> So k stays what it was at the start, and a lookup for a finds it.
+quote makes mutation of a hash-participating field a hard error
+show q
+then move q H
+then move q T[1]
+then send T[1] K
+then paint K[1] green
+paint q green
+set r2 "frozen key: it cannot change, so it is found"
+expect 1 K green "tag:a"

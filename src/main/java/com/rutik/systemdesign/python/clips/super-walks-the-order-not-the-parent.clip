@@ -1,0 +1,80 @@
+# super(): why does B call C, when the parent of B is A?
+writer python-03
+page python/data_model_and_objects/data_model_and_objects.md
+stage 3.6 44.5 10
+T cells 2.3,4.6 grey "D B C A" side=76 tall=30 "the order for D"
+A cells 2.3,13.5 grey "A|calls:none" side=92 tall=26
+B cells 1.2,23 grey "B(A)|calls:A" side=92 tall=26
+C cells 3.4,23 grey "C(A)|calls:A" side=92 tall=26
+D cells 2.3,32.5 grey "D(B,C)|calls:B" side=92 tall=26
+lg text 0.55,36.8 left "orange: called. Green: its part is done. Red: missing"
+lg2 text 0.55,38.9 left "purple: how far the calls are in the order"
+r1 text 0.55,41 left ""
+r2 text 0.55,43.1 left ""
+
+> D inherits from B and C, and both inherit from A. Each has a part to set up.
+quote class D(B, C):
+expect 8 A+B+C+D grey
+
+> Here D calls B by its name, and B calls A by its name.
+quote A.setup(self)   # BROKEN: hardcodes A, so C.setup is skipped
+paint D[0..1] orange
+then send D B
+then paint B[0..1] orange
+then send B A
+then paint A[0..1] orange
+expect 2 B orange
+
+> A runs, then B, then D. Nobody called C, so its part is missing.
+quote A.setup runs once, C.setup never runs
+paint A[0..1] green
+then send A B green
+then paint B[0..1] green
+then send B D green
+then paint D[0..1] green
+then paint C[0..1] red
+set r1 "with names: A, B, D run. C never runs"
+expect 2 C red
+
+> Start again with super(). It takes the next class in the order for D: first B.
+quote `super()` always refers to the next class in the MRO, not the direct parent
+paint A[0..1]+B[0..1]+C[0..1]+D[0..1] grey
+set B[1] "super()"
+set C[1] "super()"
+set D[1] "super()"
+then paint D[0..1] orange
+paint T[0] purple
+then paint T[1] purple
+then send D B
+then paint B[0..1] orange
+expect 2 B orange
+
+> B asks too. After B comes C, so B calls C, and not its own parent A.
+quote super().setup()  # calls C2.setup (next in D2.__mro__)
+send B T[1] "next?"
+then paint T[2] purple
+send T[1] B "C"
+then send B C "setup"
+then paint C[0..1] orange
+expect 2 C orange
+
+> C asks. After C comes A, so now A is called.
+quote super().setup()  # calls A2.setup
+send C T[2] "next?"
+then paint T[3] purple
+send T[2] C "A"
+then send C A
+then paint A[0..1] orange
+expect 2 A orange
+
+> The calls come back. A, C, B and D run, each of them once.
+quote each class in the MRO runs exactly once
+paint A[0..1] green
+then send A C green
+then paint C[0..1] green
+then send C B "done" green
+then paint B[0..1] green
+then send B D green
+then paint D[0..1] green
+set r2 "with super: A, C, B, D run, each once"
+expect 8 A+B+C+D green

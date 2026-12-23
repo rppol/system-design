@@ -114,7 +114,7 @@ free because their underlying types (`tuple`, `str`, `int`) are already immutabl
 | `@dataclass` | Yes (unless `frozen=True`) | Yes (generated `__eq__`) | Conditional — see §6.4 | None | Good |
 | `@dataclass(frozen=True, slots=True)` | No | Yes | Yes | None | Good |
 | `attrs` (`@define`) | Configurable | Yes | Configurable | Validators/converters, opt-in | Good |
-| `pydantic.BaseModel` | Configurable (`frozen=True`) | Yes | Configurable | Yes — coercion + validation on construction | Good |
+| `pydantic.BaseModel` | Configurable (`frozen=True`) | Yes | Only with `frozen=True` | Yes — coercion + validation on construction | Good |
 
 Read this table as a decision, not a ranking: no row dominates every column, and the right
 choice is whichever row matches the contract the call site actually needs. A config object
@@ -392,32 +392,32 @@ print(o)   # Order(order_id='A-1', items=[], priority=0, created_by='alice', met
 ### 6.3 `slots=True` `[3.10]` — a New Class Object
 
 ```python
-@dataclass
+seen = []
+
+def remember(cls):             # a decorator that stores the class it gets
+    seen.append(cls)
+    return cls
+
+@dataclass(slots=True)
+@remember                      # runs first, before dataclass(slots=True)
 class Point:
     x: int
     y: int
 
 
-PointRef = Point               # captured before the slots decorator runs, below
-
-@dataclass(slots=True)
-class Point:                   # same name, DIFFERENT class object
-    x: int
-    y: int
-
-
-print(PointRef is Point)       # False -- verified: slots=True cannot add __slots__
-                                # to an existing class, so it builds a fresh one and
-                                # copies methods/fields onto it, then rebinds the name
+print(seen[0] is Point)        # False: slots=True cannot add __slots__ to an existing
+                               # class, so it builds a new one with the same methods and
+                               # fields. With slots=False this prints True.
 ```
 
 Because `__slots__` must be present in `type.__new__`'s namespace argument at class
 *creation* time — it cannot be bolted onto an already-created class — `@dataclass(slots=True)`
 cannot mutate the class object it was handed. It builds an entirely new class with the same
 name, same fields, same generated methods, and same `__slots__`, then returns that new
-object. Anything that captured a reference to the class *before* the decorator ran (a
-registry dict populated by `__init_subclass__`, a module-level alias, a previously created
-subclass) is left holding the stale, un-slotted class — see Section 10, Pitfall 5.
+object. Anything that stored the class *before* the decorator ran, such as a registry that an
+inner decorator fills, is left holding the stale, un-slotted class. A base class with
+`__init_subclass__` sees both: the hook runs once for each of the two classes. See
+Section 10, Pitfall 4.
 
 ### 6.4 `frozen=True`, `eq`, and the `__hash__` Truth Table
 
@@ -690,7 +690,7 @@ print(isinstance(Mode.READ, str))  # True
 `class Mode(str, Enum)`, which produced inconsistent `str()`/`repr()` output across Python
 versions before 3.11 standardized it. Prefer `StrEnum` over bare string module-level
 constants (`MODE_READ = "read"`) any time the set of legal values is closed and a type
-checker should be able to catch `Mode.WRTIE` — the typo does not exist as a name — where a
+checker should be able to catch `Mode.WRTIE`. That typo is an `AttributeError` at run time too, where a
 bare string constant would let `"wrtie"` through as a perfectly valid, perfectly wrong `str`.
 
 ### 6.13 `Flag` / `IntFlag` and `auto()`
@@ -797,8 +797,8 @@ print(evt.kind)          # order_placed -- StrEnum auto() lowercases the member 
 
 **A state machine keyed by `StrEnum`.** A workflow's states (`StrEnum`) and a transition
 table (`dict[tuple[State, Event], State]`) give a checker-visible, typo-proof alternative to
-string-keyed dispatch — an unrecognized state literal is a `NameError` at authoring time
-instead of a silent no-op at runtime.
+string-keyed dispatch. A misspelled member is an error in the type checker and an
+`AttributeError` at runtime, instead of a silent no-op.
 
 **A `Flag` permission set.** File or API permissions modeled as `IntFlag` combine naturally
 with POSIX-style bitmasks (`stat.S_IRUSR`-style interop) while still supporting `in` tests
@@ -984,31 +984,30 @@ from dataclasses import dataclass
 
 _registry: dict[str, type] = {}
 
-@dataclass
+def register(cls: type) -> type:
+    _registry[cls.__name__] = cls
+    return cls
+
+@dataclass(slots=True)
+@register                               # BROKEN: runs BEFORE slots is applied
 class Handler:
     name: str
 
-_registry["handler"] = Handler          # BROKEN: captured BEFORE slots is applied
+print(_registry["Handler"] is Handler)  # False: the registry holds the un-slotted class
 
-@dataclass(slots=True)
-class Handler:                          # rebinds the module-level name...
-    name: str
-
-print(_registry["handler"] is Handler)  # False -- registry still holds the un-slotted class
-
-# FIX: register AFTER every decorator (including slots=True) has finished running
+# FIX: put the decorator that registers on top, so that it runs last
+@register
 @dataclass(slots=True)
 class Handler2:
     name: str
 
-_registry2 = {"handler2": Handler2}     # captured after the final class object exists
-print(_registry2["handler2"] is Handler2)   # True
+print(_registry["Handler2"] is Handler2)    # True
 ```
 
-Any pattern that captures a class reference *inside* the class body or immediately after a
-bare `@dataclass` — an `__init_subclass__`-based registry evaluated at each intermediate
-decoration step, a module-level alias written between two stacked decorators — is exposed to
-this. `slots=True` is not unique in principle (any decorator that returns a different object
+Any code that stores the class before the last decorator has run is exposed to this: a
+register decorator below `@dataclass(slots=True)`, or a base class whose `__init_subclass__`
+appends to a list. That hook runs twice, once for the first class and once for the slotted
+one, so the list holds both. `slots=True` is not unique in principle (any decorator that returns a different object
 than it was handed has the same issue), but it is the one every dataclass user hits, because
 nothing about the syntax signals that the class identity changed.
 
@@ -1096,15 +1095,17 @@ class SafeKey:
     tag: str
 ```
 
+A dict stores each key under the hash that it had at the insert, and never computes it again.
 `unsafe_hash=True` exists precisely to let a dataclass author *override* the default
 `eq=True, frozen=False → __hash__ = None` rule from Section 6.4 and generate a hash anyway
 — the name is a warning, not a suggestion. The moment a hashed field mutates after the
 instance has been inserted into a `dict` or `set`, the object becomes unreachable by its own
-current value while still occupying a slot the garbage collector will not reclaim (nothing
-still references the stale hash bucket, but nothing removes the entry either) — the
-container silently leaks the entry and silently fails every future lookup for it. The only
+current value, and the dict still holds it, so it is never freed. The container silently
+leaks the entry and silently fails every future lookup for it. The
 safe fix is `frozen=True`, which makes mutation of a hash-participating field a hard error
 instead of a hash-table corruption.
+
+<!-- clip changed-key-is-still-inside-but-not-found -->
 
 ---
 
@@ -1141,7 +1142,7 @@ Python's `__eq__`/`__hash__` contract requires equal objects to hash equal; a mu
 
 **Q: Why does `@dataclass(slots=True)` return a different class object than the one you wrote, and what breaks because of it?**
 **Short:** `slots=True` builds an entirely new class object, because `__slots__` must exist at class-creation time, not be added afterward.
-`__slots__` has to be present in the namespace passed to `type.__new__()` — CPython cannot retrofit a `__dict__`-based class into a slotted layout after the fact — so the decorator constructs a brand-new class with the same name and fields and rebinds the module-level name to it. Anything that captured a reference to the class before this rebinding — a registry populated inside `__init_subclass__`, an alias assigned between two stacked decorators — keeps pointing at the stale, un-slotted class, silently missing the memory savings and any behavior the final class carries. The fix is to only capture class references after every class-level decorator, `slots=True` included, has finished running.
+`__slots__` has to be present in the namespace passed to `type.__new__()` — CPython cannot retrofit a `__dict__`-based class into a slotted layout after the fact — so the decorator constructs a brand-new class with the same name and fields and rebinds the module-level name to it. Anything that stored the class before this rebinding, such as a registry filled by an inner decorator, keeps pointing at the stale, un-slotted class, silently missing the memory savings and any behavior the final class carries. The fix is to only capture class references after every class-level decorator, `slots=True` included, has finished running.
 
 **Q: How does `kw_only=True` [3.10] fix the "non-default argument follows default argument" error in dataclass inheritance?**
 **Short:** `kw_only=True` makes every field keyword-only, removing the positional ordering that the error is about.
@@ -1205,7 +1206,7 @@ Without `@unique`, two enum names assigned the same value do not create two dist
   arguments and free from the inheritance-ordering trap in Section 10, Pitfall 5.
 - **Prefer `StrEnum` over bare string module-level constants** for any closed set of string
   values a type checker should be able to validate — the cost is one import, the benefit is
-  every typo becoming a `NameError` instead of a silent wrong string.
+  every typo becoming an `AttributeError` instead of a silent wrong string.
 - **Validate at the boundary; keep interior models plain dataclasses.** Parse untrusted
   input into a `pydantic.BaseModel` once, at the edge of the system, then convert to (or
   directly construct) `@dataclass` instances for everything the validated value flows into
@@ -1218,8 +1219,8 @@ Without `@unique`, two enum names assigned the same value do not create two dist
   `../data_model_and_objects/data_model_and_objects.md` §6.3's measurement-trap writeup for
   why a single-instance `getsizeof()` call is actively misleading.
 - **Capture a class reference only after every class-level decorator has run**, `slots=True`
-  included — a registry or alias built between two stacked decorators is a Section 10,
-  Pitfall 4 waiting to happen.
+  included. A register decorator below `@dataclass(slots=True)` stores the wrong class
+  (Section 10, Pitfall 4).
 - **Freeze anything used as a `dict` key or `set` member.** `unsafe_hash=True` on a mutable
   dataclass is a documented footgun, not a shortcut — see Section 10, Pitfall 7.
 
@@ -1319,6 +1320,7 @@ never pays for a check that already happened.
 
 **Outcome.** For this service, the dict-to-slotted-dataclass migration recovered roughly a
 third of peak memory at 1,000,000 buffered events with no loss of functionality — a real
-result at that scale, but one that (per Section 8's break-even discussion) would be noise at
+result at that scale, but one that (see the break-even table in
+[Data Model and Objects](../data_model_and_objects/data_model_and_objects.md), Section 8) would be noise at
 10,000 buffered events and would not, on its own, justify the migration's engineering cost
 below a few hundred thousand records held in memory at once.

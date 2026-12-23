@@ -1,0 +1,117 @@
+# Kafka failover: the same record has another number in the second cluster
+writer hldbackend2-01
+page hld/case_studies/design_distributed_message_queue.md
+stage 8.4 9.4 46
+la text 0.6,1.05 left "cluster A"
+pc text 3,3.05 ""
+pd text 4,3.05 ""
+qe text 5,5.1 ""
+qf text 6,5.1 ""
+NA cells 3.5,1.85 grey "0 1 2 3 4 5" side=39 tall=18
+A cells 3.5,2.5 blue "a b c d e f" side=39 tall=30
+lb text 0.6,5.65 left "cluster B"
+B cells 4.5,5.65 grey "_ _ _ _" side=39 tall=30
+NB cells 4.5,6.30 grey "_ _ _ _" side=39 tall=18
+NE cells 7,6.30 grey hidden "4" side=39 tall=18
+R user 8,4.2 purple h=30 "reader" 
+M value 3,1.05 gold hidden "next: 2"
+T value 1.95,4.3 orange hidden "3 in A = 1 in B"
+t text 3.2,4.3 ""
+u text 4.45,7.85 ""
+l text 4.45,8.45 "green: the reader has it, red: skipped"
+g text 4.45,9.05 ""
+
+> Each record in cluster A has a number. The two oldest are deleted after a while.
+quote old log segments are deleted regardless of whether any consumer group has read them
+quote it can start at offset 2, for example, while the copy starts at 0
+example 0 1 2 3 4 5 the numbers of the six records of this example
+hide A[0]
+then hide A[1]
+dim NA[0..1]
+expect 4 A blue
+
+> The rest is copied to cluster B. B counts from 0, so each number is another one.
+quote the destination cluster assigns its own offsets
+send A[2] B[0]
+then set B[0] "c"
+set NB[0] "0"
+paint B[0] blue
+then send A[3] B[1]
+then set B[1] "d"
+set NB[1] "1"
+paint B[1] blue
+then send A[4] B[2]
+then set B[2] "e"
+set NB[2] "2"
+paint B[2] blue
+then send A[5] B[3]
+then set B[3] "f"
+set NB[3] "3"
+paint B[3] blue
+expect 4 B blue
+
+> For some records the copier notes both numbers. Here: 3 in A = 1 in B.
+quote MirrorMaker 2 stores pairs of offsets that point to the same record, for some records and not for all.
+send pd t orange
+send B[1] t orange
+then show T
+expect 1 T orange
+
+> A reader takes c and d from A. Its bookmark says which number comes next: 4.
+quote each consumer group's position is just a number stored elsewhere
+show M
+then send pc R
+then paint A[2]+B[0] green
+move M 4,1.05
+set M "next: 3"
+then send pd R
+then paint A[3]+B[1] green
+move M 5,1.05
+set M "next: 4"
+expect 2 A green
+
+> Cluster A breaks. The reader goes to B with its 4. In B that place is empty.
+quote If the number is still a valid position in the copy, it gets no error and skips records.
+quote A consumer group that takes its committed offset to the copy unchanged reads from the wrong place.
+dim A[2..5]
+dim NA[2..5]
+set la "A is down"
+then move M 8,1.05
+then move M 8,2.3
+then move M 8,5.55
+then move M 8,7.10
+then show NE
+move M 7,7.10
+then paint B[2..3] red
+set u "e and f are skipped, with no error"
+expect 2 B red
+
+> Go back. Now it uses the pair: 4 is one after 3, so in B it is one after 1: 2.
+quote it uses the position one past that pair
+math 3 + 1 = 4
+math 1 + 1 = 2
+hide M+NE
+paint B[2..3] blue
+set u ""
+then move M 8,2.3
+then show M
+then move M 4.6,4.3
+then set M "next: 2"
+then move M 8,5.55
+then move M 8,7.10
+then move M 5,7.10
+
+> The reader goes on at 2 in B and gets e and f. No record is skipped.
+quote So the group can read some records twice, but the translation does not skip any.
+send qe R
+then paint B[2] green
+move M 6,7.10
+set M "next: 3"
+then send qf R
+then paint B[3] green
+move M 7,7.10
+set M "next: 4"
+show NE
+then set u "start at 4: e and f skipped, start at 2: none"
+set g "in real use a few records may come twice"
+expect 4 B green

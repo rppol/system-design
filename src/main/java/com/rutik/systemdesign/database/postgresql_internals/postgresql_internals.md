@@ -473,6 +473,8 @@ badly-configured ones. Drop stale replication slots and orphaned prepared transa
 sight, and treat `hot_standby_feedback = on` as a deliberate trade: it stops the standby
 cancelling queries, and it pays for that by letting standby queries bloat the primary.
 
+<!-- clip standby-reader-moves-the-cleanup-delay -->
+
 ### Partitioning
 
 Declarative partitioning. Three types:

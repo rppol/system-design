@@ -1,0 +1,80 @@
+# The program crashed. Why is the crash log empty?
+writer python-03
+page python/debugging_and_introspection/debugging_and_introspection.md
+stage 3.6 39 10
+H gear 0.98,14.5 purple h=36 "crash handler"
+hn text 0.98,19.6 "writes to 3"
+nt text 2.05,7.6 "file numbers"
+N cells 2.05,14.5 grey "3|4" side=44 tall=38
+F file-text 3.42,8.5 grey h=34 "crash.log"
+D database 3.42,20.5 grey hidden h=34 "database"
+t value 0.98,8.8 orange hidden "trace"
+lg text 0.55,29.6 left "line: the open thing that the number stands for"
+lg2 text 0.55,31.7 left "orange: on its way. Green: right place. Red: wrong place"
+r1 text 0.55,34.3 left ""
+r2 text 0.55,36.5 left ""
+example 4 the next free number in this drawing
+
+> A crash handler writes to a number. Here number 3 is the file crash.log.
+quote writes to the descriptor number, for example 3
+link N[0] F
+then paint N[0] blue
+paint F blue
+expect 1 N blue "3"
+
+> The code closes the file. Number 3 is free, but the handler keeps the 3.
+quote never checks that the file is still open
+quote the with block closes the file, its fd is reused by a socket
+unlink N[0] F
+then paint N[0] grey
+paint F grey
+expect 2 N grey
+
+> Now the program opens a database socket. It gets the lowest free number: 3.
+quote the next `socket()` gets the lowest free number, which is 3 again
+show D
+then link N[0] D
+then paint N[0] blue
+paint D blue
+expect 1 N blue "3"
+
+> The program crashes. The handler writes to 3, and that is the database now.
+quote crash writes the traceback into whatever now owns that descriptor
+quote and the log stays empty
+show t
+then move t N[0]
+then move t 2.62,13.2
+then move t 2.85,22
+then move t 3.42,26.2
+then paint t red
+paint D red
+set r1 "file closed: the trace goes to the database"
+expect 1 t red
+
+> Start again. One fix: the file stays open. So the socket gets number 4.
+quote open the file once and never close it while the handler is on
+hide t
+hide D
+unlink N[0] D
+paint N[0] grey
+paint D grey
+then link N[0] F
+then paint N[0] blue
+paint F blue
+then show D
+then link N[1] D
+then paint N[1] blue
+paint D blue
+expect 2 N blue
+
+> The program crashes. Number 3 is still the file, so the trace is in the log.
+quote faulthandler.enable(file=CRASH_LOG, all_threads=True)
+move t 0.98,8.8
+paint t orange
+then show t
+then move t N[0]
+then move t 3.42,3
+then paint t green
+paint F green
+set r2 "file open: the trace is in crash.log"
+expect 1 t green

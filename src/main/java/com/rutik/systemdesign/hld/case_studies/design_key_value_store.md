@@ -56,12 +56,12 @@ CAP describes behavior **during a partition** (P): choose Availability or Consis
 ### Per-Node Load (Sanity Check)
 
 - With `N = 3` and a write quorum `W = 2`, every write is sent to all 3 replicas (and acknowledged by at least 2): `1,000,000 writes/sec * 3` = **3,000,000 replica-writes/sec** cluster-wide
-- Spread across **~300-500 nodes** (§10's final sizing), that is **6,000-10,000 replica-writes/sec per node** — well within the range of a properly tuned LSM-tree storage engine (§4.6), which can sustain tens of thousands of writes/sec per node thanks to sequential write batching
+- Spread across **~500 nodes** (§10's final sizing), that is **~6,000 replica-writes/sec per node** — well within the range of a properly tuned LSM-tree storage engine (§4.6), which can sustain tens of thousands of writes/sec per node thanks to sequential write batching
 
 ### Object Count
 
 - At 5 KB average value size and 100 TB logical data: `100 TB / 5 KB` ~= **20 billion keys**
-- Spread across **128-256 virtual nodes per physical node** (§4.1) on a 300-500 node cluster, that's tens of thousands of virtual node "token ranges," each holding tens of millions of keys — small enough that anti-entropy (§4.4) over any single range is tractable
+- Spread across **128-256 virtual nodes per physical node** (§4.1) on a 500-node cluster, that's 64,000 to 128,000 virtual node "token ranges," each holding about 156,000 to 312,000 keys (§4.1) — small enough that anti-entropy (§4.4) over any single range is tractable
 
 ### Hot-Key Skew
 
@@ -110,14 +110,14 @@ flowchart LR
     class Gossip frozen
 ```
 
-Quorum read/write path (`N=3, W=2, R=2`): the coordinator fans a `put` or `get` for key `"user:42"` out to all three replicas (`[B, C, A]`) and returns as soon as `>=2` acknowledge (write) or respond (read), then reconciles — gossip (dotted edges, §4.5) keeps every node's membership view current independently of this request path.
+Quorum read/write path (`N=3, W=2, R=2`): the coordinator sends a `put` for key `"user:42"` to all three replicas (`[B, C, A]`) and a `get` to two of them, and returns as soon as `>=2` acknowledge (write) or respond (read), then reconciles — gossip (dotted edges, §4.5) keeps every node's membership view current independently of this request path.
 
 ### Request Flow
 
 1. **Client request arrives** at any node in the cluster (the **coordinator** for this request) — there is no dedicated routing tier or master; a client library typically caches the ring topology and routes directly to a node likely to own the key, but any node can forward correctly if the client's view is stale.
 2. **Key-to-replica mapping**: the coordinator computes `hash(key)` and walks the consistent-hash ring (§4.1) clockwise to find the first `N` distinct physical nodes — these are the key's **replica set** (e.g., `[B, C, A]` for `N = 3` in the diagram above).
 3. **Write path (`put`)**: the coordinator sends the write to all `N` replicas in parallel (each tagged with a vector clock, §4.3) and waits for `W` acknowledgments before returning success to the client. If fewer than `N` replicas are reachable, **sloppy quorum + hinted handoff** (§4.5) lets the write succeed by temporarily storing it on a non-owning node.
-4. **Read path (`get`)**: the coordinator sends the read to all `N` replicas (or at least enough to satisfy `R`) and waits for `R` responses. If the responses disagree, the coordinator reconciles them (vector clocks or last-write-wins, §4.3), returns the reconciled value to the client, and triggers **read repair** (§4.4) to push the reconciled value back to the stale replicas.
+4. **Read path (`get`)**: the coordinator sends the read to the `R` replicas that answered fastest of late, and waits for `R` responses. It asks a spare replica only when one of them is slow or fails (§4.2). If the responses disagree, the coordinator reconciles them (vector clocks or last-write-wins, §4.3), returns the reconciled value to the client, and triggers **read repair** (§4.4) to push the reconciled value back to the stale replicas.
 5. **Membership and failure detection**: nodes continuously exchange state via **gossip** (§4.5) — every node eventually learns which other nodes are up, down, or newly joined, without any centralized coordinator or external service (no ZooKeeper-equivalent in the AP design, contrast with §5's CP alternative).
 6. **Background anti-entropy**: independent of any client request, nodes periodically compare **Merkle trees** (§4.4) of the data they hold for overlapping key ranges with their replica peers, detect divergence, and stream the missing/differing data — this is how the system heals from divergence that read repair alone wouldn't catch (keys that are written but never read again).
 
@@ -241,7 +241,7 @@ public class ConsistentHashRing {
 }
 ```
 
-With **256 vnodes per node** on a 300-node cluster, each physical node owns roughly `1 / 300` ~= 0.33% of the ring, but spread across 256 small, non-contiguous segments rather than one large one. This matters for two reasons covered later: (1) **rebalancing smoothness** — adding one new node redistributes 256 small segments taken from many different existing nodes, rather than one large segment taken from a single neighbor (§10), and (2) **anti-entropy parallelism** — each vnode's Merkle tree (§4.4) covers a small, bounded key range, so repair work for one node is naturally chunked into hundreds of independent, parallelizable units.
+With **256 vnodes per node** on a 500-node cluster, each physical node owns roughly `1 / 500` = 0.2% of the ring, but spread across 256 small, non-contiguous segments rather than one large one. This matters for two reasons covered later: (1) **rebalancing smoothness** — adding one new node redistributes 256 small segments taken from many different existing nodes, rather than one large segment taken from a single neighbor (§10), and (2) **anti-entropy parallelism** — each vnode's Merkle tree (§4.4) covers a small, bounded key range, so repair work for one node is naturally chunked into hundreds of independent, parallelizable units.
 
 **Concretely, for the §2 dataset**: ~20 billion keys spread across `500 nodes x 256 vnodes` = 128,000 vnode token ranges means each range holds, on average, `20,000,000,000 / 128,000` ~= **~156,000 keys** (at 5 KB average, ~780 MB per range). A range of this size is small enough that a Merkle tree (§4.4) over it has a modest number of leaves, a full streaming transfer of one range completes in seconds even at modest throughput, and 128,000 independent ranges give the cluster enormous parallelism headroom for both rebalancing (§10) and anti-entropy (§4.4, §8) — no single "unit of work" is ever large enough to dominate a node's resources for an extended period.
 
@@ -257,22 +257,27 @@ Once the replica set `[A, B, C]` for a key is known (§4.1), the coordinator mus
 | 1 | 3 | 4 (> N) | Writes return immediately; reads always see all replicas | Fast writes, slow/less-available reads |
 | 3 | 3 | 6 (> N) | Strongest — every replica must respond to both | Highest latency, lowest availability (any single replica down blocks everything) |
 
-Note that `W + R > N` guarantees **overlap**, not **linearizability** — two concurrent reads can still observe different "latest" values if they hit different overlapping replicas during a window where writes are still propagating (this is the eventual-consistency tradeoff explored in §11).
+Note that `W + R > N` guarantees **overlap**, not **linearizability** — two concurrent reads can still observe different "latest" values if they hit different overlapping replicas during a window where writes are still propagating (this is the eventual-consistency tradeoff explored in §11). Two reads one after the other can also go back in time: before the write is complete, the first read can return the new value and the later read the old one. A coordinator that repairs the stale replicas before it answers closes this gap, and Cassandra does this for quorum reads by default. The read repair of §4.4 runs after the answer, so this design keeps the gap.
 
-**A concrete walkthrough with `N=3, W=2, R=2`**: a `put("session:abc", v1)` is acknowledged once 2 of `{A, B, C}` — say `A` and `B` — have durably written `v1` (the write to `C` is still in flight or, if `C` was unreachable, queued as a hint, §4.5). A `get("session:abc")` immediately afterward queries `{A, B, C}` and returns once 2 respond. Because `W=2` and `R=2` out of `N=3`, **any** 2-out-of-3 read quorum must include at least one of `{A, B}` — the two nodes that have `v1` — so the read is guaranteed to see `v1` (or something newer). If instead `W=1` (only `A` acknowledged) and `R=1`, a `get` that happens to query only `C` would return the *old* value `v0`, because `C` hasn't received `v1` yet and `R=1` doesn't force the read to "try again" with a different replica. This is the mechanical reason `W+R>N` is the rule of thumb, not `W+R>=N` or some other variant — strict inequality is what forces every possible read-quorum/write-quorum pair to share a member.
+**A concrete walkthrough with `N=3, W=2, R=2`**: a `put("session:abc", v1)` is acknowledged once 2 of `{A, B, C}` — say `A` and `B` — have durably written `v1` (the write to `C` is still in flight or, if `C` was unreachable, queued as a hint, §4.5). A `get("session:abc")` immediately afterward asks 2 of `{A, B, C}`, and the third only when one of the two is slow or fails, and returns once 2 respond. Because `W=2` and `R=2` out of `N=3`, **any** 2-out-of-3 read quorum must include at least one of `{A, B}` — the two nodes that have `v1` — so the read is guaranteed to see `v1` (or something newer). If instead `W=1` (only `A` acknowledged) and `R=1`, a `get` that happens to query only `C` would return the *old* value `v0`, because `C` hasn't received `v1` yet and `R=1` doesn't force the read to "try again" with a different replica. This is the mechanical reason `W+R>N` is the rule of thumb, not `W+R>=N` or some other variant — strict inequality is what forces every possible read-quorum/write-quorum pair to share a member.
 
 <!-- clip quorum-read-meets-write -->
+
+<!-- clip second-read-returns-the-older-value -->
 
 ```java
 package com.rutik.systemdesign.hld.case_studies.kvstore;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
 import java.util.concurrent.*;
 import java.util.function.Function;
 
 /**
- * Fans a put/get out to a key's N replicas and returns as soon as W (for
+ * Sends a put to all N replicas of a key and a get to R of them, with the
+ * others as spares for a slow or failed one. Returns as soon as W (for
  * writes) or R (for reads) responses are collected, or fails the operation
  * if that threshold can't be met within the timeout.
  */
@@ -280,6 +285,8 @@ public class QuorumCoordinator {
 
     private static final System.Logger LOG =
             System.getLogger(QuorumCoordinator.class.getName());
+    /** Wait before a spare replica is asked; near the p99 of a replica read, and below the p99 target of the get. */
+    private static final long SPARE_DELAY_MILLIS = 5;
 
     private final int replicationFactor; // N
     private final int writeQuorum;       // W
@@ -315,14 +322,14 @@ public class QuorumCoordinator {
 
     /** Writes {@code value} to all N replicas; succeeds once W ACKs arrive. */
     public WriteResult put(String key, byte[] value, VectorClock clock, List<String> replicas) {
-        return fanOut(replicas, writeQuorum,
+        return fanOut(replicas, replicas.size(), writeQuorum,
             replica -> replicaClient.putOnReplica(replica, key, value, clock),
             "put");
     }
 
-    /** Reads from all N replicas; succeeds once R responses arrive, then reconciles. */
+    /** Reads from the first R replicas, plus a spare for each slow one. The caller sorts {@code replicas} by recent latency, fastest first. */
     public ReadResult get(String key, List<String> replicas) {
-        WriteResult fanout = fanOut(replicas, readQuorum,
+        WriteResult fanout = fanOut(replicas, readQuorum, readQuorum,
             replica -> replicaClient.getFromReplica(replica, key),
             "get");
         if (!fanout.success()) {
@@ -333,32 +340,39 @@ public class QuorumCoordinator {
     }
 
     /**
-     * Generic fan-out: submits one task per replica, returns success once
-     * {@code quorum} tasks complete, but still lets the remaining tasks run
-     * to completion in the background (for read-repair / hinted handoff bookkeeping).
+     * Generic fan-out: submits one task to each of the {@code first} replicas and
+     * one more to a spare replica for each slow or failed task. Returns success once
+     * {@code quorum} tasks complete, but still lets the remaining tasks run to
+     * completion in the background (for read-repair / hinted handoff bookkeeping).
      */
-    private WriteResult fanOut(List<String> replicas, int quorum,
+    private WriteResult fanOut(List<String> replicas, int first, int quorum,
                                 Function<String, ReplicaResponse> op, String opName) {
         CompletionService<ReplicaResponse> ecs = new ExecutorCompletionService<>(executor);
-        for (String replica : replicas) {
+        Queue<String> spares = new ArrayDeque<>(replicas);
+        int pending = 0;
+        for (; pending < first && !spares.isEmpty(); pending++) {
+            String replica = spares.remove();
             ecs.submit(() -> op.apply(replica));
         }
 
         List<ReplicaResponse> acks = new ArrayList<>();
         long deadline = System.currentTimeMillis() + timeoutMillis;
-        for (int i = 0; i < replicas.size(); i++) {
+        while (pending > 0) {
             long remaining = deadline - System.currentTimeMillis();
             if (remaining <= 0) {
                 break;
             }
+            long wait = spares.isEmpty() ? remaining : Math.min(remaining, SPARE_DELAY_MILLIS);
+            boolean answered = false;
             try {
-                Future<ReplicaResponse> future = ecs.poll(remaining, TimeUnit.MILLISECONDS);
-                if (future == null) {
-                    break; // timed out waiting for the next response
-                }
-                ReplicaResponse response = future.get();
-                if (response.success()) {
-                    acks.add(response);
+                Future<ReplicaResponse> future = ecs.poll(wait, TimeUnit.MILLISECONDS);
+                if (future != null) {
+                    pending--;
+                    ReplicaResponse response = future.get();
+                    answered = response.success();
+                    if (answered) {
+                        acks.add(response);
+                    }
                 }
                 if (acks.size() >= quorum) {
                     // Quorum met for THIS operation. We return now, but the
@@ -372,6 +386,11 @@ public class QuorumCoordinator {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
+            }
+            if (!answered && !spares.isEmpty()) { // slow or failed: ask one spare replica
+                String spare = spares.remove();
+                ecs.submit(() -> op.apply(spare));
+                pending++;
             }
         }
         return WriteResult.failure(acks, quorum); // fewer than `quorum` replicas responded in time
@@ -595,17 +614,17 @@ flowchart TD
 
 Replica A's Merkle tree for vnode range `0x4000`-`0x8000` (§4.1): three of the four leaf-level hashes match Replica B's (green), so the comparison stops there in a single hash check per subtree; only the differing `H_RL` subtree (red) is recursed into, narrowing an `O(log n)` comparison down to the actual divergent key-value pairs that need streaming.
 
-Once the divergent leaf-level key ranges are identified, the replica with the out-of-date data **streams the missing/differing key-value pairs** from its peer. This typically runs as a scheduled background job (e.g., every few hours per vnode pair) — at the scale from §2 (tens of thousands of vnode ranges), the per-range comparison cost is small, but the *aggregate* anti-entropy traffic across a 300-500 node cluster is a real capacity-planning input (§10) and the source of "repair storms" after extended outages (§8's runbook).
+Once the divergent leaf-level key ranges are identified, the replica with the out-of-date data **streams the missing/differing key-value pairs** from its peer. This typically runs as a scheduled background job (e.g., every few hours per vnode pair) — at the scale from §2 (64,000 to 128,000 vnode ranges), the per-range comparison cost is small, but the *aggregate* anti-entropy traffic across a 500-node cluster is a real capacity-planning input (§10) and the source of "repair storms" after extended outages (§8's runbook).
 
 **Read repair** is the complementary, request-driven mechanism: whenever a `get`'s fan-out (§4.2) returns `R` (or more) responses and they **disagree**, the coordinator — after reconciling via vector clocks or LWW (§4.3) — asynchronously sends the reconciled value to the replica(s) that returned the stale version. Read repair is cheap (it piggybacks on traffic that's already happening) but only covers keys that are read; Merkle-tree anti-entropy is the backstop for everything else. War Story 1 (§9) is what happens when read repair is the *only* mechanism and a large fraction of keys go unread for a long time after a partition.
 
-**Concrete example — how fast does each mechanism close a gap?** Suppose node `C` misses a write to key `K` during a 30-second network blip. If `K` is in the "hot" set from §2's hot-key skew discussion (read multiple times/sec), read repair fixes `C`'s copy within milliseconds of the blip ending — the very next `get` that fans out to `C` detects the mismatch and repairs it inline. But if `K` is a "cold" key — written once, rarely or never read again — `C`'s copy stays stale until the next scheduled Merkle-tree pass for `K`'s vnode range, which (at "every few hours per vnode pair") could be **hours** later. This gap is exactly why both mechanisms are required: read repair gives sub-second convergence for the hot working set that dominates read traffic, while anti-entropy bounds the worst-case staleness for the long tail of cold keys to the anti-entropy cycle time, not to infinity.
+**Concrete example — how fast does each mechanism close a gap?** Suppose node `C` misses a write to key `K` during a 30-second network blip. If `K` is in the "hot" set from §2's hot-key skew discussion (read multiple times/sec), read repair fixes `C`'s copy at the next `get` that asks `C`: within milliseconds when `C` is one of the `R` replicas that the coordinator asks, and later when `C` is the spare. But if `K` is a "cold" key — written once, rarely or never read again — `C`'s copy stays stale until the next scheduled Merkle-tree pass for `K`'s vnode range, which (at "every few hours per vnode pair") could be **hours** later. This gap is exactly why both mechanisms are required: read repair gives fast convergence for the replicas that hot reads ask, while hinted handoff (§4.5) and anti-entropy cover the others and the long tail of cold keys.
 
 ### 4.5 Hinted Handoff and Gossip-Based Failure Detection
 
 **Hinted handoff** is the write-side complement to sloppy quorum (§4.2): if one of a key's `N` designated replicas (say, node `C`) is down when a `put` arrives, the coordinator writes the value to a substitute node `D` (the next healthy node on the ring) **along with a "hint"** — metadata recording that this data actually belongs to `C` and should be forwarded once `C` recovers. `D` stores the hinted write in a separate local queue. When `D`'s gossip-based failure detector (below) observes that `C` is healthy again, `D` streams its queued hints to `C` and, once `C` acknowledges, removes them from its queue. This lets writes succeed during a transient node outage *without* waiting for anti-entropy's next scheduled pass to eventually notice and fix the gap — hinted handoff is fast (triggered the moment the failed node rejoins) while Merkle-tree anti-entropy is the slow, thorough backstop.
 
-**Gossip** is how every node learns the liveness state of every other node without a centralized membership service (no ZooKeeper-equivalent — contrast with §5's CP design). Each node periodically (e.g., once per second) picks one or a few random peers and exchanges a compact summary of its view of the cluster: `{nodeId: (heartbeatCounter, lastUpdateTimestamp, status)}`. If node `X` hasn't incremented its heartbeat counter (as observed transitively through gossip) for longer than a **suspicion threshold**, peers mark `X` as `SUSPECT`; if it remains silent past a **failure threshold**, peers mark it `DOWN` and route around it (sloppy quorum kicks in for its key ranges). Because gossip is **transitive** — `A` tells `B` what `A` heard from `C`, even if `B` and `C` never talk directly — information about a node's status (or a new node joining) propagates through an `N`-node cluster in roughly `O(log N)` gossip rounds, typically a few seconds even on a 300-500 node cluster. Many production systems (Cassandra) use a **Phi Accrual Failure Detector** instead of a fixed timeout: rather than a binary up/down threshold, it computes a continuous suspicion level `phi` based on the historical distribution of inter-arrival times for a node's heartbeats, adapting automatically to nodes (or network paths) that are simply slower rather than dead.
+**Gossip** is how every node learns the liveness state of every other node without a centralized membership service (no ZooKeeper-equivalent — contrast with §5's CP design). Each node periodically (e.g., once per second) picks one or a few random peers and exchanges a compact summary of its view of the cluster: `{nodeId: (heartbeatCounter, lastUpdateTimestamp, status)}`. If node `X` hasn't incremented its heartbeat counter (as observed transitively through gossip) for longer than a **suspicion threshold**, peers mark `X` as `SUSPECT`; if it remains silent past a **failure threshold**, peers mark it `DOWN` and route around it (sloppy quorum kicks in for its key ranges). Because gossip is **transitive** — `A` tells `B` what `A` heard from `C`, even if `B` and `C` never talk directly — information about a node's status (or a new node joining) propagates through an `N`-node cluster in roughly `O(log N)` gossip rounds, typically a few seconds even on a 500-node cluster. Many production systems (Cassandra) use a **Phi Accrual Failure Detector** instead of a fixed timeout: rather than a binary up/down threshold, it computes a continuous suspicion level `phi` based on the historical distribution of inter-arrival times for a node's heartbeats, adapting automatically to nodes (or network paths) that are simply slower rather than dead.
 
 ```mermaid
 stateDiagram-v2
@@ -640,7 +659,7 @@ stateDiagram-v2
 
 Every node's view of a peer's liveness moves through this lifecycle independently via gossip: `Suspect` is a continuous Phi-Accrual suspicion score rather than a fixed timeout, and only `Down` triggers sloppy quorum's routing-around for that node's key ranges.
 
-**Gossip overhead at scale**: each gossip round's message is small — a few hundred bytes to a few KB for a `{nodeId: (heartbeat, timestamp, status)}` summary across 500 nodes, well within a single UDP packet. At one round/second per node, a 500-node cluster generates roughly `500 x 1` = **500 gossip messages/sec** cluster-wide (each node gossiping with 1-3 peers) — three to four orders of magnitude below the cluster's 1,000,000+ writes/sec client-facing load (§2), which is why gossip overhead is essentially never a capacity-planning concern even at hundreds of nodes. The `O(log N)` propagation bound is what keeps this true as the cluster grows: doubling the cluster size from 500 to 1,000 nodes adds only one additional gossip round (roughly one extra second) to full-cluster propagation time, not a doubling of it.
+**Gossip overhead at scale**: each gossip round's message is small — a few hundred bytes to a few KB for a `{nodeId: (heartbeat, timestamp, status)}` summary across 500 nodes, well within a single UDP packet. At one round/second per node, a 500-node cluster in which each node gossips with 1-3 peers generates roughly **500 to 1,500 gossip messages/sec** cluster-wide — about three orders of magnitude below the cluster's 1,000,000+ writes/sec client-facing load (§2), which is why gossip overhead is essentially never a capacity-planning concern even at hundreds of nodes. The `O(log N)` propagation bound is what keeps this true as the cluster grows: doubling the cluster size from 500 to 1,000 nodes adds only one additional gossip round (roughly one extra second) to full-cluster propagation time, not a doubling of it.
 
 ### 4.6 Storage Engine — LSM-Tree vs. B-Tree (Brief)
 
@@ -900,7 +919,7 @@ They also share a common shape worth recognizing as a pattern: **a mechanism tha
 
 **Broken**: An operations team, chasing a latency regression, noticed that read-repair writes (§4.4) — the asynchronous "push the reconciled value back to stale replicas" step that follows every quorum read with disagreement — were adding measurable extra write load to the cluster. Under pressure to hit a latency SLA, they disabled read repair cluster-wide as a "temporary" mitigation, reasoning that the **scheduled Merkle-tree anti-entropy job (§4.4)** would eventually catch any divergence anyway. The anti-entropy job, however, had a much longer cycle time per range (on the order of days, given the cluster's size) than anyone had verified — and "temporary" lasted for weeks.
 
-**Impact**: shortly after, a multi-hour network partition split the cluster roughly in half. With sloppy quorums (§4.2) keeping both sides available, writes continued on both sides — but with `N = 3` replicas often split 2-1 or 1-2 across the partition, a large fraction of keys ended up with **divergent versions** once the partition healed (one side's replicas had the pre-partition value, the other side's had a newer value written during the partition). With read repair disabled, `get` requests for these keys returned **whichever version happened to satisfy the read quorum first** — and because quorum membership for a given request depends on which replicas respond fastest (a function of transient load, not a fixed assignment), **the same client, polling the same key in a loop, flip-flopped between the old and new value for hours**. Application-level caches downstream made this worse: a cache populated with the stale version held it for its full TTL, so even users who avoided the flip-flopping `get` path got a consistently *wrong* (but stable-looking) answer. The anti-entropy job, true to its days-long cycle time, hadn't reached the affected ranges yet.
+**Impact**: shortly after, a multi-hour network partition split the cluster roughly in half. With sloppy quorums (§4.2) keeping both sides available, writes continued on both sides — but with `N = 3` replicas often split 2-1 or 1-2 across the partition, a large fraction of keys ended up with **divergent versions** once the partition healed (one side's replicas had the pre-partition value, the other side's had a newer value written during the partition). With read repair disabled, `get` requests for these keys returned **whichever version happened to satisfy the read quorum first** — and because quorum membership for a given request depends on which replicas the coordinator asks and which respond in time (a function of transient load, not a fixed assignment), **the same client, polling the same key in a loop, flip-flopped between the old and new value for hours**. Application-level caches downstream made this worse: a cache populated with the stale version held it for its full TTL, so even users who avoided the flip-flopping `get` path got a consistently *wrong* (but stable-looking) answer. The anti-entropy job, true to its days-long cycle time, hadn't reached the affected ranges yet.
 
 **Fixed**: read repair was re-enabled immediately — the latency cost it added (a small async write on disagreement, not on the read's critical path) was real but far smaller than the cost of the incident. More importantly, the team added two structural fixes: (1) **read repair is now a non-negotiable part of the quorum-read path** and is excluded from "things that can be temporarily disabled for latency" — any future latency investigation must look elsewhere; and (2) the **Merkle-tree anti-entropy cycle time was reduced** from days to **under 24 hours per range** by parallelizing across vnodes (§4.1's "hundreds of independent small ranges" property made this straightforward once prioritized), so that even if read repair *were* somehow bypassed for a key, the backstop closes the gap within a bounded, alertable window (§8's repair-lag metric).
 
@@ -927,8 +946,8 @@ Both incidents above ended with the same kind of fix: a previously-implicit assu
 
 - **Storage-driven floor**: ~300 TB raw (100 TB logical x `N=3`) / ~1 TB usable per node ~= **~300 nodes** minimum for storage alone (§2)
 - **Throughput-driven floor**: 1,000,000 writes/sec x `N=3` = 3,000,000 replica-writes/sec; at a sustainable **~8,000-10,000 writes/sec/node** for an LSM-tree engine under realistic compaction load (§4.6), `3,000,000 / 9,000` ~= **~333 nodes**
-- **Read-driven check**: 10,000,000 reads/sec, with `R=2` of `N=3` replicas typically queried -> 20,000,000 replica-reads/sec; at a sustainable **~40,000-50,000 reads/sec/node** (reads are cheaper than writes on an LSM-tree thanks to bloom filters and OS page cache for hot data), `20,000,000 / 45,000` ~= **~445 nodes**
-- **Combined sizing**: the read-driven number dominates -> **~450 nodes**, with the storage and write floors comfortably satisfied as a byproduct. Add **15-20% headroom** for compaction overhead, hinted-handoff queues during incidents, and rolling upgrades -> **~500-550 nodes** as the target steady-state cluster size, consistent with the "~300-500 nodes" range from §2's framing.
+- **Read-driven check**: 10,000,000 reads/sec, with `R=2` of `N=3` replicas asked for each read (§4.2; the few reads that also ask the third are part of the headroom below) -> 20,000,000 replica-reads/sec; at a sustainable **~40,000-50,000 reads/sec/node** (reads are cheaper than writes on an LSM-tree thanks to bloom filters and OS page cache for hot data), `20,000,000 / 45,000` ~= **~445 nodes**
+- **Combined sizing**: the read-driven number dominates -> **~450 nodes**, with the storage and write floors comfortably satisfied as a byproduct. Add **15-20% headroom** for compaction overhead, hinted-handoff queues during incidents, and rolling upgrades -> **~500-550 nodes** as the target steady-state cluster size, the "~500 nodes" that §2 and the examples of this page use.
 
 ### Rebalance Time When Adding a Node
 
@@ -968,7 +987,7 @@ The reverse of §10's rebalance math applies when **removing** nodes (e.g., righ
 | Anti-entropy cycle time | Per-vnode-range Merkle comparison with N-1 peers | < 24 hours/range (War Story 1) |
 | Hinted-handoff TTL | Bridges transient outages before anti-entropy backstop | ~3 hours (illustrative) |
 | Cross-DC replication bandwidth | 1M writes/sec x 5KB average | ~5 GB/sec (async, background) |
-| Gossip overhead | ~1 round/sec/node, O(log N) propagation (§4.5) | ~500 msgs/sec cluster-wide — negligible vs. client traffic |
+| Gossip overhead | ~1 round/sec/node, O(log N) propagation (§4.5) | ~500 to 1,500 msgs/sec cluster-wide — negligible vs. client traffic |
 
 This table is the artifact a capacity-planning review actually produces: every row traces back to a number from §2 or §4, so when traffic projections change (say, the 10M reads/sec figure grows by 50% for next year's roadmap), the node-count and storage rows can be recomputed mechanically rather than re-derived from scratch — the read floor becomes `(15,000,000 x R=2) / 45,000` ~= **667 nodes**, which then becomes the new dominant term in the `max()` and the new headroom-adjusted cluster target (~750-800 nodes).
 
@@ -1022,7 +1041,7 @@ A: Every key whose replica set includes the dead node is permanently running at 
 
 **Q: A client reads a key twice in quick succession and gets two different values, neither of which is an error — what's happening?**
 **Short:** It is eventual consistency working as designed: with R less than N, each read can hit a different replica subset before the replicas converge.
-A: This is eventually-consistent reads working as designed (§5, §11's first question). With `R < N` (e.g., `R=2, N=3`), each `get` only needs to query 2 of the 3 replicas, and *which* 2 respond depends on transient latency/load — if the replicas haven't fully converged yet (a write is still propagating, or read repair/anti-entropy hasn't caught up), two different `R`-sized subsets can return two different "most recent" values. This is expected behavior for an AP system and is the direct tradeoff for the availability/latency benefits of `R < N` — applications that cannot tolerate this either use `R = N` (slower, less available, but every read sees every replica) or design for idempotent/commutative operations that are correct regardless of read order.
+A: This is eventually-consistent reads working as designed (§5, §11's first question). With `R < N` (e.g., `R=2, N=3`), each `get` only needs to query 2 of the 3 replicas, and *which* 2 it asks depends on transient latency/load — if the replicas haven't fully converged yet (a write is still propagating, or read repair/anti-entropy hasn't caught up), two different `R`-sized subsets can return two different "most recent" values. This is expected behavior for an AP system and is the direct tradeoff for the availability/latency benefits of `R < N` — applications that cannot tolerate this either use `R = N` (slower, less available, but every read sees every replica) or design for idempotent/commutative operations that are correct regardless of read order.
 
 **Q: How would you extend this design to support secondary indexes (e.g., "find all users with `status = active`")?**
 **Short:** A secondary index is a second key-value mapping kept in sync with the data, so it brings back a multi-key consistency problem and index updates are not atomic with writes.

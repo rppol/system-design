@@ -540,7 +540,9 @@ sub-microsecond serialization overhead. Used when a cache must hold tens of giga
 without contributing to GC pause time, or must be shared across JVM processes on the
 same host via the same memory-mapped file.
 
-**Memcached**: true LRU per slab class (memory-size bucketed). The "slab calcification" problem occurs when the working set shifts size distribution — a slab full of large items will not shrink to accommodate many small items. Memcached 1.5+ introduced slab automover, but this remains an operational concern that Redis avoids with its unified allocator.
+**Memcached**: a segmented LRU (hot, warm, cold) per slab class (memory-size bucketed). The "slab calcification" problem occurs when the working set shifts size distribution — a slab full of large items will not shrink to accommodate many small items. Memcached 1.5.0 and later run the slab automover by default, which moves pages between classes, but this remains an operational concern that Redis avoids with its unified allocator.
+
+<!-- clip slab-page-changes-size-class -->
 
 **CPU hardware cache** (reference point): uses pseudo-LRU (approximated from tree bits per cache set) because true LRU hardware would require one timestamp per cache line. This is the same engineering tradeoff as probabilistic LRU in software — exact ordering is expensive; approximate ordering is good enough.
 
@@ -569,7 +571,7 @@ user-space caches.
 | **Caffeine** | W-TinyLFU | Lock-free reads; scales with cores | Medium | Lock-free reads, scan-resistant | In-process production standard |
 | Redis `allkeys-lru` | Approximate LRU | Millions/sec (cluster) | Distributed | Multi-JVM, TTL built-in | Shared cache across services |
 | Chronicle Map | Configurable | Sub-µs (serialization-bound) | Off-heap | Zero GC scan cost | GC-pause-sensitive SLA, huge caches |
-| Memcached | True LRU per slab | Millions/sec | Distributed | Simple protocol | Read-heavy, object store |
+| Memcached | Segmented LRU per slab class | Millions/sec | Distributed | Simple protocol | Read-heavy, object store |
 | Hazelcast near-cache | LRU / LFU | ~500k ops/sec | Distributed | Cross-JVM invalidation | Need consistency guarantees |
 
 JMH concurrency benchmark (32 threads, 80/20 get/put, Zipf distribution, Java 17):
@@ -887,6 +889,8 @@ First: working set exceeds `maxSize` — every access evicts a key needed a mome
 
 **Q: Why does Caffeine W-TinyLFU outperform pure LRU on production workloads?**
 Production access is Zipfian: a few keys extremely hot, a long tail rarely touched. Pure LRU is vulnerable to cache pollution: a sequential scan over a large dataset makes every scanned key "recently used" and evicts genuinely hot keys. W-TinyLFU maintains a compact Count-Min sketch estimating access frequency per key; it only admits a new key if its estimated frequency exceeds the eviction candidate's frequency — scan-resistant. Additionally, Caffeine's per-thread `StripedBuffer` ring buffers amortize LRU reorders asynchronously, so `get()` takes no lock: read throughput scales with core count instead of being capped by a single monitor. Measured on an 8-core machine, the single-lock `LinkedHashMap` design actually goes *backwards* under load — ~53M ops/s single-threaded, ~15M at 32 threads — because every reader serialises through the same monitor.
+
+<!-- clip new-key-earns-a-place-outside-the-main-cache -->
 
 **Q: When would you move from an in-process cache to a distributed cache?**
 When the working set exceeds JVM heap budget (50 GB is common at scale), when multiple JVM instances need consistent invalidation (shared writes must propagate to all L1 caches), or when cache state must survive app restarts. The standard tier is: Caffeine L1 (hot subset, per-instance) → Redis Cluster L2 (full working set, shared) → DB (source of truth). Invalidate L1 on writes via Redis pub/sub or short L1 TTLs depending on staleness tolerance.

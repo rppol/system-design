@@ -1,0 +1,139 @@
+# generator.send(10): where does the 10 go, and why does the first try fail?
+writer python-04
+page python/iterators_and_generators/iterators_and_generators.md
+stage 3.6 5.3 100
+C user 0.98,0.92 grey h=36 "your code" ""
+gn text 3.08,0.78 "running_average()"
+G cells 3.08,1.72 grey "total=0|value=yield|total+=value|count+=1" side=112 tall=36
+p dot 3.86,1.12 gold hidden ""
+V cells 2.12,1.52 grey hidden "_" side=56 tall=40 below "free place"
+S cells 3.08,3.05 grey "total:_|count:_" side=112 tall=36
+sn text 3.08,3.6 "its variables"
+X cells 1.58,3.85 grey "_ _ _ _" side=46 tall=32 below "you put in"
+W cells 1.58,4.5 grey "_ _ _ _" side=46 tall=38 below "you got back"
+x1 value 1.45,1.05 green hidden "10"
+a1 value 1.45,1.05 green hidden "10"
+a2 value 1.45,1.05 green hidden "20"
+a3 value 1.45,1.05 green hidden "30"
+o0 value 2.12,2.15 blue hidden "0.0"
+o1 value 2.12,2.15 blue hidden "10.0"
+o2 value 2.12,2.15 blue hidden "15.0"
+o3 value 2.12,2.15 blue hidden "20.0"
+lg text 0.56,5.05 left "green: you send it, blue: you get it, red: error"
+lg2 text 0.56,5.25 left "gold: runs now, orange: waits at yield"
+r text 0.56,5.45 left ""
+r2 text 0.56,5.65 left ""
+
+> A new generator has run no line, so no yield waits. It cannot take the 10.
+quote TypeError: can't send non-None value to a just-started generator
+show x1 from C
+then move x1 2.12,1.12
+then paint x1 red
+then move x1 1.35,1.9
+set C "TypeError"
+then set r "before next(): no yield waits, the value is refused"
+expect 1 x1 red
+
+> So call next() first. It runs to yield, gives 0.0, and waits there for a value.
+quote Prime the generator (advance to first yield). Returns 0.0.
+hide x1
+set C ""
+send C G[0] "next()"
+then show p
+set X[0] "next"
+paint G[0] gold
+then set S[0] "total:0"
+set S[1] "count:0"
+then move p 3.86,1.52
+paint G[0] grey
+paint G[1] gold
+then show o0
+then move o0 W[0]
+then paint p+G[1] orange
+show V
+expect 1 G orange "value=yield"
+
+> send(10) puts 10 in the free place. The yield line gets it as value and goes on.
+quote delivers `value` as the result of the currently-suspended `yield` expression
+show a1 from C
+then move a1 V
+set X[1] "10"
+then paint p+G[1] gold
+then hide V
+paint G[1] grey
+paint G[2] gold
+move p 3.86,1.92
+move a1 2.12,2.87
+then move a1 S[0]
+then hide a1
+set S[0] "total:10"
+
+> It counts 1 number, comes back to yield, and gives you the average: 10.0.
+quote total=10, count=1, yields 10.0
+paint G[2] grey
+paint G[3] gold
+move p 3.86,2.32
+then set S[1] "count:1"
+then move p 3.86,1.52
+paint G[3] grey
+paint G[1] gold
+then show o1
+then move o1 W[1]
+then paint p+G[1] orange
+show V
+expect 1 o1 blue "10.0"
+
+> send(20) lands in the same place. The total is 30 for 2 numbers: you get 15.0.
+quote total=30, count=2, yields 15.0
+show a2 from C
+then move a2 V
+set X[2] "20"
+then paint p+G[1] gold
+then hide V
+paint G[1] grey
+paint G[2] gold
+move p 3.86,1.92
+move a2 2.12,2.87
+then move a2 S[0]
+then hide a2
+set S[0] "total:30"
+paint G[2] grey
+paint G[3] gold
+move p 3.86,2.32
+then set S[1] "count:2"
+then move p 3.86,1.52
+paint G[3] grey
+paint G[1] gold
+then show o2
+then move o2 W[2]
+then paint p+G[1] orange
+show V
+expect 1 o2 blue "15.0"
+
+> send(30): the total is 60 for 3 numbers, and you get 20.0. It waits again.
+quote total=60, count=3, yields 20.0
+show a3 from C
+then move a3 V
+set X[3] "30"
+then paint p+G[1] gold
+then hide V
+paint G[1] grey
+paint G[2] gold
+move p 3.86,1.92
+move a3 2.12,2.87
+then move a3 S[0]
+then hide a3
+set S[0] "total:60"
+paint G[2] grey
+paint G[3] gold
+move p 3.86,2.32
+then set S[1] "count:3"
+then move p 3.86,1.52
+paint G[3] grey
+paint G[1] gold
+then show o3
+then move o3 W[3]
+then paint p+G[1] orange
+show V
+then set r2 "after next(): yield waits and takes each value"
+expect 4 o0+o1+o2+o3 blue

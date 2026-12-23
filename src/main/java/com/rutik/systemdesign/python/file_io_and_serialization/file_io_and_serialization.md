@@ -40,8 +40,8 @@ encoding will silently mangle customer records. A service that unpickles untrust
 a remote-code-execution vulnerability.
 
 **Key insight:** Text mode is a *decoding layer* on top of binary mode. `open(path, "r")` is
-shorthand for "open binary, then decode each chunk to `str` using the system locale encoding."
-Always make that decoding explicit: `open(path, encoding="utf-8")`. The `pathlib` operators `/`
+shorthand for "open binary, then decode each chunk to `str` using the default encoding" (UTF-8 since
+3.15, the locale encoding before). Always make that decoding explicit: `open(path, encoding="utf-8")`. The `pathlib` operators `/`
 and `read_text()` / `write_bytes()` bake this in conveniently.
 
 ---
@@ -52,9 +52,10 @@ and `read_text()` / `write_bytes()` bake this in conveniently.
    released even if an exception is raised mid-write. Unclosed file handles accumulate silently
    until the process hits the OS limit.
 
-2. **Specify encoding explicitly.** The default encoding is `locale.getpreferredencoding(False)`,
-   which is UTF-8 on Linux/macOS but often CP1252 on Windows. Hard-code `encoding="utf-8"` for
-   all text files that cross machine or process boundaries.
+2. **Specify encoding explicitly.** Since 3.15 the default encoding is UTF-8 on every platform
+   (PEP 686). Up to 3.14 it is the locale encoding: UTF-8 on Linux/macOS but often CP1252 on
+   Windows. Hard-code `encoding="utf-8"` for all text files that cross machine, process, or
+   Python-version boundaries.
 
 3. **Separate path manipulation from I/O.** Use `pathlib.Path` objects for all path construction;
    call `.read_text()` / `.write_bytes()` / `open()` only at the leaves of your logic.
@@ -99,19 +100,20 @@ quadrantChart
     CSV: [0.18, 0.24]
     TOML/YAML: [0.32, 0.10]
     msgpack: [0.54, 0.56]
-    Pickle UNSAFE: [0.66, 0.74]
+    Pickle UNSAFE: [0.66, 0.40]
     Protobuf: [0.82, 0.58]
     struct: [0.95, 0.94]
 ```
 
-Formats slide from human-readable and slow (JSON, CSV, TOML/YAML) toward compact and fast (msgpack, Protobuf, struct); Pickle lands in the fast cluster but is marked UNSAFE because unpickling executes arbitrary code (see §6.5 and §10 Pitfall 2).
+Formats slide from human-readable and slow (JSON, CSV, TOML/YAML) toward compact and fast (msgpack, Protobuf, struct); Pickle sits in the middle on speed and is marked UNSAFE because unpickling executes arbitrary code (see §6.5 and §10 Pitfall 2).
 
 ### 4.3 Buffering Strategies
 
 - **Unbuffered** (`buffering=0`): raw binary only; every `write()` goes to the kernel
 - **Line-buffered** (`buffering=1`): text mode only; flush on `\n` (default for TTYs)
 - **Fully-buffered** (`buffering=N`): accumulates N bytes before a syscall (default for files)
-- **Default**: Python picks 8 KB blocks for regular files; use `flush()` or `fsync()` when
+- **Default**: Python picks 128 KB blocks for regular files since 3.14 (before, the block size of
+  the file system, usually 4 KB); use `flush()` or `fsync()` when
   durability matters (e.g., writing a checksum file after copying data)
 
 **What this actually says.** The buffer size is a dial that trades RAM for syscalls: every
@@ -123,19 +125,20 @@ is a plain division, which is why doubling the buffer always halves the syscall 
 | `bytes` | Total size of the file being read or written |
 | `buffer_size` | The `buffering=N` argument; bytes accumulated before one kernel call |
 | `syscalls` | `bytes / buffer_size` — how many times you cross the user/kernel boundary |
-| `buffering=0` | `buffer_size = 1` byte: one syscall per write. Binary mode only |
+| `buffering=0` | No buffer: one syscall per `write()` call. Binary mode only |
 | `buffering=1` | Line-buffered: `syscalls` = line count, not a byte division |
 | peak RAM | `buffer_size` per open handle — the cost you pay for the reduction |
 
-**Walk one example.** A 500 MB file (the case-study upload size) at three buffer sizes:
+**Walk one example.** A 500 MB file (the case-study upload size) at four buffer sizes:
 
 ```
   bytes = 500 MB = 500 * 1024 * 1024 = 524,288,000
 
   buffer_size          syscalls = bytes / buffer_size      RAM per handle
   ----------------     ------------------------------      --------------
-   8 KB  (default)     524,288,000 /   8,192 =  64,000       8 KB
+   8 KB                524,288,000 /   8,192 =  64,000       8 KB
   64 KB  (CHUNK_SIZE)  524,288,000 /  65,536 =   8,000      64 KB
+ 128 KB  (3.14+)       524,288,000 / 131,072 =   4,000     128 KB
    1 MB                524,288,000 / 1,048,576 =    500       1 MB
 
   8 KB -> 64 KB :  64,000 -> 8,000 syscalls,  8x fewer, for 56 KB more RAM
@@ -256,9 +259,9 @@ py_files: list[Path] = list(BASE_DIR.glob("*.py"))
 all_md: list[Path] = list(BASE_DIR.rglob("**/*.md"))
 
 # full_match [3.13]: glob-style match against the WHOLE path, ** included.
-# match() matches from the right and cannot handle a "**" recursive segment.
-Path("src/pkg/mod.py").full_match("**/pkg/*.py")   # True
-Path("src/pkg/mod.py").match("**/pkg/*.py")        # False — match() has no ** support
+# match() matches from the right and treats "**" like "*": exactly one path segment.
+Path("src/a/b/mod.py").full_match("src/**/mod.py")   # True
+Path("src/a/b/mod.py").match("src/**/mod.py")        # False: "**" is one segment here
 
 # Stat
 size_bytes: int = CONFIG_FILE.stat().st_size
@@ -266,7 +269,7 @@ size_bytes: int = CONFIG_FILE.stat().st_size
 # Safe rename (atomic replace on same filesystem)
 tmp = CONFIG_FILE.with_suffix(".tmp")
 tmp.write_text(new_content, encoding="utf-8")
-tmp.replace(CONFIG_FILE)  # replace() is atomic; rename() raises if target exists
+tmp.replace(CONFIG_FILE)  # overwrites on every platform; rename() raises on Windows if target exists
 
 # Native copy/move [3.14] — supersede shutil.copy/shutil.move, including cross-device
 BACKUP_DIR = Path("/mnt/backup")
@@ -284,7 +287,7 @@ CONFIG_FILE.write_bytes(b"\x89PNG\r\n")
 ### 6.2 Text vs Binary Mode and Encoding
 
 ```python
-# Always specify encoding; never rely on locale default
+# Always specify encoding; never rely on the default
 with open("data.txt", "r", encoding="utf-8") as f:
     content: str = f.read()
 
@@ -530,7 +533,7 @@ framed = frame_message(msg_type=1, payload=raw_msg)
 mtype, body = unframe_message(framed)
 assert body == raw_msg
 
-# Parsing PNG IHDR (first 25 bytes of any PNG)
+# Parsing PNG IHDR (inside the first 29 bytes of any PNG: 8 + 4 + 4 + 13)
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 IHDR_FORMAT = struct.Struct(">IIBBBBB")  # width, height, bit_depth, color_type, ...
 
@@ -762,6 +765,13 @@ def save_config(config: dict, path: Path) -> None:
     tmp.replace(path)  # atomic on POSIX; best-effort on Windows
 ```
 
+`open(path, "w")` empties the file before the first new byte arrives, and a large text arrives in
+several writes. A reader that opens the file in this time gets an empty or half-written config. With
+the `.tmp` file, the name `config.json` belongs to the old complete file until `replace()` gives it to
+the new complete file. A reader gets the whole old text or the whole new text.
+
+<!-- clip reader-never-sees-half-a-file -->
+
 ### 7.3 Binary Log File Parser
 
 ```python
@@ -900,8 +910,9 @@ Pickle only survives the trust-boundary check when the producer and consumer are
 
 **BROKEN:**
 ```python
-# Reads with system locale encoding — CP1252 on Windows, UTF-8 on Linux
+# Up to 3.14: reads with the locale encoding, CP1252 on Windows, UTF-8 on Linux
 # Silently mangles accented characters, €, £, etc.
+# On 3.15 the default is UTF-8, so a CP1252 file raises UnicodeDecodeError instead
 with open("prices.csv") as f:
     data = f.read()
 ```
@@ -1023,7 +1034,7 @@ Path("/tmp/work.tmp").move("/data/output.csv")  # copies + unlinks if needed
 | `json` (stdlib) | ~100 MB/s | Yes (str) | Primitives | Safe | Yes |
 | `orjson` | ~800 MB/s | Yes (bytes) | datetime, UUID, numpy | Safe | Yes |
 | `msgpack` | ~400 MB/s | No (binary) | Rich types + ext | Safe | Yes |
-| `pickle` | ~200 MB/s | No (binary) | Full Python graph | **Unsafe** | No |
+| `pickle` | ~200 MB/s for dicts, over 10 GB/s for a NumPy array | No (binary) | Full Python graph | **Unsafe** | No |
 | `protobuf` | ~500 MB/s | No (binary) | Schema-enforced | Safe | Yes |
 | `struct` | Memory speed | No (binary) | Fixed-width numerics | Safe | Yes |
 
@@ -1058,8 +1069,8 @@ so validate member names before extracting untrusted archives.
 ## 12. Interview Questions with Answers
 
 **Q1: Why should you always specify `encoding="utf-8"` when opening text files in Python?**
-**Short:** Default file encoding varies by OS, so always hardcode `encoding="utf-8"` for portability.
-The default encoding is `locale.getpreferredencoding(False)`, which varies by OS (UTF-8 on Linux/macOS, CP1252 on many Windows systems). Omitting it makes your code behave differently across environments, silently corrupting any non-ASCII characters on Windows. Always hardcode `encoding="utf-8"` for portability.
+**Short:** The default encoding depends on the Python version and, up to 3.14, on the OS, so hardcode `encoding="utf-8"`.
+The default encoding is UTF-8 since 3.15 (PEP 686), and the locale encoding on every earlier version (UTF-8 on Linux/macOS, CP1252 on many Windows systems). Omitting it makes your code behave differently across environments, silently corrupting any non-ASCII characters on Windows with 3.14 or earlier. Always hardcode `encoding="utf-8"` for portability.
 
 **Q2: What is the difference between `Path.rename()` and `Path.replace()`?**
 **Short:** `Path.replace()` atomically overwrites the destination on every platform; `rename()` may raise.
@@ -1098,8 +1109,8 @@ Use `tempfile.NamedTemporaryFile(delete=False)`. With `delete=True` (the default
 `glob()` matches only in the immediate directory; `rglob()` is recursive, equivalent to `glob("**/*.py")`. `rglob` can be slow on large directory trees; prefer `glob` with an explicit depth when you know the structure.
 
 **Q11: How would you handle a JSON payload with `Decimal` values in a FastAPI endpoint?**
-**Short:** FastAPI's default JSON encoder can't serialize `Decimal`; use a custom encoder or `orjson`.
-FastAPI's default `JSONResponse` uses the stdlib `json` encoder, which raises `TypeError` for `Decimal`. Two options: (1) subclass `json.JSONEncoder` and pass `cls=MyEncoder` to `json.dumps()`; (2) use `orjson`, which serializes `Decimal` as a string by default. Always use `str` or `Decimal` representation in JSON — never convert to `float`, which loses precision for financial values.
+**Short:** Turn `Decimal` into a string yourself, with a custom `JSONEncoder` or `orjson.dumps(data, default=str)`.
+A `JSONResponse` that you build yourself uses the stdlib `json` encoder, which raises `TypeError` for `Decimal`. A plain `dict` from an endpoint with no return type goes through FastAPI's own encoder, which writes a JSON number, so `Decimal("1.50")` arrives as `1.5`. With a return type or a `response_model`, Pydantic writes the string `"1.50"`. When you build the JSON yourself, two options keep the exact text: (1) subclass `json.JSONEncoder` and pass `cls=MyEncoder` to `json.dumps()`; (2) call `orjson.dumps(data, default=str)`, because `orjson` alone also raises `TypeError` for `Decimal`. Always use `str` or `Decimal` representation in JSON — never convert to `float`, which loses precision for financial values.
 
 **Q12: Explain the `pathlib` `/` operator. What Python feature does it use?**
 **Short:** `pathlib.Path` overloads `__truediv__` so `/` joins path segments into a new `Path` object.
@@ -1145,7 +1156,7 @@ A malicious or corrupted tar archive can contain an entry named something like `
    Reserve `str(path)` only for APIs that do not accept `Path` objects (e.g., some legacy libraries).
 
 2. **Specify `encoding="utf-8"` on every `open()` call in text mode.** Make it a linting rule
-   (`flake8-bugbear` B014 or ruff `UP015`).
+   (Pylint `W1514`, or ruff `PLW1514` with `--preview`).
 
 3. **Atomic writes: write to `.tmp`, then `replace()`.** Never overwrite a file in place; partial
    writes leave corrupt files visible to concurrent readers.
@@ -1236,8 +1247,8 @@ constant, which is the only reason the endpoint survives a traffic spike.
 | `W` | Concurrent uploads in flight; roughly the worker count |
 | `W * F` | Peak RAM of the BROKEN version — `await file.read()` holds all of `F` |
 | `W * CHUNK_SIZE` | Peak RAM of the FIX — bounded by the 64 KB buffer, independent of `F` |
-| `MAX_FILE_BYTES` | The 600 MB guard; caps `F` *after* the bytes already landed on disk |
-| `F / throughput` | Time to parse, from the §11 table (json ~100 MB/s, orjson ~800 MB/s) |
+| `MAX_FILE_BYTES` | The 600 MB guard; caps the handler's copy *after* Starlette already stored the upload |
+| `F / throughput` | Time to parse the CSV: `csv.DictReader` plus one `Decimal` per row runs at about 50 MB/s on one core |
 
 **Walk one example.** The same 20-worker pool, before and after, at `F = 500 MB`:
 
@@ -1250,24 +1261,31 @@ constant, which is the only reason the endpoint survives a traffic spike.
                        = 9.77 GiB of RSS               = 0.001 GiB
   reduction                                            8,000x
 
-  Disk instead of RAM: the FIX moves 500 MB per upload to /tmp, so the new
-  ceiling is free disk space, which is far cheaper to provision than RSS.
+  Disk instead of RAM: Starlette has already spooled the upload to a temp file
+  (RAM up to 1 MB, then disk) and the FIX writes its own copy, so the ceiling is
+  free disk space, two files per upload, which is cheaper to provision than RSS.
 ```
 
-And the parse cost, once the bytes are on disk, straight from the §11 throughput column:
+And the parse cost, once the bytes are on disk:
 
 ```
   F / throughput
 
-    json  (stdlib) ~100 MB/s   ->  500 / 100 = 5.00 s
-    orjson         ~800 MB/s   ->  500 / 800 = 0.62 s     -- 8x faster, one import away
+    csv.DictReader + Decimal  ~50 MB/s   ->  500 / 50 = 10 s of CPU
 ```
+
+Ten seconds of CPU inside an `async def` handler would stop every other request of the worker, so
+the FIX sends `compute_totals` to a worker thread with `run_in_threadpool`. The JSON answer is a few
+hundred bytes, so the choice of JSON library does not matter here.
 
 **Why the 600 MB guard cannot be the memory fix.** `MAX_FILE_BYTES` is checked inside the chunk
 loop, after `total += len(chunk)` — so it bounds how much you *keep*, not how much you hold at once.
 In the BROKEN version the single `await file.read()` has already materialized the whole body before
 any guard could run, which is why a size limit alone never rescues a non-streaming handler. The
-guard and the chunking solve different problems: one caps disk and work, the other caps RAM.
+guard and the chunking solve different problems: one caps the copy and the parse work, the other
+caps RAM. Neither stops a huge upload from reaching the server: Starlette parses the whole form
+before the handler runs. Set that limit in the proxy in front, such as `client_max_body_size` in
+nginx.
 
 ---
 
@@ -1284,6 +1302,7 @@ from pathlib import Path
 from typing import Iterator
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 app = FastAPI()
@@ -1302,7 +1321,7 @@ class DecimalEncoder(json.JSONEncoder):
 async def stream_to_tempfile(file: UploadFile) -> Path:
     """
     Stream UploadFile to a named temp file in 64 KB chunks.
-    Returns the Path; caller is responsible for unlinking.
+    Returns the Path; the caller unlinks it. On an error this function unlinks it.
     """
     tmp = tempfile.NamedTemporaryFile(
         suffix=".csv",
@@ -1325,6 +1344,10 @@ async def stream_to_tempfile(file: UploadFile) -> Path:
             tmp.write(chunk)
         tmp.flush()
         os.fsync(tmp.fileno())  # ensure bytes hit disk before we close
+    except BaseException:
+        tmp.close()  # Windows cannot delete a file that is still open
+        tmp_path.unlink(missing_ok=True)
+        raise
     finally:
         tmp.close()
     return tmp_path
@@ -1372,7 +1395,7 @@ async def upload_transactions(file: UploadFile) -> JSONResponse:
     tmp_path: Path | None = None
     try:
         tmp_path = await stream_to_tempfile(file)
-        totals = compute_totals(tmp_path)
+        totals = await run_in_threadpool(compute_totals, tmp_path)
         payload = json.dumps(
             {"filename": file.filename, "totals": totals},
             cls=DecimalEncoder,
@@ -1406,7 +1429,7 @@ flowchart LR
     parse -->|"invalid"| err422["422<br/>missing columns or<br/>bad amount"]
     parse -->|"valid"| success["200 JSON<br/>totals by currency"]
 
-    err413 -.->|"finally"| cleanup(("unlink<br/>temp file"))
+    err413 -.->|"except"| cleanup(("unlink<br/>temp file"))
     err422 -.->|"finally"| cleanup
     success -.->|"finally"| cleanup
 
@@ -1416,7 +1439,7 @@ flowchart LR
     class cleanup train
 ```
 
-The 413 size guard and 422 validation both fire before any totals are computed; whichever branch is taken, the `finally` block unlinks the temp file, so the upload never leaves a scratch file behind.
+The 413 size guard and 422 validation both fire before any totals are returned; the `except` in `stream_to_tempfile` or the `finally` in the endpoint unlinks the temp file, so the upload never leaves a scratch file behind.
 
 ---
 

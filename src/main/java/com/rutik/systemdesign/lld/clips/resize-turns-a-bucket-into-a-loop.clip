@@ -1,0 +1,105 @@
+# HashMap in JDK 7: how can a lookup run for ever?
+writer lld2-01
+page lld/concurrency_patterns/concurrency_patterns.md
+stage 3.6 7.2 50
+example 1 2 the names of the two threads
+example 0 4 8 12 100 steps of the reader, and a core that does nothing else
+old cells 2.4,0.98 grey "bucket" side=62 tall=26
+a cells 2.4,2.5 blue "A next" side=50 tall=38
+b cells 2.4,4.7 blue "end B" side=50 tall=38
+k1 cells 0.95,3.6 grey hidden "bucket" side=54 tall=28 below "new, thread 1"
+k2 cells 3.65,3.6 grey hidden "bucket" side=54 tall=28 below "new, thread 2"
+t1 gear 1.12,6.55 orange h=32 "thread 1"
+t2 gear 3.55,6.55 purple h=32 "thread 2"
+n value 1.12,5.35 gold hidden "next: B"
+n2 value 1.12,5.35 gold hidden "next: A"
+u bar 2.4,5.9 red hidden w=70 0 "one core" "0%"
+ut text 2.4,6.25 ""
+d dot 2.67,2.9 gold hidden ""
+r text 2.3,7.2 ""
+r2 text 2.3,7.54 ""
+link old a
+link a[1] b[1]
+
+> A bucket holds A, then B. Two threads put keys in, so both resize at once.
+quote two `put()` calls resized the table at the same time
+show k1+k2
+expect 2 k1+k2
+
+> Thread 1 takes A and makes a note: next comes B. Then it is paused.
+quote A thread that was paused in the middle of its resize
+show n from a[1]
+then paint t1 grey
+expect 1 n gold
+
+> Thread 2 moves A into its new bucket. A is alone there, so A is the end.
+quote In JDK 7 a resize puts each entry at the front of its new bucket
+unlink a[1] b[1]
+then link k2 a
+set a[1] "end"
+expect 1 a "end"
+
+> Then it puts B in front of A. The list is reversed: now B points to A.
+quote puts each entry at the front of its new bucket, which reverses the list
+unlink k2 a
+then link b[0] a[0]
+set b[0] "next"
+then link k2 b
+then unlink old a
+hide old
+expect 1 b "next"
+
+> Thread 1 goes on. It puts A in. Its old note still says that B comes next.
+quote went on with its old note of the next entry
+paint t1 orange
+then link k1 a
+then send n b[0]
+
+> So it puts B in front of A. But B points to A by now, so its next note is A.
+quote went on with its old note of the next entry
+unlink k1 a
+hide n
+then link k1 b
+then send b[0] a[0]
+then show n2 from b
+expect 1 n2 gold
+
+> It puts A in once more, in front of B. A points to B, and B points to A.
+quote joined two entries into a circle
+unlink k1 b
+hide n2
+then link k1 a
+then set a[1] "next"
+link a[1] b[1] red
+unlink b[0] a[0]
+then link b[0] a[0] red
+paint a[0]+a[1]+b[0]+b[1] red
+set r "red: a circle, no entry is the end"
+expect 4 a+b red
+
+> A lookup for a missing key searches for the end. It walks round and round.
+quote so `HashMap.get()` never came to the end of the list
+hide t2
+then show d
+show u+ut
+set r "red: a circle with no end, gold dot: the lookup"
+set ut "steps: 0"
+then fill u 1
+set u "100%"
+move d 2.67,4.1
+then move d 2.13,4.1
+then move d 2.13,3.1
+then move d 2.67,3.1
+set ut "steps: 4"
+then move d 2.67,4.1
+then move d 2.13,4.1
+then move d 2.13,3.1
+then move d 2.67,3.1
+set ut "steps: 8"
+then move d 2.67,4.1
+then move d 2.13,4.1
+then move d 2.13,3.1
+then move d 2.67,3.1
+set ut "steps: 12, no end"
+set r2 "Java 8: no circle. Still use ConcurrentHashMap"
+expect 1 d gold

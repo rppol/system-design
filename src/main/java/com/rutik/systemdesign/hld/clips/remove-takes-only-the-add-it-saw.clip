@@ -1,0 +1,98 @@
+# OR-Set: a remove takes away only the add that it has seen
+writer hldbackend2-01
+page hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md
+stage 2 6.8 52
+A phone 0.7,1.5 blue h=34 "device A"
+B laptop 2.3,1.5 orange h=34 "device B"
+n text 1.5,0.86 "connected"
+m text 1.5,1.21 ""
+tA text 0.54,2.5 left "labels"
+tB text 2.46,2.5 right "labels"
+LA cells 1,3.45 grey "_|_" side=168 tall=36
+LB cells 2,3.45 grey "_|_" side=168 tall=36
+NA cells 1,4.95 grey "_" side=168 tall=36
+NB cells 2,4.95 grey "_" side=168 tall=36
+uA text 1.23,4.95 "notes"
+uB text 1.77,4.95 "notes"
+a1 value 1.23,1.8 blue hidden "urgent a1"
+c1 value 1.23,1.8 blue hidden "urgent a1"
+b1 value 1.77,1.8 orange hidden "urgent b1"
+b2 value 1.77,3.8 orange hidden "urgent b1"
+RA value 0.78,3.1 red hidden "remove a1"
+RB value 0.78,4.95 red hidden "remove a1"
+sA text 1,5.65 "card shows: no label"
+sB text 2,5.65 "card shows: no label"
+r text 1.5,6.3 ""
+
+> You add the label "urgent" on device A. This add gets an id: a1. B gets a copy.
+quote start = Card(((100, 0, "a"), "grey"), frozenset({("urgent", "a1")}))
+quote added: frozenset[tuple[str, str]] = frozenset() # (label, unique add id)
+link m A
+link m B
+show a1
+then move a1 1.23,3.1
+then set sA "card shows: urgent"
+then show c1
+then move c1 1.77,1.8
+then move c1 1.77,3.1
+then set sB "card shows: urgent"
+expect 2 a1+c1 blue "urgent a1"
+
+> The line is cut. On A you remove the label. The remove notes the id it saw: a1.
+quote removed: frozenset[str] = frozenset()           # add ids that a remove has seen
+quote # removes urgent
+unlink m A
+unlink m B
+set n "no line"
+paint n red
+then show RA
+then paint a1 red
+then hide a1
+set sA "card shows: no label"
+then move RA 0.78,4.95
+then set n "no line, the note waits"
+expect 1 RA red
+
+> Meanwhile you add "urgent" again on B. It is a new add, so it gets a new id: b1.
+quote b = Card(((105, 0, "b"), "blue"), start.added | {("urgent", "b1")})           # adds it again
+show b1
+then move b1 2.0,2.4
+then move b1 2.22,3.1
+then move b1 1.77,3.8
+expect 1 b1 orange "urgent b1"
+
+> The line is back. The note goes to B and meets a1: the same id, so a1 goes.
+quote state = state.merge(update)
+quote self.added | other.added, self.removed | other.removed
+link m A
+link m B
+set n "connected"
+paint n grey
+then show RB
+then move RB 1.2,1.8
+then move RB 1.77,1.8
+then move RB 2.0,2.4
+then move RB 2.22,3.1
+then paint c1 red
+then hide c1
+
+> It meets b1: another id. The remove never saw this add, so b1 stays.
+quote return {label for label, uid in self.added if uid not in self.removed}
+quote An add that the remover did not see survives
+move RB 2.22,3.8
+then paint b1 green
+then move RB 2.22,4.95
+expect 1 c1+b1 green "urgent b1"
+
+> b1 goes to A too. There the note meets it: another id, so it stays there too.
+quote An add that the remover did not see survives, so "add wins" over a concurrent remove.
+show b2
+then move b2 1.77,1.8
+then move b2 1.23,1.8
+then move b2 1.23,3.8
+then set sA "card shows: urgent"
+then move RA 0.78,3.8
+then paint b2 green
+then move RA 0.78,4.95
+then set r "add wins: the remove had not seen b1"
+expect 2 b1+b2 green "urgent b1"

@@ -305,7 +305,7 @@ Current thread 0x00007f3a1c9ff700 (most recent call first):
 
 Limits, because it runs inside a signal handler: ASCII only (`backslashreplace`), each
 string cut at 500 characters, no source lines, at most 100 frames and 100 threads. It keeps
-the file descriptor of `file`, so passing a file object that later closes makes it write to
+the file descriptor of `file`, so passing a file that your code closes later makes it write to
 whatever reuses that descriptor. `python -X dev` turns `faulthandler` on together with the
 other development-mode checks. On a free-threaded build (GIL disabled) 3.14 dumps only the
 current thread on a fatal error, to avoid races.
@@ -498,16 +498,23 @@ extend-select = ["T10"]   # T100: debugger import or breakpoint() call
 ### Pitfall 2: Enabling `faulthandler` on a file that closes
 
 ```python
-# BROKEN: the file object is garbage-collected, its fd is reused by a socket
+# BROKEN: the with block closes the file, its fd is reused by a socket
 def setup() -> None:
-    faulthandler.enable(file=open("/var/log/app/crash.log", "w"))
+    with open("/var/log/app/crash.log", "w") as log:
+        faulthandler.enable(file=log)
 ```
 
-`faulthandler` stores the descriptor number, not the object. When the file closes, a later
-crash writes the traceback into whatever now owns that descriptor, such as a database socket.
+`faulthandler` writes to the descriptor number, for example 3, and never checks that the file is
+still open. After the close, the next `socket()` gets the lowest free number, which is 3 again. A
+later crash writes the traceback into whatever now owns that descriptor, such as a database
+socket, and the log stays empty. `enable()` holds a reference to the file object, so garbage
+collection does not close it. An explicit close, a `with` block, or an `os.dup2()` over the number
+does the damage.
+
+<!-- clip crash-log-number-goes-to-a-socket -->
 
 ```python
-# FIX: keep a module-level reference for the life of the process
+# FIX: open the file once and never close it while the handler is on
 CRASH_LOG = open("/var/log/app/crash.log", "a", buffering=1)
 faulthandler.enable(file=CRASH_LOG, all_threads=True)
 ```
@@ -522,8 +529,12 @@ point, so no prompt appears. Read the stack from outside first:
 py-spy dump --pid 4127 --native     # shows the recv() frame and the Python caller
 ```
 
-Then fix the cause (a timeout on the socket) rather than attaching harder. Sending a signal
-the process handles also wakes the call with `EINTR` so the pending script can run.
+Then fix the cause (a timeout on the socket) rather than attaching harder. A signal that has a
+Python handler (`signal.signal`) also interrupts the call: the pending script runs, and then
+Python calls `recv()` again. A signal registered with `faulthandler.register` does not help,
+because that handler asks the kernel to restart the call (`SA_RESTART`).
+
+<!-- clip attach-waits-for-the-next-bytecode -->
 
 ### Pitfall 4: `ptrace` denied inside a container
 
@@ -594,13 +605,14 @@ cannot help. `PYTHONFAULTHANDLER=1` or `python -X faulthandler` turns it on at i
 start without touching the code, and `python -X dev` includes it.
 
 **Q: You passed a file to `faulthandler.enable()` and a crash trace ended up in a database socket. Why?**
-**Short:** faulthandler keeps the file descriptor number, so when the file object closed, the fd was reused and the crash dump went to the new owner.
+**Short:** faulthandler writes to the file descriptor number, so when your code closed the file, the fd was reused and the crash dump went to the new owner.
 
-`enable()`, `register()`, and `dump_traceback_later()` store the integer descriptor of
-`file`, because a signal handler cannot safely touch Python objects. If the file object is
-garbage-collected or closed, the operating system hands that number to the next `open()` or
-`socket()`, and a later crash writes into it. Keep a module-level reference to the file for
-the life of the process, or pass `sys.stderr`, and call `enable()` again after any `os.dup2()`
+`enable()`, `register()`, and `dump_traceback_later()` write to the integer descriptor of
+`file`, because a signal handler cannot safely touch Python objects. If your code closes the
+file, for example with a `with` block around `enable()`, the operating system hands that number
+to the next `open()` or `socket()`, and a later crash writes into it. The three functions hold a
+reference to the file object, so garbage collection alone does not close it. Keep the file open
+for the life of the process, or pass `sys.stderr`, and call `enable()` again after any `os.dup2()`
 that replaces the descriptor.
 
 **Q: Why does `sys.monitoring` make a debugger with a few breakpoints almost free when `sys.settrace` cannot?**
@@ -757,7 +769,7 @@ running process instead.
 
 ### Hung asyncio worker in a Kubernetes deployment
 
-**Setup.** A FastAPI service on `python:3.14-slim`, 12 pods, 4 Uvicorn workers each. Twice a
+**Setup.** A FastAPI service on `python:3.14-slim`, 48 pods, one Uvicorn worker each. Twice a
 week one worker stops answering: the pod's liveness probe on `/healthz` times out after 3
 failures at 10 s intervals, Kubernetes restarts the container, and nothing is in the logs.
 Mean time to restart is about 40 s, and every request routed to that worker in that window

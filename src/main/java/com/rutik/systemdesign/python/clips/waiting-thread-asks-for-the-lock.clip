@@ -1,0 +1,113 @@
+# Python threads: who takes the lock away from a thread that works?
+writer python-05
+page python/the_gil_and_free_threading/the_gil_and_free_threading.md
+stage 3.6 37 10
+example 0 1 2 3 4 5 10 15 steps of the clock, 5 ms at a time
+SA cells 0.95,6.4 grey "_" side=64 tall=40
+RA cells 2.6,6.4 grey "_ _ _ ? _ _ _ ?" side=28 tall=34 below "code of thread A"
+SB cells 0.95,20.4 grey hidden "_" side=64 tall=40
+RB cells 2.6,20.4 grey hidden "_ _ _ ? _ _ _ ?" side=28 tall=34 below "code of thread B"
+dA dot 1.48,3.4 blue hidden
+dB dot 1.48,17.4 blue hidden
+L value 0.95,6.4 gold "lock"
+f value 1.95,14.4 orange hidden "please drop it"
+wB bar 2.45,26 orange hidden w=150 0 "waits" "0 ms"
+wA bar 2.45,12 orange hidden w=150 0 "waits" "0 ms"
+K text 2.6,1.2 ""
+lg text 0.56,29.6 left "boxes: code. ?: A or B looks for a request to drop"
+r1 text 0.56,32.2 left ""
+r2 text 0.56,34.6 left ""
+
+> A holds the lock and works alone. 5, 10, 15 ms go by, and it keeps the lock.
+quote A thread that is alone therefore never drops the GIL on a timer
+show dA
+set K "0 ms"
+then move dA 2.44,3.4
+then move dA 3.72,3.4
+set K "5 ms"
+then move dA 1.48,3.4
+then move dA 2.44,3.4
+then move dA 3.72,3.4
+set K "10 ms"
+then move dA 1.48,3.4
+then move dA 2.44,3.4
+then move dA 3.72,3.4
+set K "15 ms"
+then set r1 "alone: nobody asks, A keeps the lock"
+expect 1 L gold
+
+> B comes and needs the lock. It is taken, so B waits, and its clock starts.
+quote A thread blocked on the GIL waits on the condition variable with that timeout
+set K ""
+show SB+RB
+move dA 1.48,3.4
+then send SB SA "free?" orange
+then show wB
+then fill wB 1/5
+set wB "1 ms"
+move dA 2.12,3.4
+then fill wB 2/5
+set wB "2 ms"
+move dA 2.76,3.4
+then fill wB 3/5
+set wB "3 ms"
+move dA 3.4,3.4
+then fill wB 4/5
+set wB "4 ms"
+move dA 3.72,3.4
+then fill wB 5/5
+set wB "5 ms"
+move dA 1.48,3.4
+expect 1 wB orange
+
+> 5 ms are over. B puts a request at A. A works on to its next look.
+quote when it times out and the GIL is still held by the same holder, it sets the
+quote the holder drops the lock at its next eval-breaker check
+hide wB
+then show f
+then move f 1.95,12
+then move dA 2.44,3.4
+then paint RA[3] orange
+expect 1 RA orange "?"
+
+> A sees the request and drops the lock. B gets it and starts to work.
+quote and the holder drops the lock at its next eval-breaker check
+move L 0.95,20.4
+hide f
+paint RA[3] grey
+dim dA
+then show dB
+then move dB 2.44,17.4
+then set r2 "B waited 5 ms, then asked: A gave the lock away"
+expect 1 L gold
+
+> Now A waits, so the clock of A runs. After 5 ms A asks, and gets the lock back.
+quote the 5 ms is how long a *contending* thread waits before it asks, not a quantum the holder spends
+show wA
+then fill wA 1/5
+set wA "1 ms"
+move dB 2.76,17.4
+then fill wA 2/5
+set wA "2 ms"
+move dB 3.4,17.4
+then fill wA 3/5
+set wA "3 ms"
+move dB 3.72,17.4
+then fill wA 4/5
+set wA "4 ms"
+move dB 1.48,17.4
+then fill wA 5/5
+set wA "5 ms"
+move dB 1.8,17.4
+then hide wA
+then show f
+then move f 1.95,14.4
+then move dB 2.44,17.4
+then paint RB[3] orange
+then move L 0.95,6.4
+hide f
+paint RB[3] grey
+dim dB
+show dA
+then move dA 3.72,3.4
+expect 1 L gold

@@ -130,7 +130,7 @@ final text.
 | Flat arguments | Single-purpose scripts |
 | Subparsers | `git`-style multi-command CLIs |
 | `ArgumentParser(parents=[...])` | Shared base flags across multiple subcommands |
-| `argparse.FileType` | File arguments auto-opened by the parser |
+| `type=pathlib.Path` | File arguments; open the file after parsing |
 
 ### subprocess strategies
 
@@ -169,9 +169,13 @@ flowchart TD
     class uvicorn,sqlalchemy frozen
 ```
 
-Each logger checks its own level, then walks up the chain. A record is emitted by every
-handler attached to loggers in the chain (propagation). To prevent duplicate output,
+Only the logger that you call checks its level. A record that passes then walks up the chain, and
+every handler on the way emits it (propagation). The levels of the parent loggers are not checked
+again, so an INFO record from `app.api.users` also reaches a handler on the root logger, although the
+root is at WARNING. Only the level of the handler itself can stop it there. To prevent duplicate output,
 either set `propagate = False` on a logger or attach handlers only to the root.
+
+<!-- clip record-walks-up-to-the-parent-logger -->
 
 ### datetime awareness chain
 
@@ -255,7 +259,9 @@ back: datetime = datetime.fromtimestamp(epoch, UTC)
 
 # DST gap example: 2024-03-10 02:30 does not exist in US/Eastern
 # The clock jumps from 02:00 to 03:00 on spring-forward Sunday
-gap_attempt = datetime(2024, 3, 10, 2, 30, tzinfo=ny_tz)
+gap_attempt = datetime(2024, 3, 10, 2, 30, tzinfo=ny_tz)   # no error
+print(gap_attempt)                                  # 2024-03-10 02:30:00-05:00
+print(gap_attempt.astimezone(UTC).astimezone(ny_tz))  # 2024-03-10 03:30:00-04:00
 # ZoneInfo folds ambiguous times; use fold=0 (before) / fold=1 (after) for
 # ambiguous fall-back times:
 fall_back_before = datetime(2024, 11, 3, 1, 30, tzinfo=ny_tz, fold=0)  # EDT
@@ -300,8 +306,8 @@ flowchart LR
     class f4 frozen
 ```
 
-Spring forward skips a wall-clock hour entirely (constructing it raises or silently
-normalizes, depending on the library); fall back repeats one, and only the `fold` flag
+Spring forward skips a wall-clock hour entirely. `zoneinfo` does not raise for such a time and does
+not change it. A round trip through UTC shows the problem: `02:30` comes back as `03:30`. Fall back repeats one, and only the `fold` flag
 tells `01:30` apart from its own reoccurrence an hour later.
 
 #### Decoding `utcoffset()`'s strange output
@@ -398,9 +404,11 @@ logger.info("Service started", extra={"pid": __import__("os").getpid()})
 ```python
 import json
 import logging
-import traceback
 from datetime import datetime, UTC
 from typing import Any
+
+# The fields that every record has. What is left came in through extra={}
+STANDARD_FIELDS = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
 
 
 class JsonFormatter(logging.Formatter):
@@ -417,8 +425,7 @@ class JsonFormatter(logging.Formatter):
         }
         # Extra fields injected by LoggerAdapter or logger.info(..., extra={})
         for key, value in record.__dict__.items():
-            if key not in logging.LogRecord.__init__.__code__.co_varnames and \
-               not key.startswith("_") and key not in payload:
+            if key not in STANDARD_FIELDS and key not in payload:
                 payload[key] = value
 
         if record.exc_info:
@@ -473,7 +480,8 @@ Every log record emitted during a request now carries `request_id` automatically
 
 ```python
 import argparse
-import sys
+import logging
+from pathlib import Path
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -487,9 +495,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Bind port")
     parser.add_argument("--verbose", action="store_true",
                         help="Enable DEBUG logging")
-    parser.add_argument("--log-file", type=argparse.FileType("a"),
-                        default=sys.stderr,
-                        help="Log output destination")
+    parser.add_argument("--log-file", type=Path,
+                        help="Log file; stderr when it is not given")
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -510,7 +517,7 @@ def main() -> None:
     args = parser.parse_args()
 
     log_level = logging.DEBUG if args.verbose else logging.INFO
-    logging.basicConfig(level=log_level, stream=args.log_file)
+    logging.basicConfig(level=log_level, filename=args.log_file)
 
     if args.command == "serve":
         print(f"Starting server on {args.host}:{args.port} "
@@ -522,6 +529,9 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 ```
+
+`argparse.FileType` is deprecated since 3.14, because it opens the file while it parses and can leave
+it open when a later argument is wrong. Take a `Path` and open the file yourself.
 
 Since 3.15, `ArgumentParser(suggest_on_error=True)` is the default, so a mistyped choice or
 subcommand gets a "maybe you meant" hint (`invalid choice: 'serv', maybe you meant 'serve'?`). Pass
@@ -656,7 +666,7 @@ handler = TimedRotatingFileHandler(
     filename="/var/log/app/service.log",
     when="midnight",
     interval=1,
-    backupCount=14,   # keep 14 days of compressed archives
+    backupCount=14,   # keep 14 old files, one for each day, not compressed
     utc=True,         # rotate at UTC midnight, not local midnight
     encoding="utf-8",
 )
@@ -870,11 +880,12 @@ even called.
 
 ### Pitfall 4 — logging inside a library calling basicConfig
 
-If a library calls `logging.basicConfig()`, it silently installs a `StreamHandler` on the
-root logger. When the application later calls `basicConfig()` or `dictConfig()`, the root
-logger already has a handler, and `basicConfig` is a no-op (it checks
-`len(root.handlers) > 0` first). Duplicate log lines appear or handlers are silently
-ignored. Fix: libraries must call only `getLogger(__name__)` and never touch the root
+If a library calls `logging.basicConfig()`, it silently installs a `StreamHandler` on the root logger.
+When the application calls `basicConfig()` later, that call does nothing, because the root logger
+already has a handler. So the format and the level of the application are ignored. A later
+`dictConfig()` with a `"root"` key replaces the handlers of the root logger and works. Without a
+`"root"` key it leaves the handler of the library in place, and each record that reaches the root is
+printed by it too. Fix: libraries must call only `getLogger(__name__)` and never touch the root
 logger configuration.
 
 ---
@@ -913,6 +924,8 @@ Both sides block on each other: the parent waits for exit before it ever reads, 
 the child blocks mid-write once the ~64 KB pipe buffer fills — a circular wait that
 `capture_output=True` or `proc.communicate()` avoids by draining stdout concurrently.
 
+<!-- clip parent-waits-child-waits-pipe-is-full -->
+
 Use `subprocess.run(capture_output=True)` which handles pipe draining internally, or
 use `proc.communicate()` which reads stdout/stderr concurrently.
 
@@ -930,10 +943,10 @@ def log_event_time() -> datetime:
     return datetime.utcnow()   # e.g. 2024-06-04 09:15:42 — the numbers are UTC, tzinfo is None
 
 event_time = log_event_time()
-# astimezone() with no argument assumes its input is LOCAL time and converts
-# to the system's local timezone — but event_time is secretly already UTC,
-# so this silently applies the wrong offset a second time
-displayed = event_time.astimezone()
+# astimezone() with no argument assumes that a naive input is LOCAL time. So it
+# keeps the UTC numbers and only adds the local offset. In New York:
+displayed = event_time.astimezone()   # 2024-06-04 09:15:42-04:00
+# The right local time is 05:15:42-04:00, so the value is 4 hours wrong
 ```
 
 ```python
@@ -952,8 +965,8 @@ displayed = event_time.astimezone()   # correct: aware UTC -> aware local
 `datetime.utcnow()` and `datetime.utcfromtimestamp()` do not raise anything and do not look
 wrong in a debugger — the value prints as a perfectly normal-looking datetime. The bug only
 surfaces later, whenever something needs to know *which* timezone those numbers are in:
-`.astimezone()` guesses "local" and shifts an already-UTC value by the local offset, and
-`.timestamp()` does the same conversion for the reverse direction. Replace `utcnow()` with
+`.astimezone()` guesses "local", keeps the UTC numbers and puts the local offset on them, and
+`.timestamp()` makes the same guess, so the epoch value is wrong by the local offset. Replace `utcnow()` with
 `datetime.now(UTC)` and `utcfromtimestamp(ts)` with `datetime.fromtimestamp(ts, UTC)` — both
 return aware datetimes that carry their own timezone instead of relying on the caller to
 remember it.
@@ -1012,7 +1025,7 @@ in 3.15; it is scheduled to raise in 3.17.
 **Q1: What is the difference between a naive and an aware datetime in Python, and why does it matter in production?**
 **Short:** A naive datetime carries no tzinfo and represents a floating local time, while an aware datetime maps to one unambiguous instant.
 
-A naive datetime has `tzinfo=None`; it represents a "floating" local time with no timezone context. An aware datetime has a `tzinfo` object attached; it represents an unambiguous instant on the UTC timeline. In production, storing naive datetimes in a database and comparing them with aware datetimes raises `TypeError`. More subtly, `datetime.now().timestamp()` returns the Unix epoch relative to the local machine's timezone, producing wrong results when the service runs on UTC-configured servers versus developer laptops in UTC-5.
+A naive datetime has `tzinfo=None`; it represents a "floating" local time with no timezone context. An aware datetime has a `tzinfo` object attached; it represents an unambiguous instant on the UTC timeline. In production, storing naive datetimes in a database and comparing them with aware datetimes raises `TypeError`. More subtly, `.timestamp()` on a naive value assumes the local timezone of the machine. A naive value that was written on a UTC server gives a different epoch on a laptop in UTC-5, five hours off. `datetime.now().timestamp()` itself is right, because the value is made and read on the same machine.
 
 **Q2: How does `zoneinfo.ZoneInfo` differ from `datetime.timezone(timedelta(hours=-5))`?**
 **Short:** zoneinfo.ZoneInfo loads the IANA database and applies daylight saving transitions, unlike a fixed-offset timezone that never changes.
@@ -1022,12 +1035,12 @@ A naive datetime has `tzinfo=None`; it represents a "floating" local time with n
 **Q3: Describe the logging hierarchy and how propagation works.**
 **Short:** Logging propagation walks a record from a child logger up through each parent logger's handlers unless propagate=False is set.
 
-`logging.getLogger("app.api.users")` creates (or retrieves) a logger whose parent is `app.api`, whose parent is `app`, whose parent is the root logger. When a record is emitted, the logger checks its own level; if the record passes, it is passed to each handler on that logger, then the record walks up to the parent logger and repeats — unless `propagate=False` is set on a logger in the chain. This means you can attach a single JSON handler to the `"app"` logger and all child loggers automatically use it.
+`logging.getLogger("app.api.users")` creates (or retrieves) a logger whose parent is `app.api`, whose parent is `app`, whose parent is the root logger. When a record is emitted, the logger checks its own level; if the record passes, it is passed to each handler on that logger. Then the record walks up to the handlers of the parent logger, and so on to the root. The levels of the parent loggers are not checked again. The walk stops where `propagate=False` is set. This means you can attach a single JSON handler to the `"app"` logger and all child loggers automatically use it.
 
 **Q4: Why should libraries never call `logging.basicConfig()`?**
 **Short:** Libraries should never call logging.basicConfig() because it can install a plain handler before the application configures its own.
 
-`basicConfig()` is idempotent — it is a no-op if the root logger already has handlers. If a library calls it first, it installs a plain-text `StreamHandler` on the root logger before the application has a chance to configure JSON handlers or file handlers. Subsequent `basicConfig()` or `dictConfig()` calls from the application may then find the root logger already configured and fail silently or produce duplicate plain-text lines. Library code should only call `logging.getLogger(__name__)` and let applications own the root configuration.
+`basicConfig()` is idempotent — it is a no-op if the root logger already has handlers. If a library calls it first, it installs a plain-text `StreamHandler` on the root logger before the application has a chance to configure JSON handlers or file handlers. A later `basicConfig()` call from the application then does nothing, without an error. A later `dictConfig()` replaces the root handlers only when its dict has a `"root"` key; without one, the plain-text handler stays and prints extra lines. Library code should only call `logging.getLogger(__name__)` and let applications own the root configuration.
 
 **Q5: How do you inject per-request context (such as `request_id`) into every log line in a FastAPI service?**
 **Short:** Per-request context like request_id is injected into logs via a ContextVar read inside a LoggerAdapter's process() method.
@@ -1091,7 +1104,7 @@ Formatting a log record as JSON instead of plain text costs roughly 5 microsecon
 
 **Q17: Why is `datetime.utcnow()` a trap, and what replaces it?**
 **Short:** `utcnow()` returns a naive datetime holding UTC values, so later code silently treats it as local time.
-`datetime.utcnow()` returns a `datetime` whose numeric fields are correct UTC values but whose `tzinfo` is `None` — nothing distinguishes it, by inspection, from an ordinary naive local-time datetime. The bug is invisible at the call site and only surfaces later: `.astimezone()` with no argument assumes its input is local time and shifts an already-UTC value by the local offset a second time, and comparisons against an aware datetime raise `TypeError` instead of just working. It has been deprecated since 3.12 for exactly this reason. Replace `datetime.utcnow()` with `datetime.now(UTC)` [3.11] and `datetime.utcfromtimestamp(ts)` with `datetime.fromtimestamp(ts, UTC)` — both return an aware datetime that carries its own timezone instead of relying on the caller to remember it.
+`datetime.utcnow()` returns a `datetime` whose numeric fields are correct UTC values but whose `tzinfo` is `None` — nothing distinguishes it, by inspection, from an ordinary naive local-time datetime. The bug is invisible at the call site and only surfaces later: `.astimezone()` with no argument assumes that its input is local time, so it keeps the UTC numbers and adds the local offset, and the result is wrong by that offset. Also, comparisons against an aware datetime raise `TypeError` instead of just working. It has been deprecated since 3.12 for exactly this reason. Replace `datetime.utcnow()` with `datetime.now(UTC)` [3.11] and `datetime.utcfromtimestamp(ts)` with `datetime.fromtimestamp(ts, UTC)` — both return an aware datetime that carries its own timezone instead of relying on the caller to remember it.
 
 **Q18: What do `QueueHandler` and `QueueListener` buy on a hot request path?**
 **Short:** `QueueHandler` turns a logging call into a bounded in-memory enqueue, moving slow I/O to a background thread.
@@ -1280,7 +1293,8 @@ from typing import Any
 
 
 class JsonFormatter(logging.Formatter):
-    _RESERVED = frozenset(logging.LogRecord.__init__.__code__.co_varnames)
+    # The fields that every record has. What is left came in through extra={}
+    _RESERVED = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
@@ -1292,9 +1306,8 @@ class JsonFormatter(logging.Formatter):
             "lineno": record.lineno,
         }
         for key, value in record.__dict__.items():
-            if key not in self._RESERVED and not key.startswith("_"):
-                if key not in payload:
-                    payload[key] = value
+            if key not in self._RESERVED and key not in payload:
+                payload[key] = value
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str)
@@ -1457,5 +1470,7 @@ Log volume is the one capacity number teams routinely never compute, then discov
 ```
 
 Under one hour. A `maxBytes=10_485_760, backupCount=5` handler looks generous in the config file and reads like "50 MB of logs", but at 4,000 requests/minute it holds **less than a single hour** of history. An engineer paged at 02:00 about an incident that started at 00:30 would find the relevant file already deleted. This is exactly why the case study routes to Elasticsearch via Filebeat rather than relying on local files: the local handler is a buffer measured in minutes, not an archive. If local files must be the archive, size `backupCount` from `R x B` rather than from intuition — retaining 24 hours here needs roughly 146 backups, or a `TimedRotatingFileHandler` with `when="midnight"` and `backupCount=14` as shown in Section 7.1.
+
+<!-- clip oldest-log-file-falls-off -->
 
 **Reading the "15 % increase" claim.** The Outcome bullet says JSON raised volume about 15 % over plain text. Inverting that, the plain-text baseline was about `1.42 / 1.15 = 1.24 GiB/day`, so JSON added roughly `0.19 GiB/day`. That is the trade the bullet is making explicit: 0.19 GiB/day of extra storage and 28.8 s/day of CPU bought a 40 % drop in Elasticsearch query time and cut triage from 20 minutes to 90 seconds — a `13.3x` speedup on the metric an on-call engineer actually feels.

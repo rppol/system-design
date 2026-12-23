@@ -412,6 +412,8 @@ identifies which celebrities the requesting user follows, fetches pages from eac
 timeline, and merges them with the user's pre-built feed ZSet. An N-way merge by timestamp
 (priority queue) produces the final feed page.
 
+<!-- clip celebrity-fan-out -->
+
 **The boundary case that gets missed.** An account crossing the threshold does not retroactively fix
 history. When user X goes from 9,998 to 10,001 followers, their *older* posts are already sitting in
 followers' feed ZSets while *newer* posts go only to the celebrity timeline. Both are read, so the

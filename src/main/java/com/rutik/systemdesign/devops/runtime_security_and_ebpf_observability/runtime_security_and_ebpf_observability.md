@@ -348,6 +348,8 @@ flowchart LR
 
 The compile-once-run-everywhere trick (CO-RE) is what lets one agent binary run across kernel versions. Kernel structures change between versions, so the program records which fields it touches and **libbpf patches the offsets at load time using the running kernel's BTF file**. The cost is that the kernel must expose BTF: `/sys/kernel/btf/vmlinux`, built with `CONFIG_DEBUG_INFO_BTF=y`. Most mainstream distributions already do.
 
+<!-- clip the-loader-moves-the-field-read -->
+
 | Hook | Stable across kernels? | Can enforce? | Notes |
 |------|-----------------------|--------------|-------|
 | kprobe | No, tied to the kernel's internal function names | Yes, `Override` and `Sigkill` in Tetragon | Hooking a **syscall** entry can race with user memory, see below |
@@ -581,14 +583,14 @@ base_syscalls:
 
 **Reading the numbers.** The Falco docs publish adopter experience, not a benchmark, and flag it as approximate: under about 1,000 kernel events per second per CPU is usually fine, under about 1,500 should not be a problem, above about 3,000 is likely hard to keep up with, and dropping **1 to 2%** of events on a few busy servers is considered acceptable. One host has been observed above 164,000 events per second per CPU on 128 CPUs. Always normalise by CPU count.
 
-A sample metrics snapshot in the docs shows `falco.evts_rate_sec` 93,345 on `falco.host_num_cpus` 96, so 93,345 / 96 = **972 events/s per CPU**, just under the comfort line. The same snapshot gives average kernel-side program times of 194 ns for `sys_enter` and 205 ns for `sys_exit`. Using those as an illustration (kernel-side BPF time only, not userspace rule evaluation):
+A sample metrics snapshot in the [Falco docs on dropped events](https://falco.org/docs/troubleshooting/dropping/) shows `falco.evts_rate_sec` 93,345 on `falco.host_num_cpus` 96, so 93,345 / 96 = **972 events/s per CPU**, just under the comfort line. The same snapshot gives average kernel-side program times of 194 ns for `sys_enter` and 205 ns for `sys_exit`. Using those as an illustration (kernel-side BPF time only, not userspace rule evaluation):
 
-| Load | Per-event kernel cost | Kernel-side CPU share |
+| Load | Kernel cost of one syscall, entry plus exit | Kernel-side CPU share |
 |------|----------------------|----------------------|
 | 972 events/s per CPU | 194 + 205 = 399 ns | 972 x 399 ns = 0.39 ms per second = **0.04% of a CPU** |
 | 164,000 events/s per CPU | 399 ns | 164,000 x 399 ns = 65 ms per second = **6.5% of a CPU** |
 
-The kernel-side cost is small at normal rates; the real risk is **userspace backpressure**: slow rules or heavy outputs on the single-threaded engine fill the ring buffer and cause drops. That is why the docs list "audit and optimise Falco rules" next to buffer tuning.
+The table counts one full syscall for each event, so it is an upper estimate: when the entry and the exit count as two events, the share is about half. The kernel-side cost is small at normal rates; the real risk is **userspace backpressure**: slow rules or heavy outputs on the single-threaded engine fill the ring buffer and cause drops. That is why the docs list "audit and optimise Falco rules" next to buffer tuning.
 
 <!-- clip full-ring-buffer-loses-the-attackers-event -->
 
@@ -629,7 +631,7 @@ Falco Talon receives events from Falco or Falcosidekick and maps them to actions
     labels:
       quarantine: "true"
 
-- action: Block all egress for the pod
+- action: Block workload egress except to observability
   actionner: kubernetes:networkpolicy
   parameters:
     allow_namespaces: [observability]
@@ -650,10 +652,10 @@ Falco Talon receives events from Falco or Falcosidekick and maps them to actions
   dry_run: true                            # log what would happen first
   actions:
     - action: Label the pod as suspicious
-    - action: Block all egress for the pod
+    - action: Block workload egress except to observability
 ```
 
-Read the guardrails as a ladder. **Label** is reversible and cheap. **NetworkPolicy egress block** isolates the Pod but keeps it alive for forensics (and needs a CNI that enforces NetworkPolicy). **Terminate** destroys evidence and capacity, so it carries `ignore_statefulsets`, `ignore_daemonsets` and a `min_healthy_replicas` floor. Run every new rule with `dry_run: true` until a week of real events shows what it would have done. Every Talon actionner lists the Falco output fields it needs (`k8s.pod.name` and `k8s.ns.name`), so a rule whose output omits them cannot act.
+Read the guardrails as a ladder. **Label** is reversible and cheap. **NetworkPolicy egress block** keeps the Pod alive for forensics, but Talon selects by the labels of the owner, so every replica of that workload loses egress (and it needs a CNI that enforces NetworkPolicy). **Terminate** destroys evidence and capacity, so it carries `ignore_statefulsets`, `ignore_daemonsets` and a `min_healthy_replicas` floor. Run every new rule with `dry_run: true` until a week of real events shows what it would have done. Every Talon actionner lists the Falco output fields it needs (`k8s.pod.name` and `k8s.ns.name`), so a rule whose output omits them cannot act.
 
 ### 6.10 Alert economics: a noise budget
 
@@ -1073,10 +1075,10 @@ automountServiceAccountToken: false
   dry_run: true
   actions:
     - action: Label the pod as suspicious
-    - action: Block all egress for the pod
+    - action: Block workload egress except to observability
 ```
 
-**Outcome.** With the layered posture, and `dry_run` removed after its week, the same poisoned image yields: no privileged escape, no readable token (`automountServiceAccountToken: false` and an LSM deny as a second layer), a Falco alert for the shell and the dropped binary, an automatic label plus egress block that isolates the Pod while keeping it for forensics, and no action at all on the `ledger` StatefulSet. After a hook-macro override for the two known debug images and priority routing, what reaches humans falls from about 1,200 alerts a day to a handful of tickets and two paging rules a week, and the rest is indexed for search and not triaged one by one.
+**Outcome.** With the layered posture, and `dry_run` removed after its week, the same poisoned image yields: no privileged escape, no readable token (`automountServiceAccountToken: false` and an LSM deny as a second layer), a Falco alert for the shell and the dropped binary, an automatic label plus an egress block on the whole workload that keeps the Pod for forensics, and no action at all on the `ledger` StatefulSet. After a hook-macro override for the two known debug images and priority routing, what reaches humans falls from about 1,200 alerts a day to a handful of tickets and two paging rules a week, and the rest is indexed for search and not triaged one by one.
 
 ```mermaid
 flowchart LR

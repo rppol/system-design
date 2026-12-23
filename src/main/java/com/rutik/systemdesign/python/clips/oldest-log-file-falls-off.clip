@@ -1,0 +1,155 @@
+# An error was logged at 00:30. Is it still in the log files at 02:00?
+writer python-04
+page python/stdlib_datetime_and_logging/stdlib_datetime_and_logging.md
+stage 3.6 4.9 100
+example 00 01 10 20 40 50 the times in this drawing, with a new file about every 10 minutes
+h text 1.6,0.68 "one file: 10 MiB, about 9.9 min"
+s0 text 0.95,1.10 "app.log"
+C0 cells 1.95,1.10 grey "_" side=116 tall=39
+s1 text 0.95,1.54 ".1"
+C1 cells 1.95,1.54 grey "_" side=116 tall=39
+s2 text 0.95,1.98 ".2"
+C2 cells 1.95,1.98 grey "_" side=116 tall=39
+s3 text 0.95,2.42 ".3"
+C3 cells 1.95,2.42 grey "_" side=116 tall=39
+s4 text 0.95,2.86 ".4"
+C4 cells 1.95,2.86 grey "_" side=116 tall=39
+s5 text 0.95,3.30 ".5"
+C5 cells 1.95,3.30 grey "_" side=116 tall=39
+f0 value 1.95,1.10 gold hidden "from 00:30"
+f1 value 1.95,1.10 blue hidden "from 00:40"
+f2 value 1.95,1.10 blue hidden "from 00:50"
+f3 value 1.95,1.10 blue hidden "from 01:00"
+f4 value 1.95,1.10 blue hidden "from 01:10"
+f5 value 1.95,1.10 blue hidden "from 01:20"
+f6 value 1.95,1.10 blue hidden "from 01:30"
+f7 value 1.95,1.10 blue hidden "from 01:40"
+f8 value 1.95,1.10 blue hidden "from 01:50"
+K text 3.4,0.95 "clock: 00:30"
+B bar 3.4,1.25 blue w=110 0 "" ""
+X trash 1.95,4.18 grey h=30 "deleted" ""
+b text 3.4,1.45 "app.log: 10 MiB"
+E logos:elasticsearch 3.45,2.42 hidden h=34 "Elasticsearch" ""
+U user 3.45,3.42 grey hidden h=34 "on call" ""
+n0 value 1.95,1.10 gold hidden "from 00:30"
+c0 value 3.45,1.83 gold hidden "from 00:30"
+a0 value 3.45,2.89 green hidden "from 00:30"
+lg text 0.56,4.75 left "gold: with the error, blue: others, red: missing, green: found"
+r1 text 0.56,4.97 left ""
+r2 text 0.56,5.19 left ""
+
+> At 00:30 an error is logged. Its line goes into app.log, the open file.
+quote an incident that started at 00:30
+show f0
+then fill B 1
+then set K "clock: 00:40"
+expect 1 f0 gold
+
+> 10 MiB is full after about 9.9 minutes. The file becomes .1, a new one opens.
+quote seconds to fill one file = 39,569 / 66.67  = 594 s = 9.9 minutes
+quote the size at which `RotatingFileHandler` rolls the active file
+move f0 1.95,1.54
+fill B 0
+then show f1
+then fill B 1
+then set K "clock: 00:50"
+expect 1 f0 gold
+
+> Each full file pushes the others down. The file from 00:30 moves to place .5.
+quote retention on disk = 5 backups + 1 active = 6 files
+move f1 1.95,1.54
+move f0 1.95,1.98
+fill B 0
+then show f2
+then fill B 1
+then set K "clock: 01:00"
+then move f2 1.95,1.54
+move f1 1.95,1.98
+move f0 1.95,2.42
+fill B 0
+then show f3
+then fill B 1
+then set K "clock: 01:10"
+then move f3 1.95,1.54
+move f2 1.95,1.98
+move f1 1.95,2.42
+move f0 1.95,2.86
+fill B 0
+then show f4
+then fill B 1
+then set K "clock: 01:20"
+then move f4 1.95,1.54
+move f3 1.95,1.98
+move f2 1.95,2.42
+move f1 1.95,2.86
+move f0 1.95,3.30
+fill B 0
+then show f5
+then fill B 1
+then set K "clock: 01:30"
+expect 1 f0 gold
+
+> There is no place .6. The next rotation deletes the oldest file, with the error.
+quote how many rolled files are kept before the oldest is deleted
+move f5 1.95,1.54
+move f4 1.95,1.98
+move f3 1.95,2.42
+move f2 1.95,2.86
+move f1 1.95,3.30
+move f0 1.95,3.72
+fill B 0
+then hide f0
+show f6
+then fill B 1
+then set K "clock: 01:40"
+then set r1 "app.log and 5 backups: about 59.4 minutes"
+quote 6 x 9.9 min = 59.4 minutes
+expect 0 f0
+
+> At 02:00 someone looks for the error. The oldest file is from about 01:00.
+quote An engineer paged at 02:00 about an incident that started at 00:30 would find the relevant file already deleted.
+move f6 1.95,1.54
+move f5 1.95,1.98
+move f4 1.95,2.42
+move f3 1.95,2.86
+move f2 1.95,3.30
+move f1 1.95,3.72
+fill B 0
+then hide f1
+show f7
+then fill B 1
+then set K "clock: 01:50"
+then move f7 1.95,1.54
+move f6 1.95,1.98
+move f5 1.95,2.42
+move f4 1.95,2.86
+move f3 1.95,3.30
+move f2 1.95,3.72
+fill B 0
+then hide f2
+show f8
+then fill B 1
+then set K "clock: 02:00"
+then show U
+then send U C5 "00:30?" red
+expect 0 f0
+
+> Go back to 00:30. This time each line of app.log also goes to a store.
+quote routes to Elasticsearch via Filebeat rather than relying on local files
+hide f3+f4+f5+f6+f7+f8+U
+fill B 0
+set K "clock: 00:30"
+then show n0+E
+then show c0 from n0
+expect 2 n0+c0 gold
+
+> At 02:00 the file is gone again. But the store still has the lines from 00:30.
+quote the local handler is a buffer measured in minutes, not an archive
+hide n0
+then show f3+f4+f5+f6+f7+f8
+fill B 1
+set K "clock: 02:00"
+then show U
+then show a0 from E
+then set r2 "sent to a store too: the lines are found"
+expect 1 a0 green

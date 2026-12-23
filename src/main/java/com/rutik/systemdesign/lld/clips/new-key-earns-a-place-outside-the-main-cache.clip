@@ -1,0 +1,94 @@
+# Caffeine cache: how does a new key win a place from an old one?
+writer lld2-01
+page lld/system_design_problems/CacheManager.md
+stage 3.6 6.5 50
+example 1 2 the first counts of a new key
+app user 0.95,1.35 grey h=34 "app"
+C cells 2.85,1.5 purple "n w x y|_ 3 _ _" side=44 tall=26 "count card"
+W cells 1.1,3.9 blue "_" side=80 tall=50 below "window"
+G cells 2.35,3.9 orange "_" side=70 tall=50 below "gate"
+M cells 3.6,3.9 green "_" side=80 tall=50 below "main cache"
+g text 2.75,2.95 left ""
+ot text 0.85,5.6 "out:"
+w value 3.6,3.9 blue "w"
+n value 1.1,3.9 blue hidden "n"
+x value 1.1,3.9 blue hidden "x"
+n2 value 1.1,3.9 blue hidden "n"
+y value 1.1,3.9 blue hidden "y"
+r text 2.3,6.35 ""
+r2 text 2.3,6.72 ""
+
+> A new key n is loaded. It goes into a small window first, and its count is 1.
+quote puts new entries in a small LRU window
+send app W "n?"
+then set C[4] "1"
+show n from app
+expect 2 n+w blue
+
+> Another new key x needs the window. So n goes to the gate, where counts meet.
+quote whether a candidate leaving the window beats the main-space victim
+send app W "x?"
+then move n G[0]
+set C[6] "1"
+show x from app
+then paint C[4]+C[5] gold
+then send C G
+then set g "n 1, w 3"
+expect 1 n blue
+
+> 1 is less than 3, so n has to go. But the card keeps the count of n.
+quote The sketch keeps the count of a key that has left the cache
+quote with a count of 4 it beats a victim with 3
+paint n red
+then move n 2.35,5.6
+expect 1 n red
+
+> The app asks for n again. It is loaded again, count 2. Now x loses 1 against 3.
+quote and each new load of the key adds one
+quote with a count of 4 it beats a victim with 3
+hide n
+set g ""
+paint C[4]+C[5] purple
+send app W "n?"
+then move x G[0]
+set C[4] "2"
+show n2 from app
+then paint C[6]+C[5] gold
+then send C G
+then set g "x 1, w 3"
+then paint x red
+then move x 2.35,5.6
+expect 1 x red
+
+> Two more asks find n in the window. The card counts them too: 3, then 4.
+quote with a count of 4 it beats a victim with 3
+hide x
+set g ""
+paint C[6]+C[5] purple
+send app W "n?"
+then set C[4] "3"
+then
+send app W "n?"
+then set C[4] "4"
+expect 1 n2 blue
+
+> The next new key y pushes n to the gate again. This time it is 4 against 3.
+quote with a count of 4 it beats a victim with 3
+send app W "y?"
+then move n2 G[0]
+set C[7] "1"
+show y from app
+then paint C[4]+C[5] gold
+then send C G
+then set g "n 4, w 3"
+expect 2 C gold
+
+> 4 is more than 3. So w has to leave the main cache, and n gets its place.
+quote so a key that keeps coming back is admitted
+paint w red
+then move w 3.6,5.6
+then move n2 M[0]
+then set r "first time: 1 against 3, n is refused"
+set r2 "now: 4 against 3, n stays and w leaves"
+expect 1 n2 blue
+expect 1 w red

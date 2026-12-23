@@ -1,0 +1,90 @@
+# A bad release is on PyPI for 12 hours. Which nightly job takes it?
+writer python-04
+page python/packaging_and_project_tooling/supply_chain_and_publishing.md
+stage 3.6 4.5 100
+example 7 the age of the older good version one night later
+example 1 the age of the urgent fix in this drawing
+h text 0.56,0.66 left "ultralytics on PyPI, and how old each version is"
+v1 text 0.56,1.2 left "8.3.39"
+v2 text 0.56,1.55 left "8.3.40"
+v3 text 0.56,1.9 left hidden "8.3.41"
+v4 text 0.56,2.25 left hidden "httpx fix"
+b1 bar 2.4,1.2 green w=180 6/10 "" ""
+b2 bar 2.4,1.55 orange w=180 2/10 "" ""
+b3 bar 2.4,1.9 red hidden w=180 0 "" ""
+b4 bar 2.4,2.25 orange hidden w=180 0 "" ""
+a1 text 3.72,1.2 "6 days"
+a2 text 3.72,1.55 "2 days"
+a3 text 3.72,1.9 hidden "5 hours"
+a4 text 3.72,2.25 hidden "1 hour"
+L cells 2.04,1.7 gold hidden "_" side=5 tall=140
+t text 2.04,0.9 hidden "3 days"
+A gear 1.2,3.75 grey h=34 "job A" "no cooldown"
+B gear 3.3,3.75 grey hidden h=34 "job B" "P3D = 3 days"
+x1 value 1.2,3.15 red hidden "8.3.41"
+y1 value 3.3,3.15 green hidden "8.3.39"
+y2 value 3.3,3.15 green hidden "8.3.40"
+f1 value 2.35,3.15 orange hidden "httpx fix"
+lg text 0.56,4.5 left "red: bad, orange: too young, green: 3 days or older"
+r1 text 0.56,4.7 left ""
+r2 text 0.56,4.9 left ""
+
+> PyPI has two good versions. An attacker adds a bad one, and it is 5 hours old.
+quote `8.3.40` is 2 days old, and the bad `8.3.41` is 5 hours old
+quote `8.3.39` is 6 days old
+show v3+b3+a3
+then fill b3 2/100
+expect 1 b3 red
+
+> Job A runs each night and takes the newest version. So it takes the bad one.
+quote the job takes the newest version, so it takes `8.3.41`
+show x1 from b3
+then move x1 1.2,3.15
+then paint A red
+expect 1 x1 red "8.3.41"
+
+> Job B has a cooldown: it skips each version that is less than 3 days old.
+quote With `P3D`, the job takes `8.3.39`, the newest version that is at least 3 days old.
+show B+t+L
+then show y1 from b1
+then move y1 3.3,3.15
+then paint B green
+expect 1 y1 green "8.3.39"
+
+> After about 12 hours PyPI removes the bad version. It never became 3 days old.
+quote PyPI removed `8.3.41` about 12 hours after its upload, so it never became 3 days old.
+fill b3 5/100
+set a3 "12 hours"
+then hide b3
+set a3 "removed"
+expect 1 x1 red "8.3.41"
+
+> The next night 8.3.40 is over the line. Job B takes it, and it is good.
+quote The next night the same job takes `8.3.40`, which is then 3 days old.
+set A "ran the bad one"
+fill b1 7/10
+set a1 "7 days"
+fill b2 35/100
+set a2 "3 days"
+then paint b2 green
+hide y1
+then show y2 from b2
+then move y2 3.3,3.15
+then set r1 "no cooldown: the bad version got in"
+set r2 "cooldown: only good versions got in"
+expect 1 y2 green "8.3.40"
+
+> The price: an urgent fix of httpx is young too, so job B skips it.
+quote A good urgent fix has to wait 3 days too
+set h "ultralytics and httpx on PyPI, and how old they are"
+show v4+b4+a4
+then fill b4 1/60
+then show f1 from b4
+set B "skips the fix"
+expect 1 f1 orange
+
+> An override for this one package, httpx, lets the good fix in at once.
+quote so the cooldown needs an override for a single package
+set B "P3D, 1 override"
+then move f1 3.3,2.68
+expect 1 f1 orange "httpx fix"

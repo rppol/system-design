@@ -1,0 +1,76 @@
+# The test replaces send with a mock. Why does a real email leave?
+writer python-05
+page python/testing_with_pytest/testing_with_pytest.md
+stage 3.6 33 10
+example 0 1 one call in this drawing
+N cells 1.3,4.4 grey "send" side=116 tall=34 "module email_lib"
+O cells 1.3,16 grey hidden "send|welcome()" side=116 tall=34 below "module app.notifications"
+F gear 2.55,6.4 blue h=34 "real send"
+U user 3.7,6.4 grey h=34 "customer"
+M robot 2.55,18.2 orange hidden h=34 "mock send" "calls: 0"
+p value 2.55,12.6 orange hidden "patch"
+w dot 1.76,17.9 gold hidden
+E envelope 2.95,4.8 red hidden h=24
+lg text 0.56,25.2 left "an arrow: what a name points at. gold: the call"
+r1 text 0.56,28.2 left ""
+r2 text 0.56,30.6 left ""
+
+> The module email_lib has the name send. It points at the real function.
+quote patches the original location
+link N F
+expect 1 N grey
+
+> Our module imports send. Now it has a name of its own for the same function.
+quote test subject already imported send
+show O
+then send N O[0] "import"
+then link O[0] F
+expect 2 O grey
+
+> The test patches email_lib.send. Only that name now points at the mock.
+quote @patch("email_lib.send")     # wrong
+show M
+then show p from M
+then move p 1.3,4.4
+then hide p
+unlink N F
+link N M
+then move p 2.55,12.6
+expect 1 M orange
+
+> Then welcome() runs. It uses its own name, so a real email leaves.
+quote patches the original location, not where the test subject imported it
+show w
+then move w 1.76,14.1
+then send O[0] F gold
+hide w
+then show E from F
+then move E 3.38,4.8
+then paint U red
+set r1 "email_lib.send patched: a real email, calls: 0"
+expect 1 U red
+
+> Start again. The test now patches the name in the module that uses it.
+quote FIX: patch where the name is looked up
+hide E
+paint U grey
+unlink N M
+link N F
+then show p
+then move p 1.3,14.1
+then hide p
+unlink O[0] F
+link O[0] M
+expect 1 M orange
+
+> welcome() runs again. The call reaches the mock, and no email leaves.
+quote correct — patch in the module that uses it
+move w 1.76,17.9
+then show w
+then move w 1.76,14.1
+then send O[0] M gold
+hide w
+then set M "calls: 1"
+paint M green
+set r2 "app.notifications.send patched: no email, calls: 1"
+expect 1 M green

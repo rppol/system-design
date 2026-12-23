@@ -1,0 +1,71 @@
+# One log call, but two equal lines in the output. Where does the second come from?
+writer python-04
+page python/stdlib_datetime_and_logging/stdlib_datetime_and_logging.md
+stage 3.6 4.55 100
+example 1 2 the lines that this drawing prints
+R cells 1.95,0.95 grey "root:WARNING" side=134 tall=38
+A cells 1.95,1.9 grey "app:INFO" side=134 tall=38
+B cells 1.95,2.85 grey "app.api:INFO" side=134 tall=38
+U cells 1.95,3.8 grey "app.api.users" side=134 tall=38 below "INFO"
+HR cells 3.4,0.95 grey "handler" side=112 tall=38
+HA cells 3.4,1.9 grey "handler" side=112 tall=38
+v1 value 0.86,3.8 blue hidden "hello"
+v2 value 0.86,3.8 blue hidden "hello"
+W value 1.95,1.42 gold hidden "propagate=False"
+lg text 0.56,4.5 left "blue: INFO record, green: passes or prints, red: again"
+r1 text 0.56,4.72 left ""
+r2 text 0.56,4.94 left ""
+
+> Loggers form a tree. Two of them have a handler, which prints lines.
+quote every handler on the way emits it
+link U B
+link B A
+link A R
+
+> Code calls app.api.users with an INFO record. This logger checks its level: yes.
+quote Only the logger that you call checks its level.
+show v1
+then paint U[0] green
+expect 1 v1 blue "hello"
+
+> The record walks up the tree. app has a handler, and it prints line 1.
+quote A record that passes then walks up the chain
+move v1 0.86,2.85
+then move v1 0.86,1.9
+then set HA[0] "prints hello"
+paint HA[0] green
+expect 1 HA green
+
+> It walks on to the root. The root is at WARNING, but nobody checks that again.
+quote although the root is at WARNING
+move v1 0.86,0.95
+expect 1 v1 blue "hello"
+
+> So the handler of the root prints the same line. One call gives two lines.
+quote so an INFO record from `app.api.users` also reaches a handler on the root logger
+set HR[0] "prints hello"
+paint HR[0] red
+then set r1 "handlers on app and root: 2 lines"
+expect 1 HR red
+
+> Start again. app gets propagate = False: a record may not walk past it.
+quote either set `propagate = False` on a logger or attach handlers only to the root.
+hide v1
+paint U[0] grey
+paint HA[0] grey
+paint HR[0] grey
+set HA[0] "handler"
+set HR[0] "handler"
+then unlink A R
+then show W
+
+> The next record walks up to app, prints one line, and stops there.
+quote To prevent duplicate output
+show v2
+then paint U[0] green
+then move v2 0.86,2.85
+then move v2 0.86,1.9
+then set HA[0] "prints hello"
+paint HA[0] green
+then set r2 "propagate = False on app: 1 line"
+expect 1 HA green

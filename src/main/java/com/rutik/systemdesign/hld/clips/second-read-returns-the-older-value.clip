@@ -1,0 +1,68 @@
+# Quorum: a later read can return the older value
+writer hldbackend2-01
+page hld/case_studies/design_key_value_store.md
+stage 3.6 3.9 100
+W user 2.05,0.8 gold h=34 beside "writer" ""
+A database 0.95,1.75 blue h=36 "A" "v0"
+B database 2.05,1.75 blue h=36 "B" "v0"
+C database 3.15,1.75 blue h=36 "C" "v0"
+R user 1.35,2.98 purple h=34 "read 1" ""
+Q user 2.75,2.98 purple hidden h=34 "read 2, later" ""
+s text 2.05,3.8 ""
+
+> A write of v1 goes to three copies and waits for two answers. Only A has it yet.
+quote succeeds once W ACKs arrive
+quote acknowledged once 2 of `{A, B, C}`
+example 1 the copy that has the value
+send W A "v1" gold
+send W B "v1" gold late
+send W C "v1" gold late
+then set A "v1"
+paint A green
+then send A W green
+then set W "1 of 2 answers: not done"
+expect 1 A+B+C green "v1"
+
+> Read 1 asks A and B. It gets v1 and v0, and it returns the newer one, v1.
+quote the first read can return the new value and the later read the old one
+send R A+B purple
+then send A R "v1" green
+send B R "v0" blue
+then set R "returns v1"
+paint R green
+
+> Read 2 comes later and asks B and C. Both still say v0, so it returns v0.
+quote Two reads one after the other can also go back in time
+show Q
+then send Q B+C purple
+then send B+C Q "v0" red
+then set Q "returns v0"
+paint Q red
+set s "the later read got the older value"
+
+> Go back. One fix: read 1 first writes v1 to B, and only then returns v1.
+quote A coordinator that repairs the stale replicas before it answers closes this gap
+hide Q
+set s ""
+set R "has v1"
+paint R purple
+then send R B "v1" green
+then set B "v1"
+paint B green
+then send B R green
+then set R "returns v1"
+paint R green
+expect 2 A+B+C green "v1"
+
+> Now read 2 asks B and C. B says v1, C says v0, so read 2 returns v1 too.
+quote before the write is complete
+set Q ""
+paint Q purple
+then show Q
+then send Q B+C purple
+then send B Q "v1" green
+send C Q "v0" blue
+then set Q "returns v1"
+paint Q green
+set s "with the repair: v1, then v1. Without: v1, then v0"
+expect 2 R+Q green "returns v1"

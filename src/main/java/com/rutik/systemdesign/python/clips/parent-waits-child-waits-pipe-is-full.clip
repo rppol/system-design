@@ -1,0 +1,123 @@
+# A program starts another one and waits for its end. Why does it hang?
+writer python-04
+page python/stdlib_datetime_and_logging/stdlib_datetime_and_logging.md
+stage 3.6 3.75 100
+example 0 16 32 48 80 96 the output of this child is 96 KB, shown in parts of 16 KB
+P gear 0.95,1.3 grey h=34 "parent" ""
+C gear 3.65,1.3 grey hidden h=34 "child" ""
+Q cells 2.3,1.3 grey hidden "_ _ _ _" side=34 tall=36 below "pipe, about 64 KB"
+q text 2.3,0.95 hidden "0 KB waiting"
+W1 value 0.95,2.65 gold hidden "wait()"
+D1 text 3.55,2.65 hidden "the end of child"
+W2 value 3.65,3.15 red hidden "write()"
+D2 text 1.05,3.15 hidden "a reader"
+g text 0.56,2.25 left ""
+c text 0.56,2.05 left hidden "child: 0 of 96 KB written"
+d text 2.3,1.78 ""
+lg text 0.56,3.6 left "blue: output, gold: asleep, red: stuck, green: done"
+r1 text 0.56,3.82 left ""
+r2 text 0.56,4.04 left ""
+
+> A parent starts a child. The child has 96 KB to write, through a pipe.
+quote the child blocks mid-write once the ~64 KB pipe buffer fills
+show C from P
+then show Q+q+c
+then link C Q[3]
+link Q[0] P
+
+> The parent calls wait() first. It sleeps until the child ends. It reads nothing.
+quote the parent waits for exit before it ever reads
+unlink C Q[3]
+unlink Q[0] P
+show W1+D1
+link W1 D1 "waits for"
+paint P gold
+set P "asleep"
+
+> The child writes. Nobody takes the output out, so the pipe fills up to 64 KB.
+quote deadlocks if stdout fills the OS pipe buffer (~64 KB on Linux)
+set d "one dot: 16 KB"
+send C Q[3] blue
+then paint Q[3] blue
+set q "16 KB waiting"
+set c "child: 16 of 96 KB written"
+then send C Q[3] blue
+then paint Q[2] blue
+set q "32 KB waiting"
+set c "child: 32 of 96 KB written"
+then send C Q[3] blue
+then paint Q[1] blue
+set q "48 KB waiting"
+set c "child: 48 of 96 KB written"
+then send C Q[3] blue
+then paint Q[0] blue
+set q "64 KB waiting"
+set c "child: 64 of 96 KB written"
+expect 4 Q blue
+
+> The pipe has no room. The child stops in the middle of a write and waits.
+quote process blocked waiting for reader
+send C Q[3] red
+set q "no room"
+then show W2+D2
+link W2 D2 "waits for"
+paint C red
+set C "stuck"
+expect 4 Q blue
+
+> Each one waits for the other. Neither can move, so the program hangs forever.
+quote Both sides block on each other
+paint W1+P red
+set P "stuck"
+then set r1 "wait() first: 64 of 96 KB, and it hangs"
+expect 4 Q blue
+
+> Start again with communicate(). The parent reads while the child writes.
+quote avoids by draining stdout concurrently
+unlink W1 D1
+unlink W2 D2
+hide W1+D1+W2+D2
+set d "one dot: 32 KB"
+paint P grey
+paint C grey
+set P "communicate()"
+set C ""
+paint Q[0..3] grey
+set q "0 KB waiting"
+set c "child: 0 of 96 KB written"
+then send C Q[3] blue
+then paint Q[2..3] blue
+set q "32 KB waiting"
+set c "child: 32 of 96 KB written"
+then send Q[0] P blue
+paint Q[2..3] grey
+set q "0 KB waiting"
+then set g "parent: 32 of 96 KB read"
+
+> The pipe never gets full. The child writes all, and the parent reads all.
+quote which reads stdout/stderr concurrently
+send C Q[3] blue
+then paint Q[2..3] blue
+set q "32 KB waiting"
+set c "child: 64 of 96 KB written"
+then send Q[0] P blue
+paint Q[2..3] grey
+set q "0 KB waiting"
+then set g "parent: 64 of 96 KB read"
+then send C Q[3] blue
+then paint Q[2..3] blue
+set q "32 KB waiting"
+set c "child: 96 of 96 KB written"
+then send Q[0] P blue
+paint Q[2..3] grey
+set q "0 KB waiting"
+then set g "parent: 96 of 96 KB read"
+
+> Now the child can end. The wait of the parent is over, and it goes on.
+quote `capture_output=True` or `proc.communicate()` avoids by draining stdout concurrently.
+set C "ended"
+paint C green
+then set P "goes on"
+paint P green
+set d ""
+then set r2 "communicate(): 96 of 96 KB, and it ends"

@@ -83,6 +83,8 @@ The fourth is where most mature platforms land, and it is the one with the sharp
 | **`ttlMs` / `cacheScope`** on list and read responses | Tool listings are cacheable, which materially reduces chatter — and makes cache scope a security question |
 | **RFC 7591 DCR deprecated**, CIMD preferred | Client registration moves to a document the client publishes, rather than a dynamic write to your auth server |
 
+<!-- clip the-call-ends-and-the-retry-carries-the-state -->
+
 **Authorization** is optional and HTTP-transport only, built on OAuth 2.1 with: **RFC 9728** Protected Resource Metadata (MCP servers MUST implement), **RFC 8707** Resource Indicators (clients MUST), **RFC 9207** Authorization Server Issuer Identification (clients MUST validate — this is the mix-up and confused-deputy defence), plus RFC 6750 and RFC 8414.
 
 ### Identity options

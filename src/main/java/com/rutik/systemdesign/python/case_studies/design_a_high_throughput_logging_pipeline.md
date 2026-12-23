@@ -789,6 +789,8 @@ handler chain and is not meant to also feed a parent logger's handlers — the s
 here because it is exactly as easy to reintroduce with a second logger as with a
 misconfigured first one.
 
+<!-- clip record-walks-up-to-the-parent-logger -->
+
 ### 9.6 PII reaching the sink because redaction lived in the formatter
 
 **Scenario**: a `JsonFormatter` (§4.3-shaped) included a redaction step: any field named

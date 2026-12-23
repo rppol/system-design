@@ -1,0 +1,64 @@
+# Row a needs row b, and b needs a. Which one goes in first?
+writer lld2-01
+page lld/anti_patterns/Circular_Dependencies.md
+stage 3.6 7 50
+app terminal 2.3,1.15 grey h=32 "app"
+A cells 1.32,3.3 grey "_" side=140 tall=54 "table A"
+B cells 3.28,3.3 grey "_" side=140 tall=54 "table B"
+a value 1.32,1.4 blue hidden "a: needs b"
+b value 3.28,1.4 blue hidden "b: needs a"
+C cells 2.3,5.4 grey hidden "_" side=336 tall=50 below "commit: the end of the transaction"
+k value 3.28,5.4 gold hidden "check of a"
+lg text 2.3,6.6 "green: saved, red: refused, gold: waits"
+r text 2.3,6.96 ""
+r2 text 2.3,7.32 ""
+
+> Row a must point to row b, and row b to row a. Both tables are empty.
+quote If Table A has a foreign key to Table B and Table B has a foreign key to Table A
+show a from app
+show b from app
+expect 2 a+b blue
+
+> The app puts a in first. Its key check looks for b, finds none, and refuses a.
+quote the first insert always violates the foreign key of the table that gets the row
+move a A[0]
+then send A B "b?"
+then send B A "no" red
+then paint a red
+then move a 1.32,1.4
+expect 1 a red
+
+> Then it tries b first. The same: the check looks for a, and a is not there.
+quote since the row that it points to doesn't exist yet
+paint a blue
+move b B[0]
+then send B A "a?"
+then send A B "no" red
+then paint b red
+then move b 3.28,1.4
+then set r "both checks at once: no row gets in"
+expect 1 b red
+
+> PostgreSQL can defer one key. a goes in, and its check waits until the commit.
+quote PostgreSQL and Oracle offer a cleaner option: declare one constraint `DEFERRABLE INITIALLY DEFERRED`
+paint b blue
+show C
+then move a A[0]
+then show k from a
+expect 1 k gold
+
+> b goes in next. Its own check still runs at once, and now it finds a.
+quote the other constraint is still checked right after its own insert
+move b B[0]
+then send B A "a?"
+then send A B "yes" green
+expect 1 k gold
+
+> At the commit the check of a runs too. It finds b, so both rows are saved.
+quote and the database checks the constraint at commit
+send app C "commit"
+then send k B "b?"
+then send B k "yes" green
+then paint k+a+b green
+set r2 "one check at the commit: both rows get in"
+expect 3 k+a+b green

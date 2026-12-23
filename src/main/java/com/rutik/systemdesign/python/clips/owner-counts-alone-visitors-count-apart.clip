@@ -1,0 +1,74 @@
+# Python without the GIL: how do threads count the uses of an object?
+writer python-05
+page python/the_gil_and_free_threading/the_gil_and_free_threading.md
+stage 3.6 31 10
+example -1 0 1 2 3 small counts chosen for this drawing
+A cells 0.95,4.4 blue "A" side=60 tall=36 "thread"
+B cells 3.65,4.4 purple "B" side=60 tall=36 "thread"
+O cells 2.3,14.4 grey "_" side=186 tall=88 "object"
+C cells 2.3,14 grey "1" side=60 tall=36 below "count"
+S cells 1.85,14 blue hidden "1" side=60 tall=36 below "local"
+H cells 2.75,14 purple hidden "0" side=60 tall=36 below "shared"
+t text 2.3,20.2 ""
+lg text 0.56,23.0 left "blue: only A. purple: other threads. orange: waits"
+r1 text 0.56,26.0 left ""
+r2 text 0.56,28.4 left ""
+
+> An object counts its uses. With one count for all, B waits while A adds.
+quote only one thread to execute Python bytecode at any given moment
+quote atomic compare-and-swap
+math 1 + 1 = 2
+send A C "+1" blue
+send B C "+1" purple late
+paint B[0] orange
+then set C[0] "2"
+then arrive B C
+then set C[0] "3"
+paint B[0] purple
+set r1 "one count: B waits while A adds"
+expect 1 C grey "3"
+
+> Start again with two counts. A made the object, so the local one is for A only.
+quote owner-only local shard and a cross-thread shared delta
+hide C
+then show S+H
+then set t "uses: 1 + 0 = 1"
+then send A S "+1" blue
+then set S[0] "2"
+set t "uses: 2 + 0 = 2"
+expect 1 S blue "2"
+
+> B adds to the shared count. A adds at the same moment, and nobody waits.
+quote the owning thread never blocks, and only the rarer cross-thread update needs an atomic compare-and-swap
+math 2 + 1 = 3
+math 3 + 1 = 4
+send A S "+1" blue
+send B H "+1" purple
+then set S[0] "3"
+set H[0] "1"
+set t "uses: 3 + 1 = 4"
+set r2 "two counts: both add at once, no wait"
+expect 1 H purple "1"
+
+> A is done and takes away its 3. The object stays, because B still uses it.
+quote the object is freed once the shared count is 0 too
+send A S "-1" blue
+then set S[0] "2"
+set t "uses: 2 + 1 = 3"
+then send A S "-1" blue
+then set S[0] "1"
+set t "uses: 1 + 1 = 2"
+then send A S "-1" blue
+then set S[0] "0"
+set t "uses: 0 + 1 = 1"
+expect 1 S blue "0"
+
+> Then B is done too. Now both counts are 0, so the object can go.
+quote When the owner's local count reaches 0, the owner merges the two counts
+quote the object is freed once the shared count is 0 too
+send B H "-1" purple
+then set H[0] "0"
+set t "uses: 0 + 0 = 0"
+then dim O+S+H
+then set t "uses: 0 + 0 = 0, the object is freed"
+expect 1 B purple

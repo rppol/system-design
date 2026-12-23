@@ -175,7 +175,7 @@ public class CarRental {
         synchronized BookingCheck check(Interval want, String pickup, String dropoff) {
             Instant wantBlockedUntil = want.end().plus(turnaround);
             // Stored blocks are disjoint and sorted by start, so their ends are sorted too.
-            // Only the last block starting before our blocked end can overlap us.
+            // If the last block starting before our blocked end misses us, all earlier ones do too.
             Map.Entry<Instant, Reservation> candidate = byStart.lowerEntry(wantBlockedUntil);
             if (candidate != null && blockedUntil(candidate.getValue()).isAfter(want.start())) {
                 return BookingCheck.OVERLAP;
