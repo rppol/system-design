@@ -255,8 +255,8 @@ Dead tuples accumulate until VACUUM runs → table bloat
 EXPLAIN SELECT * FROM orders WHERE status = 'pending';
 -- Seq Scan on orders (cost=0.00..12345.00 rows=1000 ...)
 -- Used when: no index on status, or so many rows match that random I/O costs
--- more than streaming the table (rule of thumb: >15-20% of rows; there is no
--- hard threshold in PostgreSQL, only a cost comparison)
+-- more than streaming the table (no fixed percent of rows decides it,
+-- only a cost comparison)
 
 -- Index Scan: traverses B+tree, then fetches rows from heap
 EXPLAIN SELECT * FROM orders WHERE id = 123;
@@ -289,7 +289,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     q(["Query with<br/>WHERE filter"]) --> sel{"Estimated<br/>selectivity?"}
-    sel -->|"over 15-20% of rows"| seq["Seq Scan<br/>reads whole table"]
+    sel -->|"a large part of<br/>the table's pages"| seq["Seq Scan<br/>reads whole table"]
     sel -->|"thousands of rows"| bmp["Bitmap Index Scan<br/>then Bitmap Heap Scan"]
     sel -->|"few rows"| idx["Index Scan<br/>B+tree + heap fetch"]
     idx --> cov{"Index covers all<br/>SELECT columns?"}
@@ -533,7 +533,7 @@ Every PostgreSQL UPDATE writes a new row version. Normally each index on the tab
 **Q: How does the query planner decide between Seq Scan and Index Scan?**
 **Short:** The planner picks whichever plan its cost model estimates as cheaper, based on table stats, selectivity, and page-cost settings.
 
-The planner estimates the cost of each plan based on: table size (pages), number of matching rows (from statistics/histograms), page read costs (random vs sequential), and whether pages are in the buffer pool. If a query matches >15-20% of rows (low selectivity), a sequential scan is often cheaper than random I/O from index scans. The planner uses statistics (from ANALYZE) to estimate row counts. Outdated statistics cause wrong plan choices. `random_page_cost` defaults to 4.0, a ratio that models spinning disks; on SSDs it is commonly lowered to around 1.1 — this significantly affects when the planner prefers index over seq scan.
+The planner estimates the cost of each plan based on: table size (pages), number of matching rows (from statistics/histograms), page read costs (random vs sequential), and an assumed cache size (`effective_cache_size`). No fixed percent of rows decides it. At the default `random_page_cost = 4`, a sequential scan is cheaper than a plain index scan that must fetch more than about one quarter of the table's pages in random order. The planner uses statistics (from ANALYZE) to estimate row counts. Outdated statistics cause wrong plan choices. `random_page_cost` defaults to 4.0, a ratio that models spinning disks; on SSDs it is commonly lowered to around 1.1 — this significantly affects when the planner prefers index over seq scan.
 
 **Q: What is the visibility map and why does it matter for Index Only Scans?**
 **Short:** The visibility map flags all-visible heap pages, letting an Index Only Scan skip the heap-visibility check entirely.

@@ -632,6 +632,9 @@ public class FrontierCheckpoint {
      * Serializes the frontier's back queues + nextAllowedFetchTime map to a
      * snapshot file, alongside the Kafka offset up to which discovered-URL
      * events have already been folded into this snapshot.
+     * The caller passes a copy of the queues in which each URL that is out
+     * with a worker ({@code inFlight}, §4.1) is back in front of its queue.
+     * Without this, a crash loses those URLs for good.
      */
     public void writeSnapshot(Map<String, Deque<String>> backQueues,
                                Map<String, Long> nextAllowedFetchTime,

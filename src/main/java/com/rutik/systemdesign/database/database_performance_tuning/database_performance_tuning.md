@@ -413,7 +413,8 @@ work_mem = 16MB
 # Higher values speed up index builds and VACUUM
 maintenance_work_mem = 1GB
 
-# max_wal_size: Maximum WAL size between checkpoints
+# max_wal_size: Soft limit for the WAL on disk. A checkpoint starts after
+# max_wal_size / (1 + checkpoint_completion_target)
 # Default: 1GB — too small for write-heavy workloads (causes frequent checkpoints)
 # Rule: set to 3-10× expected WAL generation between checkpoints (target: 5-min checkpoints)
 max_wal_size = 4GB
@@ -639,11 +640,13 @@ WHERE query LIKE 'autovacuum:%';
 
 **Missing statistics causing bad query plan**: A bulk load inserts 100M rows into a table. Autovacuum hasn't run ANALYZE yet — statistics still show 1000 rows. The planner estimates a tiny result set and chooses nested loop join instead of hash join. Query takes 30 minutes instead of 30 seconds. Fix: run `ANALYZE orders;` after bulk loads. Set `autovacuum_analyze_scale_factor = 0.01` for high-write tables.
 
-**Checkpoint I/O spike**: `max_wal_size = 1GB` (default) with a write workload generating 500MB/minute of WAL, on a server whose `postgresql.conf` was carried forward from PostgreSQL 13 and still pinned `checkpoint_completion_target = 0.5` (the pre-14 default). Checkpoint fires every 2 minutes and must write ~1GB of dirty pages in about a minute; the kernel holds much of that in its page cache, and the fsync at the end of each checkpoint pushes it to disk in one burst. Disk I/O saturates; all queries stall. Fix: set `max_wal_size = 4GB`, `checkpoint_completion_target = 0.9` (the default since 14). Checkpoints now fire on the 5-minute timeout and spread their writes over 4.5 minutes.
+**Checkpoint I/O spike**: `max_wal_size = 1GB` (default) with a write workload generating 500MB/minute of WAL, on a server whose `postgresql.conf` was carried forward from PostgreSQL 13 and still pinned `checkpoint_completion_target = 0.5` (the pre-14 default). A checkpoint fires about every 1.4 minutes and must write ~1GB of dirty pages in about 41 seconds; the kernel holds much of that in its page cache, and the fsync at the end of each checkpoint pushes it to disk in one burst. Disk I/O saturates; all queries stall. Fix: set `max_wal_size = 6GB`, `checkpoint_completion_target = 0.9` (the default since 14). Checkpoints now fire on the 5-minute timeout and spread their writes over 4.5 minutes.
 
 **Put simply.** Two independent numbers control checkpoints, and they do different jobs.
-`interval = min(checkpoint_timeout, max_wal_size / wal_rate)` sets *how often* a checkpoint
-fires; `checkpoint_completion_target` sets *how thin* the resulting write is spread. Raising only
+`interval = min(checkpoint_timeout, max_wal_size / (1 + checkpoint_completion_target) / wal_rate)`
+sets *how often* a checkpoint fires; `checkpoint_completion_target` sets *how thin* the resulting
+write is spread. PostgreSQL divides by `1 + checkpoint_completion_target` because WAL keeps growing
+while the checkpoint itself runs. Raising only
 the first makes each checkpoint bigger; raising only the second smooths a burst that still
 arrives too often. The pathology is a large volume delivered over a short window, so you have to
 move both.
@@ -651,7 +654,7 @@ move both.
 | Symbol | What it is |
 |--------|------------|
 | `wal_rate` | WAL bytes the workload generates per minute. Measure it, do not guess |
-| `max_wal_size` | WAL accumulated before a checkpoint is forced. Default 1 GB |
+| `max_wal_size` | Soft limit for the WAL on disk. A checkpoint starts after `max_wal_size / (1 + checkpoint_completion_target)` of WAL. Default 1 GB |
 | `checkpoint_timeout` | Time-based trigger. Default 5 min. Whichever fires first, wins |
 | `checkpoint_completion_target` | Fraction of the interval used to write dirty pages. Default 0.9 since PostgreSQL 14 (0.5 before) |
 | write rate | `dirty_bytes / (interval x completion_target)` — the number the disk actually feels |
@@ -660,26 +663,27 @@ move both.
 
 ```
   WAL-size trigger:
-    max_wal_size = 1 GB -> 1,024 / 500 = 2.05 min   <- the "checkpoint every 2 minutes"
-    max_wal_size = 4 GB -> 4,096 / 500 = 8.19 min
+    1 GB, target 0.5 -> 1,024 / 1.5 / 500 = 1.37 min   <- the "every 1.4 minutes"
+    6 GB, target 0.5 -> 6,144 / 1.5 / 500 = 8.19 min
+    6 GB, target 0.9 -> 6,144 / 1.9 / 500 = 6.47 min
 
   But checkpoint_timeout = 5 min also fires, and the earlier one wins:
-    at 1 GB : min(5.00, 2.05) = 2.05 min   -> WAL size is the trigger
-    at 4 GB : min(5.00, 8.19) = 5.00 min   -> the TIMEOUT now becomes the trigger
+    at 1 GB : min(5.00, 1.37) = 1.37 min   -> WAL size is the trigger
+    at 6 GB : min(5.00, 6.47) = 5.00 min   -> the TIMEOUT now becomes the trigger
 
   Sustained write rate seen by the disk, flushing ~1 GB of dirty pages:
 
-    before     : 1,024 MB over 0.5 x 2.05 min = 61.5 s   =  16.7 MB/s  + fsync burst at the end
-    4 GB only  : 1,024 MB over 0.5 x 5 min    = 150 s    =   6.8 MB/s
+    before     : 1,024 MB over 0.5 x 1.37 min = 41 s     =  25.0 MB/s  + fsync burst at the end
+    6 GB only  : 1,024 MB over 0.5 x 5 min    = 150 s    =   6.8 MB/s
     both fixes : 1,024 MB over 0.9 x 5 min    = 270 s    =   3.8 MB/s
 
-    16.7 / 3.8 = 4.4x lower write rate, and 2.4x fewer checkpoints
+    25.0 / 3.8 = 6.6x lower write rate, and 3.7x fewer checkpoints
 ```
 
-**Why the two settings do different jobs.** At 4 GB the WAL trigger moves out to 8.19 min, past
+**Why the two settings do different jobs.** At 6 GB the WAL trigger moves out past
 `checkpoint_timeout`, so checkpoints now fire on the 5-minute clock instead — the headroom stops
 mattering the moment the timeout becomes the binding constraint. That alone makes checkpoints
-2.4x rarer and gets the disk to 6.8 MB/s. Restoring `checkpoint_completion_target = 0.9` spreads
+3.7x rarer and gets the disk to 6.8 MB/s. Restoring `checkpoint_completion_target = 0.9` spreads
 each one over 270 s instead of 150 s, which takes it to 3.8 MB/s. On Linux, a lower
 `vm.dirty_background_bytes` keeps the kernel writing back steadily so the final fsync has less
 to flush. The `max_wal_size` bump also makes the timeout the trigger, which is the stable,

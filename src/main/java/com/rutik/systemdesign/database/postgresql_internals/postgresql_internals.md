@@ -256,11 +256,10 @@ Table heap (8KB pages):
 
 VACUUM:
 1. Read VM: skip pages with VM=1 (all tuples visible, no dead tuples)
-2. Scan pages with VM=0:
-   - Page 2 (15 dead tuples): reclaim, mark in FSM, set VM=1
-   - Page 4 (25 dead tuples): reclaim, mark in FSM, set VM=1
-3. Remove dead index entries for reclaimed tuples
-4. Update pg_stat_user_tables.last_autovacuum
+2. Scan pages with VM=0: note the dead tuples (page 2: 15, page 4: 25)
+3. Remove the index entries of those dead tuples
+4. Go back to pages 2 and 4: free the space, mark it in FSM, set VM=1
+5. Update pg_stat_user_tables.last_autovacuum
 
 After VACUUM:
 +------+------+------+------+------+
@@ -270,6 +269,8 @@ After VACUUM:
 ```
 
 *VM=1 lets VACUUM skip a page outright; only VM=0 pages get scanned, their dead tuples reclaimed into the Free Space Map, and the bit flipped back to 1 — no space returns to the OS until `REPACK` rewrites the table.*
+
+PostgreSQL skips all-visible pages only in a run of 32 or more, so it reads every page of a table as small as this one.
 
 <!-- clip vacuum-frees-dead-rows -->
 
@@ -365,7 +366,7 @@ At 3.16% selectivity the planner is right to pick the Seq Scan even though an in
 
 | Node | Meaning | Best When |
 |------|---------|-----------|
-| Seq Scan | Full table scan | Small tables or returning >20% of rows |
+| Seq Scan | Full table scan | Small tables, or queries that must read a large part of the table's pages |
 | Index Scan | B+tree traversal + heap fetch | Selective queries, clustered data |
 | Index Only Scan | B+tree only, no heap fetch | Covering index present, VM up-to-date |
 | Bitmap Index Scan | Build bitmap of row locations, then heap scan | Multiple indexes combined (OR), non-clustered |
@@ -424,27 +425,29 @@ Performance pitfall: `SELECT *` on a table with large JSONB columns reads all TO
 
 The quarter-page rule is why the threshold exists at all: PostgreSQL cannot chain a row across pages, so without out-of-line storage a single 200 KB document would be unstorable. What the 100x gap shows is that TOAST is not a tax you pay for having a wide column — it is a tax you pay for `SELECT *`. The column is free to own and expensive only to read.
 
-### The xmin Horizon — One Idle Transaction Can Stop All VACUUM
+### The xmin Horizon and Idle Transactions
 
 Section 2 names this as one of PostgreSQL's three defining operational problems, and it
 is the one that makes an otherwise perfectly tuned autovacuum useless. VACUUM may only
 remove a dead tuple once **no running transaction could still need to see it**. That
 cutoff is the `xmin` horizon: the oldest transaction id any live snapshot might reach.
-Nothing older than the horizon can be reclaimed — anywhere in the cluster.
+A row version that died after the horizon cannot be reclaimed. A session holds the horizon for
+the tables of its own database and for the shared catalogs. Replication slots and
+`hot_standby_feedback` hold it for all databases.
 
 So a single session that wrote one row and sits in `idle in transaction` since breakfast pins the
 horizon at breakfast, and every dead tuple produced since then is unreclaimable across **every
-table**, no matter how aggressively you tune the scale factor. Autovacuum still runs, still
+table of that database**, no matter how aggressively you tune the scale factor. Autovacuum still runs, still
 consumes I/O, and reports its own defeat:
 
 ```
-INFO: "events": found 0 removable, 41938201 nonremovable row versions
-DETAIL: 41938201 dead row versions cannot be removed yet, oldest xmin: 918273645
+tuples: 0 removed, 91938201 remain, 41938201 are dead but not yet removable
+removable cutoff: 918273645, which was 52000000 XIDs old when operation ended
 ```
 
 <!-- clip idle-transaction-blocks-vacuum -->
 
-`found 0 removable` alongside a huge `nonremovable` count is the signature. Four things
+`0 removed` beside a huge `dead but not yet removable` count is the signature. Four things
 hold the horizon back, and you must check all four:
 
 | Holder | Where to look |
@@ -494,7 +497,7 @@ CREATE TABLE orders PARTITION BY LIST (region);
 CREATE TABLE orders_us PARTITION OF orders FOR VALUES IN ('us-east', 'us-west');
 ```
 
-**Partition pruning**: PostgreSQL evaluates partition constraints at query planning time. Query `WHERE created_at > '2024-07-01'` only scans the relevant partitions — others are excluded from the plan.
+**Partition pruning**: PostgreSQL evaluates partition constraints at query planning time. Query `WHERE created_at > '2024-07-01'` only scans the relevant partitions — others are excluded from the plan. For values that are known only at run time (`now()`, a parameter of a prepared statement, a subquery), PostgreSQL prunes again during execution.
 
 **Partition-wise joins**: PostgreSQL can join two identically partitioned tables partition-by-partition, enabling parallel execution. Off by default — enable with `enable_partitionwise_join = on` (and `enable_partitionwise_aggregate = on`), which costs extra planner memory and time.
 
@@ -661,7 +664,7 @@ PostgreSQL implements MVCC by never modifying rows in-place. Every UPDATE create
 **Q: Autovacuum is running constantly but n_dead_tup keeps climbing — what is holding the xmin horizon?**
 **Short:** n_dead_tup keeps climbing when a long transaction, stale replication slot, orphaned prepared transaction, or standby feedback pins the xmin horizon that VACUUM can't cross.
 
-VACUUM can only remove a dead tuple once no running transaction could still need to see it, and that cutoff — the xmin horizon — is pinned cluster-wide by the oldest live snapshot. The signature in the VACUUM log is `found 0 removable` next to a large `nonremovable row versions` count with an `oldest xmin` far in the past; when you see that, tuning the scale factor cannot help, because autovacuum is already running and is simply forbidden to reclaim anything. Four things hold the horizon and you have to check all four: a long-running or `idle in transaction` backend (`pg_stat_activity.backend_xid`, `backend_xmin` and `xact_start`), an abandoned replication slot (`pg_replication_slots.xmin` and `catalog_xmin`), an orphaned prepared transaction (`pg_prepared_xacts`, which survives restarts and never appears in `pg_stat_activity`), and a standby running `hot_standby_feedback = on`, whose long queries pin the primary's horizon rather than its own. The fixes are timeouts, not tuning: `idle_in_transaction_session_timeout` bounds a session that opens a transaction and stops talking, and `transaction_timeout` bounds the total life of any transaction including a busy one. Both default to 0, meaning disabled, which is why this bites unconfigured production systems. Drop stale slots and orphaned prepared transactions on sight, and treat `hot_standby_feedback = on` as a deliberate trade of primary bloat for fewer standby query cancellations.
+VACUUM can only remove a dead tuple once no running transaction could still need to see it, and that cutoff — the xmin horizon — is held for the whole database by its oldest open transaction or snapshot. The signature in the VACUUM log is `tuples: 0 removed` next to a large `are dead but not yet removable` count, with a `removable cutoff` that is many XIDs old. When you see that, tuning the scale factor cannot help, because autovacuum is already running and is simply forbidden to reclaim anything. Four things hold the horizon and you have to check all four: a long-running or `idle in transaction` backend (`pg_stat_activity.backend_xid`, `backend_xmin` and `xact_start`), an abandoned replication slot (`pg_replication_slots.xmin` and `catalog_xmin`), an orphaned prepared transaction (`pg_prepared_xacts`, which survives restarts and never appears in `pg_stat_activity`), and a standby running `hot_standby_feedback = on`, whose long queries pin the primary's horizon rather than its own. The fixes are timeouts, not tuning: `idle_in_transaction_session_timeout` bounds a session that opens a transaction and stops talking, and `transaction_timeout` bounds the total life of any transaction including a busy one. Both default to 0, meaning disabled, which is why this bites unconfigured production systems. Drop stale slots and orphaned prepared transactions on sight, and treat `hot_standby_feedback = on` as a deliberate trade of primary bloat for fewer standby query cancellations.
 
 **Q: How do you tune autovacuum for a high-write table?**
 **Short:** Tuning autovacuum for a high-write table mainly means lowering autovacuum_vacuum_scale_factor so it triggers at a few percent dead tuples instead of twenty.
@@ -669,14 +672,14 @@ VACUUM can only remove a dead tuple once no running transaction could still need
 Default autovacuum triggers too late for high-write tables. Three knobs, in order of impact: (1) `autovacuum_vacuum_scale_factor`: lower from 0.2 to 0.01-0.05 to trigger vacuum at 1-5% dead tuples instead of 20% — this is almost always the real fix. (2) `autovacuum_vacuum_cost_limit`: raise from the inherited 200 to 800-2000 so each cycle cleans more pages before sleeping. (3) `autovacuum_max_workers`: raise from 3 if many tables queue at once; since PostgreSQL 18 it is changeable without a restart, up to `autovacuum_worker_slots` (default 16). Note `autovacuum_vacuum_cost_delay` is already 2ms by default — there is nothing left to win there. Apply per-table: `ALTER TABLE t SET (autovacuum_vacuum_scale_factor=0.01, autovacuum_vacuum_cost_limit=2000)`. Monitor effectiveness via `pg_stat_user_tables.n_dead_tup` trending down after each autovacuum run.
 
 **Q: When does the query planner choose a sequential scan over an index scan?**
-**Short:** The planner switches from index scan to sequential scan once a query returns roughly 5 to 15 percent of rows, where random I/O costs more than a full scan.
+**Short:** The planner picks a sequential scan when the random page reads of an index scan cost more than a read of the whole table. No fixed percent of rows decides it.
 
-The planner estimates cost for both plans. Sequential scan cost = `seq_page_cost × pages`. Index scan cost = `(cpu_index_tuple_cost × index_tuples) + (random_page_cost × pages_to_fetch)`. If the query returns > ~5-15% of rows, random I/O for each row (at `random_page_cost=4`) exceeds the sequential scan cost. On SSDs, set `random_page_cost=1.1` so the planner prefers index scans at higher selectivity. Also: if the planner's row estimate is wrong (stale statistics), it may choose seq scan when an index would be faster. Fix with `ANALYZE table`.
+The planner estimates cost for both plans. Sequential scan cost = `seq_page_cost × pages`. Index scan cost = `(cpu_index_tuple_cost × index_tuples) + (random_page_cost × pages_to_fetch)`. No fixed percent of rows decides it. At `random_page_cost=4`, an index scan loses when it must fetch more than about one quarter of the table's pages in random order. When the matching rows are spread over the table, that can be far below 1% of the rows: 2,000 of the 8,000 pages in the `orders` example of section 6 is about 0.13% of its 1,548,921 rows. When the rows lie in index order (correlation near 1), the reads are nearly sequential and the index wins for a much larger share. On SSDs, set `random_page_cost=1.1` so the planner prefers index scans for a larger share of the rows. Also: if the planner's row estimate is wrong (stale statistics), it may choose seq scan when an index would be faster. Fix with `ANALYZE table`.
 
 **Q: What is a replication slot and what are the risks?**
 **Short:** A replication slot keeps WAL from being removed until its consumer catches up, so an abandoned slot can fill disk with retained WAL indefinitely.
 
-A replication slot tracks how far a WAL consumer (replica or logical subscriber) has consumed the WAL stream. The primary will not remove WAL segments needed by any slot, also an inactive one. Risk: if a replica goes offline or a logical subscriber stops consuming, the slot retains WAL indefinitely — `restart_lsn` stops advancing — WAL accumulates in `pg_wal`, filling disk. Mitigation: set `max_slot_wal_keep_size = '10GB'` (default `-1`, unlimited) to limit WAL retention per slot. Alert when `pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) > 5GB`. Drop unused slots promptly.
+A replication slot tracks how far a WAL consumer (replica or logical subscriber) has consumed the WAL stream. The primary will not remove WAL segments needed by any slot, even an inactive one. Risk: if a replica goes offline or a logical subscriber stops consuming, the slot retains WAL indefinitely — `restart_lsn` stops advancing — WAL accumulates in `pg_wal`, filling disk. Mitigation: set `max_slot_wal_keep_size = '10GB'` (default `-1`, unlimited) to limit WAL retention per slot. Alert when `pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) > 5GB`. Drop unused slots promptly.
 
 **Q: What is TOAST, and when does it cause performance problems?**
 **Short:** TOAST stores large column values out-of-line, so selecting unused big JSONB or text columns forces extra I/O that SELECT * triggers needlessly.
@@ -735,9 +738,9 @@ REPACK (CONCURRENTLY) large_table;  -- needs a primary key or index-based replic
 The planner estimates row counts from `pg_statistic`, which ANALYZE populates. What it stores per column: a histogram (100 buckets by default, set by `default_statistics_target`), `n_distinct`, the correlation between physical order and value order, and the most common values with their frequencies. Stale statistics: after a bulk load or schema change, `pg_statistic` shows old row counts and distributions. The planner may estimate 100 rows when the actual result is 1M rows — leading to wrong join order (small table should be hash-built, not the large one), wrong join algorithm (nested loop instead of hash join), and sequential scans where indexes would be faster. Fix: `ANALYZE table_name` after bulk operations. Permanent fix: adjust `default_statistics_target = 200` (more histogram buckets) for columns with non-uniform distributions.
 
 **Q: How does partition pruning work, and when does it fail?**
-**Short:** Partition pruning skips irrelevant partitions at plan time, but fails when the WHERE clause uses a non-immutable function like now() instead of a fixed value.
+**Short:** Partition pruning skips partitions that cannot match, at plan time for constants and at execution start for stable functions like now(). A volatile function defeats it.
 
-Partition pruning eliminates partitions from query planning when their constraint ranges are incompatible with query predicates. For `WHERE created_at > '2024-07-01'`, the planner checks each partition's `FOR VALUES FROM... TO...` constraint — only partitions overlapping with 2024-07-01+ are scanned. Pruning fails when: (1) The WHERE clause uses a non-immutable function (e.g., `WHERE created_at > now()` — `now()` is evaluated at runtime, not planning time; use `STABLE` or hardcode the value). (2) Partition key uses an expression that doesn't match the WHERE expression exactly. (3) Too many partitions overwhelm the planning time (> 1000 partitions). Fix: use `enable_partition_pruning = on` (default), ensure WHERE predicates directly reference the partition key.
+Partition pruning eliminates partitions from query planning when their constraint ranges are incompatible with query predicates. For `WHERE created_at > '2024-07-01'`, the planner checks each partition's `FOR VALUES FROM... TO...` constraint — only partitions overlapping with 2024-07-01+ are scanned. `now()` does not defeat pruning. It is stable, so the planner cannot use its value, but the executor prunes at plan start and EXPLAIN shows `Subplans Removed: N`. Pruning fails when: (1) The partition key is compared with a volatile expression, such as `clock_timestamp()`. (2) The WHERE clause wraps the key in an expression that is not the partition key, such as `date_trunc('day', created_at)`. The number of partitions is a separate cost: the planner handles up to a few thousand well when a query prunes all but a few. Fix: use `enable_partition_pruning = on` (default), ensure WHERE predicates directly reference the partition key.
 
 **Q: What is the difference between VACUUM and VACUUM FULL?**
 **Short:** Plain VACUUM reclaims space for reuse without blocking reads or writes, while VACUUM FULL (now REPACK) rewrites the file to shrink it on disk under an exclusive lock.

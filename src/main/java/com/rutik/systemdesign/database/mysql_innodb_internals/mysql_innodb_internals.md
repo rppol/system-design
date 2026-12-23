@@ -134,9 +134,9 @@ Both `=1` is slowest but safest. Common tradeoff: `innodb_flush_log_at_trx_commi
 
 ### Change Buffer
 
-When enabled, InnoDB defers writes to non-unique secondary index pages that are not in the buffer pool. Instead of loading the page from disk, it records the change in the change buffer. The change buffer is merged to disk lazily (during buffer pool eviction or idle time). This reduces random I/O for write-heavy workloads on spinning disks. Since MySQL 8.4, `innodb_change_buffering` defaults to `none` (it was `all` in 8.0), so a default install does not buffer changes; set it to `all` or `inserts` to turn the feature on. On SSD-backed servers the random read it saves is cheap, which is why the default changed.
+When enabled, InnoDB defers writes to non-unique secondary index pages that are not in the buffer pool. Instead of loading the page from disk, it records the change in the change buffer. The buffered changes are merged later, when another read loads the index page into the buffer pool, or in the background when the server is nearly idle. This reduces random I/O for write-heavy workloads on spinning disks. Since MySQL 8.4, `innodb_change_buffering` defaults to `none` (it was `all` in 8.0), so a default install does not buffer changes; set it to `all` or `inserts` to turn the feature on. On SSD-backed servers the random read it saves is cheap, which is why the default changed.
 
-Risk: large change buffer outstanding on crash → long recovery time.
+Risk: a large change buffer after a restart means more disk I/O and slow disk-bound queries until the merge is done.
 
 ```mermaid
 flowchart LR
@@ -152,7 +152,7 @@ flowchart LR
     P -->|"Yes"| DIRECT("Update page<br/>directly in memory")
     P -->|"No"| CB("Record change in<br/>Change Buffer")
     CB -.->|"merge on read<br/>or idle time"| MERGE("Apply to index page<br/>on next load")
-    CB -->|"crash with large<br/>backlog"| RISK(["Slow startup<br/>merges before accepting<br/>connections"])
+    CB -->|"restart with large<br/>backlog"| RISK(["Slow disk-bound<br/>queries while the<br/>merge runs"])
 
     class W io
     class P mathOp
@@ -161,7 +161,7 @@ flowchart LR
     class MERGE frozen
     class RISK lossN
 ```
-A page not resident in the buffer pool gets its change deferred into the Change Buffer instead of triggering a random disk read; the deferred entries are merged lazily, which is exactly why an 8GB outstanding change buffer (see Real-World Examples) can turn a crash restart into a 45-minute merge before MySQL accepts connections.
+A page not resident in the buffer pool gets its change deferred into the Change Buffer instead of triggering a random disk read; the deferred entries are merged lazily, which is exactly why an 8GB outstanding change buffer (see Real-World Examples) can slow disk-bound queries for 45 minutes after a restart, while MySQL already accepts connections.
 
 ---
 
@@ -377,7 +377,7 @@ SHOW REPLICA STATUS\G
 
 - **UUID PK performance**: A startup switched from INT AUTO_INCREMENT to UUID v4 as primary key (for distributed ID generation). Write throughput dropped 60%, buffer pool hit rate dropped from 99% to 75%. Root cause: random UUID inserts scattered across the entire clustered index. Fix: switched to UUIDv7 (RFC 9562), whose first 48 bits are a Unix millisecond timestamp, stored as `BINARY(16)`, so inserts land at the right-hand edge of the clustered index. Performance recovered.
 - **redo log too small**: a server left at the engine default `innodb_redo_log_capacity = 100MB` under a 40MB/s write rate wrapped its redo log every 2.5 seconds, firing sharp checkpoints continuously. Fix: `SET GLOBAL innodb_redo_log_capacity = 4294967296;` (4GB), which takes effect online with no restart, or start with `--innodb-dedicated-server` so capacity is sized automatically at `(logical processors / 2) GB` up to 16GB. Note the neighbouring knob that catches people out: a single mini-transaction larger than `innodb_log_buffer_size` (64MB by default) fails with "InnoDB: mtr_commit(): Log buffer size too small" — that is the *buffer*, not the capacity, and raising capacity will not fix it.
-- **Change buffer causing slow startup**: After a power failure, a MySQL 8.0 server running with `innodb_change_buffering=all` (the 8.0 default) had 8GB of pending change buffer entries. MySQL startup took 45 minutes as it merged the change buffer before accepting connections. Fix: `innodb_change_buffer_max_size = 10` (10% of buffer pool, down from 25%) to limit change buffer growth, or `innodb_change_buffering=none`, which is the default from 8.4.
+- **Change buffer causing slow queries after a restart**: After a power failure, a MySQL 8.0 server running with `innodb_change_buffering=all` (the 8.0 default) had 8GB of pending change buffer entries. MySQL accepted connections after it applied the redo log, but the merge ran beside the queries for 45 minutes and disk-bound queries were slow. Fix: `innodb_change_buffer_max_size = 10` (10% of buffer pool, down from 25%) to limit change buffer growth, or `innodb_change_buffering=none`, which is the default from 8.4.
 
 ### Fleets that run on InnoDB
 
@@ -398,7 +398,7 @@ binding one.
 | Configuration | Durability | Performance | Use Case |
 |--------------|-----------|-------------|---------|
 | `flush_log=1, sync_binlog=1` | Full ACID | Slowest | Production primary, financial |
-| `flush_log=2, sync_binlog=1` | OS-crash safe | 2x faster | Production primary with risk tolerance |
+| `flush_log=2, sync_binlog=1` | mysqld-crash safe, an OS crash can lose about 1s | 2x faster | Production primary with risk tolerance |
 | `flush_log=0, sync_binlog=0` | Lossy (up to 1s) | Fastest | Dev/analytics replicas |
 
 What each row loses, precisely. `innodb_flush_log_at_trx_commit=1` writes and fsyncs the redo log
@@ -468,13 +468,13 @@ The table follows one rule: keep InnoDB as the unit of durability and add layers
 ## 10. Common Pitfalls
 
 **Pitfall 1: Redo log too small causes I/O spikes**
-At the engine default `innodb_redo_log_capacity=100MB` and a write rate of 30MB/s, the redo log fills every 3.3 seconds, triggering an emergency checkpoint (flush all dirty pages). This creates I/O spikes every few seconds. Fix: `SET GLOBAL innodb_redo_log_capacity = 4294967296;` — the resize happens online, no restart. Better still, start with `--innodb-dedicated-server`, which sizes capacity at `(logical processors / 2) GB` up to a 16GB ceiling.
+At the engine default `innodb_redo_log_capacity=100MB` and a write rate of 30MB/s, the redo log fills every 3.3 seconds, triggering a sharp checkpoint (a forced flush of the oldest dirty pages). This creates I/O spikes every few seconds. Fix: `SET GLOBAL innodb_redo_log_capacity = 4294967296;` — the resize happens online, no restart. Better still, start with `--innodb-dedicated-server`, which sizes capacity at `(logical processors / 2) GB` up to a 16GB ceiling.
 
 **What this actually says.** "The redo log is a fixed-size tape running in a circle, and
 `log size / write rate` is how many seconds you have before the write head laps the
 checkpoint." Sizing the redo log is not a memory decision — it is a decision about how
 much time you are giving the background flusher to get dirty pages onto disk before
-InnoDB is forced to stop the world and flush them all at once.
+InnoDB must flush the oldest ones at once while writers wait.
 
 | Symbol | What it is |
 |--------|------------|
@@ -482,7 +482,7 @@ InnoDB is forced to stop the world and flush them all at once.
 | Write rate | Redo bytes generated per second by the workload, not row bytes |
 | Wrap time | `log size / write rate`. Seconds of runway before the head laps the checkpoint |
 | Checkpoint age | Redo bytes written but whose dirty pages are still unflushed |
-| Sharp checkpoint | The emergency all-dirty-pages flush fired when checkpoint age approaches log size |
+| Sharp checkpoint | The forced flush of the oldest dirty pages, up to a target LSN, fired when checkpoint age approaches log size |
 
 **Walk one example.** Same 30MB/s workload, three redo log sizes:
 
@@ -591,7 +591,7 @@ gh-ost (GitHub's Online Schema Change) works by: (1) Creating a new shadow table
 **Q: What is the purpose of the InnoDB change buffer?**
 **Short:** The change buffer defers non-unique secondary index updates for pages not in memory, cutting random I/O; since MySQL 8.4 it is off by default (innodb_change_buffering=none).
 
-The change buffer is an area in the buffer pool that caches changes to non-unique secondary index pages that are not currently in memory. Without the change buffer, every secondary index update would require reading the index page from disk (random I/O), updating it, and writing it back. With the change buffer, the update is recorded in memory and the actual index page update is deferred until the page is next read into the buffer pool (merge on read). This reduces random I/O for write-heavy workloads. Limitation: only non-unique indexes (InnoDB cannot determine if a unique constraint is violated without reading the index page). If the buffer pool is large enough to contain all frequently accessed index pages, the change buffer provides minimal benefit. MySQL 8.4 changed the `innodb_change_buffering` default from `all` to `none`, so the feature runs only when you turn it on; on SSDs the saved random read rarely pays for the merge work and the slow crash recovery a large backlog causes.
+The change buffer is an area in the buffer pool that caches changes to non-unique secondary index pages that are not currently in memory. Without the change buffer, every secondary index update would require reading the index page from disk (random I/O), updating it, and writing it back. With the change buffer, the update is recorded in memory and the actual index page update is deferred until the page is next read into the buffer pool (merge on read). This reduces random I/O for write-heavy workloads. Limitation: only non-unique indexes (InnoDB cannot determine if a unique constraint is violated without reading the index page). If the buffer pool is large enough to contain all frequently accessed index pages, the change buffer provides minimal benefit. MySQL 8.4 changed the `innodb_change_buffering` default from `all` to `none`, so the feature runs only when you turn it on; on SSDs the saved random read rarely pays for the merge work and the extra disk I/O that a large backlog causes after a restart.
 
 **Q: What is GTID replication and why is it preferred over binlog file/position replication?**
 **Short:** GTID replication tags every transaction with a unique ID, letting a replica auto-position itself and simplifying failover over binlog file and position.
@@ -601,12 +601,12 @@ GTID (Global Transaction Identifier) replication assigns a unique ID (source_ser
 **Q: How do you perform a zero-downtime column type change in MySQL?**
 **Short:** A column type change that requires a table rebuild is done zero-downtime with gh-ost, which copies and swaps the table without blocking traffic.
 
-A direct `ALTER TABLE t MODIFY COLUMN name VARCHAR(200)` (expanding size) may be INSTANT in MySQL 8 for some operations, or may require INPLACE (online) or COPY (blocking). For changes requiring table rebuild (type change from INT to BIGINT): use gh-ost or pt-online-schema-change. Example with gh-ost: `gh-ost --alter="MODIFY COLUMN user_id BIGINT NOT NULL" --table=users --database=mydb --execute`. gh-ost creates shadow table, copies rows, applies binlog changes in parallel, then swaps — total time proportional to table size but no downtime. Monitor with `gh-ost --status-interval=30`.
+A direct `ALTER TABLE t MODIFY COLUMN name VARCHAR(200)` (expanding size) may be INSTANT in MySQL 8 for some operations, or may require INPLACE (online) or COPY (blocking). For changes requiring table rebuild (type change from INT to BIGINT): use gh-ost or pt-online-schema-change. Example with gh-ost: `gh-ost --alter="MODIFY COLUMN user_id BIGINT NOT NULL" --table=users --database=mydb --execute`. gh-ost creates shadow table, copies rows, applies binlog changes in parallel, then swaps — total time proportional to table size but no downtime. gh-ost prints its progress while it runs.
 
 **Q: What happens when the InnoDB redo log runs out of space?**
-**Short:** When the redo log wraps before dirty pages flush, InnoDB triggers a sharp checkpoint that flushes everything immediately and stalls writes.
+**Short:** When the redo log is nearly full, InnoDB forces a flush of the oldest dirty pages to free log space, and writes stall until it is done.
 
-The redo log is a fixed-size circular buffer. If dirty pages are not flushed fast enough, the write position circles around to the checkpoint position — the oldest committed changes are still in the redo log because their pages haven't been flushed to disk yet. InnoDB must trigger a "sharp checkpoint": flush all dirty pages immediately before the redo log position wraps. This causes a massive I/O spike and can stall all writes for seconds. Prevention: set `innodb_redo_log_capacity` large enough (1-8GB is typical) to give the background flusher time to flush dirty pages before the log wraps; the variable is dynamic, so `SET GLOBAL` resizes it without a restart. Starting the server with `--innodb-dedicated-server` picks the capacity for you at `(logical processors / 2) GB`, capped at 16GB.
+The redo log is a fixed-size circular buffer. If dirty pages are not flushed fast enough, the write position circles around to the checkpoint position — the oldest committed changes are still in the redo log because their pages haven't been flushed to disk yet. InnoDB must trigger a "sharp checkpoint": flush at once the dirty pages whose redo lies in the part of the log that it must reuse. This causes a massive I/O spike and can stall all writes for seconds. Prevention: set `innodb_redo_log_capacity` large enough (1-8GB is typical) to give the background flusher time to flush dirty pages before the log wraps; the variable is dynamic, so `SET GLOBAL` resizes it without a restart. Starting the server with `--innodb-dedicated-server` picks the capacity for you at `(logical processors / 2) GB`, capped at 16GB.
 
 **Q: How does InnoDB handle concurrent INSERTs and what is the auto-increment lock?**
 **Short:** InnoDB's interleaved auto-increment mode allocates IDs with a lightweight mutex instead of a table lock, letting concurrent inserts proceed with only occasional ID gaps.
@@ -696,8 +696,8 @@ writer run". The first comes back healthy, which is what makes the second the an
 
   checkpoint age
     log sequence number             = 82,540,000,000
-    pages flushed up to             = 81,290,000,000
-    last checkpoint at              = 80,540,000,000
+    pages flushed up to             = 82,370,000,000
+    last checkpoint at              = 82,350,000,000
 
     oldest dirty page    = 82,540,000,000 - 82,370,000,000 = 170 MB of redo
     checkpoint age       = 82,540,000,000 - 82,350,000,000 = 190 MB

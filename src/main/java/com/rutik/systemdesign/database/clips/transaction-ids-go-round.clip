@@ -98,7 +98,7 @@ then send V W purple
 then paint W purple
 set a "200 million numbers old, purple = frozen"
 
-> Now moves on past the old limit, and every query still sees the row.
+> The now dot moves on past the old limit, and every query still sees the row.
 quote Autovacuum's freeze pass (autovacuum_freeze_max_age = 200M XIDs by default) exists to keep tables frozen long before that point.
 hide pe+fe+V
 set a ""

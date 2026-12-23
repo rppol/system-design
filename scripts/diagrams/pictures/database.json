@@ -11,7 +11,7 @@
 "1203n1r6lbu-r2": {"SK":"key","RG":"ruler","HS":"hash","BAD1":"x-circle","BAD2":"fire","GOOD":"check-circle"},
 "124635i8wi1-r2": {"Q1":"list-checks","Q2":"scales","STAY":"database","ADD":"plus-circle"},
 "12zrrk1v311-r2": {"POLL":"hourglass|1","READ":"download-simple","EXEC":"play-circle","BS":"-","EXP":"timer","AOF":"floppy-disk|1","REPL":"copy","WR":"scene:response","TIM":"alarm|1"},
-"12zxnbipuub-r2": {"W":"pencil-simple","P":"memory","DIRECT":"lightning","CB":"tray","MERGE":"arrows-merge","RISK":"warning"},
+"89a6lskhuv-r2": {"W":"pencil-simple","P":"memory","DIRECT":"lightning","CB":"tray","MERGE":"arrows-merge","RISK":"warning"},
 "13yj5cuvbgf-r2": {"P":"scene:leader-db","S":"scene:replica-db|1","G":"traffic-signal","C":"scene:consumer"},
 "144vs26nnpj-r2": {"PM":"scene:star","SHM":"memory|1","CKPT":"floppy-disk|1","BGW":"download-simple|1","WALW":"scene:timeline|1","AVL":"broom","AVW":"broom|1","IOW":"hard-drive","LRL":"copy","LRW":"copy","BE":"cpu|1","BE1":"cpu","BE2":"cpu","BEN":"cpu"},
 "14hpnfbzocu-r2": {"Q1":"pencil-simple","Q2":"gauge","Q3":"share-network","E1":"database|1","E2":"columns","E3":"scene:btree","E4":"scene:lsm","E5":"scene:shards|1","E6":"scene:replicas","E7":"scene:server"},

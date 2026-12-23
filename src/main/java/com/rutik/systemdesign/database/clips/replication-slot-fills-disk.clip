@@ -21,10 +21,14 @@ f11 cells W[2] blue hidden "11" side=34 tall=30
 f12 cells 18.5,6 red hidden "12" side=34 tall=26
 r1 cells 6.90,13 gold "_" side=56 tall=24
 r2 cells 6.90,16 gold "_" side=56 tall=24
+rl cells 19.9,16 grey hidden "_" side=88 tall=24
+s3 server 3.5,2.4 green hidden h=24 beside
+t3 text 3.5,5.0 hidden "reader 2"
 s1 server 2.3,13 green h=20 beside
 s2 server 2.3,16 green h=20 beside
 set r1[0] "slot 1"
 set r2[0] "slot 2"
+set rl[0] "slot 2: lost"
 n1 text 18.5,19.2 "disk of the primary: one box = a piece of WAL, 2 GB"
 n2 text 18.5,21.2 "green = a reader, yellow = its slot: what it needs next"
 n3 text 18.5,23.4 ""
@@ -100,8 +104,6 @@ quote 400GB accumulated in pg_wal, filling the disk, crashing the primary
 quote went offline for 48 hours
 show f11 from P
 then
-move r1 18.30,13
-move s1 13.70,13
 then show f12 from P
 then fail P
 set P "stopped"
@@ -125,16 +127,15 @@ then
 move r1 10.70,13
 move s1 6.10,13
 then set n3 "6 pieces: too many"
-then paint r2[0] grey
-set r2[0] "broken"
-then dim r2
+then hide r2
+show rl
 then hide f4+f5+f6+f7+f8+f9
 set n3 "slot 2 holds nothing now"
 
 > The primary goes on. If reader 2 returns, it needs a full new copy.
 quote to prevent disk fill from lagging slots
-set n3 "10GB limit: the primary lives, reader 2 is cut off"
-then show f10 from P
+set n3 ""
+show f10 from P
 then
 move r1 14.50,13
 move s1 9.90,13
@@ -143,4 +144,8 @@ then show f11 from P
 then
 move r1 18.30,13
 move s1 13.70,13
+then show s3+t3
+then send s3 P "piece 4?"
+then send P s3 "full new copy" green
+then set n3 "10GB limit: the primary lives, reader 2 starts again"
 expect 1 f4+f5+f6+f7+f8+f9+f10+f11 blue

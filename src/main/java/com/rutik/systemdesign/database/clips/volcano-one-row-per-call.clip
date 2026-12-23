@@ -8,12 +8,12 @@ R cells 5,3.9 grey "_ _" side=36 tall=26 "result"
 L cells 13.5,10.5 gold "_" side=88 tall=24
 J cells 13.5,16.9 gold "_" side=88 tall=24
 S cells 13.5,23.3 gold "_" side=88 tall=24
-H cells 29.2,16.9 grey "_ _ _" side=40 tall=26 "hash table of the join"
-K cells 29.2,23.3 grey "_ _ _" side=40 tall=26 below "table: customers"
+H cells 29.2,16.9 grey "_ _ _" side=43 tall=26 "hash table of the join"
+K cells 29.2,23.3 grey "_ _ _" side=43 tall=26 below "table: customers"
 O cells 18.5,28.7 purple "2 9 1 3 1 2 3 1" side=36 tall=26 below "table: orders, one box = the customer of one order"
-c1 cells K[0] blue "1_Ana" side=40 tall=26
-c2 cells K[1] blue "2_Ben" side=40 tall=26
-c3 cells K[2] blue "3_Dan" side=40 tall=26
+c1 cells K[0] blue "1_Ana" side=43 tall=26
+c2 cells K[1] blue "2_Ben" side=43 tall=26
+c3 cells K[2] blue "3_Dan" side=43 tall=26
 a cells 5,23.3 purple hidden "2" side=36 tall=26
 b cells 5,23.3 purple hidden "9" side=36 tall=26
 c cells 5,23.3 purple hidden "1" side=36 tall=26

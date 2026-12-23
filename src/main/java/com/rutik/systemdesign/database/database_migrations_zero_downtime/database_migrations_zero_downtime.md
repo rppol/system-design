@@ -524,10 +524,10 @@ The two views over one table are what let a rolling deploy run old and new code 
 ## 10. Common Pitfalls
 
 **Pitfall 1: Deploying app and migration simultaneously**
-Team deployed a migration (drops old column) simultaneously with the new code (that doesn't use the old column) in a rolling deploy. Old pods (still deployed) failed because the column they read was gone. Fix: always deploy migrations before new code, maintain backward compatibility for at least one deployment.
+Team deployed a migration (drops old column) simultaneously with the new code (that doesn't use the old column) in a rolling deploy. Old pods (still deployed) failed because the column they read was gone. Fix: order the two steps by the kind of change. Add a column before the code that uses it. Drop a column only after every pod runs code that no longer reads or writes it, in a later release.
 
 **Pitfall 2: INVALID index left after failed CONCURRENTLY**
-`CREATE INDEX CONCURRENTLY` failed midway (OOM, timeout). Left an INVALID index that wastes space and slows writes. Detection: `SELECT indexname FROM pg_indexes WHERE NOT pg_index.indisvalid` (join with pg_class). Fix: `DROP INDEX CONCURRENTLY idx_name` then rebuild.
+`CREATE INDEX CONCURRENTLY` failed midway (OOM, timeout). Left an INVALID index that wastes space and slows writes. Detection: `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid`. Fix: `DROP INDEX CONCURRENTLY idx_name` then rebuild.
 
 **Pitfall 3: Flyway checksum mismatch**
 A developer edited a past migration file directly to fix a typo. On next deployment, Flyway detected checksum mismatch and refused to start the application. Fix: never edit applied migration files — add a new migration to correct the data. Use `flyway repair` to update the stored checksum if the edit was intentional and safe.
@@ -709,7 +709,7 @@ gh-ost \
   --execute
 
 # 4. Monitor:
-# gh-ost provides: --status-interval=30s showing progress percentage, lag, ETA
+# gh-ost prints its progress while it runs: rows copied, percentage, lag, ETA
 # Set alert: if gh-ost pauses for > 30 min, page on-call
 
 # 5. Cutover (atomic rename, ~100ms):

@@ -18,7 +18,8 @@ f cells 15.8,23.8 blue hidden "F" side=44 tall=22
 l cells 27.4,23.8 blue hidden "L" side=44 tall=22
 n cells 4,23.8 gold hidden "N" side=44 tall=22
 V value 5,7.5 gold hidden "VACUUM"
-e text 18.5,26.4 "1 = surely no dead rows, 0 = VACUUM must look"
+e text 18.5,26.4 "1 = no dead rows, 0 = changed: VACUUM must look"
+z text 18.5,23.8 ""
 
 > PostgreSQL updates F by writing a new F. The old F is dead: nobody needs it.
 quote PostgreSQL's MVCC creates dead tuples (old row versions after UPDATE/DELETE).
@@ -51,6 +52,8 @@ expect 2 I red
 
 > VACUUM goes along the map. It skips pages 1 and 3 and reads pages 2, 4 and 5.
 quote Read VM: skip pages with VM=1 (all tuples visible, no dead tuples)
+quote PostgreSQL skips all-visible pages only in a run of 32 or more
+set z "real tables: it skips only 32 or more pages in a row"
 show V
 then move V 15.8,7.5
 then
@@ -61,7 +64,8 @@ then set B[4] "1"
 paint B[4] green
 
 > It removes the dead index entries first, and then the dead rows.
-quote Remove dead index entries for reclaimed tuples
+quote Remove the index entries of those dead tuples
+set z ""
 move V 14.1,7.5
 then set I[5] ""
 paint I[5] grey
@@ -96,4 +100,4 @@ then set B[1] "0"
 paint B[1] orange
 set I[5] "N"
 paint I[5] purple
-set e "still 5 pages: REPACK writes a new, smaller file"
+set z "5 pages as before: free space is used again"

@@ -3,14 +3,17 @@ writer database-03
 page database/mysql_innodb_internals/mysql_innodb_internals.md
 stage 36 24.2 10
 example 1..8 the pages of a scan and the places of a very small buffer pool
+example 0 0.2 2 two example times, one above and one below the limit of 1 second
 Q person 25.1,2.2 blue hidden h=28 beside "query" ""
 HP cells 11.9,9 grey "_ _ _ _ _" side=36 tall=32
 OP cells 29.1,9 grey "_ _ _" side=36 tall=32
 hl text 2.1,6.4 left "head of a plain list"
-ol text 27.3,6.4 left ""
+ol text 36,6.4 right ""
 D database 14.5,18.4 blue h=32 beside "disk" "a big table"
 t1 text 33.1,16.2 "out"
-n text 18.5,23 "orange = hot pages, purple = pages of the scan"
+n text 18.5,23 "orange = hot, blue = other, purple = of the scan"
+k text 18.5,21.2 ""
+T bar 14.5,13.6 blue hidden w=60 0/20 "since first read" "0 s"
 pA cells 3.9,9 orange "A" side=36 tall=32
 pB cells 7.9,9 orange "B" side=36 tall=32
 pC cells 11.9,9 orange "C" side=36 tall=32
@@ -122,13 +125,13 @@ move s2 29.1,9
 move s1 33.1,9
 move pA 33.1,13.6
 then hide pA
-then set n "now each hot page must come from the disk again"
+then set k "now each hot page must come from the disk again"
 expect 0 pI+pA+pB+pC+pD+pE orange
 
 > Start again with InnoDB. New page I goes in where the old part starts.
 quote New pages enter mid-list (3/8 from the tail) rather than at the MRU head
 hide s1+s2+s3+s4+s5+s6+s7+s8
-set n ""
+set k ""
 then move s1 25.1,13.6
 move s2 25.1,13.6
 move s3 25.1,13.6
@@ -147,7 +150,7 @@ move pG 29.1,9
 move pH 33.1,9
 then show pA+pB+pC+pD+pE+pF+pG+pH
 set hl "hot part: 5/8 of the pool"
-set ol "old part: 3/8"
+set ol "old part 3/8"
 then show pI from D
 then move pI 25.1,9
 move pF 29.1,9
@@ -157,12 +160,20 @@ then hide pH
 
 > A query reads I again after more than 1 second.
 quote only pages re-touched after innodb_old_blocks_time (default 1s) get promoted to the young sublist
-show Q
-then send Q pI "again"
+show T
+then fill T 10/20
+then set T "1 s"
+then fill T 20/20
+then set T "2 s"
+then show Q
+then send Q pI "read"
+then paint T green
+set k "moves up only 1 second or more after the first read"
 
 > So I moves to the head of the hot part, and E falls back into the old part.
 quote only pages re-touched after innodb_old_blocks_time (default 1s) get promoted to the young sublist
 hide Q
+hide T
 move pI 25.1,13.6
 then move pI 3.9,13.6
 paint pI[0] orange
@@ -195,26 +206,39 @@ move s1 33.1,9
 move pE 33.1,13.6
 then hide pE
 
-> It uses each page for less than 1 second. So none of them moves up.
+> The scan reads each page again after 0.2 s. Too early, so none moves up.
 quote none survive innodb_old_blocks_time
 quote none promoted; they evict only each other
-show s4 from D
+name Q "scan"
+fill T 0/20
+set T "0 s"
+paint T blue
+then show T
+then fill T 2/20
+then set T "0.2 s"
+then show Q
+then send Q s3 "read"
+then paint T red
+then show s4 from D
 then move s4 25.1,9
 move s3 29.1,9
 move s2 33.1,9
 move s1 33.1,13.6
 then hide s1
+then send Q s4
 then show s5 from D
 then move s5 25.1,9
 move s4 29.1,9
 move s3 33.1,9
 move s2 33.1,13.6
 then hide s2
+then send Q s5
 then show s6 from D
 then move s6 25.1,9
 move s5 29.1,9
 move s4 33.1,9
 move s3 33.1,13.6
 then hide s3
-then set n "the scan pushed out only pages of the old part"
+then send Q s6
+then set k "the scan pushed out only pages of the old part"
 expect 5 pI+pA+pB+pC+pD orange

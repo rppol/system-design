@@ -494,21 +494,22 @@ All numbers illustrative; substitute measured rates.
 
 ```
   Write workload:          30 MB/s of WAL at peak
-  max_wal_size = 1 GB      -> a WAL-triggered checkpoint roughly every 1,024 / 30 = 34 s
+  max_wal_size = 1 GB      -> a WAL-triggered checkpoint after 1,024 / 1.9 = 539 MB,
+                              every 539 / 30 = 18 s  (1.9 = 1 + checkpoint_completion_target)
   checkpoint_timeout = 5m  -> never reached; num_requested climbs, the log warns
 
   Full-page-image cost:    40,000 distinct hot pages, each first touched after a checkpoint
                            40,000 x 8 KB = 312 MB of page images per checkpoint
-     every 34 s          ->  312 MB / 34 s  = 9.2 MB/s extra WAL  (31% of the stream)
+     every 18 s          ->  312 MB / 18 s  = 17.3 MB/s extra WAL  (58% of the 30 MB/s)
      every 300 s         ->  312 MB / 300 s = 1.0 MB/s extra WAL  (3.5%)
 
   Recovery-time cost:      redo reads WAL from the last checkpoint's redo point
      max_wal_size 1 GB   ->  at most about 1 GB to replay
-     max_wal_size 16 GB  ->  at most about 16 GB to replay
-     at 200 MB/s replay  ->  about 5 s  vs  about 80 s
+     max_wal_size 20 GB  ->  at most about 20 GB to replay
+     at 200 MB/s replay  ->  about 5 s  vs  about 100 s
 ```
 
-Raising `max_wal_size` from 1 GB to 16 GB cuts the full-page-image overhead by about 9x and lets `checkpoint_timeout` govern again, at the cost of a worst-case restart that is about 16 times longer. That is the checkpoint trade-off in one line: runtime write amplification against recovery time.
+Raising `max_wal_size` from 1 GB to 20 GB cuts the full-page-image overhead by about 17x and lets `checkpoint_timeout` govern again, at the cost of a worst-case restart that is about 20 times longer. That is the checkpoint trade-off in one line: runtime write amplification against recovery time.
 
 ### Group Commit Arithmetic
 
@@ -669,7 +670,7 @@ max_wal_size = 32GB           # fewer checkpoints and fewer full-page images dur
 
 **Pitfall 2: Asynchronous commit on the ledger.** A payments team sets `synchronous_commit = off` cluster-wide to cut p99 commit latency from 4 ms to 0.3 ms. A kernel panic later drops 400 ms of acknowledged transfers; clients had already shown "payment sent". The database is perfectly consistent — those transactions look as if they aborted — which is exactly the problem. Fix: leave the default `on`, and use `SET LOCAL synchronous_commit = off` only inside transactions whose loss is harmless.
 
-**Pitfall 3: Checkpoint storms from an undersized `max_wal_size`.** A write-heavy service generating 30 MB/s of WAL against the 1 GB default checkpoints every ~34 seconds. Each checkpoint restarts the full-page-image cycle, so WAL volume jumps by a third, replication lag grows, and latency spikes line up with checkpoint starts. `pg_stat_checkpointer` shows `num_requested` far above `num_timed`. Fix: raise `max_wal_size` until checkpoints are timed, keep `checkpoint_completion_target = 0.9`, and confirm the restart time is still within budget.
+**Pitfall 3: Checkpoint storms from an undersized `max_wal_size`.** A write-heavy service generating 30 MB/s of WAL against the 1 GB default checkpoints every ~18 seconds. Each checkpoint restarts the full-page-image cycle, so WAL volume grows by more than half, replication lag grows, and latency spikes line up with checkpoint starts. `pg_stat_checkpointer` shows `num_requested` far above `num_timed`. Fix: raise `max_wal_size` until checkpoints are timed, keep `checkpoint_completion_target = 0.9`, and confirm the restart time is still within budget.
 
 **Pitfall 4: `pg_wal` fills the disk because archiving fails.** `max_wal_size` is a soft limit; the documentation lists a failing `archive_command` among the reasons WAL can exceed it. An expired cloud credential makes every archive attempt fail, WAL segments accumulate at 30 MB/s, and the volume fills in under 2 hours. A primary that cannot write WAL stops accepting writes. Fix: alert on `pg_stat_archiver.failed_count` and on `pg_wal` volume usage, not just on database errors.
 
@@ -797,7 +798,7 @@ In a B-tree engine, data pages are updated in place, so after a crash they may b
 **Q: How often should a database checkpoint?**
 **Short:** Often enough to meet the restart-time budget, rarely enough to keep full-page images and I/O spikes low; measure both.
 
-Each checkpoint lets the engine discard older log and shortens the next recovery, but it costs a burst of page writes and, in PostgreSQL, restarts the full-page-image cycle so WAL volume jumps. With 40,000 hot pages, checkpointing every 34 seconds can add about 9 MB/s of page images, while every 5 minutes adds about 1 MB/s. In PostgreSQL the levers are `checkpoint_timeout` (default 5 min) and `max_wal_size` (default 1 GB); `pg_stat_checkpointer` showing `num_requested` far above `num_timed` means `max_wal_size` is too small for the write rate.
+Each checkpoint lets the engine discard older log and shortens the next recovery, but it costs a burst of page writes and, in PostgreSQL, restarts the full-page-image cycle so WAL volume jumps. With 40,000 hot pages, checkpointing every 18 seconds can add about 17 MB/s of page images, while every 5 minutes adds about 1 MB/s. In PostgreSQL the levers are `checkpoint_timeout` (default 5 min) and `max_wal_size` (default 1 GB); `pg_stat_checkpointer` showing `num_requested` far above `num_timed` means `max_wal_size` is too small for the write rate.
 
 **Q: Why does PostgreSQL PANIC when fsync on a data file fails?**
 **Short:** Some kernels drop the failed dirty pages and clear the error, so a retry can falsely succeed; only WAL replay is safe.
@@ -844,12 +845,12 @@ With the default `1`, every commit writes the redo log to the OS and flushes it 
 
 **Context.** A payments platform runs its ledger on a single PostgreSQL 18 primary with one asynchronous replica. Peak WAL generation at month end is 60 MB/s. Two changes had been made during the year, each for a good reason:
 
-1. After latency spikes every ~17 seconds during month-end runs, the team raised `max_wal_size` from 1 GB to 96 GB and `checkpoint_timeout` to 60 minutes. The spikes vanished.
+1. After latency spikes every ~9 seconds during month-end runs, the team raised `max_wal_size` from 1 GB to 96 GB and `checkpoint_timeout` to 60 minutes. The spikes vanished.
 2. To hit a 1 ms p99 commit target, a consultant set `synchronous_commit = off` in `postgresql.conf`.
 
 **The incident.** At 23:41 on the last day of the month, a hypervisor fault hard-reset the primary. Two things went wrong:
 
-- **Restart took 14 minutes.** The last checkpoint had started 31 minutes earlier. At 60 MB/s that is about 109 GB of WAL from the redo point — more than `max_wal_size`, which is a soft limit. Redo replayed at about 130 MB/s, which is 14 minutes. Automatic failover was not configured, because "restarts take seconds".
+- **Restart took 14 minutes.** The last completed checkpoint had started 31 minutes earlier. At 60 MB/s that is about 109 GB of WAL from the redo point — more than `max_wal_size`, which is a soft limit. Redo replayed at about 130 MB/s, which is 14 minutes. Automatic failover was not configured, because "restarts take seconds".
 - **About 400 ms of acknowledged transfers were missing.** With asynchronous commit the WAL writer had not yet flushed the tail; 212 transfers already shown to customers as sent did not exist after restart. The database itself was perfectly consistent.
 
 **The broken configuration.**
@@ -872,7 +873,7 @@ commit_siblings = 5
 
 # checkpoints sized from both budgets
 #   restart budget: 60 s of redo at a measured 130 MB/s  ->  at most ~7.8 GB of WAL
-#   peak write rate: 60 MB/s  ->  7.8 GB lasts ~130 s between checkpoints
+#   peak write rate: 60 MB/s  ->  8 GB / 1.9 = 4.2 GB, so a checkpoint starts every ~72 s
 max_wal_size = 8GB
 checkpoint_timeout = 5min        # timed checkpoints when load is normal
 checkpoint_completion_target = 0.9
@@ -891,7 +892,7 @@ SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), redo_lsn) / 1024 / 1024 AS mb_since
 FROM pg_control_checkpoint();
 ```
 
-**Validating the trade-off.** With `max_wal_size = 8 GB`, month-end checkpoints come about every 130 seconds instead of every 17 seconds under the original 1 GB setting. Full-page-image overhead fell from roughly 30% of the WAL stream to under 5%, and the latency spikes did not return because `checkpoint_completion_target = 0.9` spreads the writes. A staged hard-reset drill under replayed month-end load restarted in 52 seconds. Ledger commit p99 rose from 0.4 ms to 2.1 ms, still inside the payment API's 50 ms budget, and with group commit throughput was unchanged.
+**Validating the trade-off.** With `max_wal_size = 8 GB`, month-end checkpoints come about every 72 seconds instead of every 9 seconds under the original 1 GB setting. Full-page-image overhead fell from roughly 30% of the WAL stream to under 5%, and the latency spikes did not return because `checkpoint_completion_target = 0.9` spreads the writes. A staged hard-reset drill under replayed month-end load restarted in 52 seconds. Ledger commit p99 rose from 0.4 ms to 2.1 ms, still inside the payment API's 50 ms budget, and with group commit throughput was unchanged.
 
 **Lessons.**
 - Every checkpoint setting is a recovery-time setting; size `max_wal_size` from the restart budget as well as from I/O smoothness.

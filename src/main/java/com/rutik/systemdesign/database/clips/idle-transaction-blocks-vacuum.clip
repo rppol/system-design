@@ -1,7 +1,7 @@
-# Idle transaction: how does one session stop all VACUUM?
+# Idle transaction: how does one session make VACUUM useless?
 writer database-03
 page database/postgresql_internals/postgresql_internals.md
-stage 36 26.4 10
+stage 36 28.4 10
 example 0..8 the dead rows of two tables in this small example
 l1 text 0.7,10.8 left "orders"
 l2 text 0.7,14.4 left "items"
@@ -13,6 +13,7 @@ ax text 0.7,22.9 left "older"
 bx text 36,22.9 right "newer"
 r text 18.5,22.9 ""
 n text 18.5,25.4 "red box = a dead row, an old version left by an update"
+n2 text 18.5,27.4 ""
 d0 cells 8,10.8 red hidden "_" side=18
 d1 cells 10.5,14.4 red hidden "_" side=18
 d2 cells 12.5,10.8 red hidden "_" side=18
@@ -67,18 +68,18 @@ then show d10
 expect 8 d3+d4+d5+d6+d7+d8+d9+d10 red
 
 > VACUUM runs, but it may not pass the horizon. 0 rows go and 8 stay.
-quote found 0 removable alongside a huge nonremovable count is the signature
+quote 0 removed beside a huge dead but not yet removable count is the signature
 show V
 then move V 10.4,18.4
 then paint H[0] red
 set r "0 removed, 8 must stay"
-set n "from a real log: 0 removable, 41938201 nonremovable"
-quote found 0 removable, 41938201 nonremovable row versions
+set n2 "log: 0 removed, 41938201 dead but not yet removable"
+quote 0 removed, 91938201 remain, 41938201 are dead but not yet removable
 expect 8 d3+d4+d5+d6+d7+d8+d9+d10 red
 
 > A timeout ends the idle session. Now the horizon can move on.
 quote Set idle_in_transaction_session_timeout to kill sessions that open a transaction and stop talking
-set n "time limit: idle_in_transaction_session_timeout"
+set n2 "time limit: idle_in_transaction_session_timeout"
 fail S
 set S "ended"
 then hide T

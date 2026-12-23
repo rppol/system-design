@@ -266,8 +266,8 @@ for a worker that claims a job and then **crashes** before finishing —
 holding a `FOR UPDATE` transaction open for a job's entire runtime is itself
 the mistake to avoid, because a long-lived open transaction pins the
 `xmin` horizon exactly the way
-[`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §9
-describes, blocking `VACUUM` on the whole table for as long as the job runs.
+[`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §6
+describes, blocking dead-row cleanup in every table of the database for as long as the job runs.
 
 The fix — borrowed from SQS's own terminology, and the pattern every
 Postgres-backed queue library in §6 actually implements — is a **lease**:
@@ -786,12 +786,12 @@ itself provides nothing for — it only ever governs who wins the initial
 claim.
 
 **Q: Why is holding the claiming transaction open for the job's entire duration a mistake, even if it would technically work?**
-**Short:** A long-open transaction pins PostgreSQL's VACUUM horizon, blocking dead-tuple cleanup on the whole table for the job's runtime.
+**Short:** A long-open transaction pins PostgreSQL's VACUUM horizon, blocking dead-tuple cleanup in every table of the database for the job's runtime.
 PostgreSQL cannot reclaim a dead tuple until no running transaction could
 still need to see the pre-update version of any row — the `xmin` horizon.
 An open transaction sitting idle while a job runs for, say, 90 seconds holds
-that horizon still for 90 seconds, cluster-wide, which
-[`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §9
+that horizon still for 90 seconds, for every table of the database, which
+[`postgresql_internals`](../../postgresql_internals/postgresql_internals.md) §6
 documents as one of the most common causes of unexplained bloat on an
 otherwise well-tuned table. The lease pattern (§4.2) avoids this by never
 holding a transaction open longer than the claim itself takes.
