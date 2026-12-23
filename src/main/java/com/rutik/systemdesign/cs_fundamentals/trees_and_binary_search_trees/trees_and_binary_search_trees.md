@@ -256,7 +256,8 @@ flowchart TD
     N6 --> N5("5")
     N6 --> N7("7")
 
-    class N8,N12,N10 lossN
+    classDef fresh fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+    class N8,N12,N10 fresh
     class N11 train
     class N4,N2,N6,N14,N1,N3,N5,N7,N9,N13,N15 base
 ```

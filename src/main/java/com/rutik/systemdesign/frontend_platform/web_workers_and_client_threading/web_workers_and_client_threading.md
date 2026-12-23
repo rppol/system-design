@@ -150,7 +150,7 @@ flowchart LR
     M --> C --> W
     M --> T --> W
     M <--> S <--> W
-    class M main
+    class M move
     class C copy
     class T,S move
     class W wrk

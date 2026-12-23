@@ -180,7 +180,7 @@ flowchart TD
     class Input,Output io
     class PreFlight,StepCounter,ToolWrapper,Inject,Checkpoint proc
     class AgentNode llm
-    class StuckDetector,DeadLoop warn
+    class StuckDetector,DeadLoop io
     class HumanHandoff store
     class ToolCall,Result decide
 ```

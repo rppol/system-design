@@ -38,7 +38,7 @@
     for (const n of data.nodes) {
       if (holders.has(n.id)) continue;
       const [pictured, lines] = (pictures[n.id] || "-").split("|"), label = plain(n.label), named = lines ? headline(label, +lines) : !n.isGroup && PICTURED.has(SHAPES[n.shape]) && splitName(label);
-      const base = { id: n.id, label: named || label, titled: lines ? named.includes("\n") : !!named, fixed: !!lines, group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
+      const base = { id: n.id, label: named || label, source: label, titled: lines ? named.includes("\n") : !!named, fixed: !!lines, group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
       const shape = SHAPES[n.shape];
       if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
       else if (!shape) throw new Error(`no drawing for the shape ${n.shape}`);
@@ -675,9 +675,9 @@
   const CODE = /[._(@]|[a-z][A-Z]/;
   const DETAIL = /^[(§–•·→-]|[,·=:%]|\d| [+/] /;
   function titles(nodes) {
-    const several = nodes.filter((n) => !n.titled && !n.fixed && n.shape !== "class" && n.shape !== "note" && n.label.includes("\n")).map((n) => ({ n, sure: titled(n) }));
-    const sure = several.filter((o) => o.sure).length + nodes.filter((n) => n.titled).length, no = several.filter((o) => o.sure === false).length;
-    for (const o of several) o.n.titled = o.sure ?? sure > no;
+    const several = nodes.filter((n) => (n.fixed || !n.titled) && n.shape !== "class" && n.shape !== "note" && n.source.includes("\n")).map((n) => ({ n, sure: titled({ ...n, label: n.source }) }));
+    const sure = several.filter((o) => o.sure).length + nodes.filter((n) => n.titled && !n.fixed).length, no = several.filter((o) => o.sure === false).length;
+    for (const o of several) if (!o.n.fixed) o.n.titled = o.sure ?? sure > no;   // a name set by hand counts as its source reads
   }
 
   // The first `count` lines are the name, in one line.

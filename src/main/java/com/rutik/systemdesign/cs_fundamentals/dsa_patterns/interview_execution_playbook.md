@@ -380,7 +380,7 @@ flowchart LR
     class Stuck io
     class Q,O2 mathOp
     class R1,R2,O1,O3,O4,O5,I1,I2,B1 train
-    class R3,O6,I3 lossN
+    class R3,O6,I3 mathOp
     class B2 frozen
 ```
 

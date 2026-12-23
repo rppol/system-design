@@ -202,7 +202,7 @@ flowchart LR
     class typed,typed2 static
     class boxed,boxed2 iface
     class rv refl
-    class gate gate
+    class gate iface
 ```
 
 Laws one and two are a lossless round trip: any value goes to a `reflect.Value` and comes

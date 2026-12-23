@@ -227,7 +227,7 @@ flowchart LR
     Q -->|"yes, and it is a<br/>loading indicator"| S(["keep it, small<br/>under 5 percent of viewport"])
     class R red
     class Q q
-    class K kill
+    class K red
     class M red
     class S keep
 ```
@@ -517,7 +517,7 @@ flowchart LR
     R -->|"no repaint"| L(["layer borders<br/>check promotion"])
     class F q
     class S,E c
-    class D b
+    class D a
     class R a
     class P,L a
 ```

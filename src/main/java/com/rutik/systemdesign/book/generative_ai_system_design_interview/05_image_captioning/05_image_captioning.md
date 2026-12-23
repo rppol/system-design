@@ -374,7 +374,7 @@ flowchart LR
     class PROJ train
     class XATT,SELF mathOp
     class LM req
-    class TOK lossN
+    class TOK mathOp
 ```
 
 Caption: the frozen encoder supplies image features once per request, and cross-attention

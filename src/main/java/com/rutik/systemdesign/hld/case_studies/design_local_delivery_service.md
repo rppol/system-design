@@ -135,7 +135,7 @@ flowchart LR
     class snap,ledger store
     class evt async
     class pick,wms,disp svc
-    class ops1 ops
+    class ops1 geo
 ```
 
 *Serviceability and catalogue reads are served from in-memory tables and snapshots; only checkout touches the inventory ledger. The zone controller closes the loop between dispatch load and which addresses a DC accepts.*

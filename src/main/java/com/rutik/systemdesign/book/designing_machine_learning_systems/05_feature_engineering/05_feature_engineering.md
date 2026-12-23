@@ -459,7 +459,7 @@ flowchart LR
     class NEW,OLD io
     class HASH mathOp
     class SLOT base
-    class COL lossN
+    class COL io
     class UNIQ train
     class VEC req
 ```
@@ -903,7 +903,7 @@ flowchart LR
 
     class GEN io
     class IMP,COV mathOp
-    class DROP lossN
+    class DROP mathOp
     class KEEP train
 ```
 

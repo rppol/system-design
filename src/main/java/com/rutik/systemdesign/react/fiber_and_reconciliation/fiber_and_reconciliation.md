@@ -404,7 +404,7 @@ flowchart LR
     E --> F{"found and index<br/>below lastPlacedIndex?"}:::p2
     F -->|"yes"| G(["mark Placement<br/>this node moved"]):::p2
     F -->|"no"| H(["keep in place<br/>advance lastPlacedIndex"]):::okC
-    E --> I(["anything left in the Map<br/>gets ChildDeletion"]):::delC
+    E --> I(["anything left in the Map<br/>gets ChildDeletion"]):::p2
 ```
 
 The first pass is the common case: append, or change one item's props, and the loop never breaks, so no `Map` is allocated. The second pass runs only on a genuine reorder or a mid-list removal. `lastPlacedIndex` is a monotonic watermark — a reused fiber whose old index is below it must have moved and gets a `Placement` flag; everything else stays put, which is how React marks a *minimal* set of moves rather than repositioning every node after an insertion.

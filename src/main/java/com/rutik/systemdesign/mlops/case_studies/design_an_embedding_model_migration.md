@@ -231,7 +231,7 @@ flowchart LR
     class CDC,SNAP req
     class W1,IX1 frozen
     class W2,BF,IX2 train
-    class TOMB lossN
+    class TOMB mathOp
     class MC,RT,GATE mathOp
     class QR base
 ```

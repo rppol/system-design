@@ -570,7 +570,7 @@ flowchart TD
 
     class S0 io
     class S1 base
-    class S2 lossN
+    class S2 mathOp
     class S3 mathOp
     class S4 train
     class S5 frozen

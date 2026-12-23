@@ -184,7 +184,7 @@ flowchart LR
     class paged,commsLead,scribe req
     class declare,diagnose,postmortem mathOp
     class assignIC base
-    class mitigate lossN
+    class mitigate train
     class restored,actionItems train
 ```
 
@@ -211,7 +211,7 @@ flowchart LR
     class alert io
     class primary,secondary req
     class respond train
-    class manager lossN
+    class manager req
 ```
 
 *A missed acknowledgement inside the 10-minute window bumps the page up a tier — primary to secondary to manager — so an unanswered page is never silently dropped.*

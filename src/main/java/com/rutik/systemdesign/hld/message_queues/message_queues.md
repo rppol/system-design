@@ -111,7 +111,7 @@ flowchart LR
     dup -->|"no, exactly 1"| eo(["Exactly-Once<br/>txn or dedup table"])
 
     class start,dup mathOp
-    class amo lossN
+    class amo mathOp
     class alo train
     class eo frozen
 ```

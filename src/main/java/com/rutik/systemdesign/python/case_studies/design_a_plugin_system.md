@@ -164,7 +164,8 @@ flowchart LR
     class scan,load mathOp
     class match,ok req
     class register base
-    class skip,isolate lossN
+    class isolate lossN
+    class skip mathOp
     class ready train
 ```
 

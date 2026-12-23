@@ -36,7 +36,7 @@ flowchart LR
     class S1 io
     class S2,S3 mathOp
     class D1 mathOp
-    class S4 lossN
+    class S4 mathOp
     class S5,S6 req
     class S7 train
 ```
@@ -593,7 +593,7 @@ flowchart LR
     class A1,A2 req
     class B1,B2,B3,B4 req
     class C1,C2 req
-    class E1,E2 lossN
+    class E1,E2 req
 ```
 
 *Diagnose which of the four stuck-states you're in, then apply the matching remedy — "completely blank" (red) is the only branch that doesn't re-derive anything, it just buys you time to start talking.*

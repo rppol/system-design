@@ -224,7 +224,7 @@ flowchart LR
     class Feat base
     class Win mathOp
     class Pos train
-    class Neg lossN
+    class Neg mathOp
     class Train io
 ```
 
@@ -775,7 +775,7 @@ flowchart LR
     class Zu,Zv base
     class Dec mathOp
     class P io
-    class Loss lossN
+    class Loss io
 ```
 
 Caption: link prediction is an encoder-decoder — the GNN encoder turns the graph into per-node

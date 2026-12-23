@@ -444,7 +444,7 @@ flowchart LR
     class Snap0 frozen
     class M1,M2 req
     class D1,D2,D3 base
-    class DV lossN
+    class DV base
 ```
 
 *Four levels, and pruning happens at every one: the snapshot names manifests, each manifest

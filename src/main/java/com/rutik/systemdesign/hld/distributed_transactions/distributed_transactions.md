@@ -297,7 +297,7 @@ flowchart LR
 
     class client io
     class s1,s2,s3,s4 mathOp
-    class comp lossN
+    class comp mathOp
     class orderDb,invDb,payDb base
     class consumers req
 ```
@@ -981,7 +981,7 @@ flowchart LR
     payments -->|"after COMMIT"| ext(["External Payment Network<br/>(NOT part of the 2PC -<br/>can't 2PC a 3rd party)"])
 
     class wallet,payments frozen
-    class ext lossN
+    class ext frozen
 ```
 
 The external payment network call happens **after** the 2PC commits — meaning the design already had a gap (what if the wallet is debited, the ledger entry created, but the external call fails?) that was "handled" with a manual reconciliation spreadsheet. On top of that gap, the 2PC itself caused the incident in §10 War Story 1 of this module: an Atomikos coordinator crash left both databases' rows locked for 45 minutes, during which `wallet-service`'s connection pool (size 50) was exhausted and **all wallet reads** (balance checks) failed across the platform — not just transfers.

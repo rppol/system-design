@@ -534,7 +534,7 @@ flowchart LR
     class lik mathOp
     class post io
     class map mathOp
-    class reg lossN
+    class reg mathOp
 ```
 
 The prior belief P(θ) and the data-driven likelihood P(X∣θ) combine into the posterior
@@ -565,7 +565,7 @@ flowchart TD
     class gauss,cat base
     class mse,ce mathOp
     class prior frozen
-    class map lossN
+    class map mathOp
 ```
 
 Left path: with no prior, MLE reduces to plain MSE (Gaussian noise) or cross-entropy

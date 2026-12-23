@@ -881,7 +881,7 @@ flowchart LR
     SEQ -->|"weaker"| CAU(["Causal<br/>respects happened-before<br/>concurrent ops may differ"])
     CAU -->|"weakest"| EVE(["Eventual<br/>converge if writes stop<br/>stale reads allowed"])
 
-    class LIN lossN
+    class LIN mathOp
     class SEQ mathOp
     class CAU req
     class EVE train

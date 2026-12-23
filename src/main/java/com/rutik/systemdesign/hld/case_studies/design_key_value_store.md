@@ -585,7 +585,8 @@ flowchart TD
 
     class Root,HL,HR mathOp
     class HLL,HLR,HRR train
-    class HRL,Stream lossN
+    class HRL lossN
+    class Stream mathOp
 ```
 
 Replica A's Merkle tree for vnode range `0x4000`-`0x8000` (§4.1): three of the four leaf-level hashes match Replica B's (green), so the comparison stops there in a single hash check per subtree; only the differing `H_RL` subtree (red) is recursed into, narrowing an `O(log n)` comparison down to the actual divergent key-value pairs that need streaming.

@@ -173,7 +173,7 @@ flowchart LR
     class a1,a2,aN train
     class opt mathOp
     class prune req
-    class kill lossN
+    class kill mathOp
     class cont io
 ```
 

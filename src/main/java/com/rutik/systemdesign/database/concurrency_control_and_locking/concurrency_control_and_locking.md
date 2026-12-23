@@ -382,7 +382,7 @@ flowchart TD
     class Start io
     class C1,C2 mathOp
     class V train
-    class N1,N2 lossN
+    class N1,N2 mathOp
 ```
 
 A row version is visible only when both checks pass: its creator committed before the snapshot was taken, and its deleter — if any — had not committed by that same snapshot; miss either check and the reader falls through to a different, still-committed version instead of blocking.

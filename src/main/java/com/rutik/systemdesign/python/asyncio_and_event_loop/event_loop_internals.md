@@ -445,7 +445,7 @@ flowchart LR
     class Outcome mathOp
     class Stop train
     class SetRes train
-    class Cancel lossN
+    class Cancel mathOp
     class Fatal lossN
     class SetExc lossN
     class Blocking mathOp

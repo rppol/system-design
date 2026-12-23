@@ -99,7 +99,7 @@ flowchart LR
 
     class APP io
     class DOM,GEN,INS base
-    class FACT,SAFE lossN
+    class FACT,SAFE base
     class FMT,CONS train
     class OPS mathOp
 ```

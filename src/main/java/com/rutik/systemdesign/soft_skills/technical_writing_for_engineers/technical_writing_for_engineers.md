@@ -388,7 +388,7 @@ flowchart LR
     class draft info
     class claims,cut info
     class check warn
-    class fix bad
+    class fix info
     class note,send good
 ```
 

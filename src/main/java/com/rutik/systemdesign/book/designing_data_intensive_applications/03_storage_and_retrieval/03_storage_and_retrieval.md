@@ -685,7 +685,7 @@ flowchart LR
 
     class BW,LW io
     class BWAL,LWAL train
-    class BPG,BSPLIT,LFLUSH,LCOMP lossN
+    class BPG,BSPLIT,LFLUSH,LCOMP io
     class BOUT,LOUT base
 ```
 

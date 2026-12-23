@@ -282,7 +282,7 @@ flowchart TD
     class start io
     class q1,q2,q3 mathOp
     class bhj,mmj,phj train
-    class smj lossN
+    class smj mathOp
 ```
 Caption: the join strategy reduces to three questions — does a side fit in memory (broadcast hash),
 are both sides already co-partitioned by key (partitioned hash), and are they also sorted within

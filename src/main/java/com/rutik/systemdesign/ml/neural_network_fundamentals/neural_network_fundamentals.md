@@ -210,7 +210,7 @@ flowchart LR
     class x,yh io
     class z1,z2,a1 mathOp
     class W1,W2 train
-    class L lossN
+    class L mathOp
 ```
 
 Solid arrows are the forward pass (compute predictions, then loss); dotted arrows are the backward pass, where the chain rule telescopes ∂L/∂· from the red loss node back through every intermediate to each weight. Because the stored forward activations (a1, z1) are reused, the backward pass costs roughly the same compute as the forward pass.

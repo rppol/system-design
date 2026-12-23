@@ -319,7 +319,8 @@ flowchart LR
     class dis spread
     class cheap,wait safe
     class quorum,op spread
-    class fence,move heavy
+    class move heavy
+    class fence spread
     class rep repair
 ```
 
@@ -914,7 +915,7 @@ flowchart LR
     class gos mem
     class route,warm act
     class timer mem
-    class ring slow
+    class ring mem
 ```
 
 ### Component Deep Dives

@@ -821,7 +821,7 @@ flowchart LR
     class S4 train
     class S5 mathOp
     class S6 frozen
-    class S7 lossN
+    class S7 mathOp
 ```
 
 Caption: the reusable 7-step checklist — the solid path is the forward design walk you
@@ -858,7 +858,7 @@ flowchart LR
     class BO req
     class MO io
     class OFF mathOp
-    class LOSS lossN
+    class LOSS mathOp
     class ON train
 ```
 

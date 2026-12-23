@@ -609,7 +609,7 @@ flowchart LR
     class V1 frozen
     class V2 train
     class SWAP mathOp
-    class DEL lossN
+    class DEL mathOp
 ```
 
 The application only ever queries the `products` alias; a single `_aliases` call adds it to `products_v2` and removes it from `products_v1` atomically, so there is no instant where the alias resolves to nothing — that indirection is what makes the reindex invisible to callers.

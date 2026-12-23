@@ -206,7 +206,7 @@ flowchart LR
     classDef srvC fill:#2c313a,stroke:#c678dd,color:#abb2bf
 
     A(["which step<br/>the user is on"]):::urlC --> AU(["URL query param,<br/>survives back and reload"]):::urlC
-    B(["answers so far"]):::memC --> BM(["React state only,<br/>lost on reload"]):::memC
+    B(["answers so far"]):::srvC --> BM(["React state only,<br/>lost on reload"]):::memC
     B --> BS(["sessionStorage draft,<br/>survives reload"]):::stoC
     B --> BD(["server draft row,<br/>survives device change"]):::srvC
     C(["validated whole form"]):::srvC --> CS(["server parse<br/>on final submit"]):::srvC

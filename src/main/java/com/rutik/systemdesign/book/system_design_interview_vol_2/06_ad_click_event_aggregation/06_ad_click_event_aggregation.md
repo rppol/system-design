@@ -330,7 +330,7 @@ flowchart LR
     class in,out io
     class m1,m2 req
     class a1,a2 mathOp
-    class r lossN
+    class r mathOp
 ```
 
 Caption: **map** nodes parse and partition events by `hash(ad_id)` so a given ad always reaches the same aggregate node; **aggregate** nodes maintain per-minute counts in memory; the **reduce** node merges partial results into the final aggregate written to topic 2.

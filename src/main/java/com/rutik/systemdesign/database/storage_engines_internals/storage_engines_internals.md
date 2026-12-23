@@ -320,7 +320,7 @@ flowchart LR
 
     class CQ,CW,ROWS io
     class BP base
-    class DIO lossN
+    class DIO io
     class WAL1 train
 ```
 
@@ -402,7 +402,7 @@ flowchart LR
     class MT4 train
     class BF mathOp
     class Skip train
-    class Search lossN
+    class Search io
     class L1d,CheckFile frozen
 ```
 

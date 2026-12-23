@@ -184,7 +184,8 @@ flowchart TD
 
     class x io
     class fw frozen
-    class L,xadv,out lossN
+    class xadv,out lossN
+    class L mathOp
     class g,step,proj mathOp
 ```
 
@@ -259,7 +260,7 @@ flowchart LR
     class batch,robust io
     class inner mathOp
     class fwd frozen
-    class loss lossN
+    class loss io
     class outer train
 ```
 

@@ -454,7 +454,7 @@ flowchart LR
     class CLS frozen
     class STORE mathOp
     class INF train
-    class DEL lossN
+    class DEL io
 ```
 
 Caption: the two pipelines are asynchronous and meet only at the adapter store — which is also

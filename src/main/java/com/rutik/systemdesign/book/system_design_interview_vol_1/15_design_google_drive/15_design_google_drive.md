@@ -910,7 +910,8 @@ flowchart LR
     net --> up(["only b2' and b5'<br/>4 blocks skipped"])
 
     class a1,a2,a3,a4,a5,a6,c1,c3,c4,c6 frozen
-    class c2,c5 lossN
+    classDef fresh fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    class c2,c5 fresh
     class net mathOp
     class up train
     class before,after io
@@ -936,7 +937,7 @@ flowchart LR
 
     class q mathOp
     class lp train
-    class ws lossN
+    class ws mathOp
     class drive base
     class chat req
 ```

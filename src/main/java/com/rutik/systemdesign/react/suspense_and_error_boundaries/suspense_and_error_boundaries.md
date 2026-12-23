@@ -117,7 +117,7 @@ flowchart LR
 
     E1(["throw during render"]):::srcC --> Y(["boundary catches,<br/>fallback renders"]):::yesC
     E2(["throw in an<br/>effect body"]):::srcC --> Y
-    E3(["throw in the<br/>boundary itself"]):::srcC --> N2(["skips this one,<br/>tries the next up"]):::noC
+    E3(["throw in the<br/>boundary itself"]):::srcC --> N2(["skips this one,<br/>tries the next up"]):::srcC
     E4(["throw in onClick"]):::srcC --> N(["no boundary sees it,<br/>window.onerror does"]):::noC
     E5(["rejected promise,<br/>never read or awaited"]):::srcC --> N
     Y --> S(["onCaughtError<br/>on the root"]):::sinkC
@@ -159,7 +159,7 @@ flowchart LR
     Q1 -->|"no"| Q2{"can one widget<br/>arrive alone?"}:::qC
     Q2 -->|"yes"| A2(["boundary per widget,<br/>shape-matched skeleton"]):::manyC
     Q2 -->|"no"| A3(["group the widgets that<br/>must appear together"]):::oneC
-    A2 --> W(["reserve the height<br/>or CLS grows"]):::warnC
+    A2 --> W(["reserve the height<br/>or CLS grows"]):::oneC
 ```
 
 The last node is not optional advice. Eight independent fill-ins with unreserved heights measured 0.31 CLS on a real dashboard, against the 0.1 good threshold.

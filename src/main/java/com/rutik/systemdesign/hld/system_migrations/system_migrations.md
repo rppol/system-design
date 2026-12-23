@@ -170,7 +170,7 @@ flowchart LR
     class s1,s2 io
     class s3,s4 train
     class s5,s6 mathOp
-    class s7 lossN
+    class s7 mathOp
 ```
 
 Blue and green states keep the old store as the authority, so going back is a flag. Orange states need a fence. The red state

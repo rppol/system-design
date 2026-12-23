@@ -92,7 +92,7 @@ flowchart TD
     class xvar base
     class cellRef frozen
     class freevars mathOp
-    class body lossN
+    class body mathOp
 ```
 
 *Each call to `make_multiplier` creates a fresh `inner` closure with its own `__closure__` cell, which is why `double` and `triple` in §6.1 never share state.*
@@ -162,7 +162,8 @@ flowchart TD
     class factory io
     class decoratorN,wrapperN,loopD mathOp
     class tryCall train
-    class exceptSleep,raiseExc lossN
+    class raiseExc lossN
+    class exceptSleep mathOp
 ```
 
 *Three nesting levels — factory, decorator, wrapper — with the retry loop re-entering on failure and raising only after `max_attempts` is exhausted.*
@@ -198,7 +199,7 @@ flowchart LR
     class keyNode,decision mathOp
     class cacheStore,storeNode base
     class hitCount train
-    class missCount,compute lossN
+    class missCount,compute mathOp
     class returnNode io
 ```
 

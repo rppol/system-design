@@ -177,7 +177,7 @@ flowchart LR
 
     class Client,Stop io
     class Lim,HJ mathOp
-    class Build lossN
+    class Build mathOp
     class ScanS,ScanR train
 ```
 
@@ -208,7 +208,7 @@ flowchart LR
     class Fit,Skew mathOp
     class Mem,Done2 train
     class Part,Pairs base
-    class Rec lossN
+    class Rec mathOp
     class Done frozen
 ```
 

@@ -600,7 +600,7 @@ flowchart LR
 
     class r1,r2,r3,r4 mathOp
     class gate mathOp
-    class rb,rb1,rb2,rb3 lossN
+    class rb,rb1,rb2,rb3 mathOp
 ```
 
 Reconciliation continuously computes four parity checks; any gate failure, error spike, or manual trigger arms the under-10-minute rollback, which zeroes target weight, restores source authority, and drains target-only writes back via reverse CDC.
@@ -831,7 +831,7 @@ flowchart TD
     class root req
     class ws train
     class wo,wa mathOp
-    class sr lossN
+    class sr mathOp
 ```
 
 Each request span forks a synchronous `write.source` path that must succeed, plus two decoupled paths — the async outbox apply and the shadow-read comparison — so a slow or failed target shows up in traces without ever blocking the user-facing write.

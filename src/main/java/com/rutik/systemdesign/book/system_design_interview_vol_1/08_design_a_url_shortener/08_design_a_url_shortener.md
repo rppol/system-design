@@ -638,7 +638,7 @@ flowchart LR
     class User,Redirect io
     class LB req
     class Web train
-    class DB lossN
+    class DB mathOp
     class Cache mathOp
     class Fill base
     class Resp mathOp

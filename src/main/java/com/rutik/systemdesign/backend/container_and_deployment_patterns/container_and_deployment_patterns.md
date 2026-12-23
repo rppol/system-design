@@ -103,7 +103,7 @@ flowchart LR
     class v2 req
     class mon mathOp
     class ramp train
-    class rollback lossN
+    class rollback mathOp
 ```
 *Istio's VirtualService splits traffic by weight (90/10 here); monitoring the canary's error rate and p99 latency decides whether to ramp toward 100% and retire v1, or roll back to 0% — with no new pods required either way.*
 
@@ -597,7 +597,7 @@ flowchart LR
 
     class start io
     class q1,q2,q3 mathOp
-    class recreate lossN
+    class recreate mathOp
     class bluegreen frozen
     class canary req
     class rolling train

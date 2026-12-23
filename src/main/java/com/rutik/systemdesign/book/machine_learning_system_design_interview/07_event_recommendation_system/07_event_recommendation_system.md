@@ -302,7 +302,7 @@ flowchart LR
 
     class U,EV,FR,IN,LOC io
     class FE mathOp
-    class LAB lossN
+    class LAB io
     class DS base
 ```
 

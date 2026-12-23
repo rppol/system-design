@@ -275,7 +275,7 @@ flowchart LR
 
     class caller,net api
     class retry pol
-    class brk guard
+    class brk pol
     class obsv obs
     class authRT pol
     class base pool

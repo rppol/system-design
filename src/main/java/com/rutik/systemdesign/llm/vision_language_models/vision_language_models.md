@@ -321,7 +321,7 @@ flowchart LR
     class imgBatch,txtBatch,imgEmb,txtEmb io
     class vit,txtEnc train
     class clsPool,eosPool,linProjI,linProjT,l2I,l2T,simMat mathOp
-    class loss lossN
+    class loss mathOp
 ```
 
 **CLIP Inference (Image Retrieval)**

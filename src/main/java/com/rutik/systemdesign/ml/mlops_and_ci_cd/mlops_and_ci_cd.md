@@ -185,7 +185,8 @@ flowchart TD
     class commit io
     class codeTests,dataTests,gate,check,monitor mathOp
     class trainStep train
-    class reject,rollback lossN
+    class reject lossN
+    class rollback mathOp
     class registry,prod base
     class canary,promote req
 ```
@@ -1097,7 +1098,7 @@ flowchart TD
     class ciCheckout,ciIntegration,ciPromote req
     class ciGate mathOp
     class modelServing req
-    class rollbackMon lossN
+    class rollbackMon req
 ```
 
 **Step-by-step implementation:**

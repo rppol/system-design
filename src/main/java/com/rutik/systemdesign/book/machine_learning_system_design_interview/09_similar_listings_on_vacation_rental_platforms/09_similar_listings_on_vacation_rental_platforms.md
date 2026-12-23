@@ -718,7 +718,7 @@ flowchart TD
 
     class Q mathOp
     class RAND frozen
-    class HARD lossN
+    class HARD mathOp
     class COARSE base
     class FINE req
 ```

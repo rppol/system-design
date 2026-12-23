@@ -210,7 +210,7 @@ flowchart LR
 
     class v1,v2 train
     class surge mathOp
-    class remove lossN
+    class remove mathOp
 ```
 
 ---

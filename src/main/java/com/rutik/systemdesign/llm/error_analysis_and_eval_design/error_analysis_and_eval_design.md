@@ -213,7 +213,7 @@ flowchart LR
     class RANK mathOp
     class ASSERT train
     class JUDGE frozen
-    class FIX lossN
+    class FIX train
 ```
 
 The dotted edge is the part teams skip. An eval suite that never sends you back to sampling is a
@@ -577,7 +577,7 @@ flowchart LR
     class A1 train
     class A2 base
     class A3 frozen
-    class A4 lossN
+    class A4 mathOp
 ```
 
 Most teams overestimate how many nodes need rung 4. Of the seven modes above, four are assertions:

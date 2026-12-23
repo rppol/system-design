@@ -321,7 +321,7 @@ flowchart LR
     class BONE base
     class RPN,ROI mathOp
     class CH,RH train
-    class LR lossN
+    class LR mathOp
     class LC mathOp
     class TOT mathOp
 ```
@@ -729,7 +729,7 @@ flowchart LR
     class DETECT,RETRAIN base
     class NMS,BLUR train
     class STORE frozen
-    class HARD lossN
+    class HARD io
 ```
 
 Caption: the online path is a one-way batch pipeline that ends in a store of already-blurred images

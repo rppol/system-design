@@ -320,7 +320,7 @@ flowchart TD
     shared -->|"no"| priv(["private, max-age=N"])
 
     class start,revalidate,stale,shared mathOp
-    class nostore lossN
+    class nostore mathOp
     class nocache frozen
     class swr train
     class pub base

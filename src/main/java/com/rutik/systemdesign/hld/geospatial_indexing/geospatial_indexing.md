@@ -424,7 +424,7 @@ flowchart LR
     class lookup store
     class filt,enough mathOp
     class keep result
-    class drop alert
+    class drop mathOp
 ```
 *The pipeline every cell-based geo-index runs: approximate candidate retrieval (blue/orange), exact filtering (the Haversine gate), and an expanding-ring retry when the first pass under-fills — the same shape whether the backing cells are geohash, S2, or H3.*
 

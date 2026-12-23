@@ -168,7 +168,8 @@ flowchart TD
     class ev,keep io
     class filt,fresh req
     class latest mathOp
-    class drop,miss lossN
+    class drop lossN
+    class miss req
 ```
 
 Each event keeps only the latest feature value stamped strictly before its label time, then drops values that fall outside the freshness tolerance.

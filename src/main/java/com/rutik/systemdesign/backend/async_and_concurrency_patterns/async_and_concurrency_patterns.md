@@ -215,7 +215,7 @@ flowchart LR
     class S1,U,O io
     class S2,S3,S4,MRG,BP mathOp
     class S5,PF train
-    class S6 lossN
+    class S6 mathOp
 ```
 
 The sequential chain alternates IO and CPU executors per stage so no single pool absorbs both wait time and computation, and `exceptionally` catches a failure from any upstream stage; the fan-out/fan-in half fetches the user and their orders concurrently and joins with `allOf` only once both complete.

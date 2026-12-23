@@ -165,7 +165,7 @@ flowchart LR
   class s1,s2,s3,act,undo step
   class read dec
   class clean good
-  class find bad
+  class find step
 ```
 
 Snapshot 1 exists to give snapshot 3 something honest to subtract. Taking a snapshot forces

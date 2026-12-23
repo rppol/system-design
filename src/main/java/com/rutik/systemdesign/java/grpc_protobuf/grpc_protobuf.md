@@ -308,7 +308,7 @@ flowchart LR
     class prod,cli io
     class gate base
     class buf,win,net req
-    class park lossN
+    class park req
 ```
 `onNext` never blocks. It appends to the call's send buffer, and `isReady()` turns
 false once more than 32 KiB (`DEFAULT_ONREADY_THRESHOLD` in grpc-java) is queued

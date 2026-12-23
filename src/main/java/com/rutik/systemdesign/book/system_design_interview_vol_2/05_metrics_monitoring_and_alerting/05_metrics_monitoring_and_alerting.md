@@ -235,7 +235,7 @@ flowchart LR
     class COLL req
     class TSDB base
     class QS mathOp
-    class ALERT lossN
+    class ALERT io
     class VIZ train
 ```
 
@@ -946,7 +946,7 @@ flowchart TD
     class COLL,QS,WR req
     class TSDB base
     class ROLL mathOp
-    class ALERT lossN
+    class ALERT req
 ```
 
 Caption: the whole system on one canvas — service discovery drives the collector pool, Kafka

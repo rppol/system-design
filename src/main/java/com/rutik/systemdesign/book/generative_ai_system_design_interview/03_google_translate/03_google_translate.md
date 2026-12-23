@@ -752,7 +752,7 @@ flowchart LR
     class TGT req
     class DEC mathOp
     class T1,T2 base
-    class T3 lossN
+    class T3 io
 ```
 
 Caption: the shared representation is what makes `fr→de` possible with no French-German data —

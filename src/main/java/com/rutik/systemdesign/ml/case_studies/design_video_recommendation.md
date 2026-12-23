@@ -340,7 +340,7 @@ flowchart LR
     class e1,e2,e3 base
     class gWT,gLike,gSkip mathOp
     class hWT,hLike train
-    class hSkip lossN
+    class hSkip mathOp
     class shallow frozen
     class fuse mathOp
     class out io

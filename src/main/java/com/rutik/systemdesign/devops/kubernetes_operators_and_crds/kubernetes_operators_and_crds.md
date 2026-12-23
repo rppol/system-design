@@ -102,7 +102,7 @@ flowchart LR
     class user,status io
     class recon,healthy mathOp
     class build train
-    class promote lossN
+    class promote train
 ```
 *A user's `kubectl apply` is stored in etcd and picked up by the operator's watch; the reconcile loop provisions the StatefulSet, promotes a replica on primary failure, publishes `status`, and loops back on a periodic requeue.*
 
@@ -596,7 +596,7 @@ flowchart TD
     class helm base
     class adopt train
     class managed frozen
-    class build lossN
+    class build mathOp
 ```
 *Community operators are subtle (idempotency, finalizers, status, leader election) and a buggy one can destroy data, so the decision tree only reaches "build your own" after ruling out a static install, an existing operator, and a managed service.*
 

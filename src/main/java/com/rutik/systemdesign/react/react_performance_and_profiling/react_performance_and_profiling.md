@@ -147,8 +147,8 @@ flowchart LR
     classDef paintC fill:#2c313a,stroke:#98c379,color:#abb2bf
 
     U(["click at 0 ms"]):::userC --> D(["input delay<br/>main thread busy"]):::delayC
-    D --> H(["handler runs<br/>setState"]):::reactC
-    H --> R(["React render<br/>and commit"]):::reactC
+    D --> H(["handler runs<br/>setState"]):::userC
+    H --> R(["React render<br/>and commit"]):::userC
     R --> P(["browser layout<br/>and paint"]):::paintC
     P --> E(["INP measured<br/>at this edge"]):::userC
 ```

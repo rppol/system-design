@@ -165,7 +165,7 @@ flowchart TD
     class pod1,pod2,pod3 req
     class lock base
     class winner train
-    class skip lossN
+    class skip req
 ```
 
 ---

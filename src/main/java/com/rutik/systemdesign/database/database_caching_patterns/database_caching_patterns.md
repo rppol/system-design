@@ -229,7 +229,7 @@ flowchart LR
     class A,G,D io
     class B,F,H mathOp
     class C,I train
-    class J lossN
+    class J mathOp
 ```
 
 Probabilistic early expiration refreshes a key proactively before it expires once the remaining TTL drops below a random cutoff, so refreshes spread out instead of clustering; the mutex lock lets only the request that acquires the lock query the database, while every other concurrent request sleeps and retries instead of piling onto the database.

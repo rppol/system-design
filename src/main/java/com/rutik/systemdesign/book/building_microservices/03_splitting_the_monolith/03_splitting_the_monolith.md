@@ -676,7 +676,7 @@ flowchart LR
     class W,SEQ base
     class STAY train
     class PICK,CF,DF mathOp
-    class DATA lossN
+    class DATA mathOp
     class PROVE base
     class DEL train
 ```

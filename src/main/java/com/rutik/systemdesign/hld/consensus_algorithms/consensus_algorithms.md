@@ -490,7 +490,7 @@ flowchart LR
     clock --> cluster
     cluster --> check([Invariant check<br/>one leader per term]):::mathOp
     check -->|"pass"| next([Next seed]):::base
-    check -->|"fail"| replay([Replay same seed<br/>in a debugger]):::lossN
+    check -->|"fail"| replay([Replay same seed<br/>in a debugger]):::io
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold

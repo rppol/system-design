@@ -203,7 +203,8 @@ flowchart TD
     class start io
     class idemCheck,checkAvail,acquireLock,releaseLock mathOp
     class cached,reserve,confirmed train
-    class conflict,released lossN
+    class conflict lossN
+    class released mathOp
     class holdTimer req
 ```
 

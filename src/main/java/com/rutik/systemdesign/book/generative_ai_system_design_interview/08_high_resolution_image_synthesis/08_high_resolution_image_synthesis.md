@@ -703,7 +703,7 @@ flowchart LR
     class X0,X0B io
     class XT base
     class UN train
-    class LOSS lossN
+    class LOSS io
 ```
 
 Caption: the forward process is fixed arithmetic with nothing to learn, which is what makes the

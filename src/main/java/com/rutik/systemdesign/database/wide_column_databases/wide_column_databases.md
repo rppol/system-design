@@ -239,7 +239,7 @@ flowchart LR
     class coord,back,bloom,rowcache,pkcache,repair mathOp
     class replica frozen
     class skip,offset,index,read,merge base
-    class rr lossN
+    class rr mathOp
 ```
 A replica checks the row cache first (off by default, `row_cache_size: 0MiB`). On a miss it checks each SSTable's Bloom filter. A NO is never wrong and costs zero I/O. A YES is wrong 1% of the time at the default `bloom_filter_fp_chance` of 0.01. Then the replica tries the key cache before it walks the SSTable index, and merges versions from the memtable and SSTables by timestamp. The coordinator triggers read repair only when replicas disagree.
 

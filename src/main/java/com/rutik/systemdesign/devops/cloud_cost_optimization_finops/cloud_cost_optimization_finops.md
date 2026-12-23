@@ -238,7 +238,7 @@ flowchart LR
     ondemand --> lb
 
     class asg mathOp
-    class spot lossN
+    class spot mathOp
     class ondemand train
     class lb base
 ```
@@ -337,7 +337,7 @@ flowchart TD
     class chk1 mathOp
     class chk2 mathOp
     class down train
-    class stop lossN
+    class stop mathOp
     class ok frozen
 ```
 

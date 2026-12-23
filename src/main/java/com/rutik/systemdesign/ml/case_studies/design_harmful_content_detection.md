@@ -168,7 +168,7 @@ flowchart LR
     class dec io
     class lake,base base
     class al,tr train
-    class red lossN
+    class red base
     class dep mathOp
 ```
 

@@ -358,7 +358,7 @@ flowchart LR
     class raw,norm,key input
     class exact,pref dec
     class serve,filt fast
-    class net slow
+    class net input
     class store,paint sink
 ```
 

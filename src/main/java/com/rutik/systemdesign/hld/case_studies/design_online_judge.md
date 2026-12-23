@@ -127,7 +127,7 @@ flowchart LR
     class SubDB,Cache train
     class Queue,Disp mathOp
     class Agent req
-    class Box lossN
+    class Box mathOp
     class Push,Contest frozen
     class Board train
 ```

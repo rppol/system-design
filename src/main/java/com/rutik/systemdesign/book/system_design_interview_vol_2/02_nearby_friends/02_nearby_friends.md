@@ -235,7 +235,7 @@ flowchart LR
     class IDX frozen
     class BUS mathOp
     class Q1 base
-    class P1 lossN
+    class P1 io
 ```
 
 Caption: the same word — proximity — hides two opposite problems. Static + shared + pull (Ch
@@ -805,7 +805,7 @@ flowchart LR
     class U io
     class CELL mathOp
     class NB base
-    class B lossN
+    class B mathOp
 ```
 
 Caption: swap the channel key from user id to geohash cell and the exact same pub/sub design

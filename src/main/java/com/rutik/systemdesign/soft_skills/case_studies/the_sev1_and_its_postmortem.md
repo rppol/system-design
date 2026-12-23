@@ -113,7 +113,8 @@ flowchart LR
     g --> h(Handover at<br/>hour three<br/>17:02)
     h --> i(Root cause fixed,<br/>resolved<br/>17:40)
 
-    class a,d bad
+    class d bad
+    class a info
     class c,e warn
     class b,f info
     class g accent

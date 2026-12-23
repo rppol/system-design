@@ -211,7 +211,7 @@ flowchart LR
     class primary req
     class shadow train
     class shdb,stub base
-    class drop lossN
+    class drop io
     class cmp frozen
 ```
 

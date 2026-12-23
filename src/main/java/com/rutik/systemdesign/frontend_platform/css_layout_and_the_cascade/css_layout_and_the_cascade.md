@@ -179,7 +179,7 @@ flowchart LR
     class F,M,B1,B2 bad
     class R mid
     class G1 fix
-    class G2 bad
+    class G2 mid
 ```
 
 `overflow: hidden` fixes both problems because a scroll container is a BFC — and it also
@@ -332,7 +332,7 @@ flowchart LR
     end
     NORMAL --> IMPORTANT
     class N1,N2,N3,N4,N5 n
-    class I1,I2,I3,I4,I5 i
+    class I1,I2,I3,I4,I5 h
     class NORMAL,IMPORTANT h
 ```
 

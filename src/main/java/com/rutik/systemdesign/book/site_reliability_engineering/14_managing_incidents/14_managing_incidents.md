@@ -508,7 +508,7 @@ flowchart LR
     classDef ext fill:#56b6c2,stroke:#0097a7,color:#1a1a1a,font-weight:bold
     class ALERT alert
     class IC cmd
-    class OPS ops
+    class OPS ext
     class COMM comm
     class PLAN,SUB plan
     class SYS,STAKE ext
@@ -577,7 +577,7 @@ flowchart TD
     classDef act fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     class EV ev
     class Q1,Q2,Q3 q
-    class DECL yes
+    class DECL q
     class KEEP,CLOSE no
     class ASSIGN act
 ```

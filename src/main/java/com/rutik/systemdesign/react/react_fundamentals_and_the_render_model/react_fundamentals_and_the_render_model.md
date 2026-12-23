@@ -181,7 +181,7 @@ flowchart LR
     D(["DOM listener<br/>1 setter"]):::evC --> M
     A(["click handler<br/>3 setters"]):::evC --> M
     M --> R(["one render<br/>one commit"]):::renC
-    A -->|"wrapped in flushSync"| S(["render and commit<br/>before the next line"]):::syncC
+    A -->|"wrapped in flushSync"| S(["render and commit<br/>before the next line"]):::evC
 ```
 
 Before React 18 only the click handler batched; the other three rendered once per setter. Upgrading a React 17 app therefore *reduces* render counts, and the only way to opt out is `flushSync`.

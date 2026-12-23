@@ -236,7 +236,7 @@ flowchart LR
     class C io
     class LB req
     class API base
-    class IAM lossN
+    class IAM mathOp
     class MS train
     class MDB frozen
     class DS mathOp

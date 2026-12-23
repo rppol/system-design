@@ -649,7 +649,7 @@ flowchart TD
     da --> ni
 
     class rev info
-    class cogs bad
+    class cogs warn
     class gp good
     class opex warn
     class ebitda good

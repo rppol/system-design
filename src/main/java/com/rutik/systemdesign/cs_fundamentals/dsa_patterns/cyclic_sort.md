@@ -52,7 +52,7 @@ flowchart LR
     class visit,next io
     class cmp,swap mathOp
     class placed train
-    class dup lossN
+    class dup mathOp
 ```
 
 *A swap only ever fires when it seats a value in its true home for good — a match (home reached, or a duplicate caught) always advances `i`, while a mismatch retries the same `i` (dotted edge). Because every swap permanently places one more element, the total number of swaps across the whole run is bounded by `n` — the traces below make this concrete with actual numbers.*

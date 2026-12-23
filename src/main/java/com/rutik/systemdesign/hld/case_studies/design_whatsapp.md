@@ -582,7 +582,7 @@ flowchart LR
     class DHR,CR1,CR2 mathOp
     class CK1,CK2 base
     class MK1,MK2 io
-    class Gone lossN
+    class Gone mathOp
 ```
 
 *The DH ratchet steps forward only on a message-direction change; the chain ratchet derives a fresh Message Key on every message, and each Chain Key is discarded the instant it's used - the mechanism behind forward secrecy.*

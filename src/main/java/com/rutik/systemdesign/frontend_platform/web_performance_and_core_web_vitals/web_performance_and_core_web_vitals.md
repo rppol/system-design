@@ -139,7 +139,7 @@ flowchart LR
     c --> fc(["AVIF and WebP<br/>srcset and sizes<br/>nearer CDN edge"])
     fd(["Unblock CSS<br/>defer client hydration<br/>font-display swap"])
     class a net
-    class b delay
+    class b total
     class c load
     class d render
     class e total

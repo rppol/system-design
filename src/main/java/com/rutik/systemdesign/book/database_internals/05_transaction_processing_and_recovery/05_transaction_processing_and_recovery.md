@@ -119,7 +119,7 @@ flowchart LR
     WAL -.->|"WAL rule:<br/>log first"| PC
 
     class TX mathOp
-    class LM lossN
+    class LM base
     class PC io
     class LOG train
     class DISK,WAL base

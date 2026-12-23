@@ -178,7 +178,7 @@ flowchart TD
 
     class img io
     class conv,maps frozen
-    class logit lossN
+    class logit mathOp
     class grads,gap,relu mathOp
     class weighted mathOp
     class up req

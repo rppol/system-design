@@ -306,7 +306,7 @@ flowchart LR
     class sync sync
     class job job
     class wf wf
-    class sched batch
+    class sched question
 ```
 
 *Most work stops at the second or third box. Reaching the workflow box should require a concrete

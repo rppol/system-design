@@ -190,7 +190,7 @@ flowchart LR
     class E req
     class G mathOp
     class D base
-    class F lossN
+    class F mathOp
 ```
 
 The gate reads the new row of the accuracy matrix. A release that improves the new task but drops an old task below its floor goes back for more replay or a full retrain.

@@ -244,7 +244,7 @@ flowchart LR
     class ac,ag mathOp
     class aten frozen
     class alloc base
-    class q lossN
+    class q mathOp
     class comp train
 ```
 
@@ -319,7 +319,7 @@ flowchart LR
     class mm,rl,sm mathOp
     class b1,b2,b3 frozen
     class acc train
-    class free lossN
+    class free mathOp
 ```
 
 `next_functions` is the edge list, verified live: `loss.grad_fn` is `SumBackward0` and its

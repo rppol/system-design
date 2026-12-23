@@ -236,7 +236,7 @@ flowchart LR
     class Q req
     class CP,S mathOp
     class R train
-    class CB lossN
+    class CB mathOp
     class H frozen
 ```
 

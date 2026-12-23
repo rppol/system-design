@@ -221,7 +221,7 @@ flowchart LR
     class OLD frozen
     class Q mathOp
     class YOUNG train
-    class EVICT lossN
+    class EVICT mathOp
 ```
 New pages enter mid-list (3/8 from the tail) rather than at the MRU head; only pages re-touched after `innodb_old_blocks_time` (default 1s) get promoted to the young sublist, so a full table scan's pages age out of the old sublist without ever evicting genuinely hot data.
 

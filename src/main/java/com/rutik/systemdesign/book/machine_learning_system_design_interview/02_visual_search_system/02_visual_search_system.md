@@ -254,7 +254,7 @@ flowchart LR
     class E1,E2,E3 train
     class SIM mathOp
     class SM mathOp
-    class CE lossN
+    class CE io
 ```
 
 Caption: the three encoders share one set of weights — contrastive training is one encoder applied

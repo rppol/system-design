@@ -136,7 +136,7 @@ flowchart LR
     classDef wC fill:#2c313a,stroke:#c678dd,color:#abb2bf
 
     subgraph HAND ["hand written useMemo"]
-      H1(["hook must run<br/>unconditionally"]):::hC --> H2{"mode?"}:::qC
+      H1(["hook must run<br/>unconditionally"]):::qC --> H2{"mode?"}:::qC
       H2 -->|"chart"| H3(["value used"]):::wC
       H2 -->|"table"| H4(["value wasted<br/>18 ms burned"]):::hC
     end

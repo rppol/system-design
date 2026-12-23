@@ -61,7 +61,7 @@ flowchart LR
     class dealloc train
     class alive base
     class trapped frozen
-    class gcreclaim lossN
+    class gcreclaim mathOp
 ```
 *The reclamation decision every object faces on each `Py_DECREF`: reference counting handles the common case immediately (Tier 1), and only objects trapped in reference cycles fall through to the batched, higher-latency cyclic GC (Tier 2).*
 

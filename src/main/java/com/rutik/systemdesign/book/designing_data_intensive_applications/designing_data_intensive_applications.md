@@ -70,7 +70,7 @@ flowchart TD
     class C5 frozen
     class C6 mathOp
     class C7 train
-    class C8 lossN
+    class C8 mathOp
     class C9 mathOp
     class C10 mathOp
     class C11 req

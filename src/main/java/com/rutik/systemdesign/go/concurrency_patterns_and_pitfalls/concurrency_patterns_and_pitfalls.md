@@ -191,7 +191,7 @@ flowchart LR
     class gen src
     class enrich,writer stg
     class consumer snk
-    class ctxN ctl
+    class ctxN stg
 ```
 
 Solid arrows are data, dotted arrows are the shutdown signal. Every stage selects on

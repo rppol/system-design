@@ -89,7 +89,7 @@ flowchart LR
   class p2 gate
   class p3 serve
   class p4 comp
-  class p5 prod
+  class p5 gov
   class p6 gov
   class cs cases
 ```

@@ -138,7 +138,7 @@ flowchart TD
     class Selector,ForEach base
     class Cond1,Cond2,Cond3,AllTrue mathOp
     class Register train
-    class Skip lossN
+    class Skip mathOp
 ```
 
 ---

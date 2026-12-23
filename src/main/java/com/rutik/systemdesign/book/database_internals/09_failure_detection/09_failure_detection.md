@@ -290,7 +290,7 @@ flowchart TD
     class B,C req
     class D mathOp
     class E train
-    class F lossN
+    class F req
 ```
 Caption: each stage in the chapter fixes one specific weakness of the stage before it — a
 fixed global constant, then per-node monitoring load, then a binary verdict, then N-to-N

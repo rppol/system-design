@@ -188,7 +188,7 @@ flowchart LR
     class draft,machine state
     class cart,quote,pay,hook ours
     class psp,bank ext
-    class frame danger
+    class frame ours
 ```
 
 Four seams carry the design, and each one exists to keep a failure on one side from corrupting the other. The **router** owns which step is showing and nothing else. The **draft ledger** owns what the customer typed and is deliberately incapable of holding a price. The **attempt machine** owns the identity of a payment attempt and is the only thing allowed to talk to the payment API. The **iframe** is a hard boundary in the strongest sense available in a browser: it is a different origin, so our JavaScript cannot read it even if our JavaScript is compromised, which is the entire point (§4.5).

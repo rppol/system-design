@@ -189,7 +189,7 @@ flowchart TD
     class pick mathOp
     class sel train
     class latest base
-    class skip lossN
+    class skip base
 ```
 
 *C v1.9.1 exists and is compatible with both constraints. Maven's nearest-wins would

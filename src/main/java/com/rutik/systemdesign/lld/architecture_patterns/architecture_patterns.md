@@ -229,7 +229,7 @@ flowchart LR
     AppSvc("Application Services<br/>orchestrate use cases") --> DomSvc
     DomSvc("Domain Services<br/>cross-entity business rules") --> DomModel(["Domain Model<br/>#quot;innermost ring#quot;<br/>Entities, Value Objects,<br/>Aggregates"])
 
-    class Infra,UI outer
+    class Infra,UI appsvc
     class AppSvc appsvc
     class DomSvc domsvc
     class DomModel domain
@@ -267,7 +267,7 @@ flowchart TD
     class L1 ui
     class L2 svc
     class L3 repo
-    class L4 db
+    class L4 ui
     class H1 ui
     class H2 domain
     class H3 port
@@ -842,7 +842,7 @@ flowchart LR
     class UseCase,Agg core
     class RepoPort,EvtPort port
     class JpaAdapter,Outbox,Relay driven
-    class Inv,Notif event
+    class Inv,Notif driven
 ```
 
 **Walking the flow:**

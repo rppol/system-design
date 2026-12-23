@@ -174,7 +174,7 @@ flowchart LR
     class F train
     class Y,D req
     class R mathOp
-    class LY,LD lossN
+    class LY,LD req
 ```
 
 The domain head learns to tell domains apart, while the reversed gradient pushes the feature extractor the opposite way, so features become useful for the label head yet uninformative about the domain.

@@ -159,7 +159,7 @@ flowchart LR
     mv("move keyword") -.->|"changes storage<br/>not the trait"| body
     class body io
     class moves,muts mathOp
-    class once lossN
+    class once mathOp
     class fm base
     class fnAll train
     class mv frozen

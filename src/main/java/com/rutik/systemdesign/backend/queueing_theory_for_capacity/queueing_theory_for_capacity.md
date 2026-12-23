@@ -128,7 +128,7 @@ flowchart LR
     db --> out(["Response"])
 
     class cl,out io
-    class lbq,ack,tp,cpq lossN
+    class lbq,ack,tp,cpq io
     class wrk train
     class db base
 ```

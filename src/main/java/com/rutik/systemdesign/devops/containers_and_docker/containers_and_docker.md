@@ -176,7 +176,7 @@ flowchart LR
     class artifacts train
     class copyart req
     class cmd train
-    class trash lossN
+    class trash mathOp
 ```
 
 *Multi-stage build: the builder's 900 MB toolchain and source are discarded when the stage ends — only `dist/` and `node_modules` cross into the ~80 MB runtime image that actually ships.*

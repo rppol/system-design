@@ -279,7 +279,7 @@ flowchart LR
     class Req req
     class Metrics base
     class CB mathOp
-    class Retry lossN
+    class Retry mathOp
     class Auth frozen
     class BaseHttp io
 ```

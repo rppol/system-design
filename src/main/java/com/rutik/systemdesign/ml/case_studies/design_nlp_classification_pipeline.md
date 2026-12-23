@@ -416,7 +416,7 @@ flowchart LR
     class STUD train
     class LAB io
     class SOFTT,SOFTS mathOp
-    class KL,CE,COMB,OUT lossN
+    class KL,CE,COMB,OUT mathOp
 ```
 
 The student learns from two signals: temperature-softened teacher probabilities via a KL term (scaled by T squared) and the true labels via cross-entropy, blended by alpha=0.7 — the soft targets carry inter-class similarity that hard labels alone cannot convey.

@@ -182,7 +182,7 @@ flowchart LR
     class H,T base
     class A train
     class B req
-    class C lossN
+    class C base
 ```
 
 *Green sits next to head (most recently used); red sits next to tail (least recently used) — the next eviction target.*
@@ -203,7 +203,7 @@ flowchart LR
     class H,T base
     class B train
     class A req
-    class C lossN
+    class C base
 ```
 
 After `put(D)` when at capacity — C (LRU = tail.prev) is evicted, D inserted at head:
@@ -222,7 +222,7 @@ flowchart LR
     class H,T base
     class D train
     class B req
-    class A lossN
+    class A base
 ```
 
 ### ASCII Diagram: HashMap + Doubly-Linked List
@@ -255,7 +255,7 @@ flowchart LR
     class HEAD,TAIL base
     class ND train
     class NB req
-    class NA lossN
+    class NA mathOp
 ```
 
 `head.next` is the MRU node (green); `tail.prev` is the LRU node (red) — the next eviction target. Each HashMap entry (orange) holds a pointer straight to its list node, the O(1) jump on the dotted line, so both `get` and `put` never scan.
@@ -302,7 +302,7 @@ flowchart LR
 
     class G0,G4,P0 io
     class G1,P1,P3 mathOp
-    class G2,P4 lossN
+    class G2,P4 mathOp
     class G3,P2,P5 train
 ```
 

@@ -208,7 +208,7 @@ flowchart LR
     Q1 -->|"yes"| O(["ResizeObserver<br/>batched by the browser"]):::obsC
     L --> W(["blocks paint<br/>forces sync layout"]):::warnC
     O --> S(["store in a ref<br/>setState only if it matters"]):::obsC
-    W --> R(["keep the body short<br/>under 2 ms per commit"]):::warnC
+    W --> R(["keep the body short<br/>under 2 ms per commit"]):::obsC
 ```
 
 The layout-effect path is correct and sometimes required, but it is on the critical path of the frame. Anything ongoing belongs to the observer, which never blocks paint.

@@ -255,7 +255,7 @@ flowchart LR
     class E,P,SAMPLE mathOp
     class KEEP1,KEEP2,KEEP3 train
     class S req
-    class DROP lossN
+    class DROP mathOp
 ```
 
 Errors and slow (duration over 1s) traces are always kept at 100% — only the remaining healthy-and-fast

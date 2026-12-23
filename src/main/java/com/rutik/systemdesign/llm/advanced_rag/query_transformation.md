@@ -582,7 +582,7 @@ flowchart TD
     class direct,rr train
     class cascade,mq,dq frozen
     class gen base
-    class esc lossN
+    class esc frozen
 ```
 
 The query-type classifier routes each ticket to its optimal transformation — this routing is what lifted first-response resolution from 31% to 54%, because applying HyDE uniformly to precise error-code queries had degraded their recall by 8%.

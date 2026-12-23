@@ -127,7 +127,7 @@ flowchart TD
     class DS,MLF base
     class P1,P2 train
     class ONX,TRT,TS frozen
-    class DRIFT lossN
+    class DRIFT frozen
 ```
 
 Five stages flow top-to-bottom: a DVC-versioned dataset feeds two-phase fine-tuning; the best MLflow checkpoint is exported to ONNX/TensorRT and served behind a content-hash cache that absorbs ~40% of the 100K QPS, and every response streams into drift monitoring.

@@ -529,7 +529,7 @@ flowchart LR
     class start io
     class bidir,proxy,loss mathOp
     class ws,sse,wt train
-    class lp lossN
+    class lp mathOp
 ```
 
 The decision turns on three questions: does the client need to send at high frequency, if so can it tolerate dropped or out-of-order updates (WebTransport) or not (WebSocket), and does the network path even allow a persistent connection? SSE (optionally paired with a POST for the client's occasional sends, as LLM chat APIs do) and long polling are both server-push-oriented fallbacks for when the answer to the first question is no.

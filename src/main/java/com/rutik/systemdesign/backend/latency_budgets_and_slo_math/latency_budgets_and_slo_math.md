@@ -139,8 +139,8 @@ flowchart LR
     class au frozen
     class sv train
     class cch io
-    class db lossN
-    class pr lossN
+    class db io
+    class pr io
     class resp mathOp
     class hd train
 ```

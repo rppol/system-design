@@ -221,7 +221,7 @@ flowchart LR
     TC --> S(["ThrCopy / ThrMMA<br/>get_slice(tid)"]):::req
     T --> P(["partition_S/D<br/>partition_A/B/C"]):::frozen
     S --> P
-    P --> K(["cute.copy<br/>cute.gemm"]):::lossN
+    P --> K(["cute.copy<br/>cute.gemm"]):::mathOp
 
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -329,7 +329,7 @@ flowchart LR
     GA -->|"TiledCopy<br/>TMA or cp.async"| SA(["sA (BM,BK,PIPE)<br/>swizzled smem"]):::req
     SA -->|"partition_A<br/>or ldmatrix retile"| RA(["tCrA fragment"]):::train
     RA -->|"cute.gemm"| ACC(["tCrC accumulator<br/>regs or TMEM"]):::mathOp
-    ACC -->|"partition_C<br/>epilogue copy"| GC(["gC (BM,BN)"]):::lossN
+    ACC -->|"partition_C<br/>epilogue copy"| GC(["gC (BM,BN)"]):::mathOp
 
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a

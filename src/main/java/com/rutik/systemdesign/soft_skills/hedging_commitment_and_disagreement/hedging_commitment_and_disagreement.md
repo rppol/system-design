@@ -135,7 +135,7 @@ flowchart LR
     C --> D(["Likely<br/>55-80%"])
     D --> E(["Almost certain<br/>95-99%"])
 
-    class A vlow
+    class A mid
     class B low
     class C mid
     class D high

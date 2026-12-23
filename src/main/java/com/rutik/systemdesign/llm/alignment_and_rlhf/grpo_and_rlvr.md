@@ -134,7 +134,7 @@ flowchart TD
     BASE --> S1 --> S2 --> S3 --> S4 --> S5 --> R1 --> DIST
 
     class BASE io
-    class RZERO warn
+    class RZERO store
     class S1,S2,S3,S4,S5 proc
     class R1 llm
     class DIST store

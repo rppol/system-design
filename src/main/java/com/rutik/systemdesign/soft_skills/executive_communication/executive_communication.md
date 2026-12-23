@@ -134,7 +134,7 @@ flowchart TD
     class Solve good
     class Gather warn
     class Rec warn
-    class Esc bad
+    class Esc warn
     class Dec accent
     class Out good
 ```

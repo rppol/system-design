@@ -102,7 +102,7 @@ flowchart TD
     class treat train
     class log io
     class metrics mathOp
-    class sig lossN
+    class sig io
 ```
 
 The randomization unit is hashed once and pinned, so a user always hits the same model and cannot leak across variants. Every exposure (not just conversions) is logged, and that single event stream feeds both the ML metric and the significance test.

@@ -238,7 +238,7 @@ flowchart LR
     class shut,kids chan
     class sel dec
     class doWork,dflt work
-    class quit stop
+    class quit chan
 ```
 
 A closed channel makes **every** pending and future receive succeed immediately, which is why

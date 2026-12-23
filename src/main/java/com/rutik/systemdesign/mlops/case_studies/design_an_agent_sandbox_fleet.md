@@ -214,7 +214,7 @@ flowchart LR
     class user,ext io
     class orch,api,disp mathOp
     class reg,art,mir base
-    class broker lossN
+    class broker mathOp
     class ctl,pools,rtr req
     class nodes train
     class eg frozen

@@ -121,12 +121,12 @@ flowchart LR
     classDef qC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
     U(["state update"]):::inC --> Q{"how was it<br/>scheduled?"}:::qC
-    Q -->|"plain setState"| N1(["commits at once<br/>no animation"]):::noC
+    Q -->|"plain setState"| N1(["commits at once<br/>no animation"]):::qC
     Q -->|"startTransition"| Y(["ViewTransition<br/>activates"]):::yesC
     Q -->|"Suspense reveal"| Y
     Q -->|"useDeferredValue<br/>catch-up"| Y
     Y --> F{"flushSync or popstate<br/>during the sequence?"}:::qC
-    F -->|"yes"| N2(["animation skipped"]):::noC
+    F -->|"yes"| N2(["animation skipped"]):::qC
     F -->|"no"| A(["snapshot and animate"]):::yesC
 ```
 
@@ -146,7 +146,7 @@ flowchart LR
     S -->|"no"| I{"inserted in<br/>this Transition?"}:::qC
     I -->|"yes"| EN(["enter"]):::enC
     I -->|"no"| D{"deleted in<br/>this Transition?"}:::qC
-    D -->|"yes"| EX(["exit"]):::exC
+    D -->|"yes"| EX(["exit"]):::qC
     D -->|"no"| M{"DOM inside mutated,<br/>or box moved?"}:::qC
     M -->|"yes"| UP(["update"]):::upC
 ```

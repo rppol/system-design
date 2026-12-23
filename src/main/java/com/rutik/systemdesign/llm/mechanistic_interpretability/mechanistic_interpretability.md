@@ -224,7 +224,7 @@ flowchart TD
     class Input,Output,Codes io
     class Enc,Dec train
     class Sparse mathOp
-    class Loss lossN
+    class Loss io
 ```
 
 Each nonzero entry i in f(x) means "feature i (column i of W_dec) is active with that strength" — the dictionary columns are interpretable concepts like "token follows a colon" or "emotional content: fear".

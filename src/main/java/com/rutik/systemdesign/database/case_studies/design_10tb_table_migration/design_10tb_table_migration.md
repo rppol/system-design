@@ -220,7 +220,7 @@ flowchart LR
     class LagCtl req
     class Replica base
     class Verify frozen
-    class Monitor lossN
+    class Monitor mathOp
 ```
 
 The application never talks to the backfill worker or the lag controller directly — it

@@ -321,7 +321,8 @@ flowchart LR
 
     class IMP,POS,NEG io
     class WAIT mathOp
-    class CORR lossN
+    classDef done fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    class CORR done
 ```
 
 Caption: the impression is logged before its label exists; wait too long and the data is stale,
@@ -544,7 +545,7 @@ flowchart LR
     class FM train
     class DEEP frozen
     class ADD mathOp
-    class SIG lossN
+    class SIG io
 ```
 
 Caption: DeepFM's FM branch and deep branch read one shared embedding table and are summed before
@@ -869,7 +870,7 @@ flowchart LR
     class RAW,P,Q io
     class DS mathOp
     class TRAIN train
-    class RECAL lossN
+    class RECAL train
 ```
 
 Caption: downsampling negatives is what makes 1e11 rows/day trainable and rebalances the classes,

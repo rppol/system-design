@@ -151,7 +151,7 @@ flowchart LR
     class u src
     class off,s,ia,ib,ic step
     class ra,rc,j ok
-    class rb bad
+    class rb step
 ```
 
 This is the whole of `Exclude`. The `never` in the middle vanishes because a union drops `never`,
@@ -172,7 +172,7 @@ flowchart LR
     class t,multi src
     class pat,hit,miss step
     class bind,uni ok
-    class fb bad
+    class fb step
 ```
 
 The hole is positional: `T extends (…a: infer P) => infer R` opens two and binds both in one match.
@@ -193,7 +193,7 @@ flowchart LR
     class src1 src
     class ks,as1,mods step
     class out ok
-    class drop bad
+    class drop step
 ```
 
 A map written directly over `keyof T` is homomorphic and keeps the source's `readonly` and `?`; an
@@ -557,7 +557,7 @@ flowchart LR
     class q src
     class ch,gen,depth,no1,yes1,y2,n2,simple,deep step
     class code,use,hand ok
-    class cap bad
+    class cap step
 ```
 
 **Reach for these when:** a type must track a source that changes (a route table, a schema, an event

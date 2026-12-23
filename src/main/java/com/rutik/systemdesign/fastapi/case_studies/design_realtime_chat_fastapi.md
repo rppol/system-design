@@ -549,7 +549,7 @@ flowchart LR
     class pwait mathOp
     class healthy train
     class close lossN
-    class remove lossN
+    class remove mathOp
 ```
 
 Two independent decision trees guard the connection: a full queue drops the message and marks the connection for eviction rather than blocking every other subscriber in the room, while a missed pong closes the socket within 30 seconds total (20 s interval + 10 s timeout), satisfying the zombie-cleanup requirement.

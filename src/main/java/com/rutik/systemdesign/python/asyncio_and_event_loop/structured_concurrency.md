@@ -303,7 +303,8 @@ flowchart TD
 
     class START io
     class Q1,Q2,Q3 mathOp
-    class CANCELALL,BUILD,RERAISE lossN
+    class BUILD,RERAISE lossN
+    class CANCELALL mathOp
     class WAIT,COLLECT req
     class DONE train
 ```
@@ -334,7 +335,7 @@ flowchart TD
     class A io
     class B mathOp
     class C req
-    class D,E lossN
+    class D,E mathOp
     class F lossN
     class G frozen
 ```

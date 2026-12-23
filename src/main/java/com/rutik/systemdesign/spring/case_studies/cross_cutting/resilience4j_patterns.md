@@ -363,7 +363,7 @@ flowchart LR
     class order req
     class cb,retry,tl,bh mathOp
     class http io
-    class fallback lossN
+    class fallback mathOp
 ```
 
 Retry is the outermost aspect. An OPEN breaker throws `CallNotPermittedException`, which Retry

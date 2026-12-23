@@ -48,7 +48,7 @@ flowchart LR
     class dual,parity mathOp
     class canary req
     class retire train
-    class back lossN
+    class back mathOp
     class fence frozen
 ```
 

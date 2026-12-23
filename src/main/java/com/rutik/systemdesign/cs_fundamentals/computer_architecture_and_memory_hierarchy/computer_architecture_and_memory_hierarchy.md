@@ -155,7 +155,8 @@ flowchart TD
     class REG io
     class L1,L2,L3 base
     class DRAM frozen
-    class SSD,HDD lossN
+    class SSD lossN
+    class HDD base
 ```
 
 Each hop down trades latency for capacity: registers answer in under a cycle, but a full miss cascading to DRAM costs ~300 cycles on a 3 GHz core, and a miss all the way to disk is roughly five orders of magnitude slower than an L1 hit.

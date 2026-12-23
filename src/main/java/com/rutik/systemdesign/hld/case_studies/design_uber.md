@@ -112,7 +112,7 @@ flowchart TD
     class locationService,matchingService,surgeService mathOp
     class tripService train
     class notificationService req
-    class paymentService lossN
+    class paymentService mathOp
 ```
 
 Rider and Driver apps enter through the same API Gateway tier, which fans out to the two hot-path services (Location, Matching); Location Service owns the Redis geo index and feeds Surge Pricing asynchronously via Kafka, while Matching Service hands off to Trip Service, which in turn drives Notification and Payment (also async, via Kafka).
@@ -236,7 +236,7 @@ flowchart LR
     class queryDrivers,scoreCandidates,rankSelect,acceptDecision mathOp
     class notifyDriver req
     class createTrip train
-    class nextCandidate lossN
+    class nextCandidate mathOp
 ```
 
 A rejection or a 10-second timeout doesn't fail the request — it loops back to the ranked candidate list and tries the next driver, so the rider only sees a failure if the whole candidate pool is exhausted.
@@ -511,7 +511,7 @@ flowchart LR
     class calcFare,applyPromo,decision mathOp
     class chargeCard req
     class successNode,capture train
-    class retryNode,manualFlag lossN
+    class retryNode,manualFlag mathOp
     class preAuth frozen
 ```
 

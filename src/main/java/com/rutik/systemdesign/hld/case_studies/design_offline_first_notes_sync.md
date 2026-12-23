@@ -313,7 +313,7 @@ flowchart LR
     class r in
     class a,b,c q
     class t,m,s ok
-    class x warn
+    class x q
 ```
 
 ### 4.2 The Server: Order, Version Check, and Stored Answers

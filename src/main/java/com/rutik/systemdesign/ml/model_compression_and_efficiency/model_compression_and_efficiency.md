@@ -242,7 +242,7 @@ flowchart TD
     class teacher frozen
     class student train
     class soft mathOp
-    class kl,ce,total lossN
+    class kl,ce,total io
 ```
 
 *The student learns from two signals at once: the teacher's softened distribution (dark knowledge in the wrong-class probabilities) via KL, and the ground-truth hard labels via cross-entropy — the frozen teacher and the T^2 scaling keep the soft target stable and gradient-balanced.*

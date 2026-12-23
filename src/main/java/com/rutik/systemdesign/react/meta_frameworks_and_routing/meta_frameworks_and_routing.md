@@ -124,7 +124,7 @@ flowchart LR
     N(["navigate<br/>/orders/1 to /orders/2"]):::navC --> A(["root layout<br/>stays mounted"]):::keepC
     A --> B(["dashboard layout<br/>stays mounted, scroll kept"]):::keepC
     B --> C(["orders layout<br/>stays mounted, filters kept"]):::keepC
-    C --> E(["page for :id<br/>unmounts and re-renders"]):::swapC
+    C --> E(["page for :id<br/>unmounts and re-renders"]):::navC
     B --> F(["sidebar state<br/>and open menus survive"]):::keepC
 ```
 

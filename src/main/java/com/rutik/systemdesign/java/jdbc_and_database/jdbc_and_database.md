@@ -148,7 +148,7 @@ flowchart TD
     class Op1,Op2,Op3 mathOp
     class Check mathOp
     class Commit train
-    class Rollback lossN
+    class Rollback mathOp
 ```
 Either every statement since `setAutoCommit(false)` becomes visible together at `commit()`, or `rollback()` undoes all of them — there is no partially-applied state.
 

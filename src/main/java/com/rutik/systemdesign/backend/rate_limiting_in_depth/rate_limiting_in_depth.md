@@ -305,7 +305,7 @@ flowchart LR
     class reqs,acc,k io
     class calc,roll mathOp
     class send train
-    class skip lossN
+    class skip io
 ```
 
 *The client tracks its own requests and accepts; as the server's rejection rate rises, `throttle_probability` climbs and a per-request random draw decides whether to self-throttle — stopping the retry storm on the client side before the server is overwhelmed. The probability only leaves zero once `requests > K * accepts`, so K=2 means the client tolerates the backend rejecting up to half its requests before it begins throttling itself.*

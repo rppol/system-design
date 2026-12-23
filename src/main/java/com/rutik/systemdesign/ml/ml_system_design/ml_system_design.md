@@ -139,7 +139,7 @@ flowchart TD
     class tp train
     class serve req
     class reg frozen
-    class mon lossN
+    class mon io
 ```
 
 The trained model is the smallest box in the system: raw events fan into a streaming and a batch path, both land in the feature store, and that single store feeds training and serving so the two paths compute identical features.
@@ -221,7 +221,7 @@ flowchart TD
     class s3 io
     class s4 train
     class s5 mathOp
-    class s6 lossN
+    class s6 mathOp
 ```
 
 Every step is justified by the one above it: you never pick a model (step 4) before the latency budget and data size are known (steps 1 and 3). The dotted edge is the feedback loop — monitoring feeds fresh signal back into features and retraining.

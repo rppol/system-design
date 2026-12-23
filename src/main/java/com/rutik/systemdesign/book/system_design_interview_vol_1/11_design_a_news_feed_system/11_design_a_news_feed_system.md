@@ -405,7 +405,7 @@ flowchart LR
 
     class OP,CP,RD io
     class OFO train
-    class CNF lossN
+    class CNF base
     class F1,F2,F3,CPOST base
 ```
 

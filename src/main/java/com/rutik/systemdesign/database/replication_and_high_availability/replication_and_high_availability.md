@@ -632,7 +632,7 @@ flowchart TD
 
     class Start,Region,Ops mathOp
     class Sync,Managed,Async train
-    class Multi lossN
+    class Multi mathOp
 ```
 
 **Use synchronous replication when**: RPO=0 is a hard requirement (financial, healthcare). Data loss on failover is unacceptable even for a single write.

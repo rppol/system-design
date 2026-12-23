@@ -443,7 +443,7 @@ flowchart LR
     class c1,c2,c3,r1,r2,r3 io
     class s1 train
     class s2 mathOp
-    class s3 lossN
+    class s3 io
 ```
 
 Session pooling holds a server connection for the client's entire session; if 100 clients connect but only 10 are active, 90 server connections sit wasted. Transaction pooling borrows a server connection only for the duration of one transaction (100 clients can share 10 server connections if transactions are short) but breaks anything bound to a single server connection: session-level `SET` variables (except the parameters PgBouncer tracks, which include `search_path` on PgBouncer 1.26+ with PostgreSQL 18+), SQL-level `PREPARE`/`EXECUTE`, temporary tables, and session-level advisory locks (`pg_advisory_lock`). Protocol-level prepared statements survive on PgBouncer 1.21+ with `max_prepared_statements` above 0 (default 200 since 1.24, off before). Statement pooling is the most restrictive mode (connection returned after each statement, no multi-statement transactions) and is rarely used.

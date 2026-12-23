@@ -148,7 +148,7 @@ flowchart LR
     class x,all,pred io
     class m1,m2,mN base
     class mean,var mathOp
-    class epi lossN
+    class epi io
 ```
 
 A single deterministic pass cannot express ignorance, so both methods generate *several*
@@ -188,7 +188,7 @@ flowchart TD
 
     class fit train
     class score mathOp
-    class quant lossN
+    class quant mathOp
     class newx req
     class cand mathOp
     class keep mathOp

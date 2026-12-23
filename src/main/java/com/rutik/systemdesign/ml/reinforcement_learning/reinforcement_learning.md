@@ -112,7 +112,7 @@ flowchart LR
     class s io
     class agent train
     class env frozen
-    class ret lossN
+    class ret io
 ```
 
 The agent observes a state, its policy emits an action, and the environment
@@ -218,7 +218,7 @@ flowchart LR
     class qnet train
     class tnet frozen
     class qv,y mathOp
-    class loss lossN
+    class loss io
 ```
 
 The online Q-network (green, trained) picks actions by argmax; a frozen target

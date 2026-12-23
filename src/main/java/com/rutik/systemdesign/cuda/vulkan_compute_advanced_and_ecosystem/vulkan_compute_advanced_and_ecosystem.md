@@ -137,7 +137,7 @@ flowchart LR
     class nv2,khr,dp req
     class p1,p2 fast
     class p3 build
-    class p4 slow
+    class p4 req
 ```
 
 A simplified view of the checks in llama.cpp's `ggml-vulkan.cpp`: each rung is gated by a device extension, a build-time `GGML_VULKAN_*_GLSLC_SUPPORT` check that `glslc` can compile the shader, and an environment variable that disables it (`GGML_VK_DISABLE_COOPMAT2`, `GGML_VK_DISABLE_COOPMAT`, `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT`). The real selection also depends on the quantization type and the matrix shape of each operation.
@@ -587,7 +587,7 @@ flowchart LR
     class q0 io
     class q1,q2,q3 req
     class a1,a3 train
-    class a2,a4 lossN
+    class a2,a4 req
 ```
 
 ---

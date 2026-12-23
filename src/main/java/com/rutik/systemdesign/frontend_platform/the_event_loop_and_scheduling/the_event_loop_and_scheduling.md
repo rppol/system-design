@@ -412,7 +412,7 @@ flowchart LR
     class Y best
     class P good
     class M ok
-    class S last
+    class S good
 ```
 
 `scheduler.postTask()` is the other half of the API: it posts a **new** task at
@@ -490,7 +490,7 @@ flowchart LR
     MT --> SC --> WK
     MT --> TR --> WK
     MT --> SB --> WK
-    class MT main
+    class MT zero
     class WK wrk
     class SC copy
     class TR,SB zero

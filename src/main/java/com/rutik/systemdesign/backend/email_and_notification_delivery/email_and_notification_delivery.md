@@ -131,7 +131,7 @@ flowchart LR
     class ns,render,rl,fb svc
     class q,sup,log store
     class pref,router warn
-    class drop bad
+    class drop store
     class espA,espB svc
 ```
 

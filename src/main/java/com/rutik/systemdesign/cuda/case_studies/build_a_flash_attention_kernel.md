@@ -216,7 +216,7 @@ flowchart TD
     class QH,KH,VH,OH io
     class SM base
     class QK,RM,PV mathOp
-    class RESC lossN
+    class RESC io
     class LOOP req
     class NORM base
 ```

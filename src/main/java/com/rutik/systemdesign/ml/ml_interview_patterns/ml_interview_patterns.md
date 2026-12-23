@@ -231,7 +231,7 @@ flowchart TD
     class o1 req
     class o2 req
     class o3 req
-    class m1 lossN
+    class m1 req
 ```
 
 The feature store is the seam that eliminates training-serving skew: the same feature definitions feed both offline training and online serving. Monitoring closes the loop — a PSI breach on any top feature triggers retraining.
@@ -361,7 +361,7 @@ flowchart LR
     class s3 base
     class s4 train
     class s5 mathOp
-    class s6 lossN
+    class s6 mathOp
 ```
 
 The order is the grading rubric: candidates who skip step 1 or step 6 fail on judgment, not knowledge. Requirements and metrics come before any model, and the dotted arrow shows production feedback flowing back into data and features.

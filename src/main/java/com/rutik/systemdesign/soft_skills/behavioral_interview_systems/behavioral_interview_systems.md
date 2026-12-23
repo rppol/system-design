@@ -120,7 +120,7 @@ flowchart LR
     class loop calm
     class notes warn
     class debrief accent
-    class br bad
+    class br calm
     class decision good
     class yes good
     class no bad
@@ -150,7 +150,7 @@ flowchart LR
     class hear info
     class write warn
     class packet calm
-    class read bad
+    class read calm
     class outcome good
 ```
 

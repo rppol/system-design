@@ -213,7 +213,7 @@ flowchart LR
 
     class consumer req
     class insert,decision mathOp
-    class skip lossN
+    class skip mathOp
     class process train
     class commit train
 ```

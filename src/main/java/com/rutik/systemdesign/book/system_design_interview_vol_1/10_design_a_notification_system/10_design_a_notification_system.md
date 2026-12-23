@@ -457,7 +457,7 @@ flowchart LR
 
     class Ev io
     class Q mathOp
-    class Drop lossN
+    class Drop mathOp
     class Mark base
     class Send train
 ```
@@ -779,7 +779,7 @@ flowchart LR
     class TP frozen
     class Dev req
     class An base
-    class Mon lossN
+    class Mon base
 ```
 
 Caption: the production design is the improved architecture plus six guardrails — auth at the door,

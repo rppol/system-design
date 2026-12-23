@@ -408,7 +408,7 @@ flowchart LR
     class COLD req
     class FRZ frozen
     class REPO mathOp
-    class DEL lossN
+    class DEL mathOp
 ```
 
 Cold and frozen are the same underlying feature — a snapshot mounted as a searchable index — used
@@ -472,7 +472,7 @@ flowchart LR
     class COORD mathOp
     class WP,SP train
     class ENG,SRCH base
-    class TLOG lossN
+    class TLOG mathOp
     class BUF req
     class SEG frozen
     class MRG mathOp

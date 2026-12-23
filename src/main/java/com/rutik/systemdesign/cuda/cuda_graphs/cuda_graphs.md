@@ -713,7 +713,7 @@ flowchart LR
     class START io
     class Q1,Q2,Q3 req
     class YES train
-    class NO1,NO2,NO3 lossN
+    class NO1,NO2,NO3 req
 ```
 
 Only a "yes" at all three gates pays off: many tiny kernels make the launch

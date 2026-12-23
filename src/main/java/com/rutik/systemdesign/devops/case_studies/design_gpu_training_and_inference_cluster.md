@@ -227,7 +227,7 @@ flowchart LR
     class TRAIN,BURST train
     class SERVE mathOp
     class FSX,S3 base
-    class DCGM,PROM lossN
+    class DCGM,PROM base
 ```
 
 ### The three-pool split, and why it is not negotiable

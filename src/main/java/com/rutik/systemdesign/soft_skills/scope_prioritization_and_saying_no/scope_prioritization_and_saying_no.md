@@ -132,7 +132,7 @@ flowchart LR
     class R info
     class Q1 warn
     class S1,S2 good
-    class S3 bad
+    class S3 info
     class W accent
 ```
 

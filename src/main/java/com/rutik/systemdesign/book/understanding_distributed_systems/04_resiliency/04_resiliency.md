@@ -1391,7 +1391,7 @@ flowchart LR
     PZ --> Z(["Dep Z<br/>healthy"])
 
     class R io
-    class PX lossN
+    class PX io
     class PY,PZ train
     class X lossN
     class Y,Z train

@@ -565,7 +565,7 @@ flowchart LR
     class start st
     class pinned,tick good
     class intent,near dec
-    class free off
+    class free dec
     class badge,tapped ui
 ```
 

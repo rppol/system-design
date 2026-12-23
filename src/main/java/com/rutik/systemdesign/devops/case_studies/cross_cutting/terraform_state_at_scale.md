@@ -101,7 +101,7 @@ flowchart LR
     class tfstate base
     class cloud frozen
     class diffOp mathOp
-    class result lossN
+    class result mathOp
 ```
 
 Terraform never trusts the cloud directly — every `plan` recomputes this three-way diff between desired config, recorded state, and actual cloud reality, then reports the delta.

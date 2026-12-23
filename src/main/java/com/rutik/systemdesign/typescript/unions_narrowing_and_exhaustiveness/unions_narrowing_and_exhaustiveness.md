@@ -204,7 +204,7 @@ flowchart LR
     classDef step fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     nev(["never<br/>the empty set"]) --> lit(["literal types<br/>such as GET"]) --> prim(["string, number,<br/>boolean"]) --> unk(["unknown<br/>the sound top"])
     prim --> anyt(["any<br/>the unsound hole"]) --> nev
-    class nev bad
+    class nev step
     class lit,prim step
     class unk ok
     class anyt bad

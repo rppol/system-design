@@ -459,7 +459,7 @@ flowchart LR
     class UE,VE base
     class DOT mathOp
     class S req
-    class L lossN
+    class L io
 ```
 
 Caption: each tower maps its side's *features* into a shared embedding space, so the affinity is a dot

@@ -214,7 +214,7 @@ flowchart LR
 
     class d io
     class cat,proc,ev,val mathOp
-    class acc lossN
+    class acc mathOp
     class fight train
     class lab frozen
 ```

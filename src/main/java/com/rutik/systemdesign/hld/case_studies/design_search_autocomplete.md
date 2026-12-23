@@ -389,7 +389,7 @@ flowchart LR
     class DIST req
     class LOAD frozen
     class SWAP train
-    class GC lossN
+    class GC mathOp
 ```
 
 This **build-then-swap** pattern is the answer to two of the five war stories in §9:
@@ -427,7 +427,7 @@ flowchart LR
 
     class W,CMP mathOp
     class D mathOp
-    class MISS lossN
+    class MISS mathOp
     class FLAG train
     class STORE base
     class OVERLAY req

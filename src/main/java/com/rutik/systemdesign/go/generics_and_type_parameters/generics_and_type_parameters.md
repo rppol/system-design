@@ -243,7 +243,7 @@ flowchart TD
     class ta,cti req
     class fti req
     class done train
-    class manual lossN
+    class manual req
 ```
 
 *The red box is the whole story: a type parameter that appears only in the result type

@@ -101,7 +101,7 @@ flowchart TD
     class QA,RETN,FG train
     class CHK,ITER mathOp
     class GAP,NRQ frozen
-    class BEG lossN
+    class BEG mathOp
 ```
 
 ### FLARE Mid-Generation Retrieval

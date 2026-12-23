@@ -241,7 +241,7 @@ flowchart LR
     class r0,r1 cheap
     class r2,r3 mid
     class r4,r5 costly
-    class r6 last
+    class r6 ask
 ```
 
 *Green rungs spend no consistency. Yellow and orange rungs spend freshness or read-your-writes.
@@ -275,7 +275,7 @@ flowchart LR
     class w0,w2 cheap
     class w3 mid
     class w4 costly
-    class w5,w6 last
+    class w5,w6 ask
 ```
 
 *Queueing and partitioning solve different problems: a queue fixes a burst, a partition fixes

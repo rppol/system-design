@@ -221,7 +221,7 @@ flowchart LR
     class APP req
     class RR,MD io
     class GAC mathOp
-    class L lossN
+    class L io
     class F1,F2 train
     class S3 frozen
     class AA base

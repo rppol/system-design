@@ -168,7 +168,7 @@ flowchart LR
     class Meta,Cache frozen
     class Blob,Warm base
     class Queue,Proc mathOp
-    class Safety lossN
+    class Safety req
     class CDN,Shield train
 ```
 

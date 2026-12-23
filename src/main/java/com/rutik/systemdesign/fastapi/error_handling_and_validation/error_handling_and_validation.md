@@ -60,7 +60,7 @@ flowchart LR
 
     class Inner req
     class Middle mathOp
-    class Outer lossN
+    class Outer mathOp
 ```
 
 Most errors resolve at the middle ring's typed dispatch; only a handler-less exception type or a
@@ -552,7 +552,7 @@ flowchart LR
     class Raise io
     class Own,Parent mathOp
     class RunOwn,RunParent train
-    class Backstop lossN
+    class Backstop mathOp
 ```
 
 Starlette walks the MRO, not registration order — `UserNotFoundError(AppError)` checks for its

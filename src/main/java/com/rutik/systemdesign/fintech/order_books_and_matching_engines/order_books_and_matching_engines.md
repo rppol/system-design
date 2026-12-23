@@ -253,7 +253,7 @@ flowchart LR
     class agg io
     class lvl base
     class stp,rest mathOp
-    class prev lossN
+    class prev mathOp
     class alloc,fills train
     class ev,mbp req
     class book frozen

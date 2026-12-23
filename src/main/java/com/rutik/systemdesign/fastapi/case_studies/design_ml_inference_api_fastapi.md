@@ -162,7 +162,7 @@ flowchart LR
     class Sidecar frozen
     class Idle mathOp
     class SSE io
-    class Cancel lossN
+    class Cancel mathOp
 ```
 
 A request is admitted or shed at the `CapacityLimiter` gate before it touches either model
@@ -187,7 +187,7 @@ flowchart LR
     class Slots base
     class LoadB frozen
     class Flip mathOp
-    class Unload lossN
+    class Unload mathOp
     class Drain mathOp
 ```
 

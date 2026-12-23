@@ -957,7 +957,7 @@ flowchart LR
     class LBS req
     class BS train
     class GRR frozen
-    class PDB lossN
+    class PDB io
 ```
 
 Caption: the complete design — geoDNS routes to a region, the LB splits search from CRUD, the LBS

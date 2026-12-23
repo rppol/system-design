@@ -139,7 +139,7 @@ flowchart TD
 
     class c1,c2,c3,c4 io
     class lb1,lb2,lb3,lb4 mathOp
-    class be1 lossN
+    class be1 mathOp
     class be2 frozen
     class be3 train
     class be4 base

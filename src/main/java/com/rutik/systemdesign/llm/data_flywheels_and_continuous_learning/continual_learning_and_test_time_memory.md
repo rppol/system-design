@@ -129,7 +129,7 @@ flowchart LR
     B(["Agent memory store<br/>minutes to days, editable"]):::train
     C(["Test-time memory<br/>per sequence, research"]):::warn
     D(["LoRA adapter or merge<br/>days to weeks, gated"]):::mathOp
-    E(["Full fine-tune or CPT<br/>weeks, big blast radius"]):::danger
+    E(["Full fine-tune or CPT<br/>weeks, big blast radius"]):::mathOp
     F(["Base pre-training<br/>months"]):::frozen
 
     A --> B --> C --> D --> E --> F
@@ -184,7 +184,7 @@ flowchart LR
     CAN(["Canary<br/>small traffic share"]):::io
     PROD(["Alias: current"]):::frozen
     RJ(["Rejected<br/>alias stays"]):::danger
-    RB(["Rollback<br/>repoint alias to prior"]):::danger
+    RB(["Rollback<br/>repoint alias to prior"]):::mathOp
 
     CAND --> G1 --> G2 --> G3 --> SH --> CAN --> PROD
     G1 -. "fail" .-> RJ

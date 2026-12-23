@@ -108,7 +108,7 @@ flowchart TD
     class reg,smem,l2 train
     class hbm base
     class cpu req
-    class nvme lossN
+    class nvme mathOp
 ```
 
 Every optimization aims to keep data in the fast tiers: shared-memory SRAM moves

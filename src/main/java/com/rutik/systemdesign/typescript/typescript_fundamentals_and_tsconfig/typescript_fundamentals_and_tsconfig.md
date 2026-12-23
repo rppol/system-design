@@ -146,7 +146,7 @@ flowchart LR
     class src src
     class scan,bind,check,emit step
     class js ok
-    class diag bad
+    class diag step
 ```
 
 ### What survives erasure

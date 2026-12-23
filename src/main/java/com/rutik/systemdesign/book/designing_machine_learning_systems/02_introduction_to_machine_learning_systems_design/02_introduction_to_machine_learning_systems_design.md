@@ -277,7 +277,7 @@ flowchart LR
     class S3 train
     class S4 req
     class S5 mathOp
-    class S6 lossN
+    class S6 mathOp
 ```
 
 Caption: solid arrows are the happy-path forward flow; the dotted back-edges are the reality — evaluation

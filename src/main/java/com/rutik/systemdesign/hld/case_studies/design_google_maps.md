@@ -692,7 +692,7 @@ flowchart LR
     class RM mathOp
     class FanOut mathOp
     class TileBump train
-    class CHQueue lossN
+    class CHQueue mathOp
     class POIApply train
     class Rollout io
 ```

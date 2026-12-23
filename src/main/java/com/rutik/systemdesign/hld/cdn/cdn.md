@@ -454,7 +454,7 @@ flowchart LR
     class A io
     class B mathOp
     class C mathOp
-    class D lossN
+    class D mathOp
     class E base
 ```
 
@@ -610,7 +610,7 @@ flowchart LR
     class A,B,C mathOp
     class Shared,Segment train
     class Skeleton req
-    class Cookie lossN
+    class Cookie mathOp
 ```
 
 *Per-cookie caching is the last resort because it fragments the shared cache the most — push as much traffic as possible up into the shared or per-segment branches before falling back to it.*

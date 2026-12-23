@@ -104,7 +104,7 @@ flowchart LR
     class T,D mathOp
     class U req
     class C base
-    class R lossN
+    class R train
     class S train
 ```
 

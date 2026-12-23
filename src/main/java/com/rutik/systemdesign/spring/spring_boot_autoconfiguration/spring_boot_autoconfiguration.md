@@ -75,7 +75,7 @@ flowchart LR
     class B,C,D req
     class E train
     class F,H train
-    class G lossN
+    class G req
 ```
 
 `AutoConfigurationImportSelector` loads every class listed in `AutoConfiguration.imports`, then the container evaluates each one's `@Conditional` gates independently — a single failing condition skips only that configuration class, not the whole import list.

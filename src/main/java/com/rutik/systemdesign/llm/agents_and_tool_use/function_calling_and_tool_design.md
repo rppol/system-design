@@ -856,7 +856,7 @@ flowchart TD
     class USER,RCPT io
     class LLM base
     class SF,SH,GW,GI req
-    class CF,CH lossN
+    class CF,CH req
     class GATE mathOp
     class API frozen
 ```

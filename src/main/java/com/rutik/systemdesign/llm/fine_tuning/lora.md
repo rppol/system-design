@@ -147,7 +147,7 @@ flowchart LR
     class Wx frozen
     class A,B base
     class plus mathOp
-    class loss lossN
+    class loss io
 ```
 
 Solid arrows are the forward pass; dotted arrows are the backward pass (gradient

@@ -232,7 +232,8 @@ flowchart LR
     class q src
     class n,one,onlyret,two step
     class keep ok
-    class del,cast bad
+    class cast bad
+    class del step
 ```
 
 ---

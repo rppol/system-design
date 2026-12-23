@@ -122,7 +122,7 @@ flowchart LR
     class A io
     class B,C,D req
     class E,F train
-    class G lossN
+    class G req
     class H mathOp
 ```
 
@@ -259,7 +259,7 @@ flowchart TD
     class THETA io
     class T1,T2,T3 train
     class Q1,Q2,Q3 req
-    class SUM lossN
+    class SUM req
     class OUTER mathOp
 ```
 

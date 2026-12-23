@@ -728,7 +728,7 @@ flowchart LR
     LOG -->|"replay / fold"| RPT(["Reporter"])
 
     class OM io
-    class SEQ lossN
+    class SEQ frozen
     class LOG base
     class ME train
     class MDP,RPT frozen
@@ -833,7 +833,7 @@ flowchart LR
     MC --> S3(["Subscriber C"])
     RT(["Retransmission<br/>service"]) -.->|"gap fill on request"| S3
 
-    class STREAM lossN
+    class STREAM io
     class MDP train
     class MC mathOp
     class S1,S2,S3 io

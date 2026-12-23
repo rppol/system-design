@@ -472,7 +472,7 @@ flowchart LR
     class start client
     class q1,q2,q3 check
     class full,buffer good
-    class skip,skip2 bad
+    class skip,skip2 check
 ```
 
 **Use this pattern when**: p99 latency is measured in seconds, the work is GPU-bound and therefore expensive per unit, and the client can meaningfully consume partial output (a chat UI, a CLI printing tokens as they arrive, a downstream service that pipelines on partial text).

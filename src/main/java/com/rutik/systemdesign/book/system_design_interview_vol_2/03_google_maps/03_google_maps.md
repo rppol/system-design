@@ -441,7 +441,7 @@ flowchart TD
     class Origin,Dest io
     class L1,L3 train
     class A1,A2 mathOp
-    class H1 lossN
+    class H1 mathOp
 ```
 
 Caption: a long route climbs from small local tiles up to a few huge highway tiles for the

@@ -145,7 +145,7 @@ flowchart LR
     class SW io
     class P2 train
     class W req
-    class CW lossN
+    class CW frozen
 ```
 
 If every page gets touched before the child finishes writing, total memory temporarily doubles — the mechanism behind Pitfall 1's multi-second fork pause on large datasets.
@@ -551,7 +551,8 @@ flowchart TD
 
     class T1,OK io
     class ACQ,CNT,EL,DEC mathOp
-    class REL,EXP,RACE lossN
+    class EXP,RACE lossN
+    class REL mathOp
     class FIX train
 ```
 

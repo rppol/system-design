@@ -98,7 +98,7 @@ flowchart TD
     class ref frozen
     class detect mathOp
     class metrics base
-    class alert lossN
+    class alert base
     class retrain train
 ```
 
@@ -912,7 +912,7 @@ flowchart LR
     class scoring,oncall io
     class log base
     class psi,ks,shap mathOp
-    class auc lossN
+    class auc mathOp
     class dash train
 ```
 

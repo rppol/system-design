@@ -57,7 +57,7 @@ flowchart TD
 
     class C1 base
     class C2,C3,C4 train
-    class C5 lossN
+    class C5 mathOp
     class C6,C7,C8 mathOp
     class C9,C10,C11 req
 ```

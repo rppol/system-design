@@ -116,7 +116,7 @@ flowchart TD
     class TASK,OUT io
     class PLAN,EXEC,SYNTH base
     class VAL mathOp
-    class REPLAN lossN
+    class REPLAN base
 ```
 
 ### LangGraph Plan-and-Execute Pattern

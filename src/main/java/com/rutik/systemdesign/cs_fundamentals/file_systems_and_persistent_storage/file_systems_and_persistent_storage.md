@@ -235,7 +235,8 @@ flowchart LR
 
     class host io
     class map,act base
-    class stale,copy lossN
+    class stale lossN
+    class copy base
     class gc mathOp
     class victim req
     class erase,done train

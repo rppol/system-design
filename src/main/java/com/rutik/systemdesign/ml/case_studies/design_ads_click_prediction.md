@@ -131,7 +131,7 @@ flowchart TD
     class JOIN,HASH,SAMP,FS,CALS,SUM mathOp
     class TD base
     class EMB,FM,DEEP,SIG,PLATT train
-    class REL,MO lossN
+    class REL,MO mathOp
     class INF frozen
 ```
 

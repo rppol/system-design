@@ -88,7 +88,7 @@ flowchart LR
     classDef trC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef outC fill:#2c313a,stroke:#98c379,color:#abb2bf
 
-    K(["one keystroke<br/>onChange fires"]):::inC --> U(["urgent update<br/>setQuery"]):::urgC
+    K(["one keystroke<br/>onChange fires"]):::inC --> U(["urgent update<br/>setQuery"]):::trC
     K --> T(["transition update<br/>setFilter"]):::trC
     U --> P1(["caret and input<br/>paint in 9 ms"]):::outC
     T --> W(["filter 12,000 rows<br/>240 ms, interruptible"]):::trC
@@ -129,7 +129,7 @@ flowchart LR
 
     A(["transition render<br/>620 of 4,000 fibers"]):::startC --> Q{"higher-priority<br/>update queued?"}:::qC
     Q -->|"no"| C(["commit once<br/>DOM, refs, effects"]):::okC
-    Q -->|"yes"| D(["discard the whole<br/>workInProgress tree"]):::killC
+    Q -->|"yes"| D(["discard the whole<br/>workInProgress tree"]):::reC
     D --> E(["render the urgent<br/>update from the root"]):::reC
     E --> F(["restart the transition<br/>at fiber 0"]):::reC
     F --> C

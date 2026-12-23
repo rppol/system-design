@@ -192,7 +192,7 @@ flowchart LR
     class CLI train
     class REN train
     class BR frozen
-    class IFR lossN
+    class IFR frozen
 ```
 
 The red node is the only place arbitrary code runs; everything else is data. Catalog validation sits at the SDK, the sandbox sits at the iframe.
@@ -248,7 +248,7 @@ flowchart LR
     class Q1 base
     class Q2 base
     class Q3 base
-    class MCPA lossN
+    class MCPA base
     class STAT train
     class A2 mathOp
     class FW io

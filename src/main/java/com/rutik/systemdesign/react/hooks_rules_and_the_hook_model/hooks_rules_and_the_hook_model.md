@@ -148,7 +148,7 @@ flowchart LR
     P --> W(["render walks the ring<br/>oldest to newest"]):::sC
     W --> K{"is the update's lane<br/>in this render?"}:::dC
     K -->|"yes"| A(["fold into<br/>the running state"]):::sC
-    K -->|"no"| S(["skip it, and clone<br/>every later update too"]):::kC
+    K -->|"no"| S(["skip it, and clone<br/>every later update too"]):::dC
     S --> B(["baseQueue plus baseState<br/>replayed next render"]):::bC
 ```
 

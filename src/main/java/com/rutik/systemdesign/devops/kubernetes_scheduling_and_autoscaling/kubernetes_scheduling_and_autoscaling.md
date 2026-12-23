@@ -168,7 +168,8 @@ flowchart LR
     class P io
     class F,S,D mathOp
     class B train
-    class PEND,AUTO lossN
+    class PEND lossN
+    class AUTO mathOp
 ```
 
 **Autoscaling control loops.** HPA and the node autoscaler close the loop in both directions — rising load adds replicas until some can't schedule, which triggers node scale-up; falling load shrinks replicas until nodes sit underused, which triggers consolidation.

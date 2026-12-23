@@ -273,7 +273,7 @@ flowchart LR
 
     class req src
     class gw,bh,svc proc
-    class fq bad
+    class fq src
     class db store
 ```
 

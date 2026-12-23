@@ -383,7 +383,7 @@ flowchart LR
     class PSG,AVG train
     class CLIP,SUM,NOISE mathOp
     class STEP train
-    class ACCT lossN
+    class ACCT mathOp
 ```
 
 Clipping bounds each record's influence to C; the calibrated Gaussian noise then makes any single record statistically invisible, and the accountant reports the total ε spent.

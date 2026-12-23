@@ -113,7 +113,7 @@ flowchart LR
     class Ingest req
     class Storage base
     class Dash,Notify io
-    class Alert lossN
+    class Alert io
 ```
 
 ### Request / Data Flow

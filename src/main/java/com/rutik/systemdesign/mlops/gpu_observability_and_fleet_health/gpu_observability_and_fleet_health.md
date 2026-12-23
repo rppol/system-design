@@ -236,7 +236,7 @@ flowchart LR
 
     class hostengine base
     class exporter,engine req
-    class alert lossN
+    class alert req
     class remed mathOp
     class diag frozen
 ```

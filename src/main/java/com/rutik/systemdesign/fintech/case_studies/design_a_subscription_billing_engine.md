@@ -156,7 +156,8 @@ flowchart LR
     class prod,api io
     class topic,raw,roll req
     class dedupe,rate,draft mathOp
-    class quar,dun lossN
+    class quar lossN
+    class dun io
     class sched,subs,catalog base
     class tax,collect io
     class fin,rev,gl frozen

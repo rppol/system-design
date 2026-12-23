@@ -170,7 +170,7 @@ flowchart LR
 
     class Caller,IteratorObj,NextValue,ForLoop,Break io
     class IterDunder,NextDunder,HasMore,TryNext mathOp
-    class StopIter lossN
+    class StopIter io
     class Init,Body train
 ```
 *`for x in obj` is pure sugar over these two dunder calls — `iter()` fetches the iterator once, then `next()` is polled in a loop until it raises `StopIteration`, which the loop silently converts into `break`.*

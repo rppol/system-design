@@ -221,9 +221,9 @@ flowchart LR
     class t1 req
     class t2 lossN
     class detect mathOp
-    class cordon lossN
+    class cordon mathOp
     class ckpt train
-    class drain lossN
+    class drain mathOp
     class term frozen
     class replace train
 ```

@@ -147,7 +147,7 @@ flowchart LR
     class TOPO,EPP req
     class SPOT,VL train
     class KEDA mathOp
-    class POOL lossN
+    class POOL req
 ```
 
 *One fleet, two admission disciplines. The training path gates on the whole gang before anything runs; the inference path gates per request and feeds its own saturation back into replica count.*

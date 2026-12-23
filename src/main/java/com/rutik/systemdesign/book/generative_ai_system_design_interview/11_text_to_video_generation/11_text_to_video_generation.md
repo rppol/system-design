@@ -460,7 +460,7 @@ flowchart LR
     class BASE,TSR,SSR train
     class DEC frozen
     class PREV,ENC,OBJ,CDN io
-    class CKPT lossN
+    class CKPT io
 ```
 
 Caption: the cascade is visible as three separate model stages, and checkpointing between them

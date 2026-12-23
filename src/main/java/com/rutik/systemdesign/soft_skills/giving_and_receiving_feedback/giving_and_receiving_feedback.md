@@ -132,7 +132,7 @@ flowchart LR
 
     class s info
     class b warn
-    class i bad
+    class i info
     class intent accent
     class plan good
 ```
@@ -155,9 +155,10 @@ flowchart LR
     rel(Relationship trigger - is it from you) --> ask2(Separate the message from the messenger)
     id(Identity trigger - what it says about me) --> ask3(Widen the story before reacting)
 
-    class truth bad
-    class rel bad
-    class id bad
+    classDef step fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+    class truth step
+    class rel step
+    class id step
     class ask1 good
     class ask2 good
     class ask3 good

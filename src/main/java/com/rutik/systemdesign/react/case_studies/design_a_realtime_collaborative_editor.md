@@ -420,7 +420,8 @@ flowchart LR
     class sel,ptr src
     class thr,rel,lerp work
     class awo,sock,serv,drop net
-    class shed,to bad
+    class to bad
+    class shed net
     class peer,store,layer out
 ```
 
@@ -534,7 +535,8 @@ flowchart LR
     class enc,map,edits,res work
     class ok,side good
     class point warn
-    class orph,act bad
+    class orph bad
+    class act work
 ```
 
 The anchors live **inside the Y.Doc** — a `Y.Map` of comment id to a pair of encoded relative positions — because the anchors must converge exactly as the text does, and because a comment created offline has to merge on reconnect like everything else. The comment *body* can live in Postgres, and probably should, since it has its own permissions, notifications and threading model. **Split anchors from bodies:** the anchor is CRDT data, the body is ordinary relational data joined on the comment id.

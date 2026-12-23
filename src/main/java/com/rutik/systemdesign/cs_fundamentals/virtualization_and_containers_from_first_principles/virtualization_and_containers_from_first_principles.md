@@ -161,7 +161,7 @@ flowchart LR
     class va,vb,ca,cb io
     class gka,gkb frozen
     class hv mathOp
-    class sk lossN
+    class sk io
     class hw train
 ```
 *In the VM stack each tenant has its own kernel and the shared component is the small hypervisor. In the container stack the shared component is the whole host kernel, shown red because one kernel bug reachable from an allowed system call is an escape for every tenant.*

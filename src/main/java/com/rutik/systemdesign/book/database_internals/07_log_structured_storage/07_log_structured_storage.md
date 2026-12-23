@@ -155,7 +155,7 @@ flowchart LR
     L1 -->|"compaction"| LN["L2 ... Ln<br/>(x10 per level)"]
 
     class W io
-    class WAL lossN
+    class WAL base
     class MT train
     class IMM frozen
     class L0 mathOp
@@ -269,7 +269,7 @@ flowchart LR
     class A,B,C io
     class PQ mathOp
     class REC frozen
-    class DROP lossN
+    class DROP io
     class OUT train
 ```
 

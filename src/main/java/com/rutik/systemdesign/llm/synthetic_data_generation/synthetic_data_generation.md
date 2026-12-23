@@ -255,7 +255,7 @@ flowchart LR
     class env req
     class bugs mathOp
     class check mathOp
-    class drop lossN
+    class drop mathOp
     class task req
     class traj mathOp
     class keep train
@@ -352,7 +352,7 @@ flowchart TD
     class SEED,ADD,FINAL io
     class SAMPLE,SIM,QUAL,LOOP mathOp
     class GEN,RESP base
-    class DISCARD lossN
+    class DISCARD mathOp
 ```
 
 The feedback loop from pool back to sample is what makes Self-Instruct self-reinforcing: as the pool grows, the 6 sampled seeds become increasingly diverse, steering generation away from already-covered topics.

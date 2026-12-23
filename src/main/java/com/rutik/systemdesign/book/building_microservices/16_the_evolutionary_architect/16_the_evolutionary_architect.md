@@ -708,7 +708,7 @@ flowchart LR
     class REQ,ROAD base
     class TPL train
     class EXC base
-    class FIX lossN
+    class FIX base
 ```
 
 Caption: the test for mandating anything is whether a local choice imposes a cost on other teams —

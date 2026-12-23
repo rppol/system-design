@@ -163,7 +163,7 @@ flowchart LR
     class provisional base
     class llm frozen
     class tail io
-    class review lossN
+    class review io
     class retrain base
 ```
 

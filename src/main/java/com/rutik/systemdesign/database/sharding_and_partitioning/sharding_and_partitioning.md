@@ -553,7 +553,7 @@ flowchart TD
     Q4 -->|"no"| SINGLE(["Single primary<br/>+ read replicas"])
 
     class Q1,Q2,Q3,Q4 mathOp
-    class SHARD lossN
+    class SHARD mathOp
     class PART base
     class SINGLE train
 ```

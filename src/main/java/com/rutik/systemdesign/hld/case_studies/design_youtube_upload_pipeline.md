@@ -747,7 +747,7 @@ flowchart LR
     Cold -.->|"rare cold read"| Regen
     Regen -.-> Hot
 
-    class Hot hot
+    class Hot cold
     class Cool cool
     class Cold cold
     class Regen gone

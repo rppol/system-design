@@ -387,9 +387,9 @@ flowchart TD
     class Root io
     class C1,C2,C3 llm
     class J1,J2 decide
-    class J3 warn
+    class J3 llm
     class E1,E2 proc
-    class P3 warn
+    class P3 llm
 ```
 
 ### 5.4 Layered Defense Pipeline

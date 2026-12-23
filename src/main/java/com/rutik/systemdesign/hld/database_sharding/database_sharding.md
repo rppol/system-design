@@ -87,7 +87,7 @@ flowchart LR
 
     class A train
     class B mathOp
-    class C lossN
+    class C mathOp
     class D frozen
 ```
 *Single-DB headroom runs out around 100M users — the point most systems are forced into sharding.*
@@ -799,7 +799,8 @@ flowchart LR
     class U io
     class H,M4,M5 mathOp
     class S3old base
-    class S4new lossN
+    classDef fresh fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    class S4new fresh
 ```
 *The same hash (7839) reduced modulo 4 vs modulo 5 sends user 1234 to a completely different shard — this is why adding just one shard remaps roughly 80% of all keys under simple modulo hashing.*
 

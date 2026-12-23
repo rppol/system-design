@@ -274,7 +274,7 @@ flowchart LR
     class silver train
     class gold mathOp
     class sem,wide frozen
-    class contract,tests lossN
+    class contract,tests io
 ```
 
 *Contracts guard the boundary a consumer reads from; tests run on every layer that has

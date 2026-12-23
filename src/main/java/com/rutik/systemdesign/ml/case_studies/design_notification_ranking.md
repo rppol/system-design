@@ -158,7 +158,7 @@ flowchart LR
     class ev io
     class flink,state req
     class lake base
-    class hold lossN
+    class hold req
     class tr train
     class lam mathOp
     class serve io

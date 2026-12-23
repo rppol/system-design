@@ -798,7 +798,7 @@ flowchart TD
     class root req
     class pre,tok,crf,span mathOp
     class bert train
-    class conf lossN
+    class conf mathOp
 ```
 
 Each OpenTelemetry child span wraps one pipeline stage in execution order; the per-span attributes (GPU time, seq_len, queue_depth) localize exactly where a latency regression originates.

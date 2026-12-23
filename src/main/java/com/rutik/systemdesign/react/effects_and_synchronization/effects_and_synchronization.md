@@ -190,9 +190,9 @@ flowchart TD
     classDef downC fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef upC fill:#2c313a,stroke:#98c379,color:#abb2bf
 
-    T(["commit walks the tree<br/>Page then Panel then Chart"]):::treeC --> D1(["cleanup Chart"]):::downC
-    D1 --> D2(["cleanup Panel"]):::downC
-    D2 --> D3(["cleanup Page"]):::downC
+    T(["commit walks the tree<br/>Page then Panel then Chart"]):::treeC --> D1(["cleanup Chart"]):::treeC
+    D1 --> D2(["cleanup Panel"]):::treeC
+    D2 --> D3(["cleanup Page"]):::treeC
     D3 --> S1(["setup Chart"]):::upC
     S1 --> S2(["setup Panel"]):::upC
     S2 --> S3(["setup Page"]):::upC

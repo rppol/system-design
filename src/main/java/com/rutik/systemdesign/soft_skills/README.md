@@ -149,13 +149,13 @@ flowchart LR
     P5 --> P6(["6 - Interviews and<br/>Career Operations"])
     P6 --> P7(["7 - The 2026 Delta"])
 
-    class P1 p1
+    class P1 p4
     class P2 p2
     class P3 p3
     class P4 p4
     class P5 p5
     class P6 p6
-    class P7 p7
+    class P7 p4
 ```
 
 Phases run left to right; each one consumes the vocabulary and artifacts of the one before it.

@@ -414,7 +414,7 @@ flowchart LR
     class S,D io
     class N,U,C mathOp
     class A train
-    class SK lossN
+    class SK mathOp
 ```
 
 *`union`'s boolean return value IS the cycle check: a different-components

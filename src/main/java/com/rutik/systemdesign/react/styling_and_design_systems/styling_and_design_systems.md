@@ -117,7 +117,7 @@ flowchart LR
     Q1 -->|"no"| Q2{"want style objects<br/>the compiler checks"}:::qC
     Q2 -->|"yes"| A2(["vanilla-extract<br/>or Panda CSS"]):::bC
     Q2 -->|"no"| A3(["CSS Modules"]):::bC
-    Q3 -->|"yes"| A4(["keep it, isolate it<br/>below a use client leaf"]):::rC
+    Q3 -->|"yes"| A4(["keep it, isolate it<br/>below a use client leaf"]):::qC
     Q3 -->|"no"| A1
 ```
 
@@ -197,7 +197,7 @@ flowchart LR
     T1 --> T2(["build logs every<br/>remaining old usage"]):::bC
     T2 --> T3(["codemod ships<br/>in the same release"]):::cC
     T3 --> T4(["visual regression proves<br/>no pixel moved"]):::cC
-    T4 --> T5(["next major<br/>removes the alias"]):::dC
+    T4 --> T5(["next major<br/>removes the alias"]):::bC
 ```
 
 The alias is the whole trick. It makes the rename a non-event for consumers and turns the deprecation into a countable number the platform team can watch fall to zero.

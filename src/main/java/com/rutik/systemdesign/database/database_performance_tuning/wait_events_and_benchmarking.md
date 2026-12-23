@@ -136,7 +136,7 @@ flowchart LR
 
     class Backend io
     class Event mathOp
-    class Snap lossN
+    class Snap base
     class Sampler train
     class Ring base
     class Hash base

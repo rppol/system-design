@@ -158,7 +158,7 @@ flowchart LR
 
     class CU src
     class EX,HC tool
-    class FIX manual
+    class FIX tool
     class BLD,T64,T32 test
     class TUNE perf
 ```

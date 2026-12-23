@@ -1062,7 +1062,7 @@ flowchart LR
     class SecHead,ReqSize,RateLim,CORS,Route req
     class JWT,Handler,BOLA,BFLA mathOp
     class Fetch base
-    class ExcHandler lossN
+    class ExcHandler req
     class Resp train
 ```
 *The BOLA and BFLA checks (orange) and the global exception handler (red) are the three controls that keep a tenant-isolation failure from becoming a data breach or a leaked stack trace.*

@@ -900,7 +900,7 @@ flowchart LR
 
     class pg,out src
     class dbz,topics,sink ing
-    class bronze,silver,gold store
+    class bronze,silver,gold ing
     class merge,marts,flink proc
     class feat,trino serve
 ```

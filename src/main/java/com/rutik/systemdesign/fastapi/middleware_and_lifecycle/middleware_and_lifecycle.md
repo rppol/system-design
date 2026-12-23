@@ -590,7 +590,7 @@ flowchart LR
     class check mathOp
     class inside train
     class escape lossN
-    class mw lossN
+    class mw mathOp
     class resp1 io
     class resp2 lossN
 ```

@@ -698,7 +698,7 @@ flowchart LR
 
     class s0 io
     class s1,s2 train
-    class s3 lossN
+    class s3 req
     class r1,r2 req
     class r3 lossN
 ```

@@ -372,7 +372,7 @@ flowchart LR
 
     class prod,cons io
     class topic base
-    class lag lossN
+    class lag io
 ```
 
 *Consumer-group lag — the gap between what's been written (`log_end_offset`) and what's been committed — is Kafka's backpressure signal: it climbs when a downstream sink slows, long before any data is actually at risk of loss.*
@@ -532,7 +532,7 @@ flowchart LR
     class dist,ingest mathOp
     class chunks,tsdb base
     class ia,glacier frozen
-    class expire,delete lossN
+    class expire,delete mathOp
 ```
 
 *`logs.parsed` tees into Loki (hot, label-indexed chunks plus a TSDB index) and S3 (cold, day/tenant-partitioned parquet); Loki expires chunks at 30 days while the cold copy steps down Standard-IA to Glacier IR before deleting at 365 days, per Decision 4.*

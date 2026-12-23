@@ -511,7 +511,7 @@ flowchart TD
     class W req
     class A1,A2,A3 mathOp
     class SYN base
-    class OUT lossN
+    class OUT mathOp
 ```
 
 Caption: StyleGAN's signature move — `w` is injected at every resolution via AdaIN rather than

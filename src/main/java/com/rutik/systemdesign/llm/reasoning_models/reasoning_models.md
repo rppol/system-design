@@ -683,7 +683,7 @@ flowchart TD
     class PROMPT io
     class GEN,UPD train
     class REW,ADV mathOp
-    class LOSS lossN
+    class LOSS mathOp
 ```
 
 ---

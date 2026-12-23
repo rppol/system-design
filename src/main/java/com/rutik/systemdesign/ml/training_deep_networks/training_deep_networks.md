@@ -217,7 +217,7 @@ flowchart TD
     class data,stop io
     class zg,clip,sstep mathOp
     class fwd,ostep train
-    class loss,bwd lossN
+    class loss,bwd mathOp
     class val frozen
     class es req
 ```

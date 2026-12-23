@@ -151,7 +151,7 @@ flowchart TB
     class P3 train
     class P4 frozen
     class P5 mathOp
-    class P6 lossN
+    class P6 mathOp
     class P7 req
     class P8 mathOp
     class P9 base
@@ -233,9 +233,9 @@ flowchart TB
     class m3 train
     class m4 frozen
     class m5 mathOp
-    class m6 lossN
+    class m6 req
     class m7 req
-    class m8 lossN
+    class m8 req
     class m9 base
     class m10 req
     class m11 io

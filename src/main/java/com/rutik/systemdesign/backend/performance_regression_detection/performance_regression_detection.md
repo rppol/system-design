@@ -240,7 +240,7 @@ flowchart LR
     class Detect good
     class Perm warn
     class Quiet good
-    class Alert bad
+    class Alert warn
     class Triage warn
     class Fix good
     class Ratchet good

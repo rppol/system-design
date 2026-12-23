@@ -263,7 +263,7 @@ flowchart LR
 
     class need io
     class chk mathOp
-    class evict lossN
+    class evict mathOp
     class clear base
 ```
 *Starting at C (use-bit 0), the hand evicts immediately; had C's use-bit been 1, the hand would clear C, then D (both use-bit 1), finally evicting E — the "second chance" every page gets before eviction.*

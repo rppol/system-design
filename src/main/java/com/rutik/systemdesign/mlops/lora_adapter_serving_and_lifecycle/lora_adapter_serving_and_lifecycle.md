@@ -186,7 +186,7 @@ flowchart LR
 
     class client io
     class gw,sched req
-    class loadapi lossN
+    class loadapi req
     class podA,podB base
     class cpu,disk train
     class reg mathOp

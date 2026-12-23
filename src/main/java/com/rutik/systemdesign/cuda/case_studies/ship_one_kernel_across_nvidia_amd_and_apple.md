@@ -202,7 +202,7 @@ flowchart LR
 
     class START,TC,HIPQ,MLXQ req
     class TROCM,TCUDA,MSLB train
-    class CPU lossN
+    class CPU req
 ```
 
 PyTorch for HIP intentionally reuses the `torch.cuda` interfaces, so `torch.cuda.is_available()` is true on both NVIDIA and AMD builds. The PyTorch documentation's own idiom tells them apart: `torch.version.hip` is set on a ROCm build and `torch.version.cuda` on a CUDA build. Any code that treats `torch.cuda.is_available()` as "this is an NVIDIA GPU" will pick NVIDIA-tuned settings on an MI300X.

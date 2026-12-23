@@ -69,7 +69,7 @@ flowchart LR
     class C3,C4,C5 base
     class C6 train
     class C7 req
-    class C8 lossN
+    class C8 base
     class C9 mathOp
     class C10 frozen
     class C11 train

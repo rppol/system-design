@@ -559,7 +559,7 @@ flowchart LR
     class C,MC,SF io
     class SME,E2E req
     class BIAS,TR,PROC base
-    class HUMAN lossN
+    class HUMAN io
 ```
 
 Caption: the chapter's three concerns — the user in front of the system, the team behind it, and

@@ -343,7 +343,7 @@ flowchart LR
     T -->|copy trace_id| L[("query logs<br/>trace_id = 4bf92f...")]
 
     class M req
-    class T lossN
+    class T req
     class L base
 ```
 

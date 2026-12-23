@@ -198,7 +198,7 @@ flowchart LR
     class es idx
     class api,qs,ta qry
     class rr,hyd rank
-    class u user
+    class u pipe
 ```
 
 *Green is authoritative, yellow is the write pipeline, blue is the index, purple is the read

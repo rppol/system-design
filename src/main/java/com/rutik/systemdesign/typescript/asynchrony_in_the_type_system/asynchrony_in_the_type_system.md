@@ -141,7 +141,7 @@ flowchart LR
     class t src
     class nul,obj,cb,y0,n0,n1,y1,y2,n2 step
     class keep0,keep1,rec ok
-    class nev bad
+    class nev step
 ```
 
 This is the lib definition in `lib.es5.d.ts`. Any thenable unwraps, which is why the type is not called `UnwrapPromise`.

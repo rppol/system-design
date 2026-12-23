@@ -154,7 +154,7 @@ flowchart LR
     class import,researcher,persona,emailSender,liDM,smsSender,replyMonitor,responseGen base
     class seqstate req
     class replyClassifier mathOp
-    class dnc lossN
+    class dnc base
     class crmSync io
 ```
 

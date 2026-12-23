@@ -866,7 +866,7 @@ flowchart LR
     class F trigger
     class DEF cheap
     class LOP,REB mid
-    class SPL worst
+    class SPL mid
     class A,B,C mid
 ```
 

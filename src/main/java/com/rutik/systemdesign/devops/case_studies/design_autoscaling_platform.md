@@ -51,7 +51,8 @@ flowchart LR
     class pp,pp2 req
     class nn base
     class dp mathOp
-    class lu,nd lossN
+    class lu lossN
+    class nd mathOp
 ```
 
 The inner loop decides *how many pods*. The outer loop decides *how much hardware*. The reclaim loop is the one everyone forgets, and it is where the cost savings actually come from. A platform that only scales up is a cost generator; a platform that scales down aggressively but ignores PodDisruptionBudgets is an outage generator. The job is to do both safely.
@@ -224,7 +225,7 @@ flowchart TD
     class pending req
     class spot frozen
     class ondemand base
-    class nth lossN
+    class nth mathOp
 ```
 
 ### Component inventory
@@ -512,7 +513,7 @@ flowchart LR
     class c1,c2,c3 base
     class pick train
     class cons mathOp
-    class done lossN
+    class done base
 ```
 
 Karpenter does not use node groups — it looks at pending pods and provisions *right-sized* instances directly, choosing across a wide instance family for the cheapest fit.

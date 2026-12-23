@@ -146,7 +146,7 @@ flowchart LR
     class Cfg frozen
     class P1,P2,Pn base
     class R1,R2,Rn train
-    class DB lossN
+    class DB base
     class CDC,Warm mathOp
 ```
 

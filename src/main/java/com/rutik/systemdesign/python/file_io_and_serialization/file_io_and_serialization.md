@@ -855,7 +855,7 @@ flowchart TD
 
     class start io
     class q0,q1,q2,q3 mathOp
-    class pickleN lossN
+    class pickleN mathOp
     class structN,jsonN,orjsonN,protoN train
 ```
 

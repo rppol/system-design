@@ -341,7 +341,7 @@ flowchart TD
     classDef warn   fill:#1e2127,stroke:#e06c75,color:#abb2bf
 
     class Untrusted io
-    class QLLM warn
+    class QLLM io
     class Controller proc
     class PLLM llm
 ```

@@ -581,7 +581,7 @@ flowchart TD
     class USER io
     class TRIAGE req
     class PW,SW,HW,NET,ACC base
-    class SEC lossN
+    class SEC base
 ```
 
 One cheap gpt-6-luna triage agent fans tickets out to six specialists (the security path always escalates to a human, never auto-resolves); this routing cut misrouting from 22% to 4%.

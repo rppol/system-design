@@ -691,7 +691,7 @@ flowchart LR
     class Q1,Q2 mathOp
     class T1,T2 base
     class T3 train
-    class EVAL lossN
+    class EVAL mathOp
     class SHIP frozen
 ```
 

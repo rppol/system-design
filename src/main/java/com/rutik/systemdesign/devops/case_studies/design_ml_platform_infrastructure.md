@@ -697,7 +697,8 @@ flowchart LR
     class Shadow,Canary req
     class Promote train
     class Register base
-    class Reject,Rollback lossN
+    class Reject lossN
+    class Rollback mathOp
 ```
 *Every promotion runs the same staged gate — offline eval, shadow, canary — with an automatic rollback the moment a metric gate breaks, so a bad model version never survives long enough to hurt the SLA.*
 

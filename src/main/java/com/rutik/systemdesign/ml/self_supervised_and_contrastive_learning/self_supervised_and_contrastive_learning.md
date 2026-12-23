@@ -188,7 +188,7 @@ push 2(N-1) negatives"]
     class x,z1,z2 io
     class a1,a2 base
     class f1,f2,g1,g2 train
-    class loss lossN
+    class loss io
 ```
 
 Two augmentations of one image become a positive pair; every other view in the batch is a negative. The projector is trained only to satisfy the invariance objective and is thrown away afterward — downstream tasks use the encoder output h, not z.
@@ -220,7 +220,7 @@ masked positions only"]
     class inp,pred io
     class tok,hm,head mathOp
     class enc train
-    class loss lossN
+    class loss mathOp
 ```
 
 Only the masked positions contribute to the loss, forcing the model to infer each hidden token from bidirectional context. The 80/10/10 masking mix (mask / random / unchanged) reduces the train/inference mismatch caused by the [MASK] token never appearing at fine-tuning time.
@@ -258,7 +258,7 @@ q_o(z_o) vs z_t
     class av1,av2 base
     class fo,go,qo train
     class ft,zt frozen
-    class loss lossN
+    class loss base
 ```
 
 The predictor sits on the online branch only, and gradients never flow through the EMA target (stop-grad). This asymmetry plus the slow-moving target gives the online network a stable but non-trivial thing to predict, so BYOL avoids collapse without a single negative.
@@ -294,7 +294,7 @@ h(z1) vs stopgrad(z2)"]
     class a1,a2 base
     class f1,f2,p1,p2,pred train
     class sg frozen
-    class loss lossN
+    class loss base
 ```
 
 SimSiam drops BYOL's momentum encoder entirely — collapse is prevented by the predictor plus a stop-gradient on the sibling branch alone. Ablations show removing either the predictor or the stop-gradient collapses the encoder to a constant.
@@ -333,7 +333,7 @@ at graph level"]
     class gG,z1,z2 io
     class a1,a2 base
     class e1,e2,p1,p2 train
-    class loss lossN
+    class loss io
 ```
 
 GraphCL builds two augmented views of one graph and applies SimCLR's contrastive loss on graph-level embeddings. Augmentation choice is domain-critical: subgraph sampling and attribute masking preserve molecular chemistry, while edge dropout suits social graphs.
@@ -362,7 +362,7 @@ flowchart LR
     class ctx_mask base
     class ctx_enc,pred train
     class tgt_enc,pick frozen
-    class loss lossN
+    class loss io
 ```
 
 The target encoder sees the whole image and its outputs are cut to the target blocks afterwards, so each target embedding has full-image context. The loss lives in embedding space: no pixels are reconstructed and no augmentation pair is built.
@@ -1108,7 +1108,7 @@ flowchart LR
     class img io
     class views base
     class enc,proj train
-    class loss lossN
+    class loss io
     class ft base
     class vs,cat io
 ```

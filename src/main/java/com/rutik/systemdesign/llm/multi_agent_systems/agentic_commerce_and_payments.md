@@ -307,7 +307,7 @@ flowchart LR
     class hp1,hp2,hp3,hp4 req
     class hnp1,hnp2,hnp3,hnp5 base
     class hnp4 mathOp
-    class hnp6 lossN
+    class hnp6 req
 ```
 
 ### 5.4 Layered Architecture

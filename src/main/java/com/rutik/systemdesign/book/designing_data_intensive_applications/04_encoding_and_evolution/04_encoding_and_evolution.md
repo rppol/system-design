@@ -590,7 +590,7 @@ flowchart LR
     class v1a,v1b,v2a,v2b base
     class newCode,oldCode req
     class backOut mathOp
-    class fwdOut lossN
+    class fwdOut base
 ```
 
 ```mermaid

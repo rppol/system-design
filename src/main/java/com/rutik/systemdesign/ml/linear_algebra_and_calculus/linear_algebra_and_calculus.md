@@ -436,7 +436,7 @@ flowchart LR
 
     class a1 io
     class z2,z3,a2 mathOp
-    class L lossN
+    class L mathOp
 ```
 
 Solid arrows are the forward pass; dotted arrows are the backward pass carrying gradients

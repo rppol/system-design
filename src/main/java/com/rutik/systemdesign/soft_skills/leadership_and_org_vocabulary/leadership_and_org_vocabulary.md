@@ -598,7 +598,7 @@ flowchart LR
     class clearR good
     class compR info
     class complexR warn
-    class chaoticR bad
+    class chaoticR good
 
     classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef bad    fill:#e06c75,stroke:#c0392b,color:#fff

@@ -594,7 +594,7 @@ flowchart TD
     class ACTOR,REFL base
     class EVAL frozen
     class MEM train
-    class HUMAN lossN
+    class HUMAN io
 ```
 
 Grounded pytest failures drive the retry loop: pass rate rises from 68% at first attempt to 91% with a 3-retry budget, and using Haiku for the reflector cuts reflection cost by 80% with no measurable quality loss.

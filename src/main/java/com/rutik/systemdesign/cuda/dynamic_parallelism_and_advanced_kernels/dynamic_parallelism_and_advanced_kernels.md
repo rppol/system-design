@@ -170,7 +170,7 @@ flowchart LR
     class P,C1,C2 gpu
     class D0,D1 io
     class R0,R1 fast
-    class Cap slow
+    class Cap gpu
 ```
 
 Nesting is capped at 24 levels in hardware, and every grid still in flight
@@ -1312,7 +1312,7 @@ flowchart LR
 
     class H driver
     class P io
-    class C slow
+    class C driver
     class NOOP fast
 ```
 

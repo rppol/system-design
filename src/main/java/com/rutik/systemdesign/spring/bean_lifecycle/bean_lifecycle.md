@@ -120,7 +120,7 @@ flowchart LR
 
     class L1,L2,L3 mathOp
     class I1,I2,I3 train
-    class C1,C2,C3 lossN
+    class C1,C2,C3 mathOp
 ```
 
 Each prototype `getBean()` call independently runs the full 1-10 lifecycle and hands off a fresh instance; the container keeps no reference afterward, so `@PreDestroy` never fires for any of them.

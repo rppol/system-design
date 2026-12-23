@@ -1184,7 +1184,7 @@ flowchart TD
     class GW,RAG,LLM,AUDIT base
     class ISEC,PROMPT,OSEC mathOp
     class EXEC train
-    class THREAT lossN
+    class THREAT base
     class APPROVE req
 ```
 

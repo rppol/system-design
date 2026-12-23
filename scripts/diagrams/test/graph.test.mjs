@@ -412,6 +412,11 @@ test("a picture entry can say how many lines are the name", async () => {
   assert.deepEqual(await sizes((await draw(src, "DOWN", 358, { A: "graph|2", B: "stack|1" })).svg), [1, 2]);
 });
 
+test("a name set by hand does not change the other labels", async () => {
+  const bold = async (pictures) => inPage((await draw('flowchart LR\nA["Not enough<br/>hand labels"] --> B["Weak rules<br/>of thumb"]\nA --> C["Transfer it<br/>and tune"]', "DOWN", 358, pictures)).svg, (root) => [...root.querySelectorAll('[data-n="A"] text, [data-n="A"] tspan')].filter((t) => !t.children.length).map((t) => getComputedStyle(t).fontWeight));
+  assert.deepEqual(await bold({ B: "-|1", C: "-|1" }), await bold({}));
+});
+
 test("a line is green or red only when its words say success or failure", async () => {
   const hues = async (src) => inPage((await draw(`flowchart LR\nclassDef g fill:#98c379\nclassDef r fill:#e06c75\n${src}`)).svg, (root) => [...root.querySelectorAll("path[data-e]")].map((n) => n.hasAttribute("stroke")));
   assert.deepEqual(await hues("A{Static?} -->|yes| B[Use a grid]\nA -->|no| C[Default grid]\nclass B g\nclass C r"), [false, false]);

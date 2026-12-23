@@ -139,7 +139,7 @@ flowchart LR
     class ALLOY mathOp
     class DIST,SW,CW,QF,QB base
     class OBJ frozen
-    class META lossN
+    class META base
     class GRAF train
 ```
 
@@ -169,7 +169,7 @@ flowchart LR
     class T io
     class U,H req
     class R,L mathOp
-    class S lossN
+    class S mathOp
     class P,Q base
     class F train
 ```

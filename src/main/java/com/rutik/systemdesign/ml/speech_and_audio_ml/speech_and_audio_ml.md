@@ -187,7 +187,7 @@ flowchart TD
 
     class enc,text io
     class softmax,lattice mathOp
-    class loss lossN
+    class loss mathOp
     class greedy,collapse req
 ```
 

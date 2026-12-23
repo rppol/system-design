@@ -2362,7 +2362,7 @@ flowchart LR
     class EC train
     class DB mathOp
     class BLOB frozen
-    class MQ lossN
+    class MQ req
 ```
 
 Caption: every layer between the client and the database exists to keep requests *away* from the

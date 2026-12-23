@@ -162,7 +162,7 @@ flowchart TD
     class reg,full io
     class shadow,canary mathOp
     class scorr,cgate mathOp
-    class rb1,rb2 lossN
+    class rb1,rb2 mathOp
 ```
 
 Deployment is staged so each step limits blast radius: shadow proves correctness and latency under real load with zero user impact, canary risks only 5% of traffic, and either gate can auto-rollback before a full rollout.

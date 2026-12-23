@@ -75,7 +75,7 @@ flowchart LR
     C1 --> CPU1["1 CPU core"]
     C2 --> CPU2["1 CPU core"]
 
-    class V1,V3 lossN
+    class V1,V3 mathOp
     class V2,V4 train
     class C1,C2 io
     class Pool frozen

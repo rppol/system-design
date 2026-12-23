@@ -221,7 +221,7 @@ flowchart LR
     class Span1,Span2,Span3 src
     class Buf,Policy proc
     class Keep store
-    class Drop bad
+    class Drop src
 ```
 
 *Every span of every open trace sits in RAM for the whole `decision_wait` window — raising

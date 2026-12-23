@@ -158,7 +158,8 @@ flowchart LR
     class Client io
     class LB,RL,Lua,Down,Limit mathOp
     class Router req
-    class FailOpen,Raise,ExcHandler,Resp429 lossN
+    class FailOpen,Raise,Resp429 lossN
+    class ExcHandler mathOp
     class SetState,Handler,Resp200 train
 ```
 

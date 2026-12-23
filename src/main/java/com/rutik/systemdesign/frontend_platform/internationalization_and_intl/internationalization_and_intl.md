@@ -139,7 +139,7 @@ flowchart LR
     class u,c q
     class m,f,h step
     class red good
-    class ip bad
+    class ip step
 ```
 
 The redirect puts the locale in the URL, which makes the page shareable, cacheable per locale

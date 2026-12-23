@@ -133,7 +133,7 @@ flowchart LR
     class Stats frozen
     class Buf train
     class OSCache base
-    class Disk lossN
+    class Disk mathOp
 ```
 
 A query flows through parse, rewrite, plan, and execute stages before touching storage; the planner is instrumented by pg_stat_statements and EXPLAIN ANALYZE, and a storage read cascades from the fast in-memory buffer pool down to the OS page cache and finally disk on each miss.
@@ -213,7 +213,7 @@ flowchart TD
 
     class SB train
     class OSC base
-    class Disk lossN
+    class Disk base
 ```
 
 Each tier is checked in order — a shared_buffers miss falls through to the OS page cache, and a page-cache miss falls through to disk; sizing shared_buffers and effective_cache_size correctly keeps most reads in the first two, faster tiers.

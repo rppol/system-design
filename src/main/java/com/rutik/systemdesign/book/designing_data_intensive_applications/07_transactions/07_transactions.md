@@ -489,7 +489,7 @@ flowchart LR
 
     class T28 req
     class V1,V2 train
-    class V3 lossN
+    class V3 req
 ```
 
 Caption: pick the lowest rung that prevents the anomalies your app can't tolerate; MVCC is how

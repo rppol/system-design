@@ -259,7 +259,7 @@ flowchart LR
 
     class In io
     class Pref,Quiet,Prio,Throttle mathOp
-    class Drop1,Drop2,Drop3 lossN
+    class Drop1,Drop2,Drop3 mathOp
     class Send train
 ```
 

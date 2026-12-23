@@ -1004,7 +1004,7 @@ flowchart TD
     class S1,S2,WK train
     class CA,NS base
     class MQ frozen
-    class M,R1,SH lossN
+    class M,R1,SH req
 ```
 
 Caption: this is where the chapter ends up — a stateless web tier behind a load balancer, static

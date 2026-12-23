@@ -136,7 +136,7 @@ flowchart LR
     class P1 base
     class P2,P3 train
     class P4,P5 mathOp
-    class P6 lossN
+    class P6 mathOp
     class P7 frozen
 ```
 

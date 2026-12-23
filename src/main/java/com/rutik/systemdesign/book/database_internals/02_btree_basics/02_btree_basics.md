@@ -134,7 +134,7 @@ flowchart TD
     DIE(("die")) --> PLANE(("plane")) --> BLOCK[["block<br/>(erase unit)"]] --> PAGE["page<br/>(read/write unit)"] --> ARRAY(("array")) --> STRING(("string")) --> CELL(("memory<br/>cell"))
 
     class DIE,PLANE,ARRAY,STRING,CELL base
-    class BLOCK lossN
+    class BLOCK base
     class PAGE mathOp
 ```
 
