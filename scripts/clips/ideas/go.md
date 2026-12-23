@@ -949,3 +949,86 @@ none
 - “Two production incidents in one quarter were later traced to races that a single clean `-race` run would have caught.” A run that reports either race is a failing run. §6.6 also says a run can miss races on paths it never takes.
 - “Fuzzing without a property to check finds only panics.” §4.7 also lists hangs, which need no property check.
 - “5 (2 backoff, 3 fuzzing)” leaves out the nine test-order bugs reported in Step 4. The case study describes `2 + 9 + 3 = 14` bugs, and one of the first two was a rate-limiter refill bug.
+
+## the_runtime_and_garbage_collector/the_runtime_and_garbage_collector.md
+**Clips**
+
+- **erased-pointer-sends-the-object-to-mark** (A)
+  - Heading: 3. Core Principles
+  - Idea: The deletion barrier saves a live object when a goroutine moves its last link behind the collector.
+  - Rests on: "Go's barrier actually maintains the **weak invariant**: a black object may point to a white object provided that white object is also reachable from some grey object, which is a strictly cheaper contract to enforce."
+  - Steps: 1) The scanner passes A and queues B. 2) A goroutine copies B's link to white C into A. 3) The goroutine erases B's link, and the barrier sends C to the mark queue. 4) The scanner passes B, then takes C from the queue. 5) Replay with no barrier so the sweep takes C while A still points to it.
+  - Numbers: Three objects and two pointer writes for the sketch.
+  - Nearest: `collector-takes-away-the-inside-arrows`. This clip shows a goroutine moving a live link across the scan boundary and the erased link creating mark work.
+
+- **swept-pages-take-two-roads** (A)
+  - Heading: Where memory goes back to the OS
+  - Idea: Sweeping frees slots for Go to reuse, and a later scavenger pass returns free pages to the OS.
+  - Rests on: "A background **scavenger** goroutine returns free pages with `MADV_DONTNEED` on Linux, which drops RSS immediately for those pages at the cost of a page fault when they are next touched."
+  - Steps: 1) The sweeper clears dead objects from two pages. 2) Both pages move to Go's free list with their physical frames still attached. 3) An allocation takes one page straight from the list. 4) The scavenger returns the other page's frame to the OS. 5) A later write to that page faults and gets a frame back.
+  - Numbers: Two pages for the sketch. In Pitfall 4, RSS stayed at 7.4 GiB for four minutes after the job freed 6 GiB, then fell to 1.4 GiB after `debug.FreeOSMemory()`.
+  - Nearest: `memory-comes-on-the-first-touch`. This clip shows the two paths after sweeping and why only the returned page needs another fault.
+
+- **index-keeps-the-lookup-and-cuts-the-mark-path** (A)
+  - Heading: 7. Real-World Examples
+  - Idea: An index of offsets lets lookups reach every record in a slab while the collector skips the pointer-free contents.
+  - Rests on: "The lesson generalises: large, long-lived, pointer-free data is cheaper as one big `[]byte` (or off-heap) than as a map of small structs, because the collector's cost tracks *pointers*, not bytes."
+  - Steps: 1) A lookup follows a map pointer to a loose record. 2) The mark walk fans out along the map's record pointers. 3) The records slide into one slab and the map gets offsets. 4) The same lookup uses its offset to reach the same record. 5) The mark walk reaches the slab and passes over its contents.
+  - Numbers: Pitfall 5 gives 12 million entries and 340 ms versus 22 ms of mark CPU per cycle, about 15.5 times as much before the change.
+  - Nearest: `old-objects-keep-coming-back-to-mark`. This clip shows how changing the layout cuts the paths that one Go mark pass must follow.
+
+**Page faults**
+
+- "The two stop-the-world phases scan goroutine stacks' roots and finish bookkeeping." The phase table puts root scanning in concurrent mark. The hybrid barrier section says mark termination no longer rescans every stack.
+- "Up to `t3` the peak is simply `2 x live`, exactly what `GOGC=100` prescribes." The page's formula includes roots. Its example gives `300 + (300 + 12) = 612 MiB`, versus `2 × 300 = 600 MiB`.
+- "`GOGC=off` plus a hard `GOMEMLIMIT`" conflicts with the page's statement that the GC CPU limiter lets memory exceed `GOMEMLIMIT`.
+- "`goroutine stacks, 20k x 8 KiB        160 MiB`" gives the wrong size. `20,000 × 8 KiB = 156.25 MiB`. With the other listed amounts, the total is 1,104.25 MiB, still above 1,024 MiB.
+- The Pitfall 2 trace gives `850 MB goal` with `41 MB stacks` and an 850 MiB limit. The page's own formula gives a limit-derived goal of at most `850 - 41 = 809 MiB` before other runtime costs.
+- "The map holds no strong reference, so an entry nobody else holds is dropped at the next cycle: this deduplicates live values, it does not retain hot ones." The same section says GC only queues the cleanup. The map entry remains until the callback deletes it.
+
+## time_io_and_stdlib_essentials/time_io_and_stdlib_essentials.md
+**Clips**
+
+- **json-leaves-the-stopwatch-behind** (A)
+  - Heading: 2. Intuition
+  - Idea: A JSON round trip removes the monotonic reading, so the same start instant produces a different elapsed time after a wall clock step.
+  - Rests on: "A `time.Time` that went through JSON and came back has a wall reading and no monotonic reading, so a subtraction that was rock-solid in a unit test goes negative in production the one night NTP steps the clock backwards by 40 ms."
+  - Steps: 1) Take a start mark from each clock and pair them. 2) Keep one pair local and send a copy through JSON, where only the wall mark passes. 3) Advance both clocks, then step the wall clock back. 4) Send both starts to the elapsed-time check with the same end reading. 5) Draw the local interval forward on the stopwatch and the decoded interval backward on the wall clock.
+  - Numbers: The 40 ms backward step is from the page. With 20 ms of work in the sketch, the results are `+20 ms` and `20 - 40 = -20 ms`.
+  - Nearest: `last-write-wins-clock-skew`. This clip shows serialization removing one reading and forcing the elapsed-time check onto the clock that moved.
+
+- **the-last-bytes-arrive-with-eof** (A)
+  - Heading: 6.6 `io` as an algebra
+  - Idea: A read can carry data and EOF together, so taking the exit first can throw away valid bytes.
+  - Rests on: "Code that checks the error before processing `p[:n]` loses the last chunk of every stream that returns them together."
+  - Steps: 1) Send a full chunk from the reader to the output. 2) Send a short chunk and an EOF marker in the same return. 3) Let the EOF marker open the exit and carry the short chunk away with it. 4) Replay and move the short chunk to the output first. 5) Let the EOF marker end the loop.
+  - Numbers: An example 4-byte buffer gets 4 bytes, then 2 bytes with EOF. The outputs hold 4 and 6 bytes.
+  - Nearest: `one-stream-lane-closes-before-the-other`. Here the data and the end marker arrive in the same return, and the order of the checks decides whether the data survives.
+
+- **the-sniffed-prefix-goes-back-in-front** (A)
+  - Heading: 4.2 The `io` interface algebra
+  - Idea: `MultiReader` feeds the saved prefix to the next reader before it continues from the source's advanced position.
+  - Rests on: "Prepend a sniffed header back onto a stream"
+  - Steps: 1) Pull the prefix from the stream into a scratch buffer. 2) Move the source cursor past those bytes. 3) Let the detector inspect the scratch buffer. 4) Feed the buffered prefix to the parser. 5) Switch to the unread source when the prefix ends.
+  - Numbers: The code sets aside 512 bytes and replays `head[:n]`. Show a source with more than 512 bytes so both readers supply data.
+  - Nearest: `body-can-be-read-only-once`. This clip shows how the saved bytes rejoin the unread stream without moving the source cursor back.
+
+- **one-more-byte-proves-the-body-is-too-large** (A)
+  - Heading: 4.2 The `io` interface algebra
+  - Idea: A one-byte probe tells an exact-size body from a longer body with the same prefix.
+  - Rests on: "Truncation at `n` bytes."
+  - Steps: 1) Send two bodies with the same prefix toward two readers. 2) Stop both reads at the limit and show the same bytes in each result. 3) Replay with room for one more byte. 4) Let one source end and the other send one extra byte. 5) Pass the exact-size body and route the longer one to the 413 response.
+  - Numbers: Section 6.8 sets the limit at `8 << 20`, or 8,388,608 bytes. The probe reads up to 8,388,609 bytes.
+  - Nearest: `announced-bytes-too-few`. Here one extra read distinguishes two bodies that look identical at the cap, with no announced length needed.
+
+**Page faults**
+
+- "The loop simply ends and the program reports success on 41% of the file." The stated import count is `90,412 ÷ 118,000 ≈ 76.62%`. Section 6.10 also says `scanner.Err()` reports `bufio.ErrTooLong`.
+- "Marshal, unmarshal, `Round`, `Truncate`, `UTC`, `Local` and `In` all return a `Time` with no monotonic part." The page's JSON round trip shows that marshal produces encoded data. Unmarshal restores the wall-only `Time`.
+- The heading says "half the samples were negative". The impact paragraph gives 11%. If the stated 40 ms bounds clock error between hosts, a true p99 of 180 ms could fall to 140 ms at most, so clock skew alone cannot explain 4 ms.
+- The tradeoff table says `io.LimitReader` + `ReadAll` fails with "a typed 413". The example sends 413 explicitly after testing `len(body) > maxBody`.
+- "The documented contract is that `Wait` closes the pipes after seeing the command exit, so any read after `Wait` is a race with the close." Once `Wait` returns, it has already closed the pipe.
+- "BROKEN: six defects in forty lines." The code numbers seven defects.
+- "Every retained entry pointed at the same 64 KB array, so `pending` looked like 40,000 distinct lines and was in fact 40,000 copies of the most recent one, while pinning the buffer." The slice headers can keep different offsets and lengths into the array. Sharing the array does not make each entry a copy of the last line.
+- The case study attributes "340 live tickers" to rotated files. Section 6.3 says unreferenced tickers can be collected from Go 1.23 onward. The shown `tail` keeps the ticker only in a local variable.
+- "The final ship happens inside tail's ctx.Done branch, bounded by a 20s context so it always completes inside the 30s grace period." The branch passes the already canceled `ctx` to `s.ship`. The code creates no 20-second context.
