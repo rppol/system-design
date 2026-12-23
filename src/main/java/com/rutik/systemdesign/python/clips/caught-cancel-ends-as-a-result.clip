@@ -1,0 +1,99 @@
+# You cancel an asyncio task. Why does it end with a normal result?
+writer python-01
+page python/asyncio_and_event_loop/asyncio_and_event_loop.md
+stage 3.6 25.2 10
+K clock 0.8,4.2 gold h=30 "deadline"
+U user 0.8,11.6 blue h=30 "caller" ""
+R cells 2.15,8.2 grey "_|_|_" side=146 tall=30
+rt text 2.15,2.3 "task"
+a1 text 1.5,4.9 left "await get(url)"
+a2 text 1.5,8.2 left "except all errors"
+a3 text 1.5,11.5 left "end of the task"
+S server 3.72,5 purple h=32 "supplier" ""
+q dot 2.75,4.9 blue hidden
+c dot 1.12,3.4 orange hidden
+k text 2.3,16.8 "gold: where the task is now. blue: a request"
+k2 text 2.3,18.8 "orange: a cancel. red: a result that says ERROR"
+r1 text 2.3,21.4 ""
+r2 text 2.3,23.8 ""
+
+> A task asks a supplier for data. It waits at its await line for the answer.
+quote `await client.get(url)`
+paint R[0] gold
+show q
+then move q 3.42,4.9
+expect 1 R gold
+
+> The deadline passes and cancels the task. The task does not end at this moment.
+quote when the outer task is cancelled (e.g. by a deadline)
+paint K orange
+show c
+then move c 1.35,4.9
+expect 1 R gold
+
+> The cancel enters as an error at the await. The request is over.
+quote When the parent task is cancelled, `CancelledError` is raised inside `_fetch` at `await client.get(url)`
+move c 2.75,4.9
+hide q
+expect 1 R gold
+
+> This except line catches all errors. So it catches the cancel too, and it stops.
+quote `except BaseException` catches it
+paint R[0] grey
+move c 2.75,8.2
+then paint R[1] gold
+then paint c red
+expect 1 R gold
+
+> The task goes on to a normal end. Its result is ERROR. It is not cancelled.
+quote so the child ends as a normal task with the result `"ERROR"`, and `task.cancelled()` is `False`
+paint R[1] grey
+move c 2.75,11.5
+then paint R[2] gold
+set a3 "end: with a result"
+expect 1 R gold
+
+> The caller reads ERROR as a fault of the supplier. But it was the deadline.
+quote returns `"ERROR"` to its caller as if the supplier had failed
+move c 1.12,11.5
+then hide c
+paint U red
+set U "ERROR"
+set r1 "catch all errors: ends with ERROR, not as cancelled"
+expect 1 R gold
+
+> Start again. The line now catches Exception. A cancel is not an Exception.
+quote `except Exception` does not have this fault, because `CancelledError` inherits from `BaseException`
+paint U blue
+set U ""
+paint R[2] grey
+set a3 "end of the task"
+paint K gold
+move c 1.12,3.4
+paint c orange
+set a2 "except Exception"
+then paint R[0] gold
+show q
+then
+then paint K orange
+show c
+then move c 1.35,4.9
+then move c 2.75,4.9
+hide q
+expect 1 R gold
+
+> The cancel passes this line. The task ends as cancelled.
+quote MUST re-raise so the Task marks itself cancelled
+paint R[0] grey
+move c 2.75,8.2
+then move c 2.75,11.5
+then paint R[2] gold
+set a3 "end: cancelled"
+expect 1 R gold
+
+> The caller sees the cancel. It does not take it for a fault of the supplier.
+quote never as cancelled
+move c 1.12,11.5
+then set U "cancelled"
+set r2 "catch Exception: ends as cancelled"
+expect 1 R gold

@@ -1,0 +1,108 @@
+# C extension: why does Python crash long after your function returned?
+writer python-01
+page python/c_extensions_and_native_interop/c_extensions_and_native_interop.md
+stage 3.6 23.6 10
+example 0 1 2 the count of an object that only one list holds at the start
+math 1 + 1 = 2
+math 2 - 1 = 1
+math 1 - 1 = 0
+F cells 2.96,2 grey "_" side=116 tall=26
+ft text 2.96,2 "your C function"
+L cells 0.98,10 blue "_" side=84 tall=52
+lt text 0.98,9 "list"
+l2 text 0.98,11 ""
+O cells 2.3,10 blue "_" side=84 tall=52
+ot text 2.3,9 "object"
+n text 2.3,11 "count: 1"
+C cells 3.62,10 grey "_" side=84 tall=52
+ct text 3.62,9 "caller"
+c2 text 3.62,11 ""
+m value 3.62,5 orange hidden "take 1"
+a value 2.86,5 green hidden "add 1"
+q dot 2.96,4.3 blue hidden
+rd dot 0.98,11.8 gold hidden
+k text 2.3,14.8 "an arrow: a pointer to the object"
+k2 text 2.3,16.7 "gold: a read of the list"
+r1 text 2.3,19.6 ""
+r2 text 2.3,22.2 ""
+
+> An object counts who holds it. Here only a list holds it: count 1.
+quote The list still holds its own reference
+link L O
+
+> Your C function gives the caller a pointer too. It adds nothing to the count.
+quote PyList_GetItem returns a BORROWED reference
+show q
+then move q 3.62,6.5
+then hide q
+link C O
+set c2 "uses it"
+expect 1 O blue
+
+> The caller thinks the pointer counts. When it is done, it takes 1 away.
+quote The caller receives what it believes is a new reference and eventually decrefs it
+unlink C O
+set c2 "is done"
+then show m
+then move m 2.3,5
+then hide m
+set n "count: 0"
+expect 1 O blue
+
+> At count 0 Python frees the object. But the list still points to that place.
+quote the object is freed at that decref while it is still in the list
+paint O[0] red
+set ot "freed"
+set n ""
+expect 1 O red
+
+> Later some code reads the list. It follows the pointer, and Python can crash.
+quote The process dies on a later read of the list, somewhere with no connection to this code
+show rd
+then move rd 1.78,11.8
+then paint L[0] red
+set l2 "crash"
+set r1 "adds nothing: the object is freed too early"
+expect 1 L red
+
+> Start again. One fix: your function adds 1 before it gives the pointer away.
+quote FIXED: return a new reference the caller can own
+quote now it is ours to give away
+hide rd
+move rd 0.98,11.8
+move m 3.62,5
+move q 2.96,4.3
+paint L[0] blue
+set l2 ""
+paint O[0] blue
+set ot "object"
+set n "count: 1"
+set c2 ""
+then show a
+then move a 2.3,5
+then hide a
+set n "count: 2"
+then show q
+then move q 3.62,6.5
+then hide q
+link C O
+set c2 "uses it"
+expect 1 O blue
+
+> The caller takes its 1 away. The count is 1, so the object stays for the list.
+quote return a new reference the caller can own
+unlink C O
+set c2 "is done"
+then show m
+then move m 2.3,5
+then hide m
+set n "count: 1"
+expect 1 O blue
+
+> A later read of the list finds the object.
+quote return a new reference the caller can own
+show rd
+then move rd 1.78,11.8
+then paint O[0] green
+set r2 "adds 1: the object lives while the list needs it"
+expect 1 O green

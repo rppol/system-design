@@ -1,0 +1,107 @@
+# May an AI agent work without a reviewer? What the audit must count
+writer llm2-01
+page llm/applied_ai_product_decisions/applied_ai_product_decisions.md
+stage 3.6 3.9 100
+example 591 0 1 0.65 an example in which the reviewer stops all 9 wrong tags, and the Wilson upper bound for 0 errors in 591
+A robot 0.94,1.2 grey h=38 "agent" "600 tags"
+P user 2.1,0.84 gold h=34 beside "reviewer"
+G cells 2.1,1.3 gold "_" side=4 tall=52
+D cells 3.46,1.24 grey below "_" side=116 tall=58 "done"
+S cells 1.6,2.12 grey below "_" side=56 tall=50 "stopped"
+E eye 3.3,2.36 grey h=30 beside "audit"
+b cells 0.94,1.02 blue hidden "_ _ _|_ _ _" side=20 tall=20
+r cells 0.94,1.02 red hidden "_ _ _|_ _ _|_ _ _" side=9 tall=9
+b2 cells 0.94,1.02 blue hidden "_ _ _|_ _ _" side=20 tall=20
+r2 cells 0.94,1.02 red hidden "_ _ _|_ _ _|_ _ _" side=9 tall=9
+sn bar 2.5,3.08 purple w=180 0 "seen" ""
+up bar 2.5,3.32 purple w=180 0 "may be up to" ""
+L cells 2.8,3.2 orange "_" side=3 tall=46
+lt text 2.8,2.86 "limit 2%"
+v value 3.62,2.78 purple hidden "0 of 591"
+v2 value 3.62,2.78 purple hidden "9 of 600"
+l1 text 0.58,3.68 left "a big blue box: about 100 right tags, 591 in all"
+l2 text 0.58,3.86 left "a small red box: 1 wrong tag, 9 in all"
+o1 text 0.58,4.1 left ""
+o2 text 0.58,4.28 left ""
+
+> An agent proposes 600 tags. The reviewer passes the right ones, stops 9 wrong.
+quote Evidence(600, 9, 0, False)
+math 600 - 9 = 591
+show b+r
+then move b 1.54,1.06
+then move r 1.54,1.06
+move b 3.46,1.24
+set D "done: 591"
+then move r 1.6,2.12
+set S "stopped: 9"
+expect 6 b blue
+expect 9 r red
+
+> This audit looks only at the tags that were done. It finds no error at all.
+quote An audit of executed actions alone measures the agent plus its reviewer
+math 100 * 3.8416 / (591 + 3.8416) = 0.65
+send D E "591" blue
+then show v
+then set sn "0%"
+fill up 0.2153
+set up "0.65%"
+
+> That is under the limit. So the agent may work alone, and the reviewer goes.
+quote Promote one level when the Wilson upper bound on the audited error rate is below the class error budget
+quote promotion removes the reviewer
+hide v
+send E A "work alone" green
+then paint A green
+then move P 2.5,0.72
+then hide P+G
+
+> The next 600 tags come. Nobody stops the 9 wrong ones, so they are done too.
+quote promotion removes the reviewer
+hide b+r
+set o1 "the two bars are still those of the first audit"
+set D "done"
+set S "stopped: 0"
+then show b2+r2
+then move b2 1.54,1.06
+then move r2 1.54,1.06
+move b2 3.26,1.24
+then move r2 3.82,1.24
+set D "done: 600"
+expect 9 r2 red
+
+> Start again, with the reviewer. This audit counts stopped tags too: 9 of 600.
+quote sample of the agent's proposed actions, approved or not, checked against ground truth
+quote Nine errors in 600 is an observed rate of 1.5%
+hide b2+r2
+set D "done"
+set S "stopped"
+set o1 ""
+move P 2.1,0.84
+then show P+G
+show b+r
+fill sn 0
+set sn ""
+fill up 0
+set up ""
+set D "done: 591"
+set S "stopped: 9"
+paint A grey
+then send D E "591" blue
+send S E "9 wrong" red
+then show v2
+then fill sn 0.5
+set sn "1.5%"
+expect 9 r red
+
+> In a sample this small the true rate may be 2.83%. Over 2%: the reviewer stays.
+quote The upper bound is 2.8%, so the class does not move.
+quote tag ticket 9/600 upper 0.0283 ACT_WITH_APPROVAL -> ACT_WITH_APPROVAL
+math 100 * 0.0283 = 2.83
+quote under the 2% budget
+hide v2
+fill up 0.9433
+set up "2.83%"
+then send E P "stay" gold
+then set o1 "only the done tags: 0 of 591 wrong, the reviewer goes"
+set o2 "all proposals: 9 of 600 wrong, the reviewer stays"
+expect 9 r red

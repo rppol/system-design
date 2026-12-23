@@ -127,7 +127,8 @@ Dual-write embed during the window (model B only, A runs on the existing fleet):
 For comparison, a hosted API at the OpenAI `text-embedding-3-small` rate (derived below in §6
 as $0.02 per 1M tokens) would charge 582,400 x $0.02 = $11,648 for the same token count. The
 self-hosted run is cheaper at spot rates and is the only option the contracts allow. The point of
-the comparison is scale: the re-embed is a five-figure line item, not the budget driver.
+the comparison is scale: the re-embed costs $7,588 on spot or $16,260 on demand, and the extra
+vector nodes cost more than the spot run (§10).
 
 ### Index memory
 
@@ -199,7 +200,7 @@ flowchart LR
         W1("v1 writer<br/>model A")
         W2("v2 writer<br/>model B, version guard")
         BF("Backfill<br/>Ray Data on 96 GPUs")
-        SNAP[("lakeFS snapshot<br/>at watermark W")]
+        SNAP[("lakeFS snapshot<br/>after watermark W")]
     end
 
     subgraph STORE["Indexes"]
@@ -272,8 +273,9 @@ or one bad connector does not block 9,000 tenants.
 
 ### 4.1 Migration manifest and controller
 
-Each tenant resolves to one manifest. A manifest is an immutable record, and the routing table
-maps a tenant to a manifest id. Promotion and rollback change only that mapping.
+Each tenant resolves to one manifest. A manifest is frozen when the backfill job starts, with the
+snapshot id as its last field. After that it never changes. The routing table maps a tenant to a
+manifest id. Promotion and rollback change only that mapping.
 
 ```yaml
 manifest_id: kb-2026-10-v2-tenant-cohort-07
@@ -343,8 +345,10 @@ The tenant id is in the hash on purpose: a cross-tenant dedupe would make one te
 depend on whether another tenant holds the same text, and it would reveal through timing that the
 other tenant does.
 
-**Ordering.** The backfill writes old data. Every row it carries has a source LSN at or below W.
-The dual-write consumer is already writing newer rows and deletes into v2. The next section is
+**Ordering.** The backfill writes old data. Every row it carries has a source LSN at or below the
+LSN of the snapshot. The snapshot is taken after W, so a change between the two arrives twice, once
+from each writer, and none is missed. The dual-write consumer is already writing newer rows and
+deletes into v2. The next section is
 the bug that this creates and the guard that removes it.
 
 ### 4.3 Dual write and the version guard
@@ -433,10 +437,12 @@ assert fixed == {"d1": (110, "refund policy v2")}
 
 In production the guard is a conditional write in the vector database (a payload field
 `source_lsn` checked in the same request) or, where the database has no conditional upsert, a
-check against a key-value store keyed by doc id that the v2 writer consults before it writes.
-The tombstone table holds `(doc_id, delete_lsn)` for every delete since W. It is dropped after
+check against a key-value store keyed by doc id that the v2 writer consults before it writes. The
+check and the write must be one atomic step per doc id. Use a compare-and-set, or send all writes
+for a doc id through one writer. If they are two steps, a delete can land between them and the old
+row still comes back. The tombstone table holds `(doc_id, delete_lsn)` for every delete since W. It is dropped after
 the backfill completes and the controller confirms that no shard is still running, because only
-the backfill can write rows older than W. At about 1M deleted documents a day, a 4-day backfill
+the backfill can write rows older than a delete that v2 has already applied. At about 1M deleted documents a day, a 4-day backfill
 and catch-up leaves 4M rows of 40 bytes, 160 MB. The same guard covers ACL-only changes (§4.5).
 
 ### 4.4 Shadow evaluation and gates
@@ -473,7 +479,7 @@ strata, are in [Statistics of Release Gates](../evaluation_gates_and_eval_sets/s
 | Retrieval p99 on v2 | at most 120 ms | Bigger rescore, worse graph |
 
 The gate evaluator is a pure function of the logged shadow data, so it can be re-run when a
-threshold changes:
+threshold changes. The erased-document count is the number of ids live in v2 and not in v1:
 
 ```python
 import math
@@ -489,7 +495,9 @@ class Stratum:
     empty_live: int           # queries with no hit above the relevance floor
     empty_cand: int
     acl_leaks: int            # restricted canary docs returned to a principal without access
-    erased_live_in_cand: int  # erased doc ids still live in v2
+    acl_probes: int           # canary probes sent; zero leaks from zero probes proves nothing
+    erased_live_in_cand: int  # erased doc ids live in v2 and not in v1
+    p99_ms: float             # retrieval p99 on v2
 
 
 def mean_ci(xs, z=1.96):
@@ -512,6 +520,10 @@ def gate(s: Stratum, margin=0.01, empty_pp=0.002):
         reasons.append(f"empty rate up {(s.empty_cand - s.empty_live) / n:.2%}")
     if s.acl_leaks or s.erased_live_in_cand:
         reasons.append(f"leaks={s.acl_leaks} erased_live={s.erased_live_in_cand}")
+    if s.acl_probes < 5000:
+        reasons.append(f"only {s.acl_probes} ACL probes")
+    if s.p99_ms > 120:
+        reasons.append(f"p99 {s.p99_ms:.0f} ms > 120 ms")
     return (not reasons), reasons
 
 
@@ -522,10 +534,12 @@ if __name__ == "__main__":
     live = [min(1, max(0, rng.gauss(0.62, 0.2))) for _ in range(n)]
     good = Stratum("tenant-acme", [min(1, rng.gauss(0.975, 0.04)) for _ in range(n)],
                    live, [min(1, max(0, x + rng.gauss(0.03, 0.08))) for x in live],
-                   empty_live=8, empty_cand=7, acl_leaks=0, erased_live_in_cand=0)
+                   empty_live=8, empty_cand=7, acl_leaks=0, acl_probes=5000,
+                   erased_live_in_cand=0, p99_ms=96)
     bad = Stratum("cohort-ja-legal", good.ann_recall, live,
                   [min(1, max(0, x + rng.gauss(-0.02, 0.08))) for x in live],
-                  empty_live=8, empty_cand=62, acl_leaks=0, erased_live_in_cand=0)
+                  empty_live=8, empty_cand=62, acl_leaks=0, acl_probes=5000,
+                  erased_live_in_cand=0, p99_ms=96)
     for s in (good, bad):
         ok, why = gate(s)
         print(s.name, "PASS" if ok else "BLOCK", why)
@@ -772,7 +786,7 @@ collection.
 | GPU quota | Kueue v0.20.7 | ClusterQueue with borrowing from the training pool |
 | Query encoder serving | vLLM v0.34.0 | OpenAI-compatible embeddings endpoint for model B |
 | Dual-write scaling | KEDA v2.21.1 | Scales v2 embed workers on Kafka consumer lag |
-| Corpus snapshot | lakeFS v1.88.0 | Commit at watermark W, read by the backfill |
+| Corpus snapshot | lakeFS v1.88.0 | Commit after watermark W, read by the backfill |
 | Encoder registry | MLflow 3.18.0 | Alias `embed-prod` per space, digest in the manifest |
 | Change log | Kafka (no pin) | CDC with LSN, one consumer group per index |
 | Vector index | Qdrant, Weaviate, Milvus or OpenSearch (no pin) | Two collections, conditional upsert on `source_lsn` |
@@ -785,14 +799,14 @@ collection.
 
 ### Runbook: start the migration
 
-1. Freeze the manifest for v2 (encoder digest, revision, prefixes, dims, build parameters) and
-   register it.
+1. Write the draft manifest for v2 (encoder digest, revision, prefixes, dims, build parameters).
 2. Run the capacity check in §10 with the current churn and node counts. Stop if v1 + v2 exceeds
    80% RAM after the planned extra nodes.
 3. Add the extra vector nodes and wait for rebalancing to finish.
 4. Create the v2 collection with the `source_lsn` payload field and its conditional-upsert rule.
 5. Start the v2 CDC consumer group at the current offset and record it as watermark W.
-6. Commit the lakeFS snapshot after W and record its id in the manifest.
+6. Commit the lakeFS snapshot after W, record its id in the manifest, then freeze and register the
+   manifest.
 7. Admit the backfill job to the borrowed Kueue queue.
 8. Optional: run the backfill on 1% of shards first and check ANN recall on that sample before
    committing 5,400 GPU-hours.
@@ -827,9 +841,8 @@ SLO and error-budget math for the retrieval and freshness SLOs is in
 
 ### Runbook: rollback a tenant
 
-1. Write the tenant's routing row back to its v1 manifest.
-2. If the tenant is in V1Cold, load its v1 shards into RAM first and wait for the shard-ready
-   check.
+1. If the tenant is in V1Cold, load its v1 shards into RAM and wait for the shard-ready check.
+2. Write the tenant's routing row back to its v1 manifest.
 3. Confirm the semantic cache entries for the v2 space are no longer served for the tenant (the
    space id in the key makes this automatic; check the hit rate drops for that space).
 4. Keep v2 consuming CDC for the tenant so a retry does not need a new backfill.
@@ -872,9 +885,9 @@ dependence on score scale.
 patches through a direct client for v1 instead of through the CDC log. 18,000 chunks in one
 tenant kept a wider ACL in v2. The canary probe did not catch it (canaries were not in that
 folder); the empty-result and late-check rejection counters did: the late check against the
-source removed 6% of v2 candidates for that tenant versus 0.1% on v1. Rule since then: the CDC
-log is the only path into any index, and a write from any other path fails the writer's producer
-check.
+source removed 6% of v2 candidates for that tenant versus 0.1% on v1. Rule since then: each live
+change reaches an index only through the CDC log. The registered backfill job is the one other
+producer. A write from any other path fails the writer's producer check.
 
 **Backfill without shard checkpoints.** A rehearsal on 1% of the corpus split work by tenant. The
 largest tenant's task ran about 4 GPU-hours on one worker (1.4M chunks); spot preemptions
@@ -935,7 +948,8 @@ xychart-beta
     bar [7588, 5807, 3360, 18470, 3494, 1380]
 ```
 
-The extra vector nodes are 46% of the bill; the backfill is 19%. Shortening the dual-index window
+The extra vector nodes of the dual-index window are 46% of the bill, or 55% with the four V1Cold
+nodes. The backfill is 19%. Shortening the dual-index window
 is worth more than any backfill optimization.
 
 ### Payback
@@ -974,6 +988,8 @@ never read is never migrated and never found. Both strategies also destroy the o
 there is nothing to roll back to. The only correct shape is a complete second index plus a
 switch.
 
+<!-- clip unread-chunks-never-cross -->
+
 **Q: Where does the money go in this migration, and how would you cut it?**
 
 **Short:** Into the dual-index window (extra RAM nodes, 46%), not the GPU backfill (19%); cut the window with per-tenant cutover, smaller vectors and v1 on NVMe.
@@ -989,13 +1005,13 @@ cluster shrink from 32 to 20 nodes, so the migration pays for itself in under 2 
 
 **Short:** Every write carries the source LSN; deletes leave tombstones; an upsert applies only if newer than the stored row and any tombstone.
 
-The backfill writes rows from a snapshot older than every CDC event it races with. A plain delete
-on a row the backfill has not written yet is a no-op, and the backfill then writes the row. The
+The backfill writes snapshot rows that can be older than a CDC event which v2 has already applied.
+A plain delete on a row the backfill has not written yet is a no-op, and the backfill then writes the row. The
 fix is one rule at the v2 writer: a delete records `(doc_id, delete_lsn)` even if the row is
 absent, and an upsert succeeds only when its LSN exceeds both the stored row's LSN and the
 tombstone. The same guard stops stale overwrites of updated documents and of ACL patches. The
 tombstone table can be dropped once the backfill has finished, because only the backfill writes
-rows older than the watermark. A daily parity job checks for erased doc ids live in one index and
+rows older than a delete that v2 has already applied. A daily parity job checks for erased doc ids live in one index and
 not the other.
 
 **Q: Model B wins on MTEB and on your offline set. Why do you still need a shadow week?**

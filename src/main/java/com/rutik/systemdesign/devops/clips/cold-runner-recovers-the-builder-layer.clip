@@ -1,0 +1,109 @@
+# Your CI saves the build cache. Why does the next runner still install everything?
+writer devops2-01
+page devops/containers_and_docker/containers_and_docker.md
+stage 3.6 4.1 100
+example 1 2 the numbers of the runners in this drawing
+A server 1.05,0.98 grey h=30 "runner 1" ""
+G package 2.3,0.98 grey h=30 "registry"
+B server 3.55,0.98 grey h=30 "runner 2" ""
+OA cells 1.05,2.2 grey "_|_|_" side=100 tall=36
+OG cells 2.3,2.2 grey "_|_|_" side=100 tall=36
+OB cells 3.55,2.2 grey "_|_|_" side=100 tall=36
+a1 cells OA[0] orange hidden "install" side=80 tall=24
+a2 cells OA[1] orange hidden "compile" side=80 tall=24
+a3 cells OA[2] orange hidden "final" side=80 tall=24
+g1 cells OA[0] blue hidden "install" side=80 tall=24
+g2 cells OA[1] blue hidden "compile" side=80 tall=24
+g3 cells OA[2] blue hidden "final" side=80 tall=24
+b1 cells OB[0] orange hidden "install" side=80 tall=24
+b2 cells OB[1] orange hidden "compile" side=80 tall=24
+b3 cells OB[2] orange hidden "final" side=80 tall=24
+h1 cells OG[0] green hidden "install" side=80 tall=24
+ta bar 1.05,3.01 orange w=100 0
+tb bar 3.55,3.01 orange w=100 0
+ua text 1.05,3.21 "build time"
+ub text 3.55,3.21 "build time"
+N value 2.85,1.4 purple hidden "code"
+lg text 0.53,3.48 left "orange: built on this runner. blue: saved"
+lh text 0.53,3.65 left "green: taken from the registry. purple: new code"
+o1 text 0.53,3.91 left ""
+o2 text 0.53,4.09 left ""
+
+> Runner 1 builds the image in three layers. The install layer takes the longest.
+quote the expensive npm ci layer
+show a1
+fill ta 8/9
+then show a2
+fill ta 8.6/9
+then show a3
+fill ta 1
+expect 3 a1+a2+a3 orange
+
+> It saves its cache in the registry. The default mode, min, sends "final" only.
+quote the default (min) exports only final-image layers
+show g3
+then move g3 OG[2]
+expect 1 g1+g2+g3 blue
+
+> The job is over. The runner is deleted, and its disk with all layers too.
+quote A cache mount lives on one builder. Ephemeral CI runners start empty
+hide a1+a2+a3
+then dim A+OA+ta+ua
+set A "deleted"
+expect 1 g3 blue
+
+> New code comes. Runner 2 starts empty. The registry has no install layer for it.
+quote mode=max also exports the intermediate builder-stage layers, which is where
+show N
+then move N 3.55,1.4
+then send B G "install?"
+then send G B "no" red
+expect 0 b1+b2+b3
+
+> So it must install everything again before it can compile the new code.
+quote each ephemeral runner starts with an empty builder
+show b1
+fill tb 8/9
+then show b2
+fill tb 8.6/9
+then show b3
+fill tb 1
+then set o1 "mode=min: runner 2 installs again"
+expect 3 b1+b2+b3 orange
+
+> Go back to runner 1. With mode=max it saves all three layers.
+quote mode=max also exports the intermediate builder-stage layers
+hide b1+b2+b3+g3+N
+fill tb 0
+show A+OA+ta+ua
+set A ""
+then show a1+a2+a3
+then move g3 OA[2]
+then show g1+g2+g3
+then move g1 OG[0]
+move g2 OG[1]
+move g3 OG[2]
+expect 3 g1+g2+g3 blue
+
+> Runner 1 is deleted again, but the install layer is safe in the registry.
+quote so export the layer cache to the registry and import it on the next run
+hide a1+a2+a3
+then dim A+OA+ta+ua
+set A "deleted"
+expect 3 g1+g2+g3 blue
+
+> Runner 2 takes the install layer from there. It builds only the two others.
+quote so the `npm ci` layer is pulled from the registry instead of rebuilt
+move N 2.85,1.4
+then show N
+then move N 3.55,1.4
+then send B G "install?"
+then show h1
+then move h1 OB[0]
+then show b2
+fill tb 0.6/9
+then show b3
+fill tb 1/9
+then set o2 "mode=max: runner 2 takes it from the registry"
+expect 1 h1 green
+expect 2 b2+b3 orange

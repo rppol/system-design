@@ -50,7 +50,7 @@ See also: [Agent Runtime and Sandbox Fleet Operations](../agent_runtime_and_sand
 - **Measure goodput, not utilization.** MFU tells you how fast a step runs. ETTR tells you how many steps you kept. A job at 50% MFU and 95% ETTR beats one at 55% MFU and 75% ETTR.
 - **Assume failure on a timer.** Size every recovery mechanism against the job's MTTF, which falls as GPU count rises (Meta: 7.9 hours at 1,024 GPUs, 1.8 hours projected at 16,384).
 - **Detect hangs, not only crashes.** A crash ends the process and the controller sees it in seconds. A hang leaves every process alive and waiting. Only a watchdog or heartbeat sees it.
-- **Classify before restarting.** An application XID (13, 31) means restart the job on the same nodes. A hardware XID (48, 79, 95) means drain the node and swap it. Retrying a hardware fault on the same node burns another restart cycle.
+- **Classify before restarting.** An application XID (13, 31) means one restart on the same nodes, and a failed job when it comes again. A hardware XID (48, 79, 95) means drain the node and swap it. Retrying a hardware fault on the same node burns another restart cycle.
 - **Checkpoint interval is a calculation.** Young's interval `sqrt(2 x C x M)` balances the checkpoint cost `C` against the expected lost work. For a 1,024-GPU job with a 10-second async checkpoint, Young's interval is about 13 minutes, so a habitual 2-hour interval is off by about 9x.
 - **Make the checkpoint cheap before making it frequent.** Async and sharded checkpoints cut the blocking cost from minutes to seconds, which is what makes a short interval affordable.
 - **Restart the whole gang, quickly.** Synchronous training cannot run with a hole in it. The job restarts as a unit, so restart time is a per-job budget item.
@@ -74,13 +74,13 @@ See also: [Agent Runtime and Sandbox Fleet Operations](../agent_runtime_and_sand
 | SkyPilot managed jobs | YAML task | Relaunches on preemption, across regions and clouds | Its own controller | Teams without a cluster, spot-heavy fine-tunes |
 | Managed training services | Service job spec | Service-specific auto-resume | Service quota | SageMaker HyperPod, Vertex AI custom training |
 
-The Kubeflow Trainer split is the useful idea even if you do not run it: a platform team owns the runtime (image, launcher, NCCL settings, volumes, failure policy), and a researcher's TrainJob supplies only the command, node count and resources.
+The Kubeflow Trainer split is the useful idea even if you do not run it: a platform team owns the runtime (default image, launcher, NCCL settings, volumes, failure policy), and a researcher's TrainJob supplies only the command, node count, resources and, where needed, its own training image.
 
 ### 4.2 Failure taxonomy
 
 | Class | Example signal | Detection | Action | Restart scope |
 |---|---|---|---|---|
-| Application bug | Python exception, CUDA OOM, XID 13 or 31 | Process exit code in seconds | Fail the job; do not auto-retry OOM | None until fixed |
+| Application bug | Python exception, CUDA OOM, XID 13 or 31 | Process exit code in seconds | Restart once on XID 13 or 31, then fail the job; do not auto-retry OOM | Whole job once for XID 13 or 31, then none until fixed |
 | GPU hardware | XID 48 (double-bit ECC), 64 (row remap failure), 79 (fallen off the bus), 95 (uncontained memory error) | DCGM, kernel log | Drain node, swap for spare | Whole job, new node |
 | GPU soft fault | XID 94 (contained memory error), 119 or 120 (GSP timeout or error) | DCGM, kernel log | Restart app; reset GPU before reuse | Whole job, same or new node |
 | Interconnect | XID 74 (NVLink), IB port flaps, link down | NCCL error or hang, fabric manager, subnet manager | Swap node or route around link | Whole job |
@@ -187,6 +187,8 @@ xychart-beta
 ```
 
 The upper line is a 60-second blocking checkpoint; the lower line is a 5-second async one. Waste is `C/T + T/(2M)` with `M` = 108 minutes. The upper curve bottoms out at about 14.7 minutes and 13.6% waste; the lower one at about 4.2 minutes and 3.9%. Cheap checkpoints move the optimum left and down at the same time.
+
+<!-- clip cheaper-checkpoints-shrink-both-losses -->
 
 ### RL post-training loop, disaggregated
 
@@ -605,7 +607,9 @@ for engine in rollout_engines:
     engine.resume_generation()
 ```
 
-Sharded over 8 NICs at 400 Gb/s each, 140 GB moves in a few seconds. The engines must accept weights while their KV cache and CUDA graphs stay valid. SGLang v0.5.21 added RL weight-update sessions, so `update_weights_from_distributed` and `update_weights_from_tensor` must run between `begin_weight_update()` and `end_weight_update()`, and fixed a deadlock between `pause_generation` and weight updates. The algorithm-side effect of stale weights and engine-trainer probability mismatch is in [GRPO and RLVR](../../llm/alignment_and_rlhf/grpo_and_rlvr.md). vLLM v0.32.0 releases its weight-transfer communicators without stopping inference, adds weight-transfer metrics, and tags outputs with token-level weight-version spans, so the trainer knows which policy produced which tokens of a rollout that straddled an update. That tag is what an asynchronous setup uses to enforce a staleness bound (for example, drop rollouts more than one version old).
+Sharded over 8 NICs at 400 Gb/s each, 140 GB moves in a few seconds. The engines must accept weights while their KV cache and CUDA graphs stay valid. SGLang v0.5.21 added RL weight-update sessions, so `update_weights_from_distributed` and `update_weights_from_tensor` must run between `begin_weight_update()` and `end_weight_update()`, and fixed a deadlock between `pause_generation` and weight updates. The algorithm-side effect of stale weights and engine-trainer probability mismatch is in [GRPO and RLVR](../../llm/alignment_and_rlhf/grpo_and_rlvr.md). vLLM v0.32.0 releases its weight-transfer communicators without stopping inference, adds weight-transfer metrics, and tags outputs with token-level weight-version spans, so the trainer knows which policy produced which tokens of a rollout that straddled an update. That tag is what an asynchronous setup uses to enforce a staleness bound (for example, drop rollouts more than one version old). In prime-rl the oldest part decides: with `strict_staleness` (the default) a rollout counts as old as the version it started with, and the orchestrator drops the whole rollout past `max_staleness`. AReaL works in another way: `rollout.max_head_offpolicyness` limits how many new rollouts may start, and the optional `mask_stale_tokens` leaves tokens over the limit out of the actor loss.
+
+<!-- clip one-rollout-carries-two-weight-versions -->
 
 In a colocated setup the same GPUs alternate roles. The engine sleeps during training to free HBM for optimizer state and wakes for generation. In vLLM v0.32.0, sleep also releases workspace scratch (up to 4.5 GiB per GPU) and KV-init state (about 4.6 GiB per GPU); on an 80 GB GPU that 9 GiB decides whether the trainer fits a larger micro-batch.
 
@@ -641,7 +645,7 @@ spare 3  xxxxxxxx  quarantine  (XID 48 on GPU 5, DCGM diag level 3 running)
 
 Only `validated` spares count toward the pool size. A node in `quarantine` returns to `warming` after it passes diagnostics, never straight to `validated`.
 
-Size the pool from the replacement rate. With about 3 failures a day and a 24-hour vendor or burn-in turnaround, 3 to 4 validated spares keep the job from ever waiting on a node. Spares are not idle cost when they run low-priority preemptible work (eval sweeps, small fine-tunes) that yields within a minute.
+Size the pool from the replacement rate. With about 3 failures a day and a 24-hour vendor or burn-in turnaround, 3 to 4 validated spares cover an average day. Faults come at random, so about one day in five has 5 or more, and 7 spares cover about 99% of the days. Spares are not idle cost when they run low-priority preemptible work (eval sweeps, small fine-tunes) that yields within a minute.
 
 ---
 

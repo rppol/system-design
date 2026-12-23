@@ -70,9 +70,9 @@ y-axis is requests per second that met the SLO. The curve rises, flattens at a k
 queueing pushes TTFT past the limit. A benchmark finds the knee for your workload. A qualification
 checks that the new release did not move the knee left and did not change the answers.
 
-**Why it matters.** Replica count is load divided by goodput per replica. A 20% error in goodput is
-a 20% error in GPU spend, or a 20% shortfall in capacity at peak. On a fleet of 64 H100s running
-all year (560,640 GPU-hours), 20% is about 112,000 GPU-hours, or 112,000 x R at a rate of R per
+**Why it matters.** Replica count is load divided by goodput per replica. A goodput number that is
+20% too low buys 25% too many GPUs, and one that is 20% too high leaves the fleet 17% short at peak.
+On a fleet of 64 H100s running all year (560,640 GPU-hours), 20% is about 112,000 GPU-hours, or 112,000 x R at a rate of R per
 GPU-hour.
 
 **Key insight.** Peak throughput, measured by firing every request at once, is the one number that
@@ -133,6 +133,8 @@ FP32 reference.
 | Open loop, gamma (`--burstiness` below 1) | Bursty gaps, same mean rate | Burst tolerance, queue spikes | Correlated bursts and diurnal shape; gaps are still independent |
 | Ramp | Rate rises linearly | Rough knee location in one run | Steady-state percentiles |
 | Trace replay | Recorded timestamps | Real arrivals and lengths | Future traffic mix |
+
+<!-- clip tester-waits-with-the-server -->
 
 ### 4.3 Tools
 
@@ -217,7 +219,8 @@ candidate under identical conditions, never candidate vs a number from last mont
 
 TPOT averages one request's 100 gaps (99 of 40 ms, one of 220 ms), so the stall moves the mean from
 40 to 41.8 ms and disappears. ITL keeps each
-gap, so its p99 shows the stall. A chat SLO on smoothness needs ITL p99, not TPOT p99.
+gap. The maximum shows a single stall, and the p99 over all requests shows stalls that are more than
+1% of the gaps. A chat SLO on smoothness needs ITL p99, not TPOT p99.
 
 ### Goodput vs offered load for one replica
 
@@ -620,7 +623,7 @@ The autoscaler reads `engine:queue_depth`, not the raw name. GPU-level signals a
 | SGLang | v0.5.21 2026-10-02, v0.5.23 2026-11-02 | Patch-level numbering carries feature changes; qualify each |
 | TensorRT-LLM | stable v1.2.1 2026-04-20, v1.3.0 2026-11-20 after rc builds up to v1.3.0rc29; v1.4.0rc4 pre-release | Production on the stable line; rc builds only in a staging lane |
 | llama.cpp | stable v0.7.0 2026-10-15, v1.0.0 2026-11-13; rolling b12722 2026-11-25 | Rolling builds several times a day; production on a stable release or a pinned build |
-| Ollama | v0.40.18 2026-10-16 | Bundles its own llama.cpp; pin the Ollama version, not the engine |
+| Ollama | v0.40.18 2026-11-24 | Bundles its own llama.cpp; pin the Ollama version, not the engine |
 
 A policy that works for a team with one platform engineer on engines:
 
@@ -763,9 +766,12 @@ because the series never existed. Fix: `--metrics` in the launch template, and a
 
 **The client was the bottleneck.** A single-process Python load generator on a 2-vCPU pod tried to
 drive 40 req/s of streaming responses. It parsed SSE chunks at 100% CPU, timestamps lagged, and
-measured ITL p99 was 380 ms against 90 ms seen from the gateway logs. Fix: check client CPU during
+measured ITL p99 was 380 ms against 90 ms seen from the gateway logs. A chunk gets its timestamp only
+when the client reads it, and all streams shared one reader. Fix: check client CPU during
 the run, spread the client across processes or nodes, and compare one step against server-side
 histograms.
+
+<!-- clip client-parser-adds-a-stall -->
 
 ---
 
@@ -890,8 +896,8 @@ traffic for the cache to reach its steady state.
 
 vLLM and SGLang compute TPOT as `(e2e - ttft) / (output_tokens - 1)` per request, then take
 percentiles over requests. ITL pools every inter-token gap. A decode step that waits behind another
-request's prefill chunk produces one 220 ms gap in a stream of 40 ms gaps: TPOT barely moves, ITL
-p99 shows it. Use TPOT p95 for throughput-per-user targets and ITL p99 for stutter. One-token
+request's prefill chunk produces one 220 ms gap in a stream of 40 ms gaps: TPOT barely moves, and ITL
+p99 shows it when such gaps are more than 1% of all gaps. Use TPOT p95 for throughput-per-user targets and ITL p99 for stutter. One-token
 responses drop out of the TPOT percentiles in both tools, so classification endpoints need an
 end-to-end latency SLO.
 
@@ -988,8 +994,9 @@ qualification.
 
 **Step 1: workload spec.** One week of gateway logs gave the spec in §6.2: input p50 1,450 and p90
 6,100 tokens, output p50 190 and p90 610, and a prefix-share ratio of 0.62. The TGI fleet exported
-no prefix-cache metric, so the team computed the share offline: hash the first 1,100 tokens of each
-prompt (system prompt plus tool schemas) and count repeats. A peak hour of 190,000 requests
+no prefix-cache metric, so the team computed the share offline: hash each
+prompt in token blocks from the start, and divide the tokens in repeated blocks by all input tokens.
+A peak hour of 190,000 requests
 was redacted and frozen as the replay file.
 
 **Step 2: flag mapping.** The §6.10 table applied directly: `--num-shard 2` became

@@ -1,0 +1,81 @@
+# @contextmanager: why does the line after yield never run?
+writer python-02
+page python/context_managers_and_exceptions/context_managers_and_exceptions.md
+stage 3.6 29 10
+G cells 1.12,8.4 grey "open-file|yield|close-file" side=112 tall=34
+gn text 1.12,1.2 "generator"
+B cells 3.42,6.5 grey "write|write-more" side=112 tall=34
+bn text 3.42,1.2 "your with block"
+F folder 1.12,18.6 grey hidden h=32 "file" "open"
+C user 3.42,18.6 grey h=32 "caller" "code outside"
+e value 3.42,4.6 red hidden "error"
+e2 value 3.42,4.6 red hidden "error"
+k text 0.56,23.4 left "gold: runs or waits, green: done, red: error, grey: not run"
+r1 text 0.56,25.6 left ""
+r2 text 0.56,27.6 left ""
+
+> The with line starts the generator. It opens the file and runs up to yield.
+quote calls `next()` on the generator to run it up to the `yield`
+paint G[0] gold
+then show F from G
+then paint G[0] green
+paint G[1] gold
+expect 1 G gold
+
+> The generator waits at yield. Now your block runs.
+quote resumes the generator after the `yield`
+send G B "your turn"
+then paint B[0] gold
+expect 1 B gold
+
+> The block fails. Python throws the error into the generator, at the yield line.
+quote which re-raises inside the generator at the `yield` point
+paint B[0] red
+show e from B
+then move e 1.98,8.4
+then paint G[1] red
+expect 1 e red
+
+> No try is around yield, so the error leaves at once. The close line never runs.
+quote the cleanup code below the `yield` is never reached
+move e 2.35,17.5
+then move e 2.78,18
+then paint F red
+set F "still open"
+then set r1 "yield alone: no line closes the file"
+expect 1 F red
+
+> Start again. One fix: try goes around yield, and the close line into finally.
+quote A `finally` block guarantees cleanup code runs
+hide e+F
+paint G[0]+G[1]+B[0] grey
+then set G[1] "try:yield"
+set G[2] "finally:close"
+then paint G[0] gold
+then show F from G
+paint F grey
+set F "open"
+then paint G[0] green
+paint G[1] gold
+then send G B "your turn"
+then paint B[0] gold
+expect 1 G gold
+
+> The same error comes in at the yield line. This time it has to wait there.
+quote if the block raised an exception, `throw()` is called on the generator
+paint B[0] red
+show e2 from B
+then move e2 1.98,8.4
+then paint G[1] red
+expect 1 e2 red
+
+> finally runs first and closes the file. Then the error goes on to the caller.
+quote regardless of whether an exception was thrown into the generator
+paint G[2] gold
+then paint F green
+set F "closed"
+then paint G[2] green
+then move e2 2.35,17.5
+then move e2 2.78,18
+then set r2 "yield in try and finally: the file is closed"
+expect 1 F green

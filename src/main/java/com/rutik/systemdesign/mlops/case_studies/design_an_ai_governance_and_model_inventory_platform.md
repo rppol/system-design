@@ -929,6 +929,8 @@ $310,000 in declined good transactions before a manual override. Fix: per-tier w
 configurations, the policy namespace excluded, a PodDisruptionBudget for the PDP, and rollbacks
 to approved digests admitted from a local cache.
 
+<!-- clip dead-webhook-blocks-every-write -->
+
 **False separation-of-duties findings from current-state joins.** Internal audit's first sample
 reported 37 "approvals by the wrong role". All 37 were systems whose tier was raised after the
 decision; the audit query joined to today's tier. Clearing them took three weeks of validator

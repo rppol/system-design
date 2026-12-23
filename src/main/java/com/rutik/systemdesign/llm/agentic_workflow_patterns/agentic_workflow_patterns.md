@@ -32,7 +32,7 @@ The patterns compose. A real production pipeline may chain a router into a paral
 
 **Cheap models for routing, expensive models for reasoning**: The cost saving in a routing pattern comes entirely from using a small classifier on a cheap-tier model to decide which tasks go to a frontier model. Every worked cost example in this module uses one illustrative price pair — **$0.15 per 1M input tokens** (cheap tier) and **$5 per 1M input tokens** (frontier tier; Claude Opus 5.5 lists $4/1M input as of 2026-10-19). Substitute your own providers' rates before quoting any of these figures. If everything routes to the expensive model, you have added a step and gained nothing.
 
-**Parallelization is not free**: Spawning N parallel calls reduces wall-clock latency by approximately N× but multiplies token cost by N. Voting on the same task N times also requires a synthesis step. The latency gain must be worth the cost and the added synthesis complexity.
+**Parallelization is not free**: Sectioning cuts wall-clock latency by less than N× and adds the cost of a merge call. Voting multiplies token cost by N and cuts no latency; plain code can count the votes. The gain must be worth the cost and the added merge logic.
 
 **Evaluator-optimizer loops need termination conditions**: A generator-critic loop without a hard iteration cap will either loop forever on a hard task or converge trivially fast on an easy one. Production systems must define "good enough" and enforce a maximum round count (typically 3-5).
 
@@ -243,14 +243,12 @@ Two sub-patterns:
 **The speedup and cost arithmetic.** "Latency drops from O(N) to O(1)" is the headline; the real formula has two terms the headline hides:
 
 ```
-                    T_chunk x N
-  T_parallel  =  ------------------  +  T_merge          W = worker pool size
-                  min(N, W)                              ceiling on the first term
+  T_parallel  =  ceil(N / W) x T_chunk  +  T_merge       W = worker pool size
 ```
 
-**Stated plainly.** "You divide the chunk work by however many workers you actually have — not by however many chunks you have — and then you pay the merge step in full, every time, no matter how many workers you own."
+**Stated plainly.** "The chunks run in waves of W, each wave takes one chunk time, and then you pay the merge step in full, every time, no matter how many workers you own."
 
-Both hidden terms bite in production. The `min(N, W)` says buying more chunks past your pool size buys nothing. The `+ T_merge` says the merge is *serial*, so it sets a hard floor on latency that no amount of parallelism can go below.
+Both hidden terms bite in production. The `ceil(N/W)` says that a half-full last wave costs as much time as a full one, and that workers beyond N buy nothing. The `+ T_merge` says the merge is *serial*, so it sets a hard floor on latency that no amount of parallelism can go below.
 
 | Symbol | What it is |
 |--------|------------|
@@ -274,7 +272,7 @@ Both hidden terms bite in production. The `min(N, W)` says buying more chunks pa
 
 **Two things to read off this table.** First, the `W = 20` row reproduces the "40 minutes to 3 minutes" claim in Section 7 — and it is a **13.3x speedup, not 20x**, because the 1-minute merge survives untouched. Second, the `W = 100` row is identical to `W = 20`: once `W >= N` every extra worker sits idle, and latency is pinned at `T_chunk + T_merge = 3 min` forever. That 3 minutes is the floor for this workload no matter what you spend.
 
-**Why the merge term deserves its own name.** As `W` grows, the parallel term goes to zero and the whole runtime collapses onto `T_merge` — so the maximum achievable speedup is `T_sequential / (T_chunk + T_merge)`, here `40 / 3 = 13.3x`, and it is decided entirely by the serial fraction. Doubling the merge to 2 minutes drops the ceiling to `40/4 = 10x` before you have written a line of concurrency code. Teams that model sectioning as a clean `N x` win consistently over-provision workers chasing a speedup the serial step has already made unreachable; the fix is always to shrink the merge (hierarchical merges, cheaper merge model), never to add workers.
+**Why the merge term deserves its own name.** As `W` grows, the parallel term shrinks to one `T_chunk` and stops there, and `T_merge` does not shrink at all. So the maximum achievable speedup is `T_sequential / (T_chunk + T_merge)`, here `40 / 3 = 13.3x`, and it is decided entirely by the serial fraction. Doubling the merge to 2 minutes drops the ceiling to `40/4 = 10x` before you have written a line of concurrency code. Teams that model sectioning as a clean `N x` win consistently over-provision workers chasing a speedup the serial step has already made unreachable; the fix is always to shrink the merge (hierarchical merges, cheaper merge model), never to add workers.
 
 **Cost is the mirror image.** Latency and cost move in opposite directions across the two sub-patterns, which is why they are separate patterns at all:
 
@@ -282,10 +280,10 @@ Both hidden terms bite in production. The `min(N, W)` says buying more chunks pa
                     LLM calls made        token cost        wall-clock latency
   sequential          N  = 20                 1.00x            40 min
   sectioning          N + 1 = 21              1.05x             3 min    <- time win, cost flat
-  voting (N=5)        5 + 1 synthesis         6.00x           ~1 call    <- cost hit, no time win
+  voting (N=5)        N  =  5                 5.00x           ~1 call    <- cost hit, no time win
 ```
 
-Sectioning splits *different* work across calls, so total tokens are unchanged and you pay only the merge — a 5% premium for a 13.3x latency win. Voting repeats the *same* work, so tokens multiply by `N` while latency stays flat at roughly one call (all `N` start together). Sectioning buys latency with negligible cost; voting buys variance reduction with a 6x bill and buys no latency at all.
+Sectioning splits *different* work across calls, so total tokens are unchanged and you pay only the merge — a 5% premium for a 13.3x latency win. Voting repeats the *same* work, so tokens multiply by `N` while latency stays flat at roughly one call (all `N` start together). Code counts the votes, so there is no sixth call. Sectioning buys latency with negligible cost; voting buys variance reduction with a 5x bill and buys no latency at all.
 
 ```python
 import anthropic
@@ -308,7 +306,7 @@ def summarize_chunk(chunk: str, chunk_index: int) -> str:
     return response.content[-1].text
 
 async def sectioning_pipeline(document: str, num_chunks: int = 4) -> str:
-    chunk_size = len(document) // num_chunks
+    chunk_size = -(-len(document) // num_chunks)  # round up, or the last characters are lost
     chunks = [document[i * chunk_size:(i + 1) * chunk_size] for i in range(num_chunks)]
 
     loop = asyncio.get_running_loop()
@@ -447,7 +445,7 @@ A generator LLM produces an output. An evaluator LLM scores the output and provi
 
 ```
   cost(r)     =  2r  x  cost(single call)          linear in rounds
-  quality(r)  =  q_max - (q_max - q_0) x d^r       geometric approach to a ceiling
+  quality(r)  =  q_max - (q_max - q_0) x d^(r-1)   geometric approach to a ceiling
 ```
 
 **What the formula is telling you.** "Each round costs the same as the one before it, but each round fixes a *fraction* of what is left wrong — so you pay in a straight line while you improve on a curve that flattens."
@@ -456,7 +454,7 @@ Two straight lines would justify looping forever; a line against a flattening cu
 
 | Symbol | What it is |
 |--------|------------|
-| `r` | Round number. One generation plus one evaluation per round |
+| `r` | Round number. One generation plus one evaluation per round. Round 1 makes the first draft |
 | `2r` | Cost multiplier. Each round is 2 calls, so 3 rounds = 6x a single call |
 | `q_0` | Quality of the first draft, before any feedback. Score out of 10 |
 | `q_max` | The ceiling. The best the generator-evaluator pair can reach, ever |
@@ -467,18 +465,18 @@ Two straight lines would justify looping forever; a line against a flattening cu
 
 ```
    r    gap before    closed this round    score after    cost      gain/round
-   0       3.50              -                6.00        2x           -
-   1       3.50            1.750              7.75        4x         +1.75
-   2       1.750           0.875              8.63        6x         +0.88   <- crosses 8
-   3       0.875           0.438              9.06        8x         +0.44
-   4       0.438           0.219              9.28       10x         +0.22
-   5       0.219           0.109              9.39       12x         +0.11
+   1        -                -                6.00        2x           -
+   2       3.50            1.750              7.75        4x         +1.75
+   3       1.750           0.875              8.63        6x         +0.88   <- crosses 8
+   4       0.875           0.438              9.06        8x         +0.44
+   5       0.438           0.219              9.28       10x         +0.22
+   6       0.219           0.109              9.39       12x         +0.11
 
-   rounds 1-2:  +2.63 points for 4x extra cost   =  0.66 points per unit cost
-   rounds 3-5:  +0.77 points for 6x extra cost   =  0.13 points per unit cost
+   rounds 2-3:  +2.63 points for 4x extra cost   =  0.66 points per unit cost
+   rounds 4-6:  +0.77 points for 6x extra cost   =  0.13 points per unit cost
 ```
 
-**Round 3 onward is a 5x worse deal than rounds 1-2.** Each round's gain is exactly half the previous round's, so the marginal return halves every iteration while the marginal cost stays flat at 2x. That is the arithmetic behind "converges in 2-4 rounds" — not that the loop stops improving at round 4, but that it stops improving *enough*. Note also that the threshold of 8 is cleared at round 2 and every later round is spent buying quality nobody asked for.
+**Round 4 onward is a 5x worse deal than rounds 2-3.** Each round's gain is exactly half the previous round's, so the marginal return halves every iteration while the marginal cost stays flat at 2x. That is the arithmetic behind "converges in 2-4 rounds" — not that the loop stops improving at round 4, but that it stops improving *enough*. Note also that the threshold of 8 is cleared at round 3 and every later round is spent buying quality nobody asked for.
 
 **Why the cap must be hard, not adaptive.** The model above is the well-behaved case, where `d < 1` and the loop converges. Two real failure modes break it, and both are unbounded:
 
@@ -491,7 +489,7 @@ Two straight lines would justify looping forever; a line against a flattening cu
             -> loop runs to timeout on every hard input
 ```
 
-A cap on *rounds* is the only termination condition that holds in both cases, because it does not depend on the evaluator being right. Remove it — the classic version of this bug is `while not approved:` — and a single hard or ambiguous input consumes cost without bound (see Pitfall 1). The companion rule is to keep the best-scoring output seen so far and return it on timeout, since without that the loop can terminate on a round that scored *worse* than round 2.
+A cap on *rounds* is the only termination condition that holds in both cases, because it does not depend on the evaluator being right. Remove it — the classic version of this bug is `while not approved:` — and a single hard or ambiguous input consumes cost without bound (see Pitfall 1). The companion rule is to keep the best-scoring output seen so far and return it on timeout, since without that the loop can terminate on a round that scored *worse* than an earlier one.
 
 ```python
 import anthropic
@@ -544,10 +542,9 @@ def evaluator_optimizer_pipeline(
     current_output = generate(task)
     for round_num in range(1, max_rounds + 1):
         evaluation = evaluate(task, current_output)
-        if evaluation.approved:
-            return current_output, round_num
+        if evaluation.approved or round_num == max_rounds:
+            return current_output, round_num  # Approved, or the best effort at the cap
         current_output = generate(task, previous_feedback=evaluation.feedback)
-    return current_output, max_rounds  # Return best effort after max rounds
 ```
 
 ---
@@ -1118,12 +1115,11 @@ def broken_evaluator_optimizer(task: str) -> str:
 # FIX
 def fixed_evaluator_optimizer(task: str, max_rounds: int = 4) -> str:
     output = generate(task)
-    for _ in range(max_rounds):
+    for round_num in range(1, max_rounds + 1):
         evaluation = evaluate(task, output)
-        if evaluation.approved:
-            return output
+        if evaluation.approved or round_num == max_rounds:
+            return output  # Approved, or the best effort at the cap: never hang
         output = generate(task, previous_feedback=evaluation.feedback)
-    return output  # Return best-effort after max rounds — never hang
 ```
 
 Incident pattern (illustrative composite, not a published incident): a content moderation pipeline ran an evaluator-optimizer loop without a cap. An adversarial input caused the evaluator to produce contradictory feedback on alternating rounds. The loop ran for dozens of rounds until the request timed out at the API gateway, triggering a cascade of retries.
@@ -1137,7 +1133,7 @@ Incident pattern (illustrative composite, not a published incident): a content m
 ```python
 # BROKEN
 def broken_router(query: str) -> str:
-    label = classify_query(query)  # Returns "UNKNOWN" on ambiguous input
+    label = classify_text(query)  # Your own LLM call. It returns the raw label, such as "UNKNOWN"
     handlers = {
         "simple": handle_simple,
         "complex": handle_complex,
@@ -1150,7 +1146,7 @@ def broken_router(query: str) -> str:
 ```python
 # FIX
 def fixed_router(query: str) -> str:
-    label = classify_query(query)
+    label = classify_text(query)
     handlers = {
         "simple": handle_simple,
         "complex": handle_complex,
@@ -1186,6 +1182,8 @@ def broken_parallel(chunks: list[str]) -> list[str]:
     for t in threads: t.join()
     return results  # Order is non-deterministic
 ```
+
+<!-- clip fast-chunks-land-in-the-wrong-slots -->
 
 **Fixed code** — index-keyed results dict or ThreadPoolExecutor with futures:
 
@@ -1484,9 +1482,11 @@ def extract_chunk(chunk_text: str, chunk_index: int) -> ContractExtraction:
     data = json.loads(response.content[-1].text)
     return ContractExtraction(**data, chunk_index=chunk_index)
 
+OVERLAP_CHARS = 800  # about 200 tokens
+
 def parallel_extract(full_text: str, num_chunks: int = 8) -> list[ContractExtraction]:
-    size = len(full_text) // num_chunks
-    chunks = [(full_text[i*size:(i+1)*size], i) for i in range(num_chunks)]
+    size = -(-len(full_text) // num_chunks)  # round up, or the last characters are lost
+    chunks = [(full_text[max(0, i*size - OVERLAP_CHARS):(i+1)*size], i) for i in range(num_chunks)]
     with ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(lambda c: extract_chunk(c[0], c[1]), chunks))
     return results
@@ -1555,9 +1555,9 @@ def flag_clauses(full_text: str, max_rounds: int = 3) -> list[str]:
         return data["approved"], data.get("feedback", "")
 
     current = generate_flags()
-    for _ in range(max_rounds):
+    for round_num in range(1, max_rounds + 1):
         approved, feedback = evaluate_flags(current)
-        if approved:
+        if approved or round_num == max_rounds:
             break
         current = generate_flags(feedback)
 
@@ -1570,6 +1570,8 @@ def process_contract(pdf_text: str) -> dict:
     # Step 1: Parallel extraction
     extractions = parallel_extract(pdf_text)
     merged = merge_extractions(extractions)
+    if not merged["parties"] or not merged["effective_date"]:
+        return {**merged, "status": "manual_review"}
 
     # Step 2: Route by risk
     risk_tier = classify_risk(merged, pdf_text)
@@ -1579,6 +1581,7 @@ def process_contract(pdf_text: str) -> dict:
 
     return {
         **merged,
+        "status": "done",
         "risk_tier": risk_tier,
         "clause_flags": clause_flags,
     }
@@ -1616,7 +1619,7 @@ Cost derivation, at claude-haiku-5-5 $0.10/$0.50 per 1M input/output (every call
 
 2. Routing on risk tier concentrates claude-opus-5-5 spend on medium and high risk contracts (40% of volume) — low risk contracts get a haiku-generated summary only, holding cost per low-risk doc to ~$0.0085 (the haiku extraction pass dominates; see the derivation above).
 
-3. Evaluator-optimizer on clause flagging limited to 3 rounds with a hard cap. Modeled average rounds to approval: 1.8, consistent with the geometric-convergence model in Section 4. A well-tuned loop should rarely hit the cap — but the cap must stay in place regardless, because its purpose is to bound the pathological inputs, not the typical ones.
+3. Evaluator-optimizer on clause flagging limited to 3 rounds with a hard cap. Modeled average rounds to approval: 1.8, because many drafts start nearer to the threshold than the 6.0 in the Section 4 example. A well-tuned loop should rarely hit the cap — but the cap must stay in place regardless, because its purpose is to bound the pathological inputs, not the typical ones.
 
 4. Programmatic gate after parallel extraction: if the merged JSON is missing parties or effective_date, the document is flagged for manual review rather than continuing through the pipeline.
 

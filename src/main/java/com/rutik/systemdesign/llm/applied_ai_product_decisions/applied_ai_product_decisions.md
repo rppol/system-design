@@ -778,8 +778,10 @@ design points make the number trustworthy:
   independent, so with 24 reviewers it is too narrow. Bootstrap over reviewers for the interval
   you report.
 
-Use the rate in two places. One minus the rate is the measured `catch_rate` input to §6.1, which
-is often far below the 0.9 that a business case assumes. It also tests UI changes, such as cited sources or highlighted
+Use the rate in two places. One minus the rate is an upper limit for the `catch_rate` input to
+§6.1, because an output that a reviewer edited can still be wrong. Check the edited ones and
+subtract those that are. Even the upper limit is often far below the 0.9 that a business case
+assumes. The rate also tests UI changes, such as cited sources or highlighted
 uncertain spans, by how much they lower accept-when-wrong. Confidence signals and step views are
 described in [Agent UX Patterns](../agents_and_tool_use/agent_ux_patterns.md).
 
@@ -790,6 +792,8 @@ whether the agent was right, and §6.6 shows why. Promotion must rest on **audit
 sample of the agent's proposed actions, approved or not, checked against ground truth after the
 fact. An audit of executed actions alone measures the agent plus its reviewer, and promotion
 removes the reviewer.
+
+<!-- clip rejected-proposals-change-the-audit -->
 
 The rule:
 
@@ -1178,8 +1182,8 @@ Measure it with outputs whose correctness you know: planted errors in a consente
 offline replay, or shadow outputs whose review decisions never reach a customer or downstream
 system. Never plant wrong outputs in
 live traffic, because each one is a real error. Compare against a no-AI control arm, and report
-the spread across reviewers. The measured rate replaces the assumed catch rate in the value
-model, which is often far too optimistic.
+the spread across reviewers. One minus the measured rate is an upper limit for the catch rate in
+the value model, and the assumed value is often far too optimistic.
 
 **Q: How do you decide whether to automate, augment, or keep a task manual?**
 **Short:** Automate when uncaught errors are cheap or reversible and audited accuracy clears break-even, augment when review is cheap and catches errors, and keep it manual when neither holds.

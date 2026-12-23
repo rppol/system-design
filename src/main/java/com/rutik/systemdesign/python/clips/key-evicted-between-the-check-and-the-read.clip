@@ -1,0 +1,124 @@
+# The cache never failed. Why does it crash in Python without the GIL?
+writer python-02
+page python/case_studies/design_a_memory_efficient_cache.md
+stage 3 10.5 50
+C cells 2,2.3 grey "m p _" side=40 tall=40 "cache with 3 places, full"
+A gear 0.92,4.9 blue h=36 "thread A" ""
+B gear 3.08,4.9 blue h=36 "thread B" ""
+t trash 2,4.7 grey h=32 "thrown out"
+g key 0.92,7 gold h=26 "GIL"
+l lock 2,7.1 gold hidden h=26 "lock"
+k value 2.3667,2.3 blue "k"
+n value 3.08,4.58 blue hidden "n"
+r value 2.3667,2.3 green hidden "k"
+o1 text 0.55,8.35 left ""
+o2 text 0.55,8.75 left ""
+o3 text 0.55,9.15 left ""
+x text 2.1,5.95 ""
+lg text 0.55,9.7 left "blue: runs. Orange: must wait. Red: fails"
+lg2 text 0.55,10.1 left "green: A has its value"
+example 0 no crash in the runs of the page with the GIL
+example 3 the places of the small cache in this drawing
+
+> The GIL is one lock for the whole Python process. A holds it, so B must wait.
+quote true parallel bytecode execution never happened
+paint B orange
+set B "waits"
+then send A C "k?"
+then send C A "yes"
+
+> Now A reads k. The GIL could switch in between, but it rarely does.
+quote observe "key present,"
+quote the GIL just made the race window narrow enough to rarely fire
+set x "a switch to B before the read: possible, but rare"
+then
+then
+then send A C "read k"
+then show r
+then move r 2.3667,2.95
+then move r 0.92,3.4
+expect 1 r green
+
+> Then the GIL goes to B. B needs a place, so it throws k out and puts n in.
+quote eviction stays correct under concurrent threads
+set x ""
+paint A orange
+set A "waits"
+move g 3.08,7
+then paint B blue
+set B ""
+then send B C[2] "out: k"
+then move k 2,4.38
+then hide k
+then show n from B
+then move n C[2]
+then set o1 "with the GIL, 160,000 calls: 0 KeyErrors, but possible"
+quote 20,000 calls per thread (160,000 calls total)
+quote zero crashes across GIL-build runs, 5-9 per run
+expect 1 n blue
+
+> Start again without the GIL. Both threads run. A asks for k: yes.
+quote because a thread can observe "key present,"
+hide g+n+r
+move k 2.3667,2.3
+move n 3.08,4.58
+paint A blue
+set A ""
+then show k
+then send A C "k?"
+then send C A "yes"
+expect 2 A+B blue
+
+> Before A reads, B throws k out. Both run at once, so it happens more often.
+quote free-threaded CPython makes it frequent
+quote have the key evicted by another thread, and then dereference it
+send B C[2] "out: k"
+then move k 2,4.38
+then hide k
+then show n from B
+then move n C[2]
+expect 1 n blue
+
+> A trusts the old "yes" and reads k. The key is gone: KeyError.
+quote have the key evicted by another thread, and then dereference it
+quote zero crashes across GIL-build runs, 5-9 per run
+send A C "read k"
+then send C A "KeyError" red
+then paint A red
+set A "fails"
+then set o2 "without the GIL, 160,000 calls: 5 to 9 KeyErrors"
+
+> Start again with a lock around both steps. A takes the lock, so B must wait.
+quote one lock around the whole check-then-populate-or-evict sequence
+hide n
+paint A blue
+set A ""
+move k 2.3667,2.3
+move n 3.08,4.58
+move r 2.3667,2.3
+then show k+l
+then move l 0.92,7
+then send B l
+then paint B orange
+set B "waits"
+then send A C "k?"
+then send C A "yes"
+then send A C "read k"
+then show r
+then move r 2.3667,2.95
+then move r 0.92,3.4
+expect 1 r green
+
+> A gives the lock back. Only now can B throw k out. A has its value: no error.
+quote add a lock or replace it with
+move l 3.08,7
+then paint B blue
+set B ""
+then send B C[2] "out: k"
+then move k 2,4.38
+then hide k
+then show n from B
+then move n C[2]
+then set o3 "with a lock: B waits until A has read"
+expect 1 r green
+expect 1 n blue

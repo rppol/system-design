@@ -1,5 +1,5 @@
 # Structured Concurrency in Python
-Deep-dive sub-file extending [asyncio & Event Loop](../README.md).
+Deep-dive sub-file extending [asyncio & Event Loop](asyncio_and_event_loop.md).
 
 ---
 
@@ -62,8 +62,8 @@ cancels all remaining tasks, then re-raises. When multiple tasks fail simultaneo
 are bundled into an `ExceptionGroup` [3.11]. The caller can inspect each sub-exception via
 `except*` syntax.
 
-**Cancellation propagation.** When the outer task is cancelled (e.g., request timeout, client
-disconnect), `CancelledError` propagates into the task group, which cancels every child task. There
+**Cancellation propagation.** When the outer task is cancelled (e.g., by a request timeout or a
+disconnect watcher), `CancelledError` propagates into the task group, which cancels every child task. There
 is no way for a child to outlive a cancelled parent — cancellation flows down the ownership tree.
 
 **No implicit fire-and-forget.** There is no `detach()` or `daemonize()` on a `TaskGroup` task.
@@ -157,9 +157,9 @@ async def with_timeout() -> None:
 
 | Dimension | `asyncio.gather` | `asyncio.TaskGroup` [3.11] |
 |-----------|-----------------|--------------------------|
-| Exception handling | Cancels others by default; `return_exceptions=True` swallows all | Always fail-fast; `ExceptionGroup` wraps multiple failures |
+| Exception handling | Raises the first error, the others keep running; `return_exceptions=True` returns errors as results | Always fail-fast; `ExceptionGroup` wraps multiple failures |
 | Return values | Returns list in call order | Via `task.result()` on each handle |
-| Cancellation of group | No built-in scope; must cancel individually | Outer task cancel propagates to all children |
+| Cancellation of group | An outer cancel reaches the children; after a first error you must cancel the rest yourself | Outer task cancel propagates to all children |
 | Task lifetime guarantee | None — tasks can outlive their launch site | Guaranteed: scope exit = all tasks done |
 | Multiple exceptions | `gather` loses all but the first (without `return_exceptions`) | All captured in `ExceptionGroup` |
 | Python version | 3.4+ | 3.11+ |
@@ -245,9 +245,9 @@ flowchart TD
         FC["fetch_config()"]
     end
 
-    DISC(["Client disconnects"]) -.->|"CancelledError"| RH
+    DISC(["Timeout or<br/>disconnect watcher"]) -.->|"cancel()"| RH
     KIDS -.->|"all three ack"| TG
-    TG -.->|"re-raise<br/>CancelledError"| UV(["uvicorn"])
+    TG -.->|"re-raise<br/>CancelledError"| UV(["caller"])
 
     class RH io
     class TG mathOp
@@ -255,7 +255,7 @@ flowchart TD
     class DISC lossN
     class UV frozen
 ```
-*The request handler owns the TaskGroup, which owns three sibling fetch tasks; a client disconnect delivers `CancelledError` down through `__aexit__`, every task cancels and acknowledges, and the exception re-raises up to uvicorn.*
+*The request handler owns the TaskGroup, which owns three sibling fetch tasks; a `cancel()` on the handler delivers `CancelledError` down through `__aexit__`, every task cancels and acknowledges, and the exception re-raises to the caller. uvicorn does not make this call when a client disconnects: it only queues an `http.disconnect` message.*
 
 ---
 
@@ -270,7 +270,7 @@ flowchart TD
 2. Wait for all tasks with `while self._tasks: await self._on_completed_fut` — a single Future the
    group re-creates each pass, resolved when the last child finishes.
 3. Collect exceptions the child done-callbacks accumulated in `self._errors`.
-4. If any tasks raised, build an `ExceptionGroup` and raise it.
+4. If the body or any task raised, build an `ExceptionGroup` and raise it.
 5. If the group itself was cancelled externally, re-raise `CancelledError`.
 
 Step 2 is a `while` loop rather than a single await for a specific reason spelled out in the CPython
@@ -290,12 +290,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    START(["__aexit__ called"]) --> Q1{"exception in body<br/>before task launch?"}
+    START(["__aexit__ called"]) --> Q1{"exception in body<br/>or parent cancelled?"}
     Q1 -->|"yes"| CANCELALL["cancel all tasks<br/>and wait"]
-    Q1 -->|"no"| WAIT["asyncio.wait(tasks)<br/>ALL_COMPLETED, inner<br/>cancel scope"]
+    Q1 -->|"no"| WAIT["await _on_completed_fut<br/>until no task is left"]
     CANCELALL --> WAIT
     WAIT --> COLLECT["collect exceptions via<br/>task.exception()"]
-    COLLECT --> Q2{"any task raised?"}
+    COLLECT --> Q2{"any task or the<br/>body raised?"}
     Q2 -->|"yes"| BUILD(["build ExceptionGroup<br/>and raise"])
     Q2 -->|"no"| Q3{"group cancelled<br/>externally?"}
     Q3 -->|"yes"| RERAISE(["re-raise<br/>CancelledError"])
@@ -330,7 +330,7 @@ flowchart TD
     C --> D["cancels all<br/>sibling tasks"]
     D --> E["waits for siblings"]
     E --> F["re-raises CancelledError"]
-    F --> G(["parent handles it<br/>(e.g. uvicorn closes<br/>the connection)"])
+    F --> G(["parent handles it<br/>(e.g. a timeout turns it<br/>into TimeoutError)"])
 
     class A io
     class B mathOp
@@ -347,14 +347,18 @@ To protect a critical section from cancellation (e.g., a database commit):
 import asyncio
 
 async def safe_commit(session) -> None:
-    # Shield prevents CancelledError from interrupting the commit.
-    # If the outer task is cancelled, commit still completes;
-    # CancelledError is delivered after shield exits.
-    await asyncio.shield(session.commit())
+    # If the outer task is cancelled, this await raises CancelledError at once,
+    # and the commit runs on as its own task. Keep a reference to that task.
+    commit = asyncio.create_task(session.commit())
+    _commits.add(commit)                 # module-level set
+    commit.add_done_callback(_commits.discard)
+    await asyncio.shield(commit)
 ```
 
 `asyncio.shield` is a blunt instrument — it does not set a deadline. Prefer anyio's
 `CancelScope(shield=True)` when you need to also set a timeout on the shielded block.
+
+<!-- clip waiter-leaves-shielded-work-runs-on -->
 
 ### 6.3 asyncio.timeout() vs asyncio.wait_for()
 
@@ -547,8 +551,8 @@ async def fetch_all(urls: list[str]) -> list[dict | BaseException]:
 ## 7. Real-World Examples
 
 **FastAPI request handler.** Every request spawns multiple I/O operations: DB query, cache lookup,
-external enrichment API. A `TaskGroup` runs them in parallel and guarantees cleanup if the client
-disconnects mid-request:
+external enrichment API. A `TaskGroup` runs them in parallel and guarantees cleanup if one call
+fails or the request is cancelled:
 
 ```python
 from fastapi import FastAPI
@@ -607,7 +611,7 @@ async def download_all(urls: list[str], max_concurrent: int = 20) -> list[bytes]
     return [results[i] for i in range(len(urls))]
 ```
 
-**anyio in library code.** Libraries like httpx, FastAPI, and SQLAlchemy internally use anyio so
+**anyio in library code.** Libraries like httpx and Starlette (under FastAPI) use anyio internally so
 they work under both asyncio and Trio:
 
 ```python
@@ -634,12 +638,12 @@ async def parallel_queries(queries: list[str]) -> list[list[dict]]:
 
 | Dimension | `gather` | `TaskGroup` |
 |-----------|---------|-------------|
-| Exception semantics | Cancels others by default; `return_exceptions=True` silently captures | Fail-fast always; `except*` for selective handling |
+| Exception semantics | Raises the first error, the others keep running; `return_exceptions=True` silently captures | Fail-fast always; `except*` for selective handling |
 | Multiple exceptions | Only first raised (without `return_exceptions`) | All in `ExceptionGroup` |
 | Task handles | Returns results in call order | `task.result()` on individual handles |
-| Cancellation scope | None built-in | Outer task cancel propagates automatically |
-| Composability with `timeout` | Must nest `wait_for` around `gather` | `async with asyncio.timeout(...)` wraps the whole group |
-| Early exit pattern | Requires workaround | Raise sentinel exception to cancel siblings |
+| Cancellation scope | An outer cancel reaches the children; after a first error you must cancel the rest yourself | Outer task cancel propagates automatically |
+| Composability with `timeout` | `async with asyncio.timeout(...)` or `wait_for` around the `gather` | `async with asyncio.timeout(...)` wraps the whole group |
+| Early exit pattern | Requires workaround | `tg.cancel()` [3.15], or raise a sentinel exception to cancel siblings |
 | Available since | 3.4 | 3.11 |
 | Recommendation | Legacy 3.8–3.10 code | All new 3.11+ production code |
 
@@ -652,7 +656,7 @@ async def parallel_queries(queries: list[str]) -> list[list[dict]]:
 | `start()` for initialization | Not built-in | `await tg.start(func, *args)` — waits for `task_status.started()` |
 | Cancel scope | `asyncio.timeout()` | `anyio.CancelScope`, `move_on_after`, `fail_after` |
 | Shield | `asyncio.shield()` | `CancelScope(shield=True)` |
-| Library compatibility | asyncio ecosystem only | httpx, FastAPI, SQLAlchemy |
+| Library compatibility | asyncio ecosystem only | httpx, FastAPI |
 | `ExceptionGroup` | Yes | Yes (anyio wraps Trio exceptions into ExceptionGroup) |
 
 ### Trio Nursery vs asyncio TaskGroup
@@ -733,9 +737,9 @@ import asyncio
 async def lifespan(app: FastAPI):
     # Background worker lives for the application lifetime, not request lifetime
     async with asyncio.TaskGroup() as tg:
-        tg.create_task(kafka_consumer_loop())
+        consumer = tg.create_task(kafka_consumer_loop())
         yield  # Application serves requests here
-        # On shutdown, TaskGroup cancels kafka_consumer_loop and waits
+        consumer.cancel()  # a normal exit only waits, and this loop never ends by itself
 
 app = FastAPI(lifespan=lifespan)
 ```
@@ -848,7 +852,7 @@ async def collect_results(items: list[str]) -> list[dict]:
 | `taskiq` | Distributed task queue | Uses asyncio internals | Structured dispatch per worker cycle |
 | `aiormq` / `aio-pika` | AMQP client | Per-message TaskGroup | Combine with TaskGroup for parallel message processing |
 | `httpx` | HTTP client | Async client compatible with TaskGroup | httpx internally uses anyio |
-| `uvicorn` / `hypercorn` | ASGI servers | Cancel on disconnect propagates to TaskGroup | Disconnect triggers `CancelledError` on the handler task |
+| `uvicorn` / `hypercorn` | ASGI servers | None on a disconnect: the app gets an `http.disconnect` message | To stop work, watch `request.is_disconnected()` and cancel the task group |
 
 ---
 
@@ -912,13 +916,15 @@ compose well with `TaskGroup`. Additionally, `timeout()` correctly interacts wit
 mechanism — it translates only its own cancellation to `TimeoutError`, not external cancellations,
 avoiding double-cancel edge cases present in older `wait_for` implementations.
 
-**Q: What happens to a `TaskGroup` when the outer task is cancelled (e.g., client disconnects)?**
+**Q: What happens to a `TaskGroup` when the outer task is cancelled (e.g., by a request timeout)?**
 **Short:** An outer cancellation cancels every child task in the TaskGroup before CancelledError is re-raised.
 
 `CancelledError` is delivered to the task currently awaiting inside the `TaskGroup`. The
 `TaskGroup.__aexit__` handler catches this, cancels all child tasks, waits for them to finish, then
-re-raises `CancelledError`. The result is that client disconnect reliably cleans up all in-flight
-sub-tasks — database cursors, HTTP connections, locks — before the request coroutine exits.
+re-raises `CancelledError`. The result is that a cancel reliably cleans up all in-flight
+sub-tasks (database cursors, HTTP connections, locks) before the request coroutine exits. A client
+disconnect alone does not start this: uvicorn sends an `http.disconnect` message and does not cancel
+the handler, so a watcher on `request.is_disconnected()` has to call `cancel()`.
 
 **Q: What is `anyio.CancelScope` and when should you use it over `asyncio.timeout()`?**
 **Short:** anyio.CancelScope is the backend-agnostic cancel scope, useful when code must also run under Trio.
@@ -1227,8 +1233,8 @@ downstream degradation, and it is 40% of the current fan-out time — a provider
 before customers see errors. That single figure tells you how urgent a "BuiltWith p99 is creeping
 up" alert is. Note also that the deadline is shared, not per-task: it wraps the whole `TaskGroup`,
 so the three tasks compete against one 700 ms budget rather than getting 700 ms each. The per-task
-alternative discussed in Section 12 changes this materially — there, one slow provider fails alone
-instead of cancelling its siblings.
+alternative discussed in Section 12 changes this: when each task also catches its own `TimeoutError`,
+one slow provider fails alone instead of cancelling its siblings.
 
 **Results after migration.**
 (Illustrative composite, not a published incident report — the arithmetic is what transfers.)
@@ -1236,8 +1242,8 @@ instead of cancelling its siblings.
 - Silent data-loss incidents driven to zero: with `gather(return_exceptions=True)` a swallowed 429
   is indistinguishable from "no data", so the failure rate was whatever the upstream's 429 rate
   happened to be; with `except*` it is a 503 the caller can see.
-- Connection leak on client disconnect: eliminated — `asyncio.timeout` triggers `CancelledError`,
-  TaskGroup cancels all three sub-requests, `httpx.AsyncClient` closes the underlying connections
+- Connections held after the client has gone: at most until the 700 ms deadline. `asyncio.timeout`
+  triggers `CancelledError`, TaskGroup cancels all three sub-requests, `httpx.AsyncClient` closes the underlying connections
   in its `__aexit__`.
 - Error budget: explicit `except* HTTPStatusError` maps upstream 429s to 503 (retriable), which
   the API gateway retries automatically — client sees a successful eventual response instead of a

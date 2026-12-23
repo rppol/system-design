@@ -51,13 +51,13 @@ detection) and writes both to a search index.
   queue, not worker memory, is the durability boundary
 - **Idempotency:** safe to redeliver the same message twice (at-least-once queue
   semantics upstream)
-- **Audited dependency:** the pipeline's C extension for image decode/encode
-  (Pillow, bindings to libjpeg/libpng) must be checked for free-threading
-  compatibility before the free-threaded execution model in §4.4 is trusted in
-  production — Pillow tracks this as an open compatibility effort (upstream issue
-  `python-pillow/Pillow#8199`), so a wheel that lacks the `t` ABI tag must not be
-  assumed to declare `Py_mod_gil = Py_MOD_GIL_NOT_USED`. Importing an extension
-  that has not made that declaration silently re-enables the GIL for the *entire*
+- **Audited dependencies:** every C extension in the worker must be checked for
+  free-threading compatibility before the free-threaded execution model in §4.4 is
+  trusted in production. Pillow (image decode/encode, bindings to libjpeg/libpng)
+  supports free-threading since 11.0.0 and declares
+  `Py_mod_gil = Py_MOD_GIL_NOT_USED`, so the audit is about the other extensions,
+  such as the queue and index clients. Importing an extension
+  that has not made that declaration re-enables the GIL for the *entire*
   process, not just that extension's calls — see §9, Pitfall 3.
 
 ### Out of scope
@@ -117,7 +117,7 @@ Serialization bytes/sec -- the term that decides the architecture:
 
   That is more sustained throughput than most fleets want to push through
   IPC pipes for a "cheap" 35ms-of-work task -- it is the reason Section 4
-  has every process/interpreter worker fetch the image by object-store key
+  has every process worker fetch the image by object-store key
   rather than receive the bytes as a submit() argument.
 
   Return payload is small by contrast -- a thumbnail key, a 64-bit phash,
@@ -198,7 +198,7 @@ flowchart LR
     end
     subgraph INTERP["InterpreterPoolExecutor [3.14]"]
         I1(["own heap,<br/>one GIL each"])
-        I2(["pickle args<br/>+ result<br/>no new OS process"])
+        I2(["pickle args + result<br/>(Pillow cannot load)"])
     end
     subgraph FREET["Free-threaded python3.14t"]
         F1(["shared heap<br/>no pickling"])
@@ -213,13 +213,15 @@ flowchart LR
     class TASK io
     class T1,F1 train
     class T2,F2 mathOp
-    class P1,I1,P2,I2 base
+    class P1,I1,P2 base
+    class I2 lossN
 ```
 
-*Four ways to run the same `process_image` task. Threads and the free-threaded build
+*Four models for the same `process_image` task. The subinterpreter pool cannot run it,
+because Pillow does not load in a subinterpreter (§4.3). Threads and the free-threaded build
 share a heap and never pickle; processes and subinterpreters both pickle the callable,
 arguments, and return value — the difference between them is what subinterpreters skip
-(a new OS process and a re-exec), not serialization. §4 works through each with code.*
+(a new OS process), not serialization. §4 works through each with code.*
 
 **Component inventory:**
 - Durable queue (SQS/Kafka-shaped) — bounded, redelivers on worker crash
@@ -232,7 +234,7 @@ arguments, and return value — the difference between them is what subinterpret
 
 ## 4. Component Deep Dives
 
-All four implementations below share the same result type and the same pure-Python
+All implementations below share the same result type and the same pure-Python
 hash routine, so the comparison isolates the concurrency model, not the workload:
 
 ```python
@@ -325,10 +327,8 @@ import functools
 from concurrent.futures import ProcessPoolExecutor
 
 
-def process_with_index(
-    reference_index: dict[int, str], image_id: str, raw: bytes
-) -> ThumbResult:
-    result = make_thumbnail(image_id, raw)
+def process_with_index(reference_index: dict[int, str], image_id: str) -> ThumbResult:
+    result = make_thumbnail(image_id, fetch_bytes(image_id))
     _near_dup = reference_index.get(result.phash)
     return result
 
@@ -337,12 +337,12 @@ reference_index = load_reference_index()  # ~80 MB, built once in the parent pro
 worker_fn = functools.partial(process_with_index, reference_index)  # BROKEN: bound below
 
 
-def run_process_pool_broken(records: list[tuple[str, bytes]]) -> list[ThumbResult]:
+def run_process_pool_broken(image_ids: list[str]) -> list[ThumbResult]:
     with ProcessPoolExecutor(max_workers=os.cpu_count()) as pool:
         # functools.partial IS picklable -- and pickling it pickles its bound
         # positional args too. reference_index (~80 MB) is re-serialized and
         # re-sent through the pipe on EVERY one of 40,000,000 submit() calls.
-        futures = [pool.submit(worker_fn, rid, raw) for rid, raw in records]
+        futures = [pool.submit(worker_fn, image_id) for image_id in image_ids]
         return [f.result() for f in futures]
 ```
 
@@ -367,22 +367,20 @@ def _init_worker(index_path: str) -> None:
     _reference_index = load_reference_index_from(index_path)  # runs ONCE per worker
 
 
-def process_fixed(image_id: str, raw: bytes) -> ThumbResult:
+def process_fixed(image_id: str) -> ThumbResult:
     assert _reference_index is not None
-    result = make_thumbnail(image_id, raw)
+    result = make_thumbnail(image_id, fetch_bytes(image_id))
     _near_dup = _reference_index.get(result.phash)
     return result
 
 
-def run_process_pool_fixed(
-    records: list[tuple[str, bytes]], index_path: str
-) -> list[ThumbResult]:
+def run_process_pool_fixed(image_ids: list[str], index_path: str) -> list[ThumbResult]:
     with ProcessPoolExecutor(
         max_workers=os.cpu_count(),
         initializer=_init_worker,
         initargs=(index_path,),
     ) as pool:
-        futures = [pool.submit(process_fixed, rid, raw) for rid, raw in records]
+        futures = [pool.submit(process_fixed, image_id) for image_id in image_ids]
         return [f.result() for f in futures]
 ```
 
@@ -397,7 +395,7 @@ On this machine (macOS), the pool starts under `spawn` — macOS has defaulted t
 `spawn` since Python 3.8 and the 3.14 `forkserver`-on-POSIX change does not touch it
 (see §9, Pitfall 1, for what changes on Linux).
 
-### 4.3 `InterpreterPoolExecutor` `[3.14]` — same pickling, no new process
+### 4.3 `InterpreterPoolExecutor` `[3.14]`: Pillow does not load in a subinterpreter
 
 ```python
 from concurrent.futures import InterpreterPoolExecutor
@@ -410,42 +408,76 @@ def _init_interp(index_path: str) -> None:
     _interp_index = load_reference_index_from(index_path)
 
 
-def process_interp(image_id: str, raw: bytes) -> ThumbResult:
+def process_interp(image_id: str) -> ThumbResult:
     assert _interp_index is not None
-    result = make_thumbnail(image_id, raw)
+    result = make_thumbnail(image_id, fetch_bytes(image_id))
     _near_dup = _interp_index.get(result.phash)
     return result
 
 
-def run_interpreter_pool(
-    records: list[tuple[str, bytes]], index_path: str
-) -> list[ThumbResult]:
+def run_interpreter_pool(image_ids: list[str], index_path: str) -> list[ThumbResult]:
     with InterpreterPoolExecutor(
         max_workers=os.cpu_count(),
         initializer=_init_interp,
         initargs=(index_path,),
     ) as pool:
-        futures = [pool.submit(process_interp, rid, raw) for rid, raw in records]
-        return [f.result() for f in futures]
+        futures = [pool.submit(process_interp, image_id) for image_id in image_ids]
+        return [f.result() for f in futures]   # BROKEN for this workload: raises here
 ```
 
-**The trap this study was written to correct:** `InterpreterPoolExecutor` is a
-`ThreadPoolExecutor` subclass where each worker runs its own sub-interpreter (PEP 684,
-one GIL per interpreter). It is easy to assume its saving over `ProcessPoolExecutor`
-is "no pickling" — it is not. Per PEP 734's own description: `submit()`/`map()`
-"serialize the callable and arguments using pickle when sending them to its
-interpreter," and "the worker likewise serializes the return value when sending it
-back." So `process_interp`, `image_id`, `raw`, and the returned `ThumbResult` are all
-pickled, exactly as with processes. What is actually saved is **no new OS process and
-no re-exec/re-import of the module tree** — the worker interpreters live inside the
-one already-running process.
+**What this code does.** The pool starts and `submit()` returns futures. Each worker then
+fails in its initializer, so the pool is broken. The first `result()` raises
+`BrokenInterpreterPool: A thread initializer failed, the thread pool is not usable anymore`.
+The real cause is in the log, under `Exception in initializer:`, here from Pillow 13.0.0 on
+CPython 3.15.2:
 
-**Measured, 8 interpreter workers: 205 images/sec** (comparable CPU scaling to the
-process pool, since the CPU-bound work and the pickling cost are the same). **RSS:
-~620 MB total** — noticeably less than the 1.44 GB of 8 separate processes, because
-there is one OS process and one copy of the loaded C libraries (libjpeg, `libpython`)
-instead of eight, even though each interpreter still holds its own Python-level module
-objects and its own copy of `_interp_index`.
+```
+ImportError: module PIL._imaging does not support loading in subinterpreters
+```
+
+**Why it fails.** A worker unpickles `_init_interp` by name, so it imports the module of
+the function, and that module imports Pillow. Without an initializer, `process_interp` fails
+in the same way, and `result()` raises `NotShareableError: args not shareable`. Each worker interpreter has its own GIL
+(PEP 684). CPython loads a C extension there only if the extension declares
+`Py_mod_multiple_interpreters = Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`. Pillow declares
+free-threading support with `Py_mod_gil`, but that is a different slot. It does not
+declare per-interpreter GIL support, so CPython refuses the import.
+
+**How to test an extension.** Import it in a new subinterpreter, in CI, for each C
+extension that the worker uses:
+
+```python
+from concurrent import interpreters
+
+
+def loads_in_subinterpreter(module: str) -> bool:
+    interp = interpreters.create()   # own GIL, the same as a pool worker
+    try:
+        interp.exec(f"import {module}")
+    except interpreters.ExecutionFailed as exc:
+        print(exc)                   # names the extension that refused to load
+        return False
+    finally:
+        interp.close()
+    return True
+
+
+loads_in_subinterpreter("PIL.Image")   # False with Pillow 13.0.0
+loads_in_subinterpreter("numpy")       # False with NumPy 2.5.5
+loads_in_subinterpreter("json")        # True
+```
+
+**Where the pool fits.** Use it for CPU-bound work in pure Python, or with extensions that
+pass this test. The `phash()` arithmetic alone would qualify. The decode, resize, and
+encode steps do not.
+
+**What the pool saves when it does fit.** `InterpreterPoolExecutor` is a
+`ThreadPoolExecutor` subclass where each worker runs its own subinterpreter. It does not
+save the pickling. The `concurrent.futures` docs say that the worker "serializes the
+callable and arguments using pickle when sending them to its interpreter. The worker
+likewise serializes the return value when sending it back." What is actually saved is
+**no new OS process**: each worker interpreter still imports its own copy of the modules,
+but inside the one running process.
 
 ### 4.4 Free-threaded thread pool (`python3.14t`)
 
@@ -470,14 +502,13 @@ def run_free_threaded(image_ids: list[str]) -> list[ThumbResult]:
 
 With no GIL, the ~15ms `phash()` portion that stalled §4.1's thread pool now runs
 concurrently across threads, same as the Pillow portion. **Measured, 8 threads on
-`python3.14t`: 230 images/sec** — the best throughput of the four, at **RSS ~310 MB**
+`python3.14t`: 230 images/sec** — the best throughput of the models that run, at **RSS ~310 MB**
 for the whole process (one interpreter, eight thread stacks, no duplicated module
 tree, no pickling). The cost is the whatsnew-documented single-threaded penalty of
 roughly 5-10% versus the GIL-enabled build, paid even by any code path that never
-touches the pool, plus the requirement from §1: **Pillow's wheel must actually carry
-free-threading support** (it is tracked as an open item upstream, not something to
-assume from the version number alone) — see Pitfall 3 in §9 for what happens when a
-transitive C dependency has not made that declaration.
+touches the pool, plus the requirement from §1: **every C extension in the worker must
+declare free-threading support** (Pillow does since 11.0.0). See Pitfall 3 in §9 for
+what happens when a transitive C dependency has not made that declaration.
 
 ### Measured summary (8 workers, this machine and build, illustrative not authoritative)
 
@@ -486,7 +517,7 @@ transitive C dependency has not made that declaration.
 | Single thread (baseline) | 28.6 | 1.0x | ~90 MB | N/A |
 | `ThreadPoolExecutor` | 62 | 2.2x | ~95 MB | No |
 | `ProcessPoolExecutor` (fixed) | 215 | 7.5x | ~1.44 GB | Yes — args + result |
-| `InterpreterPoolExecutor` [3.14] | 205 | 7.2x | ~620 MB | Yes — args + result |
+| `InterpreterPoolExecutor` [3.14] | Does not run: Pillow does not load (§4.3) | N/A | N/A | Yes, args + result |
 | `python3.14t` free-threaded pool | 230 | 8.0x | ~310 MB | No |
 
 ---
@@ -495,36 +526,36 @@ transitive C dependency has not made that declaration.
 
 The real decision is not "which is fastest" — the free-threaded row wins that outright
 on this workload — it is which cost the deployment can actually absorb: pickling
-throughput, a documented single-thread tax, subinterpreter isolation, or process
-memory multiplication.
+throughput, a documented single-thread tax, or process memory multiplication. The
+subinterpreter pool is out until Pillow loads in a subinterpreter (§4.3).
 
 | Cost axis | `ProcessPoolExecutor` | `InterpreterPoolExecutor` [3.14] | `python3.14t` free-threaded |
 |---|---|---|---|
 | Pickling cost | Args + result, every task | Args + result, every task (same as processes) | None — shared heap |
-| Process/re-exec cost | New OS process, `spawn`/`forkserver` startup | None — same process | None — same process |
+| Process/re-exec cost | New OS process, `spawn`/`forkserver` startup | No new process, but each interpreter imports its own modules | None — same process |
 | Memory per worker | Full interpreter + module tree each | Full Python-level state each, shared C libs | Shared everything but thread stacks |
 | Single-thread tax | None | None | ~5-10% (whatsnew-documented, paid always) |
-| C-extension risk | Low — each process has its own GIL regardless | Low — most extensions assume one interpreter, but PEP 684 isolation issues are narrower than free-threading ones | High — an unaudited extension silently re-enables the GIL for the whole process |
+| C-extension risk | Low — each process has its own GIL regardless | High, and it stops this pipeline: Pillow does not declare per-interpreter GIL support, so its import fails | High: an unaudited extension re-enables the GIL for the whole process, with only a warning |
 | Isolation | Strongest — OS-level | Strong — no shared Python heap, explicit queues only | Weakest — one shared heap, all the usual data-race surface |
 | Crash blast radius | One process | One process (interpreters share process) | Whole process |
 
 **Recommendation for this pipeline:** `ProcessPoolExecutor` with the `initializer`
 fix from §4.2, sized per §10. It is the model with the least production risk today —
 no dependency on a still-maturing free-threaded C-extension ecosystem, no
-subinterpreter isolation edge cases, and the 7.5x speedup already meets the §2 target
+extension that fails to load in a subinterpreter, and the 7.5x speedup already meets the §2 target
 with headroom.
 
 **What would reverse this:**
-- If §1's Pillow audit confirms full free-threading support (a `cp314t` wheel that
-  declares `Py_mod_gil = Py_MOD_GIL_NOT_USED`) *and* the reference-index workload
+- If §1's audit confirms free-threading support for every extension (a `cp314t` wheel
+  that declares `Py_mod_gil = Py_MOD_GIL_NOT_USED`) *and* the reference-index workload
   stays read-mostly (so the lack of process isolation costs little), the
   free-threaded pool's 230/sec and 310 MB RSS both beat the process pool outright —
   worth re-benchmarking on that build once the audit is done.
-- If the per-task payload shrinks well below the §2 threshold (say, workers already
-  receive only a small feature vector instead of an image), pickling cost stops
-  mattering and `InterpreterPoolExecutor` becomes attractive purely for its lower
-  memory footprint relative to processes, without taking on free-threading's
-  C-extension risk.
+- If the worker no longer needs Pillow (say, it receives a small feature vector and the
+  rest is pure Python), or Pillow declares per-interpreter GIL support,
+  `InterpreterPoolExecutor` becomes possible. It starts no OS process per worker and
+  keeps one GIL per worker. Run the import test from §4.3 on every extension, then
+  measure its throughput and RSS.
 - If isolation is a hard requirement (e.g., untrusted third-party image-processing
   plugins), `ProcessPoolExecutor`'s OS-level boundary is non-negotiable regardless of
   throughput — neither subinterpreters nor free-threading offer that guarantee.
@@ -551,7 +582,7 @@ scales horizontally by running multiple worker processes per host (commonly via 
 recommends in §5 and sizes in §10.
 
 **Dropbox** ran a Python-heavy stack seriously enough to employ Guido van Rossum,
-Python's creator, as a principal engineer for six and a half years (January 2013 to
+Python's creator, as a principal engineer for almost seven years (January 2013 to
 October 2019). Dropbox's own farewell post describes that work as mypy and gradual
 typing, the Python 2 to 3 migration, and testing infrastructure — not CPython runtime
 performance, which is the work he took to Microsoft from 2020 onward. Separately, Dropbox's engineering blog documents how
@@ -568,7 +599,7 @@ than conflating the two.
 |---|---|---|
 | `concurrent.futures.ThreadPoolExecutor` | I/O-bound and GIL-releasing C-extension work | Task is I/O-bound or spends most of its time inside a C extension that releases the GIL |
 | `concurrent.futures.ProcessPoolExecutor` | CPU-bound work, this study's §5 recommendation | Default choice for pure-Python CPU-bound batch work today |
-| `concurrent.futures.InterpreterPoolExecutor` [3.14] | CPU-bound work without process-spawn cost | Task startup/re-exec cost matters more than the isolation processes give you |
+| `concurrent.futures.InterpreterPoolExecutor` [3.14] | CPU-bound work without process-spawn cost, in pure Python or with extensions that declare support | Process startup cost matters more than OS-level isolation, and every extension passes the import test in §4.3 (Pillow does not) |
 | `multiprocessing.shared_memory` | Zero-copy large buffers across processes | A single payload (e.g. a NumPy array) is too large to pickle repeatedly; workers can `mmap` a shared segment instead |
 | `multiprocessing.Queue` / `Value` / `Array` | Cross-process coordination primitives | Need a counter, flag, or bounded queue shared by process-pool workers, below the level of a full task queue |
 | Pillow / pillow-SIMD | Image decode/resize/encode | Never — this is the workload's C-extension dependency, not a pool replacement; pillow-SIMD is a drop-in for Pillow's own encode/resize hot path when it is the bottleneck, not this pipeline's concurrency layer |
@@ -583,7 +614,7 @@ than conflating the two.
 **(a) Deploy**
 - Roll workers in batches (e.g. 25% of the fleet at a time), health-checking each
   batch against `queue depth` and `error rate` before continuing — a bad worker
-  build (e.g. a Pillow upgrade that silently drops free-threading support, §9
+  build (e.g. a dependency without free-threading support, §9
   Pitfall 3) should stop a rollout before it reaches the whole fleet.
 - For the free-threaded variant specifically: verify `sys._is_gil_enabled()` returns
   `False` on a sample of freshly deployed pods as a deploy-gate check, not just once
@@ -622,10 +653,11 @@ def assert_gil_disabled() -> None:
     if sys._is_gil_enabled():
         raise RuntimeError(
             "free-threaded worker started with the GIL enabled -- check the "
-            "interpreter build (python3.14t) and PYTHON_GIL env var"
+            "interpreter build (python3.14t), the PYTHON_GIL env var, and any "
+            "imported extension without Py_mod_gil"
         )
 ```
-Run this at worker startup, not just once in a smoke test — a fleet is a mix of
+Run this at worker startup, after all imports, not just once in a smoke test — a fleet is a mix of
 build artifacts over time, and a stray GIL-enabled pod degrades quietly to §4.1's
 throughput rather than failing loudly.
 
@@ -676,28 +708,28 @@ of processing time lost to redelivery plus warm-up, at 24 sustained workers that
 restarts/worker/day x 24 workers = 96 restarts/day, each briefly reducing effective
 pool capacity — individually cheap, cumulatively a capacity tax that pure throughput
 metrics do not show (queue depth barely moves; only the RSS alert in §8 catches it
-early). **Fix:** cap worker lifetime with `max_tasks_per_child` (available on
-`multiprocessing.Pool`; achievable with `ProcessPoolExecutor` by recycling the pool
-periodically at the application layer) so a worker is retired on a schedule, well
+early). **Fix:** cap worker lifetime with `max_tasks_per_child` (an argument of
+`ProcessPoolExecutor` since 3.11; `multiprocessing.Pool` calls it
+`maxtasksperchild`) so a worker is retired on a schedule, well
 before it reaches the ceiling, rather than reactively after OOM-kill.
 
-### Pitfall 3 — an unaudited C extension silently erases the free-threading win
+### Pitfall 3 — an unaudited C extension erases the free-threading win
 
 **The mechanism, precisely:** per the CPython free-threading extension guide, an
 extension module must explicitly declare `Py_mod_gil = Py_MOD_GIL_NOT_USED` (or call
 `PyUnstable_Module_SetGIL` for single-phase init) to tell the interpreter it is safe
 to run without the GIL. An extension that has not made this declaration causes the
 interpreter to **re-enable the GIL for the whole process at import time** — not just
-for calls into that extension. **Why this pipeline is exposed:** §1 flagged Pillow's
-free-threading compatibility as an open upstream item (`Pillow#8199`), not a settled
-fact. If a dependency upgrade — Pillow itself, or a transitive dependency it links
-against — ships a build that has not made the declaration, the free-threaded worker
-in §4.4 silently falls back to GIL-serialized behavior. **The trap is that nothing
+for calls into that extension. **Why this pipeline is exposed:** Pillow declares
+support, but the worker also imports queue, storage and index clients. If one of
+them, or a dependency upgrade, brings an extension that has not made the
+declaration, the free-threaded worker
+in §4.4 falls back to GIL-serialized behavior. **The trap is that nothing
 crashes.** Throughput regresses from the measured 230/sec back toward §4.1's
-62/sec — a 3.7x capacity loss — with no error, no exception, and no log line calling
-out the cause, because "the GIL got re-enabled" is a state change, not a failure.
+62/sec — a 3.7x capacity loss — with no error and no exception, only one
+`RuntimeWarning` at import, because "the GIL got re-enabled" is a state change, not a failure.
 **Fix:** the §8(e) startup check (`sys._is_gil_enabled()`) catches this only if it
-happens *before* any extension import re-enables the GIL; the durable fix is a CI
+runs *after* every extension import; the durable fix is a CI
 gate that fails the build if any dependency's installed wheel lacks the `t` ABI tag
 (`cp314t`) the deployment target requires, checked on every dependency bump, not
 just once when the free-threaded variant was first adopted.
@@ -712,7 +744,7 @@ time spent pickling/unpickling both become real, competing costs against the act
 35ms of image work. **Quantified impact:** pickling and unpickling a 2.5 MB `bytes`
 object measured ~1.8ms combined on the stated machine — small per task, but at 463
 tasks/sec that is ~833ms/sec of pure serialization CPU spread across the fleet,
-roughly 2.4% of the total core-second budget computed in §2, paid for data the
+roughly 5% of the 16.2 cores computed in §2, paid for data the
 worker could have fetched directly. **Fix:** pass the object-store key (a few dozen
 bytes) and have the worker fetch the original directly from storage — the pattern
 used throughout §3 and §4.
@@ -727,17 +759,11 @@ Cores:
   peak:      70 (Section 2, same target, 3x arrival)
 
 Memory per model (8-worker reference point from Section 4's measurements,
-scaled linearly to the Section 2 worker counts -- processes and
-interpreters multiply per-worker overhead by worker count, threads and
-the free-threaded build do not):
+scaled linearly to the Section 2 worker counts. InterpreterPoolExecutor
+has no row, because Pillow does not load in it, Section 4.3):
 
   Model                          RSS per worker   RSS @ 24 workers   RSS @ 70 workers
   ProcessPoolExecutor (fixed)    ~180 MB           ~4.3 GB            ~12.6 GB
-  InterpreterPoolExecutor        ~78 MB (shared    ~1.9 GB            ~5.5 GB
-                                  process, but each
-                                  interpreter still
-                                  holds its own
-                                  Python-level state)
   python3.14t free-threaded      ~39 MB (thread    ~0.9 GB            ~2.7 GB
                                   stacks only,
                                   one shared heap)
@@ -788,14 +814,15 @@ of thread count.
 
 **Q: What does `InterpreterPoolExecutor` actually save versus `ProcessPoolExecutor`, and what doesn't it save?**
 **Short:** It skips process creation and re-exec, not pickling — submit() still pickles callable, args, and result.
-PEP 734's own text is explicit: the worker "serializes the callable and arguments
+The `concurrent.futures` docs are explicit: the worker "serializes the callable and arguments
 using pickle when sending them to its interpreter," and serializes the return value
-the same way going back. The saving is structural — no new OS process, no
-`spawn`/`forkserver` startup, no re-imported module tree — which is why §4.3 measured
-lower RSS than processes at comparable throughput, not lower per-task pickling cost.
+the same way going back. The saving is structural: no new OS process and no
+`spawn`/`forkserver` startup. Each worker interpreter still imports its own copy of the
+modules, inside the one running process. The saving exists only when every C extension of
+the worker loads in a subinterpreter, and Pillow does not (§4.3).
 
 **Q: In the §4.2 broken example, why did every task re-pickle an 80 MB lookup table?**
-**Short:** The worker function's closure captured the table, so every submit() re-pickled and re-sent all 80 MB.
+**Short:** The functools.partial held the table as a bound argument, so every submit() re-pickled and re-sent all 80 MB.
 `functools.partial(process_with_index, reference_index)` is itself picklable, but
 pickling it also pickles its bound positional arguments — so every `pool.submit()`
 call serialized the full 80 MB `reference_index` alongside the per-task arguments.
@@ -822,13 +849,13 @@ two environments pick the same start method; §4.2's macOS measurements were tak
 under `spawn`, and a Linux deployment would start under `forkserver` instead.
 
 **Q: What happens if you forget to audit a C extension for free-threading before switching to `python3.14t`?**
-**Short:** Importing it silently re-enables the GIL process-wide, erasing every thread's parallelism gain.
+**Short:** Importing it re-enables the GIL process-wide with only a RuntimeWarning, erasing every thread's parallelism gain.
 An extension that has not declared `Py_mod_gil = Py_MOD_GIL_NOT_USED` causes the
 interpreter to re-enable the GIL for the whole process at import time, not just for
 calls into that extension — and nothing crashes when this happens, so throughput
-quietly regresses toward the GIL-enabled thread-pool numbers (§9, Pitfall 3) with no
-error to point at. This is precisely why §1 lists an explicit free-threading audit of
-Pillow as a stated requirement rather than an assumption.
+quietly regresses toward the GIL-enabled thread-pool numbers (§9, Pitfall 3) with
+only one `RuntimeWarning` at import. This is precisely why §1 lists an explicit free-threading audit of
+every extension as a stated requirement rather than an assumption.
 
 **Q: Why is passing raw image bytes through `ProcessPoolExecutor.submit()` a scaling risk here?**
 **Short:** At sustained load it pushes roughly 1.1 GB/s of pickled image bytes through the pool's IPC pipes.
@@ -841,10 +868,10 @@ result struct.
 **Q: How do you verify a "free-threaded" build is actually running without the GIL in production?**
 **Short:** Call sys._is_gil_enabled() at startup and fail fast if it returns True on a build meant to be GIL-free.
 A worker meant to run `python3.14t` with the GIL disabled should assert
-`sys._is_gil_enabled()` is `False` at startup — checked in CI is not enough, because a
+`sys._is_gil_enabled()` is `False` at startup, after all imports — checked in CI is not enough, because a
 fleet is a mix of build artifacts over time, and a base-image regression or an
-unaudited dependency (§9, Pitfall 3) can silently put the GIL back without any other
-symptom. §8(e) wires this as a deploy-gate check, not a one-time smoke test.
+unaudited dependency (§9, Pitfall 3) can put the GIL back with only a
+warning in the log. §8(e) wires this as a deploy-gate check, not a one-time smoke test.
 
 **Q: Why does `ProcessPoolExecutor` multiply RSS per worker while a free-threaded thread pool doesn't?**
 **Short:** Each process embeds a full duplicate interpreter and imported module tree; threads share one heap.
@@ -857,14 +884,15 @@ stacks. §10 scales both to the §2 worker counts and shows the gap widening fro
 GB to 12.6 GB at peak for processes versus under 3 GB for the free-threaded model.
 
 **Q: When would you choose subinterpreters (`InterpreterPoolExecutor`) over a free-threaded thread pool for this pipeline?**
-**Short:** Choose subinterpreters when isolation matters more than raw throughput, since threads still edge them out here.
-On this workload the free-threaded pool measured higher throughput (230 vs 205/sec)
-and lower memory (~310 MB vs ~620 MB at 8 workers) than subinterpreters — so
-subinterpreters win only when their stronger isolation is worth the cost: no shared
-Python heap between workers (communication only through explicit
-`concurrent.interpreters` queues), which bounds the blast radius of a misbehaving
-worker more tightly than sharing one heap does, without paying a process's full
-memory multiplication.
+**Short:** Not for this pipeline, because Pillow does not load in a subinterpreter. They fit pure-Python work that needs isolation between workers.
+Each pool worker has its own GIL, and CPython loads a C extension there only if the
+extension declares per-interpreter GIL support. Pillow does not, so every worker
+fails to start and the first `result()` raises `BrokenInterpreterPool` (§4.3). The
+free-threaded pool runs the same code, because Pillow declares `Py_mod_gil`. For work in
+pure Python, or with extensions that pass the import test in §4.3, subinterpreters give
+stronger isolation than one shared heap: workers share no Python objects and communicate
+through explicit `concurrent.interpreters` queues. Test every extension of the worker in a
+subinterpreter before you compare speed or memory.
 
 **Q: What's the failure mode of a C library that caches state per process, and how does it show up in this pipeline?**
 **Short:** A C library that caches per-process state slowly grows worker RSS until the process is recycled or OOM-killed.
@@ -886,8 +914,9 @@ fully loaded, healthy fleet reading 100% CPU while still comfortably keeping up.
 
 **Q: Why is `Pool.imap_unordered` preferable to `Pool.map` for a 40M-record daily batch?**
 **Short:** imap_unordered streams results lazily, so 40M results never sit fully materialized in memory at once.
-`Pool.map` (and `pool.map()` on `ProcessPoolExecutor`) collects every result into a
-`list` before returning any of them — for 40,000,000 `ThumbResult` objects that is an
+`Pool.map` collects every result into a `list` before it returns any of them. `map()` on
+`ProcessPoolExecutor` returns an iterator in input order, but it submits every input at
+once unless you set `buffersize` [3.14]. For 40,000,000 `ThumbResult` objects either one is an
 unnecessary, unbounded memory commitment on top of the per-worker ceilings in §1 and
 §10. `imap_unordered` yields each result as soon as any worker finishes it, letting
 the caller write to the index incrementally and bound memory to whatever is

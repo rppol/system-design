@@ -1,0 +1,133 @@
+# RL training: may an answer from two model versions be used?
+writer mlops2-02
+page mlops/training_infrastructure_operations/training_infrastructure_operations.md
+stage 3.6 3.92 100
+example 7 8 9 1 2 numbers of three policies in a row, and how far one is behind the other
+math 9 - 7 = 2
+math 9 - 8 = 1
+E robot 0.84,0.92 grey h=34 beside "engine" "no policy"
+T gear 2.66,0.92 grey h=34 beside "trainer" "has policy 7"
+F1 cells 1.62,3.22 grey "_" side=212 tall=40
+F2 cells 1.62,3.68 grey "_" side=212 tall=40
+A cells 2.3,1.54 grey "_ _ _ _ _ _" side=30 tall=30
+B cells 2.3,1.54 grey hidden "_ _ _ _ _ _" side=30 tall=30
+L mark 1.45,1.54 orange hidden "writes"
+c1 text 3.07,2.26 "trainer"
+c2 text 3.61,2.26 "oldest"
+G cells 3.34,2.56 grey "_ _" side=50 tall=38
+v text 3.34,2.9 ""
+lim text 3.34,2.04 ""
+f1 text 2.78,3.22 left "bin:"
+f2 text 2.78,3.68 left "used:"
+w1 text 3.16,3.22 left ""
+w2 text 3.16,3.68 left ""
+P7 value 2.66,0.92 purple hidden "7"
+P8 value 2.66,0.92 blue hidden "8"
+P9 value 2.66,0.92 gold hidden "9"
+q9 value 3.07,2.56 gold hidden "9"
+o7 value 3.61,2.56 purple hidden "7"
+o8 value 3.61,2.56 blue hidden "8"
+l1 text 0.58,4.04 left "number: the policy that wrote this part"
+o1 text 0.58,4.24 left ""
+
+> A policy is one version of the model. The engine gets policy 7 to write answers.
+quote RL weight sync from trainer to rollout engines
+show P7
+then move P7 2,0.92
+then hide P7
+set E "policy 7"
+then set T "makes policy 8"
+
+> It starts an answer. Each part carries the number of the policy that wrote it.
+quote tags outputs with token-level weight-version spans
+show L
+then set A[0] "7"
+paint A[0] purple
+then move L A[1]
+then set A[1] "7"
+paint A[1] purple
+then move L A[2]
+then set A[2] "7"
+paint A[2] purple
+expect 3 A purple "7"
+
+> Policy 8 arrives before the answer ends. The engine goes on, now with policy 8.
+quote a rollout that straddled an update
+set T "has policy 8"
+show P8
+then move P8 2,0.92
+then hide P8
+set E "policy 8"
+then set T "makes policy 9"
+then move L A[3]
+then set A[3] "8"
+paint A[3] blue
+then move L A[4]
+then set A[4] "8"
+paint A[4] blue
+then move L A[5]
+then set A[5] "8"
+paint A[5] blue
+expect 3 A purple "7"
+expect 3 A blue "8"
+
+> This answer is ready. The engine writes the next one, all of it with policy 8.
+quote so the trainer knows which policy produced which tokens
+hide L
+move A 1.62,1.54
+then move A 1.62,2.56
+then show B
+move L B[0]
+then show L
+then set B[0] "8"
+paint B[0] blue
+then move L B[1]
+then set B[1] "8"
+paint B[1] blue
+then move L B[2]
+then set B[2] "8"
+paint B[2] blue
+then move L B[3]
+then set B[3] "8"
+paint B[3] blue
+then move L B[4]
+then set B[4] "8"
+paint B[4] blue
+then move L B[5]
+then set B[5] "8"
+paint B[5] blue
+expect 6 B blue "8"
+
+> By now the trainer has policy 9. The oldest part of the first answer is a 7.
+quote an asynchronous setup uses to enforce a staleness bound
+hide L
+set T "has policy 9"
+then show q9 from T
+then show o7 from A[0]
+then set v "2 behind"
+expect 1 o7 purple
+
+> The limit of this trainer is 1 behind. So the whole answer goes to the bin.
+quote for example, drop rollouts more than one version old
+quote In prime-rl the oldest part decides
+set lim "limit: 1 behind"
+then paint G[0..1] red
+set v "2 behind: too old"
+then move A 1.62,3.22
+then set w1 "2 behind"
+
+> The next answer has an 8 as its oldest part: 1 behind. The trainer may use it.
+quote drop rollouts more than one version old
+hide o7
+set v ""
+paint G[0..1] grey
+move B 1.62,1.54
+then move B 1.62,2.56
+then show o8 from B[0]
+then set v "1 behind: fine"
+paint G[0..1] green
+then move B 1.62,3.68
+then set w2 "1 behind"
+then set o1 "In this trainer the oldest part decides."
+expect 3 A purple "7"
+expect 6 B blue "8"

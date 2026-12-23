@@ -1,0 +1,167 @@
+# Save a checkpoint: why is a large file system slow here?
+writer mlops2-01
+page mlops/ai_networking_and_storage_fabric/ai_networking_and_storage_fabric.md
+stage 3.6 4.06 100
+w server 0.9,1 blue h=36 "writer" "1 of 8"
+md server 3.68,1 gold h=36 "map server" ""
+st text 2.3,1.62 ""
+T cells 2.3,2.82 grey "_ _ _ _ _ _ _ _" side=34 tall=116 below "8 storage servers"
+tl text 0.64,3.78 left "time"
+tb bar 2,3.78 blue w=200 0 "" "0 s"
+pl mark 1.294,3.62 grey "plan 30 s"
+r1 text 0.64,4.23 left ""
+r2 text 2.3,4.23 left ""
+lg text 0.64,4.45 left "blue: waits, green: saved, orange: the server works"
+p1 cells 0.97,1.84 blue hidden "_" side=30 tall=11
+p2 cells 1.35,1.84 blue hidden "_" side=30 tall=11
+p3 cells 1.73,1.84 blue hidden "_" side=30 tall=11
+p4 cells 2.11,1.84 blue hidden "_" side=30 tall=11
+p5 cells 2.49,1.84 blue hidden "_" side=30 tall=11
+p6 cells 2.87,1.84 blue hidden "_" side=30 tall=11
+p7 cells 3.25,1.84 blue hidden "_" side=30 tall=11
+p8 cells 3.63,1.84 blue hidden "_" side=30 tall=11
+
+> 8 writers save 980 GB. This one has a file of 122.5 GB, drawn as 8 pieces.
+quote A 70B job saved through 8 writer ranks on FSx for Lustre, one file each
+quote (980 GB at 4.8 GB/s, 204 s)
+math 980 / 8 = 122.5
+example 0 1 one of the writers, and the clock before the save
+show p1+p2+p3+p4+p5+p6+p7+p8 from w
+then set st "one file, 122.5 GB"
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] blue
+
+> It opens the file to append. Such a file gets only 1 storage server.
+quote created in append mode, so each got stripe count 1
+quote any file created in append mode gets stripe count 1 regardless of the directory layout
+send w md "open, append"
+then send md w "1 server" orange
+then set st "one file, all for one server"
+
+> So all pieces go there. It takes 0.6 GB/s from one writer, so they wait.
+quote Every writer ran at about 0.6 GB/s
+quote FSx limits traffic between one client and one object storage server to 5 Gbps (0.625 GB/s)
+math 204 / 8 = 25.5
+example 26 the seconds for one of the 8 pieces, rounded
+paint T[0] orange
+then move p1 0.97,3.32
+fill tb 1/8
+set tb "26 s"
+move p2 0.97,1.84
+move p3 1.35,1.84
+move p4 1.73,1.84
+move p5 2.11,1.84
+move p6 2.49,1.84
+move p7 2.87,1.84
+move p8 3.25,1.84
+then paint p1[0] green
+expect 1 p1[0] green
+expect 1 T orange
+
+> The planned 30 s are over: 1 piece is saved, and 7 servers do nothing.
+quote a checkpoint planned for 30 seconds took over 3 minutes
+math 8 - 1 = 7
+fill tb 30/204
+move p2 0.97,2.16
+then set tb "30 s"
+paint tb red
+expect 7 T grey
+expect 1 p1[0] green
+
+> One piece after the other. The save ends after 204 s, more than 3 minutes.
+quote a checkpoint planned for 30 seconds took over 3 minutes (980 GB at 4.8 GB/s, 204 s)
+math 980 / 4.8 = 204
+example 51 77 102 128 153 179 204 the seconds after each of the 8 pieces
+move p2 0.97,3.186
+fill tb 2/8
+set tb "51 s"
+move p3 0.97,1.84
+move p4 1.35,1.84
+move p5 1.73,1.84
+move p6 2.11,1.84
+move p7 2.49,1.84
+move p8 2.87,1.84
+then paint p2[0] green
+then move p3 0.97,3.052
+fill tb 3/8
+set tb "77 s"
+move p4 0.97,1.84
+move p5 1.35,1.84
+move p6 1.73,1.84
+move p7 2.11,1.84
+move p8 2.49,1.84
+then paint p3[0] green
+then move p4 0.97,2.918
+fill tb 4/8
+set tb "102 s"
+move p5 0.97,1.84
+move p6 1.35,1.84
+move p7 1.73,1.84
+move p8 2.11,1.84
+then paint p4[0] green
+then move p5 0.97,2.784
+fill tb 5/8
+set tb "128 s"
+move p6 0.97,1.84
+move p7 1.35,1.84
+move p8 1.73,1.84
+then paint p5[0] green
+then move p6 0.97,2.65
+fill tb 6/8
+set tb "153 s"
+move p7 0.97,1.84
+move p8 1.35,1.84
+then paint p6[0] green
+then move p7 0.97,2.516
+fill tb 7/8
+set tb "179 s"
+move p8 0.97,1.84
+then paint p7[0] green
+then move p8 0.97,2.382
+fill tb 8/8
+set tb "204 s"
+then paint p8[0] green
+paint T[0] grey
+then set r1 "append, 1 server: 204 s"
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] green
+
+> Start again. The writer does not append, and the folder has a rule: 8 stripes.
+quote open the shard files without append, set a stripe layout on the checkpoint directory before writing
+example 8 the drawing has 8 storage servers, the page takes 16 stripes
+paint p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] blue
+paint tb blue
+fill tb 0
+set tb "0 s"
+set st "one file, 122.5 GB"
+move p1 0.97,1.84
+move p2 1.35,1.84
+move p3 1.73,1.84
+move p4 2.11,1.84
+move p5 2.49,1.84
+move p6 2.87,1.84
+move p7 3.25,1.84
+move p8 3.63,1.84
+then
+set md "8 stripes"
+then send w md "open"
+then send md w "8 servers" green
+then set st "one file, a piece for each server"
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] blue
+
+> Now 8 servers work at the same time. The file is saved in about 25 s.
+quote the flush completes in 25 s
+math 122.5 / (8 * 0.625) = 24.5
+paint T[0..7] orange
+then move p1 0.97,3.32
+move p2 1.35,3.32
+move p3 1.73,3.32
+move p4 2.11,3.32
+move p5 2.49,3.32
+move p6 2.87,3.32
+move p7 3.25,3.32
+move p8 3.63,3.32
+fill tb 25/204
+set tb "25 s"
+then paint p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] green
+then paint T[0..7] grey
+set r2 "8 servers: about 25 s"
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] green

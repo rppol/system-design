@@ -110,8 +110,8 @@ that manifest.
 2. **Every artifact is content-addressed and signed.** The device verifies the SHA-256 of every
    chunk and the signature of the manifest before the runtime opens the file. A hash proves the
    bytes match the manifest; only the signature proves the manifest came from you.
-3. **Compatibility is declared, not assumed.** The manifest names the runtime ABI, the minimum
-   and maximum app version, and the device requirements. The server resolves the right variant
+3. **Compatibility is declared, not assumed.** The manifest names the minimum runtime ABI, the
+   minimum app version, and the device requirements. The server resolves the right variant
    per request; the device refuses anything that does not match.
 4. **The device decides capability at load time.** Free memory, thermal state, low-power mode
    and free disk change by the minute. A static allowlist of phone models is a starting point,
@@ -431,6 +431,8 @@ kill between the two renames left no `active`.
 Assembling doubles peak disk use for the duration, which is why the manifest asks for free disk
 of twice the model size plus 1 GB. A runtime that can mmap a list of chunk files skips the assembly
 step.
+
+<!-- clip startup-finds-the-model-between-renames -->
 
 ### 6.4 Delta updates and adapter-only updates
 
@@ -882,7 +884,7 @@ by reason, time to first token per class, cold load time, battery drain and acce
 Roll back by pointing the manifest at the previous digest, which the previous slot still holds.
 
 **Q: What does a model manifest for devices contain?**
-**Short:** Per-variant digest, size and chunks, runtime ABI and app version range, device requirements, prompt template version, rollout percent, enable TTL and a signature.
+**Short:** Per-variant digest, size and chunks, minimum runtime ABI and app version, device requirements, prompt template version, rollout percent, enable TTL and a signature.
 
 The manifest is the release unit on devices. Each variant lists its base digest and chunk hashes,
 any adapter with the base digest it requires, `runtime_abi_min`, `app_version_min`, required
@@ -965,8 +967,8 @@ more privacy and a wider confidence interval, so the cohort must grow to keep th
 
 ## 13. Best Practices
 
-- Ship models as assets, not inside the app binary. Describe every release with a signed manifest: variant digests, chunk hashes, runtime ABI, app
-  version range, device requirements, prompt template version, rollout percent and enable TTL.
+- Ship models as assets, not inside the app binary. Describe every release with a signed manifest: variant digests, chunk hashes, minimum runtime ABI and app
+  version, device requirements, prompt template version, rollout percent and enable TTL.
 - Verify the manifest signature, then every chunk, then the assembled file; install by atomic
   rename into a slot; keep one previous slot for rollback.
 - Decide eligibility at load time from available memory, thermal state, low-power mode, free disk

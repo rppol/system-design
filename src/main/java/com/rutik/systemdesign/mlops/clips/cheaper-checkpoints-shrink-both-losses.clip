@@ -1,0 +1,210 @@
+# Checkpoints: how often should a training job save its work?
+writer mlops2-02
+page mlops/training_infrastructure_operations/training_infrastructure_operations.md
+stage 3.6 3.6 100
+math 1.8 * 60 = 108
+math 60 / 2 = 30
+math 108 / 60 = 1.8
+math 108 / 5 = 21.6
+math 5 / 2 = 2.5
+math 108 / 14.7 = 7.3
+math 14.7 / 2 = 7.35
+math 7 * 5 / 60 = 0.6
+math 26 * 5 / 60 = 2.2
+example 0 1 2 3 4 7 11 22 26 whole minutes and counts of the picture, rounded
+h text 0.68,0.64 left "one job until a fault, on average 108 minutes"
+W cells 2.3,0.96 blue "_" side=324 tall=32
+z1 cells 3.47,0.96 red hidden "_" side=90.0 tall=32
+z2 cells 3.8825,0.96 red hidden "_" side=7.5 tall=32
+z3 cells 3.8098,0.96 red hidden "_" side=22.0 tall=32
+z4 cells 3.8885,0.96 red hidden "_" side=6.3 tall=32
+s0 cells 1.22,0.96 gold hidden "_" side=2 tall=32
+s1 cells 3.02,0.96 gold hidden "_" side=2 tall=32
+s2 cells 0.995,0.96 gold hidden "_" side=2 tall=32
+s3 cells 1.145,0.96 gold hidden "_" side=2 tall=32
+s4 cells 1.295,0.96 gold hidden "_" side=2 tall=32
+s5 cells 1.445,0.96 gold hidden "_" side=2 tall=32
+s6 cells 1.595,0.96 gold hidden "_" side=2 tall=32
+s7 cells 1.745,0.96 gold hidden "_" side=2 tall=32
+s8 cells 1.895,0.96 gold hidden "_" side=2 tall=32
+s9 cells 2.045,0.96 gold hidden "_" side=2 tall=32
+s10 cells 2.195,0.96 gold hidden "_" side=2 tall=32
+s11 cells 2.345,0.96 gold hidden "_" side=2 tall=32
+s12 cells 2.495,0.96 gold hidden "_" side=2 tall=32
+s13 cells 2.645,0.96 gold hidden "_" side=2 tall=32
+s14 cells 2.795,0.96 gold hidden "_" side=2 tall=32
+s15 cells 2.945,0.96 gold hidden "_" side=2 tall=32
+s16 cells 3.095,0.96 gold hidden "_" side=2 tall=32
+s17 cells 3.245,0.96 gold hidden "_" side=2 tall=32
+s18 cells 3.395,0.96 gold hidden "_" side=2 tall=32
+s19 cells 3.545,0.96 gold hidden "_" side=2 tall=32
+s20 cells 3.695,0.96 gold hidden "_" side=2 tall=32
+s21 cells 3.845,0.96 gold hidden "_" side=2 tall=32
+t0 cells 1.0535,0.96 gold hidden "_" side=0.5 tall=32
+t1 cells 1.4945,0.96 gold hidden "_" side=0.5 tall=32
+t2 cells 1.9355,0.96 gold hidden "_" side=0.5 tall=32
+t3 cells 2.3765,0.96 gold hidden "_" side=0.5 tall=32
+t4 cells 2.8175,0.96 gold hidden "_" side=0.5 tall=32
+t5 cells 3.2585,0.96 gold hidden "_" side=0.5 tall=32
+t6 cells 3.6995,0.96 gold hidden "_" side=0.5 tall=32
+t7 cells 1.589,0.96 gold hidden "_" side=0.5 tall=32
+t8 cells 1.715,0.96 gold hidden "_" side=0.5 tall=32
+t9 cells 1.841,0.96 gold hidden "_" side=0.5 tall=32
+t10 cells 1.967,0.96 gold hidden "_" side=0.5 tall=32
+t11 cells 2.093,0.96 gold hidden "_" side=0.5 tall=32
+t12 cells 2.219,0.96 gold hidden "_" side=0.5 tall=32
+t13 cells 2.345,0.96 gold hidden "_" side=0.5 tall=32
+t14 cells 2.471,0.96 gold hidden "_" side=0.5 tall=32
+t15 cells 2.597,0.96 gold hidden "_" side=0.5 tall=32
+t16 cells 2.723,0.96 gold hidden "_" side=0.5 tall=32
+t17 cells 2.849,0.96 gold hidden "_" side=0.5 tall=32
+t18 cells 2.975,0.96 gold hidden "_" side=0.5 tall=32
+t19 cells 3.101,0.96 gold hidden "_" side=0.5 tall=32
+t20 cells 3.227,0.96 gold hidden "_" side=0.5 tall=32
+t21 cells 3.353,0.96 gold hidden "_" side=0.5 tall=32
+t22 cells 3.479,0.96 gold hidden "_" side=0.5 tall=32
+t23 cells 3.605,0.96 gold hidden "_" side=0.5 tall=32
+t24 cells 3.731,0.96 gold hidden "_" side=0.5 tall=32
+t25 cells 3.857,0.96 gold hidden "_" side=0.5 tall=32
+j dot 0.68,1.28 blue
+jt text 0.68,1.48 left "job"
+ft text 3.92,1.48 right hidden "fault"
+B1 bar 2.5,1.76 gold w=144 0 "stops to save" ""
+B2 bar 2.5,2 red w=144 0 "lost work" ""
+h2 text 0.68,2.32 left "wasted time, with stops of 60 s or 5 s"
+R1 bar 2.5,2.54 blue w=100 0 "every 60 min" ""
+R2 bar 2.5,2.76 blue w=100 0 "every 5 min" ""
+R3 bar 2.5,2.98 blue w=100 0 "every 14.7 min" ""
+R4 bar 2.5,3.2 green w=100 0 "5 s, every 4.2 min" ""
+l1 text 0.68,3.48 left "gold: the job stops to save, red: work is lost"
+k text 0.68,3.72 left ""
+o1 text 0.68,3.92 left ""
+
+> A job trains, and here it saves every 60 min. A save stops the work for 60 s.
+quote The upper line is a 60-second blocking checkpoint
+move j 1.22,1.28
+then dim s0
+then show s0
+fill B1 0.028
+set B1 "1 min"
+then move j 3.02,1.28
+then dim s1
+then show s1
+fill B1 0.056
+set B1 "2 min"
+expect 2 s0+s1 gold
+
+> Then a fault comes. All work since the last save is lost: here 30 minutes.
+quote rare ones lose more work per failure
+quote line "60 s blocking" [50.9, 22.3, 14.6, 13.6, 14.3, 17.2, 23.1, 29.4]
+move j 3.92,1.28
+then paint j red
+dim ft+z1
+fill B2 0.833
+set B2 "30 min"
+then show ft+z1
+then fill R1 0.980
+set R1 "29.4%"
+expect 1 z1 red
+
+> Start again, now it saves every 5 min. Less is lost, but the stops take longer.
+quote frequent checkpoints pay blocking time
+hide z1
+hide ft
+set B1 ""
+set B2 ""
+fill B1 0
+fill B2 0
+paint j blue
+move j 0.68,1.28
+then move s0 0.695,0.96
+move s1 0.845,0.96
+then dim s2+s3+s4+s5+s6+s7+s8+s9+s10+s11+s12+s13+s14+s15+s16+s17+s18+s19+s20+s21
+then show s2+s3+s4+s5+s6+s7+s8+s9+s10+s11+s12+s13+s14+s15+s16+s17+s18+s19+s20+s21
+then move j 2.3,1.28
+fill B1 0.306
+set B1 "11 min"
+then move j 3.92,1.28
+fill B1 0.611
+set B1 "22 min"
+then paint j red
+dim ft+z2
+fill B2 0.069
+set B2 "2.5 min"
+then show ft+z2
+then fill R2 0.743
+set R2 "22.3%"
+expect 22 s0+s1+s2+s3+s4+s5+s6+s7+s8+s9+s10+s11+s12+s13+s14+s15+s16+s17+s18+s19+s20+s21 gold
+
+> The best plan for this job lies between: a save every 14.7 min, 13.6% wasted.
+quote The upper curve bottoms out at about 14.7 minutes and 13.6% waste
+hide z2
+hide ft
+set B1 ""
+set B2 ""
+fill B1 0
+fill B2 0
+paint j blue
+move j 0.68,1.28
+hide s7+s8+s9+s10+s11+s12+s13+s14+s15+s16+s17+s18+s19+s20+s21
+then move s0 1.0535,0.96
+move s1 1.4945,0.96
+move s2 1.9355,0.96
+move s3 2.3765,0.96
+move s4 2.8175,0.96
+move s5 3.2585,0.96
+move s6 3.6995,0.96
+then move j 3.92,1.28
+fill B1 0.194
+set B1 "7 min"
+then paint j red
+dim ft+z3
+fill B2 0.194
+set B2 "7 min"
+then show ft+z3
+then fill R3 0.453
+set R3 "13.6%"
+expect 7 s0+s1+s2+s3+s4+s5+s6 gold
+
+> Now a save stops the work for only 5 s. All 7 stops take less than a minute.
+quote the lower line is a 5-second async one
+hide s0+s1+s2+s3+s4+s5+s6
+dim t0+t1+t2+t3+t4+t5+t6
+then show t0+t1+t2+t3+t4+t5+t6
+then fill B1 0.017
+set B1 "0.6 min"
+then set k "async save: the upload runs in the background"
+expect 7 t0+t1+t2+t3+t4+t5+t6 gold
+
+> So the job can save every 4.2 min, and both losses are small: 3.9% wasted.
+quote Cheap checkpoints move the optimum left and down at the same time.
+quote the lower one at about 4.2 minutes and 3.9%
+hide z3
+hide ft
+set B1 ""
+set B2 ""
+fill B1 0
+fill B2 0
+paint j blue
+move j 0.68,1.28
+then move t0 0.707,0.96
+move t1 0.833,0.96
+move t2 0.959,0.96
+move t3 1.085,0.96
+move t4 1.211,0.96
+move t5 1.337,0.96
+move t6 1.463,0.96
+then dim t7+t8+t9+t10+t11+t12+t13+t14+t15+t16+t17+t18+t19+t20+t21+t22+t23+t24+t25
+then show t7+t8+t9+t10+t11+t12+t13+t14+t15+t16+t17+t18+t19+t20+t21+t22+t23+t24+t25
+then move j 3.92,1.28
+fill B1 0.056
+set B1 "2 min"
+then paint j red
+dim ft+z4
+fill B2 0.056
+set B2 "2 min"
+then show ft+z4
+then fill R4 0.130
+set R4 "3.9%"
+then set o1 "Shorter stops, more saves: 3.9% and not 13.6%"
+expect 26 t0+t1+t2+t3+t4+t5+t6+t7+t8+t9+t10+t11+t12+t13+t14+t15+t16+t17+t18+t19+t20+t21+t22+t23+t24+t25 gold

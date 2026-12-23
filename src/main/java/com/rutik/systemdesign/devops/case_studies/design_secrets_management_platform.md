@@ -105,6 +105,8 @@ Lease expiration is a background sweep. One TTL after such a peak, expiry rate �
 
 Note carefully what shortening the TTL does and does not do. If we put every service on a 1-minute TTL, the active-lease count is **unchanged** — issuance rises to 150k/s and 150,000 × 60 s is still 9,000,000 leases — because `issuance_rate × TTL` holds the product constant when the same population of clients each holds one lease. What changes is the *issuance and revocation rate*: 150k CREATE/DROP USER per second, which no database survives. Shortening the TTL does not shrink your lease table; it multiplies your DDL rate. TTL choice is a capacity decision, not a security knob alone.
 
+<!-- clip shorter-leases-keep-the-same-seats-full -->
+
 ### Storage backend (Raft)
 
 ```

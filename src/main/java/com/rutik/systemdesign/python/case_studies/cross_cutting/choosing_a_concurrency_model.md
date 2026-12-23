@@ -104,7 +104,7 @@ first only once isolation is not a requirement.
 connections that delegates CPU-bound slices to a process pool at an explicit boundary (§6.3).
 Treat the boundary placement as a design decision, not an afterthought.
 
-**5. "It compiled and ran fast once" is not an audit.** A free-threaded build can silently
+**5. "It compiled and ran fast once" is not an audit.** A free-threaded build can
 fall back to GIL-enabled behavior the moment an unaudited C extension is imported (§10,
 Pitfall 3). Trust the assertion, not the absence of an error.
 
@@ -168,7 +168,10 @@ data, cannot be used by more than one interpreter at the same time"* — so `con
 provides `create_queue()` as the supported channel; immutable builtins (`None`, `bool`,
 `bytes`, `str`, `int`, `float`, tuples of these) and `memoryview` are shared or copied
 cheaply instead of pickled. What subinterpreters actually buy over processes is **no new OS
-process and no re-import of the module tree** — the pickling cost does not go away.
+process**: each interpreter still imports its own copy of the modules, and the pickling cost
+does not go away. A C extension loads there only if it declares
+`Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`. Pillow and NumPy do not, so their import fails with
+an `ImportError`.
 
 ---
 
@@ -199,10 +202,10 @@ flowchart TD
     IsolationQ -->|"no"| AuditQ{"C-extensions audited<br/>free-threading safe?"}
 
     AuditQ -->|"yes"| FreeThreaded(["free-threaded pool<br/>python3.14t"])
-    AuditQ -->|"no / unknown"| PayloadQ{"Per-task payload<br/>small?"}
+    AuditQ -->|"no / unknown"| PayloadQ{"Small payload, and<br/>extensions load in<br/>a subinterpreter?"}
 
-    PayloadQ -->|"small"| Subinterp(["interpreter pool"])
-    PayloadQ -->|"large"| Processes
+    PayloadQ -->|"yes"| Subinterp(["interpreter pool"])
+    PayloadQ -->|"no"| Processes
 
     class Start,Ratio base
     class IOQ,CPUQ,IsolationQ,AuditQ,PayloadQ mathOp
@@ -213,7 +216,7 @@ flowchart TD
 
 *The classifying question comes first and the C-extension audit gates free-threading —
 skipping either step is how a thread pool ships against pure-Python bytecode, or a
-free-threaded build ships with the GIL silently back on (§10, Pitfalls 1 and 3).*
+free-threaded build ships with the GIL back on (§10, Pitfalls 1 and 3).*
 
 ```mermaid
 flowchart LR
@@ -363,7 +366,7 @@ because the four models do not share an API shape:
 - **Any model → subinterpreters:** the mutable-state discipline is closer to processes than
   to threads (no shared heap, explicit queues only), so code already written for
   `ProcessPoolExecutor`'s isolation model ports with the least conceptual change, even though
-  the runtime mechanism is entirely different.
+  the runtime mechanism is entirely different. Every C extension must load in a subinterpreter.
 
 ---
 
@@ -383,8 +386,9 @@ waiting, which is exactly the ratio in §6.1 reading near zero.
 **Batch and ML pipelines** (Dask, joblib, Celery/RQ workers processing a queue) default to
 process pools precisely because the work is CPU-bound Python or C-extension code operating
 on data too large or too sensitive to risk sharing a heap; [Design a CPU-Bound Batch
-Pipeline](../design_a_cpu_bound_batch_pipeline.md) works one such pipeline in full, measuring
-all four CPU-bound-relevant models against the same workload.
+Pipeline](../design_a_cpu_bound_batch_pipeline.md) works one such pipeline in full. It
+measures threads, processes and the free-threaded build against the same workload, and shows why
+the subinterpreter pool cannot run it.
 
 **The free-threaded ecosystem is mid-migration, not finished.** NumPy's 2.4 and 2.5 release
 notes each list further free-threading fixes as ongoing work rather than a completed
@@ -410,14 +414,14 @@ the risk is not hypothetical, it is an active migration you must check per proje
 | How data crosses the boundary | By reference, free | By reference, free (all in one thread) | Pickled every call, both directions | By reference, free | Pickled every call (`InterpreterPoolExecutor`), or queues |
 | Failure blast radius | Whole process | Whole process | One worker process | Whole process | Whole process (interpreters share it) |
 | Debuggability | Standard debugger; GIL serializes so races are narrower | Standard debugger; single control flow, easiest to reason about | Standard debugger per process; cross-process state hardest to inspect | Hardest — real data races, no GIL to narrow the window | Standard per-interpreter; cross-interpreter state via queues only |
-| Library compatibility | Universal | Needs async-native I/O libraries or a `to_thread` wrapper | Universal (args must pickle) | Needs each C extension audited for `Py_mod_gil` | Needs each C extension audited for multi-interpreter safety |
+| Library compatibility | Universal | Needs async-native I/O libraries or a `to_thread` wrapper | Universal (args must pickle) | Needs each C extension audited for `Py_mod_gil` | Needs each C extension to declare `Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`, else its import fails |
 | Minimum Python | All | 3.4 (mature 3.7+), `TaskGroup` 3.11 | All | 3.13 experimental, 3.14 supported | 3.14 (`concurrent.interpreters`); C API since 3.12 |
 
 **The row that decides most real cases is "how data crosses the boundary."** Processes and
 subinterpreters both pay a pickling cost per task; threads and the free-threaded build pay
 none because they share a heap; `asyncio` pays none because there is only one thread.
 [Design a CPU-Bound Batch Pipeline](../design_a_cpu_bound_batch_pipeline.md) §5 works this
-exact tradeoff for the three multi-core options on one measured workload — this table is the
+exact tradeoff for the three multi-core options — this table is the
 superset that includes the I/O-bound and mixed cases that pipeline does not need to cover.
 
 ---
@@ -452,16 +456,18 @@ superset that includes the I/O-bound and mixed cases that pipeline does not need
   `Py_mod_gil = Py_MOD_GIL_NOT_USED`, isolation between tasks is not a requirement, and the
   workload's parallel speedup outweighs the documented single-thread tax.
 - **Do NOT use** as a default swap-in for an existing GIL-enabled deployment without that
-  audit — an unaudited extension silently re-enables the GIL process-wide and the deployment
-  pays the single-thread tax for zero parallelism benefit (§10, Pitfall 3).
+  audit — an unaudited extension re-enables the GIL process-wide, with only a warning, and the
+  deployment pays the single-thread tax for zero parallelism benefit (§10, Pitfall 3).
 
 ### Subinterpreters (`concurrent.interpreters` / `InterpreterPoolExecutor`)
 
 - **Use** when process-level memory overhead is the binding constraint but pickling cost is
   already acceptable (i.e., you would otherwise reach for `ProcessPoolExecutor` and mainly
-  want its RSS multiplier reduced).
+  want its RSS multiplier reduced), and every C extension in the worker loads in a
+  subinterpreter.
 - **Do NOT use** expecting it to avoid the pickling cost that motivated moving off processes
-  in the first place — it does not (§4, §10 Pitfall 4).
+  in the first place — it does not (§4, §10 Pitfall 4). Do not plan on it for Pillow or NumPy
+  work either, because their extensions do not load there.
 
 ---
 
@@ -570,24 +576,29 @@ with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
 
 Audit every C-extension dependency on the hot path *before* trusting the free-threaded row
 of any benchmark, the way
-[Design a CPU-Bound Batch Pipeline](../design_a_cpu_bound_batch_pipeline.md) §1 flags Pillow's
-own free-threading support as an open upstream item, not something to assume from the wheel
-tag alone.
+[Design a CPU-Bound Batch Pipeline](../design_a_cpu_bound_batch_pipeline.md) §1 does: Pillow
+declares support since 11.0.0, so the audit goes to the other extensions, such as the queue
+and index clients.
 
 ### Pitfall 4 — BROKEN: a process pool whose pickling cost exceeds the work
 
 ```python
-# BROKEN: reference_index is captured by a closure and re-pickled on every submit().
+# BROKEN: reference_index is bound into a partial and re-pickled on every submit().
+import functools
+from concurrent.futures import ProcessPoolExecutor
+
 reference_index = load_reference_index()   # ~80 MB
 
-def worker(item):
-    return reference_index.get(item.key)   # captured, not passed -- still pickled per-call
+def lookup(index, item):
+    return index.get(item.key)
+
+worker = functools.partial(lookup, reference_index)   # pickling it pickles the index too
 
 with ProcessPoolExecutor(max_workers=8) as pool:
     futures = [pool.submit(worker, item) for item in items]
 ```
 
-Every `submit()` call pickles the closure's free variables along with the task, so an 80 MB
+Every `submit()` call pickles the bound arguments of the partial along with the task, so an 80 MB
 object gets re-serialized on every one of millions of calls — measured at roughly 340ms per
 call on one real machine in
 [Design a CPU-Bound Batch Pipeline](../design_a_cpu_bound_batch_pipeline.md) §4.2, which is
@@ -684,11 +695,12 @@ It does not, and assuming otherwise is the trap this file exists to close. Per t
 `concurrent.futures` docs, the worker "serializes the callable and arguments using pickle
 when sending them to its interpreter," and "likewise serializes the return value when
 sending it back" — the identical step `ProcessPoolExecutor` pays. What it actually saves is
-the OS-level cost: no new process, no re-imported module tree, since each worker is a
-sub-interpreter inside the already-running process. That is lower memory per worker, not
+the OS-level cost: no new process, since each worker is a
+sub-interpreter inside the already-running process. Each one still imports its own copy of
+the modules, and a C extension that does not declare support fails to import. The result is lower memory per worker, not
 lower per-task serialization cost — the two are independent and easy to conflate.
 
-**Q: What silently re-enables the GIL on a free-threaded build, and how do you catch it?**
+**Q: What re-enables the GIL on a free-threaded build, and how do you catch it?**
 **Short:** Importing a C extension that hasn't declared Py_mod_gil support turns the GIL back on process-wide; assert sys._is_gil_enabled() to catch it.
 
 A free-threaded build leaves the GIL choice to the extensions it loads: the GIL stays off
@@ -750,7 +762,7 @@ build is a deployment-wide decision, not a per-code-path one.
 
 Every `ProcessPoolExecutor` or `InterpreterPoolExecutor` task pays a pickle cost scaling
 with the size of what crosses the boundary, not the compute done once it arrives. The worst
-case is large shared state — a lookup table, a loaded model — captured by a closure or
+case is large shared state — a lookup table, a loaded model — bound into a
 `functools.partial` and re-serialized on every task instead of once: one measured case cost
 roughly 340ms per call for an 80MB object, arriving faster than a single core could even
 finish serializing it. The fix is not fewer workers, it is loading shared state once per
@@ -825,11 +837,10 @@ to the rest of the codebase (§10, Pitfall 1).
 
 **Assert `sys._is_gil_enabled()` in free-threaded code that depends on real parallelism.**
 The compiled-build check (`Py_GIL_DISABLED`) is not the runtime-state check, and an
-unaudited import can silently flip the runtime state (§6.2, §10 Pitfall 3).
+unaudited import can flip the runtime state with only a warning (§6.2, §10 Pitfall 3).
 
 **Route large, shared, mostly-read-only state through `initializer`/`initargs`, never
-through a closure or a bound `functools.partial` argument.** The pickling cost of a closed-
-over object recurs on every task, not once (§10, Pitfall 4).
+through a bound `functools.partial` argument.** The pickling cost of a bound object recurs on every task, not once (§10, Pitfall 4).
 
 **Place the async/sync boundary at every call that would block the event-loop thread, not
 just the obviously CPU-bound ones.** A synchronous library call with no async equivalent
@@ -939,6 +950,7 @@ for event-loop internals and the full blocking-in-async catalog;
 [Threading and Multiprocessing](../../threading_and_multiprocessing/threading_and_multiprocessing.md)
 for `fork`/`spawn`/`forkserver` mechanics and process-pool internals;
 [Design a CPU-Bound Batch Pipeline](../design_a_cpu_bound_batch_pipeline.md) for the
-measured four-way comparison this file's §8 table generalizes;
+measured comparison of threads, processes and the free-threaded build, which this file's §8
+table extends;
 [Benchmarking Python Correctly](benchmarking_python_correctly.md) for the measurement
 discipline behind every number in this file.

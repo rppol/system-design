@@ -32,11 +32,13 @@ The corpus snapshot is a dataset and follows the same versioning rules as [datas
 
 > **One-line analogy**: A vector index is a library catalog whose card numbers were assigned by one specific librarian. Replace the librarian and every card must be rewritten, because the new librarian files "dog" in a different drawer. Keep the librarian but let books leave the shelves, and the cards for missing books stay in the drawers until someone clears them out.
 
-**Mental model**: Treat each index as an immutable build output with a version id, like a container image. Mutations (upserts, deletes) are a log applied on top of that build. A rebuild produces a new version. Promotion is an alias flip. Rollback is an alias flip back plus a replay of every delete made since. The query path never talks to "the index", it talks to an alias that resolves to a manifest naming both the index and the query encoder that matches it.
+**Mental model**: Treat each index as an immutable build output with a version id, like a container image. Mutations (upserts, deletes) are a log applied on top of that build. A rebuild produces a new version. Promotion is an alias flip. Rollback is an alias flip back, once every delete made since is applied. The query path never talks to "the index", it talks to an alias that resolves to a manifest naming both the index and the query encoder that matches it.
 
 **Why it matters**: Retrieval failures are silent. A generator given the wrong five chunks writes a fluent, confident, wrong answer. No HTTP 500, no exception, no latency spike. The only defenses are versioned parts that cannot be mixed, gates that compare against ground truth before promotion, and monitors that watch retrieval quality after it.
 
-**Key insight**: Two different things are called "recall" in this domain, and confusing them breaks gates. ANN recall@k against exact kNN measures whether the index returns the true nearest neighbors of the query vector. Retrieval recall@k against labeled relevance measures whether the nearest neighbors are the right documents. An embedding-model change can raise the first to 0.99 while dropping the second by 10 points. A gate needs both.
+**Key insight**: Two different things are called "recall" in this domain, and confusing them breaks gates. ANN recall@k against exact kNN measures whether the index returns the true nearest neighbors of the query vector. Retrieval recall@k against labeled relevance measures whether the nearest neighbors are the right documents. An embedding-model change can raise the first to 0.99 while dropping the second by 6 points. A gate needs both.
+
+<!-- clip exact-search-follows-the-wrong-neighbors -->
 
 ---
 
@@ -148,7 +150,7 @@ ACL change                  (metadata update per chunk, no re-embed)
 doc added / edited          (that doc only: parse, chunk, embed, upsert)
 ```
 
-Read the matrix left to right: every row to the left of the embedding column pays for the full re-embed. Index parameter changes stop at "rebuild" only if a vector store of record exists. Without it, the "index params" row also needs a re-embed.
+Read the matrix left to right: a change to the left of the embedding column pays for a re-embed of each document that it touches. A chunker change touches all documents, a parser change only the affected document types. Index parameter changes stop at "rebuild" only if a vector store of record exists. Without it, the "index params" row also needs a re-embed.
 
 ### Index version lifecycle
 
@@ -160,13 +162,13 @@ stateDiagram-v2
     Shadow --> Failed: gate below threshold
     Shadow --> Live: gates pass, alias flipped
     Live --> WarmStandby: next version live
-    WarmStandby --> Live: rollback plus delete replay
+    WarmStandby --> Live: rollback, deletes already applied
     WarmStandby --> Retired: standby window ends
     Failed --> Retired
     Retired --> [*]
 ```
 
-A version in WarmStandby keeps receiving deletes. That is the only way a rollback to it does not resurrect erased documents.
+A version in WarmStandby keeps receiving deletes. So a rollback to it does not bring erased documents back, and it needs no replay. A version restored from a snapshot must replay the missed deletes first (§6.4).
 
 ### Tombstones in a graph index after deletes
 
@@ -372,14 +374,15 @@ def rollback(to_version, manifests, erasure_log, content_deletes, index_admin):
     coll = target.index.collection
     index_admin.restore_if_missing(target)
     for batch in erasure_log.read_from(target.erasure.log_offset):
-        index_admin.delete(coll, batch.chunk_ids)
+        index_admin.delete(coll, batch.chunk_ids, log="erasure", offset=batch.offset)
     for batch in content_deletes.read_from(target.corpus.cdc_offset):
-        index_admin.delete(coll, batch.chunk_ids)
-    assert erasure_log.head() == index_admin.applied_offset(coll)
+        index_admin.delete(coll, batch.chunk_ids, log="content", offset=batch.offset)
+    assert erasure_log.head() == index_admin.applied_offset(coll, "erasure")
+    assert content_deletes.head() == index_admin.applied_offset(coll, "content")
     index_admin.flip_alias("kb-prod", coll)
 ```
 
-The assertion is the gate: the alias does not move until the target has applied every delete up to the log head.
+The two assertions are the gate: the alias does not move until the target has applied every delete up to the log head.
 
 ### 6.5 Dual-index cutover and re-embed arithmetic
 
@@ -447,6 +450,8 @@ Sample size: per-query recall is a mean of bounded values. With a per-query stan
 
 The query sample matters as much as its size. Sample from production query logs, not from corpus chunks used as queries. Corpus chunks sit exactly on indexed points and inflate recall.
 
+<!-- clip recall-test-starts-on-an-indexed-point -->
+
 Retrieval quality is a second gate on labeled data: nDCG@10 or recall@k against human or judge-labeled relevant documents, compared against the live index on the same queries. The [evaluation_gates_and_eval_sets](../evaluation_gates_and_eval_sets/evaluation_gates_and_eval_sets.md) module owns how those labels are built and how gate thresholds are set.
 
 ### 6.7 Shadow retrieval eval
@@ -461,7 +466,7 @@ Before the alias flip, mirror a share of production queries to the candidate ind
 | Empty or low-score result rate | Coverage holes, filter breakage, ACL breakage | No increase |
 | p99 retrieval latency | Bigger vectors, worse graph | Within SLO |
 
-Judging only the disagreement set saves money: if two indexes agree on 70% of top-10 results, judging the 30% that differ gives the same verdict as judging everything, at 30% of the cost.
+Judging only the disagreement set saves money: if two indexes return the same top 10 for 70% of the queries, judging the other 30% of the queries gives the same verdict as judging everything, at 30% of the cost. When most lists differ in one or two places, judge only the chunks that one index returned and the other did not.
 
 ### 6.8 Freshness SLA
 
@@ -477,7 +482,7 @@ def freshness_probe(source, retriever, now):
         if any(token in h.text for h in hits):
             return time.monotonic() - t0
         time.sleep(15)
-    return None   # missed SLA by more than an hour
+    return None   # not searchable after an hour, 45 minutes past a 15-minute SLA
 ```
 
 Run one probe per source connector every few minutes and alert on p95 lag. A connector that stops emitting changes shows up as a probe that never lands, which a "documents indexed per hour" metric does not show on a quiet weekend. The probe searches by an exact token, so the index needs a keyword path (hybrid search) or the probe must read the chunk by id instead.
@@ -548,7 +553,8 @@ Two separate phenomena share the name:
 ```python
 def guarded_upsert(index, chunk_id, vec, producer):
     m = index.manifest.embedding
-    if (producer.model_id, producer.revision, len(vec)) != (m.model_id, m.revision, m.dims):
+    made = (producer.model_id, producer.revision, len(vec), producer.normalize)
+    if made != (m.model_id, m.revision, m.dims, m.normalize):
         raise EmbeddingSpaceMismatch(chunk_id, producer, m)
     index.upsert(chunk_id, vec)
 ```
@@ -705,9 +711,9 @@ A snapshot is a point-in-time copy. Restoring it undoes every delete applied sin
 Recall against exact kNN only checks that the approximate index returns the true nearest neighbors of each query vector. If the new model places relevant documents farther from queries than the old one did, exact search itself returns worse documents, and the ANN index faithfully reproduces that. Gate on both: ANN fidelity (index vs brute force on the same vectors) and retrieval quality (nDCG@10 or recall@k against labeled relevance, compared with the live index). They catch different failures: the first catches bad index parameters or tombstone damage, the second catches a worse model or chunker.
 
 **Q: Which changes to a RAG pipeline force a full re-embed and which do not?**
-**Short:** Parser, chunker and embedding-model changes force a re-embed; index params need only a rebuild; k, ef_search, filters and reranker are config.
+**Short:** Chunker and embedding-model changes force a full re-embed, a parser change re-embeds the affected document types, index params need only a rebuild, and query settings and the reranker are config.
 
-A parser or chunker change produces different chunk text, so every chunk is new and must be embedded. An embedding-model change makes every stored vector incompatible. Index parameters such as HNSW `m`, `ef_construction` or quantization need a rebuild, but only from stored vectors, provided a vector store of record exists. Query-time settings (`ef_search`, k, filters, hybrid weights, RRF constants) and the reranker change nothing in the index. Without a vector store of record, index-parameter changes also cost a full re-embed, which is the main argument for keeping one.
+A chunker change produces different chunk text, so every chunk is new and must be embedded. A parser change does this only for the document types that it affects. An embedding-model change makes every stored vector incompatible. Index parameters such as HNSW `m`, `ef_construction` or quantization need a rebuild, but only from stored vectors, provided a vector store of record exists. Query-time settings (`ef_search`, k, filters, hybrid weights, RRF constants) and the reranker change nothing in the index. Without a vector store of record, index-parameter changes also cost a full re-embed, which is the main argument for keeping one.
 
 **Q: Why do filtered queries on a pgvector HNSW index return fewer results than k after many deletes?**
 **Short:** Without iterative scans, dead rows occupy slots in the ef_search candidate list and are discarded after the scan, so fewer live results remain.

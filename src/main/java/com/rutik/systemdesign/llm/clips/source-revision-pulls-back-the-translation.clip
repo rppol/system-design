@@ -1,0 +1,115 @@
+# Live translation: a heard word changes. What happens on the screen?
+writer llm2-01
+page llm/case_studies/cross_cutting/streaming_at_scale.md
+stage 3.6 3.72 100
+example 1 2 3 4 the places of the words in this example
+V microphone 0.86,1.04 grey h=34 beside ""
+T robot 0.86,2.2 grey h=36 "translator"
+P device-mobile 0.86,3.2 grey h=38 "screen"
+R1 cells 2.61,1.04 grey "_ _ _ _" side=66 tall=30
+R2 cells 2.61,2.04 grey "_ _ _ _" side=66 tall=30
+R3 cells 2.61,3.04 grey "_ _ _ _" side=66 tall=30
+z1 text 2.61,0.76 "heard by the speech model"
+z2 text 2.7,1.8 left "translated, waiting"
+z3 text 2.61,3.36 "on the screen"
+X trash 3.66,2.54 grey hidden h=24 beside ""
+h1 cells 1.56,1.04 blue hidden "We" side=62 tall=26
+h2 cells 1.6,1.42 blue hidden "need" side=62 tall=26
+h3 cells 1.6,1.42 blue hidden "peace" side=62 tall=26
+h4 cells 1.6,1.42 blue hidden "here" side=62 tall=26
+hn cells 1.6,1.42 blue hidden "peas" side=62 tall=26
+t1 cells 1.56,2.04 purple hidden "Wir" side=62 tall=26
+t2 cells 2.26,2.04 purple hidden "brauchen" side=62 tall=26
+t3 cells 2.96,2.04 purple hidden "Frieden" side=62 tall=26
+t4 cells 3.66,2.04 purple hidden "hier" side=62 tall=26
+n3 cells 2.96,2.04 purple hidden "Erbsen" side=62 tall=26
+n4 cells 3.66,2.04 purple hidden "hier" side=62 tall=26
+c3 cells 2.96,1.42 blue hidden "peas" side=62 tall=26
+c4 cells 3.66,1.42 blue hidden "here" side=62 tall=26
+L cells 2.61,2.04 gold hidden "_" side=3 tall=240
+b value 1.7,2.54 gold hidden "back to 2"
+l1 text 0.58,3.74 left "blue: heard, purple: translated, red: wrong or stopped"
+l2 text 0.58,3.92 left ""
+o1 text 0.58,4.12 left ""
+
+> Speech becomes words. A model translates them, and they go to the screen.
+quote one from ASR (delivering partial transcription tokens) and one from the translation LLM
+show h1 from V
+then show t1 from T
+show h2 from V
+then move t1 1.56,3.04
+move h2 2.26,1.42
+then move h2 2.26,1.04
+then show t2 from T
+then move t2 2.26,3.04
+expect 2 t1+t2 purple
+
+> The translation runs close behind. The last word still waits to be sent.
+quote The LLM translation must stream tokens to the user
+quote discards the buffered tokens past the revision point
+show h3 from V
+then move h3 2.96,1.42
+then move h3 2.96,1.04
+show h4 from V
+then show t3 from T
+move h4 3.66,1.42
+then move t3 2.96,3.04
+move h4 3.66,1.04
+then show t4 from T
+expect 4 h1+h2+h3+h4 blue
+
+> Now the speech model has heard more. Word 3 was not peace, it is peas.
+quote may be revised as the ASR model finalizes its transcription
+paint h3[0] red
+then move h3 2.96,1.42
+then hide h3
+show hn from V
+then move hn 2.96,1.42
+then move hn 2.96,1.04
+expect 1 hn blue
+
+> The translator is told to stop at word 3. The waiting word is thrown away.
+quote calls `engine.abort(request_id)` on the in-progress translation, discards the buffered tokens past the revision point
+show L
+send V T "stop" red
+set l2 "gold line: from here on, do it again"
+then paint T red
+paint t4[0] red
+show X
+then move t4 3.66,2.5
+then hide t4
+expect 2 t1+t2 purple
+
+> The screen gets a message: back to word 2. The word after it is erased.
+quote causes the UI to erase the rolled-back tokens
+quote SSE event with a rollback sequence ID
+show b from T
+then move b 0.86,3.04
+then hide b
+paint P gold
+then paint t3[0] red
+then move t3 3.66,2.5
+then hide t3
+expect 2 t1+t2 purple
+
+> The translation starts again at word 3. Words 1 and 2 stay as they are.
+quote issues a new translation request from the revision point forward
+quote begin displaying the new translation from that point
+hide X
+show c3 from hn
+show c4 from h4
+then move c3 1.45,1.5
+move c4 2.15,1.5
+then move c3 0.86,2.04
+then hide c3
+move c4 1.45,1.5
+then move c4 0.86,2.04
+then hide c4
+paint T grey
+paint P grey
+then show n3 from T
+then move n3 2.96,3.04
+show n4 from T
+then move n4 3.66,3.04
+then set o1 "words 1 and 2 stay, only 3 and 4 are written again"
+expect 4 t1+t2+n3+n4 purple

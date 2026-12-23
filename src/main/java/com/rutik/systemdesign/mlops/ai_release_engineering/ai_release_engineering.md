@@ -110,7 +110,7 @@ requests start failing.
 quality gain fails the release the same way a quality drop does.
 
 **Approval effort follows risk.** An internal summarizer promotes on green gates. An agent that
-moves money needs two named approvers and a compliance record.
+moves money needs two named approvers plus risk or compliance.
 
 ---
 
@@ -314,9 +314,10 @@ promotion:
   approved_at: 2026-10-14T09:12:00Z
 ```
 
-The promotion job refuses three things: a bundle whose gate run is older than the eval set
-currently pinned for the feature, a bundle that contains any unresolved alias, and a bundle whose
-risk tier needs more approvers than the record lists.
+The promotion job refuses four things: a bundle whose gate run is older than the eval set
+currently pinned for the feature, a bundle that contains any unresolved alias, a bundle whose
+risk tier needs more approvers than the record lists, and, during a freeze, each bundle that the
+table in §6.8 does not allow.
 
 ```python
 def can_promote(bundle, target_env, approvals) -> list[str]:
@@ -328,7 +329,7 @@ def can_promote(bundle, target_env, approvals) -> list[str]:
     needed = APPROVERS_BY_TIER[bundle.risk_tier]
     if len({a.role for a in approvals}) < needed:
         errors.append(f"tier {bundle.risk_tier} needs {needed} distinct approver roles")
-    if freeze.active(target_env) and not bundle.is_rollback_to_known_good():
+    if freeze.active(target_env) and not freeze.allows(bundle, approvals):   # the table in 6.8
         errors.append("release freeze in effect")
     return errors
 ```
@@ -427,8 +428,10 @@ def resolve_bundle(conv) -> str:
 Three details carry the design:
 
 - **Defaults are the safe value.** An unreachable provider makes the SDK return the code default:
-  the champion digest, kill switch off. A flag outage freezes state instead of shipping the
-  candidate to everyone.
+  the champion digest, kill switch off. A flag outage does not ship the candidate to everyone.
+  Two gaps stay. The default revoked list is empty, so an open conversation that still holds a
+  revoked digest gets it again. A kill switch that was on reads as off. A provider that keeps the
+  last flag values in a local cache closes both.
 - **The targeting key is the user**, so a user who opens two conversations sees one arm.
 - **Exposure is logged in an `after` hook**, with the digest, flag key and reason, so the A/B
   analysis counts only users who were actually served the arm.
@@ -473,6 +476,8 @@ database schema, expand and contract:
 3. Dark-launch the new writer: it logs what it would write; compare with the champion's writes.
 4. Enable writes for the canary cohort only. On rollback, a compensating job deletes or restores
    rows tagged with the candidate digest.
+
+<!-- clip old-bundle-reads-new-memory-after-rollback -->
 
 **Tool side effects.** A tool flag has three modes: `off`, `dry_run` (the model calls the tool,
 the tool validates and returns a simulated result, nothing executes) and `live`. A new or changed
@@ -544,7 +549,7 @@ Users will notice: answers about 40% shorter; partial refunds now quote the poli
 Users may report: fewer step-by-step lists; more links to help articles
 Metrics moved in A/B: task success +1.1 pts, escalation -0.6 pts, cost per success +4%
 Known regressions: none above gate; refunds slice -0.9 pts (gate -2.0)
-Rollback: flag support-assistant.bundle -> sha256:51be, instant until 2026-10-28
+Rollback: flag support-assistant.bundle -> sha256:51be, instant until 2026-11-05
 Owner: team-support-ai, on-call rotation support-ai-primary
 ```
 
@@ -587,8 +592,8 @@ A freeze stops releases that add risk. It does not stop releases that remove ris
 | Provider-forced migration | Only if the retirement date falls inside the freeze; plan it before |
 | New bundle, prompt wording, new tool | No |
 
-`is_rollback_to_known_good()` in §6.1 is true only when the target digest was champion within the
-last rollback window.
+`freeze.allows()` in §6.1 holds this table. A digest counts as known-good only when it was champion
+within the last rollback window.
 
 ---
 
@@ -996,7 +1001,8 @@ tools:
    what a human would have granted, 6% were for the wrong order line, 3% exceeded policy. The
    wrong-line cases traced to orders with split shipments; a tool argument `shipment_id` was added
    and the prompt was updated (v16). A second dry-run week reached 97% agreement.
-2. **Approval.** T4: support lead plus risk, two named approvers, neither the author. Risk set the
+2. **Approval.** T4: two named approvers (support lead and platform on-call) plus risk, none of them
+   the author. Risk set the
    caps: $50 per call, $2,000 per bundle per day during canary, one refund per user per day,
    idempotency key `conversation_id:order_id`.
 3. **Freeze.** The live canary would have started on Nov 23, inside the freeze. It moved to Dec 7.

@@ -1,0 +1,83 @@
+# Model swap on a phone: what does the app find after a kill?
+writer mlops2-02
+page mlops/edge_and_on_device_deployment/edge_and_on_device_deployment.md
+stage 3.6 3.42 100
+A device-mobile 1.34,0.9 grey h=44 beside "app" "works with v1"
+S cells 2.3,2 grey "_ _ empty" side=112 tall=64
+s1 text 1.14,2.46 "slot: staged"
+s2 text 2.3,2.46 "slot: active"
+s3 text 3.46,2.46 "slot: previous"
+o value 2.3,2 blue "model v1"
+n value 1.14,2 green "model v2"
+lg text 0.58,2.78 left "blue: old model, green: new, red: nothing in active"
+r0 text 0.58,3.08 left "One whole model is in reach:"
+r1 text 0.58,3.27 left ""
+r2 text 0.58,3.45 left ""
+r3 text 0.58,3.63 left ""
+
+> The new model v2 is complete and checked. The app still reads v1 from "active".
+quote os.replace(out, os.path.join(store, "slots", "staged.gguf"))
+quote The app reads `active`
+send A S[1] "model?"
+then send S[1] A "v1" blue
+then set r1 "before the swap: v1 in active"
+expect 1 o blue
+expect 1 n green
+
+> No chat is open, so the swap starts. Rename 1 of 2: "active" becomes "previous".
+quote done when no session holds the old file open, after the old `active` has been renamed to `previous`
+example 1 2 the two renames in their order
+set A "no chat is open"
+then set S[2] ""
+move o S[2]
+then set S[1] "empty"
+paint S[1] red
+expect 1 S red
+
+> The app is killed here, before rename 2. "active" is empty now.
+quote a kill between the two renames left no `active`
+fail A
+set A "killed"
+expect 1 S red
+
+> The app starts again. It finds nothing in "active", so it opens "previous".
+quote The app reads `active`, or `previous` when a kill between the two renames left no `active`.
+heal A grey
+set A "starts"
+then send A S[1] "model?"
+then send S[1] A "empty" red
+then send A S[2] "model?"
+then send S[2] A "v1" blue
+then set A "works with v1"
+set r2 "between the renames: v1 in previous"
+expect 1 o blue
+
+> Go back to the start, now with no kill. Both renames run, one after the other.
+quote Activation is a second rename from `staged` to `active`
+quote A rename on one filesystem is atomic.
+hide o
+set S[1] ""
+paint S[1] grey
+set A "no chat is open"
+then move o S[1]
+set S[2] "empty"
+then show o
+then set S[2] ""
+move o S[2]
+then set S[1] "empty"
+paint S[1] red
+then
+then set S[1] ""
+paint S[1] grey
+then move n S[1]
+then set S[0] "empty"
+expect 1 n green
+
+> The app starts and finds v2 in "active". At no moment was it without a model.
+quote The app reads `active`
+set A "starts"
+send A S[1] "model?"
+then send S[1] A "v2" green
+then set A "works with v2"
+set r3 "after the swap: v2 in active"
+expect 1 n green

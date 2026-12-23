@@ -211,7 +211,8 @@ flowchart LR
 ```
 
 Kueue holds the job suspended until the whole gang's quota fits, preempting borrowers if the
-policy allows. Only then does kube-scheduler see the pods, so it never places a partial gang.
+policy allows. Only then does kube-scheduler see the pods. Quota is only a count, so a fragmented
+fleet also needs TAS or `waitForPodsReady` against a partial gang.
 
 ### Cohort tree for a 1,536-GPU fleet
 
@@ -254,7 +255,7 @@ time      queue       N     U    B   state
                                        total in use 1,024 of 1,024 (100%)
 
 09:30     pretrain   640    880  240  still borrowing
-          finetune   256    256    0  submits 30 jobs needing 240 GPUs
+          finetune   256     16    0  submits 30 jobs needing 240 GPUs
           notebooks  128    128    0
           → reclaimWithinCohort: Any. Kueue picks pretrain's borrowed workloads as victims.
 
@@ -545,7 +546,11 @@ Slurm expresses the same policy with different nouns: partitions (node pools), a
 associations (teams), QOS limits such as `GrpTRES=gres/gpu=256` (a hard team ceiling),
 Fair Tree fairshare with `PriorityDecayHalfLife`, and preemption with `PreemptMode=REQUEUE`.
 Backfill starts small jobs in gaps that a large reservation has not yet claimed, which keeps
-utilization high while a 512-GPU job waits for its start time.
+utilization high while a 512-GPU job waits for its start time. A small job may go first only if it
+does not delay that start, so Slurm compares its time limit (`--time`) with the start time. A job
+with a limit that is far too long misses the gap.
+
+<!-- clip short-job-fits-before-the-reservation -->
 
 Slinky's `slurm-operator` v1.3.0 runs `slurmctld` and `slurmd` (as NodeSets) in Kubernetes
 pods, so researchers keep `sbatch` while nodes and the GPU Operator stay Kubernetes-managed.
@@ -624,7 +629,7 @@ never lends it. Three numbers per queue per hour feed the bill:
 | Metric | Source | Charged as |
 |---|---|---|
 | Nominal quota held | `kueue_cluster_queue_nominal_quota` | Reserved rate, charged whether used or not |
-| Borrowed usage | `kueue_cluster_queue_resource_usage` minus nominal | Spot-like discounted rate |
+| Borrowed usage | `kueue_cluster_queue_resource_usage` minus nominal, at least 0 | Spot-like discounted rate |
 | Useful work | DCGM `DCGM_FI_PROF_SM_UTIL_RATIO` per pod | Reported, not billed; drives right-sizing |
 
 Both Kueue quota metrics are optional. They are exported only when
@@ -962,7 +967,7 @@ budget.
 
 ### 1,536-GPU H100 fleet: static team pools to Kueue cohorts with a protected serving floor
 
-**Starting point.** A company ran 192 H100 nodes (1,536 GPUs) for seven teams. Each team owned a
+**Starting point.** A company ran 192 H100 nodes (1,536 GPUs) for six teams. Each team owned a
 node pool: pretraining 768 GPUs, two fine-tuning teams 128 each, evaluation 64, notebooks 64,
 and serving 384. Measured over 30 days:
 

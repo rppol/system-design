@@ -1,0 +1,98 @@
+# A transaction around a generator: why is it over before the first row?
+writer python-02
+page python/context_managers_and_exceptions/context_managers_and_exceptions.md
+stage 3.6 27 10
+L cells 0.98,7 grey "call|loop" side=80 tall=34
+ln text 0.98,2.4 "your code"
+T cells 2.42,7.6 gold hidden "_" side=116 tall=94
+tn text 2.42,1.8 "no transaction"
+G gear 2.42,6.6 grey hidden h=30 "export_rows" "has not run"
+D database 3.68,6.6 grey h=34 "orders"
+O cells 1.1,16.4 grey "_ _" side=54 tall=34 below "rows written"
+a value 3.68,10.6 red hidden "row 1"
+b value 3.68,10.6 red hidden "row 2"
+a2 value 3.68,10.6 blue hidden "row 1"
+b2 value 3.68,10.6 blue hidden "row 2"
+k1 text 1.86,15.4 left "gold: open or runs now"
+k2 text 1.86,17.5 left "green: ends with a commit"
+k3 text 0.56,21 left "row red: read outside a transaction, blue: inside"
+r1 text 0.56,23.4 left ""
+r2 text 0.56,25.4 left ""
+example 1 2 two rows are enough to see the order
+
+> Python 3.14: a decorator puts a transaction around the call of export_rows().
+quote The decorator wraps the call
+quote So on 3.14 and earlier
+paint L[0] gold
+then show T from L
+set tn "transaction: open"
+expect 1 T gold
+
+> The call only makes a generator object. None of its code has run yet.
+quote calling a generator function (or an `async def`) only creates the generator or coroutine object
+show G from L
+
+> The call is over, so the transaction ends with a commit. No row was read.
+quote `__exit__` runs right after that, so the transaction, lock, or timer covers nothing
+paint T[0] green
+set tn "transaction: commit"
+paint L[0] grey
+then
+then
+then hide T
+set tn "no transaction"
+expect 0 T
+
+> Now the loop asks for rows. The query runs, but the transaction is gone.
+quote the query runs outside the transaction
+paint L[1] gold
+then send L G "next?"
+then paint G gold
+set G "runs"
+then send G D "query"
+then show a from D
+then move a 2.42,10.6
+then move a O[0]
+then show b from D
+then move b 2.42,10.6
+then move b O[1]
+then set r1 "around the call: both rows read outside"
+expect 2 a+b red
+
+> Start again. One fix: the with line goes into the body. The call begins nothing.
+quote On older versions, put the `with` inside the body
+hide a+b+G
+paint L[1] grey
+then paint L[0] gold
+then set G "has not run"
+paint G grey
+then show G from L
+
+> The loop asks for the first row. Now the body runs, and it begins first.
+quote with transaction(conn):
+paint L[0] grey
+paint L[1] gold
+then paint T[0] gold
+send L G "next?"
+then paint G gold
+set G "runs"
+then show T
+set tn "transaction: open"
+then send G D "query"
+then show a2 from D
+then move a2 2.42,10.6
+then move a2 O[0]
+expect 1 T gold
+
+> It stays open until the last row is out. Only then comes the commit.
+quote yield from conn.execute("SELECT * FROM orders")
+quote Since 3.15, when the decorated function is a generator function
+show b2 from D
+then move b2 2.42,10.6
+then move b2 O[1]
+then paint T[0] green
+set tn "transaction: commit"
+paint G grey
+set G "done"
+then set r2 "with in the body, or Python 3.15: both rows inside"
+expect 2 a2+b2 blue

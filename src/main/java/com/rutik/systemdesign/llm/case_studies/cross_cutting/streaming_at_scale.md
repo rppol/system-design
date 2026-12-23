@@ -8,9 +8,9 @@ LLM streaming is fundamentally different from conventional HTTP streaming in thr
 
 First, the data source is a GPU-bound autoregressive process generating 30-100 tokens per second. Each token is produced sequentially — the model cannot produce token 42 until tokens 1-41 are complete. This is not a pre-computed file being chunked; it is a stateful, compute-intensive generation in real time. Aborting mid-stream does not recover the GPU cycles already consumed for the tokens generated so far, but it does prevent wasting further cycles on a dead connection.
 
-Second, connections are long-lived. A 500-token response at 50 tokens/sec takes 10 seconds. A 3000-token reasoning trace takes 60 seconds. This violates the assumptions of most L7 infrastructure (load balancers, proxies, API gateways) which default to 30-60 second idle timeouts, built for short-lived RPC calls.
+Second, connections are long-lived. A 500-token response at 50 tokens/sec takes 10 seconds. A 3000-token reasoning trace takes 60 seconds. This violates the assumptions of most L7 infrastructure (load balancers, proxies, API gateways), built for short-lived RPC calls. Their default timeouts are 30-60 seconds. Some count silence (AWS ALB, Nginx) and some count the whole response (Google Cloud Application Load Balancer).
 
-Third, scale makes edge cases catastrophic. At 10 million concurrent users, even a 0.1% rate of half-open connections (where the client has disconnected but the server does not know) produces 10,000 zombie streams, each consuming a GPU generation slot for up to 5 minutes. Ten thousand streams at 2 minutes each is ~333 slot-hours per hour. Translate that to money by dividing by your batch width, not by treating a slot as a GPU: with continuous batching packing 32-64 concurrent sequences onto one card, that is ~5-10 GPU-hours per hour, or roughly $15-80/hour at $3-8 per GPU-hour. The direct burn is modest; the real damage is the blocked slots, which cap how many real users the same fleet can serve.
+Third, scale makes edge cases catastrophic. At 10 million concurrent users, even a 0.1% rate of half-open connections (where the client has disconnected but the server does not know) produces 10,000 zombie streams, each consuming a GPU generation slot for up to 5 minutes. While 10,000 of them stand at any moment, they hold 10,000 slot-hours per hour. Translate that to money by dividing by your batch width, not by treating a slot as a GPU: with continuous batching packing 32-64 concurrent sequences onto one card, that is ~156-313 GPU-hours per hour, or roughly $470-2,500/hour at $3-8 per GPU-hour. The blocked slots also cap how many real users the same fleet can serve.
 
 The UX-critical metric is Time To First Token (TTFT), not total latency. Users perceive a streaming response that starts within 800ms as "fast" even if the full response takes 30 seconds. A non-streaming response completing in 8 seconds feels slow. TTFT optimization and total-latency optimization require different techniques and sometimes work against each other.
 
@@ -34,7 +34,7 @@ Related modules: [Inference and Decoding](../../inference_and_decoding/inference
 
 **Fail fast on client disconnect**: Every token generation cycle should be preceded by a disconnect check. The cost of the check is negligible (a non-blocking poll of the TCP socket state takes under 1 microsecond). The cost of skipping it is up to 5 minutes of wasted GPU generation.
 
-**Backpressure prevents buffer bloat**: When a slow client cannot consume tokens as fast as the GPU produces them, the buffer between them must have a hard cap. When the cap is reached the gateway must stop accumulating — and, if the client stays saturated, abort. Note the asymmetry: vLLM exposes no per-request pause, so backpressure genuinely bounds only your own gateway's memory, never the GPU's decode work; the only lever on the GPU is `abort(request_id)`. Unbounded buffers are the root cause of streaming OOM incidents at scale.
+**Backpressure prevents buffer bloat**: When a slow client cannot consume tokens as fast as the GPU produces them, the buffer between them must have a hard cap. When the cap is reached the gateway must stop accumulating — and, if the client drains nothing for 30 seconds, abort. Note the asymmetry: vLLM exposes no per-request pause, so backpressure genuinely bounds only your own gateway's memory, never the GPU's decode work; the only lever on the GPU is `abort(request_id)`. Unbounded buffers are the root cause of streaming OOM incidents at scale.
 
 **Idempotent reconnect — never double-bill**: SSE reconnects are automatic and transparent in the browser. If a reconnect triggers a new generation request, the user is billed twice and sees a duplicate or forked response. The SSE `id:` field and the `Last-Event-ID` request header exist precisely to enable stateless reconnect replay. Every production streaming system must use sequence IDs.
 
@@ -108,13 +108,13 @@ stateDiagram-v2
     [*] --> Draining
     Draining --> Saturated : queue depth reaches HIGH_WATER_MARK (1000)
     Saturated --> Draining : client drains queue to LOW_WATER_MARK (200)
-    Saturated --> Aborted : still saturated after grace period
-    Draining : Draining<br/>gateway pulls from engine.generate() into a bounded asyncio.Queue
+    Saturated --> Aborted : no token drained for 30s
+    Draining : Draining<br/>gateway pulls from engine.generate() into its own queue
     Saturated : Saturated<br/>gateway stops pulling, GPU keeps decoding into vLLM's own buffer
     Aborted : Aborted<br/>engine.abort(request_id), GPU slot and KV pages released
 ```
 
-The gateway's own memory oscillates between two states driven by queue depth: at 1,000 buffered tokens it stops pulling from the engine, and at 200 it resumes. Be precise about what this does and does not buy you — it bounds the *gateway's* memory, which is what OOM-kills an edge PoP. It does **not** stop the GPU: vLLM has no per-request pause (`pause_generation()` is engine-wide and intended for weight updates), so the decode loop keeps running and vLLM coalesces the undelivered deltas in its own per-request collector. The only way to give the GPU slot back to another user is `abort(request_id)`, which is why a client that stays saturated past a grace period should be dropped rather than buffered indefinitely.
+The gateway's own memory oscillates between two states driven by queue depth: at 1,000 buffered tokens it stops pulling from the engine, and at 200 it resumes. The gap between the two marks stops it from switching on and off for each token. Be precise about what this does and does not buy you — it bounds the *gateway's* memory, which is what OOM-kills an edge PoP. It does **not** stop the GPU: vLLM has no per-request pause (`pause_generation()` is engine-wide and intended for weight updates), so the decode loop keeps running and vLLM coalesces the undelivered deltas in its own per-request collector. The only way to give the GPU slot back to another user is `abort(request_id)`, which is why a client that drains nothing for a grace period should be dropped rather than buffered indefinitely.
 
 ### Half-Open Connection Detection
 
@@ -136,7 +136,7 @@ sequenceDiagram
     G->>C: resume from token 43 (replay window: Redis, 60s TTL)
 ```
 
-The heartbeat ACK loop is the only signal that survives a lost TCP RST: three missed pings (45s) bound the zombie stream's GPU cost, and the Redis replay window turns the client's eventual reconnect into a seamless resume instead of a double-billed regeneration.
+The heartbeat ACK loop is the only signal that survives a lost TCP RST: three missed pings (45 to 60s) bound the zombie stream's GPU cost, and the Redis replay window turns the client's eventual reconnect into a seamless resume instead of a double-billed regeneration.
 
 ---
 
@@ -252,14 +252,19 @@ async def generate(request: Request):
 
 ```python
 import asyncio
+import time
 from typing import AsyncIterator
 
 HEARTBEAT_INTERVAL_SEC: float = 15.0
 HALF_OPEN_TIMEOUT_SEC: float = 45.0  # 3 missed heartbeats = declare dead
 
 
+async def record_ack(request_id: str) -> None:
+    # Wall-clock time in Redis: the ACK can land on another gateway process
+    await redis_client.set(f"hb:{request_id}", time.time(), ex=60)
+
+
 async def heartbeat_token_stream(
-    request: Request,
     request_id: str,
     base_stream: AsyncIterator[str],
 ) -> AsyncIterator[str]:
@@ -268,34 +273,36 @@ async def heartbeat_token_stream(
     Detects half-open connections (e.g., WiFi->LTE network switch) where
     the TCP RST was lost and the server still has a "live" socket.
     """
-    last_heartbeat_acked_at: float = asyncio.get_event_loop().time()
+    await record_ack(request_id)
+    tokens = aiter(base_stream)
+    next_token = asyncio.ensure_future(anext(tokens))
+    next_ping: float = time.monotonic() + HEARTBEAT_INTERVAL_SEC
 
-    async def heartbeat_sender():
-        nonlocal last_heartbeat_acked_at
+    try:
         while True:
-            await asyncio.sleep(HEARTBEAT_INTERVAL_SEC)
-            # The client must call POST /heartbeat/<request_id> within 30s of each ping
-            # If no ACK arrives within HALF_OPEN_TIMEOUT_SEC, abort
-            if asyncio.get_event_loop().time() - last_heartbeat_acked_at > HALF_OPEN_TIMEOUT_SEC:
-                await engine.abort(request_id)
-                return
-            yield f"data: [PING]\n\n"
+            # Wait for the next token, but not longer than until the next ping
+            await asyncio.wait({next_token}, timeout=max(0.0, next_ping - time.monotonic()))
+            if next_token.done():
+                try:
+                    yield next_token.result()
+                except StopAsyncIteration:
+                    return
+                next_token = asyncio.ensure_future(anext(tokens))
+            if time.monotonic() >= next_ping:
+                acked = await redis_client.get(f"hb:{request_id}")
+                if acked is None or time.time() - float(acked) > HALF_OPEN_TIMEOUT_SEC:
+                    await engine.abort(request_id)
+                    return
+                yield "data: [PING]\n\n"
+                next_ping = time.monotonic() + HEARTBEAT_INTERVAL_SEC
+    finally:
+        next_token.cancel()
 
-    # Use asyncio.wait to race tokens vs heartbeats
-    token_iter = aiter(base_stream)
-    heartbeat_iter = heartbeat_sender()
 
-    async for item in merge_async_iters(token_iter, heartbeat_iter):
-        yield item
-
-    # Companion endpoint to receive heartbeat ACKs from client
-    # Client JS: setInterval(() => fetch(`/heartbeat/${requestId}`, {method:'POST'}), 10000)
-
-
+# The client answers each ping: fetch(`/heartbeat/${requestId}`, {method: 'POST'})
 @app.post("/heartbeat/{request_id}")
 async def receive_heartbeat_ack(request_id: str):
-    # Update last-acked timestamp in Redis keyed by request_id
-    await redis.set(f"hb:{request_id}", asyncio.get_event_loop().time(), ex=60)
+    await record_ack(request_id)
     return {"ok": True}
 ```
 
@@ -391,39 +398,39 @@ class BackpressureAwareQueue:
     `resume_generation()` are ENGINE-WIDE (their documented purpose is to quiesce
     the scheduler for a model weight update), and `abort(request_id)` is the only
     per-request control. So this class bounds the GATEWAY's memory — the thing
-    that OOM-kills an edge PoP — and escalates to abort when a client stays stuck.
+    that OOM-kills an edge PoP — and escalates to abort when a client drains nothing.
     While saturated the GPU keeps decoding; vLLM's per-request output collector
     coalesces the deltas the gateway has not consumed.
     """
 
     def __init__(self, request_id: str) -> None:
-        # maxsize enforces the cap: put() awaits instead of growing without bound
-        self._queue: asyncio.Queue[str] = asyncio.Queue(maxsize=HIGH_WATER_MARK)
+        self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._request_id = request_id
+        self._pull = asyncio.Event()   # cleared at the high mark, set again at the low mark
+        self._pull.set()
 
     async def put(self, token: str) -> None:
-        """Called by the coroutine draining engine.generate()."""
-        try:
-            await asyncio.wait_for(
-                self._queue.put(token), timeout=SATURATION_GRACE_SEC
-            )
-        except asyncio.TimeoutError:
-            # Client has not drained a single slot in SATURATION_GRACE_SEC —
-            # treat it as gone and give the GPU slot back.
-            await engine.abort(self._request_id)
-            raise
+        """Called by the one coroutine that drains engine.generate()."""
+        while not self._pull.is_set():
+            depth = self._queue.qsize()
+            try:
+                await asyncio.wait_for(self._pull.wait(), timeout=SATURATION_GRACE_SEC)
+            except asyncio.TimeoutError:
+                if self._queue.qsize() == depth:
+                    # Not one token drained in SATURATION_GRACE_SEC: treat the
+                    # client as gone and give the GPU slot back.
+                    await engine.abort(self._request_id)
+                    raise
+        self._queue.put_nowait(token)
+        if self._queue.qsize() >= HIGH_WATER_MARK:
+            self._pull.clear()
 
     async def get(self) -> str:
         """Called by the SSE writer."""
-        return await self._queue.get()
-
-    @property
-    def saturated(self) -> bool:
-        return self._queue.qsize() >= HIGH_WATER_MARK
-
-    @property
-    def drained(self) -> bool:
-        return self._queue.qsize() <= LOW_WATER_MARK
+        token = await self._queue.get()
+        if self._queue.qsize() <= LOW_WATER_MARK:
+            self._pull.set()
+        return token
 ```
 
 **Concrete numbers summary**:
@@ -436,7 +443,8 @@ class BackpressureAwareQueue:
 - Disconnect check every: 10 tokens (adds <1ms total overhead per 10 tokens)
 - TTFT target: under 1 second (P95)
 - Streaming rate: 30-100 tokens/sec depending on model size and GPU
-- L7 LB idle timeout: minimum 300 seconds (5× expected max generation time)
+- L7 LB timeout that counts silence (AWS ALB, Nginx): well above the 15-second ping interval
+- L7 LB timeout that counts the whole response (Google Cloud): above the longest generation
 
 ---
 
@@ -474,12 +482,12 @@ class BackpressureAwareQueue:
 
 | Dimension | With Edge Buffering | Without Edge Buffering |
 |-----------|---------------------|----------------------|
-| GPU-to-client coupling | Decoupled | Tightly coupled |
-| Slow client impact on GPU | None (backpressure limited) | Direct (GPU waits) |
+| Slow client's tokens wait in | The edge buffer | The gateway buffer |
+| Slow client impact on GPU | None: it decodes on until abort | None: it decodes on until abort |
 | Architecture complexity | High (CDN config, HWM tuning) | Low |
 | TTFT | +20-80ms (edge hop) | Minimal (direct) |
 | Geographic latency | Lower (edge near user) | Higher (GPU cluster far) |
-| OOM risk | Present (requires HWM) | None (no buffer) |
+| OOM risk | At the edge PoP (requires HWM) | At the gateway (requires HWM) |
 | Correct for multi-region | Yes | No |
 | Correct for single-region | Optional | Preferred |
 
@@ -524,17 +532,20 @@ class BackpressureAwareQueue:
 
 ## 10. Common Pitfalls
 
-**Pitfall 1: L7 load balancer idle timeout kills long streams**
+**Pitfall 1: L7 load balancer timeout cuts the stream**
 
-A major LLM provider launched a reasoning model whose responses frequently ran 90-120 seconds. Within the first week, users reported "infinite spinner" behavior — responses that stopped mid-sentence and never completed. The root cause: the L7 load balancer was configured with a 60-second idle timeout, the default for most cloud load balancers (AWS ALB default is 60s, GCP HTTP(S) LB default is 30s). Any response longer than 60 seconds was silently killed by the LB with a TCP RST. The client received no error — the SSE connection just ended with no `[DONE]` event, leaving the spinner running.
+A reasoning model can think for 90-120 seconds before its first visible token. Behind a load balancer with default timeouts, users then see an "infinite spinner": the connection ends with no `[DONE]` event and no error, and the client waits on. Two kinds of timeout cause this, and they need different fixes:
 
-Fix: set the LB idle timeout to at least 5× your maximum expected generation time. For a model with 5-minute context windows and 100 tokens/sec output rate, that is a 300-second (5-minute) idle timeout. Also send SSE heartbeat pings every 15 seconds to prevent the LB from treating the connection as truly idle between sparse tokens.
+- **A timeout that counts silence.** The AWS ALB idle timeout (default 60s) and the Nginx `proxy_read_timeout` (default 60s) close a connection on which nothing was sent for that time. A stream that sends tokens may run much longer. The silent thinking phase is what gets cut.
+- **A timeout that counts the whole response.** The backend service timeout of the Google Cloud Application Load Balancer (default 30s) ends the response at that time, even while tokens flow.
+
+Fix: send an SSE heartbeat ping every 15 seconds. That alone keeps a silence timeout from firing, because each ping is data. Raise the silence timeout too, for example to 300 seconds, as a margin for late pings. A whole-response timeout ignores pings, so set it above your longest generation.
 
 **Pitfall 2: Half-open connection epidemic after network switch**
 
 A consumer AI app observed GPU utilization climbing to 95% during peak hours despite dashboard-reported concurrent user counts being only 60% of the theoretical GPU capacity. Investigation showed that mobile users switching between WiFi and LTE left behind TCP connections in a half-open state — the client's TCP stack sent a RST when the network interface changed, but the RST packet was lost in transit (common on congested mobile networks). The server still had a "live" socket. Work the concurrency out rather than guessing at it: 8M daily active users at an average 5-minute session gives 8M × (5 min / 1440 min) ≈ 28,000 concurrent streams, and a 0.3% half-open rate leaves roughly 80 of them zombied at any instant — small in absolute terms, but each one holds a decode slot for the full `max_tokens` budget, so they accumulate against exactly the capacity a peak hour has none of.
 
-Fix: implement the heartbeat pattern. Send `data: [PING]\n\n` every 15 seconds. Require clients to POST to `/heartbeat/<request_id>` within 30 seconds of each ping. If no ACK arrives within 45 seconds, call `engine.abort(request_id)`. This bounds each zombie's lifetime at 45 seconds instead of the full generation timeout — roughly a 7x reduction in wasted slot-time for a 5-minute worst case.
+Fix: implement the heartbeat pattern. Send `data: [PING]\n\n` every 15 seconds. Require clients to POST to `/heartbeat/<request_id>` within 30 seconds of each ping. If no ACK arrives within 45 seconds, call `engine.abort(request_id)`. This bounds each zombie's lifetime at 45 to 60 seconds instead of the full generation timeout — a 5x to 7x reduction in wasted slot-time for a 5-minute worst case.
 
 **Pitfall 3: Double-billing on SSE reconnect**
 
@@ -546,7 +557,7 @@ Fix: assign a `request_id` to every generation. Include `id: <seq_no>` on every 
 
 A content generation platform deployed CDN edge buffering to serve globally distributed users. During a viral event — a major product launch that sent 50× normal traffic to the platform in 30 minutes — edge PoPs in two regions ran out of memory and began OOM-killing streaming goroutines. The root cause: the edge buffer had no hard cap per connection. At 50× normal load, each edge PoP was buffering tokens for 10× its designed concurrent connection count. Slow clients (mobile, congested networks) were holding tokens in the buffer for 20-40 seconds each. Total buffer size per PoP peaked at 4GB before the OOM killer intervened.
 
-Fix: enforce a hard per-connection buffer cap of 1,000 tokens (approximately 4-8KB per connection). When the buffer hits the high-water mark, trigger backpressure to the upstream GPU gateway. When the buffer hits 2× the high-water mark (a client that is not responding to backpressure signals — typically a true half-open connection), drop the connection immediately with TCP RST. This bounds per-connection memory at 8KB, meaning a single edge PoP with 4GB RAM can safely handle 500,000 concurrent buffered streams.
+Fix: enforce a hard per-connection buffer cap of 1,000 tokens (approximately 4-8KB per connection). When the buffer hits the high-water mark, the gateway stops pulling from the engine, and it goes on when the client has drained the buffer to 200 tokens. When a full buffer does not drain at all for 30 seconds (typically a half-open connection), abort the generation and close the connection. This bounds per-connection memory at 8KB, meaning a single edge PoP with 4GB RAM can safely handle 500,000 concurrent buffered streams.
 
 ---
 
@@ -555,15 +566,15 @@ Fix: enforce a hard per-connection buffer cap of 1,000 tokens (approximately 4-8
 | Tool | Category | Key Feature | Production Note |
 |------|----------|-------------|-----------------|
 | FastAPI + Starlette `StreamingResponse` | Streaming server | Native async generator streaming with `text/event-stream` | Set `X-Accel-Buffering: no` header |
-| Nginx | Reverse proxy | `proxy_buffering off`, `proxy_read_timeout 300s` | Critical: default 60s timeout kills long streams |
+| Nginx | Reverse proxy | `proxy_buffering off`, `proxy_read_timeout 300s` | Critical: the default closes a stream after 60s without data |
 | vLLM `AsyncLLMEngine` (alias of `AsyncLLM`) | Inference engine | `abort(request_id)` cancels in-flight generation and frees its KV pages; `generate(prompt, sampling_params, request_id)` is an async generator. There is NO per-request pause — `pause_generation()`/`resume_generation()` are engine-wide, for weight updates | See [Inference Engines](../../inference_engines/inference_engines.md) |
 | Starlette `Request.is_disconnected()` | Disconnect detection | Non-blocking poll of client TCP socket state | Call every 10 tokens; overhead <1ms |
 | Redis Streams / Redis Lists | Token replay buffer | `RPUSH` + `LTRIM` for sliding window of last 500 tokens; `EXPIRE` for 60s TTL | Use pipeline for atomic push+trim+expire |
 | Cloudflare Workers | Edge streaming | `ReadableStream` API; GPU-at-edge eliminates separate buffering layer | Cloudflare AI Gateway adds caching + rate limiting |
 | Vercel AI SDK | Client/server abstraction | `useChat` hook; `streamText(...).toUIMessageStreamResponse()` server helper | `useChat` uses fetch streams (no EventSource auto-reconnect); resume is an explicit opt-in via the `resumable-stream` package |
-| Nginx `proxy_read_timeout` | L7 LB timeout | Override to 300s minimum for LLM streaming | Default 60s kills long responses |
-| asyncio `Queue` with HWM | Backpressure | `qsize()` check before put; emit pause/resume signals | Size to expected burst: 1000 tokens ≈ 4-8KB |
-| AWS ALB / GCP HTTP(S) LB | Load balancer | Idle timeout config: ALB `idle_timeout.timeout_seconds`, GCP backend timeout | Set to 600s; SSE keepalive every 15s |
+| Nginx `proxy_read_timeout` | L7 LB timeout | Time between two reads, not the whole response | Default 60s; use 300s and ping every 15s |
+| asyncio `Queue` with two marks | Backpressure | Stop pulling at 1,000 tokens, go on at 200 | Size to expected burst: 1000 tokens ≈ 4-8KB |
+| AWS ALB / Google Cloud Application LB | Load balancer | ALB `idle_timeout.timeout_seconds` counts silence; the Google Cloud backend service timeout counts the whole response | ALB: ping every 15s; Google Cloud: set it above the longest generation |
 
 ### Nginx Configuration for LLM Streaming
 
@@ -582,7 +593,7 @@ server {
         proxy_pass http://llm_gateway;
         proxy_buffering          off;          # do not buffer SSE — pass tokens immediately
         proxy_cache              off;
-        proxy_read_timeout       300s;         # 5 minutes — covers long reasoning traces
+        proxy_read_timeout       300s;         # longest gap between two reads; pings keep it from firing
         proxy_connect_timeout    10s;
         proxy_send_timeout       300s;
         proxy_set_header         Connection   "";
@@ -601,10 +612,10 @@ server {
 SSE is preferred because LLM chat is inherently unidirectional (server pushes tokens, client only reads) and SSE's automatic browser reconnect behavior handles network interruptions without any application code. SSE uses plain HTTP, traverses all firewalls and proxies without special configuration, and does not require sticky sessions at the load balancer. WebSocket requires the WebSocket handshake (HTTP Upgrade), which is blocked by some enterprise firewalls, and requires sticky session routing or a WS-aware proxy to ensure all frames for a session reach the same backend. The per-frame overhead advantage of WebSocket (2-14 bytes vs ~50 bytes for SSE) is negligible at 30-100 tokens/sec; tokens are so infrequent that the overhead is dwarfed by TCP header costs. Choose WebSocket only when you need bidirectional communication — for example, a voice agent where the client streams audio chunks to the server at the same time the server streams tokens back.
 
 **Q: How do you detect half-open TCP connections in an SSE streaming server?**
-Half-open connections occur when the client's TCP RST packet is lost during a network transition (WiFi to LTE is the most common case). The server's TCP stack believes the connection is alive; `request.is_disconnected()` returns False because no RST was received. The only reliable detection mechanism is application-level heartbeats. Send a `data: [PING]\n\n` SSE event every 15 seconds. Require the client to POST to a companion `/heartbeat/<request_id>` endpoint within 30 seconds of each ping. If no ACK arrives within 45 seconds (3 missed heartbeat cycles), declare the connection dead and call `engine.abort(request_id)`. This approach detects half-open connections within 45 seconds in the worst case, limiting zombie GPU stream duration to under 1 minute rather than the full generation timeout of up to 5 minutes.
+Half-open connections occur when the client's TCP RST packet is lost during a network transition (WiFi to LTE is the most common case). The server's TCP stack believes the connection is alive; `request.is_disconnected()` returns False because no RST was received. The only reliable detection mechanism is application-level heartbeats. Send a `data: [PING]\n\n` SSE event every 15 seconds. Require the client to POST to a companion `/heartbeat/<request_id>` endpoint within 30 seconds of each ping. If no ACK arrives within 45 seconds (3 missed heartbeat cycles), declare the connection dead and call `engine.abort(request_id)`. The check runs with each ping, so a half-open connection is found 45 to 60 seconds after its last ACK, rather than the full generation timeout of up to 5 minutes.
 
 **Q: How do you implement backpressure between a slow SSE client and the GPU inference engine?**
-Wrap the token generator with a bounded `asyncio.Queue(maxsize=1000)`, so the coroutine draining `engine.generate()` blocks on `put()` instead of letting the buffer grow. Be precise about what this bounds: it bounds your gateway's memory at 1,000 tokens x ~8 bytes = 8KB per connection (4GB at 500,000 slow clients), which is what OOM-kills an edge PoP. It does not throttle the GPU. vLLM has no per-request pause — `AsyncLLM.pause_generation()`/`resume_generation()` are engine-wide and exist to quiesce the scheduler for weight updates, and `abort(request_id)` is the only per-request control — so while your queue is saturated the decode loop keeps running and vLLM coalesces the undelivered deltas in its own per-request output collector. The correct escalation is therefore a grace period: if the client has not drained a slot in ~30 seconds, call `engine.abort(request_id)` and free the decode slot for someone who is actually reading.
+Put a queue with two marks between the engine and the SSE writer: at 1,000 tokens the coroutine draining `engine.generate()` stops pulling, and at 200 it goes on. Be precise about what this bounds: it bounds your gateway's memory at 1,000 tokens x ~8 bytes = 8KB per connection (4GB at 500,000 slow clients), which is what OOM-kills an edge PoP. It does not throttle the GPU. vLLM has no per-request pause — `AsyncLLM.pause_generation()`/`resume_generation()` are engine-wide and exist to quiesce the scheduler for weight updates, and `abort(request_id)` is the only per-request control — so while your queue is saturated the decode loop keeps running and vLLM coalesces the undelivered deltas in its own per-request output collector. The correct escalation is therefore a grace period: if the client has not drained one token in ~30 seconds, call `engine.abort(request_id)` and free the decode slot for someone who is actually reading.
 
 **Q: How do you handle reconnects without double-billing the user?**
 Assign a stable `request_id` to each generation at the session level (not per-HTTP-request). Include `id: <seq_no>` on every SSE data event. Store the last 500 tokens per `request_id` in a Redis list with RPUSH + LTRIM (to bound the list) + EXPIRE (60-second TTL). When a client reconnects, it includes the `Last-Event-ID: <N>` HTTP header. The server reads this header, fetches tokens from Redis starting at `N+1`, and streams them to the reconnecting client without invoking the model again. No double billing because the generation call only happened once. No forked response because the replay comes from the same token buffer that the original stream populated. Edge case: if the client reconnects after the 60-second TTL, replay is impossible — in this case, return an error code so the client can decide whether to re-issue the request (and inform the user that they may be charged for a new generation).
@@ -616,7 +627,7 @@ TTFT (Time To First Token) is the latency from the moment the user submits a pro
 An SSE event consists of up to four field types, each on its own line, terminated by a blank line: `data:` (required — the payload), `id:` (the event sequence number, used to populate `Last-Event-ID` on reconnect), `event:` (event type name, optional — enables client-side dispatching to different handlers), and `retry:` (milliseconds before the browser auto-reconnects, optional — default is 3000ms). For LLM streaming, use `data: <token>` for each token, `id: <seq_no>` for reconnect support, and `data: [DONE]` as the terminal event. The `event:` field is useful for structured streaming where you want to distinguish token events from metadata events (e.g., `event: content_block_delta` vs `event: message_stop` as Anthropic uses). Each event must be separated from the next by a blank line (`\n\n`). The `Content-Type` header must be `text/event-stream` or browsers will not parse the event stream.
 
 **Q: What L7 load balancer settings are mandatory for LLM streaming?**
-Three settings are critical. First, idle timeout must exceed the maximum generation time — set to at least 300 seconds for standard chat models, 600 seconds for reasoning models. AWS ALB defaults to 60 seconds; GCP HTTP(S) LB defaults to 30 seconds. Both will kill responses on long outputs if not reconfigured. Second, proxy buffering must be disabled — in Nginx, `proxy_buffering off`; in HAProxy, `option http-server-close` with no global buffer. Buffering intermediate proxies accumulate tokens rather than streaming them, converting streaming into a non-streaming experience until the buffer fills (typically 4-8KB) and is flushed. Third, gzip compression must be disabled for SSE endpoints — gzip requires buffering a chunk before compressing, which defeats streaming. Tokens are already text and too small for compression to be meaningful.
+Three settings are critical. First, the timeout, and you must know what it counts. The AWS ALB idle timeout (default 60 seconds) and the Nginx `proxy_read_timeout` (default 60 seconds) count silence, so a ping every 15 seconds keeps the stream open for any length. The Google Cloud backend service timeout (default 30 seconds) counts the whole response, so it must exceed the longest generation: for example 300 seconds for chat models and 600 seconds for reasoning models. Second, proxy buffering must be disabled — in Nginx, `proxy_buffering off`; in HAProxy, `option http-server-close` with no global buffer. Buffering intermediate proxies accumulate tokens rather than streaming them, converting streaming into a non-streaming experience until the buffer fills (typically 4-8KB) and is flushed. Third, gzip compression must be disabled for SSE endpoints — gzip requires buffering a chunk before compressing, which defeats streaming. Tokens are already text and too small for compression to be meaningful.
 
 **Q: How do you handle the case where a user closes a browser tab mid-generation?**
 Tab close triggers a browser `beforeunload` event. Modern browsers send a TCP RST when the tab closes if the underlying OS network stack is not already closed. The server-side `request.is_disconnected()` will return `True` within 1-2 seconds of the RST arriving. The disconnect check runs every 10 tokens (at 50 tokens/sec, that is every 200ms). The sequence is: RST arrives → socket marked closed at OS level → next `is_disconnected()` poll returns True → `engine.abort(request_id)` called → vLLM cancels the generation and releases the GPU slot. Total latency from tab close to GPU slot release: under 3 seconds in most cases. The failure mode is when the RST is lost (half-open connection) — in that case, the heartbeat mechanism (45-second timeout) is the backstop.
@@ -648,13 +659,13 @@ Three categories of tests are required. Correctness tests: (1) disconnect test �
 
 1. **Always call `engine.abort(request_id)` when a client disconnects** — leaving the generation running wastes GPU memory bandwidth for up to 5 minutes per abandoned stream. Check `request.is_disconnected()` every 10 tokens. The overhead is negligible; the GPU savings are substantial.
 
-2. **Set your L7 load balancer idle timeout to at least 5× your maximum expected generation time** — a 60-second LB timeout is the default and will silently kill long responses. For reasoning models with 5-minute outputs, set the timeout to 300-600 seconds. Always send heartbeat pings every 15 seconds as a secondary protection.
+2. **Know what your L7 load balancer timeout counts**. For a timeout that counts silence (AWS ALB and Nginx, default 60 seconds), send heartbeat pings every 15 seconds. For a timeout that counts the whole response (Google Cloud, default 30 seconds), set it above your longest generation, for example 600 seconds for reasoning models with 5-minute outputs.
 
 3. **Include SSE `id:` sequence numbers on every token event** — without them, browser reconnects trigger new generation requests, resulting in double billing and forked responses. This is a mandatory feature, not an optimization.
 
 4. **Store the last 500 tokens per request in Redis with a 60-second TTL** — this is the replay window that makes reconnects seamless. Use `RPUSH` + `LTRIM` (atomic in a pipeline) to bound the list. The 500-token window covers a 10-second dropout at 50 tokens/sec.
 
-5. **Implement a hard per-connection buffer cap of 1,000 tokens, and abort when a client stays saturated** — unbounded buffers are the root cause of edge PoP OOM incidents during traffic spikes. Use a bounded `asyncio.Queue` so the gateway stops pulling at 1,000 tokens and resumes at 200; this bounds gateway memory at ~8KB per connection. Do not expect it to slow the GPU: vLLM has no per-request pause, so a client that has not drained in ~30 seconds should be aborted.
+5. **Implement a hard per-connection buffer cap of 1,000 tokens, and abort when a client drains nothing for 30 seconds** — unbounded buffers are the root cause of edge PoP OOM incidents during traffic spikes. Use a queue with two marks so the gateway stops pulling at 1,000 tokens and resumes at 200; this bounds gateway memory at ~8KB per connection. Do not expect it to slow the GPU: vLLM has no per-request pause, so a client that has not drained one token in ~30 seconds should be aborted.
 
 6. **Disable Nginx proxy buffering for SSE endpoints with `proxy_buffering off`** — Nginx's default buffering accumulates tokens until its buffer fills (4KB) before flushing, turning streaming into a non-streaming experience for small responses. The `X-Accel-Buffering: no` response header achieves the same effect from the application layer.
 
@@ -672,7 +683,7 @@ Three categories of tests are required. Correctness tests: (1) disconnect test �
 
 ### [design_chatgpt.md](../design_chatgpt.md) — SSE at 10 Million Concurrent Users
 
-ChatGPT represents the canonical LLM streaming challenge: millions of simultaneous connections, diverse client conditions (broadband, LTE, enterprise proxy, VPN), and a GPU cluster where every wasted slot has measurable cost. The architecture uses SSE with the `data: {"choices":[{"delta":{"content":"token"}}]}` envelope format. The public API sends no `id:` line, so a system of this shape has to add its own sequence IDs at the gateway to make reconnect replay possible. Sizing the load balancer idle timeout at 600 seconds is what a reasoning-model workload demands — extended-thinking traces routinely run several minutes — though the specific timeout OpenAI runs is not published. Heartbeat pings run every 15 seconds; connections without ACKs for 45 seconds are aborted. The half-open connection epidemic was the most significant operational challenge post-launch: early versions without heartbeats saw GPU utilization climbing to 95% from zombie streams during peak hours. After implementing the 45-second heartbeat timeout, GPU utilization tracked actual user count linearly. At 10M concurrent users, even the 0.1% rate of network-switch-induced half-open connections produces 10,000 zombie streams; the heartbeat system reclaims those slots within 45 seconds.
+ChatGPT represents the canonical LLM streaming challenge: millions of simultaneous connections, diverse client conditions (broadband, LTE, enterprise proxy, VPN), and a GPU cluster where every wasted slot has measurable cost. The architecture uses SSE with the `data: {"choices":[{"delta":{"content":"token"}}]}` envelope format. The public API sends no `id:` line, so a system of this shape has to add its own sequence IDs at the gateway to make reconnect replay possible. Extended-thinking traces can run several minutes, so the pings must keep silence timeouts from firing, and a whole-response timeout must be longer than the longest trace. The timeouts OpenAI runs are not published. Heartbeat pings run every 15 seconds; connections without ACKs for 45 seconds are aborted. The half-open connection epidemic was the most significant operational challenge post-launch: early versions without heartbeats saw GPU utilization climbing to 95% from zombie streams during peak hours. After implementing the 45-second heartbeat timeout, GPU utilization tracked actual user count linearly. At 10M concurrent users, even the 0.1% rate of network-switch-induced half-open connections produces 10,000 zombie streams; the heartbeat system reclaims those slots within about a minute.
 
 ### [design_copilot.md](../design_copilot.md) — Streaming Within IDE Debounce Windows
 
@@ -681,6 +692,8 @@ GitHub Copilot's streaming challenge is the opposite extreme: connections are sh
 ### [design_real_time_translation.md](../design_real_time_translation.md) — Partial Token Streaming with ASR Rollback
 
 Real-time translation introduces a unique streaming challenge: the source text itself is streaming (from an ASR system) and may be revised as the ASR model finalizes its transcription. The LLM translation must stream tokens to the user while remaining able to roll back and retranslate when the ASR revises a word. The architecture uses two SSE streams: one from ASR (delivering partial transcription tokens) and one from the translation LLM (delivering translated tokens). When the ASR emits a final transcription that differs from the partial (e.g., "it's" → "its"), the translation gateway calls `engine.abort(request_id)` on the in-progress translation, discards the buffered tokens past the revision point, and issues a new translation request from the revision point forward. The client receives a `event: retranslate` SSE event with a rollback sequence ID, which causes the UI to erase the rolled-back tokens and begin displaying the new translation from that point. This pattern relies on the SSE `event:` field for client-side dispatch between normal token events and rollback control events — demonstrating a use case where the full SSE event taxonomy (not just `data:`) is necessary.
+
+<!-- clip source-revision-pulls-back-the-translation -->
 
 ### [design_browser_research_agent.md](../design_browser_research_agent.md) — Multi-Hour Research Report with Reconnect Support
 

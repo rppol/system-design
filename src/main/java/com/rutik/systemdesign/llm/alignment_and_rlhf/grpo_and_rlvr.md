@@ -30,7 +30,7 @@ GRPO + RLVR together are the recipe behind DeepSeek-R1, and variants of this rec
 1. **Group-relative advantage replaces the critic.** For G sampled responses with rewards r_1..r_G, the advantage of response i is `A_i = (r_i − mean(r)) / std(r)`. Every token in response i shares that same advantage (outcome-level credit assignment).
 2. **Verifiable rewards resist hacking.** A learned reward model is a lossy proxy that the policy will eventually exploit (longer answers, confident tone, sycophancy). A unit test or exact-match checker is exploitable only through genuine verifier bugs — a much smaller attack surface.
 3. **KL regularization moves into the loss.** PPO folds a per-token KL penalty into the reward. GRPO adds a direct KL term to the loss using the unbiased estimator `k3 = π_ref/π_θ − log(π_ref/π_θ) − 1`, which is always non-negative and lower-variance than the naive `log(π_θ/π_ref)` estimator.
-4. **Sparse binary rewards are enough — if the base model is strong.** RL elicits and amplifies capabilities present in the base model's distribution; it does not conjure them. A base model that solves a problem 1-in-256 times can be amplified to 1-in-1; one that solves it 0-in-∞ cannot (the all-fail group gives zero gradient).
+4. **Sparse binary rewards are enough — if the base model is strong.** RL elicits and amplifies capabilities present in the base model's distribution; it does not conjure them. A base model that solves a problem 1-in-256 times can be amplified to 1-in-1; one that solves it 0-in-∞ cannot (the all-fail group gives no signal from the reward).
 5. **Format rewards shape the scaffolding.** R1-Zero used two rule rewards: accuracy (final answer correct) and format (reasoning enclosed in `<think>...</think>` tags). Cheap auxiliary rewards steer structure without a learned judge.
 6. **Cold-start SFT fixes what RL alone breaks.** Pure RL (R1-Zero) produced unreadable, language-mixing chains of thought. A few thousand curated long-CoT examples before RL (R1) fixed readability at negligible capability cost.
 
@@ -66,7 +66,7 @@ DeepSeek explicitly reported *abandoning* PRMs and MCTS for R1: PRMs invited rew
 PPO vs GRPO training-time model footprint (7B policy example):
 
 ```
-PPO (4 networks resident)                GRPO (2 networks + frozen ref)
+PPO (4 networks resident)                GRPO (2 networks resident)
 +----------------+ +----------------+    +----------------+
 |  Policy (7B)   | |  Critic (7B)   |    |  Policy (7B)   |
 |  trainable     | |  trainable     |    |  trainable     |
@@ -161,7 +161,7 @@ def grpo_advantages(rewards: torch.Tensor, eps: float = 1e-4) -> torch.Tensor:
     mean = rewards.mean()
     std = rewards.std()
     if std < eps:                      # all-correct or all-wrong group:
-        return torch.zeros_like(rewards)  # zero advantage, zero gradient — wasted rollouts
+        return torch.zeros_like(rewards)  # zero advantage: only the KL term is left in the loss
     return (rewards - mean) / (std + eps)
 
 
@@ -238,10 +238,12 @@ mean forces it.
 
 <!-- clip the-group-grades-itself-on-a-curve -->
 
-**Where the value network went.** Sum-to-zero is exactly the property a baseline exists to provide
-— it is what makes the policy gradient unbiased while cutting its variance. PPO buys that property
-with a trained critic; GRPO gets it free from G extra samples of a prompt it was going to sample
-anyway. Priced out for a 7B policy in bf16 with Adam:
+**Where the value network went.** A baseline cuts the variance of the policy gradient and should not
+change its direction. PPO gets one from a trained critic; GRPO gets one free from the G samples of
+the prompt. The group mean contains the response's own reward, so before the `std` division the
+expected gradient shrinks by the factor `1 - 1/G`: same direction, slightly smaller step.
+
+Priced out for a 7B policy in bf16 with Adam:
 
 ```
   per TRAINABLE model :  2 (bf16 weights) + 2 (bf16 grads) + 12 (Adam m, v + fp32 master)
@@ -364,8 +366,9 @@ def math_reward(response: str, gold: str) -> float:
 
 def format_reward(response: str) -> float:
     """R1-Zero-style structural reward: exactly one think block before the answer."""
-    ok = response.count("<think>") == 1 and response.count("</think>") == 1
-    return 0.2 if ok else 0.0
+    one_block = response.count("<think>") == 1 and response.count("</think>") == 1
+    in_order = re.fullmatch(r"\s*<think>.*</think>\s*\S.*", response, re.DOTALL)
+    return 0.2 if one_block and in_order else 0.0
 ```
 
 For code, the verifier is a sandboxed test run (`pytest` with network off, 5–10s timeout, memory cap — see [sandboxed_code_execution.md](../agents_and_tool_use/sandboxed_code_execution.md)). Hold out hidden tests: rewarding on visible tests teaches the policy to special-case them.
@@ -429,19 +432,19 @@ worked, so the entire learning signal for a prompt is decided by the count `k` �
 | `k` | Number of correct responses among the `G` sampled — the only free variable in the group |
 | `p` | The policy's true per-sample success probability on this prompt: its difficulty, model-side |
 | `1 - (1-p)^G` | pass@G — the chance at least one of `G` samples lands correct |
-| `(1-p)^G + p^G` | Chance the group is all-wrong or all-right, i.e. contributes zero gradient |
+| `(1-p)^G + p^G` | Chance the group is all-wrong or all-right, i.e. the reward term gives zero gradient |
 
 **Walk both degenerate cases.** `G = 8`, binary rewards, run through `grpo_advantages`:
 
 ```
   case A -- ALL CORRECT      r = [1,1,1,1,1,1,1,1]
     mean = 8/8 = 1.0     std = 0.0   ->  std < eps, function returns zeros
-    A_i = 0 for every i                  gradient contribution: exactly 0
-    8 full-length rollouts generated, verified, and discarded
+    A_i = 0 for every i                  gradient contribution: exactly 0 from the reward term
+    8 full-length rollouts generated and verified, and nothing learned from them
 
   case B -- ALL WRONG        r = [0,0,0,0,0,0,0,0]
     mean = 0/8 = 0.0     std = 0.0   ->  std < eps, function returns zeros
-    A_i = 0 for every i                  gradient contribution: exactly 0
+    A_i = 0 for every i                  gradient contribution: exactly 0 from the reward term
     identical waste, opposite cause
 
   case C -- THE USEFUL ONE   r = [1,0,0,1,0,0,0,0]        (k = 2)
@@ -449,6 +452,9 @@ worked, so the entire learning signal for a prompt is decided by the count `k` �
     correct response :  A = (1 - 0.25) / 0.4629  =  +1.620
     wrong   response :  A = (0 - 0.25) / 0.4629  =  -0.540
 ```
+
+If the loss has a KL term, it still pulls such a group toward the reference model. That says
+nothing about right and wrong answers.
 
 Case C shows what subtracting the mean does on a hard prompt (`k = 2`): the two winners
 each get `+1.620` while the six losers absorb only `-0.540` apiece — a rare success is loud, and a
@@ -476,9 +482,13 @@ while `p = 0.5` drives it to 0.78%. It is also the arithmetic behind Q7's "above
 groups means your difficulty distribution is misaligned": 40% is what you get at roughly `p = 0.1`
 or `p = 0.9`.
 
+<!-- clip uniform-groups-lose-their-batch-slots -->
+
 Priced against Section 6.3's `GRPOConfig` (256 prompts x G=16 = 4,096 rollouts/step at up to 8,192
-tokens each), a run sitting at `p = 0.1` throws away `0.4305 x 4,096 = 1,763` rollouts per step —
-up to `14.4 million` generated tokens per step producing no gradient at all. Curriculum filtering
+tokens each), take a run sitting at `p = 0.1`. For `G = 16` the zero-signal share is
+`0.9^16 + 0.1^16 = 18.5%`, less than the 43.05% of `G = 8`. That throws away
+`0.185 x 4,096 = 759` rollouts per step, up to `6.2 million` generated tokens per step with no
+signal from the reward. Curriculum filtering
 is not hygiene here; at 70-85% of wall-clock spent on rollouts, it is the single largest lever on
 throughput, and it is exactly what DAPO's dynamic sampling automates.
 
@@ -564,7 +574,7 @@ of work argues the root cause is BF16's rounding error and that training and gen
 **Do NOT use when:**
 - Quality is inherently subjective (creative writing, empathy, style) — use RLHF/DPO with preference data, or rubric-based LLM-judge rewards with heavy hack auditing (see [README — RLHF and DPO](alignment_and_rlhf.md)).
 - Your verifier is weak and you cannot harden it — a gameable verifier actively trains deception.
-- The base model's pass@128 on your task is ~0 — fix this with SFT/distillation first; RL gradients will be zero (all-fail groups).
+- The base model's pass@128 on your task is ~0 — fix this with SFT/distillation first; all-fail groups give no signal from the reward.
 - You need per-step supervision for safety-critical chains — outcome-only rewards let flawed-but-lucky reasoning through; consider PRM-style verification *at inference* even if you train outcome-only.
 
 ---
@@ -606,7 +616,7 @@ PPO uses a learned, policy-sized value network (critic) to compute per-token adv
 **Q2: Why can GRPO afford to drop the critic when PPO cannot?**
 **Short:** GRPO gets variance reduction by resampling the same prompt many times as an empirical baseline, which works because LLM rollouts are cheap and single-turn, unlike robotics RL.
 
-The critic exists to reduce variance of the policy gradient by estimating expected return per state. GRPO gets variance reduction from a different source: multiple samples of the *same prompt* form an empirical baseline, which is unbiased and automatically difficulty-calibrated (hard prompts have low group means). This works for LLM post-training specifically because prompts are cheap to resample and episodes are single-turn; in classic robotics RL you cannot replay the same state 16 times, so a critic is necessary. The cost shifts from critic memory/tuning to rollout compute.
+The critic exists to reduce variance of the policy gradient by estimating expected return per state. GRPO gets variance reduction from a different source: multiple samples of the *same prompt* form an empirical baseline, which keeps the direction of the expected gradient and is automatically difficulty-calibrated (hard prompts have low group means). This works for LLM post-training specifically because prompts are cheap to resample and episodes are single-turn; in classic robotics RL you cannot replay the same state 16 times, so a critic is necessary. The cost shifts from critic memory/tuning to rollout compute.
 
 **Q3: What is RLVR and why does it resist reward hacking better than RLHF?**
 **Short:** RLVR scores rollouts with a deterministic verifier, such as unit tests or exact-match, closing off the smooth, exploitable gradients a learned reward model exposes everywhere.
@@ -629,14 +639,14 @@ Three reasons for PRMs: defining a "correct step" in general reasoning is ill-po
 PPO folds KL into the per-token reward (`r_t − β·log(π_θ/π_ref)`), entangling it with the advantage estimate. GRPO adds KL directly to the loss using the k3 estimator `π_ref/π_θ − log(π_ref/π_θ) − 1`, which is non-negative and unbiased with much lower variance than the naive estimator. Follow-up worth volunteering: DAPO removes the KL term entirely, arguing that long-CoT reasoning *should* drift far from the reference policy, and that the clip mechanism alone bounds per-step movement.
 
 **Q7: What happens to a group where all G responses are wrong (or all right)?**
-**Short:** The group's standard deviation is zero, so every advantage is zero and that entire rollout batch contributes no gradient to training.
+**Short:** The group's standard deviation is zero, so every advantage is zero and the group teaches the policy nothing about right and wrong.
 
-The group std is zero, every advantage is zero, and those rollouts contribute no gradient — pure wasted compute. This has two implications: (1) curriculum matters — prompts should sit near the policy's competence frontier (pass rate strictly between 0 and 1); (2) DAPO's dynamic sampling oversamples and filters zero-variance groups to keep effective batch size constant. A healthy run tracks the fraction of zero-signal groups; above ~40% means your prompt difficulty distribution is misaligned with the policy.
+The group std is zero, every advantage is zero, and those rollouts add nothing to the reward term of the gradient: pure wasted compute. Only a KL term, if the loss has one, still acts on them. This has two implications: (1) curriculum matters — prompts should sit near the policy's competence frontier (pass rate strictly between 0 and 1); (2) DAPO's dynamic sampling oversamples and filters zero-variance groups to keep effective batch size constant. A healthy run tracks the fraction of zero-signal groups; above ~40% means your prompt difficulty distribution is misaligned with the policy.
 
 **Q8: Does RLVR add new capability or just elicit what the base model already has?**
 **Short:** Whether RLVR adds new capability or just sharpens pass@1 toward the base model's existing pass@k is contested, though sustained large-scale runs show gains where base pass@128 was near zero.
 
-The honest answer is contested. The "elicitation" evidence: at large k, base-model pass@k often meets or exceeds the RL model's (Yue et al., 2025) — RL concentrates probability mass on solution paths already in the base distribution, which is why all-fail groups give zero gradient. The "new capability" evidence: sustained-scale runs (ProRL-style) show gains on tasks where base pass@128 was ~0, and length/behavior changes (self-verification, backtracking) that persist out-of-domain. Safe interview position: at moderate compute RL is mostly sharpening pass@1 out of pass@k; whether scaled RL exceeds the base envelope is open research — then mention the practical corollary: if your base model can't solve it at any k, SFT first.
+The honest answer is contested. The "elicitation" evidence: at large k, base-model pass@k often meets or exceeds the RL model's (Yue et al., 2025) — RL concentrates probability mass on solution paths already in the base distribution, which is why all-fail groups give no signal from the reward. The "new capability" evidence: sustained-scale runs (ProRL-style) show gains on tasks where base pass@128 was ~0, and length/behavior changes (self-verification, backtracking) that persist out-of-domain. Safe interview position: at moderate compute RL is mostly sharpening pass@1 out of pass@k; whether scaled RL exceeds the base envelope is open research — then mention the practical corollary: if your base model can't solve it at any k, SFT first.
 
 **Q9: Why is distillation preferred over direct RL for small reasoning models?**
 **Short:** SFT on a large teacher's RL-generated reasoning traces beats running RL directly on a small model, because small models rarely stumble onto correct long chains to reinforce.

@@ -1,0 +1,72 @@
+# The pod sees the address of a node, not of the client. Where did it go?
+writer devops2-01
+page devops/kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md
+stage 3.6 4.65 100
+C user 0.95,1.0 grey h=28 "client"
+L server 2.3,1.0 grey h=28 "load balancer"
+m1 text 3.5,0.78 "policy"
+m2 text 3.5,0.96 blue "Cluster"
+A cells 1.35,2.75 grey "_" side=160 tall=156 below "node A"
+B cells 3.25,2.75 grey "_" side=160 tall=156 below "node B"
+z text 1.0,2.4 "no pod"
+D gear 3.62,2.42 grey h=28 "pod" ""
+p cells 1.08,1.62 blue hidden "from client" side=52 tall=24
+q cells 1.08,1.62 blue hidden "from client" side=52 tall=24
+lg text 0.53,4.1 left "blue: the client address. red: replaced, or no pod"
+lh text 0.53,4.27 left "green: the reply, or ok"
+o1 text 0.53,4.56 left ""
+o2 text 0.53,4.74 left ""
+
+> A packet from a client goes through the load balancer to node A. It has no pod.
+quote a node that receives external traffic may forward it to a Pod on another node
+show p
+paint p[0] grey
+then move p 2.3,1.62
+then move p 1.35,3.28
+expect 1 p blue
+
+> Node A puts its own address on the packet and sends it on to node B.
+quote it SNATs the packet
+set p[1] "node A"
+paint p[1] red
+then move p 3.25,3.28
+expect 1 p red
+
+> So the pod sees node A as the sender. The reply goes back through node A.
+quote so the Pod sees the node IP instead of the client IP
+quote the reply goes back through the same node, which sends it on to the client
+set D "reads it"
+then send p D red
+then set D "sees node A"
+then send D A green
+then send A L green
+then send L C green
+expect 1 p red
+
+> Now set the policy to Local. Node A has no pod, so its health check fails.
+quote nodes with no local Pod fail the load balancer's health check
+hide p
+paint q[0] grey
+set D ""
+set m2 "Local"
+then send L A+B "check"
+then send A L "no pod" red
+send B L "ok" green
+then paint A[0] red
+expect 1 A red
+
+> The load balancer sends the next packet straight to node B.
+quote sends traffic only to Pods on the receiving node
+show q
+then move q 2.3,1.62
+then move q 3.25,3.28
+expect 1 q blue
+
+> Nobody changed the packet, so the pod sees the address of the client.
+quote keeps the client source IP
+set D "reads it"
+then send q D blue
+then set D "sees client"
+then set o1 "Cluster: any node takes traffic, the pod sees a node"
+then set o2 "Local: only nodes with a pod, the pod sees the client"
+expect 1 q blue

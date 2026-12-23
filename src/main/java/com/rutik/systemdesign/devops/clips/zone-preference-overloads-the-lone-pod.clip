@@ -125,17 +125,13 @@ link sB eb2
 link sC ec2
 then paint vb1+vc1 blue
 paint b1[0]+c1[0] grey
+set va1+va2+vb1+vb2+vc1+vc2 ""
 fill va1 15/30
-set va1 "15"
 fill va2 15/30
-set va2 "15"
 fill vb1 15/30
-set vb1 "15"
 fill vb2 15/30
-set vb2 "15"
 fill vc1 15/30
-set vc1 "15"
 fill vc2 15/30
-set vc2 "15"
+then set va1+va2+vb1+vb2+vc1+vc2 "15"
 then set ob "same zone, pods 2, 2, 2: each pod gets 15"
 expect 6 va1+va2+vb1+vb2+vc1+vc2 blue

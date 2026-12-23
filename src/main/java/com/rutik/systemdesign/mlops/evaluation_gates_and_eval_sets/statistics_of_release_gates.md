@@ -270,11 +270,11 @@ Agresti-Coull for larger n. The Wilson arithmetic is worked through in
 | 36 / 41 | [0.778, 0.978] | [0.745, 0.947] | [0.738, 0.959] |
 | 196 / 200 | [0.961, 0.999] | [0.950, 0.992] | [0.950, 0.995] |
 | 174 / 200 | [0.823, 0.917] | [0.816, 0.910] | [0.815, 0.913] |
-| 2,088 / 2,400 | [0.857, 0.884] | [0.856, 0.883] | [0.856, 0.883] |
+| 2,088 / 2,400 | [0.857, 0.883] | [0.856, 0.883] | [0.856, 0.883] |
 | 0 / 400 | [0, 0] | [0, 0.0095] | [0, 0.0092] |
 
 At 41 of 41, Wald claims the true rate is exactly 100%. Wilson says it could be as low as 91.4%.
-At 2,400 items the three agree to three decimals, so the choice matters only for small slices
+At 2,400 items the three agree to within 0.001, so the choice matters only for small slices
 and rates near 100%, which is where floors such as "schema valid at least 99%" live.
 
 **Zero failures.** With 0 failures in n independent items, the one-sided 95% upper bound on the
@@ -293,11 +293,11 @@ n_unpaired = (z_alpha + z_beta)^2 * 2 p (1 - p) / m^2  per arm, p = baseline pas
 
 | Design | Margin | One-sided 97.5%, 80% power | One-sided 95%, 80% power |
 |---|---|---|---|
-| Paired, psi 8% | 5 pp | 251 | 198 |
+| Paired, psi 8% | 5 pp | 252 | 198 |
 | Paired, psi 8% | 3 pp | 698 | 550 |
-| Paired, psi 12% | 3 pp | 1,047 | 824 |
+| Paired, psi 12% | 3 pp | 1,047 | 825 |
 | Paired, psi 8% | 2 pp | 1,570 | 1,237 |
-| Paired, psi 8% | 1 pp | 6,279 | 4,946 |
+| Paired, psi 8% | 1 pp | 6,280 | 4,947 |
 | Unpaired, p 85% | 5 pp | 801 per arm | 631 per arm |
 | Unpaired, p 85% | 3 pp | 2,224 per arm | 1,752 per arm |
 | Unpaired, p 85% | 1 pp | 20,015 per arm | 15,766 per arm |
@@ -373,6 +373,8 @@ that are false): find the largest i with `p_(i) <= i * alpha / k` and flag all s
 Use Holm for the block decision and BH for the review queue. A block costs a release; a flag
 costs a reviewer's hour. Holm blocks on two slices; BH sends four to a human, accepting that
 about one in twenty flags is noise.
+
+<!-- clip last-passing-rank-pulls-earlier-slices-in -->
 
 ```python
 def holm(pvals: dict[str, float], alpha: float = 0.05) -> set[str]:

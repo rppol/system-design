@@ -68,13 +68,13 @@ thousands of ready sockets it can stretch to low milliseconds.
 coroutine does not execute until the current coroutine yields.
 
 **`await` suspends the caller, not the loop.** When you `await future`, the current coroutine
-suspends. If the future is already resolved the coroutine resumes on the next iteration with zero
-OS syscalls. If it is pending, the event loop continues running other ready callbacks.
+suspends only if the future is pending. If the future is already resolved, the coroutine goes on
+at once, without a pass of the loop. If it is pending, the event loop continues running other ready callbacks.
 
 **Cancellation propagates via `CancelledError`.** `task.cancel()` schedules a `CancelledError`
 injection at the coroutine's next `await`. `CancelledError` inherits from `BaseException`, not
-`Exception`. Code that catches `Exception` will accidentally swallow it, silently preventing
-cancellation.
+`Exception`. A bare `except:` or `except BaseException` without a re-raise swallows it, silently
+preventing cancellation.
 
 **Structured concurrency requires that no Task outlive its scope.** `asyncio.TaskGroup` enforces
 this: the `async with` block does not exit until every spawned Task has finished or been cancelled.
@@ -89,8 +89,8 @@ If any Task raises, the group cancels all remaining Tasks and re-raises all erro
 
 Runs an arbitrary number of awaitables concurrently. Returns results as a list in input order.
 With `return_exceptions=True`, failed awaitables return their exception object instead of
-propagating. With `return_exceptions=False` (default), the first exception cancels remaining
-awaitables and propagates.
+propagating. With `return_exceptions=False` (default), the first exception propagates at once and
+the remaining awaitables keep running.
 
 ```python
 results: list[str] = await asyncio.gather(fetch(url1), fetch(url2), fetch(url3))
@@ -188,7 +188,7 @@ flowchart LR
     end
 
     S4 -.->|"repeat"| S1
-    S4 -->|"no tasks<br/>remain"| Done(["loop exits"])
+    S4 -->|"main()<br/>is done"| Done(["loop exits"])
 
     class Start,Done io
     class Create base
@@ -447,14 +447,15 @@ becomes a scheduled Task at all.
 ```python
 import asyncio
 
-async def quick(i: int) -> int:
+async def quick(i: int, log: list[str]) -> int:
+    log.append("ran")
     return i                     # completes without a single suspension
 
 async def main() -> None:
     loop = asyncio.get_running_loop()
     loop.set_task_factory(asyncio.eager_task_factory)   # process-wide for this loop
     log: list[str] = []
-    t = asyncio.create_task(quick(1))
+    t = asyncio.create_task(quick(1, log))
     log.append("after create_task")
     await t
     print(log)
@@ -469,11 +470,11 @@ path creates many coroutines that usually hit a cache and return immediately.
 
 The catch is the ordering above, and it is not cosmetic. Under the eager factory the coroutine
 body runs *before* `create_task()` returns, so any code that relies on "create everything first,
-then let them interleave" changes meaning: a coroutine that raises before its first `await` now
-raises out of the `create_task()` call itself rather than surfacing at the `await`, and side
-effects land in creation order instead of scheduling order. Turn it on per-loop with
-`loop.set_task_factory()`, or per-call with `asyncio.eager_task_factory` passed as a task factory
-to `asyncio.Runner`, and treat it as a measured optimisation rather than a default.
+then let them interleave" changes meaning: side effects of the first part land inside the
+`create_task()` call. An error before the first `await` does not leave that call. The task is
+already finished when `create_task()` returns, and the error surfaces when you await the task. Turn it on per loop with
+`loop.set_task_factory()`, or per task with `asyncio.create_task(coro, eager_start=True)` [3.14],
+and treat it as a measured optimisation rather than a default.
 
 ### gather vs TaskGroup
 
@@ -728,8 +729,8 @@ common silent bug when fire-and-forget tasks are created without storing the ref
 | gather() | wait() | TaskGroup |
 |---|---|---|
 | Returns ordered list | Returns (done, pending) sets | Structured scope |
-| First exception cancels all | Fine-grained control | All exceptions collected |
-| Cancelling it cancels children | Timeout leaves pending futures running | Scope exit cancels children |
+| First exception raised, the others keep running | Fine-grained control | First exception cancels the others, all errors collected |
+| Cancelling it cancels children | Timeout leaves pending futures running | Scope exit waits for children |
 | `return_exceptions=True` for soft errors | `FIRST_COMPLETED` for races | `except*` for multi-error |
 | Simple, common | Complex control flow | Preferred for new code |
 
@@ -1169,9 +1170,10 @@ independently. The practical guidance: prefer `asyncio.timeout()` for new code; 
 **Short:** FastAPI's lifespan context manager cancels background tasks and closes pools on SIGTERM.
 
 FastAPI exposes a `lifespan` async context manager (added in FastAPI 0.93) where you initialize
-resources on entry and perform cleanup on exit. During shutdown, uvicorn sends SIGTERM, which triggers the lifespan
-context manager's exit. Inside the exit, cancel all background tasks, wait for in-flight requests
-to complete with a deadline, and close database connection pools. Use `asyncio.gather(*tasks,
+resources on entry and perform cleanup on exit. When uvicorn receives SIGTERM, it stops accepting
+connections, waits for in-flight requests (up to `--timeout-graceful-shutdown`), and then runs the exit
+part of the lifespan context manager. In that part, cancel all background tasks and close database
+connection pools. Use `asyncio.gather(*tasks,
 return_exceptions=True)` to wait for all background tasks, then flush any pending queue items.
 The practical guidance: always store `asyncio.Task` references in a set and call `task.cancel()`
 with `await asyncio.gather` in the shutdown path — stray tasks that hold DB connections are the
@@ -1223,8 +1225,8 @@ instead of deferring the whole body to the next loop pass. A coroutine that retu
 awaiting a pending Future is then never scheduled as a Task at all, which removes the `_ready`
 enqueue, the extra loop iteration and the `Task.__step` call — measured at roughly 3.0 µs down to
 1.3 µs per trivial task. The behavioural cost is ordering: the body now runs before
-`create_task()` returns, so an exception raised before the coroutine's first `await` surfaces out
-of the `create_task()` call rather than at the later `await`. Enable it with
+`create_task()` returns, so its side effects land before the next line of the creator. An exception
+in that first part still surfaces when you await the task, and not from `create_task()`. Enable it with
 `loop.set_task_factory(asyncio.eager_task_factory)` [3.12] on hot paths that create many
 coroutines which usually complete immediately, and measure rather than assume.
 
@@ -1294,7 +1296,8 @@ OOM. Set `maxsize` to the maximum acceptable buffer depth.
 **Scenario.** A price aggregation service must fetch current prices from 10 supplier APIs on every
 user request. Each HTTP call takes ~100–200 ms. The requirement: complete all fetches within 2
 seconds, limit concurrent outbound connections to 3 (API rate limit), handle individual failures
-gracefully, and cancel all in-flight requests if the caller disconnects.
+gracefully, and cancel all in-flight requests when the deadline passes or the calling task is
+cancelled.
 
 ---
 
@@ -1379,6 +1382,8 @@ the result `"ERROR"`, and `task.cancelled()` is `False`. `gather` still cancels 
 children end, but a task that is awaited directly returns `"ERROR"` to its caller as if the supplier
 had failed. In a retry loop the same line keeps the work alive after the cancel. `except Exception`
 does not have this fault, because `CancelledError` inherits from `BaseException`.
+
+<!-- clip caught-cancel-ends-as-a-result -->
 
 ---
 
@@ -1495,7 +1500,7 @@ finished in time.*
 | Approach | Wall time (10 × 1s URLs) | Concurrency | Error handling |
 |---|---|---|---|
 | Sequential | ~10.0s | 1 | Full, sequential |
-| gather (unlimited) | ~1.0s | 10 | First exception raised, the rest keep running |
+| gather (unlimited) | ~1.0s | 10 | Errors returned as results (`return_exceptions=True`) |
 | TaskGroup + Semaphore(3) | ~4.0s | 3 (rate-limited) | All exceptions collected |
 | TaskGroup + Semaphore(3) + timeout(2s) | ~2.0s | 3 | Partial results, deadline enforced |
 
@@ -1509,7 +1514,7 @@ round lasts." The semaphore does not slow any single request; it converts a fan-
 | `k` | Semaphore permits. The width of one round |
 | `L` | Latency of a single call, ~1.0 s for these URLs |
 | `ceil(N / k)` | Number of rounds. `ceil`, not `/`, because a partial final round still costs a full `L` |
-| `D` | Outer deadline (`asyncio.timeout`). Caps rounds at `floor(D / L)` |
+| `D` | Outer deadline (`asyncio.timeout`). Caps full rounds at `floor(D / L)`, so a small overrun of `L` can cost a round |
 
 **Walk one example.** Reproduce all four rows of the table from that one expression:
 
@@ -1519,17 +1524,18 @@ round lasts." The semaphore does not slow any single request; it converts a fan-
   sequential                 1    10           x 1.0    10.0 s
   gather, unlimited         10     1           x 1.0     1.0 s
   TaskGroup + Semaphore(3)   3     4           x 1.0     4.0 s
-  + timeout(2.0s)            3     4 -> capped at floor(2.0/1.0) = 2 rounds
+  + timeout(2.0s)            3     4 -> capped at floor(2.0/1.1) = 1 round
                                                          2.0 s
 
   what the deadline costs you
-    rounds completed in 2 s      2
-    results returned             2 rounds x 3 permits  =  6 of 10 FetchResults
-    the other 4 were cancelled mid-flight by the TaskGroup
+    L with network time          1.0 s of delay + ~0.1 s =  ~1.1 s
+    rounds completed in 2 s      1  (round 2 would end at ~2.2 s)
+    results returned             1 round x 3 permits   =  3 of 10 FetchResults
+    the TaskGroup cancels the other 7: 3 in flight, 4 that still wait for a permit
 ```
 
-Note `ceil(10 / 3) = 4`, not `3.33`. The tenth URL runs alone in a fourth round while two permits
-sit idle — a 25% waste of the last round that is invisible if you divide instead of rounding up.
+Note `ceil(10 / 3) = 4`, not `3.33`. The tenth URL runs alone in a fourth round while two of the
+three permits sit idle, a waste that is invisible if you divide instead of rounding up.
 Choosing `k` so that `N / k` is close to a whole number is the cheapest tuning win available.
 
 **Why the deadline row is the one that ships.** The first three rows trade only speed against

@@ -83,7 +83,7 @@ Compile/build in a stage with the full toolchain, then `COPY --from=builder` onl
 | `CMD ["exec_cmd", "p1_cmd"]` | `exec_cmd p1_cmd` | `/bin/sh -c exec_entry p1` (CMD ignored) | `exec_entry p1 exec_cmd p1_cmd` |
 | `CMD exec_cmd p1_cmd` | `/bin/sh -c exec_cmd p1_cmd` | `/bin/sh -c exec_entry p1` (CMD ignored) | `exec_entry p1 /bin/sh -c exec_cmd p1_cmd` |
 
-Two rules fall out of it. A shell-form `ENTRYPOINT` swallows `CMD` and any `docker run` arguments, so use exec form whenever `CMD` should be overridable. And a shell at PID 1 does not forward SIGTERM, which is the signal-handling pitfall in §12. Setting `ENTRYPOINT` also resets any `CMD` inherited from the base image. In Kubernetes, `command` overrides `ENTRYPOINT` and `args` overrides `CMD`.
+Two rules fall out of it. A shell-form `ENTRYPOINT` swallows `CMD` and any `docker run` arguments, so use exec form whenever `CMD` should be overridable. And a shell at PID 1 does not forward SIGTERM, so `docker stop` waits and then kills the container (see the `docker stop` question in section 12). Setting `ENTRYPOINT` also resets any `CMD` inherited from the base image. In Kubernetes, `command` overrides `ENTRYPOINT` and `args` overrides `CMD`.
 
 ### Docker networking modes
 
@@ -391,6 +391,8 @@ docker buildx build \
 # mode=max also exports the intermediate builder-stage layers, which is where
 # the expensive npm ci layer lives; the default (min) exports only final-image layers.
 ```
+
+<!-- clip cold-runner-recovers-the-builder-layer -->
 
 ### Rootless Docker daemon
 
@@ -874,6 +876,8 @@ RUN npm run build && npm prune --omit=dev            # devDependencies never rea
 ```
 
 In CI the layer order alone is not enough, because each ephemeral runner starts with an empty builder; the team also added the `--cache-to`/`--cache-from type=registry` flags from §6 so the `npm ci` layer is pulled from the registry instead of rebuilt.
+
+<!-- clip cold-runner-recovers-the-builder-layer -->
 
 **Outcome metrics:**
 

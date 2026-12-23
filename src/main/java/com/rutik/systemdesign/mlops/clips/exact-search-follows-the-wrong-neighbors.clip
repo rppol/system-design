@@ -1,0 +1,131 @@
+# New embedding model: why can the index test improve while answers get lost?
+writer mlops2-02
+page mlops/evaluation_gates_and_eval_sets/evaluation_gates_and_eval_sets.md
+stage 3.6 4.9 100
+example 0 1 2 3 4 counts for one question with a list of four documents in this example
+M robot 0.7,0.7 blue h=26 beside "model 1"
+R ring 2.3,1.62 r=64
+rt text 2.3,2.4 "the 4 nearest"
+A cells 1.86,1.72 gold hidden "A" side=24
+B cells 2.62,1.96 gold hidden "B" side=24
+C cells 2.24,2.06 grey hidden "C" side=24
+D cells 2.72,1.44 grey hidden "D" side=24
+E cells 3.18,1.74 grey hidden "E" side=24
+F cells 1.2,1.24 grey hidden "F" side=24
+G cells 1.38,2.28 grey hidden "G" side=24
+H cells 3.5,1 grey hidden "H" side=24
+I cells 3.62,2.34 grey hidden "I" side=24
+J cells 0.86,1.7 grey hidden "J" side=24
+K cells 1.84,0.76 grey hidden "K" side=24
+L cells 3.08,2.34 grey hidden "L" side=24
+Q dot 2.3,1.62 blue hidden "question"
+ft text 0.58,2.76 left "full search"
+F1 cells 2.36,2.76 grey "_ _ _ _" side=34 tall=28
+qt text 0.58,3.12 left "fast search"
+F2 cells 2.36,3.12 grey "_ _ _ _" side=34 tall=28
+fa cells 1.79,2.76 gold hidden "A" side=26 tall=20
+fb cells 2.17,2.76 gold hidden "B" side=26 tall=20
+fc cells 2.55,2.76 grey hidden "C" side=26 tall=20
+fd cells 2.93,2.76 grey hidden "D" side=26 tall=20
+qa cells 1.79,3.12 gold hidden "A" side=26 tall=20
+qb cells 2.17,3.12 gold hidden "B" side=26 tall=20
+qd cells 2.55,3.12 grey hidden "D" side=26 tall=20
+qe cells 2.93,3.12 grey hidden "E" side=26 tall=20
+fg cells 1.79,2.76 grey hidden "G" side=26 tall=20
+fh cells 2.17,2.76 grey hidden "H" side=26 tall=20
+fi cells 2.55,2.76 grey hidden "I" side=26 tall=20
+fj cells 2.93,2.76 grey hidden "J" side=26 tall=20
+qg cells 1.79,3.12 grey hidden "G" side=26 tall=20
+qh cells 2.17,3.12 grey hidden "H" side=26 tall=20
+qi cells 2.55,3.12 grey hidden "I" side=26 tall=20
+qj cells 2.93,3.12 grey hidden "J" side=26 tall=20
+T1 bar 2.52,3.5 blue w=80 0 "same as full search" ""
+T2 bar 2.52,3.74 gold w=80 0 "right documents" ""
+lg text 0.58,4.04 left "gold: has the answer, green: passes, red: fails"
+g1 text 1.44,4.32 "index test"
+g2 text 3.16,4.32 "test for right documents"
+T cells 2.3,4.66 grey "_ _" side=166 tall=44
+m value 1.44,4.64 grey hidden "model 2"
+o1 text 0.58,5.06 left ""
+o2 text 0.58,5.24 left ""
+
+> A model places documents on a map. Near the question means: similar to it.
+quote An embedding-model change can raise ANN recall
+show A+B+C+D+E+F+G+H+I+J+K+L from M
+then show Q from M
+expect 2 A+B gold
+
+> A full search lists the 4 nearest. A fast search looks at fewer, and misses C.
+quote ANN recall@10 vs exact kNN
+show fa from A
+show fb from B
+show fc from C
+show fd from D
+then dim C
+then show qa from A
+show qb from B
+show qd from D
+show qe from E
+then show C
+fill T1 3/4
+set T1 "3 of 4"
+then fill T2 1
+set T2 "2 of 2"
+expect 4 fa+fb+fc+fd
+expect 4 qa+qb+qd+qe
+
+> A new model places all documents again. Now other ones lie near the question.
+quote vectors that are now near the wrong documents
+hide fa+fb+fc+fd+qa+qb+qd+qe
+fill T1 0
+set T1 ""
+fill T2 0
+set T2 ""
+then name M "model 2"
+then move A 0.9,1.26
+move B 3.66,2.42
+move C 1.8,0.78
+move D 3.4,0.9
+move E 3,0.78
+move F 1.1,2
+move G 1.84,1.8
+move H 2.74,1.38
+move I 2.56,2.08
+move J 2.1,2.08
+move K 1.5,2.46
+move L 3.72,1.66
+
+> Both searches list the same 4 documents. The index test looks better: 4 of 4.
+quote the index finds the true nearest neighbors
+show fg from G
+show fh from H
+show fi from I
+show fj from J
+then show qg from G
+show qh from H
+show qi from I
+show qj from J
+then fill T1 1
+set T1 "4 of 4 (was 3)"
+expect 4 fg+fh+fi+fj
+expect 4 qg+qh+qi+qj
+
+> But the 2 right documents lie far away now. No list has them.
+quote vectors that are now near the wrong documents
+link Q A "far" gold plain
+link Q B "far" gold plain
+then set T2 "0 of 2 (was 2)"
+expect 2 A+B gold
+
+> So run both tests. The index test passes, the one for right documents fails.
+quote can raise ANN recall to 0.99 while context recall falls 6 points
+quote Score retrieval and generation separately, or a gain in one hides a loss in the other.
+show m
+then paint T[0] green
+then move m 3.16,4.64
+then paint T[1] red
+paint m red
+then set o1 "This is one question. Over many, for example:"
+set o2 "index 0.99, right documents 6 points lower"
+expect 1 T green
+expect 1 T red

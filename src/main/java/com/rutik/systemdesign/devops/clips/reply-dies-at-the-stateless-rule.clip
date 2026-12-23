@@ -2,16 +2,16 @@
 writer devops-06
 page devops/cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md
 stage 3.6 4.15 100
-C laptop 0.82,1.75 grey h=32 "client" ""
-S server 3.72,1.75 grey h=32 "server" ""
-N cells 1.76,1.6 grey "_|_" side=104 tall=62 "network ACL"
-G cells 2.84,1.6 grey "_|_" side=104 tall=62 "security group"
-n0 text 1.76,1.09 "in: allowed"
-n1 text 1.76,1.75 "out: no rule"
-g0 text 2.84,1.09 "in: allowed"
-g1 text 2.84,1.75 "out: no rule"
+C laptop 0.82,1.62 grey h=32 "client" ""
+S server 3.72,1.62 grey h=32 "server" ""
+N cells 1.76,1.6 grey "_|_" side=104 tall=66 "network ACL"
+G cells 2.84,1.6 grey "_|_" side=104 tall=66 "security group"
+n0 text 1.76,1.06 "in: allowed"
+n1 text 1.76,1.74 "out: no rule"
+g0 text 2.84,1.06 "in: allowed"
+g1 text 2.84,1.74 "out: no rule"
 Q value 0.82,1.05 blue hidden "ask"
-R value 3.72,2.45 blue hidden "reply"
+R value 3.72,2.06 blue hidden "reply"
 L cells 2.3,2.95 grey "_ _" side=146 tall=26 "flow log of the server"
 lg text 0.53,3.45 left "blue: on its way. green: let through"
 lh text 0.53,3.62 left "red: dropped. orange: waits"
@@ -21,13 +21,13 @@ o2 text 0.53,4.06 left ""
 > A request meets two gates. The first is the network ACL: a list of rules.
 quote NACLs are stateless, subnet-level, and support both allow and explicit deny
 show Q from C
-then move Q 1.76,1.42
+then move Q 1.76,1.38
 then paint N[0] green
 expect 1 N green
 
 > The security group lets it in too, and remembers it. The flow log says ACCEPT.
 quote Security groups are **stateful** (return traffic auto-allowed)
-move Q 2.84,1.42
+move Q 2.84,1.38
 then paint G[0] green
 set g1 "ask: known"
 then move Q 3.72,1.05
@@ -39,14 +39,14 @@ expect 1 G green
 > The server answers. The security group knows the request, so the reply may go.
 quote Security groups allow return traffic automatically
 show R from S
-then move R 2.84,2.08
+then move R 2.84,2.06
 then paint G[1] green
 expect 2 G green
 
 > The network ACL remembers nothing. With no rule for replies, it drops this one.
 quote Inbound `ACCEPT`, then outbound `REJECT` for the reply
 quote A NACL checks each direction
-move R 1.76,2.08
+move R 1.76,2.06
 then paint N[1] red
 paint R red
 then set L[1] "out: REJECT"
@@ -65,19 +65,19 @@ paint N[1] grey
 paint C grey
 set C ""
 paint R blue
-then move R 3.72,2.45
+then move R 3.72,2.06
 set n1 "out: high ports"
 then show R
-then move R 2.84,2.08
+then move R 2.84,2.06
 expect 1 R
 
 > The same reply meets the same gate. Now it passes and reaches the client.
 quote so you must define inbound and outbound rules separately
-move R 1.76,2.08
+move R 1.76,2.06
 then paint N[1] green
 then set L[1] "out: ACCEPT"
 paint L[1] green
-move R 0.82,2.45
+move R 0.82,2.06
 then paint R green
 then set o2 "a rule for each direction: ACCEPT in and out"
 expect 2 N green

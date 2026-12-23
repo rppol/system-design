@@ -1,0 +1,86 @@
+# You ask the API server to start a pod. But who starts the API server?
+writer devops2-01
+page devops/kubernetes_architecture/kubernetes_architecture.md
+stage 3.6 4.65 100
+U user 0.85,1.08 grey h=28 "you" ""
+L cells 2.72,1.05 grey hidden "_" side=250 tall=32 "pods in the API"
+X cells 2.3,2.82 grey "_" side=348 tall=214
+xt text 2.3,3.72 "kubeadm node"
+s1 text 0.72,3.27 left "sched: scheduler"
+s2 text 0.72,3.45 left "ctrl: controllers"
+F cells 1.18,2.7 grey "etcd api|sched ctrl" side=56 tall=30 "files on its disk"
+K robot 2.3,2.86 blue h=30 "kubelet"
+R cells 3.42,2.7 grey "_ _|_ _" side=56 tall=30 "running"
+S cells 3.42,3.42 grey "_" side=116 tall=30 below "your app"
+f value 1.48,2.7 gold hidden "files"
+c0 cells R[0] green hidden "api" side=56 tall=30
+c1 cells R[1] green hidden "etcd" side=56 tall=30
+c2 cells R[2] green hidden "ctrl" side=56 tall=30
+c3 cells R[3] green hidden "sched" side=56 tall=30
+a cells 3.42,3.42 green hidden "app" side=48 tall=22
+m cells 2.48,1.05 purple hidden "api etcd ctrl sched" side=44 tall=22
+b cells 3.68,1.05 grey hidden "app" side=44 tall=22
+n cells 1.76,1.05 purple hidden "api" side=44 tall=22
+lg text 0.53,4.14 left "gold: files that the kubelet reads. green: running, or ok"
+lh text 0.53,4.31 left "purple: a mirror, only to look at. red: nobody, or deleted"
+o1 text 0.53,4.58 left ""
+o2 text 0.53,4.76 left ""
+
+> To start a pod you ask the API server. But it is a pod too, and it is not up.
+quote `kube-apiserver` runs as a pod on a kubeadm cluster, but creating a pod needs an API server.
+set U "start a pod"
+send U R[0] blue
+then paint R[0] red
+set R[0] "api?"
+set U "no answer"
+expect 1 R red
+
+> The kubelet needs no API for this. It reads files from a folder on its own disk.
+quote the kubelet reads the manifest from a directory on its own disk
+paint R[0] grey
+set R[0] ""
+show f
+then move f 2.3,2.7
+then hide f
+expect 0 f
+
+> It starts the containers of the control plane from these files.
+quote runs it with no API server, scheduler, or controller involved
+show c0+c1+c2+c3 from K
+expect 4 c0+c1+c2+c3 green
+
+> The API server is up now, so your next request works. Your app starts.
+quote A **static pod** breaks that loop
+set U "start a pod"
+send U c0 blue
+then send c0 U green
+then set U "got an ok"
+send c0 K blue
+then show a from K
+expect 1 a green
+
+> The kubelet also puts a mirror of each static pod into the API, for kubectl.
+quote `kubectl` shows a **mirror pod**, which the kubelet creates in the API server so that the static pod is visible
+set U ""
+show L+b
+then send K L purple
+then show m
+expect 4 m purple
+
+> You delete the mirror of the API server. The container keeps running.
+quote removes the mirror only; the container keeps running
+set U "deletes api"
+send U m[0] red
+then paint m[0] red
+expect 4 c0+c1+c2+c3 green
+
+> The file is still there, so the kubelet makes a new mirror.
+quote after a delete the kubelet creates it again
+set U ""
+hide m[0]
+send F[1] K gold
+then send K L purple
+then show n
+then set o1 "kubectl delete: only the mirror goes, and it comes back"
+then set o2 "the file on the disk decides what runs"
+expect 4 c0+c1+c2+c3 green

@@ -1,0 +1,127 @@
+# Token limit: an answer ends in the next minute. Who gets the refund?
+writer mlops2-01
+page mlops/ai_gateway_operations/ai_gateway_operations.md
+stage 3.6 3.56 100
+ck clock 0.95,0.9 grey h=34 "0:50"
+gw gateway 0.95,1.96 gold h=36 "gateway"
+ha text 1.75,0.68 left "minute A"
+ca text 3.95,0.68 right "counter 0"
+ba bar 2.85,0.9 blue w=220 0
+la mark 3.75,0.74 grey "limit"
+ta text 1.62,0.9 ""
+A cells 2.85,1.36 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=7 tall=7
+Ag cells 2.85,1.36 green hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=7 tall=7
+hb text 1.75,1.92 left "minute B"
+cb text 3.95,1.92 right "counter 0"
+bb bar 2.85,2.14 blue w=220 0
+lb mark 3.75,1.98 grey "limit"
+tb text 1.62,2.14 ""
+yn text 1.48,2.34 ""
+B cells 2.85,2.6 blue hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=7 tall=7
+Bg cells 2.85,2.6 green hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=7 tall=7
+x cells 3.785,2.655 red hidden "_" side=7 tall=7
+q value 0.95,3 blue hidden "39"
+rf value 2.76,1.65 orange hidden "3,700"
+ra value 2.76,1.65 orange hidden "A: 3,700"
+us text 1.75,3.12 left ""
+r1 text 0.62,3.38 left ""
+r2 text 0.62,3.56 left ""
+lg text 0.62,3.76 left "a box: one request"
+lh text 0.62,3.94 left "blue: runs, green: done, red: too many"
+
+> 37 requests start at 0:50. The limit is 100,000 tokens for each minute.
+quote TPM limit 100,000 for key support-bot-staging
+quote 37 streams that started late in minute A
+example 0 50 a start late in the minute, and a counter begins at nothing
+show A from gw
+expect 37 A blue
+
+> Each reserves 2,700, the most that it can use. That fills the counter of A.
+quote reserve per request              :  1,200 + 1,500 = 2,700
+quote admitted                         :  37   (37 x 2,700 = 99,900)
+math 99,900 / 110,000 = 0.908
+send gw ta "+99,900"
+then fill ba 99.9/110
+set ca "counter 99,900"
+
+> Minute B has a new counter. 38 short requests run and use 2,600 each.
+quote After 38 finished requests B stands at 98,800
+quote total 38 x 2,600 = 98,800
+example 1 20 a time in minute B, after the short requests
+name ck "1:20"
+show B from gw
+then hide B
+show Bg
+fill bb 98.8/110
+set cb "counter 98,800"
+then set us "really used in B: 98,800"
+expect 38 Bg green
+
+> At 1:30 the answers of A end. Each used 100 less than it reserved: 3,700 back.
+quote settle each to actual usage      :  37 x (2,700 - 2,600) = 3,700 tokens refunded
+quote a 40-second stream refunds into the next window
+math 2,700 - 2,600 = 100
+example 1 30 the start at 0:50 and the 40 seconds of the page
+name ck "1:30"
+hide A
+show Ag
+then show rf from Ag
+expect 37 Ag green
+
+> The gateway looks at the clock and takes them off the counter of B. Wrong.
+quote so the refund moves it to 95,100
+send ck gw "minute B"
+then move rf 2.76,2.14
+then hide rf
+fill bb 95.1/110
+set cb "counter 95,100"
+
+> So B looks less full than it is. Request 39 asks, and it gets in.
+quote One more request fits, and B has really used 39 x 2,600 = 101,400 tokens.
+math 95,100 + 2,600 = 97,700
+show q
+then move q 0.95,2.5
+then send gw tb
+then set yn "room?"
+then send tb gw green
+then set yn "yes"
+then move q 0.95,2.88
+then move q 3.785,2.88
+then hide q
+show x
+fill bb 97.7/110
+set cb "counter 97,700"
+set us "really used in B: 101,400"
+then set r1 "refund to B: 39 get in, 101,400 used"
+expect 38 Bg green
+expect 1 x[0] red
+
+> Go back to 1:30. The refund now names its own minute, A, and goes there.
+quote Settle into the bucket the request was reserved in
+math 99,900 - 3,700 = 96,200
+example 1 30 the same moment as before
+hide x
+set yn ""
+fill bb 98.8/110
+set cb "counter 98,800"
+set us "really used in B: 98,800"
+then show ra from Ag
+then move ra 2.76,0.9
+then hide ra
+fill ba 96.2/110
+set ca "counter 96,200"
+
+> The counter of B stays at 98,800. Request 39 does not fit and is refused.
+quote After 38 finished requests B stands at 98,800
+quote total 38 x 2,600 = 98,800
+move q 0.95,3
+then show q
+then move q 0.95,2.5
+then send gw tb
+then set yn "room?"
+then send tb gw red
+then set yn "no"
+then paint q red
+move q 0.95,3
+set r2 "refund to A: 38 get in, 98,800 used"
+expect 38 Bg green

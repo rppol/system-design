@@ -408,7 +408,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -600,7 +600,7 @@ import queue
 log_queue: queue.Queue = queue.Queue(maxsize=10_000)
 
 # The request-facing logger gets ONLY the queue handler. emit() does one
-# queue.put() — no filesystem, no socket, no fsync — and returns immediately.
+# put_nowait() — no filesystem, no socket, no fsync — and returns immediately.
 queue_handler = logging.handlers.QueueHandler(log_queue)
 app_logger = logging.getLogger("app")
 app_logger.addHandler(queue_handler)
@@ -629,14 +629,16 @@ with logging.handlers.QueueListener(log_queue, file_handler) as listener:
 ```
 
 **Backpressure is a decision, not a default.** `QueueHandler.emit()` calls `self.enqueue(record)`,
-which by default calls the queue's blocking `put()`. Once a bounded queue like `maxsize=10_000`
-above is full, that `put()` blocks the calling (request) thread — silently reintroducing the
-exact latency the queue was added to remove. Two ways to make backpressure explicit instead:
-override `enqueue()` to `put_nowait()` inside a `try/except queue.Full` and drop (or count) the
-record when the queue is saturated, or use an unbounded `queue.Queue()` and accept that a
-listener which permanently falls behind grows memory without limit instead of dropping records.
-Which one is correct depends on whether the service can tolerate losing a log line more than it
-can tolerate a request stalling on a full queue.
+which by default calls the queue's `put_nowait()`. Once a bounded queue like `maxsize=10_000`
+above is full, `put_nowait()` raises `queue.Full`. The handler then prints a "Logging error" to
+stderr and the new record is lost. The request does not wait, but the record that you lose is the
+newest one. Three ways to choose instead: override `enqueue()` to take the oldest record out, put
+the new one in and count the loss; override it with a blocking `put()`, so that no record is lost
+but the request stalls on a full queue; or use an unbounded `queue.Queue()` and accept that a
+listener which permanently falls behind grows memory without limit. Which one is correct depends
+on whether the service can tolerate losing a log line more than it can tolerate a stalled request.
+
+<!-- clip full-log-queue-drops-the-oldest -->
 
 ---
 
@@ -1093,7 +1095,7 @@ Formatting a log record as JSON instead of plain text costs roughly 5 microsecon
 
 **Q18: What do `QueueHandler` and `QueueListener` buy on a hot request path?**
 **Short:** `QueueHandler` turns a logging call into a bounded in-memory enqueue, moving slow I/O to a background thread.
-Without them, every `logger.info()` call runs its attached handlers — a `RotatingFileHandler` write or a `SocketHandler` send — synchronously on the calling thread, so that I/O latency is added directly to the request that logged it. `QueueHandler.emit()` instead does one `queue.put()`, a bounded in-memory operation, and returns; a `QueueListener` running on its own background thread pulls records off the queue and runs the real (slow) handlers there. Attach `QueueHandler` to the request-facing logger and move `RotatingFileHandler`/`SocketHandler` onto the `QueueListener`'s handler list — the calling thread never touches the filesystem or network directly.
+Without them, every `logger.info()` call runs its attached handlers — a `RotatingFileHandler` write or a `SocketHandler` send — synchronously on the calling thread, so that I/O latency is added directly to the request that logged it. `QueueHandler.emit()` instead does one `put_nowait()`, an in-memory operation, and returns; a `QueueListener` running on its own background thread pulls records off the queue and runs the real (slow) handlers there. Attach `QueueHandler` to the request-facing logger and move `RotatingFileHandler`/`SocketHandler` onto the `QueueListener`'s handler list — the calling thread never touches the filesystem or network directly.
 
 **Q19: What happens to buffered log records if a `QueueListener` is not stopped before the process exits?**
 **Short:** Records still sitting in the queue when the process exits are lost — nothing drains them without an explicit `.stop()`.
@@ -1282,7 +1284,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),

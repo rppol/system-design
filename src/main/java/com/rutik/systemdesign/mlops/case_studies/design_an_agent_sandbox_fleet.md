@@ -345,7 +345,8 @@ Output of the run (section 2 figures): one cell at `T` = 45 s needs `pool_w` 1,2
 nodes, 0.45 GB of etcd, pool 5.8% of pods). One cluster needs 5,858 (14 pools, 1,059 nodes, 2.22
 GB of etcd). One cell at `T` = 15 s needs 436 (1 pool, 205 nodes, pool 2.1% of pods).
 
-The pool scales linearly with `T`: 161 sandboxes at 5 s, 300 at 10 s, 436 at 15 s, 836 at 30 s,
+The pool grows a little slower than `T`: the mean of the arrivals is linear in `T`, and the
+p99.9 margin grows with its square root. The run gives 161 sandboxes at 5 s, 300 at 10 s, 436 at 15 s, 836 at 30 s,
 1,230 at 45 s and 2,398 at 90 s. Going from 45 s to 15 s removes 794 pooled pods per cell,
 about 3,970 across the fleet, which is roughly 40 nodes. That is the whole business case for
 pre-pulled images and, later, snapshot restore (section 4.6). Three more rules fall out of the
@@ -570,7 +571,7 @@ Four clocks and policies run on every session, and each is set explicitly.
 |---|---|---|---|
 | Hard cap | 4 h | `lifecycle.shutdownTime` on the claim, token `exp` capped to it | A looping agent holds a sandbox for days |
 | Idle park | 5 min with no tool call in flight and no process output | Orchestrator, then dispatcher parks | A closed tab holds a sandbox for the full cap, or a build is killed mid-run if idle means only "no user message" |
-| Finished cleanup | 60 s | `lifecycle.ttlSecondsAfterFinished`, with `shutdownPolicy: Delete` on every claim (the CRD default is `Retain`) | A finished pod lingers, and 4.0M dead claims and Sandboxes a day (40 GB of etcd growth) pile up |
+| Finished cleanup | 60 s | `lifecycle.ttlSecondsAfterFinished`, with `shutdownPolicy: Delete` on every claim (the CRD default is `Retain`) | A finished pod lingers, and 4.0M dead claims a day (12 GB of etcd growth at an assumed 3 KB each) pile up |
 | Parked retention | 14 days | Object storage lifecycle rule | Diffs accumulate forever |
 
 **Why a park is not `operatingMode: Suspended`.** A suspended `Sandbox` deletes its pod and
@@ -804,7 +805,7 @@ design already satisfies.
 | Warm hit ratio per cell | `agent_sandbox_claim_creation_total{launch_type}` | ticket under 99.5% for 10 min, page under 99% for 5 min |
 | Start SLI, claim to first command | Dispatcher histogram | p99 over 1 s for 10 min |
 | Pool depth by status | `agent_sandbox_warmpool_size{warmpool_name,sandbox_status}` | ready under 25% of target for 3 min |
-| Retained expired objects, etcd size | `agent_sandboxes{expired="true"}`, etcd metrics | any growth past retention, etcd over 60% of its quota |
+| Retained expired claims, etcd size | `apiserver_resource_objects` for `sandboxclaims`, etcd metrics | any growth past retention, etcd over 60% of its quota |
 | Egress proxy saturation and mirror hit rate | Proxy and mirror metrics | proxy over 60% of capacity, mirror hit under 80% |
 | Token verification failures, infra-caused session and resume failures | Proxy, dispatcher | any `bad signature`, over 0.5% of sessions, over 0.1% of resumes |
 
@@ -901,16 +902,16 @@ Fixes: a scheduled pool floor 10 minutes before every known wave (derived from l
 per-minute claim maximum), a burst factor of 2 for cells that serve CI traffic, and admission
 shaping that spreads a trigger's sessions across 60 seconds with a visible "queued" state.
 
-### Retained corpses: etcd read-only in 6 hours
+### Retained corpses: etcd read-only in 17 hours
 
 The first dispatcher wrote claims with only `warmPoolRef` and `shutdownTime`. The CRD default
-for `shutdownPolicy` is `Retain`, so every expired claim and its `Sandbox` stayed in etcd with
-`Ready=False`. At 800,000 sessions a day per cell and about 10 KB per `Sandbox`, that is 8 GB of
-growth a day against a default 2 GiB quota, so a cell reaches its quota in about 6.4 hours and
-etcd stops accepting writes.
+for `shutdownPolicy` is `Retain`. The controller deleted each expired claim's `Sandbox`, and the
+claim itself stayed in etcd with `Ready=False`. At 800,000 sessions a day per cell and an assumed
+3 KB per claim, that is 2.4 GB of growth a day. The live sessions already hold 0.45 GB of the
+default 2 GiB quota, so a cell reaches its quota in about 17 hours and etcd stops accepting writes.
 Fixes: `shutdownPolicy: Delete` on every claim, enforced by an admission policy, the janitor of
-section 4.5 as a backstop, an alert on `agent_sandboxes{expired="true"}`, and an etcd size alert at
-60% of the quota.
+section 4.5 as a backstop, an alert on the count of `SandboxClaim` objects (`agent_sandboxes`
+counts only Sandboxes), and an etcd size alert at 60% of the quota.
 
 ### Recreate at peak: 751 sessions per cell waited 45 s
 
@@ -940,11 +941,16 @@ router weight that ramps a new cell from 0.2 to 1.0 while its mirror warms.
 
 A parked session records its base commit. If the user force-pushes the branch while it is
 parked, the commit can be unreachable when the session resumes, and the clone from the cell
-mirror fails. At 480,000 resumes a day, an assumed 0.3% with a force-pushed base is 1,440 failed
+mirror fails. A clone copies only the commits that a branch, a tag or another ref leads to. The
+mirror may still hold the old commit for a time, but its `git gc` can delete an unreachable commit
+after 2 weeks by default. At 480,000 resumes a day, an assumed 0.3% with a force-pushed base is 1,440 failed
 resumes a day, each a user who sees their work vanish.
 Fixes: pin the base commit under a session ref in the cell mirror (`refs/forge/<session>`) with a
 14 day expiry that matches parked retention, and store the diff as a full `git bundle` when the
-ref cannot be pinned. The resume failure rate is an SLI.
+ref cannot be pinned. The sandbox fetches the session ref by name, because a normal clone copies
+only branches and tags. The resume failure rate is an SLI.
+
+<!-- clip parked-diff-loses-its-base-commit -->
 
 ### Quantified result
 
@@ -1033,7 +1039,7 @@ are serialized, so split above about 500 to 1,000 replicas or 30 claims per seco
 quota and one blast radius, so cells cost 5% more pool and cut an incident to 20% of sessions.
 Weighted rendezvous hashing keeps a tenant on the cell whose mirrors are warm and moves 16% of
 tenants when a cell is added instead of 83%. Replacement time is the strongest lever, since the
-pool is linear in `T`.
+pool grows almost in step with `T`.
 
 **Q: gVisor, Kata or Firecracker for model-written code?**
 **Short:** gVisor `systrap` is the default for untrusted code on cloud VMs without nested virtualization, Kata is the tier for tenants that need a dedicated guest kernel, and Firecracker is not run directly here.
@@ -1067,9 +1073,10 @@ it. Measure at the first command, not at pod `Running`.
 **Q: How do you garbage-collect sandboxes at this scale?**
 **Short:** Set every clock explicitly (shutdownTime, idle park, finished TTL, `shutdownPolicy: Delete`) and run a janitor that reconciles claims against the session registry.
 
-The trap is that the CRD default for `shutdownPolicy` is `Retain`, so an expired claim and its
-10 KB `Sandbox` stay in etcd: 8 GB of growth a day per cell at 800,000 sessions against a 2 GiB
-default quota, about 6.4 hours to the limit. An admission policy rejects claims without a
+The trap is that the CRD default for `shutdownPolicy` is `Retain`. An expired claim then deletes its
+`Sandbox` but stays in etcd itself: 2.4 GB of growth a day per cell at 800,000 sessions and an
+assumed 3 KB per claim. On top of 0.45 GB of live sessions, a 2 GiB default quota is full in about
+17 hours. An admission policy rejects claims without a
 deadline and without `Delete`. The janitor deletes orphans past a 120 s grace period and
 retained corpses, and pages when a claim outlives its deadline by 10 minutes.
 

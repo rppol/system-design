@@ -1,0 +1,171 @@
+# Restore a sandbox: does the app wait for all of its memory?
+writer mlops2-01
+page mlops/agent_runtime_and_sandbox_fleet_operations/agent_runtime_and_sandbox_fleet_operations.md
+stage 3.6 3.6 100
+box cells 3.18,1.87 grey "_" side=176 tall=226 "sandbox"
+ks cells 3.18,0.96 grey "_" side=78 tall=28
+S cells 3.18,2.3 grey "_ _ _ _ _ _ _ _" side=17 tall=17
+app app-window 3.02,1.52 grey h=34 beside
+an text 3.28,1.44 left "app"
+at text 3.28,1.62 left "waits"
+sn folder 0.92,1.22 grey h=40 "snapshot"
+K cells 1.7,0.96 blue hidden "kernel" side=70 tall=22
+p1 cells 2.16,2.64 blue hidden "1" side=17 tall=17
+p2 cells 1.96,2.64 blue hidden "2" side=17 tall=17
+p3 cells 1.76,2.64 blue hidden "3" side=17 tall=17
+p4 cells 1.56,2.64 blue hidden "4" side=17 tall=17
+p5 cells 1.36,2.64 blue hidden "5" side=17 tall=17
+p6 cells 1.16,2.64 blue hidden "6" side=17 tall=17
+p7 cells 0.96,2.64 blue hidden "7" side=17 tall=17
+p8 cells 0.76,2.64 blue hidden "8" side=17 tall=17
+ql text 1.44,3.18 "memory pages in line"
+mc text 3.18,3.18 "in memory: 0 of 8"
+r1 text 0.62,3.42 left ""
+r2 text 0.62,3.6 left ""
+r3 text 0.62,3.78 left ""
+t1 text 3.94,2.18 ""
+t0 text 3.52,1.74 ""
+t7 text 1.3,2.47 ""
+f7 text 1.18,2.44 right hidden "7 first"
+lg text 0.62,3.99 left "blue: on its way, gold: first, green: here, orange: waits"
+
+> A sandbox comes back from a snapshot: its kernel state and 8 memory pages.
+quote restore into a new container
+quote kernel and memory restore run in parallel
+example 8 1 2 3 4 5 6 7 pages of the drawing, a real app has many more
+show K from sn
+show p1+p2+p3+p4+p5+p6+p7+p8 from sn
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] blue
+
+> One way is to wait for all of it. The app starts after the last page.
+quote `--background=false` makes the restore wait for all data instead.
+move K 3.18,0.96
+then paint K[0] green
+move p1 3.915,2.64
+move p2 3.705,2.64
+move p3 3.495,2.64
+move p4 3.285,2.64
+move p5 3.075,2.64
+move p6 2.865,2.64
+move p7 2.655,2.64
+move p8 2.445,2.64
+then move p1 3.915,2.3
+move p2 3.705,2.3
+move p3 3.495,2.3
+move p4 3.285,2.3
+move p5 3.075,2.3
+move p6 2.865,2.3
+move p7 2.655,2.3
+move p8 2.445,2.3
+then paint p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] green
+set mc "in memory: 8 of 8"
+then paint app green
+set at "runs"
+set r1 "all pages first: the app starts with 8 of 8"
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] green
+
+> Start again. Now the app starts as soon as the kernel state is in.
+quote the application starts as soon as kernel state loads while pages stream in
+example 0 the pages in memory when the app starts
+paint app grey
+set at "waits"
+set mc "in memory: 0 of 8"
+paint K[0]+p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] blue
+move K 1.7,0.96
+move p1 2.16,2.64
+move p2 1.96,2.64
+move p3 1.76,2.64
+move p4 1.56,2.64
+move p5 1.36,2.64
+move p6 1.16,2.64
+move p7 0.96,2.64
+move p8 0.76,2.64
+then
+then move K 3.18,0.96
+then paint K[0] green
+then paint app green
+set at "runs"
+set r2 "pages in the background: it starts with 0 of 8"
+expect 1 app green
+expect 8 p1[0]+p2[0]+p3[0]+p4[0]+p5[0]+p6[0]+p7[0]+p8[0] blue
+
+> The pages follow in line. The app reads page 1, which is there.
+quote pages stream in
+move p1 3.915,2.64
+then move p1 3.915,2.3
+move p2 2.16,2.64
+move p3 1.96,2.64
+move p4 1.76,2.64
+move p5 1.56,2.64
+move p6 1.36,2.64
+move p7 1.16,2.64
+move p8 0.96,2.64
+then paint p1[0] green
+set mc "in memory: 1 of 8"
+move p2 3.705,2.64
+then move p2 3.705,2.3
+move p3 2.16,2.64
+move p4 1.96,2.64
+move p5 1.76,2.64
+move p6 1.56,2.64
+move p7 1.36,2.64
+move p8 1.16,2.64
+then paint p2[0] green
+set mc "in memory: 2 of 8"
+then send t0 t1 green
+expect 2 p1[0]+p2[0] green
+
+> Then it needs page 7, which is still in the line. The app has to wait.
+quote A thread that touches a page that is not there yet waits until gVisor has loaded it.
+send app S[1] "7?" orange
+then paint S[1] orange
+paint app orange
+set at "waits for 7"
+expect 1 app orange
+expect 1 S orange
+
+> The kernel calls page 7 first, ahead of 3 to 6.
+quote needed pages are faulted first
+send K t7 gold
+then paint p7[0] gold
+show f7
+expect 1 p7[0] gold
+
+> Page 7 passes the others in the line and lands. The app goes on.
+quote needed pages are faulted first
+hide f7
+move p7 1.36,2.9
+then move p7 2.655,2.9
+then move p7 2.655,2.3
+then paint p7[0] green
+paint S[1] grey
+set mc "in memory: 3 of 8"
+set r3 "a needed page goes ahead of the line"
+then send app p7 green
+then paint app green
+set at "runs"
+expect 3 p1[0]+p2[0]+p7[0] green
+expect 1 app green
+
+> The other pages come in behind the running app.
+quote the application starts as soon as kernel state loads while pages stream in
+move p8 1.36,2.64
+move p3 3.495,2.64
+then move p3 3.495,2.3
+move p4 2.16,2.64
+move p5 1.96,2.64
+move p6 1.76,2.64
+move p8 1.56,2.64
+then paint p3[0] green
+set mc "in memory: 4 of 8"
+move p4 3.285,2.64
+then move p4 3.285,2.3
+move p5 2.16,2.64
+move p6 1.96,2.64
+move p8 1.76,2.64
+then paint p4[0] green
+set mc "in memory: 5 of 8"
+then send app p4 green
+expect 5 p1[0]+p2[0]+p3[0]+p4[0]+p7[0] green
+expect 3 p5[0]+p6[0]+p8[0] blue
+expect 1 app green

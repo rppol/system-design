@@ -10,9 +10,9 @@
 > to write. `weakref.WeakValueDictionary` gives you "does not keep things alive" — at
 > the cost of a value evaporating the instant nothing else holds it, which is a
 > correctness bug wearing a memory-safety costume. And every one of those promises was
-> quietly co-signed by the GIL: `lru_cache`'s "thread-safe" was never really about the
-> GIL, but the plain dict you reach for instead of it was, and `python3.14t` is the
-> build where that difference stops being academic.
+> tested under the GIL: `lru_cache` is thread-safe because of its own lock. A check and a
+> read on a plain dict were never safe together, the GIL only made the race rare, and
+> `python3.14t` is the build where it shows up often.
 
 **Key insight:** `sys.getsizeof()` measures a box, not what's in it, so "how much memory
 does this cache use" is unanswerable without `tracemalloc`; `__slots__` buys you 40
@@ -20,9 +20,9 @@ bytes per instance today, not the 200+ bytes of 2010s folklore, because CPython 
 already stopped allocating a `dict` for a plain instance until you force one into
 existence; `functools.lru_cache`'s C implementation only takes a lock for the bounded
 code path — the unbounded one (`maxsize=None`) never did, in the GIL build or the
-free-threaded one; and free-threaded CPython does not make caches unsafe, it makes
-*unsynchronized* caches unsafe in ways an ordinary test suite will never catch, because
-the GIL was hiding a design debt that most cache code never had to pay down.
+free-threaded one; and a check followed by a read on an *unsynchronized* cache is a race
+in both builds. Under the GIL it almost never fires, so an ordinary test suite misses it;
+free-threaded CPython makes it frequent.
 
 All measurements in this file were run to produce the numbers shown — see each
 section for the exact interpreter build. Two interpreters are used throughout:
@@ -86,18 +86,18 @@ instead of forking 16 single-threaded workers.
 ```
 Tenants active in a given day:           ~40,000
 TenantConfig object size (measured, S4.1): ~1.6 KB net (dict-backed dataclass)
-                                          ~1.1 KB net (with __slots__, S4.2)
+                                          ~1.56 KB net (with __slots__, S10)
 
 Naive "cache everything, never evict":
-  40,000 x 1.6 KB = 64 MB (dict-backed), 40,000 x 1.1 KB = 44 MB (slotted)
+  40,000 x 1.6 KB = 64 MB (dict-backed), 40,000 x 1.56 KB = 62 MB (slotted)
   -> fits 200 MiB today, but tenant count is projected to 5x over 18 months
-     (200,000) -> 320 MB / 220 MB -- fails the ceiling within the roadmap horizon,
+     (200,000) -> 320 MB / 312 MB -- fails the ceiling within the roadmap horizon,
      which is why S10 sizes maxsize from the ceiling, not today's tenant count.
 
 Request rate: ~1,200 req/s/pod, each one get_config() call.
   At a 95% hit rate: 60 misses/sec x ~40ms fan-out = 2.4 worker-sec/sec of
   downstream-call time -- comfortably inside the 16-thread pool, but a hit-rate
-  collapse below ~80% (an eviction storm) pushes concurrency past the pool.
+  collapse below ~67% (an eviction storm) pushes concurrency past the pool.
 
 Per-hit cost budget: p50 request budget 8ms. S4.4/S4.8 measure a hit at 50-150ns,
 five to six orders of magnitude under budget -- the design constraint is never hit
@@ -167,13 +167,14 @@ pointer array, not the elements.
 >>> lst = list(range(1000))
 >>> sys.getsizeof(lst)
 8056
->>> sum(sys.getsizeof(x) for x in lst)   # small ints 0-256 are cached singletons
+>>> sum(sys.getsizeof(x) for x in lst)   # counts cached singletons too
 28000
 ```
 
-The second number looks like "the real total," but it double-counts: Python caches
-small integers `-5..256` as singletons, so most of those 1000 `getsizeof` calls are
-re-measuring the *same* 28-byte `int` objects that already existed before the list did.
+The second number looks like "the real total," but it counts objects that the list did not
+create. CPython caches small integers as singletons: `-5..256` up to 3.14, and `-5..1024` in
+3.15. So 257 of these 1000 `int` objects on 3.14, and all 1000 on 3.15, existed before the
+list did.
 Neither number answers "how much memory did building this list actually cost" — for
 that, `tracemalloc` (stdlib, no dependency) measures real allocator activity:
 
@@ -323,8 +324,8 @@ concatenation (`f"{region}:{tenant}"`), every occurrence is a distinct heap allo
 even for logically the same key — `dict` lookup still works (equality, not identity,
 drives hashing), but the key strings don't share storage the way interned literals do.
 `sys.intern()` on a hot, high-cardinality key set can cut redundant storage; measure
-with `tracemalloc` first, and never intern attacker-controlled strings — the intern
-table is process-lifetime and effectively uncollectable (Pitfall 6).
+with `tracemalloc` first, and never intern attacker-controlled strings — the
+free-threaded build never frees an interned string (Pitfall 6).
 
 ### 4.4 `functools.lru_cache`: the C implementation, read from source
 
@@ -440,7 +441,7 @@ False
 ```
 
 This works *as documented* — but it is a trap the moment the caller does not keep the
-returned value alive, which S9 (Pitfall 5) shows is exactly what happens the first time
+returned value alive, which S9 (Pitfall 2) shows is exactly what happens the first time
 someone calls it for a side effect ("warm the cache") rather than to use the result.
 
 **Not all types can be weakly referenced at all** — this is the more common
@@ -553,7 +554,7 @@ protection, which those caches never actually had a right to rely on, is gone.
 | `lru_cache` calls the wrapped function at most once per key under concurrent misses | **Never guaranteed**, in either build — documented caveat, unrelated to free-threading |
 | A plain `dict`'s individual `get`/`__setitem__` will not corrupt the dict | **True today, documented as implementation detail, not a contract** — do not build correctness on it |
 | A **sequence** of dict operations (`if k not in d: d[k] = ...`) is atomic | **Never guaranteed**, in either build — this was always a race; the GIL just made the race window narrow enough to rarely fire |
-| A hand-rolled cache using `list.pop(0)` + `dict.pop()` for eviction stays correct under concurrent threads | **Not guaranteed, and measurably fails** under free-threading — S9 Pitfall 1 below |
+| A hand-rolled cache using `list.pop(0)` + `dict.pop()` for eviction stays correct under concurrent threads | **Not guaranteed, and measurably fails** under free-threading — S9 Pitfall 5 below |
 
 **Measured demonstration.** Eight threads, a shared key space of 50, 20,000 calls per
 thread (160,000 calls total), run against three cache shapes, on both interpreter
@@ -572,18 +573,21 @@ def cached_fn(x):
 | `functools.lru_cache(maxsize=128)` — extra (duplicate) computations beyond the 50 unique keys | 0 | 0 |
 | Hand-rolled `dict`, **no lock at all** — extra computations | 0 (2 runs) | 2, 4, 5 (3 runs) |
 | Hand-rolled bounded cache: `list.pop(0)` eviction + unsynchronized `+= 1` counter — **`KeyError` crashes** | 0 (2 runs) | 5, 9 (2 runs) |
-| Same cache — final `evictions_lost_counter` value (expected ceiling: ~159,990) | 159,988 / 159,990 | 104,884 / 105,960 |
+| Same cache — final value of the eviction counter (~159,990 is right) | 159,988 / 159,990 | 104,884 / 105,960 |
 
 The `lru_cache` row is unchanged across builds, consistent with S4.4: its correctness
 never depended on the GIL. The hand-rolled unlocked `dict` shows a handful of extra
 computations only under free-threading — the documented "may run more than once" race,
 previously too rare to catch, now reproducible on demand. The `list.pop(0)`-based
 eviction is the qualitative break: zero crashes across GIL-build runs, 5-9 per run
-under free-threading, because two threads can now genuinely observe "key present,"
-have it evicted mid-flight by another thread, and dereference it — a true TOCTOU race
-that needs actual concurrent execution, not just a GIL-release point. The plain `+= 1`
+under free-threading, because a thread can observe "key present,"
+have the key evicted by another thread, and then dereference it — a true TOCTOU race.
+The GIL build has it too, when a thread switch falls between the two steps, but that window is
+so small that these runs never hit it. The plain `+= 1`
 counter under-reported the true eviction count by roughly a third under
 free-threading, versus within 0.01% under the GIL build.
+
+<!-- clip key-evicted-between-the-check-and-the-read -->
 
 **The conclusion this section earns:** free-threading did not weaken `lru_cache`. It
 removed the accidental protection that let *other, unsynchronized* code get away with
@@ -749,8 +753,8 @@ exactly the shape S4.5 shows evicts instantly and caches nothing.
   reports top allocation sites on demand rather than leaving it on.
 - **Before enabling `python3.14t` on any pod that owns a cache, grep for
   `if key in self._cache:` / `self._cache[key] = ` pairs with no lock between them.**
-  S4.7's finding generalizes: invisible to a GIL-build test suite, fails specifically
-  under genuine parallelism. Treat it as a release gate, not a review comment.
+  S4.7's finding generalizes: the race exists in both builds, a GIL-build test suite
+  almost never hits it, and real parallelism does. Treat it as a release gate, not a review comment.
 - **Never hold the cache lock across a network call.** S3 deliberately releases the
   lock before the downstream fan-out; holding it across I/O turns a latency-reducing
   cache into a serialization point (Pitfall 4).
@@ -779,10 +783,10 @@ Measured: after 100,000 distinct calls, `len(_memo)` is exactly **100,000** — 
 entry unique, none reused, none evicted. This is not a cache; it is a memory leak with
 a lookup step. **The fix is `functools.lru_cache(maxsize=N)`**, measured at `currsize`
 permanently capped at `maxsize` regardless of key count. **Quantified impact:** at
-~1.6 KB/value (S2), 100,000 leaked entries is roughly 160 MB — on this service's
-200 MiB ceiling, enough alone to trigger the OOM killer within a day of high-cardinality
-traffic (a request-id-keyed cache is the textbook version, since the key space is, by
-construction, never revisited).
+~1.6 KB/value (S2), 100,000 leaked entries is roughly 160 MB, most of this service's
+200 MiB ceiling. At 1,200 requests/s with a new key each time, 131,072 entries pass that
+ceiling in under two minutes, and the OOM killer follows (a request-id-keyed cache is the
+textbook version, since the key space is, by construction, never revisited).
 
 **Pitfall 2 — the `WeakValueDictionary` trap, most severe form (crashes, does not just
 silently miss).** A helper that both stores and immediately re-reads from a
@@ -804,6 +808,8 @@ reference to it. Worse than S4.5's simpler version (which at least returns the v
 once) — here the bug fires before the function even returns. **The fix:** the cache
 owner must hold its own strong reference for whatever recency window it wants values to
 survive — a `WeakValueDictionary` alone is an index, not a cache.
+
+<!-- clip value-dies-on-the-next-line -->
 
 **Pitfall 3 — `@lru_cache` on an instance method leaks every instance ever cached
 against.** (Full depth in
@@ -833,9 +839,9 @@ free-threading versus within 0.01% under the GIL. Dangerous precisely because it
 invisible to any test suite run on today's default interpreter.
 
 **Pitfall 6 — interning attacker- or user-controlled strings.** `sys.intern()` (S4.3)
-adds a string to a process-lifetime table not subject to normal garbage collection —
-safe for a bounded, known identifier set; interning every incoming header value or
-query parameter turns the intern table into the exact unbounded cache this file is
+adds a string to a global table. The GIL build drops the entry when the last reference
+goes, but the free-threaded build makes the string immortal. That is safe for a bounded, known identifier set; interning every incoming header value or
+query parameter on `python3.14t` turns the intern table into the exact unbounded cache this file is
 about avoiding, with no `maxsize` knob at all.
 
 ---
@@ -864,13 +870,14 @@ Cross-check against 18-month projection (200,000 tenants, S2):
   set fits, not the total table.
 
 Working-set check: ~40,000 daily-active tenants (S2), well under 131,072 -> eviction
-rarely fires at today's traffic; it becomes steady-state only past ~131,000
-daily-active tenants, beyond the 18-month projection -- real headroom, not a bare pass.
+rarely fires at today's traffic; it becomes steady-state past ~131,000
+daily-active tenants, which the 18-month projection of 200,000 passes, so plan a larger
+ceiling before then.
 
 Chosen maxsize (deliberate margin against the hard ceiling, since bytes/entry is an
 average, not a per-tenant guarantee):
                                     100,000 entries
-  100,000 x 1,600 B =~ 160 MB  ->  80% of ceiling, 20% headroom for payload-size
+  100,000 x 1,600 B =~ 160 MB  ->  76% of ceiling, 24% headroom for payload-size
                                     variance and bookkeeping overhead.
 ```
 
@@ -883,7 +890,7 @@ average, not a per-tenant guarantee):
 **Short:** It returns only the list's own pointer array size, never the size of the objects it points to.
 `sys.getsizeof(lst)` for 1000 ints measured 8,056 bytes on CPython 3.14.5 — the array
 of pointers, not the integers themselves. Summing `getsizeof()` over every element
-double-counts anything CPython caches as a singleton (small ints, interned strings,
+also counts objects that the list did not create, such as anything CPython caches as a singleton (small ints, interned strings,
 `None`/`True`/`False`) and still misses shared substructure. `tracemalloc`, which
 measures real allocator activity via snapshot-and-diff, is the only reliable way to
 answer "how much memory did this actually cost."
@@ -919,13 +926,12 @@ caveat that the wrapped function may run more than once under a race). Reading t
 source shows why: the bounded code path wraps its linked-list bookkeeping in an
 explicit lock (`Py_BEGIN_CRITICAL_SECTION` in C, `RLock` in the pure-Python fallback)
 that exists independent of whether the interpreter has a GIL — so its correctness
-carries over unchanged to `python3.14t`. What *was* implicitly GIL-protected is
-hand-rolled, unlocked cache code elsewhere in a codebase — that is the code free-threading
-actually puts at risk.
+carries over unchanged to `python3.14t`. Hand-rolled, unlocked cache
+code has the race in both builds. The GIL made it rare, and free-threading makes it frequent.
 
 **Q: What specifically changes under `python3.14t` (free-threaded CPython) for a cache
 that is just a plain `dict` with a check-then-set?**
-**Short:** Individual dict operations stay safe, but the check-then-set sequence around them can now race for real, sometimes fatally.
+**Short:** Individual dict operations stay safe, but the check-then-set sequence around them races in both builds, far more often without the GIL.
 Per the free-threading HOWTO, built-in `dict`/`list`/`set` use internal per-object
 locks so a single `get` or `__setitem__` will not corrupt the structure — but that
 guarantee is documented as "a description of the current implementation, not a
@@ -933,8 +939,8 @@ guarantee," and it says nothing about a *sequence* of operations. Measured direc
 hand-rolled cache using `list.pop(0)` for LRU eviction alongside an unsynchronized
 `dict.pop()` crashed with `KeyError` 5-9 times per 160,000 calls under
 CPython 3.14.6+freethreaded, and never once across the same test on CPython 3.14.5 (GIL
-build) — genuine cross-core parallelism creates a TOCTOU window that a single OS
-thread executing GIL-serialized bytecode essentially never opens.
+build) — the race is in both builds. The GIL can also switch threads between the check
+and the read, but it rarely does, while threads on several cores hit that window often.
 
 **Q: `weakref.ref(some_int)` raises `TypeError`. Why can't you weakly reference an
 `int`?**

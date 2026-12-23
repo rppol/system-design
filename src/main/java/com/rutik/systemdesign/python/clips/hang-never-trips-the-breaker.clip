@@ -1,0 +1,221 @@
+# Circuit breaker: why does it stay closed while every call hangs?
+writer python-01
+page python/async_patterns_and_pitfalls/async_patterns_and_pitfalls.md
+stage 3.6 24 10
+example 0 1 2 3 4 5 6 the counts and the numbers of the calls in this drawing
+A browser 0.78,8 blue h=34 "app" ""
+T cells 1.68,8.4 grey "_" side=88 tall=92
+tn text 1.68,2.7 "timeout: 8 s"
+tb bar 1.58,9.6 gold w=48 0 "" "0 s"
+B cells 2.7,8.4 grey "_" side=88 tall=92
+bn text 2.7,2.7 "breaker: closed"
+n cells 2.7,9.2 grey "_ _ _ _ _" side=14 tall=14
+nt text 2.7,11.4 "errors: 0 of 5"
+S server 3.79,8.2 purple h=34 "service" ""
+st dot 1.68,12 gold hidden
+c1 dot 1.02,6.4 blue hidden
+d2 dot 1.15,5.8 blue hidden
+d3 dot 1.15,7.2 blue hidden
+d4 dot 1.02,5.8 blue hidden
+d5 dot 1.02,7.2 blue hidden
+c6 dot 1.02,6.4 blue hidden
+k text 2.3,16.4 "blue: a call. gold: the timeout says stop"
+k2 text 2.3,18.2 "orange: a cancel. red: an error"
+r1 text 2.3,20.6 ""
+r2 text 2.3,22.8 ""
+
+> A breaker counts errors. At 5 errors it opens, and then no call passes.
+quote five consecutive failures trip the breaker OPEN so every call fails fast
+paint S red
+set S "dead"
+expect 5 n grey
+
+> A call goes to a dead service. No answer and no error comes: it hangs for 8 s.
+quote and a downstream that hangs on every request produces this
+quote `asyncio.timeout(8.0)`
+show c1
+then move c1 3.5,6.4
+then fill tb 1/4
+count tb 0..2 "# s"
+then fill tb 2/4
+count tb 2..4 "# s"
+then fill tb 3/4
+count tb 4..6 "# s"
+then fill tb 1
+count tb 6..8 "# s"
+expect 1 c1 blue
+
+> The timeout says stop. The call comes back as a cancel. That does not count.
+quote cancellation is not an `Exception`
+quote so the `except Exception:` arm above never sees it
+show st
+then move st 1.68,14.2
+then move st 3.5,14.2
+then move st 3.5,7.6
+then hide st
+paint c1 orange
+then move c1 2.7,6.4
+then
+then move c1 1.68,6.4
+expect 5 n grey
+expect 1 c1 orange
+
+> At the timeout it turns into an error. The breaker is already behind it.
+quote converts the cancellation to `TimeoutError` only at the context manager's own boundary — outside the breaker
+paint c1 red
+then move c1 1.02,6.4
+then hide c1
+set A "1 error"
+expect 5 n grey
+
+> Calls 2 to 5 end the same way. 5 calls hung, and the breaker still counts 0.
+quote The service therefore times out forever and never opens
+fill tb 0
+set tb "0 s"
+move st 1.68,12
+show d2+d3+d4+d5
+then move d2 3.52,5.8
+move d3 3.52,7.2
+move d4 3.38,5.8
+move d5 3.38,7.2
+then fill tb 1/4
+count tb 0..2 "# s"
+then fill tb 2/4
+count tb 2..4 "# s"
+then fill tb 3/4
+count tb 4..6 "# s"
+then fill tb 1
+count tb 6..8 "# s"
+then show st
+then move st 1.68,14.2
+then move st 3.45,14.2
+then move st 3.45,8.6
+then hide st
+paint d2+d3+d4+d5 orange
+then move d2 1.75,5.8
+move d3 1.75,7.2
+move d4 1.61,5.8
+move d5 1.61,7.2
+then paint d2+d3+d4+d5 red
+then move d2 1.15,5.8
+move d3 1.15,7.2
+move d4 1.02,5.8
+move d5 1.02,7.2
+then hide d2+d3+d4+d5
+set A "5 errors"
+set r1 "timeout outside: 0 of 5 counted, it never opens"
+expect 5 n grey
+
+> Start again with one change: the timeout sits inside the breaker.
+quote Put the timeout inside the breaker's protected callable
+set A ""
+fill tb 0
+set tb "0 s"
+move st 2.7,12
+paint c1+d2+d3+d4+d5 blue
+hide T+tn+tb
+then move T 2.7,8.4
+move tn 2.7,2.7
+move tb 2.6,9.6
+move B 1.68,8.4
+move bn 1.68,2.7
+move n 1.68,9.2
+move nt 1.68,11.4
+then show T+tn+tb
+
+> The call hangs again. But now the cancel is an error before the breaker sees it.
+quote so the `TimeoutError` is raised by `fn()` and travels through the `except Exception:` arm
+show c1
+then move c1 3.5,6.4
+then fill tb 1/4
+count tb 0..2 "# s"
+then fill tb 2/4
+count tb 2..4 "# s"
+then fill tb 3/4
+count tb 4..6 "# s"
+then fill tb 1
+count tb 6..8 "# s"
+then show st
+then move st 2.7,14.2
+then move st 3.5,14.2
+then move st 3.5,7.6
+then hide st
+paint c1 orange
+then move c1 2.7,6.4
+then paint c1 red
+then move c1 1.68,6.4
+then paint n[0] red
+set nt "errors: 1 of 5"
+then move c1 1.02,6.4
+then hide c1
+set A "1 error"
+expect 1 n red
+
+> Calls 2 to 5 bring 4 more errors. The breaker counts 5 of 5 and opens.
+quote five consecutive failures trip the breaker OPEN
+fill tb 0
+set tb "0 s"
+move st 2.7,12
+show d2+d3+d4+d5
+then move d2 3.52,5.8
+move d3 3.52,7.2
+move d4 3.38,5.8
+move d5 3.38,7.2
+then fill tb 1/4
+count tb 0..2 "# s"
+then fill tb 2/4
+count tb 2..4 "# s"
+then fill tb 3/4
+count tb 4..6 "# s"
+then fill tb 1
+count tb 6..8 "# s"
+then show st
+then move st 2.7,14.2
+then move st 3.45,14.2
+then move st 3.45,8.6
+then hide st
+paint d2+d3+d4+d5 orange
+then move d2 2.77,5.8
+move d3 2.77,7.2
+move d4 2.63,5.8
+move d5 2.63,7.2
+then paint d2+d3+d4+d5 red
+then move d5 1.68,6.4
+then paint n[1] red
+set nt "errors: 2 of 5"
+move d5 1.02,6.4
+then hide d5
+set A "2 errors"
+then move d4 1.68,6.4
+then paint n[2] red
+set nt "errors: 3 of 5"
+move d4 1.02,6.4
+then hide d4
+set A "3 errors"
+then move d3 1.68,6.4
+then paint n[3] red
+set nt "errors: 4 of 5"
+move d3 1.02,6.4
+then hide d3
+set A "4 errors"
+then move d2 1.68,6.4
+then paint n[4] red
+set nt "errors: 5 of 5"
+move d2 1.02,6.4
+then hide d2
+set A "5 errors"
+then paint B[0] red
+set bn "breaker: open"
+expect 5 n red
+
+> Call 6 stops at the open breaker. It fails at once and waits for nothing.
+quote every call fails fast without touching the network
+fill tb 0
+set tb "0 s"
+show c6
+then move c6 1.2,6.4
+then paint c6 red
+then move c6 1.02,6.4
+then set A "6 errors"
+set r2 "timeout inside: 5 of 5 counted, it opens"
+expect 5 n red

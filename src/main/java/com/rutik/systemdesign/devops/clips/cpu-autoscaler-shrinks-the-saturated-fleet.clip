@@ -1,15 +1,15 @@
 # The GPUs are full and users wait. Why does the autoscaler remove copies?
 writer devops-12
 page devops/ml_platform_and_gpu_infrastructure/gpu_scheduling_and_inference_ops.md
-stage 3.6 3.8 100
+stage 3.6 4.02 100
 example 0 4 12 20 the copies and the waiting requests of this drawing
-example 1 2 3 the names of the copies
+example 1 2 3 the names of the copies, and the minutes of one load in this drawing
 math 20 / 2 = 10
 math 2 * 10 / 5 = 4
 rl text 0.53,0.65 left "it reads the CPU. target: 70%. minimum: 2 copies"
 C cpu 1.1,1.12 grey h=32 "CPU" "10% busy"
 N stack 1.1,1.12 orange hidden h=32 "queue" "10 for each copy"
-U users 0.7,3.0 purple h=28 "users" ""
+U users 0.7,3.22 purple h=28 "users" ""
 S gauge 3.2,1.12 purple h=32 "autoscaler" ""
 p1 graphics-card 0.95,2.2 blue h=30 "copy 1" ""
 p2 graphics-card 1.85,2.2 blue h=30 "copy 2" ""
@@ -19,11 +19,12 @@ g1 bar 0.95,2.53 teal w=60 0 "" ""
 g2 bar 1.85,2.53 teal w=60 0 "" ""
 g3 bar 2.75,2.53 teal w=60 0 "" ""
 g4 bar 3.65,2.53 teal w=60 0 "" ""
-W cells 2.67,2.94 grey "_ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _" side=24 tall=18
-wt text 2.67,3.28 "requests that wait: 0"
-lg text 0.53,3.55 left "bar: load of the GPU. orange: waits. grey copy: loads"
-o1 text 0.53,3.82 left ""
-o2 text 0.53,4.0 left ""
+W cells 2.67,3.16 grey "_ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _" side=24 tall=18
+wt text 2.67,3.5 "requests that wait: 0"
+lg text 0.53,3.77 left "bar: load of the GPU. orange: waits. grey copy: loads"
+o1 text 0.53,4.04 left ""
+o2 text 0.53,4.22 left ""
+ld bar 3.0,1.75 hidden grey w=90 0 "model load" ""
 
 > 4 copies of a language model serve users. The GPUs are full. The CPU is not.
 quote The GPU is the bottleneck; the CPU thread is mostly blocked waiting on it.
@@ -46,8 +47,7 @@ expect 4 W orange
 > It goes to the minimum of 2 at once. Two copies must do the work of four.
 quote actively scales **down** a saturated fleet
 quote minReplicas: 2
-send S p3 red
-send S p4 "remove" red
+send S p3+p4 "stop" red
 then dim p3+p4+g3+g4
 fill g3+g4 0
 then send U W
@@ -79,13 +79,22 @@ expect 2 p1+p2+p3+p4 blue
 
 > The new copies load the model. That takes minutes. Then they take the work.
 quote model load is minutes; do not flap
-paint p3+p4 blue
+show ld
+then fill ld 1/3
+set ld "1 min"
+then fill ld 2/3
+set ld "2 min"
+then fill ld 1
+set ld "3 min"
+then paint p3+p4 blue
+then send W[4] g3
+send W[8] g4
 then fill g3+g4 1
-then paint W[4..19] grey
+paint W[4..19] grey
 set wt "requests that wait: 4"
 set N "1 for each copy"
 set S ""
-set o2 "by the queue: 2 copies become 4, and 4 requests wait"
+then set o2 "by the queue: 2 copies become 4, and 4 requests wait"
 math 4 / 4 = 1
 expect 4 W orange
 expect 4 p1+p2+p3+p4 blue

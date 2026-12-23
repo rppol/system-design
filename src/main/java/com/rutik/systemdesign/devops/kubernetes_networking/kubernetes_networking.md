@@ -81,6 +81,10 @@ By default kube-proxy spreads a Service's traffic evenly over every ready endpoi
 | `service.kubernetes.io/topology-mode: Auto` | Annotation (topology-aware routing) | EndpointSlice controller hands out zone hints in proportion to each zone's allocatable CPU, with safeguards | Hints are dropped and traffic goes cluster-wide; takes precedence over `trafficDistribution` if both are set |
 | `internalTrafficPolicy: Local` / `externalTrafficPolicy: Local` | Service spec | Hard rule: node-local endpoints only | Traffic is dropped |
 
+`externalTrafficPolicy: Local` also keeps the client IP. With the default `Cluster`, a node that forwards the packet to another node replaces the source address with its own.
+
+<!-- clip the-client-address-stays-on-the-local-path -->
+
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold

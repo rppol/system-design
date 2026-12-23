@@ -69,7 +69,7 @@ yield — you must keep that promise with every I/O operation.
    pair with `asyncio.Semaphore`.
 
 3. **Track all tasks**: `asyncio.create_task()` returns a `Task` object. If no reference
-   is kept, Python's GC can cancel the task mid-execution. Store tasks; clean up on
+   is kept, Python's GC can destroy the task before it finishes. Store tasks; clean up on
    completion.
 
 4. **Compose timeouts, not nest them**: `asyncio.timeout()` (3.11) is a context manager
@@ -193,7 +193,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     URLs(["1000 URLs"]) --> NoSem{"gather<br/>no semaphore"}
-    NoSem --> Conn["1000 concurrent<br/>connections"]
+    NoSem --> Conn["1000 requests<br/>at once"]
     Conn --> Fail["429 Too Many Requests<br/>70% failure"]
 
     URLs --> WithSem{"gather<br/>Semaphore 50"}
@@ -209,7 +209,7 @@ flowchart LR
     class Waiting frozen
 ```
 
-Skipping the semaphore opens 1000 simultaneous connections and a 70% failure rate; capping
+Skipping the semaphore, with a connection pool that allows it, starts 1000 requests at once and gives a 70% failure rate; capping
 concurrency at `Semaphore(50)` finishes the same 1000 URLs in 20 rounds with zero failures and no
 extra thread cost.
 
@@ -462,9 +462,10 @@ async def fetch_all(urls: list[str]) -> list[dict[str, Any]]:
         tasks = [fetch(client, sem, url) for url in urls]
         return await asyncio.gather(*tasks)
 
-# Illustrative numbers for a 100 req/s downstream limit:
-# 1000 URLs, no semaphore  → all 1000 in flight at once    → ~700 × 429 errors (~70% failure)
-# 1000 URLs, Semaphore(50) → 20 sequential batches of 50   → 0 × 429 errors (0.0% failure)
+# Illustrative numbers for a downstream limit of 500 req/s with bursts of 300:
+# 1000 URLs, no semaphore, max_connections=1000 → all 1000 in flight at once → ~700 × 429 errors (~70% failure)
+# 1000 URLs, Semaphore(50) → 20 sequential batches of 50 → 0 × 429 errors (0.0% failure)
+# AsyncClient() without httpx.Limits(max_connections=1000) opens at most 100 connections.
 # Throughput with limit: 50 req / avg_latency_per_req ≈ 50 / 0.1s = 500 req/s (sustained)
 ```
 
@@ -651,6 +652,8 @@ proved it is unhealthy. With full jitter the same 1,000 retries spread evenly ac
 expected `1000 / 4.0 = 250 req/s` — a **400x** reduction in peak load, from one `random.uniform`
 call. The doubling alone does not achieve this; only the randomization breaks the lockstep.
 
+<!-- clip retry-storm-with-jitter -->
+
 ### 6.7 asyncio.timeout() vs asyncio.wait_for() (3.11)
 
 ```python
@@ -701,7 +704,8 @@ import asyncio
 
 # Pattern: hold a STRONG reference to every background task until it finishes.
 # A weakref set would defeat the purpose — the loop only keeps a weak reference itself,
-# which is exactly why an untracked task can vanish mid-flight.
+# which is exactly why an untracked task can vanish mid-flight. A timer or a socket that the
+# loop watches keeps its waiting task alive. A future that only the task itself holds does not.
 _background_tasks: set[asyncio.Task] = set()
 
 def fire_and_forget(coro) -> asyncio.Task:
@@ -731,6 +735,8 @@ async def safe_consume(url: str) -> None:
             if item["done"]:
                 break               # aclosing() guarantees generator.aclose() is called
 ```
+
+<!-- clip break-leaves-the-cleanup-for-later -->
 
 **Cause 3: circular references in closures captured by tasks**
 
@@ -813,6 +819,7 @@ class AsyncCircuitBreaker:
         return self._state
 
     async def call(self, fn: Callable[..., Awaitable[Any]], *args: Any, **kwargs: Any) -> Any:
+        probe = False
         async with self._lock:
             if self._state == CircuitState.OPEN:
                 if time.monotonic() - self._opened_at >= self._recovery:
@@ -824,6 +831,7 @@ class AsyncCircuitBreaker:
                 if self._half_probes >= self._max_probes:
                     raise RuntimeError("Circuit HALF_OPEN — probe in progress")
                 self._half_probes += 1
+                probe = True
 
         try:
             result = await fn(*args, **kwargs)
@@ -832,6 +840,10 @@ class AsyncCircuitBreaker:
                 self._failures = 0
                 self._state    = CircuitState.CLOSED
             return result
+        except asyncio.CancelledError:
+            if probe:
+                self._half_probes -= 1   # free the slot, or the breaker stays HALF_OPEN for good
+            raise
         except Exception:
             async with self._lock:
                 self._failures += 1
@@ -851,8 +863,7 @@ async def call_payment_api(payload: dict) -> dict:
 either wraps or is wrapped by a cancellation, and cancellation is not an `Exception`.
 `asyncio.CancelledError` inherits directly from `BaseException` (since 3.8), so the
 `except Exception:` arm above never sees it. Wrap `_breaker.call(...)` in
-`asyncio.timeout(8.0)` — exactly what the case study below does — and a downstream that
-hangs on every request produces this:
+`asyncio.timeout(8.0)`, and a downstream that hangs on every request produces this:
 
 ```python
 # Measured, not asserted: the breaker's failure counter after one 50ms timeout
@@ -870,6 +881,8 @@ mode is the one the breaker cannot see. Two ways to close it, and they are not e
   failure. Do this only if you are certain no *deliberate* cancellation (shutdown, a
   `TaskGroup` sibling failing) can reach it, or a clean shutdown will trip every breaker on
   the way out.
+
+<!-- clip hang-never-trips-the-breaker -->
 
 The same asymmetry governs the retry decorator: `exceptions=(Exception,)` will not retry a
 cancellation, which is the correct default — a cancelled task must die, not retry.
@@ -967,11 +980,12 @@ from fastapi.responses import StreamingResponse
 
 @app.post("/generate")
 async def generate(prompt: str) -> StreamingResponse:
-    async with httpx.AsyncClient(base_url="https://llm.internal") as client:
-        async def event_stream():
+    async def event_stream():
+        # The client opens in here: a client around the return closes before the stream starts.
+        async with httpx.AsyncClient(base_url="https://llm.internal") as client:
             async for token in stream_llm(client, prompt):
                 yield f"data: {token}\n\n"
-        return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
 ```
 
 ---
@@ -1067,8 +1081,8 @@ other request into a queue entry.
 | `A - 1/B` | Backlog growth per second. Positive means the queue never drains |
 | `A x B` | Requests that pile up during a single blocked call |
 
-**Walk one example.** Take Section 1's framing — a FastAPI service at 500 req/s meeting a 100 ms
-blocking call — and follow the queue rather than the latency:
+**Walk one example.** Take a FastAPI service at 500 req/s that meets a 100 ms blocking call, and
+follow the queue rather than the latency:
 
 ```
   arrivals            A = 500 req/s
@@ -1112,7 +1126,9 @@ async def background_job(item_id: int) -> None:
 async def process_item(item_id: int) -> dict:
     asyncio.create_task(background_job(item_id))   # no reference kept
     return {"queued": True}
-    # task may disappear silently; "Task was destroyed but it is pending!" warning in logs
+    # The loop keeps only a weak reference. sleep(2) keeps this task alive through its timer,
+    # but if save_to_db waits on a future that nothing else holds, the task can vanish there:
+    # "Task was destroyed but it is pending!" in the logs, and the save never ends.
 ```
 
 ```python
@@ -1260,8 +1276,7 @@ async def safe_consumer(url: str) -> dict | None:
 
 Calling a blocking synchronous function (like `requests.get()` or `time.sleep()`) inside an
 `async def` route — this stalls the entire event loop for the duration of the call. Detect it
-by enabling `loop.set_debug(True)` (warns when a callback takes > 100ms), by adding Sentry's
-`AsyncioIntegration`, or by profiling with `yappi` which reports coroutine wall time.
+by enabling `loop.set_debug(True)` (warns when a callback takes > 100ms) or by profiling with `yappi` which reports coroutine wall time.
 
 **Q2: What is the difference between `asyncio.to_thread()` and `loop.run_in_executor()`?**
 **Short:** asyncio.to_thread() is sugar for loop.run_in_executor(None, fn, *args) on the default thread pool.
@@ -1320,10 +1335,10 @@ not a subclass, so `asyncio.TimeoutError is TimeoutError` is `True` and one `exc
 TimeoutError:` covers both.
 
 **Q8: What happens when you call `asyncio.create_task()` but don't store the return value?**
-**Short:** An unreferenced Task can be garbage-collected and cancelled before it finishes.
+**Short:** The event loop keeps only a weak reference, so an unreferenced Task can be garbage-collected before it finishes.
 
-The `Task` object has no strong reference, so Python's garbage collector may collect and
-cancel it before it finishes. CPython logs a warning: "Task was destroyed but it is pending!".
+The event loop keeps only a weak reference to the `Task`. If nothing else holds it, for
+example no timer and no socket, Python's garbage collector can destroy it before it finishes. CPython logs a warning: "Task was destroyed but it is pending!".
 Fix: store the task in a module-level `set` and register a `done_callback` to discard it
 when complete — this keeps a strong reference for the task's lifetime without causing a leak.
 
@@ -1423,11 +1438,11 @@ This is how Sentry and OpenTelemetry propagate trace context across async calls.
 1. **Audit every `async def` for sync I/O calls before deploying.** Run `grep -r "requests\."
    $(find . -name "*.py")` and verify each is inside a sync `def` or wrapped in `to_thread()`.
 
-2. **Always use `asyncio.Semaphore` when calling third-party APIs with rate limits.** Set the
-   semaphore value to 80% of the documented rate limit to leave headroom for other callers.
+2. **Always use `asyncio.Semaphore` when calling third-party APIs with rate limits.** Compute the
+   permits as `C = RPS x L`, with 80% of the documented rate as `RPS` to leave headroom for other callers.
 
 3. **Store every `asyncio.create_task()` result.** Use the `spawn_background()` pattern with a
-   `weakref`-compatible set and a `done_callback` to discard on completion.
+   module-level set and a `done_callback` to discard on completion.
 
 4. **Prefer `asyncio.timeout()` over `asyncio.wait_for()` for timeout composition** (3.11+).
    It composes cleanly with other context managers and produces clear, structured timeout budgets.
@@ -1482,7 +1497,7 @@ a naive `gather()` over all pending record IDs per batch cycle.
 #### BROKEN: naive gather with no resilience
 
 ```python
-# BROKEN: spawns up to 5,000 concurrent connections per batch
+# BROKEN: starts all 5,000 requests of a batch at once, on up to 100 connections (httpx default)
 # Result: 3,500 × 429 errors (70%) + connection pool exhaustion crash
 
 import asyncio
@@ -1537,7 +1552,9 @@ def retry_async(
     max_attempts: int = 4,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
-    exceptions: tuple[type[Exception], ...] = (httpx.HTTPStatusError, httpx.TimeoutException),
+    exceptions: tuple[type[Exception], ...] = (
+        httpx.HTTPStatusError, httpx.TimeoutException, TimeoutError,   # asyncio.timeout raises TimeoutError
+    ),
 ):
     import functools
     def decorator(fn):
@@ -1601,16 +1618,16 @@ class AsyncCircuitBreaker:
 # ── Resilient fetch ──────────────────────────────────────────────────────────
 
 _breaker = AsyncCircuitBreaker(threshold=10, recovery=30.0)
-_sem     = asyncio.Semaphore(40)          # 40 concurrent < 500 req/s rate limit
+_sem     = asyncio.Semaphore(40)          # 40 permits / 0.08 s per call = 500 req/s
 
 @retry_async(max_attempts=4, base_delay=1.0)
 async def fetch_record(client: httpx.AsyncClient, record_id: str) -> dict[str, Any]:
     async with _sem:
-        async with asyncio.timeout(8.0):
-            return await _breaker.call(_do_fetch, client, record_id)
+        return await _breaker.call(_do_fetch, client, record_id)
 
 async def _do_fetch(client: httpx.AsyncClient, record_id: str) -> dict[str, Any]:
-    resp = await client.get(f"/records/{record_id}")
+    async with asyncio.timeout(8.0):      # inside the breaker, so it counts the TimeoutError
+        resp = await client.get(f"/records/{record_id}")
     resp.raise_for_status()
     return resp.json()
 
@@ -1693,6 +1710,7 @@ async def ingest_batch_resilient(record_ids: list[str]) -> dict[str, Any]:
   That derivation is only valid at `L = 80 ms` — if the API degrades to 200 ms the same 40
   permits deliver 200 req/s, and if it speeds up to 8 ms they would deliver 5,000 req/s and
   blow straight through the limit. Record the `L` beside the constant.
+  Other callers of the same API need headroom: with 80% of the limit, `400 x 0.08 = 32` permits.
 - Retry skips 4xx errors (except 429) — retrying a 400 Bad Request is wasteful.
 - Circuit breaker with threshold=10 trips before a cascade failure affects the full batch.
 - `asyncio.Queue(maxsize=200)` buffers 200 IDs; with 20 workers, the producer can run ahead
@@ -1704,7 +1722,7 @@ async def ingest_batch_resilient(record_ids: list[str]) -> dict[str, Any]:
   safety ceiling for the day someone raises `WORKER_COUNT`, not the active limiter — a
   distinction worth stating out loud, because a semaphore that never blocks reads as if it
   were doing the work.
-- All tasks are tracked in `_tasks` to prevent silent GC cancellation.
+- All tasks are tracked in `_tasks` so that the garbage collector cannot destroy them before they finish.
 
 Cross-references:
 - See `../asyncio_and_event_loop/asyncio_and_event_loop.md` for event loop fundamentals and `TaskGroup`

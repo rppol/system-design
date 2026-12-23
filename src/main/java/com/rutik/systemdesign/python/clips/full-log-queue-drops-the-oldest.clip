@@ -1,0 +1,150 @@
+# The log server hangs. How does the request stay fast, and what is lost?
+writer python-02
+page python/case_studies/design_a_high_throughput_logging_pipeline.md
+stage 3 10 50
+example 1..8 the log lines of this drawing
+example 0 a wait that has not begun yet
+example 4 the places of the small queue in this drawing
+R server 0.92,2.9 blue h=36 "request" ""
+S server 3.15,6.7 blue h=36 "log server" ""
+L gear 3.17,2.9 blue h=36 hidden "listener" ""
+Q cells 2.13,2.6 grey hidden "_ _ _ _" side=36 tall=38 below "queue in memory"
+X cells 1.75,1.2 grey hidden "_ _" side=36 tall=36 below "lost"
+P cells 1.54,6.38 grey hidden "_ _ _ _ _ _" side=36 tall=36 below "lines in the log server"
+why text 2.22,1.03 left ""
+wh2 text 2.22,1.38 left ""
+a value 0.92,2.6 blue hidden "line"
+b value 0.92,2.6 blue hidden "line"
+v1 value 0.92,2.6 blue hidden "1"
+v2 value 0.92,2.6 blue hidden "2"
+v3 value 0.92,2.6 blue hidden "3"
+v4 value 0.92,2.6 blue hidden "4"
+v5 value 0.92,2.6 blue hidden "5"
+v6 value 0.92,2.6 blue hidden "6"
+v7 value 0.92,2.6 blue hidden "7"
+v8 value 0.92,2.6 blue hidden "8"
+t1 bar 2.1,8.15 orange w=130 0 "no queue" "0 of 5 s"
+t2 bar 2.1,8.7 orange w=130 0 hidden "with a queue" "0 s"
+lg text 0.55,9.25 left "bars: how long the request waits"
+lg2 text 0.55,9.65 left "orange: waits. Red: hangs, or a lost line"
+
+> A request writes a log line. It sends the line itself and waits for the "ok".
+quote runs every attached handler synchronously, on the caller's own thread, before control returns
+show a from R
+then paint R orange
+set R "waits"
+move a S
+then hide a
+then send S R "ok" green
+then paint R blue
+set R "goes on"
+
+> The log server hangs. The request waits for 5 s, only because of a log line.
+quote that stall becomes the request's stall
+quote Tolerable sink stall: 5 seconds
+paint S red
+set S "hangs"
+then show b from R
+then move b 2.5,5.4
+then paint R orange
+set R "waits"
+fill t1 1/5
+set t1 "1 of 5 s"
+then fill t1 2/5
+set t1 "2 of 5 s"
+then fill t1 3/5
+set t1 "3 of 5 s"
+then fill t1 4/5
+set t1 "4 of 5 s"
+then fill t1 1
+set t1 "5 s"
+expect 1 R orange
+
+> Start again, with a queue. The request only puts line 1 in, and goes on.
+quote `QueueHandler.emit()` instead does a single `put_nowait()` and returns in microseconds
+hide b
+paint R+S blue
+set R+S ""
+show t2+Q+L+P
+then show v1 from R
+then move v1 Q[3]
+then set R "goes on"
+expect 1 v1 blue
+
+> A second thread, the listener, takes the line out and sends it.
+quote the actual handlers (stdout, network, file) run later, on a dedicated `QueueListener` thread
+move v1 3.17,4.7
+then move v1 S
+then move v1 P[0]
+
+> The log server hangs again. Now the listener waits with line 2.
+quote QL thread blocks here, not the caller.
+paint S red
+set S "hangs"
+then show v2 from R
+then move v2 Q[3]
+then move v2 3.17,4.7
+then paint L orange
+set L "waits"
+expect 1 R blue
+
+> The request does not wait. Its next lines fill the queue: all 4 places.
+quote a sink stall must not propagate to callers
+show v3 from R
+then move v3 Q[3]
+then show v4 from R
+then move v4 Q[2]
+then show v5 from R
+then move v5 Q[1]
+then show v6 from R
+then move v6 Q[0]
+expect 4 v3+v4+v5+v6 blue
+
+> No place for lines 7 and 8. This queue handler drops the oldest: 3, then 4.
+quote On a full queue, drop the OLDEST buffered record to make room for
+show X
+then show v7 from R
+then move v7 1.29,2.6
+then move v3 X[0]
+then paint v3 red
+move v4 Q[3]
+move v5 Q[2]
+move v6 Q[1]
+then move v7 Q[0]
+then show v8 from R
+then move v8 1.29,2.6
+then move v4 X[1]
+then paint v4 red
+move v5 Q[3]
+move v6 Q[2]
+move v7 Q[1]
+then move v8 Q[0]
+then set why "the new lines tell"
+set wh2 "what is wrong now"
+expect 2 v3+v4 red
+expect 4 v5+v6+v7+v8 blue
+
+> The log server is back. It gets 6 of 8 lines, and the request never waited.
+quote Dropping the oldest record favors recency
+math 8 - 2 = 6
+paint S blue
+set S ""
+then move v2 P[1]
+paint L blue
+set L ""
+move v5 3.17,4.7
+move v6 Q[3]
+move v7 Q[2]
+move v8 Q[1]
+then move v5 P[2]
+move v6 3.17,4.7
+move v7 Q[3]
+move v8 Q[2]
+then move v6 P[3]
+move v7 3.17,4.7
+move v8 Q[3]
+then move v7 P[4]
+move v8 3.17,4.7
+then move v8 P[5]
+expect 6 v1+v2+v5+v6+v7+v8 blue
+expect 2 v3+v4 red

@@ -655,8 +655,8 @@ resolves to a different snapshot, which can raise reasoning tokens with no price
 
 **Judge calls per release.** The release gate's eval cost is items x criteria x judge calls x
 tokens. [Evaluation Gates and Eval Sets](../evaluation_gates_and_eval_sets/evaluation_gates_and_eval_sets.md)
-§6.10 works it for a 2,400-item set: $1.08 per full run with a decision-model judge, $48.60 with a
-generative judge at an assumed $3 / $15, $145.80 with three votes. Give each gate an eval budget per
+§6.10 works it for a 2,400-item set: $1.08 per arm with a decision-model judge, $48.60 with a
+generative judge at an assumed $3 / $15, $145.80 with three votes. A paired gate scores two arms. Give each gate an eval budget per
 month and charge it to the team that owns the eval set, so the eval key is a hard-limit key.
 
 **Online-eval sampling.** Sample by the size needed to detect a drop, not by a percentage of

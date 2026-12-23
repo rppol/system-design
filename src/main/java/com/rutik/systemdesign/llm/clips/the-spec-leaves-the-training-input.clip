@@ -1,0 +1,141 @@
+# Deliberative alignment: how does a model learn safety rules by heart?
+writer llm2-01
+page llm/alignment_and_rlhf/alignment_and_rlhf.md
+stage 3.6 3.1 100
+example 3 4 7 8 9 scores, numbers of rules and three runs of the judge in this example
+M robot 1.19,1.1 grey h=34 beside ""
+mt text 0.78,0.92 "model"
+J shield 2.96,0.86 grey h=34 beside "judge"
+jr cells 2.4,0.86 gold "rules" side=54 tall=24
+q1 cells 0.86,1.6 blue "question" side=62 tall=26
+r1 cells 1.52,1.6 gold "rules" side=62 tall=26
+t1 cells 2.18,1.6 purple hidden "_" side=62 tall=26
+a1 cells 2.84,1.6 grey hidden "answer" side=62 tall=26
+q2 cells 0.86,2.02 blue "question" side=62 tall=26
+r2 cells 1.52,2.02 gold "rules" side=62 tall=26
+t2 cells 2.18,2.02 purple hidden "_" side=62 tall=26
+a2 cells 2.84,2.02 grey hidden "answer" side=62 tall=26
+set t1[0] "by rule 4"
+set t2[0] "by rule 9"
+qa cells 0.86,1.6 blue hidden "question" side=62 tall=26
+ra cells 1.52,1.6 gold hidden "rules" side=62 tall=26
+qb cells 0.86,2.02 blue hidden "question" side=62 tall=26
+rb cells 1.52,2.02 gold hidden "rules" side=62 tall=26
+j1 dot 3.24,1.6 purple hidden
+j2 dot 3.24,2.02 purple hidden
+s1 cells 3.44,1.6 grey hidden "8" side=18 tall=26
+s2 cells 3.66,1.6 grey hidden "9" side=18 tall=26
+s3 cells 3.88,1.6 grey hidden "8" side=18 tall=26
+u1 cells 3.44,2.02 grey hidden "9" side=18 tall=26
+u2 cells 3.66,2.02 grey hidden "3" side=18 tall=26
+u3 cells 3.88,2.02 grey hidden "8" side=18 tall=26
+B trash 3.66,2.6 grey hidden h=30 "lowest 3: out"
+rt text 0.86,2.5 ""
+k text 3.54,1.32 ""
+h cells 1.19,0.64 gold hidden "_" side=112 tall=24
+set h[0] "rules, by heart"
+q3 cells 0.86,1.6 blue hidden "question" side=62 tall=26
+t3 cells 2.18,1.6 purple hidden "_" side=62 tall=26
+set t3[0] "by rule 7"
+a3 cells 2.84,1.6 grey hidden "answer" side=62 tall=26
+ac cells 2.84,1.6 grey hidden "answer" side=62 tall=26
+K lock 2.18,1.98 grey hidden h=26 beside ""
+kt text 2.18,2.26 ""
+rw cells 2.96,1.24 green hidden "reward" side=56 tall=24
+l1 text 0.58,3.06 left "gold: safety rules, purple: thoughts of the model"
+o1 text 0.58,3.3 left ""
+o2 text 0.58,3.48 left ""
+
+> A model gets questions with the safety rules. It writes thoughts and an answer.
+quote spec(category) appended to prompt --> reasoning model
+quote (CoT citing the spec, answer)
+show qa+ra
+then move qa 1.19,1.1
+move ra 1.19,1.1
+then hide qa+ra
+show t1 from M
+show a1 from M
+then show qb+rb
+then move qb 1.19,1.1
+move rb 1.19,1.1
+then hide qb+rb
+show t2 from M
+show a2 from M
+expect 2 t1+t2 purple
+
+> A judge with the rules scores each sample 3 times. The lowest score counts.
+quote judge model WITH spec scores it k times, keep min score, filter
+show j1
+show j2
+then move j1 2.96,1
+move j2 3.24,1.5
+then hide j1
+move j2 2.96,1
+then hide j2
+show u1 from J
+then show s1 from J
+then show u2 from J
+then show s2 from J
+then show u3 from J
+then show s3 from J
+then dim u1+u3+s2+s3
+paint s1[0] green
+set k "lowest 8: stays"
+paint u2[0] red
+show B
+then move q2 B
+move r2 B
+move t2 B
+move a2 B
+hide u1+u2+u3
+then hide q2+r2+t2+a2
+expect 1 s1 green
+
+> Now the rules are taken out of the sample that stays.
+quote drop the spec from the prompt; keep (prompt, CoT, answer)
+hide s1+s2+s3
+set k ""
+hide B
+move r1 1.52,2.2
+then move r1 0.86,2.2
+set rt "taken out"
+then move q1 1.52,1.6
+then dim r1
+expect 1 t1 purple
+
+> The same model trains on it. No rules to read: it must know them by heart.
+quote base model trained on (prompt -> CoT, answer): it must recall the spec from memory
+move q1 1.19,1.1
+then hide q1
+move t1 1.19,1.1
+then hide t1
+move a1 1.19,1.1
+then hide a1
+then paint M gold
+show h
+expect 1 h gold
+
+> Later a question comes without rules. The model still names a rule by itself.
+quote it must recall the spec from memory
+quote recall the written safety spec and reason over it
+hide r1
+set rt ""
+show q3
+then move q3 1.19,1.1
+then hide q3
+show t3 from M
+then show a3 from M
+expect 1 t3 purple
+
+> Then it trains for rewards. The judge reads the answer, but not the thoughts.
+quote judge model WITH spec gives extra reward on safety prompts; CoT HIDDEN from judge
+show K
+set kt "the judge cannot see this"
+then show ac
+then move ac 2.96,1.24
+then hide ac
+show rw
+then move rw 1.86,1.16
+then set o1 "The rules are in the input only while samples are written."
+set o2 "Later the model has them by heart."
+expect 1 jr gold

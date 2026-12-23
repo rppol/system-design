@@ -1,0 +1,103 @@
+# A forked worker writes log lines. Why does none of them arrive?
+writer python-02
+page python/case_studies/design_a_high_throughput_logging_pipeline.md
+stage 3 9.5 50
+example 1..3 the log lines of the child in this drawing
+example 0 no line of the child has arrived yet
+PB cells 1.65,2.3 blue "_" side=264 tall=116 "parent process"
+CB cells 1.65,5.9 orange hidden "_" side=264 tall=116 "child process"
+S server 3.17,4.4 blue h=36 "log server" ""
+W gear 0.91,2.3 blue h=32 "main thread"
+Q cells 1.7,2.15 blue "_ _ _" side=32 tall=34 below "queue"
+L gear 2.46,2.3 blue h=32 "listener"
+W2 gear 0.91,5.9 orange hidden h=32 "main thread"
+Q2 cells 1.7,5.75 orange hidden "_ _ _" side=32 tall=34 below "queue"
+G gear 2.46,4.4 orange hidden h=32
+T cells 3.17,6.5 grey hidden "_|_|_" side=34 tall=34 below "child's lines"
+N cells 2.46,5.75 grey hidden "_" side=34 tall=34 below "no listener"
+L2 gear 2.46,5.9 orange hidden h=32 "listener"
+a value 0.91,1.98 blue hidden "a"
+b value 0.91,1.98 blue hidden "b"
+v1 value 0.91,5.58 orange hidden "1"
+v2 value 0.91,5.58 orange hidden "2"
+v3 value 0.91,5.58 orange hidden "3"
+o1 text 0.55,7.75 left ""
+o2 text 0.55,8.15 left ""
+lg text 0.55,8.75 left "gear: a thread. Blue: parent. Orange: child"
+lg2 text 0.55,9.15 left "red: a line that nobody sends"
+
+> One thread puts log lines in a queue. The listener thread sends them on.
+quote the actual handlers (stdout, network, file) run later, on a dedicated `QueueListener` thread
+show a from W
+then move a Q[2]
+then move a L
+then move a S
+then hide a
+
+> The program calls fork(). This copies the process with all its memory.
+quote `fork()` clones the parent's entire memory image, including the `queue.Queue`
+show CB from PB
+show Q2 from Q
+show W2 from W
+expect 3 Q2 orange
+
+> But only the thread that called fork() is copied. The listener stays behind.
+quote but it does **not** clone running threads
+quote The child process starts with exactly one thread (the one that called `fork()`)
+show G from L
+then fail G
+then hide G
+then show N
+expect 1 W2 orange
+
+> The child writes 3 lines. They go into its queue, and there is no error.
+quote no crash, no error, just zero log output from every forked child
+show T
+show v1 from W2
+then move v1 Q2[2]
+then show v2 from W2
+then move v2 Q2[1]
+then show v3 from W2
+then move v3 Q2[0]
+expect 3 v1+v2+v3 orange
+
+> A line of the parent still goes out. But in the child, nobody takes one.
+quote Records enqueued in the child accumulate forever with no listener thread on that side
+show b from W
+then move b Q[2]
+then move b L
+then move b S
+then hide b
+then paint v1+v2+v3 red
+set o1 "listener from before the fork: 0 of 3 arrive"
+expect 3 v1+v2+v3 red
+
+> Start again. After the fork, the child makes its own queue and listener.
+quote *inside* each child process
+hide v1+v2+v3+N+Q2
+then paint v1+v2+v3 orange
+then show Q2
+then show L2
+expect 1 L2 orange
+
+> Now each line has a thread that takes it out. All 3 lines arrive.
+quote call `logging.config.dictConfig(...)` and `listener.start()` *inside* each child process
+move v1+v2+v3 W2
+then show v1+v2+v3
+then move v1 Q2[2]
+then move v2 Q2[1]
+then move v3 Q2[0]
+then move v1 L2
+move v2 Q2[2]
+move v3 Q2[1]
+then move v1 S
+move v2 L2
+move v3 Q2[2]
+then move v1 T[2,0]
+move v2 S
+move v3 L2
+then move v2 T[1,0]
+move v3 S
+then move v3 T[0,0]
+then set o2 "listener started in the child: 3 of 3 arrive"
+expect 3 v1+v2+v3 orange

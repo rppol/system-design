@@ -1,0 +1,83 @@
+# The new version answers differently in two places. Which one is a bug?
+writer devops2-01
+page devops/deployment_strategies/deployment_strategies.md
+stage 3.6 4.65 100
+example 1 2 18 20 the numbers of the copies and the two totals in this drawing
+U user 2.3,0.95 grey h=28 "user"
+N server 1,1.85 purple h=28 "new version"
+A server 2.3,1.85 blue h=28 "old, copy 1"
+B server 3.6,1.85 blue h=28 "old, copy 2"
+CN cells 1,2.6 purple hidden "id:k7|total:18" side=88 tall=26
+CA cells 2.3,2.6 blue hidden "id:p2|total:20" side=88 tall=26
+CB cells 3.6,2.6 blue hidden "id:x9|total:20" side=88 tall=26
+Q cells 1.5,3.55 grey "_ _|_ _" side=84 tall=30 below "compare"
+n0 cells CN[0] purple hidden "id:k7" side=74 tall=22
+n1 cells CN[1] purple hidden "total:18" side=74 tall=22
+a0 cells CA[0] blue hidden "id:p2" side=74 tall=22
+a1 cells CA[1] blue hidden "total:20" side=74 tall=22
+a2 cells CA[0] blue hidden "id:p2" side=74 tall=22
+a3 cells CA[1] blue hidden "total:20" side=74 tall=22
+b0 cells CB[0] blue hidden "id:x9" side=74 tall=22
+b1 cells CB[1] blue hidden "total:20" side=74 tall=22
+dt text 3.2,3.11 "differences"
+d0 value 3.2,3.38 orange hidden "id"
+d1 value 3.2,3.74 orange hidden "total"
+v0 text 3.52,3.38 left ""
+v1 text 3.52,3.74 left ""
+lg text 0.53,4.2 left "purple: new version. blue: old version"
+lh text 0.53,4.37 left "orange: different. green: the same. red: a real change"
+o1 text 0.53,4.63 left ""
+o2 text 0.53,4.81 left ""
+
+> One request goes to three servers. The user gets the answer of the old version.
+quote runs the request against the candidate and two copies of the current version
+send U N+A+B grey
+then show CN+CA+CB
+then send A U green
+expect 2 CN purple
+expect 4 CA+CB blue
+
+> Compare new with old: the id differs, and the total differs too.
+quote so teams compare the two responses offline
+show n0+n1+a0+a1
+then move n0 Q[0]
+move a0 Q[1]
+then paint Q[0..1] orange
+then move n1 Q[2]
+move a1 Q[3]
+then paint Q[2..3] orange
+then show d0 from Q[1]
+show d1 from Q[3]
+expect 4 Q orange
+expect 2 d0+d1 orange
+
+> Which one is a bug? Compare the two old copies. They run the same code.
+quote two copies of the current version
+hide n0+n1+a0+a1
+paint Q[0..3] grey
+then show a2+a3+b0+b1
+then move a2 Q[0]
+move b0 Q[1]
+then paint Q[0..1] orange
+then move a3 Q[2]
+move b1 Q[3]
+then paint Q[2..3] green
+expect 2 Q orange
+expect 2 Q green
+
+> The id differs even between two equal servers. So it is noise, and it drops out.
+quote differences that also appear between the two current copies (timestamps, random IDs) are noise
+send Q[1] d0 orange
+then paint d0 grey
+dim d0
+set v0 "noise"
+expect 1 d1 orange
+
+> The total is the same in both old copies. So only the new version changed it.
+quote are noise and get filtered out
+send Q[3] d1 green
+then paint d1 red
+set v1 "check it"
+then set o1 "id: also differs between the old copies, so noise"
+then set o2 "total: differs only in the new version, maybe a bug"
+expect 1 d1 red

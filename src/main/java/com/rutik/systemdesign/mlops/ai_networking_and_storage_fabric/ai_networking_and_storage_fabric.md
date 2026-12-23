@@ -97,7 +97,8 @@ before the job starts and to read the NCCL init log on every run.
 ## 3. Core Principles
 
 1. **Keep the heaviest traffic in the fastest domain.** Tensor and expert parallelism go inside the
-   NVLink domain. Only data-parallel and pipeline traffic crosses the scale-out fabric.
+   NVLink domain. Data-parallel and pipeline traffic crosses the scale-out fabric. Expert traffic
+   crosses it only when the experts do not fit in one domain, such as 64 experts on HGX.
 2. **One NIC per GPU, on the same PCIe switch.** GPUDirect RDMA needs a short PCIe path between
    the GPU and its NIC. A GPU that reaches its NIC across the CPU interconnect loses bandwidth or
    loses GPUDirect altogether.
@@ -320,7 +321,8 @@ when present, which is how cloud VMs expose their real layout). It then:
 4. Builds rings and trees, and enables NVLS (NVLink SHARP inside NVSwitch) and CollNet (SHARP in
    InfiniBand switches) when available.
 
-Every one of those choices is printed with `NCCL_DEBUG=INFO`. A healthy multi-node H100 run on
+`NCCL_DEBUG=INFO` prints the network that NCCL chose and each channel. Add
+`NCCL_DEBUG_SUBSYS=INIT,NET,GRAPH,TUNING` to see the NIC and algorithm choices too. A healthy multi-node H100 run on
 InfiniBand prints lines of this shape:
 
 ```text
@@ -543,7 +545,7 @@ def checkpoint_plan(params_b: float, nodes: int, write_budget_s: float,
     need_gbs = state_gb / write_budget_s            # aggregate write rate
     capacity_tib = need_gbs * 1000 / mbps_per_tib   # FSx-style throughput per TiB
     per_node_gbs = need_gbs / nodes
-    per_client_cap_gbs = stripe_targets * 5 / 8     # 5 Gbps per client per OSS without EFA
+    per_client_cap_gbs = stripe_targets * 5 / 8     # 5 Gbps per client per OSS without EFA, each target on its own OSS
     return {
         "state_gb": round(state_gb),
         "need_gbs": round(need_gbs, 1),
@@ -710,8 +712,11 @@ POSIX mode.
 
 **Single-stripe checkpoint shards.** A 70B job saved through 8 writer ranks on FSx for Lustre, one
 file each, created in append mode, so each got stripe count 1. Every writer ran at about 0.6 GB/s,
-and a checkpoint planned for 30 seconds took over 3 minutes (980 GB at 4.8 GB/s). Fix: set a stripe layout on the checkpoint directory before writing
+and a checkpoint planned for 30 seconds took over 3 minutes (980 GB at 4.8 GB/s, 204 s). Fix: open
+the shard files without append, set a stripe layout on the checkpoint directory before writing
 (`lfs setstripe -c 16` or a progressive layout), and write each shard in one pass.
+
+<!-- clip append-funnels-each-shard-to-one-target -->
 
 **Ten-minute watchdog on a 16K-GPU job.** A data loader worker deadlocked on one rank. No packets
 were lost, so NCCL saw nothing, and the job held 16,384 GPUs until the PyTorch 10-minute default
@@ -827,7 +832,8 @@ per-server limits next; they often bind before the aggregate does.
 
 Lustre stores file data on object storage targets. A file with stripe count 1 is served by one
 server, and FSx limits each client without EFA to 5 Gbps (0.625 GB/s) per object storage server.
-Files created in append mode get stripe count 1 whatever the directory layout says. Set a layout on the checkpoint directory before writing
+Files created in append mode get stripe count 1 whatever the directory layout says. Open the shard
+files without append, set a layout on the checkpoint directory before writing
 (`lfs setstripe -c 16`, or a progressive layout), write each shard in one pass, and check with
 `lfs getstripe`.
 

@@ -1,0 +1,82 @@
+# New embedding model: why not convert each chunk when it is read?
+writer mlops2-01
+page mlops/case_studies/design_an_embedding_model_migration.md
+stage 3.6 3.66 100
+q dot 0.66,1 purple hidden
+M robot 1.2,1 purple h=34 beside "new model" ""
+F cells 3.18,1 grey "_ _" side=70 tall=32 below "found"
+i1 text 0.82,1.63 left "index"
+R1 cells 2.3,1.92 blue "_ answer _ answer" side=70 tall=28
+R2 cells 2.3,2.28 blue "_ _ _ _" side=70 tall=28
+i2 text 0.82,2.73 left hidden "second index"
+P1 cells 2.3,3.02 purple hidden "_ answer _ answer" side=70 tall=28
+P2 cells 2.3,3.38 purple hidden "_ _ _ _" side=70 tall=28
+c1 cells R1[1] blue hidden "answer" side=62 tall=20
+f1 cells R1[1] purple hidden "answer" side=62 tall=20
+f2 cells R1[3] purple hidden "answer" side=62 tall=20
+t2 text 3.43,1.71 ""
+lg text 0.64,3.78 left "a box: one chunk. two of them have an answer"
+l2 text 0.64,3.97 left "blue: vector of the old model, purple: of the new"
+
+> The index has vectors of an old model. A new model now reads the questions.
+quote A query is encoded with exactly one model.
+show q
+then move q 0.96,1
+then hide q
+expect 4 R1 blue
+expect 4 R2 blue
+
+> The plan: when somebody reads a chunk, the new model makes a new vector for it.
+quote lazily as documents are read
+show c1
+then move c1 1.2,1.38
+then paint c1[0] purple
+then move c1 R1[1]
+then paint R1[1] purple
+hide c1
+expect 1 R1 purple
+
+> A question comes. The search finds the new vector, so that chunk is read again.
+quote Vectors from two models live in different spaces
+send M R1[1] purple
+then show f1
+then move f1 F[0]
+expect 1 f1[0] purple
+
+> The other answer still has an old vector. For this question its rank is chance.
+quote those chunks are unreachable or randomly ranked
+send M t2 "random rank" red
+expect 1 R1[3] blue
+
+> Not found, so not read. Not read, so no new vector. The next question misses it.
+quote a chunk that is never read is never migrated and never found
+hide f1
+then move f1 R1[1]
+then send M R1[1] purple
+then send M t2 "random rank" red
+then show f1
+then move f1 F[0]
+expect 1 R1[3] blue
+expect 1 R1 purple
+
+> So do not wait for reads. Build a complete second index first.
+quote The only correct shape is a complete second index plus a switch.
+hide f1
+show i2
+then show P1
+then show P2
+expect 4 P1 purple
+expect 4 P2 purple
+
+> Then switch: it takes the place of the old one. The same question finds both.
+quote The only correct shape is a complete second index plus a switch.
+hide R1+R2+i2
+then move P1 2.3,1.92
+move P2 2.3,2.28
+move f1 R1[1]
+then send M P1[1]+t2 purple
+then show f1+f2
+then move f1 F[0]
+move f2 F[1]
+expect 1 f1[0] purple
+expect 1 f2[0] purple

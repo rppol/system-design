@@ -39,7 +39,7 @@ Understanding alignment is critical for anyone building LLM systems: it explains
 - **Instruction following vs. values**: Teaching a model to follow instructions is easier than teaching it values; but values matter for edge cases.
 - **Iterative alignment**: Alignment is not a one-time process — deployed models require continuous red-teaming and retraining.
 - **Online vs. Offline alignment**: Online methods (RLHF/PPO) generate new responses during training and score them live with a reward model, adapting to the policy's evolving distribution. Offline methods (DPO, SimPO, KTO) train on a fixed preference dataset with no new generation. Online is more expensive (requires inference during training) but avoids distribution shift -- the reward model always sees on-policy outputs. Offline is simpler and cheaper but the model only learns from static preferences that may not reflect its current failure modes. Hybrid approaches like iterative DPO regenerate preference datasets periodically (every 1-2 epochs) to close this gap.
-- **Verifiable rewards**: For domains with objectively checkable outputs (code execution, math proofs, unit test pass/fail), reward signals can bypass reward models entirely. This eliminates reward model noise and reward hacking for those domains, as demonstrated by DeepSeek-R1's training on math/code verification signals (see [Reasoning Models](../reasoning_models/reasoning_models.md) for the resulting o1/R1-style behaviors).
+- **Verifiable rewards**: For domains with objectively checkable outputs (code execution, math proofs, unit test pass/fail), reward signals can bypass reward models entirely. This eliminates reward model noise, and no learned scorer is left to exploit. The model can still exploit the tests. The approach was demonstrated by DeepSeek-R1's training on math/code verification signals (see [Reasoning Models](../reasoning_models/reasoning_models.md) for the resulting o1/R1-style behaviors).
 
 ---
 
@@ -124,9 +124,9 @@ That relative framing is the whole trick. If the base model already loved the ch
 
 Training drives that `0.527` toward `1.0`. Perfect ranking → `σ → 1` → `-log(1) = 0` loss. Backwards ranking (chosen made *less* likely than reference) → margin goes negative → `σ < 0.5` → loss climbs above 0.69 and the gradient shoves hard the other way. The `-log σ(...)` wrapper is just "penalize being wrong, and penalize it more the wronger you are."
 
-**Why β is the safety leash.** The `β ×` scaling caps how large the margin can get, so no single pair can yank the weights far from `π_ref`. Set β too low and the model is free to drift until it forgets base capabilities; too high and the margins are so compressed that nothing learns. This is the same knob as the KL penalty in PPO, arriving by a different route.
+**Why β is the safety leash.** The gradient of a pair fades when its margin gets large. With a large β a small move away from `π_ref` already makes the margin large, so the pair soon stops pushing. With a small β the model must move far before the push fades. Set β too low and the model is free to drift until it forgets base capabilities; too high and it stays so near to `π_ref` that it learns little. This is the same knob as the KL penalty in PPO, arriving by a different route.
 
-**Pros**: Simpler than RLHF (one training run); more stable; no reward hacking; state-of-the-art results
+**Pros**: Simpler than RLHF (one training run); more stable; no learned reward model to exploit; state-of-the-art results
 **Cons**: Requires SFT reference model; can degrade base capabilities if β is too low
 
 Used by: Llama 3, Mistral, many open-source models.
@@ -256,19 +256,19 @@ Key differences from DPO:
 | `(1/\|y\|) × sum(...)` | Per-token confidence. The length normalization |
 | `γ` | Required margin. The good answer must win by at least this much. Paper range 0.5–1.5 |
 
-**Why dividing by `|y|` matters so much.** Log-probabilities are negative and they *accumulate*, so a longer response always has a worse total — regardless of quality:
+**Why dividing by `|y|` matters so much.** Log-probabilities are negative and they *accumulate*, so each extra token makes the total worse. A longer response usually has a worse total, even when it is better:
 
 ```
   response A: 10 tokens,  total log-prob = -12.0  ->  avg = -1.20  per token
   response B: 60 tokens,  total log-prob = -48.0  ->  avg = -0.80  per token
 
-  By TOTAL:   A (-12.0) beats B (-48.0)   <- rewards short answers, always
+  By TOTAL:   A (-12.0) beats B (-48.0)   <- favors short answers
   By AVERAGE: B (-0.80) beats A (-1.20)   <- rewards confident answers
 ```
 
 Without the `1/|y|`, the loss has a built-in bias toward whichever response is shorter. This is the length-bias bug that plagues preference tuning: models trained on unnormalized scores learn to pad or truncate rather than to improve. SimPO's length normalization is precisely what its AlpacaEval 2 *length-controlled* win rate is measuring.
 
-**What `γ` buys you.** Subtracting `γ` before the sigmoid means a pair only stops producing gradient once the chosen response beats the rejected one *by γ*, not merely by a hair. Barely-correct orderings keep training instead of being marked done — the model is pushed toward decisive separation rather than coin-flip margins.
+**What `γ` buys you.** Subtracting `γ` before the sigmoid moves the point where the push fades. When the chosen response leads by exactly `γ` after the scaling with β, the sigmoid is 0.5 and the gradient is still half of its maximum. It fades only as the lead grows past `γ`. So orderings that are barely correct keep training, and the model is pushed toward decisive separation rather than coin-flip margins.
 
 **Pros**: Simpler training pipeline; lower memory footprint; competitive with DPO on AlpacaEval 2 (44.7 vs 40.3 length-controlled win rate on Llama-3-8B-Instruct) and MT-Bench
 **Cons**: Gamma requires tuning per task; length normalization can under-reward genuinely detailed responses
@@ -324,7 +324,7 @@ Used in combination with RL (PPO or GRPO):
     OpenAI's own statements, believed to use verification signals
 ```
 
-**Pros**: Zero reward model noise; no reward hacking possible (ground truth is the reward); no human preference data needed for verifiable domains
+**Pros**: Zero reward model noise; no learned scorer to exploit, only the tests themselves; no human preference data needed for verifiable domains
 **Cons**: Only works for tasks with objectively verifiable outputs; real-world tasks (summarization, conversation) still need preference-based methods; binary pass/fail provides sparse signal (partial credit helps)
 
 ### 4.10 Deliberative Alignment (OpenAI)
@@ -340,6 +340,8 @@ SFT data generation
 SFT       base model trained on (prompt -> CoT, answer): it must recall the spec from memory
 RL        judge model WITH spec gives extra reward on safety prompts; CoT HIDDEN from judge
 ```
+
+<!-- clip the-spec-leaves-the-training-input -->
 
 Two design choices carry the method. Taking the minimum of k judge scores filters out completions that any single judge run would wrongly pass. Hiding the chain of thought from the RL judge avoids direct optimization pressure on the CoT, which would teach the model to write CoTs that look compliant rather than reason honestly. OpenAI reports the method moves the Pareto frontier: more robust to jailbreaks and fewer over-refusals at the same time, because the model can reason about *why* a policy applies instead of pattern-matching on surface features of the prompt.
 
@@ -413,7 +415,7 @@ flowchart TD
     class Update mathOp
 ```
 
-Verifiable rewards eliminate the reward model entirely — the oracle is deterministic (test suite pass/fail or symbolic math checker), so there is no reward hacking from a learned scorer.
+Verifiable rewards eliminate the reward model entirely — the oracle is deterministic (test suite pass/fail or symbolic math checker), so there is no learned scorer to exploit. Weak tests can still be exploited.
 
 ---
 
@@ -435,7 +437,7 @@ Data format: Human raters rank K responses (K=4-9) per prompt
   This gives K(K-1)/2 pairwise comparisons per prompt
 ```
 
-**What this actually says.** "Score the better answer higher than the worse one. How much higher doesn't matter — only the ordering does."
+**What this actually says.** "Score the better answer higher than the worse one. Only the gap between the two scores counts, and a wider gap in the right direction gives a lower loss."
 
 Bradley-Terry is a 1952 model for paired-comparison data (Bradley & Terry, *Biometrika*), borrowed wholesale. Swap "item A beat item B" for "rater preferred response A" and it works unchanged.
 
@@ -607,7 +609,7 @@ Implicit reward for a response y given prompt x:
 This is simply the average per-token log probability under the current policy.
 
 The loss enforces a margin gamma between chosen and rejected:
-  L = -log sigma(beta * (r_SimPO(x, y_w) - r_SimPO(x, y_r) - gamma))
+  L = -log sigma(beta * (r_SimPO(x, y_w) - r_SimPO(x, y_r)) - gamma)
 
 Practical details:
   beta = 2.0-2.5 (higher than DPO's typical 0.1-0.5)
@@ -1044,7 +1046,7 @@ Run these per RM checkpoint, not once at the end of RM training:
 
 ### Use Verifiable Rewards When:
 - Task outputs are objectively checkable (code with test cases, math with ground truth answers)
-- You want to eliminate reward model noise and reward hacking entirely
+- You want no reward model noise and no learned scorer that the policy can exploit
 - Building reasoning capabilities without human preference annotation
 
 ### Do NOT Use Verifiable Rewards When:
@@ -1208,7 +1210,7 @@ Online methods (PPO, GRPO) generate new responses during training and score them
 **Q: What are verifiable rewards and when do they fail?**
 **Short:** Verifiable rewards use objective, execution-based signals like test pass/fail or math correctness, eliminating reward-model noise but failing on tasks with no ground truth.
 
-Verifiable rewards use objective, execution-based signals as the reward in RL training -- code test case pass/fail, math answer correctness against ground truth, formal proof verification. Their key advantage is eliminating reward model noise entirely: there is no proxy, no Goodhart's Law, no reward hacking. The ground truth IS the reward. DeepSeek-R1 demonstrated that RL with only verifiable rewards (code execution + math checking) can produce emergent chain-of-thought reasoning, self-verification, and backtracking without any human preference data. OpenAI's o-series training recipe is not public, but OpenAI has stated the models are trained with large-scale RL on chain-of-thought, which is widely understood to include verification-based signals for math and code. Limitations: (1) only works for tasks with objectively checkable outputs -- summarization, creative writing, and open-ended conversation have no ground truth to verify against; (2) binary pass/fail signals are sparse, especially for hard problems where the model rarely produces correct answers early in training (partial credit on test suites helps); (3) test case quality matters -- weak test cases let incorrect solutions pass, and comprehensive test suites are expensive to curate; (4) execution environments must be sandboxed (Docker, gVisor) with timeouts (10-30s) to prevent infinite loops and security exploits during training. In practice, verifiable rewards are combined with format rewards (+0.1 for valid CoT structure) and sometimes a lightweight reward model for stylistic preferences.
+Verifiable rewards use objective, execution-based signals as the reward in RL training -- code test case pass/fail, math answer correctness against ground truth, formal proof verification. Their key advantage is eliminating reward model noise entirely: a program checks the answer, and no learned scorer is left to exploit. The policy can still exploit weak tests. DeepSeek-R1 demonstrated that RL with only verifiable rewards (code execution + math checking) can produce emergent chain-of-thought reasoning, self-verification, and backtracking without any human preference data. OpenAI's o-series training recipe is not public, but OpenAI has stated the models are trained with large-scale RL on chain-of-thought, which is widely understood to include verification-based signals for math and code. Limitations: (1) only works for tasks with objectively checkable outputs -- summarization, creative writing, and open-ended conversation have no ground truth to verify against; (2) binary pass/fail signals are sparse, especially for hard problems where the model rarely produces correct answers early in training (partial credit on test suites helps); (3) test case quality matters -- weak test cases let incorrect solutions pass, and comprehensive test suites are expensive to curate; (4) execution environments must be sandboxed (Docker, gVisor) with timeouts (10-30s) to prevent infinite loops and security exploits during training. In practice, verifiable rewards are combined with format rewards (+0.1 for valid CoT structure) and sometimes a lightweight reward model for stylistic preferences.
 
 **Q: Why does RLHF include a KL penalty against the reference policy, and what happens when it is too weak or too strong?**
 **Short:** The KL penalty anchors the policy to the SFT reference so it can't drift into regions where the reward model's scores become meaningless extrapolations.
@@ -1555,8 +1557,8 @@ def fixed_ppo_config() -> dict:
 
 
 # BROKEN: DPO with β=1.0 (too aggressive).
-# High β collapses the policy to the reference SFT model —
-# DPO loss term overwhelms the preference signal.
+# High β keeps the policy close to the reference SFT model:
+# the loss of a pair saturates after a very small move.
 # Result: model ignores preference data, behaves like SFT model.
 def broken_dpo_config() -> dict:
     return {"beta": 1.0, "learning_rate": 1e-5}  # both too high

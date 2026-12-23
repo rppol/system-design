@@ -1,0 +1,101 @@
+# Your changes are saved. Why can nobody put them back together?
+writer mlops2-01
+page mlops/case_studies/design_an_agent_sandbox_fleet.md
+stage 3.6 3.46 100
+mt text 0.64,0.7 left "Git mirror"
+A value 1.1,1.71 grey "A"
+B value 2,1.71 blue "B"
+N value 2,1.16 grey hidden "N"
+br value 3.12,1.16 purple "branch"
+se value 3.12,1.71 green hidden "session ref"
+link B A
+link br B
+sd database 0.84,2.66 grey h=32 beside
+st text 0.64,3.03 left "store"
+S cells 3.04,2.66 grey "_" side=192 tall=48 below "sandbox"
+d value 3.04,2.66 orange "diff"
+cA value 2.3,2.66 grey "A"
+cN value 2,1.16 grey hidden "N"
+cB value 2.88,2.66 blue "B"
+r text 2.08,3.34 left ""
+l2 text 0.64,3.82 left "pale: no ref leads to it, so it can be deleted"
+lg text 0.64,3.63 left "arrow: leads to. orange: your changes to commit B"
+
+> You take a break. Your sandbox closes, and only your changes to B are saved.
+quote The dispatcher writes the artifact to object storage
+quote A parked session records its base commit.
+move d 1.44,2.66
+then hide cA+cB
+set r "closed"
+expect 1 d orange
+
+> Meanwhile a force-push moves the branch to N. A cleanup can delete B later.
+quote If the user force-pushes the branch while it is parked
+quote its `git gc` can delete an unreachable commit after 2 weeks by default
+move cA 1.1,1.71
+show N
+then link N A
+then unlink br B
+then link br N
+then dim B
+expect 1 br purple
+
+> You come back. A new sandbox copies what the branch leads to: A and N, not B.
+quote A clone copies only the commits that a branch, a tag or another ref leads to.
+set r "new"
+show cA+cN
+then move cA 2.3,2.66
+then move cN 2.88,2.66
+expect 1 cN grey
+
+> Your changes arrive. They need B, and B is not here. Your work cannot come back.
+quote the clone from the cell mirror fails
+quote each a user who sees their work vanish
+move d 3.68,2.66
+then paint d red
+set r "no B: the resume fails"
+expect 1 d red
+
+> Start again. At the break, the mirror also gets a ref of its own for B.
+quote pin the base commit under a session ref in the cell mirror
+hide cA+cN+N
+unlink br N
+unlink N A
+paint d orange
+set r "closed"
+move d 1.44,2.66
+show B
+then link br B
+then show se
+then link se B
+expect 1 B blue
+expect 1 se green
+
+> The same force-push. The branch leaves B, but the session ref still leads to it.
+quote pin the base commit under a session ref in the cell mirror
+show N
+then link N A
+then unlink br B
+then link br N
+expect 1 se green
+expect 1 B blue
+
+> You come back. The sandbox asks for the session ref and gets A and B.
+quote The sandbox fetches the session ref by name
+move cA 1.1,1.71
+move cB 2,1.71
+set r "new"
+then send S se "B?"
+then show cA+cB
+then move cA 2.3,2.66
+then move cB 2.88,2.66
+expect 1 cB blue
+
+> Your changes fit on B, and your work is back. Store and ref keep it 14 days.
+quote with a 14 day expiry that matches parked retention
+move d 3.68,2.66
+then link d cB
+then set r "changes on B: the work is back"
+expect 1 d orange
+expect 1 cB blue
+expect 1 se green

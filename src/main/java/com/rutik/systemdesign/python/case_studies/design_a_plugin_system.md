@@ -5,11 +5,12 @@
 > **A plugin system is a negotiation between discovery and startup cost.**
 > Every mechanism that makes plugins easier to *find* — scanning the filesystem, importing
 > every installed package that might register something, walking a namespace directory —
-> makes the program slower to *start*, because "finding" a plugin and "loading" a plugin
-> are the same operation in Python: importing a module runs its body. There is no way to
-> peek at what a module contains without paying most of the cost of running it.
+> makes the program slower to *start*, because loading a plugin runs its module body. Its
+> name can be listed without that (`entry_points()`, `pkgutil.iter_modules`), but only
+> running the module shows what it contains.
 
-**Key insight:** the host program never gets to choose "discover" independently of "load."
+**Key insight:** listing the plugins is a separate step from loading them, and loading is the
+part that grows with each plugin.
 Every discovery mechanism in this study — `entry_points()`, namespace packages,
 `__init_subclass__`, a custom finder — is really a decision about *when* the import happens
 and *how much* of it happens eagerly versus on first use. The scenario below is a
@@ -113,7 +114,7 @@ plugin dependency footprint:
 
 | Plugin dependency profile | Measured cumulative import cost |
 |---|---|
-| stdlib-only (`csv`) | 31.7ms |
+| stdlib-only (`csv`), cold file cache | 31.7ms |
 | medium third-party (`PyYAML`) | 150.6ms |
 | heavy third-party (`numpy`) | 209-237ms across 5 runs, median ~226ms |
 
@@ -127,8 +128,9 @@ T_entry_points_scan   ~ 9-74 ms         (scales with distributions installed, no
 T_plugin_i            varies per plugin (0 if deferred, else its own import cost)
 ```
 
-For **N = 20 lightweight, stdlib-only plugins** at ~2ms each: `5 + 9 + 20*2 = 54ms` — inside
-budget. But this design's failure mode is not the *average* plugin, it is the *tail*: **one**
+For **N = 20 lightweight, stdlib-only plugins** at ~2ms each (what `csv` costs with warm file
+caches: 1.8-3.0ms on CPython 3.15.2, against 31.7ms cold in the table): `5 + 9 + 20*2 = 54ms` —
+inside budget. But this design's failure mode is not the *average* plugin, it is the *tail*: **one**
 plugin with a `numpy`-shaped dependency footprint, imported eagerly at startup alongside 19
 lightweight ones, adds ~226ms by itself — **more than double the entire 100ms budget**, from
 a single plugin, regardless of how many others exist. Eager discovery does not fail by
@@ -157,7 +159,7 @@ flowchart LR
     load --> ok{"Import succeeded,<br/>API compatible?"}
     ok -->|"no, ImportError<br/>or version mismatch"| isolate["Log failure with<br/>plugin name, continue"]
     ok -->|"yes"| register[("Add to plugin registry<br/>dict: name to class")]
-    isolate --> scan
+    isolate -->|"next entry point"| load
     register --> ready(["Registry ready,<br/>CLI dispatches command"])
 
     class start io
@@ -204,8 +206,8 @@ exception propagate past the load boundary.*
   returns a list of `PluginSpec`.
 - `PluginRegistry` — the built, queryable mapping from plugin name to implementation; what
   the rest of the CLI actually talks to.
-- A **compatibility contract** — every plugin module exposes a fixed-name constant
-  (`MYTOOL_API_VERSION`) the host checks before trusting anything else in the module.
+- A **compatibility contract** — every plugin class carries a fixed-name attribute
+  (`API_VERSION`) that the host checks before it registers the class.
 
 ---
 
@@ -367,9 +369,8 @@ the class the instant its module runs — it does not cause that module to run i
 place. In this design it is the registration mechanism layered *inside* Approach A's
 `ep.load()` (the entry point's target is the subclass itself, so loading it triggers the
 `class ExportCSV(...)` statement and thus the registration) or *inside* Approach B's
-`import_module` call. Treating `__init_subclass__` as a standalone discovery mechanism is
-the mistake §9's Pitfall 3 covers: a subclass that is never imported by any path never
-registers, silently.
+`import_module` call. `__init_subclass__` is not a discovery mechanism on its own: a subclass
+that is never imported by any path never registers, silently.
 
 ### 4.4 Approach D — a custom `MetaPathFinder` for plugins that are not on disk at all
 
@@ -384,6 +385,7 @@ import sys
 import types
 import importlib.abc
 import importlib.machinery
+from collections.abc import Callable
 
 
 class DatabasePluginFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
@@ -391,7 +393,7 @@ class DatabasePluginFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
     PREFIX = "mytool.dbplugins."
 
-    def __init__(self, fetch_source: "Callable[[str], str | None]") -> None:
+    def __init__(self, fetch_source: Callable[[str], str | None]) -> None:
         self._fetch_source = fetch_source
 
     def find_spec(self, fullname, path, target=None):
@@ -423,10 +425,8 @@ def install_db_plugin_source() -> None:
 ```
 
 This is the right tool **only** when Approach A genuinely cannot apply — the plugin body has
-no installable distribution behind it at all. §9 (`from typing import Callable` above is
-elided for brevity in the deep dive; a real module imports it at the top) reinforces this:
-reaching for a `MetaPathFinder` when an ordinary installed package would do is strictly more
-code to maintain for the same outcome.
+no installable distribution behind it at all. When an ordinary installed package would do, a
+`MetaPathFinder` is more code to maintain for the same outcome.
 
 ### 4.5 BROKEN -> FIXED: a circular import between the host's registry and a plugin's base class
 
@@ -440,6 +440,9 @@ from importlib.metadata import entry_points
 
 class ExportPlugin:
     API_VERSION = 2
+
+    def __init_subclass__(cls, *, format_name: str = "", **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
 
 _installed = [ep.load() for ep in entry_points(group="mytool.plugins")]  # runs at IMPORT time
 ```
@@ -528,7 +531,9 @@ module that is still mid-execution; and the `entry_points()` scan moved out of m
 level into a function the caller invokes explicitly, once, after every relevant host module
 has already finished importing. This is the general fix for "host defines a base class AND
 eagerly discovers plugins in the same module": split the base class into a dependency-free
-leaf, and make discovery something that happens, not something that is.
+leaf, and make discovery a function that the caller runs, not a side effect of the import.
+
+<!-- clip half-built-module-answers-the-import -->
 
 ### 4.6 Error isolation as a first-class code path, not an afterthought
 
@@ -567,14 +572,14 @@ into the operational playbook directly.
 | Third-party install, zero host edits | Yes | Yes, if named correctly | No — needs something else to import it first | No — host or user must edit the file |
 | Carries a version / metadata | Yes, via `pyproject.toml` or a checked constant | No, convention only | No | Only what the file format defines |
 | Accidental / unintended entries | Rare — requires a real installed distribution | **Yes** — any stray matching directory on `sys.path` | N/A | No — explicit list |
-| Enumerable without importing | No — `entry_points()` itself does not import targets, but the group scan reads real installed metadata | Yes — `pkgutil.iter_modules` costs nothing per-module | N/A | Yes — reading a text file is nearly free |
+| Enumerable without importing | Yes — `entry_points()` does not import targets, but the group scan reads real installed metadata | Yes — `pkgutil.iter_modules` costs nothing per-module | N/A | Yes — reading a text file is nearly free |
 | **Recommendation** | **Default choice** — standard, tool-supported, versioned | Use alongside A for large monorepo-style internal plugin sets, not for third-party distributions | Registration layer, not discovery, always paired with A or B | Fine for a small, trusted, manually-curated plugin set only |
 
 ### Decision 2: cold-start strategy
 
 | | Eager discovery (§4.1 as written) | Deferred `importlib.import_module` per-command | PEP 810 `lazy import` `[3.15]` |
 |--|--|--|--|
-| When plugin bodies actually execute | At startup, all of them | Only when the command needing that plugin runs | First attribute access on the bound name |
+| When plugin bodies actually execute | At startup, all of them | Only when the command needing that plugin runs | First use of the bound name |
 | Works with a `try`/`except ImportError` fallback | Yes | Yes | **No** — PEP 810 forbids `lazy` inside `try` (`the_import_system.md` §6.6) |
 | Startup cost with N plugins | `T_floor + T_scan + sum(all N import costs)` — §2's arithmetic | `T_floor + T_scan` only; each command pays its own plugin's cost on first dispatch | Same shape as deferred, syntax-level instead of function-local |
 | Best for | A small, uniformly-light plugin set where "just import everything" measurably fits the budget | The default once §2's tail-cost problem shows up — cost moves to only the commands that need it | 3.15+-only codebases wanting the deferral to read like an ordinary import list |
@@ -591,13 +596,13 @@ json` for an optional acceleration dependency **cannot** convert that specific i
 
 ### Decision 3: version compatibility check
 
-A plugin declaring `API_VERSION = 2` as a module-level constant (§4.1, §4.5) is cheap to
+A plugin declaring `API_VERSION = 2` as a class attribute (§4.1, §4.5) is cheap to
 check and requires no host-side registry of "which plugin versions are compatible with which
 host versions" — the host only ever compares against its *own* current
 `HOST_API_VERSION`. The alternative — semantic-versioning ranges à la
 `requires-mytool = ">=2.0,<3.0"` read from installed-distribution metadata — is more
 expressive but requires the host to parse and evaluate version specifiers at discovery time;
-reach for that only once a single integer constant has proven insufficient for a real
+reach for that only once a single integer has proven insufficient for a real
 compatibility break.
 
 ### Decision 4: catch `Exception`, not just `ImportError`, at the plugin-load boundary
@@ -770,9 +775,9 @@ run last silently wins, and the other plugin appears "installed" (it shows in
 implementation than the user expected running under the name they asked for.
 **Quantified impact:** a team debugging "csv export produces the wrong column order" spent
 several hours suspecting their own config before discovering a second, unrelated package had
-silently claimed the same plugin name. The fix: `PluginRegistry.__init__` in §4.1 should
-raise (or at minimum warn loudly, naming both competing distributions) on a name collision
-at construction time rather than silently overwriting — the entry point's `.dist` attribute
+silently claimed the same plugin name. `PluginRegistry.__init__` in §4.1 has no such check: its
+dict comprehension keeps the last class. The fix is a check there that raises (or at minimum
+warns loudly, naming both competing distributions) on a name collision — the entry point's `.dist` attribute
 identifies which installed distribution supplied a given `EntryPoint`, which is exactly what
 a collision error needs to name both offenders.
 
@@ -802,7 +807,7 @@ and cached before the reload still points at the **old** class object.
 **Quantified impact:** `isinstance(cached_instance, plugin_module.ExportCSV)` returns
 `False` after the reload even though nothing about the instance changed, and any code
 branching on that check (a common pattern for "is this the right plugin type") silently
-takes the wrong path — the specific failure the module's Pitfall 4 warns is not a bug in
+takes the wrong path — the failure that `the_import_system.md` §10 Pitfall 4 describes: not a bug in
 `isinstance`, but `reload()` doing exactly what it does, applied somewhere with live
 instances. The fix, per that module's guidance: treat `reload()` as a REPL/notebook
 convenience only; a plugin host that needs true hot-reload restarts the worker process
@@ -820,11 +825,10 @@ Extending §2's arithmetic, and holding the machine's measured constants fixed
 T_cold_start(N) = T_floor + T_scan + sum(T_plugin_i for i in 1..N)
 
 Under EAGER discovery (every plugin body imported at startup):
-  N light plugins only (~2ms each):   budget holds until roughly N ~ 20-30
-                                        (5 + 74 + 30*2 = 139ms already exceeds
-                                         budget under a COLD metadata scan alone —
-                                         so even the "light plugins only" case is
-                                         budget-tight once T_scan is cold)
+  N light plugins only (~2ms each):   cold scan: budget holds until N ~ 10
+                                        (5 + 74 + 10*2 = 99ms)
+                                      warm scan: until N ~ 43
+                                        (5 + 9 + 43*2 = 100ms)
   ANY ONE heavy plugin (numpy-shaped): budget is gone regardless of N, because
                                         that single plugin's ~226ms alone is
                                         more than double the 100ms target
@@ -841,7 +845,7 @@ and becomes **mandatory** the moment either of two conditions holds — (1) any 
 installed plugin has a dependency footprint above roughly 20-30ms (a small pandas-style or
 crypto-library import easily crosses this), because eager loading of that one plugin alone
 threatens the budget regardless of how many other plugins exist, or (2) the number of
-*lightweight* plugins installed in a realistic environment exceeds roughly 15-20, because at
+*lightweight* plugins installed in a realistic environment exceeds roughly 10, because at
 that point even uniformly-cheap plugins' summed cost, added to a cold `T_scan`, consumes the
 budget on its own. Both conditions are independent of each other and either one alone is
 sufficient — a plugin-heavy environment with only light dependencies can blow the budget

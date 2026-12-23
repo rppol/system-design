@@ -1,0 +1,154 @@
+# Three watchers see the same alert. Why does your phone ring only once?
+writer devops2-01
+page devops/case_studies/design_incident_response_system.md
+stage 3.6 3.97 100
+math 1 + 1 = 2
+math 30 / 6 = 5
+math 2 * 5 = 10
+math 4 * 5 = 20
+math 5 * 5 = 25
+P logos:prometheus 0.95,0.95 h=30 "Prometheus"
+F bell 3.7,0.95 grey h=30 "your phone"
+A server 0.95,2.1 blue h=30 "A" ""
+B server 2.3,2.1 blue h=30 "B" ""
+C server 3.65,2.1 blue h=30 "C" ""
+a1 value 0.95,1.52 orange hidden "alert"
+b1 value 2.3,1.52 orange hidden "alert"
+c1 value 3.65,1.52 orange hidden "alert"
+LA cells 0.95,3.02 grey "_" side=62 tall=30 below "log of A"
+LB cells 2.3,3.02 grey "_" side=62 tall=30 below "log of B"
+LC cells 3.65,3.02 grey "_" side=62 tall=30 below "log of C"
+W cells 3.12,2.5 red hidden "_" side=5 tall=140
+p1 value 0.95,1.52 orange hidden "page"
+p2 value 3.65,1.52 orange hidden "page"
+t bar 2.2,3.56 gold w=150 0 "time" "0 s"
+lg text 0.53,3.8 left "orange: alert, page, phone rings. green: already sent"
+o1 text 0.53,4.06 left ""
+o2 text 0.53,4.24 left ""
+
+> Three copies of Alertmanager run, so one may die. All three get the same alert.
+quote replicas = 3 (tolerates 1 loss
+quote each replica independently could notify
+show a1+b1+c1 from P
+expect 3 a1+b1+c1 orange
+
+> They take turns. A waits 0 s and sends the page. B and C hold the alert.
+quote The replicas take turns
+quote so 0, 15 and 30 s
+set B "waits 15 s"
+set C "waits 30 s"
+then hide a1
+show p1
+then move p1 2.85,0.78
+set A "sent the page"
+then send p1 F orange
+then paint F orange
+expect 1 p1 orange
+expect 2 b1+c1 orange
+
+> A writes "sent" in its log. The note travels on to the logs of B and C.
+quote looks in the shared notification log
+send A LA green
+then set LA[0] "sent"
+paint LA[0] green
+then send LA LB green
+then set LB[0] "sent"
+paint LB[0] green
+then send LB LC green
+then set LC[0] "sent"
+paint LC[0] green
+expect 3 LA+LB+LC green "sent"
+
+> After 15 s B looks in its log: already sent. So B drops its alert.
+quote skips a page that a peer has already sent
+fill t 1/6
+set t "5 s"
+then fill t 2/6
+set t "10 s"
+then fill t 3/6
+set t "15 s"
+then send B LB
+then send LB B green
+then hide b1
+set B "sends nothing"
+expect 1 c1 orange
+
+> After 30 s C finds the same note and drops its alert too. One page in total.
+quote normally only one does
+fill t 4/6
+set t "20 s"
+then fill t 5/6
+set t "25 s"
+then fill t 6/6
+set t "30 s"
+then send C LC
+then send LC C green
+then hide c1
+set C "sends nothing"
+then set o1 "connected: 1 page"
+expect 1 p1+p2 orange
+
+> Start again with C cut off. It sees no peers, so it thinks that it is the first.
+quote A replica that is cut off sees no peer and no entry
+hide p1
+paint F grey
+set LA[0]+LB[0]+LC[0] ""
+paint LA[0]+LB[0]+LC[0] grey
+fill t 0
+set t "0 s"
+set A+B+C ""
+paint b1+c1 orange
+move p1 0.95,1.52
+move b1 2.3,1.52
+move c1 3.65,1.52
+then show W
+then show a1+b1+c1 from P
+then set A "waits 0 s"
+set B "waits 15 s"
+set C "waits 0 s"
+expect 3 a1+b1+c1 orange
+
+> A sends its page. The note reaches B, but it cannot get to C.
+quote a duplicate page instead of a lost one
+hide a1
+show p1
+then move p1 2.85,0.78
+set A "sent the page"
+then send p1 F orange
+then paint F orange
+send A LA green
+then set LA[0] "sent"
+paint LA[0] green
+then send LA LB green
+then set LB[0] "sent"
+paint LB[0] green
+then send LB LC green lost
+expect 1 p1+p2 orange
+
+> C finds an empty log and sends too. Two pages are better than none.
+quote so it sends too: a duplicate page instead of a lost one
+send C LC
+then send LC C grey
+then move p1 2.15,0.78
+hide c1
+show p2
+then move p2 2.98,1.5
+set C "sent the page"
+then move p2 2.85,0.78
+then send p2 F orange
+expect 2 p1+p2 orange
+
+> C notes it in its log. After 15 s B finds the note of A and sends nothing.
+quote looks in the shared notification log
+quote skips a page that a peer has already sent
+send C LC green
+then set LC[0] "sent"
+paint LC[0] green
+then fill t 3/6
+set t "15 s"
+then send B LB
+then send LB B green
+then hide b1
+set B "sends nothing"
+then set o2 "C cut off: 2 pages, and no alert is lost"
+expect 2 p1+p2 orange

@@ -1,0 +1,136 @@
+# The index test says 0.99. Why do real questions miss answers?
+writer mlops2-01
+page mlops/rag_and_vector_index_lifecycle/rag_and_vector_index_lifecycle.md
+stage 3.6 3.88 100
+example 2 4 one drawn question with lists of four, a count for the picture only
+A cells 0.72,1.06 grey "A" side=24
+B cells 1.4,1.06 grey "B" side=24
+C cells 1.96,1.42 grey "C" side=24
+D cells 1.92,2.22 grey "D" side=24
+E cells 1.32,1.8 grey "E" side=24
+F cells 0.8,2.55 grey "F" side=24
+G cells 2.76,1.4 grey "G" side=24
+H cells 2.78,2.22 grey "H" side=24
+I cells 3.36,1.8 grey "I" side=24
+J cells 3.4,1.1 grey "J" side=24
+K cells 3.4,2.55 grey "K" side=24
+link A B plain
+link A F plain
+link B C plain
+link B E plain
+link C D plain
+link C E plain
+link D E plain
+link E F plain
+link G H plain
+link G I plain
+link G J plain
+link H I plain
+link H K plain
+link I J plain
+link I K plain
+link F K plain
+Q dot 2.34,1.8 blue hidden
+w1 text 0.72,0.84 "start"
+ft text 0.64,3.04 left "full search"
+F1 cells 2.4,3.04 grey "_ _ _ _" side=34 tall=28
+fr text 3.26,3.04 left ""
+qt text 0.64,3.4 left "fast search"
+F2 cells 2.4,3.4 grey "_ _ _ _" side=34 tall=28
+qr text 3.26,3.4 left ""
+f1E cells F1[0] grey hidden "E" side=26 tall=20
+f1D cells F1[1] grey hidden "D" side=26 tall=20
+f1B cells F1[2] grey hidden "B" side=26 tall=20
+f1C cells F1[3] grey hidden "C" side=26 tall=20
+q1E cells F2[0] grey hidden "E" side=26 tall=20
+q1D cells F2[1] grey hidden "D" side=26 tall=20
+q1B cells F2[2] grey hidden "B" side=26 tall=20
+q1C cells F2[3] grey hidden "C" side=26 tall=20
+f2C cells F1[0] grey hidden "C" side=26 tall=20
+f2D cells F1[1] grey hidden "D" side=26 tall=20
+f2G cells F1[2] grey hidden "G" side=26 tall=20
+f2H cells F1[3] grey hidden "H" side=26 tall=20
+q2C cells F2[0] grey hidden "C" side=26 tall=20
+q2D cells F2[1] grey hidden "D" side=26 tall=20
+q2E cells F2[2] grey hidden "E" side=26 tall=20
+q2B cells F2[3] grey hidden "B" side=26 tall=20
+lg text 0.64,3.78 left "blue: the question, purple: the walk, red: missed"
+b1 bar 2.9,4 grey w=130 0 hidden "average, stored texts" ""
+b2 bar 2.9,4.2 grey w=130 0 hidden "average, real questions" ""
+
+> Each dot is a stored text. A fast search walks over the links, from dot to dot.
+quote HNSW search walks a proximity graph.
+send A B purple
+then send B C purple
+then send C D purple
+
+> The test takes the stored text E as its question. So the question is on a dot.
+quote Corpus chunks sit exactly on indexed points and inflate recall.
+show Q
+then move Q E
+then hide Q
+paint E[0] blue
+expect 1 E[0] blue
+
+> The walk soon meets E, and its near dots all have links. It lists E, B, D and C.
+quote its neighbors are well connected, so recall reads high
+send A B purple
+then send B E purple
+then send E D+C purple
+then show q1E from E
+show q1D from D
+show q1B from B
+show q1C from C
+expect 4 q1E[0]+q1D[0]+q1B[0]+q1C[0]
+
+> A full search looks at all dots and lists the same 4. The test looks good.
+quote compute exact top-k by brute force, then compare
+then show f1E from E
+show f1D from D
+show f1B from B
+show f1C from C
+then set fr "4"
+set qr "4 of 4"
+expect 4 f1E[0]+f1D[0]+f1B[0]+f1C[0]
+
+> A real question can lie between groups. Its 4 near dots are C, D, G and H.
+quote Production queries are short and land between clusters, where the graph is weaker.
+hide f1E+f1D+f1B+f1C+q1E+q1D+q1B+q1C
+set fr ""
+set qr ""
+paint E[0] grey
+then show Q
+then move Q 2.34,1.8
+then show f2C from C
+show f2D from D
+show f2G from G
+show f2H from H
+expect 4 f2C[0]+f2D[0]+f2G[0]+f2H[0]
+
+> The walk gets C and D. Their links lead to E and B, not over to G and H.
+quote often land in sparse regions of the graph where HNSW makes more mistakes
+send A B purple
+then send B C purple
+then send C D+E purple
+then show q2C from C
+show q2D from D
+show q2E from E
+show q2B from B
+then paint f2G[0] red
+paint f2H[0] red
+paint G[0] red
+paint H[0] red
+then set fr "4"
+set qr "2 of 4"
+expect 2 G[0]+H[0] red
+expect 2 f2G[0]+f2H[0] red
+
+> So test with real questions from the logs. One team saw 0.99 fall to 0.93.
+quote A team that measured 0.99 on chunks measured 0.93 on logged queries.
+quote Sample from production query logs, not from corpus chunks used as queries.
+show b1+b2
+then fill b1 0.99
+set b1 "0.99"
+then fill b2 0.93
+set b2 "0.93"
+expect 2 G[0]+H[0] red

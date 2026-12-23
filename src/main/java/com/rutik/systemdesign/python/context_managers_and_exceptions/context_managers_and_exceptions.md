@@ -70,7 +70,7 @@ A container that dynamically accumulates context managers and arbitrary cleanup 
 
 ### 4.4 Async context managers
 
-`asynccontextmanager` from `contextlib` works identically to `contextmanager` but the function is `async def` and uses `await` expressions. FastAPI `yield` dependencies are compiled into async context managers by Starlette's dependency injection machinery.
+`asynccontextmanager` from `contextlib` works identically to `contextmanager` but the function is `async def` and uses `await` expressions. FastAPI turns `yield` dependencies into async context managers in its own dependency resolver.
 
 ### 4.5 `nullcontext` [3.7]
 
@@ -217,7 +217,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Req(["FastAPI request"]) --> Resolver["Starlette dependency<br/>resolver"]
+    Req(["FastAPI request"]) --> Resolver["FastAPI dependency<br/>resolver"]
     Resolver --> Enter["__aenter__<br/>opens session"]
     Enter --> Handler["route_handler(db=db)<br/>business logic"]
     Handler --> Exit["__aexit__<br/>commit or rollback"]
@@ -229,7 +229,7 @@ flowchart LR
     class Exit train
 ```
 
-Every request opens the DB session through `__aenter__`, runs the handler against it, and always tears down through `__aexit__` (red — commit on success or rollback on exception, the path that must never be skipped).
+Every request opens the DB session through `__aenter__`, runs the handler against it, and always tears down through `__aexit__` (the last box: commit on success or rollback on exception, the path that must never be skipped).
 
 ---
 
@@ -348,6 +348,8 @@ def transaction(conn) -> Generator[None, None, None]:
 
 Key rule: `try` wraps `yield`; `finally` (or `except`) guarantees cleanup.
 
+<!-- clip error-comes-back-in-at-the-yield -->
+
 ### 6.3 `ExitStack` — opening N files at runtime
 
 ```python
@@ -360,11 +362,11 @@ def merge_files(paths: list[Path], output: Path) -> None:
             stack.enter_context(open(p, "r", encoding="utf-8"))
             for p in paths
         ]
-        stack.callback(lambda: print("All files closed"))
+        stack.callback(lambda: print("Output file closed"))
         out = stack.enter_context(open(output, "w", encoding="utf-8"))
         for fh in handles:
             out.write(fh.read())
-    # All N+1 file handles closed in LIFO order; callback fires first
+    # LIFO: out closes first, then the callback runs, then the N inputs close
 ```
 
 `stack.callback(fn, *args, **kwargs)` registers a plain function as a teardown step. It is `__exit__` with no exception handling: the function is always called on unwind, receives whatever arguments you bound at registration time (none, in the example above), never sees the exception triple, and its return value is ignored — so a callback can never suppress an exception the way a real `__exit__` can.
@@ -387,9 +389,9 @@ run, in exactly the reverse order." The count is not a detail — it is the guar
   push order (entry)                        exit order (LIFO)
   ------------------------------------      ---------------------------
   1  enter_context(open paths[0])           5  out.__exit__
-  2  enter_context(open paths[1])           4  callback -> "All files closed"
+  2  enter_context(open paths[1])           4  callback -> "Output file closed"
   3  enter_context(open paths[2])           3  paths[2].__exit__
-  4  callback(print "All files closed")     2  paths[1].__exit__
+  4  callback(print "Output closed")        2  paths[1].__exit__
   5  enter_context(open output))            1  paths[0].__exit__
 
   N = 3 inputs  ->  handles open at peak = N + 1 = 4
@@ -433,7 +435,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 ```
 
-FastAPI compiles `yield` dependencies into an async context manager via `contextlib.asynccontextmanager` internally. The `yield` point separates setup (before) from teardown (after), with the teardown block running inside the request/response cycle after the response is sent.
+FastAPI compiles `yield` dependencies into an async context manager via `contextlib.asynccontextmanager` internally. The `yield` point separates setup (before) from teardown (after), with the teardown block running after the response is sent. With `Depends(get_db, scope="function")` (FastAPI 0.121+) it runs before the response is sent. Use that scope here, or commit in the handler, because a commit after `yield` otherwise runs when the client already has its answer.
 
 ### 6.5 Exception chaining
 
@@ -689,15 +691,17 @@ import httpx
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.http_client = httpx.AsyncClient(timeout=10.0)
-    yield
-    await app.state.http_client.aclose()
+    try:
+        yield
+    finally:
+        await app.state.http_client.aclose()
 
 app = FastAPI(lifespan=lifespan)
 ```
 
 **pytest fixtures** use `yield` in the same pattern — setup before yield, teardown after. The `contextmanager` protocol is the mental model for every pytest fixture with cleanup.
 
-**SQLAlchemy sessions** expose `Session` as a context manager: `with Session(engine) as session` commits on clean exit and rolls back on exception.
+**SQLAlchemy sessions** expose `Session` as a context manager: `with Session(engine) as session` closes the session on exit, and work that was not committed is rolled back. `with Session(engine) as session, session.begin():` also commits on clean exit.
 
 **`tempfile.TemporaryDirectory`** is a class-based context manager that removes the temp directory tree on exit regardless of exceptions. It is worth reading in the stdlib rather than reimplementing: it registers a `weakref.finalize` so the directory is still cleaned up if the object is garbage-collected without a `with` block, and (since 3.12) takes `delete=False` for the debugging case where you want to inspect the contents afterwards.
 
@@ -804,15 +808,15 @@ def export(path: str) -> None:
     write_csv(path, data)   # conn closed before this line
 ```
 
-### Pitfall 3: Losing the original traceback when re-raising
+### Pitfall 3: Re-raising without naming the cause
 
 ```python
-# BROKEN: original traceback is lost; __context__ is not set correctly
+# BROKEN: the cause is only implicit (__context__), and the message is a copy of its text
 def call_api(payload: dict) -> dict:
     try:
         return requests.post(url, json=payload).json()
     except requests.RequestException as e:
-        raise RuntimeError(str(e))   # wraps message as string, original chain lost
+        raise RuntimeError(str(e))   # log says "During handling of the above exception, another ..."
 ```
 
 ```python
@@ -954,6 +958,8 @@ def export_rows() -> Iterator[Row]:
         yield from conn.execute("SELECT * FROM orders")
 ```
 
+<!-- clip exit-runs-before-the-rows-are-read -->
+
 ### Pitfall 9: A Python 2 `except X, e:` line that parses on 3.14
 
 ```python
@@ -1068,9 +1074,9 @@ Both `KeyboardInterrupt` and `SystemExit` inherit directly from `BaseException`,
 `ExceptionGroup("label", [exc1, exc2])` is a container exception holding multiple child exceptions. `except* SomeType as eg` in a try block extracts only the children matching `SomeType` into `eg.exceptions`; unmatched children are re-raised as a new `ExceptionGroup`. `asyncio.TaskGroup` collects all task failures and raises a single `ExceptionGroup` at the end of the `async with` block so callers can handle different failure types independently. This is the canonical use case for `except*`.
 
 **Q9: How does FastAPI's `yield` dependency relate to async context managers?**
-**Short:** Starlette wraps each yield dependency in asynccontextmanager, scoping cleanup to the request lifetime.
+**Short:** FastAPI wraps each yield dependency in a context manager and by default runs the code after yield once the response is sent.
 
-Starlette (FastAPI's ASGI foundation) wraps each `yield` dependency in `contextlib.asynccontextmanager` internally. Code before `yield` runs during request setup; code after `yield` (optionally in `try/finally`) runs during response teardown — after the route handler returns but before the response is fully flushed. This gives you deterministic resource cleanup that is scoped exactly to the HTTP request lifetime, with no risk of forgetting to release the resource.
+FastAPI wraps each `yield` dependency in a context manager (`contextlib.asynccontextmanager` for an async one) and enters it on an `AsyncExitStack` that belongs to the request. Code before `yield` runs during request setup. Code after `yield` runs after the response is sent, which is the default `scope="request"`. With `Depends(..., scope="function")` (FastAPI 0.121+) it runs after the route handler returns and before the response is sent. Put the cleanup in a `finally`, because an exception from the handler comes in at the `yield`.
 
 **Q10: What happens if `__exit__` itself raises an exception?**
 **Short:** If __exit__ raises, that new exception propagates and the original is preserved only as its __context__.
@@ -1138,7 +1144,7 @@ Because the two forms model fundamentally different results and Python refuses t
 **Q14: How does `contextlib.suppress(SomeError)` work internally, and how is it safer than a bare `except SomeError: pass`?**
 **Short:** contextlib.suppress returns True from __exit__ only when the raised exception matches a listed type.
 
-It is a context manager whose `__exit__` returns `True` only when the raised exception matches one of the types you listed, and `False` otherwise. That single returned bit is the whole implementation: truthy swallows the exception, falsy lets it propagate. A bare `except SomeError: pass` does the same thing syntactically, but `suppress` communicates intent explicitly at the point of use — a reviewer scanning `with suppress(FileNotFoundError): os.remove(path)` immediately knows which error is expected and why, without reading a comment. Because `suppress` only matches the exact types you list, an unrelated exception still propagates normally. Reserve `suppress` for genuinely expected, benign failures; anything else should be caught and logged.
+It is a context manager whose `__exit__` returns `True` only when the raised exception matches one of the types you listed, and `False` otherwise. That single returned bit is the whole implementation: truthy swallows the exception, falsy lets it propagate. A bare `except SomeError: pass` does the same thing syntactically, but `suppress` communicates intent explicitly at the point of use — a reviewer scanning `with suppress(FileNotFoundError): os.remove(path)` immediately knows which error is expected and why, without reading a comment. Because `suppress` only matches the types you list and their subclasses, an unrelated exception still propagates normally. Reserve `suppress` for genuinely expected, benign failures; anything else should be caught and logged.
 
 **Q15: What problem does `contextlib.nullcontext` solve, and when would you reach for it?**
 **Short:** nullcontext is a no-op context manager that lets a with statement apply a lock only conditionally.
@@ -1178,13 +1184,13 @@ Use `add_note()` when you want to attach *context* without changing what the exc
 
 **Always use `with` for resources.** Never call `.close()` manually in a `try/finally` when a context manager exists. The CM guarantees cleanup even if you forget the `finally`.
 
-**Keep `__exit__` simple and robust.** Code inside `__exit__` runs during exception handling. If it raises, the original exception is lost. Wrap cleanup steps individually and log secondary failures.
+**Keep `__exit__` simple and robust.** Code inside `__exit__` runs during exception handling. If it raises, callers get the new exception, and the original is only its `__context__`. Wrap cleanup steps individually and log secondary failures.
 
 **Return `False` from `__exit__` explicitly** if your CM should not suppress exceptions — this makes intent clear to readers even though `None` is the falsy default.
 
 **Prefer `@contextmanager` for stateless CMs.** It is shorter, more readable, and forces you to put cleanup in `finally` (a visible reminder). Use a class only when you need persistent state or subclassing.
 
-**Chain exceptions with `raise X from Y`** at every library boundary. Never `raise Exception(str(e))` — you throw away the original type, message, and traceback.
+**Chain exceptions with `raise X from Y`** at every library boundary. Never `raise Exception(str(e))`: callers can no longer catch the original type, and the cause is only implicit (`__context__`).
 
 **Be specific in `except` clauses.** Catch the narrowest type that covers the error you can handle. Order clauses from most specific to least specific; Python matches the first compatible clause.
 
@@ -1211,7 +1217,7 @@ Use `add_note()` when you want to attach *context* without changing what the exc
 #### BROKEN version — `__exit__` does not handle exceptions properly
 
 ```python
-# BROKEN: __exit__ does not re-raise; exception is silently lost
+# BROKEN: a failing rollback() or commit() is neither handled nor logged
 class BrokenTransaction:
     def __init__(self, conn) -> None:
         self._conn = conn
@@ -1229,11 +1235,11 @@ class BrokenTransaction:
             # not the Python traceback that caused it.
         else:
             self._conn.commit()
-        # PROBLEM 3: if commit() raises, the exception is unhandled and
-        # propagates, but __exit__ already returned, leaving state unclear.
+        # PROBLEM 3: if commit() raises, the exception propagates, but
+        # nothing rolls the transaction back.
 ```
 
-The above is broken in three ways: (1) a secondary exception from `rollback()` would replace the original exception silently; (2) there is no logging; (3) a failing `commit()` is not wrapped or logged.
+The above is broken in three ways: (1) a secondary exception from `rollback()` would replace the original exception, which stays only as its `__context__`; (2) there is no logging; (3) a failing `commit()` is not rolled back or logged.
 
 ---
 
@@ -1261,7 +1267,8 @@ def managed_transaction(conn: Any, label: str = "tx") -> Generator[Any, None, No
     - On clean exit: commits.
     - On exception: logs exc_info, rolls back, re-raises.
     - If rollback itself fails: logs the rollback error and raises
-      TransactionError chained to the original exception.
+      TransactionError from it. The original exception is the
+      __context__ of the rollback error.
     """
     conn.begin()
     try:

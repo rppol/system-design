@@ -539,7 +539,11 @@ savepoint, a redeploy and minutes of lag. Instead, publish the new model version
 topic, connect it as broadcast state, and have each task load the new artifact and switch at a
 defined point. Three rules: load before switching (never block the event path on a download),
 switch at an event-time boundary so one window is never scored by two models, and stamp every
-output with the version that produced it.
+output with the version that produced it. Put the boundary in the control message, because broadcast
+elements can reach the tasks in a different order. Then compare it with the timestamp of each event:
+a late event from before the boundary still goes to the old model.
+
+<!-- clip new-model-waits-for-the-window-edge -->
 
 **Replay and exactly-once against a non-deterministic model.** Flink's exactly-once covers state
 and sink writes. It does not make a model call repeatable. After a restart, events since the last
@@ -682,7 +686,7 @@ GPU; and log probabilities, not only the chosen label, so threshold changes can 
 | Pattern | GPU utilization | Latency seen by user | Failure blast radius | Cost per 1M tokens (relative) | Operational load |
 |---|---|---|---|---|---|
 | Online sync | 20-40% averaged | Full model latency | Every in-flight user | 1.0 | High: on-call, autoscaling |
-| SSE streaming | 20-40% | TTFT only | Every open stream | 1.0 | High, plus stream resume |
+| SSE streaming | 20-40% | TTFT, then inter-token latency | Every open stream | 1.0 | High, plus stream resume |
 | Async queue | 50-80% | Minutes, not seen live | Queue grows, nobody blocks | 0.5-0.7 | Medium: queue and job table |
 | Batch | 80-95% | None, read from store | A late table | 0.3-0.5, or 0.5 on provider Batch APIs | Low: scheduled |
 | Streaming inference | Depends on stream rate | Pipeline latency | Consumer lag, replays | 0.6-1.0 | High: stream ops plus model ops |
@@ -906,8 +910,9 @@ who else uses the model.
 
 A restart costs a savepoint, a redeploy and minutes of lag. Broadcast state delivers the new
 version id to every parallel task. Each task downloads and loads the new model before switching,
-so the event path never blocks on a download. Switching at a window or watermark boundary keeps one
-window from being scored by two models. Version stamps on outputs let downstream consumers and
+so the event path never blocks on a download. Switching at an event-time window boundary keeps one
+window from being scored by two models: a late event from before the boundary still goes to the old
+model. Version stamps on outputs let downstream consumers and
 backfills tell the two apart.
 
 **Q: How does self-host break-even enter the deployment target decision?**

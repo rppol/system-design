@@ -128,7 +128,7 @@ set the gate uses, and a set nobody studies, with rotation between them.
 |---|---|---|---|
 | Golden set | Curated inputs with reference answers or rubrics, labeled by domain experts | Gate owner | Quarterly review, items retired when the product changes |
 | Slice set | Golden items tagged by language, tenant tier, intent, input length, modality | Gate owner | When a new slice gets an owner |
-| Regression set | One or more items per past incident or escaped bug, never deleted | Everyone | Append on every postmortem |
+| Regression set | One or more items per past incident or escaped bug, deleted only for an erasure request | Everyone | Append on every postmortem |
 | Adversarial and red-team set | Jailbreaks, prompt injection, PII extraction, harmful-content probes | Safety team only | Monthly, plus after each new attack class |
 | Contract set | Inputs that exercise output schemas, tool-call formats, length limits | Everyone | When a schema changes |
 | Sealed holdout | Items drawn from the same distribution as the gate set, never shown to authors | Release owner only | Rotated: 25% replaced each quarter |
@@ -465,7 +465,8 @@ account-takeover questions six months later. The gate set must follow:
 
 - **Weekly**: sample failing and low-confidence production traces into a review queue (the
   queue design is in [Production Quality Monitoring and Drift](../production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md)).
-- **Per incident**: add the triggering inputs to the regression set. Never delete them.
+- **Per incident**: add the triggering inputs to the regression set. Delete them only for an
+  erasure request.
 - **Quarterly**: compare slice shares in the gate set with slice shares in the last 30 days of
   traffic. Rebalance slices that drift by more than 5 points, and rotate one 25% block through
   the holdout, gate and dev sets as in §5.
@@ -525,7 +526,8 @@ API; `choice`, `noul`, `score` on `/v1/systemone`) with probabilities from one p
 of sampled text. For a gate this changes three things:
 
 - **Cost.** At $0.10 per 1M uncached input tokens and no output charge (checked 2026-11-25), 2,400
-  items times 3 criteria times 1,500 tokens is 10.8M tokens, or $1.08 per full gate run. A shared
+  items times 3 criteria times 1,500 tokens is 10.8M tokens, or $1.08 per arm. A paired gate
+  scores two arms, so a full run costs $2.16. A shared
   rubric prefix of 1,024 tokens or more can be cached and then bills at $0.01 per 1M.
 - **Noise.** No sampling, so run-to-run variance from the judge mostly disappears. The remaining
   risk is the threshold: a probability is not a calibrated chance of being right unless you have
@@ -552,6 +554,8 @@ Score retrieval and generation separately, or a gain in one hides a loss in the 
 An embedding-model change can raise ANN recall to 0.99 while context recall falls 6 points,
 because the index finds the true nearest neighbors of vectors that are now near the wrong
 documents. Index mechanics are in [RAG and Vector Index Lifecycle](../rag_and_vector_index_lifecycle/rag_and_vector_index_lifecycle.md).
+
+<!-- clip exact-search-follows-the-wrong-neighbors -->
 
 ### 6.8 Agent gates
 
@@ -593,9 +597,10 @@ a place where hard items go to be forgotten.
 ### 6.10 Eval cost budget
 
 Gate cost is items times criteria times judge calls times tokens. For a 2,400-item set with
-3 judged criteria and about 1,500 input tokens and 150 output tokens per judgment:
+3 judged criteria and about 1,500 input tokens and 150 output tokens per judgment, one arm costs
+this much. A paired gate scores champion and challenger, so double each cost:
 
-| Judge | Tokens per run | Cost per run | Runs per day (40 PRs, 6 merges, 1 release) | Cost per month |
+| Judge | Tokens per arm | Cost per arm | Runs per day (40 PRs, 6 merges, 1 release) | Cost per arm per month |
 |---|---|---|---|---|
 | Decision model at $0.10 per 1M input | 10.8M in | $1.08 | 7 full + 40 smoke | about $270 |
 | Generative judge at assumed $3 / $15 per 1M | 10.8M in, 1.08M out | $48.60 | 7 full + 40 smoke | about $12,000 |
@@ -1004,7 +1009,7 @@ items enter the sealed holdout first when possible, so they serve as unseen meas
   anchor set daily.
 - Keep dev, gate and sealed holdout sets; rotate 25% blocks each quarter.
 - Run contamination checks on each set version and on every new training snapshot.
-- Add every incident's inputs to the regression set and never delete them.
+- Add every incident's inputs to the regression set and delete them only for an erasure request.
 - Gate raw contract failure rates, before any repair loop.
 - Gate cost per successful task, not cost per request.
 - Tier gates by cost and wall clock: PR smoke, merge, release.
@@ -1033,7 +1038,7 @@ that week, at an average handling cost of $14 per escalation.
 
 | Finding | Effect |
 |---|---|
-| Aggregate-only rule | The 6% slice could move the aggregate by at most about 0.5 points |
+| Aggregate-only rule | The 9-point loss in this 6% slice moved the aggregate by only about 0.5 points |
 | 41 items in the slice | 95% interval half-width about 10 points, so the slice could not be gated anyway |
 | Stored champion score | Champion last scored 5 weeks earlier on a set version 140 items smaller |
 | Judge on provider alias | Alias moved once in the quarter; pass rates shifted 4 points on unchanged bundles |
@@ -1068,9 +1073,9 @@ a stale number. It was rejected in review.
 | Item | Before | After |
 |---|---|---|
 | Items per full run | 1,000 | 2,400 plus 600 holdout on release |
-| Judge cost per full run | about $20 (assumed generative pricing) | about $1.08 decision judge plus about $6 for uncertain items |
+| Judge cost per full run | about $20 (assumed generative pricing) | two arms: about $2.16 decision judge plus about $12 for uncertain items |
 | Full runs per month | about 60 | about 60 |
-| Judge spend per month | about $1,200 | about $430 |
+| Judge spend per month | about $1,200 | about $850 |
 | Gate wall clock | 12 min | 26 min merge, 70 min release |
 
 **Outcome over the next quarter.** The gate blocked 7 of 78 candidates. Five blocks were slice

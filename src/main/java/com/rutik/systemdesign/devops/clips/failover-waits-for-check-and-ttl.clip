@@ -20,6 +20,7 @@ A server 3.4,1.95 blue h=32 "Region 1" ""
 Z server 3.4,3.05 purple h=32 "Region 2" ""
 k1 value 1.13,2.9 blue hidden "Region 1"
 k2 value 1.13,2.9 purple hidden "Region 2"
+sf text 1.75,1.73 ""
 lg text 0.53,3.82 left "orange: how long the client keeps its copy. red: down"
 o1 text 0.53,4.1 left ""
 o2 text 0.53,4.28 left ""
@@ -27,7 +28,7 @@ o2 text 0.53,4.28 left ""
 > A client asks DNS for a site: Region 1. It keeps a copy for 3600 s.
 quote With the 3600s TTL from Pitfall 3
 send U S "where?"
-then show k1 from S
+then show k1 from sf
 then fill L 1
 set lt "60 min left"
 then send A U "page" green
@@ -41,25 +42,28 @@ then paint A red
 set ck "0 s"
 set ct "since the failure"
 then send S A "well?" lost
-set ck "30 s"
+then set ck "30 s"
 set lt "60 s left"
+set ms "1 miss"
+then
 then send S A "well?" lost
-set ck "60 s"
+then set ck "60 s"
 set lt "30 s left"
+set ms "2 misses"
 expect 1 A red
 
 > Worst case: the copy ends now. The client asks, and gets Region 1 once more.
 quote worst-case client recovery is
 fill L 0
-set lt "0 s left"
+set lt ""
 set ck "almost 90 s"
 then hide k1
 then send U S "where?"
-then show k1 from S
+then show k1 from sf
 then fill L 1
 set lt "60 min left"
 then send S A "well?" lost
-set ck "90 s"
+then set ck "90 s"
 set ms "3 misses"
 then set R "Region 2"
 paint R purple
@@ -76,11 +80,11 @@ expect 1 k1 blue
 > At 3690 s the copy ends. The client asks again, and now it gets Region 2.
 quote 90 + 3600 = 3,690 s = 61.5 minutes
 fill L 0
-set lt "0 min left"
+set lt ""
 set ck "3690 s"
 then hide k1
 then send U S "where?"
-then show k2 from S
+then show k2 from sf
 then fill L 1
 set lt "60 min left"
 then send U Z
@@ -92,17 +96,17 @@ expect 1 k2 purple
 quote the load balancer's own TTL of 60 s
 hide k2
 set ck "almost 90 s"
-set ms ""
+set ms "2 misses"
 set R "Region 1"
 paint R blue
 fill L 0
-set lt "0 s left"
+set lt ""
 then send U S "where?"
-then show k1 from S
+then show k1 from sf
 then fill L 1
 set lt "60 s left"
 then send S A "well?" lost
-set ck "90 s"
+then set ck "90 s"
 set ms "3 misses"
 then set R "Region 2"
 paint R purple
@@ -112,11 +116,11 @@ expect 1 k1 blue
 > At 150 s the copy ends. The client asks and is back, long before the hour.
 quote 90 + 60 = 150 s
 fill L 0
-set lt "0 s left"
+set lt ""
 set ck "150 s"
 then hide k1
 then send U S "where?"
-then show k2 from S
+then show k2 from sf
 then fill L 1
 set lt "60 s left"
 then send U Z

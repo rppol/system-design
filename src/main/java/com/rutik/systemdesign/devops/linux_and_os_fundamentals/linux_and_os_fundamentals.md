@@ -162,6 +162,10 @@ A "container" is a process with restricted views: namespaces narrow what it can 
 #   else waitpid(pid, &status, 0);                 // parent reaps the child
 ```
 
+When a child ends, the kernel frees its memory but keeps a small record: the PID, the exit status and the resource use. The record stays in the process table until the parent calls `wait()`. While it waits there, the child is a zombie. If the parent ends first, its zombies pass to PID 1, which must reap them. In a container, a small init such as `tini` does this.
+
+<!-- clip the-child-exits-and-its-record-waits -->
+
 Containers use `clone()` (the generalized `fork`) with namespace flags:
 
 ```c
@@ -412,12 +416,16 @@ CMD npm start
 
 ```dockerfile
 # FIX: exec-form with a tiny init. tini is PID 1: it forwards SIGTERM to node
-# and reaps zombies.
+# and reaps zombies whose parent has ended.
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "server.js"]
 # Or in Kubernetes: spec.shareProcessNamespace + a proper init, or just exec-form CMD,
 # which makes node PID 1. Then node must handle SIGTERM and reap its own children.
 ```
+
+An init at PID 1 reaps only the children that it has. While a parent that never calls `wait()` is alive, its zombies stay, with `tini` too.
+
+<!-- clip the-child-exits-and-its-record-waits -->
 
 **Pitfall 2 — "Too many open files" under load.** The default soft `ulimit -n` is often **1024**. A high-connection proxy or DB pool exhausts it and `accept()` returns `EMFILE`.
 
@@ -523,8 +531,8 @@ It computes `oom_score` per process, roughly proportional to memory footprint, a
 High CPU + slow = genuinely CPU-bound (profile the hot path). Low CPU + slow + a rising `nr_throttled`/`throttled_usec` in the cgroup's `cpu.stat` = CFS bandwidth throttling against a CPU limit. Low CPU + slow + high iowait (`vmstat`/`iostat`) = blocked on disk/network I/O. The metrics distinguish the three.
 
 **Q: What is a zombie process and how does it arise in containers?**
-**Short:** A zombie is a terminated child whose exit status hasn't been reaped by its parent, accumulating when a container's PID 1 spawns children but never reaps them.
-A zombie (`<defunct>`) is a terminated child whose exit status hasn't been reaped by its parent via `wait()`. In containers, if PID 1 is a shell or an app that spawns children but never reaps them, zombies accumulate and can exhaust the PID table. Fix: use an init like `tini`/`dumb-init` as PID 1, or `shareProcessNamespace` with a proper init.
+**Short:** A zombie is an ended child whose parent has not read its exit status; in containers they pile up when the app or PID 1 never calls `wait()`.
+A zombie (`<defunct>`) is a terminated child whose exit status hasn't been reaped by its parent via `wait()`. In containers, a shell or an app at PID 1 also gets the children of every process that has ended. If it never reaps them, zombies accumulate and can exhaust the PID table. Fix for those: an init like `tini`/`dumb-init` as PID 1, or `shareProcessNamespace` with a proper init. An app that never calls `wait()` for its own children must be fixed in its code, because an init cannot reap them while the app runs.
 
 **Q: How do you debug a running container from the host without a shell inside it?**
 **Short:** Use `nsenter` to enter the container's namespaces with host tools, or `kubectl debug` ephemeral containers, since distroless images have no shell.
@@ -571,7 +579,7 @@ Kubernetes 1.35 flips the kubelet's `FailCgroupV1` setting from `false` to `true
 ## 13. Best Practices
 
 - **Run as non-root**, drop all capabilities, add back the minimum (`securityContext: runAsNonRoot: true`, `capabilities.drop: ["ALL"]`).
-- **Use exec-form `CMD`/`ENTRYPOINT`** so the app is PID 1 and receives SIGTERM; add `tini` if it spawns children.
+- **Use exec-form `CMD`/`ENTRYPOINT`** so the app is PID 1 and receives SIGTERM; add `tini` if its children can leave processes behind.
 - **Always trap SIGTERM** in long-running services to drain connections within the grace period.
 - **Set memory limits = requests** for predictable QoS (Guaranteed class); be cautious with CPU limits on latency-sensitive paths.
 - **Raise `LimitNOFILE`** for connection-heavy services and alert on FD usage approaching the ceiling.

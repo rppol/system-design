@@ -175,7 +175,7 @@ reserve then settle (fixed)
   admitted after refunds           :  1 more   (total 38 x 2,600 = 98,800)
 ```
 
-The broken counter is correct for one blocking request and wrong for any burst. Reserving `max_tokens` is conservative; a gateway that lets callers omit `max_tokens` has to reserve a default ceiling instead.
+The broken counter never sees tokens that are still in flight. Calls in series pass the limit by less than one call: call 39 starts at 98,800 and ends at 101,400. A burst can pass it by the size of the whole burst. Reserving `max_tokens` is conservative; a gateway that lets callers omit `max_tokens` has to reserve a default ceiling instead.
 
 <!-- clip burst-reads-an-empty-token-counter -->
 
@@ -344,7 +344,10 @@ async def settle(key: str, bucket: str, reserved: int, usage: dict | None) -> No
 
 Details that matter in production:
 
-- **Settle into the bucket the request was reserved in**, not the current minute. Otherwise a 40-second stream refunds into the next window and lets that window overshoot.
+- **Settle into the bucket the request was reserved in**, not the current minute. Otherwise a 40-second stream refunds into the next window and lets that window overshoot. Example: 37 streams that started late in minute A refund 3,700 tokens in minute B. After 38 finished requests B stands at 98,800, so the refund moves it to 95,100. One more request fits, and B has really used 39 x 2,600 = 101,400 tokens.
+
+<!-- clip late-refund-opens-the-next-window -->
+
 - **Streams need usage at the end.** OpenAI-compatible streams report usage in a final chunk only when the request asks for it (`stream_options: {"include_usage": true}`); the gateway should add it on the way upstream. Without usage, the gateway keeps the reservation or estimates from the streamed text.
 - **Cancelled streams still cost.** A client that disconnects after 300 tokens has used the prompt plus about 300 tokens. Settle on disconnect with what was streamed.
 - **Concurrency limits pair with TPM.** A key with 400 parallel streams of 5 minutes each holds a deployment's batch slots even when its TPM is under the limit.

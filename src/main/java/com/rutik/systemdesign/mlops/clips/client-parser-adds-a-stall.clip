@@ -1,0 +1,253 @@
+# Load test: did the server stall, or did the test client?
+writer mlops2-02
+page mlops/inference_engine_operations_and_benchmarking/inference_engine_operations_and_benchmarking.md
+stage 3.6 3.44 100
+example 1 3 one reader and three readers in this small example
+V server 0.74,1.02 grey h=30
+W gateway 1.42,1.02 grey h=30
+vt text 0.74,1.14 "server"
+wt text 1.42,1.14 "gateway"
+Q cells 2.55,0.86 grey "_ _ _ _ _ _" side=22 tall=24
+qt text 2.55,0.62 "parts in line"
+c1 laptop 3.76,1.02 grey h=28
+c2 laptop 3.76,1.36 grey h=28 hidden
+c3 laptop 3.76,1.7 grey h=28 hidden
+ct text 3.68,0.62 "test client"
+U bar 2.56,1.34 blue w=70 0.3 "client CPU" "low"
+h0 text 0.58,1.8 left "time of each blue part:"
+n1 text 0.58,2.06 left "gateway"
+n2 text 0.58,2.36 left "1 reader"
+n3 text 0.58,2.66 left ""
+r1 cells 2.22,2.06 grey "_" side=176 tall=3
+r2 cells 2.22,2.36 grey "_" side=176 tall=3
+r3 cells 2.22,2.66 grey hidden "_" side=176 tall=3
+z1 cells 1.82,2.06 green hidden "_" side=20 tall=8
+z2 cells 2.245,2.36 red hidden "_" side=97 tall=8
+z3 cells 1.86,2.66 green hidden "_" side=20 tall=8
+x1 text 3.22,2.06 left ""
+x2 text 3.22,2.36 left ""
+x3 text 3.22,2.66 left ""
+l1 text 0.58,2.96 left "blue: parts of one answer, grey: other answers"
+l2 text 0.58,3.14 left "green: normal gap, red: a gap that the client made"
+o1 text 0.58,3.44 left ""
+o2 text 0.58,3.62 left ""
+g0 cells 1.46,2.06 blue hidden "_" side=4 tall=20
+k0 cells 1.5,2.36 blue hidden "_" side=4 tall=20
+m0 cells 1.5,2.66 blue hidden "_" side=4 tall=20
+g1 cells 1.7,2.06 blue hidden "_" side=4 tall=20
+k1 cells 1.74,2.36 blue hidden "_" side=4 tall=20
+m1 cells 1.74,2.66 blue hidden "_" side=4 tall=20
+g2 cells 1.94,2.06 blue hidden "_" side=4 tall=20
+k2 cells 2.75,2.36 blue hidden "_" side=4 tall=20
+m2 cells 1.98,2.66 blue hidden "_" side=4 tall=20
+g3 cells 2.18,2.06 blue hidden "_" side=4 tall=20
+k3 cells 2.82,2.36 blue hidden "_" side=4 tall=20
+m3 cells 2.22,2.66 blue hidden "_" side=4 tall=20
+g4 cells 2.42,2.06 blue hidden "_" side=4 tall=20
+k4 cells 2.89,2.36 blue hidden "_" side=4 tall=20
+m4 cells 2.46,2.66 blue hidden "_" side=4 tall=20
+g5 cells 2.66,2.06 blue hidden "_" side=4 tall=20
+k5 cells 2.96,2.36 blue hidden "_" side=4 tall=20
+m5 cells 2.7,2.66 blue hidden "_" side=4 tall=20
+b0 dot 0.74,0.86 blue hidden
+b1 dot 0.74,0.86 blue hidden
+b2 dot 0.74,0.86 blue hidden
+b3 dot 0.74,0.86 blue hidden
+b4 dot 0.74,0.86 blue hidden
+b5 dot 0.74,0.86 blue hidden
+p0 dot 0.74,0.86 grey hidden
+p1 dot 0.74,0.86 grey hidden
+p2 dot 0.74,0.86 grey hidden
+p3 dot 0.74,0.86 grey hidden
+p4 dot 0.74,0.86 grey hidden
+
+> A server sends each answer in parts. A gateway passes them to the test client.
+quote A single-process Python load generator on a 2-vCPU pod tried to drive 40 req/s of streaming responses
+show b0
+then move b0 1.42,0.86
+then show g0 from W
+move b0 3.2,0.86
+then move b0 3.76,0.86
+then hide b0
+show k0 from c1
+
+> The gateway notes when a part passes. The client notes when it has read it.
+quote A chunk gets its timestamp only when the client reads it
+show b1
+then move b1 1.42,0.86
+then show g1 from W
+move b1 3.2,0.86
+then move b1 3.76,0.86
+then hide b1
+show k1 from c1
+expect 2 g0+g1 blue
+expect 2 k0+k1 blue
+
+> But all answers share one reader. More parts come than it can read: they wait.
+quote all streams shared one reader
+quote It parsed SSE chunks at 100% CPU
+show p0
+then move p0 1.42,0.86
+then move p0 3.2,0.86
+then show p1
+then move p1 1.42,0.86
+then move p1 2.94,0.86
+then show p2
+then move p2 1.42,0.86
+then move p2 2.68,0.86
+fill U 0.65
+then show b2
+then move b2 1.42,0.86
+then move b2 2.42,0.86
+show g2 from W
+then show p3
+then move p3 1.42,0.86
+then move p3 2.16,0.86
+then show b3
+then move b3 1.42,0.86
+then move b3 1.9,0.86
+show g3 from W
+fill U 1
+set U "100%"
+expect 4 p0+p1+p2+p3
+expect 2 b2+b3
+
+> The reader takes other parts first. So the next blue part gets a late time.
+quote timestamps lagged
+move p0 3.76,0.86
+then hide p0
+move p1 3.2,0.86
+move p2 2.94,0.86
+move b2 2.68,0.86
+move p3 2.42,0.86
+move b3 2.16,0.86
+then show b4
+then move b4 1.42,0.86
+then move b4 1.9,0.86
+show g4 from W
+then move p1 3.76,0.86
+then hide p1
+move p2 3.2,0.86
+move b2 2.94,0.86
+move p3 2.68,0.86
+move b3 2.42,0.86
+move b4 2.16,0.86
+then show b5
+then move b5 1.42,0.86
+then move b5 1.9,0.86
+show g5 from W
+then move p2 3.76,0.86
+then hide p2
+move b2 3.2,0.86
+move p3 2.94,0.86
+move b3 2.68,0.86
+move b4 2.42,0.86
+move b5 2.16,0.86
+then move b2 3.76,0.86
+then hide b2
+show k2 from c1
+move p3 3.2,0.86
+move b3 2.94,0.86
+move b4 2.68,0.86
+move b5 2.42,0.86
+expect 6 g0+g1+g2+g3+g4+g5 blue
+expect 3 k0+k1+k2 blue
+
+> The parts behind it are read right after. Now the gaps look torn: 380 ms.
+quote measured ITL p99 was 380 ms against 90 ms seen from the gateway logs
+move p3 3.76,0.86
+then hide p3
+move b3 3.2,0.86
+move b4 2.94,0.86
+move b5 2.68,0.86
+then move b3 3.76,0.86
+then hide b3
+show k3 from c1
+move b4 3.2,0.86
+move b5 2.94,0.86
+then move b4 3.76,0.86
+then hide b4
+show k4 from c1
+move b5 3.2,0.86
+then move b5 3.76,0.86
+then hide b5
+show k5 from c1
+then show z1
+set x1 "gap 90 ms"
+then show z2
+set x2 "gap 380 ms"
+fill U 0.3
+set U "low"
+expect 6 k0+k1+k2+k3+k4+k5 blue
+
+> Again, with 3 readers. No part waits in line, so both times should agree now.
+quote spread the client across processes or nodes
+move b0+b1+b2+b3+b4+b5+p0+p1+p2+p3+p4 0.74,0.86
+then show c2+c3
+set n3 "3 readers"
+show r3
+then show b0
+then move b0 1.42,0.86
+then move b0 3.76,0.86
+show p0
+show p1
+then hide b0
+show m0 from c1
+then move p0 1.42,0.86
+move p1 1.42,0.86
+then move p0 3.76,1.2
+move p1 3.76,1.54
+then hide p0
+hide p1
+then show b1
+then move b1 1.42,0.86
+then move b1 3.76,0.86
+show p2
+show p3
+then hide b1
+show m1 from c1
+then move p2 1.42,0.86
+move p3 1.42,0.86
+then move p2 3.76,1.2
+move p3 3.76,1.54
+then hide p2
+hide p3
+then show b2
+then move b2 1.42,0.86
+then move b2 3.76,0.86
+show p4
+then hide b2
+show m2 from c1
+then move p4 1.42,0.86
+then move p4 3.76,1.2
+then hide p4
+then show b3
+then move b3 1.42,0.86
+then move b3 3.76,0.86
+then hide b3
+show m3 from c1
+then move p0 0.74,0.86
+then show b4
+then move b4 1.42,0.86
+then move b4 3.76,0.86
+show p0
+then hide b4
+show m4 from c1
+then move p0 1.42,0.86
+then move p0 3.76,1.2
+then hide p0
+then move p1 0.74,0.86
+then show b5
+then move b5 1.42,0.86
+then move b5 3.76,0.86
+show p1
+then hide b5
+show m5 from c1
+then move p1 1.42,0.86
+then move p1 3.76,1.2
+then hide p1
+then show z3
+set x3 "gap 90 ms"
+then set o1 "The server was fine: 90 ms at the gateway."
+set o2 "One busy reader made it look like 380 ms."
+expect 6 m0+m1+m2+m3+m4+m5 blue

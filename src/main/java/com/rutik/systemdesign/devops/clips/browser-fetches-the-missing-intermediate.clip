@@ -1,0 +1,106 @@
+# A page opens in Chrome, but curl reports a certificate error. What is missing?
+writer devops2-01
+page devops/certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md
+stage 3.6 4.05 100
+S server 2.3,0.98 grey h=30 "website"
+B browser 1.15,1.52 grey h=28 "Chrome" ""
+K laptop 3.45,1.52 grey h=28 "curl, OpenSSL" ""
+CB cells 1.15,2.8 grey "_|_|_" side=84 tall=42
+CK cells 3.45,2.8 grey "_|_|_" side=84 tall=42
+rb value CB[2] gold "root"
+rk value CK[2] gold "root"
+G globe 2.3,2.92 purple h=30 "CA's site"
+lb value 1.88,0.82 blue hidden "leaf"
+lk value 2.72,0.82 blue hidden "leaf"
+mb value 2.3,2.76 blue hidden "middle"
+m1 value 1.88,0.82 blue hidden "middle"
+m2 value 2.72,0.82 blue hidden "middle"
+d1 dot 0.6,2.34 grey hidden
+d2 dot 4,2.34 grey hidden
+lg text 0.53,3.72 left "gold: already trusted. blue: new. dot: the check"
+lh text 0.53,3.89 left "green: complete. red: a gap in the chain"
+o1 text 0.53,4.14 left ""
+o2 text 0.53,4.32 left ""
+
+> A website shows its certificate, the leaf. Both clients hold a root they trust.
+quote the verifier must already hold the root
+show lb from S
+then move lb 1.88,2.34
+then move lb 1.15,2.34
+show lk from S
+then move lk 2.7,2.34
+then move lk 3.45,2.34
+expect 2 lb+lk blue
+expect 2 rb+rk gold
+
+> Root signed middle, middle signed leaf. But nobody sent the middle certificate.
+quote A server should send the leaf **and** its intermediates
+show d1+d2
+then move d1 0.6,2.8
+move d2 4,2.8
+then paint d1+d2 red
+paint CB[1]+CK[1] red
+set CB[1]+CK[1] "missing"
+expect 2 CB[1]+CK[1] red
+
+> The leaf has the address of its issuer. Chrome fetches the middle one there.
+quote Chrome downloads it from the issuer address that stands in the leaf
+send CB[1] G
+then set CB[1] ""
+paint CB[1] grey
+show mb
+then move mb 1.15,2.8
+then paint d1 green
+move d1 0.6,3.26
+then paint lb+mb green
+set B "page opens"
+expect 2 lb+mb green
+
+> curl with OpenSSL does not fetch it. The chain has a gap, so curl hangs up.
+quote curl with OpenSSL does neither.
+move d2 4,2.34
+paint d2 grey
+then move d2 4,2.8
+then paint d2 red
+set K "error"
+then send K S red "stop"
+then set o1 "leaf only: Chrome opens the page, curl fails"
+expect 1 CK red "missing"
+
+> Start again. Now the website sends the leaf and the middle certificate.
+quote A server should send the leaf **and** its intermediates
+hide lb+lk+mb+d1+d2
+set B+K ""
+set CK[1] ""
+paint CK[1] grey
+then move lb 1.88,0.82
+move lk 2.72,0.82
+move d1 0.6,2.34
+move d2 4,2.34
+paint lb blue
+paint d1+d2 grey
+then show lb+lk from S
+then move lb 1.88,2.34
+move lk 2.7,2.34
+then move lb 1.15,2.34
+move lk 3.45,2.34
+then show m1+m2 from S
+then move m1 1.88,2.34
+move m2 2.7,2.34
+then move m1 1.15,2.8
+move m2 3.45,2.8
+expect 4 lb+lk+m1+m2 blue
+
+> Both checks run from the leaf down to the root. Nobody has to fetch anything.
+quote the verifier must already hold the root
+show d1+d2
+then move d1 0.6,2.8
+move d2 4,2.8
+then move d1 0.6,3.26
+move d2 4,3.26
+then paint d1+d2 green
+paint lb+lk+m1+m2 green
+set B "page opens"
+set K "page opens"
+then set o2 "leaf and middle: both open the page"
+expect 4 lb+lk+m1+m2 green

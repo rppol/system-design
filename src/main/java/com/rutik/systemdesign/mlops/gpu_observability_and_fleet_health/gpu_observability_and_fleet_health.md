@@ -90,7 +90,7 @@ fix is a batch-size flag. A team that cannot see row remap failures or XID 79 sc
 
 **Key insight.** Health and efficiency are the same data read two ways. A GPU running at 1,410
 MHz because of a power-brake clock event is healthy by every error counter and still delivers
-about 29% fewer tokens. Fleet health is "can I trust this GPU", fleet efficiency is "what did I get from
+up to 29% fewer tokens. Fleet health is "can I trust this GPU", fleet efficiency is "what did I get from
 it", and both come from one exporter with the right fields turned on.
 
 The one-kernel case below shows why the second layer lies about the third.
@@ -296,11 +296,15 @@ Three workloads that all read 100%:
 | Workload | GPU_UTIL_RATIO | SM_UTIL_RATIO | TENSOR_UTIL_RATIO | What is wrong |
 |---|---|---|---|---|
 | Embedding model, batch 1, one request at a time | 1.00 | 0.06 | 0.01 | Batch too small to fill 132 SMs |
-| Training step with a spin-waiting NCCL kernel during a straggler wait | 1.00 | 0.95 | 0.02 | SMs are busy polling, not computing |
+| Training step with a spin-waiting NCCL kernel during a straggler wait | 1.00 | 0.24 | 0.02 | 32 NCCL blocks on 132 SMs are busy polling, not computing |
 | 70B training, well tuned | 1.00 | 0.92 | 0.55 | Nothing, this is the target |
 
-The second row is the reason `SM_UTIL_RATIO` alone is also not enough: NCCL kernels occupy SMs while
-they wait on the network. Tensor-pipe activity and MFU separate waiting from working.
+The second row shows that a busy SM can also be a waiting SM. NCCL launches one thread block per
+channel, at most 64 per communicator, and each block holds an SM while it waits on the network. In
+this example 32 blocks on 132 SMs give an `SM_UTIL_RATIO` of 0.24. Tensor-pipe activity and MFU
+separate waiting from working.
+
+<!-- clip polling-warps-keep-the-busy-meter-high -->
 
 ### 6.2 DCGM profiling fields
 
@@ -536,7 +540,8 @@ Each memory bank has a small number of spare rows.
 Clock events explain throughput loss without errors. The exporter's clock-event collectors label
 each event with its reason: `power_cap`, `hw_slowdown`, `sw_thermal`, `hw_thermal`,
 `hw_power_brake`, `sync_boost`, `clocks_setting`, `gpu_idle`. An H100 SXM boosts to 1,980 MHz SM
-clock; a node held at 1,410 MHz by `hw_power_brake` runs every kernel about 29% slower.
+clock; a node held at 1,410 MHz by `hw_power_brake` runs at a 29% lower clock. A compute-bound kernel
+then takes about 40% longer (1,980 / 1,410); a memory-bound one loses less.
 
 ```text
 # Per-node throttle panel
@@ -693,6 +698,11 @@ kube_node_labels{label_nvidia_com_mig_config_state!="success", label_nvidia_com_
 
 # Actual instance count per GPU from dcgm-exporter vs the expected count for the profile
 count by (hostname, gpu) (DCGM_FI_DEV_FB_USED_BYTES{GPU_I_PROFILE="1g.10gb"}) != 7
+
+# GPUs of the all-1g pool with no 1g.10gb instance: the query above has no series for them
+# ALL_1G_NODES: a regex for the nodes of this pool
+count by (hostname, gpu) (DCGM_FI_DEV_FB_USED_BYTES{hostname=~"ALL_1G_NODES"})
+  unless count by (hostname, gpu) (DCGM_FI_DEV_FB_USED_BYTES{GPU_I_PROFILE="1g.10gb"})
 ```
 
 kube-state-metrics exports no node labels unless they are listed in
@@ -942,7 +952,8 @@ repeat of 13 or 31 on one GPU across different workloads as a hardware sign.
 **Short:** At SM clocks and clock-event reasons: power cap, power brake or thermal slowdown cuts clocks without raising any error.
 
 Compare each node's `DCGM_FI_DEV_SM_CLOCK_HERTZ` with the fleet median for the same GPU model. An H100
-SXM boosts to 1,980 MHz; held at 1,410 MHz it runs kernels about 29% slower. Read the reason from
+SXM boosts to 1,980 MHz; held at 1,410 MHz its clock is 29% lower, and a compute-bound kernel takes about 40% longer. Read the
+reason from
 `DCGM_EXP_CLOCK_EVENTS_TOTAL` by `clock_event`. `hw_power_brake` is an external signal from rack
 power and goes to facilities. `hw_thermal` on one GPU in a node points at a fan or cold plate.
 `power_cap` with `DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS` below the default means someone lowered the
@@ -972,8 +983,9 @@ peak used (dense, not sparse) and whether attention FLOPs are included.
 All three average over every SM on the GPU and are named `DCGM_FI_PROF_*` in dcgm-exporter 4.9.0 (4.8.x called them `SM_ACTIVE`, `SM_OCCUPANCY` and `PIPE_TENSOR_ACTIVE`). `SM_UTIL_RATIO` near 0.9 says the kernels fill the chip.
 `SM_OCCUPANCY_RATIO` of 0.25 to 0.40 is normal for large GEMMs that use many registers per block, so a
 low value is not a fault by itself. `TENSOR_UTIL_RATIO` is the closest per-GPU proxy for matmul
-work and tracks MFU in training. Read them together: high active, low tensor means the SMs are
-waiting, often on NCCL or memory.
+work and tracks MFU in training. Read them together: high active, low tensor means the warps
+wait, often on memory, or do other math. `GPU_UTIL_RATIO` at 1.00 with a low active value and almost
+no tensor work can be an NCCL wait.
 
 **Q: How do you join vLLM metrics with GPU metrics to report tokens per GPU-second?**
 **Short:** Join on namespace and pod: count GPUs per pod from dcgm-exporter, then divide the pod's token rate by that count in a recording rule.
@@ -1001,6 +1013,7 @@ to `nvidia.com/mig.config.state`. A failed apply leaves the old layout in place;
 `nvidia-smi mig` change leaves the label wrong. kube-state-metrics exports these labels only when
 they are in `--metric-labels-allowlist`. dcgm-exporter series carry `GPU_I_PROFILE` and
 `GPU_I_ID`, so `count by (hostname, gpu)` of a 1g.10gb series should equal 7 on an all-1g H100.
+A GPU with no such instance has no series to count, so find it with `unless` over the nodes of that pool.
 Restart the exporter after a live Dynamic MIG change, as the 4.8.4 notes require. From 4.9.0, GPU-wide fields such as power and temperature are reported once per physical GPU without MIG instance labels, so summing them across instances no longer double counts.
 
 **Q: A DRA ResourceClaim stays Pending and the node has GPUs. What do you check?**

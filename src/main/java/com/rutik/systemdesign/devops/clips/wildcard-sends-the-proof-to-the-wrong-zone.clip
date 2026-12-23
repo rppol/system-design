@@ -1,0 +1,102 @@
+# cert-manager must put a proof into your DNS. Who sends it to the wrong zone?
+writer devops2-01
+page devops/certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md
+stage 3.6 4.68 100
+M gear 1.2,0.95 blue h=30 "cert-manager" "1.21, Follow on"
+mt text 1.75,1.14 left ""
+C shield 3.6,0.95 purple h=30 "the CA"
+Y user 3.7,2.4 grey hidden h=30 "you"
+R cells 2.27,2.1 grey "_|_" side=196 tall=36 "DNS records of example.com"
+r2 value 2.27,2.3 grey "*.example.com: example.org"
+r1 value 2.27,1.9 blue hidden "_acme-challenge: acme zone"
+n value 3.7,1.75 blue hidden "record"
+Z1 cells 1.3,3.45 grey "_" side=150 tall=50 below "example.org, not yours"
+Z2 cells 3.25,3.45 grey "_" side=150 tall=50 below "acme zone, yours"
+p value 0.78,1.56 blue hidden "proof"
+j value 0.78,1.56 purple hidden "token"
+q dot 1.17,1.5 gold hidden
+k dot 3.62,1.4 purple hidden
+c value 3.2,0.8 green hidden "certificate"
+lg text 0.53,4.13 left "dots: questions. orange: the wildcard answers"
+lh text 0.53,4.3 left "blue: yours. green: right place. red: refused"
+o1 text 0.53,4.56 left ""
+o2 text 0.53,4.74 left ""
+
+> The CA sends a token. From it cert-manager makes the proof that DNS must show.
+quote TXT at `_acme-challenge.<name>`; CNAME or NS delegation is followed
+show j from C
+then hide j
+show p
+expect 1 p blue
+
+> Where does _acme-challenge live? It has no own record, so the wildcard answers.
+quote DNS uses a wildcard only for a name that has no record of its own
+show q
+then move q 1.17,1.9
+then
+move q 1.17,2.3
+then paint r2 orange
+then move q 1.17,1.5
+then hide q
+set mt "to: example.org"
+expect 1 r2 orange
+
+> With Follow set, cert-manager 1.21 goes to that zone. Not yours: it says no.
+quote With `cnameStrategy: Follow`, cert-manager 1.21 and earlier follow **any** CNAME at `_acme-challenge.<name>`
+quote then sends the TXT write to `lb.example.org`, which fails
+move p 0.78,3.45
+then move p 1.3,3.45
+then paint Z1[0] red
+paint p red
+then move p 0.78,3.45
+then move p 0.78,1.56
+then set mt "refused"
+set o1 "wildcard answers: refused (up to version 1.21)"
+expect 1 Z1 red
+
+> Now you add a record for the name itself. It points to a small zone of yours.
+quote create an explicit CNAME at the challenge name with another target than the wildcard
+show Y
+paint r2 grey
+paint Z1[0] grey
+paint p blue
+set mt ""
+then show n from Y
+then move n 2.27,1.9
+then hide n
+show r1
+expect 1 r1 blue
+
+> The next question finds this record first. The wildcard is not asked any more.
+quote DNS uses a wildcard only for a name that has no record of its own
+hide Y
+show q
+then move q 1.17,1.9
+then paint r1 green
+then move q 1.17,1.5
+then hide q
+set mt "to: acme zone"
+expect 1 r1 green
+expect 1 r2 grey
+
+> The proof lands in the small zone. cert-manager needs no rights anywhere else.
+quote delegating `_acme-challenge` to a dedicated zone
+move p 0.78,2.76
+then move p 3.25,2.76
+then move p 3.25,3.45
+then paint p green
+paint Z2[0] green
+expect 1 p green
+
+> The CA follows the same record, finds the proof and signs the certificate.
+quote TXT at `_acme-challenge.<name>`; CNAME or NS delegation is followed
+set mt ""
+show k
+then move k 3.36,1.9
+then move k 3.7,3.45
+then move k 3.62,1.4
+then hide k
+show c from C
+then move c 1.95,0.8
+then set o2 "own record answers: the proof is found"
+expect 1 c green

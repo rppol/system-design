@@ -16,6 +16,8 @@ j value 2.2,1.43 blue hidden "job"
 b value 2.2,1.87 orange hidden "debug"
 j2 value 2.2,1.65 blue hidden "job"
 n value 2.2,1.65 blue hidden "next job"
+kf text 2.2,2.35 ""
+nf text 1.5,2.55 ""
 t bar 1.95,3.65 orange hidden w=130 0 "no work" "0 of 30 days"
 lg text 0.53,3.93 left "claim: a paper that books the GPU for the pods on it"
 lh text 0.53,4.1 left "blue: works. orange: books, no work"
@@ -42,9 +44,10 @@ expect 2 j+b
 
 > The job ends and its name goes. The debug pod only sleeps, but its name stays.
 quote the job ends, a debug pod that runs `sleep` stays
-hide J
-then move j J
-then hide j
+set J "done"
+paint J grey
+then move j 1.32,1.25
+then hide j+J
 paint G orange
 set G "booked"
 expect 1 b orange
@@ -57,8 +60,10 @@ then send C K "debug" orange
 then show t
 fill t 10/30
 set t "10 of 30 days"
+then
 then fill t 20/30
 set t "20 of 30 days"
+then
 then fill t 1
 set t "30 of 30 days"
 expect 1 G orange
@@ -81,8 +86,10 @@ paint G green
 set G "free"
 fill t 0
 set t ""
+set J "trains"
+paint J blue
 then show J
-then show c2 from K
+then show c2 from kf
 then show j2 from J
 then link c2 G
 then send c2 G
@@ -95,9 +102,10 @@ quote its device is free as soon as that pod is done
 paint Q grey
 set Q ""
 show B
-then hide J
-then move j2 J
-then hide j2+c2
+then set J "done"
+paint J grey
+then move j2 1.32,1.25
+then hide j2+J+c2
 unlink c2 G
 then paint G green
 set G "free"
@@ -107,13 +115,13 @@ expect 1 G green
 quote each pod has its own claim and its device is free as soon as that pod is done
 show Q
 then send Q K "a GPU?"
-then show c3 from K
-then show n from Q
+then show c3 from kf
+then show n from nf
 then link c3 G
 then send c3 G
 then paint G blue
 set G "works"
 paint Q blue
 set Q "works"
-set o2 "a claim for each pod: job ends, GPU is free"
+set o2 "a claim for each job: job ends, GPU is free"
 expect 1 G blue

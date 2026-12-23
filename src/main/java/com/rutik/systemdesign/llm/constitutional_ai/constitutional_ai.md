@@ -158,6 +158,8 @@ model never sees spec                 SFT teaches recall of spec in CoT
                                       RL: spec-aware judge scores answer, CoT hidden from judge
 ```
 
+<!-- clip the-spec-leaves-the-training-input -->
+
 Two differences matter in practice. The policy is applied per request by reasoning, so edge cases the labels never covered still get a reasoned decision, and OpenAI reports o1 improving jailbreak robustness and over-refusal at the same time instead of trading one for the other. The RL judge never sees the chain of thought, which avoids training the model to write a CoT that looks compliant. Full mechanics live in [Alignment and RLHF](../alignment_and_rlhf/alignment_and_rlhf.md).
 
 ---

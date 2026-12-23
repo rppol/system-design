@@ -1,0 +1,101 @@
+# Time to the first word: which clock tells what the user felt?
+writer mlops2-01
+page mlops/ai_incident_response_and_reliability/ai_incident_response_and_reliability.md
+stage 3.6 3.34 100
+sc cells 1.02,0.86 grey "_" side=88 tall=40 below "user's screen"
+gw gateway 2.3,1.34 gold h=34 beside "gateway" ""
+ms server 3.72,1.04 grey h=40 "model"
+c1 clock 1.4,2 grey h=34 beside "clock 1" "headers"
+c2 clock 3.2,2 grey h=34 beside "clock 2" "first text"
+b1 bar 1.4,2.42 blue w=150 0
+b2 bar 3.2,2.42 blue w=150 0
+l1 mark 1.775,2.26 grey "limit"
+l2 mark 3.575,2.26 grey "limit"
+v1 text 0.65,2.66 left "0 ms"
+v2 text 2.45,2.66 left "0 ms"
+q value 1.02,0.86 blue hidden "question"
+hd value 3.72,0.86 grey hidden "headers"
+em value 3.72,0.86 grey hidden "empty"
+tx value 3.72,0.86 purple hidden "Hello"
+m1 value 1.1,2.66 green hidden "100 ms"
+m2 value 2.9,2.66 red hidden "2000 ms"
+r1 text 0.65,3.04 left ""
+r2 text 0.65,3.4 left ""
+w1 text 2.54,3.04 left ""
+w2 text 2.54,3.4 left ""
+lg text 0.65,3.72 left "limit: 1500 ms. green: in time, red: too late"
+
+> A user asks a question. It passes the gateway, and two clocks start there.
+quote TTFT is measured at the gateway
+quote sli: good = ttft_ms < 1500
+example 0 1 2 the clocks start at nothing and have the names 1 and 2
+show q
+then move q 2.3,0.86
+then send gw c1+c2 "start"
+then paint c1+c2 blue
+move q 3.72,0.86
+then hide q
+
+> The headers of the answer come after 100 ms. Clock 1 stops at them.
+quote not on the HTTP response headers
+quote Some serving stacks flush headers and an empty chunk immediately
+example 100 200 2000 arrival times that show the idea
+show hd
+then move hd 2.3,0.86
+fill b1 1/20
+fill b2 1/20
+set v1 "100 ms"
+set v2 "100 ms"
+then send gw c1 "stop" green
+then paint c1+b1 green
+move hd 1.02,0.86
+then hide hd
+expect 1 c1 green
+
+> Next comes an empty piece, at 200 ms. The screen has no word yet.
+quote Some serving stacks flush headers and an empty chunk immediately
+show em
+then move em 2.3,0.86
+fill b2 2/20
+set v2 "200 ms"
+then move em 1.02,0.86
+then hide em
+expect 1 c2 blue
+
+> Clock 2 waits for text, so it runs on. It passes the limit of 1500 ms.
+quote on the first server-sent event that carries content
+quote sli: good = ttft_ms < 1500
+example 2 7 8 12 16 17 00 the hundreds of ms that the clock counts
+fill b2 7/20
+count v2 2..7 "#00 ms"
+then fill b2 12/20
+count v2 7..12 "#00 ms"
+then fill b2 17/20
+count v2 12..17 "#00 ms"
+then paint c2+b2 red
+expect 1 c2 red
+expect 1 c1 green
+
+> The first piece with text comes after 2000 ms. Now clock 2 stops too.
+quote on the first server-sent event that carries content
+example 20 the hundreds of ms at the end
+show tx
+fill b2 20/20
+count v2 17..20 "#00 ms"
+move tx 2.3,0.86
+then send gw c2 "stop" red
+then move tx 1.02,0.86
+expect 1 tx purple
+
+> Clock 1 reports 100 ms. The user waited 2000 ms, and only clock 2 saw it.
+quote header-based TTFT reads lower than what the user sees.
+show m1
+then move m1 2.02,3.04
+set r1 "clock 1 reports"
+then set w1 "in time, but no word yet"
+show m2
+then move m2 2.02,3.4
+set r2 "clock 2 reports"
+then set w2 "what the user waited"
+expect 1 m1 green
+expect 1 m2 red

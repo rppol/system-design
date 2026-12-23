@@ -2,7 +2,7 @@
 
 > Phase 4 - Infrastructure as Code & Config | Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Current releases: **cert-manager v1.21.3** (2026-10-23; supported lines are 1.21 and 1.20, and 1.21 supports Kubernetes 1.33 to 1.36), **trust-manager v0.26.0** and **approver-policy v0.29.0** (both 2026-10-27), **csi-driver v0.16.1** and **csi-driver-spiffe v0.15.1** (both 2026-10-23), **istio-csr v0.19.1**, **cmctl v2.6.2**, **SPIRE v1.16.0** (2026-11-05) and **x509-certificate-exporter v4.2.4** (2026-11-02). Kubernetes **1.37** is the current minor. CA/Browser Forum **Baseline Requirements v2.3.1** (2026-10-04), section 6.3.2: maximum subscriber certificate validity is **200 days** for certificates issued from 2026-03-15, **100 days** from 2027-03-15 and **47 days** from 2029-03-15; a "short-lived" certificate is **7 days or less**. Let's Encrypt: the default `classic` profile still issues **90-day** certificates, moves to **64 days on 2027-02-10** and **45 days on 2028-02-16**; OCSP URLs left its certificates on 2025-05-07; the TLS client-authentication EKU has been gone since 2026-07-08. ACME Renewal Information (ARI) is **RFC 9773** (June 2025).
+> **Version anchor (2026-11-25).** Current releases: **cert-manager v1.21.3** (2026-10-23; supported lines are 1.21 and 1.20, and 1.21 supports Kubernetes 1.33 to 1.36; v1.22.0 followed on 2026-12-17, and this page names the version where its behaviour differs), **trust-manager v0.26.0** and **approver-policy v0.29.0** (both 2026-10-27), **csi-driver v0.16.1** and **csi-driver-spiffe v0.15.1** (both 2026-10-23), **istio-csr v0.19.1**, **cmctl v2.6.2**, **SPIRE v1.16.0** (2026-11-05) and **x509-certificate-exporter v4.2.4** (2026-11-02). Kubernetes **1.37** is the current minor. CA/Browser Forum **Baseline Requirements v2.3.1** (2026-10-04), section 6.3.2: maximum subscriber certificate validity is **200 days** for certificates issued from 2026-03-15, **100 days** from 2027-03-15 and **47 days** from 2029-03-15; a "short-lived" certificate is **7 days or less**. Let's Encrypt: the default `classic` profile still issues **90-day** certificates, moves to **64 days on 2027-02-10** and **45 days on 2028-02-16**; OCSP URLs left its certificates on 2025-05-07; the TLS client-authentication EKU has been gone since 2026-07-08. ACME Renewal Information (ARI) is **RFC 9773** (June 2025).
 
 > **Pricing anchor (checked 2026-11-25).** AWS Private CA: **$400 per CA per month** in general-purpose mode, **$50** in short-lived mode (certificates of 7 days or less); general-purpose certificates cost **$0.75** each for the first 1,000 a month, **$0.35** for 1,001 to 10,000 and **$0.001** above that; short-lived mode costs **$0.058** per certificate. An AWS KMS key costs **$1 per month**. Source: [AWS Private CA pricing](https://aws.amazon.com/private-ca/pricing/) and [AWS KMS pricing](https://aws.amazon.com/kms/pricing/). Every cost table below derives from these rates.
 
@@ -41,7 +41,7 @@ Kubernetes adds a fourth, easily forgotten PKI: the cluster's own CA, which sign
 
 **Why it matters**: a certificate that expires fails closed and fails **everywhere at once** at the same second, in every process that cached it. The outage is deterministic: its date was known the day the certificate was issued. The only variable is whether anyone, or any controller, was assigned to act on it.
 
-**Key insight**: **shortening lifetimes is not a security tax, it is the forcing function for automation.** A 398-day certificate can be renewed by a calendar reminder and a person. A 47-day one renews about 11.65 times a year per name; a 6-day one about 82 times. No human process survives that, so the industry is deliberately making the manual process impossible, and the engineering job is to make the automatic one boring and observable.
+**Key insight**: **shortening lifetimes is not a security tax, it is the forcing function for automation.** A 398-day certificate can be renewed by a calendar reminder and a person. A 47-day one renews about 11.65 times a year per name; a 160-hour one about 82 times. No human process survives that, so the industry is deliberately making the manual process impossible, and the engineering job is to make the automatic one boring and observable.
 
 ---
 
@@ -78,7 +78,7 @@ xychart-beta
     bar [398, 200, 100, 47]
 ```
 
-Validity falls by a factor of 8.5 across three steps. The renewals-per-year column is the operational number: it multiplies every ticket, every DNS-01 validation and every deploy-time reload by about 8.4 between 2026 and 2029. The compact version of this table also lives in [networking_for_devops](../networking_for_devops/networking_for_devops.md); this module owns what you do about it.
+Validity falls by a factor of 8.5 across three steps. The renewals-per-year column is the operational number: it multiplies every ticket, every DNS-01 validation and every deploy-time reload by about 4.3 between the 200-day limit of 2026 and the 47-day limit of 2029. The compact version of this table also lives in [networking_for_devops](../networking_for_devops/networking_for_devops.md); this module owns what you do about it.
 
 The domain-validation reuse column matters more than it looks. From 2029-03-15 a CA may reuse a past validation for only **10 days**, so a 31-day renewal interval means **every renewal needs a fresh HTTP-01 or DNS-01 challenge**. Version 2.3.1 of the Baseline Requirements already defines a persistent DNS record for this (`_validation-persist.<name>` TXT with an `accounturi` and an optional `persistUntil` timestamp, treated as 10-day reuse); Let's Encrypt announced in December 2025 that it expects to support DNS-PERSIST-01 in 2026, and as of its 2026-07-22 upcoming-features page it is not listed as shipped.
 
@@ -261,7 +261,9 @@ echo | openssl s_client -connect shop.example.com:443 -servername shop.example.c
 
 What to read in the output: **SAN, not Common Name** (the Baseline Requirements mark Common Name as NOT RECOMMENDED, and Let's Encrypt's `tlsserver` profile omits it); `Not After` on the leaf **and on every intermediate the server sends**; `Extended Key Usage` (`serverAuth` vs `clientAuth`: Let's Encrypt no longer issues `clientAuth` at all, so mTLS client certificates come from a private CA); `Basic Constraints: CA:TRUE, pathlen:N` on CAs; `Name Constraints` on constrained CAs.
 
-A server should send the leaf **and** its intermediates but **not** the root: the verifier must already hold the root, and cert-manager follows the same rule (`tls.crt` is the leaf plus the chain, the root is omitted). A missing intermediate is the classic "works in the browser, fails in curl" bug: some clients can fetch a missing intermediate, server-side clients generally do not.
+A server should send the leaf **and** its intermediates but **not** the root: the verifier must already hold the root, and cert-manager follows the same rule (`tls.crt` is the leaf plus the chain, the root is omitted). A missing intermediate is the classic "works in the browser, fails in curl" bug: some clients can fetch a missing intermediate, server-side clients generally do not. Chrome downloads it from the issuer address that stands in the leaf (Authority Information Access), and Firefox downloads the public intermediates in advance. curl with OpenSSL does neither.
+
+<!-- clip browser-fetches-the-missing-intermediate -->
 
 ### 6.2 ACME in cert-manager: issuers and solvers
 
@@ -295,7 +297,10 @@ Mechanics that cause tickets:
 
 - An `Order` and a `Challenge` are created per certificate and per DNS name; **you never create them by hand** and they cannot be edited, only recreated.
 - cert-manager runs a **self-check** (retrying every 10 seconds) that the challenge is visible before asking the CA to validate. It processes up to **60 challenges at once** (`--max-concurrent-challenges`) and never validates two challenges for the same hostname (HTTP-01) or the same `_acme-challenge` name (DNS-01) at once.
-- With `cnameStrategy: Follow`, cert-manager follows **any** CNAME at `_acme-challenge.<name>`, **including one synthesised by a wildcard record**. A `*.example.com CNAME lb.example.org` then sends the TXT write to `lb.example.org`, which fails. Create an explicit record at the challenge name, or leave the default `None`.
+- With `cnameStrategy: Follow`, cert-manager 1.21 and earlier follow **any** CNAME at `_acme-challenge.<name>`, **including one synthesised by a wildcard record**. A `*.example.com CNAME lb.example.org` then sends the TXT write to `lb.example.org`, which fails. cert-manager 1.22 does not follow such an answer and writes the TXT record in the zone of the domain itself. To delegate, create an explicit CNAME at the challenge name with another target than the wildcard: DNS uses a wildcard only for a name that has no record of its own (RFC 4592). Without delegation, leave the default `None`.
+
+<!-- clip wildcard-sends-the-proof-to-the-wrong-zone -->
+
 - cert-manager 1.21 added `waitInsteadOfSelfCheck` (skip the self-check and wait a fixed time) for split-horizon DNS and NAT-hairpin setups where cert-manager cannot see what the CA sees.
 - Under a default-deny NetworkPolicy the temporary `acmesolver` Pod must be reachable from your ingress or Gateway, and the API server must reach the cert-manager webhook.
 - Let's Encrypt validates **from multiple vantage points**; DNS propagation of up to an hour on slow providers is real, which is why DNS-01 needs a provider with an API that reports propagation.
@@ -313,7 +318,7 @@ Renewal itself is rarely rate-limited: Let's Encrypt treats a renewal via ARI as
 | Consecutive authorization failures per identifier | 1,152, then the identifier is paused | 1 per day |
 | New accounts per IP | 10 per 3 hours | 1 per 18 minutes |
 
-Two arithmetic checks worth running before a design review. A SaaS onboarding 60 new tenant hostnames a day under one registered domain issues **420 certificates a week against a limit of 50**, an 8.4x overrun that a wildcard (one certificate, DNS-01) removes. And a platform that **deletes and recreates a namespace** that owns a `Certificate` requests the same identifier set again each time; the sixth in seven days is refused, with no override available.
+Two arithmetic checks worth running before a design review. A SaaS onboarding 60 new tenant hostnames a day under one registered domain issues **420 certificates a week against a limit of 50**, an 8.4x overrun that a wildcard (one certificate, DNS-01) removes. And a platform that **deletes and recreates a namespace** that owns a `Certificate` requests the same identifier set again each time; after five in a row the next one is refused until a slot comes back (one per 34 hours), with no override available.
 
 Renew with ARI where the client supports it. In cert-manager 1.21, ARI support (RFC 9773) is **experimental** behind the `ACMEUseARI` feature gate; until it is on, rely on the percentage-based default.
 
@@ -645,7 +650,7 @@ Where `0.222` and `0.111` come from: cert-manager renews with one third of the l
 | 24 hours | 8 h | 5.3 h | 2.7 h |
 | 1 hour | 20 min | 13.3 min | 6.7 min |
 
-The same rule gives sensible numbers across more than three orders of magnitude of lifetime, whereas an absolute "30 days left" alert that was fine for annual certificates fires **constantly** against 47-day ones, and a constantly firing alert is the first one a team mutes. Layer 3 uses an absolute number because blackbox sees only the expiry, not the lifetime: set it per job.
+The same rule gives sensible numbers across more than three orders of magnitude of lifetime, whereas an absolute "30 days left" alert that was fine for annual certificates fires **in every cycle** of a 47-day one, from day 17 until the renewal at about day 31, and an alert that fires in every healthy cycle is the first one a team mutes. Layer 3 uses an absolute number because blackbox sees only the expiry, not the lifetime: set it per job.
 
 Runbook shape for the page: (1) `cmctl status certificate -n <ns> <name>` and `kubectl describe` the `CertificateRequest`, `Order` and `Challenge` in that order; (2) read the CA's error (`certmanager_http_acme_client_request_count` by `status`); (3) if the cause is a credential or DNS, fix it and `cmctl renew`; (4) if the new certificate exists but the endpoint is stale, restart or reload the consumer; (5) record which of the six shapes it was.
 
@@ -752,7 +757,7 @@ spec:
   renewBeforePercentage: 33
 ```
 
-**Pitfall 2 - "Rotating" by deleting the Secret.** The `Certificate` reissues immediately, and every deletion is a new order with the same identifier set, so the sixth in a week hits the 5-per-7-days limit (no override).
+**Pitfall 2 - "Rotating" by deleting the Secret.** The `Certificate` reissues immediately, and every deletion is a new order with the same identifier set, so a sixth one soon after the others hits the limit of 5 per 7 days (no override).
 
 ```bash
 # BROKEN: a runbook step that says "delete the Secret to force renewal", run on every incident.
@@ -800,7 +805,7 @@ sudo kubeadm certs renew all
 # then restart the static Pods on every control-plane node (section 6.9)
 ```
 
-**Pitfall 8 - Absolute-days alerts.** `x509_cert_not_after - time() < 30 * 86400` is silent for a 398-day certificate until the last month and permanently firing for a 47-day one. FIX: the fraction-of-lifetime rules in section 6.10.
+**Pitfall 8 - Absolute-days alerts.** `x509_cert_not_after - time() < 30 * 86400` is silent for a 398-day certificate until the last month, and for a 47-day one it fires in every cycle, from day 17 until the renewal at about day 31. FIX: the fraction-of-lifetime rules in section 6.10.
 
 **Pitfall 9 - Default-deny NetworkPolicy blocks the ACME solver or the webhook.** HTTP-01 challenges time out, or the API server cannot reach the cert-manager webhook, so even `kubectl apply` of a `Certificate` fails. FIX: allow the Ingress or Gateway to reach the `acmesolver` Pod, and the API server to reach the webhook ([kubernetes_networking](../kubernetes_networking/kubernetes_networking.md)).
 

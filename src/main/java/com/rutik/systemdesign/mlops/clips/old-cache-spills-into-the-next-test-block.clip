@@ -1,0 +1,150 @@
+# Two versions take turns on one pool: why drop the first 5 minutes?
+writer mlops2-01
+page mlops/ai_release_engineering/experimentation_for_generative_features.md
+stage 3.6 3.06 100
+t1 cells 1.44,0.9 grey "_ _ _ _ _ _" side=21 tall=14 "version A: 30 minutes"
+t2 cells 3.16,0.9 grey "_ _ _ _ _ _" side=21 tall=14 "version B: 30 minutes"
+po server 0.96,1.52 grey h=38 beside
+C cells 2.76,1.52 grey "_ _ _ _ _ _ _ _" side=22 tall=22 below "prompts in the cache"
+pt text 2.76,1.96 "one pool"
+TA cells 1.24,2.46 grey "_" side=120 tall=32 below "counts for A"
+TB cells 2.53,2.46 grey "_" side=120 tall=32 below "counts for B"
+TX cells 3.6,2.46 grey "_" side=76 tall=32 below "not counted"
+r text 0.64,3 left ""
+l2 text 0.64,3.43 left "an orange box: 5 minutes that do not count"
+lg text 0.64,3.24 left "a dot: the requests of 5 minutes. blue: A, purple: B"
+ma dot 0.96,1.1 blue hidden
+mb dot 1.22,1.1 purple hidden
+a0 dot t1[0] blue hidden
+a1 dot t1[1] blue hidden
+a2 dot t1[2] blue hidden
+a3 dot t1[3] blue hidden
+a4 dot t1[4] blue hidden
+a5 dot t1[5] blue hidden
+b0 dot t2[0] purple hidden
+b1 dot t2[1] purple hidden
+b2 dot t2[2] purple hidden
+b3 dot t2[3] purple hidden
+b4 dot t2[4] purple hidden
+b5 dot t2[5] purple hidden
+
+> Two versions share one pool. If both run at once, each meets the cache of both.
+quote Per-request randomization lets both arms share the same cache and queue
+show ma+mb
+then move ma 0.96,1.34
+move mb 0.96,1.34
+then hide ma+mb
+paint C[0]+C[2]+C[4]+C[6] blue
+paint C[1]+C[3]+C[5]+C[7] purple
+expect 4 C blue
+expect 4 C purple
+
+> So the pool runs one version for 30 minutes at a time. Here A comes first.
+quote A switchback gives the whole system to one arm at a time, in time blocks.
+quote 14 days x 48 blocks = 672 blocks, about 336 per arm
+example 30 minutes for each of the 48 blocks of a day
+paint C[0..7] grey
+paint po blue
+set pt "the pool runs A"
+then show a0
+paint t1[0] blue
+then move a0 0.96,1.34
+show a1
+paint t1[1] blue
+then move a0 0.96,2.1
+paint C[0..2] blue
+move a1 0.96,1.34
+show a2
+paint t1[2] blue
+then move a0 0.79,2.46
+move a1 0.96,2.1
+paint C[3..5] blue
+move a2 0.96,1.34
+show a3
+paint t1[3] blue
+then move a1 0.97,2.46
+move a2 0.96,2.1
+paint C[6..7] blue
+move a3 0.96,1.34
+show a4
+paint t1[4] blue
+then move a2 1.15,2.46
+move a3 0.96,2.1
+move a4 0.96,1.34
+show a5
+paint t1[5] blue
+then move a3 1.33,2.46
+move a4 0.96,2.1
+move a5 0.96,1.34
+then move a4 1.51,2.46
+move a5 0.96,2.1
+then move a5 1.69,2.46
+expect 6 a0+a1+a2+a3+a4+a5 blue
+expect 8 C blue
+
+> Now B gets the pool. The cache still has the prompts of A.
+quote prefix caches and the autoscaler carry over from the previous arm
+paint po purple
+set pt "the pool runs B"
+then show b0
+paint t2[0] purple
+then move b0 0.96,1.34
+expect 8 C blue
+
+> The first requests of B find none of their prompts. Their times are unfair to B.
+quote prefix caches and the autoscaler carry over from the previous arm
+send po C[0] "mine?" purple
+then send C[0] po "no" red
+expect 8 C blue
+
+> The cache fills with prompts of B. The times of these 5 minutes do not count.
+quote The first 5 minutes of each block are dropped
+then paint C[0..1] purple
+then paint C[2..3] purple
+then paint C[4..5] purple
+then paint C[6..7] purple
+then move b0 0.96,2.1
+then move b0 3.48,2.46
+paint t2[0] orange
+expect 8 C purple
+expect 1 b0 purple
+
+> The other 25 minutes of the block count for B.
+quote The other 25 minutes count.
+then show b1
+paint t2[1] purple
+then move b1 0.96,1.34
+show b2
+paint t2[2] purple
+then move b1 0.96,2.1
+move b2 0.96,1.34
+show b3
+paint t2[3] purple
+then move b1 2.17,2.46
+move b2 0.96,2.1
+move b3 0.96,1.34
+show b4
+paint t2[4] purple
+then move b2 2.35,2.46
+move b3 0.96,2.1
+move b4 0.96,1.34
+show b5
+paint t2[5] purple
+then move b3 2.53,2.46
+move b4 0.96,2.1
+move b5 0.96,1.34
+then move b4 2.71,2.46
+move b5 0.96,2.1
+then move b5 2.89,2.46
+expect 5 b1+b2+b3+b4+b5 purple
+
+> A gets the same rule: its first 5 minutes do not count either.
+quote The first 5 minutes of each block are dropped
+quote The other 25 minutes count.
+paint t1[0] orange
+move a0 0.79,2.14
+then move a0 3.72,2.14
+then move a0 3.72,2.46
+then set r "each block: 5 minutes dropped, 25 minutes count"
+expect 5 a1+a2+a3+a4+a5 blue
+expect 5 b1+b2+b3+b4+b5 purple

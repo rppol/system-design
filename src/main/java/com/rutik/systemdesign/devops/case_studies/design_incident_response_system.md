@@ -466,7 +466,8 @@ type EscalationStep struct {
 }
 
 func (e *Engine) onTimerFire(ctx context.Context, inc *Incident, step EscalationStep) error {
-    // Re-check ack state atomically; a late ack must win over a racing escalation.
+    // Re-check the ack state just before the send. An ack that lands after this read
+    // cannot stop this page any more, only the next level.
     cur, err := e.store.GetIncident(ctx, inc.ID)
     if err != nil {
         return err
@@ -537,10 +538,10 @@ flowchart LR
     class TW1,TW2,BW1,BW2 frozen
 ```
 
-Two independent redundancy axes stack on every page: the channel ladder escalates push to SMS to voice on no-ack, while a per-channel provider ring fails over from Twilio to Bandwidth within 10s (N7) on a health-check failure.
+Two independent redundancy axes stack on every page: the channel ladder escalates push to SMS to voice on no-ack, while a per-channel provider ring fails over from Twilio to Bandwidth within 10s (N7), as soon as a send errors or times out.
 
 ```go
-// Send with provider failover. Idempotency key prevents double-paging on retry.
+// Send with provider failover. The key stops a second send after one is confirmed.
 func (d *Dispatcher) sendSMS(ctx context.Context, n Notification) error {
     key := n.IdempotencyKey() // hash(incidentID, targetID, channel, attempt)
     if d.seen.Exists(ctx, key) {
@@ -568,7 +569,7 @@ func (d *Dispatcher) sendSMS(ctx context.Context, n Notification) error {
 }
 ```
 
-Failover is in-band first, and that is what buys the **< 10s** of N7: a send that errors or blows its 8s timeout is retried on the next provider in the ring immediately, so the page still lands inside the budget even on the very first request that hits a dead provider. Health probes every 15s with 3 consecutive failures then open the circuit (~45s), after which sends skip the dead provider outright and stop paying the 8s penalty. The dispatcher's own failures emit a meta-alert routed to a *different* paging path (e.g., a dead-man's-switch — see §8).
+Failover is in-band first, and that is what buys the **< 10s** of N7: a send that errors or blows its 8s timeout is retried on the next provider in the ring immediately, so the second provider has the page after 8s at the latest, even on the very first request that hits a dead provider. Health probes every 15s with 3 consecutive failures then open the circuit (~45s), after which sends skip the dead provider outright and stop paying the 8s penalty. The dispatcher's own failures emit a meta-alert routed to a *different* paging path (e.g., a dead-man's-switch — see §8).
 
 ### 4.5 Dead-man's switch: paging on the absence of alerts
 
@@ -767,7 +768,7 @@ Symptom: on-call phones blowing up; many pages, often one root cause. Diagnosis:
 Symptom: incident found via dashboard/customer, no ack in the audit log. Diagnosis: query the audit log for the `dedup_key`; check whether (a) the page was never dispatched (escalation engine down → dead-man's switch should have fired), (b) dispatched but all providers failed (provider outage), or (c) escalation timer never armed (durable-timer bug). Mitigation: manually page the on-call + manager via the backup channel; re-arm escalation. Resolution: fix the gap (timer persistence, provider failover); add a synthetic end-to-end paging test that fires hourly and verifies ack-path liveness.
 
 **Runbook 3 — Escalation loop / runaway escalation.**
-Symptom: the same incident escalating in a loop, paging the whole org. Diagnosis: an ack callback isn't cancelling timers (race between late ack and escalation), or `repeat_interval` too short combined with a non-resolving firing alert. Mitigation: resolve/silence the underlying alert; manually mark the incident acknowledged to cancel all timers. Resolution: fix the ack→timer-cancel atomicity (§4.3 GetIncident re-check); cap max escalation levels and add a circuit breaker that broadcasts once then stops re-paging.
+Symptom: the same incident escalating in a loop, paging the whole org. Diagnosis: an ack callback isn't cancelling timers (race between late ack and escalation), or `repeat_interval` too short combined with a non-resolving firing alert. Mitigation: resolve/silence the underlying alert; manually mark the incident acknowledged to cancel all timers. Resolution: make the ack cancel the timers, with the GetIncident re-check of §4.3 behind it; cap max escalation levels and add a circuit breaker that broadcasts once then stops re-paging.
 
 **Runbook 4 — Notification provider outage (Twilio down).**
 Symptom: `dispatcher_provider_failover_total` spiking, SMS/voice delivery failing. Diagnosis: check provider status page + health-probe metrics; confirm circuit breaker tripped to Bandwidth. Mitigation: failover should be automatic (< 10s, N7); if not, manually pin the provider ring to the healthy provider via feature flag. Resolution: confirm both providers' webhooks/numbers are warm; add the affected provider to the meta-alert allowlist so its outage is itself a SEV2.
@@ -811,7 +812,7 @@ worker_count       = ceil(peak_sends_per_sec × avg_provider_latency_s / sends_p
 
 ```
 peak_sends_per_sec = (30 × 3) / 60 = 1.5 sends/sec (broadcast)
-plus steady-state pages: 50/day fully-escalated worst case ~180 sends/day ≈ 0.002/sec
+plus steady-state pages: 50/day, 20% of them escalated one level: ~180 sends/day ≈ 0.002/sec
 design headroom: size for 100 sends/sec (covers a fleet-wide AZ event broadcasting to many teams)
 
 avg provider latency = 8s (SMS), inflight per worker = 50
@@ -822,7 +823,9 @@ worker_count = ceil(100 × 8 / 50) = 16 dispatcher workers
 
 ### Alertmanager HA gossip sizing
 
-Alertmanager HA uses a gossip mesh (memberlist) to dedup notifications across replicas (each replica independently could notify; gossip ensures only one does).
+Alertmanager HA uses a gossip mesh (memberlist) to dedup notifications across replicas (each replica independently could notify; gossip means that normally only one does). The replicas take turns: replica n of the sorted peer list waits n × `--cluster.peer-timeout` (15 s by default, so 0, 15 and 30 s), then looks in the shared notification log and skips a page that a peer has already sent. A replica that is cut off sees no peer and no entry, so it sends too: a duplicate page instead of a lost one.
+
+<!-- clip gossip-stops-the-other-pages -->
 
 ```
 replicas        = 3 (tolerates 1 loss, quorum not required but 3 is the standard floor)
@@ -831,7 +834,7 @@ gossip_traffic  ≈ replicas × (replicas-1) × alert_churn_rate × alert_size
 peak (storm)    = 3 × 2 × 44 alerts/s × 2KB ≈ ~530 KB/s              (still trivial)
 ```
 
-Gossip bandwidth is negligible; the constraint is **memory** (active alerts + silences in RAM) and **notification log replication latency** (set `--cluster.peer-timeout=15s`). For 8,000 peak active alerts: ~8,000 × 2KB ≈ 16 MB — fits comfortably in a 1 GB-limit pod.
+Gossip bandwidth is negligible; the constraint is **memory** (active alerts + silences in RAM) and **notification log replication latency** (a record must reach the peers within `--cluster.peer-timeout`). For 8,000 peak active alerts: ~8,000 × 2KB ≈ 16 MB — fits comfortably in a 1 GB-limit pod.
 
 **Sizing (per cluster):** 3 Alertmanager replicas, each `500m CPU / 1Gi RAM`, with anti-affinity across nodes and a PodDisruptionBudget of `minAvailable: 2` so a node drain never drops below 2 replicas — see `cross_cutting/kubernetes_production_hardening.md` for the PDB/anti-affinity/resource-limit patterns and `cross_cutting/multi_cluster_networking.md` for cross-region webhook delivery from these replicas to the isolated delivery plane.
 
@@ -889,16 +892,16 @@ Because a pager that shares fate with production goes silent during the exact ou
 Three stacked reductions that multiply to 200:1 end to end: grouping (`group_by: [alertname, cluster, service]` with a 30s `group_wait` collapses correlated alerts ~40:1, the bulk of the win), inhibition (a `NodeDown` rule suppresses the 40 dependent pod-down alerts → 1 page instead of 41), and routing by severity (warnings go to Slack/tickets, only symptom-based criticals page). The key is symptom-based alerting (page on what users feel) plus multi-burn-rate SLO alerts so you page on real budget burn, not on transient blips. Inhibited alerts are suppressed, not deleted: the Alertmanager API still lists them, and the Incident Engine copies them into the timeline from there.
 
 **Q: Explain multi-window multi-burn-rate alerting and why it beats a static threshold.**
-A static `error rate > 1% for 5m` forces a bad tradeoff: tight enough to catch problems means it flaps on 90-second blips; loose enough to avoid flaps means slow leaks bleed your budget for days. Multi-burn-rate fires when the error-budget burn rate exceeds a multiple of normal — a fast 14.4x burn (2% of a 30-day budget in 1 hour) pages immediately, while a 1x slow burn tickets. The "multi-window" part requires BOTH a long window (1h, prevents flapping) and a short window (5m, confirms it's still happening) to fire, killing false alarms. Full math: `cross_cutting/slo_error_budget_math.md`.
+A static `error rate > 1% for 5m` forces a bad tradeoff: tight enough to catch problems means it flaps on 90-second blips; loose enough to avoid flaps means slow leaks bleed your budget for days. Multi-burn-rate fires when the error-budget burn rate exceeds a multiple of normal — a fast 14.4x burn (2% of a 30-day budget in 1 hour) pages immediately, while a slow burn above 1x tickets. The "multi-window" part requires BOTH a long window (1h, prevents flapping) and a short window (5m, confirms it's still happening) to fire, killing false alarms. Full math: `cross_cutting/slo_error_budget_math.md`.
 
 **Q: How does escalation guarantee zero missed escalations across process restarts?**
-Timers are persisted durably (Temporal workflows or SQS delayed messages), never held only in process memory — a dispatcher restart re-loads pending timers. Each escalation step re-checks ack state atomically before firing (a late ack must cancel a racing escalation) and re-resolves the current on-call freshly (handoffs between page time and escalation must route to the new person — war story P4). If schedule resolution fails, the engine degrades to a static fallback target rather than going silent, because over-paging is strictly better than a missed escalation.
+Timers are persisted durably (Temporal workflows or SQS delayed messages), never held only in process memory — a dispatcher restart re-loads pending timers. Each escalation step re-checks the ack state just before it sends (an ack that lands after that check stops only the next level) and re-resolves the current on-call freshly (handoffs between page time and escalation must route to the new person — war story P4). If schedule resolution fails, the engine degrades to a static fallback target rather than going silent, because over-paging is strictly better than a missed escalation.
 
 **Q: What's the difference between symptom-based and cause-based alerting, and which pages?**
 Symptoms are what users experience (latency, error rate, availability/SLO violations); causes are internal states (CPU 90%, disk filling, pod restarts). You page on symptoms and ticket on causes. Cause-based paging produces ~10x more pages, most non-actionable (high CPU users never notice), which drives alert fatigue and missed real pages. The risk — a novel cause with no symptom yet — is covered by slow-burn tickets that surface degradation before it becomes user-visible.
 
 **Q: How do you handle a notification-provider (Twilio) outage?**
-A multi-provider ring per channel. Failover happens in-band on the very first affected send: an error or an 8s timeout immediately retries the next provider in the ring, which is what keeps a page inside the < 10s budget. Health probes every 15s with 3 consecutive failures then trip a circuit breaker (~45s) so subsequent sends skip the dead provider (e.g., Bandwidth takes over) rather than paying the timeout each time. Each send carries an idempotency key (`hash(incidentID, target, channel, attempt)`) so retries across providers never double-page. War story P5 ($90k in SLA credits from an 18-min delay) is exactly the single-provider failure this prevents. The dispatcher's own failures emit a meta-alert on a *separate* paging path.
+A multi-provider ring per channel. Failover happens in-band on the very first affected send: an error or an 8s timeout immediately retries the next provider in the ring, which is what keeps the switch inside the < 10s budget. Health probes every 15s with 3 consecutive failures then trip a circuit breaker (~45s) so subsequent sends skip the dead provider (e.g., Bandwidth takes over) rather than paying the timeout each time. Each send carries an idempotency key (`hash(incidentID, target, channel, attempt)`) so a retry after a confirmed send is skipped. A provider that delivers and then times out can still cause a second page, because the next provider sends it again. War story P5 ($90k in SLA credits from an 18-min delay) is exactly the single-provider failure this prevents. The dispatcher's own failures emit a meta-alert on a *separate* paging path.
 
 **Q: Why ChatOps-first instead of ticket-first incident coordination?**
 Incidents need real-time, low-friction coordination and chat is where engineers already work; a bot can auto-create a war-room channel, run one-click runbook commands, and capture the timeline automatically — ticketing systems are too high-latency for SEV1. The ticket still exists behind the scenes as the durable record. The pitfall is losing decisions in scrollback and conflating chat retention (often 90 days) with audit retention (18 months, war story P6) — solved by persisting the full timeline to an independent object-locked store.
@@ -916,7 +919,7 @@ Treat alerts as code with a CI eval gate: page precision (pages that led to acti
 Use `peak_sends_per_sec = (team_size × channels_per_target) / delivery_window`. A 30-person broadcast over 3 channels in 60s is only 1.5 sends/sec, but you design for ~100 sends/sec to cover fleet-wide AZ events broadcasting to many teams. With 8s average SMS latency and 50 in-flight per worker, `ceil(100 × 8 / 50) = 16` dispatcher workers across 3 AZs. Alertmanager HA gossip is trivial bandwidth (~530 KB/s at storm peak); the real constraint is memory for active alerts (~16 MB for 8,000 alerts) and notification-log replication latency.
 
 **Q: How do you prevent a single bad deploy from paging the entire org in a loop?**
-Cap maximum escalation levels with a circuit breaker that broadcasts once then stops re-paging; ensure ack callbacks atomically cancel all timers (the GetIncident re-check in §4.3 prevents a late-ack/escalation race — war story Runbook 3); set a sane `repeat_interval` (4h, not 1m) so a still-firing non-resolving alert doesn't re-page constantly; and use inhibition so the deploy's root-cause alert suppresses dependents. A storm runbook also lets on-call apply a broad label-matched silence to stop the bleeding while the inhibition rule is fixed.
+Cap maximum escalation levels with a circuit breaker that broadcasts once then stops re-paging; make the ack callback cancel all timers (the GetIncident re-check in §4.3 catches a timer that fires anyway, see Runbook 3); set a sane `repeat_interval` (4h, not 1m) so a still-firing non-resolving alert doesn't re-page constantly; and use inhibition so the deploy's root-cause alert suppresses dependents. A storm runbook also lets on-call apply a broad label-matched silence to stop the bleeding while the inhibition rule is fixed.
 
 **Q: How do you handle on-call for the paging system itself?**
 The delivery plane has its own independent on-call rotation, its own 99.99% SLO with burn-rate alerting, and is meta-monitored by an external dead-man's-switch (an always-firing Watchdog alert is re-sent every minute per cluster to an external heartbeat service; if a cluster's heartbeats stop for 5 minutes, that external service pages). You cannot monitor the pager with the pager — the meta-monitoring must be a fully separate vendor/path. This rotation is staffed by the platform team that owns the IR system, kept deliberately small and high-skill.

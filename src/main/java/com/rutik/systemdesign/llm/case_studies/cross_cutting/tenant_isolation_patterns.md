@@ -18,7 +18,7 @@ Related modules:
 
 Tenant isolation in LLM applications is fundamentally harder than in traditional SaaS for four reasons that do not exist in relational-database multi-tenancy.
 
-First, vector similarity search is not row-level. A shared HNSW index stores all tenant embeddings in the same graph structure. Even with a metadata filter, the approximate nearest-neighbor search traverses graph nodes that belong to other tenants before discarding them. A misconfigured or omitted filter silently returns cross-tenant results with no error. Worse, a shared index is structurally vulnerable to membership inference: an adversary with query access can probe whether a specific document is indexed, because similar embeddings cluster in the graph regardless of tenant ownership and the score distribution for a near-exact match is visibly separated from that of unrelated text. Treat the specific success rates quoted for such attacks as setup-dependent — what matters architecturally is that the leak channel exists at all.
+First, vector similarity search is not row-level. A shared HNSW index stores all tenant embeddings in the same graph structure. Even with a metadata filter, a nearest-neighbor search without an index on the tenant field traverses graph nodes that belong to other tenants before discarding them. A misconfigured or omitted filter silently returns cross-tenant results with no error. Worse, a shared index is structurally vulnerable to membership inference: an adversary with query access can probe whether a specific document is indexed, because similar embeddings cluster in the graph regardless of tenant ownership and the score distribution for a near-exact match is visibly separated from that of unrelated text. Treat the specific success rates quoted for such attacks as setup-dependent — what matters architecturally is that the leak channel exists at all.
 
 Second, shared KV cache in LLM inference servers can expose system prompt content. vLLM's prefix caching re-uses the KV computation for identical prompt prefixes. If two tenants are routed to the same GPU worker and their system prompts share a prefix, vLLM may serve cached KV states computed from one tenant's context to another tenant's generation.
 
@@ -62,13 +62,13 @@ Four strategies exist for isolating tenants in a vector database, with fundament
 
 All tenants share a single HNSW collection. Each document has a `tenant_id` metadata field. Every query appends a `{"tenant_id": {"$eq": ctx.tenant_id}}` filter. This is the cheapest model: one collection, one HNSW graph, one set of infrastructure costs.
 
-The critical weakness: the filter is a runtime software configuration. A single code path that omits the filter exposes all tenants. The HNSW graph itself is shared — a high-QPS tenant degrades ANN search performance for all tenants. At cardinalities above 10,000 unique tenant values, the post-graph filter causes Qdrant and Weaviate to degrade toward O(n) full scans because the HNSW graph cannot efficiently route to a sparse subset of nodes.
+The critical weakness: the filter is a runtime software configuration. A single code path that omits the filter exposes all tenants. The HNSW graph itself is shared — a high-QPS tenant degrades ANN search performance for all tenants. With many tenants, an index that checks the filter only during the graph walk degrades toward an O(n) scan. Qdrant with a payload index on `tenant_id` (`is_tenant=true`) and Weaviate avoid this: when few points match, they search only those.
 
 ### Strategy 2: Per-Tenant Collection
 
 Each tenant gets their own named collection with a dedicated HNSW graph. A tenant router maps incoming requests to the correct collection name. Cross-tenant queries are impossible at the API level — there is no filter to omit because each collection only contains one tenant's data.
 
-Cost: each collection requires its own HNSW graph in RAM. Qdrant's own sizing rule is roughly `vectors x dimensions x 4 bytes x 1.5`, so the footprint scales with the tenant's vector count, not with a flat per-collection constant: ~50–100 MB for a 1M-vector 768-dim collection, but only tens of MB for a 10k-vector one. 1000 SMB tenants at 10k vectors each is therefore tens of GB, not the ~50 GB a naive "50 MB per collection regardless of size" estimate would predict — the real cost driver at that end of the range is per-collection fixed overhead and segment count, which is why collection-per-tenant stops being cost-effective long before RAM runs out.
+Cost: each collection requires its own HNSW graph in RAM. Qdrant's own sizing rule is roughly `vectors x dimensions x 4 bytes x 1.5`, so the footprint scales with the tenant's vector count, not with a flat per-collection constant: about 4.6 GB for a 1M-vector 768-dim collection, and about 46 MB for a 10k-vector one. 1000 SMB tenants at 10k vectors each need about 46 GB, the same as one shared collection with those 10M vectors. What the split adds is the fixed overhead and the segments of each collection. With many small tenants that overhead is the real cost driver.
 
 ### Strategy 3: Per-Tenant Cluster
 
@@ -85,7 +85,7 @@ SMB tenants (< 50k vectors, non-regulated data) share a namespace on a multi-ten
 | Isolation strength | Low — filter can be omitted | High — API-level separation | Highest — infrastructure-level |
 | Cost per tenant | < $1/month | ~$5–20/month (RAM) | ~$200–2000/month |
 | Noisy-neighbor risk | High — shared HNSW graph | Medium — shared node, separate graph | None — dedicated hardware |
-| GDPR deletion complexity | High — must scan all vectors for tenant_id | Low — drop collection | Low — destroy cluster |
+| GDPR deletion complexity | High: delete by filter, a full scan when `tenant_id` has no index | Low — drop collection | Low — destroy cluster |
 | Data residency support | No — single region | No — single region | Yes — per-region cluster |
 | HNSW build time impact | All tenants share build queue | Isolated per-tenant | Isolated |
 | Membership inference risk | High — shared index | Low — collection-level API auth | None |
@@ -138,7 +138,7 @@ flowchart LR
     mw("TenantContextMiddleware<br/>Extracts tenant_id from JWT, server-side")
     router("TenantRouter<br/>acme maps to collection acme_legal_docs")
     qdrant("Qdrant Collection: acme_legal_docs<br/>Isolated HNSW graph - cross-collection<br/>queries blocked at API level")
-    sanitize("sanitize_chunks<br/>Redundant safety gate - confirms<br/>chunk.tenant_id equals ctx.tenant_id")
+    sanitize("sanitize_chunks<br/>Redundant safety gate - confirms<br/>chunk.tenant_id equals ctx.tenant_id<br/>and the collection is allowed")
     ctx("Context Assembled<br/>LLM generates response using<br/>only acme's documents")
 
     req --> mw --> router --> qdrant --> sanitize --> ctx
@@ -165,7 +165,7 @@ flowchart LR
     tctx("2. TenantContext Injection<br/>Builds TenantContext - tenant_id, plan_tier,<br/>allowed_collections, rate_limit")
     ratelimit("3. Rate Limiter - NoisyNeighbor Mitigation<br/>Per-tenant token bucket in Redis<br/>Raises TenantQuotaExceeded on burst, 1s granularity")
     retrieval("4. Retrieval Filter Pushdown - ACLPushdownRetriever<br/>Filter always injected, app layer cannot omit it<br/>Collection-level or namespace-level")
-    assembly("5. Context Assembly Validation<br/>sanitize_retrieved_chunks verifies<br/>chunk.tenant_id equals ctx.tenant_id<br/>Logs mismatch as SECURITY_ALERT")
+    assembly("5. Context Assembly Validation<br/>sanitize_retrieved_chunks verifies<br/>chunk.tenant_id equals ctx.tenant_id<br/>and the collection is allowed<br/>Logs mismatch as SECURITY_ALERT")
     output("6. Output Filter - optional<br/>Scan for PII patterns from other tenants<br/>Block if cross-tenant content detected")
     response("Response")
 
@@ -298,7 +298,7 @@ class TenantAwareRetriever:
         docs = [
             Document(
                 content=r.payload.get("content", ""),
-                metadata=r.payload,
+                metadata={**r.payload, "collection": self._collection_name},
                 score=r.score,
             )
             for r in results.points
@@ -372,7 +372,7 @@ class ACLPushdownRetriever:
         return [
             Document(
                 content=r.payload.get("content", ""),
-                metadata=r.payload,
+                metadata={**r.payload, "collection": self._collection_name},
                 score=r.score,
             )
             for r in results.points
@@ -473,7 +473,8 @@ def sanitize_retrieved_chunks(
     """
     Redundant safety check: even after TenantAwareRetriever enforces
     the filter at the DB layer, this function strips any chunk whose
-    stored tenant_id does not match the requesting tenant.
+    stored tenant_id does not match the requesting tenant, or which
+    came from a collection that the tenant may not read.
 
     A cross-tenant chunk reaching this function means one of:
     1. TenantAwareRetriever has a bug (filter not applied)
@@ -485,7 +486,8 @@ def sanitize_retrieved_chunks(
     clean: list[Document] = []
     for chunk in chunks:
         stored_tenant = chunk.metadata.get("tenant_id")
-        if stored_tenant != ctx.tenant_id:
+        collection = chunk.metadata.get("collection")
+        if stored_tenant != ctx.tenant_id or collection not in ctx.allowed_collections:
             security_logger.error(
                 "CROSS_TENANT_LEAK_DETECTED",
                 extra={
@@ -493,7 +495,7 @@ def sanitize_retrieved_chunks(
                     "requesting_user": ctx.user_id,
                     "stored_tenant": stored_tenant,
                     "chunk_id": chunk.metadata.get("chunk_id"),
-                    "collection": chunk.metadata.get("collection"),
+                    "collection": collection,
                 },
             )
             # Do NOT include this chunk — drop it silently from user's perspective
@@ -505,7 +507,7 @@ def sanitize_retrieved_chunks(
 **Concrete latency and recall numbers:**
 - Qdrant metadata filter (`tenant_id` exact match): adds 2–5 ms for 1M vectors at ef=128
 - Raising ef_search from 128 to 256 compensates for 3–8% recall loss from filtering: adds 1–3 ms
-- Per-tenant Qdrant collection: ~50–100 MB RAM for HNSW graph per collection at 1M vectors (768-dim)
+- Per-tenant Qdrant collection: about 4.6 GB RAM at 1M vectors (768-dim), about 46 MB at 10k vectors
 - Dedicated cluster minimum: ~$200/month on GCP for a 4-core/16 GB node running Qdrant
 - Noisy neighbor: 1 tenant at 100 QPS on a shared collection degrades other tenants' p99 latency 15–40%
 - Pinecone namespace overhead: ~0 ms additional latency vs no namespace (namespaces are native to Pinecone's index)
@@ -534,9 +536,9 @@ def sanitize_retrieved_chunks(
 | Dimension | Metadata Filter | Per-Tenant Collection | Dedicated Cluster |
 |-----------|----------------|----------------------|-------------------|
 | Isolation strength | Low (software) | High (API boundary) | Highest (infra) |
-| Cost per 10k tenants | ~$50/month total | ~$50k–200k/month | ~$2M/month |
+| Cost per 10k tenants | ~$500/month total (about 1,000 vectors per tenant) | ~$50k–200k/month | ~$2M/month |
 | Noisy-neighbor risk | High | Medium (shared node) | None |
-| GDPR deletion speed | Hours (scan payload) | Seconds (drop collection) | Minutes (destroy cluster) |
+| GDPR deletion speed | Up to hours (delete by filter) | Seconds (drop collection) | Minutes (destroy cluster) |
 | Data residency | Not supported | Not supported | Supported (per-region) |
 | HNSW graph size | Single large graph | Many small graphs | Many small graphs |
 | Filter recall vs no-filter | -3–8% | No difference | No difference |
@@ -544,20 +546,22 @@ def sanitize_retrieved_chunks(
 
 ### Isolation Strength vs Cost — Why the Default Is Hybrid
 
-Plotting the three strategies on a cost axis shows the jumps are not linear — each step
-up in isolation strength costs roughly an order of magnitude more per 10k tenants:
+The rows are for different tenant sizes. The shared index holds about 1,000 vectors per tenant
+(10M in all, about 46 GB). A tenant with its own collection has about 90k to 350k vectors. So
+most of the 100 to 400 times is size, and the rest is the overhead of each collection. The step
+to a dedicated cluster costs 10 to 40 times more:
 
 ```
  isolation strength  ----------------------------------------------->
    Low (software)        High (API boundary)        Highest (infra)
 
-   ~$50/mo               ~$50k-200k/mo               ~$2M/mo
+   ~$500/mo              ~$50k-200k/mo               ~$2M/mo
       |                       |                          |
    [Metadata filter]     [Per-tenant collection]    [Dedicated cluster]
     membership-infer       drop-collection delete     per-region residency;
     risk; -3-8% recall     in seconds; no leakage      zero noisy-neighbor
       |                       |                          |
-      +-------- ~1000x -------+--------- ~10-40x --------+--> cost / 10k tenants
+      +------- ~100-400x -----+--------- ~10-40x --------+--> cost / 10k tenants
 
  Hybrid (recommended): metadata filter for the long tail of small tenants;
  promote a tenant to its own collection past a size/compliance threshold;
@@ -570,7 +574,7 @@ up in isolation strength costs roughly an order of magnitude more per 10k tenant
 | Aspect | Pre-retrieval (pushdown) | Post-retrieval (application layer) |
 |--------|--------------------------|-----------------------------------|
 | Security | Strong — no cross-tenant data traverses network | Weak — cross-tenant data reaches app; risk of logic bugs |
-| Recall | -3–8% at high filter selectivity | Full recall (fetches more, discards later) |
+| Recall | -3–8% at high filter selectivity | Worse for small tenants: other tenants fill the fetched list, and too few hits are left |
 | Latency | O(1) filter evaluation in DB | O(retrieved_count) discard loop in app |
 | Noisy-neighbor impact | Reduced — DB only processes relevant shard | Full — DB scans all tenants' data |
 | Implementation complexity | Requires DB-level filter support | Works with any DB |
@@ -581,28 +585,28 @@ up in isolation strength costs roughly an order of magnitude more per 10k tenant
 
 **Use dedicated cluster when:**
 - Tenant data is subject to HIPAA, attorney-client privilege, or SOC2 Type II requirements
-- Tenant has > 1M vectors (HNSW graph would consume >100 GB RAM in shared node)
+- Tenant has > 20M vectors (more than 92 GB RAM at 768 dimensions, enough to fill a node alone)
 - Tenant requires data residency (EU data must not leave EU infrastructure)
 - Fortune 500 contract requires logical or physical isolation as a compliance control
 - Tenant QPS is high enough to constitute a noisy neighbor (>50 QPS sustained)
 
 **Use per-tenant collection when:**
 - SaaS product with B2B customers who have sensitive but non-regulated data
-- Tenant vector count is 10k–1M (50–100 MB RAM per collection is acceptable)
+- Tenant vector count is 10k to 20M (46 MB to 92 GB RAM per collection at 768 dimensions)
 - GDPR deletion must be fast (drop collection is O(1))
 - Noisy-neighbor isolation is needed but dedicated infrastructure is too expensive
 - Membership inference attack is a concern (collection-level API auth prevents cross-collection queries)
 
 **Use metadata filter (namespace) when:**
 - SMB SaaS with non-sensitive data (no PII, no regulated content)
-- Tenant vector count is < 10k (filter cardinality stays below performance cliff)
+- Tenant vector count is < 10k (a collection of its own costs more in overhead than its vectors do)
 - Budget is the primary constraint
 - Startup moving fast — plan to migrate to per-tenant collections as you grow
 - Pinecone namespaces are used (native index partitioning, not pure metadata filter)
 
 **Do NOT use metadata filter when:**
 - Any tenant's data is subject to HIPAA, GDPR special categories, or legal privilege
-- Tenant count exceeds 10,000 unique values in a shared Qdrant/Weaviate collection (HNSW degrades)
+- Tenant count exceeds 10,000 and the index checks the filter only during the graph walk (no index on the tenant field)
 - You need to prove isolation to an enterprise security team (metadata filter is not auditable in the same way as API-level separation)
 - Membership inference is a threat model (adversarial tenants can probe for document existence)
 
@@ -612,19 +616,21 @@ up in isolation strength costs roughly an order of magnitude more per 10k tenant
 
 **Pitfall 1: the high-cardinality metadata-filter cliff (illustrative composite)**
 
-A SaaS platform serving tens of thousands of SMB tenants on one shared index scoped every query with a `tenant_id` metadata filter. Latency was fine at launch and degraded severely as tenant count grew, with no code change. The mechanism is general to graph-based ANN indexes: the filter is evaluated against candidates the graph traversal surfaces, so when the filter discards essentially every candidate the search degrades toward a scan. Note that this is a property of the *approach*, not of any one vendor — Pinecone does not publish its index internals, so do not assume it is plain HNSW. Fix: use a native partitioning primitive (Pinecone namespaces, Weaviate multi-tenancy, or a collection per tenant) so a tenant's query traverses only their own segment. Lesson: a metadata filter is not a substitute for index partitioning at high cardinality.
+A SaaS platform serving tens of thousands of SMB tenants on one shared index scoped every query with a `tenant_id` metadata filter. Latency was fine at launch and degraded severely as tenant count grew, with no code change. The mechanism belongs to a graph index that checks the filter only during the walk: the filter is evaluated against candidates the graph traversal surfaces, so when the filter discards essentially every candidate the search degrades toward a scan. Not every product works this way. Qdrant with a payload index on `tenant_id` and Weaviate search only the matching points when few match. Pinecone does not publish its index internals, so do not assume it is plain HNSW. Fix: index the tenant field (in Qdrant with `is_tenant=true`), or use a native partitioning primitive (Pinecone namespaces, Weaviate multi-tenancy, or a collection per tenant) so a tenant's query traverses only their own segment. Lesson: at high cardinality, a metadata filter needs an index on the tenant field or a partition per tenant.
+
+<!-- clip one-tenant-search-crosses-the-shared-graph -->
 
 **Pitfall 2: Qdrant scalar quantization breaking filter pushdown**
 
-An engineering team enabled int8 scalar quantization on a 10M-vector Qdrant collection to reduce RAM usage by 4x (from 38 GB to 9.5 GB). Post-migration, filtered queries regressed 40% in recall and 3x in latency. Root cause: Qdrant's quantized index compresses vectors into uint8, but filter evaluation for payload conditions requires decompressing and re-scoring candidates from the full-precision payload. When the quantized HNSW graph returns 200 candidates and the tenant filter discards 195 of them, the effective search is re-running on only 5 full-precision vectors — far too few for good recall. Fix: set `ef_search` to 512 (up from 128) when using quantization with high-selectivity filters. Also enable `payload_index` for the `tenant_id` field to allow Qdrant to pre-filter using a separate payload index before entering the HNSW graph. After tuning, recall recovered to 92% of unquantized baseline.
+An engineering team enabled int8 scalar quantization on a 10M-vector Qdrant collection to cut the RAM of the vectors by 4x (at 768 dimensions from about 31 GB to 7.7 GB). Post-migration, filtered queries regressed 40% in recall and 3x in latency. Root cause: Qdrant's quantized index compresses vectors into uint8, but filter evaluation for payload conditions requires decompressing and re-scoring candidates from the full-precision payload. When the quantized HNSW graph returns 200 candidates and the tenant filter discards 195 of them, the effective search is re-running on only 5 full-precision vectors — far too few for good recall. Fix: set `ef_search` to 512 (up from 128) when using quantization with high-selectivity filters. Also enable `payload_index` for the `tenant_id` field to allow Qdrant to pre-filter using a separate payload index before entering the HNSW graph. After tuning, recall recovered to 92% of unquantized baseline.
 
 **Pitfall 3: Vector DB membership inference attack**
 
-The attack shape (illustrative, not a published incident): a tenant with standard query access embeds a phrase from a document they suspect exists, queries the shared collection, and reads the score distribution. A near-exact match returns a similarity far above the background distribution of unrelated text, so presence is inferable from the score alone even without seeing the payload — and if a filter is ever omitted by a bug, directly. Do not anchor on specific confidence percentages or score bands: they depend entirely on the embedding model, the corpus, and how much the attacker already knows. The structural point is that a shared HNSW graph encodes cross-tenant proximity, so the channel exists regardless of tuning. Root cause: the shared HNSW graph encodes cross-tenant embedding relationships. Fix: per-tenant collections make cross-collection queries impossible at the Qdrant API level — the attacker cannot query another tenant's collection even if they know its name, because collection-level auth prevents it. Metadata filters do not protect against membership inference because they operate after graph traversal.
+The attack shape (illustrative, not a published incident): a tenant with standard query access embeds a phrase from a document they suspect exists, queries the shared collection, and reads the score distribution. A near-exact match returns a similarity far above the background distribution of unrelated text, so presence is inferable from the score alone even without seeing the payload — and if a filter is ever omitted by a bug, directly. Do not anchor on specific confidence percentages or score bands: they depend entirely on the embedding model, the corpus, and how much the attacker already knows. The structural point is that a shared HNSW graph encodes cross-tenant proximity, so the channel exists regardless of tuning. Root cause: the shared HNSW graph encodes cross-tenant embedding relationships. Fix: per-tenant collections make cross-collection queries impossible at the Qdrant API level — the attacker cannot query another tenant's collection even if they know its name, because collection-level auth prevents it. A metadata filter protects only while each query carries it, because all tenants share one index and one query without the filter reads every score.
 
 **Pitfall 4: LLM context cross-contamination from a routing bug (illustrative)**
 
-A customer support platform for 200 enterprise accounts had a cache key collision in its tenant router. When the tenant router cached the collection name mapping, a bug caused the cache to store `tenant_id -> collection_name` pairs with a shared Redis key prefix that did not include environment (staging vs production). On Black Friday, a staging test that used `tenant_id = 1001` evicted the production entry for a real tenant with the same ID. For 47 minutes, tenant 1001's queries were routed to the staging collection (containing synthetic test data) and the staging tenant's queries were routed to production (containing real customer contracts). Three tenant 1001 users received responses that cited production contract terms from another company. The company received a breach notification obligation under their enterprise agreements. Fix: (1) cache keys must always include environment, region, and collection type as separate segments; (2) `sanitize_retrieved_chunks()` as a redundant gate — it would have caught the cross-tenant chunk in the context before it reached the LLM; (3) add a canary assertion that logs a SECURITY_ALERT if any retrieved chunk's `tenant_id` does not exactly match `ctx.tenant_id`.
+A tenant router caches `tenant_id -> collection_name` in a Redis that staging and production share, and the key does not include the environment. Both environments have a tenant `1001`: synthetic data in staging, a real customer in production. The two environments now overwrite each other's entry. After a staging write, the real users of tenant 1001 get answers from synthetic test data. After a production write, a staging test reads the contracts of the real customer, which is a data breach. A gate that compares only `tenant_id` sees nothing wrong, because both sides are `1001`. Fix: (1) cache keys must always include environment, region, and collection type as separate segments; (2) give collections names that include the environment, and let `sanitize_retrieved_chunks()` also compare the collection of each chunk with `ctx.allowed_collections`, which comes from the auth token and not from the cache; (3) log a SECURITY_ALERT on any mismatch.
 
 ---
 
@@ -634,7 +640,7 @@ A customer support platform for 200 enterprise accounts had a cache key collisio
 
 | Database | Namespace / Partition | Per-Collection | Payload Filter | Membership Inference Risk |
 |----------|-----------------------|---------------|----------------|--------------------------|
-| Qdrant | No native namespace; use collections | Yes — first-class | Yes — payload index | High (shared index) |
+| Qdrant | Tenant index on a payload field (`is_tenant=true`) | Yes — first-class | Yes — payload index | High (shared index) |
 | Pinecone | Yes — namespaces (documented multitenancy primitive; a query is scoped to one namespace) | Multiple indexes per project are supported, but namespace-per-tenant is the recommended pattern | Yes — metadata filters | Medium (namespace scopes the query away from other tenants' vectors) |
 | Weaviate | Yes — multi-tenancy (isolated HNSW per tenant) | Yes | Yes | Low (isolated HNSW) |
 | Chroma | Collections | Yes | Yes | High (shared HNSW) |
@@ -659,13 +665,13 @@ A customer support platform for 200 enterprise accounts had a cache key collisio
 ## 12. Interview Questions with Answers
 
 **Q: What is the difference between using a metadata filter and a per-tenant collection for tenant isolation in a vector DB?**
-A metadata filter is a runtime software configuration applied at query time; it can be omitted by a bug, and a single omission exposes all tenants' data. A per-tenant collection is an architectural separation — cross-collection queries are impossible at the API level, so no single code bug can expose all tenants. The tradeoff is cost and operational complexity: per-tenant collections require ~50–100 MB RAM per collection at 1M vectors, while a shared collection with filters costs nothing extra. Use metadata filters for SMB SaaS with non-sensitive data at < 10k vectors per tenant; use per-tenant collections for enterprise tenants or regulated data.
+A metadata filter is a runtime software configuration applied at query time; it can be omitted by a bug, and a single omission exposes all tenants' data. A per-tenant collection is an architectural separation — cross-collection queries are impossible at the API level, so no single code bug can expose all tenants. The tradeoff is cost and operational complexity: each per-tenant collection adds its own fixed overhead and segments, while a shared collection with filters costs nothing extra. The vectors need the same RAM both ways, about 4.6 GB per 1M vectors at 768 dimensions. Use metadata filters for SMB SaaS with non-sensitive data at < 10k vectors per tenant; use per-tenant collections for enterprise tenants or regulated data.
 
 **Q: Why does HNSW performance degrade with high-selectivity tenant filters, and how do you compensate?**
-HNSW builds a graph connecting similar vectors regardless of tenant. When a tenant filter requires discarding 99.9% of graph candidates, the search algorithm traverses many irrelevant nodes before finding enough matching results. This degrades from sub-linear to near-linear scan at extreme filter selectivity. Compensation options: (1) raise `ef_search` from 128 to 256–512 to explore more candidates before filtering, accepting 1–3 ms additional latency; (2) enable payload indexing on `tenant_id` to pre-filter using a B-tree index before HNSW traversal; (3) switch to per-tenant collections or Pinecone namespaces, which eliminate the cross-tenant traversal entirely. The Pinecone namespace model is the most effective because it partitions the graph itself.
+HNSW builds a graph connecting similar vectors regardless of tenant. When an index checks the filter only during the walk and a tenant filter requires discarding 99.9% of graph candidates, the search algorithm traverses many irrelevant nodes before finding enough matching results. This degrades from sub-linear to near-linear scan at extreme filter selectivity. Compensation options: (1) raise `ef_search` from 128 to 256–512 to explore more candidates before filtering, accepting 1–3 ms additional latency; (2) in Qdrant, create a payload index on `tenant_id` with `is_tenant=true`: when few points match, it searches only those and skips the walk; (3) switch to per-tenant collections or Pinecone namespaces, which eliminate the cross-tenant traversal entirely.
 
 **Q: What is vector DB membership inference and how do you defend against it?**
-Membership inference is an attack where a tenant with query access determines whether a specific document exists in the shared index by observing similarity scores. A near-exact match scores far above the background distribution of unrelated text, so an attacker who queries repeatedly with variants of a target phrase can read presence off the gap. The exact score bands and hit rates depend on the embedding model and corpus, so do not treat any published percentage as a constant. Metadata filters do not defend against this because the HNSW graph structure encodes cross-tenant proximity — filter is applied after traversal. The only defense is architectural: per-tenant collections or dedicated clusters where the API itself blocks cross-tenant queries.
+Membership inference is an attack where a tenant with query access determines whether a specific document exists in the shared index by observing similarity scores. A near-exact match scores far above the background distribution of unrelated text, so an attacker who queries repeatedly with variants of a target phrase can read presence off the gap. The exact score bands and hit rates depend on the embedding model and corpus, so do not treat any published percentage as a constant. A metadata filter is a weak defense, because all tenants share one index and one query without the filter reads every score. The strong defense is architectural: per-tenant collections or dedicated clusters where the API itself blocks cross-tenant queries.
 
 **Q: How do you safely propagate tenant_id through a Python request stack without trusting the caller?**
 Extract tenant_id from the validated JWT or session token in the authentication middleware — never from request body or query parameters. Store it in a frozen `TenantContext` dataclass and pass it explicitly as a parameter through every function that accesses tenant data. Alternatively, use a thread-local or contextvars context to store TenantContext for the duration of the request. Never re-derive tenant_id from user-supplied data downstream — an attacker who can inject a different tenant_id into a downstream function can access another tenant's data. The rule: tenant_id is a server-side claim, not a client-side claim.
@@ -674,7 +680,7 @@ Extract tenant_id from the validated JWT or session token in the authentication 
 Use a per-tenant token bucket in Redis. At the start of each request, atomically check and consume tokens using a Redis pipeline (two commands: GET tokens + GET timestamp, then SET new_tokens + SET timestamp). The round-trip adds 0.3–0.8 ms. Bucket parameters: rate = plan_tier_rps, burst = rate * 2 (allow 2-second burst). Raise `TenantQuotaExceeded` if tokens are insufficient. This approach is O(1) per request regardless of number of tenants. Be honest about the concurrency guarantee, though: a pipeline batches commands but does not make GET-then-SET atomic, so concurrent workers can double-spend a balance; for a hard limit, put the refill-check-consume in a Lua script run with EVAL (or WATCH the keys and retry). For very high QPS tenants (> 500 RPS), move to a local token bucket with periodic Redis sync to reduce Redis round-trips.
 
 **Q: How do you handle GDPR Article 17 (right to erasure) for a tenant leaving the platform?**
-With metadata filter: you must scan the entire collection for all vectors with `tenant_id == departing_tenant`, which is O(n) with n = total vectors across all tenants. For a 10M-vector shared collection, this can take 10–30 minutes and impacts other tenants' read performance during the scan. With per-tenant collection: drop the collection — O(1), completes in seconds, deletes all vectors atomically. With dedicated cluster: destroy the cluster and its storage volumes. The GDPR compliance argument strongly favors per-tenant collections or dedicated clusters over metadata filter for any data subject to right-to-erasure requests.
+With metadata filter: you delete by the filter `tenant_id == departing_tenant`. Without an index on `tenant_id` that is a scan of the entire collection, O(n) with n = total vectors across all tenants. For a 10M-vector shared collection, this can take 10–30 minutes and impacts other tenants' read performance during the scan. With per-tenant collection: drop the collection — O(1), completes in seconds, deletes all vectors atomically. With dedicated cluster: destroy the cluster and its storage volumes. The GDPR compliance argument strongly favors per-tenant collections or dedicated clusters over metadata filter for any data subject to right-to-erasure requests.
 
 **Q: What is ACL pushdown and why is it more secure than post-retrieval ACL filtering?**
 ACL pushdown means encoding permission rules as vector DB filter expressions that execute inside the database before results are returned. Post-retrieval filtering fetches results across all permission levels and discards unauthorized ones in the application. Post-retrieval filtering has two failure modes: (1) a logic bug in the discard loop can return unauthorized results — the cross-tenant data has already traversed the network; (2) recall is biased toward the larger tenant's data because the "top 10" results before filtering are dominated by high-volume tenants. ACL pushdown with `MatchAny` on `allowed_users` and `allowed_teams` fields is more secure because unauthorized documents never leave the database server.
@@ -683,16 +689,16 @@ ACL pushdown means encoding permission rules as vector DB filter expressions tha
 vLLM's prefix caching computes KV states for a prompt prefix once and reuses them for all subsequent requests that share that prefix. If tenant A and tenant B are both using the same system prompt prefix, vLLM may serve tenant A's cached KV states to tenant B's request — effectively embedding tenant A's prompt context in tenant B's generation. Defense: (1) use per-tenant prefix tokens that make no two tenants' prompts share a common prefix; (2) for strict isolation, disable prefix caching or use separate vLLM worker pools per enterprise tenant; (3) for GPU cost efficiency, accept prefix caching only for the public/shared system prompt portion, and ensure the tenant-specific portion (injected knowledge base context) always follows the cacheable prefix.
 
 **Q: How do you detect cross-tenant data leaks in production before users report them?**
-Add a `sanitize_retrieved_chunks` gate before context assembly that compares each chunk's stored `tenant_id` against `ctx.tenant_id` and raises a structured SECURITY_ALERT log event for any mismatch. Route these logs to a high-priority alert channel (PagerDuty P1). Additionally, in output filtering, run a regex scan for known-sensitive patterns from neighboring tenants' data (company names, contract numbers) — this is a heuristic but catches routing bugs quickly. Set up a canary test suite that runs synthetic cross-tenant queries in production and asserts that zero cross-tenant results are returned; run this every 5 minutes and alert on any failure.
+Add a `sanitize_retrieved_chunks` gate before context assembly that compares each chunk's stored `tenant_id` against `ctx.tenant_id`, and its collection against `ctx.allowed_collections`, and raises a structured SECURITY_ALERT log event for any mismatch. Route these logs to a high-priority alert channel (PagerDuty P1). Additionally, in output filtering, run a regex scan for known-sensitive patterns from neighboring tenants' data (company names, contract numbers) — this is a heuristic but catches routing bugs quickly. Set up a canary test suite that runs synthetic cross-tenant queries in production and asserts that zero cross-tenant results are returned; run this every 5 minutes and alert on any failure.
 
 **Q: What are the cost economics of hybrid isolation (SMB on namespace, enterprise on dedicated collection)?**
-A platform with 10,000 SMB tenants and 100 enterprise tenants: SMB tenants on shared Qdrant cluster at $500/month total = $0.05/tenant/month. Enterprise tenants each on a dedicated Qdrant collection, packed onto shared nodes (100 collections per node at $500/month per node): $5/tenant/month. Fortune 500 accounts on dedicated clusters at $200–2000/month depending on vector count. Weighted average blended cost: (10,000 x $0.05 + 100 x $5) / 10,100 = ~$0.10/tenant/month — achievable while providing the isolation guarantee that closes enterprise deals. The revenue difference between SMB ($50/month) and enterprise ($5000/month) justifies the 100x isolation cost difference.
+A platform with 10,000 SMB tenants and 100 enterprise tenants: SMB tenants with about 1,000 vectors each on a shared Qdrant cluster at $500/month total = $0.05/tenant/month. Enterprise tenants with about 90k vectors each on a dedicated Qdrant collection, packed onto shared nodes (100 collections per node at $500/month per node): $5/tenant/month. Fortune 500 accounts on dedicated clusters at $200–2000/month depending on vector count. Weighted average blended cost: (10,000 x $0.05 + 100 x $5) / 10,100 = ~$0.10/tenant/month — achievable while providing the isolation guarantee that closes enterprise deals. The revenue difference between SMB ($50/month) and enterprise ($5000/month) justifies the 100x cost difference, and most of that difference is the size of the tenant.
 
 **Q: How do you enforce data residency requirements in a vector DB deployment?**
 Data residency requires that tenant data is stored and processed only within a specified geographic region. Metadata filters cannot enforce this — the shared index is in one region. Per-tenant collections on a shared node cannot enforce this — the node is in one region. Only dedicated clusters support residency: deploy a Qdrant or Pinecone cluster in eu-central-1 for EU tenants, us-east-1 for US tenants. The API gateway must route each request to the correct regional cluster based on the tenant's registered data region, stored in the TenantContext. Never route EU tenants' queries to US clusters even for failover — a cross-region failover for a GDPR-regulated tenant is itself a data transfer that requires legal justification.
 
 **Q: How do you handle the recall degradation from tenant filtering in Qdrant?**
-Tenant filtering reduces recall by 3–8% in Qdrant because the HNSW graph traverses nodes that are then discarded by the filter. Compensate by: (1) raising `ef_search` from 128 to 256 — extends the beam search to explore more candidates; this adds 1–3 ms but recovers 2–5% recall; (2) enabling a payload index on the `tenant_id` field — Qdrant can use a secondary B-tree index to pre-filter the payload before HNSW traversal, reducing wasted traversal; (3) if recall is still insufficient, over-retrieve (limit=20, return top 10 after scoring) — but note this increases latency 1.5x. For per-tenant collections, there is no recall degradation because no cross-tenant filtering occurs.
+Tenant filtering reduces recall by 3–8% when the search walks the HNSW graph, because the graph traverses nodes that are then discarded by the filter. Compensate by: (1) raising `ef_search` from 128 to 256 — extends the beam search to explore more candidates; this adds 1–3 ms but recovers 2–5% recall; (2) enabling a payload index on the `tenant_id` field — when few points match, Qdrant searches only those and skips the walk; (3) if recall is still insufficient, over-retrieve (limit=20, return top 10 after scoring) — but note this increases latency 1.5x. For per-tenant collections, there is no recall degradation because no cross-tenant filtering occurs.
 
 **Q: What is the minimum viable tenant isolation stack for a new LLM SaaS product?**
 Start with: (1) TenantContext extracted from JWT in middleware — prevents tenant_id spoofing; (2) TenantAwareRetriever with metadata filter — enforces tenant boundary at retrieval; (3) sanitize_retrieved_chunks as a canary gate — catches filter bugs before LLM sees cross-tenant data; (4) structured SECURITY_ALERT log for any cross-tenant detection — gives early warning before users report leaks. This stack costs ~1–2 days to implement, adds < 10 ms latency overhead, and closes most common tenant isolation vulnerabilities. Upgrade to per-tenant collections when you sign your first enterprise customer or receive your first GDPR inquiry.
@@ -714,7 +720,7 @@ Weaviate's multi-tenancy (introduced in 1.20) creates an isolated HNSW graph per
 
 2. **Add `sanitize_retrieved_chunks` as a redundant gate before context assembly.** This is defense in depth: if the retrieval filter fails (bug, misconfiguration, wrong collection routing), this gate catches cross-tenant chunks before they enter the LLM context. Log every detection as a SECURITY_ALERT and page on-call.
 
-3. **Use per-tenant collections for any enterprise customer, regulated data, or GDPR right-to-erasure requirement.** Metadata filters cannot provide these guarantees architecturally. The 100x cost increase over metadata filters is justified by the compliance and enterprise revenue it enables.
+3. **Use per-tenant collections for any enterprise customer, regulated data, or GDPR right-to-erasure requirement.** Metadata filters cannot provide these guarantees architecturally. The cost is about 100x that of metadata filters for tenants that are also about 100 times bigger, and it is justified by the compliance and enterprise revenue it enables.
 
 4. **Extract tenant_id exclusively from the authenticated JWT or session token on the server.** Never trust tenant_id from request body, query string, or client-sent headers. Treat it as a server-side immutable claim. Propagate via `TenantContext` dataclass, not as a loose string parameter.
 

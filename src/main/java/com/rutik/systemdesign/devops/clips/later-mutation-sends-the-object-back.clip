@@ -1,0 +1,96 @@
+# Webhook 3 adds a container that webhook 1 never saw. Who fixes it?
+writer devops2-01
+page devops/kubernetes_security/kubernetes_security.md
+stage 3.6 5.13 100
+example 1 2 3 the numbers of the webhooks and of the checks in this drawing
+math 15 + 5 = 20
+W1 server 1.08,1.02 grey h=28 "webhook 1" "pull policy"
+W2 server 2.3,1.02 grey h=28 "webhook 2" "a label"
+W3 server 3.52,1.02 grey h=28 "webhook 3" "a container"
+P cells 1.08,2.13 grey hidden "app _|_ _" side=54 tall=24
+G cells 1.08,2.55 grey hidden "_" side=112 tall=24
+X value 3.4,2.27 red hidden "refused"
+V1 shield 1.08,3.34 grey h=26 "check 1"
+V2 shield 2.3,3.34 grey h=26 "check 2"
+V3 shield 3.52,3.34 grey h=26 "check 3"
+T cells 2.3,4.06 grey "_ _ _ _ _" side=62 tall=26 "longest possible wait, 5 s for each call"
+lg text 0.53,4.44 left "purple: one after the other. gold: a repeat"
+lh text 0.53,4.61 left "blue: all at once. red: policy missing, or refused"
+o1 text 0.53,4.88 left ""
+o2 text 0.53,5.06 left ""
+o3 text 0.53,5.24 left ""
+
+> A new pod comes in. Webhook 1 sets a pull policy on each container.
+quote a webhook that sets `imagePullPolicy` on every container
+quote all set to 5 seconds
+show P+G
+then paint W1 purple
+send W1 P purple
+then set P[1] "policy"
+paint P[1] purple
+then paint T[0] purple
+set T[0] "5 s"
+expect 1 P purple
+
+> Webhook 2 is called only after webhook 1 is done. It adds a label.
+quote **Mutating webhooks are called in serial**
+quote each one may change the object the next one sees
+move P 2.3,2.13
+move G 2.3,2.55
+then paint W2 purple
+send W2 P purple
+then set G[0] "label"
+paint G[0] purple
+paint T[1] purple
+set T[1] "5 s"
+expect 2 T purple
+
+> Webhook 3 adds a sidecar. Webhook 1 has not seen it, so its policy is missing.
+quote has not seen the container that a sidecar injector adds after it
+quote so that container only has the default policy
+move P 3.52,2.13
+move G 3.52,2.55
+then paint W3 purple
+send W3 P purple
+then set P[2] "sidecar"
+paint P[2] purple
+paint T[2] purple
+set T[2] "5 s"
+then paint P[3] red
+set P[3] "default"
+expect 1 P red
+expect 3 T purple
+
+> With IfNeeded, the pod may go back to webhook 1, which sets the sidecar too.
+quote `reinvocationPolicy: IfNeeded` may be called again when a later plugin changes the object
+move P 1.08,2.13
+move G 1.08,2.55
+then paint W1 gold
+send W1 P gold
+then set P[3] "policy"
+paint P[3] gold
+then paint T[3] gold
+set T[3] "5 s"
+expect 1 P gold
+expect 1 T gold
+
+> Now the checks read the final pod, all at the same time: 5 s for all three.
+quote **Validating webhooks are called in parallel**
+quote that is 15 + 5 + 5 = 25 seconds
+move P 2.3,2.13
+move G 2.3,2.55
+then send G V1+V2+V3 blue
+then paint V1+V2+V3 blue
+paint T[4] blue
+set T[4] "5 s"
+expect 1 T blue
+
+> If one check says no, the pod is refused. In this example check 2 says no.
+quote the request is rejected if any one of them rejects it
+paint V2 red
+then send V2 G "no" red
+then show X
+then set o1 "webhook 1 runs again and sets the sidecar too"
+then set o2 "changes: 3 calls and 1 repeat, 20 s at most"
+then set o3 "checks: together, 5 s more. 25 s in all"
+expect 1 X red

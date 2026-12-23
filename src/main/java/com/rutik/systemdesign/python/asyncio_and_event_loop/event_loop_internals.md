@@ -1,5 +1,5 @@
 # CPython Event Loop Internals
-Deep-dive sub-file extending [asyncio & Event Loop](../README.md).
+Deep-dive sub-file extending [asyncio & Event Loop](asyncio_and_event_loop.md).
 
 ---
 
@@ -113,9 +113,8 @@ file descriptors; `SelectSelector` is limited to 1,024 FDs on most Unix systems.
 
 | Class | Queue | Created by |
 |---|---|---|
-| `asyncio.Handle` | `_ready` (deque) | `call_soon`, Task step, Future done-cb |
+| `asyncio.Handle` | `_ready` (deque) | `call_soon`, Task step, Future done-cb, and `add_reader` / `add_writer` callbacks after the I/O fires |
 | `asyncio.TimerHandle` | `_scheduled` (heapq) | `call_later`, `call_at` |
-| `asyncio.events.Handle` | `_ready` after I/O fires | `add_reader` / `add_writer` callbacks |
 
 ### 4.3 Event Loop Variants
 
@@ -346,11 +345,12 @@ deadline that is more than a day out.
 When Python encounters `result = await some_awaitable`, it compiles to (3.12+ bytecode):
 
 ```
-SEND  (or YIELD_FROM in older versions)
+GET_AWAITABLE
+SEND
 ```
 
-The `SEND` opcode calls `awaitable.__await__()` to get an iterator, then sends `None` (or a
-value) into it. Three objects implement `__await__`:
+`GET_AWAITABLE` calls `awaitable.__await__()` to get an iterator (a coroutine object is used as it
+is). `SEND` then sends `None` (or a value) into it. Three objects implement `__await__`:
 
 | Type | `__await__` behaviour |
 |---|---|
@@ -371,7 +371,7 @@ def __await__(self):
 ```
 
 The `yield self` causes the Task's `send(None)` call to receive `self` (the Future) as the
-`StopIteration`-value or as the yielded value. `Task.__step` checks
+yielded value. `Task.__step` checks
 `result._asyncio_future_blocking` and calls `result.add_done_callback(self.__wakeup)`.
 
 ### 6.3 `asyncio.Task.__step` Mechanics
@@ -508,8 +508,8 @@ loop.add_writer(fd, callback, *args)
 # Same for EVENT_WRITE
 ```
 
-Higher-level transport methods like `loop.sock_recv(sock, nbytes)` internally call `add_reader`.
-The flow:
+`loop.sock_recv(sock, nbytes)` first tries `sock.recv()`. Only when that would block does it add a
+reader. The flow:
 
 ```mermaid
 flowchart LR
@@ -521,13 +521,13 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Call(["await loop.sock_recv(sock, 1024)"]) --> MkFuture(["create Future f"])
+    Call(["await loop.sock_recv(sock, 1024)"]) -->|"recv would<br/>block"| MkFuture(["create Future f"])
     MkFuture --> AddR(["add_reader(fd, _sock_recv, ...)"])
     AddR --> Suspend(["await f — Task suspends"])
     Suspend -.->|"selector detects<br/>socket readable"| Cb(["_sock_recv(f, sock, 1024)"])
     Cb --> Recv(["data = sock.recv(1024)"])
-    Recv --> RemoveR(["remove_reader(fd)"])
-    RemoveR --> SetRes(["f.set_result(data)<br/>wakes Task"])
+    Recv --> SetRes(["f.set_result(data)<br/>wakes Task"])
+    SetRes --> RemoveR(["remove_reader(fd)<br/>in a done callback"])
 
     class Call io
     class MkFuture mathOp
@@ -551,8 +551,8 @@ extension that wraps libuv's `uv_run()`:
 | I/O polling | Python `selectors` module (Python overhead per syscall) | libuv in C (no Python frame per poll) |
 | Timer heap | Python `heapq` | libuv `uv_timer_t` in C |
 | Callback dispatch | Python function call per Handle | C-level dispatch, Cython callbacks |
-| DNS resolution | blocking `getaddrinfo` via executor | libuv `uv_getaddrinfo` (truly async) |
-| GIL release | only during `select()` syscall | released during entire libuv loop iteration |
+| DNS resolution | blocking `getaddrinfo` via executor | libuv `uv_getaddrinfo` (blocking `getaddrinfo` on the libuv thread pool, 4 threads by default) |
+| GIL release | only during `select()` syscall | released in `uv_run()`, taken again when callbacks run |
 
 Illustrative echo-server figures at 10,000 connections, chosen to sit inside uvloop's own published
 2-4x claim (treat the absolute RPS as a shape, not a measurement of your hardware):
@@ -620,7 +620,7 @@ anyio.run(main)  # runs on asyncio by default; trio if installed and configured
 ```
 
 Internally, `anyio` uses backend-specific shims. On asyncio:
-- `anyio.create_task_group()` wraps `asyncio.TaskGroup` (3.11+)
+- `anyio.create_task_group()` returns its own `TaskGroup` class, not `asyncio.TaskGroup`
 - `anyio.sleep()` calls `asyncio.sleep()`
 - `anyio.to_thread.run_sync()` calls `loop.run_in_executor()`
 
@@ -962,12 +962,12 @@ Callbacks in `_ready` represent work that is already known to be runnable (eithe
 **Q8: Why is uvloop 2-4x faster than `SelectorEventLoop`?**
 **Short:** uvloop is faster because libuv's C event loop replaces Python-level timer and I/O dispatch.
 
-uvloop replaces the Python-level `_run_once` with a Cython extension calling libuv's `uv_run()`. All timer management, I/O polling, and callback dispatch happen in C with no Python frame overhead per callback. DNS resolution uses `uv_getaddrinfo` (truly async, non-blocking), while `SelectorEventLoop` calls `socket.getaddrinfo` via a thread-pool executor. The GIL is released for the entire libuv loop iteration, not just the `select()` syscall.
+uvloop replaces the Python-level `_run_once` with a Cython extension calling libuv's `uv_run()`. All timer management, I/O polling, and callback dispatch happen in C with no Python frame overhead per callback. DNS resolution goes to a thread pool in both: uvloop uses `uv_getaddrinfo` on the libuv pool, and `SelectorEventLoop` calls `socket.getaddrinfo` in the default executor. uvloop releases the GIL when it enters `uv_run()` and takes it again when callbacks run.
 
 **Q9: What happens when two coroutines `await` the same `Future`?**
 **Short:** All Tasks awaiting the same Future register as done-callbacks and all resume once it resolves.
 
-Both register their `Task.__wakeup` as done-callbacks via `add_done_callback`. When `Future.set_result(v)` fires, the loop calls `call_soon` for each callback in `self._callbacks`, appending all waiting Tasks to `_ready`. All awaiting Tasks will resume in the next (or same, depending on snapshot) tick. The Future stores one result; all awaiters receive the same value. This is the mechanism behind `asyncio.Event` — multiple Tasks wait on a single Future (the event's internal future).
+Both register their `Task.__wakeup` as done-callbacks via `add_done_callback`. When `Future.set_result(v)` fires, the loop calls `call_soon` for each callback in `self._callbacks`, appending all waiting Tasks to `_ready`. All awaiting Tasks will resume in the next (or same, depending on snapshot) tick. The Future stores one result; all awaiters receive the same value. `asyncio.Event` works in a different way: it keeps one Future for each waiter, and `set()` resolves all of them.
 
 **Q10: What is the `_asyncio_future_blocking` flag and why does it exist?**
 **Short:** _asyncio_future_blocking marks a yielded object as a schedulable Future rather than an arbitrary value.
@@ -1291,7 +1291,7 @@ async def check_url_broken(url: str) -> CheckResult:
 ```python
 # FIX: use loop.getaddrinfo (wraps getaddrinfo in run_in_executor under the hood)
 # or use aiohttp which calls loop.getaddrinfo internally when not using uvloop;
-# with uvloop, DNS resolution is truly async via libuv uv_getaddrinfo
+# with uvloop, DNS resolution runs on the libuv thread pool via uv_getaddrinfo
 
 async def check_url_fixed(url: str) -> CheckResult:
     loop = asyncio.get_running_loop()
@@ -1330,4 +1330,4 @@ async def check_url_fixed(url: str) -> CheckResult:
 
 ---
 
-*Cross-references: [asyncio & Event Loop (parent module)](../README.md)*
+*Cross-references: [asyncio & Event Loop (parent module)](asyncio_and_event_loop.md)*

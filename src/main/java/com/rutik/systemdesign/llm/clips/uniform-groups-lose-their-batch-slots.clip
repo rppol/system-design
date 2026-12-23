@@ -1,0 +1,150 @@
+# RL training: why some groups of answers are thrown out and replaced
+writer llm2-01
+page llm/alignment_and_rlhf/grpo_and_rlvr.md
+stage 3.6 3.82 100
+example 0 1 2 3 5 8 16 24 right answers in this example, groups of 8 and their totals
+example 40 48 the answers after five and after six groups
+M robot 2.35,0.94 grey h=34 beside ""
+mt text 2.35,0.62 "model"
+c1 text 3.3,0.59 left ""
+c2 text 3.3,0.76 left ""
+T cells 2.35,2.04 grey "_|_|_" side=216 tall=44
+F gear 0.86,3.04 gold hidden h=26 "filter"
+X trash 2.35,3.24 grey h=30 "out"
+mg cells 1.57,1.56 grey hidden "_ _" side=22 tall=22
+mr cells 2.61,1.56 grey hidden "_ _ _ _ _ _" side=22 tall=22
+h cells 2.35,2.04 grey hidden "_ _ _ _ _ _ _ _" side=22 tall=22
+e cells 2.35,2.52 grey hidden "_ _ _ _ _ _ _ _" side=22 tall=22
+ng cells 1.96,2.04 grey hidden "_ _ _ _ _" side=22 tall=22
+nr cells 3,2.04 grey hidden "_ _ _" side=22 tall=22
+u cells 2.35,2.52 grey hidden "_ _ _ _ _ _ _ _" side=22 tall=22
+pg cells 1.7,2.52 grey hidden "_ _ _" side=22 tall=22
+pr cells 2.74,2.52 grey hidden "_ _ _ _ _" side=22 tall=22
+C cells 1.25,2.04 purple hidden "_" side=3 tall=140 "checker"
+C2 cells 1.25,2.28 purple hidden "_" side=3 tall=92
+C3 cells 1.25,2.52 purple hidden "_" side=3 tall=44
+v1 text 3.5,1.56 left ""
+v2 text 3.5,2.04 left ""
+v3 text 3.5,2.52 left ""
+d1 dot 1.14,1.56 blue hidden
+d2 dot 1.14,2.04 blue hidden
+d3 dot 1.14,2.52 blue hidden
+l1 text 0.58,3.8 left "a row: answers to one question. green: right, red: wrong"
+l2 text 0.58,3.98 left ""
+o1 text 0.58,4.2 left ""
+
+> Three questions get 8 answers each. A checker marks each answer right or wrong.
+quote `G = 8`, binary rewards, run through `grpo_advantages`
+quote verifiable reward: the check passed, or it did not
+math 3 * 8 = 24
+show mg from M
+show mr from M
+show h from M
+show e from M
+then set c1 "answers: 24"
+show C
+then move C 2.35,2.04
+then paint mg[0..1] green
+paint mr[0..1] red
+paint h[0..3] red
+paint e[0..3] green
+move C 3.44,2.04
+then paint mr[2..5] red
+paint h[4..7] red
+paint e[4..7] green
+set v1 "2 of 8"
+set v2 "0 of 8"
+set v3 "8 of 8"
+then hide C
+expect 10 mg+mr+h+e green
+expect 14 mg+mr+h+e red
+
+> The mixed group pushes: more of the right, less of the wrong. Others: no push.
+quote the two winners each get `+1.620` while the six losers absorb only `-0.540` apiece
+quote when `k` is `0` or `G`, there is nothing left to compare anything against
+move mg 1.57,1.48
+move mr 2.61,1.64
+set l2 "moved up: do more of this, moved down: do less"
+then set v2 "no push"
+set v3 "no push"
+set c2 "teach: 1 of 3"
+
+> A filter goes through the batch. All right or all wrong: the group is out.
+quote filter all-correct/all-wrong groups and refill the batch with informative prompts
+show F
+then move F 0.86,2.52
+then move e 2.35,3.1
+set v3 ""
+then hide e
+move F 0.86,2.04
+then move h 2.35,3.1
+set v2 ""
+then hide h
+move F 0.86,1.56
+expect 3 T grey
+
+> The holes are filled with new questions. One is all right again, so it goes too.
+quote refill the batch with informative prompts
+math 24 + 2 * 8 = 40
+show ng from M
+show nr from M
+show u from M
+then set c1 "answers: 40"
+show C2
+then move C2 2.35,2.28
+then paint ng[0..3] green
+paint u[0..3] green
+move C2 3.44,2.28
+then paint ng[4] green
+paint nr[0..2] red
+paint u[4..7] green
+set v2 "5 of 8"
+set v3 "8 of 8"
+then hide C2
+move F 0.86,2.52
+then move u 2.35,3.1
+set v3 ""
+then hide u
+move F 0.86,2.04
+then move ng 1.96,1.96
+move nr 3,2.12
+set c2 "teach: 2 of 3"
+expect 5 ng green
+
+> One more question. It is mixed, so it stays, and the batch is full again.
+quote refill the batch with informative prompts
+math 40 + 8 = 48
+show pg from M
+show pr from M
+then set c1 "answers: 48"
+show C3
+then move C3 2.35,2.52
+then paint pg[0..2] green
+paint pr[0] red
+move C3 3.44,2.52
+then paint pr[1..4] red
+set v3 "3 of 8"
+then hide C3
+move F 0.86,2.52
+then move pg 1.7,2.44
+move pr 2.74,2.6
+set c2 "teach: 3 of 3"
+expect 10 mg+ng+pg green
+expect 14 mr+nr+pr red
+
+> Only now the model learns from the batch. The price is more answers to make.
+quote discard all-correct/all-wrong groups and resample to keep informative batches
+hide F
+set l2 "blue: what the model learns from"
+then show d1+d2+d3
+then move d1 1.14,1.2
+move d2 1.14,1.2
+move d3 1.14,1.2
+then move d1 2.35,1.08
+move d2 2.35,1.08
+move d3 2.35,1.08
+then hide d1+d2+d3
+paint M blue
+set mt "updated model"
+then set o1 "with no filter: 24 answers made, 1 of 3 groups teaches"
+expect 10 mg+ng+pg green

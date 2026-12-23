@@ -1,0 +1,130 @@
+# Model swap in a stream job: which event gets the new model?
+writer mlops2-02
+page mlops/deployment_targets_and_serving_patterns/deployment_targets_and_serving_patterns.md
+stage 3.6 4.24 100
+example 0 1 2 3 4 5 6 8 10 times of the events and the edges of two windows in this example
+S pulse 0.84,1.34 grey h=30 "events" ""
+C envelope 3,0.72 purple h=26 beside "control topic"
+R cells 2.86,1.18 grey "_ _" side=112 tall=42
+rl text 2.26,0.88 "the event's time"
+rt text 3.44,1.18 "all: v1"
+v text 2.86,1.54 ""
+M cells 2.86,2.02 grey "_ _" side=112 tall=62
+m1 text 1.78,1.81 left "v1"
+m2 text 2.94,1.81 left "v2"
+ld bar 3.44,2.44 green hidden w=108 0
+tk text 1.1,2.02 "one task"
+lt text 3.44,2.62 ""
+W cells 2.3,3.32 grey "_ _" side=170 tall=104
+w1 text 1.43,2.92 "10:00 to 10:05"
+w2 text 3.17,2.92 "10:05 to 10:10"
+P value 3.44,0.74 purple hidden "v2 from 10:05"
+a value 0.84,1.16 grey hidden "10:01 v1"
+b value 0.84,1.16 grey hidden "10:02 v1"
+c value 0.84,1.16 grey hidden "10:03 v1"
+d value 0.84,1.16 grey hidden "10:06 v1"
+e value 0.84,1.16 grey hidden "10:04 v1"
+f value 0.84,1.16 grey hidden "10:08 v1"
+set a "10:01"
+set b "10:02"
+set c "10:03"
+set d "10:06"
+set e "10:04"
+set f "10:08"
+l1 text 0.58,4.02 left "blue: score from v1, green: score from v2"
+l2 text 0.58,4.2 left "grey: not scored yet"
+t1 text 0.58,4.46 left ""
+t2 text 0.58,4.64 left ""
+paint M[0] blue
+
+> A job lets model v1 score each event. Each window collects 5 minutes of scores.
+quote A model on an event stream scores each event as it arrives
+show a from S
+then move a 2.28,1.18
+then
+then move a 2.4,2.12
+then paint a blue
+set a "10:01 v1"
+then move a 0.99,3.24
+expect 1 a blue
+
+> A message comes: use v2 from 10:05 on. The task starts to load v2 next to v1.
+quote Put the boundary in the control message
+quote have each task load the new artifact and switch at a defined point
+show P
+then set rt ""
+move P 3.44,1.18
+then show ld
+then set lt "v2 loads"
+fill ld 0.3
+
+> Loading takes time, but the events do not wait for it. v1 goes on.
+quote load before switching (never block the event path on a download)
+show b from S
+then move b 2.28,1.18
+fill ld 0.5
+then move b 2.4,2.12
+fill ld 0.7
+then paint b blue
+set b "10:02 v1"
+then move b 1.87,3.24
+fill ld 1
+then set lt "ready"
+
+> v2 is ready, but this window is still open. So v1 scores the next event too.
+quote switch at an event-time boundary so one window is never scored by two models
+set lt "ready, but it waits"
+show c from S
+then move c 2.28,1.18
+then set v "10:03 is before 10:05"
+then
+then move c 2.4,2.12
+then paint c blue
+set c "10:03 v1"
+then move c 0.99,3.64
+expect 3 a+b+c blue
+
+> The next event is from 10:06. That is after 10:05, so it goes to v2.
+quote compare it with the timestamp of each event
+set v ""
+set lt ""
+hide ld
+show d from S
+then move d 2.28,1.18
+then set v "10:06 is after 10:05"
+paint M[1] green
+then
+then move d 3.56,2.12
+then paint d green
+set d "10:06 v2"
+then move d 2.73,3.24
+expect 1 d green
+
+> An event of 10:04 comes late. Its own time counts, so it still goes to v1.
+quote a late event from before the boundary still goes to the old model
+set v ""
+show e from S
+then move e 2.28,1.18
+then set v "10:04 is before 10:05"
+then
+then move e 2.4,2.12
+then paint e blue
+set e "10:04 v1"
+then move e 1.87,3.64
+expect 4 a+b+c+e blue
+
+> Each score names its model. No window mixes the scores of two models.
+quote stamp every output with the version that produced it
+set v ""
+show f from S
+then move f 2.28,1.18
+then set v "10:08 is after 10:05"
+then
+then move f 3.56,2.12
+then paint f green
+set f "10:08 v2"
+then move f 3.61,3.24
+then set t1 "The time of the event picks the model,"
+set t2 "not the moment when v2 is ready."
+expect 2 d+f green
+expect 4 a+b+c+e blue

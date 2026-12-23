@@ -1,0 +1,180 @@
+# Vector index that checks the owner late: how far must a search walk?
+writer llm2-01
+page llm/case_studies/cross_cutting/tenant_isolation_patterns.md
+stage 3.6 4.32 100
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 20 a small example graph of 20 points, 3 of them of customer Blue
+p1 dot 1.0,0.89 grey
+p2 dot 1.08,1.41 grey
+p3 dot 0.92,1.93 grey
+p4 dot 1.06,2.45 blue
+p5 dot 1.57,2.39 grey
+p6 dot 1.7,1.87 grey
+p7 dot 1.62,1.35 grey
+p8 dot 1.54,0.83 grey
+p9 dot 2.31,0.88 grey
+p10 dot 2.2,1.4 grey
+p11 dot 2.32,1.92 blue
+p12 dot 2.18,2.44 grey
+p13 dot 2.91,2.38 grey
+p14 dot 2.78,1.86 grey
+p15 dot 2.92,1.34 grey
+p16 dot 2.83,0.82 grey
+p17 dot 3.52,0.88 grey
+p18 dot 3.41,1.4 blue
+p19 dot 3.53,1.92 grey
+p20 dot 3.48,2.44 grey
+T cells 3.5,3.04 grey below "_ _ _" side=32 tall=30 "hits"
+n1 dot 1.0,3.0 blue hidden
+n2 dot 1.55,3.16 blue hidden
+n3 dot 2.1,2.98 blue hidden
+h1 dot 1.06,2.45 blue hidden
+h2 dot 2.32,1.92 blue hidden
+h3 dot 3.41,1.4 blue hidden
+g1 dot 1.0,3.0 blue hidden
+g2 dot 1.55,3.16 blue hidden
+g3 dot 2.1,2.98 blue hidden
+W eye 0.62,0.7 purple hidden h=22 beside ""
+l1 text 0.58,3.6 left "blue: points of customer Blue, grey: of others"
+l2 text 0.58,3.78 left "gold: looked at, but not allowed in the result"
+l3 text 0.58,3.96 left "purple eye: the search of Blue"
+c1 text 0.58,4.22 left "shared graph: looked at 0 of 20"
+c2 text 0.58,4.42 left ""
+nm text 1.55,2.72 ""
+
+> All customers share one graph of 20 points. Only 3 points belong to Blue.
+quote All tenants share a single HNSW collection
+quote so when the filter discards essentially every candidate
+link p1 p2
+link p2 p3
+link p3 p4
+link p4 p5
+link p5 p6
+link p6 p7
+link p7 p8
+link p8 p9
+link p9 p10
+link p10 p11
+link p11 p12
+link p12 p13
+link p13 p14
+link p14 p15
+link p15 p16
+link p16 p17
+link p17 p18
+link p18 p19
+link p19 p20
+link p3 p6
+link p6 p11
+link p10 p15
+link p14 p19
+expect 3 p4+p11+p18 blue
+
+> Blue searches. This index checks the owner only when it lands on a point.
+quote a graph index that checks the filter only during the walk
+show W
+then move W 1.12,0.76
+then paint p1 gold
+set c1 "shared graph: looked at 1 of 20"
+then move W 1.2,1.28
+then paint p2 gold
+set c1 "shared graph: looked at 2 of 20"
+then move W 1.04,1.8
+then paint p3 gold
+set c1 "shared graph: looked at 3 of 20"
+expect 3 p1+p2+p3 gold
+
+> A point of another customer is looked at, but it may not be in the result.
+quote traverses graph nodes that belong to other tenants before discarding them
+then move W 1.18,2.32
+then show h1
+set c1 "shared graph: looked at 4 of 20"
+then move h1 3.16,3.04
+then move W 1.69,2.26
+then paint p5 gold
+set c1 "shared graph: looked at 5 of 20"
+then move W 1.82,1.74
+then paint p6 gold
+set c1 "shared graph: looked at 6 of 20"
+then move W 1.74,1.22
+then paint p7 gold
+set c1 "shared graph: looked at 7 of 20"
+expect 6 p1+p2+p3+p5+p6+p7 gold
+expect 1 h1 blue
+
+> The search needs 3 hits. So it walks on, mostly past other customers.
+quote traverses many irrelevant nodes before finding enough matching results
+then move W 1.66,0.7
+then paint p8 gold
+set c1 "shared graph: looked at 8 of 20"
+then move W 2.43,0.75
+then paint p9 gold
+set c1 "shared graph: looked at 9 of 20"
+then move W 2.32,1.27
+then paint p10 gold
+set c1 "shared graph: looked at 10 of 20"
+then move W 2.44,1.79
+then show h2
+set c1 "shared graph: looked at 11 of 20"
+then move h2 3.5,3.04
+then move W 2.3,2.31
+then paint p12 gold
+set c1 "shared graph: looked at 12 of 20"
+then move W 3.03,2.25
+then paint p13 gold
+set c1 "shared graph: looked at 13 of 20"
+expect 2 h1+h2 blue
+
+> The third hit comes late. 18 of 20 points were looked at, for 3 hits.
+quote the search degrades toward a scan
+then move W 2.9,1.73
+then paint p14 gold
+set c1 "shared graph: looked at 14 of 20"
+then move W 3.04,1.21
+then paint p15 gold
+set c1 "shared graph: looked at 15 of 20"
+then move W 2.95,0.69
+then paint p16 gold
+set c1 "shared graph: looked at 16 of 20"
+then move W 3.64,0.75
+then paint p17 gold
+set c1 "shared graph: looked at 17 of 20"
+then move W 3.53,1.27
+then show h3
+set c1 "shared graph: looked at 18 of 20"
+then move h3 3.84,3.04
+then set c1 "shared graph: looked at 18 of 20, 3 hits"
+expect 3 h1+h2+h3 blue
+
+> One fix: the points of Blue move out, to a small graph of their own.
+quote use a native partitioning primitive
+quote collection per tenant
+hide h1+h2+h3
+hide W
+then show n1 from p4
+show n2 from p11
+show n3 from p18
+then dim p4+p11+p18
+then link n1 n2
+link n2 n3
+set c2 "own graph: looked at 0 of 3"
+set nm "own graph"
+expect 3 n1+n2+n3 blue
+
+> Now each hop lands on a point of Blue. 3 points looked at, 3 hits.
+quote a tenant's query traverses only their own segment
+move W 0.62,2.82
+then show W
+then move W 1.12,2.87
+then show g1
+set c2 "own graph: looked at 1 of 3"
+then move g1 3.16,3.04
+then move W 1.67,3.03
+then show g2
+set c2 "own graph: looked at 2 of 3"
+then move g2 3.5,3.04
+then move W 2.22,2.85
+then show g3
+set c2 "own graph: looked at 3 of 3"
+then move g3 3.84,3.04
+then set c2 "own graph: looked at 3 of 3, 3 hits"
+expect 3 g1+g2+g3 blue

@@ -331,9 +331,9 @@ flowchart LR
     class no lossN
 ```
 
-*The effective permission is the intersection of the three policy types. `AdministratorAccess` on a role gives nothing that the SCP or the boundary leaves out.*
+*For an identity policy, the effective permission is the intersection of the three policy types. `AdministratorAccess` on a role gives nothing that the SCP or the boundary leaves out.*
 
-**SCP example: a Region guardrail.** The `NotAction` list exempts global services, whose API calls go to `us-east-1`. Without it, the policy blocks IAM and Route 53 for the whole OU.
+**SCP example: a Region guardrail.** The `NotAction` list exempts global services, whose API calls go to `us-east-1`. Without the exemption, a policy whose Region list leaves out `us-east-1` blocks IAM and Route 53 for the whole OU.
 
 ```hcl
 resource "aws_organizations_policy" "region_guard" {
@@ -444,6 +444,8 @@ sequenceDiagram
     participant Atk as SSRF via proxy
     App->>IMDS: PUT /latest/api/token, TTL header
     IMDS-->>App: token, IP TTL 1
+    App->>IMDS: GET role name, token header
+    IMDS-->>App: role name
     App->>IMDS: GET credentials, token header
     IMDS-->>App: role credentials
     Atk->>IMDS: GET credentials, no token
@@ -452,7 +454,7 @@ sequenceDiagram
     IMDS-->>Atk: rejected
 ```
 
-The legitimate caller makes two calls. An SSRF that can only make a header-less `GET`, or only pass through a proxy that adds `X-Forwarded-For`, never gets a token.
+The legitimate caller makes three calls: a `PUT` for the token, then a `GET` for the role name and one for the credentials, both with the token. An SSRF that can only make a header-less `GET`, or only pass through a proxy that adds `X-Forwarded-For`, never gets a token.
 
 **The hop limit and containers.** With `HttpPutResponseHopLimit=1`, a pod or Docker container on a bridged network cannot receive the token. SDKs that try IMDSv2 first may wait for a timeout and then fall back to IMDSv1, which adds seconds to the first AWS call. AWS recommends a hop limit of `2` when the instance hosts containers. On EKS the better fix is to keep the limit at 1 and give pods their own identity with EKS Pod Identity or IRSA, so a pod has no reason to reach the node role at all.
 
@@ -621,7 +623,9 @@ resource "aws_db_instance" "orders" {
 }
 ```
 
-Multi-AZ DB instance = **HA** (synchronous standby, automatic failover, not readable). Multi-AZ DB cluster = **HA and read capacity** (two readable standbys, semisynchronous, lower commit latency than the DB instance mode because the writer waits for the faster of two readers, not for a block-level mirror). Read replicas = **scale reads** (asynchronous, readable, can promote). The cluster mode runs only on instance classes with local NVMe (`db.m6gd`, `db.r6gd`, `db.r8gd` and similar), and its failover time grows with replica lag, because a reader must apply outstanding transactions before it is promoted. For DB internals see [../../database/](../../database/README.md).
+Multi-AZ DB instance = **HA** (synchronous standby, automatic failover, not readable). Multi-AZ DB cluster = **HA and read capacity** (two readable standbys, semisynchronous, lower commit latency than the DB instance mode because the writer waits for the faster of two readers, not for a block-level mirror). Read replicas = **scale reads** (asynchronous, readable, can promote). The cluster mode runs only on instance classes with local NVMe (`db.m6gd`, `db.r6gd`, `db.r8gd` and similar), and its failover time grows with replica lag, because a reader must apply outstanding transactions before it is promoted. The acknowledgment of a reader means that it has received the change, not that it has applied it, so a queue can build up behind it. On PostgreSQL the reader with the lowest lag must empty its queue, on MySQL both readers must. For DB internals see [../../database/](../../database/README.md).
+
+<!-- clip reader-acks-before-it-can-take-over -->
 
 ```mermaid
 flowchart LR

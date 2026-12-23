@@ -5,7 +5,7 @@
 > address space and the same file descriptors as every other interpreter next door. This
 > file is the mechanics and API layer: `PyInterpreterState`, the `concurrent.interpreters`
 > stdlib module (PEP 734), what can and cannot cross an interpreter boundary, and why a
-> C extension that has never heard of subinterpreters can quietly break one.
+> C extension that does not declare support for subinterpreters fails to import in one.
 
 ---
 
@@ -79,8 +79,8 @@ two locks instead of zero. Isolation is the price of the parallelism, not a sepa
   reading. Communication is explicit: `Queue`, or the pickled-copy semantics of
   `exec()`/`call()`/`prepare_main()` arguments.
 - **The import system re-runs per interpreter.** Every interpreter has its own
-  `sys.modules`; `import numpy` inside a fresh interpreter genuinely re-executes
-  `numpy`'s module-level code, it does not attach to the calling interpreter's already-
+  `sys.modules`; `import json` inside a fresh interpreter genuinely re-executes
+  `json`'s module-level code, it does not attach to the calling interpreter's already-
   imported copy. This is the dominant cost in interpreter startup — see the measurements
   in Section 6.
 - **What is per-interpreter after PEP 684** (verified at
@@ -127,7 +127,8 @@ than the main one. `submit()`/`map()` keep the exact `concurrent.futures` surfac
 already use for `ThreadPoolExecutor` and `ProcessPoolExecutor`; only the isolation and
 pickling profile changes underneath. See
 [Design a CPU-Bound Batch Pipeline §4.3](../case_studies/design_a_cpu_bound_batch_pipeline.md)
-for a working thumbnail-pipeline example built on this executor.
+for a thumbnail pipeline that cannot use this executor, because Pillow does not load in a
+subinterpreter.
 
 **GIL-sharing modes (C-level, rarely touched from Python).** `PyInterpreterConfig`
 exposes `PyInterpreterConfig_OWN_GIL`, `PyInterpreterConfig_SHARED_GIL`, and
@@ -147,7 +148,9 @@ flowchart LR
     q -->|yes| iso{"Need OS-level<br/>isolation?"}:::mathOp
     iso -->|yes, untrusted code<br/>or crash containment| pp["process pool"]:::train
     iso -->|no, trusted code| gil{"C extensions<br/>free-threading safe?"}:::mathOp
-    gil -->|no, or unknown| ip["interpreter pool"]:::train
+    gil -->|no, or unknown| load{"C extensions load in<br/>a subinterpreter?"}:::mathOp
+    load -->|yes| ip["interpreter pool"]:::train
+    load -->|no| pp
     gil -->|yes, every dependency| ft["free-threaded build<br/>python3.14t"]:::train
 
     classDef req  fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
@@ -158,8 +161,8 @@ flowchart LR
     classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 ```
 *Sub-interpreters are the middle ground: they buy parallelism without a process's OS
-overhead and without free-threading's C-extension audit burden, at the cost of
-explicit-only communication. Section 8 quantifies the tradeoff against the other three.*
+overhead, at the cost of explicit-only communication and of C extensions that must declare
+support for an own GIL. Section 8 quantifies the tradeoff against the other three.*
 
 ---
 
@@ -404,7 +407,7 @@ stdlib imports (`json`, `re`, `decimal`, `datetime`, `collections`,
 each interpreter has its own `sys.modules` and genuinely re-executes every imported
 module's top-level code — it cannot attach to the calling interpreter's already-loaded
 copy the way a thread implicitly does. A pool of interpreters that imports a real
-dependency stack (NumPy, Pillow — see the case study) pays proportionally more per
+dependency stack pays proportionally more per
 worker at creation time, front-loaded once per worker under `InterpreterPoolExecutor`,
 not once per task. That is a real number for this one machine and workload, not a
 universal constant — re-measure before sizing a production pool.
@@ -421,9 +424,8 @@ universal constant — re-measure before sizing a production pool.
 - **`InterpreterPoolExecutor` as a `ProcessPoolExecutor` alternative for CPU-bound
   pipelines.** See
   [Design a CPU-Bound Batch Pipeline §4.3](../case_studies/design_a_cpu_bound_batch_pipeline.md)
-  for a full worked example (thumbnail generation + perceptual hashing) with measured
-  throughput (205 images/sec) and RSS (~620 MB at 8 workers) against the
-  `ProcessPoolExecutor` and free-threaded alternatives.
+  for a pipeline that cannot use it: Pillow does not declare per-interpreter GIL support,
+  so its import fails in every worker. That section also shows how to test an extension.
 - **Test isolation.** Running an untrusted or stateful plugin's code in a disposable
   sub-interpreter bounds the blast radius of a global-variable leak or a monkeypatch
   without paying full process-spawn cost per test — Section 14 works through a version
@@ -444,7 +446,7 @@ universal constant — re-measure before sizing a production pool.
 | Data sharing | Direct, same heap, races possible | None implicit — `Queue` / pickled copies only | None implicit — pickled IPC only | Direct, same heap, races possible |
 | Memory per worker | Shared heap, thread stack only | Own Python-level state, shared process/C libs | Full interpreter + module tree, duplicated | Shared heap, thread stack only |
 | Crash blast radius | Whole process | Whole process (interpreters share the process) | One process | Whole process |
-| C-extension risk | Low (thread-safety only) | Medium — most extensions default to working, but `Py_MOD_PER_INTERPRETER_GIL_SUPPORTED` is opt-in (Section 10) | Low — each process has its own GIL regardless | High — an unaudited extension silently re-enables the GIL process-wide |
+| C-extension risk | Low (thread-safety only) | High: an extension loads only if it declares `Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`, else its import fails (Section 10) | Low — each process has its own GIL regardless | High — an unaudited extension re-enables the GIL process-wide, with only a warning |
 | Isolation strength | None | Strong — no shared Python heap | Strongest — OS-level | None |
 
 **The isolation-vs-cost curve, read left to right:** threads share everything and cost
@@ -460,9 +462,8 @@ audit of every C extension in the dependency tree instead of a startup-time cost
 
 **Use sub-interpreters when:**
 - You need real CPU parallelism and want isolation stronger than a shared heap but do
-  not want a full OS process per worker (memory, not just speed, is the constraint —
-  Section 6 of the [case study](../case_studies/design_a_cpu_bound_batch_pipeline.md)
-  measured roughly a third of a process's RSS at the same worker count).
+  not want a full OS process per worker, and every C extension in the worker loads in a
+  subinterpreter (Section 10, Pitfall 3).
 - The workload is trusted code where explicit `Queue`-based communication is an
   acceptable programming model, not a burden.
 - You want to bound the blast radius of one worker's misbehaving global state (a
@@ -475,9 +476,8 @@ audit of every C extension in the dependency tree instead of a startup-time cost
 - Any hard security boundary is required — sub-interpreters share the OS process, its
   file descriptors, and its memory space; they are not a sandbox against a malicious
   actor, only isolation against accidental state leakage between trusted code.
-- Your dependency stack is not verified compatible — an unaudited C extension can fail
-  to import at all under `check_multi_interp_extensions`, or silently misbehave if it
-  keeps C-level global state (Section 10).
+- Your dependency stack is not verified compatible — a C extension that does
+  not declare per-interpreter GIL support fails to import (Section 10).
 - The workload is I/O-bound — `asyncio` or plain threads are cheaper and simpler; you
   gain nothing from a separate GIL when nothing was contending for the one GIL you had.
 - Per-task creation cost matters and the pool cannot be kept warm — the measured ~19-28
@@ -546,7 +546,9 @@ first import initializes normally and CPython squirrels away a shallow copy of t
 module's dict; every later import in another interpreter gets a fresh module object
 pre-filled from that copy *without re-running the extension's init function* — so any
 extension relying on C-level static or global variables can end up with objects shared
-across interpreters that the extension author never intended to share. **Do not assume
+across interpreters that the extension author never intended to share. This happens only when an
+embedder turns `check_multi_interp_extensions` off. `concurrent.interpreters.create()` and the
+pool turn it on, so there the import fails instead. **Do not assume
 a specific library's status** — check that library's own tracker for a current answer.
 As one verified, dated example: NumPy's own issue tracker states it "does not properly
 support sub-interpreters" as of
@@ -590,7 +592,7 @@ dynamically without a corresponding `close()`.
 
 **Q: What does `InterpreterPoolExecutor` actually save compared to `ProcessPoolExecutor`, and what does it NOT save?**
 **Short:** It skips process/OS startup cost, not pickling — submit() still pickles the callable, args, and result.
-`InterpreterPoolExecutor` is a `ThreadPoolExecutor` subclass, so its workers are OS threads, each running its submitted callables inside its own sub-interpreter rather than a shared one — verified via `InterpreterPoolExecutor.__mro__` showing `ThreadPoolExecutor` as its base. What it saves is the process creation and re-exec that `ProcessPoolExecutor` pays: no `spawn`/`forkserver` startup, no re-imported module tree per new OS process. What it does NOT save is pickling — arguments and return values still cross the interpreter boundary the same way they cross the process boundary, because there is still no shared mutable heap to pass a live reference through. The mistake to avoid is assuming subinterpreters remove pickling; they only remove the OS process.
+`InterpreterPoolExecutor` is a `ThreadPoolExecutor` subclass, so its workers are OS threads, each running its submitted callables inside its own sub-interpreter rather than a shared one — verified via `InterpreterPoolExecutor.__mro__` showing `ThreadPoolExecutor` as its base. What it saves is the process creation and re-exec that `ProcessPoolExecutor` pays: no `spawn`/`forkserver` startup. Each interpreter still imports its own copy of the modules, inside the one process. What it does NOT save is pickling — arguments and return values still cross the interpreter boundary the same way they cross the process boundary, because there is still no shared mutable heap to pass a live reference through. The mistake to avoid is assuming subinterpreters remove pickling; they only remove the OS process.
 
 **Q: A function works fine when called directly but raises `NotShareableError: func not shareable` when passed to `Interpreter.call()`. What's wrong?**
 **Short:** The function was defined in a script's own __main__, which the target interpreter cannot resolve by reference.
@@ -637,8 +639,8 @@ Per PEP 684 itself: OS-level resources (memory, file descriptors, environment va
 The fast-path list (`None`, `bool`, `bytes`, `str`, `int`, `float`, `tuple`) is the set of types CPython shares or copies without the general pickle machinery; everything else that is picklable — a `list`, a `dict`, a custom class with `__reduce__` — still crosses, just through the ordinary pickle-and-unpickle path, which is slower and produces an independent copy rather than a shared or lightly-copied value. Only genuinely unpicklable objects (locks, sockets, open file handles, generators, functions not resolvable by module reference) raise `NotShareableError`.
 
 **Q: How would you choose between `InterpreterPoolExecutor` and a free-threaded (`python3.14t`) thread pool for a CPU-bound workload?**
-**Short:** Choose free-threading for raw throughput when every dependency is audited, subinterpreters when isolation matters more.
-On a measured CPU-bound thumbnail pipeline, the free-threaded pool beat `InterpreterPoolExecutor` on both throughput (230 vs. 205 images/sec) and memory (~310 MB vs. ~620 MB at 8 workers) — see [Design a CPU-Bound Batch Pipeline §5](../case_studies/design_a_cpu_bound_batch_pipeline.md). Subinterpreters win only when their stronger isolation is worth that cost: no shared Python heap between workers bounds the blast radius of a misbehaving worker tighter than free-threading's single shared heap does, without the free-threaded build's requirement that every C extension in the dependency tree be audited and declare `Py_mod_gil = Py_MOD_GIL_NOT_USED`.
+**Short:** Test the C extensions first: each model needs its own declaration. If both load, take subinterpreters for isolation and free threading for a shared heap.
+The two models fail in different ways when an extension has not made its declaration. A subinterpreter with its own GIL refuses to import an extension without `Py_MOD_PER_INTERPRETER_GIL_SUPPORTED`. A free-threaded build imports an extension without `Py_mod_gil = Py_MOD_GIL_NOT_USED`, but turns the GIL back on for the whole process. Pillow makes only the second declaration, so a thumbnail pipeline can use the free-threaded pool but not `InterpreterPoolExecutor` (see [Design a CPU-Bound Batch Pipeline §4.3](../case_studies/design_a_cpu_bound_batch_pipeline.md)). When both models load the whole dependency tree, subinterpreters share no Python objects, so one worker cannot change the Python objects of another. Free-threaded workers share one heap, which removes the pickling but needs locks around shared mutable data.
 
 **Q: If you need genuine security isolation between two pieces of code in the same server, is a sub-interpreter enough?**
 **Short:** No, sub-interpreters share the OS process, file descriptors, and memory space, so they are not a security sandbox.
@@ -698,8 +700,8 @@ service.** A service loads user-supplied Python "scoring functions" — small sn
 that take a row of data and return a float — and runs thousands of them per minute. Two
 requirements collide: plugin authors write ordinary module-level globals and imports
 without knowing they will run alongside hundreds of other plugins in the same process
-(so a shared heap is a correctness risk — one plugin's `import numpy as np; np.seterr(...)`
-call should not change another plugin's floating-point error behavior), and spinning up
+(so a shared heap is a correctness risk — one plugin's `random.seed(42)`
+call should not change another plugin's random numbers), and spinning up
 a full OS process per plugin call is too slow for the service's per-request latency
 budget (Section 6's measured process-spawn cost of ~36 ms would dominate a sub-
 millisecond scoring function).
@@ -732,7 +734,7 @@ with InterpreterPoolExecutor(
 ```
 
 **Why this shape and not the alternatives:** a `ThreadPoolExecutor` was rejected first —
-every plugin sharing one heap means one plugin's `numpy.seterr()` or a monkeypatched
+every plugin sharing one heap means one plugin's `random.seed()` or a monkeypatched
 stdlib function silently affects every other plugin running concurrently, exactly the
 bug class Section 3's "no shared mutable heap" principle exists to prevent.
 `ProcessPoolExecutor` was rejected second — the measured ~36 ms process-spawn cost
@@ -742,15 +744,18 @@ per minute if workers are recycled frequently for freshness, whereas `create()`'
 worker under `InterpreterPoolExecutor`, not once per call either way. Free-threading
 (`python3.14t`) was rejected third and explicitly, on the same reasoning as Pitfall 3 —
 the service cannot audit every third-party plugin author's C-extension dependencies for
-`Py_mod_gil` support, and a single unaudited import would silently re-enable the GIL for
-every plugin in the process, erasing the entire point of the change.
+`Py_mod_gil` support, and a single unaudited import would re-enable the GIL for
+every plugin in the process, with only a warning. The chosen design has a limit too: a plugin
+that needs NumPy, or another extension without per-interpreter GIL support, cannot load in this
+pool and needs a process.
 
 **The lesson generalizes:** sub-interpreters are the right tool exactly when the
 workload's isolation need is "different pieces of trusted-but-not-coordinated code must
 not step on each other's global state," and its performance need is "faster than a
 process, more parallel than a single GIL" — a scoring-plugin host, a multi-tenant
-notebook kernel, and the thumbnail pipeline in the companion case study are three
-instances of the identical shape.
+notebook kernel, and a rule engine in pure Python are three instances of the identical
+shape. The thumbnail pipeline in the companion case study is not one, because Pillow does
+not load in a subinterpreter.
 
 ---
 
@@ -761,9 +766,8 @@ instances of the identical shape.
   684/734 (Section 1's timeline, Section 11's tools row, Section 12 Q8's one-paragraph
   overview) that this file expands into full mechanics
 - [Design a CPU-Bound Batch Pipeline](../case_studies/design_a_cpu_bound_batch_pipeline.md) —
-  a full `InterpreterPoolExecutor` pipeline example (§4.3), the process-vs-interpreter-
-  vs-free-threaded cost table (§5), and the scaled memory figures (§10) this file's
-  Section 8 draws its comparison rows from
+  a pipeline whose C extension stops `InterpreterPoolExecutor`, with an import test (§4.3),
+  and the process-vs-interpreter-vs-free-threaded cost table (§5)
 - [CPython Memory Model](../cpython_memory_model/cpython_memory_model.md) — per-process
   heap layout, reference counting, and allocator arenas behind Section 3's
   per-interpreter-vs-process-global split

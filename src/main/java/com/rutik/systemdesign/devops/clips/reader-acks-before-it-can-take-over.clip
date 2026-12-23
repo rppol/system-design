@@ -1,0 +1,110 @@
+# The writer dies, and a reader has all the data. Why does it not take over at once?
+writer devops2-01
+page devops/cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md
+stage 3.6 4.05 100
+example 0 1 2 3 4 the numbers of the changes in this drawing, and how many of them wait
+C user 0.8,1 grey h=28 "client" ""
+W database 2.3,1 gold h=30 "writer" "zone 1"
+A database 1.3,1.86 blue h=26 "reader A" "zone 2"
+B database 3.3,1.86 blue h=26 "reader B" "zone 3"
+QA cells 1.3,2.6 grey "_ _ _ _" side=30 tall=30 "received"
+QB cells 3.3,2.6 grey "_ _ _ _" side=30 tall=30 "received"
+TA cells 1.3,3.12 grey "_ _ _ _" side=30 tall=30 below "applied"
+TB cells 3.3,3.12 grey "_ _ _ _" side=30 tall=30 below "applied"
+n1 cells 1.2,0.84 purple hidden "1" side=22 tall=22
+n2 cells 1.2,0.84 purple hidden "2" side=22 tall=22
+n3 cells 1.2,0.84 purple hidden "3" side=22 tall=22
+n4 cells 1.2,0.84 purple hidden "4" side=22 tall=22
+a1 cells 2.3,1.5 purple hidden "1" side=22 tall=22
+a2 cells 2.3,1.5 purple hidden "2" side=22 tall=22
+a3 cells 2.3,1.5 purple hidden "3" side=22 tall=22
+b1 cells 2.3,1.5 purple hidden "1" side=22 tall=22
+b2 cells 2.3,1.5 purple hidden "2" side=22 tall=22
+b3 cells 2.3,1.5 purple hidden "3" side=22 tall=22
+b4 cells 1.81,3.12 purple hidden "4" side=22 tall=22
+lg text 0.53,3.68 left "purple: a change. gold: takes the writes. blue: a reader"
+o1 text 0.53,3.96 left ""
+o2 text 0.53,4.14 left ""
+
+> A client writes change 1. The writer sends it to two readers in other zones.
+quote Writer + 2 readers, 3 AZs
+show n1 from C
+then move n1 1.95,0.84
+then hide n1
+show a1+b1
+then move a1 2.3,2.6
+move b1 2.3,2.2
+then move a1 0.79,2.6
+expect 2 a1+b1 purple
+
+> Reader A says "received". One of two is enough, so the client gets its ok.
+quote Semisynchronous: commit waits for 1 of 2 readers
+send A W "received" blue
+then send W C "ok" green
+then move b1 2.3,2.6
+then move b1 3.81,2.6
+expect 2 a1+b1 purple
+
+> Received is not applied yet. A applies change 1 now, B will do it later.
+quote it has received the change, not that it has applied it
+move a1 0.79,3.12
+expect 2 a1+b1 purple
+
+> Changes 2 and 3 come in. Both readers receive them, and a queue builds up.
+quote so a queue can build up behind it
+show n2 from C
+then move n2 1.95,0.84
+show n3 from C
+then hide n2
+show a2+b2
+move n3 1.95,0.84
+then move a2+b2 2.3,2.6
+hide n3
+show a3+b3
+then move a2 1.13,2.6
+move b2 3.47,2.6
+move a3+b3 2.3,2.6
+then move a3 1.47,2.6
+move b3 3.13,2.6
+then set QA "received: 2 wait"
+set QB "received: 3 wait"
+send A W "received" blue
+then send W C "ok" green
+expect 5 a2+a3+b1+b2+b3 purple
+
+> The writer dies. Nobody takes writes now, so change 4 of the client must wait.
+quote automatic failover
+fail W
+set W "dead"
+then show n4 from C
+then move n4 1.85,1.3
+then set C "waits"
+expect 1 n4 purple
+
+> On PostgreSQL the reader with the shorter queue first applies all that waits.
+quote On PostgreSQL the reader with the lowest lag must empty its queue
+quote a reader must apply outstanding transactions before it is promoted
+move a2 1.13,3.12
+then set QA "received: 1 waits"
+move a3 1.47,3.12
+then set QA "received: 0 wait"
+expect 3 a1+a2+a3 purple
+
+> Its queue is empty, so A becomes the writer. Change 4 goes in and gets its ok.
+quote must apply outstanding transactions before it is promoted
+paint A gold
+name A "writer"
+then move n4 2.3,1.9
+then move n4 2.3,3.12
+then move n4 1.81,3.12
+then show b4
+then move b4 2.3,2.6
+then move b4 2.79,2.6
+then set QB "received: 4 wait"
+send B A "received" blue
+then send A C "ok" green
+then set C "ok"
+set o1 "A had to apply 2 and 3 first, so no change is lost"
+then set o2 "a longer queue means a longer failover"
+expect 4 a1+a2+a3+n4 purple
+expect 1 A gold "writer"

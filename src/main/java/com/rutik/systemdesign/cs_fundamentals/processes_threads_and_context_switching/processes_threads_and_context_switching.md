@@ -523,8 +523,10 @@ def fixed_fork():
     pid = os.fork()
     if pid == 0:
         os._exit(0)
-    os.waitpid(pid, 0)   # reap; child's resources are freed
+    os.waitpid(pid, 0)   # reap; the PID and the PCB entry are freed
 ```
+
+<!-- clip the-child-exits-and-its-record-waits -->
 
 ### Pitfall 4 — Stack overflow in deep recursion (stack size limit)
 

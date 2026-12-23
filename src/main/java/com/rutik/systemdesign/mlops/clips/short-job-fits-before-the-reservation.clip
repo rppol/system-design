@@ -1,0 +1,91 @@
+# Slurm backfill: which small job may go before the big one?
+writer mlops2-02
+page mlops/gpu_cluster_scheduling_and_quotas/gpu_cluster_scheduling_and_quotas.md
+stage 3.6 3.76 100
+example 0 10 20 30 50 256 minutes and GPUs of a small example with 512 GPUs
+P plot 2.5,2.1 w=300 h=104 x=0..60 y=0..4 tick=10 "" ""
+t0 text 1,2.78 "0 min"
+t1 text 2,2.78 "20 min"
+t2 text 3.5,2.78 "50 min"
+y1 text 0.72,2.02 "512"
+y2 text 0.72,2.19 "GPUs"
+hd text 4.06,1.42 right "Slurm's plan"
+B cells 1.75,2.1 purple hidden "_" side=148 tall=102
+R cells 1.5,2.36 blue "_" side=98 tall=50
+set R[0] "runs, 256"
+G text 1.5,1.84 ""
+S cells 2,2.1 gold hidden "_" side=3 tall=118
+st text 2,2.96 ""
+W text 0.58,0.94 left "queue"
+X cells 1.8,0.94 grey hidden "_" side=148 tall=24
+set X[0] "30 min"
+Y cells 3,0.94 grey hidden "10-min" side=48 tall=50
+set Y[0] "10 min"
+Z cells 3.56,0.94 grey hidden "10-min" side=48 tall=50
+set Z[0] "10 min"
+N dot 1,2.62 orange
+v text 2.5,3.18 ""
+l1 text 0.58,3.46 left "red: does not fit here"
+l2 text 0.58,3.64 left "green: ends in time, orange: time now"
+o1 text 0.58,3.92 left ""
+o2 text 0.58,4.1 left ""
+
+> A big job needs 512 GPUs. Half of them are busy, so it gets a later start time.
+quote while a 512-GPU job waits for its start time
+show B
+set G "big job: 512"
+then paint B[0] red
+then
+then set G ""
+then move B 2.75,2.1
+then paint B[0] purple
+set B[0] "big job: 512"
+then show S
+set st "start time"
+
+> Until the start time the other 256 GPUs are free and do nothing.
+quote in gaps that a large reservation has not yet claimed
+math 512 - 256 = 256
+show X
+show Y
+show Z
+then set G "256 free"
+
+> A small job asks for 30 minutes. It would still run at the start, so it waits.
+quote A small job may go first only if it does not delay that start
+set G ""
+then move X 1.75,1.71
+then set v "ends at 30 min: too late"
+paint X[0] red
+then
+then move X 1.8,0.94
+then paint X[0] grey
+set X[0] "30 min: waits"
+
+> A job of 10 minutes ends before the start. So it goes ahead of the big job.
+quote Slurm compares its time limit (`--time`) with the start time
+set v ""
+then move Y 1.25,1.84
+then set v "ends at 10 min: in time"
+paint Y[0] green
+expect 1 Y green
+
+> After it, one more job of 10 minutes fits. It ends at the start time.
+quote Backfill starts small jobs in gaps
+set v ""
+move N 1.5,2.62
+then dim Y
+move Z 1.75,1.84
+then set v "ends at 20 min: in time"
+paint Z[0] green
+expect 1 Z green
+
+> Now all GPUs are free, and the big job starts at its time, not later.
+quote which keeps utilization high while a 512-GPU job waits for its start time
+set v ""
+move N 2,2.62
+then set R[0] "ended"
+dim Z+R
+then set B[0] "big job runs"
+then set o1 "The gap is used, and the big job starts on time."
+set o2 "Slurm looks at the time limit that the user gave."

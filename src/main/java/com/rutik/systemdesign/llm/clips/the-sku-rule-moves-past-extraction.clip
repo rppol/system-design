@@ -1,0 +1,168 @@
+# A strict rule on a product code: why asking the model again cannot help
+writer llm2-01
+page llm/agentic_frameworks/structured_outputs_and_instructor.md
+stage 3.6 3.72 100
+example 90 123456 1 2 3 4 5 6 a total and a product code on the invoice of this example
+I cells 1,0.98 blue "$90|AB-123456" side=88 tall=22 "invoice"
+M robot 1,2.44 grey h=38 "model" ""
+G cells 2.22,2.1 gold "_ _ _ _ _ _ _ _ _" side=15 tall=26
+D cells 3.66,2.1 grey below "_|_" side=78 tall=24 "your data"
+T cells 3.5,1.24 grey hidden "_|_|_|_" side=90 tall=20 "thrown away"
+U user 3.66,3.34 grey hidden h=36 "person" ""
+m value 1,0.85 blue hidden "$90"
+a value 1,1.11 blue hidden "AB-123456"
+b value 1,1.11 blue hidden "AB-123456"
+c value 1,1.11 blue hidden "AB-123456"
+m2 value 1,0.85 blue hidden "$90"
+d value 1,1.11 blue hidden "AB-123456"
+e value 3.66,2.24 blue hidden "AB-123456"
+r value 2.22,1.74 red hidden "error"
+l1 text 0.58,3.68 left "blue: read from the paper, red: refused or lost"
+l2 text 0.58,3.86 left "gold: the rule, 3 letters and 6 digits"
+o1 text 0.58,4.08 left ""
+
+> An invoice shows the product code (SKU) AB-123456. The model reads it correctly.
+quote the invoice's real SKU is formatted differently
+show m+a
+then move m 1,1.5
+move a 1,1.88
+then paint M blue
+then move m 2.22,1.38
+move a 2.22,1.74
+set M "call 1 of 3"
+expect 2 m+a blue
+
+> The rule wants 3 letters and 6 digits. This code has 2 letters: refused.
+quote sku: str = Field(pattern=r"^[A-Z]{3}-\d{6}$")
+quote Pydantic validates the JSON against Resume model
+example 2 the letters in the code of this example
+set G[1] "A"
+set G[2] "B"
+then set G[3] "1"
+set G[4] "2"
+set G[5] "3"
+set G[6] "4"
+set G[7] "5"
+set G[8] "6"
+then paint G[0] red
+paint a red
+then show T
+then move a 2.95,1.74
+then move a 3.5,0.88
+then hide a
+set T[0,0] "AB-123456"
+paint T[0,0] red
+expect 1 T red
+
+> The error goes back. The model reads the same paper: same code, refused again.
+quote Append to conversation: "Validation failed: field X must be positive"
+quote retrying cannot help, because the document does not contain what the schema demands
+show r
+then move r 1,1.74
+then hide r
+paint G[0] gold
+set G[1..8] ""
+show b
+then move b 1,1.88
+set M "call 2 of 3"
+then move b 2.22,1.74
+then set G[1] "A"
+set G[2] "B"
+set G[3] "1"
+set G[4] "2"
+set G[5] "3"
+set G[6] "4"
+set G[7] "5"
+set G[8] "6"
+then paint G[0] red
+paint b red
+then move b 2.95,1.74
+then move b 3.5,1.12
+then hide b
+set T[1,0] "AB-123456"
+paint T[1,0] red
+expect 2 T red
+
+> The third try fails too, and it was the last. Even the good total is not saved.
+quote 2 in this example, so 3 attempts in all
+quote After the first attempt and `max_retries` retries have all failed, Instructor raises `InstructorRetryException`.
+move r 2.22,1.74
+then show r
+then move r 1,1.74
+then hide r
+paint G[0] gold
+set G[1..8] ""
+show c
+then move c 1,1.88
+set M "call 3 of 3"
+then move c 2.22,1.74
+then set G[1] "A"
+set G[2] "B"
+set G[3] "1"
+set G[4] "2"
+set G[5] "3"
+set G[6] "4"
+set G[7] "5"
+set G[8] "6"
+then paint G[0] red
+paint c red
+then move c 2.95,1.74
+then move c 3.5,1.36
+then hide c
+set T[2,0] "AB-123456"
+paint T[2,0] red
+then paint m red
+then move m 3.5,1.6
+then hide m
+set T[3,0] "$90"
+paint T[3,0] red
+then set D "still empty"
+set o1 "rule in the loop: 3 calls, no data"
+expect 4 T red
+
+> Start again. The rule now stands behind the model's work. One call, all saved.
+quote business rules belong in code that runs after
+hide T
+paint G[0] gold
+set G[1..8] ""
+set M ""
+paint M grey
+set D "your data"
+then move G 2.22,3
+then show m2+d
+then move m2 1,1.5
+move d 1,1.88
+then paint M blue
+set M "1 call"
+then move m2 3.66,1.97
+then hide m2
+set D[0,0] "$90"
+paint D[0,0] blue
+move d 3.66,2.23
+then hide d
+set D[1,0] "AB-123456"
+paint D[1,0] blue
+expect 2 D blue
+
+> Then the rule checks a copy. A miss is now only a note for a person.
+quote business rules belong in code that runs after, where a violation is a flag rather than a retry loop
+quote flag_for_human_review(product)
+show U
+set l1 "blue: read from the paper, orange: a person must look"
+show e
+then move e 2.66,2.24
+then move e 2.22,2.64
+then set G[1] "A"
+set G[2] "B"
+set G[3] "1"
+set G[4] "2"
+set G[5] "3"
+set G[6] "4"
+set G[7] "5"
+set G[8] "6"
+then paint G[0] orange
+paint e orange
+then move e 3.62,2.78
+then paint U orange
+then set o1 "rule behind it: 1 call, all saved (before: 3 calls, no data)"
+expect 2 D blue

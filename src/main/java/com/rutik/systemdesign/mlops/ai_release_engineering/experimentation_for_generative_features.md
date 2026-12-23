@@ -313,7 +313,9 @@ batch-invariant kernels all 1,000 completions matched.
 | Judge randomness | Attenuates the measured effect | Pin the judge; score each output once with a fixed seed where the engine supports it; calibrate flip rate |
 
 Measuring the judge's flip rate is a one-hour job: re-score 500 outputs from last week with the
-pinned judge and count disagreements with the first score. A flip rate `e` shrinks a true
+pinned judge and count disagreements with the first score. Both passes can flip, so the share of
+disagreements is `D = 2e(1 - e)`, and the flip rate of one pass is `e = (1 - sqrt(1 - 2D)) / 2`.
+A count of 18% means `e = 0.10`. A flip rate `e` shrinks a true
 difference `d` to `(1 - 2e) d`. At `e = 0.10`, a real 2.0-point gain shows as 1.6 points.
 
 ### 6.4 Ratio metrics: cost per success
@@ -399,7 +401,8 @@ Some changes act on state that all requests share: a cache-aware router, a batch
 speculative-decoding config on a shared GPU pool, or a provider rate-limit split. Per-request
 randomization lets both arms share the same cache and queue, so neither arm sees its own effect.
 
-A switchback alternates the whole system between arms in time blocks:
+A switchback gives the whole system to one arm at a time, in time blocks. The arm of each block is
+drawn at random:
 
 ```python
 import random
@@ -416,7 +419,11 @@ def switchback_schedule(start: datetime, days: int, block_min=30, seed=7):
 ```
 
 The first 5 minutes of each block are dropped: prefix caches and the autoscaler carry over from
-the previous arm. The analysis unit is the block. Compare block means with time-of-day and
+the previous arm. The other 25 minutes count.
+
+<!-- clip old-cache-spills-into-the-next-test-block -->
+
+The analysis unit is the block. Compare block means with time-of-day and
 day-of-week fixed effects, because a block at 03:00 and one at 14:00 differ more than the arms do.
 With 336 blocks per arm the test detects only large effects (a 10-15% latency change), which is
 what routing and batching changes usually produce.
@@ -424,7 +431,7 @@ what routing and batching changes usually produce.
 ### 6.8 Bandits for prompt variants
 
 Thompson sampling for a binary reward keeps a Beta posterior per arm and serves the arm whose
-sampled value is highest. It logs the propensity, the probability the chosen arm had of being
+sampled value is highest. The code below spreads 5% of the choices over all arms. It logs the propensity, the probability the chosen arm had of being
 chosen, so the data can be re-weighted later.
 
 ```python
@@ -438,6 +445,7 @@ class Thompson:
         samples = {a: rng.beta(self.s[a], self.f[a], draws) for a in self.s}
         stacked = np.vstack(list(samples.values()))
         p_best = np.bincount(stacked.argmax(0), minlength=len(self.s)) / draws
+        p_best = 0.95 * p_best + 0.05 / len(self.s)   # floor: IPW needs a chance above zero for each arm
         arms = list(self.s)
         k = rng.choice(len(arms), p=p_best)
         return arms[k], p_best[k]            # arm and its propensity, both logged
@@ -607,7 +615,8 @@ explicit feedback as secondary, and always report the response rate beside it.
 
 The bandit gave C more traffic after C got lucky or after the environment changed, so C's naive
 mean mixes arm quality with timing. Weighting each reward by one over the probability that its arm
-was chosen gives an unbiased mean, which is why every bandit decision logs its propensity. For a
+was chosen gives an unbiased mean, which is why every bandit decision logs its propensity. This
+needs a minimum probability for each arm, because an arm that is never chosen has no data. For a
 ship decision, run a fixed 50/50 confirmation between C and the champion.
 
 **Q: When do bandits break experimental inference?**
@@ -663,7 +672,8 @@ day times the share in the test, and at least two full weeks for novelty.
 **Short:** Symmetric judge errors shrink the measured difference by a factor of 1 - 2e, so a 10% flip rate cuts a real effect by a fifth and needs about 68% more units.
 
 The judge's flip rate is measurable: re-score a sample with the pinned judge and count
-disagreements. Attenuation does not create false wins, it hides real ones. Pin the judge model,
+disagreements. Two passes disagree in `2e(1 - e)` of the cases, so 18% disagreement is a flip rate
+of 10%. Attenuation does not create false wins, it hides real ones. Pin the judge model,
 prompt and rubric for the whole experiment, include the judge digest in the experiment config,
 and calibrate it against human labels before the test.
 
@@ -678,7 +688,7 @@ not estimate how much task success changes, so follow with a short A/B if answer
 **Q: When do you choose a switchback test over an A/B test?**
 **Short:** When the change acts on shared state such as a prefix cache, batch queue, GPU pool or rate limit, so per-request randomization would let both arms share it.
 
-A switchback alternates the whole system between arms in time blocks (for example 30 minutes),
+A switchback gives the whole system to one randomly drawn arm per time block (for example 30 minutes),
 drops a burn-in at the start of each block for cache and autoscaler carryover, and analyzes block
 means with time-of-day effects. Fourteen days give about 672 blocks, enough for 10-15% latency
 or throughput effects. It is the right test for cache-aware routing or a new batching policy.
@@ -809,8 +819,8 @@ Design:
 On day 2, at a 5/95 warm-up split, TTFT p95 for the candidate had read +24%. At 50/50 it was
 +10.4%. The difference was prompt-cache warmth, and the gate used the 50/50 number.
 
-**Decision.** Ship the candidate at the steady-state +1.9 points, not the first-week +5.1. The
-revenue model for the larger model's cost used +1.9; at the first-week number it would have
+**Decision.** Ship the candidate at the steady-state +1.9 points, not the +5.1 of days 1-3. The
+revenue model for the larger model's cost used +1.9; at the number of days 1-3 it would have
 overstated the value by 2.7 times. The release moved to the ramp rung of the ladder in
 [AI Release Engineering](ai_release_engineering.md), and the online metrics were added to
 [Production Quality Monitoring and Drift](../production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md)

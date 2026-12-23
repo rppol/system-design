@@ -1,0 +1,88 @@
+# The class is in the file. Why does Python say it cannot import it?
+writer python-02
+page python/case_studies/design_a_plugin_system.md
+stage 3 9.5 50
+R cells 1.17,1.9 grey "load-plugins|class:ExportPlugin" side=146 tall=36 "registry.py"
+P cells 2.83,1.9 grey hidden "get:ExportPlugin|class:ExportCSV" side=146 tall=36 "plugin.py"
+N cells 1.17,4.3 grey hidden "class:ExportPlugin" side=146 tall=36 below "plugin_api.py"
+ls text 2,7.35 "list of modules (sys.modules)"
+M1 cells 1.02,6.15 grey hidden "_" side=108 tall=44 below "registry"
+A cells 2,6.15 grey hidden "_" side=108 tall=44 below "plugin_api"
+M2 cells 2.98,6.15 grey hidden "_" side=108 tall=44 below "plugin"
+c value 2,6.15 green hidden "ExportPlugin"
+e value 1.02,6.15 green hidden "plugin_api"
+d value 2.98,6.15 green hidden "ExportCSV"
+o1 text 0.55,7.95 left ""
+o2 text 0.55,8.35 left ""
+lg text 0.55,8.85 left "code lines: gold: runs now, green: done"
+lg2 text 0.55,9.25 left "grey: has not run yet, red: fails"
+example 1 2 the two lines of a file in this drawing
+
+> A program imports registry. Python first puts an empty module in its list.
+quote Python finds `mytool.registry` already in `sys.modules`
+show M1 from R
+then paint R[0] gold
+expect 1 R gold
+
+> Line 1 of registry loads a plugin. The class in line 2 has not run yet.
+quote put the `entry_points()` scan *above* the `class ExportPlugin` definition
+show P
+then send R P "import"
+then show M2 from P
+then paint P[0] gold
+expect 1 P gold
+
+> Line 1 of the plugin needs ExportPlugin. Python looks for registry in its list.
+quote whose first line is `from mytool.registry import ExportPlugin`
+send P M1 "ExportPlugin?" wait
+
+> registry is in the list, so Python does not run it again. The name is missing.
+quote a cache hit, so it does **not** re-run `registry.py`
+quote only **partially populated**
+send M1 P "not there" red
+then paint P[0] red
+then send P R "error" red
+then paint R[0] red
+then set o1 "class below the loader: ImportError"
+expect 1 R red
+
+> Start again. One fix: the class gets its own file, which registry loads first.
+quote split the base class into a dependency-free leaf
+hide P+M2+M1
+paint R[0]+P[0] grey
+set R[0] "import:plugin_api"
+set R[1] "load-plugins"
+show N
+then show M1
+then paint R[0] gold
+then send R N "import"
+then show A from N
+then paint N[0] gold
+then show c from N
+then paint N[0] green
+then show e
+then paint R[0] green
+expect 1 c green
+
+> Line 2 loads the plugin. The plugin asks plugin_api, and the name is there.
+quote a plugin importing it can never re-enter a module that is still mid-execution
+paint R[1] gold
+show P
+then send R P "import"
+then show M2 from P
+then paint P[0] gold
+then send P A "ExportPlugin?"
+then send A P "here" green
+then paint P[0] green
+expect 1 P green
+
+> The plugin makes its own class and is done. Then registry is done too.
+quote a plugin now only ever depends on the leaf module, never on registry.py
+paint P[1] gold
+then show d from P
+then paint P[1] green
+then send P R "ok" green
+then paint R[1] green
+then set o2 "class in its own file: the plugin loads"
+expect 2 P green
+expect 2 R green

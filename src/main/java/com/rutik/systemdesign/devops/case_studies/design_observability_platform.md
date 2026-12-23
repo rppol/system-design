@@ -782,6 +782,8 @@ stateDiagram-v2
 - *Mitigation:* Restore network connectivity between AM replicas (the gossip port, usually 9094). If a replica is permanently unreachable, remove it from the peer list so the remaining ones form a healthy cluster.
 - *Resolution:* Run AM with at least 3 replicas across AZs; ensure the gossip port is open in the mesh ([`cross_cutting/multi_cluster_networking.md`](cross_cutting/multi_cluster_networking.md)); meta-monitor `ALERTS{alertname="Watchdog"}` — an always-firing heartbeat alert that pages if it *stops* arriving (dead-man's switch).
 
+<!-- clip gossip-stops-the-other-pages -->
+
 ---
 
 ## 9. Common Pitfalls & War Stories

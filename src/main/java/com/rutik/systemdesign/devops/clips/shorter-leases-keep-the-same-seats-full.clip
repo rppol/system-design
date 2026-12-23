@@ -1,0 +1,134 @@
+# Database passwords that live 1 minute instead of 1 hour. What does that cost?
+writer devops2-01
+page devops/case_studies/design_secrets_management_platform.md
+stage 3.6 3.85 100
+math 9 / 6 = 1.5
+math 60 / 6 = 10
+math 10 + 60 = 70
+math 10 * 6 = 60
+math 150,000 / 2,500 = 60
+example 0 1 2 3 4 5 6 7 8 9 10 11 20 30 40 50 the minutes on the clock of this drawing
+A cells 1.62,1.17 blue hidden "10 20 30 40 50 60" side=30 tall=30 "1 hour leases, end at minute:"
+B cells 1.62,2.47 blue hidden "_ _ _ _ _ _" side=30 tall=30 "1 minute leases, all end at minute 1"
+DA cells 3.38,1.17 grey "_" side=130 tall=84 "work for the database"
+DB cells 3.38,2.47 grey "_" side=130 tall=84 "work for the database"
+C0 cells 2.84,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C1 cells 2.96,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C2 cells 3.08,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C3 cells 3.20,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C4 cells 3.32,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C5 cells 3.44,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C6 cells 3.56,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C7 cells 3.68,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C8 cells 3.80,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+C9 cells 3.92,2.47 purple hidden "_|_|_|_|_|_" side=8 tall=8
+JA cells 0.77,1.47 purple hidden "_" side=8 tall=8
+ra text 1.62,1.62 ""
+e text 2.72,2.47 ""
+rb text 1.62,2.87 ""
+t bar 2,3.25 gold w=150 0 "time" "0 of 10 min"
+lg text 0.53,3.56 left "big box: 1.5 million leases. red: they end"
+lh text 0.53,3.73 left "small purple box: one swap of a big box"
+o1 text 0.53,3.98 left ""
+o2 text 0.53,4.16 left ""
+
+> A lease is a database user with an end time. Each row holds 9 million leases.
+quote 9,000,000 active leases
+quote when the same population of clients each holds one lease
+show A
+then show B
+expect 6 A blue
+expect 6 B blue
+
+> Nobody renews here. After 1 minute all leases of the lower row end at once.
+quote nobody renews
+quote 1-minute TTL
+fill t 1/10
+set t "1 of 10 min"
+then paint B[0..5] red
+expect 6 B red
+
+> The apps take new ones. Each swap is work: make a user, drop the old one.
+quote each revocation issues a `DROP USER`/`REVOKE` to the target DB
+quote CREATE/DROP USER per second
+show C0 from e
+then paint B[0..5] blue
+set B "1 minute leases, all end at minute 2"
+expect 6 C0 purple
+expect 6 B blue
+
+> The same comes back each minute. The row stays full, and the work piles up.
+quote What changes is the *issuance and revocation rate*
+fill t 2/10
+set t "2 of 10 min"
+paint B[0..5] red
+then show C1 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 3"
+then fill t 3/10
+set t "3 of 10 min"
+paint B[0..5] red
+then show C2 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 4"
+then fill t 4/10
+set t "4 of 10 min"
+paint B[0..5] red
+then show C3 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 5"
+then fill t 5/10
+set t "5 of 10 min"
+paint B[0..5] red
+then show C4 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 6"
+then fill t 6/10
+set t "6 of 10 min"
+paint B[0..5] red
+then show C5 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 7"
+then fill t 7/10
+set t "7 of 10 min"
+paint B[0..5] red
+then show C6 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 8"
+then fill t 8/10
+set t "8 of 10 min"
+paint B[0..5] red
+then show C7 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 9"
+then fill t 9/10
+set t "9 of 10 min"
+paint B[0..5] red
+then show C8 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 10"
+then fill t 10/10
+set t "10 of 10 min"
+paint B[0..5]+A[0] red
+then show C9 from e
+paint B[0..5] blue
+set B "1 minute leases, all end at minute 11"
+then set rb "60 swaps in 10 minutes"
+expect 60 C0+C1+C2+C3+C4+C5+C6+C7+C8+C9 purple
+expect 6 B blue
+expect 1 A red
+
+> In the upper row only one box ends in the 10 minutes. It is 1 swap against 60.
+quote Shortening the TTL does not shrink your lease table; it multiplies your DDL rate.
+quote issuance rises to 150k/s
+quote issuance_rate × TTL = 2,500 /s × 3,600 s
+math 150 * 1,000 = 150,000
+show JA
+then move JA 2.84,1.47
+then paint A[0] blue
+set A[0] "70"
+then set ra "1 swap in 10 minutes"
+then set o1 "1 hour: 9 million leases, 2,500 swaps a second"
+then set o2 "1 minute: 9 million leases, 150,000 swaps a second"
+expect 1 JA purple
+expect 6 A blue

@@ -343,9 +343,9 @@ The rounding directions are not symmetric, and that asymmetry is deliberate — 
                     -> peak 25, ready floor 15, batch 10, waves ceil(20/10) = 2
 ```
 
-At 3 replicas the "faster" 25% option is not faster at all — it rounds to exactly the zero-downtime setting, because `floor(0.75)` is 0. The two only diverge once `replicas x pct` clears 1, and by 20 replicas the difference is stark: 2 waves instead of 20, paid for by letting ready Pods fall to 15. Wall-clock follows the wave count, so with the manifest's `periodSeconds: 5` readiness probe, a 20-replica rollout at batch 1 waits on at least 20 readiness checks, versus 2 at batch 10.
+At 3 replicas the "faster" 25% option is not faster at all — it rounds to exactly the zero-downtime setting, because `floor(0.75)` is 0. The two only diverge once `replicas x pct` reaches 1, and by 20 replicas the difference is stark: 2 waves instead of 20, paid for by letting ready Pods fall to 15. Wall-clock follows the wave count, so with the manifest's `periodSeconds: 5` readiness probe, a 20-replica rollout at batch 1 waits for 20 waves of readiness checks, one after the other, versus 2 waves at batch 10. Both rollouts check 20 new Pods. The peak does not count Pods that are shutting down: they still use CPU and memory until they exit.
 
-**Why `maxUnavailable: 0` needs headroom.** It forces every replacement Pod to be scheduled *before* any old Pod is removed, so the cluster must have room for `replicas + maxSurge` Pods at once — 4 in the manifest above. On a cluster with no spare capacity the surge Pod stays Pending and the rollout stalls indefinitely rather than degrading; that is the tradeoff the "capacity headroom vs availability" row is naming.
+**Why `maxUnavailable: 0` needs headroom.** It forces every replacement Pod to be scheduled *before* any old Pod is removed, so the cluster must have room for at least `replicas + maxSurge` Pods at once — 4 in the manifest above. On a cluster with no spare capacity the surge Pod stays Pending and the rollout stalls indefinitely rather than degrading; that is the tradeoff the "capacity headroom vs availability" row is naming.
 
 ### Init containers and a native sidecar
 
@@ -392,7 +392,7 @@ A container has two hooks. The kubelet calls them; the app does not.
 | Hook | Fires | Blocks | If it fails |
 |------|-------|--------|-------------|
 | `postStart` | Right after the container is created, at the same time as the `ENTRYPOINT`. The docs: the hook "may run before, during, or after the main process starts" | The container may not become `Running` until the hook returns, and the kubelet starts the Pod's containers in order, so the next container waits too | The kubelet kills the container, and the restart policy applies |
-| `preStop` | Before the stop signal, on API deletion or a management event: liveness or startup probe failure, preemption, resource contention | The stop signal (SIGTERM, or the image's `STOPSIGNAL`) is not sent until the hook returns | The kubelet kills the container. The call fails if the container has already exited |
+| `preStop` | Before the stop signal, on API deletion or a management event: liveness or startup probe failure, preemption, resource contention | The stop signal (SIGTERM, or the image's `STOPSIGNAL`) is not sent until the hook returns | The delay is lost: the kubelet sends the stop signal at once, and the rest of the grace period applies. The call fails if the container has already exited |
 
 | Handler | Runs where | Note |
 |---------|-----------|------|
@@ -530,7 +530,9 @@ spec:
   externalTrafficPolicy: Local    # Cluster (default) or Local
 ```
 
-With the default `Cluster`, a node that receives external traffic may forward it to a Pod on another node, and it SNATs the packet, so the Pod sees the node IP instead of the client IP. `Local` sends traffic only to Pods on the receiving node and keeps the client source IP, which allow-lists and rate limiters need. The costs: nodes with no local Pod fail the load balancer's health check and get no traffic, and traffic is balanced per node, not per Pod, so a node with 1 Pod gets the same share as a node with 4.
+With the default `Cluster`, a node that receives external traffic may forward it to a Pod on another node, and it SNATs the packet, so the Pod sees the node IP instead of the client IP. Because of that address, the reply goes back through the same node, which sends it on to the client. `Local` sends traffic only to Pods on the receiving node and keeps the client source IP, which allow-lists and rate limiters need. The costs: nodes with no local Pod fail the load balancer's health check and get no traffic, and traffic is balanced per node, not per Pod, so a node with 1 Pod gets the same share as a node with 4.
+
+<!-- clip the-client-address-stays-on-the-local-path -->
 
 ---
 
@@ -642,7 +644,7 @@ spec:
 
 **Pitfall 5 — A PodDisruptionBudget that allows zero disruptions blocks node upgrades.** A single-replica admin service has `minAvailable: 1`. `ALLOWED DISRUPTIONS` is permanently 0, so `kubectl drain` retries the eviction forever and a managed node-group upgrade stalls on that node until its timeout. FIX: run 2 replicas with `maxUnavailable: 1`, or, for a genuinely single-instance service, accept the brief outage and use `maxUnavailable: 1`; never ship a budget whose allowed disruptions are 0 in steady state.
 
-**Pitfall 6: a shell-based `preStop` on a distroless image.** A team copies the drain hook from a Debian-based service to a service that moved to a distroless base. Deploys start to show the 5xx burst again. `kubectl describe pod` on a terminating Pod shows a `FailedPreStopHook` event, because the image has no `sh`. A failed `preStop` kills the container at once, so the 10-second drain delay is gone and the Pod stops while proxies still route to it. Nobody sees it in the logs, since hook output never reaches `kubectl logs`.
+**Pitfall 6: a shell-based `preStop` on a distroless image.** A team copies the drain hook from a Debian-based service to a service that moved to a distroless base. Deploys start to show the 5xx burst again. `kubectl describe pod` on a terminating Pod shows a `FailedPreStopHook` event, because the image has no `sh`. After a failed `preStop` the kubelet sends the stop signal at once, so the 10-second drain delay is gone and the app starts to stop while proxies still route to it. The rest of the grace period still applies. Nobody sees it in the logs, since hook output never reaches `kubectl logs`.
 
 ```yaml
 # BROKEN: exec needs /bin/sh inside the image; distroless has none
@@ -763,8 +765,8 @@ With a plain `backoffLimit` (default 6), failures from every Pod count against o
 `kubectl drain` and managed node upgrades evict Pods through the Eviction API, which refuses any eviction that would breach a PodDisruptionBudget. `ALLOWED DISRUPTIONS` is current healthy Pods minus the required healthy count, so `minAvailable: 1` on one replica, `minAvailable` equal to the replica count, or `maxUnavailable: 0` all give 0, and the drain retries forever. A Deployment already short a replica, for example one Pod stuck in `CrashLoopBackOff`, also drops allowed disruptions to 0 under `maxUnavailable: 1`. Check with `kubectl get pdb -A` and look for `ALLOWED DISRUPTIONS 0`. Fix the budget rather than force the drain: run at least 2 replicas with `maxUnavailable: 1`, which also follows the replica count when the workload scales.
 
 **Q: A `preStop` hook that worked on a Debian-based image does nothing after the move to distroless. Why, and how do you find out?**
-**Short:** An `exec` hook running `sh -c sleep 10` fails because distroless has no shell, the failure kills the container at once, and the only trace is a `FailedPreStopHook` event.
-An `exec` handler runs inside the container, so its binary must exist in the image. When it is missing the hook fails, and a failed `preStop` kills the container immediately, which removes the drain delay and brings back deploy-time 5xx. Hook output never reaches `kubectl logs`; `kubectl describe pod` or `kubectl get events --field-selector reason=FailedPreStopHook` shows it. Replace it with the `sleep` handler (`preStop: {sleep: {seconds: 10}}`, stable since 1.34), which the kubelet runs itself, or with an `httpGet` to an app endpoint, and alert on hook-failure events.
+**Short:** An `exec` hook running `sh -c sleep 10` fails because distroless has no shell, so the stop signal comes at once, and the only trace is a `FailedPreStopHook` event.
+An `exec` handler runs inside the container, so its binary must exist in the image. When it is missing the hook fails, and the kubelet sends the stop signal immediately, which removes the drain delay and brings back deploy-time 5xx. The app still gets the rest of the grace period. Hook output never reaches `kubectl logs`; `kubectl describe pod` or `kubectl get events --field-selector reason=FailedPreStopHook` shows it. Replace it with the `sleep` handler (`preStop: {sleep: {seconds: 10}}`, stable since 1.34), which the kubelet runs itself, or with an `httpGet` to an app endpoint, and alert on hook-failure events.
 
 **Q: How does a container find out its own Pod name, node or memory limit without calling the API server?**
 **Short:** Through the Downward API, which injects Pod fields and container resource limits as environment variables or files, with no API call and no RBAC.

@@ -1,0 +1,101 @@
+# The child has ended. Why is it still in the list of processes?
+writer devops2-01
+page devops/linux_and_os_fundamentals/linux_and_os_fundamentals.md
+stage 3.6 4.35 100
+example 0 1 40 41 42 43 the process numbers and the exit status in this drawing
+A gear 0.95,1.98 green h=28 "parent" "calls wait"
+K gear 1.8,1.98 green hidden h=26 "child"
+M value 1.8,1.4 green hidden "memory"
+e text 1.6,1.82 ""
+I gear 0.95,3.06 green h=28 "tini" "PID 1"
+T cells 3.12,2.3 grey "pid parent state|1 - runs|40 1 runs|_ _ _|_ _ _|_ _ _" side=52 tall=26 "process table"
+lg text 0.53,3.8 left "green: runs. orange: ended, the record is left"
+lh text 0.53,3.97 left "blue: wait takes the record, and the row goes"
+o1 text 0.53,4.25 left ""
+o2 text 0.53,4.43 left ""
+
+> A parent starts a child. The process table gets a row for the child.
+quote clone the process
+paint T[3..8] green
+send A e green
+then show K+M
+set T[9] "41"
+set T[10] "40"
+set T[11] "runs"
+paint T[9..11] green
+expect 9 T green
+
+> The child ends and its memory is freed. But the row stays, with the exit status.
+quote the kernel frees its memory but keeps a small record
+hide K+M
+then set T[11] "exit 0"
+paint T[9..11] orange
+expect 3 T orange
+
+> The parent calls wait and takes the exit status. Now the row goes.
+quote The record stays in the process table until the parent calls `wait()`
+send A T[9] blue
+then send T[9] A blue
+then set T[9] ""
+set T[10] ""
+set T[11] ""
+paint T[9..11] grey
+expect 0 T orange
+
+> Start again. This parent never calls wait. Each child that ends leaves a row.
+quote While it waits there, the child is a zombie
+set A "no wait"
+then show K
+set T[9] "41"
+set T[10] "40"
+set T[11] "runs"
+paint T[9..11] green
+then
+then
+then hide K
+set T[11] "exit 0"
+paint T[9..11] orange
+then
+then show K
+set T[12] "42"
+set T[13] "40"
+set T[14] "runs"
+paint T[12..14] green
+then
+then
+then hide K
+set T[14] "exit 0"
+paint T[12..14] orange
+then
+then show K
+set T[15] "43"
+set T[16] "40"
+set T[17] "runs"
+paint T[15..17] green
+then
+then
+then hide K
+set T[17] "exit 0"
+paint T[15..17] orange
+then
+expect 9 T orange
+
+> Then the parent ends too. Its zombies get a new parent: PID 1.
+quote If the parent ends first, its zombies pass to PID 1
+hide A
+then set T[8] "exit 0"
+paint T[6..8] orange
+then set T[10] "1"
+set T[13] "1"
+set T[16] "1"
+expect 12 T orange
+
+> PID 1 is tini. It calls wait for each zombie, and the table is clear.
+quote In a container, a small init such as `tini` does this
+send I T[6]+T[9]+T[12]+T[15] blue
+then send T[6]+T[9]+T[12]+T[15] I blue
+then set T[6..17] ""
+paint T[6..17] grey
+then set o1 "with wait: the row goes soon after the child ends"
+then set o2 "without: it stays until the parent ends and PID 1 waits"
+expect 0 T orange

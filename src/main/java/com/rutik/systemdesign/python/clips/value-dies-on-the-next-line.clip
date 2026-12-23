@@ -1,0 +1,86 @@
+# You put an object in the cache. Why is it gone one line later?
+writer python-02
+page python/case_studies/design_a_memory_efficient_cache.md
+stage 3 9.3 50
+L1 cells 1.25,2.3 blue "cache[1]=Big(1)" side=150 tall=36 "line 1"
+L2 cells 1.25,5 grey "cache[1]" side=150 tall=36 "line 2"
+W cells 2.9,6.5 grey "_" side=64 tall=40 below "weak cache"
+H cells 2.9,1.3 grey hidden "_" side=64 tall=36 "list with strong links"
+e value 2.9,6.5 blue hidden "key 1"
+o value 2.9,3.8 blue hidden "object"
+c text 0.55,6.3 left ""
+o1 text 0.55,7.6 left ""
+o2 text 0.55,8 left ""
+lg text 0.55,8.55 left "line 1, line 2: blue: runs, grey: does not run"
+lg2 text 0.55,8.95 left "red: fails, green: has the object"
+example 0 no strong link is left
+
+> Line 1 makes an object. While the line runs, it holds it with a strong link.
+quote the ONLY strong ref to Big(key) was this statement's
+show o from L1
+then link L1 o "strong" blue
+then set c "strong links to the object: 1"
+expect 1 o blue
+
+> The cache stores key 1 with a weak link. A weak link does not count: still 1.
+quote the dictionary entry itself does not count toward the value's reference count
+show e from L1
+then link e o "weak"
+expect 1 e blue
+
+> Line 1 ends and lets go: 0 strong links. Python frees the object at once.
+quote it is gone once the statement ends
+quote pure refcounting reclaims `Big(key)` the instant the assignment statement finishes
+unlink L1 o
+paint L1[0] grey
+set c "strong links to the object: 0"
+then unlink e o
+hide o
+expect 0 o
+
+> The entry of a dead object leaves the cache too. Nothing is left of key 1.
+quote its entry vanishes from the mapping automatically
+hide e
+then set c ""
+expect 0 o+e
+
+> Line 2 reads key 1. The cache has no such key: KeyError.
+quote this raises `KeyError` on the very next line
+paint L2[0] blue
+then send L2 W "key 1?"
+then send W L2 "KeyError" red
+then paint L2[0] red
+then set o1 "weak links only: line 2 gets KeyError"
+
+> Start again. One fix: the cache also keeps a short list with strong links.
+quote the cache itself hold a bounded set of strong references
+paint L2[0] grey
+paint L1[0] blue
+show H
+then show o from L1
+then link L1 o "strong" blue
+then set c "strong links to the object: 1"
+then show e from L1
+then link e o "weak"
+then link H o "strong" blue
+then set c "strong links to the object: 2"
+expect 1 o blue
+
+> Line 1 ends again. The list still holds the object, so it lives on.
+quote the cache owner must hold its own strong reference
+unlink L1 o
+paint L1[0] grey
+then set c "strong links to the object: 1"
+expect 1 o blue
+math 2 - 1 = 1
+
+> Line 2 reads key 1 and gets the object, with a strong link of its own.
+quote values fall out of the weak index once they leave the recency window
+math 1 + 1 = 2
+paint L2[0] blue
+then send L2 e "key 1?"
+then link L2 o "strong" green
+then paint L2[0] green
+set c "strong links to the object: 2"
+then set o2 "with the strong list: line 2 gets the object"
+expect 1 o blue

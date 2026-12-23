@@ -545,6 +545,9 @@ What shadow costs and what it breaks:
   refund. Shadow only stateless generation, or point the shadow's tool servers at a sandbox that
   records calls without executing them. The release-side story is in
   [AI Release Engineering](../ai_release_engineering/ai_release_engineering.md).
+
+<!-- clip mirrored-charge-bills-the-card-twice -->
+
 - **Comparing outputs.** The gateway drops the shadow response, so comparison happens offline.
   Both servers log the request id (propagated in a header), the output and token counts; a join
   job computes output-length deltas, schema-valid rate, refusal rate and a judge score per pair.

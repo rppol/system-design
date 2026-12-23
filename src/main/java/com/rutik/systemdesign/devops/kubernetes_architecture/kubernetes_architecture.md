@@ -62,7 +62,7 @@ Everything communicates through the API server — components **never** talk to 
 | External etcd HA | 3+ (dedicated nodes) | 3 | Large clusters, etcd isolation |
 | Managed (EKS/GKE/AKS) | Cloud-operated | Cloud-operated | Most production — cloud owns the control plane |
 
-etcd uses Raft, so it needs an **odd number** (3 or 5) for quorum: 3 tolerates 1 failure, 5 tolerates 2. Even numbers add no fault tolerance and risk split-brain.
+etcd uses Raft, so it needs an **odd number** (3 or 5) for quorum: 3 tolerates 1 failure, 5 tolerates 2. An even number adds no fault tolerance: 4 members need 3 for a majority, so they survive one failure, the same as 3 members.
 
 #### The quorum arithmetic behind "always odd"
 
@@ -92,7 +92,7 @@ The reason a strict majority is required — rather than, say, any two nodes —
    1            1                        0
    2            2                        0     <- 2x the cost of N=1, same tolerance
    3            2                        1     <- standard HA
-   4            3                        1     <- 2x the etcd nodes of N=3, SAME tolerance
+   4            3                        1     <- one node more than N=3, SAME tolerance
    5            3                        2     <- large clusters
    6            4                        2     <- again no gain over N=5
    7            4                        3
@@ -169,7 +169,7 @@ flowchart LR
     class netrules mathOp
 ```
 
-*The API server is the only hub: kubectl and the kubelet send requests into it, the scheduler and both controller-managers only watch it, and it alone is allowed to write etcd. On the worker node, the kubelet drives the CRI chain to start containers while kube-proxy programs the network rules that route a Service's virtual IP to live pod IPs.*
+*The API server is the only hub: kubectl and the kubelet send requests into it, the scheduler and both controller-managers watch it and write their changes back through it, and it alone is allowed to write etcd. On the worker node, the kubelet drives the CRI chain to start containers while kube-proxy programs the network rules that route a Service's virtual IP to live pod IPs.*
 
 ```mermaid
 sequenceDiagram
@@ -544,7 +544,7 @@ ls /etc/kubernetes/manifests
 # etcd.yaml  kube-apiserver.yaml  kube-controller-manager.yaml  kube-scheduler.yaml
 
 kubectl -n kube-system get pods          # kube-apiserver-<node-name> is a read-only mirror
-kubectl -n kube-system delete pod kube-apiserver-cp1   # removes the mirror; the container keeps running
+kubectl -n kube-system delete pod kube-apiserver-cp1   # removes the mirror only; the container keeps running
 
 # Restart a static pod: move its manifest out, wait for the kubelet's scan, and move it back.
 mv /etc/kubernetes/manifests/kube-scheduler.yaml /root/ && sleep 30
@@ -563,7 +563,9 @@ crictl logs "$(crictl ps -a --name kube-apiserver -q | head -1)"
 | Secrets and ConfigMaps | Not allowed, so mount `hostPath` files | Allowed |
 | Use for | Control-plane components | Node agents: CNI, log shipping, metrics |
 
-`kubectl` shows a **mirror pod**, which the kubelet creates in the API server so that the static pod is visible. Edits to the mirror do nothing. Certificate renewal also depends on the move-out-and-back step, because a running component keeps the old certificate in memory (see [certificate_and_pki_lifecycle](../certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md)).
+`kubectl` shows a **mirror pod**, which the kubelet creates in the API server so that the static pod is visible. Edits to the mirror do nothing, and after a delete the kubelet creates it again. Certificate renewal also depends on the move-out-and-back step, because a running component keeps the old certificate in memory (see [certificate_and_pki_lifecycle](../certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md)).
+
+<!-- clip the-kubelet-starts-the-missing-api-server -->
 
 ### Upgrading a cluster: the short version
 

@@ -111,7 +111,7 @@ OpenAI server-side:
 ```
 Attempt 1:
   Prompt: "Extract resume fields from: John Doe, 5 years exp..."
-  Model output: {"name": "John Doe", "years": "five"}  ← wrong type for int field
+  Model output: {"name": "John Doe", "years_experience": "five"}  ← wrong type for int field
   Pydantic: ValidationError: years_experience must be integer
 
 Attempt 2 (retry):
@@ -427,16 +427,18 @@ if not re.match(r"^[A-Z]{3}-\d{6}$", product.sku):
     flag_for_human_review(product)
 ```
 
-**In plain terms.** "A retry rate is a cost multiplier hiding as a reliability number — a 30% retry rate means you are quietly paying for 1.3 extractions every time you ask for one."
+**In plain terms.** "A retry rate is a cost multiplier hiding as a reliability number: with up to 3 attempts, a 30% failure rate per attempt means you pay for 1.39 calls every time you ask for one extraction."
 
 | Symbol | What it is |
 |--------|------------|
 | `r` | Probability a single attempt fails validation, 0.30 for the over-constrained schema |
-| `max_retries` | Attempt cap, 3 in this file's recommended setting |
-| `E[calls]` | Expected LLM calls per successful extraction |
-| `r ^ max_retries` | Probability every attempt fails and you raise `InstructorRetryException` |
+| `max_retries` | Retries after the first attempt. 2 in this example, so 3 attempts in all |
+| `E[calls]` | Expected LLM calls per requested extraction |
+| `r ^ (max_retries + 1)` | Probability every attempt fails and you raise `InstructorRetryException` |
 
-**Walk one example.** The over-constrained schema against the relaxed one, at `max_retries=3`:
+**Walk one example.** The over-constrained schema against the relaxed one, at `max_retries=2`,
+which is 3 attempts in Instructor 1.17.
+The sums assume that each attempt fails independently of the others:
 
 ```
   expected calls  E =  1 + r + r^2   (attempt 1 always; attempt 2 with prob r; etc.)
@@ -454,20 +456,25 @@ if not re.match(r"^[A-Z]{3}-\d{6}$", product.sku):
 ```
 
 The 39% cost overhead is the part teams notice. The 216× difference in unrecoverable
-failures is the part that matters more — at 500 invoices/month a 2.7% hard-failure rate is
+failures is the part that matters more: at 500 invoices/month a 2.7% hard-failure rate is
 13-14 documents dumped into a human queue every month purely because a regex was in the
-extraction schema rather than after it.
+extraction schema rather than after it. That holds only when the attempts are independent. When the paper itself has
+the SKU in another format, all three attempts fail for the same reason. If that is the cause
+of the whole 30%, the hard-failure rate is close to 30% and not 2.7%.
 
-**Why moving the regex out of the model fixes both.** The constraint has not disappeared —
-the `re.match` below still enforces it. What changed is *who* is asked to satisfy it. A
+<!-- clip the-sku-rule-moves-past-extraction -->
+
+**Why moving the regex out of the model fixes both.** The constraint has not disappeared:
+the `re.match` above still enforces it. What changed is *who* is asked to satisfy it. A
 model asked to invent a SKU matching `^[A-Z]{3}-\d{6}$` fails whenever the invoice's real
 SKU is formatted differently, and retrying cannot help, because the document does not
-contain what the schema demands. Extraction schemas should describe what is *on the page*;
-business rules belong in code that runs after, where a violation is a flag rather than a
+contain what the schema demands. A retry can even do harm: the error message can push the
+model to make up a SKU that fits the pattern, and that false value passes. Extraction schemas
+should describe what is *on the page*; business rules belong in code that runs after, where a violation is a flag rather than a
 retry loop.
 
 **Pitfall 2: Not handling InstructorRetryException**
-After `max_retries` attempts, Instructor raises `InstructorRetryException`. Production code must handle this.
+After the first attempt and `max_retries` retries have all failed, Instructor raises `InstructorRetryException`. Production code must handle this.
 ```python
 import instructor
 from instructor.exceptions import InstructorRetryException
@@ -706,9 +713,9 @@ async def extract_invoice(pdf_path: Path) -> Invoice | None:
         queue_for_manual_entry(pdf_path)
         return None
 
-# Process all invoices concurrently (rate limit: 50 concurrent)
-async def process_batch(pdf_paths: list[Path]) -> list[Invoice]:
-    semaphore = asyncio.Semaphore(10)  # max 10 concurrent extractions
+# Process all invoices, at most 10 at the same time
+async def process_batch(pdf_paths: list[Path]) -> list[Invoice | None]:
+    semaphore = asyncio.Semaphore(10)
     async def bounded_extract(path):
         async with semaphore:
             return await extract_invoice(path)
@@ -719,7 +726,7 @@ async def process_batch(pdf_paths: list[Path]) -> list[Invoice]:
 
 | Metric | Before (manual) | After (extraction pipeline) |
 |--------|----------------|----------------------------|
-| Processing time | 3 hours/day | 8 minutes/day (500 invoices) |
+| Processing time | 3 hours/day | 8 minutes/day (about 24 of the 500 invoices/month) |
 | Accuracy | 99.8% (human) | 96.2% (all fields correct) |
 | Confidence "high" | N/A | 81% (auto-approved) |
 | Confidence "medium/low" | N/A | 19% (human review) |
@@ -756,8 +763,9 @@ async def process_batch(pdf_paths: list[Path]) -> list[Invoice]:
 ```
 
 The economics are dominated by the 81%, not by the 39×. If confidence calibration slipped so
-that only 50% auto-approved, the human queue would grow from 95 to 250 invoices and the time
-saving would roughly halve — while the per-invoice API cost would not move at all. In
+that only 50% auto-approved, the human queue would grow from 95 to 250 invoices. At 5.5 minutes
+each that is about 23 hours a month, so the time saved would fall from about 54 to 40 hours,
+while the per-invoice API cost would not move at all. In
 extraction pipelines the confidence threshold, not the model price, is the lever on total
 cost of ownership.
 

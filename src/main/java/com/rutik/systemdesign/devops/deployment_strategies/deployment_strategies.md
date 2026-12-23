@@ -241,7 +241,7 @@ combine into two quantities: how fast you abort, and how many users pay for the 
 
 ```
 time_to_abort  = pause_duration + (failureLimit x interval)
-blast_radius   = traffic_weight x time_to_abort        (user-minutes of exposure)
+blast_radius   = traffic_weight x time_to_abort        (%-minutes of exposure)
 ```
 
 The first check runs as soon as the analysis starts. The check that aborts is number `failureLimit + 1`, so it comes `failureLimit` intervals later.
@@ -252,7 +252,7 @@ not equally safe if one takes 30 seconds to abort and the other takes 20 minutes
 
 | Symbol | What it is |
 |--------|------------|
-| `traffic_weight` | The `setWeight` at the current step, as a fraction of live traffic |
+| `traffic_weight` | The `setWeight` at the current step: as a percentage in `blast_radius` (5), as a fraction in the request count below (0.05) |
 | `pause_duration` | `pause: {duration: 2m}`: how long the step waits before the analysis starts |
 | `interval` | `interval: 30s` — how often the AnalysisRun re-queries Prometheus |
 | `failureLimit` | Failed checks tolerated before abort; 2 here, 1 in the §14 template |
@@ -334,6 +334,8 @@ spec:
 ```
 
 The proxy sends the copy fire-and-forget: the caller gets v1's response, v2's response is discarded, and v2's latency never reaches the user. Istio appends `-shadow` to the `Host`/`:authority` header of the copy (`pricing` becomes `pricing-shadow`), which v2 or its dependencies can use to recognise dark traffic. What shadowing checks: v2 does not crash, leak memory, or blow its latency budget under real input. What it cannot check on its own is correctness, so teams compare the two responses offline. Twitter's open-source Diffy runs the request against the candidate and two copies of the current version; differences that also appear between the two current copies (timestamps, random IDs) are noise and get filtered out.
+
+<!-- clip two-stable-copies-filter-the-shadow-diff -->
 
 The hard part is side effects. A mirrored `POST /charge` charges the card twice, a mirrored signup sends a second email, and v2's writes land in the same database as v1's. Shadow only idempotent reads, or run v2 against stubbed or forked dependencies (a sandbox payment gateway, a copy of the database, a Kafka topic nobody consumes). Mirroring also adds load to every downstream service v2 calls, so start at a low `mirrorPercentage`.
 

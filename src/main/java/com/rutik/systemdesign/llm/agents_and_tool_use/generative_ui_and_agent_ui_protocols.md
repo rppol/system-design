@@ -282,9 +282,12 @@ A minimal producer. The two invariants worth enforcing in code are *brackets alw
 
 ```python
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 
 def sse(event: dict[str, Any]) -> str:
@@ -310,6 +313,8 @@ async def run_stream(
                     yield sse({"type": "TEXT_MESSAGE_END", "messageId": text_id})
                     text_id = None
                 if c.get("start"):
+                    if tool_id:
+                        raise RuntimeError(f"tool call {tool_id} is still open")
                     tool_id = c["id"]
                     yield sse({"type": "TOOL_CALL_START", "toolCallId": tool_id, "toolCallName": c["name"]})
                 if c.get("delta"):
@@ -317,18 +322,20 @@ async def run_stream(
                 if c.get("end"):
                     yield sse({"type": "TOOL_CALL_END", "toolCallId": tool_id})
                     tool_id = None
-        if text_id:
-            yield sse({"type": "TEXT_MESSAGE_END", "messageId": text_id})
-        yield sse({"type": "RUN_FINISHED", "threadId": thread_id, "runId": run_id})
-    except Exception as exc:  # exactly one terminal event, even on failure
-        if text_id:
-            yield sse({"type": "TEXT_MESSAGE_END", "messageId": text_id})
-        if tool_id:
-            yield sse({"type": "TOOL_CALL_END", "toolCallId": tool_id})
-        yield sse({"type": "RUN_ERROR", "message": str(exc)[:200], "code": "agent_failure"})
+        if tool_id:  # the provider stopped inside a tool call: its arguments are not complete
+            raise RuntimeError(f"stream ended inside tool call {tool_id}")
+        last = {"type": "RUN_FINISHED", "threadId": thread_id, "runId": run_id}
+    except Exception:
+        log.exception("run %s failed", run_id)
+        last = {"type": "RUN_ERROR", "message": f"The agent failed. Reference: {run_id}", "code": "agent_failure"}
+    if text_id:
+        yield sse({"type": "TEXT_MESSAGE_END", "messageId": text_id})
+    if tool_id:
+        yield sse({"type": "TOOL_CALL_END", "toolCallId": tool_id})
+    yield sse(last)  # exactly one terminal event, even on failure
 ```
 
-The `[:200]` on the error message is deliberate: a `RunError` goes to the browser, so never forward a raw exception string with internal hostnames or SQL.
+The fixed error message is deliberate. A `RunError` goes to the browser, and an exception string can hold internal hostnames or SQL, also in its first characters. The full exception goes to the server log, and the run id links the two. A tool call that is closed after an error can hold half a JSON text, so the client validates the full arguments before it executes anything (10.3).
 
 ### 6.2 The Client Reducer: Snapshots, Deltas, Partial Args
 
@@ -484,6 +491,7 @@ Streaming adds one wrinkle: a child id may arrive in a later `updateComponents` 
   {"id": "flight_outbound", "component": "FlightCard", "flightNumber": "LH 454",
    "origin": "BER", "destination": "SFO", "price": {"@path": "/outbound/price"},
    "passengers": {"@path": "/outbound/pax"}},
+  {"id": "submit_label", "component": "Text", "text": "Confirm"},
   {"id": "submit_btn", "component": "Button", "child": "submit_label", "variant": "primary",
    "action": {"event": {"name": "confirm_booking",
      "context": {"outboundPax": {"@path": "/outbound/pax"}}}}}]}}
@@ -491,7 +499,7 @@ Streaming adds one wrinkle: a child id may arrive in a later `updateComponents` 
   "value": {"outbound": {"pax": 1, "price": 455}}}}
 ```
 
-The `+` button on a passenger stepper writes `/outbound/pax` locally and sends nothing. Only `confirm_booking` produces an `action` message, with its `context` paths resolved against the current data model. That is the property that makes generative forms cheap: edits cost zero model calls.
+Suppose that the card also has a passenger stepper bound to `/outbound/pax`. Its `+` button writes that path locally and sends nothing. Only `confirm_booking` produces an `action` message, with its `context` paths resolved against the current data model. That is the property that makes generative forms cheap: edits cost zero model calls.
 
 ### 6.5 Streaming Order and First Paint
 
@@ -535,12 +543,17 @@ def build_csp(meta_csp: dict | None, host_allow: set[str]) -> str:
         origins = [o for o in declared.get(key, []) if o in host_allow]  # host policy wins
         return " ".join(origins)
 
+    fetches = ["connect-src 'none'"] if meta_csp is None else [
+        f"connect-src 'self' {ok('connectDomains')}".strip(),
+        f"font-src 'self' {ok('resourceDomains')}".strip(),
+    ]
     return "; ".join([
         BASE,
+        *fetches,
         f"script-src 'self' 'unsafe-inline' {ok('resourceDomains')}".strip(),
         f"style-src 'self' 'unsafe-inline' {ok('resourceDomains')}".strip(),
-        f"connect-src 'self' {ok('connectDomains')}".strip(),
         f"img-src 'self' data: {ok('resourceDomains')}".strip(),
+        f"media-src 'self' data: {ok('resourceDomains')}".strip(),
         f"frame-src {ok('frameDomains') or chr(39) + 'none' + chr(39)}",
         f"base-uri {ok('baseUriDomains') or chr(39) + 'self' + chr(39)}",
     ])
@@ -687,7 +700,7 @@ state = jsonpatch.apply_patch(state, event["delta"])   # raises, UI crashes, or 
 
 | Failure | Symptom | Fix |
 |---------|---------|-----|
-| Run with no terminal event | Spinner forever after a backend exception | One `RUN_FINISHED` or `RUN_ERROR`, enforced in a `finally` or catch block (6.1) |
+| Run with no terminal event | Spinner forever after a backend exception | One `RUN_FINISHED` or `RUN_ERROR`, enforced on every path (6.1) |
 | Open text message at run end | Next run's text appends to the old bubble | Close `TEXT_MESSAGE_END` before tool calls and before the terminal event |
 | `useComponent` name equals a backend tool name (CopilotKit) | Component never renders; the backend tool wins | Keep frontend component names distinct from backend tools (docs warn the runtime layers configured tools over forwarded ones) |
 | Component tool registered, nothing renders in a headless chat | Agent calls it, chat stays empty | Render tool calls yourself, e.g. `CopilotChatToolCallsView` or `useRenderToolCall()` |

@@ -1,0 +1,82 @@
+# asyncio.shield: what does it save, and who still waits?
+writer python-01
+page python/asyncio_and_event_loop/structured_concurrency.md
+stage 3.6 22 10
+K clock 0.8,6.4 gold h=30 "deadline"
+G cells 1.86,7 grey "_" side=104 tall=90
+gt text 1.86,3.4 "task group"
+T cells 1.86,8.2 blue "_" side=88 tall=32
+tt text T[0] "task waits"
+H cells 2.62,7 green hidden "_" side=14 tall=90
+ht text 2.62,1.3 hidden "shield"
+C cells 3.44,7 grey "_" side=108 tall=90
+ct text 3.44,3.4 "commit"
+b bar 3.44,7.2 blue w=84 0 "" ""
+bt text 3.44,9.6 "saves data"
+c dot 1.1,5.3 orange hidden
+k text 2.3,14.6 "orange: a cancel"
+r1 text 2.3,17.4 ""
+r2 text 2.3,19.8 ""
+
+> A task in a task group starts a commit. The task waits until the commit is done.
+quote To protect a critical section from cancellation (e.g., a database commit)
+link T C
+then fill b 1/4
+then fill b 1/2
+
+> The deadline passes: cancel. The cancel stops the task and the commit half way.
+quote To protect a critical section from cancellation (e.g., a database commit)
+paint K orange
+show c
+then move c 1.86,5.3
+paint T[0] orange
+set tt "cancelled"
+then move c 3.44,5.3
+then paint C[0] red
+unlink T C
+paint b red
+set bt "stopped half way"
+set r1 "no shield: the commit stops half way"
+
+> Start again, now with a shield in front of the commit.
+quote await asyncio.shield(commit)
+hide c
+paint K gold
+paint T[0] blue
+set tt "task waits"
+paint C[0] grey
+paint b blue
+fill b 0
+link T C
+set bt "saves data"
+show H+ht
+then fill b 1/4
+then fill b 1/2
+
+> The cancel comes to the shield and goes no further. The commit does not see it.
+quote `asyncio.shield` prevents the inner coroutine from receiving `CancelledError`
+move c 1.1,5.3
+paint K orange
+then show c
+then move c 1.86,5.3
+then move c 2.49,5.3
+then fill b 5/8
+
+> The task gets the cancel and leaves at once. It does not wait for the commit.
+quote but the outer awaiter does receive it
+quote If the outer task is cancelled, the awaiter exits immediately
+move c 1.86,5.3
+then paint T[0] orange
+set tt "cancelled"
+unlink T C
+then fill b 3/4
+
+> The task group ends too. The commit runs on alone, and no one waits for it.
+quote the shielded task continues running as a detached fire-and-forget task
+dim G+T+tt+gt
+hide c
+then fill b 1
+then paint b green
+paint C[0] green
+set bt "saved"
+set r2 "shield: the commit ends, but no one waits for it"

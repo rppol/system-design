@@ -1,0 +1,184 @@
+# Parallel calls: why the summary of section 2 stands under title 1
+writer llm2-01
+page llm/agentic_workflow_patterns/agentic_workflow_patterns.md
+stage 3.6 3.46 100
+example 0 1 2 3 the numbers of the three sections in this example and counts of them
+h1 text 0.84,0.78 "text"
+h2 text 1.8,0.78 "3 workers"
+h3 text 2.76,0.78 "title"
+h4 text 3.36,0.78 "list"
+h5 text 3.84,0.78 "right?"
+S1 cells 0.84,1.2 blue "_" side=56 tall=26
+set S1[0] "1 Rent"
+G1 gear 1.42,1.2 grey h=26 beside
+B1 bar 1.95,1.2 blue w=66 0
+T1 cells 2.76,1.2 blue "_" side=56 tall=26
+set T1[0] "1 Rent"
+V1 cells 3.36,1.2 grey "_" side=56 tall=26
+Q1 cells 3.88,1.2 grey hidden "_" side=34 tall=26
+S2 cells 0.84,1.8 orange "_" side=56 tall=26
+set S2[0] "2 Pets"
+G2 gear 1.42,1.8 grey h=26 beside
+B2 bar 1.73,1.8 orange w=22 0
+T2 cells 2.76,1.8 orange "_" side=56 tall=26
+set T2[0] "2 Pets"
+V2 cells 3.36,1.8 grey "_" side=56 tall=26
+Q2 cells 3.88,1.8 grey hidden "_" side=34 tall=26
+S3 cells 0.84,2.4 purple "_" side=56 tall=26
+set S3[0] "3 Roof"
+G3 gear 1.42,2.4 grey h=26 beside
+B3 bar 1.84,2.4 purple w=44 0
+T3 cells 2.76,2.4 purple "_" side=56 tall=26
+set T3[0] "3 Roof"
+V3 cells 3.36,2.4 grey "_" side=56 tall=26
+Q3 cells 3.88,2.4 grey hidden "_" side=34 tall=26
+r2 cells 1.8,1.8 orange hidden "Pets" side=56 tall=26
+k2 cells 1.8,1.8 orange hidden "_" side=56 tall=26
+set k2[0] "2: Pets"
+r3 cells 1.8,2.4 purple hidden "Roof" side=56 tall=26
+k3 cells 1.8,2.4 purple hidden "_" side=56 tall=26
+set k3[0] "3: Roof"
+r1 cells 1.8,1.2 blue hidden "Rent" side=56 tall=26
+k1 cells 1.8,1.2 blue hidden "_" side=56 tall=26
+set k1[0] "1: Rent"
+u1 cells 0.84,1.2 blue hidden "_" side=56 tall=26
+set u1[0] "1 Rent"
+u2 cells 0.84,1.8 orange hidden "_" side=56 tall=26
+set u2[0] "2 Pets"
+u3 cells 0.84,2.4 purple hidden "_" side=56 tall=26
+set u3[0] "3 Roof"
+N dot 3.36,1.2 gold hidden
+c dot 3.88,1.2 grey hidden
+e text 3.36,2.8 ""
+l1 text 0.58,3.02 left "each colour is one section, a bar is the work on it"
+l2 text 0.58,3.2 left "gold dot: the next free place in the list"
+o1 text 0.58,3.5 left ""
+o2 text 0.58,3.7 left ""
+
+> A long text has 3 sections. Three workers sum them up at the same time.
+quote Split a large input into N independent chunks, process all N in parallel, merge results.
+show u1+u2+u3
+then move u1 1.42,1.2
+move u2 1.42,1.8
+move u3 1.42,2.4
+then hide u1+u2+u3
+paint G1 blue
+paint G2 orange
+paint G3 purple
+then show N
+expect 1 G1 blue
+
+> Section 2 is short, so it is done first. It takes the first free place.
+quote The bug is ORDER: appends land in
+quote results collected in completion order, not input order
+fill B2 1
+fill B3 1/2
+fill B1 1/3
+then paint G2 grey
+show r2
+then move N 3.36,1.8
+move r2 2.2,1.5
+then move r2 3.36,1.5
+then move r2 3.36,1.2
+expect 1 r2 orange
+
+> Then section 3 is done, then section 1. Each takes the next free place.
+quote completion order, so results no longer line up with chunks.
+fill B3 1
+fill B1 2/3
+then paint G3 grey
+show r3
+then move N 3.36,2.4
+move r3 2.2,2.1
+then move r3 3.36,2.1
+then move r3 3.36,1.8
+fill B1 1
+then paint G1 grey
+show r1
+then hide N
+move r1 2.2,2.1
+then move r1 3.36,2.1
+then move r1 3.36,2.4
+expect 3 r1+r2+r3
+
+> The list is full, with no error. But title 1 has the summary of section 2.
+quote so the list itself is never corrupted
+quote What breaks is the mapping from chunk index to result
+set e "no error"
+show c
+then set Q1[0] "no"
+paint Q1[0] red
+show Q1
+move c 3.88,1.8
+then set Q2[0] "no"
+paint Q2[0] red
+show Q2
+move c 3.88,2.4
+then set Q3[0] "no"
+paint Q3[0] red
+show Q3
+hide c
+then set o1 "by arrival: 0 of 3 under the right title"
+expect 3 Q1+Q2+Q3 red
+
+> Start again. Now each result carries the number of its section.
+quote index-keyed results dict
+hide r1+r2+r3
+hide Q1+Q2+Q3
+set e ""
+set l2 "the number on a result names its place"
+fill B1 0
+fill B2 0
+fill B3 0
+move u1 S1
+move u2 S2
+move u3 S3
+then show u1+u2+u3
+then move u1 1.42,1.2
+move u2 1.42,1.8
+move u3 1.42,2.4
+then hide u1+u2+u3
+paint G1 blue
+paint G2 orange
+paint G3 purple
+fill B2 1
+fill B3 1/2
+fill B1 1/3
+then paint G2 grey
+show k2
+then move k2 2.2,1.5
+then move k2 3.36,1.5
+then move k2 3.36,1.8
+expect 1 k2 orange
+
+> They end in the same order: 2, 3, 1. But each goes to its own place.
+quote return [result for _, result in sorted(futures, key=lambda x: x[0])]
+fill B3 1
+fill B1 2/3
+then paint G3 grey
+show k3
+then move k3 2.2,2.1
+then move k3 3.36,2.1
+then move k3 3.36,2.4
+fill B1 1
+then paint G1 grey
+show k1
+then move k1 2.2,1.5
+then move k1 3.36,1.5
+then move k1 3.36,1.2
+then move c 3.88,1.2
+then show c
+then set Q1[0] "yes"
+paint Q1[0] green
+show Q1
+move c 3.88,1.8
+then set Q2[0] "yes"
+paint Q2[0] green
+show Q2
+move c 3.88,2.4
+then set Q3[0] "yes"
+paint Q3[0] green
+show Q3
+hide c
+then set o2 "by number: 3 of 3 under the right title"
+expect 3 Q1+Q2+Q3 green

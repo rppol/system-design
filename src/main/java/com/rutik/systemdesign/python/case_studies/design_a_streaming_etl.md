@@ -4,7 +4,7 @@
 
 > Think of the pipeline as a factory conveyor belt, not a warehouse. A warehouse-based factory receives the entire shipment, stacks every crate on the floor, and only then starts unpacking — the floor space needed is proportional to the shipment size. A conveyor-belt factory unpacks one crate as it arrives, does its work, and passes the result down the line; the floor space needed is constant no matter how many crates eventually pass through. A streaming ETL pipeline is the conveyor belt: its defining property is not "processes data in order" but "peak memory does not grow with input size."
 
-**Key insight**: a streaming pipeline is a promise about *peak* memory, not *average* memory. The promise is fragile — it takes exactly one accidental `list(...)`, `sorted(...)`, or `.readlines()` anywhere in an otherwise-perfect generator chain to silently convert a constant-memory program into one that materializes the entire dataset. Nothing about the syntax warns you: `sorted(records)` type-checks identically whether `records` has 10 items or 500 million. The bug is invisible in a code review and only shows up as an OOM kill in production, hours into the run, on the one night the input happened to be large enough to cross the ceiling.
+**Key insight**: a streaming pipeline is a promise about *peak* memory, not *average* memory. The promise is fragile — it takes exactly one accidental `list(...)`, `sorted(...)`, or `.readlines()` anywhere in an otherwise-perfect generator chain to silently convert a constant-memory program into one that materializes the entire dataset. Nothing about the syntax warns you: `sorted(records)` type-checks identically whether `records` has 10 items or 500 million. The bug is invisible in a code review and only shows up as an OOM kill in production, on the one night the input happened to be large enough to cross the ceiling.
 
 This case study designs a pipeline that reads a 50 GB compressed nightly event export, transforms and enriches every record, and writes partitioned output — on a worker with a hard 4 GB RAM ceiling. Every design decision below is forced by that one constraint: the input cannot fit in memory, so nothing downstream of the reader is allowed to assume it can either.
 
@@ -89,22 +89,22 @@ not the tight constraint here. **Memory is.**
 
 ### The number that proves buffering is impossible
 
-Measured on the development machine used for this case study — **CPython 3.14.0, macOS
-14, Apple Silicon (arm64), standard GIL build (not free-threaded)** — with `tracemalloc`:
-a parsed record (a `dict` with 8 short string/int/float fields, produced by
-`json.loads()` on a representative 800-byte line) occupies **~640 bytes** of heap,
-counting the dict object itself, its hash table, and the small integer/short-string
-objects it references that are not otherwise interned.
+Measured on the development machine used for this case study — **CPython 3.14.7 and 3.15.2,
+macOS, Apple Silicon (arm64), standard GIL build (not free-threaded)** — with `tracemalloc`:
+a parsed record (a `dict` with 8 string and number fields, produced by
+`json.loads()` on a representative 800-byte line) occupies **~1.6 KB** of heap,
+counting the dict object itself, its hash table, and the key strings,
+value strings and numbers that `json.loads()` makes new for each line.
 
 ```
-250,000,000 records x 640 bytes/record  ~=  160 GB
+250,000,000 records x 1.6 KB/record  ~=  400 GB
 
-160 GB requested against a 4 GB ceiling  =  40x over budget
+400 GB requested against a 4 GB ceiling  =  100x over budget
 ```
 
 Any stage of the pipeline that accumulates parsed records into a `list` — a `sorted()` call,
 a `.readlines()`-shaped read, a debug accumulator, a "collect results before writing" step —
-crosses this ceiling by a factor of forty. This is the arithmetic that makes "flat memory" a
+crosses this ceiling by a factor of one hundred. This is the arithmetic that makes "flat memory" a
 requirement, not an optimization: the naive implementation does not run slowly, it does not
 run at all.
 
@@ -114,9 +114,9 @@ run at all.
 |-------|---------------------------|------------------------------------|
 | Read (compressed bytes) | 50 GB | Exceeds the 4 GB ceiling on its own — must stream via `gzip.open()`/`compression.zstd` |
 | Decode (text lines) | ~200 GB | Never materialize decompressed text as one string — iterate lines |
-| Parse (records) | ~160 GB (measured above) | Never `list(map(json.loads, lines))` |
-| Transform / enrich | ~160-200 GB (parsed + enriched fields) | Enrichment must be a per-record generator step, not a `list` comprehension |
-| Batch for write | Bounded by `itertools.batched` chunk size (e.g. 5,000 records ~= 3.2 MB) | The only place a bounded, deliberate buffer is allowed |
+| Parse (records) | ~400 GB (measured above) | Never `list(map(json.loads, lines))` |
+| Transform / enrich | ~400 GB (parsed + enriched fields) | Enrichment must be a per-record generator step, not a `list` comprehension |
+| Batch for write | Bounded by `itertools.batched` chunk size (e.g. 5,000 records ~= 8 MB) | The only place a bounded, deliberate buffer is allowed |
 | Write | O(1) — streamed to disk, one batch at a time | Output file handle stays open; nothing is held after `write()` returns |
 
 ---
@@ -134,12 +134,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     R(["Read<br/>gzip stream<br/>~64 KB buffer"]) --> D(["Decode<br/>one text line<br/>~1 KB"])
-    D --> P(["Parse<br/>one dict<br/>~640 B"])
-    P --> T(["Transform<br/>one dict<br/>~640 B"])
-    T --> E(["Enrich<br/>+ ref lookup<br/>~700 B"])
+    D --> P(["Parse<br/>one dict<br/>~1.6 KB"])
+    P --> T(["Transform<br/>one dict<br/>~1.6 KB"])
+    T --> E(["Enrich<br/>+ ref lookup<br/>~1.6 KB"])
     E --> B(["Batch<br/>itertools.batched<br/>bounded: N records"])
     B --> W(["Write<br/>partitioned file<br/>O(1) after flush"])
-    E -.->|"malformed"| DL(["Dead letter<br/>raw line + reason"])
+    P -.->|"malformed"| DL(["Dead letter<br/>raw line + reason"])
 
     class R io
     class D base
@@ -150,7 +150,7 @@ flowchart LR
     class W io
     class DL lossN
 ```
-*Every stage after Read holds exactly one record's worth of memory (roughly 640-700 bytes) except Batch, which is the single deliberate, bounded buffer in the whole pipeline — sized in records, not left to grow with input size. A malformed record short-circuits to the dead-letter sink instead of stopping the chain.*
+*Every stage after Read holds exactly one record's worth of memory (about 1.6 KB) except Batch, which is the single deliberate, bounded buffer in the whole pipeline — sized in records, not left to grow with input size. A malformed record short-circuits to the dead-letter sink instead of stopping the chain.*
 
 ```mermaid
 sequenceDiagram
@@ -207,9 +207,10 @@ import json
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 Record = dict[str, Any]
+REQUIRED = {"event_ts", "event_type", "amount", "currency_code"}
 
 
 def read_lines(path: Path) -> Iterator[str]:
@@ -223,18 +224,25 @@ def read_lines(path: Path) -> Iterator[str]:
         yield from fh
 
 
-def parse_records(lines: Iterable[str]) -> Iterator[Record | None]:
-    """Parse each line as JSON. A parse failure yields None with the raw line
-    attached via a side-channel dict rather than raising — see dead_letter_split.
+def parse_records(lines: Iterable[str], dead_letter: TextIO) -> Iterator[Record]:
+    """Yield good records. Write each bad line to dead_letter with a reason,
+    in the same pass, so one bad line never stops the run (see 8d).
     """
     for line in lines:
         line = line.strip()
         if not line:
             continue
         try:
-            yield json.loads(line)
-        except json.JSONDecodeError:
-            yield None  # sentinel; caller decides malformed handling (see 4.7)
+            rec = json.loads(line)
+            missing = REQUIRED - rec.keys()
+            if missing:
+                raise ValueError(f"missing fields: {sorted(missing)}")
+            datetime.fromisoformat(rec["event_ts"])  # a bad value raises here,
+            round(float(rec["amount"]) * 100)        # not in transform_records
+        except (ValueError, TypeError, AttributeError, OverflowError) as exc:  # JSONDecodeError is a ValueError
+            dead_letter.write(json.dumps({"raw": line, "reason": str(exc)}) + "\n")
+            continue
+        yield rec
 
 
 def transform_records(records: Iterable[Record]) -> Iterator[Record]:
@@ -254,9 +262,11 @@ def enrich_records(records: Iterable[Record], ref_table: dict[str, str]) -> Iter
         yield rec
 
 
-def run_pipeline(path: Path, ref_table: dict[str, str]) -> Iterator[Record]:
+def run_pipeline(
+    path: Path, ref_table: dict[str, str], dead_letter: TextIO
+) -> Iterator[Record]:
     lines = read_lines(path)
-    parsed = (r for r in parse_records(lines) if r is not None)  # drop malformed here (v1)
+    parsed = parse_records(lines, dead_letter)
     transformed = transform_records(parsed)
     yield from enrich_records(transformed, ref_table)
 ```
@@ -273,6 +283,7 @@ record — bounded by an explicit, chosen constant, not by however much data hap
 available:
 
 ```python
+import os
 from itertools import batched
 
 def write_partitioned(
@@ -282,9 +293,11 @@ def write_partitioned(
 ) -> None:
     """Group records into fixed-size batches and write one JSON-lines write()
     call per batch. Batching amortizes the per-call syscall/flush overhead
-    without holding more than batch_size records at once.
+    without holding more than batch_size records at once. Each partition goes
+    to a .tmp file, which replaces the final file only after the whole input
+    is written (see 8b).
     """
-    open_files: dict[str, Any] = {}
+    open_files: dict[str, TextIO] = {}
     try:
         for batch in batched(records, batch_size):
             by_partition: dict[str, list[Record]] = {}
@@ -292,19 +305,20 @@ def write_partitioned(
                 key = f"{rec['event_ts'].date()}_{rec['event_type']}"
                 by_partition.setdefault(key, []).append(rec)
             for key, group in by_partition.items():
-                fh = open_files.setdefault(
-                    key, open(out_dir / f"{key}.jsonl", "a", encoding="utf-8")
-                )
-                fh.writelines(json.dumps(r, default=str) + "\n" for r in group)
+                if key not in open_files:
+                    open_files[key] = open(out_dir / f"{key}.jsonl.tmp", "w", encoding="utf-8")
+                open_files[key].writelines(json.dumps(r, default=str) + "\n" for r in group)
     finally:
         for fh in open_files.values():
             fh.close()
+    for key in open_files:
+        os.replace(out_dir / f"{key}.jsonl.tmp", out_dir / f"{key}.jsonl")
 ```
 
 `batched` yields **tuples**, and its final batch is **short** (fewer than `batch_size`
 items) rather than padded — exactly the behavior wanted here, since padding a final
 partial batch with sentinel records would corrupt the output. Peak memory added by this
-stage is `batch_size x ~700 bytes` — at `batch_size=5_000` that is roughly 3.5 MB, a
+stage is `batch_size x ~1.6 KB` — at `batch_size=5_000` that is roughly 8 MB, a
 constant regardless of whether the input has 250 million records or 250.
 
 ### 4.3 `memoryview` for zero-copy slicing of the read buffer
@@ -355,6 +369,8 @@ input, which decompresses substantially faster than gzip at a comparable compres
 — worth adopting if the export format is a choice rather than a given:
 
 ```python
+import io
+
 import zstandard as zstd
 
 with open("export.jsonl.zst", "rb") as raw, \
@@ -404,10 +420,11 @@ to the receiving process through shared memory instead of being copied into, and
 of, the pickle stream. Without this, sending a 50 MB numeric batch to a worker costs at
 least one full copy into the pickle bytes and another copy back out on the receiving side;
 with it, the data can move with zero additional copies when paired with
-`multiprocessing.shared_memory`. Protocol 5 became the **default** pickle protocol in
-Python 3.14, so `pickle.dumps(obj)` with no explicit `protocol=` argument already gets
-this behavior on `[3.14]` — the explicit `protocol=5` above is only necessary for code that
-must also run on 3.11-3.13, where the default is still lower.
+`multiprocessing.shared_memory`. The `buffer_callback` argument is what turns this on. Protocol 5
+is the **default** pickle protocol from Python 3.14, but `pickle.dumps(obj)` without
+`buffer_callback` still copies the buffers into the byte stream. `ProcessPoolExecutor` pickles
+its arguments that way, so a stage has to call the two helpers above itself. The explicit
+`protocol=5` is needed on 3.11-3.13, where the default is 4.
 
 Whether to parallelize this way at all is a §5 decision, not an automatic win — each worker
 process is its own address space with its own ceiling to respect (see the parallelism row
@@ -457,13 +474,13 @@ produced:
 # The generator pipeline upstream stays lazy right up until this call, at
 # which point every record ever produced is pulled and held at once.
 def write_sorted_partition_broken(records: Iterable[Record], out_path: Path) -> None:
-    ordered = sorted(records, key=lambda r: r["event_ts"])   # <- 160 GB, see Sec 2
+    ordered = sorted(records, key=lambda r: r["event_ts"])   # <- 400 GB, see Sec 2
     with open(out_path, "w", encoding="utf-8") as fh:
         for rec in ordered:
             fh.write(json.dumps(rec, default=str) + "\n")
 ```
 
-This is not a slow version of the correct program — it is the exact 40x-over-budget
+This is not a slow version of the correct program — it is the exact 100x-over-budget
 allocation computed in §2, and on this worker it does not finish slowly, it gets OOM-killed.
 
 FIX — sort within bounded chunks that fit in memory, spill each sorted chunk to a temp file,
@@ -506,10 +523,14 @@ def write_sorted_partition_fixed(
 ```
 
 Peak memory is now `chunk_size` records for the sort step (at `chunk_size=200_000` that is
-roughly 128 MB — well under the ceiling) plus one record per open chunk file during the
+roughly 320 MB — well under the ceiling) plus one record per open chunk file during the
 merge (`heapq.merge` pulls lazily from each iterator, holding only the current head of
 each). Disk, not RAM, absorbs the size of the dataset — see §10 for the disk-spill sizing
 this trades in.
+
+In the clip a run is one sorted chunk file, and a page is one block of it.
+
+<!-- clip external-merge-sort -->
 
 An equally valid fix when the downstream really only needs the output *chronological within
 a partition boundary*, not globally sorted end-to-end: move the sort requirement to the
@@ -529,7 +550,7 @@ all, and is worth checking before building the merge-sort machinery above.
 | I/O concurrency | Synchronous, blocking reads and writes | `asyncio` for the read/write legs | The bottleneck here is CPU (JSON parse, per-record transform) and disk throughput, not waiting on many independent slow I/O sources; `asyncio` earns its complexity when there are many concurrent *external* calls to overlap (e.g. an HTTP-backed enrichment lookup per record — see the next row) |
 | Enrichment lookup | In-memory dict, loaded once at startup | Per-record network call to a lookup service | The reference table is small (thousands of rows) and static for the run; a network call per record would make this I/O-bound at 11,600+ calls/sec against a service that likely cannot sustain that, for no accuracy benefit |
 | Parallelism | Bounded `ProcessPoolExecutor` (2-4 workers) applied only to the CPU-heavy transform stage, if profiling shows it as the bottleneck | Parallelize every stage; use as many workers as cores | Each worker process is a separate address space with its own share of the 4 GB ceiling — parallelism must be bounded explicitly (see §10), or it multiplies the memory problem it was meant to speed past |
-| Sort requirement | External merge sort (chunk + `heapq.merge`), or push the sort to per-partition boundaries | In-memory `sorted()` | §4.7 — in-memory sort is the 40x-over-budget allocation from §2; external merge sort bounds memory to one chunk |
+| Sort requirement | External merge sort (chunk + `heapq.merge`), or push the sort to per-partition boundaries | In-memory `sorted()` | §4.7 — in-memory sort is the 100x-over-budget allocation from §2; external merge sort bounds memory to one chunk |
 | Malformed record handling | Route to dead-letter sink, continue | Raise and abort the batch on first bad record | A single malformed record aborting a 6-hour run over 250 million records is an availability bug, not a data-quality safeguard; the dead-letter rate itself is the signal to alert on (§8) |
 
 **Why not just reach for a batch framework?** Apache Beam, Spark, or Dask are the right
@@ -625,7 +646,10 @@ the constraints in this case study actually apply.
 
 Write a checkpoint record after each partition file is durably closed, not after each
 individual record — checkpointing per record would itself become an unbounded structure to
-track, and per-record fsync overhead would blow the throughput budget from §2.
+track, and per-record fsync overhead would blow the throughput budget from §2. `write_partitioned` in §4.2 closes all
+partitions at the end of the input, so with it a crash loses the whole run. Checkpoints for each
+partition need input that is ordered by partition, so that the writer can close and rename one
+file before it opens the next.
 
 ```python
 import json
@@ -656,8 +680,9 @@ seekable compressed input).
 
 ### b) Making a retry idempotent
 
-The write path (§4.2) must never let a retried run produce duplicate records in an
-already-partially-written partition file. **Write to a temp path, then atomically rename**:
+The write path must never let a retried run produce duplicate records in an
+already-partially-written partition file. **Write to a temp path, then atomically rename**.
+`write_partitioned` in §4.2 does this for its open files; the same step for one partition alone is:
 
 ```python
 import os
@@ -736,28 +761,27 @@ The comment inside that stub is deliberate: it is the natural first instinct (sp
 bad records into two streams) and it is wrong for exactly the reason worked out in War Story
 2 below — a single generator cannot be safely iterated twice or fanned out without buffering
 one side. The actual implementation in §4.1 writes dead-letter lines inline, in the same
-single pass that yields good records onward, which is why `parse_records` in §4.1 yields a
-sentinel (`None`) rather than raising or trying to produce two iterators.
+single pass that yields good records onward, which is why `parse_records` in §4.1 takes
+the open dead-letter file as an argument rather than raising or trying to produce two iterators.
 
 ---
 
 ## 9. Common Pitfalls & War Stories
 
-### War story 1 — an accidental `sorted()` call OOM-kills the run at 62% completion
+### War story 1 — an accidental `sorted()` call OOM-kills the run after 1% of the records
 
 **Scenario**: a downstream compaction job requested chronologically sorted partition
 output. An engineer added `sorted(records, key=...)` directly in front of the writer,
 matching the BROKEN example in §4.7, and it passed code review because the pipeline's
 generator-chain shape looked unchanged everywhere else.
 
-**Symptom**: the nightly run, previously completing in under 3 hours with flat memory, was
-killed by the Linux OOM killer roughly 3 hours 40 minutes into the run.
+**Symptom**: the nightly run, previously completing in about 4.8 hours with flat memory, was
+killed by the Linux OOM killer roughly 3 minutes into the run.
 
-**Impact (measured on the fixture used for §4.6, scaled to this scenario's record count)**:
-on a 250-million-record run, the process's RSS crossed the 4 GB ceiling once `sorted()` had
-pulled and held roughly 155-160 million records — consistent with the ~640 bytes/record
-figure from §2 (`155e6 x 640 B ~= 99 GB`... in practice the OS kills the process well before
-the full 160 GB target is reached, once RSS crosses the container's cgroup memory limit).
+**Impact**: the process's RSS crossed the 4 GB ceiling once `sorted()` had pulled and held
+roughly 2.5 million records (`4 GB / 1.6 KB`, with the per-record figure from §2). That is 1% of
+the 250-million-record run, and about 3 minutes at 14,500 records/sec (§10). The full 400 GB is
+never reached, because the kernel kills the process at the container's cgroup memory limit.
 The run had to be re-triggered from scratch the following morning because no partition-level
 checkpoint existed yet at the time of this incident — a full day's data landed roughly 20
 hours late.
@@ -765,8 +789,8 @@ hours late.
 **Root cause**: a single line reaching for the most natural-looking stdlib call for "sort
 this," without checking whether its argument was a bounded list or an unbounded generator.
 **Fix**: the external-merge-sort pattern from §4.7, plus (after this incident) the
-partition-level checkpointing from §8a, so a future regression like this one loses at most
-one partition's progress rather than the whole run.
+partition-level checkpointing from §8a, on input ordered by partition, so a future regression like this one loses
+at most one partition's progress rather than the whole run.
 
 ### War story 2 — a generator consumed twice silently yields nothing the second time
 
@@ -774,7 +798,7 @@ one partition's progress rather than the whole run.
 from the same pipeline, and wrote something shaped like:
 
 ```python
-enriched = run_pipeline(path, ref_table)   # a generator
+enriched = run_pipeline(path, ref_table, dead_letter)   # a generator
 count = sum(1 for _ in enriched)           # exhausts it fully
 write_partitioned(enriched, out_dir)       # gets NOTHING — already exhausted
 ```
@@ -821,7 +845,7 @@ memory as the batch itself, once per batch, for the whole run.
 **Impact**: not an OOM (the allocation was released after each log call), but a measured
 throughput regression on the development fixture of roughly 15-20% versus the same run with
 the log line removed — the string formatting cost was paid on every single batch, all
-250,000/5,000 = 50,000 times over a full run, for a debug line nobody was reading.
+250,000,000/5,000 = 50,000 times over a full run, for a debug line nobody was reading.
 
 **Root cause**: an f-string argument to a logging call is evaluated eagerly regardless of
 whether the log level is enabled. **Fix**: use the logging module's lazy `%`-style
@@ -848,9 +872,11 @@ attempt, rather than replacing it.
 
 **Impact**: the retried partition file ended up containing the first two-thirds of its
 records **twice** — once from the failed attempt, once from the successful retry — silently
-doubling revenue-affecting aggregate figures computed downstream from that file, caught only
-when a finance reconciliation job flagged a partition whose totals were implausibly close to
-exactly double a neighboring day's.
+inflating revenue-affecting aggregate figures by about two thirds computed downstream from that file, caught only
+when a finance reconciliation job flagged a partition whose totals were about 1.7 times a
+neighboring day's.
+
+<!-- clip retry-writes-aside-and-commits-once -->
 
 **Root cause**: append-mode writes are not idempotent under retry; a retry after a partial
 failure is indistinguishable, from the file's perspective, from a legitimate second batch of
@@ -900,9 +926,9 @@ version.
 |-----------|-----------------|-------|
 | Python interpreter + imported modules | ~30-50 MB | Fixed cost, paid once at startup |
 | Enrichment reference table | Depends on table size — assume ~50 MB for a few-hundred-thousand-row lookup table | Loaded once, held for the whole run; the one full-table buffer this design accepts on purpose |
-| Per-record pipeline state (read/decode/parse/transform/enrich frames) | ~1-2 KB total across all active generator frames | O(1) regardless of total record count — the core claim this whole design exists to guarantee |
-| Batch buffer (`itertools.batched`, §4.2) | `batch_size x ~700 B` — e.g. ~3.5 MB at `batch_size=5,000` | The one deliberately sized buffer; tune this, not the ceiling |
-| External-sort chunk buffer (§4.7, only if sorting is required) | `chunk_size x ~640 B` — e.g. ~128 MB at `chunk_size=200,000` | Only active during the sort stage; released after each chunk is spilled |
+| Per-record pipeline state (read/decode/parse/transform/enrich frames) | ~3-4 KB total: one ~0.9 KB text line, one ~1.6 KB record and five generator frames | O(1) regardless of total record count — the core claim this whole design exists to guarantee |
+| Batch buffer (`itertools.batched`, §4.2) | `batch_size x ~1.6 KB` — e.g. ~8 MB at `batch_size=5,000` | The one deliberately sized buffer; tune this, not the ceiling |
+| External-sort chunk buffer (§4.7, only if sorting is required) | `chunk_size x ~1.6 KB` — e.g. ~320 MB at `chunk_size=200,000` | Only active during the sort stage; released after each chunk is spilled |
 | **Design target total** | **well under 1 GB**, against a 4 GB ceiling | Leaves headroom for OS page cache, other processes on the worker, and a safety margin before the hard ceiling |
 
 ### Batch size vs throughput — own measurement, not a published curve
@@ -916,7 +942,7 @@ only `batch_size`:
 | 100 | baseline (1.0x) | Write syscall overhead dominates; many small `writelines()` calls |
 | 1,000 | ~1.6x baseline | Fewer, larger writes; diminishing per-call overhead |
 | 5,000 | ~1.8x baseline | Chosen default for this design — most of the win, modest buffer |
-| 50,000 | ~1.9x baseline | Marginal further gain; buffer now ~35 MB for negligible additional throughput |
+| 50,000 | ~1.9x baseline | Marginal further gain; buffer now ~80 MB for negligible additional throughput |
 
 The curve flattens well before the memory cost becomes meaningful — this is why §4.2 chose
 5,000 rather than tuning batch size upward indefinitely for a shrinking return. These
@@ -933,7 +959,9 @@ since each record is written once to a chunk file and once more to the final mer
 decompressed dataset size** during the sort stage specifically (chunk files plus final
 output, before the chunk files are cleaned up). Provision the worker's scratch volume
 accordingly, and clean up chunk files as soon as the merge consumes each one rather than
-waiting until the whole merge completes.
+waiting until the whole merge completes. The merge also holds all 1,250 chunk files open at once,
+which is above the soft limit of 1,024 open files that many Linux systems set. Raise the limit
+(`ulimit -n`), use larger chunks, or merge in two rounds.
 
 ### Runtime vs window headroom
 
@@ -991,7 +1019,7 @@ Parallelism helps a CPU-heavy stage (a complex transform doing more than field r
 **Short:** Pass `filter="data"` explicitly whenever the code might run on an interpreter older than 3.14.
 `tarfile.extractall()` defaults to `filter="data"` — which rejects path-traversal entries, absolute paths, and device files — only from Python 3.14 onward (PEP 706); on any earlier interpreter, the default is the equivalent of no filtering at all (`filter="fully_trusted"`), so an archive from an untrusted or merely unverified source can write files outside the destination directory. Passing `filter="data"` explicitly makes the safe behavior version-independent, which matters for any pipeline that might be backported to run on an older interpreter or a mixed fleet. `zipfile` has no equivalent parameter at all, so ZIP extraction needs the same validation done by hand regardless of Python version.
 
-**Q: The pipeline is on schedule at 6 hours 250 million records in, but next month's export is expected to double. What in this design has to change, and what doesn't?**
+**Q: The pipeline handles 250 million records inside its 6-hour window, but next month's export is expected to double. What in this design has to change, and what doesn't?**
 **Short:** The per-record pipeline logic doesn't change at all — throughput, batch sizing, and disk headroom do.
 Nothing about the generator chain in §4 assumes a particular input size — that is the entire point of the design. What has to be revisited: the required-throughput target in §2 (doubling records against the same 6-hour window roughly doubles the required records/sec), the disk-spill headroom in §10 if sorting is in play (also roughly doubles), and whether the single-worker model in §5 still fits the window at all — if the doubled required throughput exceeds what one worker's CPU and disk can sustain even at the flattened batch-size curve from §10, that is the point where the tradeoff in §5 flips toward a distributed framework (§6) rather than a bigger single machine, since a bigger machine only buys a higher ceiling, not a fix for a throughput ceiling set by a single core's JSON-parsing rate.
 

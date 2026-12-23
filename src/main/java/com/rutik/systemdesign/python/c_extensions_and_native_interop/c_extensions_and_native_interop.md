@@ -113,7 +113,7 @@ ABI" — and "Python does not verify conformance to Stable ABI". Nothing checks 
 of a genuinely nasty class of bug covered in §10.
 
 **4. The buffer protocol is the zero-copy contract.** Moving a 200MB array across the boundary by
-converting it to a Python `list` of `float` costs a 200MB copy plus a million object allocations. The
+converting it to a Python `list` of `float` costs a 200MB copy plus 25 million object allocations (8-byte floats). The
 buffer protocol exists so that NumPy, `bytes`, `bytearray`, `array.array`, and your extension can all
 agree to *share* a memory region — pointer, shape, strides, item size — with no copy at all. PEP 688
 `[3.12]` brought the protocol to the Python level so type checkers can reason about it. Any extension
@@ -214,7 +214,7 @@ flowchart LR
     class Work train
 ```
 
-*The boundary crossing in full. The two red nodes are the seal opening and closing, and the green
+*The boundary crossing in full. The Release and Reacquire nodes are the seal opening and closing, and the green
 node is the only place real parallelism happens — everything between them runs without the GIL, which
 is exactly why no `PyObject` may be touched there.*
 
@@ -287,7 +287,8 @@ byte offset:  0    4    8   12   16   20   24   28   32   36   40   44
 element (i, j) lives at:  base + i*strides[0] + j*strides[1]
 
 
-Now take the column slice  mv[:, 1:3]  --  NO BYTES ARE COPIED:
+Now take the column slice  arr[:, 1:3]  of a NumPy array  --  NO BYTES ARE COPIED:
+(a memoryview itself slices one dimension only: mv[:, 1:3] raises NotImplementedError)
 
               shape=(3, 2)   itemsize=4   strides=(16, 4)   offset=+4
              +----+----+              +----+----+              +----+----+
@@ -391,7 +392,7 @@ use rayon::prelude::*;
 
 #[pyfunction]
 fn checksum_rayon(py: Python<'_>, data: &[u8]) -> PyResult<u64> {
-    py.detach(|| data.par_iter().map(|&b| b as u64).sum())
+    Ok(py.detach(|| data.par_iter().map(|&b| b as u64).sum()))
 }
 ```
 
@@ -501,7 +502,7 @@ PyInit_mymodule(void)
 If you declare neither, the documented behaviour is that "importing the extension will raise a
 warning and enable the GIL at runtime". Note the ordering that makes this so damaging: the GIL is
 re-enabled *at runtime*, when your module is imported, which may be deep inside a request handler
-long after startup. The process does not fail — it silently gets slower.
+long after startup. The process does not fail. It gets slower, with only that warning in the log.
 
 And keep releasing the GIL even on free-threaded builds. The docs are explicit: "You should continue
 to call `PyEval_SaveThread()` or `Py_BEGIN_ALLOW_THREADS` around blocking operations, such as I/O or
@@ -632,7 +633,7 @@ window[0] = 42                               # writes through to `buf`
 print(buf[1000])                             # 42
 
 # The copy you were avoiding, for contrast:
-as_list = list(buf)                          # ~8 MB of PyObject headers, 1M allocations
+as_list = list(buf)                          # 8 MB of pointers + ~28 MB of int objects
 ```
 
 The practical version — reading a large file into an existing buffer with no intermediate `bytes`:
@@ -688,7 +689,7 @@ CPython 3.14.0, `timeit` with 100,000 iterations, comparing a no-op function acr
 | Call mechanism | Relative per-call cost | Why |
 |---|---|---|
 | Pure Python function | 1x (baseline) | Frame push, no marshalling |
-| Cython `cdef`-typed function | Well under 1x | Compiled call, no frame |
+| Cython `cdef` function, called from Cython (Python cannot call it) | Well under 1x | Compiled C call, no Python frame |
 | PyO3 / nanobind function | Roughly comparable to a Python call | Argument conversion dominates |
 | `ctypes` function | Several times a Python call | Signature marshalled per call, at runtime |
 
@@ -868,7 +869,7 @@ the extension simply never let go of it.
 // FIXED: the compression runs with the GIL released.
 #[pyfunction]
 fn compress(py: Python<'_>, data: &[u8], level: u32) -> PyResult<Vec<u8>> {
-    py.detach(|| zstd::encode_all(data, level as i32).unwrap())
+    Ok(py.detach(|| zstd::encode_all(data, level as i32).unwrap()))
 }
 ```
 
@@ -876,6 +877,8 @@ Eight threads now finish in roughly 400ms wall-clock on 8 cores. **Diagnostic th
 cases:** compare `time.process_time()` to `time.perf_counter()` across the pool. A ratio near 1.0
 while 8 threads run means only one core was ever busy — and if the stacks are inside a C extension,
 it is this bug, not a language limitation.
+
+<!-- clip native-call-keeps-the-lock -->
 
 ### Pitfall 2 — BROKEN: returning a borrowed reference
 
@@ -890,10 +893,11 @@ first_item(PyObject *self, PyObject *list)
 ```
 
 The caller receives what it believes is a new reference and eventually decrefs it. The list still
-holds its own reference, so the count is now one lower than reality. Nothing happens immediately.
-Later — under memory pressure, after an unrelated allocation, in a different function — the object is
-freed while still in the list, and the process dies somewhere with no connection to this code. The
-delay between cause and crash is what makes this class of bug so expensive.
+holds its own reference, so the count is now one lower than reality. When the list was the only other
+owner, the object is freed at that decref while it is still in the list. When there are more owners,
+it is freed later, in a different function. The process dies on a later read of the list, somewhere
+with no connection to this code. The delay between cause and crash is what makes this class of bug
+so expensive.
 
 ```c
 /* FIXED: return a new reference the caller can own. */
@@ -912,19 +916,19 @@ first_item(PyObject *self, PyObject *list)
 On 3.13 and later, prefer the variant that never borrows in the first place:
 
 ```c
-PyObject *item = NULL;
-if (PyList_GetItemRef(list, 0, &item) < 0) { return NULL; }   /* new reference */
-return item;
+return PyList_GetItemRef(list, 0);   /* new reference, or NULL with IndexError set */
 ```
 
 Under free-threading this is not merely tidier — a borrowed reference can be invalidated by another
 thread between the borrow and the `Py_INCREF`, so the borrowing form has a genuine race that the
 `GetItemRef` form does not.
 
+<!-- clip borrowed-item-freed-while-still-listed -->
+
 ### Pitfall 3 — BROKEN: an `abi3` wheel that is not `abi3`-clean
 
 ```c
-#define Py_LIMITED_API 0x030B0000
+/* The build tags the wheel cp311-abi3, but nothing defines Py_LIMITED_API. */
 #include <Python.h>
 
 static PyObject *
@@ -934,7 +938,7 @@ sum_list(PyObject *self, PyObject *list)
     long total = 0;
     for (Py_ssize_t i = 0; i < n; i++) {
         /* BROKEN: a macro that reaches into the object's internals.
-           Some builds and headers let this slip past Py_LIMITED_API. */
+           With Py_LIMITED_API defined, the headers do not declare it. */
         total += PyLong_AsLong(PyList_GET_ITEM(list, i));
     }
     return PyLong_FromLong(total);
@@ -942,12 +946,13 @@ sum_list(PyObject *self, PyObject *list)
 ```
 
 It compiles. It passes CI on 3.11. The wheel is tagged `cp311-abi3` and published, and the tag is a
-promise that it works on every later version. On 3.14, where the internal layout has moved, it reads
-garbage or segfaults. Remember CPython's own warning: `Py_LIMITED_API` "only covers definitions", and
-"Python does not verify conformance to Stable ABI." **Nothing in the toolchain catches this.**
+promise that it works on every later version. On a version where the internal layout has moved, it reads
+garbage or segfaults. The wheel tag and the `Py_LIMITED_API` define are two separate settings, and the
+define alone "only covers definitions". "Python does not verify conformance to Stable ABI", so
+**neither the compiler nor pip catches this.**
 
 ```c
-/* FIXED: use the function form, which is in the Limited API and stays ABI-stable. */
+/* FIXED: define Py_LIMITED_API 0x030B0000 before Python.h, and use the function form. */
 PyObject *item = PyList_GetItem(list, i);    /* borrowed, but layout-independent */
 if (item == NULL) { return NULL; }
 total += PyLong_AsLong(item);
@@ -1005,9 +1010,6 @@ The warning was emitted at import, into a log nobody was reading, hours before t
 
 ```python
 import sys, warnings
-
-if hasattr(sys, "_is_gil_enabled") and not sys._is_gil_enabled.__self__ is None:
-    pass  # guard for interpreters without the attribute
 
 # Turn the import-time warning into an error so the offender is named immediately.
 warnings.filterwarnings("error", message=".*GIL.*")
@@ -1152,9 +1154,9 @@ raise your floor to whatever you happened to build against.
 CPython states both halves plainly: compiling with `Py_LIMITED_API` "is *not* a complete guarantee
 that code conforms to the Limited API or the Stable ABI... `Py_LIMITED_API` only covers definitions,
 but an API also includes other issues, such as expected semantics", and "Python does not verify
-conformance to Stable ABI." So a macro that reaches into object internals can slip past the define on
-some header and compiler combinations, compile cleanly, pass CI on the version you built against, and
-then read garbage on a later version where the layout moved. The `abi3` tag is a promise you made to
+conformance to Stable ABI." A build can also set only the `abi3` tag and never define
+`Py_LIMITED_API`. Then a macro that reaches into object internals compiles cleanly, passes CI on the
+version you built against, and reads garbage on a later version where the layout moved. The `abi3` tag is a promise you made to
 users about versions you never ran. The only real defence is mechanical: run `abi3audit --strict` over
 your wheels in CI before publishing, because code review demonstrably does not catch this.
 
@@ -1363,9 +1365,9 @@ messages, not as error codes or crashes.
 ### A 40x speedup where the language earned 1.4x of it
 
 **The situation.** A log-analytics service ingests structured events and, for each incoming event,
-finds which of roughly 12,000 configured alert rules it matches. At 40,000 events/second the matcher
+finds which of roughly 12,000 configured alert rules it matches. At 8,000 events/second the matcher
 had become the whole service: p99 ingest latency was 890ms against a 200ms SLO, and the fleet had
-been scaled to 24 instances to keep up.
+been scaled to 24 instances, with 8 worker processes each, to keep up.
 
 The team's proposal was to rewrite the matcher in Rust. That is a reasonable instinct — it is a tight
 CPU-bound loop over bytes and strings, exactly the profile §9 says is a good candidate. What follows
@@ -1495,10 +1497,10 @@ matrix, and cross-compilation in CI to buy a 1.37x improvement on a service that
 almost certainly have concluded that native code does not help.
 
 **What the extension did buy.** The `py.detach()` in the matcher is not decoration. With the GIL
-released during matching, the ingest workers scaled across cores from a single process, taking the
-fleet from 24 instances to 7 — a larger operational win than the 1.37x per-event figure suggests, and
-one the pure-Python version could not have delivered at all without moving to processes and paying to
-serialize every event. That, not the constant factor, was the real argument for crossing the boundary.
+released during matching, one process per instance can use all 8 cores. The pure-Python version needs
+8 processes for that, each with its own copy of the rules. The fleet went from 24 instances to 7, but
+that came from the index: 8,000 events x 0.71 ms is about 6 cores, against 171 before. One process
+with one copy of the rules, not the constant factor, was the real argument for crossing the boundary.
 
 **Decision rules this yields.**
 

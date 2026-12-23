@@ -175,7 +175,7 @@ sequenceDiagram
     W->>K: create replacement Sandbox (paced by max refill rate)
 ```
 
-A claim that sets `spec.env` or `spec.volumeClaimTemplates` skips the warm path entirely, even when the pool is full, because those fields cannot be applied to a running pod. The default wait for a warm candidate to report a Pod IP is 2 seconds (`--sandbox-claim-warm-candidate-grace-period`), after which the claim cold-starts.
+A claim that sets `spec.env` or `spec.volumeClaimTemplates` skips the warm path entirely, even when the pool is full, because those fields cannot be applied to a running pod. By default the template rejects a claim with `env` (§6.4). For any other claim, the default wait for a warm candidate to report a Pod IP is 2 seconds (`--sandbox-claim-warm-candidate-grace-period`), after which the claim cold-starts.
 
 ### Sandbox lifecycle
 
@@ -266,6 +266,7 @@ t=60 s    1,839       2,100   replacements arrive at 100 per s
 t=81 s    3,939           0   recovered: T + deficit / refill rate = 45 + 3,600 / 100
 
 A second burst inside the 81 s window meets almost empty pools and cold-starts.
+This is worst until t=45 s. From then on 100 more are ready each second.
 ```
 
 The recovery time is the replacement time plus the deficit divided by the refill rate. Raising the refill cap shortens the second term only. Only a shorter replacement time (snapshot restore, pre-pulled images, a smaller image) shortens the first.
@@ -382,9 +383,9 @@ W  >=  q_p(mu)  ~  mu + z x sqrt(mu)            z = 2.33 for p99, 3.09 for p99.9
 
 All values are modeled (exact Poisson quantiles). Real session starts are correlated (a workday starting, an RL step launching a whole batch), so the independent-arrival figure is a floor. The honest sizing input is empirical: take the largest number of claims in any window of length `T` from a month of logs, and size to that with 10 to 20% headroom.
 
-**Refill feasibility.** Steady state needs `R >= lambda`, and the project measured a ceiling of about 70 to 85 sandboxes per second per `SandboxWarmPool` because reconciles are serialized per pool and each batch waits for its watch events. Above roughly 30 claims per second sustained, or a pool above 500 to 1,000 replicas, the project's guidance is to split capacity across pools (for example 4 pools of 450 instead of 1 of 1,800), set `--sandbox-warm-pool-concurrent-workers` to the pool count, and set a per-pool refill rate at or above the per-pool arrival rate. Under watch lag of `L` seconds the rule becomes `rate >= claims_per_s x L / pools`, so keep the control plane fast before raising rates.
+**Refill feasibility.** Steady state needs `R >= lambda`, and the project measured a ceiling of about 70 to 85 sandboxes per second per `SandboxWarmPool` because reconciles are serialized per pool and each batch waits for its watch events. Above roughly 30 claims per second sustained, or a pool above 500 to 1,000 replicas, the project's guidance is to split capacity across pools (for example 4 pools of 450 instead of 1 of 1,800), set `--sandbox-warm-pool-concurrent-workers` to the pool count, and set a per-pool refill rate at or above the per-pool arrival rate. Under watch lag of `L` seconds a pool creates one batch per `L` seconds, and the cap limits a batch to one second of the rate. So the rule becomes `rate >= claims_per_s x L / pools`: keep the control plane fast before raising rates.
 
-**Recovery.** After a burst of `B` claims the pools need `T + B / R` seconds to recover, with `R` summed over all pools (the §5 table: 45 + 3,600 / 100 = 81 s). If bursts can repeat inside that window, `W` must cover the burst, not the mean.
+**Recovery.** Counted from the start of a burst of `B` claims, the pools need `T + B / R` seconds to recover, with `R` summed over all pools (the §5 table: 45 + 3,600 / 100 = 81 s). If bursts can repeat inside that window, `W` must cover the burst, not the mean.
 
 **Warm overhead per session.** The pool holds `W` ready sandboxes all hour, and `3,600 x lambda` sessions start in that hour, so
 
@@ -456,16 +457,16 @@ Per-session secrets follow the same rule: they arrive over the bind call as a sh
 
 ### 6.5 Lifecycle, TTL and garbage collection
 
-There are four independent clocks. Set all of them.
+Two timers, a deletion policy and an operating mode decide how long a sandbox lives. Set all of them.
 
-| Clock | Where | Effect |
+| Setting | Value | Effect |
 |---|---|---|
 | `lifecycle.shutdownTime` on the claim | absolute time | the controller deletes the Sandbox resources at that time; not propagated to the Sandbox itself |
 | `lifecycle.ttlSecondsAfterFinished` on the claim | seconds after the Sandbox's `Finished` condition | expires the claim after the pod reaches `Succeeded` or `Failed`; whichever of the two timers fires first wins |
 | `shutdownPolicy` | claim: `Retain`, `Delete`, `DeleteForeground`; Sandbox: `Retain`, `Delete` | what happens to the object after its resources are torn down |
 | `spec.operatingMode: Suspended` | on the Sandbox | deletes the pod, keeps the Sandbox object and PVCs; resume creates a new pod from the current `podTemplate` that reattaches them |
 
-The trap is `shutdownPolicy`. On expiry the Pod and Service are always deleted, but the CRD default for both the claim and the Sandbox is `Retain`: the object stays, with `Ready=False` and reason `ClaimExpired` or `SandboxExpired`. At 100,000 sessions a day that is 100,000 dead objects in etcd, at about 10 KB per `Sandbox`. The SDKs default `shutdownPolicy` to `Delete` when a timer is set and the caller omits it, but raw manifests get `Retain`. Set `Delete` explicitly, or run a janitor.
+The trap is `shutdownPolicy`. On expiry the Pod and Service are always deleted, but the CRD default for both the claim and the Sandbox is `Retain`: the object that carries the timer stays, with `Ready=False` and reason `ClaimExpired` or `SandboxExpired`. An expired claim with `Retain` still deletes its Sandbox and keeps only itself. At 100,000 sessions a day that is 100,000 dead claims in etcd, or 100,000 dead Sandboxes at about 10 KB each when callers create a bare `Sandbox` with its own timer. The SDKs default `shutdownPolicy` to `Delete` when a timer is set and the caller omits it, but raw manifests get `Retain`. Set `Delete` explicitly, or run a janitor.
 
 **Idle handling.** Auto suspend and resume on inactivity is on the project's roadmap as planned, not shipped. Today the caller suspends. The Go, Python and TypeScript SDKs (v1.0.12) expose `suspend()`, `resume()` and `is_suspended()`, which patch `spec.operatingMode` with a UID guard. The agent runtime or a sidecar must detect idleness (no tool call and no user message for N minutes) and call it. Suspending releases the pod and its CPU and memory, keeps the PVC, and loses running processes, memory and `emptyDir` contents unless paired with pod snapshots.
 
@@ -487,7 +488,9 @@ Three mechanisms give three different meanings of "restore". Choose by what the 
 | New identity on restore | same Sandbox identity, new pod | new pod IP and hostname | new Firecracker process, your network overrides |
 | Hazard | state outside the PVC is lost | CPU feature mismatch, duplicated secrets | the same state resumed twice is insecure |
 
-**gVisor checkpoint and restore** is driven by `runsc` today. Checkpoint with `runsc checkpoint --image-path=<dir> <id>`, add `--leave-running` to keep the source alive, restore into a new container with `runsc restore --image-path=<dir> <id>`. Two image paths cannot share a directory. `--compression=none` (the default) lets kernel and memory restore run in parallel and is required by two optimizations: `--direct-io` on restore, and background restore, where the application starts as soon as kernel state loads while pages stream in and needed pages are faulted first, which cuts time to first instruction for large processes. Committed zero pages are skipped by default, which matters for LLM-sized zero-filled regions. Restore checks that the target has all CPU features of the source, which an allowed-features annotation (`dev.gvisor.internal.cpufeatures`) can stabilize across a mixed fleet. GPU checkpoint uses `cuda-checkpoint` through `--cuda-checkpoint-path` (not on arm64). Clocks: `CLOCK_MONOTONIC` excludes the checkpointed interval, `CLOCK_REALTIME` jumps to host time.
+**gVisor checkpoint and restore** is driven by `runsc` today. Checkpoint with `runsc checkpoint --image-path=<dir> <id>`, add `--leave-running` to keep the source alive, restore into a new container with `runsc restore --image-path=<dir> <id>`. Two image paths cannot share a directory. `--compression=none` (the default) lets kernel and memory restore run in parallel and is required by two optimizations: `--direct-io` on restore, and background restore, where the application starts as soon as kernel state loads while pages stream in and needed pages are faulted first, which cuts time to first instruction for large processes. A thread that touches a page that is not there yet waits until gVisor has loaded it. `--background=false` makes the restore wait for all data instead. Committed zero pages are skipped by default, which matters for LLM-sized zero-filled regions. Restore checks that the target has all CPU features of the source, which an allowed-features annotation (`dev.gvisor.internal.cpufeatures`) can stabilize across a mixed fleet. GPU checkpoint uses `cuda-checkpoint` through `--cuda-checkpoint-path` (not on arm64). Clocks: `CLOCK_MONOTONIC` excludes the checkpointed interval, `CLOCK_REALTIME` jumps to host time.
+
+<!-- clip needed-page-jumps-the-restore-queue -->
 
 **GKE Pod snapshots** wrap this for a managed fleet. A node agent manages the lifecycle; `PodSnapshotStorageConfig` points at a Cloud Storage bucket, `PodSnapshotPolicy` selects pods by label and sets trigger, scope and retention, and `PodSnapshotManualTrigger` snapshots one pod on demand. The default `whole-pod` scope matches a restore target on a hash of the distilled pod spec, the same machine series, CPU vendor and feature set, and the same GKE Sandbox kernel and GPU driver versions. `rootfs-only` scope (GKE 1.35.3-gke.1031000 and later) skips the hash and the process memory, so it restores across machine families, including E2. Snapshots include process memory, threads, registers, file descriptors, rootfs, `emptyDir` and `tmpfs`, and exclude PVC contents and external connections. Pods must run in GKE Sandbox. For GPU pods, `cuda-checkpoint` writes GPU state into process memory, so memory limits must leave room, and the vendor warns that a restored LLM pod can be `Running` while its GPU memory is still filling, so measure restore at the first token or a readiness probe, not at `Running`.
 
@@ -603,7 +606,7 @@ Prices are variables on purpose: node, storage and egress prices change and are 
 | 5 minute TTL and `T` cut to 3 s by snapshot restore | 0.333 | 0.001 | 0.083 | 0.418 | 20% |
 | Same, 10 second code-execution session at `T = 45 s` | 0.003 | 0.013 | 0.083 | 0.099 | 97% |
 
-The table says where to work. Slack beats pool overhead for long sessions, so TTL discipline comes before pool tuning. For short sessions the pool dominates, which is the case for a snapshot, a smaller image, or no pool at all. The honest unit for agent fleets is **sandbox-hours per agent-hour of useful work**, which exposes idle holding that cost per session hides.
+The table says where to work. Slack beats pool overhead for long sessions, so TTL discipline comes before pool tuning. In the 10 second row the TTL costs 0.083 and the pool 0.013, both more than the 0.003 of work. So for short sessions delete the sandbox as soon as the work ends. After that the pool dominates, which is the case for a snapshot, a smaller image, or no pool at all. The honest unit for agent fleets is **sandbox-hours per agent-hour of useful work**, which exposes idle holding that cost per session hides.
 
 Suspend is a cost lever only above its break-even: a gap must be long enough that the saved sandbox-hours outweigh the resume latency the user feels. For gaps of seconds, keep the sandbox and run it at a low CPU request; for gaps of minutes, suspend it.
 
@@ -647,7 +650,7 @@ Read the exact `sandbox_status` label values from `/metrics` before writing a po
 | Time to first instruction | session-specific, measured by the agent, p95 | 2x baseline |
 | Pool recovery time after a burst | `T + B / R` from §6.2 | observed above 1.5x the model |
 | Infra-caused session failure rate | under 0.5% | any step increase after a template or controller change |
-| Retained expired objects | zero past the retention period | growth in `agent_sandboxes{expired="true"}` |
+| Retained expired objects | zero past the retention period | growth in `agent_sandboxes{expired="true"}` (Sandboxes only) or in claims with reason `ClaimExpired` |
 
 Time to Ready is not the SLI that matters. The agent-measured time from claim to the first successful command inside the sandbox is, because it includes the router hop, the sandbox daemon start and, for restores, the background load. Instrument it in the client and export it with the template digest and runtime class as labels so a template change shows up as a latency step. The general collection and tracing mechanics are in [Observability: Metrics and Prometheus](../../devops/observability_metrics_prometheus/observability_metrics_prometheus.md) and the quality-monitoring side for agents in [Production Quality Monitoring and Drift](../production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md).
 
@@ -760,7 +763,7 @@ spec:
 
 <!-- clip watch-events-stuck-pool-stops-refilling -->
 
-**Retained corpses.** Raw claims default to `shutdownPolicy: Retain`, so after the Pod and Service are deleted the claim and the `Sandbox` remain with `Ready=False`. At 100,000 sessions a day and about 10 KB per `Sandbox` that is about 1 GB of etcd growth a day plus informer cache growth, and list calls get slower until claim latency rises. Fix: `Delete` in every claim template, a janitor for stragglers, and an alert on `agent_sandboxes{expired="true"}`.
+**Retained corpses.** Raw claims default to `shutdownPolicy: Retain`, so after the controller deletes the Sandbox with its Pod and Service, the claim remains with `Ready=False`. A bare `Sandbox` with its own timer remains too. At 100,000 sessions a day that is 100,000 dead claims a day, or about 1 GB of etcd growth a day for bare Sandboxes at about 10 KB each. The informer cache grows as well, and list calls get slower until claim latency rises. Fix: `Delete` in every claim template, a janitor for stragglers, an alert on the count of claims with reason `ClaimExpired`, and one on `agent_sandboxes{expired="true"}`, which counts only Sandboxes.
 
 **One snapshot, many secrets.** A team snapshotted a warmed sandbox after it logged in to an internal service, then restored 500 clones from it. Each clone held the same session token and the same random seed, the service saw one identity from 500 places, and a revocation killed all of them at once. Firecracker's guidance is that resuming from the same snapshot more than once is insecure unless uniqueness is re-established, and VMGenID only re-seeds the kernel PRNG. Fix: snapshot after boot and before any secret or per-session state exists, keep the template snapshot secret-free, and bind identity after restore.
 
@@ -845,9 +848,9 @@ The Kubernetes documentation lists targeting services by name and anything TLS r
 Warm pods are created before any user is known, so pod-level identity cannot be per user, and per-claim identity association is on the project's roadmap but not shipped. Set `automountServiceAccountToken: false` (the template default), keep secrets out of `spec.env` (which also forces a cold start), and let the proxy exchange the session token for a scoped credential and log it. A prompt-injected agent can then misuse only its own session's capability, and a copied filesystem holds nothing reusable. Revoke at the proxy when the session ends.
 
 **Q: Why do expired sandboxes pile up, and how do you stop it?**
-**Short:** On expiry the pod and service are deleted but the CRD default shutdownPolicy is Retain, so claim and Sandbox objects stay in etcd; set Delete explicitly and run a janitor for orphans.
+**Short:** On expiry the pod and service are deleted but the CRD default shutdownPolicy is Retain, so the expired claim or bare Sandbox stays in etcd; set Delete explicitly and run a janitor for orphans.
 
-A raw `SandboxClaim` or `Sandbox` gets `Retain`, which leaves the object with `Ready=False` and reason `ClaimExpired` or `SandboxExpired`. The SDKs default to `Delete` when you set a timer and omit the policy, which hides the problem in test and exposes it with raw manifests in production. At about 10 KB per `Sandbox` object, 100,000 sessions a day is about 1 GB of etcd growth a day. Also set `ttlSecondsAfterFinished`, label claims with the session id, and alert on retained expired objects. `agent_sandbox_expired_total` counts Sandbox expiry only, not claim expiry.
+A raw `SandboxClaim` or `Sandbox` gets `Retain`, which leaves the object with `Ready=False` and reason `ClaimExpired` or `SandboxExpired`. The SDKs default to `Delete` when you set a timer and omit the policy, which hides the problem in test and exposes it with raw manifests in production. An expired claim with `Retain` deletes its Sandbox and keeps only itself. At 100,000 sessions a day that is 100,000 dead claims, or about 1 GB of etcd growth a day for bare Sandboxes at about 10 KB each. Also set `ttlSecondsAfterFinished`, label claims with the session id, and alert on retained expired objects. `agent_sandbox_expired_total` counts Sandbox expiry only, not claim expiry.
 
 **Q: What happens to a claimed sandbox during a node drain or a spot preemption?**
 **Short:** A claimed sandbox is a stateful singleton, so a drain or preemption ends the session unless a PodDisruptionBudget blocks voluntary eviction; involuntary loss can strand a sandbox in PodTerminating.

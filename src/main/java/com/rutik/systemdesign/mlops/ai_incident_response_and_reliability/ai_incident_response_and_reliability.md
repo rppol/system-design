@@ -83,8 +83,8 @@ assistant at 2 million turns a day serves about 1,400 turns a minute. If a bad b
 of them wrong, a 40-minute root-cause hunt before mitigation is about 11,000 bad answers.
 
 **Every AI feature has a kill switch that does not depend on the AI path.** The switch is a
-runtime flag read per request, with a last-known-good cache, and its fallback path calls neither
-the same provider nor the same model.
+runtime flag read per request, with a last-known-good cache. For a provider outage, its fallback
+path calls neither the same provider nor the same model.
 
 **Quality and safety are SLOs, with budgets.** "Groundedness at least 95% of judged turns over
 28 days" is an SLO in the same sense as "99.9% of requests succeed". It is measured differently
@@ -263,7 +263,7 @@ slos:
     target: 0.998
     window: 30d
   - name: ttft
-    sli: good = ttft_ms < 1500        # measured at the gateway, first SSE chunk
+    sli: good = ttft_ms < 1500        # measured at the gateway, first SSE chunk with content
     target: 0.99
     window: 30d
   - name: quality
@@ -285,6 +285,8 @@ tripwires:                            # one confirmed case = SEV1, no budget
 TTFT is measured at the gateway on the first server-sent event that carries content, not on the
 HTTP response headers. Some serving stacks flush headers and an empty chunk immediately, so
 header-based TTFT reads lower than what the user sees.
+
+<!-- clip empty-chunk-stops-the-wrong-clock -->
 
 ### 6.2 Quality budget arithmetic and alert windows
 
@@ -340,8 +342,10 @@ gateway pods), and the `small` model was served by the same provider, which was 
 down.
 
 **Fixed.** The mode is a runtime flag read per request from a local cache with a 5-second TTL. If
-the flag service is unreachable, the resolver keeps the last-known-good value instead of falling
-back to a hard-coded default. Each mode names a path with no shared dependency on the one above it.
+the flag service is unreachable, the resolver keeps the last-known-good value. Only a pod that
+starts in this time has an empty cache, and it serves `full`. `secondary` and `non_ai` share no
+provider with `full`, so they are the modes for a provider outage. `read_only_tools` keeps the
+provider and takes away the write tools: it is the mode for an answer or a tool call that does harm.
 
 ```python
 import time
@@ -514,7 +518,7 @@ agent-side loop handling in [Agent Reliability](../../llm/agents_and_tool_use/ag
 | Output data leak | Kill the path; purge response and semantic caches | Scope: which tenants, which fields, since when | Delete logs needed to scope the leak |
 | Runaway agent or cost | Breaker on the key or tenant | Spend rate back under forecast | Rotate the key before you know what is using it |
 | Bad reindex | Index alias to N-1 snapshot | Retrieval hit rate and groundedness recover | Rebuild the index in place during the incident |
-| Poisoned fine-tune | Route to the previous adapter or base model | Trigger probes fail on the rollback | Retrain from the same dataset version |
+| Poisoned fine-tune | Route to the previous adapter or base model | Trigger probes no longer cause the bad behavior after the rollback | Retrain from the same dataset version |
 
 Injection defenses are in [LLM Security](../../llm/llm_security/llm_security.md); tool scoping
 and server revocation are in
@@ -791,7 +795,7 @@ documents or an embedding model mismatch.
 
 The switch must engage in seconds, during the incident, possibly while CI or the control plane is
 degraded. A runtime flag read per request with a short TTL and a last-known-good cache does that.
-Each degraded mode must name a path with no shared dependency on the failing one: a different
+For each dependency that can fail, one degraded mode must name a path without it: a different
 provider, a self-hosted model, a search page or a human queue. Drill it monthly and measure turns
 still reaching the LLM 30 seconds after the flip.
 
@@ -907,8 +911,8 @@ each with a concrete control. MITRE ATLAS adds attack technique names for securi
 - Declare availability, TTFT, quality, safety and cost SLOs per feature; name the judge version
   in the quality SLI; keep tripwire classes out of rate budgets.
 - Size quality alert windows from the judged sample; page on 3x and 6x burn, not 14.4x.
-- Give every feature a runtime kill switch with a last-known-good cache and modes that share no
-  dependency with the path they replace; degrade automatically, recover manually.
+- Give every feature a runtime kill switch with a last-known-good cache and, for each dependency
+  that can fail, a mode that does not use it; degrade automatically, recover manually.
 - Record bundle digest, resolved model id, fingerprint, chunk hashes and tool results per request;
   replay from the recording, never from live state.
 - Probe every pinned hosted model every 30 minutes; put spend breakers at the gateway.

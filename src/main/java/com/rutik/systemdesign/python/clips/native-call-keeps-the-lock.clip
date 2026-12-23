@@ -1,0 +1,122 @@
+# Python threads: why do 8 calls to fast C or Rust code run one by one?
+writer python-01
+page python/c_extensions_and_native_interop/c_extensions_and_native_interop.md
+stage 3.6 26 10
+t1 text 1.52,2.6 right "thread 1"
+t2 text 1.52,4.4 right "thread 2"
+t3 text 1.52,6.2 right "thread 3"
+t4 text 1.52,8.0 right "thread 4"
+t5 text 1.52,9.8 right "thread 5"
+t6 text 1.52,11.6 right "thread 6"
+t7 text 1.52,13.4 right "thread 7"
+t8 text 1.52,15.2 right "thread 8"
+b1 bar 1.76,2.6 blue w=27 hidden 0 "" ""
+b2 bar 2.05,4.4 blue w=27 hidden 0 "" ""
+b3 bar 2.34,6.2 blue w=27 hidden 0 "" ""
+b4 bar 2.63,8.0 blue w=27 hidden 0 "" ""
+b5 bar 2.92,9.8 blue w=27 hidden 0 "" ""
+b6 bar 3.21,11.6 blue w=27 hidden 0 "" ""
+b7 bar 3.5,13.4 blue w=27 hidden 0 "" ""
+b8 bar 3.79,15.2 blue w=27 hidden 0 "" ""
+g1 bar 1.76,2.6 green w=27 hidden 0 "" ""
+g2 bar 1.76,4.4 green w=27 hidden 0 "" ""
+g3 bar 1.76,6.2 green w=27 hidden 0 "" ""
+g4 bar 1.76,8.0 green w=27 hidden 0 "" ""
+g5 bar 1.76,9.8 green w=27 hidden 0 "" ""
+g6 bar 1.76,11.6 green w=27 hidden 0 "" ""
+g7 bar 1.76,13.4 green w=27 hidden 0 "" ""
+g8 bar 1.76,15.2 green w=27 hidden 0 "" ""
+L dot 0.7,2.6 gold hidden
+fr text 0.82,17.2 left hidden "free"
+t text 2.3,17.2 "time: 0 ms"
+k text 2.3,19.6 "gold: the lock. a bar: 400 ms of native work"
+r1 text 2.3,22.2 ""
+r2 text 2.3,24.6 ""
+example 0 1 2 3 4 5 6 7 8 10 12 14 16 18 20 22 24 26 28 30 32 the numbers of the eight threads, and the start of the clock
+math 1 * 400 = 400
+math 2 * 400 = 800
+math 3 * 400 = 1200
+math 4 * 400 = 1600
+math 5 * 400 = 2000
+math 6 * 400 = 2400
+math 7 * 400 = 2800
+math 8 * 400 = 3200
+
+> Python has one lock, the GIL. Only the thread that holds it may run Python.
+quote whoever holds the GIL may touch Python objects, and nobody else may
+show L
+
+> Thread 1 holds the lock and calls native code. The work takes 400 ms.
+quote compresses for ~400ms while holding the GIL
+show b1
+then fill b1 1
+count t 1..4 "time: #00 ms"
+
+> The native code does not give the lock back. Thread 2 gets it after 400 ms.
+quote If your function spends 400ms compressing an image and never says otherwise, every other thread waits 400ms
+move L 0.7,4.4
+then show b2
+then fill b2 1
+count t 6..8 "time: #00 ms"
+expect 2 b1+b2 blue
+
+> The other six take turns too. All 8 are done after 3200 ms.
+quote a service using an 8-thread pool serves 8 concurrent requests in ~3.2s
+math 8 - 2 = 6
+move L 0.7,6.2
+then show b3
+then fill b3 1
+count t 10..12 "time: #00 ms"
+then move L 0.7,8.0
+then show b4
+then fill b4 1
+count t 14..16 "time: #00 ms"
+then move L 0.7,9.8
+then show b5
+then fill b5 1
+count t 18..20 "time: #00 ms"
+then move L 0.7,11.6
+then show b6
+then fill b6 1
+count t 22..24 "time: #00 ms"
+then move L 0.7,13.4
+then show b7
+then fill b7 1
+count t 26..28 "time: #00 ms"
+then move L 0.7,15.2
+then show b8
+then fill b8 1
+count t 30..32 "time: #00 ms"
+then set r1 "lock kept: the 8 calls end after 3200 ms"
+expect 8 b1+b2+b3+b4+b5+b6+b7+b8 blue
+
+> Start again. Now each thread gives the lock back before its native work.
+quote FIXED: the compression runs with the GIL released
+hide b1+b2+b3+b4+b5+b6+b7+b8
+set t "time: 0 ms"
+move L 0.7,2.6
+then show g1
+then move L 0.7,4.4
+then show g2
+then move L 0.7,6.2
+then show g3
+then move L 0.7,8.0
+then show g4
+then move L 0.7,9.8
+then show g5
+then move L 0.7,11.6
+then show g6
+then move L 0.7,13.4
+then show g7
+then move L 0.7,15.2
+then show g8
+then move L 0.7,17.1
+then show fr
+expect 8 g1+g2+g3+g4+g5+g6+g7+g8 green
+
+> The native work needs no lock. It runs at the same time on 8 cores: 400 ms.
+quote Eight threads now finish in roughly 400ms wall-clock on 8 cores
+fill g1+g2+g3+g4+g5+g6+g7+g8 1
+count t 2..4 "time: #00 ms"
+then set r2 "lock given back: the 8 calls end after 400 ms"
+expect 8 g1+g2+g3+g4+g5+g6+g7+g8 green

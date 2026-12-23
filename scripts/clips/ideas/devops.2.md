@@ -1344,3 +1344,434 @@ none
 - "Every request lands on a cold replica and recomputes a prefix that was already resident somewhere else." Round-robin returns to replicas it has already used. With the case study's shared prompt, repeated misses require another cause, such as prefix eviction.
 - The cost example says "the denominator is what you paid for, not what you used". Its formula divides the price paid by utilization. The price is the numerator.
 - The case study says "cost per token fell by roughly two thirds". The monthly list figures show a spend reduction of about `1 - 31,400 / 998,000 = 96.9%`. There are no output token totals or comparable before-and-after invoices to establish the unit-cost change.
+
+## ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md
+**Clips**
+
+- **mig-reprofile-clears-the-node** (A)
+  - Heading: 6.3 Enabling MIG (hardware partitioning)
+  - Idea: The MIG manager clears GPU Pods from a node before it partitions the cards and advertises the slices.
+  - Rests on: "On an A100 80GB, `all-1g.10gb` slices each of 8 GPUs into 7 instances → 56 schedulable MIG devices per node:"
+  - Steps: 1. Whole-GPU Pods occupy the cards. 2. A config label reaches the MIG manager. 3. The manager drains the GPU Pods from the node. 4. Each card splits into seven slices. 5. The device plugin sends the slice inventory to the scheduler. 6. Pods that ask for slices enter the node.
+  - Numbers: The §6.3 example has 8 cards and 7 slices per card, for 56 devices.
+  - Nearest: `claim-cuts-a-slice-while-neighbors-run`. Here the existing GPU Pods leave before the node changes its hardware layout.
+
+**Page faults**
+
+- "MIG does not make the model faster — it makes the *unused* 77 GB schedulable again." With `1g.10gb`, six other slices expose 60 GB. The model's slice still holds 7 GB it does not use, and 10 GB sits outside the seven slices.
+- "Four Pods land per card; if one allocates 70 GB the others will OOM." The same section shows Pod B taking the remaining 10 GB. Only C and D fail in that example.
+- "**Walk one example.** The actual incident (`1h58m` lost on an 8-GPU run) versus the same interruption after the fix:" With the same start and interruption, 118 minutes leaves 4 minutes after the last 6-minute checkpoint because 118 = 19 × 6 + 4. The table uses the 6-minute worst case. The same event costs about $1.83 at the stated rate.
+
+## multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+**Clips**
+
+- **bootstrap-cluster-hands-over-control** (A)
+  - Heading: 6.2 Cluster API: upgrades, rollouts, in-place updates and pivoting
+  - Idea: A temporary cluster builds its replacement, pauses its controllers, and hands over the objects that let the replacement manage itself.
+  - Rests on: "`clusterctl move` pauses reconciliation of each moved `Cluster` in the source and never restores `status` (controllers rebuild it); it was designed and tested for the bootstrap case and is **not** a backup mechanism (`clusterctl move --to-directory` and `--from-directory` exist and carry the same limitations)."
+  - Steps: 1. The kind cluster sends machine requests to the provider. 2. The machines form the management cluster. 3. Controllers start there. 4. Reconciliation pauses at the source. 5. The objects move to the management cluster. 6. Its controllers rebuild status from the running machines.
+  - Numbers: The bootstrap command asks for 3 control-plane machines and 3 workers.
+  - Nearest: `the-kubelet-starts-the-missing-api-server`. Here the cluster that starts the system passes control to the system it built.
+
+- **cloud-takes-the-overflow-and-lets-go-first** (A)
+  - Heading: 7. Real-World Examples
+  - Idea: Karmada fills the on-premises cluster, sends only the excess replicas to the cloud, and removes cloud replicas first when demand falls.
+  - Rests on: "The scheduling guide's third use case fills an on-premises GPU cluster first and overflows the remainder of an inference `Deployment` to two cloud GPU clusters with `overflowAffinities` and `dynamicWeight: AvailableReplicas`, reclaiming replicas from the cloud clusters first when traffic falls."
+  - Steps: 1. Four replicas fill the on-premises cluster. 2. Two more arrive at the scheduler. 3. One goes to each cloud cluster. 4. Demand falls by two. 5. The two cloud replicas leave while the four on-premises replicas keep serving.
+  - Numbers: The page gives 1 on-premises cluster and 2 cloud clusters. Replica counts are illustrative, with demand going from 4 to 6 and back to 4.
+  - Nearest: `first-choice-full-so-take-the-next`. Here one workload stays split across both choices, then shrinks from the fallback side first.
+
+- **local-dns-opens-the-remote-path** (A)
+  - Heading: 6.7 Connectivity and service discovery
+  - Idea: A local Service with zero local Pods lets DNS answer so the mesh can send the request to a remote Pod it already knows.
+  - Rests on: "A client in cluster 2 calls `checkout.shop.svc.cluster.local`, and the lookup fails because cluster 2 has no `Service` named `checkout`, even though the mesh knows the endpoints."
+  - Steps: 1. A remote endpoint reaches the mesh. 2. The client's lookup reaches local DNS and comes back empty. 3. A `Service` object enters the client cluster while all backend Pods stay remote. 4. Local DNS returns the Service address. 5. The request crosses the mesh to a remote Pod.
+  - Numbers: Pitfall 7 puts the client in cluster 2 with 0 local backend Pods. One remote Pod is illustrative.
+  - Nearest: `same-pod-address-never-leaves-home`. Here the request stops before it has an address, and a local DNS entry opens the remote path.
+
+**Page faults**
+
+- "To force exactly N clusters add `spreadConstraints`." The same section says `Aggregated` ignores `spreadConstraints`, as do static weights.
+- "A cluster file added without a `wave` value is therefore never upgraded, and nothing fails: the version histogram just keeps one straggler for a year." The shown template uses `missingkey=error` and reads `{{.wave}}`, so a missing key causes a render error. A present value that matches no step gives the silent skip.
+- `# Clusters per control-plane version (each cluster's Prometheus adds an external cluster label).` The query counts API server series by version. If all 3 API servers in the §6.1 example are scraped, one cluster contributes 3 to the count.
+- "FIX: walk the mesh through every minor: all clusters to 1.19 (one at a time), then all to 1.20, never leaving two connected clusters two minors apart; do the same for `maxConnectedClusters`, which must be identical everywhere and fixed at install." A one-at-a-time change to `maxConnectedClusters` would leave connected clusters with different values.
+
+## networking_for_devops/networking_for_devops.md
+**Clips**
+
+- **the-load-balancer-opens-or-forwards-the-envelope** (A)
+  - Heading: TLS termination strategies
+  - Idea: The same request crosses the load balancer in its original TLS connection, in plaintext, or in a second TLS connection.
+  - Rests on: "Only edge termination leaves a plaintext hop (red) inside the network — every other strategy keeps the LB-to-backend leg encrypted, which is exactly the "plaintext inside the network" con called out in the table above."
+  - Steps: 1. Three sealed copies leave the client on parallel paths. 2. On the edge path, the load balancer opens the envelope and sends the exposed request to the backend. 3. On the pass-through path, it forwards the sealed envelope for the backend to open. 4. On the re-encryption path, it opens the envelope, then seals the request in a second envelope. 5. The backend opens that envelope and receives the same request.
+  - Numbers: Three paths from the table. Pass-through and edge termination each use one TLS leg. Re-encryption uses two.
+  - Nearest: `web-rule-detours-through-a-proxy`. Here the visible change is where the request is exposed and where it gets sealed again.
+
+- **one-nat-destination-fills-the-other-keeps-going** (A)
+  - Heading: NAT and source-port exhaustion
+  - Idea: Two destinations use separate connection pools on the same NAT address, so one can fill while the other still accepts connections.
+  - Rests on: "The reason this surprises people is the *per-destination* scoping."
+  - Steps: 1. Clients send connections through one NAT address to two destinations. 2. Connections to A fill A's pool and stay open. 3. The next connection to A stalls at the NAT. 4. A connection to B takes a slot in B's pool and reaches B. 5. B's reply crosses the same NAT back to its client.
+  - Numbers: The page gives 55,000 slots per destination per NAT IPv4 address. The example sends connection 55,001 to A and connection 1 to B.
+  - Nearest: `closed-sockets-refill-the-port-pool-too-slowly`. Here no sockets close. Two destinations get different outcomes at the same gateway.
+
+**Page faults**
+
+- "Kubernetes **1.37** is the current minor (latest patch 1.37.2, released 2026-10-13 per kubernetes.io/releases)." The fleet page gives 1.37.3 as the latest patch on the same anchor date, November 25, 2026.
+- "Note that the node count barely matters — the multiplier is pods per node, so raising density from 30 to 60 doubles the IP bill without adding a single instance." In the page's formula, doubling either factor doubles demand. Both 400 × 30 and 200 × 60 give 12,000 Pod IPs.
+- "Fan-out traffic to a thousand different endpoints never exhausts anything, because each destination gets its own fresh 55,000-connection pool." One of the thousand can still receive connection 55,001 while its first 55,000 are open.
+- "Set `UnhealthyThresholdCount: 1` and one hiccup empties your target group — which is exactly the Pitfall 1 failure mode, reached by a different route." The threshold applies per target. One failed check removes the target that failed. Pitfall 1 shows every target failing.
+- "**Outcome:** P99 returned to ~90 ms; the connect-timeout + pooling change capped worst-case at ~1.1 s even when a stale IP was hit, and connection reuse naturally favored the healthy edges." The code sets a 1 s connect timeout and a 2 s read timeout. It shows no retry after a failed connection and no 1.1 s cap on the full request.
+
+## observability_logging/observability_logging.md
+**Clips**
+
+- **one-log-builds-two-search-paths** (A)
+  - Heading: 5. Architecture Diagrams
+  - Idea: EFK builds term pointers to log lines, while Loki groups lines into chunks that a query selects by label and scans for text.
+  - Rests on: "EFK pays for arbitrary any-term search by inverted-indexing every log line; Loki indexes only a handful of labels and greps compressed chunks within a label-and-time window, compressing bodies roughly 10x instead of indexing every term."
+  - Steps: 1. Copy the same log lines into both stores. 2. On the EFK side, send words into term slots with pointers back to their lines. 3. On the Loki side, pack the lines into chunks and send chunk pointers into label slots. 4. A word query follows the EFK term pointers to matching lines. 5. The Loki query follows a label to its chunks, opens them, and scans for the word.
+  - Numbers: Two stores receive identical input. Use four lines and two label groups to show the paths. Those counts are illustrative.
+  - Nearest: `catch-all-selector-reads-every-stream`. Here the split starts at ingest and produces two different ways to find the same text.
+
+- **bloom-check-keeps-chunks-closed** (A)
+  - Heading: Loki labels — the cardinality rule applies here too
+  - Idea: Loki can use a Bloom filter on structured metadata to skip chunks that cannot hold a trace ID, then check the chunks that might hold it.
+  - Rests on: "It is what Loki's native OTLP endpoint maps resource/log attributes onto, and it is what bloom-filter chunk-skipping is built over."
+  - Steps: 1. An app selector points the query to four chunks. 2. The queried trace ID reaches each chunk's Bloom filter. 3. Two filters rule it out and their chunks stay closed. 4. Two chunks open and their entries pass the exact check. 5. One matching entry leaves as the result. The false positive produces no result.
+  - Numbers: The page supplies the `trace_id` filter. Four candidates, two skips, one match, and one false positive are illustrative.
+  - Nearest: `brin-skips-block-ranges`. Here a membership check skips chunks without a value range, and a false positive still sends a chunk to the exact check.
+
+**Page faults**
+
+- `warm    (7-30d)         432         30     12,960 GB    25,920 GB     1,296 GB` uses 30 days for a 23-day tier. The warm tier holds 23 × 432 = 9,936 GB raw in this model, or 19,872 GB for ELK and 993.6 GB for Loki. The row shows the cumulative total through day 30.
+- `2xx kept` mislabels the sampling table column. With `exclude = '.status >= 400'`, the sampler takes one in ten from every status below 400, including 3xx redirects. The formula uses that full non-error share.
+
+## observability_metrics_prometheus/observability_metrics_prometheus.md
+**Clips**
+
+- **labeldrop-makes-samples-collide** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: Removing the label that separates two counters makes their samples collide at ingest.
+  - Rests on: "The series that are left have the same labels, so Prometheus keeps the first sample of each scrape and drops the others as duplicates, and the count is wrong."
+  - Steps: 1. Send two counters from one target with different user tags. 2. Strip both tags at ingestion. 3. Send the first sample into the shared slot. 4. Send the second to the occupied slot and drop it. 5. Replay with both tags intact and combine the two samples at query time.
+  - Numbers: Illustrative counters of 4 and 7. The collision leaves 4, while the sum is 11.
+  - Nearest: `two-scrapers-one-kept`. Here removing a label makes two distinct counts look like copies, so keeping one loses real work.
+
+- **short-job-leaves-a-result-for-the-next-scrape** (A)
+  - Heading: Collection strategies
+  - Idea: A job can leave its result in the Pushgateway for a scrape that arrives after the job exits.
+  - Rests on: "Job pushes before exit; Prometheus scrapes the gateway."
+  - Steps: 1. Start two jobs just after a scrape. 2. Send one job's result to the gateway before both jobs exit. 3. Send the next direct scrape to an empty endpoint. 4. Send the gateway scrape back with the saved result. 5. Replay with cleanup before the scrape and show the gateway return empty.
+  - Numbers: The page configures a 15s scrape interval. The jobs finish within one interval in this example.
+  - Nearest: `short-event-falls-between-sampled-frames`. The saved result crosses the gap between polls, and early cleanup can take it away again.
+
+- **missing-boundary-loses-one-pods-count** (A)
+  - Heading: Histogram quantiles
+  - Idea: Summing by bucket boundary drops a pod's contribution wherever that pod lacks the boundary.
+  - Rests on: "FIX: choose buckets around your target (`le="0.1","0.3","0.5","1"` for a 300ms SLO) and keep bucket sets consistent across instances so `sum by (le)` is valid."
+  - Steps: 1. Send the same fast requests to two pods. 2. Copy each pod's counts onto cards for its bucket boundaries. 3. Join cards with matching boundaries. 4. Show both pods' cards reach 0.1s and 1s, with one card missing at 0.3s. 5. Add the missing boundary and send the second pod's count into that slot.
+  - Numbers: Boundaries and the 300ms target come from the page. With 10 requests per pod at or below 0.1s, the merged counts read 20, 10, 20. Matching boundaries give 20 at all three.
+  - Nearest: `same-requests-two-different-p99`. Here a pod's count goes missing before interpolation starts, and the cumulative total falls as the boundary rises.
+
+**Page faults**
+
+- "A metric's memory cost is therefore set entirely by how many distinct *values* its labels can take, and is completely unrelated to how many requests per second flow through it." The same example gives 600M possible combinations and 6M observed. At 1.5 KB each, those are about 900 GB and 9 GB. The label value limits give an upper bound.
+- "`rate()` draws a straight line through every sample in the window and reports its slope per second; `increase()` reports the same slope multiplied back out over the window." Samples of 100, 100, and 130 at 15s intervals give slopes of 0/s and 2/s. No straight line passes through all three. `rate()` uses the reset-corrected change and extrapolates to the window edges.
+- "The comment in the YAML above ("14.4x burns a 30-day budget in ~2 days") is that `720 / 14.4 = 50 h` line, and the AND-pairing exists because a 5-minute window alone would fire on any brief blip that the 1-hour window proves was not sustained." At constant traffic, one minute of 100% errors gives 20% over 5m and about 1.67% over 1h. Both exceed 1.44% and can stay above it through the 2m hold after the burst ends.
+- "The multi-window burn-rate alert paged within 2 minutes of the next error spike, and the HA pair plus Thanos meant no data gaps during the incident." For a spike that starts between scrapes, the first evaluation that sees both windows pass comes after the spike starts. The 2m hold starts at that evaluation.
+- "FIX: scrape long-lived services directly; reserve Pushgateway strictly for short-lived batch jobs and delete the group on completion." If the job pushes and deletes its group between two 15s scrapes, Prometheus misses the result.
+
+## observability_tracing_and_otel/observability_tracing_and_otel.md
+**Clips**
+
+- **the-query-reaches-through-the-payment-span** (A)
+  - Heading: Investigating with TraceQL
+  - Idea: A descendant search can reach a matching database span through an intermediate payment span, while a direct-child search stops one hop down.
+  - Rests on: "The structural operators always return the spans on the right side: `>>` finds descendants, `>` finds direct children, `<<` finds ancestors, and `~` finds siblings."
+  - Steps: 1. Grow a failed checkout tree with a payment span and a database span below it. 2. Grow a separate successful checkout tree with another slow query. 3. Send the direct-child search one edge down from the failed checkout and return empty. 4. Send the descendant search through payment to the slow query. 5. Move only that database span into the result tray.
+  - Numbers: The page's query uses a 200ms cutoff. The matching database span is two hops below checkout in this example.
+  - Nearest: `catalog-walks-back-to-the-callers`. This search starts from a failed request and follows its own span tree down to return a matching database span.
+
+**Page faults**
+
+- "Checkout p99 doubles, and 1% head sampling means the error traces are gone" The case gives 400ms and 1.2s. `1,200 / 400 = 3`.
+- `stored      = 30,000 + 970,000 x 0.05 = 30,000 + 48,500 = 78,500` The policy also keeps slow successes at 100%. Each slow success adds 0.95 to the expected stored count above 78,500. The later `30,000 / 78,500 = 38.2%` uses the same assumption of zero slow successes.
+- "FIX: use tail sampling in the gateway Collector to keep 100% of error and slow traces and sample only the boring successes." With `decision_wait: 10s`, the gateway can drop a trace before its first error span arrives. An error span that arrives at 11s cannot inform the 10s decision.
+
+## observability_tracing_and_otel/opentelemetry_deep_dive.md
+**Clips**
+
+- **late-span-reopens-a-dropped-trace** (A)
+  - Heading: 6.20 Tail sampling in the Collector
+  - Idea: A late span can start a second sampling decision after the buffer forgets the first, while a cached verdict sends it straight to discard.
+  - Rests on: "`tail_sampling` buffers spans by `trace_id`, waits, then evaluates a policy list against the assembled trace."
+  - Steps: 1. Matching spans enter the same buffer slot. 2. The timer fires and the sampler drops the trace. 3. New traces displace its record. 4. A late span with the same ID enters an empty slot and starts a new timer. 5. Replay with the decision cache on. The drop verdict moves into the cache, and the late span goes straight to discard.
+  - Numbers: The default wait is 30 seconds. The buffer holds 50,000 traces by default. The drop cache defaults to 0 entries.
+  - Nearest: `choose-the-trace-at-the-end` shows the first decision. This clip shows a late span starting a second decision after the first is forgotten.
+
+- **the-filter-arrives-after-the-series-exist** (A)
+  - Heading: 6.10 Views
+  - Idea: An SDK View strips a high-cardinality key before it can create separate series, while a Collector filter sees them after the app has allocated them.
+  - Rests on: "Why this and not a Collector-side filter: the Collector filter runs *after* the SDK has already allocated, held and exported the series."
+  - Steps: 1. Requests carry different user IDs into two copies of an app. 2. The first app opens a slot for each ID and sends the series to the Collector. 3. The Collector discards those series while the slots stay full in the app. 4. In the second app, a View removes the IDs before the requests reach the slots. 5. Requests with matching remaining attributes enter the same slots, and only those series leave the app.
+  - Numbers: The page gives 4 million potential series from one stray `user.id`. The View example keeps method, route, and status.
+  - Nearest: `one-label-too-many` shows the series multiplying. This clip shows the same traffic filling or sharing the app's slots based on where the filter sits.
+
+- **the-exemplar-points-to-an-empty-store** (A)
+  - Heading: 6.11 Exemplars
+  - Idea: An always-on exemplar can reach the chart with a trace ID even when the trace itself was discarded.
+  - Rests on: "`OTEL_METRICS_EXEMPLAR_FILTER=always_on` restores them at the cost of recording on unsampled requests, which is only useful if something downstream keeps those traces."
+  - Steps: 1. A request sends its duration and trace along separate paths. 2. The exemplar takes a copy of the trace ID to the chart. 3. The sampled trace reaches the store, and the dot opens it. 4. Replay with an unsampled request and the always-on filter. Its dot still arrives, but its trace falls out of the other path. 5. The lookup from the second dot reaches an empty slot.
+  - Numbers: The page uses 1% head sampling. The clip follows one kept request and one dropped request to show the two paths.
+  - Nearest: `one-dot-opens-one-request` follows a working link. This clip shows how the dot survives while its target disappears.
+
+- **one-baggage-value-leaves-many-copies** (A)
+  - Heading: 6.16 Baggage, and why it is a footgun
+  - Idea: One email in baggage can branch into downstream calls, leave copies in stored spans, and cross into a third-party service.
+  - Rests on: "Baggage crosses trust boundaries that span attributes do not."
+  - Steps: 1. The first service puts an email token into an outgoing request. 2. Each downstream call carries a copy. 3. Each span processor copies the token from the request onto a span. 4. The spans carry those copies into the trace store. 5. A separate outbound call carries the same token across the boundary to a payment provider.
+  - Numbers: The page gives 40 services copying one `user.email`. The payment provider is its outbound-call example.
+  - Nearest: `dropped-span-still-passes-the-id` shows an ID surviving a hop. This clip shows application data branching across calls and leaving separate stored copies.
+
+**Page faults**
+
+- "Profiles is the first signal designed after graduation and is following the same slow path." The maturity table dates public alpha to March 2026. The page dates graduation to May 11, 2026.
+- "OTLP: one protobuf schema, three transports, defined retry and throttle behaviour, so every backend can accept the same bytes." Section 6.23 lists two transports. HTTP has two encodings.
+- "Second, batch consumption has no single parent: five hundred messages from five hundred traces arrive in one call, so the correct model is one CONSUMER span per message with a **link** to its producer, not a parent edge." Section 6.5 shows one consumer span for the whole batch, with a link to each producer.
+- "Delta pushes state into the *receiver*: the backend must remember the previous point to reconstruct a rate, but the sender is stateless and a short-lived process (a Lambda, a batch job, a serverless container) can report meaningfully instead of dying with an unsent partial total." The second delta point already gives 75 events and the interval `(T1, T2]`. That is enough for the interval rate. Converting to a cumulative total needs prior state.
+- "That is usually right, and it is also the reason exemplars vanish when you turn head sampling down: at 1% head sampling, 99% of your latency buckets have nothing to point at." The 1% applies to traces. A bucket can receive many measurements. With 100 independent traces in one bucket, the chance that at least one is sampled is about 63%.
+- "`max_elapsed_time: 0` means "retry forever" and turns a backend outage into an ever-growing queue that ends as an OOM kill." The config immediately above caps the queue at 1,000 requests and disables blocking on overflow. The queue can fill and reject new entries.
+- "redaction before anything leaves" in §6.38. The agent sends spans through `loadbalancing` before the gateway runs `transform/redact`.
+- "a built distribution containing eleven components" in §6.35. The manifest lists 1 receiver, 4 processors, 2 exporters, 1 connector, and 2 extensions. That is 10 components.
+- "Errors are kept at 100% and successes at 5%." The same case study keeps all 23,100 slow non-error traces. The 5% applies only to the remainder.
+- "Derive that number from the sampling policy, then explain why weighting spans by their `ot=th` adjusted count would have produced the right answer even downstream of the sampler." The shown trace counts give 50,400 / 174,825 = 28.83%. `span_metrics` counts spans, so those counts alone give no span error rate. Applying the same head-sampling weight of 2 to every survivor also leaves 28.83%. Correcting the trace rate needs the tail retention rates as well.
+
+## performance_and_load_testing/performance_and_load_testing.md
+none
+
+**Page faults**
+
+- "serving an 11k RPS peak needs ≈20 replicas with headroom" in §6.4. At 550 RPS per replica, 20 leaves zero headroom. At the stated 385 RPS target, `ceil(11,000 / 385)` gives 29.
+- "The number of requests inside the system right now equals how fast they arrive multiplied by how long each one stays." Little's Law relates averages. The in-flight count includes requests in service and requests in the queue.
+- "`constant_throughput` wait time, or a custom `LoadTestShape`" appears in the open-model row. The §6.3 user still finishes its current task before it can start another. Pacing that loop or changing the user count does not schedule arrivals independently of responses.
+- "warm-up (discard from analysis)" in §6.1. The thresholds apply to the whole run. The script has no hold-phase filter and no `dropped_iterations` threshold, so it can pass with missed arrivals and includes warm-up in its latency results.
+- "9,504,000" bad experiences per day in Pitfall 3. The sum assumes 11,000 RPS for all 86,400 seconds. The page gives 11,000 RPS as a peak.
+
+## platform_engineering_and_idp/ai_workloads_and_agent_operations.md
+**Clips**
+
+- **the-client-brings-the-answer-back** (A)
+  - Heading: The MCP protocol surface, as of revision 2026-07-28
+  - Idea: The server asks for missing input in its reply, and the client brings the answer back in a new request.
+  - Rests on: "The server never calls back to the client, so there is no inbound path to the agent to secure"
+  - Steps: 1. The client sends a request through the gateway to replica A. 2. A sends an input request and state handle back along the reply path. 3. The user supplies the missing input. 4. The client sends the input and handle through the gateway to replica B. 5. B returns the result.
+  - Numbers: Two request and reply pairs illustrate the multi-round-trip flow. Two replicas show that the requests can go to different replicas.
+  - Nearest: `callback-waits-until-the-loop-wakes`. Here the client carries the answer back through the gateway on a fresh outbound request.
+
+- **the-job-keeps-going-after-scale-down** (A)
+  - Heading: Scenario: an AIOps remediation agent that made an incident worse
+  - Idea: Scaling down the agent leaves its spawned Job running, while a shared gateway can stop calls from both.
+  - Rests on: "Stopping it took eleven minutes: find the Deployment, scale it to zero, then discover a Job had been spawned that kept running, then delete the RoleBinding."
+  - Steps: 1. The agent starts a Job in a second namespace. 2. Both send changes to the API. 3. The operator scales the Deployment to zero and its stream stops. 4. The Job's stream keeps moving until the operator removes the RoleBinding. 5. Replay with both streams through the gateway. 6. One deny stops both streams at the gateway.
+  - Numbers: Eleven minutes, three actions, and two namespaces in the incident. One gateway deny in the fix.
+  - Nearest: `kill-switch-needs-a-redeploy`. Here a spawned Job keeps sending calls after the parent workload stops.
+
+**Page faults**
+
+- "Loop detection alerted at step 25." The shown rule requires `agent_step_index > 25` for two minutes. The first qualifying step is 26.
+- The audit trail says `verb:  patch, delete, update`. The Role shown as authorizing those calls has `patch` and `update` but omits `delete`. The example needs another grant to account for those deletes.
+
+## platform_engineering_and_idp/platform_engineering_and_idp.md
+**Clips**
+
+- **the-docs-build-moves-off-the-request-path** (A)
+  - Heading: TechDocs build placement.
+  - Idea: Moving the TechDocs build to CI removes the builder from the first page request and sends build failures back to the service pipeline.
+  - Rests on: "The external model keeps MkDocs and its plugins out of the portal's runtime and fails a broken docs build in the service's own pipeline."
+  - Steps: 1. A reader opens a doc and the request goes to Backstage. 2. The first request waits while the local builder turns Markdown into a site. 3. Replay with CI taking the Markdown and uploading a built site before the reader arrives. 4. Backstage fetches that site and sends it to the reader. 5. A broken revision stops at CI before it can replace the published site.
+  - Numbers: The first open triggers the local build. The page gives no build times.
+  - Nearest: `pre-seed-off-the-critical-path`. Here the builder moves from Backstage to CI, and the failed build moves with it.
+
+**Page faults**
+
+- "Sensitivity: halve the toil estimate (h = 1.5) and the recurring line drops to 2.35 FTE, so the total is 3.75 FTE and the platform team no longer pays for itself on toil alone." Using the stated inputs gives `4,140 / 1,760 + 298 / 220 = 3.7068`, or about 3.71 FTE. The conclusion still holds.
+
+## policy_as_code_and_compliance/policy_as_code_and_compliance.md
+**Clips**
+
+- **one-rule-takes-two-registry-lists** (A)
+  - Heading: Gatekeeper model
+  - Idea: Two namespace-scoped constraints feed different registry lists into the same rule, so the same image can pass in one namespace and fail in the other.
+  - Rests on: "This two-layer design lets one template (e.g., "allowed registries") be reused across many constraints."
+  - Steps: 1. The template sends the same rule to the prod and dev constraint lanes. 2. Each constraint brings its own registry list. 3. Copies of one Pod request enter the two lanes. 4. Each request meets its namespace's list. 5. The dev copy passes and the prod copy goes back with a denial.
+  - Numbers: One template and two constraints from section 5. Dev allowing the image is illustrative.
+  - Nearest: `one-rule-tree-filters-in-two-places`. Here the same rule receives different inputs by namespace and gives opposite verdicts for the same image.
+
+- **the-policy-stays-after-its-engine-stops-reading-it** (A)
+  - Heading: Kyverno mutate example
+  - Idea: A Kyverno upgrade can leave an old policy visible in the API while requests stop going through it.
+  - Rests on: "They stay in the cluster and you can read, export and delete them, but they enforce nothing."
+  - Steps: 1. A Pod request reaches the old policy and bounces back. 2. The engine upgrades while the policy object stays in the API. 3. A read still returns that object. 4. Another copy of the same Pod request passes the spot where the old check ran. 5. A CEL replacement takes over the check and sends the next copy back.
+  - Numbers: The page names 1.19 as the last release that runs the old policy types and 1.20 as the first that leaves them inactive.
+  - Nearest: `upgrade-leaves-the-old-crd`. Here the retained object is visible while its check disappears from the request path.
+
+**Page faults**
+
+- "Policy as code evaluates 100% of resources on every change, turning compliance from a periodic event into a continuous property and producing an audit trail for free." The example selects only `Pod` objects in `prod`. Other kinds and namespaces fall outside that check.
+- "Written with `containers[0]` instead, the rule would only inspect the first container and a privileged container in second position would sail through" misreads the code's own data type. `containers` is a set. `[0]` tests for the value `0`. `pod[field][0]` would select the first array entry.
+- "Sub-second on a 50-pod rollout is why admission enforcement is affordable." The page's upper estimate gives `50 × 50 ms = 2.5 s` of total webhook time. Its `600 ms` figure uses `12 ms` per call. Neither sum gives rollout wall time when calls overlap.
+
+## runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md
+**Clips**
+
+- **the-loader-moves-the-field-read** (A)
+  - Heading: 6.3 eBPF fundamentals for operators
+  - Idea: The loader uses each kernel's field map to point the same eBPF program at the right slot before it runs.
+  - Rests on: "Kernel structures change between versions, so the program records which fields it touches and **libbpf patches the offsets at load time using the running kernel's BTF file**."
+  - Steps: 1. Two copies of the program travel to two kernels. 2. The same field sits in a different slot on each kernel. 3. Each BTF map feeds its field offset to the loader. 4. The loaders move the read arrows to the matching slots. 5. Both programs run and pick up the same field.
+  - Numbers: Two kernel layouts illustrate the version change. The page gives no byte offsets.
+  - Nearest: `new-kernel-rejects-yesterdays-program`. Here the loader repairs the field read before either copy runs.
+
+- **the-sensor-keeps-blocking-after-its-reader-exits** (A)
+  - Heading: 6.6 Tetragon: TracingPolicy, selectors and enforcement
+  - Idea: A pinned kernel program keeps blocking calls during an agent outage, even as the event stream goes quiet.
+  - Rests on: "With `--keep-sensors-on-exit` the pinned BPF programs under `/sys/fs/bpf/tetragon` keep enforcing after the agent exits, but you lose events during the gap."
+  - Steps: 1. A call reaches the kernel hook and bounces back. 2. Its event travels up to the agent. 3. The agent exits while the program stays pinned. 4. The next call bounces back at the same hook. 5. The event display gets no entry for that call.
+  - Numbers: Two calls illustrate the split. The page gives no outage duration.
+  - Nearest: `policy-deleted-still-enforced-from-file`. Here enforcement and event delivery split, so the block remains visible at the caller while the event display goes quiet.
+
+- **a-decoy-read-closes-the-network-gate** (A)
+  - Heading: 7. Real-World Examples
+  - Idea: A decoy file read sets policy state that blocks a later network call.
+  - Rests on: "Tetragon's own documentation shows a stateful policy where opening a decoy secret (`/run/secrets/decoy-key`) in a canary Pod sets a state flag, and later `connect(2)` calls from matching Pods fail with `EPERM`."
+  - Steps: 1. A connection from the canary crosses the network gate. 2. A file-open call goes to the decoy. 3. The file hook sends a marker to the policy state. 4. A later connection hits the closed gate and returns an error. 5. A connection from outside the policy's match still crosses.
+  - Numbers: One decoy read links two kinds of calls. The before and after connections illustrate the documented state change.
+  - Nearest: `breaker-opens-and-tests`. Here a file event closes a separate network path.
+
+**Page faults**
+
+- The overhead table calls `194 + 205 = 399 ns` a "Per-event kernel cost". That sum covers one entry hook and one exit hook. Applying it to `falco.evts_rate_sec` requires evidence that each counted event represents that pair. The page gives no such conversion.
+- "Block all egress for the pod" conflicts with the same action's `allow_namespaces: [observability]`. That action allows egress to `observability`.
+
+## secrets_management/secrets_management.md
+**Clips**
+
+- **the-secret-opens-on-either-side-of-apply** (A)
+  - Heading: Sealed Secrets vs SOPS (encrypt-then-commit-to-Git)
+  - Idea: Flux opens a SOPS file before it sends the Secret to the cluster, while a SealedSecret crosses the API as ciphertext and opens inside the cluster.
+  - Rests on: "Encrypt a normal Secret to the cluster's public key; only the in-cluster controller decrypts."
+  - Steps: 1. Two copies of a Secret enter the two encryption paths. 2. Both copies reach Git as ciphertext. 3. On the SOPS path, Flux decrypts the values and sends a Secret through the API. 4. On the Sealed Secrets path, the sealed object crosses the API before the controller opens it. 5. Both paths end with a native Secret in the cluster.
+  - Numbers: Two paths and one API boundary from sections 5 and 6. The page gives no timing.
+  - Nearest: `secret-written-or-passed-through`. Here both copies enter Git encrypted, then decrypt on opposite sides of the cluster API.
+
+**Page faults**
+
+- "The AWS access keys are deleted entirely: pods authenticate to AWS via IRSA (an IAM role bound to the service account), so there's no key to scrape." The discussion says the leaked key still existed in Git history after the fix. The deployment change removes its use by the Pods. Key revocation is a separate action.
+- "Git holds only references, and every secret read is audit-logged in Vault." The same case says the app reads both values from mounted files for each new connection. Vault can log the ESO fetch. The app's file reads stay local.
+
+## serverless_and_faas/serverless_and_faas.md
+**Clips**
+
+- **the-bill-pauses-during-the-fetch** (A)
+  - Heading: Cloudflare Workers: isolates instead of environments
+  - Idea: Workers charges for the CPU work on either side of a backend wait, while Lambda charges through the wait.
+  - Rests on: "The Workers bill is the same whether a request waits 20 ms or 2 s for a backend:"
+  - Steps: 1 Send identical requests into a Worker and a Lambda. 2 Move both through CPU work and send their calls to the backend. 3 Stop the Worker meter while both requests wait, and keep the Lambda meter running. 4 Return both backend replies and resume CPU work. 5 Replay with a longer wait and show the extra time going only to the Lambda bill.
+  - Numbers: The page uses 100 million requests, 7 ms of CPU per request, and waits of 20 ms or 2 s. Workers costs $45.40 either way. At 128 MB, the same requests take at least 27 ms or 2.007 s and cost about $25.63 or $438.13 on x86 Lambda before free tier.
+  - Nearest: `bill-runs-after-the-answer` adds a billed tail after the response. This shows one meter pausing during a backend call while both responses are still pending.
+- **the-error-pushes-out-the-order-id** (A)
+  - Heading: Scenario: A synchronous "do everything in one Lambda" API times out under load
+  - Idea: A Step Functions catch can carry the order ID and the error together so the refund can find the charge.
+  - Rests on: "Without it the error replaces the whole input." 
+  - Steps: 1 Send an order through the charge task and put its payment in the ledger. 2 Send the order ID on to the reservation task, which fails. 3 Send the error alone to the refund task and show its lookup stop at the missing ID. 4 Replay the failure with `ResultPath` and attach the error to the input. 5 Send both to the refund task, which finds the charge and returns the payment.
+  - Numbers: One order, one charge, and one failed reservation from the case study.
+  - Nearest: `saga-undoes-backwards` shows compensation order. This shows the failed task's error displacing the data the refund needs.
+
+**Page faults**
+
+- “One Lambda invocation runs for at most **30 minutes** (Lambda quotas page, checked on 2026-12-23).” The Managed Instances row gives a 90-minute limit for async and event source mapping invocations.
+- “At a duration of 20 ms, the Lambda compute line falls to $4.17 and the total to $24.17, below Workers.” The comparison starts with 20 ms of backend wait and 7 ms of CPU. With those in sequence, the duration is 27 ms and the total is about $25.63. The same mismatch applies to the 2 s wait.
+
+## shell_scripting_and_automation/shell_scripting_and_automation.md
+**Clips**
+
+- **the-child-shell-sends-back-output-after-failure** (A)
+  - Heading: Where `set -e` does not apply
+  - Idea: A command substitution can keep running after a failure and send output back to the parent shell unless it inherits `errexit`.
+  - Rests on: "Bash clears `-e` inside command substitution unless `inherit_errexit` (or POSIX mode) is on"
+  - Steps: 1 Send `$(false; echo cont)` from the parent into a child shell. 2 Stop at `false` briefly, then let execution reach `echo`. 3 Send `cont` back into `v` and let the parent advance. 4 Replay with `inherit_errexit` and stop the child at `false`. 5 Send status `1` back through the assignment and stop the parent.
+  - Numbers: The example uses two child commands. The first returns `1`. The second returns `0` if it runs.
+  - Nearest: `die-never-runs-after-a-failed-apply` suppresses `errexit` inside a function used as a condition. This shows a separate shell sending captured output back across the substitution boundary.
+
+**Page faults**
+
+- “Exit on any command returning non-zero” contradicts the `set -e` exceptions table. `f || die` can continue after a command inside `f` fails.
+- “Going from 5 to 10 attempts is a 2x change in the parameter and a **34x** change in wall-clock time.” The 34x is `1,022 / 30` for sleep time alone. The command also runs on each attempt.
+- “upload verified byte-for-byte” overstates `remote == actual`. The script compares byte counts. Different contents can have the same length.
+
+## sre_principles_and_slos/sre_principles_and_slos.md
+**Clips**
+
+- **the-health-check-skips-the-failing-path** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: A shallow health check can keep passing while payment requests reach a failing hop and return errors.
+  - Rests on: “Measuring availability as "the load balancer health check passed" can read 100% while users get 500s, because the health check doesn't exercise the real path.”
+  - Steps: 1 Send probes and payment requests toward the load balancer. 2 Turn the probes back at the shallow health endpoint and send the payments deeper. 3 Return green probe replies while some payment replies come back red. 4 Feed the probe replies into the availability panel and leave the red replies outside it. 5 Move the panel's input to the payment replies and show the measured failures reach the budget.
+  - Numbers: The case reports 100% on the health check and about 99.7% real availability against a 99.9% SLO. Per 1,000 requests, that is about three failures against one allowed.
+  - Nearest: `copied-folder-takes-stage-settings-to-prod` keeps health checks green after a bad copy. This follows the two request paths and shows which replies reach the SLI.
+
+**Page faults**
+
+- “A 99.9% SLO over 30 days permits `0.1% × 30d = 43.2 minutes` of downtime/errors.” The request SLI counts failed requests. The downtime conversion needs a time-based SLI or constant traffic with all requests failing during downtime.
+- “a half-basis-point move” is five basis points. `99.99% - 99.94% = 0.05` percentage points.
+- “Service D shows why the metric is allowed to go negative.” The table shows 300% consumed and -200% remaining. Only the remaining budget is negative.
+- “A 0.2x hour is worth noticing too: burning *below* 1x is how the budget refills on a rolling window.” At constant traffic, a 0.2x hour replacing a 0x hour spends more budget. The budget refills when more errors leave the window than enter it.
+- “Every threshold in this file is that same two-factor product, so changing the SLO means editing exactly one number.” The YAML repeats `0.001` in four comparisons.
+- “If budget remains, ship features and take risks.” Section 6 allows the policy to freeze launches with less than 10% still left.
+- “100 x (2 / 3)        =    66.7   -> ~67 instances” rounds up the survivors. A `34/33/33` split can lose 34 and leave 66, which serve 79,200 rps. A `34/34/33` split needs 101 instances and leaves at least 67. The naive 67-instance split can lose 23 and leave 44, which serve 52,800 rps.
+
+## terraform_advanced_and_alternatives/terraform_advanced_and_alternatives.md
+none
+
+**Page faults**
+
+- “the public-bucket class of incident became impossible (policy gate blocks it pre-apply)” exceeds the shown Rego rule. It checks only `aws_s3_bucket_acl` changes with `acl == "public-read"`. A public bucket policy can pass that rule.
+- “Terratest proves the module deploys and the bucket is private.” The test compares the Terraform output `bucket_acl` with `"private"`. It does not read the live bucket's access settings.
+- “The CI pipeline now runs `terragrunt run --all plan` → `trivy config` → `conftest test plan.json` → (nightly) Terratest, and only applies via Atlantis after every gate passes.” The shown plan command does not produce `plan.json`. Section 6 shows the missing saved-plan and JSON export steps.
+
+## version_control_and_git_workflows/version_control_and_git_workflows.md
+**Clips**
+
+- **the-format-switch-rebuilds-the-object-graph** (A)
+  - Heading: Repository formats: SHA-256 objects and the reftable backend
+  - Idea: Changing Git's object format rebuilds the links from blobs to trees to commits, and an old-format remote cannot take the new objects.
+  - Rests on: "A SHA-256 repository cannot exchange objects with a SHA-1 repository, and converting means rewriting every commit ID, so every tool that parses or stores commit IDs (CI, GitOps controllers, code review, `go mod` pseudo-versions) must support it before you switch."
+  - Steps: 1 Show a branch pointing to a commit, then a tree, then a blob. 2 Copy the same file bytes into a blob in the new format. 3 Build a tree pointing to the new blob and commits pointing to the new trees and parents. 4 Move the branch to the rebuilt tip. 5 Send the objects toward an old-format remote and stop them at its entrance.
+  - Numbers: The page names four object types and two formats, SHA-1 and SHA-256. Use one blob, one tree, and two commits to show the links.
+  - Nearest: `rebase-moves-the-pointer-old-commits-stay` replays selected commits. This rebuilds links even for unchanged files and shows the transfer fail at the old remote.
+
+**Page faults**
+
+- “The deployable artifact is built from a specific SHA, so a deploy is fully reproducible: same SHA → same build → same image.” The commit fixes the repository snapshot. A base image tag or dependency resolved at build time can still change.
+- “A merge to `main` is the only deploy trigger” conflicts with the same paragraph's description of drift repair. Flux or Argo CD with self-heal can apply the desired state again without a merge.
+- “An API key lands in a commit; even after deletion it lives in history forever and must be treated as compromised.” The fix below says `git filter-repo` can purge it from rewritten history. Copies already made can still contain it.
+
+## visualization_and_alerting/visualization_and_alerting.md
+**Clips**
+
+- **the-real-page-lands-in-the-noise** (A)
+  - Heading: 1. Concept Overview
+  - Idea: Pages about resource spikes train on-call to dismiss notifications, so a real payment outage can go unnoticed in the same stream.
+  - Rests on: "The central tension is **alert fatigue**: an alert that fires without requiring human action trains people to ignore alerts, which eventually causes a real one to be missed."
+  - Steps: 1 Send successful payments through while CPU and memory spikes send pages to the phone. 2 Show on-call dismissing those pages as they arrive. 3 Turn payment replies red and send the outage page into the same stream. 4 Let that page pass unread while customer reports take another route to on-call. 5 Replay with resource spikes going to the dashboard, then show on-call open the payment page.
+  - Numbers: The case reports about 400 pages per week and a 25-minute missed outage. After grouping, routing, and symptom alerts, it reports about 12 pages per week and detection in about 3 minutes.
+  - Nearest: `forty-one-alerts-one-page` joins alerts from one failure. This shows unrelated resource pages masking a real outage even when each page arrives on its own.
+
+**Page faults**
+
+- “re-notified at 4h, 8h, 12h  ->  12 / 4 = 3 reminders” omits the update at `5m30s`. With no further changes, repeats fall at `4h05m30s`, `8h05m30s`, and `12h05m30s`. Only two fit in the first 12 hours.
+- “51,840 / 2,592,000 = 0.02  ->  one hour just spent 2% of the month. Page.” Exactly 1.44% equals the threshold. The rule requires both ratios to be strictly greater for two minutes.
+- “Keeping the budget factored out means one edit re-targets every rule.” The YAML repeats `0.001` four times.
+- “because you promised twice the reliability.” The move from 99.9% to 99.95% halves the allowed failure rate from 0.1% to 0.05%.
+- “the detection *machinery* got no faster, only quieter.” The case also changes the detection rule. The 25-minute result came from customer reports, while the roughly 3-minute result came from the new burn-rate alert.

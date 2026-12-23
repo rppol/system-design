@@ -72,7 +72,7 @@ Peak records/sec = 1,333 x 4 = 5,333 records/sec
 
 Using the companion study's own measured payload (264 bytes JSON + 1 byte newline = 265
 bytes/record) as the baseline, and adding the two correlation fields this design requires
-(`trace_id`, `span_id` — each a 32-hex-char string, ~36 bytes each with its JSON key):
+(`trace_id`, `span_id` — 32 and 16 hex characters, ~46 and ~30 bytes with the JSON key):
 
 ```
 Baseline record:              265 bytes  (companion study, §14 decoding section)
@@ -100,11 +100,12 @@ Tolerable sink stall: 5 seconds (beyond this, treat it as a real outage, not a b
 
 Queue depth = 400 records/sec x 5 s = 2,000 records
 
-Memory for that queue: 2,000 x (341-byte payload + ~120-byte LogRecord object
-        overhead + queue.Queue node overhead ~56 bytes) ~= 2,000 x 517 B ~= 1.03 MiB
+Memory for that queue: 2,000 x 2.4 KB ~= 4.6 MiB at most
+        (one queued LogRecord with its attribute dict and strings takes
+        0.8 to 2.4 KB, tracemalloc, CPython 3.12 and 3.15)
 
 Negligible per process. The number that actually matters operationally is the
-DEPTH THRESHOLD for alerting (§8), not the memory — 1 MiB is cheap; losing 2,000
+DEPTH THRESHOLD for alerting (§8), not the memory — 5 MiB is cheap; losing 2,000
 records because the stall ran past 5 seconds is not.
 ```
 
@@ -125,9 +126,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    app(["Application thread<br/>logger.info(...)"]) -->|"enqueue, ~microseconds"| qh("QueueHandler<br/>respect_handler_level=True")
+    app(["Application thread<br/>logger.info(...)"]) -->|"enqueue, ~microseconds"| qh("QueueHandler<br/>merges the message")
     qh --> q[("Bounded queue<br/>maxsize=2000<br/>drop-oldest on full")]
-    q -->|"get(), blocking"| ql("QueueListener thread<br/>runs the real handlers")
+    q -->|"get(), blocking"| ql("QueueListener thread<br/>respect_handler_level=True<br/>runs the real handlers")
     ql --> stdout(["StreamHandler<br/>stdout, JSON"])
     ql --> net("HTTPHandler / SocketHandler<br/>network sink")
     stdout --> collector["Platform log collector<br/>Fluent Bit / Vector"]
@@ -226,8 +227,8 @@ import logging.handlers
 
 log_queue = queue.Queue()  # maxsize defaults to 0 == unbounded
 queue_handler = logging.handlers.QueueHandler(log_queue)
-# At 400 records/sec and a 341-byte payload, an hour-long sink outage
-# accumulates 400 x 3600 x ~517 B (record + queue overhead) ~= 745 MB
+# At 400 records/sec, an hour-long sink outage accumulates
+# 400 x 3600 x 2.4 KB (one queued LogRecord) ~= up to 3.5 GB
 # in ONE process, on top of whatever else that process holds. Multiply
 # by however many worker processes the host runs and the box goes down
 # from a logging bug during an outage that had nothing to do with logging.
@@ -274,6 +275,8 @@ queue_handler = DropOldestQueueHandler(log_queue)
 # process no longer OOMs, but data loss is now silent instead of loud.
 ```
 
+<!-- clip full-log-queue-drops-the-oldest -->
+
 The unbounded version fails closed on the *process* (OOM kill takes everything down,
 including in-flight requests that had nothing to do with logging); the bounded version fails
 open on the *log stream* (a handful of log lines are lost, the process keeps serving
@@ -305,7 +308,7 @@ class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
             "schema_version": self.SCHEMA_VERSION,
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -360,9 +363,9 @@ import random
 
 
 class SamplingFilter(logging.Filter):
-    """Keep a fixed FRACTION of records that carry a given `extra` marker,
-    identically at every level check — this runs regardless of the
-    logger's own level, so pair it with a level check at the call site
+    """Keep a fixed FRACTION of records that carry a given `extra` marker.
+    The filter runs after the logger's own level check, on a record that
+    is already built, so pair it with a level check at the call site
     for genuinely hot lines (see 9.3).
     """
 
@@ -413,8 +416,8 @@ class OtelCorrelationFilter(logging.Filter):
         return True  # a Filter used for enrichment, not exclusion, always returns True
 ```
 
-Attach this filter at the handler that runs closest to the source (or on the logger itself)
-so `trace_id`/`span_id` are already on the `LogRecord` before it reaches the queue —
+Attach this filter to the `QueueHandler` (a filter on a logger does not see the records of its
+child loggers) so `trace_id`/`span_id` are already on the `LogRecord` before it reaches the queue —
 `opentelemetry.instrumentation.logging` ships an equivalent instrumentor for auto-wiring this
 without hand-writing the filter, described qualitatively in §6.
 
@@ -433,16 +436,20 @@ LOGGING_CONFIG: dict[str, Any] = {
         "json": {"()": "app.logging_setup.JsonFormatter"},
     },
     "handlers": {
+        # "class", not "()": only then does dictConfig build the queue and
+        # a QueueListener that owns the two handlers named here [3.12].
         "queue": {
-            "()": "app.logging_setup.DropOldestQueueHandler",
+            "class": "app.logging_setup.DropOldestQueueHandler",
             "queue": {"()": "queue.Queue", "maxsize": 2_000},
+            "listener": "app.logging_setup.DrainingListener",
+            "handlers": ["stdout", "network"],
+            "respect_handler_level": True,
+            "filters": ["otel_correlation"],
         },
-        # These two are NOT attached to a logger directly — they are
-        # handed to the QueueListener constructed in code below, never
-        # to `app_logger.addHandler()`. A handler on the request-facing
-        # logger runs SYNCHRONOUSLY on the caller's thread; putting the
-        # real sinks there instead of behind the queue is the single
-        # mistake this whole design exists to prevent.
+        # These two are NOT attached to a logger directly. A handler on
+        # the request-facing logger runs SYNCHRONOUSLY on the caller's
+        # thread; putting the real sinks there instead of behind the
+        # queue is the single mistake this whole design exists to prevent.
         "stdout": {
             "class": "logging.StreamHandler",
             "formatter": "json",
@@ -459,7 +466,6 @@ LOGGING_CONFIG: dict[str, Any] = {
         "app": {
             "level": "INFO",
             "handlers": ["queue"],
-            "filters": ["otel_correlation"],
             "propagate": False,
         },
     },
@@ -468,19 +474,12 @@ LOGGING_CONFIG: dict[str, Any] = {
 
 logging.config.dictConfig(LOGGING_CONFIG)
 
-# Build the real handlers and the listener that owns them explicitly —
-# dictConfig has no first-class way to say "these handlers belong to a
-# QueueListener, not to a logger."
-_stdout = logging.StreamHandler()
-_stdout.setFormatter(JsonFormatter())
-_network = logging.handlers.HTTPHandler(
-    "log-collector.internal:4318", "/v1/logs", method="POST", secure=True
-)
-listener = logging.handlers.QueueListener(
-    log_queue, _stdout, _network, respect_handler_level=True
-)
+# dictConfig builds the listener but does not start it.
+listener = logging.getHandlerByName("queue").listener
 listener.start()
 ```
+
+`DrainingListener` is the small `QueueListener` subclass from §8d.
 
 The comment inline above names the single most common mistake this section closes: a
 `dictConfig` that lists `HTTPHandler` under `loggers.app.handlers` directly reintroduces the
@@ -630,8 +629,18 @@ parsing failure that drops a record after it left the process.
 ### d) Graceful-shutdown sequence
 
 ```python
+import logging.handlers
 import signal
 import sys
+
+
+class DrainingListener(logging.handlers.QueueListener):
+    """Waits for a free place for the stop marker. The base class uses
+    put_nowait(), which raises queue.Full when the bounded queue is full.
+    """
+
+    def enqueue_sentinel(self) -> None:
+        self.queue.put(self._sentinel)
 
 
 def _shutdown(signum: int, frame: object) -> None:
@@ -684,10 +693,10 @@ container runtime gave it a 10-second grace period before `SIGKILL`. The process
 `QueueListener` running but no signal handler calling `.stop()` — only the process's normal
 exit path, which did not wait for the queue to drain.
 
-**Root cause**: `QueueListener`'s background thread is not a daemon-vs-non-daemon-thread
-problem here — `.start()` runs it as a non-daemon thread by default in most configurations,
-but the process's own shutdown path returned before ever calling `.stop()`, so the queue's
-contents at the moment of exit were simply abandoned along with the process.
+**Root cause**: `QueueListener.start()` runs its background thread as a daemon thread, and
+the interpreter does not wait for daemon threads when it exits. The process's own shutdown
+path returned before ever calling `.stop()`, so the queue's contents at the moment of exit
+were simply abandoned along with the process.
 
 **Impact**: the last ~200-400 log lines before every rolling deploy — the exact window most
 likely to contain a shutdown-time error, a final request's outcome, or a stack trace from an
@@ -747,6 +756,8 @@ listener thread on that side of the fork to drain them, and if `fork()` happened
 parent's queue lock was held mid-operation, the child can even deadlock on its first log
 call.
 
+<!-- clip fork-leaves-the-listener-behind -->
+
 **Impact**: worker processes silently stopped logging entirely — no crash, no error, just
 zero log output from every forked child, and a slowly growing unread queue inside each one
 until the worker was recycled. **Fix**: never share a `logging` setup constructed before a
@@ -795,8 +806,8 @@ because nothing upstream of formatting ever touched them.
 several containing card numbers, to a local scratch file during an incident investigation —
 caught in the next security review before any external exposure, but the fix could not be
 "redact harder in the formatter" since the bypass didn't go through the formatter at all.
-**Fix**: implement redaction as a `logging.Filter` attached to the *logger* (or the earliest
-possible handler), not inside a `Formatter` — a `Filter` runs against the `LogRecord` itself,
+**Fix**: implement redaction as a `logging.Filter` attached to the `QueueHandler` (a filter
+on a logger does not see the records of its child loggers), not inside a `Formatter` — a `Filter` runs against the `LogRecord` itself,
 before any handler-specific rendering, so every consumer of that record downstream —
 formatted or not — only ever sees the already-redacted version.
 
@@ -816,7 +827,7 @@ This design's example:
 ```
 
 Widen `tolerable_stall_seconds` for a service whose sink has historically longer transient
-outages; widen it too far and the memory cost (still cheap per §2: ~517 bytes/queued record)
+outages; widen it too far and the memory cost (still cheap per §2: up to 2.4 KB/queued record)
 stops being the constraint and staleness of the eventually-drained backlog becomes the real
 one — records from 5 minutes ago landing in the aggregation store all at once, the moment the
 sink recovers, is its own investigative confusion.
@@ -882,8 +893,8 @@ published benchmark.
 ## 11. Interview Discussion Points
 
 **Q: Why does adding `QueueHandler`/`QueueListener` change a log call's latency profile, and what exactly moves off the caller's thread?**
-**Short:** `QueueHandler.emit()` only enqueues; the real handlers run later on the listener's own background thread.
-Without it, `logger.info(...)` walks every attached handler synchronously and returns only after each one finishes — a `RotatingFileHandler` write or an `HTTPHandler` POST happens on the calling thread, so that I/O's latency is directly added to whatever request or task made the log call. `QueueHandler.emit()` instead does a single bounded `put()` and returns in microseconds; the actual handlers (stdout, network, file) run later, on a dedicated `QueueListener` thread that the caller never waits on. What moves is everything except the enqueue itself — formatting, filtering, and dispatch to every real handler all happen on the listener thread, off the request's critical path.
+**Short:** `QueueHandler.emit()` only merges the message and enqueues it; the real handlers run later on the listener's own background thread.
+Without it, `logger.info(...)` walks every attached handler synchronously and returns only after each one finishes — a `RotatingFileHandler` write or an `HTTPHandler` POST happens on the calling thread, so that I/O's latency is directly added to whatever request or task made the log call. `QueueHandler.emit()` instead does a single `put_nowait()` and returns in microseconds; the actual handlers (stdout, network, file) run later, on a dedicated `QueueListener` thread that the caller never waits on. The caller still pays for `QueueHandler.prepare()`, which merges the message with its arguments and renders a traceback to text. Everything else moves: the JSON formatting and the write of every real handler happen on the listener thread, off the request's critical path.
 
 **Q: Why must the queue be bounded, and what is the real cost of choosing unbounded instead?**
 **Short:** An unbounded queue turns a stalled sink into unconstrained memory growth instead of a visible, controlled loss.
@@ -911,7 +922,7 @@ By default, `QueueListener` dispatches every record it pulls off the queue to ev
 
 **Q: Why does redaction belong in a `Filter` rather than in the `Formatter`?**
 **Short:** A `Filter` runs against the raw `LogRecord` before any handler-specific rendering, so every consumer is protected, not just formatted output.
-Implementing redaction inside `Formatter.format()` only protects the rendered string that formatter produces — any other code path that consumes the `LogRecord` object directly (a second handler with a different formatter, a debugging tool, a custom sink added later) sees the raw, unredacted fields, because nothing upstream of formatting touched them. A `logging.Filter` attached at the logger (or the earliest handler) runs against the `LogRecord` itself before any formatter is invoked, so it can strip or mask sensitive fields once, upstream of every downstream consumer — formatted or not. The lesson generalizes: put a cross-cutting guarantee at the layer every path is forced through, not at a layer some paths can bypass.
+Implementing redaction inside `Formatter.format()` only protects the rendered string that formatter produces — any other code path that consumes the `LogRecord` object directly (a second handler with a different formatter, a debugging tool, a custom sink added later) sees the raw, unredacted fields, because nothing upstream of formatting touched them. A `logging.Filter` attached to the `QueueHandler` runs against the `LogRecord` itself before any formatter is invoked, so it can strip or mask sensitive fields once, upstream of every downstream consumer — formatted or not. The lesson generalizes: put a cross-cutting guarantee at the layer every path is forced through, not at a layer some paths can bypass.
 
 **Q: When is stdout-plus-platform-collector the right default over shipping logs from the process directly, and when is it not?**
 **Short:** Stdout-plus-collector is the default because the platform already solves capture and durability; ship in-process only where no collector is co-located.
@@ -919,7 +930,7 @@ The twelve-factor convention treats an application's log output as an unbuffered
 
 **Q: How do you size the bounded queue in this design, concretely?**
 **Short:** Multiply the process's own peak enqueue rate by how many seconds of sink stall should be absorbed without loss.
-`maxsize = peak_records_per_second_for_this_process x tolerable_stall_seconds` — a per-process figure, not a fleet-wide one, since the queue lives inside one process and only ever needs to absorb that process's own rate. In this design's numbers, a process peaking at 400 records/sec with a 5-second stall-tolerance budget needs `maxsize=2_000`, costing roughly 1 MiB of memory at ~517 bytes per queued record (payload plus `LogRecord` and queue-node overhead) — cheap enough that the real sizing question is almost never memory, it is choosing the stall-tolerance duration itself: too short and routine sink hiccups start dropping records; too long and a genuine outage buffers a backlog so large that draining it, once the sink recovers, floods the aggregation store with stale-timestamped records all at once.
+`maxsize = peak_records_per_second_for_this_process x tolerable_stall_seconds` — a per-process figure, not a fleet-wide one, since the queue lives inside one process and only ever needs to absorb that process's own rate. In this design's numbers, a process peaking at 400 records/sec with a 5-second stall-tolerance budget needs `maxsize=2_000`, costing at most about 5 MiB of memory at up to 2.4 KB per queued record (the `LogRecord`, its attribute dict and its strings) — cheap enough that the real sizing question is almost never memory, it is choosing the stall-tolerance duration itself: too short and routine sink hiccups start dropping records; too long and a genuine outage buffers a backlog so large that draining it, once the sink recovers, floods the aggregation store with stale-timestamped records all at once.
 
 **Q: Why is a canary record a better signal than the in-process drop counter alone for verifying nothing is being silently lost?**
 **Short:** The drop counter only sees loss inside the process; a canary catches loss anywhere downstream of it too.
