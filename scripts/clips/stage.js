@@ -89,8 +89,9 @@
       if (words === undefined) fault("a text in quotes is missing");
       if (words === p.now) return;
       if (words) s.change(o, `"${words}"`, at);
+      // 5% more than the room passes: Linux measures the same text about 2% wider than a Mac.
       const wide = words && measure(words, p.size, p.weight), out = fast ? 1 : 150;
-      if (wide > p.room) fault(`"${words}" is ${Math.ceil(wide)} wide, its place has ${Math.floor(p.room)}`);
+      if (wide > p.room * 1.05) fault(`"${words}" is ${Math.ceil(wide)} wide, its place has ${Math.floor(p.room)}`);
       if (!s.step) p.all = [];
       else if (p.now) s.go(p.track, at, out, 0);
       const wait = p.now ? out : 0;
