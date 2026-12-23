@@ -242,7 +242,7 @@ flowchart TD
     roll(["Collect rollout\nT steps with pi_old"]) --> gae["GAE advantages A_t\ndelta = r + gamma·V(s') - V(s)"]
     gae --> ratio["ratio = pi_new / pi_old"]
     ratio --> clip["L_CLIP = min(ratio·A, clip(ratio, 1-eps, 1+eps)·A)"]
-    clip --> obj["maximize L_CLIP - c1·L_VF + c2·H"]
+    clip --> obj["maximize\nL_CLIP - c1·L_VF + c2·H"]
     obj -->|"repeat K epochs\nover minibatches"| ratio
     obj --> sync["theta_old <- theta"]
     sync -.->|"next rollout"| roll

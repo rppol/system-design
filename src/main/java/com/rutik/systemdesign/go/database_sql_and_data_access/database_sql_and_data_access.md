@@ -149,7 +149,7 @@ stateDiagram-v2
     [*] --> Absent
     Absent --> Opening : first query, open<br/>count is below<br/>MaxOpenConns
     Absent --> Queued : open count is at<br/>MaxOpenConns
-    Queued --> Idle : one is<br/>released
+    Queued --> InUse : gets a<br/>released one
     Queued --> Failed : context<br/>deadline
     Opening --> InUse : dial,<br/>TLS,<br/>auth
     InUse --> Idle : rows closed<br/>or tx ended
