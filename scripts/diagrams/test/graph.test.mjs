@@ -443,6 +443,14 @@ test("every way to a failure is red when one is", async () => {
   assert.deepEqual(edges.map((e) => e.hue || ""), ["red", "", "red", ""]);
 });
 
+test("the check allows a red yes only on the way to a failure", async () => {
+  const src = 'flowchart LR\n  classDef bad fill:#e06c75\n  a{"overlap?"} -->|"yes"| b["OVERLAP"]\n  a -->|"no"| c{"right place?"}\n  c -->|"wrong place"| d["ERR"]\n  c -->|"yes"| e["insert"]\n  class b,d bad';
+  const { svg } = await draw(src), stroke = (i) => svg.match(new RegExp(`<path data-e="${i}"[^>]*`))[0].match(/ stroke="([^"]+)"/)?.[1];
+  assert.deepEqual(await wrong(svg, src), []);
+  const line = svg.match(/<path data-e="3"[^>]*/)[0], red = line.replace(/ stroke="[^"]+"/, "").replace("<path", `<path stroke="${stroke(0)}"`);
+  assert.match((await wrong(svg.replace(line, red), src)).join(), /edge 3: "yes" in the colour of the other answer/);
+});
+
 test("a one-way line does not end where a two-way line ends", async () => {
   const svg = await page.evaluate(async (src) => (await DIA_graph(src, { width: 900, dir: "LR" })).svg, "flowchart LR\n  a[App] --> e[Envoy]\n  b[Other Envoy] <-->|mTLS| e");
   const tips = [...svg.matchAll(/<path data-e="\d+"[^>]* d="([^"]+)"/g)].map((m) => m[1].match(/-?[\d.]+/g).slice(-2).join());
