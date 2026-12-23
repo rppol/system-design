@@ -43,10 +43,13 @@ quote the event must be recorded in state that the late waiter checks first
 then hide s
 expect 1 f green "true"
 
-> B comes and looks at the flag first. It is true, so B goes on and does not wait.
+> Now B comes and looks at the flag first. The flag is true.
 quote while (!open) wait();
 send b f
 then send f b "true" green
-then move b 2.93,4.4
-paint n[0] green
+
+> So B does not wait for a signal. It goes on with its next work.
+quote wait on the state, not on the signal
+move b 2.93,4.4
+then paint n[0] green
 expect 1 b

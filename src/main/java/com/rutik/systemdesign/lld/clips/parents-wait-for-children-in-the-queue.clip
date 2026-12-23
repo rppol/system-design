@@ -22,12 +22,14 @@ then show b2 from w[1]
 
 > Then each A waits for its B with get(). While it waits, it keeps its worker.
 quote b.get(); // blocks thread A
+link a1 q[0] "get()"
+then link a2 q[1] "get()"
 then dim a1+a2
 then set w "both workers wait"
 
 > B1 looks for a free worker. None is there, and none comes free: a deadlock.
 quote the pool has no thread left to run it, so Task A waits forever
-move b1 2.05,3.72
+move b1 1.92,4.68
 then paint w[0]+w[1] red
 then move b1 q[0]
 expect 0 a1+a2
@@ -35,6 +37,8 @@ expect 2 w red
 
 > Start again. One fix: the B tasks go to a second pool with its own workers.
 quote Use a separate pool for dependent tasks
+unlink a1 q[0]
+unlink a2 q[1]
 hide b1+b2+q
 show a1+a2
 paint w[0]+w[1] blue

@@ -1,55 +1,68 @@
-# Delayed FP8 scaling and clamping
-writer llm-05
+# FP8 training: why does a sudden spike get cut off?
+writer repair-11
 page llm/optimization_and_quantization/gpu_architecture_and_roofline.md
-stage 1 3.55 76
-H text 1,0.9 "Past maximum: 100"
-S text 1,1.48 "Scale from past maximum"
-U text 0.58,2.4 ""
-V text 1.39,2.4 ""
-L text 1.14,2.71 "FP8 limit: 448"
-M text 1.14,2.4 ""
-K text 1.14,1.95 ""
-T text 1,3.5 "Current maximum: 100"
-A dot 1.084,2.4 purple
-B dot 1.084,2.4 purple hidden
-inbox text 1.45,0.9 ""
-outbox text 1.45,3.5 ""
+stage 3.6 2.5 100
+hist cells 2.3,1 purple "100 _ _" side=62 tall=40 "history: the largest value of each past step"
+axis text 2.3,1.62 "purple: the values that FP8 can hold"
+reach bar 2.3,2.2 purple w=300 0
+end mark 0.8,2.12 purple hidden "limit"
+go dot hist[0] purple hidden
+v1 dot 0.8,2.2 blue hidden "105"
+spike dot 0.8,2.2 gold hidden "160"
+cut dot 3.2,2.2 red hidden ""
+v3 dot 0.8,2.2 blue hidden "160"
 
-> Delayed scaling uses past maxima to set the scale for this step.
+> FP8 holds values only up to a limit. A scale sets it from the past peak, 100.
 quote predicts this step's scale from a rolling window of past amax values
-quote 3 mantissa bits, max magnitude 448
-example 100 105 160 maximum magnitudes in a simple tensor example
-link U V plain
-link M K plain
-set S "Scale leaves room below the limit"
+example 100 105 160 largest values of three steps in a small example
+show go
+then move go 0.8,2.2
+then hide go
+show end
+then fill reach 0.556
+move end 2.467,2.12
 
-> A small rise still fits in the range. The dot shows the value before rounding.
+> The next step peaks at 105. The scale left 10% spare room, so 105 still fits.
+quote the 10% headroom absorbs amax growth before the next recalibration
 quote That leaves room for a small increase.
-set T "Current maximum: 105"
-move A 1.1092,2.4
+show v1
+then move v1 2.375,2.2
+expect 1 v1 blue "105"
 
-> When the next tensor spikes, the stored scale puts it beyond the limit.
-quote A sudden increase in magnitude can make values exceed the format's range
-set H "Past maximum: 105"
-set T "Current maximum: 160"
-set S ""
-move A 1.348,2.4
-then set S "The spike exceeds the limit"
+> After the step, 105 goes into the history, and the range stretches a little.
+quote The current amax enters the history after the cast and can change the scale for the next step.
+move v1 2.3,1.09
+then hide v1
+set hist[1] "105"
+then fill reach 0.583
+move end 2.55,2.12
 
-> Conversion to FP8 clamps the value at the limit.
+> A spike of 160 comes. The scale only knows 105, so 160 lands past the limit.
+quote A sudden increase in magnitude can make values exceed the format's range when divided by the old scale.
+show spike
+then move spike 3.2,2.2
+
+> The cast to FP8 clamps it: the value is pushed back to the limit, about 117.
 quote A saturating cast clamps those values to the format's limit.
-set S ""
-move A 1.14,2.4
-then paint A red
-set S "Clamped at the limit"
+math 105 / 0.9 = 117
+show cut
+then dim spike
+move cut 2.55,2.2
+then set cut "117"
+expect 1 cut red "117"
 
-> The cast records the spike. The next scale fits a peak of the same size.
-quote The current amax enters the history after the cast
-set S ""
-send outbox inbox purple
-then set H "Past maximum: 160"
-hide A
-set T ""
-then show B from U
-then set T "Next maximum: 160"
-set S "Next scale fits the larger maximum"
+> Only now does 160 enter the history. The range stretches, one step too late.
+quote The current amax enters the history after the cast and can change the scale for the next step.
+hide cut
+show spike
+then move spike 2.96,1.09
+then hide spike
+set hist[2] "160"
+then fill reach 0.889
+move end 3.467,2.12
+
+> The next 160 fits. The first one was cut because the scale looks only back.
+quote predicts this step's scale from a rolling window of past amax values
+show v3
+then move v3 3.2,2.2
+expect 1 v3 blue "160"

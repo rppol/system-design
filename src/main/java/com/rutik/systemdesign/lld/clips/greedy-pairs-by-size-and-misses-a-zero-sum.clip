@@ -1,0 +1,85 @@
+# Shared costs: why the simple rule makes one payment too many
+writer lld-03
+page lld/system_design_problems/Splitwise.md
+stage 3 3.3 96
+A user 1,0.95 blue hidden h=40 "A" "gets 4"
+B user 2,0.95 blue hidden h=40 "B" "gets 2"
+C user 3,0.95 blue hidden h=40 "C" "gets 3"
+D user 1.4,2.6 orange hidden h=40 "D" "pays 5"
+E user 2.6,2.6 orange hidden h=40 "E" "pays 4"
+n text 2,3.62 ""
+
+> Five friends shared costs. Three must get money back, and two must pay.
+quote Take five users with nets [+4, +3, +2, -4, -5]
+math 4 + 1 = 5
+show A+B+C
+then show D+E
+
+> A simple rule: the one who pays most pays the one who gets most. So D pays A.
+quote each iteration matches the largest creditor against the largest debtor
+quote +4 vs -5 -> settle 4, debtor -1 left txn 1
+link D A "4"
+then send D A
+then set A "done"
+paint A green
+set D "pays 1"
+set n "payments: 1"
+
+> Next E pays C. Now D and E each have 1 left to pay.
+quote +3 vs -4 -> settle 3, debtor -1 left txn 2
+link E C "3"
+then send E C
+then set C "done"
+paint C green
+set E "pays 1"
+set n "payments: 2"
+
+> B must get 2: one payment from D and one from E. That makes 4 payments.
+quote +2 vs -1 -> settle 1, creditor +1 left txn 3
+quote +1 vs -1 -> settle 1, both cleared txn 4 total: 4 transactions
+link D B "1"
+then send D B
+then link E B "1"
+then send E B
+then set B "done"
+set D+E "done"
+paint B+D+E green
+set n "payments: 4"
+
+> Go back. This time, look for a group in which the money fits. A and E: 4 and 4.
+quote carve out the zero-sum subsets first
+quote {+4, -4} -> 1 transaction
+unlink D A
+unlink E C
+unlink D B
+unlink E B
+paint A+B+C blue
+paint D+E orange
+set A "gets 4"
+set B "gets 2"
+set C "gets 3"
+set D "pays 5"
+set E "pays 4"
+set n ""
+then move E 1,2.6
+move D 2.5,2.6
+
+> E pays A, and both are done with one payment.
+quote {+4, -4} -> 1 transaction
+link E A "4"
+then send E A
+then set A+E "done"
+paint A+E green
+set n "payments: 1"
+
+> D pays B and C: 2 and 3 make 5. Now all are done with 3 payments, not 4.
+quote {+3, +2, -5} -> 2 transactions total: 3 transactions
+math 2 + 3 = 5
+link D B "2"
+link D C "3"
+then send D B
+send D C
+then set B+C+D "done"
+paint B+C+D green
+set n "payments: 3"
+expect 5 A+B+C+D+E green "done"

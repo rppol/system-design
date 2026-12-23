@@ -4,7 +4,6 @@ page lld/structural/proxy/proxy.md
 stage 36 32.5 10
 who text 31.8,2.2 "caller"
 P cells 18.5,14.8 purple "_" side=344 tall=190 "Spring proxy"
-P1 cells 9.7,14.8 purple hidden "_" side=168 tall=190 "proxy"
 P2 cells 27.3,14.8 purple hidden "_" side=168 tall=190 "proxy"
 O cells 18.5,18.3 blue "_" side=316 tall=96 "the object: PriceService"
 O1 cells 9.7,18.3 blue hidden "_" side=148 tall=96 "PriceCalculator"
@@ -67,14 +66,14 @@ then show r
 then move r u[0]
 then move r f[0]
 
-> Go back. One fix: unitPrice moves to a second object with its own proxy.
+> Go back. One fix: unitPrice moves to a second object, and that has the proxy.
 quote split into two beans; cross-bean calls always go through proxies
 hide r+P+O
 move q f[0]
 paint q blue
 move r k[0]
 paint r green
-then show P1+P2+O1+O2
+then show P2+O1+O2
 
 > Now the call goes from one object to the other, and it meets the cache.
 quote cross-bean calls always go through proxies

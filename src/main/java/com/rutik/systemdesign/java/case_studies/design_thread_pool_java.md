@@ -675,6 +675,8 @@ the pool deadlocked. **Fix:** Use separate thread pools for different task level
 **Quantified impact:** Service was completely unresponsive for 40 minutes until Kubernetes
 killed and restarted the pod.
 
+<!-- clip parents-wait-for-children-in-the-queue -->
+
 ---
 
 ## 10. Capacity Planning

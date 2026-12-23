@@ -1,0 +1,98 @@
+# Training checkpoint: why can a job not load its newest save?
+writer mlops-08
+page mlops/training_infrastructure_operations/training_infrastructure_operations.md
+stage 1 7 48
+old cells 0.9444,1.55 grey "_ _ _ _ _ _ _ _" side=30 "folder step 13000"
+new cells 0.9444,5.65 grey hidden "_ _ _ _ _ _ _ _" side=30 below "folder step 14000"
+o1 cells 0.6139,1.55 blue "_" side=30 hidden
+o2 cells 0.7083,1.55 blue "_" side=30 hidden
+o3 cells 0.8028,1.55 blue "_" side=30 hidden
+o4 cells 0.8972,1.55 blue "_" side=30 hidden
+o5 cells 0.9917,1.55 blue "_" side=30 hidden
+o6 cells 1.0861,1.55 blue "_" side=30 hidden
+o7 cells 1.1806,1.55 blue "_" side=30 hidden
+o8 cells 1.275,1.55 blue "_" side=30 hidden
+n1 cells 0.6139,5.65 blue "_" side=30 hidden
+n2 cells 0.7083,5.65 blue "_" side=30 hidden
+n3 cells 0.8028,5.65 blue "_" side=30 hidden
+n4 cells 0.8972,5.65 blue "_" side=30 hidden
+n5 cells 0.9917,5.65 blue "_" side=30 hidden
+ko flag 1.42,2.0700000000000003 gold h=24 hidden "marker"
+job server 0.8,3.6 teal h=38 beside "training job" "runs"
+
+> A checkpoint is a folder of shards. Each GPU of the job writes one shard.
+example 8 shards drawn here in place of 1,024
+quote Sharded over 1,024 GPUs that is about 0.96 GB per GPU
+example 13000 14000 the page has step_14000, and one save before it
+quote picks `step_14000/`, finds 3 of 1,024 shards missing
+set old "folder step 13000"
+show o1+o2+o3 from job
+then show o4+o5+o6 from job
+then show o7+o8 from job
+then set old "step 13000: 1,024 of 1,024 shards (8 drawn)"
+expect 8 o1+o2+o3+o4+o5+o6+o7+o8 blue
+
+> A node fails while the next save is on its way. Some shards never arrive.
+quote A node fails 40 seconds into an upload.
+quote finds 3 of 1,024 shards missing
+show new
+then show n1+n2+n3 from job
+then show n4+n5 from job
+then fail job
+set job "failed"
+then set new "step 14000: 3 of 1,024 shards are missing"
+expect 5 n1+n2+n3+n4+n5 blue
+
+> The restarted job takes the newest folder. It finds the holes and crashes.
+quote async upload with no commit, resume picks the newest directory
+quote finds 3 of 1,024 shards missing and crashes on load
+heal job teal
+set job "looks for the newest"
+then send job new
+then paint new[5]+new[6]+new[7] red
+then fail job
+set job "crashed"
+expect 3 new red
+
+> It starts again and takes the same folder. After 6 restarts it must stop.
+quote The automation restarted it 6 times in a row before the restart budget ran out
+example 1..6 the restarts are counted from one
+heal job teal
+set job "restart 2"
+then send job new
+then fail job
+then heal job teal
+set job "restart 3"
+then send job new
+then fail job
+then set job "restart 6: it was the last"
+
+> Go back. One fix: the job writes a marker, but only after the last shard.
+quote commit marker written last, resume only from committed steps
+hide n1+n2+n3+n4+n5+new
+heal job teal
+set job "runs"
+paint new[5]+new[6]+new[7] grey
+set new "folder step 14000"
+then show ko from job
+expect 8 o1+o2+o3+o4+o5+o6+o7+o8 blue
+
+> The same fault comes in the next save. This folder never gets a marker.
+quote A failure during upload leaves a partial directory that looks newest.
+show new
+then show n1+n2+n3 from job
+then show n4+n5 from job
+then fail job
+set job "failed"
+then set new "step 14000: no marker"
+expect 5 n1+n2+n3+n4+n5 blue
+
+> The job looks only for markers. It loads the older folder and trains again.
+quote have resume pick the newest committed step
+heal job teal
+set job "looks for a marker"
+dim n1+n2+n3+n4+n5+new
+then send job ko gold
+then send old job green
+then set job "goes on from step 13000"
+expect 8 o1+o2+o3+o4+o5+o6+o7+o8 blue

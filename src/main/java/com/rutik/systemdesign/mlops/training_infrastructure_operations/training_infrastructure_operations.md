@@ -434,6 +434,8 @@ A 5-minute collective timeout is safe only if no legitimate collective takes tha
 
 Reading the dumps: every rank records the sequence number of each collective it entered. The rank whose last entered sequence number is lower than everyone else's is the one that stalled. Llama 3 405B training relied on this mechanism (PyTorch's NCCL flight recorder) to diagnose hangs across 16,384 H100s.
 
+<!-- clip lowest-sequence-number-names-the-stalled-rank -->
+
 ### 6.5 Health controller: classify, then act
 
 ```python
@@ -444,7 +446,7 @@ IGNORE = {43, 63}                  # NVIDIA immediate action: IGNORE
 
 def on_job_fault(job, events):
     xids = {e.xid for e in events if e.kind == "xid"}
-    nodes = {e.node for e in events if e.xid in DRAIN | RESET}
+    nodes = {e.node for e in events if e.kind == "link_down" or e.xid in DRAIN | RESET}
     if xids & DRAIN or any(e.kind == "link_down" for e in events):
         for n in nodes:
             cordon_and_label(n, reason="gpu-hw")          # out of rotation for burn-in
@@ -507,6 +509,8 @@ def latest():
 
 A node fails 40 seconds into an upload. The restarted job lists the prefix, picks `step_14000/`, finds 3 of 1,024 shards missing and crashes on load. The operator then deletes the directory by hand and the job loses another restart cycle.
 
+<!-- clip resume-loads-the-half-written-checkpoint -->
+
 ```python
 # Fixed: commit only after every shard is durable, resume from the newest commit
 import torch.distributed as dist
@@ -559,6 +563,8 @@ for step, batch in enumerate(loader, start):  # restarts epoch from sample 0
 ```
 
 After every restart the job re-reads the first part of the epoch. With 91 restarts in a month, the earliest shards were read on almost every restart while the late shards were read once, and validation loss on the early domains fell faster than on everything else.
+
+<!-- clip resume-rereads-the-first-shards-every-time -->
 
 ```python
 # Fixed: loader state, sampler epoch and RNG states are part of the checkpoint
@@ -864,7 +870,7 @@ A month-long 1,024-GPU job expects about 90 failures, so a small `maxRestarts` s
 - Put model, optimizer, scheduler, RNG states, loader state, step and tokens seen in every checkpoint; prove it with a batch-hash replay test in CI.
 - Set a collective timeout of minutes, not half an hour, enable the NCCL watchdog monitor and the flight recorder, and add a step-progress heartbeat.
 - Classify failures in the trainer and exit with distinct codes; map them to JobSet rules so code faults stop and infrastructure faults restart.
-- Drain nodes on hardware XIDs only, and send drained nodes through DCGM diagnostics and an NCCL burn-in before they rejoin.
+- Drain a node on a hardware XID, on a link that goes down, or on its second hang in 24 hours. Send drained nodes through DCGM diagnostics and an NCCL burn-in before they rejoin.
 - Keep 2 to 5% validated spares for jobs over 256 GPUs, running preemptible work when idle.
 - Let the platform own the training runtime; researchers submit only the job.
 - Pin Kueue and Trainer API versions in templates and dry-run them in CI against the target cluster.

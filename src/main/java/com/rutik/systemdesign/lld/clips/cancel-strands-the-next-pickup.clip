@@ -1,0 +1,75 @@
+# Car rental: a cancel can leave the next customer without a car
+writer lld-03
+page lld/system_design_problems/CarRental.md
+stage 3 26.5 10
+d cells 2,4.3 grey "10 11 12 13 14 15" side=50 tall=30 "calendar of one car, days in December"
+now mark d[0] gold hidden ""
+A cells 1.325,9.9 orange hidden "SFO-to-LAX" side=158 tall=32 ""
+B cells 2.9,9.9 blue hidden "LAX-to-LAX" side=104 tall=32 ""
+S cells 1.02,20 grey "_" side=112 tall=76 below "branch SFO"
+L cells 2.98,20 grey "_" side=112 tall=76 below "branch LAX"
+car car 1.02,20 gold h=44 beside
+g car 2.98,20 gold hidden h=44 beside
+p text 2.98,14.8 hidden "plan: day 12"
+a user 2,17.7 orange h=30 "customer A"
+b user 2,24 blue h=30 "customer B"
+n bell 0.9,13 gold hidden h=28 beside "staff"
+two car 2.98,20 green hidden h=44 beside
+
+> Customer A books this car from SFO to LAX. So on day 12 it will be at LAX.
+quote After erin's SFO-to-LAX rental, SUV-1 is at LAX from Dec 12
+quote [event] RESERVED R-106[SUV-1 SFO->LAX 2026-12-10T09:00:00Z..2026-12-12T09:00:00Z]
+quote [event] RESERVED R-108[SUV-1 LAX->LAX 2026-12-14T09:00:00Z..2026-12-15T09:00:00Z]
+example 11 13 the days between the days of the sample output
+show A from a
+then show g from car
+then dim g
+show p
+
+> Customer B books it at LAX from day 14. The check passes: it will be there.
+quote a booking must fit the gap, start where the car will be
+quote so an SFO request on Dec 14 fails with `WRONG_LOCATION` and a LAX request succeeds
+show B from b
+
+> Customer A cancels. The booking goes away, and nobody checks the next one.
+quote `cancel()` removes a booking and checks nothing
+send a A red
+then dim A
+
+> With no trip to LAX, the car stays at SFO.
+quote If erin cancels her SFO-to-LAX rental, SUV-1 stays at SFO
+hide A+g+p
+then paint B[0] red
+
+> Day 14 comes. Customer B stands at LAX, and no car is there.
+quote but the Dec 14 booking still starts at LAX
+show now
+then move now d[4]
+then move b L[0]
+then paint L[0] red
+
+> Go back to the cancel. One fix: it also looks at the next booking.
+quote `cancel()` looks at the next booking
+hide now
+paint L[0] grey
+paint B[0] blue
+move b 2,24
+show A+p
+dim g
+then send a A red
+then dim A
+hide g+p
+then send A B "check" gold
+then paint B[0] red
+
+> That booking has no car now. So the program warns the staff.
+quote it publishes the same `NEXT_PICKUP_AT_RISK` event as a late return
+hide A
+show n
+then send B n "no car" red
+
+> The staff have time to send another car to LAX before day 14.
+quote Staff then have time to send another car.
+show two from n
+then paint B[0] green
+expect 1 two green

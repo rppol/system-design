@@ -1,0 +1,80 @@
+# Slow task: what fixed rate and fixed delay do
+writer lld-03
+page lld/system_design_problems/TaskScheduler.md
+stage 36 19.4 10
+h1 text 1.7,1.8 left "fixed rate: a start each 100 ms"
+d0 dot 2.5,4.2 gold hidden
+d1 dot 7.5,4.2 gold hidden
+d2 dot 12.5,4.2 gold hidden
+d3 dot 17.5,4.2 gold hidden
+r0 bar 6.25,8.2 blue hidden w=72 0
+r1 bar 13.75,8.2 blue hidden w=72 0
+r2 bar 21.25,8.2 blue hidden w=72 0
+r3 bar 28.75,8.2 blue hidden w=72 0
+t0 text 2.5,10.6 "0"
+t1 text 7.5,10.6 "100"
+t2 text 12.5,10.6 "200"
+t3 text 17.5,10.6 "300"
+t4 text 22.5,10.6 "400"
+t5 text 27.5,10.6 "500"
+t6 text 33,10.6 "600 ms"
+h2 text 1.7,13.8 left "fixed delay: 100 ms of rest after a run"
+e0 bar 6.25,16.3 purple hidden w=72 0
+g0 bar 12.5,16.3 grey hidden w=46 0
+e1 bar 18.75,16.3 purple hidden w=72 0
+g1 bar 25,16.3 grey hidden w=46 0
+e2 bar 31.25,16.3 purple hidden w=72 0
+x text 12.5,18.3 ""
+y text 25,18.3 ""
+
+> A task should run each 100 ms. The yellow dots are the first planned starts.
+quote each run takes 150ms against a 100ms period
+example 0 100 200 300 400 500 600 the time line of a period of 100 ms
+show d0
+then show d1
+then show d2
+then show d3
+expect 4 d0+d1+d2+d3 gold
+
+> But each run takes 150 ms. When it ends, the next planned start is in the past.
+quote each run takes 150ms against a 100ms period
+move d0 2.5,6.4
+then show r0
+fill r0 1
+
+> At a fixed rate, that start is late, not lost. The next run begins at once.
+quote fixed-rate measures the next start from the *previous scheduled start*
+quote but never skips a scheduled instant and never runs two copies concurrently
+move d1 10,6.4 trail
+then show r1
+fill r1 1
+
+> It goes on like this: no rest, and never two runs at the same time.
+quote it just runs back-to-back with no idle gap until it gets ahead again
+move d2 17.5,6.4 trail
+then show r2
+fill r2 1
+then move d3 25,6.4 trail
+then show r3
+fill r3 1
+expect 4 r0+r1+r2+r3 blue
+
+> A fixed delay counts from the end of a run. So 100 ms of rest come first.
+quote fixed-delay measures the next start from the *previous run's actual completion*
+show e0
+fill e0 1
+then show g0
+fill g0 1
+then set x "rest"
+
+> Then the next run begins. Here a start comes only every 250 ms, not every 100.
+quote there is no catching up because there is nothing to catch up to
+math 150 + 100 = 250
+show e1
+fill e1 1
+then show g1
+fill g1 1
+then set y "rest"
+then show e2
+fill e2 1
+expect 3 e0+e1+e2 purple

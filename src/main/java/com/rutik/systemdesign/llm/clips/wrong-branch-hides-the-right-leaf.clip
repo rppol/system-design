@@ -1,60 +1,60 @@
-# RAPTOR tree traversal and collapsed search
+# RAPTOR: search from the top, or search all at once
 writer llm-06
 page llm/rag_fundamentals/retrieval_methods.md
-stage 1 2.97 100
-q text 1,0.72 "What is the port limit?"
-query text 1,0.97 ""
-power value 0.72,1.48 purple hidden "Power"
-ports value 1.28,1.48 purple hidden "Ports"
-cable value 0.80,2.28 blue "Cable"
-usb value 1,2.28 blue "USB"
-limit value 1.37,2.28 blue "Limit"
-best value 1.39,2.97 green hidden "Limit"
-status text 1,3.27 "Document chunks"
+stage 1 2.95 100
+q text 1,0.68 "How much power does the port give?"
+power value 0.764,1.55 purple hidden "Power"
+ports value 1.236,1.55 purple hidden "Ports"
+batt value 0.625,2.55 blue "Battery"
+cable value 1,2.55 blue "Cable"
+leaf value 1.356,2.55 blue "15 W port"
+query dot 1,0.96 gold
+best value 1,3.12 green hidden "15 W port"
+found text 0.861,3.12 right ""
+status text 1,3.12 ""
 
-> RAPTOR groups chunks of text and makes a summary for each group.
+> RAPTOR groups chunks of text and writes a summary for each group.
 quote a chunk may belong to more than one cluster
 quote producing one new node per cluster
-show power from cable
-show ports from limit
-then link power cable+usb plain
-link ports usb+limit plain
-set status "USB belongs to both groups"
+example 15 the watts of the port in this example
+show power from batt
+show ports from leaf
+then link power batt+cable plain
+link ports cable+leaf plain
 
-> This search keeps only the best summary. Here it picks Power.
+> A search from the top keeps only the best summary. Here "Power" scores best.
 quote start at the top layer, keep its top-scoring nodes
-send query power+ports
+send query power+ports gold
 then paint power gold
-set status "Traversal keeps Power"
-expect 1 power+ports gold
+then move query 0.764,1.26
 
-> It checks the chunks below Power. The Limit chunk is outside that group.
+> It goes down to the chunks of Power only. The answer is in the other group.
 quote descend to their children, repeat to the leaves
 quote a wrong turn at a coarse layer cannot be corrected
-send power cable+usb
-then dim ports+limit
-set status "Limit stays unscored"
+dim ports+leaf
+send power batt+cable gold
+then move query 0.764,1.9
+then move query 0.811,2.42
+then set status "Never checked: 15 W port"
 
 > Start again. Collapsed search puts summaries and chunks in one pool.
 quote flatten every node at every level into one pool
 set status ""
-unlink power cable+usb
-unlink ports usb+limit
-show ports+limit
+unlink power batt+cable
+unlink ports cable+leaf
 paint power purple
-then move power 0.61,2.48
-move cable 0.805,2.48
-move usb 1,2.48
-move ports 1.195,2.48
-move limit 1.39,2.48
-then set status "Collapsed tree"
+show ports+leaf
+move query 1,0.96
+then move power 0.814,2.55
+move cable 0.983,2.55
+move ports 1.15,2.55
+expect 2 power+ports purple
+expect 3 batt+cable+leaf blue
 
-> It searches the whole pool. Here Limit is the best match.
+> It compares the question with the whole pool, and now it finds the answer.
 quote run a single kNN search against the query
-set status ""
-send query power+cable+usb+ports+limit
-then paint limit green
-then show best from limit
-then move best 1,2.97
-then set status "Best match"
-expect 1 power+cable+usb+ports+limit green "Limit"
+send query batt+power+cable+ports+leaf gold
+then paint leaf green
+then show best from leaf
+then set found "Best match:"
+expect 1 batt+power+cable+ports+leaf green

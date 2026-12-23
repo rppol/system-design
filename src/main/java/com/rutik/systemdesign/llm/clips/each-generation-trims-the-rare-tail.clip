@@ -1,59 +1,121 @@
-# Rare outputs in recursive training
+# Why models that learn from models lose rare cases
 writer llm-06
 page llm/synthetic_data_generation/synthetic_data_generation.md
-stage 1 2.88 100
-common text 0.72,0.73 "Common"
-less text 1,0.73 "Less common"
-rare text 1.32,0.73 "Rare"
-start text 1,1.05 "Original output mix"
-a dot 0.665,1.31 blue
-b dot 0.72,1.31 blue
-c dot 0.775,1.31 blue
-d dot 0.97,1.31 purple
-e dot 1.03,1.31 purple
-r dot 1.32,1.31 gold
-middle text 1,1.75 hidden "Training sample"
-f dot 0.6375,2.01 blue hidden
-g dot 0.6925,2.01 blue hidden
-h dot 0.7475,2.01 blue hidden
-i dot 0.8025,2.01 blue hidden
-j dot 0.97,2.01 purple hidden
-k dot 1.03,2.01 purple hidden
-last text 1,2.45 hidden "Next training sample"
-l dot 0.5825,2.71 blue hidden
-m dot 0.6375,2.71 blue hidden
-n dot 0.6925,2.71 blue hidden
-o dot 0.7475,2.71 blue hidden
-p dot 0.8025,2.71 blue hidden
-s dot 0.8575,2.71 blue hidden
-human value 1.29,3.12 gold hidden "Real data"
-kept dot 1.32,2.71 gold hidden
+stage 1 3.05 100
+h1 text 0.822,0.74 "Common"
+h2 text 1.094,0.74 "Less common"
+h3 text 1.333,0.74 "Rare"
+n1 text 0.522,1.12 left "Real"
+n2 text 0.522,2.2 left hidden "Sample"
+n4 text 1.322,2.74 ""
+n3 text 0.522,3.28 left hidden "Sample"
+a dot 0.722,1.12 blue
+b dot 0.772,1.12 blue
+c dot 0.822,1.12 blue
+d dot 1.069,1.12 purple
+e dot 1.119,1.12 purple
+r dot 1.333,1.12 gold
+f dot 0.722,2.2 blue hidden
+g dot 0.772,2.2 blue hidden
+h dot 0.822,2.2 blue hidden
+i dot 0.872,2.2 blue hidden
+j dot 1.069,2.2 purple hidden
+k dot 1.119,2.2 purple hidden
+l dot 0.722,3.28 blue hidden
+m dot 0.772,3.28 blue hidden
+n dot 0.822,3.28 blue hidden
+o dot 0.872,3.28 blue hidden
+p dot 0.922,3.28 blue hidden
+s dot 1.069,3.28 purple hidden
+u1 dot 0.722,3.28 blue hidden
+u2 dot 0.772,3.28 blue hidden
+u3 dot 0.822,3.28 blue hidden
+v1 dot 1.069,3.28 purple hidden
+v2 dot 1.119,3.28 purple hidden
+w dot 1.333,3.28 gold hidden
+ia dot 1,1.66 blue hidden
+ib dot 1,1.66 blue hidden
+ic dot 1,1.66 blue hidden
+id dot 1,1.66 purple hidden
+ie dot 1,1.66 purple hidden
+ir dot 1,1.66 gold hidden
+if dot 1,2.74 blue hidden
+ig dot 1,2.74 blue hidden
+ih dot 1,2.74 blue hidden
+ii dot 1,2.74 blue hidden
+ij dot 1,2.74 purple hidden
+ik dot 1,2.74 purple hidden
+ta dot 1.306,1.54 blue hidden
+tb dot 1.356,1.54 blue hidden
+tc dot 1.406,1.54 blue hidden
+td dot 1.306,1.72 purple hidden
+te dot 1.356,1.72 purple hidden
+tr dot 1.406,1.72 gold hidden
+m1 value 1,1.66 grey "First model"
+m2 value 1,2.74 grey hidden "Next model"
 
-> The original model can produce rare outputs. Each dot shows an example.
+> A model learns from real data. Only one example here is a rare case.
 quote rare outputs can disappear from the training data
-show a+b+c+d+e+r
+show ia from a
+show ib from b
+show ic from c
+show id from d
+show ie from e
+show ir from r
+then hide ia+ib+ic+id+ie+ir
+expect 1 a+b+c+d+e+r gold
 
-> A sample can miss rare outputs. Watch where the gold dot stays.
+> It writes new examples. This sample happens to miss the rare case.
 quote A sample can miss rare outputs.
-show middle
-show f+g from a
-show h from b
-show i from c
-show j from d
-show k from e
+show n2
+show f+g+h+i+j+k from m1
 expect 0 f+g+h+i+j+k gold
 
-> The next model trains on that sample. Its own sample can lose more variety.
+> The next model learns only from that sample, and its own sample varies less.
+quote each generation trains only on samples from the previous model
 quote Later models can lose more of this diversity.
-show last
-show l from f
-show m+n from g
-show o+p from h
-show s from i
-expect 6 l+m+n+o+p+s blue
+show m2
+then show if from f
+show ig from g
+show ih from h
+show ii from i
+show ij from j
+show ik from k
+then hide if+ig+ih+ii+ij+ik
+then show n3
+show l+m+n+o+p+s from m2
+expect 5 l+m+n+o+p+s blue
+expect 1 l+m+n+o+p+s purple
 
-> Keep examples from real data so rare cases can still appear in training.
+> Go back. Add the real data to the mix, and rare cases can come out again.
 quote Keep original data in the training mix
-show human
-then show kept from human
-expect 1 kept gold
+hide l+m+n+o+p+s+n3
+then show ta from a
+show tb from b
+show tc from c
+show td from d
+show te from e
+show tr from r
+then move ta 1.306,2.65
+move tb 1.356,2.65
+move tc 1.406,2.65
+move td 1.306,2.83
+move te 1.356,2.83
+move tr 1.406,2.83
+then move ta 1,2.74
+move tb 1,2.74
+move tc 1,2.74
+move td 1,2.74
+move te 1,2.74
+move tr 1,2.74
+show if from f
+show ig from g
+show ih from h
+show ii from i
+show ij from j
+show ik from k
+then hide if+ig+ih+ii+ij+ik+ta+tb+tc+td+te+tr
+then set n4 "with real data"
+show n3
+show u1+u2+u3+v1+v2+w from m2
+expect 1 u1+u2+u3+v1+v2+w gold

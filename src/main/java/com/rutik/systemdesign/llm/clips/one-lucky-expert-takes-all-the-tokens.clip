@@ -1,92 +1,107 @@
-# Expert routing and load balancing loss
-writer llm-05
+# Mixture of experts: why does one expert get all the work?
+writer repair-11
 page llm/mixture_of_experts/mixture_of_experts.md
-stage 8 3.7 84
-head text 4.5,0.68 "Sample tokens"
-experts cells 4.5,3.15 grey "E1 E2 E3 E4 E5 E6 E7 E8" side=39 tall=26
-loss text 4.5,3.65 ""
-t1 dot 1.16,1.06 blue
-t2 dot 2.11,1.06 blue
-t3 dot 3.07,1.06 blue
-t4 dot 4.02,1.06 blue
-t5 dot 4.98,1.06 blue
-t6 dot 5.93,1.06 blue
-t7 dot 6.89,1.06 blue
-t8 dot 7.84,1.06 blue
+stage 3.6 2.6 100
+h1 text 2.08,0.68 "router score"
+h2 text 3.15,0.68 "tokens"
+x1 bar 2.08,0.98 purple w=64 0.30 "E1"
+x2 bar 2.08,1.38 purple w=64 0.36 "E2"
+x3 bar 2.08,1.78 purple w=64 0.30 "E3"
+x4 bar 2.08,2.18 purple w=64 0.24 "E4"
+router gateway 1,1.74 purple h=40 "router"
+loss value 1.1,2.76 red hidden "balance loss"
+level bar 2.75,2.76 red hidden w=200 0
+p0 dot 1,1.58 blue hidden
+p1 dot 1,1.58 blue hidden
+p2 dot 1,1.58 blue hidden
+p3 dot 1,1.58 blue hidden
+p4 dot 1,1.58 blue hidden
+p5 dot 1,1.58 blue hidden
+p6 dot 1,1.58 blue hidden
+p7 dot 1,1.58 blue hidden
+q0 dot 1,1.58 blue hidden
+q1 dot 1,1.58 blue hidden
+q2 dot 1,1.58 blue hidden
+q3 dot 1,1.58 blue hidden
+q4 dot 1,1.58 blue hidden
+q5 dot 1,1.58 blue hidden
+q6 dot 1,1.58 blue hidden
+q7 dot 1,1.58 blue hidden
+r0 dot 1,1.58 blue hidden
+r1 dot 1,1.58 blue hidden
+r2 dot 1,1.58 blue hidden
+r3 dot 1,1.58 blue hidden
+r4 dot 1,1.58 blue hidden
+r5 dot 1,1.58 blue hidden
+r6 dot 1,1.58 blue hidden
+r7 dot 1,1.58 blue hidden
 
-> The router sends each token to an expert, a part of the model.
-quote Use 8 experts, one expert per token
-move t1 1.16,2.83
-move t2 2.11,2.83
-move t3 3.07,2.83
-move t4 4.02,2.83
-move t5 4.98,2.83
-move t6 5.93,2.83
-move t7 6.89,2.83
-move t8 7.84,2.83
+> A router scores each expert, a part of the model. E2 happens to win a bit more.
+quote Suppose E2 wins slightly more tokens than average at the start of training.
+show p0+p1+p2+p3+p4+p5+p6+p7
+then move p0 2.55,0.98
+move p1 2.55,1.38
+then move p2 2.55,1.78
+move p3 2.55,2.18
+then move p4 2.75,0.98
+move p5 2.75,1.38
+then move p6 2.75,1.78
+move p7 2.95,1.38
+expect 8 p0+p1+p2+p3+p4+p5+p6+p7
 
-> The next batch gives E2 more tokens to learn from.
-quote Suppose E2 wins slightly more tokens than average
-hide t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.16,1.06
-move t2 2.11,1.06
-move t3 3.07,1.06
-move t4 4.02,1.06
-move t5 4.98,1.06
-move t6 5.93,1.06
-move t7 6.89,1.06
-move t8 7.84,1.06
-then show t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.16,2.83
-move t2 2.11,2.83
-move t3 3.07,2.83
-move t4 4.02,2.83
-move t5 4.98,2.83
-move t6 5.93,2.83
-move t7 6.89,2.83
-move t8 2.11,2.59
+> Each token trains its expert. E2 gets more training, so its score can grow.
+quote E2 gets more training signal. If the router scores it higher as a result
+move p1 x2
+move p5 x2
+move p7 x2
+dim p0+p2+p3+p4+p6
+then hide p1+p5+p7
+fill x2 0.85
+fill x1 0.12
+fill x3 0.16
+fill x4 0.06
 
-> The router favors E2. Some experts get no tokens.
-quote E2 can win even more tokens and leave other experts with little work
-hide t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.16,1.06
-move t2 2.11,1.06
-move t3 3.07,1.06
-move t4 4.02,1.06
-move t5 4.98,1.06
-move t6 5.93,1.06
-move t7 6.89,1.06
-move t8 7.84,1.06
-then show t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 2.11,1.87
-move t2 2.11,2.83
-move t3 3.07,2.83
-move t4 2.11,2.11
-move t5 2.11,2.35
-move t6 5.93,2.83
-move t7 6.89,2.83
-move t8 2.11,2.59
-then set loss "Higher balance loss"
+> The next tokens pile up at E2. E1 and E4 get none, so they learn nothing.
+quote E2 can win even more tokens and leave other experts with little work.
+hide p0+p2+p3+p4+p6
+then show q0+q1+q2+q3+q4+q5+q6+q7
+then move q0 2.55,1.38
+move q1 2.55,1.78
+then move q2 2.75,1.38
+move q3 2.95,1.38
+then move q4 3.15,1.38
+move q5 3.35,1.38
+then move q6 3.55,1.38
+move q7 3.75,1.38
+expect 8 q0+q1+q2+q3+q4+q5+q6+q7
 
-> Compare an even batch. The lower balance loss rewards spreading the work.
+> One fix is a balance loss, a penalty for the router. It rises with the pile.
+quote The loss rises when the same experts get both high routing probabilities and many assignments.
+show loss+level
+then fill level 0.78
+
+> Training wants a low loss. So it lowers the score of E2 and lifts the others.
 quote It gives the router a training signal that favors more even use.
-set loss ""
-hide t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.16,1.06
-move t2 2.11,1.06
-move t3 3.07,1.06
-move t4 4.02,1.06
-move t5 4.98,1.06
-move t6 5.93,1.06
-move t7 6.89,1.06
-move t8 7.84,1.06
-then show t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.16,2.83
-move t2 2.11,2.83
-move t3 3.07,2.83
-move t4 4.02,2.83
-move t5 4.98,2.83
-move t6 5.93,2.83
-move t7 6.89,2.83
-move t8 7.84,2.83
-then set loss "Lower balance loss"
+send loss router "train" red
+then fill x2 0.32
+fill x1 0.3
+fill x3 0.3
+fill x4 0.3
+
+> After more training the tokens spread, all experts work, and the loss is low.
+quote When f_i = 1/N for all i, auxiliary_loss equals 1.
+quote It gives the router a training signal that favors more even use.
+hide q0+q1+q2+q3+q4+q5+q6+q7
+then show r0+r1+r2+r3+r4+r5+r6+r7
+then move r0 2.55,0.98
+move r1 2.55,1.38
+then move r2 2.55,1.78
+move r3 2.55,2.18
+then move r4 2.75,0.98
+move r5 2.75,1.38
+then move r6 2.75,1.78
+move r7 2.75,2.18
+then fill level 0.25
+paint level green
+paint loss green
+expect 8 r0+r1+r2+r3+r4+r5+r6+r7

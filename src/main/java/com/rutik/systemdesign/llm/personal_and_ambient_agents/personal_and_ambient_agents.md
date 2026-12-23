@@ -933,6 +933,7 @@ A generic confirmation ("I will handle your email, OK?") trains the user to tap 
 if ask_owner("Shall I reply to the vendor?"):
     send_email(draft)               # the draft may have changed after the owner said yes
 
+# FIXED: the approval card shows recipient and body, is bound to their hash, and expires.
 shown = draft_snapshot()
 card = approval_card(shown, ttl_s=900)
 approval = ask_owner_signed(card)

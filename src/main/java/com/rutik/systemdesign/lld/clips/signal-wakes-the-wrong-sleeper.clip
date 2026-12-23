@@ -9,15 +9,30 @@ rc cells 2.775,4.75 orange hidden "_" side=162 tall=70 below "notEmpty: consumer
 i value 0.8,2.75 gold hidden "item"
 a value 0.8,1.75 blue "P1"
 b value 1.65,3 blue "P2"
-c value 2.35,3 orange "C"
+c value 3.2,1.75 orange "C"
+o value 2,1.75 gold "item"
 
-> Producer P2 found the queue full, consumer C found it empty. So both sleep.
-quote Producers wait for "not full" and consumers wait for "not empty".
+> The queue is full. Producers P1 and P2 need a free place, so both sleep.
+quote while (count == items.length) notFull.await();
+move a 0.9,4.75
 move b 1.4,4.75
-move c 2.8,4.75
-then dim b+c
+then dim a+b
 
-> The queue is empty again. Producer P1 puts an item in, and now it is full.
+> Consumer C takes the item, so a place is free. C calls notify(), and P1 wakes.
+quote each signals the other condition after changing the count
+move o 3.2,2.75
+then send c a "notify"
+then show a
+
+> Before P1 puts its item in, C wants one more. The queue is empty: C sleeps.
+quote while (count == 0) notEmpty.await();
+hide o
+move a 0.8,1.75
+move c 2.35,3
+then move c 2.8,4.75
+then dim c
+
+> Now P1 puts its item in, and the queue is full again.
 quote A producer that just inserted can wake another producer
 show i from a
 then move i q[0]
@@ -27,11 +42,11 @@ then paint q[0] gold
 quote `signal()` picks an arbitrary waiter.
 send a b "notify"
 then show b
-then move b 2,2.95
 
 > P2 needs a free place. The queue is full, so P2 sleeps again. Nobody wakes C.
 quote which finds the queue still full and waits again, and the consumer never wakes
-paint b red
+move b 2,2.95
+then paint b red
 then move b 1.4,4.75
 then dim b
 paint b blue
@@ -43,7 +58,7 @@ then dim a
 then paint r[0] red
 expect 0 a+b+c
 
-> Start again with two rooms: one for producers, and one for consumers.
+> Go back to the empty queue. Now producers and consumers have their own rooms.
 quote Two conditions, so `signal()` is safe.
 hide r+i
 paint q[0] grey
@@ -60,12 +75,11 @@ then paint q[0] gold
 then send a c "signal"
 then show c
 
-> C takes the item and signals notFull. Now P2 wakes, and it finds a free place.
+> C takes the item and signals notFull. P2 wakes, and there is a free place.
 quote each signals the other condition after changing the count
 move c 3.2,1.75
 then move i 3.2,2.75
 paint q[0] grey
 then send c b "signal"
 then show b
-then move b 1.75,2.9
 expect 3 a+b+c

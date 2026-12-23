@@ -1,65 +1,78 @@
-# Email draft changes after approval
-writer llm-05
+# Email agent: what did the owner say yes to?
+writer repair-11
 page llm/personal_and_ambient_agents/personal_and_ambient_agents.md
-stage 3 3.23 78
-O device-mobile 1.07,1.15 blue h=34 "owner"
-G server 2,1.15 purple h=34 "send gate"
-M envelope 2.96,1.15 blue h=32 "mail provider"
-A value 2.15,2.07 purple "to: vendor"
-B value 2.15,2.07 red hidden "to: broker"
-T text 2.15,2.48 "Draft: Order confirmed"
-To text 1.13,1.94 ""
-Body text 1.13,2.21 ""
-H text 1.13,2.48 ""
-S text 2,3.29 ""
+stage 3.6 2.9 100
+O user 2.4,1 blue h=36 "owner"
+R robot 1,1.86 purple h=36 "agent"
+G gate 2.4,2.78 grey h=38 "send gate"
+M envelope 3.64,2.18 blue h=32 "mail server"
+A value 1,2.62 purple "to: vendor"
+B value 1,2.62 orange hidden "to: broker"
+hA value 1,3 purple hidden "hash H"
+hB value 1,3 orange hidden "hash J"
+yes value 2.4,0.84 green hidden "yes"
+yesH value 2.4,0.84 green hidden "yes to H"
+mail value 3.64,1.68 blue hidden "new mail"
+mail2 value 3.64,1.68 blue hidden "new mail"
+card value 1,2.62 purple hidden "to: vendor"
+card2 value 1,2.62 orange hidden "to: broker"
 
-> The owner sees a question about the email and taps yes.
+> The agent wrote an email to a vendor. It asks "Reply?" and the owner says yes.
 quote Shall I reply to the vendor?
 quote approval is a boolean about a topic.
-send G O "Reply?" purple
-then send O G "yes" green
-then set S "Approval: yes"
+send R O "Reply?" purple
+then show yes
+then move yes 2.4,2.12
+expect 1 yes green
 
-> New mail arrives. The agent changes the draft to use a different recipient.
+> New mail comes in, and the agent changes the draft. Now it goes to a broker.
 quote the draft may have changed after the owner said yes
-send M G "new mail" blue
-then hide A
+show mail
+then move mail 1.6,1.68
+then hide mail+A
 then show B
 
-> The gate has a yes, so the changed draft goes to the mail provider.
+> The gate has a yes, but no word about which email. The wrong one gets through.
 quote cannot stop a changed action from riding on an earlier yes
-send G M "send" red
-then set S "Sent to the wrong recipient"
+move B 2.4,2.62
+then move B 3.64,2.62
+paint B red
 
-> Start again. The owner approves the draft's hash, a fingerprint of the email.
+> Start again. The owner sees the full email and approves its hash, a fingerprint.
 quote The card shows the recipient, subject, and body and binds the approval to the payload hash.
-hide B
-set S ""
-then show A
-then send G O "review" purple
-then set To "To: vendor"
-set Body "Order confirmed"
-set H "Hash H"
-set T "Draft hash: H"
-then send O G "yes to H" green
-then set S "Approval: hash H"
+hide B+yes
+then show A+hA
+then show card
+then move card 2.4,1.5
+then show yesH from O
+hide card
+then move yesH 2.4,2.12
+expect 1 yesH green
 
-> The recipient changes. The draft now has a different hash.
-quote the executor hashes an immutable copy of the final action.
-send M G "new mail" blue
-then hide A
-then show B
-set T "Draft hash: J"
-
-> The gate checks the approved hash against the draft and blocks the send.
+> New mail changes the draft again. A changed email has a new hash, J.
+quote cannot stop a changed action from riding on an earlier yes
 quote If the draft changes, the gate blocks the send
-move B 2.65,2.07
-then set S "Blocked: H and J differ"
-move B 2.15,2.07
+move B 1,2.62
+show mail2
+then move mail2 1.6,1.68
+then hide mail2+A+hA
+then paint B orange
+show B+hB
 
-> The agent asks the owner to approve the updated email.
+> At the gate, J meets the approved H. They differ, so the draft stops there.
+quote If the draft changes, the gate blocks the send
+move B 1.76,2.62
+move hB 1.76,3
+then move hB 1.6,2.12
+then paint hB red
+paint G red
+
+> The agent has to ask again. The owner now sees that the email goes to a broker.
 quote the agent asks for a new approval.
-send G O "review" purple
-then set To "To: broker"
-set H "Hash J"
-set S "Pending approval for the changed draft"
+move B 1,2.62
+move hB 1,3
+hide yesH
+then paint hB orange
+paint G grey
+show card2
+then move card2 2.4,1.5

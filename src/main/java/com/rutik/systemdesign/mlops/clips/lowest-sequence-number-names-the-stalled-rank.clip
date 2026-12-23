@@ -1,0 +1,110 @@
+# Training hang: which of the GPUs stopped the others?
+writer mlops-08
+page mlops/training_infrastructure_operations/training_infrastructure_operations.md
+stage 1 6.7 48
+b1 cells 1.0556,2.8333 grey "_" side=304 tall=56 "all-reduce 41"
+b2 cells 1.0556,4.5 grey "_" side=304 tall=56 "all-reduce 42"
+r0 cells 0.7056,1.2083 blue "0|40" side=30 tall=20
+r1 cells 0.8056,1.2083 blue "1|40" side=30 tall=20
+r2 cells 0.9056,1.2083 blue "2|40" side=30 tall=20
+r3 cells 1.0056,1.2083 blue "3|40" side=30 tall=20
+r4 cells 1.1056,1.2083 blue "4|40" side=30 tall=20
+r5 cells 1.2056,1.2083 blue "5|40" side=30 tall=20
+r6 cells 1.3056,1.2083 blue "6|40" side=30 tall=20
+r7 cells 1.4056,1.2083 blue "7|40" side=30 tall=20
+dog bar 0.8056,5.5625 gold w=90 0 "waiting" "0 min"
+T cells 1.0556,6.3958 grey "_ _ _ _ _ _ _ _" side=32 tall=26 below hidden "the notes of the eight GPUs"
+c0 cells 0.7056,6.3958 blue "42" side=32 tall=26 hidden
+c1 cells 0.8056,6.3958 blue "42" side=32 tall=26 hidden
+c2 cells 0.9056,6.3958 blue "42" side=32 tall=26 hidden
+c3 cells 1.0056,6.3958 blue "42" side=32 tall=26 hidden
+c4 cells 1.1056,6.3958 blue "42" side=32 tall=26 hidden
+c5 cells 1.2056,6.3958 blue "41" side=32 tall=26 hidden
+c6 cells 1.3056,6.3958 blue "42" side=32 tall=26 hidden
+c7 cells 1.4056,6.3958 blue "42" side=32 tall=26 hidden
+fl flag 1.232,1.8 red h=22 hidden beside "suspect"
+g1 text 0.5278,0.9583 left "GPU"
+n1 text 0.5278,1.4583 left "note"
+g2 text 0.5278,4.25 left hidden "GPU"
+n2 text 0.5278,4.75 left hidden "note"
+
+> Eight GPUs add up their results: all-reduce 41. Each GPU notes this number.
+quote every rank records the sequence number of each collective it entered
+example 0..7 the numbers of the eight GPUs
+example 40 41 42 numbers of all-reduces in this example
+example 0 the time starts at zero
+move g1 0.5278,2.5833
+move n1 0.5278,3.0833
+move r0 0.7056,2.8333
+move r2 0.9056,2.8333
+move r3 1.0056,2.8333
+move r6 1.3056,2.8333
+then move r1 0.8056,2.8333
+move r4 1.1056,2.8333
+move r5 1.2056,2.8333
+move r7 1.4056,2.8333
+then set r0[1] "41"
+set r1[1] "41"
+set r2[1] "41"
+set r3[1] "41"
+set r4[1] "41"
+set r5[1] "41"
+set r6[1] "41"
+set r7[1] "41"
+
+> Next is all-reduce 42. Seven GPUs enter it. GPU 5 hangs and does not come.
+quote When one stalls (driver fault, NVLink error, kernel hang), the others enter the collective and wait
+show g2+n2
+move r0 0.7056,4.5
+move r3 1.0056,4.5
+move r4 1.1056,4.5
+move r7 1.4056,4.5
+then move r1 0.8056,4.5
+move r2 0.9056,4.5
+move r6 1.3056,4.5
+then set r0[1] "42"
+set r1[1] "42"
+set r2[1] "42"
+set r3[1] "42"
+set r4[1] "42"
+set r6[1] "42"
+set r7[1] "42"
+
+> It needs every GPU, so seven wait. From outside all eight look healthy.
+quote Synchronous all-reduce needs every rank.
+quote their processes are alive, so the orchestrator sees healthy pods
+example 3 minutes, a time before the limit of five
+fill dog 3/5
+then set dog "3 min"
+
+> After 5 minutes a time limit stops the job. Each GPU writes out its notes.
+quote A 5-minute collective timeout
+quote write the buffer when a timeout fires
+fill dog 1
+then set dog "5 min: stop"
+paint dog red
+dim r0+r1+r2+r3+r4+r5+r6+r7
+then show T
+then show c0 from r0
+show c1 from r1
+then show c2 from r2
+show c3 from r3
+then show c4 from r4
+show c5 from r5
+then show c6 from r6
+show c7 from r7
+expect 8 c0+c1+c2+c3+c4+c5+c6+c7 blue
+
+> Seven notes say 42 and one says 41. So GPU 5 is the one that never came.
+quote The rank whose last entered sequence number is lower than everyone else's is the one that stalled.
+paint c5[0] red
+then send c5 r5 red
+then show r5
+paint r5[0]+r5[1] red
+expect 1 c5 red "41"
+expect 7 c0+c1+c2+c3+c4+c6+c7 blue "42"
+
+> So the lowest number names the GPU that hangs. Here it is GPU 5.
+quote The rank whose last entered sequence number is lower than everyone else's is the one that stalled.
+then show fl from c5
+expect 1 c5 red "41"

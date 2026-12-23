@@ -1,74 +1,153 @@
-# Activation patching and logit gap recovery
-writer llm-05
+# Activation patching: which value inside the model holds the answer?
+writer repair-11
 page llm/mechanistic_interpretability/mechanistic_interpretability.md
-stage 3 3 90
-clean cells 1.27,1.66 blue "_ _ _" side=26 tall=25 "Eiffel Tower"
-changed cells 2.73,1.66 purple hidden "_ _ _" side=26 tall=25 "Colosseum"
-source dot clean[1] blue hidden ""
-copy dot clean[1] blue hidden ""
-run dot changed[0] gold hidden ""
-rerun dot changed[1] blue hidden ""
-cleanScore text 1.27,2.12 ""
-otherScore text 2.73,2.12 ""
-key text 2,0.76 "Paris score minus Rome score"
-recovered bar 2.04,2.66 green hidden w=142 0 "Gap closed" ""
-map cells 2,1.64 grey hidden "_ _ _|_ _ _" side=41 tall=30 "Token position"
-layers text 1.01,1.64 hidden "Layer"
-result text 2,2.46 ""
-first dot map[4] green hidden ""
-next dot map[3] green hidden ""
-last dot map[5] green hidden ""
-foot text 2,3.18 ""
+stage 3.6 3.65 100
+other cells 1.36,1.18 grey "_ _ _|_ _ _|_ _ _" side=36 tall=22 "Colosseum run"
+clean cells 3.24,1.18 grey "_ _ _|_ _ _|_ _ _" side=36 tall=22 "Eiffel Tower run"
+store database 2.3,1.34 blue h=34
+storeName text 2.3,1.5 "saved"
+ol3 text 0.63,0.92 "L3"
+ol2 text 0.63,1.18 "L2"
+ol1 text 0.63,1.44 "L1"
+cl3 text 3.97,0.92 "L3"
+cl2 text 3.97,1.18 "L2"
+cl1 text 3.97,1.44 "L1"
+ow1 text 0.96,1.7 "first"
+ow2 text 1.36,1.7 "subject"
+ow3 text 1.76,1.7 "last"
+cw1 text 2.84,1.7 "first"
+cw2 text 3.24,1.7 "subject"
+cw3 text 3.64,1.7 "last"
+lineName text 2.3,2 "Paris score minus Rome score"
+gap bar 2.3,2.36 green w=250 0
+low dot 1.05,2.36 purple hidden "-4.0"
+high dot 3.55,2.36 blue hidden "6.0"
+now dot 1.05,2.36 gold hidden ""
+share text 2.3,2.58 ""
+map cells 2.3,3.36 grey "_ _ _|_ _ _|_ _ _" side=36 tall=22 "share of the gap that each patch closes"
+ml3 text 1.57,3.1 "L3"
+ml2 text 1.57,3.36 "L2"
+ml1 text 1.57,3.62 "L1"
+mw1 text 1.9,3.88 "first"
+mw2 text 2.3,3.88 "subject"
+mw3 text 2.7,3.88 "last"
+a1 dot clean[6] blue hidden
+a2 dot clean[7] blue hidden
+a3 dot clean[8] blue hidden
+b1 dot other[6] purple hidden
+b2 dot other[7] purple hidden
+b3 dot other[8] purple hidden
+patch dot 2.3,1.18 blue hidden
+flow dot other[4] gold hidden
+s1 dot 2.3,2.36 green hidden
+patch2 dot 2.3,1.18 blue hidden
+flow2 dot other[3] gold hidden
+s2 dot 1.05,2.36 grey hidden
+w1 dot other[6] blue hidden
+w2 dot map[6] blue hidden
 
-> An activation is a value inside the model. Save the Eiffel Tower run's values.
+> An activation is a value inside a model. The Eiffel Tower run saves all of them.
 quote Cache every residual-stream activation on the CLEAN run.
-show source
-set cleanScore "Paris leads by 6.0"
+show a1+a2+a3
+paint clean[6..8] blue
+then move a1 clean[3]
+move a2 clean[4]
+move a3 clean[5]
+then paint clean[3..5] blue
+move a1 clean[0]
+move a2 clean[1]
+move a3 clean[2]
+then paint clean[0..2] blue
+then move a1 2.3,1.18
+move a2 2.3,1.18
+move a3 2.3,1.18
+then hide a1+a2+a3
+expect 9 clean blue
 
-> Run the changed prompt. In the Colosseum run, Rome leads.
+> That run scores 6.0 for Paris. The Colosseum run scores -4.0, so Rome leads.
+quote clean_diff     = +6.0
 quote corrupted_diff = -4.0
-math 0 - (-4.0) = 4.0
-show changed+run
-then move run changed[1]
-then hide run
-paint changed[1] gold
-set otherScore "Rome leads by 4.0"
+show high from clean[2]
+then show b1+b2+b3
+paint other[6..8] purple
+then move b1 other[3]
+move b2 other[4]
+move b3 other[5]
+then paint other[3..5] purple
+move b1 other[0]
+move b2 other[1]
+move b3 other[2]
+then paint other[0..2] purple
+hide b1+b2+b3
+then show low from other[2]
+expect 9 other purple
 
-> Copy the clean value into the same layer and token position of the other run.
+> Put one saved value, layer 2 at the subject, into the Colosseum run.
 quote Patch (L2, pos=subject) from the clean run into the corrupted run, re-run:
-show copy
-set otherScore ""
-then move copy changed[1]
-then paint changed[1] blue
-expect 1 changed blue
+example 2 the layer number of the page, written L2
+show patch
+then move patch other[4]
+then paint other[4] blue
+hide patch
+expect 1 other blue
 
-> The patched run favors Paris. The patch closes 73% of the score gap.
+> Finish the run. The score climbs from -4.0 to 3.3: 73% of the gap is closed.
 quote patched_diff = +3.3
+quote corrupted_diff = -4.0
 quote 0.73        <- this patch closes 73% of the gap
-quote full gap available to close = 6.0 - (-4.0) = 10.0
-show rerun
-then move rerun changed[2]
-then hide rerun
-set otherScore "Paris leads by 3.3"
-show recovered
-then fill recovered 73/100
-then set recovered "73%"
-expect 1 recovered green "73%"
-
-> Test each position and layer on its own. File each score in its cell.
-quote The double loop runs one forward pass per `(layer, position)` cell
-quote n_layers x seq_len = 32 x 15 = 480
-hide clean+changed+source+copy+cleanScore+otherScore+key+recovered
-then show map+layers
-then show first from result
-then hide first
+show flow
+then move flow other[2]
+then hide flow
+show now from other[2]
+then move now 2.875,2.36
+fill gap 73/100
+then set now "3.3"
+set share "73% of the gap"
+then show s1 from now
+then move s1 map[4]
 then set map[4] "0.73"
 paint map[4] green
-then show next from result
-then hide next
-then paint map[3] green
-then show last from result
-then hide last
-then paint map[5] green
-set foot "480 tests for 32 layers and 15 positions"
+hide s1
 expect 1 map green "0.73"
+
+> Start again with the first word, "The". Both runs share it, so nothing moves.
+quote clean run     ("The Eiffel Tower is in the city of")
+quote corrupted run ("The Colosseum is in the city of")
+quote patched_diff = -4.0 (nothing moved)   -> score = 0.0
+paint other[4] purple
+set now ""
+set share ""
+hide now
+fill gap 0
+then show patch2
+then move patch2 other[3]
+then paint other[3] blue
+hide patch2
+show flow2
+then move flow2 other[2]
+then hide flow2
+set share "0% of the gap"
+show s2 from other[2]
+then move s2 map[3]
+then set map[3] "0.0"
+hide s2
+
+> Test each layer and position like this. A high score marks a value that counts.
+quote The double loop runs one forward pass per `(layer, position)` cell
+quote Bright = causally load-bearing
+paint other[3] purple
+set share ""
+then show w1+w2
+then move w1 other[8]
+move w2 map[8]
+then move w1 other[5]
+move w2 map[5]
+then move w1 other[3]
+move w2 map[3]
+then move w1 other[0]
+move w2 map[0]
+then move w1 other[2]
+move w2 map[2]
+then hide w1+w2
+expect 1 map green "0.73"
+expect 1 map grey "0.0"

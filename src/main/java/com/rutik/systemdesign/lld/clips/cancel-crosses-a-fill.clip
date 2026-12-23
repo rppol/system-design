@@ -1,0 +1,77 @@
+# Broker: the customer cancels while the market buys
+writer lld-03
+page lld/system_design_problems/OnlineStockBrokerage.md
+stage 3 20.5 10
+B bank 0.98,7.6 blue h=44 "broker" ""
+M storefront 3.02,7.6 purple h=44 "market" ""
+b cells 0.98,16.5 grey "0" side=84 tall=40 below "shares bought"
+m cells 3.02,16.5 grey "0" side=84 tall=40 below "shares bought"
+o value 1.52,3.5 blue hidden "buy 100"
+c value 1.52,3.5 orange hidden "cancel"
+f value 2.5,8 green hidden "fill: 30"
+k value 2.42,8 green hidden "canceled"
+
+> A broker sends an order to the market: buy 100 shares for a customer.
+quote #1001 BUY 100 ACME LIMIT @$100.00  status=OPEN  filled=0
+show o from B
+set B "order open"
+then move o 2.48,3.5
+then hide o
+set M "order open"
+
+> The customer cancels. This broker closes the order now, and tells the market.
+quote If the order became `CANCELED` at request time
+show c from B
+set B "order canceled"
+then move c 1.75,3.5
+
+> At that moment the market buys 30 shares: a fill. It crosses the cancel.
+quote The cancel request and a fill can cross on the wire.
+quote 30 fill:  #1001 BUY 100 ACME LIMIT
+set m[0] "30"
+paint m[0] green
+then show f from m
+then move c 2.48,3.5
+move f 1.5,8
+then hide c
+set M "order canceled"
+
+> The order is closed here, so the broker drops the fill. It shows 0, not 30.
+quote would hit a terminal order and be ignored, and the customer would own shares the broker does not show
+paint f red
+then move f 1.5,12.5
+hide f
+then paint b[0] red
+
+> Go back. One fix: the order waits in "pending cancel". It is not closed yet.
+quote fills can still arrive until the venue confirms; PENDING_CANCEL accepts them
+set m[0] "0"
+paint m[0]+b[0] grey
+move c 1.52,3.5
+move f 2.5,8
+paint f green
+set B "pending cancel"
+set M "order open"
+then show c from B
+then move c 1.75,3.5
+
+> The two cross again. An order that waits still takes fills: now both have 30.
+quote With `PENDING_CANCEL`, the fill is applied normally
+set m[0] "30"
+paint m[0] green
+then show f from m
+then move c 2.48,3.5
+move f 1.5,8
+then hide c+f
+set b[0] "30"
+paint b[0] green
+
+> The market confirms the cancel. Only now the broker closes the order.
+quote PENDING_CANCEL --> CANCELED : venue confirms cancel
+quote the venue's cancel confirmation releases only the remaining quantity
+set M "order canceled"
+then show k from M
+then move k 1.55,8
+then hide k
+set B "order canceled"
+expect 2 b+m green "30"

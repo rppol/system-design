@@ -1,0 +1,77 @@
+# One of three calls fails: who stops the other two?
+writer lld-02
+page lld/concurrency_patterns/modern_java_concurrency.md
+stage 3 6.5 50
+z cells 2.65,2.87 purple hidden "_" side=186 tall=200
+j value 2.18,2.7 purple hidden "scope"
+R server 0.9,3.02 blue h=40 "request" ""
+u value 3.09,1.4 blue "user"
+o value 3.09,2.7 blue "orders"
+q value 3.09,4 blue "quote"
+st text 2.18,2.05 ""
+ut text 3.09,1.93 ""
+ot text 3.09,3.23 ""
+qt text 3.09,4.53 ""
+t1 bar 2.29,5.6 red w=130 0 "time, submit()" ""
+t2 bar 2.29,6.15 green w=130 0 "time, scope" ""
+
+> A request needs a user, the orders and a quote. It makes three calls at once.
+quote a single order-detail request that needs a user record, the order list, and a live price quote, each fetched independently
+link R u+o+q
+then send R u+o+q
+fill t1 1/4
+
+> The quote fails early. But the code reads user first, so it does not see this.
+quote return new OrderView(userF.get(), ordersF.get(), quoteF.get());
+unlink R q
+paint q red
+set qt "failed"
+then send R u "get()" wait
+
+> User and orders run on to their end. Nobody can use their results any more.
+quote a failed `quoteF` leaves the other two futures running to completion for no reason
+send R o
+fill t1 3/4
+then send u+o R
+then unlink R u+o
+set ut+ot "done"
+
+> Only then does the request read the quote. It gets the error, and that is late.
+quote return new OrderView(userF.get(), ordersF.get(), quoteF.get());
+send q R "error" red
+fill t1 1
+then set R "error"
+set t1 "late"
+
+> Start again with a scope. The scope owns the three calls.
+quote a `StructuredTaskScope` owns its forked subtasks the way a stack frame owns its callees
+set R ""
+set ut+ot+qt ""
+paint q blue
+then show z+j
+then link R j
+link j u+o+q
+then send R j
+then send j u+o+q
+fill t2 1/4
+
+> The quote fails again. The scope interrupts the other two: they have to stop.
+quote If any of the three forks throws, `join()` cancels the other two and throws with the first failure as the cause
+unlink j q
+paint q red
+set qt "failed"
+then send q j red
+then unlink j u+o
+then send j u+o red
+set st "stop"
+
+> Both calls obey the stop, so the request gets the error early.
+quote one failure cancels the other two
+unlink R j
+set st ""
+paint u+o grey
+set ut+ot "stopped"
+then send j R "error" red
+fill t2 2/5
+then set R "error"
+set t2 "early"

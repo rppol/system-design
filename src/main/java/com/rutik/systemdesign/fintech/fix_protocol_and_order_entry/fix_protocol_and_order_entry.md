@@ -446,6 +446,8 @@ A cancel and a fill can cross on the wire. The firm sends `OrderCancelRequest` w
 
 An OMS that marks the order canceled when it sends the cancel will lose the fill in the second row. Stay in `PendingCancel` until the venue answers, and apply every fill that arrives meanwhile.
 
+<!-- clip cancel-crosses-a-fill -->
+
 ### 6.7 When state is unknown
 
 After a disconnect, a resend can be incomplete because the venue gap-filled stale messages, or a pending request can time out. Send `OrderStatusRequest` (35=H) for each open order. The venue answers with an `ExecutionReport` with `ExecType=I` (OrderStatus), which states the order's state now and is not a new event. Do not count its quantities as a new fill.

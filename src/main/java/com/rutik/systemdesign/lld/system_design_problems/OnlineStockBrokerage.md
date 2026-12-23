@@ -228,6 +228,8 @@ sequenceDiagram
 
 ### A cancel that races a fill
 
+<!-- clip cancel-crosses-a-fill -->
+
 ```mermaid
 stateDiagram-v2
     classDef live fill:#98c379,stroke:#27ae60,color:#1a1a1a

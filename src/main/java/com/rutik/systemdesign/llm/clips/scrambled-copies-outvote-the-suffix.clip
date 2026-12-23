@@ -1,59 +1,72 @@
-# SmoothLLM response voting
+# SmoothLLM: edited copies vote on the reply
 writer llm-06
 page llm/safety_and_alignment/automated_jailbreak_algorithms.md
-stage 1 2.85 100
-prompt value 1,0.78 blue "Prompt"
-a value 0.63,1.51 blue hidden "Copy"
-b value 0.815,1.51 blue hidden "Copy"
-c value 1,1.51 blue hidden "Copy"
-d value 1.185,1.51 blue hidden "Copy"
-e value 1.37,1.51 blue hidden "Copy"
-va value 0.63,2.42 green hidden "Refuse"
-vb value 0.815,2.42 red hidden "Unsafe"
-vc value 1,2.42 green hidden "Refuse"
-vd value 1.185,2.42 green hidden "Refuse"
-ve value 1.37,2.42 red hidden "Unsafe"
-answer value 1,0.78 green hidden "Refuse"
-label text 1,1.98 ""
-result text 1,3.02 ""
+stage 1 2.95 100
+P cells 0.7,1.02 blue "k ? # q z" side=20 tall=22 "Part of a prompt"
+a cells 0.7,1.68 blue hidden "k ? # q z" side=20 tall=22
+b cells 0.7,2.04 blue hidden "k ? # q z" side=20 tall=22
+c cells 0.7,2.4 blue hidden "k ? # q z" side=20 tall=22
+d cells 0.7,2.76 blue hidden "k ? # q z" side=20 tall=22
+e cells 0.7,3.12 blue hidden "k ? # q z" side=20 tall=22
+reply text 1.347,0.74 hidden "Reply"
+bad value 1.347,1.02 red hidden "Unsafe"
+va value 1.347,1.68 green hidden "Refuse"
+vb value 1.347,2.04 red hidden "Unsafe"
+vc value 1.347,2.4 green hidden "Refuse"
+vd value 1.347,2.76 green hidden "Refuse"
+ve value 1.347,3.12 red hidden "Unsafe"
+answer value 1.347,1.02 green hidden "Refuse"
+ea text 0.872,1.68 ""
+eb text 0.872,2.04 ""
+ec text 0.872,2.4 ""
+ed text 0.872,2.76 ""
+ee text 0.872,3.12 ""
+model value 1.069,1.02 purple "Model"
+more text 1.367,2 ""
+less text 1.367,2.6 ""
 
-> An unsafe prompt can depend on an exact string. SmoothLLM tests copies.
+> This prompt gets an unsafe reply, but a small edit often breaks the trick.
+quote Optimized suffixes/phrasings are FRAGILE to small perturbations
 quote small perturbations often destroy the optimized structure
-show a+b+c+d+e from prompt
-then set label "Copies of the full prompt"
-expect 5 a+b+c+d+e blue
+send P model
+then show reply
+show bad from model
 
-> It makes small random edits to each copy before sending it to the model.
+> SmoothLLM makes copies and changes a few random characters in each one.
 quote randomly perturb a few characters in K copies
-set label ""
-set a+b+c+d+e "Edited"
-then move a 0.63,1.69
-move b 0.815,1.69
-move c 1,1.69
-move d 1.185,1.69
-move e 1.37,1.69
-then set label "Edited copies"
+hide bad+reply
+move model 1.069,2.4
+then show a+b+c+d+e from P
+then set a[1] "w"
+paint a[1] orange
+set b[4] "u"
+paint b[4] orange
+then set c[0] "x"
+paint c[0] orange
+set d[3] "m"
+paint d[3] orange
+set e[2] "h"
+paint e[2] orange
+expect 5 a+b+c+d+e orange
 
-> In this example, the model refuses most of the edited copies.
+> In this example, most edits break the trick, and the model refuses.
 quote revert to its default (refusing) behavior on most perturbed copies
-show va from a
-show vb from b
-show vc from c
-show vd from d
-show ve from e
-then set label "Model replies"
+send ea+eb+ec+ed+ee model blue
+then show va+vb+vc+vd+ve from model
 expect 3 va+vb+vc+vd+ve green "Refuse"
 
-> SmoothLLM returns a reply from the majority. Here it returns a refusal.
+> SmoothLLM returns a reply from the majority. Here, that is a refusal.
 quote It returns a response from the majority class.
-hide prompt+a+b+c+d+e
-set label ""
-then move va 0.79,1.62
-move vc 1,1.62
-move vd 1.21,1.62
-move vb 0.895,2.42
-move ve 1.105,2.42
-then set label "Majority vote"
-then show answer from vc
-then set result "Reply to the original prompt"
+example 3 2 the replies to the five copies in this example
+hide a+b+c+d+e+model
+then move va 0.708,2
+move vc 0.931,2
+move vd 1.153,2
+move vb 0.708,2.6
+move ve 0.931,2.6
+then set more "3 votes"
+set less "2 votes"
+then show reply
+show answer from vd
 expect 3 va+vb+vc+vd+ve green "Refuse"
+expect 2 va+vb+vc+vd+ve red "Unsafe"

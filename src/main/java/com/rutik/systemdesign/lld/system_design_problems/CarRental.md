@@ -269,6 +269,10 @@ flowchart LR
 
 *Time first, then place, then the future: a booking must fit the gap, start where the car will be, and leave the car where the next customer expects it.*
 
+These checks run only when a booking is added. `cancel()` removes a booking and checks nothing. If erin cancels her SFO-to-LAX rental, SUV-1 stays at SFO, but the Dec 14 booking still starts at LAX. One fix: `cancel()` looks at the next booking, and if the car will not be at its pickup branch, it publishes the same `NEXT_PICKUP_AT_RISK` event as a late return. Staff then have time to send another car.
+
+<!-- clip cancel-strands-the-next-pickup -->
+
 ---
 
 ## Sample Output
@@ -434,7 +438,7 @@ The calendar treats every booking as blocking `[start, end + turnaround)`. In de
 **Q: A new booking fits the time gap and starts where the car is. Can it still be invalid?**
 **Short:** Yes, if it is one-way and the car's next booking picks up at the old branch; the new booking would strand the next customer.
 
-In demo section 3, a Dec 6 SFO-to-LAX request fits the gap before erin's Dec 10 pickup at SFO, but it would leave the car in LAX. `check()` looks at the next booking with `higherEntry` and rejects with `BREAKS_NEXT_PICKUP` unless its pickup branch equals the new drop-off. The calendar must stay a continuous path through branches, not just a set of disjoint intervals.
+In demo section 3, a Dec 6 SFO-to-LAX request fits the gap before erin's Dec 10 pickup at SFO, but it would leave the car in LAX. `check()` looks at the next booking with `higherEntry` and rejects with `BREAKS_NEXT_PICKUP` unless its pickup branch equals the new drop-off. The calendar must stay a continuous path through branches, not just a set of disjoint intervals. A cancel can break that path too, because `cancel()` runs no check.
 
 **Q: Two customers try to book the last SUV at the same time. What guarantees only one succeeds?**
 **Short:** The check and the insert run in one `synchronized` method on that vehicle's calendar, so the second thread checks after the first inserted.

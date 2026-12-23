@@ -1,0 +1,67 @@
+# Nested transactions: a read falls through the layers
+writer lld-03
+page lld/system_design_problems/KeyValueStore.md
+stage 3 28.6 10
+me user 0.72,2.9 blue h=30 beside "our session"
+two user 2.93,27 orange h=30 "other session"
+S2 cells 1.5,10.5 purple hidden "_" side=228 tall=44 ""
+S1 cells 1.5,17.7 teal hidden "_" side=228 tall=44 ""
+S0 cells 1.5,24.9 grey "_" side=228 tall=44 below "the store: one map for all sessions"
+l2 text 0.63,10.5 left hidden "layer 2"
+l1 text 0.63,17.7 left hidden "layer 1"
+l0 text 0.63,24.9 left "store"
+old value 1.82,24.9 blue "balance: 100"
+new value 1.82,17.7 gold hidden "balance: 150"
+del value 1.82,10.5 red hidden "balance: deleted"
+e value 1.82,2.9 red hidden "empty"
+r value 1.82,2.9 gold hidden "150"
+q value 1.82,2.9 green hidden "read"
+o value 2.93,21.8 blue hidden "100"
+p value 2.93,21.8 gold hidden "150"
+
+> The store holds a balance of 100. We begin a transaction: it adds a layer.
+quote each `begin()` pushes an empty layer
+quote other session before commit -> 100
+show S1+l1
+
+> We set 150. It goes into our layer, and the store still holds 100.
+quote s.begin();  s.set("balance", "150");
+quote never let uncommitted writes touch the shared map
+show new from q
+
+> We begin again: a second layer. There a mark says that the balance is deleted.
+quote s.begin();  s.delete("balance");
+quote The layer stores a delete marker, a write with a null value
+example 2 the second layer on the stack
+show S2+l2
+then show del from q
+
+> A read goes from the top down. It stops at the mark: the answer is empty.
+quote The first layer that mentions the key wins, including a delete marker, which returns empty.
+show q
+then move q 1.82,6.8
+then hide q
+then show e from del
+
+> Rollback drops the top layer. Now the read falls to layer 1 and finds 150.
+quote after inner rollback -> 150
+quote `rollback()` discards only the innermost transaction.
+example 1 the first layer on the stack
+hide S2+l2+del+e
+move q 1.82,2.9
+then show q
+then move q 1.82,14
+then hide q
+then show r from new
+
+> The other session still reads 100, because it sees only the store.
+quote other session before commit -> 100
+show o from old
+
+> Commit moves our layer into the store. Now each session reads 150.
+quote other session after commit -> 150
+quote only the outermost `commit()` publishes
+move new 1.82,24.9
+then hide old+S1+l1
+hide o
+then show p from new

@@ -1,0 +1,129 @@
+# Training restart: why does the model see the first data too often?
+writer mlops-08
+page mlops/training_infrastructure_operations/training_infrastructure_operations.md
+stage 1 6.95 48
+top text 1,0.95 "one block = the model trained on this shard once"
+r11 cells 0.6667,2.82 blue "_" side=44 tall=17 hidden
+r12 cells 0.8,2.82 blue "_" side=44 tall=17 hidden
+r13 cells 0.9333,2.82 blue "_" side=44 tall=17 hidden
+r21 cells 0.6667,2.36 blue "_" side=44 tall=17 hidden
+r22 cells 0.8,2.36 blue "_" side=44 tall=17 hidden
+r31 cells 0.6667,1.9 blue "_" side=44 tall=17 hidden
+r32 cells 0.8,1.9 blue "_" side=44 tall=17 hidden
+r33 cells 0.9333,2.36 blue "_" side=44 tall=17 hidden
+r41 cells 0.6667,1.44 blue "_" side=44 tall=17 hidden
+r42 cells 0.8,1.44 blue "_" side=44 tall=17 hidden
+r43 cells 0.9333,1.9 blue "_" side=44 tall=17 hidden
+r44 cells 1.0666,2.82 blue "_" side=44 tall=17 hidden
+r45 cells 1.1999,2.82 blue "_" side=44 tall=17 hidden
+r46 cells 1.3332,2.82 blue "_" side=44 tall=17 hidden
+g1 cells 0.6667,2.82 green "_" side=44 tall=17 hidden
+g2 cells 0.8,2.82 green "_" side=44 tall=17 hidden
+g3 cells 0.9333,2.82 green "_" side=44 tall=17 hidden
+g4 cells 1.0666,2.82 green "_" side=44 tall=17 hidden
+g5 cells 1.1999,2.82 green "_" side=44 tall=17 hidden
+g6 cells 1.3332,2.82 green "_" side=44 tall=17 hidden
+d cells 1,3.55 grey "1 2 3 4 5 6" side=44 tall=30
+head mark 0.6667,3.55 orange "reads"
+job server 0.65,6.2 teal h=36 beside "training job" "runs"
+ck folder 1.12,6.2 purple h=36 beside "checkpoint" "model"
+
+> A training job reads its data in shards, one after the other.
+quote Pre-tokenize into packed shards
+example 1..6 six shards in this example
+show r11 from d[0]
+then move head d[1]
+then show r12 from d[1]
+then move head d[2]
+then show r13 from d[2]
+expect 3 r11+r12+r13 blue
+
+> A node fails. The checkpoint has the model, but not the place in the data.
+quote data position not in the checkpoint
+quote model and optimizer only
+fail job
+set job "failed"
+
+> The new run loads the model, but it lost its place. So it begins at shard 1.
+quote restarts epoch from sample 0
+heal job teal
+set job ""
+send ck job purple
+then set job "runs again"
+then move head d[0]
+then show r21 from d[0]
+then move head d[1]
+then show r22 from d[1]
+then fail job
+set job "failed"
+expect 5 r11+r12+r13+r21+r22 blue
+
+> The next run does the same. The first shards go in one more time.
+quote After every restart the job re-reads the first part of the epoch.
+heal job teal
+set job ""
+send ck job purple
+then set job "runs again"
+then move head d[0]
+then show r31 from d[0]
+then move head d[1]
+then show r32 from d[1]
+then move head d[2]
+then show r33 from d[2]
+then fail job
+set job "failed"
+expect 8 r11+r12+r13+r21+r22+r31+r32+r33 blue
+
+> This run gets to the end. Shards 1 to 3 went in 3 or 4 times, the others once.
+quote the earliest shards were read on almost every restart while the late shards were read once
+heal job teal
+set job ""
+send ck job purple
+then set job "runs again"
+then move head d[0]
+then show r41 from d[0]
+then move head d[1]
+then show r42 from d[1]
+then move head d[2]
+then show r43 from d[2]
+then move head d[3]
+then show r44 from d[3]
+then move head d[4]
+then show r45 from d[4]
+then move head d[5]
+then show r46 from d[5]
+then paint r21[0]+r22[0]+r31[0]+r32[0]+r33[0]+r41[0]+r42[0]+r43[0] red
+set job "at the end"
+expect 8 r21+r22+r31+r32+r33+r41+r42+r43 red
+expect 6 r11+r12+r13+r44+r45+r46 blue
+
+> Start again. This time the checkpoint also keeps the place in the data.
+quote loader state, sampler epoch and RNG states are part of the checkpoint
+hide r11+r12+r13+r21+r22+r31+r32+r33+r41+r42+r43+r44+r45+r46
+move head d[0]
+set job "runs"
+set ck "model + place"
+then show g1 from d[0]
+then move head d[1]
+then show g2 from d[1]
+then move head d[2]
+then show g3 from d[2]
+then set ck "model + shard 3"
+then fail job
+set job "failed"
+expect 3 g1+g2+g3 green
+
+> The new run loads the place too. It goes on at shard 4: each shard goes in once.
+quote load: loader.load_state_dict(ckpt["loader"])
+heal job teal
+set job ""
+send ck job purple
+then set job "runs again"
+then move head d[3]
+then show g4 from d[3]
+then move head d[4]
+then show g5 from d[4]
+then move head d[5]
+then show g6 from d[5]
+then set job "at the end"
+expect 6 g1+g2+g3+g4+g5+g6 green

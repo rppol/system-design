@@ -439,6 +439,8 @@ final bestBid=$99.95  bestAsk=none
 
 **Reading Step 2 and Step 4 together is the point of this page.** Step 2's incoming `LIMIT BUY` sweeps *two* ask levels in one call (fully draining `$100.05`, partially draining `$100.10`) — that is price-time priority operating within a single `submit()`, not two separate calls. Step 4's `MARKET SELL` does the identical thing on the bid side (fully draining the resting `$100.10` bid created in Step 3, partially draining `$99.95`) — proving the same loop handles a book-sweeping order regardless of which side is aggressing. **Step 5 is the detail easy to miss**: order `#09`'s status prints `PARTIALLY_FILLED`, which correctly describes that it traded 150 of its 300 shares — but the annotation "never entered the book" is the load-bearing fact, not the status string. An `IOC` order's status can say `PARTIALLY_FILLED` and still have zero presence anywhere in `restingById` or either `TreeMap` — the status describes what happened to the *quantity*, not whether anything is *resting*.
 
+<!-- clip order-sweeps-the-price-levels -->
+
 ---
 
 ## Cross-Perspective: HLD Connections

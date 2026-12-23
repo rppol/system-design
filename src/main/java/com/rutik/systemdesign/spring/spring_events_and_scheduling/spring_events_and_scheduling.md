@@ -59,7 +59,7 @@ Spring Boot 3.2+ ships with virtual thread integration: `spring.threads.virtual.
 | Option | Annotation | Notes |
 |---|---|---|
 | Fixed delay | `@Scheduled(fixedDelay=5000)` | N ms after previous execution completes |
-| Fixed rate | `@Scheduled(fixedRate=5000)` | Every N ms regardless of completion (overlaps if slow) |
+| Fixed rate | `@Scheduled(fixedRate=5000)` | Aims at one start every N ms; a slow run delays the next start |
 | Cron | `@Scheduled(cron="0 0 2 * * *")` | Spring cron: `s m h d M weekday` (6 fields, seconds first); `?` may replace `*` in the day fields; `L`, `W`, `#` and macros such as `@daily` work |
 | Initial delay | `@Scheduled(initialDelay=10000, fixedRate=5000)` | Wait 10s before first run |
 | Duration string | `@Scheduled(fixedDelayString="${batch.delay}")` | Property-driven; supports `PT5S` (ISO-8601) |
@@ -70,13 +70,13 @@ The two options anchor the interval to different events, which is the whole diff
 
 ```
   fixedDelay:  next_start = previous_END   + N
-  fixedRate:   next_start = previous_START + N     (deferred if the thread is busy)
+  fixedRate:   next_start = previous_START + N     (deferred while the previous run is active)
 ```
 
 **Put simply.** "`fixedDelay` guarantees a gap between runs; `fixedRate` guarantees a
 cadence of start times." Only one of them can be honoured when a run overruns `N`, and
-knowing which one you asked for is the difference between a task that quietly slips and
-a task that quietly overlaps.
+knowing which one you asked for is the difference between a period that stretches
+and a schedule that falls behind.
 
 | Symbol | What it is |
 |--------|------------|
@@ -84,7 +84,7 @@ a task that quietly overlaps.
 | `previous_END` | Wall-clock time the prior invocation returned — the `fixedDelay` anchor |
 | `previous_START` | Wall-clock time the prior invocation began — the `fixedRate` anchor |
 | `initialDelay` | Offset before the first run only. `10000` above; does not repeat |
-| pool size `1` | Spring's default. Forces `fixedRate` to defer rather than overlap |
+| pool size `1` | Spring's default. All `@Scheduled` methods share this one thread |
 
 **Walk one example.** A task that takes 7s, configured with `N = 5000` and
 `initialDelay = 10000`, on the default single-thread scheduler:
@@ -111,12 +111,14 @@ go back-to-back every 7,000 ms, so an hour fits `3,600,000 / 7,000 = 514` runs a
 slip reaches `514 x 2,000 = 1,028,000 ms`, about 17 minutes of drift. You asked for a
 cadence the task cannot sustain.
 
-**What the default pool size of 1 is actually protecting you from.** Raise the scheduler
-to `setPoolSize(5)` and that `fixedRate` task stops deferring: run 2 launches at its
-nominal 15,000 while run 1 is still executing until 17,000, so two invocations overlap
-for 2 seconds. For a stateful task — one holding a cursor, writing a file, or draining a
-queue — that overlap is a correctness bug, not a performance win. This is why the
-guidance is `fixedDelay` for anything that must not overlap, regardless of pool size.
+**A larger pool does not make these runs overlap.** With `setPoolSize(5)` run 2 still waits until
+17,000. `ThreadPoolTaskScheduler` hands the task to `ScheduledThreadPoolExecutor.scheduleAtFixedRate`,
+and its Javadoc says that late executions "may start late, but will not concurrently execute". The
+extra threads let other `@Scheduled` methods run in the meantime. The exception is
+`SimpleAsyncTaskScheduler`, which Boot uses with `spring.threads.virtual.enabled=true`: it starts a
+new thread for each `fixedRate` run, so run 2 starts at 15,000 while run 1 is active until 17,000.
+For a stateful task (one that holds a cursor, writes a file, or drains a queue) that 2-second overlap
+is a correctness bug. `fixedDelay` never overlaps on either scheduler.
 
 ---
 
@@ -668,9 +670,9 @@ class OrderEventTest {
 Use `@MockitoSpyBean` (not `@MockitoBean`) to wrap the real listener in a Mockito spy — the spy delegates to the real instance, so the `@TransactionalEventListener` method is still registered and still executes, while `@MockitoBean` would replace it with a stub that does nothing and never proves the commit-phase wiring works. Call the real service method (not a test fixture) so the full transaction lifecycle fires. [Spring Testing](../spring_testing/spring_testing.md) covers `@MockitoSpyBean` and the test-managed transaction, which rolls back by default, so an `AFTER_COMMIT` listener fires only after `TestTransaction.flagForCommit()` and `TestTransaction.end()`.
 
 **Q: Explain the `fixedRate` vs `fixedDelay` difference and when an overlap can occur.**
-**Short:** `fixedDelay` waits N ms after the previous run finishes, while `fixedRate` targets N ms between start times and can overlap on a pooled scheduler.
+**Short:** `fixedDelay` waits N ms after the previous run finishes, while `fixedRate` targets N ms between starts and overlaps only on a thread-per-run scheduler.
 
-`fixedDelay = N` starts the next run N milliseconds after the previous run completes — if a run takes 8 seconds and `fixedDelay=5000`, the next run starts at 8+5=13s after the first started. `fixedRate = N` tries to maintain N milliseconds between start times — if a run takes longer than N, the next run starts immediately after the previous finishes (no overlap, but the schedule slips). If the scheduler has multiple threads (via `ThreadPoolTaskScheduler`), `fixedRate` can actually run multiple instances simultaneously if a run takes longer than the rate. This can cause concurrent modification issues in stateful tasks. Use `fixedDelay` for tasks that must not overlap; use `fixedRate` with a pool size of 1 (default) if you want constant-rate scheduling with sequential execution.
+`fixedDelay = N` starts the next run N milliseconds after the previous run completes — if a run takes 8 seconds and `fixedDelay=5000`, the next run starts at 8+5=13s after the first started. `fixedRate = N` tries to maintain N milliseconds between start times — if a run takes longer than N, the next run starts immediately after the previous finishes (no overlap, but the schedule slips). A larger `ThreadPoolTaskScheduler` pool does not change this, because the JDK executor behind it never runs one periodic task concurrently with itself. The runs overlap on `SimpleAsyncTaskScheduler`, which Boot uses when virtual threads are enabled, because it starts a new thread for each `fixedRate` run. Use `fixedDelay` for tasks that must not overlap on any scheduler.
 
 **Q: How does Spring's `@Async` propagate security context to async methods?**
 **Short:** It does not by default; set `spring.task.execution.propagate-context=true`, or wrap a custom executor in `DelegatingSecurityContextAsyncTaskExecutor`.
@@ -721,7 +723,7 @@ The dual-write problem: after a DB write, publishing a Kafka message in a separa
 6. **Prefer `ApplicationReadyEvent`** over `@PostConstruct` for post-startup cache loading or connectivity probes.
 7. **Use `@Async` + virtual threads** (`spring.threads.virtual.enabled=true`) in Spring Boot 3.2+ — avoids thread pool sizing headaches for I/O-bound async work.
 8. **Do not mix `@Async` with `@Transactional` without understanding isolation** — the async thread has no transaction context from the caller; open a new transaction explicitly if needed.
-9. **Use `fixedDelay` for tasks that must not overlap**; only use `fixedRate` if overlap is acceptable or the pool size is 1.
+9. **Use `fixedDelay` for tasks that must not overlap**; with virtual threads enabled, use `fixedRate` only if overlap is acceptable.
 10. **For exactly-once event delivery**, use the outbox pattern — Spring events + `@Async` are at-most-once and not suitable for critical financial or compliance events.
 11. **Turn on `spring.task.execution.propagate-context=true`** (Boot 4.1) or register a `ContextPropagatingTaskDecorator`, so `@Async` log lines and outbound calls keep the request's trace id, and the method sees the caller's `SecurityContext`.
 

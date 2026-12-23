@@ -452,4 +452,6 @@ OrderView handle(String userId) throws Exception {
 }
 ```
 
+<!-- clip one-call-fails-the-others-keep-running -->
+
 **What changed, concretely.** The request handler runs on the server's virtual-thread-per-request executor (Tomcat/Jetty, or `spring.threads.virtual.enabled=true`), so the old 16–64 thread ceiling is gone — concurrency is now bounded only by whatever the user/order/pricing services can actually sustain, which is where the limit belongs. `pricingService.quote()` failing now cancels the in-flight user and order lookups instead of leaving them to finish uselessly. `TENANT_ID` is bound once via `ScopedValue.where(...).call(...)`, is automatically visible inside all three forked subtasks with no propagation code, and is guaranteed unbound the moment the lambda returns — the exact class of bug the `finally { TENANT_ID.remove(); }` line existed to prevent no longer has a code path to occur on. The one thing that did **not** change: `pricingService`'s own connection or rate limit still caps how many `quote()` calls can run at once, and that cap now needs to be explicit (a `Semaphore` or the client library's own pool) rather than an accidental side effect of a 64-thread executor — principle 1 from §3, made concrete.

@@ -134,7 +134,7 @@ classDiagram
 | Implementation            | Algorithm                                                                 |
 |----------------------------|----------------------------------------------------------------------------|
 | `EqualSplitStrategy`        | `totalAmount / N`, rounded down to cents; leftover cents distributed one-each to the first *k* participants so the sum equals `totalAmount` exactly |
-| `ExactSplitStrategy`        | Uses caller-provided per-user amounts from `extraData`; validates they sum to `totalAmount` (throws if not, within a 1-cent tolerance) |
+| `ExactSplitStrategy`        | Uses caller-provided per-user amounts from `extraData`; validates they sum to `totalAmount` (throws if they differ by more than 1 cent, and `addExpense` then rejects any difference that is left) |
 | `PercentageSplitStrategy`   | Uses caller-provided percentages from `extraData`; validates they sum to 100; computes `totalAmount * pct / 100` per user, then fixes the rounding remainder against the largest share |
 
 ---
@@ -232,7 +232,7 @@ flowchart TD
 Traces the greedy debt-simplification loop: each iteration matches the largest creditor against the largest debtor, settles the smaller of the two amounts, and requeues whichever side still has a remainder — producing at most N-1 transactions for N users.
 
 **Stated plainly.** The greedy rule `settle = min(creditAmt, debtAmt)` says "always pay off the
-larger of the two parties completely, so at least one person leaves the table each round." That is
+smaller of the two amounts completely, so at least one person leaves the table each round." That is
 the whole proof of the `N-1` bound: every iteration zeroes out at least one participant, and once
 `N-1` people are settled the last one must be at zero too, because net balances always sum to
 zero — money is only ever moved, never created.
@@ -299,6 +299,8 @@ pseudo-polynomial shortcut exists and the exact answer is computed in practice b
 over the handful of users a friend group actually has. Greedy pairs by size,
 never by zero-sum structure, so it never goes looking for `{+4, -4}` at all. Say this out loud in an
 interview — claiming greedy returns "the minimum" is the single most common wrong answer here.
+
+<!-- clip greedy-pairs-by-size-and-misses-a-zero-sum -->
 
 ---
 

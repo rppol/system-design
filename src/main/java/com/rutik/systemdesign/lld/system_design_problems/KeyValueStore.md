@@ -182,6 +182,8 @@ sequenceDiagram
 
 **`get(key)` lookup order**: innermost layer, then each enclosing layer, then the committed map. The first layer that mentions the key wins, including a delete marker, which returns empty. A committed entry past its deadline is treated as absent.
 
+<!-- clip read-falls-through-the-layers -->
+
 **`commit()`**: pop the top layer. If another layer remains, `putAll` the popped writes into it (newer wins). If it was the outermost, take the write lock, validate every base version, then apply all writes with fresh versions and push deadlines for TTL writes.
 
 ---
@@ -317,7 +319,7 @@ Writing in place means another session can read a value that is later rolled bac
 **Q: How do nested transactions work, and what does an inner `commit()` actually do?**
 **Short:** Each begin pushes a write layer; an inner commit merges its writes into the parent layer and publishes nothing, and only the outermost commit applies to the store.
 
-An inner commit cannot publish, because the outer transaction may still roll back, and rolling back the outer must undo the inner too. So the inner commit folds its map into the parent with `putAll` (newer writes win), and the outermost commit is the single atomic publication. An inner rollback pops only the top layer, restoring exactly the state at the matching `begin()`.
+An inner commit cannot publish, because the outer transaction may still roll back, and rolling back the outer must undo the inner too. So the inner commit folds its map into the parent with `putAll` (newer writes win), and the outermost commit is the single atomic publication. An inner rollback pops only the top layer, so reads see the values from before the matching `begin()`. `baseVersions` keeps the keys that the popped layer touched, so a change to such a key by another session can still fail the outer commit.
 
 **Q: How does a delete inside a transaction hide a committed key?**
 **Short:** The layer stores a delete marker, a write with a null value, and a lookup that finds the marker returns empty before ever reaching the committed map.

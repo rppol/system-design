@@ -1,0 +1,59 @@
+# Order book: one order buys from two sellers
+writer lld-03
+page lld/system_design_problems/OrderMatchingEngine.md
+stage 36 26.6 10
+hs text 13.6,1.8 "sellers: price and shares"
+hb text 13.6,13 "buyers: price and shares"
+a3 bar 14,4.6 orange w=130 0 "$100.15" ""
+a2 bar 14,7.4 orange w=130 0 "$100.10" ""
+a1 bar 14,10.2 orange w=130 0 "$100.05" ""
+b1 bar 14,15.8 blue w=130 0 "$99.95" ""
+b2 bar 14,18.6 blue w=130 0 "$99.90" ""
+b3 bar 14,21.4 blue w=130 0 "$99.85" ""
+o value 31.5,13 green hidden "BUY 150"
+t text 18.5,24.9 ""
+
+> People wait here to sell or to buy shares. Each row is a price and a number.
+quote SELL $100.05 x100 (1 order)
+quote SELL $100.10 x200 (1 order)
+quote SELL $100.15 x150 (1 order)
+quote BUY $99.95 x120 (1 order)
+quote BUY $99.90 x200 (1 order)
+quote BUY $99.85 x100 (1 order)
+example 100 120 150 200 the shares of the first book, written as x100 and so on
+fill a3 150/350
+fill a2 200/350
+fill a1 100/350
+fill b1 120/350
+fill b2 200/350
+fill b3 100/350
+then set a3 "150"
+set a2 "200"
+set a1 "100"
+set b1 "120"
+set b2 "200"
+set b3 "100"
+
+> An order comes: buy 150, at $100.10 or less. It goes to the lowest price first.
+quote Step 2: LIMIT BUY qty=150 @ $100.10 crosses two ask levels
+show o
+then move o 31.5,10.2
+
+> It takes all 100 shares there. It pays $100.05, the price of the seller.
+quote TRADE #1: buy#06 x sell#00 @ $100.05 x100
+math 150 - 100 = 50
+send o a1
+then fill a1 0
+set a1 "sold"
+set o "BUY 50"
+set t "trade: 100 shares at $100.05"
+
+> 50 are still to buy. So the order moves up to $100.10 and takes 50 of 200.
+quote TRADE #2: buy#06 x sell#01 @ $100.10 x50
+math 200 - 50 = 150
+move o 31.5,7.4
+then send o a2
+then fill a2 150/350
+set a2 "150"
+set o "bought"
+set t "150 shares: 100 at $100.05, 50 at $100.10"

@@ -9,7 +9,7 @@ f cells 2,3.8 grey "_" side=90 tall=34 below "lastCurrency"
 S bank 2,6.4 purple h=40 "Stripe"
 u value 0.95,2.5 blue hidden "USD"
 v value 3.05,2.5 orange hidden "EUR"
-x text 0.95,6.74 ""
+x text 1.22,2.5 left ""
 
 > One strategy object serves all threads. It keeps the currency in a field.
 quote Shared singleton across all payment threads; race condition corrupts routing decisions.
@@ -35,9 +35,10 @@ then paint A red
 
 > The check wants USD. So A throws an error, and a good payment fails.
 quote throw new IllegalStateException("wrong currency");
-set A "wrong currency"
+move u 1.39,3.95
+then set A "wrong currency"
 paint u red
-then move u 0.95,6.08
+then move u 0.95,2.5
 then set x "failed"
 
 > Go back. One fix: no field. The currency stays in the request of each thread.

@@ -444,6 +444,8 @@ public final class WorkerPool {
 
 This is the bug the whole page is built around. The scheduler thread is parked in `notEmpty.awaitNanos(delayToCurrentHead)` because the current head is due in, say, 10 seconds. A caller submits a new `CRITICAL` task due in 1 second. If the insert path only signals "when the queue transitions from empty to non-empty," this insert — the queue already had one element — signals nothing. The scheduler sleeps the full 10 seconds and the 1-second task fires **9 seconds late**, silently, with no exception and no log line to point at.
 
+<!-- clip nearer-task-sleeps-through -->
+
 ```java
 // BROKEN — signals only on the empty-to-nonempty transition
 void insertBroken(ScheduledTask task) {
@@ -720,6 +722,8 @@ That is a real run of [`TaskScheduler.java`](TaskScheduler.java), and three thin
 **"Priority now decides" decides the DEQUEUE order, not the print order.** `scheduleAtInstant()` does exactly what it claims — quantizing to the millisecond makes the three deadlines tie, so `compareTo()` falls through to the priority branch and the scheduler thread polls `CRITICAL`, then `NORMAL`, then `LOW`. But `WorkerPool` has three threads, so all three tasks are handed off within microseconds of each other and then race to `System.out`. The printed order is a coin flip: across three runs it came out `CRITICAL/LOW/NORMAL`, `LOW/CRITICAL/NORMAL`, and `LOW/CRITICAL/NORMAL`. **Priority ordering in a scheduler is a statement about when work is dispatched, never about when it completes** — with more workers than tied tasks, a priority queue's output ordering is invisible downstream. Construct the scheduler with `new TaskScheduler(1)` to see the dequeue order directly, or have the tasks record a timestamp instead of printing.
 
 **The fixed-rate task is never cancelled, so it bleeds through every later section.** Its `fixedRate run starting` lines interleave with the cancellation and shutdown blocks — that is the periodic task still running, not stray output. Within its own block the point still lands: each run takes 150ms against a 100ms period, so runs start back-to-back at ~155ms intervals (89860, 90015, 90171, 90326) with no idle gap, rather than catching up to a 100ms cadence — exactly the "late but never concurrent, never skipped" behavior `ScheduledThreadPoolExecutor`'s own Javadoc documents.
+
+<!-- clip slow-run-fixed-rate-against-fixed-delay -->
 
 Exact millisecond values vary run to run since they depend on real wall-clock scheduling — the patterns (FIFO among untied nanosecond deadlines, back-to-back fixed-rate catch-up, cooperative interrupt landing between sleep steps) are what to expect, not the byte-exact numbers.
 

@@ -1,0 +1,59 @@
+# Task scheduler: a nearer task comes, and nobody wakes the scheduler
+writer lld-03
+page lld/system_design_problems/TaskScheduler.md
+stage 3 22.5 10
+s cells 2,6.7 grey "0 1 2 3 4 5 6 7 8 9 10" side=27 tall=26 ""
+da dot 3.292,4.4 blue hidden "A due"
+db dot 0.967,4.4 orange hidden "B due"
+now mark s[0] gold "now"
+S robot 1,18.5 purple h=44 "scheduler" "awake"
+q cells 2.72,17.4 grey "_ _" side=48 tall=44 below "queue, next task first"
+A value 2.72,13 blue hidden "A"
+B value 2.72,13 orange hidden "B"
+
+> A scheduler runs each task when it is due. A is due in 10 seconds, so it sleeps.
+quote because the current head is due in, say, 10 seconds
+example 0..10 the seconds on the time line
+show A
+show da
+then move A q[0]
+then set S "sleeps until 10"
+
+> A new task B is due in 1 second. So it goes in front of A.
+quote A caller submits a new `CRITICAL` task due in 1 second.
+show B
+show db
+then move A q[1]
+move B q[0]
+
+> But this code signals the scheduler only if the queue was empty. It was not.
+quote only signals "when the queue transitions from empty to non-empty,"
+send q[0] S "no signal" lost
+
+> Second 1 comes. B is due, but the scheduler sleeps on.
+quote signal fires, and the scheduler doesn't notice until its stale
+move now s[1]
+then paint db red
+paint B red
+
+> It wakes at second 10 and runs B at last, 9 seconds late.
+quote The scheduler sleeps the full 10 seconds and the 1-second task fires **9 seconds late**
+move now s[10]
+then set S "awake"
+then move B 1.55,16.9
+
+> Go back. One fix: wake the scheduler when the new task is first in the queue.
+quote FIX — signal whenever the inserted task becomes the new head
+move now s[0]
+move B q[0]
+paint B+db orange
+set S "sleeps until 10"
+then send q[0] S "wake up" green
+then set S "sleeps until 1"
+
+> Now it sleeps for 1 second only, and B runs on time.
+quote displaced whatever the scheduler was actually sleeping on
+move now s[1]
+then set S "awake"
+then move B 1.55,16.9
+then paint B+db green
