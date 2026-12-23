@@ -56,6 +56,8 @@ If the answer is more than one, you have a DRY violation — regardless of wheth
 | Inconsistent behavior between copies | Consistent, single source of truth |
 | Easy to write, expensive to maintain | Requires upfront abstraction discipline |
 
+<!-- clip fix-reaches-one-copy-of-three -->
+
 ### Kinds of duplication
 
 The first edition of *The Pragmatic Programmer* (1999) names four ways duplication gets in:

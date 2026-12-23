@@ -1,0 +1,72 @@
+# Streamed answer: until when can a gateway retry unseen?
+writer mlops-01
+page mlops/ai_gateway_operations/ai_gateway_operations.md
+stage 3 4.3 78
+c user 0.85,1.6 purple h=38 "user" ""
+g gateway 2,1.6 gold h=38 "gateway" ""
+a modelserver 3.1,1.02 h=38 "deployment A" ""
+b modelserver 3.1,2.45 h=38 "deployment B" ""
+w cells 2,3.75 grey "_ _ _ _|_ _ _ _" side=66 tall=26 "what the user reads"
+t text 0.55,2.75 left "0 ms"
+
+> A user waits for an answer that comes in small parts. The gateway asks A.
+quote request admitted, attempt 1 to deployment A
+example 0 the start of the clock
+send c g
+then send g a
+
+> A sends no byte for 1,800 ms. The user saw nothing, so the gateway can ask B.
+quote 0..1,800     no byte from A                             safe: client has seen nothing
+quote 1,800        stream idle timeout fires on A             fall over to deployment B
+fail a
+set t "1,800 ms"
+then send g b
+
+> At 2,300 ms the first byte of B gets to the user. From now on a retry shows.
+quote 2,300        first byte from B reaches the client       <- commit point
+send b g
+then send g c
+then set w[0] "The"
+paint w[0] blue
+set t "2,300 ms: first byte"
+
+> More words come. Then B stops in the middle of the answer.
+quote 6,100        B stalls for 30 s                          unsafe: client holds 1,140 tokens
+send b g
+then send g c
+then set w[1] "refund"
+paint w[1] blue
+set t "words come"
+then set w[2] "policy"
+paint w[2] blue
+then set w[3] "is"
+paint w[3] blue
+then fail b
+set t "B stops"
+
+> The wrong way: ask again and pass it on. The answer starts a second time.
+quote ("The refund policy is... The refund policy is that...")
+quote a second attempt duplicates or splices it
+heal a blue
+set t "a retry"
+send g a
+then send a g
+then send g c
+then set w[4] "The"
+paint w[4] red
+then set w[5] "refund"
+paint w[5] red
+then set w[6] "policy"
+paint w[6] red
+then set w[7] "is"
+paint w[7] red
+expect 4 w red
+
+> Go back. The right way: send an error with the request id. The app then decides.
+quote no transparent retry; end with an error event and the request id
+quote `PartialAnswer` lets the product decide
+set w[4..7] ""
+paint w[4..7] grey
+set t ""
+send g c "error + id" red
+expect 4 w blue

@@ -1,0 +1,97 @@
+# Agentic RAG: why each extra round costs more than the last
+writer llm-01
+page llm/advanced_rag/agentic_rag.md
+stage 1 6.4 50
+d books 0.93,1.15 h=36 beside "documents"
+t text 1.47,1.65 right "tokens per check"
+l1 text 0.53,2.4 left "round 1"
+l2 text 0.53,3.2 left hidden "round 2"
+l3 text 0.53,4 left hidden "round 3"
+l4 text 0.53,4.8 left hidden "round 4"
+l5 text 0.53,5.6 left hidden "round 5"
+a2 text 0.789,3.2 ""
+a3 text 0.842,4 ""
+a4 text 0.894,4.8 ""
+n1 cells 0.736,2.4 blue "_" side=34 hidden
+o2 cells 0.736,3.2 orange "_" side=34 hidden
+n2 cells 0.842,3.2 blue "_" side=34 hidden
+o3 cells 0.789,4 orange "_ _" side=34 hidden
+n3 cells 0.947,4 blue "_" side=34 hidden
+o4 cells 0.842,4.8 orange "_ _ _" side=34 hidden
+n4 cells 1.053,4.8 blue "_" side=34 hidden
+o5 cells 0.894,5.6 orange "_ _ _ _" side=34 hidden
+n5 cells 1.158,5.6 blue "_" side=34 hidden
+s2 cells 0.708,3.2 purple "_" side=14 tall=34 hidden
+s3 cells 0.708,4 purple "_" side=14 tall=34 hidden
+s4 cells 0.708,4.8 purple "_" side=14 tall=34 hidden
+s5 cells 0.708,5.6 purple "_" side=14 tall=34 hidden
+r1 text 1.47,2.4 right ""
+r2 text 1.47,3.2 right ""
+r3 text 1.47,4 right ""
+r4 text 1.47,4.8 right ""
+r5 text 1.47,5.6 right ""
+sum text 1,6.4 ""
+
+> Round 1 finds a block of 2,500 tokens. The model reads it: is this enough?
+quote 5 docs x 500 tokens = 2500 here
+quote 1      3            2,500                2,500                 3 s
+show n1 from d
+then set r1 "2,500"
+set sum "2,500 tokens read in total"
+expect 1 n1 blue
+
+> No. Round 2 adds a block, but the check reads the old one (orange) again.
+quote every sufficiency check re-reads the *whole* accumulated context
+quote 2      5            5,000                7,500                 6 s
+show l2
+show n2 from d
+then show o2 from n1
+then set r2 "5,000"
+set sum "7,500 tokens read in total"
+
+> A check must see all that was found so far. So round 3 reads 3 blocks.
+quote The sufficiency check must see everything gathered so far or it cannot judge sufficiency
+quote 3      7            7,500               15,000                 9 s
+show l3
+show n3 from d
+then show o3 from a2
+then set r3 "7,500"
+set sum "15,000 tokens read in total"
+expect 3 o3+n3
+
+> 5 rounds find 5 blocks, but the model reads and pays for 15 blocks.
+quote 5     11           12,500               37,500                15 s
+quote iteration 5 re-reads what iterations 1-4 already paid to read
+math 1 + 2 + 3 + 4 + 5 = 15
+math 2,500 * 4 = 10,000
+show l4
+show n4 from d
+then show o4 from a3
+then set r4 "10,000"
+show l5
+show n5 from d
+then show o5 from a4
+then set r5 "12,500"
+set sum "37,500 tokens read in total"
+expect 15 n1+o2+n2+o3+n3+o4+n4+o5+n5
+expect 5 n1+n2+n3+n4+n5 blue
+
+> One fix: after each round, a short summary (purple) replaces the old blocks.
+quote summarizing the accumulated context after each pass replaces the growing `2500 x i` prefix with a flat few-hundred-token digest
+example 500 a summary of a few hundred tokens
+math 2,500 + 500 = 3,000
+math 2,500 + 4 * 3,000 = 14,500
+set r2+r3+r4+r5 ""
+set sum ""
+hide o2+o3+o4+o5
+then show s2 from n1
+show s3 from a2
+show s4 from a3
+show s5 from a4
+then move n2 0.786,3.2
+move n3 0.786,4
+move n4 0.786,4.8
+move n5 0.786,5.6
+then set r2+r3+r4+r5 "3,000"
+set sum "14,500 read in total, plus the summary calls"
+expect 4 s2+s3+s4+s5 purple

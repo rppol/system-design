@@ -1,0 +1,75 @@
+# Observer: one slow subscriber, and who waits for it
+writer lld-01
+page lld/behavioral/observer/observer.md
+stage 3 7 56
+p credit-card 0.95,1.35 blue h=40 "payment thread" ""
+c user 2.9,1.35 h=40 "customer" ""
+q cells 2.17,2.9 grey hidden "_ _ _ _" side=30 tall=30
+z text 2.8,2.9 left hidden "queue"
+w threads 2.17,4.25 purple hidden beside h=32 "8 threads"
+S cells 2,5.75 grey "_ _ _ _ _ _ _ _" side=40 tall=36
+e text 2.6,6.4 "8 subscribers"
+m mark S[0] gold hidden ""
+f text 1.433,6.3 hidden "fraud"
+n text 2,6.85 ""
+
+> A payment is done, and 8 subscribers want to know. The customer waits.
+quote Each payment event must fan out to 8 downstream subscribers
+send c p "pay" wait
+then send p S[0]
+then show m
+set m "audit"
+
+> The payment thread calls them in a row. At fraud it waits for 300 ms.
+quote calls each subscriber inline on the payment thread, so a 300ms fraud-check timeout blocks the payment response
+move m S[2]
+then set m "fraud: 300 ms"
+paint S[2] red
+
+> Only after the last one does the customer get an answer.
+quote blocks the payment response
+set m ""
+move m S[7]
+then hide m
+show f
+send p c "paid"
+then set c "waited for all"
+
+> Go back. Now the thread only puts the event in a queue, and answers at once.
+quote The payment thread posts the event and returns at once while the queue has room.
+set c ""
+show q+z+w
+send c p "pay"
+then send p q
+then paint q[3] gold
+send p c "paid" green
+then set c "answered at once"
+
+> The threads of the pool take events from the queue and call the subscribers.
+quote The subscribers run on the shared threads of the executor.
+send q w
+then paint q[3] grey
+send w S[4]+S[6]
+
+> Fraud is still slow. At peak all 8 threads wait there, and the queue fills up.
+quote The pool is also the weak point: 8 threads with 200 ms for each fraud call do 40 calls per second, so at peak the queue fills
+quote Bounded queue (capacity 10,000)
+set c ""
+send w S[2] red
+then paint w red
+send p q
+then paint q[2..3] gold
+then send p q
+then paint q[0..1] gold
+set z "10,000: full"
+expect 4 q gold
+
+> The pool grows to 16. With all 16 busy too, the payment thread does the work.
+quote The pool then grows to 16 threads, and when those are busy too, `CallerRunsPolicy` makes the payment thread run handlers itself.
+name w "16 threads"
+then send w S[2] red
+then send c p "pay" wait
+then send p S[2] red
+then set c "waits again"
+paint p red
+set n "one fix: a slow subscriber gets its own pool and queue"

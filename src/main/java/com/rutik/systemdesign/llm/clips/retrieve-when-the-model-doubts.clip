@@ -1,0 +1,66 @@
+# FLARE: search at the moment the model is not sure
+writer llm-01
+page llm/advanced_rag/agentic_rag.md
+stage 1 6.3 50
+s cells 1,1.3 grey "_ _ _ _" side=82 tall=30 "first try, with the documents found at the start"
+b1 bar 0.642,1.95 green w=74 0
+b2 bar 0.881,1.95 green w=74 0
+b3 bar 1.119,1.95 green w=74 0
+b4 bar 1.358,1.95 red w=74 0
+n text 1,2.35 "how sure the model is of each part"
+q value 1,3.05 orange hidden "Brazil GDP growth Q2 2023"
+d books 1,4.45 "documents"
+v value 1.358,4.15 green hidden "0.9%"
+z cells 1,6.05 grey hidden "_ _ _ _" side=82 tall=30 "second try"
+
+> A model writes word by word. For each word it also knows how sure it is.
+quote LLM is generating response token-by-token
+quote If token probability is high
+quote "In Q2 2023, Brazil's economy grew by 0.9%..."
+example 0.95 0.9 0.92 0.25 shares of the bars
+set s[0] "In Q2 2023"
+paint s[0] blue
+fill b1 0.95
+then set s[1] "Brazil's GDP"
+paint s[1] blue
+fill b2 0.9
+then set s[2] "grew by"
+paint s[2] blue
+fill b3 0.92
+expect 3 s blue
+
+> For the number it is not sure: 3.2% is a guess. The method FLARE stops here.
+quote [LOW CONFIDENCE PREDICTION: 3.2%]
+quote If token probability is LOW
+set s[3] "3.2%"
+fill b4 0.25
+then paint s[3] red
+expect 1 s red "3.2%"
+
+> The sentence becomes a search, without the guess. A wrong number would mislead.
+quote masked or turned into a question (a wrong guess would mislead the search)
+quote Query: "Brazil GDP growth Q2 2023"
+show q from s
+then move q d
+then hide q
+
+> The documents have the real number: 0.9%.
+quote [Retrieved: "Brazil GDP grew 0.9% in Q2 2023"]
+show v from d
+
+> The model writes the sentence again, now with the number it found.
+quote Regenerate the sentence with new context
+quote "In Q2 2023, Brazil's economy grew by 0.9%..."
+show z
+then set z[0] "In Q2 2023"
+paint z[0] blue
+then set z[1] "Brazil's GDP"
+paint z[1] blue
+then set z[2] "grew by"
+paint z[2] blue
+then move v z[3]
+then hide v
+set z[3] "0.9%"
+paint z[3] green
+expect 1 z green "0.9%"
+expect 3 z blue

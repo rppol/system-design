@@ -1,0 +1,82 @@
+# Token limit: how do 60 requests pass when only 37 fit?
+writer mlops-01
+page mlops/ai_gateway_operations/ai_gateway_operations.md
+stage 1 7.2 40
+g text 1.0000,0.8500 "gateway"
+gw gateway 1.0000,1.5500 gold h=36 beside "" ""
+ut text 0.6722,2.8000 "60 requests"
+mt text 1.3278,2.8000 "model"
+n text 1.0000,7.0500 ""
+r1 cells 0.6722,3.7500 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _" side=7 tall=7 hidden
+x1 cells 0.7486,4.1625 blue "_" side=7 tall=7 hidden
+r2 cells 0.7944,4.1625 blue "_ _" side=7 tall=7 hidden
+r3 cells 0.6722,4.5750 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=7 tall=7 hidden
+x1n cells 0.7486,4.1625 red "_" side=7 tall=7 hidden
+r2n cells 0.7944,4.1625 red "_ _" side=7 tall=7 hidden
+r3n cells 0.6722,4.5750 red "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=7 tall=7 hidden
+c bar 1.0000,5.8000 green w=200 0 "counter" "0"
+lim mark 1.0694,5.6250 grey "limit 100,000"
+
+> A key may use 100,000 tokens in a minute. 60 requests come in the first 2 s.
+quote TPM limit 100,000 for key support-bot-prod, 60 requests arrive in the first 2 s
+show r1+x1+r2+r3 from ut
+expect 60 r1+x1+r2+r3 blue
+
+> The gateway reads the counter for each one. It is still 0, so all 60 pass.
+quote Sixty requests that arrive in the same two seconds all read `used = 0` and are all admitted
+send gw c "used?"
+then send c gw "0" green
+then move r1 1.3278,3.7500
+then move x1 1.4042,4.1625
+move r2 1.4500,4.1625
+move r3 1.3278,4.5750
+
+> It counts tokens only after the answers, 2,600 for each: far above the limit.
+quote counter after responses (~40 s)  :  60 x 2,600 = 156,000   (56% over the limit)
+send mt gw "used"
+then send gw c "156,000" red
+then fill c 156/160
+paint c red
+set c "156,000"
+
+> Start again. Each request first reserves the most that it can use: 2,700.
+quote reserve per request              :  1,200 + 1,500 = 2,700
+quote each request: prompt 1,200 tokens, max_tokens 1,500, actual completion about 1,400
+math 37 * 2,700 = 99,900
+move r1 0.6722,3.7500
+move x1 0.7486,4.1625
+move r2 0.7944,4.1625
+move r3 0.6722,4.5750
+fill c 0
+paint c green
+set c "0"
+then set n "for each: 1,200 prompt + 1,500 answer"
+then send gw c "+2,700 each"
+then fill c 99.9/160
+set c "99,900"
+
+> 37 requests fit below the limit. The other 23 are refused.
+quote admitted                         :  37   (37 x 2,700 = 99,900)
+math 60 - 37 = 23
+set n ""
+move r1 1.3278,3.7500
+then hide x1+r2+r3
+show x1n+r2n+r3n
+expect 37 r1 blue
+expect 23 x1n+r2n+r3n red
+
+> Each answer used only 2,600. So 100 go back for each, and one more fits.
+quote settle each to actual usage      :  37 x (2,700 - 2,600) = 3,700 tokens refunded
+quote admitted after refunds           :  1 more   (total 38 x 2,600 = 98,800)
+math 2,700 - 2,600 = 100
+math 37 * 2,600 = 96,200
+send mt gw "used"
+then fill c 96.2/160
+set c "96,200"
+then hide x1n
+show x1
+then move x1 1.4042,4.1625
+then fill c 98.8/160
+set c "98,800"
+expect 38 r1+x1 blue
+expect 22 r2n+r3n red

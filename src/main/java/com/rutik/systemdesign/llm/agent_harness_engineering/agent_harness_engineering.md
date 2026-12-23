@@ -224,6 +224,8 @@ sequenceDiagram
 
 **Reading the diagram.** Nothing is carried in memory between `C1` and `C2`. The only channel is the repo, which is why the progress file, the git history and the feature list are first-class artifacts and not nice-to-haves. The smoke test at the top of every session is the cheap sensor that catches a half-broken state left by the previous one.
 
+<!-- clip the-repo-remembers-between-sessions -->
+
 ### 5.5 Why per-trial reliability matters more than best-of-k
 
 ```mermaid

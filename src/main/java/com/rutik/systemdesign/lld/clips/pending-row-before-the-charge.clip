@@ -1,0 +1,66 @@
+# Charge or save first? Why a PENDING row comes before the charge
+writer lld-01
+page lld/anti_patterns/Spaghetti_Code.md
+stage 3 5.2 56
+o server 0.95,1.9 blue h=40 "order service" ""
+b credit-card 2.8,1.3 blue h=40 "Stripe" ""
+t cells 2.65,4.4 grey "_ _" side=96 tall=34 below "orders table: empty"
+j clock-clockwise 0.95,4.4 purple hidden h=36 "check job"
+example 7 the number of an order for this clip
+
+> This old code first charges the card, and then it saves the order.
+quote charge payment<br/>direct Stripe call
+quote persist order<br/>raw SQL insert
+send o b "charge"
+then set b "card charged"
+
+> The save fails. The money is taken, but no row says that there is an order.
+quote Payment already charged but order not saved
+send o t "save" lost
+then set t "orders table: no order"
+paint b red
+
+> Go back. Save the order first, as PENDING. That means: not confirmed yet.
+quote Saved PENDING first, so a charge can never exist without an order row
+set b ""
+paint b blue
+set t "orders table"
+then send o t "save"
+then set t[0] "order 7"
+set t[1] "PENDING"
+paint t[0..1] gold
+
+> Then charge the card. Order 7 is the key, so a retry cannot charge twice.
+quote The order id is the idempotency key, so a retry never charges twice
+send o b "charge 7"
+then set b "7: charged"
+
+> The receipt comes back, and the service marks the order as confirmed.
+quote order = orderRepository.save(order.confirm(receipt));
+send b o "receipt" green
+then send o t "confirm" green
+then set t[1] "CONFIRMED"
+paint t[0..1] green
+expect 2 t green
+
+> Go back. What if the server stops after the charge? The PENDING row stays.
+quote Saved PENDING first, so a charge can never exist without an order row
+set b ""
+set t[1] "PENDING"
+paint t[0..1] gold
+then send o b "charge 7"
+then set b "7: charged"
+then fail o
+set o "stopped"
+expect 2 t gold
+
+> A job looks for old PENDING rows. It confirms the order or pays it back.
+quote A reconciliation job confirms or refunds any order left PENDING
+show j
+then send j t "PENDING?"
+then send j b "7 paid?"
+then send b j "yes" green
+then send j t "confirm" green
+then set t[1] "CONFIRMED"
+paint t[0..1] green
+expect 2 t green

@@ -1,0 +1,63 @@
+# Long agent jobs: who remembers the work between two sessions?
+writer llm-01
+page llm/agent_harness_engineering/agent_harness_engineering.md
+stage 1 6.1 50
+A robot 0.694,1.74 purple h=38 "first session"
+B robot 0.694,1.74 orange hidden h=38 "session 2"
+C robot 0.694,1.74 blue hidden h=38 "session 3"
+V browser 1.306,1.74 grey h=38 "browser test"
+R folder-open 0.694,5.22 gold h=38 "repo"
+f cells 1.167,4.62 grey "_ _ _ _ _" side=36 tall=28 "feature list"
+c mark 0.944,4.62 orange hidden
+n cells 1.167,5.94 grey "_ _ _" side=62 tall=26 "notes and commits"
+
+> A long job takes many agent sessions. The first writes a plan into the repo.
+quote Session 1 sets up `init.sh`, a progress file, a feature list
+quote feature list (all passes=false), first commit
+example 1 2 3 4 5 a short list, the real one had more than 200 features
+send A R "the plan"
+then set f[0] "1"
+set f[1] "2"
+set f[2] "3"
+set f[3] "4"
+set f[4] "5"
+paint f[0..4] red
+set n[0] "plan"
+expect 5 f red
+
+> Then it ends, and its memory is gone. Only the files in the repo stay.
+quote Nothing is carried in memory between `C1` and `C2`. The only channel is the repo
+hide A
+expect 5 f red
+
+> The next session starts blank. It reads the files and takes one open feature.
+quote Multi-hour builds where each session starts blank
+quote C1->>R: pwd, read progress file, git log, feature list
+show B
+then send R B "notes, list" gold
+then show c
+
+> It builds the feature and tests it in a browser, as a user would.
+quote C1->>R: implement ONE feature
+quote C1->>V: test as a human user would
+send B R "code" orange
+then send B V "try it" orange
+then send V B "it works" green
+
+> Only now the feature counts as done. The session leaves a note and ends.
+quote C1->>R: flip passes to true, commit, append progress note
+send B R "done, a note" orange
+then paint f[0] green
+set n[1] "1 done"
+then
+then hide B+c
+expect 1 f green
+expect 4 f red
+
+> Session 3 knows nothing either. The repo tells it where to go on: feature 2.
+quote C2->>R: pwd, read progress file, git log, feature list
+show C
+then send R C "notes, list" gold
+then show c
+then move c f[1]
+expect 1 f green

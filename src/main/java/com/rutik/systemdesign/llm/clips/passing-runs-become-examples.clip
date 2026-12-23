@@ -1,0 +1,99 @@
+# DSPy: how good answers become the examples in the prompt
+writer llm-02
+page llm/agentic_frameworks/dspy.md
+stage 3 3.05 100
+r cells 2,0.9 blue "1 2 3 4 5 6" side=34 "training rows: a question and its right answer"
+p robot 1.05,1.92 purple h=40 "program"
+m scales 2.95,1.92 teal h=40 "metric" 
+file file-code 2.95,1.92 gold h=40 hidden "JSON file"
+n text 0.667,2.38 left "a set: examples for the prompt"
+A cells 2.75,2.62 grey "_ _ _ _" side=30 tall=26
+B cells 2.75,2.94 grey "_ _ _ _" side=30 tall=26 hidden
+C cells 2.75,3.26 grey "_ _ _ _" side=30 tall=26 hidden
+a bar 1.333,2.62 blue w=80 0 "set 1" ""
+b bar 1.333,2.94 blue w=80 0 hidden "set 2" ""
+c bar 1.333,3.26 blue w=80 0 hidden "set 3" ""
+
+> The prompt has no examples yet: set 1 is empty. Can we find good ones?
+quote WRONG: uncompiled program uses no few-shot examples
+quote for each training_example in trainset
+example 1..6 names of six training rows and of three sets in this clip
+expect 4 A grey
+
+> The program answers row 1. The metric, a check in code, says it is right: keep.
+quote run forward() with current prompt
+quote if good: add to candidate few-shot examples
+send r[0] p "row 1"
+then send p m "answer" purple
+then send m A[0] green
+then set A[0] "1"
+paint A[0] green
+expect 1 A green
+
+> The answer to row 2 is wrong. This run does not go into the prompt.
+quote check metric(training_example, prediction)
+send r[1] p "row 2"
+then send p m "answer" purple
+then send m A[1] lost
+paint r[1] red
+expect 1 A green
+expect 1 r red
+
+> Rows 3, 4 and 5 pass. Set 1 now has 4 passed runs, the limit in this setup.
+quote max_bootstrapped_demos=4,   # max passed runs in the prompt of each predictor
+send r[3] p "rows 3, 4, 5"
+then send p m "answers" purple
+then send m A[1..3] green
+then set A[1] "3"
+set A[2] "4"
+set A[3] "5"
+paint A[1..3] green
+expect 4 A green
+
+> Is it the best set? The random search makes more sets, from rows in a new order.
+quote Each random candidate draws a size from 1 to 4
+quote search over combinations of few-shot examples
+set r[0] "6"
+set r[2] "3"
+set r[3] "1"
+set r[4] "5"
+set r[5] "4"
+show b+c
+show B from m
+then show C from m
+then set B[0] "6"
+set B[1] "3"
+set B[2] "1"
+paint B[0..2] green
+then set C[0] "5"
+set C[1] "4"
+paint C[0..1] green
+expect 3 B green
+expect 2 C green
+
+> Each set gets a score: with it, the program answers questions it has not seen.
+quote valset=devset,          # without it, candidates are scored on trainset
+quote evaluate each on devset
+example 71 78 74 scores in percent near the 78.50% of the page
+fill a 0.71
+fill b 0.78
+fill c 0.74
+then set a "71%"
+set b "78%"
+set c "74%"
+
+> Set 2 has the best score, so it wins. A file keeps it.
+quote pick best combination
+quote compiled_program.save("rag_program.json")
+dim A+C+a+c
+paint b gold
+paint B[0..2] gold
+hide r+m
+then show file from B
+expect 3 B gold
+
+> In production the program loads the file. It does not search again.
+quote Optimization runs once offline; the compiled JSON is versioned in git and loaded at runtime.
+send file p "3 examples" gold
+then name p "in production"
+paint p gold

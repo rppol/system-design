@@ -579,6 +579,9 @@ def retrieve_merged(query: str, text_index, image_index, top_k: int = 10):
 ```
 
 CLIP text-image similarity scores cluster far lower than same-modality text-text similarity — a genuinely on-topic image routinely scores `0.25-0.35` where a genuinely on-topic text chunk scores `0.70-0.85` — so a raw sort systematically starves the result list of images regardless of relevance; the top-10 ends up all text even on queries where the answer is a chart.
+
+<!-- clip raw-scores-starve-images -->
+
 Fix: normalize each modality's scores onto a comparable scale (min-max within each result set, or an explicit weighted fusion like this file's `fused = w_text x text_score + w_img x image_score`) before merging, rather than trusting the raw cosine values to already be on the same scale:
 
 ```python

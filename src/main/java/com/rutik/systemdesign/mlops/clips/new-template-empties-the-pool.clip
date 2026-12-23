@@ -1,0 +1,74 @@
+# Warm pool: how do you give it a new image?
+writer mlops-01
+page mlops/agent_runtime_and_sandbox_fleet_operations/agent_runtime_and_sandbox_fleet_operations.md
+stage 3 3.75 88
+a1 pod 1,0.95 h=36 "old" "ready"
+a2 pod 2,0.95 h=36 "old" "ready"
+a3 pod 3,0.95 h=36 "old" "ready"
+n1 pod 1,0.95 green h=36 hidden "new" "starts"
+n2 pod 2,0.95 green h=36 hidden "new" "starts"
+n3 pod 3,0.95 green h=36 hidden "new" "starts"
+u users 2,2.35 purple h=32 "new sessions" ""
+b1 pod 1,3.65 green h=36 hidden "new" "starts"
+b2 pod 2,3.65 green h=36 hidden "new" "starts"
+b3 pod 3,3.65 green h=36 hidden "new" "starts"
+link u a1+a2+a3
+
+> A pool keeps 994 sandboxes ready. New sessions take them, so nobody waits.
+quote With `T = 45 s` and 994 replicas
+send u a1+a2+a3
+expect 3 a1+a2+a3 blue "ready"
+
+> The image changes. The strategy Recreate deletes all unclaimed ones at once.
+quote with `updateStrategy: Recreate` deletes every stale unclaimed sandbox immediately
+unlink u a1+a2+a3
+fail a1+a2+a3
+set a1+a2+a3 "deleted"
+then
+then hide a1+a2+a3
+then show n1+n2+n3
+expect 0 a1+a2+a3+n1+n2+n3 "ready"
+
+> New ones need 45 s. In this time 900 sessions find no ready one and start cold.
+quote the arrivals of the next 45 seconds, 900 claims at 20 per second, all cold-start
+send u n1+n2+n3 red late
+then
+then
+then set n1+n2+n3 "ready"
+then arrive u n1+n2+n3
+
+> Go back. One fix: a second pool with the new image starts beside the old one.
+quote Fix: a second pool on the new template, shift claims gradually, then shrink the old pool
+hide n1+n2+n3
+then heal a1+a2+a3 blue
+set a1+a2+a3 "ready"
+show a1+a2+a3
+then link u a1+a2+a3
+then show b1
+then show b2
+then show b3
+then
+then set b1+b2+b3 "ready"
+expect 6 a1+a2+a3+b1+b2+b3 "ready"
+
+> The new pool is full. Now the sessions move to it, step by step.
+quote creating a second pool on the new template, shifting claims to it
+unlink u a3
+link u b3
+send u a1+a2+b3
+then
+then unlink u a2
+link u b2
+send u a1+b2+b3
+then
+then unlink u a1
+link u b1
+send u b1+b2+b3
+
+> Last, the old pool shrinks. No session found an empty pool.
+quote then shrinking the old pool
+send u b1+b2+b3
+then hide a3
+then hide a2
+then hide a1
+expect 3 b1+b2+b3 green "ready"

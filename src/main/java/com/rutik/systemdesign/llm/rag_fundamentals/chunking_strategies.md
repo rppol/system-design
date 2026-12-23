@@ -402,6 +402,8 @@ Halving the chunk instead changes the other side of the ledger: at chunk 250 wit
 
 Sections 3.1-3.4 split a flat string. Real corpora are rarely flat: Markdown docs, API references and scraped HTML carry an explicit heading hierarchy that already marks the boundaries the other strategies are trying to guess. `RecursiveCharacterTextSplitter` cannot see it — its separators are `["\n\n", "\n", " ", ""]`, so `##` is just two characters, and a pipe table is a run of newline-separated lines the splitter will happily cut between the header row and the data rows, leaving orphan rows whose columns no longer have names.
 
+<!-- clip row-chunk-loses-its-column-header -->
+
 Split on the structure first, then size the results:
 
 ```python

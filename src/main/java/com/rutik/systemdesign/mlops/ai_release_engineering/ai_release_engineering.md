@@ -407,6 +407,8 @@ When the canary breached its guardrail, the flag went back to 0%. New conversati
 champion. The 9,000 open conversations on the candidate stayed on it, some for two days, and the
 kill switch never ran for them because the sticky check returned first.
 
+<!-- clip sticky-chats-never-see-the-kill-switch -->
+
 ```python
 # FIXED: kill switch and revoked digests are checked before stickiness
 def resolve_bundle(conv) -> str:

@@ -371,6 +371,8 @@ client.responses.create(
 
 Rules from the OpenAI guide: your application still runs the job (async does not move execution to OpenAI); async applies only to function and custom tools, not hosted tools; do not combine async tools with parallel tool calls in multi-agent mode. If other turns happen while a job runs, update `previous_response_id` to the newest response and keep the original `call_id`. The guide does not define what happens to a result that never arrives, so the timeout and a "no answer" result are yours to build.
 
+<!-- clip late-result-keeps-its-call-id -->
+
 Two related controls let you change a turn that is already running:
 
 | Control | OpenAI | Anthropic |

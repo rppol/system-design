@@ -1,0 +1,68 @@
+# Hidden names: why does the user read ANONYMIZED_NAME_0?
+writer mlops-01
+page mlops/ai_gateway_operations/ai_gateway_operations.md
+stage 3 3.75 88
+m modelserver 0.9,0.95 h=38 "model" "at a vendor"
+g gateway 0.9,2.3 gold h=38 "gateway" ""
+u user 0.9,3.55 purple h=38 "user" ""
+an value 2.35,3.35 green "Anna"
+ph value 2.35,2.1 orange hidden "ANONYMIZED_NAME_0"
+c1 value 1.78,0.85 orange hidden "ANONYM"
+c2 value 2.76,0.85 orange hidden "IZED_NAME_0"
+w value 2.35,2.1 orange hidden "ANONYMIZED_NAME_0"
+bk value 2.35,2.1 green hidden "Anna"
+t text 2.35,2.6 ""
+
+> A vendor must not see the name Anna. So the gateway sends a placeholder.
+quote sensitive values are replaced with numbered placeholders such as `ANONYMIZED_NAME_0` before the request goes to a third-party vendor
+move an 2.35,2.1
+then hide an
+show ph
+then move ph 2.35,0.85
+
+> The answer comes in small chunks. Here a cut goes through the placeholder.
+quote A placeholder can arrive split across chunks (`ANONYM` then `IZED_NAME_0`)
+hide ph
+then show c1
+then show c2
+expect 2 c1+c2 orange
+
+> The gateway searches each chunk alone and finds nothing. The user reads this.
+quote so a per-chunk replace misses it
+move c1 1.78,2.1
+then set t "no match"
+then move c1 1.78,3.35
+then set t ""
+move c2 2.76,2.1
+then set t "no match"
+then move c2 2.76,3.35
+then paint c1+c2 red
+set t ""
+expect 2 c1+c2 red
+
+> Start again. One fix: the gateway holds back the last 32 characters.
+quote The fix is a small hold-back buffer
+quote MAX_PLACEHOLDER = 32
+paint c1+c2 orange
+move c1 1.78,0.85
+move c2 2.76,0.85
+then
+then move c1 1.78,2.1
+then set t "held back"
+
+> The next chunk joins it. Now the placeholder is whole, and the search finds it.
+quote never split a complete placeholder
+move c2 2.76,2.1
+then hide c1+c2
+show w
+then set t "match"
+paint w gold
+
+> The real name goes back in. The price: text gets to the user a bit later.
+quote the response is un-redacted to restore the values
+quote The hold-back adds latency equal to about 32 characters of output, a few tokens.
+hide w
+set t ""
+show bk
+then move bk 2.35,3.35
+expect 1 bk green

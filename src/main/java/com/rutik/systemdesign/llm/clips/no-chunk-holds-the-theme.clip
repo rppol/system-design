@@ -1,0 +1,94 @@
+# GraphRAG: a question about all documents at once
+writer llm-01
+page llm/advanced_rag/graph_rag.md
+stage 1 7.15 50
+q value 1.000,0.94 orange hidden "What are the major AI safety concerns?"
+c cells 1.000,2.42 blue "_ _ _ _ _ _|_ _ _ _ _ _" side=46 tall=20 "12 chunks of text"
+e0 dot 0.619,3.46 grey hidden
+e1 dot 0.758,3.46 grey hidden
+e2 dot 0.897,3.46 grey hidden
+e3 dot 1.036,3.46 grey hidden
+e4 dot 1.175,3.46 grey hidden
+e5 dot 1.314,3.46 grey hidden
+e6 dot 0.686,3.78 grey hidden
+e7 dot 0.825,3.78 grey hidden
+e8 dot 0.964,3.78 grey hidden
+e9 dot 1.103,3.78 grey hidden
+e10 dot 1.242,3.78 grey hidden
+e11 dot 1.381,3.78 grey hidden
+s0 value 0.672,4.86 purple hidden "AI safety"
+s1 value 1.000,4.86 gold hidden "AI regulation"
+s2 value 1.328,4.86 blue hidden "AI research"
+a value 1.000,6.42 green hidden "answer"
+cost text 1.000,7.08 ""
+
+> The answer to this question is spread over all documents, in small pieces.
+quote "What are the major AI safety concerns discussed across the documents?"
+quote has no matching chunk — the answer is distributed across thousands of documents.
+example 12 the number of chunks in this small example
+show q
+
+> A vector search takes only a few chunks near the question. The rest is lost.
+quote Standard vector search finds chunks semantically similar to your query.
+send q c[0]+c[5] orange
+then paint c[0]+c[5] orange
+dim c[1..4]+c[6..11]
+expect 2 c orange
+
+> GraphRAG works before any question comes. It takes the names from all chunks.
+quote they are analyzed for their entities, relationships, and the communities those entities form
+hide q
+paint c[0]+c[5] blue
+show c[0..11]
+show e0 from c[0]
+show e1 from c[1]
+show e2 from c[2]
+show e3 from c[3]
+show e4 from c[4]
+show e5 from c[5]
+show e6 from c[6]
+show e7 from c[7]
+show e8 from c[8]
+show e9 from c[9]
+show e10 from c[10]
+show e11 from c[11]
+expect 12 e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10+e11
+
+> Names with links between them form a community. An LLM sums up each one.
+quote clusters entities into communities
+quote generates LLM summaries for each community
+move e0 0.589,3.38
+move e1 0.917,3.38
+move e2 1.244,3.38
+move e3 1.083,3.38
+move e4 1.411,3.38
+move e5 0.756,3.38
+move e6 1.244,3.86
+move e7 0.589,3.86
+move e8 0.917,3.86
+move e9 0.756,3.86
+move e10 1.083,3.86
+move e11 1.411,3.86
+then paint e0+e5+e7+e9 purple
+paint e1+e3+e8+e10 gold
+paint e2+e4+e6+e11 blue
+then link e0 e5 plain
+link e7 e9 plain
+link e0 e9 plain
+link e1 e3 plain
+link e8 e10 plain
+link e1 e10 plain
+link e2 e4 plain
+link e6 e11 plain
+link e2 e11 plain
+then show s0 from e0
+show s1 from e1
+show s2 from e2
+
+> Now the question comes. Each summary gives a part, one last call joins them.
+quote Reduce: LLM synthesizes all partial answers into final comprehensive answer
+quote Query cost: 20-50 LLM calls per global query vs. 1-2 for standard RAG
+show q
+show a
+then send s0+s1+s2 a green
+then set cost "20 to 50 LLM calls. Plain RAG needs 1 or 2"

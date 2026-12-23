@@ -1,0 +1,63 @@
+# Agent skills: how 50 skills fit into one context window
+writer llm-02
+page llm/agents_and_tool_use/agent_skills_and_progressive_disclosure.md
+stage 3 3.35 100
+f1 folder 1,0.88 blue h=36 "pdf-forms"
+f3 folders 1,1.5 blue h=36 "48 more"
+f2 folder 1,2.12 orange h=36 "incident-triage"
+sh terminal-window 1,2.76 grey h=36 hidden "script" "80 lines"
+w cells 2.617,1.78 grey "_|_|_|_|_" side=200 tall=32 "context: what the model reads"
+p text 1.767,1.06 ""
+all bar 2.133,3.28 red w=100 0 hidden "all in the prompt" ""
+use bar 2.133,3.5 green w=100 0 hidden "with skills" ""
+
+> A skill is a folder. At the start, only its card goes in: name, description.
+quote the model is shown every installed skill's `name` and `description`, nothing else
+quote 50           5,000              25.0%
+math 50 - 2 = 48
+quote maybe 80 lines of Python
+send f1+f2+f3 p
+then set w[0] "50 cards: 5,000 tokens"
+paint w[0] blue
+
+> A user asks about an outage. The model compares this with the cards: one fits.
+quote decides which (if any) to activate based on that alone
+quote description is the router
+set w[1] "user: checkout is down"
+paint w[1] purple
+then send p f2 orange
+dim f1+f3
+expect 1 f2 orange
+
+> Only now the instructions of this one skill go in: less than 5,000 tokens.
+quote Tokens for one activated skill's Level 2 body. `<5,000`
+send f2 w[2] orange
+then set w[2] "instructions: under 5,000"
+paint w[2] orange
+
+> They name a table of severity levels. The model reads it, so all of it goes in.
+quote read in FULL into context (step 2 of the body)
+quote a lookup table, ~1,200 tokens of prose/table markup
+send f2 w[3] orange
+then set w[3] "severity table: 1,200"
+paint w[3] orange
+
+> They also name a script. It runs outside, and only its output goes in.
+quote only its output enters context
+quote it sees the OUTPUT (step 3) e.g. "no deploy in the last 2h for `checkout-svc`" ~15 tokens
+show sh from f2
+then paint sh green
+send sh w[4] green
+then set w[4] "script output: 15"
+paint w[4] green
+
+> All 50 in the prompt cost 200,000 tokens. Here the model reads about 11,000.
+quote 50 procedures x 4,000 tokens/procedure = 200,000 tokens
+math 5,000 + 5,000 + 1,200 + 15 = 11,215
+example 11,000 the sum above, rounded
+show all+use
+fill all 1
+fill use 11/200
+then set all "200,000"
+set use "11,000"
+expect 0 f1+f3

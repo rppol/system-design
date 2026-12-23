@@ -158,6 +158,8 @@ Undo:    pop from historyStack, call cmd.undo(), push to redoStack
 Redo:    pop from redoStack, call cmd.execute(), push to historyStack
 ```
 
+<!-- clip undo-redo-two-stacks -->
+
 The same push/pop choreography, as a runtime sequence across the two stacks — `execute()` clears the redo stack (a fresh action invalidates any "future" the user had undone into), while `undo()`/`redo()` simply ferry the same command back and forth between stacks:
 
 ```mermaid
@@ -366,7 +368,8 @@ public final class InsertTextCommand implements DocumentCommand {
     @Override
     public void undo(DocumentEditor editor) {
         editor.delete(position, text.length());
-        // pre-state is fully encoded in this Command — no external lookup needed
+        // right only while this is the newest edit: when another user has inserted text
+        // before `position`, shift it first (operational transformation)
     }
 
     @Override public String commandId() { return commandId; }

@@ -1,0 +1,75 @@
+# Table chunks: how does a real quote give a wrong answer?
+writer mlops-02
+page mlops/ai_incident_response_and_reliability/ai_incident_response_and_reliability.md
+stage 1 7.04 50
+box cells 1,4.3 grey hidden "_" side=290 tall=126 "search index: one chunk for each row"
+hb cells 0.75,1.22 purple "Basic EUR" side=58 tall=22 "policy of tier Basic"
+hp cells 1.25,1.22 orange "Premium EUR" side=58 tall=22 "policy of tier Premium"
+hb1 cells 0.75,1.22 purple hidden "Basic EUR" side=58 tall=22
+hb2 cells 0.75,1.22 purple hidden "Basic EUR" side=58 tall=22
+hp1 cells 1.25,1.22 orange hidden "Premium EUR" side=58 tall=22
+hp2 cells 1.25,1.22 orange hidden "Premium EUR" side=58 tall=22
+b1 cells 0.75,1.74 blue "Water 5,000" side=58 tall=22
+b2 cells 0.75,2.26 blue "Theft 2,000" side=58 tall=22
+p1 cells 1.25,1.74 blue "Water 50,000" side=58 tall=22
+p2 cells 1.25,2.26 blue "Theft 9,000" side=58 tall=22
+u user 0.6,6.78 h=34 "customer" "tier Basic"
+r robot 0.9722,6.78 h=34 "assistant"
+f1 cells 1.3056,6.34 blue hidden "Water 50,000" side=58 tall=22 "found, best match first"
+f2 cells 1.3056,6.86 blue hidden "Water 5,000" side=58 tall=22
+g1 cells 1.3056,6.86 blue hidden "Water 5,000" side=58 tall=22
+gh cells 1.3056,6.34 purple hidden "Basic EUR" side=58 tall=22 "found, best match first"
+
+> Two policies pay for water damage: 5,000 in Basic, 50,000 in Premium.
+quote "covered up to EUR 50,000" on policies that cap it at EUR 5,000
+example 2,000 9,000 two theft limits for this clip
+paint b1[0..1]+p1[0..1] gold
+
+> For the search, a program cuts each table into rows. The top line stays behind.
+quote each table row becomes a chunk on its own; the tier column header is lost
+paint b1[0..1]+p1[0..1] blue
+show box
+move b1 1.1944,3.94
+move p1 0.8056,3.94
+then move b2 0.8056,5.14
+move p2 1.1944,5.14
+expect 8 b1+b2+p1+p2 blue
+
+> A Basic customer asks. Both water rows match, and no row names its tier.
+quote the right chunk was still retrieved, and the wrong-tier chunk ranked above it
+send u r "water, Basic?"
+then show f1 from p1
+then show f2 from b1
+
+> The first match is the Premium row. The limit is real, but for another policy.
+quote The model quoted it with a correct citation to the wrong tier's document.
+paint f1[0..1] red
+then send r u "50,000" red
+
+> Go back. One fix: each row takes a copy of the top line along.
+quote repeat the header and the table caption in every row chunk
+hide f1+f2
+move b1 0.75,1.74
+move p1 1.25,1.74
+move b2 0.75,2.26
+move p2 1.25,2.26
+then show hb1+hp1
+move hb1 1.1944,3.42
+move b1 1.1944,3.94
+move hp1 0.8056,3.42
+move p1 0.8056,3.94
+then show hb2+hp2
+move hb2 0.8056,4.62
+move b2 0.8056,5.14
+move hp2 1.1944,4.62
+move p2 1.1944,5.14
+expect 4 hb1+hb2 purple
+expect 4 hp1+hp2 orange
+
+> Now a match says which policy it comes from, and the answer is 5,000.
+quote policies that cap it at EUR 5,000
+send u r "water, Basic?"
+then show g1 from b1
+show gh from hb1
+then paint g1[0..1] green
+send r u "5,000" green

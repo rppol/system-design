@@ -250,24 +250,27 @@ flowchart LR
 
 This is a default, not a rule. A regulated tenant may require a VM per sandbox regardless of cost, and a low-risk internal fleet may accept gVisor on the grounds of density. The decision belongs in the template and is reviewed with security, not left to each agent team.
 
-### Burst drain and recovery of one pool (modeled)
+### Burst drain and recovery of four pools (modeled)
 
 ```
-Assumptions: pool of 3,939 ready, replacement time T = 45 s, refill capped at 100 per s,
+Assumptions: 3,939 ready in 4 pools, replacement time T = 45 s, refill capped at 25 per s
+             for each pool, 100 per s in total,
              burst of 300 claims per s for 12 s (3,600 claims), no arrivals afterwards.
 
 time     ready    creating    note
 -------  -------  ----------  ------------------------------------------------------
 t=0 s     3,939           0   steady state
-t=12 s      339       1,200   burst over, pool at 8.6%, next burst would go cold
+t=12 s      339       1,200   burst over, pools at 8.6%, next burst would go cold
 t=45 s      339       3,600   first replacements become ready (created at t=0)
 t=60 s    1,839       2,100   replacements arrive at 100 per s
 t=81 s    3,939           0   recovered: T + deficit / refill rate = 45 + 3,600 / 100
 
-A second burst inside the 81 s window meets an almost empty pool and cold-starts.
+A second burst inside the 81 s window meets almost empty pools and cold-starts.
 ```
 
 The recovery time is the replacement time plus the deficit divided by the refill rate. Raising the refill cap shortens the second term only. Only a shorter replacement time (snapshot restore, pre-pulled images, a smaller image) shortens the first.
+
+<!-- clip burst-drains-the-pool-refill-comes-late -->
 
 ---
 
@@ -381,7 +384,7 @@ All values are modeled (exact Poisson quantiles). Real session starts are correl
 
 **Refill feasibility.** Steady state needs `R >= lambda`, and the project measured a ceiling of about 70 to 85 sandboxes per second per `SandboxWarmPool` because reconciles are serialized per pool and each batch waits for its watch events. Above roughly 30 claims per second sustained, or a pool above 500 to 1,000 replicas, the project's guidance is to split capacity across pools (for example 4 pools of 450 instead of 1 of 1,800), set `--sandbox-warm-pool-concurrent-workers` to the pool count, and set a per-pool refill rate at or above the per-pool arrival rate. Under watch lag of `L` seconds the rule becomes `rate >= claims_per_s x L / pools`, so keep the control plane fast before raising rates.
 
-**Recovery.** After a burst of `B` claims the pool needs `T + B / R` seconds to recover (the §5 table: 45 + 3,600 / 100 = 81 s). If bursts can repeat inside that window, `W` must cover the burst, not the mean.
+**Recovery.** After a burst of `B` claims the pools need `T + B / R` seconds to recover, with `R` summed over all pools (the §5 table: 45 + 3,600 / 100 = 81 s). If bursts can repeat inside that window, `W` must cover the burst, not the mean.
 
 **Warm overhead per session.** The pool holds `W` ready sandboxes all hour, and `3,600 x lambda` sessions start in that hour, so
 
@@ -394,6 +397,8 @@ For `T = 45` and `lambda = 83.3` that is 0.0131 sandbox-hours, which is 3.9% of 
 **Autoscaling the pool.** `SandboxWarmPool.spec.replicas` is documented as controllable by an HPA, and the project's Anthropic Managed Agents guide shows a stats adapter that patches the pool's `/scale` subresource from the work queue's stats. Scale up on queue depth or claim rate, hold a scheduled floor ahead of known ramps, and never let the pool scale down inside the recovery window of §5. The signal and scaler mechanics are in [Inference Autoscaling and Capacity Planning](../inference_autoscaling_and_capacity_planning/inference_autoscaling_and_capacity_planning.md); the generic HPA, KEDA and Cluster Autoscaler layer is in [Kubernetes Scheduling and Autoscaling](../../devops/kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md).
 
 **Template rollouts.** When a template's blueprint changes (image, resources, runtime class), `updateStrategy: Recreate` deletes stale unclaimed sandboxes immediately and creates fresh ones, which drains capacity while replacements start. `OnReplenish` (the default) leaves stale unclaimed sandboxes in place and replaces them only when they are claimed or deleted, so old images keep being served for a while. Claimed sandboxes are never replaced by either. Metadata-only edits do not make a sandbox stale. Roll a template change by creating a second pool on the new template, shifting claims to it, then shrinking the old pool, the same blue and green move as in [Progressive Delivery for Model Servers](../progressive_delivery_for_model_servers/progressive_delivery_for_model_servers.md).
+
+<!-- clip new-template-empties-the-pool -->
 
 ### 6.3 Controller throughput and control-plane protection
 
@@ -422,6 +427,8 @@ The APF sizing rule is `seats(agent-sandbox-critical) >= 2 x demand-seats high w
 ### 6.4 What forces a cold start, and late binding
 
 A warm sandbox is already running. Anything the claim needs to inject at the pod level cannot be applied to it, so a claim that sets `spec.env` or `spec.volumeClaimTemplates` always cold-starts a fresh sandbox from the template, even when the pool has ready capacity. Template policy adds a second gate: `envVarsInjectionPolicy` defaults to `Disallowed`, so such a claim is rejected unless the template allows it, and allowing it does not make it fast. Two things are safe: `additionalPodMetadata` (labels and annotations are applied to the adopted sandbox in place, with label keys limited to an allowed domain prefix, default `sandbox.users.io`) and a network call into the running pod.
+
+<!-- clip env-on-claim-skips-the-full-pool -->
 
 The pattern that keeps the fast path is **late binding**: the pod starts generic and learns its session after the claim. The project's Anthropic Managed Agents guide does exactly this, with a tiny HTTP listener in the worker image that blocks until a dispatcher posts the session id, because "the session ID can't be passed as a container environment variable". A minimal version of that listener, with a guard so a second bind is refused:
 
@@ -501,6 +508,8 @@ curl --unix-socket /tmp/fc2.sock -X PUT 'http://localhost/snapshot/load' \
 Loading creates a `MAP_PRIVATE` mapping of the memory file, so pages load on demand and writes copy-on-write, which makes loading fast but means the memory file must stay on disk and immutable for the life of the restored microVM. Take the snapshot after the guest kernel has finished booting. Network and vsock packet loss is expected after resume, vsock connections are closed, and the guest wall clock continues from the snapshot instant and must be corrected. Use cgroups v2 hosts: restore latency is high on v1.
 
 **The uniqueness rule is a security rule.** Firecracker states that resuming from the same snapshot more than once is insecure unless uniqueness is re-established: random numbers, seeds, IDs and cryptographic tokens would be reused. Its three examples reduce to one: a snapshot may be resumed exactly once, and the original must not run again. Cloning one template snapshot into many sandboxes breaks that, so the snapshot must hold no secrets and no per-session identity, and the clone must re-seed. VMGenID makes a Linux 5.18 or later guest re-seed its kernel PRNG on resume, but "unique identifiers, cached random numbers, cryptographic tokens, etc **will** still be replicated". The VMClock `vm_generation_counter` lets userspace detect a restore, with kernel support merged in Linux 7.0. GKE gives the same advice: encryption keys and certificates created before the snapshot must be re-created, and per-instance application state must be reinitialized.
+
+<!-- clip one-snapshot-many-equal-secrets -->
 
 Snapshot files are also an attack surface. Firecracker trusts them and checks only a CRC on the state file, so authenticate and encrypt them when they cross a trust boundary, and pin the Firecracker binary version, since each binary supports a fixed snapshot data format.
 
@@ -749,6 +758,8 @@ spec:
 
 **One giant pool that stopped refilling.** A 1,800-replica pool serializes its reconciles, and after each create batch it waits for the informer to see the `ADD` events. If watch frames queue behind writes on a shared HTTP/2 connection, the gate stays closed until the 5 minute fallback timeout, and the pool freezes its entire replenishment. Fix: shard into pools of about 450, one worker per pool, separate watch connection, and the APF overlay.
 
+<!-- clip watch-events-stuck-pool-stops-refilling -->
+
 **Retained corpses.** Raw claims default to `shutdownPolicy: Retain`, so after the Pod and Service are deleted the claim and the `Sandbox` remain with `Ready=False`. At 100,000 sessions a day and about 10 KB per `Sandbox` that is about 1 GB of etcd growth a day plus informer cache growth, and list calls get slower until claim latency rises. Fix: `Delete` in every claim template, a janitor for stragglers, and an alert on `agent_sandboxes{expired="true"}`.
 
 **One snapshot, many secrets.** A team snapshotted a warmed sandbox after it logged in to an internal service, then restored 500 clones from it. Each clone held the same session token and the same random seed, the service saw one identity from 500 places, and a revocation killed all of them at once. Firecracker's guidance is that resuming from the same snapshot more than once is insecure unless uniqueness is re-established, and VMGenID only re-seeds the kernel PRNG. Fix: snapshot after boot and before any secret or per-session state exists, keep the template snapshot secret-free, and bind identity after restore.
@@ -917,7 +928,7 @@ For the full design at 100,000 concurrent sessions (cells, park by artifact, egr
 
 **Step 1: choose the tier.** The code is untrusted and users are external, so a hardened container is out. Nodes are cloud VMs without nested virtualization, so Kata would need bare metal or a change of fleet. gVisor with the `systrap` platform keeps the existing nodes. Sandboxes need no GPU. The tier is a `runtimeClassName` in the template, recorded in the agent bundle.
 
-**Step 2: size the pool.** `T` is 45 s and `lambda` is 20 per second, so `mu = 900` and the p99.9 pool is 994. The measured maximum claims in any 45 s window from a month of logs is 1,060 (sessions start in waves at the top of the hour), so the team sets 1,200 replicas, about 13% above the empirical maximum, in 3 pools of 400 with refill rate 50 per pool. Warm overhead per session is `(45 + 3.09 x sqrt(45/20)) / 3,600 = 0.0138` sandbox-hours, 4.1% of a session.
+**Step 2: size the pool.** `T` is 45 s and `lambda` is 20 per second, so `mu = 900` and the p99.9 pool is 994. The measured maximum claims in any 45 s window from a month of logs is 1,060 (sessions start in waves at the top of the hour), so the team sets 1,200 replicas, about 13% above the empirical maximum, in 3 pools of 400 with refill rate 50 per pool. Warm overhead per session is `1,200 / (3,600 x 20) = 0.0167` sandbox-hours, 5% of a session.
 
 **Step 3: fix the claim path.** The first draft passed the user's token in `spec.env`, which forced every claim to cold-start and put a long-lived secret in the spec.
 
@@ -953,13 +964,13 @@ The session token is minted at claim time, posted to the pod's bind listener, an
 |---|---|---|
 | p50 time to first command | about 45 s | about 0.1 s (warm adoption) |
 | Claims served warm | 0% | 99%+ target, alert at 95% |
-| Warm overhead per session | 0 | 0.0138 sandbox-hours (4.1%) |
+| Warm overhead per session | 0 | 0.0167 sandbox-hours (5%) |
 | TTL slack, 30 min to 5 min | 0.5 sandbox-hours | 0.083 sandbox-hours |
 | Total sandbox-hours per session | about 0.83 | about 0.43 |
-| Nodes for peak at 110 pods per node | 218 | 230 (the warm pods add 12) |
+| Nodes for running sessions and pool at 110 pods per node | 219 | 230 (the warm pods add 11) |
 | Long-lived secrets in sandboxes | one per session | none |
 
-Halving the sandbox-hours per session came from TTL discipline, not from the pool. The pool paid for itself in latency, and its cost was 4% of a session. The first load test also showed the remaining risk: a template image change with `Recreate` emptied a pool and 900 claims cold-started inside 45 s, so template rollouts now use a second pool and a gradual shift.
+Halving the sandbox-hours per session came from TTL discipline, not from the pool. The pool paid for itself in latency, and its cost was 5% of a session. The first load test also showed the remaining risk: a template image change with `Recreate` emptied a pool and 900 claims cold-started inside 45 s, so template rollouts now use a second pool and a gradual shift.
 
 **What went wrong on the way.** The first controller run used the defaults: one worker per pool, unpaced refill and a shared watch connection. At the top-of-hour wave a pool of 1,200 refilled in bursts of 300 creates, watch events lagged behind writes and the expectations gate held creates for minutes, so the second wave went cold. Sharding into 3 pools, pacing at 50 per second and separating the watch connection restored refill. The second miss was retained objects: claims had defaulted to `Retain`, and after a week the expired claims were most of the objects in the namespace until `shutdownPolicy: Delete` was set everywhere.
 

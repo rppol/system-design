@@ -172,6 +172,8 @@ A payments service configured its idempotency-key cache with `long ttl = 3600;`,
 
 The result: every idempotency key expired after 3.6 seconds instead of one hour. For the first few weeks, this was invisible — duplicate payment retries inside a 3.6-second window (the common case, from client-side double-clicks) still deduplicated correctly, so nothing in normal testing exercised the gap between 3.6 seconds and one hour. The defect surfaced only when a client's retry logic, backing off after a slow network response, resubmitted a payment nine seconds later — well past the actual 3.6-second window, well inside the intended one-hour window — and the "duplicate" charge went through as new. The fix that shipped was one line, changing `3600` to `Duration.ofHours(1)` passed through a method that made the unit explicit; the incident review that produced that fix took longer than writing it, because the literal `3600` gave no signal, in either file, of which unit it meant.
 
+<!-- clip ttl-unit-expires-too-soon -->
+
 This is precisely the moment named in the tradeoffs table at the top of this file: a tuning change (the payments team's `3600`) silently applied to only the call path it touched, while the pre-existing rate-limiter's `3600` — a different unit for the same literal — was never revisited, because nothing connected the two beyond visual similarity.
 
 ---

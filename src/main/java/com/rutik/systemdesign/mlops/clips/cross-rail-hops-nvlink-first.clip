@@ -1,0 +1,84 @@
+# GPU network: how does data avoid the busy spine switch?
+writer mlops-02
+page mlops/ai_networking_and_storage_fabric/ai_networking_and_storage_fabric.md
+stage 1 6.8 50
+na cells 0.7611,5.58 grey "_" side=172 tall=92 below "node A"
+nb cells 1.2389,5.58 grey "_" side=172 tall=92 below "node B"
+s cells 1,1.54 grey "spine" side=110 tall=30
+l2 cells 0.8611,3.34 blue "leaf-2" side=80 tall=30
+l5 cells 1.1389,3.34 purple "leaf-5" side=80 tall=30
+a2 cells 0.6222,5.42 blue "GPU2" side=48 tall=34
+a5 cells 0.9,5.42 purple "GPU5" side=48 tall=34
+b2 cells 1.1,5.42 blue "GPU2" side=48 tall=34
+b5 cells 1.3778,5.42 purple "GPU5" side=48 tall=34
+nv text 0.7611,6.18 "NVLink"
+h1 value 0.6833,3.34 gold hidden "1"
+h2 value 0.7778,1.54 gold hidden "2"
+h3 value 1.3167,3.34 gold hidden "3"
+g1 value 1.3167,3.34 green hidden "1"
+x1 dot 1.1944,0.78 red hidden
+x2 dot 1.2444,0.78 red hidden
+x3 dot 1.2944,0.78 red hidden
+x4 dot 1.3444,0.78 red hidden
+x5 dot 1.3944,0.78 red hidden
+set l2[0] "leaf 2"
+set l5[0] "leaf 5"
+link l2 a2 plain
+link l5 a5 plain
+link b2 l2 plain
+link b5 l5 plain
+link s l2 plain
+link l5 s plain
+link a5 a2 plain
+
+> GPU2 of each node sits on leaf switch 2. So GPU2 to GPU2 crosses one switch.
+quote GPU `i` of every node plugs into leaf switch `i` (rail `i`).
+quote A.GPU2 -> B.GPU2 same rail NIC2 -> leaf 2 -> NIC2 1 switch hop
+quote A ring or tree that pairs equal GPU indices never leaves its leaf.
+send a2 l2 gold
+then show h1
+send l2 b2 gold
+
+> GPU5 of node B is harder: leaf 2 has no cable to it. Up to the spine, and down.
+quote A.GPU2 -> B.GPU5 cross rail, no PXN leaf 2 -> spine -> leaf 5 3 switch hops
+hide h1
+then send a2 l2 gold
+then show h1
+send l2 s gold
+then show h2
+send s l5 gold
+then show h3
+send l5 b5 gold
+expect 3 h1+h2+h3 gold
+
+> Three switches now, and in the spine the data can meet jams of other traffic.
+quote climbs to the spine, where oversubscription and ECMP collisions live
+quote 3 switch hops
+show x1+x2+x3+x4+x5
+then move x1 1.1944,1.54
+move x2 1.2444,1.54
+move x3 1.2944,1.54
+move x4 1.3444,1.54
+move x5 1.3944,1.54
+then paint s[0] red
+
+> NCCL, the library that sends it, has a trick: first go to GPU5 of node A.
+quote Traffic between rails moves to the right GPU over NVLink first (NCCL's PXN)
+hide h1+h2+h3
+then send a2 a5 gold
+
+> NVLink joins the GPUs inside a node. From GPU5, leaf 5 leads to the target.
+quote A.GPU2 -> B.GPU5 cross rail, PXN NVLink to A.GPU5, then rail 5 1 switch hop
+quote inside each node, all 8 GPUs share one NVSwitch domain
+send a5 l5 gold
+then show g1
+send l5 b5 gold
+
+> One switch, not three, and the spine is not used at all.
+quote it still enters the fabric on the correct rail.
+quote then rail 5 1 switch hop
+hide x1+x2+x3+x4+x5
+paint s[0] grey
+send a2 a5 gold
+then send a5 l5 gold
+then send l5 b5 gold

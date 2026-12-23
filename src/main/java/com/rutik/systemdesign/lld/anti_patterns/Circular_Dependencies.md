@@ -251,6 +251,8 @@ public class Order {
 - `notifyUserOfOrderConfirmation()` in `UserService` is an event handler that was placed in the wrong class
 - Static initialization cycle in `ConfigA`/`ConfigB` silently yields `ConfigB.EXTENDED == 500` instead of `700` when `ConfigA` is touched first, because the re-entrant read of `ConfigA.TIMEOUT` sees the field's default `0` — a class of bug that is nearly impossible to reproduce in tests, since it depends on which class the process happens to touch first
 
+<!-- clip static-init-reads-zero -->
+
 **The Runtime Call Graph (Why It's a Loop, Not Just a Cycle)**
 
 ```mermaid
@@ -572,7 +574,7 @@ A company decomposed their monolith into microservices but preserved the circula
 A logistics company's core domain model had package-level cycles between `shipment`, `warehouse`, and `carrier` packages — each imported types from the others. The result was that no class in any of the three packages could be instantiated in a unit test without bringing in all three packages. A test that should have been 10 lines required 200 lines of setup. Test coverage for the core domain dropped below 30% because writing tests was too laborious. When a calculation error in shipment cost was introduced, it was not caught by tests and reached production.
 
 **Scenario 4: The Class Loading Race Condition**
-A system had two configuration classes with a static initialization cycle similar to the example above. In single-threaded testing, the classes always loaded in the same order and constants had the correct values. In a multi-threaded production environment, the class loading order was non-deterministic. Approximately 1 in 200 application starts resulted in one constant being initialized to `0` instead of its intended value, causing a specific timeout to be set to 0 milliseconds (immediate timeout). This manifested as a mysterious "connection refused" error that appeared roughly once per week, took three months to diagnose, and was fixed in 2 minutes once the root cause was identified.
+A system had two configuration classes with a static initialization cycle similar to the example above. In single-threaded testing, the classes always loaded in the same order and constants had the correct values. In a multi-threaded production environment, the class loading order was non-deterministic. Approximately 1 in 200 application starts resulted in one constant being initialized to `0` instead of its intended value, causing a socket timeout to be set to 0, which `java.net.Socket` takes as "wait for ever". This manifested as a mysterious hung request that appeared roughly once per week, took three months to diagnose, and was fixed in 2 minutes once the root cause was identified.
 
 ---
 

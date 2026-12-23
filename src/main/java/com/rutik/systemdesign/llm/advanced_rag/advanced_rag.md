@@ -57,6 +57,8 @@ Why it works: The hypothetical answer is in "document space" not "query space"
   - Especially useful when query phrasing differs from document phrasing
 ```
 
+<!-- clip guess-an-answer-then-search -->
+
 **Multi-query expansion**:
 ```
 User query: "How does React handle state?"
@@ -189,6 +191,8 @@ Advantage: Handles "What themes appear across all documents?" type queries
   that vector search completely fails on (no single chunk contains the answer)
 ```
 
+<!-- clip no-chunk-holds-the-theme -->
+
 Two pieces of arithmetic govern whether this is affordable: what "community" means to the clustering algorithm, and how fast a traversal explodes as hops increase.
 
 ```
@@ -297,9 +301,9 @@ LLM is fine-tuned with special tokens:
   [Retrieve]: LLM decides a retrieval is needed
   [No Retrieve]: LLM answers from parametric knowledge
   [Relevant]: Retrieved passage is relevant
-  [Not Relevant]: Passage not relevant
+  [Irrelevant]: Passage not relevant
   [Supported]: LLM's statement is supported by context
-  [Contradicts]: LLM's statement contradicts context
+  [No Support]: LLM's statement has no support in context
 
 During inference:
   Generate → if [Retrieve] token appears → trigger retrieval → continue
@@ -308,6 +312,8 @@ During inference:
 Benefits: adaptive retrieval (only when needed); built-in faithfulness checking
 Requires: fine-tuning a specialized model variant
 ```
+
+<!-- clip the-model-grades-its-own-draft -->
 
 The reflection tokens are not flags — they are ordinary vocabulary tokens, so the model's softmax over them gives you a *calibrated probability* you can score candidate continuations with:
 
@@ -394,7 +400,7 @@ In practice "the threshold" is two thresholds, cutting the confidence axis into 
 ```
   conf = max over retrieved d of  evaluator(q, d)      <- best document's score, in [0, 1]
 
-                Correct              Ambiguous              Incorrect
+               Incorrect             Ambiguous               Correct
          |=====================|====================|=====================|
         0.0                   0.30                 0.70                  1.0
          use web search        use BOTH             use retrieved docs
@@ -602,12 +608,15 @@ FLARE (Forward-Looking Active REtrieval): predict future content to determine wh
 LLM is generating response token by token
 When LLM predicts a low-confidence continuation:
   → This signals the LLM needs more information
-  → Trigger retrieval with the predicted continuation as query
-  → Inject retrieved context and continue generation
+  → Trigger retrieval with the predicted continuation as query,
+    its low-confidence tokens masked
+  → Inject retrieved context and regenerate the sentence
 
 Unlike standard RAG (retrieve once at the start), FLARE retrieves
   precisely when the model encounters a knowledge gap during generation
 ```
+
+<!-- clip retrieve-when-the-model-doubts -->
 
 ### Reranker Score Scales, Decoded
 
@@ -844,7 +853,7 @@ Multimodal RAG requires separate processing pipelines for each modality, unified
 
 **Q: How does FLARE decide when to retrieve during generation?**
 **Short:** FLARE monitors token-level generation confidence and triggers retrieval mid-answer whenever the model's predicted continuation probability drops low.
-FLARE (Forward-Looking Active REtrieval) monitors token-level confidence while the LLM generates: when the model predicts a continuation with low probability (below a confidence threshold), that signals a knowledge gap, and FLARE triggers retrieval using the predicted low-confidence continuation as the search query. The retrieved context is injected and the sentence is regenerated. Unlike standard RAG's single up-front retrieval, FLARE retrieves exactly at the points where the model is uncertain — well suited to long-form generation where information needs emerge mid-answer. The cost is regeneration and multiple retrieval rounds, so reserve it for long-form synthesis rather than short factual Q&A.
+FLARE (Forward-Looking Active REtrieval) monitors token-level confidence while the LLM generates: when the model predicts a continuation with low probability (below a confidence threshold), that signals a knowledge gap, and FLARE triggers retrieval using the predicted sentence as the search query, with its low-confidence tokens masked out or turned into questions. The retrieved context is injected and the sentence is regenerated. Unlike standard RAG's single up-front retrieval, FLARE retrieves exactly at the points where the model is uncertain — well suited to long-form generation where information needs emerge mid-answer. The cost is regeneration and multiple retrieval rounds, so reserve it for long-form synthesis rather than short factual Q&A.
 
 **Q: What is sentence window retrieval and why does it beat fixed-size chunking for long documents?**
 **Short:** It embeds individual sentences for precise matching, then expands each hit to a surrounding window, avoiding the embedding dilution of large fixed chunks.

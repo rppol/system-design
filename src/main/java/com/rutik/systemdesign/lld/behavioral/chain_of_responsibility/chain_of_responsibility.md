@@ -19,7 +19,7 @@ Pass a request along a chain of handlers, where each handler either processes th
 
 **Mental model**: When a request might be handled by one of several handlers, but you don't know which one at compile time, link handlers in a chain. Each handler checks "can I handle this?" — if yes, processes it; if no, passes to the next handler. The sender just submits to the first handler; it doesn't know who actually handles it. The chain can be configured dynamically and handlers can be added/removed without changing sender or other handlers.
 
-**Why it matters**: Servlet Filters and Spring's interceptor pipeline are Chain of Responsibility. HTTP middleware chains (authentication → rate limiting → logging → routing) process every request through a configurable chain. Event bubbling in the DOM (click event propagates up the element hierarchy) implements CoR.
+**Why it matters**: Servlet Filters and Spring's interceptor pipeline are Chain of Responsibility. HTTP middleware chains (logging → rate limiting → authentication → routing) process every request through a configurable chain. Event bubbling in the DOM (click event propagates up the element hierarchy) implements CoR.
 
 **Key insight**: Chain of Responsibility and Decorator are structurally similar (both wrap objects in a chain), but their intent differs. CoR stops propagation when a handler handles the request; Decorator always passes through and all decorators execute. CoR is for exclusive "first handler wins"; Decorator is for cumulative "all handlers apply."
 
@@ -224,7 +224,7 @@ flowchart LR
 - **Multiple handlers for a request** — and you don't know which will handle it at compile time.
 - **Processing pipelines** — where each stage independently transforms or validates a request.
 - **Decoupling sender from receivers** — when the set of handlers should be configurable.
-- **Logging/Auditing middleware** — where every request should pass through logging, then auth, then rate limiting.
+- **Logging/Auditing middleware** — where every request should pass through logging, then rate limiting, then auth.
 - **GUI event handling** — button click bubbles up through panels, windows, application.
 - **Approval workflows** — expense approval going through team lead → manager → director.
 - **Interceptor chains** — like Java Servlet filters or Spring HandlerInterceptor chains.
@@ -416,11 +416,10 @@ public final class RateLimitHandler extends Handler<HttpContext> {
 public final class AuthHandler extends Handler<HttpContext> {
     private final JwtVerifier jwt;
     public AuthHandler(JwtVerifier jwt) { this.jwt = jwt; }
-    @Override protected boolean canHandle(HttpContext c) {
-        return c.header("Authorization") != null;
-    }
+    @Override protected boolean canHandle(HttpContext c) { return true; }  // no header must get 401 too
     @Override protected void doHandle(HttpContext c) {
-        Principal p = jwt.verify(c.header("Authorization"));
+        String token = c.header("Authorization");
+        Principal p = token == null ? null : jwt.verify(token);
         if (p == null) { c.respond(401); c.terminate(); return; }
         c.setPrincipal(p);
     }
@@ -435,7 +434,7 @@ public final class AuthHandler extends Handler<HttpContext> {
 - `io.netty.channel.ChannelPipeline` — inbound/outbound `ChannelHandler` chain.
 - `okhttp3.Interceptor.Chain` — `chain.proceed(request)` continues; returning a `Response` short-circuits.
 - `java.util.logging.Logger` parent chain — log records bubble up to parent loggers.
-- Common stacks: `LoggingHandler -> AuthHandler -> RateLimitHandler -> BusinessHandler`.
+- Common stacks: `LoggingHandler -> RateLimitHandler -> AuthHandler -> BusinessHandler`.
 
 ### Anti-pattern 1: Chain with no terminal handler
 
@@ -500,6 +499,8 @@ public final class SpecialHandler extends Handler<Request> {
 auth.setNext(rateLimit).setNext(business);
 Handler<HttpContext> chain = auth;                  // head of the chain
 ```
+
+<!-- clip bad-login-never-reaches-the-limiter -->
 
 ```java
 // FIX: document ordering invariants and assert them in unit tests.
@@ -613,7 +614,7 @@ A: Observer broadcasts a fact — order among listeners is unspecified, no liste
 
 **HLD View — Where Chain of Responsibility Appears in Distributed Systems**
 
-- **HTTP middleware pipeline** — The server-side request pipeline (auth → rate limit → input validation → business logic → response serialization) is Chain of Responsibility. Each middleware decides to process or reject with an error code, or pass to the next handler.
+- **HTTP middleware pipeline** — The server-side request pipeline (rate limit → auth → input validation → business logic → response serialization) is Chain of Responsibility. Each middleware decides to process or reject with an error code, or pass to the next handler.
 - **WAF / DDoS processing** — Network traffic passes through a chain of filters: IP allowlist → geo-blocking → bot detection → rate limiting → request inspection → forward to origin. Each filter processes or drops; surviving requests reach the origin.
 - **Exception handling in distributed systems** — Retry → circuit breaker → fallback → dead-letter queue is a chain: each handler attempts to recover from failure; if it can't, it passes to the next recovery mechanism.
 - **IAM authorization** — AWS IAM evaluates policy statements as a chain: explicit Deny → SCPs → resource policies → identity policies → session policies. Each layer gets a chance to deny or allow before the final decision.
@@ -624,7 +625,7 @@ A: Observer broadcasts a fact — order among listeners is unspecified, no liste
 
 ## 17. Best Practices
 
-1. **Use a fluent `setNext()` that returns the handler** — enables readable chain assembly: `auth.setNext(rateLimit).setNext(validate)`.
+1. **Use a fluent `setNext()` that returns the handler** — enables readable chain assembly: `rateLimit.setNext(auth).setNext(validate)`.
 2. **Provide an AbstractHandler base class** — eliminates boilerplate chain-linking from every concrete handler.
 3. **Always add a default/fallback handler** — handles unprocessed requests with a sensible default (e.g., 404 response, exception).
 4. **Keep handlers stateless when possible** — stateless handlers are thread-safe and easier to test.

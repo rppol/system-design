@@ -1,0 +1,86 @@
+# Warm pool: why does it stop refilling?
+writer mlops-01
+page mlops/agent_runtime_and_sandbox_fleet_operations/agent_runtime_and_sandbox_fleet_operations.md
+stage 3 4.8 72
+k controller 0.95,1 gold h=38 "pool controller" "gate open"
+s server 3.05,1 h=38 "API server" ""
+l cells 2,2.15 grey "_ _ _ _ _" side=28 tall=22 "one connection for all"
+m cells 2,2.95 grey "_ _ _ _ _" side=28 tall=22 below hidden "own connection for events"
+w1 cells 0.95,2.15 orange "_" side=28 tall=22 hidden
+w2 cells 0.95,2.15 orange "_" side=28 tall=22 hidden
+w3 cells 0.95,2.15 orange "_" side=28 tall=22 hidden
+w4 cells 0.95,2.15 orange "_" side=28 tall=22 hidden
+w5 cells 0.95,2.15 orange "_" side=28 tall=22 hidden
+e value 3.05,2.15 purple hidden "ADD"
+e2 value 3.05,2.95 purple hidden "ADD"
+u users 0.95,3.87 h=30 "claims" ""
+p bar 2.2,3.65 green w=130 1 "" "1,800 ready"
+q1 bar 2.2,3.95 red w=130 hidden 0.3 "pool 1" "stuck"
+q2 bar 2.2,4.25 green w=130 hidden 0.6 "pool 2" ""
+q3 bar 2.2,4.55 green w=130 hidden 0.6 "pool 3" ""
+q4 bar 2.2,4.85 green w=130 hidden 0.6 "pool 4" ""
+
+> One pool has 1,800 sandboxes. Claims take 300, so its controller orders 300.
+quote A 1,800-replica pool serializes its reconciles
+quote smooths the 300-create bursts
+math 1,800 - 300 = 1,500
+send u p
+then fill p 1500/1800
+set p "1,500 ready"
+then send k s "create 300" orange
+
+> Then its gate shuts, until it sees the new ones: ADD events from the server.
+quote after each create batch it waits for the informer to see the `ADD` events
+set k "gate shut"
+paint k red
+then show e from s
+
+> Here all traffic shares one connection. Many writes fill it. The event waits.
+quote If watch frames queue behind writes on a shared HTTP/2 connection
+show w1+w2+w3+w4+w5
+move w1 l[4]
+then move w2 l[3]
+then move w3 l[2]
+then move w4 l[1]
+then move w5 l[0]
+expect 5 w1+w2+w3+w4+w5 orange
+
+> The gate can stay shut for 5 minutes. Claims go on, and the pool runs empty.
+quote the gate stays closed until the 5 minute fallback timeout, and the pool freezes its entire replenishment
+send u p
+then fill p 700/1800
+set p "700 ready"
+then send u p
+then fill p 0
+set p "0 ready"
+paint p red
+example 700 0 steps on the way to an empty pool in this clip
+
+> Start again. One fix: the events get their own connection, so none is stuck.
+quote separate watch connection
+set k "gate shut"
+paint p green
+fill p 1500/1800
+set p "1,500 ready"
+show m
+hide e
+show e2 from s
+set l "connection for writes"
+then move e2 m[0]
+then move e2 0.95,2.95
+then set k "gate open"
+paint k gold
+hide e2
+then send k s "create 300" orange
+then fill p 1
+set p "1,800 ready"
+
+> Also split the pool, here in 4 of 450. When one is stuck, the others refill.
+quote Fix: shard into pools of about 450, one worker per pool
+quote 4 pools of 450 instead of 1 of 1,800
+hide p
+then show q1+q2+q3+q4
+example 1..4 names of the four pools
+then fill q2+q3+q4 1
+then set q2+q3+q4 "full"
+expect 3 q2+q3+q4 green "full"

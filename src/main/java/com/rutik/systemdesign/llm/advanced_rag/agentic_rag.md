@@ -13,6 +13,8 @@ This approach handles queries that are fundamentally multi-hop: "Compare the rev
 
 **Mental model**: Standard RAG fires one retrieval query and generates. It has no way to notice that the retrieved context is incomplete or irrelevant. Agentic RAG adds a reflection step after each retrieval: the LLM evaluates what it found, identifies gaps, and generates the next retrieval query targeting those gaps. This loop continues until the LLM judges it has enough information or a maximum iteration count is reached.
 
+<!-- clip second-query-needs-first-answer -->
+
 **Why it matters**: Multi-hop questions are common in enterprise settings (analyst research, legal discovery, competitive intelligence) and standard RAG answers them poorly. Agentic RAG is the primary technique for achieving high accuracy on these queries at the cost of higher latency (5-30×) and complexity.
 
 **Key insight**: The LLM already has the capability to reason about what it knows and what it's missing — agentic RAG simply creates a control structure that exploits this capability for retrieval direction.
@@ -34,7 +36,7 @@ This approach handles queries that are fundamentally multi-hop: "Compare the rev
 "Agentic RAG" names a family of control structures, not a single algorithm. The members
 differ on two axes: **where the retrieval decision lives** — in an orchestrator outside the
 model, or inside the decode loop itself — and **whether hops run one after another or all at
-once**. The five below are the ones this page implements; they compose rather than compete,
+once**. The six below are the ones this page covers; they compose rather than compete,
 and a production system typically runs a tool-calling agent whose planner emits a dependency
 graph and whose independent branches are fanned out.
 
@@ -47,7 +49,7 @@ graph and whose independent branches are fanned out.
 | Parallel fan-out (DAG) | A planner that emits sub-questions plus "needs the answer of" edges | Concurrent within each DAG level | Joined questions ("compare A and B") whose sub-queries are all writable up front | Peak context arrives at once; deduplication across concurrent branches |
 | RL-trained search policy (Search-R1, R1-Searcher, DeepResearcher) | The model's own weights, learned from outcome reward on search rollouts | Serial, interleaved with reasoning tokens | High-volume multi-hop QA or research where a small open model must search well without a hand-written loop | A GPU RL run (rollouts call a live retriever) and a reward that can be gamed |
 
-Two structural choices cut across all five:
+Two structural choices cut across all of them:
 
 - **Serial vs. concurrent** is a property of the *question*, not of the framework. Chained
   questions force serialization; joined questions do not, and paying serial latency for them
@@ -105,6 +107,8 @@ flowchart TD
 ```
 
 ### FLARE Mid-Generation Retrieval
+
+<!-- clip retrieve-when-the-model-doubts instead -->
 ```
 Context: [initial retrieved docs]
 
@@ -116,11 +120,11 @@ LLM generates:
                                     Query: "Brazil GDP growth Q2 2023"
                                               |
                                               v
-                                    [Retrieved: "Brazil GDP grew 1.9% in Q2 2023"]
+                                    [Retrieved: "Brazil GDP grew 0.9% in Q2 2023"]
                                               |
                                               v
                                     [Regenerate with correct context]
-  "In Q2 2023, Brazil's economy grew by 1.9%..."
+  "In Q2 2023, Brazil's economy grew by 0.9%..."
 ```
 
 ---
@@ -207,6 +211,8 @@ graph.add_edge("generate", END)
 
 **What it means.** `max_iterations` is not one budget, it is three, and they grow at different rates. Each pass costs 2 LLM calls plus 1 retrieval, so **call count is `2i + 1`** — linear. Context grows by `top_k x chunk_size` per pass — also linear. But every sufficiency check re-reads the *whole* accumulated context, so **tokens billed grow as `Σ` — quadratic in `i`**. That third one is the budget that surprises people.
 
+<!-- clip every-check-rereads-all -->
+
 | Symbol | What it is |
 |--------|------------|
 | `i` | Iterations actually executed; capped by `max_iterations`, 3-5 in production |
@@ -230,7 +236,7 @@ graph.add_edge("generate", END)
   standard RAG for comparison: 1 LLM call, 1 retrieval, ~1.5 s
 
   latency multiple vs standard: i = 3 -> 9/1.5  =  6x
-                                i = 5 -> 15/1.5 = 10x   <- the "5-10x" in Section 1
+                                i = 5 -> 15/1.5 = 10x   <- the "5-10x" in Section 3
 
   doubling i from 5 to 10 doubles the calls (11 -> 21) but multiplies tokens
   read by 137,500 / 37,500 = 3.67x. Cost does not scale with iterations; it
@@ -272,9 +278,10 @@ Normal generation:
 
 FLARE mechanism:
   1. Generate predicted next sentence (low confidence)
-  2. Use predicted sentence as retrieval query
+  2. Use predicted sentence as retrieval query, with the low-confidence tokens
+     masked or turned into a question (a wrong guess would mislead the search)
   3. Retrieve → prepend to context
-  4. Regenerate from the low-confidence point with new context
+  4. Regenerate the sentence with new context
 
 Unlike pre-retrieval RAG, FLARE retrieves precisely when and for what the model needs.
 Limitation: requires token-level probability access, which not every hosted API exposes.

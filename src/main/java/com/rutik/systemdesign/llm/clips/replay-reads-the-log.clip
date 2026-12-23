@@ -1,0 +1,66 @@
+# Temporal: how a new worker continues without a second mail
+writer llm-02
+page llm/agents_and_tool_use/durable_long_running_agents.md
+stage 3 3.1 100
+A desktop-tower 1.017,1.02 orange "worker A"
+B desktop-tower 2.983,1.02 purple hidden "worker B"
+m envelope 2,1.02 green "mails sent" "0"
+ma cells 1.017,1.82 grey "_|_|_" side=104 tall=24 below "memory"
+mb cells 2.983,1.82 grey "_|_|_" side=104 tall=24 hidden below "memory"
+l cells 2,3 grey "_ _ _" side=96 tall=32 below "event log, in a database outside the workers"
+
+> Worker A runs step 1: it sends a mail. The result goes to the event log too.
+quote Activity 1 (tool call) -> event 1 logged
+example 0..3 steps and mails of this clip
+send A m "mail" green
+then set m "1"
+set ma[0] "step 1 done"
+paint ma[0] orange
+then send ma l[0] orange
+then set l[0] "step 1 done"
+paint l[0] teal
+expect 1 l teal
+
+> Step 2 is the same: one more mail, and one more event in the log.
+quote Activity 2 (tool call) -> event 2 logged
+send A m "mail" green
+then set m "2"
+set ma[1] "step 2 done"
+paint ma[1] orange
+then send ma l[1] orange
+then set l[1] "step 2 done"
+paint l[1] teal
+expect 2 l teal
+
+> Worker A crashes, and its memory is lost. The log is still there.
+quote Worker A CRASHES
+fail A
+hide ma
+expect 2 l teal
+
+> Worker B starts at step 1. It takes the results from the log and sends no mail.
+quote Worker process B picks up run_id=xyz
+quote reading recorded results instead of calling the tools again
+show B
+show mb
+then send l[0] mb teal
+then set mb[0] "step 1 done"
+paint mb[0] teal
+then send l[1] mb teal
+then set mb[1] "step 2 done"
+paint mb[1] teal
+expect 2 mb teal
+expect 1 m "2"
+
+> Step 3 is not in the log, so worker B runs it: mail 3. No mail went out twice.
+quote Continues from Activity 3
+quote Worker B would resend every email Worker A already sent
+send B m "mail" green
+then set m "3"
+set mb[2] "step 3 done"
+paint mb[2] purple
+then send mb l[2] purple
+then set l[2] "step 3 done"
+paint l[2] teal
+expect 3 l teal
+expect 1 m "3"

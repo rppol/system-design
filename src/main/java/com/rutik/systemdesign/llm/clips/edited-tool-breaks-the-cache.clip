@@ -1,0 +1,73 @@
+# Prompt cache: why one edited tool makes you pay for everything again
+writer llm-02
+page llm/agents_and_tool_use/tool_selection_at_scale.md
+stage 3 2.35 100
+k cells 2,1.04 grey "_ _ _ _ _ _" side=55 tall=36 "what the cache holds"
+r cells 2,2.2 grey "tools system turn_1 ... turn_30 _" side=55 tall=36 below "the prompt you send"
+go dot 0.775,1.62 gold hidden "equal?"
+set r[2] "turn 1"
+set r[4] "turn 30"
+
+> A prompt has a fixed order: tools, system text, turns. A cache keeps it.
+quote prompt caching hashes the prefix in the order `tools`, then `system`, then `messages`
+quote editing `tools` on turn 30 re-bills the whole conversation
+example 1 the first turn of the conversation
+send r k
+then set k[0] "tools"
+set k[1] "system"
+set k[2] "turn 1"
+set k[3] "..."
+set k[4] "turn 30"
+paint k[0..4] teal
+expect 5 k teal
+
+> The next call compares from the left. Equal blocks come cheap from the cache.
+quote The prompt cache matches the prefix byte for byte in the order `tools`, `system`, `messages`
+set r[5] "new"
+paint r[5] orange
+show go
+then move go 1.267,1.62
+paint r[0] green
+then move go 1.758,1.62
+paint r[1] green
+then move go 2.25,1.62
+paint r[2] green
+then move go 2.742,1.62
+paint r[3..4] green
+expect 5 r green
+expect 1 r orange "new"
+
+> Now edit a tool. The match stops at the first block: all costs the full price.
+quote `tools` comes first, so any edit there misses the cache for the whole conversation
+paint r[0..5] grey
+hide go
+set r[0] "edited"
+paint r[0] red
+then move go 0.775,1.62
+set go "not equal"
+paint go red
+then show go
+then paint r[1..5] red
+expect 6 r red
+
+> Start again. The Claude API also takes a new tool as a message at the end.
+quote Anthropic's mid-conversation tool changes move the change into the message history instead
+hide go
+paint r[0..5] grey
+set r[0] "tools"
+set r[5] ""
+then set r[5] "+ tool"
+paint r[5] orange
+expect 1 r orange "+ tool"
+
+> All old blocks match again and stay cheap. Only the end is new to the cache.
+quote apply from that point on and leave `tools` untouched
+paint go gold
+set go "equal?"
+then show go
+then move go 1.758,1.62
+paint r[0..1] green
+then move go 2.742,1.62
+paint r[2..4] green
+expect 5 r green
+expect 1 r orange "+ tool"

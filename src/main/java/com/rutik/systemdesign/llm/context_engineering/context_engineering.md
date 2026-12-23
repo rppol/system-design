@@ -517,6 +517,8 @@ The same rule applies to tools, which sit before the system prompt in the cached
 the tool set with appended `tool_addition` and `tool_removal` messages, not by editing `tools`.
 See [Tool Selection at Scale](../agents_and_tool_use/tool_selection_at_scale.md) (§4.7).
 
+<!-- clip edited-tool-breaks-the-cache -->
+
 ### Entity-centric history compaction
 
 ```python

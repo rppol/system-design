@@ -68,7 +68,7 @@ public class UserRegistrationService {
             throw new IllegalArgumentException("Phone cannot be empty");
         }
         // BUG: phone regex does not allow international format (+1-800-555-1234)
-        // This bug exists in all three copies — fixed in UserRegistrationService in v2.3
+        // This is the code before v2.3. All three copies have the bug. v2.3 fixed it here,
         // but the fix was never propagated to CheckoutService or SupportTicketService
         if (!phone.matches("^[0-9]{10}$")) {
             throw new IllegalArgumentException("Phone must be 10 digits");
@@ -99,8 +99,7 @@ public class CheckoutService {
 
         // COPY-PASTED VALIDATION BLOCK #2
         // Copied from UserRegistrationService 6 months later.
-        // The phone regex bug was fixed in UserRegistrationService by then,
-        // but this engineer copied from the old version in their IDE cache.
+        // The phone regex bug was not known yet, so it came along.
         if (customerEmail == null || customerEmail.trim().isEmpty()) {
             throw new IllegalArgumentException("Email cannot be empty");
         }
@@ -180,6 +179,8 @@ public class SupportTicketService {
 - The email regex has silently diverged in `SupportTicketService` — valid emails are now rejected only when creating support tickets
 - Any future change to validation rules (e.g., supporting new TLDs, allowing plus-addressing in emails) must be applied to 3 files with no guarantee all 3 will be updated
 - There is no single source of truth for what a valid email or phone number means in this system
+
+<!-- clip fix-reaches-one-copy-of-three -->
 
 The class diagram below makes the duplication concrete: three classes in three different packages, no shared type between them, each holding its own inline copy of the same email and phone validation rules that have since drifted apart.
 
@@ -487,11 +488,11 @@ DRY (Don't Repeat Yourself) says every piece of knowledge should have a single, 
 
 **Q: Why does a phone-validation bug fixed in one service persist in two others that copied the code?**
 **Short:** The fix was applied where the bug was reported, and the engineer had no way of knowing (or forgot) the logic was duplicated elsewhere.
-The phone regex bug was fixed in `UserRegistrationService` v2.3, but `CheckoutService` had copied the validation block six months earlier from an IDE cache that predated the fix, and `SupportTicketService` copied from `CheckoutService` three months after that — carrying the bug forward a second time. Because there was no single source of truth for "what does phone validation mean," nobody could confirm the fix had propagated everywhere it needed to, and the bug silently persisted in two of the three services for the full duration until the next audit.
+The phone regex bug was fixed in `UserRegistrationService` v2.3, but `CheckoutService` had copied the validation block before the fix, and `SupportTicketService` copied from `CheckoutService` three months after that — carrying the bug forward a second time. Because there was no single source of truth for "what does phone validation mean," nobody could confirm the fix had propagated everywhere it needed to, and the bug silently persisted in two of the three services for the full duration until the next audit.
 
 **Q: How did the email validation regex "diverge" across the three service classes even though all three started from the same copy?**
 **Short:** A well-intentioned edge-case fix in one copy, made independently, produced a third distinct validation behavior nobody decided on.
-`SupportTicketService`'s email regex was modified by an engineer trying to fix a slightly different edge case, producing a validation pattern that is now different from both `UserRegistrationService`'s and `CheckoutService`'s — three classes now enforce three different definitions of "valid email," none of which was a deliberate, reviewed decision. This illustrates that duplication doesn't stay static; each copy evolves independently over time as engineers make locally reasonable changes that create divergence nobody explicitly chose.
+`SupportTicketService`'s email regex was modified by an engineer trying to fix a slightly different edge case, producing a validation pattern that is now different from both `UserRegistrationService`'s and `CheckoutService`'s — the three classes now enforce two different definitions of "valid email," and the second was never a deliberate, reviewed decision. This illustrates that duplication doesn't stay static; each copy evolves independently over time as engineers make locally reasonable changes that create divergence nobody explicitly chose.
 
 **Q: How does the maintenance cost of copy-pasted logic scale with the number of copies?**
 **Short:** Cost is linear in copies, but reliability of applying every fix everywhere degrades faster than linearly as copies grow.

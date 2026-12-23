@@ -218,7 +218,7 @@ The canonical Java Memento in production is JDBC `Connection.setSavepoint()` / `
 Illustrative numbers for an order-processing service at 10k attempted orders/day (order-of-magnitude, not a published benchmark):
 - Savepoint creation: ~0.2 ms — `setSavepoint()` issues a `SAVEPOINT` statement, so it does cost a round-trip.
 - `rollback(Savepoint)` p99: **< 5 ms** for steps touching < 100 rows.
-- Full transaction rollback discards the whole write set, so the ~80 ms p99 is the cost of REDOING the earlier steps on retry, not of the rollback itself.
+- Full transaction rollback discards the whole write set, so a retry must REDO the earlier steps. That redo costs the time, not the rollback itself.
 - Without savepoints, a fraud-flag step at the tail forced full rollback + restart, doubling order latency from 220 ms to 510 ms.
 - Savepoint-per-step sharply reduced retry storms during a payment-gateway flap, because a failed tail step no longer forced the whole workflow to restart.
 
@@ -294,7 +294,8 @@ public final class OrderWorkflow {
             // inventory.reserve() would silently discard the reservation too.
             Savepoint reserved = conn.setSavepoint("RESERVED");   // JDBC memento
             Order.Snapshot afterReserve = order.snapshot();       // in-memory memento
-            payment.charge(order, conn);
+            payment.charge(order, conn);       // writes ledger rows in this DB; a card gateway
+                                               // call cannot be rolled back, it needs a refund
             if (fraud.flagged(order)) {
                 conn.rollback(reserved);       // DB: undo the charge only
                 order.restore(afterReserve);   // memory: undo the charge only
@@ -327,12 +328,15 @@ public final class OrderWorkflow {
 ```java
 // BROKEN: snapshot keeps a live reference to the same ArrayList instance.
 // Subsequent mutations to order.items also mutate the snapshot. Rollback
-// restores nothing — both states point at the SAME list.
+// restores nothing — both states point at the SAME list. (The restore() above even
+// loses every item, because clear() empties that one list first.)
 public static final class Snapshot {
     private final List<LineItem> items;
     private Snapshot(Order o) { this.items = o.items; }   // <-- alias, not copy
 }
 ```
+
+<!-- clip snapshot-shares-the-live-list -->
 
 ```java
 // FIX: copy the list at snapshot time. List.copyOf gives an immutable copy of the

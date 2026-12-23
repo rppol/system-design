@@ -1,0 +1,63 @@
+# A snapshot that keeps the same list: why undo does nothing
+writer lld-01
+page lld/behavioral/memento/memento.md
+stage 2 4.7 60
+o shopping-cart 1,1.25 blue h=40 "order" ""
+s camera 2,1.25 orange hidden h=40 "snapshot" ""
+l cells 1,3.7 blue "tea cup _" side=40 tall=36 below "list of the order"
+k cells 2,3.7 orange hidden "tea cup _" side=40 tall=36 below ""
+set o "2 items"
+link o l
+example 2 3 the items of this order
+
+> An order holds a list, with 2 items here. A snapshot must save this for undo.
+quote private final List<LineItem> items;
+show s from o
+expect 1 s orange
+
+> But this snapshot saves no items. It only points to the same list.
+quote snapshot keeps a live reference to the same ArrayList instance
+set s "2 items"
+then link s l orange
+set l "one list for both"
+
+> The customer adds a hat. Now the snapshot shows 3 items too.
+quote every later mutation of the live originator is visible through the snapshot
+send o l
+then set l[2] "hat"
+then set o "3 items"
+set s "3 items"
+paint s red
+
+> Undo gives the order the saved list back. It is the same list, so the hat stays.
+quote restoring afterwards puts back exactly the state you were trying to escape
+send s o "undo" red
+then set o "still 3 items"
+
+> Go back. This time the snapshot makes its own copy of the list.
+quote copy the list at snapshot time
+unlink s l
+set l[2] ""
+set o "2 items"
+set s ""
+paint s orange
+set l "list of the order"
+then show k from l
+then set k "copy in the snapshot"
+set s "2 items"
+then link s k orange
+
+> The hat goes into the list of the order. The copy does not change.
+quote both are SHALLOW, so
+quote they only fix aliasing when the elements themselves are immutable
+send o l
+then set l[2] "hat"
+then set o "3 items"
+
+> Undo now brings back the 2 items, and the hat is gone.
+quote The fix is a defensive copy at capture time
+send s o "undo" green
+then send k l green
+then set l[2] ""
+set o "2 items"
+paint o green

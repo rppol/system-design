@@ -139,6 +139,9 @@ Deploy after each step. A broken step then costs one revert, not a week of bisec
 ## 7. Real-World Examples
 
 - **Knight Capital, August 1, 2012 (Lava Flow).** Code for a feature called Power Peg had not been used since 2003 but stayed in the SMARS order router. A new feature reused the old flag that turned Power Peg on. A technician did not copy the new code to one of eight servers, so on that server the flag woke the dead code. In about 45 minutes it sent more than 4 million executions in 154 stocks. Knight lost more than $460 million, and the SEC later fined it $12 million. Full timeline on the [Lava Flow](Lava_Flow.md) page.
+
+<!-- clip old-flag-wakes-dead-code -->
+
 - **Kafka for everything (Golden Hammer).** A team that knows Kafka well routes request-response calls and config through topics, and pays latency and operations cost where a REST call or a config store would do. See [Golden Hammer](Golden_Hammer.md).
 - **The 175-line order method (Spaghetti Code).** Validation, stock, pricing, payment, persistence and email in one method with a cyclomatic complexity of 32, split into an orchestrator plus five services. See [Spaghetti Code](Spaghetti_Code.md).
 - **Input sanitization in 14 controllers (Copy-Paste Programming).** A SQL injection fix reached 3 of the 14 copies, and the other 11 stayed open for 8 months while the team believed the issue was closed. See [Copy-Paste Programming](Copy_Paste_Programming.md).

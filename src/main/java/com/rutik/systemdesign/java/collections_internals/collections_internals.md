@@ -676,7 +676,9 @@ through to the source — copy with `List.copyOf(list.reversed())` if you need a
 A team deployed a class used as a HashMap key whose `hashCode()` always returned a constant (a common "always failing" hashCode). Before Java 8, this created a single linked list bucket of length n for all entries — O(n) lookup. Production performance degraded to unusable under load. Fix: correct `hashCode()` with field distribution [Effective Java Item 11: "Always override hashCode when you override equals"]; in Java 8+, treeification at bucket size 8 mitigates to O(log n) but it's still much worse than O(1).
 
 ### War Story 2: ConcurrentModificationException in production
-A service iterated a `List` and called `list.remove()` inside the loop. In testing (single-threaded sequential), it worked. In production, the iterator's `modCount` check triggered `ConcurrentModificationException`. **Fix**: use `Iterator.remove()`, `removeIf()`, or collect to-remove items and bulk-remove after iteration.
+A service iterated a `List` and called `list.remove()` inside the loop. In testing it worked, because only the second-last element was removed, and then the loop ends before the next check. In production, the iterator's `modCount` check triggered `ConcurrentModificationException`. **Fix**: use `Iterator.remove()`, `removeIf()`, or collect to-remove items and bulk-remove after iteration.
+
+<!-- clip remove-trips-the-cursor-check -->
 
 ### War Story 3: `List.of()` null element
 A team migrated from `Arrays.asList()` to `List.of()`. `Arrays.asList()` allows null elements; `List.of()` does not — throws `NullPointerException` on null. Production code that built lists with possible null elements started failing. **Fix**: use `ArrayList` or filter nulls before `List.of()`.

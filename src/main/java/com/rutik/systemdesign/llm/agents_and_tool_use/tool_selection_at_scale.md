@@ -253,6 +253,8 @@ changes the start of the rendered prompt and costs one full cache miss. The mess
 [Context Engineering](../context_engineering/context_engineering.md) for the same append-only rule
 applied to the rest of the prompt.
 
+<!-- clip edited-tool-breaks-the-cache -->
+
 ---
 
 ## 5. Architecture Diagrams

@@ -1,0 +1,80 @@
+# Multimodal RAG: why the right chart never reaches the model
+writer llm-01
+page llm/advanced_rag/multimodal_rag.md
+stage 1 5.9 50
+dt files 0.736,1.26 blue h=34 beside "texts"
+di image 1.228,1.26 purple h=34 beside "images"
+top cells 1.000,5.26 grey "_|_|_|_" side=190 tall=20 "sorted by score: the model gets the top 4"
+t1 bar 0.744,1.94 blue w=70 hidden 0.85 "text" "0.85"
+t2 bar 0.744,2.40 blue w=70 hidden 0.8 "text" "0.80"
+t3 bar 0.744,2.86 blue w=70 hidden 0.75 "text" "0.75"
+t4 bar 0.744,3.32 blue w=70 hidden 0.7 "text" "0.70"
+i1 bar 1.256,1.94 purple w=70 hidden 0.35 "chart" "0.35"
+i2 bar 1.256,2.40 purple w=70 hidden 0.32 "photo" "0.32"
+i3 bar 1.256,2.86 purple w=70 hidden 0.28 "photo" "0.28"
+i4 bar 1.256,3.32 purple w=70 hidden 0.25 "photo" "0.25"
+
+> You ask about a chart. Each index gives its 4 best hits, with scores.
+quote text_hits = text_index.search(query, top_k=top_k)
+quote image_hits = image_index.search(query, top_k=top_k)
+quote a genuinely on-topic image routinely scores `0.25-0.35` where a genuinely on-topic text chunk scores `0.70-0.85`
+example 0.8 0.75 0.32 0.28 scores inside the two ranges of the page
+example 4 the length of the lists in this example
+show t1+t2+t3+t4 from dt
+show i1+i2+i3+i4 from di
+expect 4 t1+t2+t3+t4 blue
+expect 4 i1+i2+i3+i4 purple
+
+> One list by raw score: texts take all 4 places. The right chart is left out.
+quote so a raw sort systematically starves the result list of images regardless of relevance
+move t1 top[0]
+move t2 top[1]
+move t3 top[2]
+move t4 top[3]
+dim i1+i2+i3+i4
+expect 4 t1+t2+t3+t4
+
+> But the scales differ. An image at 0.35 can fit as well as a text at 0.85.
+quote they are scores from two unrelated spaces with different score distributions
+move t1 0.744,1.94
+move t2 0.744,2.40
+move t3 0.744,2.86
+move t4 0.744,3.32
+show i1+i2+i3+i4
+
+> One fix: stretch each list, so that its best hit is 1 and its worst hit is 0.
+quote normalize each modality's scores onto a comparable scale (min-max within each result set
+quote h.score = (h.score - lo) / span
+math (0.80 - 0.70) / (0.85 - 0.70) = 0.67
+math (0.75 - 0.70) / (0.85 - 0.70) = 0.33
+math (0.32 - 0.25) / (0.35 - 0.25) = 0.70
+math (0.28 - 0.25) / (0.35 - 0.25) = 0.30
+math (0.85 - 0.70) / (0.85 - 0.70) = 1.00
+math (0.70 - 0.70) / (0.85 - 0.70) = 0.00
+fill t1 1
+set t1 "1.00"
+fill t2 0.67
+set t2 "0.67"
+fill t3 0.33
+set t3 "0.33"
+fill t4 0
+set t4 "0.00"
+fill i1 1
+set i1 "1.00"
+fill i2 0.7
+set i2 "0.70"
+fill i3 0.3
+set i3 "0.30"
+fill i4 0
+set i4 "0.00"
+
+> Sort again. Now the chart has a place, and the model can see it.
+quote lets an image that is the best of its own candidate set compete on equal footing with a merely-good text chunk
+move t1 top[0]
+move i1 top[1]
+move i2 top[2]
+move t2 top[3]
+dim t3+t4+i3+i4
+then paint i1 green
+expect 1 i1 green
+expect 4 t1+t2+t3+t4+i1+i2+i3+i4

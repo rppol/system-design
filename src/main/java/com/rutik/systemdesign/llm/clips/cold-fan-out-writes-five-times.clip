@@ -1,0 +1,71 @@
+# Prompt cache: why five calls at once can cost more, not less
+writer llm-02
+page llm/agentic_workflow_patterns/agentic_workflow_patterns.md
+stage 3 3.35 100
+d file-text 2,0.84 h=38 beside blue "document" "20,000 tokens"
+c cells 2,1.62 grey "_ _ _ _ _" side=58 tall=32
+k database 2,2.46 grey h=40 beside "cache" "empty"
+n bar 2.05,3.04 blue w=150 0 "no cache" ""
+x bar 2.05,3.3 orange w=150 0 "all at once" ""
+y bar 2.05,3.56 green w=150 0 "one first" ""
+
+> Five calls send the same long document. With no cache, each pays the full price.
+quote Voting, N branches over a shared 20,000-token document, $5 per 1M input
+quote uncached  :  N x 20,000 tokens                        N =  5 -> $0.500
+example 1 the full price
+math 5 * 20,000 * 5 / 1,000,000 = 0.5
+send d c
+then set c[0..4] "1x"
+paint c[0..4] blue
+fill n 0.8
+then set n "$0.50"
+expect 5 c blue "1x"
+
+> Now add a cache. All five start together and look in it, but it is empty.
+quote Fire all `N` branches at once on a cold prefix
+set c[0..4] ""
+paint c[0..4] grey
+then send c[0..4] k
+then paint k red
+expect 5 c grey
+
+> So all five write it to the cache, and each write costs 1.25 times the price.
+quote every one of them is a *write* at 1.25x
+quote a 25% loss for enabling caching
+math 5 * 1.25 * 0.1 = 0.625
+send c[0..4] k orange
+then set c[0..4] "1.25x"
+paint c[0..4] orange
+set k "holds the document"
+paint k orange
+fill x 1
+then set x "$0.625"
+expect 5 c orange "1.25x"
+
+> Start again. One call goes first and writes. The other four wait.
+quote Warm the prefix first with one cheap call
+quote A cache entry is ready only after the first response starts, so wait for that.
+math 1.25 * 0.1 = 0.125
+set c[0..4] ""
+paint c[0..4] grey
+set k "empty"
+paint k grey
+then set c[1..4] "waits"
+send c[0] k orange
+then set c[0] "1.25x"
+paint c[0] orange
+set k "holds the document"
+paint k green
+fill y 0.2
+then set y "$0.125"
+expect 4 c grey "waits"
+
+> Now the four read it. In this example, a read costs only 0.1 times the price.
+quote cached    :  1 write (x1.25) + (N-1) reads (x0.1)     N =  5 -> $0.165  (3.0x)
+send k c[1..4] green
+then set c[1..4] "0.1x"
+paint c[1..4] green
+fill y 0.264
+set y "$0.165"
+expect 1 c orange "1.25x"
+expect 4 c green "0.1x"

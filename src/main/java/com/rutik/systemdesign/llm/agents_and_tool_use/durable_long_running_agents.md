@@ -138,6 +138,8 @@ The "never" row is the diagram's first case: a crash at Step 4 sends you back to
 
 **Why replay is not re-execution.** The Temporal panel says the new worker "replays events 1, 2 (no re-execution of activities)". Replay walks the event log to rebuild in-memory state, reading recorded results instead of calling the tools again. Without that distinction the checkpoint would be worthless for anything with side effects — Worker B would resend every email Worker A already sent, which is exactly the Pitfall 2 failure below.
 
+<!-- clip replay-reads-the-log -->
+
 ### Human-in-the-Loop Pause Lifecycle
 
 ```mermaid
@@ -306,7 +308,8 @@ async def llm_call(messages: list, model: str = "claude-sonnet-5-5") -> dict:
 
 @activity.defn
 async def execute_tool(tool_name: str, tool_input: dict, idempotency_key: str) -> str:
-    """Idempotency key prevents double-execution on retry."""
+    """A saved result stops a second run on retry. A crash after the call and before
+    cache.set still runs the tool again, so send the key to the API too."""
     cached = await cache.get(idempotency_key)
     if cached:
         return cached

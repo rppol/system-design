@@ -410,6 +410,8 @@ Fix: Tag each context chunk with its source (KB document ID, URL for web results
 **7. Thresholds calibrated on one evaluator model, reused after a model swap**
 The 0.3/0.7 cuts are not universal constants — they were fit to the score distribution of one specific evaluator. Hard-coding them as globals and swapping in a different reranker silently invalidates the calibration:
 
+<!-- clip new-evaluator-old-cuts -->
+
 ```python
 # BROKEN: thresholds hard-coded against ms-marco-MiniLM-L-6-v2's score distribution
 CORRECT_THRESHOLD = 0.7

@@ -710,6 +710,8 @@ AUC gate. An outcomes analysis in September found approval rates for one age ban
 bundle digest and expire; retrains inside the change envelope are summarized to the validator
 monthly.
 
+<!-- clip approval-on-a-name-covers-unseen-retrains -->
+
 **The validator queue becomes the bottleneck.** Twelve validators, each completing about four
 full validations a month, faced 140 requests a month after GenAI features took off. Median wait
 reached 11 weeks, and two product teams started shipping through an "experiment" flag that
@@ -957,7 +959,7 @@ inventory_id: ai-0877
 name: claims-triage-assistant
 tier:
   internal: high
-  computed_from: {impact: money_reversible, autonomy: decides_with_human_queue, people_per_year: 2.1e5}
+  computed_from: {impact: legal_effect_on_person, autonomy: decides_sampled_review, people_per_year: 2.1e5}
 components:                        # derived from the live bundle, never typed
   bundle_digest: sha256:91ad3e...
   vendors: [{provider: anthropic, model: claude-sonnet-4-5-20250929, fingerprint_suite: hourly}]

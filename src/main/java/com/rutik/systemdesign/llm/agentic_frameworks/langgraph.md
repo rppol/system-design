@@ -302,6 +302,8 @@ print(result["messages"][-1].content)
 # "The weather in NYC is 72F and sunny."
 ```
 
+<!-- clip node-returns-reducer-merges -->
+
 ### Adding Checkpointing (Persistent State)
 
 ```python
@@ -525,7 +527,7 @@ def risk_assessment_node(state: WorkflowState) -> dict:
 
     if risk == "high":
         # Dynamic interrupt: pause graph, surface state to human
-        # This raises GraphInterrupt — graph saves state and returns to caller
+        # The graph saves the state, and invoke returns to the caller
         human_decision = interrupt({
             "message": f"High-risk action requires approval: {state['action']}",
             "action": state["action"],
@@ -561,7 +563,9 @@ def timeout_sensitive_node(state: WorkflowState) -> dict:
     return {}
 ```
 
-`interrupt()` is the preferred API over `interrupt_before`/`interrupt_after` at compile time — it allows dynamic, condition-based interrupts at any point in a node's execution, with full access to the node's current state at that moment. Resuming passes `Command(resume=value)` to `invoke`/`stream`; note that on resume LangGraph re-runs the interrupted node from its start rather than from the `interrupt()` call site, so code before the `interrupt()` call must be safe to execute twice.
+`interrupt()` is the preferred API over `interrupt_before`/`interrupt_after` at compile time — it allows dynamic, condition-based interrupts at any point in a node's execution, with full access to the node's current state at that moment. Resuming passes `Command(resume=value)` to `invoke`/`stream`; note that on resume LangGraph re-runs the interrupted node from its start rather than from the `interrupt()` call site, so code before the `interrupt()` call must be safe to execute twice. Put side effects, such as sending a mail, after the call when you can.
+
+<!-- clip resume-runs-node-from-top -->
 
 ---
 
@@ -755,8 +759,8 @@ A `StateGraph` is parameterized by a `TypedDict` that defines all data flowing t
 A checkpointer saves the full graph state (as JSON) after each node execution. When a graph is invoked with a `thread_id`, it loads the previous state for that thread from the checkpointer, runs the new node, and saves the updated state. This enables: resuming after crashes, multi-turn conversations, and human-in-the-loop workflows. Production backends: `SqliteSaver` (development/low-volume), `PostgresSaver` (production-grade, supports concurrent access), `RedisSaver` (high-throughput with TTL). The checkpointer must be thread-safe — multiple requests for different thread IDs can run concurrently.
 
 **Q: How does human-in-the-loop work in LangGraph?**
-**Short:** `interrupt_before`/`interrupt_after` pause the graph at a node and raise `GraphInterrupt` so a human can approve or edit state first.
-Compile the graph with `interrupt_before=["node_name"]` or `interrupt_after=["node_name"]`. When the graph reaches that node, it saves state to the checkpointer and raises `GraphInterrupt`. The calling code catches this, presents the current state to the human, and either resumes (call `invoke(None, config=config)`) or modifies state first (call `app.update_state(config, partial_update)`) before resuming. The graph continues from where it paused. This pattern is critical for: high-risk actions (sending emails, making purchases), quality review of AI-generated content, and approval workflows.
+**Short:** `interrupt_before`/`interrupt_after` save the state and stop the graph at a node, so a human can approve or edit the state before it resumes.
+Compile the graph with `interrupt_before=["node_name"]` or `interrupt_after=["node_name"]`. When the graph reaches that node, it saves state to the checkpointer and `invoke` returns. The calling code reads the state with `app.get_state(config)`, presents it to the human, and either resumes (call `invoke(None, config=config)`) or modifies state first (call `app.update_state(config, partial_update)`) before resuming. The graph continues from where it paused. This pattern is critical for: high-risk actions (sending emails, making purchases), quality review of AI-generated content, and approval workflows.
 
 **Q: What is the Send API and when do you use it?**
 **Short:** A routing function returns `Send` objects to fan out into independent parallel executions of a node, enabling true map-reduce parallelism.

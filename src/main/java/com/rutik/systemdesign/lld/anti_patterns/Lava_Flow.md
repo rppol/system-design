@@ -402,6 +402,8 @@ When code must remain for non-obvious reasons, document *why* with a ticket refe
 
 **Knight Capital, August 1, 2012 (a real, documented incident).** Knight's SMARS order router still held code for a feature called Power Peg that had not been used since 2003. A new feature for the NYSE Retail Liquidity Program reused the flag that used to turn Power Peg on. During the rollout a technician did not copy the new code to one of the eight SMARS servers. When the market opened, the new flag reached that server, and the old Power Peg code ran instead. In about 45 minutes it sent more than 4 million executions in 154 stocks, more than 397 million shares. Knight lost more than $460 million, and in October 2013 the SEC fined it $12 million (press release 2013-222). Two Lava Flow failures met: dead code that was never deleted, and a flag whose old meaning was still wired in.
 
+<!-- clip old-flag-wakes-dead-code -->
+
 *The four scenarios below are illustrative composites of common incident patterns, not reports of specific named public incidents. The numbers show the shape of the failure; treat them as worked examples rather than as citable industry statistics.*
 
 **Scenario 1: The Resurrected Vulnerability**

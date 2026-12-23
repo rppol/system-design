@@ -12,7 +12,7 @@ The model learns to generate special tokens — [Retrieve], [Relevant], [Support
 
 > **One-line analogy**: Self-RAG trains the LLM to be its own fact-checker and librarian simultaneously — it knows when to look something up and immediately verifies that what it wrote matches what it found.
 
-**Mental model**: Standard RAG always retrieves, even for questions the LLM can answer from parametric knowledge ("What is 2+2?"). Self-RAG trains the model to recognize retrieval-worthy queries and emit a [Retrieve] token only when external knowledge is needed. After retrieval, the model evaluates each passage ([Relevant]/[Irrelevant]) and checks each generated statement for support ([Supported]/[Contradicts]). This makes retrieval adaptive and output verifiably grounded.
+**Mental model**: Standard RAG always retrieves, even for questions the LLM can answer from parametric knowledge ("What is 2+2?"). Self-RAG trains the model to recognize retrieval-worthy queries and emit a [Retrieve] token only when external knowledge is needed. After retrieval, the model evaluates each passage ([Relevant]/[Irrelevant]) and checks each generated statement for support ([Supported]/[No Support]). This makes retrieval adaptive and output verifiably grounded.
 
 **Why it matters**: Self-RAG achieves better faithfulness and factuality than standard RAG while using fewer retrieval calls on average, because it skips retrieval for questions answerable from parametric knowledge and verifies grounding of every claim.
 
@@ -194,6 +194,8 @@ Step 5: Output selection
     - May re-rank or discard [No Support] statements
 ```
 
+<!-- clip the-model-grades-its-own-draft -->
+
 ### 6.3 Training Data Generation
 
 Self-RAG requires a fine-tuned model. Training data is generated synthetically:
@@ -269,7 +271,7 @@ def self_rag_generate(query: str, model, retriever, beam_width: int = 4):
     return best["response"]
 ```
 
-**What this actually says.** The selection rule `max(support_score x utility)` says: "among the answers I drafted, prefer the one that is both grounded in its passage and actually useful — and if it is grounded in nothing, it cannot win at any level of usefulness." Multiplication, not addition, is the load-bearing choice.
+**What this actually says.** The selection rule `max(support_score x utility)` says: "among the answers I drafted, prefer the one that is both grounded in its passage and actually useful — and if it is grounded in nothing, it cannot win at any level of usefulness." Multiplication, not addition, is the load-bearing choice. The paper itself uses a weighted sum of token probabilities plus the text probability ([Advanced RAG 4.5](advanced_rag.md)); the product here is a simpler rule.
 
 `support_score` itself is an average over the sentence-level reflection tokens, with the mapping the comment in the code states: `[Supported] = 1.0`, `[Partially Supported] = 0.5`, `[No Support] = 0.0`.
 
@@ -295,14 +297,14 @@ def self_rag_generate(query: str, model, retriever, beam_width: int = 4):
   ranked by utility alone : C1 = C3 (4)          > C2 (3)
   ranked by the PRODUCT   : C3 (3.60) > C2 (3.00) > C1 (2.50)   <- what ships
 
-  C3 wins although it is first on neither factor. C2 is perfectly grounded
-  but says less; C1 is useful but a quarter of its sentences are unsupported.
+  C3 wins although C2 is better grounded. C2 is perfectly grounded but says
+  less; C1 is as useful as C3 but a quarter of its sentences are unsupported.
 
   Section 14's confidence label reads support_score only, not the product:
     C3 : 0.90 > 0.85 -> "high"     C2 : 1.00 -> "high"     C1 : 0.62 -> "medium"
 ```
 
-**Why multiply instead of add.** Multiplication makes `support_score = 0` an absolute veto: a fluent, maximally useful hallucination scores `0.0 x 5 = 0.0` and can never be selected. Addition would let utility buy its way past ungroundedness. But multiplication is *not* a support-dominant rule either — a fully grounded but thin answer at `1.0 x 1 = 1.0` still loses to a half-grounded but substantive one at `0.5 x 3 = 1.5`. That asymmetry is deliberate: Self-RAG is trying to avoid unsupported claims, not to reward terseness.
+**Why multiply instead of add.** Multiplication makes `support_score = 0` an absolute veto: a fluent, maximally useful hallucination scores `0.0 x 5 = 0.0` and can never be selected. Addition would let utility buy its way past ungroundedness. But multiplication is *not* a support-dominant rule either — a fully grounded but thin answer at `1.0 x 1 = 1.0` still loses to a half-grounded but substantive one at `0.5 x 3 = 1.5`. That asymmetry is deliberate: the rule tries to avoid unsupported claims, not to reward terseness.
 
 **Why `support_score` is a mean and not a count.** Dividing by sentence count normalizes for answer length, so a 5-sentence answer with one `[Partially Supported]` (0.9000) is not punished relative to a 3-sentence answer with none (1.0000) merely for saying more. Use a raw sum instead and the ranking collapses into "prefer the longest answer," since every additional `[Supported]` sentence would add another full point.
 

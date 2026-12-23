@@ -1,0 +1,65 @@
+# Async tool calls: where does a late result go?
+writer llm-02
+page llm/agents_and_tool_use/function_calling_and_tool_design.md
+stage 3 2.8 100
+m robot 1,1 purple "model"
+app server 2,1 blue "your app"
+job gear 3,1 grey "job" "not started"
+p bar 3,1.72 orange w=84 0
+id value 2.4,1.48 orange hidden "call A"
+c cells 2,2.64 grey "_ _ _ _ _" side=64 tall=34 below "the conversation, in order. 1 to 4: responses of the model"
+
+> In response 1 the model calls a slow tool. The call has an ID, here A.
+quote the model issues a call and keeps working
+quote keyed by its call_id
+example 1..4 the responses of this clip, in order
+send m c[0] purple
+then set c[0] "1: call A"
+paint c[0] orange
+expect 1 c orange "1: call A"
+
+> Your app starts the job and keeps the ID. The model does not wait.
+quote Your app starts the job for each call item marked async, keyed by its call_id.
+quote your application still runs the job
+send c[0] app orange
+then show id from app
+send app job "start" orange
+then set job "runs"
+paint job orange
+fill p 0.2
+
+> The talk goes on: responses 2 and 3 come while the job still runs.
+quote If other turns happen while a job runs
+send m c[1] purple
+then set c[1] "2: text"
+paint c[1] purple
+fill p 0.5
+then send m c[2] purple
+then set c[2] "3: text"
+paint c[2] purple
+fill p 0.8
+expect 2 c purple
+
+> The job ends. Its result goes in after the newest response, not after 1.
+quote update `previous_response_id` to the newest response
+quote newest response, not the one that made the call
+fill p 1
+then set job "done"
+paint job green
+send job app "result" green
+then move id 2.567,2.22
+then set c[3] "result A"
+paint c[3] green
+expect 1 c green "result A"
+
+> The ID on it is still A. So the model knows which call it belongs to.
+quote keep the original `call_id`
+quote send the result on the ORIGINAL call_id
+hide id
+send c[0] m orange
+send c[3] m green
+then send m c[4] purple
+then set c[4] "4: text"
+paint c[4] purple
+expect 1 c orange "1: call A"
+expect 1 c green "result A"

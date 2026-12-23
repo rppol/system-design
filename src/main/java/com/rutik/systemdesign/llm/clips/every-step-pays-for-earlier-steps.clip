@@ -1,0 +1,76 @@
+# Agent cost: you pay for one tool result again at every later step
+writer llm-02
+page llm/agents_and_tool_use/agent_cost_and_token_budget.md
+stage 3 2.6 100
+m robot 1.417,0.96 purple "model"
+t wrench 2.583,0.96 teal "tool"
+s cells 2,1.96 grey "_ _ _ _ _ _ _ _ _ _" side=30 tall=32
+k mark s[1] orange hidden "sent 1 time"
+c text 3.417,2.36 right "the conversation, in tokens"
+b bar 2.083,2.82 blue w=150 0 "paid in total" "0 tokens"
+
+> Call 1 sends the start of the conversation: 2,000 tokens.
+quote 1        2,000          $0.006         $0.006
+quote Starting context: system prompt + tool schemas + the user request
+example 0 1 the count of tokens and of sends starts here
+set s[0] "2K"
+paint s[0] blue
+then send s[0] m
+then fill b 2/290
+set b "2,000 tokens"
+
+> The model asks a tool. The tool result adds 6,000 tokens to the conversation.
+quote A 10-step loop, 2K starting context, 6K appended per step
+send m t "ask"
+then send t s[1] orange
+then set s[1] "6K"
+paint s[1] orange
+expect 1 s orange "6K"
+
+> A model keeps no memory between calls. So call 2 sends all of it: 8,000.
+quote Every step re-sends everything that came before
+quote 2        8,000          $0.024         $0.030
+math 2,000 + 8,000 = 10,000
+send s[0..1] m
+show k
+then fill b 10/290
+set b "10,000 tokens"
+expect 2 s[0]+s[1]
+
+> The next result comes, and call 3 sends all three blocks: 14,000 tokens.
+quote 3       14,000          $0.042         $0.072
+math 10,000 + 14,000 = 24,000
+example 2 the orange block goes out with call 2 and with call 3
+send m t "ask"
+then send t s[2]
+then set s[2] "6K"
+paint s[2] blue
+then send s[0..2] m
+then set k "sent 2 times"
+fill b 24/290
+set b "24,000 tokens"
+expect 1 s orange
+expect 2 s blue
+
+> Call 10 sends 56,000. The first tool result (orange) went out nine times.
+quote 10       56,000          $0.168         $0.870
+quote billed input tokens = 10 x 2,000 + 6,000 x 10 x 9 / 2  =  290,000
+math 10 - 1 = 9
+send t s[3..9]
+then set s[3..9] "6K"
+paint s[3..9] blue
+then send s m
+then set k "sent 9 times"
+fill b 1
+set b "290,000"
+expect 9 s blue
+expect 1 s orange "6K"
+
+> So make tool results short. With 3,000 tokens each, the bill is 155,000.
+quote Halving what each step appends saves you close to 2
+math 6,000 / 2 = 3,000
+math 10 * 2,000 + 3,000 * 10 * 9 / 2 = 155,000
+set s[1..9] "3K"
+then fill b 155/290
+set b "155,000"
+expect 9 s "3K"

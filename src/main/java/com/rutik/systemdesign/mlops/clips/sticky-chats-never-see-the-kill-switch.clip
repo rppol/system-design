@@ -1,0 +1,116 @@
+# Rollback: why do open chats stay on the bad version?
+writer mlops-02
+page mlops/ai_release_engineering/ai_release_engineering.md
+stage 1 6.32 50
+ho text 0.5222,2.46 left "chats"
+k text 1,6.5 "the colour of a chat is its tag"
+c1 dot 0.5722,2.86 grey
+c2 dot 0.5722,3.26 grey
+c3 dot 0.5722,3.66 grey
+c4 dot 0.5722,4.06 grey
+c5 dot 0.5722,4.46 grey
+c6 dot 0.5722,4.86 grey
+n1 dot 0.5722,5.66 grey hidden
+n2 dot 0.5722,6.06 grey hidden
+g0 cells 0.9611,1.78 green hidden "_" side=136 tall=36 "new first check"
+g1 cells 0.9611,3.42 teal "_" side=136 tall=36
+g2 cells 0.9611,5.14 gold "_" side=136 tall=36
+nv robot 1.3611,3.02 orange h=38 "new version" "on trial"
+ov robot 1.3611,5.42 blue h=38 "old version" "good"
+set g0[0] "on the bad list?"
+set g1[0] "has a tag?"
+set g2[0] "flag: some to new"
+
+> A new version gets some of the chats. A flag picks it, and the chat gets a tag.
+quote Assignment is sticky per conversation
+quote sticky: assigned on the first turn
+move c1 0.7389,3.14
+move c2 0.7389,3.42
+move c3 0.7389,3.7
+then move c1 0.7389,4.86
+move c2 0.7389,5.14
+move c3 0.7389,5.42
+then move c1 1.2056,2.34
+move c2 1.2056,2.7
+move c3 1.2056,3.06
+move c4 0.7389,3.14
+move c5 0.7389,3.42
+move c6 0.7389,3.7
+then move c4 0.7389,4.86
+move c5 0.7389,5.14
+move c6 0.7389,5.42
+then paint c1+c2+c3 orange
+move c4 1.2056,4.42
+move c5 1.2056,4.78
+move c6 1.2056,5.14
+then paint c4+c5+c6 blue
+expect 3 c1+c2+c3+c4+c5+c6 orange
+
+> The new version is bad. The flag goes to 0%, so new chats get the old one.
+quote the flag went back to 0%. New conversations got the champion.
+move c1 0.5722,2.86
+move c2 0.5722,3.26
+move c3 0.5722,3.66
+move c4 0.5722,4.06
+move c5 0.5722,4.46
+move c6 0.5722,4.86
+paint nv red
+set nv "bad"
+set g2[0] "flag: 0% to new"
+then show n1+n2
+then move n1 0.7389,3.14
+move n2 0.7389,3.42
+then move n1 0.7389,4.86
+move n2 0.7389,5.14
+then move n1 1.2056,4.42
+move n2 1.2056,4.78
+then paint n1+n2 blue
+expect 2 n1+n2 blue
+
+> But the open chats ask again. The first check finds a tag and stops there.
+quote kill switch never ran for them because the sticky check returned first
+hide n1+n2
+move c1 0.7389,3.14
+move c2 0.7389,3.42
+move c3 0.7389,3.7
+then move c1 1.2056,2.34
+move c2 1.2056,2.7
+move c3 1.2056,3.06
+expect 3 c1+c2+c3 orange
+
+> The flag is never read. In one case 9,000 open chats stayed, some for two days.
+quote The 9,000 open conversations on the candidate stayed on it, some for two days
+move c1 0.5722,2.86
+move c2 0.5722,3.26
+move c3 0.5722,3.66
+then move c1 0.7389,3.14
+move c2 0.7389,3.42
+move c3 0.7389,3.7
+then move c1 1.2056,2.34
+move c2 1.2056,2.7
+move c3 1.2056,3.06
+
+> One fix: a list of bad versions comes first. A kill switch belongs there too.
+quote kill switch and revoked digests are checked before stickiness
+move c1 0.5722,2.86
+move c2 0.5722,3.26
+move c3 0.5722,3.66
+show g0
+
+> The list cancels the tag. Each open chat goes on and gets the old version.
+quote if conv.bundle_digest and conv.bundle_digest not in revoked["digests"]:
+move c1 0.7389,1.5
+move c2 0.7389,1.78
+move c3 0.7389,2.06
+then paint c1+c2+c3 grey
+then move c1 0.7389,3.14
+move c2 0.7389,3.42
+move c3 0.7389,3.7
+then move c1 0.7389,4.86
+move c2 0.7389,5.14
+move c3 0.7389,5.42
+then move c1 1.2056,4.42
+move c2 1.2056,4.78
+move c3 1.2056,5.14
+then paint c1+c2+c3 blue
+expect 6 c1+c2+c3+c4+c5+c6 blue

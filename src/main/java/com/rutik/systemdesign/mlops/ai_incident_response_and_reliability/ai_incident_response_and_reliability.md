@@ -950,6 +950,8 @@ tables lost the column that said which product tier a limit belonged to, so the 
 damage ... 50,000" came from the premium tier and was retrieved for basic-tier questions. The
 model quoted it with a correct citation to the wrong tier's document.
 
+<!-- clip row-chunk-loses-its-column-header -->
+
 **Why the gate passed.** The eval set had 1,800 questions, 41 on coverage limits, all on
 single-tier documents. The index gate checked recall at 10, which stayed at 0.91: the right chunk
 was still retrieved, and the wrong-tier chunk ranked above it.

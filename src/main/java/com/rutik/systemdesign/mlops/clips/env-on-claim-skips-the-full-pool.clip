@@ -1,0 +1,69 @@
+# Warm pool: why does a claim wait when the pool is full?
+writer mlops-01
+page mlops/agent_runtime_and_sandbox_fleet_operations/agent_runtime_and_sandbox_fleet_operations.md
+stage 4 3.95 88
+A user 1,0.95 purple h=36 "session A" ""
+B user 4,0.95 orange h=36 "session B" ""
+p1 pod 1,2.5 green h=36 "pod" "ready"
+p2 pod 2,2.5 green h=36 "pod" "ready"
+p3 pod 3,2.5 green h=36 "pod" "ready"
+p4 pod 4,2.5 green h=36 "pod" "ready"
+r1 pod 1,2.5 green h=36 hidden "pod" "ready"
+r4 pod 4,2.5 green h=36 hidden "pod" "ready"
+cold pod 3,0.95 orange h=36 hidden "new pod" "starts cold"
+wa bar 2.25,3.78 purple w=130 0 "A waits" ""
+wb bar 2.25,4.1 orange w=130 0 "B waits" ""
+n text 2.5,3.28 "4 of 4 ready"
+
+> A warm pool keeps sandboxes ready. A session claims one, so it needs no boot.
+quote pick a ready pool member with a Pod IP and adopt it
+quote A warm sandbox is already running.
+example 3 4 the size of the pool in this clip
+send A p1 "claim" purple
+then move p1 2,0.95
+set n "3 of 4 ready"
+then set p1 "session A"
+fill wa 0.01
+set wa "about 100 ms"
+quote moved from about 100 ms to the 42 to 50 s of a cold pod start
+then show r1
+set n "4 of 4 ready"
+expect 4 r1+p2+p3+p4 green "ready"
+
+> B puts a key in env. A pod reads env only at its start, and these run already.
+quote added `spec.env` to each claim
+quote those fields cannot be applied to a running pod
+send B p4 "env" red lost
+
+> So B gets a new pod from zero: 42 to 50 s. The pool stays full, its alert green.
+quote always cold-starts a fresh sandbox from the template, even when the pool has ready capacity
+quote the 42 to 50 s of a cold pod start
+quote Pool depth never dropped, so every pool alert stayed green.
+show cold from B
+fill wb 1
+then set wb "42 to 50 s"
+then set cold "session B"
+set n "4 of 4 ready, no alert"
+expect 4 r1+p2+p3+p4 green "ready"
+
+> Start again. One fix: the claim of B has no env. Now it gets a ready pod.
+quote Fix: remove per-claim env, bind the session over the network after adoption
+quote the claim carries only labels
+hide cold
+set n "4 of 4 ready"
+fill wb 0
+set wb ""
+then send B p4 "claim" orange
+then move p4 3,0.95
+set n "3 of 4 ready"
+then set p4 "session B"
+fill wb 0.01
+set wb "about 100 ms"
+then show r4
+set n "4 of 4 ready"
+expect 4 r1+p2+p3+r4 green "ready"
+
+> The key does not go in. A short-lived token comes later, over the network.
+quote The session token arrives over the bind call
+quote they arrive over the bind call as a short-lived token
+send B p4 "token" orange

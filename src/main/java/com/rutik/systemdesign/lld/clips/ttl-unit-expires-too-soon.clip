@@ -1,0 +1,78 @@
+# Magic number: 3600 without a unit lets a double charge through
+writer lld-01
+page lld/anti_patterns/Magic_Numbers.md
+stage 3 6.5 52
+c user 1,1.25 blue h=38 "client" ""
+p server 2,1.25 blue h=38 "payment service" ""
+b bank 3,1.25 blue h=38 "bank" ""
+k key 2,3.4 gold hidden beside h=32 "key" "of this payment"
+P plot 2,5.2 w=310 h=36 x=0..10 y=0..1 tick=1 "" "time after the first payment, and the life of the key"
+life curve P gold hidden "0,0.45 3.6,0.45"
+long curve P gold hidden "0,0.45 10,0.45"
+d mark P:0,0.61 blue "0 s"
+example 0 1 2 the start of the time line, and the numbers of charges
+
+> A card payment. The server keeps a key for it, to stop a second charge.
+quote a duplicate payment retry within an hour should be rejected
+send c p "pay"
+then show k from p
+then send p b "charge"
+then set b "1 charge"
+
+> The code says 3600: one hour in seconds. But the cache reads milliseconds.
+quote long ttl = 3600;
+quote took its TTL argument in milliseconds
+math 3600 / 1000 = 3.6
+set k "3600 ms = 3.6 s"
+then trace life
+
+> A double click comes after 1 second. The key is there, so all looks fine.
+quote duplicate payment retries inside a 3.6-second window (the common case, from client-side double-clicks) still deduplicated correctly
+example 1 a double click inside the window of the page
+move d P:1,0.61
+set d "1 s"
+then send c p "pay"
+then send p k
+then send p c "paid already" green
+
+> After 3.6 seconds the key is gone.
+quote every idempotency key expired after 3.6 seconds instead of one hour
+set d ""
+move d P:3.6,0.61
+then set d "3.6 s"
+hide k
+
+> A slow client sends the payment again at 9 seconds. No key: a second charge.
+quote resubmitted a payment nine seconds later
+quote the "duplicate" charge went through as new
+example 9 the nine seconds of the page
+set d ""
+move d P:9,0.61
+then set d "9 s"
+then send c p "pay"
+then send p b "charge" red
+then set b "2 charges"
+paint b red
+
+> Go back. Duration.ofHours(1) names its unit, so the key lives for one hour.
+quote changing `3600` to `Duration.ofHours(1)` passed through a method that made the unit explicit
+set b "1 charge"
+paint b blue
+set d ""
+move d P:0,0.61
+hide life
+then set d "0 s"
+show k
+set k "1 hour"
+then trace long
+
+> The second try at 9 seconds finds the key, so there is no second charge.
+quote a duplicate payment retry within an hour should be rejected
+example 9 the nine seconds of the page
+set d ""
+move d P:9,0.61
+then set d "9 s"
+then send c p "pay"
+then send p k
+then send p c "paid already" green
+then paint b green

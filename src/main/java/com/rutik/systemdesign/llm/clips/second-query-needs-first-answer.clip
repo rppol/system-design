@@ -1,0 +1,55 @@
+# Agentic RAG: why some questions need two searches
+writer llm-01
+page llm/advanced_rag/agentic_rag.md
+stage 3 3.4 96
+u user 1,0.85 "user"
+q1 text 1.5,0.75 left "Who is the CEO of the"
+q2 text 1.5,0.95 left "company that acquired X?"
+m robot 1,2.1 purple "model"
+d books 3,2.1 "documents"
+f cells 2,3.35 grey "_ _" side=150 "what the model knows"
+c mark f[0] gold hidden "found"
+
+> The question hides two facts: who bought X, and who leads that company.
+quote "Who is the CEO of the company that acquired X?"
+send u m
+then set f[0] "who bought X?"
+set f[1] "who is its CEO?"
+expect 2 f grey
+
+> A search with the whole question fails: no single text has the answer.
+quote questions where no single chunk contains the answer
+send m d "whole question" orange
+then send d m "no answer" red
+
+> So the model searches for the first fact only: which company acquired X?
+quote hop 1: which company acquired X?  -> "Acme"
+send m d "who acquired X?" orange
+then send d m "Acme" green
+then set f[0] "buyer: Acme"
+paint f[0] green
+expect 1 f green
+
+> Then it checks its notes: is this enough? No, the CEO is still missing.
+quote the LLM evaluates what it found, identifies gaps
+show c
+then move c f[1]
+then set c "missing"
+paint c red
+paint f[1] red
+expect 1 f red
+
+> Only now can it write the second search, because that needs the name Acme.
+quote hop 2: who is Acme's CEO?              <- query needs hop 1's answer
+hide c
+send f[0] m "Acme" green
+then send m d "Acme's CEO?" orange
+then send d m "the name" green
+then set f[1] "CEO: found"
+paint f[1] green
+expect 2 f green
+
+> It checks again: nothing is missing. So the model gives the answer.
+quote This loop continues until the LLM judges it has enough information
+send m u "answer" green
+expect 2 f green

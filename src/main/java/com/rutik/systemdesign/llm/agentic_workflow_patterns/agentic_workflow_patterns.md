@@ -965,11 +965,13 @@ The rates are the whole calculation. Anthropic: cache **reads cost 0.1x** the ba
   opposite of the linear intuition the pattern is usually costed with
 ```
 
-The same rewrite applies to the evaluator-optimizer loop, where every round re-sends everything before it: caching turns that quadratic token growth into near-linear growth, and it is what makes a 5-round loop affordable at all.
+The same rewrite applies to the evaluator-optimizer loop, where every round re-sends everything before it: caching bills the re-sent part of that quadratic growth at the read rate, and it is what makes a 5-round loop affordable at all.
+
+<!-- clip cold-fan-out-writes-five-times -->
 
 Three traps, in the order teams hit them:
 
-- **A concurrent fan-out races its own cache write.** Fire all `N` branches at once on a cold prefix and every one of them is a *write* at 1.25x — `1.25N` against an uncached `N`, a 25% loss for enabling caching. Warm the prefix first with one cheap call (Anthropic supports `max_tokens: 0` pre-warming), or let the router's own call establish it, then fan out.
+- **A concurrent fan-out races its own cache write.** Fire all `N` branches at once on a cold prefix and every one of them is a *write* at 1.25x — `1.25N` against an uncached `N`, a 25% loss for enabling caching. Warm the prefix first with one cheap call (Anthropic supports `max_tokens: 0` pre-warming), or let the router's own call establish it, then fan out. A cache entry is ready only after the first response starts, so wait for that.
 - **Anything volatile at the top of the prompt destroys every hit.** A timestamp, a request ID or a reshuffled few-shot block invalidates the prefix for all branches. Anthropic invalidates hierarchically — `tools` -> `system` -> `messages` — so editing one tool description drops the entire cache. Put stable content first, volatile content last.
 - **Router branches only share a cache if they share a prefix.** Shared instructions must come *before* the branch-specific ones, or each route pays its own write.
 

@@ -1,0 +1,90 @@
+# Model approval: why must it name the exact version?
+writer mlops-01
+page mlops/ai_governance_and_model_risk_operations/ai_governance_and_model_risk_operations.md
+stage 3 4.35 72
+tm users 0.85,0.95 h=36 "model team" ""
+gt gate 2,0.95 gold h=36 "gate" ""
+pr server 3.1,0.95 h=36 "production" ""
+v user 0.85,4.1 purple h=36 "validator" ""
+ap value 2.05,3.95 purple hidden "ok: limit-model"
+dg value 2.05,3.95 purple hidden "ok: digest 4be1"
+d2 value 2.05,3.95 purple hidden "ok: digest 77c0"
+t text 2,1.95 ""
+v1 cells 0.85,2.5 blue "1" side=23 hidden
+v2 cells 0.85,2.5 blue "2" side=23 hidden
+v3 cells 0.85,2.5 blue "3" side=23 hidden
+v4 cells 0.85,2.5 blue "4" side=23 hidden
+v5 cells 0.85,2.5 blue "5" side=23 hidden
+v6 cells 0.85,2.5 blue "6" side=23 hidden
+v7 cells 0.85,2.5 blue "7" side=23 hidden
+v8 cells 0.85,2.5 blue "8" side=23 hidden
+v9 cells 0.85,2.5 blue "9" side=23 hidden
+v10 cells 0.85,2.5 blue "10" side=23 hidden
+
+> In March a validator checks a credit model and approves its name: limit-model.
+quote A credit-line model was approved as `limit-model` in March.
+example 1..10 the versions of the model in this clip
+show v1
+send v1 v "check me"
+then show ap from v
+then move v1 2.4917,2.5000
+
+> The team trains it nine more times. The name is the same, so the gate opens.
+quote Over the next six months the team shipped nine retrains through the same alias, each passing an AUC gate.
+show v2
+move v2 2.7167,2.5000
+then show v3
+move v3 2.9417,2.5000
+then show v4
+move v4 3.1667,2.5000
+then show v5
+move v5 3.3917,2.5000
+then show v6
+move v6 2.4917,2.8611
+then show v7
+move v7 2.7167,2.8611
+then show v8
+move v8 2.9417,2.8611
+then show v9
+move v9 3.1667,2.8611
+then show v10
+move v10 3.3917,2.8611
+expect 10 v1+v2+v3+v4+v5+v6+v7+v8+v9+v10
+
+> By September approvals for one age group moved 4 points. Nobody saw the nine.
+quote approval rates for one age band had drifted 4 points; none of the nine versions had been seen by a validator
+send v v8 red "never seen" lost
+paint v2[0]+v3[0]+v4[0]+v5[0]+v6[0]+v7[0]+v8[0]+v9[0]+v10[0] red
+expect 9 v1+v2+v3+v4+v5+v6+v7+v8+v9+v10 red
+
+> Start again. The approval names a digest, a hash of the files, and an end date.
+quote Fix: approvals key on the bundle digest and expire
+quote signed approval, digest 4be1, expiry 90 days
+hide ap+v1+v2+v3+v4+v5+v6+v7+v8+v9+v10
+then show dg from v
+set t "ends after 90 days"
+then move v1 0.85,2.5
+then show v1
+then move v1 2.4917,2.5000
+
+> A retrain makes new files, so a new digest. No approval fits: the gate stops it.
+quote bundle %s has no valid independent approval
+quote digest: sha256:77c0
+set t ""
+move v2 0.85,2.5
+then paint v2[0] blue
+show v2
+then move v2 2,2.5
+then paint v2[0] red
+set t "digest 77c0: no approval"
+expect 1 v2 red
+
+> So the validator must look at it first. Only then it goes to production.
+quote the approval names the bundle digest
+send v2 v "check me"
+then hide dg
+show d2 from v
+then set t ""
+paint v2[0] blue
+then move v2 2.7167,2.5000
+expect 2 v1+v2 blue

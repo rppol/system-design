@@ -13,6 +13,8 @@ The critical problem Graph RAG solves: standard RAG completely fails at "global"
 
 **Mental model**: Standard vector search finds chunks semantically similar to your query. But "What is the overall sentiment about AI in our analyst reports?" has no matching chunk — the answer is distributed across thousands of documents. Graph RAG indexes your corpus as a knowledge graph, clusters entities into communities (e.g., "AI/LLM companies," "Regulatory bodies," "Research institutions"), generates LLM summaries for each community, and answers global queries by synthesizing from community summaries.
 
+<!-- clip no-chunk-holds-the-theme -->
+
 **Why it matters**: Global queries are the hardest class for standard RAG and the most valuable in enterprise settings — thematic analysis, trend discovery, competitive landscape understanding, cross-document relationship exploration.
 
 **Key insight**: Building a knowledge graph is expensive at index time (entity extraction, graph construction, community summarization) but enables query types that are simply impossible with flat vector search.
@@ -231,10 +233,10 @@ Step 1: Generate community answer
                                 transparency requirements, and..."
 
 Step 2: Map-reduce synthesis
-  Map: generate partial answer for each community (parallelizable)
+  Map: generate partial answers (parallel calls, each with one or more summaries)
   Reduce: LLM synthesizes all partial answers into final comprehensive answer
 
-Cost: O(N_communities) LLM calls; each is fast (short community summary)
+Cost: O(N_communities) summaries to read (GraphRAG packs several into one map call)
 ```
 
 **Local Query (specific entities/relationships)**
@@ -388,16 +390,18 @@ scores are the PPR vector multiplied by the node-by-passage matrix.
 query: "Which Stanford professor works on the neuroscience of Alzheimer's?"
 seeds: [Stanford] (in 4,200 passages -> weight tiny)   [Alzheimer's] (in 37 -> weight large)
 
-PPR mass after convergence (damping 0.5)
-  Alzheimer's          ########################  0.31   seed
-  Prof. Thomas         ##############            0.18   1 hop from both seeds
-  Stanford             ######                    0.08   seed, down-weighted
-  hippocampus          #####                     0.06   1 hop
-  Prof. Lee            ##                        0.02   1 hop from Stanford only
+PPR mass after convergence (damping 0.5, these five nodes only)
+  Alzheimer's          ########################  0.61   seed
+  Prof. Thomas         #######                   0.17   1 hop from both seeds
+  hippocampus          ######                    0.15   1 hop from Alzheimer's only
+  Stanford             ##                        0.05   seed, down-weighted
+  Prof. Lee            #                         0.01   1 hop from Stanford only
 
 passage score = sum of PPR mass of the nodes it contains
-  -> the passage naming Prof. Thomas, Stanford and Alzheimer's ranks first
+  -> the passage naming Prof. Thomas, Stanford and Alzheimer's ranks first (0.83)
 ```
+
+<!-- clip rank-mass-meets-at-the-bridge -->
 
 The answer node is two hops from the question text but one PPR step from both seeds, so a
 single retrieval call does what an iterative retrieve-reason loop does in several. Against
@@ -440,7 +444,7 @@ extraction and are merged by taking the union of node and edge sets, with no reb
 | Cost item (paper's Legal corpus) | GraphRAG global search | LightRAG |
 |----------------------------------|-----------------------|----------|
 | Retrieval tokens per query | ~610 community reports x ~1,000 tokens = ~610,000 | Under 100 |
-| LLM calls for retrieval | Hundreds (one per community in map step) | 1 (keyword extraction) |
+| LLM calls for retrieval | Many (one per batch of community summaries in the map step) | 1 (keyword extraction) |
 | Adding a corpus of the same size | Regenerate community reports, ~1,399 x 2 x 5,000 tokens | Extract the new documents only; union into the graph |
 | LLM-judged overall win rate vs GraphRAG | baseline | 54.8% Agriculture, 52.0% CS, 52.8% Legal, 49.6% Mix |
 

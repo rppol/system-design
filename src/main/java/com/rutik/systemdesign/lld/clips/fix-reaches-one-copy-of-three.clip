@@ -1,0 +1,74 @@
+# Copied code: a bug fixed in one copy is still in the others
+writer lld-01
+page lld/anti_patterns/Copy_Paste_Programming.md
+stage 3 5.4 56
+n value 2,0.9 gold "+1-800-555-1234"
+s1 user-plus 1,2.6 blue h=38 "sign-up" ""
+s2 shopping-cart 2,2.6 blue hidden h=38 "checkout" ""
+s3 lifebuoy 3,2.6 blue hidden h=38 "support" ""
+c1 cells 1,4.2 red "_" side=100 tall=34 below "phone rule"
+c2 cells 2,4.2 red hidden "_" side=100 tall=34 below "copy"
+c3 cells 3,4.2 red hidden "_" side=100 tall=34 below "copy"
+v cells 2,4.5 red hidden "_" side=100 tall=34 below "ContactValidator"
+f wrench 1,5.35 green hidden h=30
+set c1[0]+c2[0]+c3[0]+v[0] "10 digits"
+
+> Sign-up has a phone rule with a bug: it refuses a number that starts with +.
+quote BUG: phone regex does not allow international format (+1-800-555-1234)
+quote Phone must be 10 digits
+send n s1 red
+then set s1 "refuses it"
+
+> Checkout needs the same check. A developer copies the code, and the bug too.
+quote Copied from UserRegistrationService 6 months later.
+set s1 ""
+show s2
+show c2 from c1
+
+> Support copies it from checkout. Now the same rule stands in three places.
+quote Copied from CheckoutService 3 months after CheckoutService was written.
+quote All three contain identical email and phone validation logic.
+show s3
+show c3 from c2
+expect 3 c1+c2+c3 red "10 digits"
+
+> Somebody repairs the bug, but only in the place where it was found.
+quote it is typically fixed in the file that was reported
+quote v2.3 fixed it here
+show f
+then move f 1,4.6
+then hide f
+set c1[0] "+ allowed"
+paint c1[0] green
+expect 1 c1+c2+c3 green
+expect 2 c1+c2+c3 red
+
+> The same number passes at sign-up now, but checkout and support refuse it.
+quote users with valid international numbers are rejected at checkout and support but accepted at registration
+send n s1 green
+send n s2+s3 red
+then set s1 "accepts it"
+set s2+s3 "refuses it"
+
+> Go back. One fix: keep the rule in one class, and all three services use it.
+quote one `ContactValidator` that every request-specific validator depends on
+set s1+s2+s3 ""
+set c1[0] "10 digits"
+paint c1[0] red
+then move c1+c3 2,4.5
+move c2 2,4.5
+then show v
+hide c1+c2+c3
+set s1+s2+s3 "calls it"
+then link s1+s2+s3 v
+
+> Now one repair reaches all three services, and each accepts the number.
+quote so a single regex fix now reaches all three request paths at once
+show f
+then move f v[0]
+then hide f
+set v[0] "+ allowed"
+paint v[0] green
+then send n s1+s2+s3 green
+then set s1+s2+s3 "accepts it"
+expect 3 s1+s2+s3 "accepts it"

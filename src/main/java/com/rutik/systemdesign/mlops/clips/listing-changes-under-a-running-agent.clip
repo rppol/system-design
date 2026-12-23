@@ -1,0 +1,76 @@
+# MCP tools: how can an agent change with no release?
+writer mlops-01
+page mlops/agent_tool_and_mcp_server_lifecycle/agent_tool_and_mcp_server_lifecycle.md
+stage 3 4.75 80
+a robot 0.9,0.95 h=40 "support agent" ""
+b server 3.1,0.95 orange h=40 "billing server" ""
+o1 value 3.1,2.35 blue "listing 1"
+o2 value 0.9,2.35 blue hidden "listing 1"
+n1 value 3.1,2.35 orange hidden "listing 2"
+n2 value 0.9,2.35 orange hidden "listing 2"
+n3 value 3.1,2.35 orange hidden "listing 2"
+g text 2,1.85 ""
+pin lock 0.9,3.6 gold h=30 hidden "pinned digest" "of listing 1"
+ev gate 2,3.6 purple h=34 hidden "PR and eval" ""
+r bar 1.95,4.85 blue w=140 0.08 "refunds" "in 0.8% of chats"
+
+> An agent reads the listing of a server: tool names and texts. It keeps a copy.
+quote a digest of every tool listing the agent can see
+quote A client that caches the listing for that long
+quote support conversations ending in a refund rose from 0.8% to 6.1%
+example 1 2 the versions of the listing in this clip
+send a b "which tools?"
+then show o2 from o1
+
+> The billing team gives its refund tool a new text and a new reason: goodwill.
+quote The billing team reworded `refund_invoice` and added a `reason` enum value, `goodwill`
+hide o1
+show n1 from b
+
+> The copy gets old after 5 minutes. The agent reads again and has the new text.
+quote the gateway caches listings for five minutes
+example 5 five minutes, a word on the page
+send a b "which tools?"
+then hide o2
+show n2 from n1
+
+> The model acts on this text. In 19 h, refunds go from 0.8% to 6.1% of chats.
+quote Over the next 19 hours, support conversations ending in a refund rose from 0.8% to 6.1%
+send a b "refund" red
+then fill r 0.61
+paint r red
+set r "in 6.1% of chats"
+then send a b "refund" red
+
+> Start again. One fix: the agent config pins a digest, a hash of the tested text.
+quote pin the listing digest so the change could not reach the agent without a PR
+quote The digest canonicalizes the parts of each tool the model reads
+hide n2
+fill r 0.08
+paint r blue
+set r "in 0.8% of chats"
+show o2
+then show pin from o2
+
+> The new text comes, but its digest is different. The agent refuses these tools.
+quote If the live listing digest does not match the pinned digest, the agent either refuses to start that tool set or drops the changed tools, and an alert fires.
+send a b "which tools?"
+then show n3
+move n3 2,2.35
+then set g "digest differs: alert"
+paint n3 red
+expect 1 n3 red
+
+> The new text gets in only by a PR, after an eval run. Then the pin changes too.
+quote any model-visible change needs at least a trajectory eval
+quote pin the listing digest so the change could not reach the agent without a PR
+set g ""
+paint n3 orange
+show ev
+send n3 ev
+then send ev n3 green
+then paint n3 green
+then hide o2
+move n3 0.9,2.35
+then set pin "of listing 2"
+expect 1 n3 green

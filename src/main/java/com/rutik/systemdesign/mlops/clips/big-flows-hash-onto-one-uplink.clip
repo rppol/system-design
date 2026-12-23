@@ -1,0 +1,172 @@
+# Network: why do all GPUs wait for one full cable?
+writer mlops-02
+page mlops/ai_networking_and_storage_fabric/ai_networking_and_storage_fabric.md
+stage 1 7.36 50
+got cells 1,1.18 grey "_ _ _ _" side=80 tall=24 "arrived at the other racks"
+sp cells 1,2.26 grey "spine" side=320 tall=20
+u cells 1,4.18 grey "_ _ _ _ _ _ _ _" side=32 tall=150
+lf cells 1,6.1 grey "leaf" side=320 tall=20
+q cells 1,7.18 grey "_ _ _ _" side=80 tall=24 below "4 big flows from the GPUs in this rack"
+t text 1,6.64 ""
+a0 cells 0.575,7.18 blue "_" side=14 tall=14
+a1 cells 0.625,7.18 blue "_" side=14 tall=14
+a2 cells 0.675,7.18 blue "_" side=14 tall=14
+a3 cells 0.725,7.18 blue "_" side=14 tall=14
+b0 cells 0.8083,7.18 purple "_" side=14 tall=14
+b1 cells 0.8583,7.18 purple "_" side=14 tall=14
+b2 cells 0.9083,7.18 purple "_" side=14 tall=14
+b3 cells 0.9583,7.18 purple "_" side=14 tall=14
+c0 cells 1.0417,7.18 gold "_" side=14 tall=14
+c1 cells 1.0917,7.18 gold "_" side=14 tall=14
+c2 cells 1.1417,7.18 gold "_" side=14 tall=14
+c3 cells 1.1917,7.18 gold "_" side=14 tall=14
+d0 cells 1.275,7.18 teal "_" side=14 tall=14
+d1 cells 1.325,7.18 teal "_" side=14 tall=14
+d2 cells 1.375,7.18 teal "_" side=14 tall=14
+d3 cells 1.425,7.18 teal "_" side=14 tall=14
+
+> A leaf switch has 8 cables up to the spine switch. 4 big flows must go up.
+quote Training creates a few long, large flows
+example 4 8 flows and cables in this small example
+show a0+a1+a2+a3+b0+b1+b2+b3+c0+c1+c2+c3+d0+d1+d2+d3
+expect 16 a0+a1+a2+a3+b0+b1+b2+b3+c0+c1+c2+c3+d0+d1+d2+d3
+
+> The switch computes a cable from the header of a flow. Two flows get the same.
+quote ECMP picks a path by hashing packet headers per flow.
+move c0 1.05,3
+move c1 1.05,3.34
+move c2 1.05,3.68
+move c3 1.05,4.02
+then move d0 1.25,3
+move d1 1.25,3.34
+move d2 1.25,3.68
+move d3 1.25,4.02
+then move a0 0.75,3
+move a1 0.75,3.68
+move a2 0.75,4.36
+move a3 0.75,5.04
+then move b0 0.75,3.34
+move b1 0.75,4.02
+move b2 0.75,4.7
+move b3 0.75,5.38
+then paint u[1] red
+expect 1 u red
+
+> A cable passes one part per turn. After 4 turns, two of the flows are through.
+quote ECMP piles several onto one uplink while others sit idle
+example 4 each flow has four parts in this example
+move c0 1.0417,1.18
+move c1 1.0917,1.18
+move d0 1.275,1.18
+move d1 1.325,1.18
+move a0 0.575,1.18
+move b0 0.8083,1.18
+move a1 0.75,3
+move b1 0.75,3.34
+move a2 0.75,3.68
+move b2 0.75,4.02
+move a3 0.75,4.36
+move b3 0.75,4.7
+then set t "turn 2"
+example 2 a turn on the way to four
+then move c2 1.1417,1.18
+move c3 1.1917,1.18
+move d2 1.375,1.18
+move d3 1.425,1.18
+move a1 0.625,1.18
+move b1 0.8583,1.18
+move a2 0.75,3
+move b2 0.75,3.34
+move a3 0.75,3.68
+move b3 0.75,4.02
+then set t "turn 4"
+
+> 7 cables are empty, but the red one needs 4 more turns. All GPUs wait for it.
+quote ECMP piles several onto one uplink while others sit idle
+math 8 - 1 = 7
+math 4 + 4 = 8
+then move a2 0.675,1.18
+move b2 0.9083,1.18
+move a3 0.75,3
+move b3 0.75,3.34
+then set t "turn 6"
+example 6 a turn on the way to eight
+then move a3 0.725,1.18
+move b3 0.9583,1.18
+then set t "turn 8"
+expect 7 u grey
+
+> Go back. One fix: each flow uses 4 connections (queue pairs), not one.
+quote More queue pairs per connection (`NCCL_IB_QPS_PER_CONNECTION=4`)
+set t ""
+paint u[1] grey
+move a0 0.575,7.18
+move a1 0.625,7.18
+move a2 0.675,7.18
+move a3 0.725,7.18
+move b0 0.8083,7.18
+move b1 0.8583,7.18
+move b2 0.9083,7.18
+move b3 0.9583,7.18
+move c0 1.0417,7.18
+move c1 1.0917,7.18
+move c2 1.1417,7.18
+move c3 1.1917,7.18
+move d0 1.275,7.18
+move d1 1.325,7.18
+move d2 1.375,7.18
+move d3 1.425,7.18
+then set q "4 flows, each on 4 queue pairs"
+
+> The switch now computes a cable for each queue pair. The load spreads out.
+quote switch hashing that includes the queue pair, so flows spread across uplinks
+move a0 0.85,3
+move a1 1.15,3
+move a2 0.65,3
+move a3 1.35,3
+then move b0 0.75,3
+move b1 1.15,3.34
+move b2 0.95,3
+move b3 0.65,3.34
+then move c0 1.25,3
+move c1 0.85,3.34
+move c2 1.15,3.68
+move c3 1.05,3
+then move d0 1.35,3.34
+move d1 0.95,3.34
+move d2 0.75,3.34
+move d3 1.25,3.34
+
+> Done in 3 turns, not 8. One cluster went from 68% to 89% of its best speed.
+quote Bus bandwidth rises from 41% to 68% of baseline.
+quote Bus bandwidth reaches 89%
+example 3 the fullest cable has three parts in this example
+move a0 0.575,1.18
+move a1 0.625,1.18
+move a2 0.675,1.18
+move a3 0.725,1.18
+move b0 0.8083,1.18
+move b2 0.9083,1.18
+move c0 1.0417,1.18
+move c3 1.1917,1.18
+move b1 1.15,3
+move b3 0.65,3
+move c1 0.85,3
+move c2 1.15,3.34
+move d0 1.35,3
+move d1 0.95,3
+move d2 0.75,3
+move d3 1.25,3
+then set t "turn 1"
+example 1 the first of three turns
+then move b1 0.8583,1.18
+move b3 0.9583,1.18
+move c1 1.0917,1.18
+move d0 1.275,1.18
+move d1 1.325,1.18
+move d2 1.375,1.18
+move d3 1.425,1.18
+move c2 1.15,3
+then set t "turn 2"
+then move c2 1.1417,1.18
+then set t "turn 3. With one full cable it was turn 8"

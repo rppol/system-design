@@ -151,8 +151,8 @@ Instead of embedding the query and comparing to document embeddings, generate a 
 Step 1: Query → LLM → Hypothetical Answer
   Query: "What is the capital gains tax rate for long-term investments in 2024?"
   Hypothetical: "Long-term capital gains in 2024 are taxed at 0%, 15%, or 20%
-                 depending on your taxable income bracket. For individuals earning
-                 under $44,625, the rate is 0%..."
+                 depending on your taxable income bracket. For single filers with
+                 income up to $47,025, the rate is 0%..."
 
 Step 2: Embed the hypothetical answer (not the original query)
 Step 3: ANN search: find documents similar to the hypothetical answer
@@ -175,6 +175,8 @@ def hyde_retrieve(query: str, llm, embed, vector_db, top_k: int = 10):
 ```
 
 Quality vs. risk: If the LLM's hypothetical answer is factually wrong, retrieval will find documents that match the wrong hypothesis. Always test HyDE vs. direct embedding on your eval set.
+
+<!-- clip guess-an-answer-then-search -->
 
 ### 6.3 Multi-Query Expansion
 

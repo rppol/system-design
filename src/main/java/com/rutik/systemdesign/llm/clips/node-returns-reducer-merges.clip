@@ -1,0 +1,68 @@
+# LangGraph: how an agent loop knows what to do next
+writer llm-02
+page llm/agentic_frameworks/langgraph.md
+stage 3 2.65 100
+now dot 2,0.84 gold hidden "runs now"
+a robot 2,1.36 purple "agent node"
+t wrench 3.1,1.36 orange "tools node"
+e flag-checkered 0.9,1.36 grey "END"
+s cells 2,2.34 grey "_ _ _ _" side=82 tall=32
+st text 2,2.98 "state: one list of messages"
+last mark s[0] gold hidden "last message"
+
+> The state is a list. A question starts it, and the agent node runs first.
+quote messages: Annotated[list[BaseMessage], add_messages]
+quote graph.set_entry_point("agent")
+set s[0] "question"
+paint s[0] blue
+then show now
+expect 1 s blue "question"
+
+> The agent node reads the state and returns one new message: a tool call.
+quote Nodes take the full state and return a partial dict
+quote response = model.invoke(state["messages"])
+send s[0] a
+then send a s[1] "one message" purple
+then set s[1] "tool call"
+paint s[1] purple
+expect 1 s purple "tool call"
+
+> A reducer, a merge function, puts it after the old one. No message is lost.
+quote add_messages reducer: new messages are APPENDED not replaced
+quote last_message = state["messages"][-1]
+show last
+then move last s[1]
+expect 1 s blue "question"
+expect 1 s purple "tool call"
+
+> The edge, a rule for what runs next, sees a tool call and picks the tools node.
+quote Route to tool_node if tools were called, else END.
+send s[1] t "a call" orange
+then move now 3.1,0.84
+
+> The tools node does the same: it returns only its result, and the list grows.
+quote return {"messages": results}
+quote return f"Weather in {city}: 72F, sunny"
+send t s[2] "result" orange
+then set s[2] "72F, sunny"
+paint s[2] orange
+then move last s[2]
+expect 1 s orange "72F, sunny"
+
+> After the tools, the agent always runs again. It reads all three messages.
+quote graph.add_edge("tools", "agent")  # always go back to agent after tools
+math 1 + 1 + 1 = 3
+move now 2,0.84
+then send s[0..2] a
+then send a s[3] "one message" green
+then set s[3] "answer"
+paint s[3] green
+expect 1 s green "answer"
+
+> Now the last message has no tool call, so the edge goes to END. The loop stops.
+quote Route to tool_node if tools were called, else END.
+move last s[3]
+then send s[3] e "answer" green
+then move now 0.9,0.84
+then paint e green
+set now "done"

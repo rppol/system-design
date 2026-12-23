@@ -1,0 +1,60 @@
+# Knight Capital, 2012: a reused flag wakes dead code
+writer lld-01
+page lld/anti_patterns/Lava_Flow.md
+stage 2 6.6 52
+k package 0.9,1.2 green hidden h=38 "new code"
+g flag 2.1,1.2 orange hidden h=38 "flag" "off"
+S cells 1.5,3.4 grey "old old old old old old old old" side=40 tall=38 below "order servers, all with old code"
+M bank 1.5,5.35 blue h=38 "stock market"
+n text 1.5,6.35 ""
+
+> Eight servers send orders. Each holds old code that did not run since 2003.
+quote Knight's SMARS order router still held code for a feature called Power Peg that had not been used since 2003.
+quote one of the eight SMARS servers
+set S "order servers"
+send S[0]+S[7] M
+expect 8 S grey "old"
+
+> New code comes in 2012. It reuses the flag that used to start the old code.
+quote Knight Capital, August 1, 2012
+quote reused the flag that used to turn Power Peg on
+show k
+then show g from k
+
+> The new code goes to seven servers. Somebody forgets the last one.
+quote During the rollout a technician did not copy the new code to one of the eight SMARS servers.
+send k S[0..6] green
+then set S[0..6] "new"
+paint S[0..6] green
+expect 7 S green "new"
+expect 1 S grey "old"
+
+> The market opens and the flag goes on. In the last server it wakes the old code.
+quote When the market opened, the new flag reached that server, and the old Power Peg code ran instead.
+set g "on"
+then send g S[0..7] orange
+then paint S[7] red
+expect 1 S red "old"
+
+> The old code sends order after order, for about 45 minutes.
+quote In about 45 minutes it sent more than 4 million executions in 154 stocks
+quote Knight lost more than $460 million
+send S[7] M red
+then send S[7] M red
+then set n "more than 4 million trades"
+send S[7] M red
+then send S[7] M red
+then
+then set n "Knight lost more than $460 million"
+
+> Go back. With the old code deleted in time, the flag wakes nothing there.
+quote delete dead code instead of disabling it, never reuse a flag name for a new meaning
+set n ""
+set S[7] ""
+paint S[7] grey
+set g "off"
+then set g "on"
+then send g S[7] orange
+then set n "the last server has no code to wake"
+expect 7 S green "new"
+expect 1 S grey

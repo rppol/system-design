@@ -1,0 +1,70 @@
+# Undo and redo: two stacks, and why a new edit empties one
+writer lld-01
+page lld/behavioral/command/command.md
+stage 2 5.9 52
+D cells 1.5,1.3 grey "_ _ _" side=96 tall=34 "the text"
+U cells 1,3.75 grey "_|_|_" side=120 tall=34 below "undo stack"
+R cells 2,3.75 grey "_|_|_" side=120 tall=34 below "redo stack"
+a value D[0] blue hidden "write red"
+b value D[1] orange hidden "write car"
+c value D[1] purple hidden "write bus"
+n text 1.5,5.65 ""
+
+> Each edit is a command: an object that can make its change and undo it.
+quote Wrap each operation in a `Command` object with an `execute()` method (and optionally `undo()`).
+show a
+then set D[0] "red"
+paint D[0] blue
+move a U[2]
+then show b
+then set D[1] "car"
+paint D[1] orange
+move b U[1]
+
+> Undo takes the newest command. It removes its word and goes to the redo stack.
+quote Undo:    pop from historyStack, call cmd.undo(), push to redoStack
+move b D[1]
+then set D[1] ""
+paint D[1] grey
+move b R[2]
+
+> Redo runs the same command again and moves it back.
+quote Redo:    pop from redoStack, call cmd.execute(), push to historyStack
+move b D[1]
+then set D[1] "car"
+paint D[1] orange
+move b U[1]
+
+> Undo it once more. Then type another word: bus.
+quote the user undoes a paragraph delete, types something new
+move b D[1]
+then set D[1] ""
+paint D[1] grey
+move b R[2]
+then show c
+then set D[1] "bus"
+paint D[1] purple
+move c U[1]
+
+> What if the old command stays there? Redo puts "car" where "bus" is now.
+quote redoing a "future" that no longer applies creates inconsistency
+move b D[1]
+then set D[1] "car"
+paint D[1] red
+set D[2] "bus"
+paint D[2] purple
+move b U[0]
+then set n "nobody typed this text"
+
+> Go back. So a new edit also empties the redo stack.
+quote after a new command executes, the redo stack must be cleared
+set n ""
+set D[2] ""
+paint D[2] grey
+set D[1] "bus"
+paint D[1] purple
+move b R[2]
+then
+then hide b
+then set n "redo has nothing left to do"
+expect 1 D purple "bus"

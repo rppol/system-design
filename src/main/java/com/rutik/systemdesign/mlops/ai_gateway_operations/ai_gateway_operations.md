@@ -177,6 +177,8 @@ reserve then settle (fixed)
 
 The broken counter is correct for one blocking request and wrong for any burst. Reserving `max_tokens` is conservative; a gateway that lets callers omit `max_tokens` has to reserve a default ceiling instead.
 
+<!-- clip burst-reads-an-empty-token-counter -->
+
 ### Retry window on a streaming request
 
 ```
@@ -191,6 +193,8 @@ time (ms)    gateway state                              retry or fallback?
 ```
 
 The commit point is the first byte the client receives, not the first byte the gateway receives. A gateway that buffers the first few chunks for an output guardrail moves the commit point later and widens the safe retry window by the same amount.
+
+<!-- clip first-byte-ends-the-safe-retry -->
 
 ### Fallback on a streaming request
 
@@ -207,7 +211,7 @@ sequenceDiagram
     B-->>G: first chunk
     G-->>C: first chunk (commit point)
     B-->>G: more chunks, then stall
-    Note over G,C: after commit, Agent Router cuts the stream with 504
+    Note over G,C: after commit, Agent Router cuts the stream
     G-->>C: error event, request id, tokens so far
 ```
 
@@ -326,12 +330,12 @@ redis.call('EXPIRE', KEYS[1], 120)
 return used + tonumber(ARGV[1])
 """
 
-async def admit(key: str, prompt_tokens: int, max_tokens: int | None) -> int | None:
+async def admit(key: str, prompt_tokens: int, max_tokens: int | None) -> tuple[str, int] | None:
     ceiling = max_tokens or DEFAULT_COMPLETION_CEILING   # e.g. 4,096
     reserve = prompt_tokens + ceiling
     bucket = f"tpm:{key}:{minute()}"
     ok = await redis.eval(RESERVE, 1, bucket, reserve, LIMITS[key].tpm)
-    return None if ok == -1 else reserve
+    return None if ok == -1 else (bucket, reserve)       # settle() needs both
 
 async def settle(key: str, bucket: str, reserved: int, usage: dict | None) -> None:
     actual = usage["total_tokens"] if usage else reserved   # no usage: keep the reservation
@@ -507,7 +511,7 @@ Model calls look idempotent because the gateway can resend the same request. Thr
 
 Gateways differ on the first row, and the platform has to know which one it runs:
 
-- Agent Router's `streamIdleTimeout` (per rule) resets the upstream stream if it fires before the first response byte, and a retry policy can then fall over to the next backend. If it fires mid-stream, the stream is cut and the client receives a 504. `Timeouts.Request` is the overall deadline and defaults to 60 s when unset, so long streams need it raised.
+- Agent Router's `streamIdleTimeout` (per rule) resets the upstream stream if it fires before the first response byte, and a retry policy can then fall over to the next backend. If it fires mid-stream, the stream is cut. The 200 status is already sent, so the client sees a truncated body and no 504. `Timeouts.Request` is the overall deadline and defaults to 60 s when unset, so long streams need it raised.
 - LiteLLM's reliability docs state that a fallback still runs when a stream breaks mid-stream; the fallback target keeps only the readable summary of each Responses reasoning item and drops thinking blocks whole. The client then receives one response assembled from two models. With `disable_fallbacks` set on the request or key, a stream that fails before its first chunk returns that deployment's own error.
 
 A client wrapper that is safe on any gateway:
@@ -646,6 +650,8 @@ async def unredact_stream(chunks, mapping):
 ```
 
 The hold-back adds latency equal to about 32 characters of output, a few tokens. Output classifiers that need whole sentences hold back more, and every held-back token moves the stream's commit point later (section 5). A platform should publish the latency budget of each hook: for example, pre-call PII detection 15 ms p95, jailbreak classifier 25 ms p95, stream hold-back under 8 tokens.
+
+<!-- clip placeholder-split-across-two-chunks -->
 
 ### 6.8 MCP through the gateway
 
@@ -856,7 +862,7 @@ Related pages: [Design an LLM Gateway](../../llm/case_studies/design_llm_gateway
 **Q: The gateway retries a streaming chat request on a second deployment after the first one stalls mid-answer. What goes wrong?**
 **Short:** The client already holds part of the first answer, so a retry duplicates or splices text; retries are safe only before the first byte reaches the client.
 
-A streaming retry is invisible only before the commit point, which is the first byte the client receives. Before it, the gateway can reset the upstream and fall over to another deployment. After it, the user has seen text, and the new attempt starts from token zero with possibly different content, so the gateway either duplicates the opening or splices two models' answers. Gateways differ: Agent Router cuts the stream with a 504 when `streamIdleTimeout` fires mid-stream, while LiteLLM documents that its fallback still runs mid-stream. Know which one you run, retry only before the first byte, and after it end the stream with an error event carrying the request id so the client can offer a clean regenerate.
+A streaming retry is invisible only before the commit point, which is the first byte the client receives. Before it, the gateway can reset the upstream and fall over to another deployment. After it, the user has seen text, and the new attempt starts from token zero with possibly different content, so the gateway either duplicates the opening or splices two models' answers. Gateways differ: Agent Router cuts the stream when `streamIdleTimeout` fires mid-stream, and the client sees a truncated body, while LiteLLM documents that its fallback still runs mid-stream. Know which one you run, retry only before the first byte, and after it end the stream with an error event carrying the request id so the client can offer a clean regenerate.
 
 **Q: A key has a 100,000 TPM limit, yet logs show it consumed 156,000 tokens in one minute. How?**
 **Short:** The limiter charged tokens after each response, so a burst of concurrent requests all saw an empty counter at admission; reserve at admission and settle to actual usage instead.

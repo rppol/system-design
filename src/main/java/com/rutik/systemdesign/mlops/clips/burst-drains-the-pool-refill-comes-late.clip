@@ -1,0 +1,147 @@
+# Warm pool: how long after a burst is it full again?
+writer mlops-01
+page mlops/agent_runtime_and_sandbox_fleet_operations/agent_runtime_and_sandbox_fleet_operations.md
+stage 1 6.4 50
+t text 0.52,0.75 left "0 s"
+n text 1.48,0.75 right "3,939 ready"
+use cells 1,2.05 grey "_ _ _ _ _ _ _ _ _ _ _ _ _" side=19 "in use"
+pool cells 1,3.35 grey "_ _ _ _ _ _ _ _ _ _ _ _ _" side=19 "ready: each box is about 300 sandboxes"
+lane cells 1,4.65 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=19 "starting: each one needs 45 s"
+b0 cells 0.6167,3.35 green "_" side=19
+b1 cells 0.7444,3.35 green "_ _ _" side=19
+b2 cells 0.9361,3.35 green "_ _ _" side=19
+b3 cells 1.1278,3.35 green "_ _ _" side=19
+b4 cells 1.3194,3.35 green "_ _ _" side=19
+r1 cells 0.5528,4.65 orange "_" side=19 hidden
+r2 cells 0.5528,4.65 orange "_" side=19 hidden
+r3 cells 0.5528,4.65 orange "_" side=19 hidden
+r4 cells 0.5528,4.65 orange "_" side=19 hidden
+r5 cells 0.5528,4.65 orange "_" side=19 hidden
+r6 cells 0.5528,4.65 orange "_" side=19 hidden
+r7 cells 0.5528,4.65 orange "_" side=19 hidden
+r8 cells 0.5528,4.65 orange "_" side=19 hidden
+r9 cells 0.5528,4.65 orange "_" side=19 hidden
+r10 cells 0.5528,4.65 orange "_" side=19 hidden
+r11 cells 0.5528,4.65 orange "_" side=19 hidden
+r12 cells 0.5528,4.65 orange "_" side=19 hidden
+s bar 0.93,5.75 orange w=150 hidden 0 "start" ""
+f bar 0.93,6.2 green w=150 hidden 0 "refill" ""
+
+> The pools hold 3,939 sandboxes ready. A burst takes 300 each second.
+quote Assumptions: 3,939 ready in 4 pools
+quote burst of 300 claims per s for 12 s (3,600 claims)
+math 12 * 300 = 3,600
+move b4 1.3194,2.05
+show r1
+set t "3 s"
+then move b3 1.1278,2.05
+move r1 lane[1]
+show r2
+set t "6 s"
+math 3,939 - 6 * 300 = 2,139
+set n "2,139 ready"
+example 3 6 9 12 seconds of the burst
+
+> After 12 s, 339 are left. New ones are on their way, 100 each second.
+quote t=12 s      339       1,200   burst over
+quote refill capped at 25 per s for each pool, 100 per s in total
+move b2 0.9361,2.05
+move r1 lane[2]
+move r2 lane[1]
+show r3
+set t "9 s"
+then move b1 0.7444,2.05
+move r1 lane[3]
+move r2 lane[2]
+move r3 lane[1]
+show r4
+set t "12 s"
+set n "339 ready"
+expect 1 b0 green
+expect 4 r1+r2+r3+r4 orange
+
+> But each one needs 45 s to start. A second burst now finds only 339.
+quote replacement time T = 45 s
+quote A second burst inside the 81 s window meets almost empty pools and cold-starts.
+quote t=45 s      339       3,600   first replacements become ready
+move r1 lane[8]
+move r2 lane[7]
+move r3 lane[6]
+move r4 lane[5]
+show r5
+move r5 lane[4]
+show r6
+move r6 lane[3]
+show r7
+move r7 lane[2]
+show r8
+move r8 lane[1]
+show r9
+set t "27 s"
+example 27 a time between 12 s and 45 s
+then move r1 lane[14]
+move r2 lane[13]
+move r3 lane[12]
+move r4 lane[11]
+move r5 lane[10]
+move r6 lane[9]
+move r7 lane[8]
+move r8 lane[7]
+move r9 lane[6]
+show r10
+move r10 lane[5]
+show r11
+move r11 lane[4]
+show r12
+move r12 lane[3]
+set t "45 s"
+expect 1 b0 green
+expect 12 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12 orange
+
+> From 45 s on they come in, 100 each second. At 60 s, 1,839 are ready.
+quote t=60 s    1,839       2,100   replacements arrive at 100 per s
+math 339 + 15 * 100 = 1,839
+move r1 pool[1]
+then move r2 pool[2]
+then move r3 pool[3]
+then move r4 pool[4]
+then move r5 pool[5]
+then paint r1[0]+r2[0]+r3[0]+r4[0]+r5[0] green
+move r6 lane[14]
+move r7 lane[13]
+move r8 lane[12]
+move r9 lane[11]
+move r10 lane[10]
+move r11 lane[9]
+move r12 lane[8]
+set t "60 s"
+set n "1,839 ready"
+expect 5 r1+r2+r3+r4+r5 green
+
+> At 81 s the pools are full: 45 s for the start, then 36 s for the refill.
+quote t=81 s    3,939           0   recovered: T + deficit / refill rate = 45 + 3,600 / 100
+math 3,600 / 100 = 36
+math 45 + 36 = 81
+move r6 pool[6]
+move r7 pool[7]
+then move r8 pool[8]
+move r9 pool[9]
+then move r10 pool[10]
+move r11 pool[11]
+then move r12 pool[12]
+then paint r6[0]+r7[0]+r8[0]+r9[0]+r10[0]+r11[0]+r12[0] green
+set t "81 s"
+set n "3,939 ready"
+show s+f
+then fill s 45/45
+set s "45 s"
+then fill f 36/45
+set f "36 s"
+expect 12 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12 green
+
+> A higher refill rate makes only the refill shorter. The start of 45 s stays.
+quote Raising the refill cap shortens the second term only.
+example 200 a refill rate that is two times higher
+math 3,600 / 200 = 18
+fill f 18/45
+set f "18 s at 200 / s"

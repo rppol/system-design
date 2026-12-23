@@ -1,0 +1,50 @@
+# HyDE: search with a made-up answer, not with the question
+writer llm-01
+page llm/advanced_rag/query_transformation.md
+stage 1 5.95 50
+b1 dot 0.833,4.30 grey hidden
+b2 dot 0.911,5.24 grey hidden
+b3 dot 0.750,5.44 grey hidden
+bt text 0.828,5.94 hidden "other passages"
+a1 dot 1.056,1.10 blue hidden
+a2 dot 1.439,1.34 blue hidden
+a3 dot 1.333,3.06 blue hidden
+at text 1.236,3.62 hidden "right passages"
+c1 dot 1.097,4.80 grey hidden
+c2 dot 1.456,4.80 grey hidden
+c3 dot 1.292,5.66 grey hidden
+ct text 1.292,6.14 hidden "the same mistake"
+q dot 0.633,3.00 orange hidden "question"
+g dot 1.236,2.06 green hidden "guess"
+w dot 1.278,4.60 red hidden "wrong guess"
+
+> A search tool puts texts on a map. Texts with a similar meaning lie close.
+quote [Document chunk]  →  embed  →  doc vector
+show a1+a2+a3+at
+show b1+b2+b3+bt
+show c1+c2+c3
+
+> A question reads unlike its answer. So the nearest texts can be wrong ones.
+quote distance (can be far)
+show q
+then send q b1+b2+b3 red
+
+> With HyDE a model first makes up an answer. It reads like a real passage.
+quote it resembles how a real document would discuss this topic, bridging the query-document gap
+show g from q
+
+> The search starts from the made-up answer, and the right passages are near.
+quote find documents similar to the hypothetical answer
+send g a1+a2+a3 green
+then paint a1+a2+a3 green
+
+> Start again. This time the model has the facts wrong, so it lands elsewhere.
+quote If the LLM's hypothetical answer is factually wrong
+paint a1+a2+a3 blue
+hide g
+then show w from q
+
+> Now the search finds passages that match the mistake. Test HyDE on your data.
+quote retrieval will find documents that match the wrong hypothesis. Always test HyDE vs. direct embedding on your eval set.
+send w c1+c2+c3 red
+then show ct

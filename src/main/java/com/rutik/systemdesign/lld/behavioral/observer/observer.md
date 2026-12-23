@@ -231,8 +231,8 @@ blocks the payment response and causes P99 latency to spike to 2.4 seconds.
 
 The solution uses Guava `EventBus` (synchronous, single-threaded) for in-process fan-out in
 development/staging, then promotes to `AsyncEventBus` backed by a bounded `ThreadPoolExecutor`
-for production. The payment thread posts the event and returns immediately — each subscriber
-processes asynchronously within its own executor thread.
+for production. The payment thread posts the event and returns at once while the queue has room. The
+subscribers run on the shared threads of the executor.
 
 Guava's own `EventBus` Javadoc says "We recommend against using EventBus": no backpressure, little
 thread control or monitoring, reflection that breaks under minifiers, and producer-subscriber links
@@ -247,7 +247,7 @@ published benchmark; Guava ships no official `EventBus` JMH numbers):
 - `AsyncEventBus` with 8 core threads (16 max): payment thread post latency drops from 800ms to <1ms
 - Bounded queue (capacity 10,000): back-pressure prevents OOM during subscriber lag spikes
 - Memory: each `@Subscribe` registration costs ~80 bytes (a `Subscriber` holding a reflective `Method` plus a STRONG reference to the target — Guava never wraps subscribers in a `WeakReference`)
-- Fraud subscriber SLA: 200ms; async executor isolates timeout from payment thread
+- Fraud subscriber SLA: 200ms; the async executor keeps this wait off the payment thread while the queue has room
 
 **Production Architecture — Payment Event Fan-Out via AsyncEventBus**
 
@@ -290,7 +290,9 @@ flowchart LR
     class B1,B2,B3,B4 frozen
 ```
 
-*Guava's `AsyncEventBus` decouples the payment thread from all eight subscribers — `post()` returns in under 1ms while each handler runs independently on the executor's pool, so a slow fraud check can no longer stall billing or notifications.*
+*Guava's `AsyncEventBus` decouples the payment thread from all eight subscribers — `post()` returns in under 1ms while the queue has room, and the handlers run on the executor's shared pool. The pool is also the weak point: 8 threads with 200 ms for each fraud call do 40 calls per second, so at peak the queue fills. The pool then grows to 16 threads, and when those are busy too, `CallerRunsPolicy` makes the payment thread run handlers itself. Give a slow subscriber its own pool and queue.*
+
+<!-- clip slow-subscriber-holds-the-payment -->
 
 ```java
 // Java 25 LTS — Guava AsyncEventBus with bounded executor
@@ -327,7 +329,7 @@ public class PaymentEventBusConfig {
                                             // practice. Shrink the queue if you want 16 sooner.
             60, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(10_000),  // bounded — back-pressure
-            new ThreadPoolExecutor.CallerRunsPolicy()  // slow payment thread if queue full
+            new ThreadPoolExecutor.CallerRunsPolicy()  // slow payment thread if queue full and all 16 busy
         );
         return new AsyncEventBus("payment-bus", executor);
     }
@@ -345,12 +347,12 @@ public class PaymentService {
 
     public PaymentResult process(PaymentRequest req) {
         PaymentResult result = chargeProcessor(req);
-        // post() returns immediately — all 8 subscribers run on executor threads
+        // post() returns at once while the queue has room; the subscribers run on executor threads
         eventBus.post(new PaymentEvent(
             result.id(), req.merchantId(), req.amountCents(),
             req.currency(), result.status(), System.currentTimeMillis()
         ));
-        return result;  // response returned before any subscriber finishes
+        return result;  // the response does not wait for the subscribers
     }
 }
 
@@ -369,7 +371,7 @@ public class FraudCheckSubscriber {
 
     @Subscribe
     public void onPayment(PaymentEvent event) {
-        // Runs on AsyncEventBus executor thread, never on payment API thread
+        // Runs on an executor thread, or on the payment thread when the queue is full and all threads are busy
         fraudClient.score(event.paymentId(), event.amountCents());
     }
 

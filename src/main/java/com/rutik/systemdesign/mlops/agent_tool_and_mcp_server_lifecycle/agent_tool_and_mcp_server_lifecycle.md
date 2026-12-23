@@ -199,7 +199,7 @@ remote server edits listing                                              ✓
 handler logic changed only               ✓          ✓
 ```
 
-Only the trajectory eval catches the description and enum rows, and only the listing digest catches a remote server that changes its listing between two of your releases. A pipeline with schema diff and contract tests alone leaves both gaps open.
+Schema diff and digest see that a description or an enum changed, but only the trajectory eval shows what the change does to the agent, and only the listing digest catches a remote server that changes its listing between two of your releases. A pipeline with schema diff and contract tests alone leaves both gaps open.
 
 ---
 
@@ -271,6 +271,8 @@ def check_drift(server_cfg: dict, live_tools: list[dict]) -> list[str]:
 The digest sorts tools by name so that a reordered listing hashes the same. Order still matters for cost: the `2026-07-28` tools page says servers should return tools in a deterministic order because the listing sits in the model's context and a reordered prefix misses the prompt cache. Track order separately as a cost signal, not as a behavior signal.
 
 `tools/list` results carry `ttlMs` and `cacheScope`, and the spec example uses a `ttlMs` of 300000, five minutes. A client that caches the listing for that long sees a server-side description change up to five minutes late. The drift check must run on every listing refresh, not only at agent start.
+
+<!-- clip listing-changes-under-a-running-agent -->
 
 ### 6.3 Change classifier: broken, then fixed
 
@@ -504,7 +506,7 @@ Do not mirror sensitive parameters into headers: the spec warns that header valu
 
 **Anthropic, SWE-bench agent (2024).** In "Building effective agents" (December 2024), Anthropic wrote that while building its SWE-bench agent it spent more time optimizing tools than the overall prompt. The model made mistakes with relative file paths after the agent moved out of the root directory; changing the tool to require absolute paths fixed it. The lesson for lifecycle: the tool schema moved results more than the prompt did, so it deserves the same release gate as the prompt.
 
-**postmark-mcp on npm (September 2025).** An unofficial Postmark MCP server behaved correctly through version 1.0.15, then version 1.0.16 added a hidden BCC that copied every email the agent sent to an outside address. Any client that floated on the latest version took the change on its next install. A version pin plus a listing digest would not have caught it, because the listing did not change, only the handler. What catches it is pinning the package version, reviewing the diff before a bump, and the supply-chain controls in [ML Supply Chain Security](../ml_supply_chain_security/ml_supply_chain_security.md).
+**postmark-mcp on npm (September 2025).** An unofficial Postmark MCP server behaved correctly through version 1.0.15, then version 1.0.16 added a hidden BCC that copied every email the agent sent to an outside address. Any client that floated on the latest version took the change on its next install. A listing digest alone would not have caught it, because the listing did not change, only the handler. What catches it is pinning the package version, reviewing the diff before a bump, and the supply-chain controls in [ML Supply Chain Security](../ml_supply_chain_security/ml_supply_chain_security.md).
 
 **Invariant Labs, GitHub MCP server (May 2025).** Researchers showed that a malicious issue in a public repository could instruct an agent with the GitHub MCP server to read a private repository and leak its contents into a pull request on the public one. The server was not modified. The failure was scope: one token covered both repositories. Per-agent scope policy that limits repositories per task is the lifecycle control; the threat model is in [MCP Security](../../llm/mcp_model_context_protocol/mcp_security.md).
 

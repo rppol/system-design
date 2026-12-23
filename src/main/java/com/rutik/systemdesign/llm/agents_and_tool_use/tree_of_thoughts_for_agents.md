@@ -92,6 +92,8 @@ That single swap, from `b^d` to `B x k x d`, is the entire reason beam search is
 
 The pruning is the point, and it is also the risk: beam search discards `k x B - B` candidates per level without ever expanding them, so a thought that scores 4/10 now but leads to the only solution is gone permanently. BFS cannot make that mistake — it is complete — which is why the tradeoff table credits it with an optimality guarantee and beam search with only an approximate one. You are buying a linear cost curve with the possibility of missing the answer.
 
+<!-- clip beam-cuts-the-branch -->
+
 ### 4.4 Monte Carlo Tree Search (MCTS)
 
 Four phases per iteration:

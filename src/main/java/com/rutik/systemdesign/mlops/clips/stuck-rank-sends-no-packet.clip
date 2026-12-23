@@ -1,0 +1,90 @@
+# Training hang: why does nobody notice for ten minutes?
+writer mlops-02
+page mlops/ai_networking_and_storage_fabric/ai_networking_and_storage_fabric.md
+stage 1 6.96 50
+a graphics-card 0.6389,1.66 h=36 "GPU A" "runs"
+b graphics-card 1.3611,1.66 h=36 "GPU B" "runs"
+c graphics-card 1.3611,4.18 h=36 "GPU C" "runs"
+d graphics-card 0.6389,4.18 h=36 "GPU D" "runs"
+l database 1,5.02 teal h=32 "data loader" "gives new data to D"
+nic bar 1.0278,6.46 blue w=130 0 "network timer" "0 s"
+dog bar 1.0278,7.06 gold w=130 0 "watchdog" "0 s"
+
+> Four GPUs train one model. After each step they pass their results around.
+quote Only the 10-minute watchdog catches it.
+example 0 both timers start at zero
+example 4 GPUs in this small example
+send l d
+then send a b blue
+send b c blue
+send c d blue
+send d a blue
+expect 4 a+b+c+d blue
+
+> Case one: a cable dies. The network card gets no reply. It tries 8 times.
+quote About 4.3 s per attempt, 8 attempts, about 35 s before NCCL reports the link failure
+send b c lost blue
+fill nic 2/8
+set nic "try 2"
+example 2 5 two of the eight tries
+then send b c lost blue
+fill nic 5/8
+set nic "try 5"
+then send b c lost blue
+fill nic 1
+set nic "try 8"
+fill dog 35/600
+set dog "about 35 s"
+
+> After about 35 s it gives up, and the job gets an error. This is quick.
+quote Surfaces a dead link as a NCCL error
+quote about 35 s before NCCL reports the link failure
+set nic "35 s: error"
+paint nic red
+send b c lost red
+then paint b red
+set b "link error"
+
+> Start again. Case two: the data loader freezes. GPU D waits for it, silent.
+quote A rank that stops calling collectives (a stuck data loader, a deadlocked Python thread)
+fill nic 0
+fill dog 0
+set nic+dog "0 s"
+paint nic blue
+paint b blue
+set b "runs"
+then fail l
+set l "frozen"
+then paint d red
+set d "no data"
+
+> The others wait for D. No packet is on its way: the network timer never starts.
+quote never trips the transport timer, because no packet is in flight
+paint a+b+c grey
+set a+b+c "waits"
+then fill dog 35/600
+set dog "35 s"
+set nic "not started"
+
+> Only the watchdog, a time limit for the swap, sees it. It stops all at 10 min.
+quote 10 minutes for NCCL by default
+quote Watchdog aborts collectives that never complete
+fill dog 5/10
+set dog "5 min"
+example 5 half of the ten minutes
+then fill dog 1
+then set dog "10 min: stop"
+paint dog red
+then fail a
+fail b
+fail c
+fail d
+set a+b+c+d "stopped"
+
+> 10 minutes on 16,384 GPUs is 2,730 GPU-hours. A limit of 5 minutes halves it.
+quote 16,384 x 10 / 60, about 2,730 GPU-hours per hang
+quote for example to 2 to 5 minutes, after measuring the slowest legitimate step
+math 16,384 * 10 / 60 = 2,730.7
+fill dog 5/10
+paint dog gold
+set dog "5 min: stop"

@@ -1,0 +1,83 @@
+# Login first or rate limit first? The order decides who can guess
+writer lld-01
+page lld/behavioral/chain_of_responsibility/chain_of_responsibility.md
+stage 3 5.3 56
+k cells 1,1.15 gold hidden "_ _ _" side=22 tall=16 "tokens"
+l gauge 1,2.3 orange h=38 "limiter"
+a lock-key 2,2.3 blue h=38 "login check"
+b app-window 3,2.3 blue h=38 "app"
+u user 2,4.6 h=38 "client"
+n text 2.8,4.6 ""
+example 1 3 10 1000 tokens of the limiter and guesses for this clip
+
+> A request goes through handlers in a row: limiter, login check, app.
+quote threads every HTTP request through 15+ filters in a strictly-ordered pipeline
+quote List.of(rateLimit, auth, business)
+send u l "login"
+then send l a
+then send a b
+
+> The limiter has 3 tokens here. A wrong password costs one too, then gets 401.
+quote runs BEFORE auth, so failed logins and token floods are counted too
+quote if (p == null) { c.respond(401); c.terminate(); return; }
+show k
+then send u l "wrong"
+then paint k[0] grey
+send l a
+then send a u "401" red
+expect 2 k gold
+
+> Two more wrong tries take the last tokens. The next one gets 429: too many.
+quote c.respond(429, Map.of("Retry-After", "1"));
+quote Rate-limit MUST precede auth so failed auth attempts count toward the quota.
+send u l "wrong"
+then paint k[1] grey
+send l a
+then send u l "wrong"
+then paint k[2] grey
+send l a
+then send u l "wrong"
+then send l u "429" red
+expect 3 k grey
+
+> Start again. Somebody puts the login check first, to count only known users.
+quote someone "optimised" by moving rate-limit AFTER auth so that
+paint k[0..2] gold
+move l 2,2.3
+move k 2,1.15
+move a 1,2.3
+expect 3 k gold
+
+> A wrong password now stops at the login check. The limiter never sees it.
+quote gets its 401 from auth and never reaches the limiter
+send u a "wrong"
+then send a u "401" red
+then set n "1 guess"
+expect 3 k gold
+
+> So a guess costs no token, and a thief can try passwords without a limit.
+quote credential-stuffing run is unlimited and pays for a JWT or bcrypt check per try
+send u a "wrong"
+then send a u "401" red
+then set n "10 guesses"
+send u a "wrong"
+then send a u "401" red
+then set n "1000 guesses"
+expect 3 k gold
+
+> Put the limiter first again, and test the order. Now wrong tries cost tokens.
+quote document ordering invariants and assert them in unit tests
+quote rate limiter must run before auth so failed logins are limited too
+set n ""
+move a 2,2.3
+move l 1,2.3
+move k 1,1.15
+then send u l "wrong"
+then paint k[0] grey
+send u l "wrong"
+then paint k[1] grey
+send u l "wrong"
+then paint k[2] grey
+send u l "wrong"
+then send l u "429" red
+expect 3 k grey

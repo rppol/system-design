@@ -1,0 +1,66 @@
+# Beam search: how a low score can lose the only answer
+writer llm-02
+page llm/agents_and_tool_use/tree_of_thoughts_for_agents.md
+stage 3 2.8 100
+r value 2,0.76 blue "problem"
+a1 value 1,1.62 blue hidden "?"
+a2 value 2,1.62 blue hidden "?"
+a3 value 3,1.62 blue hidden "?"
+b1 value 0.75,2.48 blue hidden "?"
+b2 value 1.25,2.48 blue hidden "?"
+c1 value 1.717,2.48 blue hidden "?"
+c2 value 2.217,2.48 gold hidden "answer"
+d1 value 2.75,2.48 blue hidden "?"
+d2 value 3.25,2.48 blue hidden "?"
+n text 2,2.98 ""
+
+> A model writes three first ideas for a problem. Then it scores each one.
+quote generate 3, score all 3
+quote val=7      val=4            val=9
+show a1+a2+a3 from r
+then link r a1+a2+a3 plain
+then set a1 "7"
+set a2 "4"
+set a3 "9"
+expect 3 a1+a2+a3 blue
+
+> Beam search with width 2 keeps only the best two. The 4 is cut for good.
+quote Beam Search (beam_width=2)
+quote KEEP TOP 2: A3(9), A1(7)
+quote a thought that scores 4/10 now but leads to the only solution is gone permanently
+paint a2 red
+then
+then dim a2
+unlink r a2
+expect 2 a1+a2+a3 blue
+
+> The two that stay grow: each gets two next steps, and the model scores them.
+quote generate 2 from each kept
+quote val=8  val=6           val=5  val=8
+math 3 + 4 = 7
+show b1+b2 from a1
+show d1+d2 from a3
+then link a1 b1+b2 plain
+link a3 d1+d2 plain
+then set b1 "5"
+set b2 "8"
+set d1 "8"
+set d2 "6"
+set n "7 ideas scored, no answer yet"
+expect 4 b1+b2+d1+d2 blue
+
+> Go back. A full search opens the 4 too. 9 scores, but it finds the answer.
+quote BFS cannot make that mistake
+quote 3 gen (returns 2 each)   + 6 eval  at depth 2
+quote val=5  val=8 val=3 val=6      val=9  val=7
+quote You are buying a linear cost curve with the possibility of missing the answer.
+math 3 + 6 = 9
+set n ""
+show a2
+paint a2 blue
+link r a2 plain
+then show c1+c2 from a2
+then link a2 c1+c2 plain
+then set c1 "3"
+set n "9 ideas scored, answer found"
+expect 1 c2 gold "answer"

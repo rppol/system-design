@@ -108,6 +108,8 @@ flowchart LR
 
 **Reading the diagram.** Every box left of the decision diamond at `C` runs for every skill on every turn, and it is cheap by design — `~100 tokens x N`. Everything right of it runs only for the one skill that matched, and the script branch at `H` is the cheapest of all: the code that produced the output never touched context, only its result did. That asymmetry — pay a flat, tiny tax always, pay real tokens only on a match, pay nothing at all for code that ran — is progressive disclosure in one picture, and it is what §6 turns into arithmetic.
 
+<!-- clip skill-loads-in-three-levels -->
+
 ### Decoding the always-resident tax
 
 ```
@@ -210,7 +212,7 @@ Level 1 metadata costs ~100 tokens per skill, always resident, for every install
   200                       20,000 tokens
 ```
 
-Set that against a realistic budget: a 200,000-token context window with, say, 20,000 tokens reserved for the always-on system prompt and tool schemas leaves roughly 180,000 for conversation and skill activity. Even 200 installed skills' metadata (20,000 tokens) is about 11% of that reserve — noticeable at the high end, but nowhere near prohibitive, and it is the *only* cost that scales with catalog size.
+Set that against a realistic budget: a 200,000-token context window with, say, 20,000 tokens reserved for the always-on system prompt and tool schemas leaves roughly 180,000 for conversation and skill activity. Even 200 installed skills' metadata (20,000 tokens) is about 11% of those 180,000 tokens — noticeable at the high end, but nowhere near prohibitive, and it is the *only* cost that scales with catalog size.
 
 Contrast that with the alternative most teams reach for first: pasting every procedure directly into the system prompt instead of packaging it as a Skill. At a representative ~4,000 tokens per fully-written procedure — comparable to the incident-triage body above plus its severity matrix inline — 50 procedures would cost:
 
@@ -221,7 +223,7 @@ Contrast that with the alternative most teams reach for first: pasting every pro
   turn probably does not need, before the user has said anything.
 ```
 
-That number is not a rounding exaggeration — it is why "just put it in the system prompt" stops working somewhere between a handful of procedures and a few dozen. A Skill's Level 2 cost is the same ~4,000-token body, but it is paid **once, only when that one skill activates** — <5,000 tokens against 200,000 committed unconditionally. Fifty skills sitting installed cost ~5,000 tokens of metadata plus whatever subset actually activates on a given turn; fifty procedures pasted into the prompt cost 200,000 tokens on every single turn, activated or not. That gap is the entire argument for progressive disclosure over prompt-stuffing.
+That number is not a rounding exaggeration — it is why "just put it in the system prompt" stops working somewhere between a handful of procedures and a few dozen. A Skill's Level 2 cost is the same ~4,000-token body, but it enters the context **only when that one skill activates**, and stays there for the later calls — <5,000 tokens against 200,000 committed unconditionally. Fifty skills sitting installed cost ~5,000 tokens of metadata plus whatever subset actually activates on a given turn; fifty procedures pasted into the prompt cost 200,000 tokens on every single turn, activated or not. That gap is the entire argument for progressive disclosure over prompt-stuffing.
 
 **What this actually says.** "The number of procedures a catalog can hold is bounded only by how many exist; the number a single turn pays for is bounded by how many actually match — those are different numbers, and prompt-stuffing is the mistake of pretending they are the same one."
 

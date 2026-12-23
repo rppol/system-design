@@ -261,6 +261,8 @@ Columns are rails. A ring or tree that pairs equal GPU indices never leaves its 
 traffic either uses NVLink inside the sending node (PXN) or climbs to the spine, where
 oversubscription and ECMP collisions live.
 
+<!-- clip cross-rail-hops-nvlink-first -->
+
 ### PCIe distance between a GPU and its NIC
 
 ```
@@ -460,6 +462,8 @@ slowest legitimate step, which is usually the checkpoint save) and use NCCL RAS 
 queried with the `ncclras` client) to find which rank is missing. Watchdog settings and the PyTorch
 flight recorder are in
 [Training Infrastructure Operations](../training_infrastructure_operations/training_infrastructure_operations.md).
+
+<!-- clip stuck-rank-sends-no-packet -->
 
 ### 6.6 Acceptance tests before a node joins
 
@@ -975,6 +979,8 @@ expected bus bandwidth, step time varies by 30% from step to step, and checkpoin
 | Job placement | Pods spread across both pods; half the rings cross the 2:1 tier |
 | `lfs getstripe` on checkpoint shards | Stripe count 1 on every file |
 | Checkpoint writers | 8 writer ranks, about 0.6 GB/s each |
+
+<!-- clip big-flows-hash-onto-one-uplink -->
 
 **Changes, in order of effect.**
 

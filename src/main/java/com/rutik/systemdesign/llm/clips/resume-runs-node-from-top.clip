@@ -1,0 +1,72 @@
+# LangGraph: why code before interrupt() runs two times
+writer llm-02
+page llm/agentic_frameworks/langgraph.md
+stage 3 2.75 100
+c cells 1.467,1.34 blue "_|_|_" side=158 tall=34 "the code of one node"
+go dot 0.683,0.96 gold
+m envelope 3,1.12 green "mails sent" "0"
+db database 3,2.62 teal "checkpointer"
+u user 1.167,2.62 purple "human"
+set c[0] "send a mail"
+set c[1] "interrupt()"
+set c[2] "use the answer"
+
+> The node runs from the top. Its first line sends a mail.
+quote LangGraph re-runs the interrupted node from its start
+quote Put side effects, such as sending a mail, after the call when you can
+example 0 1 2 the mails that this clip counts
+send c[0] m "mail" green
+then set m "1"
+
+> interrupt() must ask a human. So the state is saved, and the program stops.
+quote The graph saves the state, and invoke returns to the caller
+move go 0.683,1.34
+then send c db "state" teal
+then send db u "approve?"
+hide go
+expect 0 go
+
+> Later the human says yes. The program starts again, with the saved state.
+quote Resuming passes `Command(resume=value)` to `invoke`/`stream`
+send u db "yes" green
+then send db c "state, yes" teal
+
+> But it cannot start in the middle. The node runs from its first line again.
+quote re-runs the interrupted node from its start rather than from the `interrupt()` call site
+move go 0.683,0.96
+then show go
+then send c[0] m "mail" red
+then set m "2"
+paint m red
+expect 1 m red "2"
+
+> Now interrupt() does not stop. It returns the yes, and the node finishes.
+quote After human resumes, human_decision contains the human's input
+move go 0.683,1.34
+then set c[1] "interrupt() is: yes"
+paint c[1] green
+then move go 0.683,1.72
+
+> Start again. One fix: ask first. The first run stops before the mail.
+quote Put side effects, such as sending a mail, after the call when you can
+quote code before the `interrupt()` call must be safe to execute twice
+paint c[1] blue
+paint m green
+set m "0"
+set c[0] "interrupt()"
+set c[1] "send a mail"
+move go 0.683,0.96
+then send c db "state" teal
+then hide go
+expect 1 m green "0"
+
+> The second run gets the yes and goes on. The mail leaves one time.
+quote on resume LangGraph re-runs the interrupted node from its start
+show go
+send db c "state, yes" teal
+then set c[0] "interrupt() is: yes"
+paint c[0] green
+then move go 0.683,1.34
+then send c[1] m "mail" green
+then set m "1"
+expect 1 m green "1"

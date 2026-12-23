@@ -427,6 +427,8 @@ sequenceDiagram
 
 *The same nine lines from `processOrder` above, drawn as a call sequence: one orchestrator, seven collaborators, one call each except the repository, which saves the order before and after the charge. No branching, no shared flags, no early-return maze — the linear opposite of the control-flow graph in the Java Violation Example above.*
 
+<!-- clip pending-row-before-the-charge -->
+
 **What changed:**
 - `processOrder` is now 9 lines — readable as a specification of what happens
 - Every concern lives in its own class with a focused interface
@@ -514,7 +516,7 @@ Spaghetti Code describes code whose control flow is so tangled and unstructured 
 Watch for methods exceeding 100-200 lines performing multiple unrelated operations, nesting depth of 4 or more levels (if inside if inside for inside try), and boolean flag variables like `isValid`, `shouldSend`, `hasFailed` used to control flow across distant parts of a method. Cyclomatic complexity scores above 15 on individual methods, vague method names like `doEverything()` or `process()`, and comments explaining what the code does line-by-line (a sign the code cannot speak for itself) round out the list. The example `processOrder()` method scores 32 by Checkstyle's counting and has 6+ levels of nesting.
 
 **Q: Why is a 175-line `processOrder()` that does validation, inventory, payment and notifications untestable in isolation?**
-**Short:** Testing any one concern requires providing valid data for all seven others, since there's no seam between them.
+**Short:** Testing any one concern requires providing valid data for all six others, since there's no seam between them.
 To test "what happens when inventory is insufficient," you must also supply a valid payment token, a real database connection, and a working mail client, because validation, inventory, payment, persistence, email, SMS, and loyalty points are all sequential steps inside one 175-line method with no separation. There is no seam where a single concern — like the inventory check — can be exercised without also exercising the six others. The refactored `OrderProcessingService` fixes this by making each concern an injectable interface that can be mocked independently.
 
 **Q: What went wrong with transaction management in the `processOrder()` example, and why can `@Transactional` not fix it alone?**

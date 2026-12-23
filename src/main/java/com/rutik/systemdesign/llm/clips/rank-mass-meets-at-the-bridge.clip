@@ -1,0 +1,98 @@
+# HippoRAG: how one search finds a name that is not in the question
+writer llm-01
+page llm/advanced_rag/graph_rag.md
+stage 1 7.6 50
+S buildings 0.72,1.75 h=36 "Stanford"
+A brain 1.28,1.75 h=36 "Alzheimer's"
+L user 0.66,4.2 grey h=36 "Prof. Lee"
+T user 1,3.85 grey h=36 "Prof. Thomas"
+H puzzle-piece 1.34,4.2 grey h=36 "hippocampus"
+sb bar 0.69,0.8 orange w=56 0 "" ""
+ab bar 1.25,0.8 orange w=56 0 "" ""
+lb bar 0.63,5.15 orange w=56 0 "" ""
+tb bar 0.97,4.8 orange w=56 0 "" ""
+hb bar 1.31,5.15 orange w=56 0 "" ""
+link S L plain
+link S T plain
+link A T plain
+link A H plain
+p1 bar 1.2,6.1 green w=110 hidden 0 "" ""
+p2 bar 1.2,6.65 blue w=110 hidden 0 "" ""
+p3 bar 1.2,7.2 grey w=110 hidden 0 "" ""
+
+> Which Stanford professor works on Alzheimer's? The question lacks his name.
+quote query: "Which Stanford professor works on the neuroscience of Alzheimer's?"
+paint S+A blue
+
+> Both words get a weight. Stanford is in many texts, so it says little.
+quote seeds: [Stanford] (in 4,200 passages -> weight tiny)   [Alzheimer's] (in 37 -> weight large)
+math 1/37 / (1/37 + 1/4200) = 0.99
+math 1/4200 / (1/37 + 1/4200) = 0.01
+fill ab 0.99
+set ab "0.99"
+fill sb 0.01
+set sb "0.01"
+
+> Half of the weight flows over the links to the names next to it.
+quote damping 0.5 (half the probability mass restarts at the seeds each step
+math 0.5 * 0.99 = 0.50
+math 0.5 * 0.01 = 0.005
+math 0.5 * 0.99 / 2 + 0.5 * 0.01 / 2 = 0.25
+send A T+H orange
+send S T+L orange
+then fill ab 0.5
+set ab "0.50"
+fill sb 0.004
+set sb "<0.01"
+set lb "<0.01"
+fill lb 0.002
+fill tb 0.25
+set tb "0.25"
+fill hb 0.25
+set hb "0.25"
+
+> The other half starts again at the two words. Then the flow repeats many times.
+quote half the probability mass restarts at the seeds each step, which keeps the walk local
+quote Alzheimer's          ########################  0.61   seed
+quote Prof. Thomas         #######                   0.17   1 hop from both seeds
+quote hippocampus          ######                    0.15   1 hop from Alzheimer's only
+quote Stanford             ##                        0.05   seed, down-weighted
+quote Prof. Lee            #                         0.01   1 hop from Stanford only
+send A T+H orange
+send S T+L orange
+then send T+H A orange
+send T+L S orange
+then send A T+H orange
+send S T+L orange
+then fill ab 0.61
+set ab "0.61"
+fill sb 0.05
+set sb "0.05"
+fill tb 0.17
+set tb "0.17"
+fill hb 0.15
+set hb "0.15"
+fill lb 0.01
+set lb "0.01"
+
+> Only Thomas gets weight from both words. Of the new names he has the most.
+quote A bridge node adjacent to several seeds collects mass from all of them
+send A+S T orange
+then paint T green
+expect 1 T+H+L green
+
+> A text scores the sum of its names. The one with Thomas is first, in one search.
+quote passage score = sum of PPR mass of the nodes it contains
+quote ranks first (0.83)
+math 0.61 + 0.15 = 0.76
+math 0.05 + 0.01 = 0.06
+show p1+p2+p3
+name p1 "Thomas, both words"
+name p2 "Alzheimer's, hippocampus"
+name p3 "Lee, Stanford"
+then fill p1 0.83
+set p1 "0.83"
+then fill p2 0.76
+set p2 "0.76"
+then fill p3 0.06
+set p3 "0.06"

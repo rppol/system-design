@@ -23,7 +23,7 @@ This deep-dive covers six concrete cost-management strategies — per-task budge
 
 **What this actually says.** "Every step re-sends everything that came before, so the bill for an N-step agent is not N copies of one call — it is the sum `1 + 2 + 3 + ... + N`, and that sum grows with N *squared*."
 
-This is the single most important arithmetic fact in agent engineering, and it is why every mitigation in this file (compaction, truncation, caching) attacks the *context size* term rather than the step count. Halving the number of steps saves you 2×; halving what each step appends saves you close to 4×.
+This is the single most important arithmetic fact in agent engineering, and it is why every mitigation in this file (compaction, truncation, caching) attacks the *context size* term rather than the step count. Halving what each step appends saves you close to 2×; halving the number of steps saves you close to 4×, but you often cannot choose how many steps a task needs.
 
 | Symbol | What it is |
 |--------|------------|
@@ -53,6 +53,8 @@ The `N(N-1)/2` piece is the quadratic term, and it carries `g` — the per-step 
 ```
 
 Ten calls, but you paid for 14.5 calls' worth of a flat context. Step 10 alone costs 28× what step 1 did, and nothing about step 10's *work* is 28× bigger — you are paying rent on step 1 through step 9's leftovers.
+
+<!-- clip every-step-pays-for-earlier-steps -->
 
 ---
 

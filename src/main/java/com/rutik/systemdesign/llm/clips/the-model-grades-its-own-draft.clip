@@ -1,0 +1,71 @@
+# Self-RAG: the model checks its own work with marks
+writer llm-01
+page llm/advanced_rag/self_rag.md
+stage 1 7.95 50
+m robot 0.667,1.50 purple h=36 "model"
+d books 1.333,1.50 h=36 "documents"
+nr value 1.000,1.18 grey hidden "[No Retrieve]"
+sum text 1.000,1.94 hidden "What is 2+2?"
+p1 value 0.672,3.30 blue hidden "passage 1"
+p2 value 1.000,3.30 blue hidden "passage 2"
+p3 value 1.328,3.30 blue hidden "passage 3"
+r1 text 0.672,3.86 ""
+r2 text 1.000,3.86 ""
+r3 text 1.328,3.86 ""
+a cells 0.744,5.54 grey hidden "_|_|_" side=160 tall=22 below "draft 1"
+b cells 1.256,5.54 grey hidden "_|_|_" side=160 tall=22 below "draft 2"
+u user 1.000,7.94 blue h=36 "user"
+
+> A Self-RAG model writes marks between its words. An easy sum needs no search.
+quote through special reflection tokens
+quote even for questions the LLM can answer from parametric knowledge ("What is 2+2?")
+quote [No Retrieve] → generate directly from parametric knowledge
+show sum
+then show nr from m
+
+> For a harder question it writes the mark Retrieve, and passages come back.
+quote [Retrieve] → trigger retrieval system → retrieve top-K passages
+example 1 2 3 three passages, as in the diagram of the page
+hide nr+sum
+then send m d "[Retrieve]" orange
+then show p1+p2+p3 from d
+
+> It marks each passage: does it fit the question? One that does not is dropped.
+quote Model generates [Relevant] or [Irrelevant]
+quote Keep only [Relevant] passages for context
+send m p1+p2+p3
+then set r1 "[Relevant]"
+set r3 "[Relevant]"
+set r2 "[Irrelevant]"
+paint p2 red
+then dim p2+r2
+
+> From each passage that is left it writes one draft.
+quote Generates one response segment per relevant passage
+show a from p1
+show b from p3
+
+> Then it marks each sentence: does the passage support it?
+quote Model generates [Supported], [Partially Supported], or [No Support]
+send r1 a
+send r3 b
+then set a[0] "[Supported]"
+paint a[0] green
+set b[0] "[Supported]"
+paint b[0] green
+then set a[1] "[Supported]"
+paint a[1] green
+set b[1] "[Partially Supported]"
+paint b[1] gold
+then set a[2] "[Supported]"
+paint a[2] green
+set b[2] "[No Support]"
+paint b[2] red
+expect 3 a green
+expect 1 b green
+
+> The draft with the best marks becomes the answer.
+quote Select best response by: - Maximizing [Supported] tokens
+dim b
+send a u "answer" green
+expect 3 a green

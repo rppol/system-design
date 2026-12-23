@@ -312,8 +312,8 @@ A data export pipeline must stream 50 million order records from PostgreSQL with
 rows into heap memory. Loading all 50M rows at once would require ~25 GB heap (500 bytes/row);
 a paginated cursor fetches 1,000 rows per page, keeping heap usage to ~500 KB at any moment.
 
-The implementation wraps a JDBC `ResultSet` in a custom `Spliterator<Order>` that fetches the
-next page lazily on `tryAdvance()`. This plugs directly into `StreamSupport.stream()`, enabling
+The implementation is a custom `Spliterator<Order>` that runs one JDBC query for each page, and
+only when `tryAdvance()` needs it. This plugs directly into `StreamSupport.stream()`, enabling
 Java Stream operations (filter, map, collect) over the 50M-row dataset with full backpressure.
 `trySplit()` partitions the key range for parallel stream processing: 8 parallel threads each
 own a non-overlapping `(lo, hi]` id range. One thread reads ~500k records/sec; eight reach ~4M/sec
@@ -365,11 +365,11 @@ public class OrderPageSpliterator implements Spliterator<Order> {
 
     private final JdbcTemplate jdbc;
     private final long minId;
-    private long maxId;                 // NOT final — trySplit() shrinks this half's range
+    private final long maxId;
 
     private List<Order> currentPage = Collections.emptyList();
     private int pageIndex = 0;
-    private long lastSeenId;
+    private long lastSeenId;            // trySplit() moves it past the range that it gives away
 
     public OrderPageSpliterator(JdbcTemplate jdbc, long minId, long maxId) {
         this.jdbc = jdbc;
@@ -403,17 +403,16 @@ public class OrderPageSpliterator implements Spliterator<Order> {
 
     @Override
     public Spliterator<Order> trySplit() {
-        // A buffered page may hold rows past midId, which this half would still emit
+        // A buffered page may hold rows that the split would emit too
         if (pageIndex < currentPage.size()) return null;
         long remaining = maxId - lastSeenId;
         if (remaining < PAGE_SIZE * 2) return null;  // too small to split further
         long midId = lastSeenId + remaining / 2;
-        // Half-open at midId so the ranges are DISJOINT: this half keeps
-        // (lastSeenId, midId]; the split takes (midId, maxId]. Passing midId (not
-        // midId + 1) as the split's minId would emit row midId from BOTH halves,
-        // because the constructor sets lastSeenId = minId - 1 and fetchPage uses `id > ?`.
-        Spliterator<Order> split = new OrderPageSpliterator(jdbc, midId + 1, maxId);
-        this.maxId = midId;   // shrink our range
+        // An ORDERED spliterator must return the prefix: the split takes (lastSeenId, midId],
+        // and this half keeps (midId, maxId]. No row comes twice, because the constructor
+        // sets lastSeenId = minId - 1 and fetchPage uses `id > ?`.
+        Spliterator<Order> split = new OrderPageSpliterator(jdbc, lastSeenId + 1, midId);
+        this.lastSeenId = midId;   // shrink our range
         return split;         // parallel stream processes the split independently
     }
 
@@ -473,16 +472,19 @@ public class OrderExportService {
 ```java
 // BROKEN — removing elements from a List while iterating with for-each (enhanced for loop).
 // ArrayList.Itr checks modCount on every next(); structural modification increments modCount.
-// Result: ConcurrentModificationException thrown after the first remove().
+// Result: the next() after the first remove() throws. Removing the second-last element
+// ends the loop early instead, with no exception.
 
 List<Order> orders = new ArrayList<>(loadOrders());
 for (Order order : orders) {
     if ("CANCELLED".equals(order.status())) {
         orders.remove(order);  // BROKEN — modifies list while Itr is live
-        // ConcurrentModificationException: expected modCount=5, found modCount=6
+        // next() throws ConcurrentModificationException: expectedModCount is 0, modCount is 1
     }
 }
 ```
+
+<!-- clip remove-trips-the-cursor-check -->
 
 ```java
 // FIX Option A — use Iterator.remove() which is structurally safe (updates modCount internally)

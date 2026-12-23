@@ -1,0 +1,75 @@
+# Why does remove() inside a for-each loop throw?
+writer lld-01
+page lld/behavioral/iterator/iterator.md
+stage 4 5.4 56
+a cells 1,1.1 blue "A" side=60 tall=38
+b cells 2,1.1 blue "B" side=60 tall=38
+c cells 3,1.1 blue "C" side=60 tall=38
+d cells 4,1.1 blue "D" side=60 tall=38
+m mark 1,1.1 gold "next"
+L cells 1.3,3.6 purple "0" side=50 tall=36 below "list: changes"
+I cells 3.7,3.6 gold "_" side=50 tall=36 below "iterator: expects"
+n text 2.5,5.1 ""
+
+> A list counts its changes. An iterator copies the count when a loop starts.
+quote maintain a `modCount` field incremented on every structural modification
+quote `ArrayList.Itr` captures `expectedModCount` at creation
+quote expectedModCount is 0, modCount is 1
+send L I "copy"
+then set I[0] "0"
+
+> Before each step the iterator compares: 0 and 0 agree, so it gives A, then B.
+quote checks `modCount == expectedModCount` on every `next()` call
+quote expectedModCount is 0, modCount is 1
+send I L "same?"
+then send L I "yes" green
+then move m 2,1.1
+paint a[0] grey
+send I L "same?"
+then send L I "yes" green
+then move m 3,1.1
+paint b[0] grey
+
+> B is cancelled, so the loop removes it from the list. The list counts 1 change.
+quote orders.remove(order);  // BROKEN
+quote modCount is 1
+paint b[0] red
+then hide b
+then move c 2,1.1
+move d 3,1.1
+then set L[0] "1"
+
+> The iterator compares again: 1 is not 0. Java throws an exception.
+quote throwing `ConcurrentModificationException` (fail-fast) if they diverge
+quote expectedModCount is 0, modCount is 1
+send I L "same?"
+then paint L[0]+I[0] red
+set n "ConcurrentModificationException"
+expect 2 L+I red
+
+> Go back to B. This time the iterator removes it, and copies the new count too.
+quote safe — Iterator updates its own modCount expectation
+quote modCount is 1
+set n ""
+paint L[0] purple
+paint I[0] gold
+set L[0] "0"
+move c 3,1.1
+move d 4,1.1
+then show b
+then hide b
+then move c 2,1.1
+move d 3,1.1
+move m 2,1.1
+then set L[0] "1"
+send L I "copy"
+then set I[0] "1"
+
+> The counts agree, so the loop goes on. It skips nothing: C is next, then D.
+quote Iterator.remove() which is structurally safe
+quote modCount is 1
+send I L "same?"
+then send L I "yes" green
+then move m 3,1.1
+paint c[0] grey
+expect 1 d blue

@@ -84,8 +84,8 @@ Developer writes:
           context = self.retrieve(question)
           return self.generate(question=question, context=context)
 
-  metric = lambda ex, pred: ex.answer.lower() in pred.answer.lower()
-  optimizer = BootstrapFewShot(metric=metric, max_bootstrapped_demos=4)
+  metric = lambda ex, pred, trace=None: ex.answer.lower() in pred.answer.lower()
+  optimizer = BootstrapFewShotWithRandomSearch(metric=metric, max_bootstrapped_demos=4)
 
 COMPILATION (runs on training set):
   for each training_example in trainset:
@@ -103,6 +103,8 @@ OUTPUT: compiled_program with:
 
 compiled_program.save("rag_program.json")
 ```
+
+<!-- clip passing-runs-become-examples -->
 
 ### Signature Expansion
 
@@ -222,10 +224,10 @@ result = rag(question="What is RAG?")
 print(result.answer)
 ```
 
-### Optimization with BootstrapFewShot
+### Optimization with BootstrapFewShotWithRandomSearch
 
 ```python
-from dspy.teleprompt import BootstrapFewShot
+from dspy.teleprompt import BootstrapFewShotWithRandomSearch
 
 # Training data: list of dspy.Example objects
 trainset = [
@@ -243,17 +245,18 @@ devset = [
 def answer_exact_match(example, pred, trace=None):
     return example.answer.lower().strip() == pred.answer.lower().strip()
 
-# Optimize: Bootstrap generates few-shot examples from trainset
-optimizer = BootstrapFewShot(
+# Optimize: bootstrap few-shot examples from trainset, score each candidate on devset
+optimizer = BootstrapFewShotWithRandomSearch(
     metric=answer_exact_match,
-    max_bootstrapped_demos=4,   # max few-shot examples per predictor
-    max_labeled_demos=16,       # max labeled examples to use
-    num_candidate_programs=10,  # programs to evaluate (more = better, slower)
+    max_bootstrapped_demos=4,   # max passed runs in the prompt of each predictor
+    max_labeled_demos=16,       # max examples in total: raw training rows fill the rest
+    num_candidate_programs=10,  # random candidates to evaluate (more = better, slower)
 )
 
 compiled_rag = optimizer.compile(
     student=RAGProgram(),   # program to optimize
     trainset=trainset,
+    valset=devset,          # without it, candidates are scored on trainset
 )
 
 # Evaluate on devset
@@ -271,47 +274,41 @@ loaded_rag.load("optimized_rag.json")
 
 ### What those optimizer integers actually cost
 
-**Read it like this.** "Those three integers are not style settings — they define a combinatorial search space and the number of LLM calls you are about to spend exploring a sliver of it."
+**Read it like this.** "Those three integers are not style settings: they set the length of every prompt and the number of LLM calls the search spends."
 
 | Symbol | What it is |
 |--------|------------|
-| `max_labeled_demos=16` | Size of the pool the optimizer may draw few-shot examples from |
-| `max_bootstrapped_demos=4` | How many of those 16 end up in any one prompt |
-| `num_candidate_programs=10` | How many distinct configurations actually get evaluated |
-| `C(16, 4)` | The full space of 4-example subsets — what "search" would mean exhaustively |
+| `max_bootstrapped_demos=4` | Most passed runs that go into the prompt of one predictor. Each random candidate draws a size from 1 to 4 |
+| `max_labeled_demos=16` | Cap on all examples in that prompt. Raw training rows fill the places that the passed runs leave |
+| `num_candidate_programs=10` | Random candidates. The class also scores three fixed ones: no examples, raw rows only, and the training rows in their given order |
 | `V` | Validation examples each candidate is scored on; sets the cost per candidate |
 
-**Walk one example.** Size the space, then price the search:
+**Walk one example.** Size the space, then price the search (300 training rows, `V = 60`, one LLM call per program run):
 
 ```
   search space
-    C(16, 4)  =  16! / (4! x 12!)
-              =  (16 x 15 x 14 x 13) / (4 x 3 x 2 x 1)
-              =  43,680 / 24
-              =  1,820 possible few-shot sets
+    sets of 4 rows from 300   =  C(300, 4)  =  330,791,175
 
-    actually evaluated  =  num_candidate_programs  =  10
-    coverage            =  10 / 1,820              =  0.55%
+    actually evaluated        =  10 random + 3 fixed  =  13
 
-  compile cost (Section 14 settings: 300 train, V = 60)
-    bootstrapping demos     300 examples x 1 call  =    300 calls
-    scoring candidates       10 x 60               =    600 calls
-                                                      ---------
-                                                      900 LLM calls
+  compile cost
+    bootstrapping demos     11 candidates x up to 4 passes  =   44 calls, plus the failed runs
+    scoring candidates      13 x 60                         =  780 calls
+                                                              ---------
+                                                        about 824 LLM calls
 ```
 
-Two things follow. First, DSPy is not exhaustively searching anything — it samples 0.55% of
-the space and keeps the best. That is why re-running compilation can yield a different
-program, and why the compiled JSON is versioned rather than regenerated on demand. Second,
-compile cost is dominated by `num_candidate_programs x V`, so doubling either doubles your
-bill. This is the arithmetic behind Pitfall 5's warning about calling `optimizer.compile()`
-at application startup: 900 calls is tolerable once, offline, and ruinous on every restart.
+Two things follow. First, DSPy is not exhaustively searching anything: it tries 13 sets and
+keeps the best. Another set of rows or another model can yield a different program, so the
+compiled JSON is versioned rather than regenerated on demand. Second, compile cost is
+dominated by candidates x `V`, so doubling either almost doubles your bill. This is the
+arithmetic behind Pitfall 5's warning about calling `optimizer.compile()` at application
+startup: about 824 calls is tolerable once, offline, and ruinous on every restart.
 
-**Why `max_labeled_demos` is larger than `max_bootstrapped_demos`.** If the two were equal
-there would be exactly one possible subset and nothing to search — `C(4, 4) = 1`. The gap
-between 16 and 4 is what creates the space in the first place. Widening the pool to 32 lifts
-`C(32, 4)` to 35,960 candidates, giving the optimizer more room while making the same 10
-evaluations an even thinner sample of it.
+**Why `max_labeled_demos` is larger than `max_bootstrapped_demos`.** The passed runs carry the
+full trace, such as the reasoning field. The raw rows hold only the fields of your training
+data, so they are free to add at compile time, but every one of them adds input tokens to each
+production call. Lower the cap when the prompt gets too long.
 
 ### MIPRO — Instruction Optimization
 
@@ -457,15 +454,15 @@ class FactualQA(dspy.Module):
 The metric is the core of DSPy. If your metric doesn't capture what you want, the optimizer maximizes the wrong thing.
 ```python
 # BAD: metric rewards length, not correctness
-def bad_metric(example, pred):
+def bad_metric(example, pred, trace=None):
     return len(pred.answer) > 20  # will optimize for verbosity
 
 # GOOD: metric measures actual correctness
-def good_metric(example, pred):
+def good_metric(example, pred, trace=None):
     return example.answer.lower() in pred.answer.lower()
 
 # BETTER: LLM-as-judge for subjective tasks
-def llm_judge_metric(example, pred):
+def llm_judge_metric(example, pred, trace=None):
     judge = dspy.Predict("question, answer, reference -> score: int")
     result = judge(question=example.question, answer=pred.answer, reference=example.answer)
     return int(result.score) >= 4  # out of 5
@@ -569,8 +566,8 @@ Debugging approach: (1) Check the metric — is it measuring the right thing? Ru
 Use DSPy when: you have 50-500 examples (not enough for fine-tuning), you need quick iteration, you want to switch models without retraining, or your task is compositional (multi-step pipeline where different components need different behaviors). Use fine-tuning when: you have 1000+ examples, you need maximum task-specific performance, latency/cost per call matters (fine-tuned smaller models are cheaper than GPT-4 with DSPy prompts), or you need to encode specialized domain knowledge that is not in the base model. DSPy and fine-tuning are complementary: DSPy can generate training data for fine-tuning, and fine-tuned models can be used within DSPy programs.
 
 **Q: How does MIPRO differ from BootstrapFewShot?**
-**Short:** `BootstrapFewShot` only searches which few-shot examples to include; `MIPRO` also Bayesian-optimizes the instruction text itself.
-`BootstrapFewShot` searches only in the space of which few-shot examples to include in the prompt; the instruction text (from the Signature docstring) stays fixed. `MIPRO` (Multi-prompt Instruction Proposal Optimizer) uses Bayesian optimization to search over both the instruction text and the few-shot examples simultaneously. MIPRO proposes new instruction variants using an LLM ("propose N alternative instruction phrasings"), evaluates them on the devset, and uses Bayesian optimization to focus on promising regions of the instruction space. MIPRO finds instructions that capture task nuances that developers might not think to write — like specifying date formats, handling edge cases, or stating confidence requirements.
+**Short:** `BootstrapFewShot` only picks few-shot examples; `MIPRO` also Bayesian-optimizes the instruction text itself.
+`BootstrapFewShot` only picks which few-shot examples go into the prompt: it keeps the first training runs that pass the metric. The instruction text (from the Signature docstring) stays fixed. `MIPRO` (Multi-prompt Instruction Proposal Optimizer) uses Bayesian optimization to search over both the instruction text and the few-shot examples simultaneously. MIPRO proposes new instruction variants using an LLM ("propose N alternative instruction phrasings"), evaluates them on the devset, and uses Bayesian optimization to focus on promising regions of the instruction space. MIPRO finds instructions that capture task nuances that developers might not think to write — like specifying date formats, handling edge cases, or stating confidence requirements.
 
 **Q: What is the runtime overhead of a compiled DSPy program?**
 **Short:** Runtime overhead is negligible: a compiled module still makes exactly one LLM call, with prompts baked in as plain string constants.
