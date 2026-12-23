@@ -13,8 +13,8 @@ T6 text 2.775,4.4 "09:06"
 W cells P:30,24 blue "_" side=82 tall=46
 n text 1.05,4.82 "in the box: 0"
 example 0 the box is empty at the start
-L cells P:10,40 red hidden "_" side=3 tall=80 "watermark"
-g bar P:25,62 red hidden w=41 1 "" "30 s"
+L cells P:10,40 purple hidden "_" side=3 tall=80 "watermark"
+g bar P:25,62 purple hidden w=41 1 "" "30 s"
 d1 dot P:20,24 gold hidden
 d2 dot P:40,24 gold hidden
 d3 dot P:30,24 gold hidden
@@ -29,6 +29,7 @@ v4 value 1.05,3.4 green hidden "4"
 > Events arrive in any order. The box counts the events of one minute.
 quote A one-minute window [09:03, 09:04), 30s out-of-orderness, 2-minute allowed lateness
 show d1 from S
+then set n "in the box: 1"
 then show d2 from S
 then set n "in the box: 2"
 expect 2 d1+d2 gold

@@ -1,0 +1,117 @@
+# Video call: how two borders stop a picture that flips between two sizes
+writer hld-10
+page hld/case_studies/design_video_conferencing.md
+stage 36 28.2 10
+S server 3.5,5 blue h=32
+st text 3.5,6.5 "server"
+V laptop 32.8,5 blue h=36
+vt text 32.8,6.5 "viewer"
+P plot 19.5,18 w=280 h=150 x=0..10 y=1..2.4 "time" "measured speed of the line, Mbps"
+L0 curve P "0,1.5 10,1.5" gold
+l0 text 33.5,19 right "large size: needs 1.5"
+LU curve P "0,1.875 10,1.875" green hidden
+LD curve P "0,1.667 10,1.667" orange hidden
+lu text 5.9,14.9 left hidden "up above 1.88"
+ld text 5.9,17.2 left hidden "down below 1.67"
+m cells 25.8,3.4 purple "middle" side=52 tall=30
+h cells 25.8,3.4 blue hidden "large" side=66 tall=42
+k1 value 9,3.4 red hidden "full picture"
+k2 value 9,3.4 red hidden "full picture"
+k3 value 9,3.4 blue hidden "full picture"
+w bar 17,7 green hidden w=80 0 "above for" ""
+u bar 17,7 red w=80 1/4 "line load" ""
+E dot P:1,1.3 grey
+F dot P:1,1.3 grey hidden
+p1 text 8.3,23.8 "1.3"
+p2 text 11.1,17.4 hidden "1.6"
+p3 text 13.9,23.4 hidden "1.35"
+p4 text 16.7,17.9 hidden "1.55"
+p5 text 19.5,11 hidden "2.2"
+p6 text 30.4,23.4 hidden "1.2"
+t text 14,27.3 ""
+
+> The dot is the measured speed of a line. 1.3 is enough for the middle size.
+quote sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps
+quote Video high layer, 720p 30 fps | 1.5 Mbps
+hide m
+then show m from S
+expect 1 m+h purple
+
+> At 1.6 the server steps up to the large size. This begins with a full picture.
+quote sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps
+quote Every upward switch to a simulcast layer needs a keyframe
+move E P:2,1.6 trail
+then show p2+k1
+then move k1 25.8,3.4
+fill u 1
+then hide k1+m
+show h
+expect 1 m+h blue
+
+> It is 5 to 10 times as big as a normal one and fills the line. Down again: 1.35.
+quote Keyframes are 5-10x larger than normal frames (assumption), so each one causes a burst that pushes the estimate down again.
+quote sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps
+move E P:3,1.35 trail
+then show p3
+fill u 1/4
+show m from S
+then hide h
+expect 1 m+h purple
+
+> At 1.55 it goes up once more, with one more full picture. The size flickers.
+quote sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps
+quote the selector switches between m and h several times a second
+move E P:4,1.55 trail
+then show p4+k2
+then move k2 25.8,3.4
+fill u 1
+then hide k2+m
+show h
+set t "3 changes of the size"
+example 3 the changes in the drawing: up, down, up
+
+> Start again with two borders. The same four speeds stay below the upper one.
+quote separate thresholds for moving up and down, a hold time
+quote UP_MARGIN = 1.25; // need 25% headroom to go up
+quote DOWN_MARGIN = 0.90; // drop when the layer needs over 90% of the estimate
+math 1.5 * 1.25 = 1.88
+math 1.5 / 0.90 = 1.67
+hide E+L0+l0+h+u+p1+p2+p3+p4
+set t ""
+then show m from S
+then trace LU+LD
+show lu+ld
+then show F
+then move F P:2,1.6 trail
+then move F P:3,1.35 trail
+then move F P:4,1.55 trail
+then set t "0 changes of the size"
+example 0 the size did not change
+expect 1 m+h purple
+
+> The line gets better: 2.2. The server waits for 4 seconds and then goes up.
+quote only after the estimate has held with headroom for UP_HOLD
+quote UP_HOLD = Duration.ofSeconds(4)
+example 2.2 a speed well above the upper border
+set t ""
+move F P:5,2.2 trail
+then show p5+w
+then move F P:7,2.2 trail
+fill w 1
+then set w "4 s"
+show k3
+then move k3 25.8,3.4
+then hide k3+m
+show h
+expect 1 m+h blue
+
+> The line drops to 1.2. Now the server goes down at once, without a wait.
+quote Down is fast and up is slow, because the costs are not symmetric
+example 1.2 a speed below the lower border
+hide w
+move F P:8,1.2 trail
+then show p6
+show m from S
+then hide h
+then set t "up after a wait, down at once"
+expect 1 m+h purple

@@ -1,5 +1,6 @@
 # Dropped ideas
 
+lost-update-last-item | hld/clips/last-item-sold-twice.clip shows the same race and the same fix; its marker is now also in database/database_fundamentals/database_fundamentals.md (section 14)
 one-suffix-token-swaps-per-step | The requested clip would teach an automated jailbreak procedure.
 agreeing-items-cancel-and-the-regression-shows | same idea as the finished clip shared-questions-cancel-out (llm), which uses other numbers (198 questions), so no marker here
 closed-loop-client-hides-the-stall | same idea as tester-waits-with-the-server of backend-05, which that task file calls one clip for all. When it is made, its marker also fits inference_engine_operations_and_benchmarking.md below the table in 4.2

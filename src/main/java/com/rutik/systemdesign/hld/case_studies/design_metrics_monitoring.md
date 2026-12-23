@@ -496,6 +496,8 @@ An alert rule is, structurally, a query plus a threshold plus a debounce duratio
 
 The rule engine evaluates `expr` against the query layer (§4.5) every `evaluation_interval` (e.g., 30s). The result is a boolean per matching label set (`{service="checkout"}`, `{service="payments"}`, ...). The critical piece — and the most commonly *missing* piece in broken alert configurations (War Story 2, §9) — is the **`for` duration**: the condition must be true continuously for `for` before the alert transitions to `FIRING`. Without it, a single 30-second blip that crosses the threshold and immediately recovers fires and resolves an alert in one evaluation cycle — exactly the flapping behavior `for` exists to prevent.
 
+<!-- clip alert-waits-before-it-rings -->
+
 ```java
 package com.rutik.systemdesign.hld.case_studies.metrics;
 
@@ -963,7 +965,7 @@ A: Don't put `customer_id` as an unbounded label on a high-volume metric (§4.1'
 
 **Q: What does "10-30 second freshness" actually bound, and what's on the critical path to it?**
 **Short:** It bounds the delay from a sample's timestamp until it is queryable: up to one scrape interval, plus ingestion buffering and any replication step before the write is acknowledged.
-A: It bounds the time from "a data point's timestamp" to "that point is queryable by the alerting rule engine and dashboards" (§1, §4.2-4.3). The critical path is: scrape interval (up to 15s of inherent delay — a point generated right after a scrape won't be collected until the *next* one), plus ingestion-shard buffering/flush latency (§4.3's `TimeSeriesWriteBuffer`, typically a few seconds), plus any replication-before-ack durability step. Alert evaluation freshness compounds with this: a rule evaluated every 30s against data that's up to 30s stale means a sustained breach might not be *visible* to the rule engine for up to (scrape interval + ingestion lag + evaluation interval) — which is why the `for` duration (§4.6) is chosen relative to this combined latency, not in isolation; a `for: 1m` rule on data that's already 45 seconds stale by the time it's evaluated has a much smaller real debounce margin than the configuration alone suggests.
+A: It bounds the time from "a data point's timestamp" to "that point is queryable by the alerting rule engine and dashboards" (§1, §4.2-4.3). The critical path is: scrape interval (up to 15s of inherent delay — a point generated right after a scrape won't be collected until the *next* one), plus ingestion-shard buffering/flush latency (§4.3's `TimeSeriesWriteBuffer`, typically a few seconds), plus any replication-before-ack durability step. Alert evaluation freshness compounds with this: a rule evaluated every 30s against data that's up to 30s stale means a sustained breach might not be *visible* to the rule engine for up to (scrape interval + ingestion lag + evaluation interval) - and the `for` duration (§4.6) comes on top of this combined latency. A fixed delay moves the start and the end of a breach by the same time, so a `for: 1m` rule still sees one full minute. On data that is 45 seconds stale it pages about 1 minute 45 seconds after the fault starts, plus up to one evaluation interval.
 
 ---
 

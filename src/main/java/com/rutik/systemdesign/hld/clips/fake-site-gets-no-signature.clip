@@ -38,7 +38,8 @@ quote The authenticator only holds a key registered for `example.com`
 hide b+c
 paint E purple
 set E "the real site"
-then show K
+then send E H "make a key"
+then show K from H
 
 > The fake site asks the phone to sign. There is no key for examp1e.com.
 quote there is no key registered for that origin
@@ -47,11 +48,16 @@ then send H F "no key" red
 
 > So the fake site has nothing to pass on, and it does not get in.
 quote A passkey cannot be relayed this way.
-send F E lost
-then set F "got nothing"
+send E F "signed?"
+then send F E "none" red
+then send E F "no login" red
+then set F "is not in"
 
 > On the real site, the phone signs its question together with the site name.
 quote the origin the browser actually connected to is included in the `clientDataJSON` that gets signed
+link U E "opens"
+then send U E
+then unlink U E
 send E H "question"
 then send H E "signed for example.com" green
 then paint E green

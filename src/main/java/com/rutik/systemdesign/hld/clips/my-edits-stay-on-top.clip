@@ -4,8 +4,8 @@ page hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md
 stage 3 4.65 62
 V cells 1.15,1.3 grey "Trip" side=140 tall=44 "screen of the phone"
 C cells 1.15,2.55 grey "_" side=140 tall=34
-c1 text 1.82,2.42 left "layer 2:"
-c2 text 1.82,2.7 left "own changes"
+c1 text 1.82,2.28 left "layer 2:"
+c2 text 1.82,2.53 left "own changes"
 D cells 1.15,3.75 grey "Trip" side=140 tall=34 below "layer 1: confirmed data"
 S server 2.85,2.8 purple h=36 "server" ""
 L laptop 2.85,1.05 blue h=34 "laptop"
@@ -15,6 +15,7 @@ c value 1.15,1.3 gold hidden "7: gold"
 g value 2.85,3.75 grey hidden "Trip to Rome"
 n value 1.15,2.55 gold hidden "7: gold"
 k value 2.85,3.75 gold hidden "Trip to Rome"
+r value 2.29,3.15 green hidden "7 done"
 e text 2,4.65 ""
 example 1 2 the two layers of this drawing
 
@@ -60,6 +61,7 @@ expect 1 V gold "Trip to Rome"
 > Now change 7 goes to the server, and the card there turns gold too.
 quote P->>S: push mutation 7
 show n
+then move n 1.5,3.1
 then move n E[0]
 then hide n
 paint E[0] gold
@@ -71,7 +73,11 @@ show k
 then move k D[0]
 then hide k
 paint D[0] gold
-then set C[0] ""
+then show r from E
+then move r 1.5,3.1
+then move r C[0]
+then hide r
+set C[0] ""
 paint C[0] grey
 then send D C
 then send C V

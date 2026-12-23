@@ -15,13 +15,14 @@ q3 cells 2,3.62 orange hidden "_ _ _ _ _ _ _" side=20 tall=16
 q4 cells 2,4.005 orange hidden "_ _ _ _ _ _ _" side=20 tall=16
 q5 cells 2,4.39 orange hidden "_ _ _ _ _ _ _" side=20 tall=16
 b cells 2,2.85 grey hidden "_ _ _ _" side=38 tall=16 "200 places, each box: 50 requests"
-n text 2,4.85 "the queue is empty"
+n text 2,4.85 ""
 m bar 2,5.5 orange w=170 0 "memory" ""
 k1 dot 1,3.5 blue hidden
 k2 dot 1,3.5 blue hidden
 k3 dot 1,3.5 blue hidden
 k4 dot 1,3.5 blue hidden
 j dot 1,3.5 gold hidden
+w dot 1,3.5 blue hidden
 example 50 four boxes of 50 are the 200 places of the page
 math 4 * 50 = 200
 example 1000 a box of the drawing, so that 34,650 requests fit in 35 boxes
@@ -42,23 +43,36 @@ then move k2 z[0]
 then move k2 3,3.5
 then hide k2
 send P D
+set n "the queue is empty"
 
 > The service gets slow: 4 s a call. The 20 threads now end 5 jobs each second.
 quote at 4s/call (~5 req/s)
 paint D red
+set n ""
 set D "4 s a call"
+show w from A
+then move w z[0]
+then move w 3,3.5
 then link P D
 then paint P red
 set P "all wait"
 set o "5 go out each second"
+move k1+k2 1,3.5
+then show k1+k2+k3+k4
+then move k1 2.55,2.85
+then move k2 2.35,2.85
+then move k3 2.15,2.85
+then move k4 1.95,2.85
+set n "new jobs stop in the queue"
+expect 4 k1+k2+k3+k4 blue
 
 > So 495 more wait each second. This queue has no limit and takes them all.
 quote deficit = 500 - 5 = 495 req/s accumulating
 
-
 set n ""
-hide z
+hide z+k1+k2+k3+k4
 then show q1 from A
+fill m 1/5
 then show q2 from A
 fill m 2/5
 set n "after 28 s: 13,860 wait"
@@ -81,7 +95,8 @@ set m "full"
 then fail A+P
 set A+P "stopped"
 unlink P D
-set o ""
+hide w
+set i+o ""
 expect 35 q1+q2+q3+q4+q5 orange
 
 > Start again, with 200 places in the queue. It is full in less than a second.
@@ -93,6 +108,8 @@ set A "gives jobs"
 set P "all wait"
 set o "5 go out each second"
 set m ""
+set i "500 come in each second"
+show w
 link P D
 paint m orange
 fill m 0

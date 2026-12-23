@@ -1,0 +1,111 @@
+# Write skew: how two correct changes break one rule
+writer database-01
+page database/database_fundamentals/database_fundamentals.md
+stage 3 22.4 10
+A user 0.8,6.4 blue h=36 "doctor 1" ""
+B user 3.2,6.4 purple h=36 "doctor 2" ""
+T cells 2,6 grey "_|_" side=88 tall=28 "table of the database"
+r text 2,10.6 ""
+C cells 0.97,17 blue hidden "_|_" side=88 tall=28 below "copy for doctor 1"
+D cells 3.03,17 purple hidden "_|_" side=88 tall=28 below "copy for doctor 2"
+n value 2,19.8 green hidden "on call: 2"
+set C[0]+D[0] "doctor 1: on"
+set C[1]+D[1] "doctor 2: on"
+
+> Two doctors are on call. The rule: at least one of them must stay on call.
+quote Two on-call doctors, constraint: at least one must be on-call
+quote UPDATE doctor 1 on_duty=false
+quote UPDATE doctor 2 on_duty=false
+quote -- Returns 2
+send A T[0] "on"
+send B T[1] "on"
+then set T[0] "doctor 1: on"
+set T[1] "doctor 2: on"
+paint T[0]+T[1] green
+show n
+expect 2 T green
+
+> Both want to go home. Each reads and gets a copy of the same data: 2 on call.
+quote -- Returns 2 (reads same snapshot)
+send A T[0] "read"
+then show C from T
+then set A "2 on call"
+send B T[1] "read"
+then show D from T
+then set B "2 on call"
+
+> 2 is enough, so doctor 1 goes off call. The table changes, the copies do not.
+quote UPDATE oncall SET on_duty = false
+quote both take the same snapshot (`COUNT = 2`)
+send A T[0] "off"
+then set T[0] "doctor 1: off"
+paint T[0] grey
+set n "on call: 1"
+math 2 - 1 = 1
+then send T[0] A "ok" green
+then set A "off call"
+expect 1 T green
+
+> Doctor 2 still sees 2 and goes too. It is another row, so nothing stops her.
+quote they write different rows
+quote -- Result: 0 doctors on call
+send B T[1] "off"
+then set T[1] "doctor 2: off"
+paint T[1] grey
+set n "on call: 0"
+paint n red
+then send T[1] B "ok" green
+then set B "off call"
+expect 0 T green
+
+> Start again. PostgreSQL with SERIALIZABLE also notes who has read the rows.
+quote the fix is SERIALIZABLE isolation
+quote PostgreSQL's SERIALIZABLE (SSI) adds the missing check
+hide C+D
+set T "table with SERIALIZABLE"
+set A+B ""
+set T[0] "doctor 1: on"
+set T[1] "doctor 2: on"
+paint T[0]+T[1] green
+set n "on call: 2"
+paint n green
+then send A T[0] "read"
+then show C from T
+set r "read by 1"
+then set A "2 on call"
+send B T[1] "read"
+then show D from T
+set r "read by 1 and 2"
+then set B "2 on call"
+expect 2 T green
+
+> Doctor 1 goes off call. Now the copy that doctor 2 has is old.
+quote T2 overwrites the version T1 read, so T1 did not see T2
+send A T[0] "off"
+then set T[0] "doctor 1: off"
+paint T[0] grey
+set n "on call: 1"
+paint D[0] red
+then send T[0] A "ok" green
+then set A "off call"
+expect 1 D red
+expect 1 T green
+
+> Doctor 2 wants to go too. Each would change what the other has read: refused.
+quote aborting a transaction that would close a cycle with two adjacent `rw` edges
+send B T[1] "off"
+then paint C[1] red
+then send T[1] B "no" red
+then set B "refused"
+expect 1 T green "doctor 2: on"
+
+> She must start again. The new copy says 1 on call, so she stays.
+quote retry the whole transaction
+hide C+D
+set B ""
+then set D[0] "doctor 1: off"
+paint D[0] purple
+send B T[1] "read"
+then show D from T
+then set B "stays"
+expect 1 T green "doctor 2: on"

@@ -1,0 +1,84 @@
+# Two edits at once: why a place in a text must be moved first
+writer hld-07
+page hld/case_studies/design_google_docs.md
+stage 3 6.6 50
+la text 0.72,1.1 left "screen of A"
+lb text 0.72,4.1 left "screen of B"
+ah cells 1.067,2 blue "Hello" side=81 tall=32
+aw cells 1.708,2 blue "world" side=67 tall=32
+a1 cells 1.708,2 purple hidden "Wonde" side=67 tall=32
+a2 cells 2.292,2 purple hidden "rful" side=67 tall=32
+ax cells 2.058,2 orange hidden "!" side=11 tall=32
+bh cells 1.067,5 blue "Hello" side=81 tall=32
+bw cells 1.708,5 blue "world" side=67 tall=32
+b1 cells 1.708,5 purple hidden "Wonde" side=67 tall=32
+b2 cells 2.292,5 purple hidden "rful" side=67 tall=32
+bx cells 2.058,5 orange hidden "!" side=11 tall=32
+ma mark 0.717,2 gold "0"
+mb mark 1.417,5 gold hidden "6"
+pa value 2.62,3.5 orange hidden "! at 11"
+pb value 1.3,3.5 purple hidden "Wonderful at 6"
+n text 2,6.4 ""
+example 0 the first place of a text
+
+> Two people have the same text open. A place is a number: the end is 11.
+quote Two users, A and B, are both looking at this same state.
+quote position 11 (end of string)
+move ma 2.000,2
+then set ma "11"
+
+> A adds "!" at 11. B adds "Wonderful" at 6. Each sees only its own edit.
+quote User A inserts `"!"` at position 11
+quote User B inserts `"Wonderful "` at position 6
+show ax
+show mb
+then move bw 2.875,5
+then show b1+b2
+
+> The edits cross. On screen A, "Wonderful" goes in at 6. That is correct.
+quote gives `"Hello Wonderful world!"` — correct
+show pa from ma
+show pb from mb
+then move ma 1.417,2
+set ma "6"
+then move aw 2.875,2
+move ax 3.225,2
+then show a1+a2
+hide pb
+
+> On screen B, "!" goes in at 11. But 11 is now in the middle of "Wonderful".
+quote which is now in the middle of "Wonderful "
+quote producing `"Hello Wonde!rful world"`
+hide ma
+move mb 2.000,5
+then set mb "11"
+then move b2 2.408,5
+move bw 2.992,5
+then show bx from pa
+hide pa
+then paint bx[0] red
+set n "Hello Wonde!rful world"
+expect 1 bx red
+
+> Go back. B put 9 letters and a space before 11. So it adds 10 to the place.
+math 9 + 1 = 10
+quote transform its position against every operation that was applied locally
+math 11 + 10 = 21
+hide bx
+set n ""
+then move b2 2.292,5
+move bw 2.875,5
+show pa
+then move mb 3.167,5
+then set mb "21"
+set pa "! at 21"
+set n "'Wonderful ' has 10 characters: 11 + 10 = 21"
+
+> Now "!" goes in at 21, the end. Both screens show the same text.
+quote both replicas converge<br/>on the identical final document
+move bx 3.225,5
+paint bx[0] green
+then show bx from pa
+hide pa
+then paint ax[0] green
+expect 2 ax+bx green

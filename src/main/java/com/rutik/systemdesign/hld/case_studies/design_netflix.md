@@ -245,6 +245,8 @@ flowchart LR
 ```
 The switch happens chunk-by-chunk, not stream-wide — each 2-10 second segment can land at a different quality than the one before it.
 
+<!-- clip player-picks-each-piece -->
+
 ### Manifest File (MPD/M3U8)
 The client first downloads a **manifest file** that lists all available quality variants and chunk URLs:
 ```

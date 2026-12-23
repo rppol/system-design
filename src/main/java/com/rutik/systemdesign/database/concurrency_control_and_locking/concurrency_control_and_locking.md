@@ -550,6 +550,8 @@ UPDATE oncall SET on_duty=false WHERE id = :my_id;
 COMMIT;
 ```
 
+<!-- clip write-skew-doctors -->
+
 ---
 
 ## 7. Real-World Examples

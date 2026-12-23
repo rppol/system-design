@@ -276,11 +276,11 @@ SIGNATURE: RS256 (RSA + SHA256) signature over header+payload,
 ```
 
 **Critical validation checklist** (every service MUST check all of these — skipping any one is a vulnerability, see §10):
-1. Signature is valid (using the issuer's current public key, fetched from a JWKS endpoint).
-2. `exp` (expiry) has not passed.
-3. `iss` (issuer) matches the expected Authorization Server.
-4. `aud` (audience) includes THIS service — prevents a token issued for `payment-service` being replayed against `order-service` ("token confusion").
-5. `alg` in the header matches an EXPECTED algorithm — never accept `alg: none` (§10).
+1. `alg` in the header matches an EXPECTED algorithm, checked before the signature; never accept `alg: none` (§10).
+2. Signature is valid (using the issuer's current public key, fetched from a JWKS endpoint).
+3. `exp` (expiry) has not passed.
+4. `iss` (issuer) matches the expected Authorization Server.
+5. `aud` (audience) includes THIS service — prevents a token issued for `payment-service` being replayed against `order-service` ("token confusion").
 
 **RFC 8725 / BCP 225** (*JSON Web Token Best Current Practices*) is the normative source for these five checks, and it is worth naming by number in an interview. Its requirements: the verifier — not the token — decides the algorithm (either a fixed algorithm per key, or an explicit allowlist); `alg: none` and mixed symmetric/asymmetric acceptance are prohibited, which is exactly the algorithm-confusion attack in §10 War Story 1; every JWT must be validated for issuer and audience so a token minted for one service cannot be replayed at another; and the `typ` header should be used to distinguish token types so an ID token cannot be presented as an access token.
 
@@ -297,10 +297,10 @@ flowchart LR
     In(["JWT"]) --> C1
     subgraph Checks["Five checks, each must pass"]
         direction LR
-        C1{"Signature<br/>valid?"} --> C2{"Not<br/>expired?"}
-        C2 --> C3{"iss as<br/>expected?"}
-        C3 --> C4{"aud is this<br/>service?"}
-        C4 --> C5{"alg allowed,<br/>never none?"}
+        C1{"alg allowed,<br/>never none?"} --> C2{"Signature<br/>valid?"}
+        C2 --> C3{"Not<br/>expired?"}
+        C3 --> C4{"iss as<br/>expected?"}
+        C4 --> C5{"aud is this<br/>service?"}
     end
     C5 -->|"all pass"| Accept(["Accept"])
     Checks -->|"any check fails"| Reject((Reject))
@@ -529,7 +529,7 @@ flowchart LR
     class Store base
 ```
 
-Only the small, per-object DEK ever travels to KMS (solid = encrypt path, dotted = decrypt path); rotating the CMK only requires re-encrypting the (small) DEKs, not the (large) underlying data, and every decrypt is an auditable KMS API call — "who decrypted what, when" is logged centrally.
+Only the small, per-object DEK ever travels to KMS (solid = encrypt path, dotted = decrypt path); rotating the CMK changes only the key material for new DEKs. KMS keeps the old material to open old DEKs, so neither the DEKs nor the data are encrypted again. To wrap old DEKs with the new material, call `ReEncrypt` on them: small keys, not the data. Rotation does not help against a leaked DEK. Every decrypt is an auditable KMS API call — "who decrypted what, when" is logged centrally.
 
 ---
 
@@ -754,9 +754,9 @@ A: Because the `alg` header is attacker-controlled, branching verification logic
 A: Two different flows, sharing the same underlying IdP/OAuth2 server: the web frontend uses Authorization Code + PKCE (user logs in interactively, gets short-lived tokens via `httpOnly` cookies). Third-party developers register an OAuth2 "application" and use Client Credentials (for server-to-server access to their own data) or Authorization Code (if they need to act on behalf of *your* users — "Connect your account"). Both paths issue the same JWT format, validated identically by the resource servers — only the *issuance* flow differs based on who's authenticating.
 
 **Q: What's "envelope encryption" and why is it preferred over encrypting everything directly with one master key?**
-**Short:** Envelope encryption wraps a per-object data key with a root key in the KMS, so rotation only re-wraps the small keys, not the data.
+**Short:** Envelope encryption wraps a per-object data key with a root key in the KMS, so a root key change never means encrypting the data again.
 
-A: Envelope encryption encrypts data locally with a per-object data key, then encrypts that data key with a root key that never leaves the KMS. Only the small wrapped data key is stored alongside the ciphertext. In AWS terms the root key is a **customer managed KMS key** whose material stays inside the HSM, and the per-object key is a **data key** returned by `GenerateDataKey`. Rotating the KMS key therefore re-wraps only the (tiny) data keys rather than re-encrypting petabytes of underlying data, and every decrypt is an auditable KMS API call — centralized "who decrypted what, when" logging without re-architecting storage.
+A: Envelope encryption encrypts data locally with a per-object data key, then encrypts that data key with a root key that never leaves the KMS. Only the small wrapped data key is stored alongside the ciphertext. In AWS terms the root key is a **customer managed KMS key** whose material stays inside the HSM, and the per-object key is a **data key** returned by `GenerateDataKey`. Rotating the KMS key changes only the key material for new data keys; KMS keeps the old material to open old ones, so neither the data keys nor petabytes of data are encrypted again. To wrap old data keys with the new material, call `ReEncrypt` on them. Every decrypt is an auditable KMS API call — centralized "who decrypted what, when" logging without re-architecting storage.
 
 **Q: What is the principle of least privilege, and why scope a service account narrowly even if "it would never misuse broader permissions"?**
 **Short:** Least privilege bounds what stolen credentials can do, regardless of whether the code currently uses that access.
@@ -888,7 +888,7 @@ Per-tenant keys are not free: each one is a separate rotation schedule, a separa
 | dedicated CMKs | Tenants with contractual key-isolation requirements (~50) |
 | shared CMKs | Remaining tenants sharing a small, regularly-rotated key set (750) |
 | CMK | Customer Master Key — never leaves KMS; encrypts the per-object DEKs (§6.5) |
-| DEK | Per-object Data Encryption Key — the only thing re-encrypted on rotation |
+| DEK | Per-object Data Encryption Key; a CMK rotation leaves it as it is |
 
 **Walk one example.** The split, and what uniform per-tenant keying would have cost:
 
@@ -904,11 +904,11 @@ Per-tenant keys are not free: each one is a separate rotation schedule, a separa
     surface, and KMS API pressure, for zero extra contracts met
 
   and note what rotation actually touches, either way:
-    only the DEKs are re-encrypted -- never the underlying data,
-    which may be terabytes per tenant.
+    only the CMK's key material for new DEKs -- never the old DEKs
+    or the underlying data, which may be terabytes per tenant.
 ```
 
-That last line is why the decision is affordable at all: envelope encryption makes the cost of a CMK proportional to the number of DEKs, not to data volume, so the only real variable left is how many CMKs you have chosen to operate.
+That last line is why the decision is affordable at all: a CMK rotation costs the same for any number of DEKs and any data volume, so the only real variable left is how many CMKs you have chosen to operate.
 
 ### Operational Results
 

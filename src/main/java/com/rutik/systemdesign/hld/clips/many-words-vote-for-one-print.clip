@@ -1,0 +1,151 @@
+# SimHash: why a small change in a text hardly changes its fingerprint
+writer hld-10
+page hld/case_studies/design_web_crawler.md
+stage 36 28 10
+T text 22,2.3 right "rain shut the main bridge to"
+w1 value 24.7,2.3 blue "the"
+w2 value 24.7,2.3 gold hidden "our"
+T2 text 27.3,2.3 left "town"
+l1 text 14.2,5.6 right hidden "rain shut the main"
+r1 cells 25.4,5.6 grey hidden "+ - + - - - + +" side=23 tall=19
+paint r1[0]+r1[2]+r1[6]+r1[7] blue
+l2 text 14.2,7.9 right hidden "shut the main bridge"
+r2 cells 25.4,7.9 grey hidden "- + - - - - - +" side=23 tall=19
+paint r2[1]+r2[7] blue
+l3 text 14.2,10.2 right hidden "the main bridge to"
+r3 cells 25.4,10.2 grey hidden "+ + - - + - + +" side=23 tall=19
+paint r3[0]+r3[1]+r3[4]+r3[6]+r3[7] blue
+l4 text 14.2,12.5 right hidden "main bridge to the"
+r4 cells 25.4,12.5 grey hidden "+ - + + - + + -" side=23 tall=19
+paint r4[0]+r4[2]+r4[3]+r4[5]+r4[6] blue
+l5 text 14.2,14.8 right hidden "bridge to the town"
+r5 cells 25.4,14.8 grey hidden "- + - - - - + -" side=23 tall=19
+paint r5[1]+r5[6] blue
+l6 text 14.2,12.5 right hidden "main bridge to our"
+r6 cells 25.4,12.5 grey hidden "- - - + + - - -" side=23 tall=19
+paint r6[3]+r6[4] gold
+l7 text 14.2,14.8 right hidden "bridge to our town"
+r7 cells 25.4,14.8 grey hidden "+ - - - - + + +" side=23 tall=19
+paint r7[0]+r7[5]+r7[6]+r7[7] gold
+g2 cells 25.4,7.9 grey hidden "- + - - - - - +" side=23 tall=19
+paint g2[1]+g2[7] blue
+g3 cells 25.4,10.2 grey hidden "+ + - - + - + +" side=23 tall=19
+paint g3[0]+g3[1]+g3[4]+g3[6]+g3[7] blue
+g4 cells 25.4,12.5 grey hidden "+ - + + - + + -" side=23 tall=19
+paint g4[0]+g4[2]+g4[3]+g4[5]+g4[6] blue
+g5 cells 25.4,14.8 grey hidden "- + - - - - + -" side=23 tall=19
+paint g5[1]+g5[6] blue
+sl text 14.2,18.3 right hidden "sum of the votes"
+M cells 25.4,18.3 grey hidden "1 -1 1 -1 -1 -1 1 1" side=23 tall=22
+p1 text 14.2,21.4 right hidden "first fingerprint"
+P cells 25.4,21.4 grey hidden "1 1 0 0 0 0 1 1" side=23 tall=22
+p2 text 14.2,24.2 right hidden "second fingerprint"
+Q cells 25.4,24.2 grey hidden "1 0 0 0 0 0 1 1" side=23 tall=22
+t text 18.5,26.9 "8 bits in this drawing, 64 in the real one"
+paint P[0]+P[1]+P[6]+P[7] green
+paint Q[0]+Q[6]+Q[7] green
+paint Q[1] gold
+example -5 -4 -3 -2 -1 0 1 2 3 4 5 the sums of the votes for these two texts, from hash64 of the page, its lowest 8 bits
+
+> The first 4 words are a group. A hash, a fixed rule, turns it into 8 votes.
+quote SHINGLE_SIZE = 4; // 4-word shingles
+quote Hash each shingle to a 64-bit value.
+example 8 the bits that fit into this drawing
+show l1 from T
+then show r1
+expect 8 r1
+
+> A plus adds 1 to the sum below it, a minus takes 1 away.
+quote sum +1 if the bit is 1 in the shingle's hash, -1 if it's 0
+show sl
+show M from r1
+expect 8 M
+
+> Four more groups vote. Each vote moves the sum of its column up or down by 1.
+quote sum +1 if the bit is 1 in the shingle's hash, -1 if it's 0, across all shingles
+then show l2 from T
+then show r2
+then show g2
+then move g2 25.4,18.3
+then hide g2
+set M[0] "0"
+set M[1] "0"
+set M[2] "0"
+set M[3] "-2"
+set M[4] "-2"
+set M[5] "-2"
+set M[6] "0"
+set M[7] "2"
+then show l3 from T
+then show r3
+then show g3
+then move g3 25.4,18.3
+then hide g3
+set M[0] "1"
+set M[1] "1"
+set M[2] "-1"
+set M[3] "-3"
+set M[4] "-1"
+set M[5] "-3"
+set M[6] "1"
+set M[7] "3"
+then show l4 from T
+then show r4
+then show g4
+then move g4 25.4,18.3
+then hide g4
+set M[0] "2"
+set M[1] "0"
+set M[2] "0"
+set M[3] "-2"
+set M[4] "-2"
+set M[5] "-2"
+set M[6] "2"
+set M[7] "2"
+then show l5 from T
+then show r5
+then show g5
+then move g5 25.4,18.3
+then hide g5
+set M[0] "1"
+set M[1] "1"
+set M[2] "-1"
+set M[3] "-3"
+set M[4] "-3"
+set M[5] "-3"
+set M[6] "3"
+set M[7] "1"
+expect 40 r1+r2+r3+r4+r5
+
+> A sum above 0 gives a 1, every other sum gives a 0. This is the fingerprint.
+quote The final signature bit i is 1 if the sum for position i is positive, else 0.
+show p1
+show P from M
+expect 4 P green "1"
+
+> One word changes. Two of the five groups are new, so the sums move a little.
+quote pages differing only by a tracking parameter or a timestamp footer
+quote Two documents with similar shingle sets produce signatures that differ in only a small number of bits
+hide w1+l4+r4+l5+r5
+then show w2
+then show l6 from T
+then show r6
+then show l7 from T
+then show r7
+then set M[1] "-1"
+set M[2] "-3"
+set M[4] "-1"
+set M[6] "1"
+set M[7] "3"
+expect 24 r1+r2+r3
+expect 16 r6+r7
+
+> Only one sum changed its side, from 1 to -1. So only 1 bit of 8 is different.
+quote Two documents with similar shingle sets produce signatures that differ in only a small number of bits
+quote Hamming distance <= 3 (out of 64 bits) => near-duplicate
+paint M[1] gold
+then show p2
+show Q from M
+then paint P[1] gold
+set t "nearly the same text: at most 3 of 64 bits differ"
+expect 1 Q gold

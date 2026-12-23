@@ -1,0 +1,81 @@
+# A top 3 from four parts: why each part must send its own top 3
+writer hld-08
+page hld/case_studies/design_leaderboard.md
+stage 3.6 3.2 100
+P1 cells 0.95,1.18 blue hidden "91|60|42" side=62 tall=24 "part 1"
+P2 cells 1.85,1.18 blue hidden "99|97|95" side=62 tall=24 "part 2"
+P3 cells 2.75,1.18 blue hidden "90|55|31" side=62 tall=24 "part 3"
+P4 cells 3.65,1.18 blue hidden "88|73|20" side=62 tall=24 "part 4"
+m text 0.88,3.12 "merger"
+R cells 2.3,3.12 grey "_ _ _" side=62 tall=28 below "top 3 of all"
+h1 value 0.95,2.02 purple hidden "91"
+h2 value 1.85,2.02 purple hidden "99"
+h3 value 2.75,2.02 purple hidden "90"
+h4 value 3.65,2.02 purple hidden "88"
+c1 cells 0.95,2.3 blue hidden "91|60|42" side=62 tall=24
+c3 cells 2.75,2.3 blue hidden "90|55|31" side=62 tall=24
+c4 cells 3.65,2.3 blue hidden "88|73|20" side=62 tall=24
+d1 cells 1.85,2.02 blue hidden "99" side=62 tall=24
+d2 cells 1.85,2.3 blue hidden "97" side=62 tall=24
+d3 cells 1.85,2.58 blue hidden "95" side=62 tall=24
+s text 2.3,3.56 ""
+
+> Four parts (shards) each hold some players, best score first. Who are the top 3?
+quote **no single shard knows the global top-K**
+example 91 60 42 99 97 95 90 55 31 88 73 20 1 2 3 4 scores of the players in four parts
+show P1
+then show P2
+then show P3
+then show P4
+
+> The wrong way: each part sends only its best one. The merger gets 4 scores.
+quote each shard only sees `1/N` of the players, chosen by hash, not by score
+show h1 from P1
+show h2 from P2
+show h3 from P3
+show h4 from P4
+expect 4 h1+h2+h3+h4
+
+> Its top 3 is 99, 91, 90. But part 2 also had 97 and 95. These two got lost.
+quote because they never made it into any shard's reported set
+then move h2 1.64,3.12
+then move h1 2.3,3.12
+then move h3 2.96,3.12
+then paint P2[1]+P2[2] red
+paint h1+h3 red
+set s "97 and 95 are missing"
+expect 2 P2 red
+
+> Start again. Now each part sends its best 3.
+quote each shard exposes its own local top-K (`K >= globalTopN` to guarantee correctness
+hide h1+h2+h3+h4
+set s ""
+paint P2[1]+P2[2] blue
+then show c1 from P1
+show c3 from P3
+show c4 from P4
+show d1+d2+d3 from P2
+
+> The merger looks at the 4 top ones and takes the largest: 99. Then 97 moves up.
+quote merges them into the global top-N
+paint c1[0] gold
+then paint d1[0] gold
+then paint c3[0] gold
+then paint c4[0] gold
+then move d1 1.64,3.12
+then paint d1[0] green
+move d2 1.85,2.02
+move d3 1.85,2.3
+then paint d2[0] gold
+expect 4 c1+c3+c4+d2 gold
+
+> 97 is the largest of the 4 now, so it goes next. After it, 95 goes too.
+quote we want the *highest* key first
+move d2 2.3,3.12
+then paint d2[0] green
+move d3 1.85,2.02
+then paint d3[0] gold
+then move d3 2.96,3.12
+then paint d3[0] green
+then set s "3 from each part: all of the top 3 can be in one part"
+expect 3 d1+d2+d3 green

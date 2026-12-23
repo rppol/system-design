@@ -3,68 +3,72 @@ writer hld-06
 page hld/stream_processing/stream_processing.md
 stage 3 4.45 60
 S books 0.8,1.4 blue "source" "read: 2"
-A gear 2,1.4 blue "worker 1" "count: 2"
+A gear 1.8,1.4 blue "worker 1" "count: 2"
 B gear 3.2,1.4 blue "worker 2" "count: 1"
-q1 cells 0.8,3.2 grey "_" side=54 tall=38 below "saved"
-q2 cells 2,3.2 grey "_" side=54 tall=38 below "saved"
-q3 cells 3.2,3.2 grey "_" side=54 tall=38 below "saved"
-n text 2,4.3 "save: empty"
-e2 dot 2.6,1.15 gold "2"
-e3 dot 1.12,1.15 gold hidden "3"
-e4 dot 1.12,1.15 gold hidden "4"
-f4 dot 1.12,1.15 gold hidden "4"
-m value 1.38,1.1 orange hidden "marker"
+q1 cells 0.8,3.2 grey "_" side=54 tall=38 below "not saved"
+q2 cells 1.8,3.2 grey "_" side=54 tall=38 below "not saved"
+q3 cells 3.2,3.2 grey "_" side=54 tall=38 below "not saved"
+n text 2,4.3 "save: 0 of 3 parts"
+e2 dot 2.45,1.15 gold "2"
+e3 dot 1.14,1.15 gold hidden "3"
+e4 dot 1.14,1.15 gold hidden "4"
+f4 dot 1.14,1.15 gold hidden "4"
+m value 1.29,1.1 orange hidden "marker"
 s1 value 0.8,3.2 green hidden "3"
-s2 value 2,3.2 green hidden "3"
+s2 value 1.8,3.2 green hidden "3"
 s3 value 3.2,3.2 green hidden "3"
 r1 value 0.8,3.2 green hidden "3"
-r2 value 2,3.2 green hidden "3"
+r2 value 1.8,3.2 green hidden "3"
 r3 value 3.2,3.2 green hidden "3"
 example 1 2 3 4 the numbers of four events in this drawing, and the counts of them
+example 0 3 the parts of one save in this drawing
 
 > Events flow through two workers. Each worker counts the events that it did.
 quote a running count per window
-move e2 3.05,1.15
+move e2 3.2,1.15
 then hide e2
 set B "count: 2"
 show e3 from S
 set S "read: 3"
-then move e3 1.85,1.15
+then move e3 1.8,1.15
 then set A "count: 3"
-move e3 2.8,1.15
+move e3 2.88,1.15
 
 > A marker goes in behind event 3. The source saves how far it has read: 3.
 quote inject checkpoint barrier N
 quote a special marker, not a data record
 show m from S
 then show s1 from S
-set n "save: not complete"
+then set q1 "saved"
+set n "save: 1 of 3 parts"
 
 > The marker flows along. When it reaches worker 1, this one saves its count: 3.
 quote each operator snapshots its own state the moment the barrier passes
-move m 1.5,1.1
+move m 1.8,1.1
 then show s2 from A
-then move m 2.45,1.1
+move m 2.5,1.1
+then set q2 "saved"
+set n "save: 2 of 3 parts"
 
 > Event 4 comes behind the marker. Worker 1 counts it, but the save stays at 3.
 quote upstream operators keep processing new records past the barrier
 show e4 from S
 set S "read: 4"
-then move e4 1.85,1.15
-then hide e4
-set A "count: 4"
-then move e4 2.2,1.15
+then move e4 1.8,1.15
+then set A "count: 4"
+move e4 2.12,1.15
+expect 1 e4 gold
 
 > Worker 2 does event 3 first, then the marker comes. It saves 3 too: complete.
 quote only once every operator (source through sink) has acknowledged
-move e3 3.05,1.15
+move e3 3.2,1.15
 then hide e3
 set B "count: 3"
-move m 2.72,1.1
+move m 2.68,1.1
 then show s3 from B
 then hide m
-set n "save: complete"
-then show e4
+set q3 "saved"
+set n "save: 3 of 3 parts, complete"
 then move e4 2.6,1.15
 expect 3 s1+s2+s3 green
 
@@ -80,7 +84,7 @@ quote source offsets rewind
 heal A blue
 show r1+r2+r3
 then move r1 0.8,1.15
-move r2 2,1.15
+move r2 1.8,1.15
 move r3 3.2,1.15
 then hide r1+r2+r3
 set S "read: 3"
@@ -90,9 +94,9 @@ set A+B "count: 3"
 quote NO loss, NO duplicate
 show f4 from S
 set S "read: 4"
-then move f4 1.85,1.15
+then move f4 1.8,1.15
 then set A "count: 4"
-move f4 3.05,1.15
+move f4 3.2,1.15
 then hide f4
 set B "count: 4"
 set n "back to the save, then event 4 again"

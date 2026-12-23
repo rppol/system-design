@@ -115,7 +115,7 @@ move P4 3.925,1.02
 show Q1
 then show A
 
-> Only the first piece has a new code. 1 is sent, the other 3 are known.
+> Only the first piece has a new code. It is sent. The other 3 are in storage.
 quote so only the chunk(s) containing the edit change
 example 3 1 pieces of the drawing with an old and with a new code
 show M
@@ -123,6 +123,9 @@ set Q1 "EK"
 then send Q1 M[0] red
 then set M[0] "EK"
 paint M[0] red
+then link P2 T[1] green plain
+link P3 T[2] green plain
+link P4 T[3] green plain
 then set r "equal pieces: 5 of 5 sent. Cut by content: 1 of 4"
 expect 1 M red
 expect 3 P2+P3+P4 green

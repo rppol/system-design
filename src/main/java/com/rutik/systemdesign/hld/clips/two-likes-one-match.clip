@@ -1,0 +1,62 @@
+# Dating app: why two likes at the same moment can make no match
+writer hld-09
+page hld/case_studies/design_tinder.md
+stage 3 26.5 10
+A user 1.03,5 blue h=36 "Alice" "likes Bob"
+B user 2.97,5 orange h=36 "Bob" "likes Alice"
+L cells 2,18.2 grey "_|_" side=210 tall=30 below "likes in the store"
+C cells 2,18.2 grey hidden "_ _" side=112 tall=44 below "one card for Alice and Bob"
+M value 2,24.8 green hidden "one match"
+t text 2,24.8 ""
+
+> Both tap "like" at the same moment. The app looks first: did the other one like?
+quote A->>S: does Bob like Alice
+quote B->>S: does Alice like Bob
+send A L "Bob too?"
+send B L "Alice too?"
+then send L A+B "no" red
+
+> Then both likes are written. Both got a "no", so nobody makes the match.
+quote Both likes stored, no match created. Neither ever sees it.
+send A L "like" blue
+send B L "like" orange
+then set L[0] "Alice likes Bob"
+paint L[0] blue
+set L[1] "Bob likes Alice"
+paint L[1] orange
+then set t "two likes, no match"
+expect 0 M
+
+> Go back. The two now share one card. The like of Alice ticks her side.
+quote key the state by the unordered pair and make the match a conditional transition on one row
+set t ""
+hide L
+set C[0] "Alice: no"
+set C[1] "Bob: no"
+then show C
+then send A C "like" blue
+send B C "like" orange late
+then set C[0] "Alice: yes"
+paint C[0] blue
+expect 1 C blue
+
+> The like of Bob had to wait. Now it ticks his side, and both sides say yes.
+quote Row locking serializes the two likers
+quote only the transaction that sees both flags true
+arrive B C
+then set C[1] "Bob: yes"
+paint C[1] orange
+then show M
+expect 1 M green
+
+> The second like makes the match, once. Both people hear about it.
+quote this like created the match
+send C A+B "match" green
+
+> The like of Bob arrives again. The match is there already, so nothing changes.
+quote the conditional UPDATE returns zero rows
+send B C "like again" orange
+then send C B "no change"
+expect 1 M green
+expect 1 C blue "Alice: yes"
+expect 1 C orange "Bob: yes"

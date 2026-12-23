@@ -1,0 +1,88 @@
+# One worker for each stock: why a race for a lock changes who gets the shares
+writer hld-09
+page hld/case_studies/design_stock_exchange.md
+stage 3 25 10
+w1 gear 1.4833,6.4 grey h=34 "worker 1"
+w2 gear 1.4833,16.4 grey h=34 "worker 2"
+w gear 1.9167,11.6 gold hidden h=34 "one worker"
+lk lock 2.4667,11.6 gold h=34 "lock" "free"
+sh package 3.1333,11.6 orange h=36 "shares" "for one buyer"
+a1 value 0.8167,4.8 blue "A 100"
+b1 value 0.8167,14.8 purple "B 101"
+a2 value 0.8167,4.8 blue hidden "A 100"
+b2 value 0.8167,14.8 purple hidden "B 101"
+a3 value 1.3667,9.8 blue hidden "A 100"
+b3 value 0.8167,9.8 purple hidden "B 101"
+a4 value 1.3667,9.8 blue hidden "A 100"
+b4 value 0.8167,9.8 purple hidden "B 101"
+r1 text 2,21.2 ""
+r2 text 2,23.6 ""
+
+> A and B want the same shares. A came first: number 100. B has 101.
+quote Order A sequenced (§4.3) before Order B (A had the lower sequence number
+example 100 101 the numbers of the two orders in this clip
+example 1 2 the two workers and the two runs of this clip
+move a1 2.0,4.8
+then move b1 2.0,14.8
+expect 2 a1+b1
+
+> Both workers run for the lock. Worker 1 is faster this time: A gets the shares.
+quote On one run, Thread 1 won the lock first and processed A before B
+move a1 2.4667,6.2
+move b1 2.0333,13
+then set lk "worker 1"
+then move a1 3.1333,6.2
+then set sh "A has them"
+paint a1 green
+then move b1 2.4667,6.2
+set lk "worker 2"
+then paint b1 grey
+set r1 "run 1: A gets the shares, B none"
+
+> Play the same day again. Now worker 2 is faster by luck, and B gets the shares.
+quote Thread 2 happened to win the lock race first and processed B before A
+hide a1+b1
+set sh "for one buyer"
+set lk "free"
+then show a2+b2
+then move a2 2.0,4.8
+move b2 2.0,14.8
+then move b2 2.4667,6.2
+move a2 2.1333,4.8
+then set lk "worker 2"
+then move b2 3.1333,6.2
+then set sh "B has them"
+paint b2 green
+then move a2 2.4667,6.2
+set lk "worker 1"
+then paint a2 grey
+set r2 "run 2: B gets the shares, A none"
+
+> Go back. One worker takes the orders by number. There is no lock and no race.
+quote exactly one thread ever processes a given symbol's orders, in strict sequence-number order
+hide a2+b2
+hide w1+w2+lk
+set sh "for one buyer"
+set r1 ""
+set r2 ""
+then show w
+show a3+b3
+then move a3 3.1333,6.2
+then set sh "A has them"
+paint a3 green
+then move b3 2.4667,9.8
+then paint b3 grey
+set r1 "run 1: A gets the shares, B none"
+
+> Play the day again: 100, then 101. The result is the same each time.
+quote Replay determinism became trivially true
+hide a3+b3
+set sh "for one buyer"
+then show a4+b4
+then move a4 3.1333,6.2
+then set sh "A has them"
+paint a4 green
+then move b4 2.4667,9.8
+then paint b4 grey
+set r2 "run 2: A gets the shares, B none"
+expect 1 a4 green

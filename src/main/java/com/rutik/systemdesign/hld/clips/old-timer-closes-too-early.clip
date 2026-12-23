@@ -4,8 +4,8 @@ page hld/case_studies/design_online_auction.md
 stage 3 29 10
 f flag 1.167,4.4 gold h=26 "end" "19:00:00"
 ax bar 2,9.2 blue w=320 0
-o bell 1.167,14 orange h=26 hidden "timer 1" "19:00:00"
-n bell 3,14 green h=26 hidden "timer 2" "19:01:50"
+o bell 1.167,14 orange h=26 hidden "timer 1" "rings 19:00:00"
+n bell 3,14 green h=26 hidden "timer 2" "rings 19:01:50"
 u user 0.86,25.6 h=34 "a bidder" ""
 S server 2,25.6 h=36 "auction" "open, end 19:00:00"
 tl text 2,10.9 "time"
@@ -45,6 +45,8 @@ fill ax 20/160
 set c "18:59:50"
 set S "open, end 19:01:50"
 paint S blue
+then send S o "end" gold
+send S n "end" gold
 then set o "for 19:00:00"
 set n "for 19:01:50"
 
@@ -54,7 +56,7 @@ quote The original timer for 19:00:00 was still in the wheel
 example 1 the first timer of this auction
 fill ax 30/160
 set c "19:00:00"
-then send o S "close" orange
+then send o S "19:00:00?" orange
 then send S o "ignored"
 then dim o
 expect 1 S blue
@@ -64,7 +66,7 @@ quote A soft-close auction got a bid at 18:59:50, moving `ends_at` to 19:01:50.
 example 2 the second timer of this auction
 fill ax 140/160
 set c "19:01:50"
-then send n S "close" green
+then send n S "19:01:50?" green
 then set S "closed at 19:01:50"
 paint S green
 expect 1 S green

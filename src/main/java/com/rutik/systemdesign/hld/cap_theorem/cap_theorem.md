@@ -281,6 +281,8 @@ flowchart LR
 
 *With N=3, W=2, R=2 the write set (Node A + Node B) and read set (Node B + Node C) are forced to overlap at Node B whenever R+W > N — that guaranteed overlap is exactly why a quorum read always sees the latest write.*
 
+<!-- clip quorum-read-meets-write -->
+
 **In plain terms.** "A partition cuts the cluster into pieces, and the quorum rule quietly decides which piece is allowed to keep working: whichever side still contains enough nodes to reach the quorum. Every other side must stop — and that stopping is precisely the unavailability CAP is talking about."
 
 The reason this matters is that CP unavailability is not a bug or a timeout; it is the quorum arithmetic doing its job. Only one side of any partition can hold a majority, which is exactly why two isolated halves can never both accept conflicting writes.

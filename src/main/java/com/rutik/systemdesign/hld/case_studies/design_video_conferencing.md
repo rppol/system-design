@@ -420,7 +420,7 @@ The bandwidth estimate moves every 100-200 ms. A receiver whose real capacity is
 // FIXED -- hysteresis, hold time, and keyframe-aware switching
 public final class LayerSelector {
     private static final double UP_MARGIN = 1.25;          // need 25% headroom to go up
-    private static final double DOWN_MARGIN = 0.90;        // drop when 10% short
+    private static final double DOWN_MARGIN = 0.90;        // drop when the layer needs over 90% of the estimate
     private static final Duration UP_HOLD = Duration.ofSeconds(4);
     private Layer current = Layer.LOW;
     private Layer pendingUp = null;
@@ -433,7 +433,7 @@ public final class LayerSelector {
             current = Layer.bestBelow(estimateBps * DOWN_MARGIN, ceiling);
             pendingUp = null;
             upEligibleSince = null;
-            return current;                                  // temporal layers can be dropped at once
+            return current;                                  // ask for a keyframe of this layer; drop temporal layers until it comes
         }
         // Up: slow, only after the estimate has held with headroom for UP_HOLD.
         Layer next = current.nextUp();
@@ -445,6 +445,7 @@ public final class LayerSelector {
             }
         } else {
             upEligibleSince = null;
+            pendingUp = null;                                // too weak again: forget the planned switch
         }
         return current;
     }
@@ -464,6 +465,8 @@ public final class LayerSelector {
 
 Down is fast and up is slow, because the costs are not symmetric: staying on a layer that is too big causes loss now, while staying on a layer that is too small only costs some sharpness for a few seconds. The keyframe-aware switch means the SFU waits for the sender's next periodic keyframe on the higher layer (or asks for one, rate-limited per sender, §9 War Story 4) instead of switching at an arbitrary packet.
 
+<!-- clip picture-flips-between-two-sizes -->
+
 ### (f) Congestion Control: Two Loops Around the SFU
 
 A WebRTC sender adapts its bitrate to what the network can carry. The common algorithm in browsers is Google Congestion Control (GCC), published as the Internet-Draft `draft-ietf-rmcat-gcc-02` (intended status Experimental, latest revision 2016-07-08, never an RFC) (source: [IETF datatracker, draft-ietf-rmcat-gcc](https://datatracker.ietf.org/doc/draft-ietf-rmcat-gcc/)). It estimates capacity from changes in packet delay and from loss. The receiver tells the sender when each packet arrived using the transport-wide congestion control feedback described in `draft-holmer-rmcat-transport-wide-cc-extensions-01`, an individual draft "not endorsed by the IETF" that browsers nonetheless implement widely (source: [IETF datatracker](https://datatracker.ietf.org/doc/draft-holmer-rmcat-transport-wide-cc-extensions/)). The standardized feedback format for the same purpose is RFC 8888, "RTP Control Protocol (RTCP) Feedback for Congestion Control" (January 2021) (source: [RFC 8888](https://www.rfc-editor.org/rfc/rfc8888.html)).
@@ -474,6 +477,8 @@ A WebRTC sender adapts its bitrate to what the network can carry. The common alg
 2. **Downstream loops (SFU to each receiver).** The SFU acts as the sender for each receiver. It runs its own bandwidth estimate per receiver, from that receiver's feedback, and adapts by choosing layers (§4.e) instead of re-encoding.
 
 **The rule this enables: the slowest receiver never sets the sender's bitrate.** If the SFU forwarded each receiver's congestion feedback back to the sender, the sender would adapt to the worst receiver and every participant would get the worst receiver's quality. The SFU terminates feedback on each side. The weak receiver gets the `l` layer, and everyone else keeps `h`. This is the per-receiver isolation requirement from §1, and it is the main reason simulcast exists.
+
+<!-- clip weak-link-gets-the-small-picture -->
 
 **Pacing.** The SFU sends to each receiver through a pacer that spreads packets evenly over time rather than in bursts, because a burst of 30 packets from a large keyframe can overflow a small router buffer on the receiver's path even when the average rate fits.
 

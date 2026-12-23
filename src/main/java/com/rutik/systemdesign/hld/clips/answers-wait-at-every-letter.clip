@@ -1,0 +1,123 @@
+# Search box: how the suggestions are ready before you type
+writer hld-09
+page hld/case_studies/design_search_autocomplete.md
+stage 3 30 10
+u user 2,3.4 gold h=30 beside "you" "typed: nothing"
+s value 1,11 blue "s"
+e value 2,11 blue "s e"
+a value 3,11 blue "s e a"
+S cells 1,17.9 blue hidden "_|_" side=106 tall=27 "best names for s"
+E cells 2,17.9 blue hidden "_|_" side=106 tall=27 "best names for se"
+A cells 3,17.9 blue hidden "_|_" side=106 tall=27 "best names for sea"
+w1 value 1,25.6 green "seattle 60"
+w2 value 2,25.6 orange "search 70"
+w3 value 3,25.6 purple "send 80"
+m1 value 1,25.6 green hidden "seattle 60"
+m2 value 2,25.6 orange hidden "search 70"
+m3 value 3,25.6 purple hidden "send 80"
+o1 value 1,19.45 green hidden "seattle 60"
+o2 value 2,19.45 green hidden "seattle 60"
+t text 2,28.6 "the number: how often people search for the word"
+link s e plain
+link e a plain
+
+> You type "s". The slow way: go to every word that starts with "s".
+quote A naive approach (walk the subtree under the prefix node and find the K most frequent leaves on every request)
+example 60 70 80 the counts of the three words, chosen for this clip
+send u s "s"
+set u "typed: s"
+then send s w1+w2+w3 red
+
+> Go back. Do it once, before you type. "seattle" leaves its name at each stop.
+quote the work is paid once here, at build time, for every prefix length
+quote every prefix along the path "knows" about this completion
+set u "typed: nothing"
+show S+E+A
+then show m1
+then move m1 S[0]
+then set S[0] "seattle 60"
+paint S[0] green
+then move m1 E[0]
+then set E[0] "seattle 60"
+paint E[0] green
+then move m1 A[0]
+then set A[0] "seattle 60"
+paint A[0] green
+then hide m1
+expect 3 S+E+A green "seattle 60"
+
+> "search" goes the same way. More people search for it, so it stands first.
+quote every prefix along the path "knows" about this completion
+quote most popular first
+show m2
+then move m2 S[0]
+then set S[0] "search 70"
+paint S[0] orange
+set S[1] "seattle 60"
+paint S[1] green
+then move m2 E[0]
+then set E[0] "search 70"
+paint E[0] orange
+set E[1] "seattle 60"
+paint E[1] green
+then move m2 A[0]
+then set A[0] "search 70"
+paint A[0] orange
+set A[1] "seattle 60"
+paint A[1] green
+then hide m2
+expect 3 S+E+A orange "search 70"
+expect 3 S+E+A green "seattle 60"
+
+> A list holds two names here. "send" pushes "seattle" out at "s" and "se".
+quote evict the least-popular entry when a more popular one arrives
+example 2 the length of the list in this clip, the page has 10
+show m3
+then move m3 S[0]
+then set S[0] "send 80"
+paint S[0] purple
+set S[1] "search 70"
+paint S[1] orange
+show o1
+then move m3 E[0]
+move o1 w1
+then set E[0] "send 80"
+paint E[0] purple
+set E[1] "search 70"
+paint E[1] orange
+hide o1
+show o2
+then hide m3
+move o2 w1
+then hide o2
+expect 2 S+E+A purple "send 80"
+expect 1 S+E+A green "seattle 60"
+
+> Now you type "s". One step, and the list is there. Nobody looks at the words.
+quote Return the precomputed top-K list stored at that node
+dim w1+w2+w3
+send u s "s" gold
+set u "typed: s"
+then paint s gold
+then send s u "the list" green
+
+> You add "e": one more step on the path, and the next list waits there.
+quote Walk down the trie one character at a time for each character in the user's prefix
+send u s "se" gold
+set u "typed: se"
+then send s e gold
+then paint e gold
+then send e u "the list" green
+expect 2 s+e+a gold
+
+> You add "a". Each letter costs one step, with 3 words or with 5 million.
+quote with no dependency on how many total queries share that prefix
+quote Track the top 5 million unique queries
+example 3 the three words of this clip
+send u s "sea" gold
+set u "typed: sea"
+then send s e gold
+then send e a gold
+then paint a gold
+then send a u "the list" green
+expect 3 s+e+a gold

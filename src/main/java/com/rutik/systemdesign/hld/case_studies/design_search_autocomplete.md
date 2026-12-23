@@ -159,6 +159,8 @@ The central data structure is a trie (prefix tree) where **every node caches the
 
 Critically, step 2 does **not** require traversing the subtree under that node to find the most popular completions — that work was already done offline. This is what makes a query at 500K QPS with a <100ms budget feasible: the online cost is a handful of hash-map lookups, not a search over potentially millions of descendant nodes.
 
+<!-- clip answers-wait-at-every-letter -->
+
 ```java
 import java.util.*;
 
@@ -330,7 +332,7 @@ public class AutocompleteTrie {
 
 A few important notes on this design:
 
-- **`insert` is O(query length * K)** because it touches every ancestor node and each `offerCandidate` call is O(log K) for the heap operations. For 5M queries with average length ~15 and K=10, that's roughly `5M * 15 * log2(10) ≈ 5M * 15 * 3.3 ≈ 250M` heap operations — a batch job running every 10 minutes has ample time for this (well under a minute on a single modern core, and trivially parallelizable across query shards by first character).
+- **`insert` is O(query length * log K)** because it touches every ancestor node and each `offerCandidate` call is O(log K) for the heap operations. For 5M queries with average length ~15 and K=10, that's roughly `5M * 15 * log2(10) ≈ 5M * 15 * 3.3 ≈ 250M` heap operations — a batch job running every 10 minutes has ample time for this (well under a minute on a single modern core, and trivially parallelizable across query shards by first character).
 - **`getTopK` is O(prefix length + K log K)** with no dependency on how many total queries share that prefix — this is the entire point. A naive approach (walk the subtree under the prefix node and find the K most frequent leaves on every request) would be O(subtree size), which for a popular single-character prefix like "a" could mean scanning hundreds of thousands of nodes *per request* — utterly incompatible with 500K QPS.
 - The trie built by `insert` is **immutable once built** — the live service treats `AutocompleteTrie` instances as read-only snapshots and never calls `insert` on a snapshot that's actively serving traffic (see §4.3 for the build-then-swap process this implies).
 

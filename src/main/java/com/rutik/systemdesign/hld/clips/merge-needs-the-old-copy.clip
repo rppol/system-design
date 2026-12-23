@@ -12,6 +12,7 @@ f value 3,18.9 orange hidden "rail pass"
 ma value 1,9.9 blue hidden "flights booked"
 mb value 3,18.9 orange hidden "rail pass"
 t text 2,24 ""
+x text 2,8 ""
 
 > A note has three lines. The phone and the laptop each hold a copy of it.
 quote base = Note("Trip", ("flights", "hotel", "visa"), frozenset({"travel"}))
@@ -38,14 +39,14 @@ link P[0] L[0] "new or old?" red
 then link P[3] L[3] "added or removed?" red
 then set t "two copies do not show who changed what"
 
-> Go back. Each device also kept the old copy, the last one that both had.
+> Go back. Put the old copy between them, the last one that both had.
 quote base (the last one both sides had)
 quote The base shows who changed what
 unlink P[0] L[0]
 unlink P[3] L[3]
 set t ""
 set M "old copy"
-then show M
+then show M from x
 then set t "now each change is easy to see"
 expect 3 P+M+L grey "hotel"
 

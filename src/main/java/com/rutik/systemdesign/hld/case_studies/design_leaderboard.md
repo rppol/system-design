@@ -166,6 +166,8 @@ Redis's `ZSET` is implemented as a combination of a **hash table** (mapping memb
 - **`ZRANK key member`** — `O(log N)`: returns the 0-indexed position of `member` in the sorted order. The skip list tracks a **span** at each level — the number of nodes a forward pointer "skips over" — so computing a rank is a single top-down traversal summing spans, without walking every element.
 - **`ZRANGE key start stop`** — `O(log N + M)` where `M` is the number of elements returned: traverse to the `start` rank in `O(log N)`, then walk the bottom-level linked list for `M` elements.
 
+<!-- clip rank-by-adding-the-jumps -->
+
 ```
 Skip list for a leaderboard shard (scores shown, higher = better rank):
 Level 3:  HEAD ----------------------------------> [9500] ----------> NIL
@@ -312,6 +314,8 @@ A single sorted set holding **100M entries** and absorbing **50,000 ZADD/sec** i
 Sharding solves the write-hotspot problem but introduces a new one: **no single shard knows the global top-K**, because each shard only sees `1/N` of the players, chosen by hash, not by score — the globally-best player could be on any shard, and a shard's "top 10" is only the top 10 *of its own slice*. The fix is a **k-way merge**: each shard exposes its own local top-K (`K >= globalTopN` to guarantee correctness — see the worked argument below), and a merger periodically pulls all `N` shards' local top-K lists and merges them into the global top-N.
 
 **Why local `K` must be `>= N` (the global top-N size) — worked example**: suppose `globalTopN = 100` and there are `4` shards. If each shard only exposed its local top-25, and (by bad luck) **60 of the true global top-100** happen to hash onto a single shard, that shard's top-25 contains only 25 of "its" 60 qualifying players — the merge would be **missing 35 players** that genuinely belong in the global top-100, because they never made it into any shard's reported set. Setting each shard's local `K = globalTopN = 100` guarantees that **even in the worst case** (all 100 global-top-100 players land on one shard), that shard reports all 100 of them, and the merge is provably correct. In practice, with `playerId`-hash sharding and `N` shards, the *expected* number of global-top-100 players on any one shard is `100/N`, but the worst case — not the expected case — is what determines correctness, which is why `K = globalTopN` (not `globalTopN / N`) is the right per-shard fetch size.
+
+<!-- clip each-shard-sends-its-full-top -->
 
 #### Java: `GlobalTopKMerger`
 

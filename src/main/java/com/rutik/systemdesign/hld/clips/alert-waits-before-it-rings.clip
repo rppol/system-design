@@ -1,0 +1,96 @@
+# Alert rule: why it waits before it rings
+writer hld-08
+page hld/case_studies/design_metrics_monitoring.md
+stage 3.6 3.5 100
+P plot 2.3,1.52 w=330 h=126 x=0..10 y=0..10 tick=1 "minutes" "errors, % of requests"
+lim curve P "0,5 10,5" grey
+lt text P:9.1,4 "limit: 5%"
+u1 curve P "0,1 0.8,1 1,7 1.5,7" orange hidden
+d1 curve P "1.5,7 1.7,1" orange hidden
+u2 curve P "1.7,1 2.2,1 2.4,7 2.9,7" orange hidden
+d2 curve P "2.9,7 3.1,1" orange hidden
+u3 curve P "3.1,1 3.6,1 3.8,7 4.3,7" orange hidden
+d3 curve P "4.3,7 4.5,1" orange hidden
+bad curve P "4.5,1 5.5,1 5.7,8.5 8,8.5" red hidden
+v1 curve P "0,1 0.8,1 1,7" orange hidden
+v2 curve P "1,7 1.5,7" orange hidden
+w1 curve P "1.5,7 1.7,1" orange hidden
+real curve P "1.7,1 2.8,1 3,8.5" red hidden
+r2 curve P "3,8.5 5,8.5" red hidden
+r3 curve P "5,8.5 8,8.5" red hidden
+now dot P:0,1 orange
+T bar 2.3,2.72 blue hidden w=140 0 "clock" "0 of 5 min"
+R gear 1,3.35 blue h=36 "alert rule" "no clock"
+E device-mobile 2.3,3.35 green h=36 "phone" "0 calls"
+U user 3.6,3.35 purple h=36 "engineer" ""
+example 0 1 2 3 the calls that the drawing counts
+
+> The error rate jumps above 5%. This rule calls at once, and the phone rings.
+quote if the error rate is above 5%, page immediately
+quote pushed the 1-minute error rate just over 5%
+follow now u1
+then send R E "call" red
+then set E "1 call"
+send E U "ring" red
+
+> The jump ends after 40 s. But two more come, so that is 3 calls.
+quote briefly saturated for 20-40 seconds
+quote each transition generating a page-and-resolve pair
+follow now d1
+then follow now u2
+then send R E "call" red
+then set E "2 calls"
+send E U "ring" red
+follow now d2
+then follow now u3
+then send R E "call" red
+then set E "3 calls"
+send E U "ring" red
+follow now d3
+
+> The engineer mutes the phone. Then a real fault comes, and the phone is silent.
+quote the muted alert went unnoticed
+send U E "mute" purple
+then paint E grey
+set E "muted"
+then follow now bad
+paint now red
+then send R E "call" red
+then set E "muted, silent"
+
+> Go back. The rule now has a clock of 5 minutes. A jump only starts the clock.
+quote the condition must hold continuously for 5 minutes before `FIRING`
+hide u1+d1+u2+d2+u3+d3+bad+now
+set E "0 calls"
+paint E green
+set R "with a clock"
+then move now P:0,1
+paint now orange
+then show now+T
+then follow now v1
+then follow now v2
+fill T 0.13
+set T "40 s"
+
+> The jump ends after 40 s. The clock goes back to zero, and no call goes out.
+quote The benign 20-40 second morning blips never reach `PENDING` for long enough to fire
+follow now w1
+then fill T 0
+set T "0 of 5 min"
+
+> Now a real fault. The error rate stays up, so the clock runs on to 5 minutes.
+quote the condition must be true continuously for `for` before the alert transitions to `FIRING`
+follow now real
+paint now red
+then follow now r2
+fill T 0.4
+count T 0..2 "# of 5 min"
+then follow now r3
+fill T 1
+count T 2..5 "# of 5 min"
+
+> The 5 minutes are full. Only now the rule calls, once, and the phone rings.
+quote a genuinely sustained outage still fires
+send R E "call" red
+then set E "1 call"
+send E U "ring" red

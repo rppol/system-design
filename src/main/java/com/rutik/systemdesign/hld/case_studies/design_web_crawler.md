@@ -305,6 +305,8 @@ Before a fetcher issues its *first* request to a host, and periodically thereaft
 
 **Why sharding the frontier by host hash naturally serializes per-host requests, even across machines**: imagine 200 fetcher machines, each running 50 worker threads — 10,000 concurrent fetch slots. Without coordination, if a small site `tinyblog.example` has 30 URLs discovered simultaneously, up to 30 of those 10,000 slots could *all* pick up a `tinyblog.example` URL in the same instant, hitting the site with 30 simultaneous requests — a politeness violation and a likely IP ban (§9, War Story 3). By assigning `consistent-hash(tinyblog.example) -> shard 47`, **all** URLs for `tinyblog.example`, no matter which fetcher machine discovered them, get routed to frontier shard 47's back queue for that host. Only the fetcher workers attached to shard 47 ever dequeue `tinyblog.example` URLs, and they do so through the single `nextAllowedFetchTime[tinyblog.example]` gate in §4.1. The sharding key (host) and the politeness key (host) are the same key — that's the dual benefit explored further in §5.
 
+<!-- clip one-clock-for-each-site -->
+
 ---
 
 ### 4.3 Dedup — URL-Seen Check via Bloom Filter
@@ -446,6 +448,8 @@ p ~= (1 - e^(-k*n/m))^k = (1 - e^(-7*1/9.6))^7 ~= (1 - e^(-0.729))^7
 ### 4.4 Dedup — Near-Duplicate Content via SimHash
 
 The Bloom filter answers "have we seen this *URL* before?" — but the same content often lives at *many different URLs* (mirrors, syndicated news articles republished verbatim, pages differing only by a tracking parameter or a timestamp footer). SimHash produces a fixed-width fingerprint of a document's *content* such that near-duplicate documents produce fingerprints that differ in only a few bits, detectable via Hamming distance.
+
+<!-- clip many-words-vote-for-one-print -->
 
 ```java
 import java.nio.charset.StandardCharsets;

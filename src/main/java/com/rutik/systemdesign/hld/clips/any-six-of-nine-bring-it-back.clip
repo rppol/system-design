@@ -17,6 +17,8 @@ ra cells 1,14.6 blue hidden "D1 D2 D3" side=28 tall=28
 rc cells 3,14.6 purple hidden "P1 P2 P3" side=28 tall=28
 nb cells 2,14.6 gold hidden "D4 D5 D6" side=28 tall=28
 t text 2,23.8 ""
+x1 text 2.8,8.6 ""
+x2 text 1.6,7.4 ""
 set O[0] "64 MB"
 set ca[0]+cb[0]+cc[0] "64 MB"
 
@@ -40,11 +42,11 @@ show db
 then set t "in all: 6 parts of 10.7 MB = 64 MB"
 expect 6 da+db blue
 
-> Three extra parts are calculated from the six. The sum is 96 MB, not 192.
+> Three extra parts, calculated from the six, join them: 96 MB in all, not 192.
 quote compute 3 parity shards via Reed-Solomon polynomial arithmetic over the 6 data shards
 quote the 9 shards together occupy ~96 MB
 math 3 * 64 = 192
-show p from db
+show p from x1
 then show pl
 set t "in all: 9 parts of 10.7 MB = 96 MB"
 expect 3 p purple
@@ -89,6 +91,6 @@ math 3 * 64 = 192
 hide db
 paint B[0] grey
 set B "zone B"
-then show nb from O
+then show nb from x2
 then set t "any 6 of 9 are enough: 96 MB, not 192 MB"
 expect 9 da+nb+p

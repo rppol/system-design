@@ -1,0 +1,107 @@
+# Long fork: two readers see two writes in opposite order
+writer database-01
+page database/database_fundamentals/database_fundamentals.md
+stage 3 29.6 10
+C user 0.68,2.2 blue h=28 beside "client 1"
+D user 1.55,2.2 orange h=28 beside "client 2"
+P cells 1.133,12.6 grey "_ _" side=56 tall=30 below "primary"
+S cells 2.867,12.6 grey "_ _" side=56 tall=30 below "standby"
+wx value 0.883,8 blue hidden "x = 1"
+wy value 1.383,8 orange hidden "y = 1"
+lt text 2,7.2 hidden "log"
+ly value 2,10 orange hidden "y = 1"
+lx value 2,13.6 blue hidden "x = 1"
+A user 1.133,21.7 gold h=30 beside "reader A"
+B user 2.77,21.7 purple h=30 beside "reader B"
+QA value 1.133,25.8 gold hidden "x = 1, y = 0"
+QB value 2.8,25.8 purple hidden "x = 0, y = 1"
+t text 2,28.7 ""
+set P[0]+S[0] "x = 0"
+set P[1]+S[1] "y = 0"
+
+> x and y start at 0. Client 1 sets x to 1, and client 2 sets y to 1.
+quote T1: write x = 1            T2: write y = 1          (independent, both commit)
+quote T3 reads:  x = 1, y = 0
+example 1 2 the names of the two clients
+quote T4 reads:  x = 0, y = 1
+show wx from C
+show wy from D
+expect 2 wx+wy
+
+> The primary puts both in its log, y first. The standby will read this log.
+quote standbys make commits visible in WAL order
+show lt
+then show ly from wy
+then show lx from wx
+expect 2 lx+ly
+
+> But on the primary itself, x is first to become visible. y still waits.
+quote a PostgreSQL primary decides the order in which commits become visible by an in-memory lock
+quote and the two orders can differ
+move wx P[0]
+then hide wx
+set P[0] "x = 1"
+paint P[0] blue
+expect 1 P blue "x = 1"
+
+> Reader A asks the primary at this moment. It gets the new x and the old y.
+quote T3 saw T1 but not T2
+send A P "read"
+then send P A "x = 1, y = 0"
+then show QA from A
+expect 1 QA
+
+> The standby takes the log from the top, so there y is first to change.
+quote standbys make commits visible in WAL order
+move wy P[1]
+then hide wy
+set P[1] "y = 1"
+paint P[1] orange
+then move ly S[1]
+then hide ly
+set S[1] "y = 1"
+paint S[1] orange
+expect 1 S orange "y = 1"
+
+> Reader B asks the standby at this moment. It gets the new y and the old x.
+quote T4 saw T2 but not T1
+send B S "read"
+then send S B "x = 0, y = 1"
+then show QB from B
+expect 1 QB
+
+> A saw x change first, B saw y change first. No single order fits both.
+quote Two readers disagree about the order of two independent writes.
+quote No single serial order of T1 and T2 explains both reads.
+move lx S[0]
+then hide lx
+set S[0] "x = 1"
+paint S[0] blue
+then move QA 1.52,25.8
+move QB 2.48,25.8
+then paint QA+QB red
+set t "x first, or y first?"
+expect 2 QA+QB red
+
+> Go back. One fix: both readers ask the same server. Then both see one order.
+quote Route reads that must agree with each other to one node
+hide QA+QB
+set t ""
+set P[1]+S[1] "y = 0"
+set S[0] "x = 0"
+paint P[1]+S[0]+S[1] grey
+then move QA 1.133,25.8
+move QB 2.8,25.8
+move wy 1.383,8
+move ly 2,10
+move lx 2,13.6
+set QB "x = 1, y = 0"
+paint QA+QB green
+then show wy+ly+lx
+then send A P "read"
+send B P "read"
+then send P A+B green
+then show QA from A
+show QB from B
+set t "one server, one order"
+expect 2 QA+QB green "x = 1, y = 0"

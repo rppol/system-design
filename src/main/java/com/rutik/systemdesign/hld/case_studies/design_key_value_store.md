@@ -261,6 +261,8 @@ Note that `W + R > N` guarantees **overlap**, not **linearizability** — two co
 
 **A concrete walkthrough with `N=3, W=2, R=2`**: a `put("session:abc", v1)` is acknowledged once 2 of `{A, B, C}` — say `A` and `B` — have durably written `v1` (the write to `C` is still in flight or, if `C` was unreachable, queued as a hint, §4.5). A `get("session:abc")` immediately afterward queries `{A, B, C}` and returns once 2 respond. Because `W=2` and `R=2` out of `N=3`, **any** 2-out-of-3 read quorum must include at least one of `{A, B}` — the two nodes that have `v1` — so the read is guaranteed to see `v1` (or something newer). If instead `W=1` (only `A` acknowledged) and `R=1`, a `get` that happens to query only `C` would return the *old* value `v0`, because `C` hasn't received `v1` yet and `R=1` doesn't force the read to "try again" with a different replica. This is the mechanical reason `W+R>N` is the rule of thumb, not `W+R>=N` or some other variant — strict inequality is what forces every possible read-quorum/write-quorum pair to share a member.
 
+<!-- clip quorum-read-meets-write -->
+
 ```java
 package com.rutik.systemdesign.hld.case_studies.kvstore;
 
@@ -404,7 +406,7 @@ public class QuorumCoordinator {
 }
 ```
 
-**Sloppy quorum vs. strict quorum**: the `fanOut` logic above assumes all `N` replicas from `getNodesForKey` are healthy and reachable. A **strict quorum** refuses the operation if fewer than `N` of the *designated* replicas are reachable, even if `W` or `R` of them respond — this maximizes consistency (every successful write touches only the "correct" owners) at the cost of availability during a partition. A **sloppy quorum** instead walks *past* unreachable designated replicas on the ring and uses the next healthy node(s) as substitutes, paired with **hinted handoff** (§4.5) so the substitute later forwards the data to the rightful owner once it recovers. Dynamo-lineage systems default to sloppy quorums — availability wins — which is precisely why `W + R > N` is a *consistency* guarantee only when no sloppy substitution occurred for that particular write (§11 covers this gotcha in depth).
+**Sloppy quorum vs. strict quorum**: the `fanOut` logic above assumes all `N` replicas from `getNodesForKey` are healthy and reachable. A **strict quorum** refuses the operation if fewer than `W` (or `R`) of the `N` *designated* replicas respond, even if other healthy nodes exist — this maximizes consistency (every successful write touches only the "correct" owners) at the cost of availability during a partition. A **sloppy quorum** instead walks *past* unreachable designated replicas on the ring and uses the next healthy node(s) as substitutes, paired with **hinted handoff** (§4.5) so the substitute later forwards the data to the rightful owner once it recovers. Dynamo-lineage systems default to sloppy quorums — availability wins — which is precisely why `W + R > N` is a *consistency* guarantee only when no sloppy substitution occurred for that particular write (§11 covers this gotcha in depth).
 
 ### 4.3 Conflict Resolution — Vector Clocks vs. Last-Write-Wins
 

@@ -302,7 +302,7 @@ class LivePlaylistWindow:
 
     DVR_SECONDS = 4 * 3600      # 4-hour rewind window, tunable per stream
     SEGMENT_SECONDS = 2
-    PART_SECONDS = 0.33         # roughly 3 parts per segment, per LL-HLS guidance
+    PART_SECONDS = 0.33         # roughly 3 parts per second, so 6 in a 2 s segment
 
     def __init__(self):
         self.segments: list[Segment] = []   # oldest first, evicted from the front
@@ -339,6 +339,8 @@ class LivePlaylistWindow:
 ```
 
 The end-to-end request flow, showing why blocking reload plus a preload hint removes a full round-trip compared to fixed-interval polling:
+
+<!-- clip request-waits-for-the-next-part -->
 
 ```mermaid
 sequenceDiagram

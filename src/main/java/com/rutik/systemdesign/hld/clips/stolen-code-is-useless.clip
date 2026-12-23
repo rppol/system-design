@@ -12,6 +12,7 @@ t value 2.3,1.75 red hidden "token"
 k value 2.3,1.75 green hidden "token"
 s value 1.55,0.8 purple hidden "secret"
 h value 1.55,0.8 purple hidden "hash"
+h2 value 2.42,1.05 purple hidden "hash"
 e text 2,3.7 ""
 
 > The app sends the user to the login server.
@@ -65,13 +66,17 @@ quote POST /token: code + code_verifier
 hide d
 then show g from L
 then move g 1.55,1.35
-then move g 2.3,1.95
-move s 2.3,1.45
+then move g 2.3,2.05
+move s 2.3,1.55
 
 > The hash of this secret is the one that the server keeps: the app gets a token.
 quote checks SHA256(code_verifier) == code_challenge from step 3
-move s 2.3,0.8
-then paint s+h green
+move s 3,1.8
+then hide s
+set L "makes its hash"
+then show h2 from L
+then paint h+h2 green
+set L "same hash"
 then hide g
 then show k from L
 then move k 1.55,1.1

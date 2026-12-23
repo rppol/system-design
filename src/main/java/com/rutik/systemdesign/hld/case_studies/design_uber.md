@@ -241,6 +241,10 @@ flowchart LR
 
 A rejection or a 10-second timeout doesn't fail the request — it loops back to the ranked candidate list and tries the next driver, so the rider only sees a failure if the whole candidate pool is exhausted.
 
+This flow serves one rider at a time. In a dense city the matcher can instead hold requests for a moment and pair several riders and drivers together (DISCO, §6).
+
+<!-- clip wait-a-little-match-together -->
+
 ### Preventing Double-Booking
 - Driver status stored in Redis with compare-and-swap (CAS):
 ```bash

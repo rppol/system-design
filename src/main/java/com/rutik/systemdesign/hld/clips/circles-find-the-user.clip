@@ -1,0 +1,102 @@
+# Distance only: how three circles find a user, and how a square hides the place
+writer hld-09
+page hld/case_studies/design_tinder.md
+stage 3 34 10
+l1 dot 0.6833,1.9 green
+l2 text 0.8,1.9 left "the user, the robot does not see this dot"
+l3 dot 0.6833,3.9 gold hidden
+l4 text 0.8,3.9 left ""
+Q cells 2.1667,16.5 grey hidden "_" side=60 tall=60
+r1 ring 1.4583,14.5 hidden r=76.16
+r2 ring 2.625,14.0 hidden r=78.26
+r3 ring 2.0833,24.0 hidden r=65.19
+s1 ring 1.4583,14.5 hidden r=87.32
+s2 ring 2.625,14.0 hidden r=60.42
+s3 ring 2.0833,24.0 hidden r=75.66
+c1 arc r1:0..359.9 red hidden
+c2 arc r2:0..359.9 red hidden
+c3 arc r3:0..359.9 red hidden
+e1 arc s1:0..359.9 gold hidden
+e2 arc s2:0..359.9 gold hidden
+e3 arc s3:0..359.9 gold hidden
+d1 dot 1.4583,14.5 red hidden
+d2 dot 2.625,14.0 red hidden
+d3 dot 2.0833,24.0 red hidden
+M dot 2.0223,11.008 orange hidden
+G dot 2.0417,17.5 gold hidden
+T dot 2.0417,17.5 green
+rob robot 1.4583,14.5 red h=26 beside
+srv server 3.1833,30.5 blue h=32 "server"
+t text 1.75,33.3 ""
+
+> A robot asks how far away a user is. The answer puts the user on a circle.
+quote a client that can request the distance repeatedly while pretending to stand at different points can solve for the target's position (trilateration)
+send rob srv "how far?" red
+then send srv rob "a distance"
+then trace c1
+expect 1 T
+
+> It says that it stands somewhere else and asks again. Two places are left.
+quote pretending to stand at different points
+quote using three fake viewer positions
+show d1
+move rob 2.625,14.0
+then send rob srv red
+then send srv rob
+then trace c2
+then show M
+set t "green or orange?"
+expect 2 T+M
+
+> A third question leaves one place. The robot knows it to about 100 m.
+quote let a scripted client locate a target to within about 100 m using three fake viewer positions
+set t ""
+show d2
+move rob 2.0833,24.0
+then send rob srv red
+then send srv rob
+then trace c3
+then hide M
+set t "found, to about 100 m"
+expect 1 T+M
+
+> Go back. The server keeps only the middle of a square of about 1 km.
+quote the server stores and indexes a location snapped to a grid (for example the centre of an S2 cell around 1 km across
+set t ""
+hide c1+c2+c3
+hide d1+d2
+move rob 1.4583,14.5
+then show Q
+show G
+then move G 2.1667,16.5
+show l3
+set l4 "the place that the server uses"
+expect 1 G gold
+
+> The same three questions. Now the circles meet in the middle of the square.
+quote computes displayed distances from the snapped point
+quote using three fake viewer positions
+send rob srv red
+then send srv rob
+then trace e1
+then show d1
+move rob 2.625,14.0
+then send rob srv red
+then send srv rob
+then trace e2
+then show d2
+move rob 2.0833,24.0
+then send rob srv red
+then send srv rob
+then trace e3
+expect 3 e1+e2+e3 gold
+
+> The user walks inside the square. The robot asks again: the same answer.
+quote computes displayed distances from the snapped point
+quote for example the centre of an S2 cell around 1 km across
+move T 2.3083,18.3
+then move T 2.325,14.6
+then send rob srv red
+then send srv rob
+then set t "found: only a square of about 1 km"
+expect 3 e1+e2+e3 gold

@@ -117,9 +117,9 @@ sequenceDiagram
     Note over S: opB arrives second,<br/>transform(opB, opA),<br/>assigned seq=1002 as opB'
 
     S-->>A: ack opA, seq=1001
+    S-->>B: broadcast opA, seq=1001
     S-->>B: ack opB, seq=1002
     S-->>A: broadcast opB', seq=1002
-    S-->>B: broadcast opA, seq=1001
 
     Note over A: applies opB',<br/>already transformed by server
     Note over B: applies opA, then re-derives<br/>its own opB as opB'
@@ -148,6 +148,8 @@ Both operations are generated *against the same base document* but describe posi
 - Replica 2 receives B's op first, then A's op. After B's op: `"Hello Wonderful world"`. Applying A's op (insert "!" at position 11) against *this* string inserts at index 11, which is now in the middle of "Wonderful " — producing `"Hello Wonde!rful world"` — **wrong, and different from Replica 1**.
 
 **This is the divergence bug.** The fix is *transformation*: before applying a remote operation, transform its position against every operation that was applied locally but that the remote operation's author had not yet seen. `transform(opB, opA)` produces `opB'` — a version of B's operation whose position has been adjusted to account for A's operation having already been applied.
+
+<!-- clip two-edits-one-text -->
 
 #### Transform Rules for Insert/Delete on a Position Model
 
@@ -533,7 +535,7 @@ On reconnect:
 
 1. Client sends its buffered operations plus `baseSeq` to the collab server.
 2. The server looks up every operation with sequence number > `baseSeq` that was applied while the client was offline — these are the operations the client "missed" and that are *concurrent* with the client's buffered operations.
-3. The server transforms (OT) each buffered client operation against every one of those missed operations, in sequence order — exactly the same `transform()` machinery used for live concurrent edits, just applied to a (potentially large) batch at once.
+3. The server transforms (OT) each buffered client operation against every one of those missed operations, in sequence order — exactly the same `transform()` machinery used for live concurrent edits, just applied to a (potentially large) batch at once. After each client operation, the missed operations move over it too, because the next client operation was made after it and `transform()` needs one common base.
 4. The transformed client operations are applied, assigned new sequence numbers, appended to the log, and broadcast to all currently-connected clients (including the reconnecting one, which now reconciles its local state with the server's canonical sequence numbering).
 
 ```
@@ -544,10 +546,11 @@ Server has applied seq 1001..1007 while client was offline (ops from
 other users: opS1..opS7)
 
 Reconnect handling:
+  missed = [opS1, opS2, ..., opS7]
   for each clientOp in [opC1, opC2, opC3]:
-      pending = [clientOp]          // a list: transform() can split a delete
-      for each serverOp in [opS1, opS2, ..., opS7]:
-          pending = concat(transform(p, serverOp) for p in pending)
+      pending = clientOp            // can become a list: transform() can split a delete
+      for i in 0 .. missed.length - 1:      // both sides use the old values
+          pending, missed[i] = transform(pending, missed[i]), transform(missed[i], pending)
       apply(pending)                // now seq 1008, 1009, 1010
       broadcast(pending)
 ```

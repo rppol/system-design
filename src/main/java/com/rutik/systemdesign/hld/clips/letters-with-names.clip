@@ -19,7 +19,7 @@ S1 cells 3.48,1.05 gold hidden "S" side=31 below "a5"
 E2 cells 3.48,2.85 purple hidden "!" side=31 below "b5"
 S2 cells 3.48,2.85 gold hidden "S" side=31 below "a5"
 E1 cells 3.84,1.05 purple hidden "!" side=31 below "b5"
-m1 value 1.62,1.74 gold hidden "T after a3"
+m1 value 2.76,1.74 gold hidden "T after a3"
 m2 value 1.62,2.3 purple hidden "H after a1"
 m3 value 1.62,2.3 purple hidden "delete a3"
 m4 value 1.62,1.74 gold hidden "S after a4"
@@ -44,6 +44,7 @@ unlink A B
 then set o "offline"
 then show T1
 then set A "reads CART"
+then show m1 from T1
 
 > Ben adds H after a1 and deletes R. The R turns grey but keeps its name, a3.
 quote deleted characters are marked, not physically removed
@@ -59,8 +60,9 @@ expect 3 C2+H2+A2
 quote so concurrent operations referencing them remain well-defined
 set o ""
 then link A B plain
-then show m1 from T1
+then move m1 1.62,1.74
 then move m1 1.62,2.3
+then move m1 2.76,2.3
 then move m1 3.12,2.3
 then hide m1
 show T2

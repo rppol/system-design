@@ -8,7 +8,9 @@ R2 replica-db 3.15,2.05 blue "replica 2" "old, at 740"
 U user 2,3.05 purple "user" ""
 c1 dot 1.6,1.15 gold hidden "change"
 c2 dot 2.4,1.15 gold hidden "change"
-k value 2.5,3.0 gold hidden "748"
+k value 2.5,3.2 gold hidden "748"
+v1 value 0.92,2.8 gold hidden "read, 748"
+v2 value 3.08,2.8 gold hidden "read, 748"
 t text 2,3.62 ""
 example 740 748 two positions in the log, in place of long ones such as 0/16B3748
 example 1 2 the names of the two replicas
@@ -48,15 +50,18 @@ quote if min_lsn is None or replica.replayed_lsn() >= min_lsn
 show c1+c2 from P
 then move c1 1.35,1.55
 move c2 2.65,1.55
-then move k 0.85,1.35
-then paint k red
-then move k 3.15,1.35
-then move k 2.5,3.0
-then paint k gold
+then show v1+v2 from U
+then paint v1+v2 red
+expect 2 v1+v2 red
 
 > So this read goes to the primary, and the user sees the new text.
 quote # none caught up
-send U P "read"
+hide v1+v2
+then paint v1 gold
+move v1 2,1.65
+then show v1 from U
+then paint v1 green
+then hide v1
 then send P U "new text" green
 
 > Soon replica 2 has the change too. It is at 748, so it can answer from now on.
@@ -65,7 +70,9 @@ move c2 R2
 then hide c2
 set R2 "new, at 748"
 paint R2 green
-then send U R2 "read"
+paint v2 gold
+then show v2 from U
+then paint v2 green
 then send R2 U "new text" green
 set t "read only from a copy at 748 or later"
 expect 2 P+R2 green

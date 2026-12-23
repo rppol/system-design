@@ -4,38 +4,40 @@ page hld/resilience_patterns/backpressure_and_load_shedding.md
 stage 3 5.7 50
 C users 0.8,1.2 blue "callers" ""
 S server 3.2,1.2 blue "server" ""
-T trash 2,1.3 grey hidden h=34 "old requests"
-q cells 2,3.2 grey "_ _ _ _ _ _ _ _" side=30 "queue, each dot: many requests. The right one is next"
-l text 2,3.95 "blue: first try, orange: second, grey: caller gave up"
+T trash 1.9,1.2 grey hidden h=34 beside "old requests"
+q cells 2,3.0 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _" side=18 below "queue, each dot: many requests. The right one is next"
+l text 2,3.95 "blue: first try, orange: last try, grey: caller gave up"
 bi bar 2.05,4.65 orange w=130 1/2 "come in" "1,000 / s"
 bc bar 2.05,5.1 blue w=130 3/5 "server can do" "1,200 / s"
 bt bar 2.05,5.55 green w=130 1/2 "answered in time" "1,000 / s"
-a0 dot 0.8,1.05 blue hidden
-a1 dot 0.8,1.05 blue hidden
-d0 dot 0.8,1.05 blue hidden
-d1 dot 0.8,1.05 blue hidden
-d2 dot 0.8,1.05 blue hidden
-d3 dot 0.8,1.05 blue hidden
-d4 dot 0.8,1.05 blue hidden
-e0 dot 0.8,1.05 orange hidden
-e1 dot 0.8,1.05 orange hidden
-e2 dot 0.8,1.05 orange hidden
-e3 dot 0.8,1.05 blue hidden
-e4 dot 0.8,1.05 orange hidden
-e5 dot 0.8,1.05 blue hidden
-z dot 0.8,1.05 blue hidden
+x0 dot 1.61,1.3 blue hidden
+x1 dot 1.48,1.3 blue hidden
+x2 dot 1.35,1.3 blue hidden
+y0 dot 1.22,1.3 blue hidden
+y1 dot 1.09,1.3 blue hidden
+w0 dot 1.48,1.3 blue hidden
+w1 dot 1.35,1.3 blue hidden
+w2 dot 1.22,1.3 blue hidden
+w3 dot 1.09,1.3 blue hidden
+o0 dot 1.48,1.3 orange hidden
+o1 dot 1.35,1.3 orange hidden
+o2 dot 1.22,1.3 orange hidden
+o3 dot 1.09,1.3 orange hidden
+p0 dot 1.35,1.3 blue hidden
+p1 dot 1.22,1.3 blue hidden
+p2 dot 1.09,1.3 blue hidden
 
 > 1,000 requests come in each second. The server can do 1,200: all are in time.
 quote Baseline: arrival rate 1,000 req/s, service rate 1,200 req/s (healthy,
-show a0
-then move a0 q[7]
-then move a0 3.2,1.05
-then hide a0
+show x0
+then move x0 q[13]
+then move x0 2.88,1.3
+then hide x0
 send S C "in time" green
-then show a1
-then move a1 q[7]
-then move a1 3.2,1.05
-then hide a1
+then show x1
+then move x1 q[13]
+then move x1 2.88,1.3
+then hide x1
 send S C "in time" green
 
 > For 90 s it can do only 600. The requests that it cannot do wait in the queue.
@@ -45,88 +47,130 @@ fill bc 3/10
 set bc "600 / s"
 fill bt 3/10
 set bt "600 / s"
-then show d0
-then move d0 q[7]
-then show d1
-then move d1 q[6]
-then show d2
-then move d2 q[5]
-then show d3
-then move d3 q[4]
-then show d4
-then move d4 q[3]
-expect 5 d0+d1+d2+d3+d4 blue
+move x0 1.61,1.3
+move x1 1.48,1.3
+then show x0+x1+x2+y0+y1
+then move x0 q[13]
+move x1 q[12]
+move x2 q[11]
+move y0 q[10]
+move y1 q[9]
+then move x0 2.88,1.3
+move x1 2.75,1.3
+move x2 2.62,1.3
+then hide x0+x1+x2
+send S C "in time" green
+move y0 q[13]
+move y1 q[12]
+then move x0 1.61,1.3
+then show x0+w0+w1+w2+w3
+then move x0 q[11]
+move w0 q[10]
+move w1 q[9]
+move w2 q[8]
+move w3 q[7]
+then move y0 2.88,1.3
+move y1 2.75,1.3
+move x0 2.62,1.3
+then hide y0+y1+x0
+send S C "in time" green
+move w0 q[13]
+move w1 q[12]
+move w2 q[11]
+move w3 q[10]
+expect 4 w0+w1+w2+w3 blue
 
 > The wait passes 500 ms. The callers give up and ask again: 2,000 come in now.
 quote each request waits longer than 500ms
 quote new total arrival rate = 1,000 + 1,000 = 2,000 req/s
-paint d0+d1+d2+d3+d4 grey
-then show e0
-then move e0 q[2]
-then show e1
-then move e1 q[1]
-then show e2
-then move e2 q[0]
+paint w0+w1+w2+w3 grey
+then show o0+o1+o2+o3
+then move o0 q[9]
+move o1 q[8]
+move o2 q[7]
+move o3 q[6]
 fill bi 1
 set bi "2,000 / s"
 fill bt 0
 set bt "0 / s"
 example 0 the page says that useful answers fall to about zero
+expect 4 w0+w1+w2+w3 grey
+expect 4 o0+o1+o2+o3 orange
 
 > The server still does the old requests first. Nobody waits for these answers.
 quote whole 1,200 req/s on requests whose callers already left
-then move d0 3.2,1.05
-then hide d0
+then move w0 2.88,1.3
+then hide w0
 send S C "too late" red
-then move d1 q[7]
-move d2 q[6]
-move d3 q[5]
-move d4 q[4]
-move e0 q[3]
-move e1 q[2]
-move e2 q[1]
-then show e3
-then move e3 q[0]
+move w1 q[13]
+move w2 q[12]
+move w3 q[11]
+move o0 q[10]
+move o1 q[9]
+move o2 q[8]
+move o3 q[7]
+move x0 1.35,1.3
+move x1 1.22,1.3
+move x2 1.09,1.3
+then show p0+p1+p2
+then move p0 q[6]
+move p1 q[5]
+move p2 q[4]
 
 > The cause is gone, and it can do 1,200 again. But 2,000 come in: still too many.
 quote total arrival stays 2,000 req/s against 1,200 req/s
 paint S blue
 fill bc 3/5
 set bc "1,200 / s"
-then move d1 3.2,1.05
-then hide d1
+then move w1 2.88,1.3
+move w2 2.75,1.3
+then hide w1+w2
 send S C "too late" red
-then move d2 q[7]
-move d3 q[6]
-move d4 q[5]
-move e0 q[4]
-move e1 q[3]
-move e2 q[2]
-move e3 q[1]
-then show e4
-then move e4 q[0]
+move w3 q[13]
+move o0 q[12]
+move o1 q[11]
+move o2 q[10]
+move o3 q[9]
+move p0 q[8]
+move p1 q[7]
+move p2 q[6]
+then show x0+x1+x2
+then move x0 q[5]
+move x1 q[4]
+move x2 q[3]
 
 > So the queue stays long, each answer is too late, and each caller asks twice.
 quote every call still times out and retries
-paint e0+e1+e2 grey
-then move d2 3.2,1.05
-then hide d2
+paint o0+o1+o2+o3+p0+p1+p2 grey
+then move w3 2.88,1.3
+move o0 2.75,1.3
+then hide w3+o0
 send S C "too late" red
-then move d3 q[7]
-move d4 q[6]
-move e0 q[5]
-move e1 q[4]
-move e2 q[3]
-move e3 q[2]
-move e4 q[1]
-then show e5
-then move e5 q[0]
+move o1 q[13]
+move o2 q[12]
+move o3 q[11]
+move p0 q[10]
+move p1 q[9]
+move p2 q[8]
+move x0 q[7]
+move x1 q[6]
+move x2 q[5]
+move y0 1.35,1.3
+move y1 1.22,1.3
+move w0 1.09,1.3
+paint y0+y1+w0 orange
+then show y0+y1+w0
+then move y0 q[4]
+move y1 q[3]
+move w0 q[2]
+expect 3 p0+p1+p2 grey
+expect 3 y0+y1+w0 orange
 
 > One way out: throw the old queue away, and allow only a few second tries.
 quote drop the old queue so that new requests are answered in time, and cap the retries
 show T
-then move d3+d4+e0+e1+e2+e3+e4+e5 2,1.0
-then hide d3+d4+e0+e1+e2+e3+e4+e5
+then move o1+o2+o3+p0+p1+p2+x0+x1+x2+y0+y1+w0 1.9,1.5
+then hide o1+o2+o3+p0+p1+p2+x0+x1+x2+y0+y1+w0
 set l ""
 fill bi 11/20
 set bi "below 1,200 / s"
@@ -134,14 +178,15 @@ set bi "below 1,200 / s"
 > New requests find an empty queue. The answers are in time, nobody asks twice.
 quote if answers came in time, the retries would die out by themselves
 hide T
-then show z
-then move z q[7]
-then move z 3.2,1.05
-then hide z
+move w1 1.09,1.3
+paint w1 blue
+then show w1
+then move w1 q[13]
+then move w1 2.88,1.3
+then hide w1
 send S C "in time" green
 fill bi 1/2
 set bi "1,000 / s"
 fill bt 1/2
 set bt "1,000 / s"
 set l "with the old queue gone, the outage ends"
-

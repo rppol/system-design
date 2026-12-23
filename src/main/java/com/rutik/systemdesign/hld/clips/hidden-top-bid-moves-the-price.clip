@@ -16,9 +16,8 @@ t text 18.5,20.9 ""
 pub value 23,24 gold hidden "$56"
 all users 6,24 gold h=28 beside "everybody" "sees only the price"
 
-> Three people bid. A gives a secret top price: $40. The price starts at $10.
+> A gives a secret top price of $40. The price that all see starts at $10.
 quote | 1 | A | $40.00 | A | $10.00 | first bid opens at start price |
-example 3 the bidders A, B and C of the table on the page
 fill a 40/60
 set a "$40"
 then show w
@@ -70,5 +69,7 @@ set t "second highest 55 + step 1 = 56"
 > Everybody sees $56. Only A and the system know that A would pay $60.
 quote the leader's max is stored, never sent to clients
 quote | 6 | A | $60.00 | A | $56.00 | A beats 55.00, pays 55.00 + 1.00 |
-show pub from m
+set t ""
+then show pub from m
+then set t "only the price is public"
 expect 1 pub

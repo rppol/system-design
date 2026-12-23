@@ -6,10 +6,10 @@ A browser 0.72,1.25 blue "app" ""
 G plugs-connected 2,1.25 green "breaker" "closed: calls pass"
 O plugs 2,1.25 red hidden "breaker" "open: no call passes"
 S server 3.28,1.25 purple "service" ""
-w cells 2,3.35 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=34 "each box is one call, the newest is on the right"
-paint w[0..9] green
-f bar 1.7083,3.9 gold w=276 1
-ft text 2,4.3 "the gold bar marks the last 20 calls"
+w cells 2,3.35 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=7 tall=34 "each box is one call, the newest is on the right"
+paint w[0..14] green
+f bar 1.5417,3.9 gold w=216 1
+ft text 2,4.3 ""
 c bar 2,4.9 orange hidden w=150 0 "wait" "30 s"
 t cells 2,3.35 grey hidden "_ _ _ _ _" side=34 "5 test calls"
 r text 2,4.2 ""
@@ -24,9 +24,10 @@ quote failures counted over a sliding window of 20 calls
 send A G "5 calls"
 then send G S
 then send S G "5 good" green
-then paint w[10..11] green
-then paint w[12..14] green
-expect 15 w green
+then paint w[15..16] green
+then paint w[17..19] green
+then set ft "the gold bar marks the last 20 calls"
+expect 20 w green
 
 > The service gets sick: 5 of the last 20 calls fail, 25%. Calls still pass.
 quote all fail (25% over last 20)
@@ -34,9 +35,9 @@ send A G "5 calls"
 then send G S
 then paint S red
 then send S G "5 errors" red
-then paint w[15..16] red
-then paint w[17..19] red
-set ft "5 of the last 20 calls failed"
+then paint w[20..24] red
+move f 2,3.9
+then set ft "5 of the last 20 calls failed"
 expect 5 w red
 
 > 5 more fail and the window moves on: 10 of 20, so 50%. The breaker opens.
@@ -46,8 +47,8 @@ quote failures to trip = 20 x 0.50 = 10 failures
 send A G "5 calls"
 then send G S
 then send S G "5 errors" red
-then paint w[20..24] red
-move f 2.2917,3.9
+then paint w[25..29] red
+move f 2.4583,3.9
 then set ft "10 of the last 20 calls failed"
 then hide G
 show O
@@ -60,7 +61,6 @@ then send O A "no" red
 hide w+f+ft
 then show c
 then fill c 1
-then paint S purple
 
 > The 30 s are over. 5 calls may pass as a test, and only 2 are good.
 quote allow 5 trial calls through to test if dependency recovered
@@ -122,7 +122,8 @@ move d1 t[1]
 move d2 t[2]
 move d3 t[3]
 move d4 t[4]
-then set r "10 of 20 calls bad: open. 4 of 5 tests good: closed."
+then paint S purple
+set r "10 of 20 calls bad: open. 4 of 5 tests good: closed."
 paint G green
 set G "closed: calls pass"
 then send A G

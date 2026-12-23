@@ -165,6 +165,8 @@ counter table that grows with the number of *distinct* keys, not a fixed budget.
 sketches are **mergeable**: summing two sketches built with the same `(w, d, hash functions)`
 gives the sketch of the combined stream, which is why they compose across shards.
 
+<!-- clip smallest-of-four-counters -->
+
 **HyperLogLog (HLL).** Estimates the number of **distinct** elements (cardinality) in a
 multiset far too large to hold in an exact set. Each element hashes to a long bit string; split
 the hash into a `b`-bit register index (`m = 2^b` registers) and use the position of the

@@ -55,6 +55,8 @@ asked for.
 Self-trade prevention, hidden orders and lead market makers are rules that change the second
 answer for some orders.
 
+<!-- clip first-in-line-trades-first -->
+
 **Why it matters.** The allocation rule changes trader behaviour. Under FIFO traders race for
 queue position with small orders. Under pro-rata they post larger orders than they want, because
 size buys allocation. A venue that changes the algorithm for a product changes how that market

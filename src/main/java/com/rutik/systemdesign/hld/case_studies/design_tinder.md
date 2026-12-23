@@ -316,7 +316,7 @@ public void onLocation(long userId, double lat, double lng, Instant at) {
     int newShard = mapper.shardFor(lat, lng);
     ProfileDoc doc = profiles.discoveryDoc(userId).withLocation(snap(lat, lng), newShard, at);
     index.upsert(newShard, doc);                                // 1. visible in the new geoshard
-    locationStore.put(userId, new UserLocation(lat, lng, newShard, at));
+    locationStore.put(userId, new UserLocation(snap(lat, lng), newShard, at));
     if (prev != null && prev.shard() != newShard) {
         index.delete(prev.shard(), userId);                     // 2. removed from the old one
     }
@@ -412,6 +412,8 @@ The reverse race also exists: with retries, both sides can see the other's like 
 
 ***Fix:*** key the state by the **unordered pair** and make the match a conditional transition on one row.
 
+<!-- clip two-likes-one-match -->
+
 ```sql
 CREATE TABLE pair_state (
     lo          BIGINT      NOT NULL,     -- min(user_a, user_b)
@@ -442,7 +444,8 @@ WHERE lo = :lo AND hi = :hi
   AND match_id IS NULL
   AND NOT blocked
 RETURNING match_id;
--- 1 row returned: this like created the match, emit MatchCreated through the outbox.
+-- 1 row returned: this like created the match. Insert MatchCreated into the outbox table
+-- in this same transaction, so a crash cannot leave a match without its event.
 -- 0 rows: no match yet, or it already existed. Emit nothing.
 ```
 
@@ -464,13 +467,12 @@ public final class MatchDetector {                // one instance per log partit
         if (e.action() == Action.PASS) return;      // passes never change pair state
         long lo = Math.min(e.from(), e.to()), hi = Math.max(e.from(), e.to());
         UUID matchId = UUID.nameUUIDFromBytes((lo + ":" + hi).getBytes());   // deterministic
-        Optional<UUID> created = pairs.applyLike(lo, hi, e.from() == lo, matchId);  // SQL above
-        created.ifPresent(id -> outbox.emit(new MatchCreated(id, lo, hi, Instant.now())));
+        pairs.applyLike(lo, hi, e.from() == lo, matchId);  // SQL above, with the outbox row in its transaction
     }
 }
 ```
 
-**Deterministic match id.** `match_id` is derived from the pair, not random. If the detector crashes after the database commit and before the log offset commit, it reprocesses the like on restart; the conditional `UPDATE` returns zero rows, and even if a match event were emitted twice, downstream consumers (chat channel creation, notifications) dedupe on the same `match_id`. This is "exactly once" as an **effect**, built from at-least-once delivery plus an idempotent transition, the pattern in [`../message_queues/message_queues.md`](../message_queues/message_queues.md).
+**Deterministic match id.** `match_id` is derived from the pair, not random. If the detector crashes after the database commit and before the log offset commit, it reprocesses the like on restart; the conditional `UPDATE` returns zero rows, the event is already in the outbox, and even if it is emitted twice, downstream consumers (chat channel creation, notifications) dedupe on the same `match_id`. This is "exactly once" as an **effect**, built from at-least-once delivery plus an idempotent transition, the pattern in [`../message_queues/message_queues.md`](../message_queues/message_queues.md).
 
 **Pair state lifecycle:**
 
@@ -537,6 +539,8 @@ The block write goes to the pair state (through the same per-pair partition, so 
 ### (h) Location Privacy: Distance Without Position
 
 Showing "2 miles away" seems harmless, but a client that can request the distance repeatedly while pretending to stand at different points can solve for the target's position (trilateration). The defences are in the server:
+
+<!-- clip circles-find-the-user -->
 
 - **Snap before compute**: the server stores and indexes a location snapped to a grid (for example the centre of an S2 cell around 1 km across, level 13 averages 1.27 km² in the S2 statistics), never the raw GPS fix, and computes displayed distances from the snapped point.
 - **Round the output**: return whole miles with a floor of "1 mile", never decimals.

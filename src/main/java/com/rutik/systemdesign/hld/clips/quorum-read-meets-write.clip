@@ -1,0 +1,92 @@
+# Quorum: why a read always finds the last write
+writer hld-08
+page hld/case_studies/design_key_value_store.md
+stage 3.6 4 100
+W user 2.3,0.9 gold h=34 beside "writer"
+wt text 1.42,0.77 ""
+R user 2.3,3.02 purple h=34 "reader" ""
+A database 1,1.85 blue h=36 "A" "v0"
+B database 2.3,1.85 blue h=36 "B" "v0"
+C database 3.6,1.85 blue h=36 "C" "v0"
+lw text 0.55,3.62 left "written"
+lr text 0.55,3.92 left "read"
+w cells 2.6,3.62 grey "A B C" side=70 tall=24
+r cells 2.6,3.92 grey "A B C" side=70 tall=24
+s text 2.3,4.25 ""
+
+> Three copies hold v0. The wrong way: a write of v1 waits for one copy only.
+quote If instead `W=1` (only `A` acknowledged) and `R=1`
+example 3 the copies A, B and C
+send W A "v1" gold
+send W B "v1" gold late
+send W C "v1" gold late
+then set A "v1"
+paint A green
+paint w[0] gold
+then send A W green
+then set wt "done after 1 copy"
+example 1 the write waits for one copy
+expect 3 A+B+C
+
+> A read asks only C. The new value is still on its way there, so v0 comes back.
+quote a `get` that happens to query only `C` would return the *old* value `v0`
+send R C purple
+then paint r[2] purple
+then send C R "v0" red
+then set R "gets old v0"
+paint R red
+
+> Start again. Now the write waits for two copies: A and B. C is still late.
+quote acknowledged once 2 of `{A, B, C}` — say `A` and `B` — have durably written `v1`
+quote the write to `C` is still in flight
+set wt ""
+set R ""
+paint R purple
+set A "v0"
+paint A blue
+paint w[0] grey
+paint r[2] grey
+then send W A+B "v1" gold
+then set A+B "v1"
+paint A+B green
+paint w[0..1] gold
+then send A+B W green
+then set wt "done after 2 copies"
+example 2 the write waits for two copies
+expect 2 A+B+C green "v1"
+
+> A read asks two copies too, here B and C. It gets v1 and v0 and keeps the newer.
+quote **any** 2-out-of-3 read quorum must include at least one of `{A, B}`
+send R B+C purple
+then paint r[1..2] purple
+then send B R "v1" green
+send C R "v0" blue
+then set R "keeps v1"
+paint R green
+
+> Another read asks A and C. This time A brings v1.
+quote any `get` is guaranteed to see at least one replica that participated
+set R ""
+paint R purple
+paint r[1..2] grey
+then send R A+C purple
+then paint r[0]+r[2] purple
+then send A R "v1" green
+send C R "v0" blue
+then set R "keeps v1"
+paint R green
+
+> A and B both have it. So each pair of copies brings v1.
+math 2 + 2 = 4
+quote strict inequality is what forces every possible read-quorum/write-quorum pair to share a member
+set R ""
+paint R purple
+paint r[0]+r[2] grey
+then send R A+B purple
+then paint r[0..1] purple
+then send A+B R "v1" green
+then set R "keeps v1"
+paint R green
+set s "2 written + 2 read > 3: they always share a copy"
+expect 2 w gold
+expect 2 r purple

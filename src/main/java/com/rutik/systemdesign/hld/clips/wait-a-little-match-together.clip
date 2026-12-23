@@ -1,0 +1,84 @@
+# Ride matching: why waiting a moment gives shorter waits
+writer hld-10
+page hld/case_studies/design_uber.md
+stage 36 32.2 10
+M server 18.5,5.7 purple h=34 beside "matcher"
+R1 user 12.8,14.0 blue h=32 beside "rider 1"
+R2 user 29.3,14.0 green hidden h=32 beside "rider 2"
+B car 19.4,18.2 orange h=24 beside "car B"
+A car 2.9,21.2 gold h=24 beside "car A"
+road plot 16.1,23.0 w=264 h=2 x=0..8 y=0..1 tick=1 "one mark is 1 minute"
+w1 bar 19.5,26.9 blue w=190 0 "rider 1 waits" ""
+w2 bar 19.5,28.9 green hidden w=190 0 "rider 2 waits" ""
+s text 18.5,31.3 ""
+j1 value 19.4,18.2 orange hidden "go to rider 1"
+j2 value 6.5,21.2 gold hidden "go to rider 2"
+k1 value 6.5,21.2 gold hidden "go to rider 1"
+k2 value 19.4,18.2 orange hidden "go to rider 2"
+p value 9,2.2 grey hidden "as before: 2 + 8 = 10"
+r value 28.5,2.2 grey hidden "swapped: 3 + 3 = 6"
+example 1 2 the numbers of the riders, and one minute for each mark on this road
+
+> Rider 1 asks for a car. Two cars are free on this road.
+quote Ride Request rider, pickup, destination
+send R1 M "car?"
+expect 2 A+B
+
+> The matcher gives car B at once, because it is the closest: 2 minutes away.
+quote Rank & select top set PENDING_ACCEPTANCE
+example 2 minutes between car B and rider 1 on this road
+show j1 from M
+then hide j1
+send M R1 "car B"
+then move B 12.8,18.2
+fill w1 2/10
+then set w1 "2 min"
+
+> One second later rider 2 asks. Only car A is left, and it needs 8 minutes.
+quote Two rider requests come in simultaneously
+math 3 + 2 + 3 = 8
+math 2 + 8 = 10
+show R2+w2
+then send R2 M "car?"
+then show j2 from M
+then hide j2
+send M R2 "car A"
+then move A 29.3,21.2
+fill w2 8/10
+then set w2 "8 min"
+set s "in all: 10 minutes"
+
+> Start again. The matcher holds the first request for a moment. Rider 2 asks too.
+quote matches several drivers to several riders simultaneously
+hide R2+w2
+set s ""
+set w1+w2 ""
+fill w1+w2 0
+move A 2.9,21.2
+move B 19.4,18.2
+then send R1 M "car?" wait
+then show R2+w2
+then send R2 M "car?" wait
+
+> Now it can compare both ways to pair them: 2 + 8 minutes, or 3 + 3.
+quote a small assignment-problem solver
+math 2 + 8 = 10
+math 3 + 3 = 6
+show p from M
+then show r from M
+then paint p red
+paint r green
+
+> So car A goes to rider 1, and car B to rider 2. In all 6 minutes, not 10.
+quote rather than greedily one-at-a-time
+math 2 + 8 = 10
+math 3 + 3 = 6
+show k1+k2 from M
+then hide k1+k2
+send M R1 "car A"
+send M R2 "car B"
+then move A 12.8,21.2
+move B 29.3,18.2
+fill w1+w2 3/10
+then set w1+w2 "3 min"
+set s "in all: 6 minutes. The price: a short hold first"

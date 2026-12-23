@@ -302,8 +302,6 @@ The demand protocol underneath both versions is the same: `subscription.request(
 
 ### 6.4 Bounded Queue + `CallerRunsPolicy` — Broken, Then Fixed
 
-<!-- clip full-queue-slows-the-sender -->
-
 ```java
 // BROKEN: unbounded queue defeats backpressure, turns a latency
 // blip into an OOM instead of a controlled rejection
@@ -536,7 +534,7 @@ The retry budget from [Resilience Patterns §6.6](resilience_patterns.md#66-retr
 
 A `pricing-service` accepted incoming HTTP requests on a fixed 20-thread pool, handing each request off to `ExecutorService.submit()` backed by a `LinkedBlockingQueue` with no capacity bound — the default most examples online show, because it "just works" under normal load. A downstream currency-conversion dependency had a routine deploy that degraded its p99 from 20ms to roughly 4 seconds for about 90 seconds while new pods warmed up. `pricing-service`'s 20 threads, each now blocked for up to 4 seconds per call instead of 20ms, could drain only a small fraction of the incoming 500 req/s. Every request that couldn't get a thread queued instead — because the queue had no bound, `submit()` never rejected anything. Over the 90-second window, roughly 500 req/s × 90s ≈ 45,000 requests piled into the queue, each `Runnable` closure retaining a full request context (headers, deserialized body, callback references) at several kilobytes apiece — tens of thousands of them added up to hundreds of megabytes of retained heap on top of a JVM heap already sized close to its normal working set. The process OOM-killed roughly 70 seconds into the blip, twenty seconds *before* the triggering deploy had even finished — meaning the dependency had already begun recovering by the time `pricing-service` went down, and it took the deploy pipeline's own health checks down with it as collateral damage, since `pricing-service` served internal price lookups for the deploy tooling's own smoke tests.
 
-*Fix*: replaced the unbounded `LinkedBlockingQueue` with a bounded `ArrayBlockingQueue(200)` and a `CallerRunsPolicy` rejection handler (§6.4), and added a queue-depth-based shedding check derived from Little's Law against the service's 300ms p99 SLO (§6.1: with a 150ms queueing budget, `500 * 0.15 = 75` requests may wait at the healthy 500 req/s, and less than one at the 5 req/s of the blip). The next time the same dependency degraded, the shedding check rejected most of the excess with a fast `503`, and for work that did not pass that check the 200-slot queue filled and `CallerRunsPolicy` throttled submission (making the calling threads feel the backpressure directly) — memory stayed flat, and the service continued serving the requests it had actual capacity for throughout the entire 90-second blip.
+*Fix*: replaced the unbounded `LinkedBlockingQueue` with a bounded `ArrayBlockingQueue(200)` and a `CallerRunsPolicy` rejection handler (§6.4), and added a queue-depth-based shedding check derived from Little's Law against the service's 300ms p99 SLO (§6.1: with a 150ms queueing budget, `500 * 0.15 = 75` requests may wait at the healthy 500 req/s, and less than one at the 5 req/s of the blip). The next time the same dependency degraded, the shedding check rejected most of the excess with a fast `503`, and for work that did not go through that check the 200-slot queue filled and `CallerRunsPolicy` throttled submission (making the calling threads feel the backpressure directly) — memory stayed flat, and the service continued serving the requests it had actual capacity for throughout the entire 90-second blip.
 
 **What it means.** "An unbounded queue in front of a thread pool is not a buffer, it is a way for a latency problem to become a memory problem — and memory problems fail all requests, not just the slow-dependency ones."
 
@@ -572,6 +570,8 @@ The multiplier that made this an outage rather than a slowdown is the one every 
     memory footprint: bounded at 200 * ~5KB = ~1MB, flat for the
       entire 90-second blip
 ```
+
+<!-- clip full-queue-slows-the-sender -->
 
 The two fixes are doing different jobs and both mattered: the bounded queue capped the *worst case* if the shedding check were ever bypassed, and the Little's-Law-derived shedding threshold stopped work from reaching the queue at all once it could no longer be served inside the SLO — belt and suspenders, not either/or.
 

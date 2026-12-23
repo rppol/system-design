@@ -1,0 +1,82 @@
+# Low-latency video: ask for the next part before it exists
+writer hld-08
+page hld/case_studies/design_live_streaming.md
+stage 3.6 3.2 100
+M bar 2.3,0.72 orange w=150 0.1 "part 4" "in the making"
+S server 1,1.75 blue h=40 "server" "has parts 1 to 3"
+P television 3.6,1.75 purple h=40 "player" ""
+h text 2.3,2.38 "how long part 4 lies ready before it goes out"
+o bar 2.6,2.62 red w=150 0 "ask in turns" ""
+n bar 2.6,2.86 green w=150 0 "ask early" ""
+B cells 2.3,3.32 purple "1 2 _ _ _" side=50 tall=26 below "parts in the player"
+paint B[2..4] grey
+example 1 2 3 the parts before part 4
+
+> Live video comes in small parts, here 0.33 s each. Part 3 is out, 4 is not.
+quote PART_SECONDS = 0.33
+quote Splits each 2-4s segment into ~200-500ms parts the player can fetch as soon as each is produced
+send S P "part 3" blue
+then set B[2] "3"
+paint B[2] purple
+fill M 0.3
+expect 3 B purple
+
+> The old way: the player asks at fixed times. It asks now, and gets nothing new.
+quote instead of the player polling on a fixed interval
+quote wastes requests when nothing has changed yet
+send P S "new part?" purple
+then send S P "no" blue
+fill M 0.7
+
+> Just after that, part 4 is ready. But the player waits for its next turn to ask.
+quote adds latency waiting for the next poll after content is already ready
+fill M 1
+then set M "ready"
+paint M green
+set S "has parts 1 to 4"
+then fill o 0.6
+
+> Now it asks again, and part 4 comes late.
+quote adds latency waiting for the next poll after content is already ready
+send P S "new part?" purple
+fill o 0.8
+then send S P "part 4" blue
+then set B[3] "4"
+paint B[3] purple
+set o "late"
+expect 4 B purple
+
+> Go back. The player asks for part 4 early. The server keeps the request open.
+quote Advertises the URL of the *next* part before it exists; the player opens the request early
+set M "in the making"
+paint M orange
+fill M 0.3
+set S "has parts 1 to 3"
+set B[3] ""
+paint B[3] grey
+then send P S "part 4?" purple wait
+then set S "keeps it open"
+fill M 0.7
+
+> Part 4 is ready. It goes out at once, without another question.
+quote responds the instant that part publishes
+fill M 1
+then set M "ready"
+paint M green
+send S P "part 4" green
+then set B[3] "4"
+paint B[3] purple
+set S "has parts 1 to 4"
+set n "no wait"
+expect 4 B purple
+
+> The server also names the next part, 5. The player asks for it before it exists.
+quote updated playlist, includes preload hint for part 5
+name M "part 5"
+set M "in the making"
+paint M orange
+fill M 0.1
+send S P "next: part 5" blue
+then send P S "part 5?" purple wait
+then set S "keeps it open"
+fill M 0.4

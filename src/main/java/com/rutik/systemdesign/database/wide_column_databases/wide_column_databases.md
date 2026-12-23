@@ -132,6 +132,8 @@ flowchart LR
 ```
 The formula collapses to a simple pass/fail check: with RF=3, QUORUM+QUORUM clears the bar and guarantees strong consistency, while ONE+ONE does not, leaving reads eventually consistent.
 
+<!-- clip quorum-read-meets-write -->
+
 **In plain terms.** `W + R > RF` says: "if the set of replicas you wrote to and the set you read from
 are big enough that they cannot possibly be disjoint, the read set is guaranteed to contain at least
 one replica holding the newest write." Nothing about the formula is about speed or durability — it

@@ -606,7 +606,7 @@ The choice rarely comes down to raw throughput — all four rows in this table s
   A job that never explicitly sets allowed lateness or a side output for late data (§4.2, §6.1) is, by most engines' defaults, simply discarding any event that arrives after its window's watermark has passed — with no error and no warning, only a counter (`numLateRecordsDropped` in Flink) that nobody watches by default.
   *Symptom:* a specific event a customer or auditor can independently confirm happened (a support ticket referencing an exact transaction or click) is simply absent from the aggregate for its correct window, with nothing in the logs pointing at why.
   *Metric:* Flink's `numLateRecordsDropped` counter, exposed per windowed operator, is exactly this — it is zero-cost to check and, unlike the other pitfalls here, requires no derived signal or trend-watching: a nonzero, growing value on this counter *is* the defect made visible.
-  *Fix:* the one from §6.1: always wire a `sideOutputLateData`-equivalent tag, even when the plan is "do nothing with it yet" — turning a silent, undetectable loss into a monitored, visible one is most of the fix, independent of what correction mechanism (if any) eventually consumes that side output.
+  *Fix:* the one from §6.1: always wire a `sideOutputLateData`-equivalent tag, even when the plan is "do nothing with it yet" — turning a silent, unwatched loss into a monitored, visible one is most of the fix, independent of what correction mechanism (if any) eventually consumes that side output.
 
 ---
 
@@ -718,7 +718,7 @@ Because a Kafka transaction's exactly-once guarantee (see the [Kafka deep dive �
 ## 13. Best Practices
 
 - **Default to event time unless the metric is explicitly about the system's own real-time behavior.** Processing time is the exception that needs justifying, not the default (§3).
-- **Always wire a destination for late data, even if it's "do nothing yet."** A side output that's unused today is a monitored, visible gap; no side output at all is a silent, undetectable one (§10).
+- **Always wire a destination for late data, even if it's "do nothing yet."** A side output that's unused today is a monitored, visible gap; no side output at all is a silent, unwatched one (§10).
 - **Set `maxParallelism` deliberately and generously at first deployment.** Changing it later means rewriting the savepoint offline with the State Processor API, unlike ordinary parallelism (§6.5).
 - **Pair every "close on gap" mechanism (session windows, custom idle logic) with an independent, hard state-TTL backstop.** Never let a single, data-dependent trigger be the only thing bounding state size (§10).
 - **Treat a chronic backpressure metric as a pointer to the true bottleneck, not the fault to silence.** Use per-operator backpressure ratios to find which operator to scale (§6.6).

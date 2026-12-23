@@ -20,11 +20,7 @@ hi text 0.54,0.66 left hidden "high rank"
 lo text 0.54,3.46 left hidden "low rank"
 K dot 0.6,3.3 gold hidden
 r text 2.75,3.49 ""
-a1 text 1.32,1.82 ""
-a2 text 1.2,1.12 ""
 a3 text 1.88,0.78 ""
-b1 text 3.28,1.82 ""
-b2 text 3.42,1.12 ""
 b3 text 2.72,0.78 ""
 F dot 1.09,2.36 blue hidden
 G dot 3.51,2.36 purple hidden
@@ -86,17 +82,16 @@ then show hi
 > A search from A may only go up in rank. So it leaves out the streets below it.
 quote each search only relaxes edges leading to a higher-rank node than the current one.
 quote forward from the source
-example 2 4 7 minutes on the roads of the drawing
+example 7 minutes on the roads of the drawing
 paint A blue
 show F
+then send A s2 red lost
 then move F M1 trail
 unlink A M1
-then set a1 "2 min"
-paint M1 blue
+then paint M1 blue
 then move F H1 trail
 unlink M1 H1
-then set a2 "4 min"
-paint H1 blue
+then paint H1 blue
 then move F H2 trail
 unlink H1 H2
 then set a3 "7 min"
@@ -107,14 +102,13 @@ expect 4 A+M1+H1+H2 blue
 quote backward from the destination on the reverse graph
 paint B purple
 show G
+then send B s4 red lost
 then move G M4 trail
 unlink M4 B
-then set b1 "2 min"
-paint M4 purple
+then paint M4 purple
 then move G H3 trail
 unlink H3 M4
-then set b2 "4 min"
-paint H3 purple
+then paint H3 purple
 then move G H2 trail
 unlink H2 H3
 then set b3 "7 min"
@@ -122,10 +116,6 @@ then set b3 "7 min"
 > Both meet at one crossing. Add the two times, and that is the route: 14 min.
 quote the shortest path is `min` over all settled nodes of `forwardDist[node] + backwardDist[node]`
 math 7 + 7 = 14
-set a1 ""
-set a2 ""
-set b1 ""
-set b2 ""
 then set a3 "7 +"
 set b3 "7 = 14 min"
 paint A green

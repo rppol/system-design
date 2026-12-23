@@ -246,6 +246,8 @@ sequenceDiagram
 
 Caption: neither transaction saw the other's write — both read the same consistent snapshot showing 2 doctors on call — so snapshot isolation permits this write skew even though each transaction individually preserved the invariant.
 
+<!-- clip write-skew-doctors -->
+
 A **phantom** is the underlying cause: a write in one transaction changes the *result of a search
 query* in another (a row appears or disappears). Write skew often follows the pattern: SELECT to
 check a precondition, then INSERT/UPDATE/DELETE based on it — and the precondition no longer holds

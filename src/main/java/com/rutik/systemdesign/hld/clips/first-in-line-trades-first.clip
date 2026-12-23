@@ -1,0 +1,84 @@
+# Order book: who trades first when several sellers wait
+writer hld-09
+page hld/case_studies/design_stock_exchange.md
+stage 3 28.4 10
+h text 2,1.6 "sellers wait, 1 block = 100 shares"
+p5 text 0.6,4.9 left "101.05"
+p4 text 0.6,9.6 left "101.04"
+p2 text 0.6,13.2 left "101.02"
+q5 cells 1.2667,4.9 orange "_ _" side=14 tall=14
+q1 cells 1.4917,9.6 orange "_ _ _ _ _" side=14 tall=14 "first in line"
+q2 cells 2.3917,9.6 orange "_" side=14 tall=14 "came later"
+q0 cells 1.8667,13.2 orange "_ _ _ _ _ _ _ _ _ _" side=14 tall=14
+n1 text 2.9667,13.2 ""
+bt text 2,17 ""
+b1 cells 1.475,19 blue hidden "_ _ _ _ _ _ _ _ _ _" side=14 tall=14
+b2 cells 2.6,19 blue hidden "_ _ _ _ _" side=14 tall=14
+b3 cells 3.05,19 blue hidden "_" side=14 tall=14
+b4 cells 3.2,19 blue hidden "_" side=14 tall=14
+bh text 2,22.4 "buyers wait"
+r4 text 0.6,24.6 left ""
+r0 text 0.6,27.2 left "101.00"
+g0 cells 1.4917,27.2 blue "_ _ _ _ _" side=14 tall=14
+
+> Sellers wait in lines, one line for each price. An order for 1,700 shares comes.
+quote a new limit buy order for 1,700 shares at $101.04 arrives
+quote each price level holds a FIFO queue of orders at that exact price
+quote 101.05 -> [Order#812 (200 sh
+quote 101.02 -> [Order#777 (1000 sh
+quote 101.00 -> [Order#770 (300 sh
+example 1 2 3 100 one block of the picture stands for 100 shares, and there are three trades
+show b1+b2+b3+b4
+then set bt "buy 1,700, up to 101.04"
+expect 17 b1+b2+b3+b4 blue
+expect 18 q5+q1+q2+q0 orange
+
+> The lowest price goes first: 1,000 shares at 101.02. They are sold.
+quote trade for 1,000 shares @ $101.02
+quote Incoming order has 700 sh remaining
+move b1 q0
+then paint q0[0..9] green
+then hide b1
+set n1 "trade 1"
+set bt "still to buy: 700"
+expect 7 b1+b2+b3+b4 blue
+
+> At 101.04 two orders wait. The one that came first trades first: 500 shares.
+quote Its FIFO queue has Order#799 (500 sh) first, then Order#803 (100 sh)
+quote Incoming order has 200 sh remaining
+move b2 q1
+then paint q1[0..4] green
+then hide b2
+set q1 "first: trade 2"
+set bt "still to buy: 200"
+expect 2 b1+b2+b3+b4 blue
+expect 1 q2 orange
+expect 5 q1 green
+
+> Then the order that came later: 100 shares. That price is sold out.
+quote Match against Order#803 next: trade for 100 shares @ $101.04
+quote Incoming order has 100 sh remaining
+move b3 q2
+then paint q2[0] green
+then hide b3
+set q2 "later: trade 3"
+set bt "still to buy: 100"
+expect 1 b1+b2+b3+b4 blue
+
+> The next seller wants 101.05. That is more than the buyer pays, so no trade.
+quote Best ask becomes $101.05, which is above the buy's limit of $101.04
+quote Incoming order has 100 sh remaining
+move b4 1.75,4.9
+expect 2 q5 orange
+
+> The last 100 shares now wait at 101.04 on the side of the buyers.
+quote The remaining 100 shares rest on the bid side at $101.04
+quote Three trade executions were produced (1,000 sh @ $101.02, 500 sh and 100 sh @ $101.04)
+math 1000 + 500 + 100 = 1600
+set bt ""
+set r4 "101.04"
+move b4 1.1917,24.6
+then set bt "1,600 bought (green), 100 wait"
+expect 1 b4 blue
+expect 2 q5 orange
+expect 16 q0+q1+q2 green

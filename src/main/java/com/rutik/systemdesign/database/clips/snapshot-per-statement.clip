@@ -1,0 +1,96 @@
+# Snapshot: does a second read see the new balance?
+writer database-01
+page database/database_fundamentals/database_fundamentals.md
+stage 3 25.4 10
+W server 2,2.2 gold hidden h=30 beside "writer" ""
+T cells 2,12.1 gold "100" side=62 tall=34 "balance"
+la text 0.54,8.1 left "READ COMMITTED"
+lb text 3.46,8.1 right "REPEATABLE READ"
+A server 0.84,13.7 blue h=32 "session A" ""
+B server 3.16,13.7 purple h=32 "session B" ""
+KA value 0.84,23.2 blue hidden "copy: 100"
+KN value 0.84,23.2 blue hidden "copy: 50"
+KB value 3.16,23.2 purple hidden "copy: 100"
+KC value 3.16,23.2 purple hidden "copy: 40"
+q text 2,19.9 ""
+X trash 1.7,23.2 grey hidden h=28 beside
+
+> Two sessions read the balance. Each reads from a snapshot, a frozen copy.
+quote BEGIN, SELECT balance
+quote 100 (snapshot for this statement)
+quote 100 (snapshot for the transaction)
+send A+B T "read"
+then show KA+KB from T
+then set A+B "read 100"
+expect 2 KA+KB
+
+> A drops its copy after each statement. B keeps its copy until it is done.
+quote READ COMMITTED takes a snapshot per statement
+quote 100 (snapshot for the transaction)
+show X
+then move KA 1.7,23.2
+then hide KA
+expect 1 KA+KB purple
+
+> Now a writer changes the balance to 50. The copy of B does not change.
+quote UPDATE balance = 50, COMMIT
+hide X
+show W
+then send W T "50"
+then set T[0] "50"
+expect 1 KB purple "copy: 100"
+
+> A reads again. It gets a new copy, and that says 50.
+quote 50 (new snapshot, non-repeatable read)
+dim W
+send A T "read"
+then show KN from T
+then set A "read 50"
+expect 1 KN blue "copy: 50"
+
+> A drops this copy too. B reads again, from its old copy: still 100.
+quote 100 (same snapshot)
+show X
+move KN 1.7,23.2
+then hide KN
+send B KB
+then send KB B
+then set B "reads 100"
+expect 1 KB purple "copy: 100"
+
+> B wants to take 10 away. PostgreSQL refuses: its copy is older than the row.
+quote ERROR 40001, could not serialize access
+quote PostgreSQL refuses its `UPDATE`, because the row changed after B's snapshot
+quote UPDATE balance = balance - 10
+hide X
+send B T "take 10"
+then move KB 2,17
+then paint KB red
+set q "older than the row"
+then send T B "40001" red
+then set B "refused"
+expect 1 T "50"
+
+> A takes 10 away as well. Its update works on the newest row: 50 - 10 = 40.
+quote OK, balance = 40 (uses the latest committed row)
+math 50 - 10 = 40
+hide KB
+set q ""
+send A T "take 10"
+then set T[0] "40"
+then send T A "ok" green
+then set A "done"
+expect 1 T "40"
+
+> B must start again from BEGIN. Its new copy says 40, so now its update works.
+quote retry the whole transaction
+math 40 - 10 = 30
+set B "starts again"
+send B T "read"
+then show KC from T
+then send B T "take 10"
+then set T[0] "30"
+then send T B "ok" green
+then set B "done"
+set q "A: a copy for each statement. B: one copy"
+expect 1 T "30"

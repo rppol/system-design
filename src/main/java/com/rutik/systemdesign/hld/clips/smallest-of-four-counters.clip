@@ -1,0 +1,114 @@
+# Count-Min Sketch: why four rows of counters beat one
+writer hld-10
+page hld/case_studies/design_top_k_heavy_hitters.md
+stage 36 29 10
+S value 6.5,2.4 orange "star video"
+Q value 18.5,2.4 blue "quiet video"
+O value 31,2.4 grey "other videos"
+c1 cells 21,8.5 grey "_ _ _ _ _" side=56 tall=28
+c2 cells 21,11.7 grey hidden "_ _ _ _ _" side=56 tall=28
+c3 cells 21,14.9 grey hidden "_ _ _ _ _" side=56 tall=28
+c4 cells 21,18.1 grey hidden "_ _ _ _ _" side=56 tall=28
+r1 text 3,8.5 "row 1"
+r2 text 3,11.7 hidden "row 2"
+r3 text 3,14.9 hidden "row 3"
+r4 text 3,18.1 hidden "row 4"
+n text 18.5,21 "a row has 256 counters, 5 of them are drawn"
+q text 18.5,23.4 ""
+s1 value 15,8.5 orange hidden "108,959"
+s2 value 27,11.7 orange hidden "108,959"
+s3 value 9,14.9 orange hidden "108,959"
+s4 value 33,18.1 orange hidden "108,959"
+q1 value 15,8.5 blue hidden "942"
+q2 value 9,11.7 blue hidden "942"
+q3 value 33,14.9 blue hidden "942"
+q4 value 21,18.1 blue hidden "942"
+o1 value 15,8.5 grey hidden "710"
+o2 value 9,11.7 grey hidden "538"
+o3 value 33,14.9 grey hidden "78"
+o4 value 21,18.1 grey hidden "368"
+A value 18.5,26 red hidden "110,611"
+a1 value 5.2,26 red hidden "110,611"
+a2 value 14,26 grey hidden "1,480"
+a3 value 22.8,26 grey hidden "1,020"
+a4 value 31.6,26 grey hidden "1,310"
+w text 18.5,28.6 ""
+
+> 3,000 videos share 256 counters. A hash, a fixed rule, picks a counter for each.
+quote `depth=1`, `width=256` (256 buckets for 3,000 distinct keys guarantees heavy collision
+quote 1    video_00001        108959     video_00001     108959      0.00
+example 5 the counters that fit into this drawing
+example 1 the first row
+show s1 from S
+then hide s1
+set c1[1] "108,959"
+paint c1[1] orange
+
+> A quiet video gets the same counter. Its 942 views go on top, and 710 of others.
+quote (a long-tail key with a true count of about 942) is reported at 110,611
+quote because it shares bucket 1 of 256 with `video_00001`, the true #1 key at 108,959 occurrences
+math 110611 / 117.42 = 942
+math 108959 + 942 + 710 = 110611
+show q1 from Q
+then hide q1
+set c1[1] "109,901"
+math 108959 + 942 = 109901
+then show o1 from O
+then hide o1
+set c1[1] "110,611"
+paint c1[1] red
+
+> Ask for the quiet video. Its counter says 110,611, so it looks like a star.
+quote (a long-tail key with a true count of about 942) is reported at 110,611
+set q "quiet video, the answer:"
+then show A from c1[1]
+then set w "far too high: it has 942 views"
+expect 1 A red "110,611"
+
+> Start again with four rows. The star gets one counter in each row.
+quote **Fixed**: same narrow `width=256`, but `depth=4` (min-of-4-independent-rows)
+example 2 3 4 the numbers of the rows
+hide A
+set q ""
+set w ""
+set c1[1] ""
+paint c1[1] grey
+then show c2+c3+c4+r2+r3+r4
+then show s1+s2+s3+s4 from S
+then hide s1+s2+s3+s4
+set c1[1]+c2[3]+c3[0]+c4[4] "108,959"
+paint c1[1]+c2[3]+c3[0]+c4[4] orange
+expect 4 c1+c2+c3+c4 orange "108,959"
+
+> Each row has another hash. The quiet video meets the star in row 1 only.
+quote because the four rows use independent hash seeds
+quote a collision that inflates `video_00050` in row 1
+math 108959 + 942 + 710 = 110611
+example 942 the views of the quiet video
+example 1480 1020 1310 538 78 368 the views of other quiet videos in rows 2 to 4 are made up
+show q1+q2+q3+q4 from Q
+then hide q1+q2+q3+q4
+set c1[1] "109,901"
+set c2[0]+c3[4]+c4[2] "942"
+paint c1[1] red
+paint c2[0]+c3[4]+c4[2] blue
+then show o1+o2+o3+o4 from O
+then hide o1+o2+o3+o4
+set c1[1] "110,611"
+set c2[0] "1,480"
+set c3[4] "1,020"
+set c4[2] "1,310"
+expect 3 c1+c2+c3+c4 blue
+
+> Ask again and take the smallest of its four counters. The star falls away.
+quote so the `min` across rows discards the row-1 accident and returns something close to the true count
+quote collisions can only add, never subtract
+set q "quiet video, its four counters:"
+then show a1 from c1[1]
+show a2 from c2[0]
+show a3 from c3[4]
+show a4 from c4[2]
+then paint a3 green
+dim a1+a2+a4
+then set w "the smallest, 1,020, is close to its 942 views"
+expect 1 a1+a2+a3+a4 green "1,020"

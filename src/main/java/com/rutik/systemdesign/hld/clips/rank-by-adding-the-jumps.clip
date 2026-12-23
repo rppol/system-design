@@ -1,0 +1,119 @@
+# Finding a rank: add the jumps, do not count the players
+writer hld-08
+page hld/case_studies/design_leaderboard.md
+stage 3.6 2.95 100
+a cells 2.3,2.46 blue "start 5000 6200 7400 8700 9100 9500 9800" side=39 tall=30
+t0 dot 0.795,0.98 blue hidden
+et0 text 0.795,0.98 ""
+t6 dot 3.375,0.98 blue hidden
+et6 text 3.375,0.98 ""
+nt0 text 2.085,0.85 hidden "6"
+u0 dot 0.795,1.46 blue hidden
+eu0 text 0.795,1.46 ""
+u4 dot 2.515,1.46 blue hidden
+eu4 text 2.515,1.46 ""
+u6 dot 3.375,1.46 blue hidden
+eu6 text 3.375,1.46 ""
+nu0 text 1.655,1.33 hidden "4"
+nu4 text 2.945,1.33 hidden "2"
+v0 dot 0.795,1.94 blue hidden
+ev0 text 0.795,1.94 ""
+v2 dot 1.655,1.94 blue hidden
+ev2 text 1.655,1.94 ""
+v4 dot 2.515,1.94 blue hidden
+ev4 text 2.515,1.94 ""
+v5 dot 2.945,1.94 blue hidden
+ev5 text 2.945,1.94 ""
+v6 dot 3.375,1.94 blue hidden
+ev6 text 3.375,1.94 ""
+v7 dot 3.805,1.94 blue hidden
+ev7 text 3.805,1.94 ""
+nv0 text 1.225,1.81 hidden "2"
+nv2 text 2.085,1.81 hidden "2"
+nv4 text 2.73,1.81 hidden "1"
+nv5 text 3.16,1.81 hidden "1"
+nv6 text 3.59,1.81 hidden "1"
+G dot 0.795,0.98 gold hidden
+M mark 0.795,2.49 orange hidden ""
+k text 2.3,0.66 ""
+s text 2.3,3.22 ""
+c1 text 3.375,1.17 ""
+c2 text 2.515,1.65 ""
+c3 text 3.375,1.65 ""
+
+> 7 players in order of score. Which place has 9100? The slow way is to count.
+quote traverse Level 3 (next is 9500, overshoots)
+quote so computing a rank is a single top-down traversal summing spans, without walking every element
+example 5000 6200 7400 9800 7 the players and scores in the list of the page
+paint a[5] gold
+show M
+then move M 1.225,2.49
+then set M "1"
+then move M 1.655,2.49
+then set M "2"
+then move M 2.085,2.49
+then set M "3"
+then move M 2.515,2.49
+then set M "4"
+then move M 2.945,2.49
+then set M "5"
+then set s "5 steps: place 5 from the bottom"
+quote drop to Level 1, walk to 9100 (span=1) -> spans sum to 5
+
+> Go back. Now add fast lanes. Each arrow knows how many players it moves ahead.
+quote The skip list tracks a **span** at each level
+example 1 2 4 6 the spans of the arrows in the list of the page
+set s ""
+set M ""
+hide M
+then show v0+v2+v4+v5+v6+v7
+then link ev0 ev2
+link ev2 ev4
+link ev4 ev5
+link ev5 ev6
+link ev6 ev7
+show nv0+nv2+nv4+nv5+nv6
+then show u0+u4+u6
+then link eu0 eu4
+link eu4 eu6
+show nu0+nu4
+then show t0+t6
+then link et0 et6
+show nt0
+set k "number on an arrow = players it moves ahead"
+
+> Start in the top lane. Its next stop is 9500. That is past 9100: go down.
+quote traverse Level 3 (next is 9500, overshoots)
+show G
+then send et0 et6 orange lost
+then paint t6 orange
+set c1 "9500 > 9100"
+then move G u0
+
+> In this lane the next stop is 8700, still before 9100. Take it and add 4.
+quote drop to Level 2 (land at 8700, span=4)
+paint t6 blue
+set c1 ""
+set c2 "8700 < 9100"
+then move G u4 trail
+unlink eu0 eu4
+then set s "sum: 4"
+
+> The next stop here is 9500 again, too far. Go down one more lane.
+quote drop to Level 1, walk to 9100 (span=1)
+set c2 ""
+then send eu4 eu6 orange lost
+then paint u6 orange
+set c3 "9500 > 9100"
+then move G v4
+
+> Now the next stop is 9100. Take it and add 1. 4 + 1 = 5: place 5 in 2 jumps.
+quote drop to Level 1, walk to 9100 (span=1) -> spans sum to 5
+math 4 + 1 = 5
+example 2 the jumps to 8700 and to 9100
+paint u6 blue
+set c3 ""
+move G v5 trail
+unlink ev4 ev5
+then set s "4 + 1 = 5: place 5 from the bottom, 2 jumps"
+expect 1 a gold

@@ -235,6 +235,8 @@ sequenceDiagram
     DB-->>A: OK, balance = 40 (uses the latest committed row)
 ```
 
+<!-- clip snapshot-per-statement -->
+
 Session A sees 50 on its second read because READ COMMITTED takes a snapshot per statement. Session B keeps reading 100, but PostgreSQL refuses its `UPDATE`, because the row changed after B's snapshot. A REPEATABLE READ application must therefore catch SQLSTATE `40001` and retry the whole transaction. This check fires only when both transactions write the same row, so it does not stop write skew, where they write different rows (section 6 shows that interleaving).
 
 **PostgreSQL default**: READ COMMITTED
@@ -331,6 +333,8 @@ COMMIT;                             COMMIT;
 -- Fix: Use SERIALIZABLE isolation or SELECT FOR UPDATE
 ```
 
+<!-- clip write-skew-doctors -->
+
 The two sessions race on the same snapshot, so each `UPDATE` looks safe in isolation while the pair together breaks the constraint:
 
 ```mermaid
@@ -389,6 +393,8 @@ Snapshot isolation sits off this ladder. It forbids G0, G1 and G-single, and it 
   edges: T1 -wr-> T3 -rw-> T2 -wr-> T4 -rw-> T1
   the two rw edges never touch -> G-nonadjacent -> forbidden by snapshot isolation
 ```
+
+<!-- clip long-fork-two-readers -->
 
 Two readers disagree about the order of two independent writes. No single serial order of T1 and T2 explains both reads. Parallel Snapshot Isolation, a weaker model used by some geo-replicated stores, allows it; snapshot isolation does not.
 
@@ -532,7 +538,7 @@ CAP only describes behavior during network partitions. PACELC extends it: when t
 **Q: What is the difference between READ COMMITTED and REPEATABLE READ isolation levels?**
 **Short:** READ COMMITTED takes a fresh snapshot per statement, while REPEATABLE READ holds one consistent snapshot for the whole transaction.
 
-READ COMMITTED takes a new snapshot before each statement in a transaction — reads see committed data from concurrent transactions. REPEATABLE READ takes a snapshot at transaction start — all reads in the transaction see the same consistent view regardless of concurrent commits. In practice, PostgreSQL REPEATABLE READ implements snapshot isolation; MySQL InnoDB implements it using next-key locks to additionally prevent phantom reads.
+READ COMMITTED takes a new snapshot before each statement in a transaction — reads see committed data from concurrent transactions. REPEATABLE READ takes its snapshot at the first statement after BEGIN — all reads in the transaction see the same consistent view regardless of concurrent commits. In practice, PostgreSQL REPEATABLE READ implements snapshot isolation; MySQL InnoDB implements it using next-key locks to additionally prevent phantom reads.
 
 **Q: What is write skew and how do you prevent it?**
 **Short:** Write skew happens when two transactions each read overlapping data and jointly violate a constraint neither violated alone.
@@ -658,6 +664,8 @@ WHERE id = 42 AND stock > 0
 RETURNING stock;
 -- If returns no row, stock was 0 — handle in application
 ```
+
+<!-- clip last-item-sold-twice -->
 
 Fix 3 is safe for a reason worth stating precisely, because it is the interview follow-up: the decrement is relative rather than absolute, and at READ COMMITTED a concurrent `UPDATE` that blocks on the row lock re-evaluates its `WHERE` clause against the newly committed version once the lock clears. So the second transaction sees `stock = 0`, fails `stock > 0`, and updates zero rows — the engine, not the application, adjudicates the race. Note the corollary: this re-evaluation is a READ COMMITTED behaviour. Under REPEATABLE READ the same statement raises `ERROR: could not serialize access due to concurrent update` instead, and the application must retry.
 

@@ -16,6 +16,9 @@ C bar 2.1,15.5 green hidden w=212 0 "CPU clock" ""
 lm cells 2.8833,12 red "_" side=2 tall=118
 lt text 2.8833,18.9 "limit 1.0 s"
 h text 2,21.5 "judged by the wall clock"
+wt value 2.0,15.5 orange hidden "0.12 s of waiting"
+p1 value 1.25,24.4 green hidden "run 1: 0.94 s"
+p2 value 2.2,24.4 green hidden "run 2: 0.94 s"
 r1 text 2,23.7 ""
 r2 text 2,25.9 ""
 
@@ -36,25 +39,38 @@ hide cl
 fill W 0
 show nb
 then show s1
+show me
+dim nb
 fill s1 1
 fill W 60/212
 then show n1
+dim me
+show nb
 fill n1 1
 fill W 72/212
 then show s2
+show me
+dim nb
 fill s2 1
 fill W 140/212
 then show n2
+dim me
+show nb
 fill n2 1
 fill W 152/212
 then show s3
+show me
+dim nb
 fill s3 1
 fill W 212/212
 then set W "1.06 s"
+show nb
 
 > The wall clock counts the waiting too: 1.06 s. The same code is now too slow.
 quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
-paint W red
+math 1.06 - 0.94 = 0.12
+show wt from n2
+then paint W red
 set r2 "run 2, shared: 1.06 s, too slow"
 expect 1 W red
 
@@ -66,7 +82,7 @@ paint W gold
 set h ""
 set r1 ""
 set r2 ""
-hide s1+n1+s2+n2+s3
+hide s1+n1+s2+n2+s3+wt
 fill W 0
 fill s1 0
 fill n1 0
@@ -75,31 +91,43 @@ fill n2 0
 fill s3 0
 show C
 then show s1
+show me
+dim nb
 fill s1 1
 fill W 60/212
 fill C 60/212
 then show n1
+dim me
+show nb
 fill n1 1
 fill W 72/212
 then show s2
+show me
+dim nb
 fill s2 1
 fill W 140/212
 fill C 128/212
 then show n2
+dim me
+show nb
 fill n2 1
 fill W 152/212
 then show s3
+show me
+dim nb
 fill s3 1
 fill W 212/212
 fill C 188/212
 then set W "1.06 s"
+show nb
 set C "0.94 s"
 
 > The CPU clock shows 0.94 s in both runs. The same code gets the same verdict.
 quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
 quote the same source code submitted twice must get the same verdict
 dim W
-set h "judged by the CPU clock"
-set r1 "run 1, alone: 0.94 s, passed"
-then set r2 "run 2, shared: 0.94 s, passed"
+show p1 from C
+show p2 from C
+then set h "judged by the CPU clock: both passed"
+expect 2 p1+p2 green
 expect 1 C green "0.94 s"
