@@ -56,7 +56,7 @@ expect 1 S green
 quote 4 x 3,600 x 50,000 = 720,000,000 messages of lag
 quote a 20% boost takes 20 hours to undo a 4-hour outage
 fail G
-set G "stopped"
+set G "down"
 set gt "0/s"
 hide c2
 paint S[0] grey

@@ -4,7 +4,7 @@ page devops/kubernetes_networking/cilium_and_ebpf_dataplane.md
 stage 3.6 3.7 100
 example 7 a short address for api.stripe.com in this drawing
 ru cells 2.3,0.68 grey "_" side=230 tall=26
-E gear 2.3,1.34 grey h=26 "dns proxy" "sees nothing"
+E gear 2.3,1.28 grey h=26 "dns proxy" "sees nothing"
 P pod 0.94,2.1 grey h=26 "pod" ""
 N server 3.66,1.72 grey h=26 "dns" ""
 T cells 2.3,2.68 grey "_" side=96 tall=30 "addresses that may pass"
