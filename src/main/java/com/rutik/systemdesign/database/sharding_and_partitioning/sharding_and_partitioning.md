@@ -300,6 +300,8 @@ Reshard (VReplication workflow):
   - Cutover = brief read-only window + atomic routing switch
 ```
 
+<!-- clip split-shard-while-live -->
+
 ```json
 // VSchema example: shard orders table by customer_id
 {

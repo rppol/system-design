@@ -253,6 +253,8 @@ next pull asks for "> 42", so row 41 is never sent to this device
 Numbers are handed out at `t1` and `t2`, but rows become visible at commit. A cursor over an
 auto-increment column assumes the two orders are the same.
 
+<!-- clip cursor-skips-a-late-row -->
+
 ### 5.4 Choosing a Policy for One Field
 
 ```mermaid
@@ -568,6 +570,8 @@ class SyncClient:
 `view()` recomputes the screen from both layers. When a pull changes `base`, the pending
 changes are applied again on top. The Replicache protocol calls this step a rebase, and its server
 returns the last mutation id with each pull for the same purpose.
+
+<!-- clip my-edits-stay-on-top -->
 
 `_ack` runs only when the client reaches the head. If it ran on the first page, a pending edit
 could disappear from the screen until the page with its result arrives.

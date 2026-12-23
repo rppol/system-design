@@ -1,0 +1,91 @@
+# Tombstone: how a deleted row comes back
+writer hld-03
+page hld/failure_detection_and_membership/failure_detection_and_membership.md
+stage 3 7.8 50
+U user 2,1.2 purple h=36 beside "client" ""
+S1 database 1,3.2 blue h=36 "copy 1" ""
+S2 database 2,3.2 blue h=36 "copy 2" ""
+S3 database 3,3.2 blue h=36 "copy 3" ""
+q1 cells 1,5 grey "_" side=84 tall=30
+q2 cells 2,5 grey "_" side=84 tall=30
+q3 cells 3,5 grey "_" side=84 tall=30
+r1 cells 1,5 gold "Ann" side=84 tall=30
+r2 cells 2,5 gold "Ann" side=84 tall=30
+r3 cells 3,5 gold "Ann" side=84 tall=30
+m1 cells 1,5 purple "deleted" side=84 tall=30 hidden
+m2 cells 2,5 purple "deleted" side=84 tall=30 hidden
+n1 cells 1,5 purple "deleted" side=84 tall=30 hidden
+n2 cells 2,5 purple "deleted" side=84 tall=30 hidden
+n3 cells 3,5 purple "deleted" side=84 tall=30 hidden
+x1 cells 1,5 red "Ann" side=84 tall=30 hidden
+x2 cells 2,5 red "Ann" side=84 tall=30 hidden
+d bar 1.6,7 blue w=170 0 "days" "0 of 10"
+k text 1.74,7.55 ""
+example 1 2 3 the numbers of the copies in this drawing
+
+> Three copies of a database hold the same row. The third one goes down.
+quote If a replica misses a delete,
+then fail S3
+expect 3 r1+r2+r3 gold "Ann"
+
+> The row is deleted: two copies get a mark for it. The third hears nothing.
+quote Deletes in a replicated store are written as **tombstones**
+send U S1+S2 "delete"
+send U S3 lost
+then hide r1+r2
+show m1 from S1
+show m2 from S2
+expect 2 m1+m2 purple "deleted"
+
+> The third is back, still with the old row. Days go by, and nobody repairs it.
+quote and repair did not run in between,
+heal S3 blue
+then fill d 3/10
+count d 0..3 "# of 10"
+then fill d 6/10
+count d 3..6 "# of 10"
+then fill d 9/10
+count d 6..9 "# of 10"
+example 0 9 days since the delete
+expect 1 r3 gold "Ann"
+
+> Cassandra keeps a mark for 10 days by default. After that it can throw it away.
+quote is purged after gc_grace_seconds
+quote `gc_grace_seconds` is 864,000 s (10 days)
+fill d 1
+count d 9..10 "# of 10"
+then move m1 1,6
+move m2 2,6
+then hide m1+m2
+
+> Now a repair compares the copies. Only one has a row, so the others get it.
+quote then the old value on the replica that missed the delete is now the "newest" copy,
+quote copies it back everywhere: deleted data returns.
+show x2 from r3
+then show x1 from r3
+then paint r3[0] red
+expect 3 x1+x2+r3 red "Ann"
+
+> Go back. A repair before day 10 brings the mark to the third copy.
+quote every range must be repaired at least once per `gc_grace_seconds`
+example 6 a day before day 10
+hide x1+x2
+paint r3[0] gold
+show n1+n2
+fill d 6/10
+set d "6 of 10"
+then move r3 3,6
+show n3 from n2
+then hide r3
+set k "repaired on day 6"
+expect 3 n1+n2+n3 purple "deleted"
+
+> Now the marks can go: the repair came before day 10, so no old row is left.
+quote every range must be repaired at least once per `gc_grace_seconds`
+fill d 1
+set d "10 of 10"
+then move n1 1,6
+move n2 2,6
+move n3 3,6
+then hide n1+n2+n3
+expect 3 q1+q2+q3 grey

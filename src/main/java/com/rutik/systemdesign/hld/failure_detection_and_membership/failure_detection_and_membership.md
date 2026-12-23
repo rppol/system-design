@@ -256,6 +256,8 @@ The indirect probe protects against a bad link between A and T; the suspicion pe
 protects against a pause on T itself. Only if T stays silent for the whole suspicion
 timeout does the cluster declare it dead.
 
+<!-- clip swim-asks-other-nodes -->
+
 ### 5.2 Phi Grows With Silence, and Grows More Slowly on a Noisy Network
 
 Heartbeats every 1.0 s on average. Phi computed with a normal distribution; one series
@@ -337,15 +339,16 @@ With a heartbeat every `h` and conviction after `T` of silence:
 
 | Heartbeat `h` | Timeout `T` | Mean detection time | Survives a pause of | Messages per second, 1,000 nodes all-to-all |
 |---|---|---|---|---|
-| 100 ms | 500 ms | about 0.45 s | under 0.5 s | about 9,990,000 |
-| 1 s | 5 s | about 4.5 s | under 5 s | about 999,000 |
-| 1 s | 10 s | about 9.5 s | under 10 s | about 999,000 |
-| 5 s | 30 s | about 27.5 s | under 30 s | about 199,800 |
+| 100 ms | 500 ms | about 0.45 s | under 0.4 s | about 9,990,000 |
+| 1 s | 5 s | about 4.5 s | under 4 s | about 999,000 |
+| 1 s | 10 s | about 9.5 s | under 9 s | about 999,000 |
+| 5 s | 30 s | about 27.5 s | under 25 s | about 199,800 |
 
 Mean detection is roughly `T - h/2`, because the crash lands at a random point between
-heartbeats. The "survives a pause" column is the whole story of false positives: a JVM with
-a worst-case GC pause of 6 s will be convicted under a 5 s timeout several times a day,
-however healthy it is.
+heartbeats. A pause is always survived only below `T - h`, because it can start just before
+the next heartbeat is due. The "survives a pause" column is the whole story of false
+positives: a JVM is convicted under a 5 s timeout each time it has a GC pause of 6 s, however
+healthy it is.
 
 ### 6.2 A Phi Accrual Detector
 
@@ -468,6 +471,8 @@ If a replica misses a delete,
 then the old value on the replica that missed the delete is now the "newest" copy,
 and the next repair or read repair copies it back everywhere: deleted data returns.
 ```
+
+<!-- clip missed-delete-comes-back -->
 
 Hinted handoff narrows the window but does not close it: Cassandra only writes hints for a
 replica that has been down less than `max_hint_window` (default 3 h). A node that is down for
@@ -629,6 +634,8 @@ in production, full GC pauses of 3 to 4 s under peak load convict healthy nodes,
 triggers rebalancing, which adds load, which causes more pauses. *Fix:* measure the p99.9
 pause and RTT under peak, set the timeout or acceptable pause above them, and track
 false-positive convictions as a metric.
+
+<!-- clip timeout-too-short -->
 
 **The detector shares the overloaded thread.** A node's heartbeat sender runs on the same
 saturated event loop as request handling; heartbeats are late because the node is busy, not

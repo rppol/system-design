@@ -1,0 +1,129 @@
+# Cache stampede: one key ends and 1000 requests hit the database
+writer hld-01
+page hld/caching/caching.md
+stage 3 6.1 54
+t text 2,0.75 "1000 requests for one key (10 are drawn)"
+k cells 2,3.09 gold "hot_key" side=300 tall=36 below "cache"
+b database 2,5.6 blue h=40 "database" ""
+d0 dot 0.95,1.3 blue
+d1 dot 1.183,1.3 blue
+d2 dot 1.417,1.3 blue
+d3 dot 1.65,1.3 blue
+d4 dot 1.883,1.3 blue
+d5 dot 2.117,1.3 blue
+d6 dot 2.35,1.3 blue
+d7 dot 2.583,1.3 blue
+d8 dot 2.816,1.3 blue
+d9 dot 3.05,1.3 blue
+example 10 the drawing shows ten dots for the 1000 requests of the page
+
+> 1000 requests want the same key. The cache has it and answers them all.
+quote one hot key, 1000 concurrent requests
+move d0 0.95,2.5
+move d1 1.183,2.5
+move d2 1.417,2.5
+move d3 1.65,2.5
+move d4 1.883,2.5
+move d5 2.117,2.5
+move d6 2.35,2.5
+move d7 2.583,2.5
+move d8 2.816,2.5
+move d9 3.05,2.5
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green
+move d0 0.95,1.3
+move d1 1.183,1.3
+move d2 1.417,1.3
+move d3 1.65,1.3
+move d4 1.883,1.3
+move d5 2.117,1.3
+move d6 2.35,1.3
+move d7 2.583,1.3
+move d8 2.816,1.3
+move d9 3.05,1.3
+
+> The key reaches its time limit and is gone. Now every request misses.
+quote When a popular cache entry expires, many concurrent requests all miss and hit the backend simultaneously.
+set k[0] ""
+paint k[0] grey
+paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+then move d0 0.95,2.5
+move d1 1.183,2.5
+move d2 1.417,2.5
+move d3 1.65,2.5
+move d4 1.883,2.5
+move d5 2.117,2.5
+move d6 2.35,2.5
+move d7 2.583,2.5
+move d8 2.816,2.5
+move d9 3.05,2.5
+
+> All 1000 go on to the database for the same value. It is too much at once.
+quote without mutex : N = 1000 misses -> 1000 parallel DB queries
+move d0 0.95,4.62
+move d1 1.183,4.62
+move d2 1.417,4.62
+move d3 1.65,4.62
+move d4 1.883,4.62
+move d5 2.117,4.62
+move d6 2.35,4.62
+move d7 2.583,4.62
+move d8 2.816,4.62
+move d9 3.05,4.62
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+paint b red
+set b "1000 queries"
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+
+> Start again with a lock. The first request that misses takes it.
+quote Only one request fetches from DB; others wait.
+set b ""
+paint b blue
+paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+move d0 0.95,1.3
+move d1 1.183,1.3
+move d2 1.417,1.3
+move d3 1.65,1.3
+move d4 1.883,1.3
+move d5 2.117,1.3
+move d6 2.35,1.3
+move d7 2.583,1.3
+move d8 2.816,1.3
+move d9 3.05,1.3
+then move d0 0.95,2.5
+move d1 1.183,2.5
+move d2 1.417,2.5
+move d3 1.65,2.5
+move d4 1.883,2.5
+move d5 2.117,2.5
+move d6 2.35,2.5
+move d7 2.583,2.5
+move d8 2.816,2.5
+move d9 3.05,2.5
+then set d4 "lock"
+paint d4 gold
+expect 1 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 gold
+
+> Only this one goes to the database. The other 999 wait at the cache.
+quote with mutex : 1 winner rebuilds, 999 wait or serve stale
+move d4 1.883,4.62
+then set b "1 query"
+expect 9 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> It puts the new value into the cache. There, all the others get it.
+quote exactly 1 backend query plus N-1 waiters
+move d4 1.883,2.5
+then set k[0] "hot_key"
+paint k[0] gold
+set d4 ""
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green
+move d0 0.95,1.3
+move d1 1.183,1.3
+move d2 1.417,1.3
+move d3 1.65,1.3
+move d4 1.883,1.3
+move d5 2.117,1.3
+move d6 2.35,1.3
+move d7 2.583,1.3
+move d8 2.816,1.3
+move d9 3.05,1.3
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green

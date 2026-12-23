@@ -1,7 +1,7 @@
 # System Design: Distributed Cache (Memcached / Redis Cluster Class)
 ## Intuition
 
-> **Design intuition**: A distributed cache is a hash map that is allowed to forget. That one permission changes everything about the design compared with a database: you do not need consensus, you do not need durable logs, and you do not need to survive a partition with every write intact. What you do need is to be *fast* (sub-millisecond in the same availability zone), *spread out* (one key always lands on the same small set of nodes, and adding a node moves as few keys as possible), and *honest about staleness* (a cached value is a copy of a fact that lives somewhere else, and the design must bound how long a wrong copy can survive). The hard problems are not storage. They are **routing** (which node owns this key, and how do clients learn when that changes), **skew** (one viral key can melt one node while the cluster average sits at 20%), **fills** (thousands of concurrent misses for the same key turning into thousands of database queries), and **invalidation** (a lost delete leaves a wrong value in place until its TTL runs out).
+> **Design intuition**: A distributed cache is a hash map that is allowed to forget. That one permission changes everything about the design compared with a database: you do not need consensus, you do not need durable logs, and you do not need to survive a partition with every write intact. What you do need is to be *fast* (sub-millisecond in the same availability zone), *spread out* (one key always lands on the same small set of nodes, and adding a node moves as few keys as possible), and *honest about staleness* (a cached value is a copy of a fact that lives somewhere else, and the design must bound how long a wrong copy can survive). The hard problems are not storage. They are **routing** (which node owns this key, and how do clients learn when that changes), **skew** (one viral key can melt one node while the cluster average sits at 6%), **fills** (thousands of concurrent misses for the same key turning into thousands of database queries), and **invalidation** (a lost delete leaves a wrong value in place until its TTL runs out).
 
 **Key insight**: the cache tier becomes *load-bearing* long before anyone admits it. At a 98% hit ratio the database sees 2% of reads; at 90% it sees 10%, which is **5x** the load it was sized for. So the real requirement is not "make reads faster" but "keep the hit ratio stable through node failures, deploys, resharding and traffic spikes", because every event that drops the hit ratio is, one hop later, a database incident. Almost every component below exists to protect that number.
 
@@ -89,7 +89,7 @@ A drop from 98% to 90% multiplies database read load by **5x**. A drop to 80%, w
 
 ### Hot-Key Skew
 
-Uniform load is a fiction. Assume the hottest key in a traffic spike (a celebrity post's counter, a homepage configuration blob) receives **1% of all reads**: `18M x 0.01` = **180,000 gets/sec on one key**. Because a key maps to exactly one primary, that one node now carries its normal ~212k reads/sec *plus* 180k for one key. If that key's value is 20 KB rather than 800 B (a rendered fragment), the egress for that key alone is `180,000 x 20 KB` = **3.6 GB/s, about 29 Gbps**, which exceeds the 25 Gbps NIC by itself. The cluster average stays near 15% utilization while one node drops packets. §4.5 is the answer.
+Uniform load is a fiction. Assume the hottest key in a traffic spike (a celebrity post's counter, a homepage configuration blob) receives **1% of all reads**: `18M x 0.01` = **180,000 gets/sec on one key**. Because a key maps to exactly one primary, that one node now carries its normal ~212k reads/sec *plus* 180k for one key. If that key's value is 20 KB rather than 800 B (a rendered fragment), the egress for that key alone is `180,000 x 20 KB` = **3.6 GB/s, about 29 Gbps**, which exceeds the 25 Gbps NIC by itself. The average NIC stays near 6% (1.5 of 25 Gbps) while one node drops packets. §4.5 is the answer.
 
 ### Connection Count
 
@@ -236,7 +236,7 @@ public final class HashSlot {
         byte[] vector = "123456789".getBytes(StandardCharsets.US_ASCII);
         System.out.printf("CRC16(\"123456789\") = %04X (spec: 31C3)%n", crc16(vector, 0, vector.length));
         System.out.println(slotFor("{user1000}.following") == slotFor("{user1000}.followers")); // true
-        System.out.println(slotFor("foo{}{bar}") == slotFor("foo{}{bar}")); // whole key hashed
+        System.out.println(slotFor("foo{}{bar}") == (crc16("foo{}{bar}".getBytes(StandardCharsets.US_ASCII), 0, 10) & 16383)); // true
     }
 }
 ```
@@ -277,7 +277,7 @@ A cache is always full. Eviction is the steady state, not an emergency, so the e
 
 Two memory facts surprise teams. First, `maxmemory` is **0 (unlimited) by default on 64-bit builds**, so an unconfigured node grows until the kernel's OOM killer ends it. Second, replication and AOF buffers are **not counted** towards `maxmemory`, so a node configured at 100 GB on a 128 GB host can still run out of memory during a replica resync. The Redis documentation recommends leaving headroom for exactly this reason; this design sets `maxmemory` to about **75%** of host RAM.
 
-**TTL is part of eviction design.** If 50 million keys are written by a nightly batch with `ttl = 86,400 s`, they all expire in the same second the following night, and the tier sees 50 million misses at once (§9, War Story 1). Every TTL gets **jitter**: `ttl x (1 + uniform(-0.1, +0.1))` spreads that expiry across about 4.8 hours.
+**TTL is part of eviction design.** If 50 million keys are written by a 20-minute nightly batch with `ttl = 86,400 s`, they all expire in the same 20 minutes the following night, and the tier sees tens of thousands of misses per second (§9, War Story 1). Every TTL gets **jitter**: `ttl x (1 + uniform(-0.1, +0.1))` spreads that expiry across about 4.8 hours.
 
 ### 4.4 Replication and Failover
 
@@ -297,9 +297,11 @@ Two memory facts surprise teams. First, `maxmemory` is **0 (unlimited) by defaul
 
 **Detect.** Each router samples requests (for example 1 in 100) into a per-key counter with a short window, and reports the top 50 keys per pool every 10 seconds. Server-side, per-shard ops/sec and egress bytes/sec are graphed against the pool average; a shard at 4x the average with no extra keys is a hot-key shard. Detection must be automatic, because hot keys appear in seconds (a post goes viral) and leave in minutes.
 
-**Absorb with a near cache.** Once a key is flagged hot, routers (or the application) hold it in process for 1-2 seconds. With 5,000 application hosts and a 1 s near-cache TTL, the cache tier sees at most about **5,000 reads/sec** for that key no matter how many requests the fleet serves: one refresh per host per second. The cost is up to 1 s of extra staleness for flagged keys only. The near cache's implementation is the Spring case study's L1 tier ([`../../spring/case_studies/design_distributed_caching.md`](../../spring/case_studies/design_distributed_caching.md)); the server-assisted variant with invalidation messages is §4.8.
+**Absorb with a near cache.** Once a key is flagged hot, routers (or the application) hold it in process for 1-2 seconds. With 5,000 application hosts and a 1 s near-cache TTL, the cache tier sees at most about **5,000 reads/sec** for that key no matter how many requests the fleet serves: one refresh per host per second. This count needs one copy per host, in the sidecar router (§4.2). A copy in each of the 8 worker processes gives 40,000. The cost is up to 1 s of extra staleness for flagged keys only. The near cache's implementation is the Spring case study's L1 tier ([`../../spring/case_studies/design_distributed_caching.md`](../../spring/case_studies/design_distributed_caching.md)); the server-assisted variant with invalidation messages is §4.8.
 
 **Spread with key replication.** When even 5,000 refreshes/sec of a 20 KB value is too much for one node (100 MB/s), or when the key must not be stale, store `K` copies under derived keys (`key#0` to `key#7`) whose hashes land on different shards. Readers pick one copy at random; writers and invalidators touch all copies.
+
+<!-- clip one-hot-key-many-copies -->
 
 ```java
 import java.util.ArrayList;

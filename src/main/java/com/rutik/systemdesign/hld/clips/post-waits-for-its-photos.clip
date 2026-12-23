@@ -1,0 +1,99 @@
+# Sharing a post: why it waits for its last photo
+writer hld-08
+page hld/case_studies/design_instagram_photo_sharing.md
+stage 3.6 2.75 100
+A device-mobile 0.95,1.1 gold h=36 "Ann" ""
+S server 2.2,1.1 blue h=36 "post service" ""
+t text 3.4,0.72 "photos in work"
+b1 bar 3.65,1 teal w=72 0.2 "photo 1"
+b2 bar 3.65,1.28 teal w=72 0.1 "photo 2"
+F device-mobile 0.95,2.65 blue h=36 "follower" ""
+E server 2.2,2.65 purple h=36 "edge cache" "empty"
+O server 3.5,2.65 teal h=36 "origin" "no photo yet"
+p1 value 3.5,1.95 teal hidden "photo 1"
+p2 value 3.5,1.95 teal hidden "photo 2"
+P value 2.2,1.95 gold hidden "post"
+example 1 2 the two photos of the post in the drawing
+
+> Ann shares a post with 2 photos. The server still makes smaller copies of them.
+quote creating the post as soon as the client says "Share", on the assumption that processing is fast
+send A S "post" gold
+then fill b1 1
+fill b2 0.4
+then show p1 from b1
+then move p1 O
+then hide p1
+set O "has photo 1"
+
+> The wrong way: the post goes out now. A follower's phone asks for photo 2.
+quote request a predictable rendition URL that does not exist yet
+show P from S
+then move P 0.95,1.95
+then send F E "photo 2?"
+then send E O "photo 2?"
+
+> The origin has no photo 2 yet: 404, not found. The edge keeps that for 10 min.
+quote edges cached for their 10-minute negative-caching TTL
+quote received `404`s, which edges cached
+send O E "404" red
+then set E "404 for 10 min"
+paint E red
+then send E F "404" red
+then set F "broken photo"
+paint F red
+
+> Now photo 2 is ready. The phone asks again, but the edge still says 404.
+quote the image stays broken for that viewer's edge even after processing finishes
+quote kept seeing broken images until the cached `404`s expired
+fill b2 1
+then show p2 from b2
+then move p2 O
+then hide p2
+set O "has 1 and 2"
+then send F E "photo 2?"
+then send E F "404" red
+
+> Go back. Now the post waits. Only Ann sees it, and photo 1 alone is not enough.
+quote it becomes visible to others only when every media item is `READY`
+quote The post row is created immediately in a `PENDING` state (so the author sees it
+hide P
+fill b1 0.2
+fill b2 0.1
+set O "no photo yet"
+set E "empty"
+set F ""
+paint E purple
+paint F blue
+then send A S "post" gold
+then set S "post waits"
+set A "sees her post"
+then fill b1 1
+fill b2 0.4
+then show p1 from b1
+then move p1 O
+then hide p1
+set O "has photo 1"
+
+> Photo 2 is the last one. When it is ready, the post goes out.
+quote The transition is driven by whichever event happens last
+fill b2 1
+then show p2 from b2
+then move p2 O
+then hide p2
+set O "has 1 and 2"
+then send O S green
+then set S "all ready"
+then move P 2.2,1.95
+then show P from S
+then move P 0.95,1.95
+
+> The phone asks for photo 2, and this time the photo comes.
+quote a client only ever learns a URL from a `READY` manifest
+send F E "photo 2?"
+then send E O "photo 2?"
+then send O E "photo 2" green
+then set E "has photo 2"
+paint E green
+then send E F "photo 2" green
+then set F "sees 1 and 2"
+paint F green

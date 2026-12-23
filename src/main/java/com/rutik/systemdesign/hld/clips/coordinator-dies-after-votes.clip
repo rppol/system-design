@@ -1,0 +1,85 @@
+# Two-phase commit: what if the coordinator dies after the votes?
+writer hld-03
+page hld/distributed_transactions/distributed_transactions.md
+stage 3 8.6 43
+C server 2,1 purple beside "coordinator" ""
+D1 database 1,3.9 blue h=36 "orders" ""
+D2 database 2,3.9 blue h=36 "payments" ""
+D3 database 3,3.9 blue h=36 "stock" ""
+r1 cells 0.92,5.75 grey "old" side=48 tall=24
+r2 cells 1.92,5.75 grey "old" side=48 tall=24
+r3 cells 2.92,5.75 grey "old" side=48 tall=24
+L1 lock 1.3,5.75 gold h=22 hidden
+L2 lock 2.3,5.75 gold h=22 hidden
+L3 lock 3.3,5.75 gold h=22 hidden
+n1 cells 1,7 grey "_ _ _ _ _" side=17 tall=17
+n2 cells 2,7 grey "_ _ _ _ _" side=17 tall=17
+n3 cells 3,7 grey "_ _ _ _ _" side=17 tall=17
+nt text 2,7.65 "50 connections of each database, 10 in a square"
+q text 2,8.45 ""
+w10 cells 0.8250,7 orange "_ _ _" side=17 tall=17 hidden
+w11 cells 1.2625,7 orange "_ _" side=17 tall=17 hidden
+w20 cells 1.8250,7 orange "_ _ _" side=17 tall=17 hidden
+w21 cells 2.2625,7 orange "_ _" side=17 tall=17 hidden
+w30 cells 2.8250,7 orange "_ _ _" side=17 tall=17 hidden
+w31 cells 3.2625,7 orange "_ _" side=17 tall=17 hidden
+
+> One order changes a row in three databases. All must save it, or none.
+quote Participant A
+quote Participant B
+quote Participant C
+send C D1+D2+D3 "can you?"
+expect 3 D1+D2+D3 blue
+
+> Each locks its row, writes down a promise and says yes. Now it must obey.
+quote acquire all locks needed
+quote write PREPARED,txn_id to durable
+quote VOTE_YES (locks held, logged)
+show L1+L2+L3
+paint r1[0]+r2[0]+r3[0] gold
+then send D1+D2+D3 C "yes" green
+expect 3 L1+L2+L3 gold
+
+> All said yes, so the coordinator says commit. They save and take the lock off.
+quote All participants voted YES
+quote COMMIT (release locks)
+send C D1+D2+D3 "commit" green
+then set r1[0]+r2[0]+r3[0] "new"
+paint r1[0]+r2[0]+r3[0] green
+hide L1+L2+L3
+expect 3 r1+r2+r3 green "new"
+
+> Go back to the three yes votes. The coordinator notes "commit" and crashes.
+quote write GLOBAL_COMMIT if ALL YES
+quote crashes here, never sends the decision
+set r1[0]+r2[0]+r3[0] "old"
+paint r1[0]+r2[0]+r3[0] gold
+show L1+L2+L3
+then set C "log: commit"
+then fail C
+
+> Did one of the others say no? They cannot know, so all of them must wait.
+quote it cannot commit (coordinator may have decided ABORT after seeing another participant's NO)
+quote and cannot abort (coordinator may have decided COMMIT)
+send D1+D2+D3 C "?" lost
+expect 3 L1+L2+L3 gold
+
+> The locks stay. New requests wait behind them and fill all 50 connections.
+quote the connection pool (size 50) on both databases was exhausted by blocked transactions
+math 50 / 5 = 10
+set q "new requests"
+show w10+w20+w30 from q
+then show w11+w21+w31 from q
+expect 15 w10+w20+w30+w11+w21+w31 orange
+
+> After 45 minutes it is back. The log says commit, so all can go on.
+quote up to 45 minutes
+quote It must wait for the coordinator to recover and re-send the decision from its durable log
+set q ""
+heal C purple
+then send C D1+D2+D3 "commit" green
+then set r1[0]+r2[0]+r3[0] "new"
+paint r1[0]+r2[0]+r3[0] green
+hide L1+L2+L3
+then hide w10+w20+w30+w11+w21+w31
+expect 3 r1+r2+r3 green "new"

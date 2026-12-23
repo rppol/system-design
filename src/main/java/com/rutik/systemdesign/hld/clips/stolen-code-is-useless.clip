@@ -1,0 +1,80 @@
+# PKCE: why a stolen login code is of no use
+writer hld-06
+page hld/security_and_auth/security_and_auth.md
+stage 3 3.65 84
+A device-mobile 0.85,1.1 blue "your app" ""
+B robot 0.85,2.95 orange "bad app" "same phone"
+L server 3,2 purple "login server" ""
+c value 2.3,1.75 gold hidden "code"
+d value 2.3,1.75 gold hidden "code"
+g value 2.3,1.75 gold hidden "code"
+t value 2.3,1.75 red hidden "token"
+k value 2.3,1.75 green hidden "token"
+s value 1.55,0.8 purple hidden "secret"
+h value 1.55,0.8 purple hidden "hash"
+e text 2,3.7 ""
+
+> The app sends the user to the login server.
+quote Redirect to /authorize?redirect_uri=myapp://callback
+send A L "log in"
+
+> The server sends a code back. A bad app has the same address and catches it.
+quote Malicious app also registered the myapp:// custom scheme
+quote intercepted, not the legit app
+show c from L
+then move c 1.6,1.75
+then move c 1.6,2.75
+
+> The bad app swaps the code for a token, the pass to the user's account.
+quote Exchange code=XYZ for tokens
+quote attacker now has victim's session
+move c 2.3,2.1
+then hide c
+show t from L
+then move t 1.6,2.75
+then set B "is logged in"
+paint B red
+
+> Start again. The app makes a secret, and sends only its hash, a fingerprint.
+quote Generate code_verifier secret, kept in memory
+quote Redirect with code_challenge = SHA256(code_verifier)
+hide t
+set B "same phone"
+paint B orange
+then show s from A
+then show h from s
+then move h 3,1.05
+then set L "keeps the hash"
+
+> The bad app catches the code again, and asks for a token.
+quote Malicious app intercepts code=XYZ but does NOT have code_verifier
+show d from L
+then move d 1.6,1.75
+then move d 1.6,2.75
+then send B L "code"
+
+> The server also wants the secret behind the hash. The bad app has none.
+quote but never the verifier, so its exchange is rejected
+send L B "secret?"
+then send B L "I have none"
+then send L B "no token" red
+then paint d red
+
+> In a normal login the code comes to the right app. It sends code and secret.
+quote POST /token: code + code_verifier
+hide d
+then show g from L
+then move g 1.55,1.35
+then move g 2.3,1.95
+move s 2.3,1.45
+
+> The hash of this secret is the one that the server keeps: the app gets a token.
+quote checks SHA256(code_verifier) == code_challenge from step 3
+move s 2.3,0.8
+then paint s+h green
+then hide g
+then show k from L
+then move k 1.55,1.1
+then set A "is logged in"
+paint A green
+set e "code alone: no token. Code and secret: token."

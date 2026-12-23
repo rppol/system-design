@@ -1,0 +1,107 @@
+# Last write wins: how a fast clock loses the newer write
+writer hld-07
+page hld/time_clocks_and_ordering/time_clocks_and_ordering.md
+stage 3 7 50
+U user 2,1.2 blue h=34 "user"
+A server 1,2.6 orange h=36 "replica A" "120 ms fast"
+B server 3,2.6 blue h=36 "replica B" "clock is right"
+R users 2,2.95 purple hidden h=30 "readers"
+a cells 1,4.2 grey "_" side=108 tall=28
+b cells 3,4.2 grey "_" side=108 tall=28
+P plot 2,6.2 w=270 h=20 x=0..150 y=0..1 tick=10 "stamp, in ms after 10:00:00"
+d1 dot P:0,0 orange hidden "Old St: 0"
+d2 dot P:50,0 blue hidden "New St: 50"
+w1 value 2,3.85 orange hidden "Old St: 120"
+w2 value 2,4.6 blue hidden "New St: 50"
+L cells 2,6 grey hidden "_ _" side=110 tall=28 "versions that A gave out"
+
+> Two servers keep a copy (replica) of one address. The higher time stamp wins.
+quote Tag each write with a timestamp and keep the largest.
+send U A
+send U B
+
+> The user saves "Old St" at 0 ms. The clock of A is 120 ms fast: stamp 120.
+quote clock 120 ms fast
+quote true time 10:00:00.000<br/>stamped 10:00:00.120
+send U A "Old St" orange
+then show d1
+then move d1 P:120,0 trail
+then set d1 "Old St: 120"
+set a[0] "Old St: 120"
+paint a[0] orange
+expect 1 d1 orange "Old St: 120"
+
+> 50 ms later the same user saves "New St" on B. That clock is right: stamp 50.
+quote true time 10:00:00.050<br/>stamped 10:00:00.050
+quote The user's second write happened 50 ms after the first in real time
+send U B "New St" blue
+then show d2
+set b[0] "New St: 50"
+paint b[0] blue
+expect 1 b blue "New St: 50"
+
+> The replicas swap their copies. Each keeps the higher stamp: 120 beats 50.
+quote replicate Old St at .120
+quote replicate New St at .050
+quote both keep the larger stamp,<br/>so both keep Old St
+show w1 from a
+show w2 from b
+then move w1 b[0]
+move w2 a[0]
+then set b[0] "Old St: 120"
+paint b[0] orange
+hide w1+w2
+dim d2
+expect 2 a+b orange "Old St: 120"
+
+> All readers get "Old St". The newer address is gone, and nobody sees an error.
+quote the later write was dropped,<br/>no error was raised anywhere
+show R
+then send R A+B
+then send A+B R "Old St" red
+then paint a[0] red
+paint b[0] red
+expect 2 a+b red "Old St: 120"
+
+> Go back. One fix: A owns the address and gives each write the next number.
+quote the owner increments a version
+quote the row owns the order with a version
+example 1 2 the first two versions of the row
+hide R+P+d1+d2
+set a[0] ""
+set b[0] ""
+paint a[0] grey
+paint b[0] grey
+then show L
+send U A "Old St" orange
+then set A "the owner"
+set B "holds a copy"
+set L[0] "v1: Old St"
+paint L[0] orange
+set a[0] "v1: Old St"
+paint a[0] orange
+then send a b
+then set b[0] "v1: Old St"
+paint b[0] orange
+
+> The new address goes to A too, and gets version 2. For B, 2 beats 1.
+quote version = version + 1
+send U A "New St" blue
+then set L[1] "v2: New St"
+paint L[1] blue
+set a[0] "v2: New St"
+paint a[0] blue
+then send a b
+then set b[0] "v2: New St"
+paint b[0] blue
+expect 2 a+b blue "v2: New St"
+
+> Now all readers get "New St". One counter gives the order, and no clock.
+quote no host clock in the comparison.
+quote a value one authority assigns
+show R
+then send R A+B
+then send A+B R "New St" green
+then paint a[0] green
+paint b[0] green
+expect 2 a+b green "v2: New St"

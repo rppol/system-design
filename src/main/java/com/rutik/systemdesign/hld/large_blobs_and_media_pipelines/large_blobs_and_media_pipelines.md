@@ -484,6 +484,8 @@ update as success. It is the same conditional-write discipline as
 The final quota and type checks run in the processing job against `actual_size` and the sniffed
 type (§6.6), never against the declared values.
 
+<!-- clip storage-says-it-arrived -->
+
 ### 6.4 Metadata and Blob Consistency: the Four Disagreements
 
 Because no transaction spans the database and the object store, design for each way they can

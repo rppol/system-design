@@ -1,0 +1,101 @@
+# Virtual nodes: why many small arcs share the load of a lost server
+writer hld-02
+page hld/consistent_hashing/consistent_hashing.md
+stage 1 30.5 10
+R ring 1,12.5 r=78
+a1 arc R:0..90 blue hidden
+b1 arc R:90..144 purple hidden
+c1 arc R:144..360 orange hidden
+c1x arc R:144..360 blue hidden
+p1 arc R:0..40 blue hidden
+p2 arc R:40..80 purple hidden
+p3 arc R:80..120 orange hidden
+p4 arc R:120..160 blue hidden
+p5 arc R:160..200 orange hidden
+p6 arc R:200..240 purple hidden
+p7 arc R:240..280 blue hidden
+p8 arc R:280..320 purple hidden
+p9 arc R:320..360 orange hidden
+n1 arc R:0..40 purple hidden
+n4 arc R:120..160 orange hidden
+n7 arc R:240..280 purple hidden
+A dot R:90 blue "A"
+B dot R:144 purple "B"
+C dot R:360 orange "C"
+d1 dot R:40 blue hidden "A"
+d2 dot R:80 purple hidden "B"
+d3 dot R:120 orange hidden "C"
+d4 dot R:160 blue hidden "A"
+d5 dot R:200 orange hidden "C"
+d6 dot R:240 purple hidden "B"
+d7 dot R:280 blue hidden "A"
+d8 dot R:320 purple hidden "B"
+d9 dot R:360 orange hidden "C"
+ka bar 1,24.6 blue w=150 0 "server A" ""
+kb bar 1,26.9 purple w=150 0 "server B" ""
+kc bar 1,29.2 orange w=150 0 "server C" ""
+
+> All keys lie on a ring. A server owns the arc before its point. C has 60% here.
+quote find the first node clockwise from that position
+quote Node C        Node A<br/>  (owns 60%)    (owns 25%)
+quote Node B<br/>         (owns 15%)
+trace a1
+fill ka 0.25
+then set ka "25%"
+trace b1
+fill kb 0.15
+then set kb "15%"
+trace c1
+fill kc 0.6
+then set kc "60%"
+
+> C stops. The next server on the ring is A, and A alone gets the whole big arc.
+quote Only keys that were mapped to the removed node need to move — to the next node clockwise.
+math 25 + 60 = 85
+fail C
+set C ""
+hide c1
+fill kc 0
+set kc "stopped"
+then trace c1x
+fill ka 0.85
+then set ka "85%"
+
+> Start again. Each server gets three points: three small arcs, about 1/3 in all.
+quote Virtual nodes per physical node: 3 each
+quote each physical node owns many small, spread-out arcs rather than one large arc
+quote each owns ~1/3 of the ring
+math 3 / 9 * 100 = 33
+hide A+B+C+a1+b1+c1x
+heal C orange
+fill ka+kb+kc 0
+set ka+kb+kc ""
+then show d1+d2+d3+d4+d5+d6+d7+d8+d9
+then trace p1+p4+p7
+fill ka 3/9
+then trace p2+p6+p8
+fill kb 3/9
+then trace p3+p5+p9
+fill kc 3/9
+then set ka+kb+kc "33%"
+
+> A stops. Its arcs go to the next points: two to B, one to C. Both take a part.
+quote Only keys that were mapped to the removed node need to move — to the next node clockwise.
+quote migration bandwidth is distributed across many nodes rather than one overloaded source
+math 5 / 9 * 100 = 56
+math 4 / 9 * 100 = 44
+example 44 56 the order of the nine points on the ring is an example
+fail d1+d4+d7
+set d1+d4+d7 ""
+hide p1+p4+p7
+fill ka 0
+set ka "stopped"
+then trace n1
+fill kb 4/9
+set kb ""
+then trace n4
+fill kc 4/9
+then set kc "44%"
+trace n7
+fill kb 5/9
+then set kb "56%"

@@ -1,0 +1,75 @@
+# Lease: how a cache refuses an old value that comes too late
+writer hld-01
+page hld/caching/caching.md
+stage 3 5.8 56
+C cells 2,1.5 grey "_" side=100 tall=36 "cache"
+D cells 2,5.05 purple "1" side=100 tall=36 below "database"
+B user 0.8,2.75 blue h=40 "reader B" ""
+A user 3.2,2.75 orange h=40 "writer A" ""
+v value 0.7,4.25 blue hidden "1"
+w value 0.7,4.25 green hidden "2"
+k value 1.13,4.25 gold hidden "token 7"
+n value 1.13,4.25 gold hidden "token 8"
+example 1 2 7 8 the old value, the new value and two tokens of this example
+
+> The key is not in the cache. So reader B gets its value, 1, from the database.
+quote a reader that missed *before* the write
+send B C "key?"
+then send C B "miss"
+then send B D
+then show v from D
+
+> B is slow. Now writer A changes the value to 2 and deletes the cache key.
+quote Thread A writes the DB, Thread A deletes the cache key
+send A D "2"
+then set D[0] "2"
+then send A C "delete"
+
+> Only now B stores its old 1. The cache keeps it, and all readers get it.
+quote can land its stale value in the cache *after* the delete
+move v C[0]
+then paint v red
+set C "cache: old value"
+expect 1 v red
+
+> Start again. Now the cache gives B a token (a lease) when the key is missing.
+quote a miss returns a token
+hide v
+set C "cache"
+set D[0] "1"
+then send B C "key?"
+then show k from C
+set C "cache: waits for token 7"
+then paint v blue
+then send B D
+then move v 0.7,4.25
+then show v
+
+> A writes 2 and deletes the key. The delete also cancels token 7.
+quote the delete invalidates outstanding tokens for that key
+send A D "2"
+then set D[0] "2"
+then send A C "delete"
+then set C "cache: token 7 is cancelled"
+
+> B comes with the old 1 and its token. The cache refuses it and stays empty.
+quote a `set` presenting a token issued before the invalidation is rejected outright
+move v 0.72,1.5
+move k 1.2,1.5
+then paint v+k red
+then hide v+k
+expect 0 v+k
+
+> The next miss gives a new token. With it, the new value 2 gets in.
+quote a miss returns a token
+send B C "key?"
+then show n from C
+set C "cache: waits for token 8"
+then send B D
+then show w from D
+then move w 0.72,1.5
+move n 1.2,1.5
+then move w C[0]
+hide n
+then set C "cache: new value"
+expect 1 w green

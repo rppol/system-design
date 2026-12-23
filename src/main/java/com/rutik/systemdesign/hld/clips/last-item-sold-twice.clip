@@ -1,0 +1,62 @@
+# Two buyers, one item: how the last item gets sold twice
+writer hld-02
+page hld/coordination_and_contention/coordination_and_contention.md
+stage 3 25.6 10
+A user 1,6.6 blue h=36 "buyer A" ""
+B user 3,6.6 purple h=36 "buyer B" ""
+S cells 2,17 grey "1" side=56 tall=40 below "stock"
+I package 2,25 gold h=36
+qa value 2,12 blue hidden "A: take 1"
+qb value 2,8 purple hidden "B: take 1"
+n text 3,14.5 ""
+w text 2,5 ""
+
+> One item is left. Two buyers look at the same moment, and both read 1.
+quote Two requests hit "decrement inventory by 1" at the same instant on the last unit in stock
+send S A+B "1"
+then set A+B "1 left: buy"
+
+> Each writes 0 and gets an order. Now there are two orders for one item.
+quote there's no window where both requests can observe `quantity = 1` simultaneously
+quote leaving quantity at 0
+send A+B S "0"
+then set S[0] "0"
+then send S A+B "order ok" green
+then set A+B "ordered"
+then move I 1,15
+then set n "no item for B"
+paint B red
+expect 1 S "0"
+
+> Go back. Now a buyer sends one command: take 1, but only if 1 or more is left.
+quote UPDATE inventory SET quantity = quantity - 1 WHERE sku = ? AND quantity >= 1
+quote check and act are the same statement
+move I 2,25
+set A+B ""
+set n ""
+paint B purple
+set S[0] "1"
+then show qa from A
+show qb from B
+then set w "one at a time"
+
+> The database runs one after the other. A is first, finds 1 and gets the item.
+quote The database serializes the two statements via row-level locking
+quote evaluates `quantity (1) >= 1` as true and commits, leaving quantity at 0
+paint qa green
+then set S[0] "0"
+hide qa
+then send S A "order ok" green
+then set A "ordered"
+move I 1,15
+
+> Now it is the turn of B. The stock is 0, so nothing changes: sold out.
+quote `0 >= 1` is false — and affects zero rows
+quote sold out, reject this request
+set w ""
+move qb 2,12
+then paint qb red
+then send S B "sold out" red
+then set B "no order"
+hide qb
+expect 1 S "0"

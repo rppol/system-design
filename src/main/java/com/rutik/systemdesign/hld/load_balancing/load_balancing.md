@@ -867,7 +867,7 @@ The choice between them is decided by one ratio: how far apart the cheapest and 
 | occupancy | Concurrent requests a server holds = `arrival rate x average duration` |
 | utilization variance | Spread in per-server busyness — `35%` before the switch, `8%` after |
 
-**Walk one example.** Eight requests, alternating cheap and expensive, across two servers:
+**Walk one example.** Eight requests, alternating expensive and cheap, one every 20 ms, across two servers:
 
 ```
   duration spread = 800 ms / 50 ms = 16x
@@ -877,10 +877,10 @@ The choice between them is decided by one ratio: how far apart the cheapest and 
       S2 <-  50,  50,  50,  50 ms  =   200 ms of work
       imbalance = 3,200 / 200 = 16x   <- exactly the duration spread
 
-  Least Connections (routes to whoever is free):
-      S1 <- 800, 800 ms                    = 1,600 ms
-      S2 <-  50, 50, 50, 50, 800, 800 ms   = 1,800 ms
-      imbalance = 1,800 / 1,600 = 1.125x
+  Least Connections (routes to the server with fewer open requests, S1 on a tie):
+      S1 <- 800, 800, 50 ms                = 1,650 ms
+      S2 <-  50, 50, 800, 800, 50 ms       = 1,750 ms
+      imbalance = 1,750 / 1,650 = 1.06x
 
   Occupancy check on the API tier (75 req/s per instance, from above):
       cheap-only  : 75 x 0.05 s = 3.75 concurrent requests
@@ -888,6 +888,8 @@ The choice between them is decided by one ratio: how far apart the cheapest and 
 ```
 
 That 16x is not a coincidence — under strict alternation Round Robin's worst-case imbalance *is* the duration spread, which is why the metric that moved after the switch was utilization variance (35% to 8%), not throughput. Note also the occupancy line: the same arrival rate needs 16x more concurrent slots when it is checkouts rather than product pages, which is the number that should drive connection-pool and thread-pool sizing behind the load balancer.
+
+<!-- clip long-requests-pile-up -->
 
 3. **Consistent hashing for WebSocket (by `user_id`).** Long-lived (avg 30 min) connections must survive deploys; consistent hashing keeps the same user on the same server until that server leaves the pool. ALB offers only round robin, least outstanding requests and weighted random, so `/ws/*` forwards to an Envoy tier that runs `ring_hash` on a `user_id` header. *Alternative rejected:* cookie-based sticky sessions — cookie loss (incognito mode, app reinstall) breaks session affinity.
 

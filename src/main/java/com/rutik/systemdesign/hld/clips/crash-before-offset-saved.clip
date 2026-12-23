@@ -1,0 +1,68 @@
+# At least once: why a crash can charge a customer twice
+writer hld-04
+page hld/message_queues/message_queues.md
+stage 3.6 2.75 100
+a cells 2.3,0.92 grey "5 6 7 8 9" side=50 tall=36 "a queue of payments"
+M mark a[0] gold "done up to 5"
+R gear 2.3,2.5 blue h=44 "reader" ""
+C credit-card 3.4,2.5 blue h=42 "card provider" ""
+m value 2.3,1.77 orange hidden "7"
+example 5 6 7 8 9 the places of five payments in the queue
+
+> A reader handles one payment after the other. A mark says how far it got: 6.
+quote a payment consumer reads a message
+move M a[1]
+set M ""
+then set M "done up to 6"
+
+> It takes payment 7 and charges the card.
+quote reads a message, charges the card
+show m from a[2]
+then send R C "charge"
+then set C "charged once"
+
+> Then it crashes, before it can move the mark. The mark still says 6.
+quote then crashes before committing its offset
+fail R
+hide m
+expect 1 M gold "done up to 6"
+
+> After the restart it goes on from the mark: payment 7 again, a second charge.
+quote On restart the message is redelivered and the customer is charged twice.
+heal R
+then show m from a[2]
+then send R C "charge" red
+then set C "charged twice"
+paint C red
+
+> Start again. One fix: the charge carries the payment number as its key.
+quote send `payment_id` as the idempotency key of the charge
+hide m
+set C ""
+paint C blue
+then show m from a[2]
+then send R C "key 7"
+then set C "key 7: paid once"
+
+> The same crash after the charge. The mark says 6, so payment 7 comes again.
+quote accept at-least-once
+fail R
+hide m
+then heal R
+then show m from a[2]
+
+> The reader sends key 7 again. The provider knows it, so no second charge.
+quote the card provider answers a retry with the first charge
+send R C "key 7"
+then send C R "known" green
+then paint C green
+expect 1 C green "key 7: paid once"
+
+> Now the mark moves on. Payment 7 came twice, and the card was charged once.
+quote accept at-least-once
+hide m
+then move M a[2]
+set M ""
+then set M "done up to 7"
+paint a[2] green
+expect 1 C green "key 7: paid once"

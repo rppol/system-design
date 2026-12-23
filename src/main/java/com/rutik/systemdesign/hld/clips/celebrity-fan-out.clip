@@ -1,0 +1,103 @@
+# Feeds: why is the post of a star not copied to all followers?
+writer hld-03
+page hld/fan_out_and_feeds/fan_out_and_feeds.md
+stage 4 8.2 46
+A user 1,1.2 blue h=36 "small author" "60 followers"
+B star 3.2,1.2 gold h=36 "star" "20 million"
+Q cells 2.5,3.7 grey "_ _ _ _ _ _ _ _" side=38 tall=26 below "queue of copies: first in, first out"
+I cells 1.6,5.7 grey "_ _ _" side=56 tall=28 below "3 of the 60 inboxes"
+P cells 3.7,5.7 grey hidden "_" side=70 tall=28 below "list of the star"
+W cells 3.7,5.7 grey hidden "_" side=70 tall=28 below "20 million inboxes"
+F cells 2.5,7.4 grey hidden "_ _" side=70 tall=28 below "feed of one reader, newest first"
+t text 3.2,2.95 ""
+a cells 4.1333,3.7 blue "post" side=38 tall=26 hidden
+b cells 1.3333,3.7 blue "post" side=38 tall=26 hidden
+c cells 4.1333,3.7 blue "post" side=38 tall=26 hidden
+g0 cells 4.1333,3.7 gold "star" side=38 tall=26 hidden
+g1 cells 3.6667,3.7 gold "star" side=38 tall=26 hidden
+g2 cells 3.2000,3.7 gold "star" side=38 tall=26 hidden
+g3 cells 2.7333,3.7 gold "star" side=38 tall=26 hidden
+g4 cells 2.2667,3.7 gold "star" side=38 tall=26 hidden
+g5 cells 1.8000,3.7 gold "star" side=38 tall=26 hidden
+x0 cells 0.9333,5.7 blue "post" side=56 tall=28 hidden
+x1 cells 1.6000,5.7 blue "post" side=56 tall=28 hidden
+x2 cells 2.2667,5.7 blue "post" side=56 tall=28 hidden
+y0 cells 0.9333,5.7 blue "post" side=56 tall=28 hidden
+y1 cells 1.6000,5.7 blue "post" side=56 tall=28 hidden
+y2 cells 2.2667,5.7 blue "post" side=56 tall=28 hidden
+z0 cells 0.9333,5.7 blue "post" side=56 tall=28 hidden
+z1 cells 1.6000,5.7 blue "post" side=56 tall=28 hidden
+z2 cells 2.2667,5.7 blue "post" side=56 tall=28 hidden
+w cells 3.7,5.7 gold "star" side=70 tall=28 hidden
+p cells 3.7,5.7 gold "star" side=70 tall=28 hidden
+f0 cells 2.9111,7.4 gold "star" side=70 tall=28 hidden
+f1 cells 2.0889,7.4 blue "post" side=70 tall=28 hidden
+
+> A post goes into the inbox of each follower. For 60 followers that is quick.
+quote copy the post id into an inbox for each follower
+quote a student's post to 60 friends
+example 3 the number of inboxes that the picture draws
+show a from A
+then show x0+x1+x2 from a
+then hide a
+expect 3 x0+x1+x2 blue "post"
+
+> Then a star with 20 million followers posts. The copies line up in the queue.
+quote 20 million followers take 50 seconds
+hide x0+x1+x2
+show W
+show g0 from B
+then show g1 from B
+then show g2 from B
+then show g3 from B
+then show g4 from B
+then show g5 from B
+then set t "6 blocks = 20 million copies"
+example 6 the number of blocks that the picture draws for 20 million copies
+expect 6 g0+g1+g2+g3+g4+g5 gold
+
+> The next small post waits behind them: at 400,000 copies a second, 50 s.
+quote Everyone behind it waits.
+quote At 400,000 inserts per second, 20 million followers take 50 seconds.
+show b from A
+then
+then move g0+g1+g2 W[0]
+move g3 Q[7]
+move g4 Q[6]
+move g5 Q[5]
+move b Q[4]
+then hide g0+g1+g2
+show w
+set t "after 25 s"
+math 50 / 2 = 25
+then move g3+g4+g5 W[0]
+move b Q[7]
+then hide g3+g4+g5
+set t "after 50 s"
+then show y0+y1+y2 from b
+then hide b
+expect 3 y0+y1+y2 blue "post"
+
+> Start again. The post of the star goes only into its own list: one write.
+quote push for some authors, pull for the others
+quote The author timeline is written first
+hide y0+y1+y2+W+w
+set t ""
+then show P
+then show p from B
+expect 1 p gold "star"
+
+> The queue stays free, so the small post goes through at once.
+quote Ordinary posts keep their own workers.
+show c from A
+then show z0+z1+z2 from c
+then hide c
+expect 3 z0+z1+z2 blue "post"
+
+> A reader opens the feed: the inbox and the list of the star, joined by time.
+quote merge the two at read time
+show F
+then show f1 from z2
+show f0 from p
+expect 1 f0 gold "star"
+expect 1 f1 blue "post"

@@ -363,7 +363,7 @@ far back a bug fix can reach.
 INSERT INTO daily_revenue
 SELECT order_date, region, SUM(amount_minor) AS revenue_minor
 FROM silver_orders
-WHERE order_date = DATE '2026-11-24'
+WHERE order_date = DATE '2026-11-24' AND NOT is_deleted
 GROUP BY order_date, region;
 ```
 
@@ -384,6 +384,7 @@ PARTITION (order_date)
 SELECT region, SUM(amount_minor) AS revenue_minor, order_date
 FROM silver_orders
 WHERE order_date BETWEEN DATE '2026-11-22' AND DATE '2026-11-24'
+  AND NOT is_deleted   -- a deleted order stays as a marked row, see 6.3
 GROUP BY order_date, region;
 ```
 
@@ -405,21 +406,26 @@ MERGE INTO silver_orders t
 USING staged_changes s
 ON t.order_id = s.order_id
 WHEN MATCHED AND s.op = 'd' AND s.source_lsn > t.source_lsn
-  THEN DELETE
+  THEN UPDATE SET is_deleted = true, source_lsn = s.source_lsn
 WHEN MATCHED AND s.op <> 'd' AND s.source_lsn > t.source_lsn
-  THEN UPDATE SET status = s.status, amount_minor = s.amount_minor,
+  THEN UPDATE SET status = s.status, amount_minor = s.amount_minor, is_deleted = false,
                   updated_at = s.updated_at, source_lsn = s.source_lsn
-WHEN NOT MATCHED AND s.op <> 'd'
-  THEN INSERT (order_id, status, amount_minor, updated_at, source_lsn)
-       VALUES (s.order_id, s.status, s.amount_minor, s.updated_at, s.source_lsn);
+WHEN NOT MATCHED
+  THEN INSERT (order_id, status, amount_minor, updated_at, source_lsn, is_deleted)
+       VALUES (s.order_id, s.status, s.amount_minor, s.updated_at, s.source_lsn, s.op = 'd');
+-- Readers use a view with WHERE NOT is_deleted.
 ```
 
 The `source_lsn` comparison is what makes the merge idempotent and order-safe: replaying an
-old batch changes nothing, and a duplicated or reordered message cannot regress a row. The
+old batch changes nothing, and a duplicated or reordered message cannot regress a row. A
+deleted row stays as a mark with its `source_lsn` for at least the replay window: if the row
+were gone, an older change that comes later would insert it again. The
 comparison uses the **source database's log position**, assigned by one authority, rather
 than `updated_at`. Two operational details follow: the initial snapshot must be stitched to
 the stream without a gap (the [Debezium module](../../technologies/debezium_change_data_capture/debezium_change_data_capture.md)
 covers snapshot modes), and frequent small merges produce small files that need compaction.
+
+<!-- clip deleted-row-comes-back -->
 
 ### 6.4 Late Data and Reprocessing Windows
 
@@ -723,8 +729,8 @@ running compaction, snapshot expiry and a catalog.
 
 A CDC stream can deliver duplicates after retries and, across partitions or reprocessing,
 out-of-order changes. Comparing the source log position (LSN or binlog offset) makes the
-merge idempotent and prevents an older change from overwriting a newer one, including
-deletes. Do not order by `updated_at`, which comes from application clocks. Stitch the
+merge idempotent and prevents an older change from overwriting a newer one. Keep a deleted
+row as a mark with its log position, or a late older change inserts it again. Do not order by `updated_at`, which comes from application clocks. Stitch the
 initial snapshot to the stream without a gap, and compact the small files frequent merges
 produce.
 
@@ -928,14 +934,15 @@ WHEN NOT MATCHED THEN INSERT (listing_id, status, updated_at) VALUES (s.listing_
 -- Deletes are ignored, and two changes in the same millisecond from different
 -- service hosts resolve by clock skew.
 
--- FIX: source log position decides, deletes are applied
+-- FIX: source log position decides, a delete stays as a mark with its position
 MERGE INTO silver_listings t USING batch s ON t.listing_id = s.listing_id
-WHEN MATCHED AND s.op = 'd' AND s.source_lsn > t.source_lsn THEN DELETE
+WHEN MATCHED AND s.op = 'd' AND s.source_lsn > t.source_lsn
+  THEN UPDATE SET is_deleted = true, source_lsn = s.source_lsn
 WHEN MATCHED AND s.op <> 'd' AND s.source_lsn > t.source_lsn
-  THEN UPDATE SET status = s.status, updated_at = s.updated_at, source_lsn = s.source_lsn
-WHEN NOT MATCHED AND s.op <> 'd'
-  THEN INSERT (listing_id, status, updated_at, source_lsn)
-       VALUES (s.listing_id, s.status, s.updated_at, s.source_lsn);
+  THEN UPDATE SET status = s.status, is_deleted = false, updated_at = s.updated_at, source_lsn = s.source_lsn
+WHEN NOT MATCHED
+  THEN INSERT (listing_id, status, updated_at, source_lsn, is_deleted)
+       VALUES (s.listing_id, s.status, s.updated_at, s.source_lsn, s.op = 'd');
 ```
 
 Merges run every 15 minutes; a nightly compaction rewrites small files, and snapshots older

@@ -336,6 +336,8 @@ The reason this term exists is that without it, backend load scales with *concur
   winner delays the rebuild by at most 5s -- it never wedges the key
 ```
 
+<!-- clip cache-stampede-one-refill -->
+
 The other three fixes attack a different variable. Jitter and XFetch reduce how many keys expire at the same instant; the mutex reduces what each expiry costs. Production systems use both, because either one alone still leaves a bad case.
 
 ### Cache Penetration
@@ -390,6 +392,8 @@ Section 3 lists cache coherence as a core property. In a single-node cache it is
 **2. Invalidate from the database's replication log (the production answer).** Instead of trusting writers, tail the authoritative change stream. Facebook's `mcsqueal` daemon reads the MySQL commit log, extracts the deletes implied by each committed statement, and broadcasts them to the memcache tier in every frontend cluster. Because the log is the same record the replicas consume, no writer can bypass it, and the invalidation is batched over a link that already exists rather than fanning out from every application server. The generic form of this is CDC — Debezium plus a Kafka topic per table does the same job.
 
 **3. Leases (closing the stale-set race).** Log-driven invalidation still loses the race in Section 10's pitfall #3: a reader that missed *before* the write can land its stale value in the cache *after* the delete. Facebook's fix is a lease: a miss returns a token, the delete invalidates outstanding tokens for that key, and a `set` presenting a token issued before the invalidation is rejected outright. The same token doubles as stampede protection — a memcached server issues a lease for a given key only once every 10 seconds, so the second through thousandth concurrent misser is told to wait or serve stale instead of querying the database.
+
+<!-- clip stale-set-lease -->
 
 An in-process L1 cache does not participate in any of this. It has no connection to the invalidation stream, so its coherence budget is exactly its TTL — which is why the case study's Caffeine layer runs a 5-second TTL while the Redis tier runs 24 hours.
 
@@ -491,7 +495,7 @@ So the first 1.2TB removes 80% of database load, and the second 1.2TB is what yo
 
 1. **Over-caching**: Caching data that doesn't benefit (low access frequency, trivial compute cost).
 2. **Missing invalidation**: Writing to DB but forgetting to invalidate cache — stale reads persist until TTL.
-3. **Race condition on write + invalidate**: Thread A writes DB, Thread B reads stale cache, Thread A invalidates cache, Thread B re-populates with stale value. Use distributed locks or compare-and-swap.
+3. **Race condition on write + invalidate**: Thread B misses and reads the old value from the DB, Thread A writes the DB, Thread A deletes the cache key, Thread B stores the old value. Use distributed locks or compare-and-swap.
 4. **Hot key problem**: A single key receives millions of requests/sec (e.g., celebrity tweet). Single cache shard becomes a bottleneck. Mitigate with local in-process caching or key sharding.
 5. **Large values blocking**: Redis is single-threaded; a large serialized object blocks all other operations. Keep values small; use hashing or compression.
 6. **Unbounded memory growth**: Forgetting to set TTLs or maxmemory policy leads to OOM.
@@ -587,7 +591,7 @@ A: Cache avalanche is many different keys expiring around the same time and floo
 **Q: Why can invalidating the cache right after a DB write still leave stale data behind?**
 **Short:** A naive write-then-delete-cache sequence can still leave stale data due to a race with a concurrent reader.
 
-A: A concurrent reader can slip in between the DB write and the cache delete, repopulating the cache with the pre-write value, so a naive "write DB, then delete cache" sequence is not race-free. Concretely: Thread A writes the DB, Thread B's read misses or reads the stale entry and starts fetching, Thread A deletes the cache, then Thread B's slower fetch lands in the cache after the delete — leaving stale data with no TTL-independent way to self-correct. Section 10's pitfall #3 calls this out directly; mitigations include a distributed lock around the read-repopulate path, a short delayed double-delete (delete again 500ms-1s later), or versioning cache values so a stale write is detected and dropped. Prefer deleting the cache entry over updating it on writes — a delete costs one future cache miss, while an update can itself race and cache the wrong value.
+A: A concurrent reader that missed before the DB write can store the pre-write value after the cache delete, so a naive "write DB, then delete cache" sequence is not race-free. Concretely: Thread B misses and reads the old row, Thread A writes the DB, Thread A deletes the cache key, then Thread B's slower set lands in the cache after the delete — leaving stale data with no TTL-independent way to self-correct. Section 10's pitfall #3 calls this out directly; mitigations include a distributed lock around the read-repopulate path, a short delayed double-delete (delete again 500ms-1s later), or versioning cache values so a stale write is detected and dropped. Prefer deleting the cache entry over updating it on writes — a delete costs one future cache miss, while an update can itself race and cache the wrong value.
 
 **Q: How do you protect a cache cluster from a single "hot key" receiving millions of requests per second?**
 **Short:** A hot key is protected by adding a local L1 cache in front of the distributed cache to absorb the traffic.

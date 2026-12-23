@@ -223,6 +223,8 @@ saw a network partition, never knew it lost the lock. That is exactly why the ch
 live in the client: **the storage layer is the only participant that sees both writes and
 can compare their tokens.**
 
+<!-- clip lock-pause-fencing-token -->
+
 ### 5.2 Choosing a Contention Mechanism
 
 ```mermaid
@@ -236,8 +238,8 @@ flowchart LR
     start(["Two writers may<br/>touch the same row"]) --> q1{"Can you avoid<br/>the collision by<br/>design?"}
     q1 -->|"yes: shard,<br/>partition, pre-allocate"| structural(["Remove contention<br/>(see section 9)"])
     q1 -->|"no, collision<br/>is real"| q2{"How often do<br/>writers actually<br/>collide?"}
-    q2 -->|"rarely<br/>(&lt;5% of writes)"| opt(["Optimistic:<br/>version column / CAS"])
-    q2 -->|"often<br/>(&gt;20% of writes)"| pess(["Pessimistic:<br/>row lock / distributed lock"])
+    q2 -->|"rarely<br/>(&lt;20% of writes)"| opt(["Optimistic:<br/>version column / CAS"])
+    q2 -->|"often<br/>(&gt;30% of writes)"| pess(["Pessimistic:<br/>row lock / distributed lock"])
     q2 -->|"one resource,<br/>strict order needed"| queue(["Queue-as-lock:<br/>partition by key"])
 
     class start,q1,q2 question
@@ -248,7 +250,7 @@ flowchart LR
 ```
 
 *The crossover between optimistic and pessimistic is a function of collision rate, not
-resource type — §8 works the numbers behind the ~5%/~20% bands above.*
+resource type — §8 works the numbers behind the 20-30% band above.*
 
 ---
 
@@ -474,10 +476,10 @@ guarantee "only the first writer of this key wins" — checkpoint files, dedup m
 files — can enforce that directly against S3 itself. [Verified: AWS "Amazon S3 now supports
 conditional writes," aws.amazon.com/about-aws/whats-new, August 2024.]
 
-**Postgres advisory locks in job schedulers.** GoodJob, Solid Queue, River, and Oban (all Postgres-backed
-job queues) use `FOR UPDATE SKIP LOCKED` to let N workers poll one table without contending
-on the same row, and advisory locks to guarantee singleton jobs (a nightly report that must
-run on exactly one node) without a separate coordination service.
+**Postgres locks in job queues.** On Postgres, River and Oban use `FOR UPDATE SKIP LOCKED` to
+let N workers poll one table without contending on the same row. GoodJob claims each job with
+an advisory lock by default, and Oban takes one while it inserts a unique job (a nightly report
+that must be queued only once). None of them needs a separate coordination service.
 
 **etcd leases for leader election and locks.** etcd's lease API (grant, keep-alive, and a
 `mod_revision` that increases on every write) is the fencing-token mechanism underlying
@@ -597,12 +599,12 @@ with jitter on every optimistic-retry loop, exactly as in
 mechanism that prevents retry storms against a failing dependency prevents them against a
 contended row.
 
-**Compensating actions that aren't commutative.** When a distributed operation fails partway
+**Compensating actions that aren't idempotent.** When a distributed operation fails partway
 and needs to be rolled back with a compensating action (§ pattern shared with
 [Distributed Transactions](../distributed_transactions/distributed_transactions.md)'s Saga
-pattern), the compensation must produce the same correct end state regardless of what order
-concurrent compensations run in. "Refund $10" run twice is not commutative with a single
-balance and silently over-refunds; "set refunded_amount to $10" (an idempotent, absolute
+pattern), the compensation must produce the same correct end state no matter how many times a
+retry runs it. "Refund $10" run twice is not the same as run once
+and silently over-refunds; "set refunded_amount to $10" (an idempotent, absolute
 assignment guarded by a version check, per §6.2) is.
 
 **Lock in the app, race in the database.** *Broken:* the application acquires an in-process
@@ -616,6 +618,8 @@ future, is forced through it — a `CHECK (quantity >= 0)` constraint plus the c
 process issued the write. This is the general form of §6.1's lesson: the application-level
 lock is a convenience for well-behaved callers, never a substitute for the storage-layer
 check.
+
+<!-- clip last-item-sold-twice -->
 
 ---
 
@@ -816,9 +820,9 @@ the point their writes are sequenced. Many contention problems only need orderin
 exclusion, and picking exclusion when ordering would do costs unnecessary blocking.
 
 **Q: A batch job runs a compensating "refund" action twice due to a retry. What went wrong and how do you prevent it?**
-**Short:** The compensation wasn't commutative — running it twice produced a different result than running it once.
+**Short:** The compensation wasn't idempotent — running it twice produced a different result than running it once.
 
-"Add $10 to the balance" run twice adds $20; it isn't commutative, so retrying an
+"Add $10 to the balance" run twice adds $20; it isn't idempotent, so retrying an
 at-least-once compensation without protection double-refunds. The fix is to make the
 compensating action either idempotent via a key (§4.5 — record that this specific
 compensation was already applied and skip a repeat) or expressed as an absolute,

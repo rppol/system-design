@@ -1,0 +1,108 @@
+# Load balancer: why taking turns can overload one server
+writer hld-04
+page hld/load_balancing/load_balancing.md
+stage 3.6 2.55 100
+t text 0.62,0.67 left "eight requests"
+example 1 2 the names of the two servers
+B balancer 2.3,1.54 purple h=38 beside "load balancer"
+n1 text 0.62,1.86 left "server 1"
+n2 text 0.62,2.48 left "server 2"
+w1 text 3.98,1.86 right ""
+w2 text 3.98,2.48 right ""
+L1 cells 1,0.95 orange hidden "_" side=72 tall=28
+s1 cells 1.4225,0.95 blue hidden "_" side=4.5 tall=28
+L2 cells 1.845,0.95 orange hidden "_" side=72 tall=28
+s2 cells 2.2675,0.95 blue hidden "_" side=4.5 tall=28
+L3 cells 2.69,0.95 orange hidden "_" side=72 tall=28
+s3 cells 3.1125,0.95 blue hidden "_" side=4.5 tall=28
+L4 cells 3.535,0.95 orange hidden "_" side=72 tall=28
+s4 cells 3.9575,0.95 blue hidden "_" side=4.5 tall=28
+
+> Two servers get eight requests: four long (800 ms) and four short (50 ms).
+quote Eight requests, alternating expensive and cheap
+quote duration spread = 800 ms / 50 ms = 16x
+quote API duration varies 50ms (product page) to 800ms (checkout)
+show L1+s1+L2+s2+L3+s3+L4+s4
+expect 8 L1+s1+L2+s2+L3+s3+L4+s4
+
+> Round robin means taking turns: one for server 1, one for server 2.
+quote Round Robin (strict alternation, S1 gets every odd request)
+set t ""
+move L1 1,2.1
+then move s1 0.6625,2.72
+then move L2 1.76,2.1
+then move s2 0.7475,2.72
+then move L3 2.52,2.1
+then move s3 0.8325,2.72
+then move L4 3.28,2.1
+then move s4 0.9175,2.72
+
+> Server 2 is soon done and idle. Server 1 has 3,200 ms of work, server 2 had 200.
+quote S1 <- 800, 800, 800, 800 ms = 3,200 ms of work
+quote S2 <- 50, 50, 50, 50 ms = 200 ms of work
+dim s1
+then dim s2
+then dim s3
+then dim s4
+then set w1 "3,200 ms of work"
+set w2 "200 ms of work"
+paint L1[0]+L2[0]+L3[0]+L4[0] red
+expect 4 L1+L2+L3+L4 red
+
+> Start again. Now the server with the fewest open requests gets the next one.
+quote Assigns to the server with the fewest in-flight requests
+set w1 ""
+set w2 ""
+set n1 "server 1, open: 0"
+set n2 "server 2, open: 0"
+example 0 3 open requests at the start and at the end
+paint L1[0]+L2[0]+L3[0]+L4[0] orange
+show L1+s1+L2+s2+L3+s3+L4+s4
+move L1 1,0.95
+move s1 1.4225,0.95
+move L2 1.845,0.95
+move s2 2.2675,0.95
+move L3 2.69,0.95
+move s3 3.1125,0.95
+move L4 3.535,0.95
+move s4 3.9575,0.95
+expect 8 L1+s1+L2+s2+L3+s3+L4+s4
+
+> On a tie, server 1 is next. It gets two long ones, server 2 two short ones.
+quote routes to the server with fewer open requests, S1 on a tie
+set t "on a tie, server 1 gets it"
+move L1 1,2.1
+then set n1 "server 1, open: 1"
+then move s1 0.6625,2.72
+then set n2 "server 2, open: 1"
+then move L2 1.76,2.1
+then set n1 "server 1, open: 2"
+then move s2 0.7475,2.72
+then set n2 "server 2, open: 2"
+expect 2 L1+L2 orange
+
+> The first short one is done. Server 2 has fewer open, so it gets a long one.
+quote Least Connections equalizes the amount of work each server is currently holding
+dim s1
+then set n2 "server 2, open: 1"
+then move L3 1.17,2.72
+then set n2 "server 2, open: 2"
+
+> The rest follows the same rule. 1,650 ms and 1,750 ms: almost the same work.
+quote S1 <- 800, 800, 50 ms = 1,650 ms
+quote S2 <- 50, 50, 800, 800, 50 ms = 1,750 ms
+move s3 2.1825,2.1
+then set n1 "server 1, open: 3"
+then dim s2
+then set n2 "server 2, open: 1"
+then move L4 1.93,2.72
+then set n2 "server 2, open: 2"
+then move s4 2.3525,2.72
+then set n2 "server 2, open: 3"
+then set n1 "server 1"
+set n2 "server 2"
+set t ""
+show L1+s1+L2+s2+L3+s3+L4+s4
+set w1 "1,650 ms of work"
+set w2 "1,750 ms of work"
+expect 8 L1+s1+L2+s2+L3+s3+L4+s4

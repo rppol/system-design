@@ -1,0 +1,96 @@
+# Ad budget: why money is set aside before the bill comes
+writer hld-07
+page hld/case_studies/design_ad_serving_rtb.md
+stage 3 6 50
+S server 1,1.3 blue h=34 "bid server"
+A scales 3,1.3 purple h=34 "auction"
+C database 2,3 orange h=34 "budget"
+w bar 2.1,4.7 orange w=180 0 "ads won" "$0"
+b bar 2.1,5.2 blue w=180 0 "billed" "$0"
+m mark 2.689,4.95 gold "budget $1,000"
+F cells 1,5 grey hidden "_" side=106 tall=40 "free"
+H cells 2,5 grey hidden "_" side=106 tall=40 "set aside"
+K cells 3,5 grey hidden "_" side=106 tall=40 "booked"
+d1 dot 0.7,5 gold hidden
+d2 dot 0.85,5 gold hidden
+d3 dot 1,5 gold hidden
+d4 dot 1.15,5 gold hidden
+d5 dot 1.3,5 gold hidden
+n text 2,5.85 ""
+example 0 1 2 3 5 empty bars, and five coins of which each one pays one bid
+
+> A campaign has $1,000 left. Its server looks at the budget and bids for ads.
+quote A campaign with $1,000 left
+send S C "left?"
+then send C S "$1,000"
+then send S A "bid"
+
+> It wins 400 ads a second, for $2 in all. But each bill comes 60 seconds late.
+quote wins 400 impressions per second at $5 CPM. Its spend total is 60 seconds old
+math 400 * 5 / 1000 = 2
+math 2 * 60 = 120
+send S A "bid"
+then send A C "bills" late
+then fill w 120/1120
+set w "$120"
+
+> Later the bills say $880. It looks as if $120 is left, so the server bids on.
+quote every server checks a spend total that is `delay_s` old
+math 1000 - 880 = 120
+fill w 1000/1120
+set w "$1,000"
+fill b 880/1120
+set b "$880"
+then send C S "$120"
+then send S A "bid"
+
+> The bills reach $1,000 and the server stops. But ads for $120 more are won.
+quote the wins that are not billed yet are not in it
+math 1000 + 120 = 1120
+fill w 1
+set w "$1,120"
+paint w red
+fill b 1000/1120
+set b "$1,000"
+then send C S "stop" red
+
+> The last bills come in. The campaign has spent $120 too much.
+quote It overspends by $120
+arrive A C
+then fill b 1
+set b "$1,120"
+paint b red
+
+> Start again. The server first gets a part of the budget as its own: 5 coins.
+quote A **lease** moves money from the campaign to one bid server.
+hide w+b+m
+then show F+H+K
+then show d1+d2+d3+d4+d5 from C
+set n "1 coin pays for 1 ad"
+expect 5 d1+d2+d3+d4+d5 gold
+
+> For each bid it sets the full price aside. A coin set aside is not free.
+quote A **hold** moves money from the lease to one bid.
+quote bid sent, full bid price reserved
+move d5 1.7,5
+move d4 1.85,5
+move d3 2,5
+then send S A "3 bids"
+
+> One bid loses, and its coin comes back. Two ads are billed: 2 coins are booked.
+quote loss notice, or no win notice after 2 s
+quote Held --> Booked: billing notice
+send A S "1 lost" red
+then move d3 1,5
+then send A C "2 bills" green
+then move d5 2.7,5
+move d4 2.85,5
+
+> No coin is free, so the server stops. Each bill still to come has its coin.
+math 3 + 2 = 5
+quote a server never holds more than its lease
+move d3 1.7,5
+move d2 1.85,5
+move d1 2,5
+then send S A "3 bids"
+then set n "3 set aside + 2 booked = 5, never more"

@@ -376,6 +376,8 @@ A rectangle query on a curve-indexed table becomes a small set of **key ranges**
 
 Geohash alternately bisects longitude and latitude, emitting 1 for the upper half and 0 for the lower, and encodes each 5 bits as a base-32 character (alphabet `0123456789bcdefghjkmnpqrstuvwxyz`, no `a`, `i`, `l`, `o`). It was published by Gustavo Niemeyer in 2008, building on Morton's 1966 interleaving idea. Longer strings are smaller cells, and **a shared prefix means a shared enclosing cell** (but not the converse: neighbouring cells can share no prefix at all).
 
+<!-- clip geohash-cuts-the-map -->
+
 ```python
 from __future__ import annotations
 
@@ -748,6 +750,8 @@ def nearby(index, lat, lon, radius_m, precision: int = 6) -> list[str]:
 ```
 
 In the Section 14 simulation (20,000 drivers in San Francisco, 500 m radius, precision 6), the single-cell version returned only 49.7% of the drivers that were actually in range; the nine-cell version matched brute force on all 500 test queries.
+
+<!-- clip driver-across-the-cell-edge -->
 
 ### Pitfall 2: Euclidean distance on latitude and longitude
 

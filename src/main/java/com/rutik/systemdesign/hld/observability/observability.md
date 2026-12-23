@@ -200,6 +200,8 @@ flowchart LR
     class BACK base
 ```
 
+<!-- clip choose-the-trace-at-the-end -->
+
 The result: trace storage holds only ~2-5% of total volume, but keeps ~100% of the errors and slow requests that actually matter during an incident.
 
 ---

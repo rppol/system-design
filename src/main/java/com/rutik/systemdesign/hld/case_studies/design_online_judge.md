@@ -443,9 +443,11 @@ The verdict depends on two numbers, CPU time and peak memory, compared against l
 
 **CPU time, not wall time, is the limit.** CPU time does not count time the program spent waiting for the CPU, so a busy host does not turn a fast program into a `TLE`. Wall time is still enforced, at about 3x the CPU limit plus 1 s, only to catch programs that sleep or block on input.
 
+<!-- clip waiting-time-is-not-run-time -->
+
 **Calibrate each hardware class.** A fleet always contains more than one CPU model. The judge keeps a calibration set per problem (the reference solution plus a deliberately slow solution) and runs it on every new host class. If the reference solution's CPU time on the new class differs from the baseline class by more than 5% (assumption), either the host class gets its own time multiplier or it is kept out of the contest pool. The alternative, letting the limit mean different things on different hosts, is what users call "the judge is unfair".
 
-**Re-run near the boundary.** A program whose measured CPU time lands within 10% of the limit (either side) is re-run up to 2 more times, and the verdict uses the minimum time. The minimum is the right statistic because noise only ever adds time: nothing makes a deterministic program run faster than its true cost.
+**Re-run near the boundary.** A program whose measured CPU time lands within 10% of the limit (either side) is re-run up to 2 more times, and the verdict uses the minimum time. The minimum is the right statistic because, with boost off and one class of host, noise only ever adds time: nothing makes a deterministic program run faster than its true cost.
 
 ```java
 public final class VerdictPolicy {

@@ -195,7 +195,7 @@ stateDiagram-v2
 ```
 Little's Law:  L = lambda * W
   L      = average number of requests "in the system" — here, IN QUEUE specifically
-  lambda = arrival rate (requests/sec)
+  lambda = rate at which requests LEAVE the queue (requests/sec served)
   W      = average time spent in that part of the system — here, QUEUEING delay only
 
 Checkout API SLO: p99 total latency under 250ms
@@ -204,7 +204,7 @@ Checkout API SLO: p99 total latency under 250ms
   remaining budget allowed for QUEUEING WAIT: 250 - 20 - 30 = 200ms -> use 100ms
      of it as the shedding trigger, keeping 100ms of margin for variance
 
-  arrival rate at peak: lambda = 1,000 req/s
+  service rate at peak: lambda = 1,000 req/s
   queueing wait budget: W = 0.1s
 
   L = 1,000 * 0.1 = 100
@@ -218,14 +218,14 @@ Checkout API SLO: p99 total latency under 250ms
 
 **Stated plainly.** "The SLO gives you a wait-time allowance; Little's Law converts that allowance into a queue-length number you can actually check on every request."
 
-The distinction from §6.4's bulkhead sizing is the variable being solved for: bulkhead sizing fixes the desired `W` (dependency's known latency) and `lambda` (target throughput) to find `L` (concurrent slots to provision). This budget fixes the *allowed* `W` (what the SLO has left over after fixed costs) and the *observed* `lambda` to find `L` (the queue depth at which today's arrivals will blow that allowance) — one sizes a resource pool in advance, the other computes a live shedding threshold from current traffic.
+The distinction from §6.4's bulkhead sizing is the variable being solved for: bulkhead sizing fixes the desired `W` (dependency's known latency) and `lambda` (target throughput) to find `L` (concurrent slots to provision). This budget fixes the *allowed* `W` (what the SLO has left over after fixed costs) and the *observed* `lambda` to find `L` (the queue depth at which a new arrival will blow that allowance) — one sizes a resource pool in advance, the other computes a live shedding threshold from current traffic.
 
 | Symbol | What it is |
 |--------|------------|
 | SLO budget | Total latency allowance for the whole request — `250ms` here |
 | fixed costs | Service time plus network/serialization — subtracted first, not shed-controllable |
 | queueing wait budget (`W`) | What's left of the SLO for time spent waiting in queue — `100ms`, with margin reserved |
-| `lambda` | Current observed arrival rate, not a provisioned target |
+| `lambda` | Current observed service rate, not the arrival rate: a full queue empties only as fast as requests are served |
 | `L` | The queue-depth shedding threshold — recomputed as `lambda` changes |
 
 **Walk one example.** The same SLO under a slower dependency (service time rises from 20ms to 80ms, eating into the budget):
@@ -234,7 +234,7 @@ The distinction from §6.4's bulkhead sizing is the variable being solved for: b
   fixed costs now: 80ms service + 30ms network = 110ms
   remaining SLO budget: 250 - 110 = 140ms -> reserve margin, use 70ms as W
 
-  same arrival rate, lambda = 1,000 req/s
+  same service rate, lambda = 1,000 req/s
   L = 1,000 * 0.07 = 70
 
   -> the shedding threshold DROPS from 100 to 70 the moment the
@@ -301,6 +301,8 @@ Flux.interval(Duration.ofMillis(1))
 The demand protocol underneath both versions is the same: `subscription.request(n)` tells the publisher exactly how many elements the subscriber is currently prepared to receive, and the publisher is contractually forbidden by the Reactive Streams spec from emitting more than the outstanding requested amount. `onBackpressureBuffer` with an explicit strategy is what turns "the publisher emits faster than demand allows" from a silent unbounded buffer into a bounded one with a declared, observable shedding policy — `DROP_OLDEST` here is the stream-operator equivalent of the LIFO ordering argued for in §5.2/§6.6, keeping the newest data and discarding the stalest.
 
 ### 6.4 Bounded Queue + `CallerRunsPolicy` — Broken, Then Fixed
+
+<!-- clip full-queue-slows-the-sender -->
 
 ```java
 // BROKEN: unbounded queue defeats backpressure, turns a latency
@@ -429,6 +431,8 @@ The practical rule: LIFO (or a bounded-recency variant) is the right default spe
 
 ### 6.7 Metastable Failure — Numeric Walkthrough
 
+<!-- clip outage-stays-after-the-cause -->
+
 ```
 Baseline: arrival rate 1,000 req/s, service rate 1,200 req/s (healthy,
 16% headroom), timeout 500ms, retry policy: 1 retry on timeout.
@@ -438,29 +442,26 @@ down to 600 req/s (dependency pods restarting).
 
   during the blip:
     arrivals still 1,000 req/s, service only 600 req/s
-    excess = 1,000 - 600 = 400 req/s can't be served -> time out
-    each timeout retries once -> RETRY TRAFFIC ADDS 400 req/s
-    new total arrival rate = 1,000 + 400 = 1,400 req/s
-
-  the retries make the deficit WORSE, not better:
-    against the degraded 600 req/s service rate, 1,400 req/s arriving
-    means 800 req/s now failing -> 800 MORE retries next cycle
+    excess = 1,000 - 600 = 400 req/s joins the queue
+    300 queued requests are 300 / 600 = 500ms of wait, reached after
+    300 / 400 = 0.75 s. From then on each answer comes too late:
+    every call times out and retries once
+    new total arrival rate = 1,000 + 1,000 = 2,000 req/s
 
   trigger clears at t=90s: service rate recovers to its normal 1,200
-  req/s. But arrival rate is now inflated by retry traffic that has
-  nothing to do with the original deploy:
-    if retry traffic has grown to, say, 900 req/s on top of the
-    steady 1,000 req/s organic rate, total arrival = 1,900 req/s
-    against a now-healthy 1,200 req/s service rate -> STILL 700 req/s
-    over capacity, generating STILL MORE retries
+  req/s. But the queue is now far deeper than 1,200 * 0.5 = 600:
+    each request waits longer than 500ms, so the server spends its
+    whole 1,200 req/s on requests whose callers already left
+    useful answers ~0 -> every call still times out and retries
+    total arrival stays 2,000 req/s against 1,200 req/s
+    -> the queue grows by 800 req/s
 
   the system remains in the Overloaded state (Diagram 5.3) even
-  though the trigger that caused it ended 90 seconds ago -- exiting
-  requires an EXTERNAL action: shed enough of the retry traffic to
-  get arrivals back under 1,200 req/s, or throttle/kill retrying
-  clients, or add capacity. Simply waiting does not recover this,
-  because nothing in the loop is currently trending back toward
-  healthy on its own.
+  though the trigger is gone. The wasted work keeps the loop alive:
+  if answers came in time, the retries would die out by themselves.
+  Exiting requires an EXTERNAL action: drop the old queue so that new
+  requests are answered in time, and cap the retries so that arrivals
+  go back under 1,200 req/s.
 ```
 
 The retry budget from [Resilience Patterns §6.6](resilience_patterns.md#66-retry-budgets--bounding-retries-in-aggregate) is the direct countermeasure — capping retry traffic as a fraction of total traffic prevents the "retries add to arrival rate" step from ever compounding past a bounded multiplier, which is what keeps a transient trigger transient instead of self-sustaining.
@@ -535,7 +536,7 @@ The retry budget from [Resilience Patterns §6.6](resilience_patterns.md#66-retr
 
 A `pricing-service` accepted incoming HTTP requests on a fixed 20-thread pool, handing each request off to `ExecutorService.submit()` backed by a `LinkedBlockingQueue` with no capacity bound — the default most examples online show, because it "just works" under normal load. A downstream currency-conversion dependency had a routine deploy that degraded its p99 from 20ms to roughly 4 seconds for about 90 seconds while new pods warmed up. `pricing-service`'s 20 threads, each now blocked for up to 4 seconds per call instead of 20ms, could drain only a small fraction of the incoming 500 req/s. Every request that couldn't get a thread queued instead — because the queue had no bound, `submit()` never rejected anything. Over the 90-second window, roughly 500 req/s × 90s ≈ 45,000 requests piled into the queue, each `Runnable` closure retaining a full request context (headers, deserialized body, callback references) at several kilobytes apiece — tens of thousands of them added up to hundreds of megabytes of retained heap on top of a JVM heap already sized close to its normal working set. The process OOM-killed roughly 70 seconds into the blip, twenty seconds *before* the triggering deploy had even finished — meaning the dependency had already begun recovering by the time `pricing-service` went down, and it took the deploy pipeline's own health checks down with it as collateral damage, since `pricing-service` served internal price lookups for the deploy tooling's own smoke tests.
 
-*Fix*: replaced the unbounded `LinkedBlockingQueue` with a bounded `ArrayBlockingQueue(200)` and a `CallerRunsPolicy` rejection handler (§6.4), and added a queue-depth-based shedding check derived from Little's Law against the service's 300ms p99 SLO (§6.1: at the service's 500 req/s arrival rate and a 150ms queueing budget, the threshold worked out to `500 * 0.15 = 75` — shed once more than 75 requests are already queued, well before the 200-slot queue fills). The next time the same dependency degraded, `pricing-service`'s queue filled to its bound within the first second, `CallerRunsPolicy` began throttling submission (making the calling I/O threads feel the backpressure directly), and the shedding threshold rejected the excess with a fast `503` instead of queueing it — memory stayed flat, and the service continued serving the requests it had actual capacity for throughout the entire 90-second blip.
+*Fix*: replaced the unbounded `LinkedBlockingQueue` with a bounded `ArrayBlockingQueue(200)` and a `CallerRunsPolicy` rejection handler (§6.4), and added a queue-depth-based shedding check derived from Little's Law against the service's 300ms p99 SLO (§6.1: with a 150ms queueing budget, `500 * 0.15 = 75` requests may wait at the healthy 500 req/s, and less than one at the 5 req/s of the blip). The next time the same dependency degraded, the shedding check rejected most of the excess with a fast `503`, and for work that did not pass that check the 200-slot queue filled and `CallerRunsPolicy` throttled submission (making the calling threads feel the backpressure directly) — memory stayed flat, and the service continued serving the requests it had actual capacity for throughout the entire 90-second blip.
 
 **What it means.** "An unbounded queue in front of a thread pool is not a buffer, it is a way for a latency problem to become a memory problem — and memory problems fail all requests, not just the slow-dependency ones."
 
@@ -560,13 +561,14 @@ The multiplier that made this an outage rather than a slowdown is the one every 
       on top of every other allocation already competing for heap
     -> OOM before the 90s blip even finished
 
-  FIXED, bounded queue (200) + shed threshold (75, from Little's Law)
-    queue fills to 200 within under 1 second at a 495 req/s deficit
+  FIXED, bounded queue (200) + shed threshold (from Little's Law)
+    without the shed check, the queue fills to 200 in under 1 second at
+      a 495 req/s deficit
     CallerRunsPolicy engages immediately after that -> submitting
       threads slow down, which throttles ACCEPTANCE of new work
-    shed threshold (75) triggers a 503 well before the queue's own
-      200-item bound is even reached, for anything checked at the
-      admission layer rather than the executor layer
+    shed threshold = 5 * 0.15 = 0.75 during the blip: a 503 as soon as
+      one request waits, for anything checked at the admission layer
+      rather than the executor layer
     memory footprint: bounded at 200 * ~5KB = ~1MB, flat for the
       entire 90-second blip
 ```
@@ -601,9 +603,9 @@ A: Backpressure is a *signal* that flows backward from a slow consumer to its se
 A: Because the same arrival rate can be well within capacity or massively over capacity depending on conditions the rate threshold has no visibility into — specifically, current downstream latency. If a dependency degrades 10x, the service's *effective* capacity to handle the same incoming rate has also fallen roughly 10x, but a static "shed above 1,000 req/s" rule doesn't know that and keeps admitting requests it can no longer serve within its SLO. Queue depth, CPU utilization, p99 latency, and in-flight count all directly measure whether the system is currently keeping up, which is the thing that actually matters — a rate threshold is a proxy for that state that stops being accurate the moment conditions change.
 
 **Q: Walk through how you'd derive a concrete queue-depth shedding threshold from a latency SLO.**
-**Short:** Subtract fixed costs from the SLO to get a queueing-wait budget, then apply Little's Law with the current arrival rate to get a queue-depth number.
+**Short:** Subtract fixed costs from the SLO to get a queueing-wait budget, then apply Little's Law with the current service rate to get a queue-depth number.
 
-A: Start from the SLO's total latency budget (e.g., 250ms p99), subtract the fixed costs that queueing delay cannot affect — actual service time and network/serialization overhead — leaving whatever remains as the allowance for time spent waiting in queue, with some margin reserved for variance. Then apply Little's Law, `L = lambda * W`, using the current observed arrival rate for `lambda` and the queueing-wait allowance for `W`: the resulting `L` is the queue depth at which the added wait time alone would consume the SLO's remaining budget. Concretely, a 250ms SLO with 50ms of fixed cost leaves 200ms; reserving margin down to a 100ms queueing budget at 1,000 req/s arrival gives `L = 1,000 * 0.1 = 100` — shed once queue depth passes 100. Crucially, this threshold isn't a constant: recompute it whenever fixed costs change (a slower dependency eats into the SLO budget and lowers the threshold), which is the distinction from a hand-picked, never-revisited number.
+A: Start from the SLO's total latency budget (e.g., 250ms p99), subtract the fixed costs that queueing delay cannot affect — actual service time and network/serialization overhead — leaving whatever remains as the allowance for time spent waiting in queue, with some margin reserved for variance. Then apply Little's Law, `L = lambda * W`, using the current observed service rate for `lambda` and the queueing-wait allowance for `W`: the resulting `L` is the queue depth at which the added wait time alone would consume the SLO's remaining budget. Concretely, a 250ms SLO with 50ms of fixed cost leaves 200ms; reserving margin down to a 100ms queueing budget at 1,000 req/s served gives `L = 1,000 * 0.1 = 100` — shed once queue depth passes 100. Crucially, this threshold isn't a constant: recompute it whenever fixed costs change (a slower dependency eats into the SLO budget and lowers the threshold), which is the distinction from a hand-picked, never-revisited number.
 
 **Q: What backpressure mechanisms already exist in a typical service-mesh gRPC deployment, without any application code written for them?**
 **Short:** TCP's receive window and HTTP/2's per-stream and per-connection flow-control windows both apply automatically underneath gRPC.
@@ -631,9 +633,9 @@ A: A statically sized bulkhead (per [Resilience Patterns §6.4](resilience_patte
 A: Once queue backlog exceeds the client-side timeout — the point at which `queue depth / service rate` exceeds the deadline — every request FIFO serves next is one whose caller almost certainly disconnected already, because it waited longer than the caller was willing to. Finishing that request still costs real CPU and dependency calls; that capacity is being spent on a result nobody will receive. LIFO instead serves the newest arrivals first, which are still comfortably inside their deadline, so the same finite capacity produces results that are actually useful to a waiting caller. Below the deadline-crossing backlog depth the two orderings perform identically — LIFO is specifically a sustained-overload tactic, not a general replacement for FIFO's fairness under normal load, where FIFO has no downside at all.
 
 **Q: What is a metastable failure, and why doesn't fixing the original trigger end the incident?**
-**Short:** A metastable failure is a self-sustaining overload loop where retry traffic alone keeps the system unhealthy after the trigger clears.
+**Short:** A metastable failure is a self-sustaining overload loop: late answers and retries keep the system unhealthy after the trigger clears.
 
-A: A metastable failure is a state where an internal feedback loop keeps a system overloaded even after the condition that originally triggered it is gone — the canonical loop is a latency spike causing timeouts, timeouts causing retries, retries adding to arrival rate, and the added arrival rate causing more latency and more timeouts. Once that loop is running at a rate above the system's service capacity, it is self-sustaining: removing the original trigger (say, a deploy finishes and the dependency recovers to its normal latency) does not reduce the now-inflated arrival rate, because that inflation is coming from the system's own retry traffic, not from the original cause. Exiting requires an external intervention — shedding enough load to bring arrivals back under capacity, throttling or restarting retrying clients, or adding capacity — because nothing inside the loop is currently trending back toward healthy on its own; "wait for it to resolve" is not a valid remediation once the system is in this state.
+A: A metastable failure is a state where an internal feedback loop keeps a system overloaded even after the condition that originally triggered it is gone — the canonical loop is a latency spike causing timeouts, timeouts causing retries, retries adding to arrival rate, and the added arrival rate causing more latency and more timeouts. Once that loop is running at a rate above the system's service capacity, it is self-sustaining: removing the original trigger (say, a deploy finishes and the dependency recovers to its normal latency) does not reduce the now-inflated arrival rate, because that inflation is coming from the system's own retry traffic, not from the original cause, and the server spends its capacity on queued requests whose callers already left. Exiting requires an external intervention — shedding enough load to bring arrivals back under capacity, throttling or restarting retrying clients, or adding capacity — because nothing inside the loop is currently trending back toward healthy on its own; "wait for it to resolve" is not a valid remediation once the system is in this state.
 
 **Q: How do retry budgets prevent a metastable failure from forming in the first place?**
 **Short:** A retry budget caps total retry traffic as a fraction of overall traffic, preventing retries from ever compounding the arrival rate unboundedly.
@@ -699,18 +701,18 @@ A: Backpressure requires cooperation — a sender that receives a "slow down" si
 | Peak arrivals | 4,000 req/s (2,000 per pod) | Stated |
 | Excess | 800 req/s | 4,000 - 3,200 |
 | Queueing budget `W` | 120ms | 300 - 25 - 30 = 245ms, about half kept as margin (§6.1) |
-| Shed threshold per pod | ~240 queued | `L = 2,000 req/s x 0.12 s` |
+| Shed threshold per pod | ~190 queued | `L = 1,600 req/s x 0.12 s` |
 | Queue growth per pod with no shedding | 400 req/s | 2,000 arrivals - 1,600 served |
-| Time to reach the threshold | 0.6 s | 240 / 400 |
+| Time to reach the threshold | ~0.5 s | 190 / 400 |
 
 **Design.**
 
-1. **Edge admission (§4.5).** The gateway tracks queued requests per pod and returns `503` with `Retry-After: 2` once a pod's queue passes 240. A rejection there costs a TLS handshake, not a database transaction.
-2. **Priority classes (§4.4).** There are three classes: `pay` (submit payment), `cart` (add or update a cart line), and `browse` (stock-count refresh). The gateway sheds `browse` at half the threshold (120 queued) and `cart` at the threshold (240). It sheds `pay` only when the executor queue itself is full, because a payment for a reserved order is the most expensive request to lose.
-3. **Bounded executor (§6.4).** Each pod uses `ArrayBlockingQueue(400)` with `AbortPolicy`, mapped to a fast `503`. The bound is the backstop if a request bypasses the gateway check. The design does not use `CallerRunsPolicy` here: the submitting thread is a Netty event-loop thread, and checkout work on that thread would stall every connection on the loop.
-4. **FIFO stays (§6.6).** The client timeout is 2 s, so the deadline-crossing depth is `1,600 x 2 = 3,200` queued per pod. Shedding keeps the queue under 400, far below that depth, so LIFO would change nothing. This is the regime where the LIFO rule does not apply.
+1. **Edge admission (§4.5).** The gateway tracks queued requests per pod and returns `503` with `Retry-After: 2` once a pod's queue passes 190. A rejection there costs a TLS handshake, not a database transaction.
+2. **Priority classes (§4.4).** There are three classes: `pay` (submit payment), `cart` (add or update a cart line), and `browse` (stock-count refresh). The gateway sheds `browse` at half the threshold (95 queued) and `cart` at the threshold (190). It sheds `pay` only when the executor queue itself is full, because a payment for a reserved order is the most expensive request to lose.
+3. **Bounded executor (§6.4).** Each pod uses `ArrayBlockingQueue(350)` with `AbortPolicy`, mapped to a fast `503`. The bound is the backstop if a request bypasses the gateway check. The design does not use `CallerRunsPolicy` here: the submitting thread is a Netty event-loop thread, and checkout work on that thread would stall every connection on the loop.
+4. **FIFO stays (§6.6).** The client timeout is 2 s, so the deadline-crossing depth is `1,600 x 2 = 3,200` queued per pod. Shedding keeps the queue under 350, far below that depth, so LIFO would change nothing. This is the regime where the LIFO rule does not apply.
 5. **Retry budget in the client SDK (§6.7).** The mobile SDK retries a `503` at most once, with full jitter on top of `Retry-After`. It stops retrying when more than 10% of its calls in the last 30 seconds were retries. Without this cap, 800 req/s of rejections come back as up to 800 req/s of extra arrivals, which is the metastable loop from §6.7.
 
-**What happens at the peak.** In the first 0.6 s, each pod's queue fills to the threshold. After that, the gateway sheds about 800 req/s, mostly `browse`, and accepted checkouts wait at most ~120ms in queue. At ~90 s the third pod joins. The service rate rises to 4,800 req/s, above the 4,000 req/s peak, and shedding stops with no operator action. p99 for accepted `pay` requests stays near `25 + 120 + 30 = 175ms`.
+**What happens at the peak.** In the first 0.5 s, each pod's queue fills to the threshold. After that, the gateway sheds about 800 req/s, mostly `browse`, and accepted checkouts wait at most ~120ms in queue. At ~90 s the third pod joins. The service rate rises to 4,800 req/s, above the 4,000 req/s peak, and shedding stops with no operator action. p99 for accepted `pay` requests stays near `25 + 120 + 30 = 175ms`.
 
 **What this design would not survive.** At a 10,000 req/s peak, shedding would reject 68% of traffic (`6,800 / 10,000`) for 90 seconds, and the retry budget would cap the returning retries but not remove them. Shedding protects capacity and adds none. At that scale, scale the fleet up before the sale opens, or put a virtual waiting room in front of the gateway that admits users at the fleet's service rate.

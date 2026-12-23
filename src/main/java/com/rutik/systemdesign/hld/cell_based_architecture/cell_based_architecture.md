@@ -188,6 +188,8 @@ state that's safe to pause in if the next phase has to wait:
 4. **Forget** — once traffic has fully drained from the old location, delete the tenant's data
    there.
 
+<!-- clip move-tenant-four-steps -->
+
 The transition window between Flip and Forget is the one moment in a cell architecture where a
 cross-cell reference is tolerated — a redirect from the old cell to the new one for stragglers —
 and it is deliberately kept as short and as rare as the migration cadence allows, because every
@@ -315,6 +317,8 @@ The arithmetic in §6.3 is easiest to trust once it's visible. Eight cells, two 
     P(share exactly 1 cell)   = 12/28 = 42.9%   one shared cell, one clean fallback
     P(share both, full hit)   =  1/28 =  3.6%   the only case with no fallback
 ```
+
+<!-- clip shuffle-shard-bad-tenant -->
 
 Tenant C is the only one whose pair is identical to tenant A's, and that identical-pair case is
 the only one with no fallback — every other tenant either shares nothing or shares exactly one
@@ -775,7 +779,7 @@ The three uptime-penalty enterprise customers are, unsurprisingly, three of the 
 organizations by traffic volume — each individually large enough to risk crowding out smaller
 tenants if placed in a shared cell. Each gets a **dedicated cell** (§12 Q17), sized to that
 customer alone with its own headroom, bringing the total to 15 cells: 12 shared cells for the
-remaining ~39,700 organizations and 3 dedicated cells for the largest accounts.
+remaining ~40,000 organizations and 3 dedicated cells for the largest accounts.
 
 ### Step 4 — Build the Router
 

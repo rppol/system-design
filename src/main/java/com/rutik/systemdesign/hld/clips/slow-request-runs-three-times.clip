@@ -1,0 +1,95 @@
+# Slow request: why each retry makes it worse
+writer hld-04
+page hld/long_running_tasks_and_workflows/long_running_tasks_and_workflows.md
+stage 3.6 2.6 100
+C user 1,1.1 blue h=42 "client" ""
+G gateway 2.35,1.1 purple h=42 "gateway" ""
+S server 3.55,1.1 blue h=42 "server" ""
+h text 0.95,1.92 left "reports that the server makes now:"
+a bar 1.75,2.2 orange hidden w=120 0 "copy 1" ""
+b bar 1.75,2.45 orange hidden w=120 0 "copy 2" ""
+c bar 1.75,2.7 orange hidden w=120 0 "copy 3" ""
+j bar 1.75,2.2 green hidden w=120 0 "job j42" ""
+example 1 2 3 the names of the three copies
+
+> A client wants a report. For a big customer, the server needs 90 s to make it.
+quote usually finishes in 20 seconds, but large tenants take 90
+send C G "report"
+then send G S
+then show a
+
+> The gateway waits only 29 s. Then it says "timeout", but the server works on.
+quote The gateway cuts the request at 29 seconds, the client sees a 504 and retries
+fill a 29/90
+then set a "29 of 90 s"
+send G C "timeout" red
+
+> The client tries again. A second copy starts next to the first one.
+quote the first request is still running on the server
+send C G "report"
+then send G S
+then show b
+expect 2 a+b orange
+
+> After 29 s more: timeout again, a third try, a third copy.
+quote Large tenants get two, three, four identical reports
+math 29 + 29 = 58
+set a ""
+fill a 58/90
+fill b 29/90
+then set a "58 of 90 s"
+set b "29 of 90 s"
+send G C "timeout" red
+then send C G "report"
+then send G S
+then show c
+expect 3 a+b+c orange
+
+> Three copies of one report load the server, and the client still has nothing.
+quote the database load doubles exactly when it is already high
+math 58 + 29 = 87
+set a ""
+set b ""
+fill a 87/90
+fill b 58/90
+fill c 29/90
+then set a "87 of 90 s"
+set b "58 of 90 s"
+set c "29 of 90 s"
+paint a+b+c red
+expect 3 a+b+c red
+
+> Start again. Now the server answers at once: "accepted, this is job j42".
+quote 202 Accepted, Location /operations/j42
+example 7 the key that the client chose
+hide a+b+c
+then send C G "report, key 7"
+then send G S
+then show j
+send S G green
+then send G C "j42" green
+expect 1 j green
+
+> The client need not wait. The same request with the same key gets the same job.
+quote so the client's retry returns the same job instead of starting another
+fill j 45/90
+then set j "45 of 90 s"
+send C G "report, key 7"
+then send G S
+then send S G green
+then send G C "j42" green
+example 45 a moment half way through the 90 seconds
+expect 1 j green
+
+> The client asks for j42 now and then. When the job is done, it gets the link.
+quote GET /operations/j42
+quote SUCCEEDED, result URL
+set j ""
+fill j 1
+then set j "done"
+set h "the server made one report:"
+send C G "j42?"
+then send G S
+then send S G green
+then send G C "link" green
+expect 1 j green "done"

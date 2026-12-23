@@ -1,0 +1,89 @@
+# Watermark: when is a minute of events complete?
+writer hld-06
+page hld/stream_processing/stream_processing.md
+stage 3 5.1 58
+S gateway 0.75,1.25 blue h=34 "events" ""
+O file-text 2,1.25 green h=34 "result" "nothing yet"
+Z folder 3.2,1.25 orange h=34 "late list" "empty"
+P plot 2,3.4 w=310 h=80 x=0..225 y=0..80 tick=60
+T3 text 0.708,4.4 "09:03"
+T4 text 1.398,4.4 "09:04"
+T5 text 2.086,4.4 "09:05"
+T6 text 2.775,4.4 "09:06"
+W cells P:30,24 blue "_" side=82 tall=46
+n text 1.05,4.82 "in the box: 0"
+example 0 the box is empty at the start
+L cells P:10,40 red hidden "_" side=3 tall=80 "watermark"
+g bar P:25,62 red hidden w=41 1 "" "30 s"
+d1 dot P:20,24 gold hidden
+d2 dot P:40,24 gold hidden
+d3 dot P:30,24 gold hidden
+d4 dot P:95,24 gold hidden "09:04:35"
+d5 dot P:50,24 gold hidden
+d6 dot P:215,24 gold hidden "09:06:35"
+d7 dot P:10,24 gold hidden
+e text 2,4.87 ""
+v3 value 1.05,3.4 green hidden "3"
+v4 value 1.05,3.4 green hidden "4"
+
+> Events arrive in any order. The box counts the events of one minute.
+quote A one-minute window [09:03, 09:04), 30s out-of-orderness, 2-minute allowed lateness
+show d1 from S
+then show d2 from S
+then set n "in the box: 2"
+expect 2 d1+d2 gold
+
+> A line, the watermark, stays 30 s behind the newest event and never goes back.
+quote how far behind the max the watermark trails, 30s above
+quote never let the watermark move backward
+show L
+then show g
+
+> An older event comes. It is counted too, and the watermark does not move.
+quote it only advances when a new maximum event-time is observed
+show d3 from S
+then set n "in the box: 3"
+expect 3 d1+d2+d3 gold
+
+> An event of 09:04:35 is the newest now. So the watermark jumps to 09:04:05.
+quote watermark = 09:04:35 - 00:00:30 = 09:04:05
+show d4 from S
+then move L P:65,40
+move g P:80,62
+
+> The watermark is past 09:04, the end of the box. So the count goes out: 3.
+quote 09:04:05 >= 09:04:00 -> window CLOSES, first result emitted
+paint W[0] grey
+show v3
+then move v3 2,1.45
+then hide v3
+set O "3 events"
+
+> An event of 09:03:50 comes late. The box takes it and sends a new count: 4.
+quote a late event with event-time 09:03:50 then arrives
+quote window REOPENS, re-aggregates, re-emits a corrected result
+show d5 from S
+then set n "in the box: 4"
+show v4
+then move v4 2,1.45
+then hide v4
+set O "4 events"
+expect 4 d1+d2+d3+d5 gold
+
+> The box stays for 2 minutes more. When the watermark passes 09:06, it goes.
+quote window end + allowed lateness = 09:04:00 + 00:02:00 = 09:06:00
+show d6 from S
+then move L P:185,40
+move g P:200,62
+then hide W+d1+d2+d3+d5
+set n ""
+
+> Now an event of 09:03:10 comes. It has no box, so it goes to the late list.
+quote a second late event with event-time 09:03:10 arrives once the watermark has advanced past 09:06:00
+quote routed to the sideOutputLateData stream
+show d7 from S
+then move d7 3.2,1.0
+then hide d7
+set Z "1 event"
+example 1 one event in the list
+set e "in time: counted, late: new count, too late: list"

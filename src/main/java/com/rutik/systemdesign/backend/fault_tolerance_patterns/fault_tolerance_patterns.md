@@ -170,6 +170,8 @@ flowchart LR
 ```
 *Service A hangs and exhausts its own 10-thread pool, but Service B's separate 10-thread pool keeps serving traffic untouched. Without bulkheads, Service A would instead exhaust the shared pool of 200 threads and starve Service B too.*
 
+<!-- clip slow-service-takes-all-threads -->
+
 ### Timeout Hierarchy
 
 ```mermaid
@@ -392,6 +394,8 @@ it just moves that instant further out.
 That last pair is the whole point. The retry count is identical; only the *arrival shape*
 changed, and a recovering service survives 100 requests per millisecond where 10,000 at once
 kills it again.
+
+<!-- clip retry-storm-with-jitter -->
 
 ### Retry Amplification Across a Call Chain
 

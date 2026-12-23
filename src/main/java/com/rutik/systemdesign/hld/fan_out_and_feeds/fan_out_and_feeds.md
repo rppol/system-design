@@ -324,6 +324,8 @@ effects make it worse:
    [Tail Latency and Fan-Out](../../backend/tail_latency_and_fan_out/tail_latency_and_fan_out.md).
 3. **Replies overtake posts.** A follower who has the post replies, and the reply reaches a third reader before the post does.
 
+<!-- clip celebrity-fan-out -->
+
 The fixes are independent of the store:
 
 - Split a post into tasks of a fixed number of followers, such as 5,000. A failed task repeats alone.
@@ -495,6 +497,8 @@ assert race("cut purge", already_following=True) == [[]] * 10    # the read-time
 
 The broken order reads the history first. A post that is stored after that read, and expanded before the edge exists, is in
 neither place. It is a small window, and the result is permanent: the reader never sees that post.
+
+<!-- clip follow-loses-one-post -->
 
 The fixed order needs both reads to see the latest writes. If the follower list or the author timeline comes from a lagging
 replica, the window opens again. Read both from the primary, or repeat the backfill once after the maximum replica lag.

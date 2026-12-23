@@ -1,0 +1,70 @@
+# Paxos: why a second proposer must keep the first value
+writer hld-02
+page hld/consensus_algorithms/consensus_algorithms.md
+stage 3 28.5 10
+P user 1.833,3 orange h=34 beside "P1" "wants X"
+A server 0.833,14.6 blue h=34 "server 1" ""
+B server 1.833,14.6 blue h=34 "server 2" ""
+C server 2.833,14.6 blue h=34 "server 3" ""
+a cells 1.2,13 grey "_" side=30 tall=30
+b cells 2.2,13 grey "_" side=30 tall=30
+c cells 3.2,13 grey "_" side=30 tall=30
+Q user 1.833,26 purple hidden h=34 beside "P2" "wants Y"
+y value 1.4,26 purple hidden "Y"
+v value 0.95,26 orange hidden "X"
+example 1 2 3 6 the names of the servers, and a second number that is higher than 5
+
+> Three servers must agree on one value. P1 wants X. It asks first, with number 5.
+quote Single-decree Paxos agrees on *one* value.
+quote Proposer picks a proposal number `n` and sends `Prepare(n)`.
+quote P->>A1: Prepare(n=5)
+send P A+B "5?"
+send P C "5?" lost
+
+> Servers 1 and 2 promise to ignore lower numbers. 2 of 3 will do: P1 sends X.
+quote promises to ignore all proposals `< n`
+quote quorum of 2/3 promises
+quote P->>A1: Accept(n=5, v=X)
+set A+B "promised 5"
+send A+B P "yes" green
+then send P A+B "X"
+then set a[0]+b[0] "X"
+paint a[0]+b[0] orange
+expect 2 a+b orange "X"
+
+> Both keep X. That is a majority, so X is chosen. Then P1 crashes.
+quote value X committed (quorum accepted)
+send A+B P "kept" green
+then paint a[0]+b[0] green
+then fail P
+set P "crashed"
+expect 2 a+b green "X"
+
+> P2 knows nothing of this. It wants Y and asks with a higher number, 6.
+quote it has since promised to a higher `n`
+show Q
+then show y from Q
+then send Q B+C "6?"
+send Q A "6?" lost
+
+> 2 and 3 promise. But server 2 adds: "I have X already, from number 5."
+quote returns the highest value it has already accepted (if any)
+quote P->>A1: Accept(n=5, v=X)
+set B+C "promised 6"
+send C Q "yes" green
+then send B Q "X, 5" orange
+then show v from b
+
+> The rule: P2 must take the value with the highest number it hears, not its Y.
+quote in Phase 2 the Proposer must propose the highest-numbered value any Acceptor reported in Phase 1 — not its own value — if any was reported
+hide y
+then move v 1.4,26
+then set Q "takes X"
+
+> P2 sends X with number 6. All keep X, so the choice never changes.
+quote once a value could have been chosen, every later proposal carries it forward
+send Q A+B+C "X"
+then set A+B+C "accepted 6"
+set c[0] "X"
+paint c[0] green
+expect 3 a+b+c green "X"

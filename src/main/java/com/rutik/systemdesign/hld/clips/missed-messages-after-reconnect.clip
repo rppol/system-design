@@ -1,0 +1,87 @@
+# Reconnect: how messages get lost without an error, and how to get them back
+writer hld-05
+page hld/realtime_updates/realtime_updates.md
+stage 3 6.2 52
+S server 0.8,1.45 blue h=36 "server" ""
+K browser 0.8,4.75 blue h=36 "client" ""
+L cells 2.28,1.3 grey "_ _ _ _ _" side=46 "log: the last 5 minutes"
+C cells 2.28,4.6 grey "_ _ _ _ _" side=46 below "what the client has"
+x text 2.28,5.95 ""
+example 45 the message after 44 in the drawing
+
+> The server sends each message to the client. It also keeps a copy in a log.
+quote A chat system that wants to gap-fill any reconnect up to 5 minutes long
+quote event, id 41, data comment posted
+quote event, id 42, data comment posted
+quote a server-side buffer or durable log to replay from that cursor forward
+link S K green
+set L[0] "41"
+paint L[0] blue
+then send L[0] C[0]
+then set C[0] "41"
+paint C[0] green
+then set L[1] "42"
+paint L[1] blue
+then send L[1] C[1]
+then set C[1] "42"
+paint C[1] green
+expect 2 C green
+
+> The connection breaks. Messages 43 and 44 come now, and the client misses them.
+quote resume from id 43
+math 43 + 1 = 44
+unlink S K
+then send S K red lost
+then set L[2] "43"
+paint L[2] blue
+then send L[2] C[2] red lost
+then set L[3] "44"
+paint L[3] blue
+then send L[3] C[3] red lost
+expect 2 C green
+
+> The client connects again and gets 45. It has a hole, and nobody sees an error.
+quote there's no error, no visible symptom, just a silent hole in what it has
+link S K green
+then set L[4] "45"
+paint L[4] blue
+then send L[4] C[4]
+then set C[4] "45"
+paint C[4] green
+then paint C[2..3] red
+set x "2 messages are missing"
+math 45 - 43 = 2
+expect 2 C red
+expect 3 C green
+
+> Go back. On the new connection, the client first says what it saw last: 42.
+quote the client always presents its cursor first
+quote GET /stream, Last-Event-ID 42
+unlink S K
+set x ""
+set L[4] ""
+paint L[4] grey
+set C[4] ""
+paint C[2..4] grey
+then send K S "42" gold
+then paint L[1] gold
+expect 2 C green
+
+> The server reads its log after 42 and sends 43 and 44. Then it goes on with 45.
+quote gap-fill: starts at lastSeq + 1
+quote resume from id 43
+math 42 + 2 = 44
+link S K green
+then send L[2] C[2]
+then set C[2] "43"
+paint C[2] green
+then send L[3] C[3]
+then set C[3] "44"
+paint C[3] green
+then set L[4] "45"
+paint L[4] blue
+then send L[4] C[4]
+then set C[4] "45"
+paint C[4] green
+then set x "last number + log = no hole"
+expect 5 C green

@@ -142,6 +142,8 @@ It's worth being precise about what the static/CDN shell (§3's diagram) can and
 ### Why the Waiting Room Comes Before Any Stateful Read
 Every request that can be answered "you are #340,215 in line, check back in ~4 minutes" without consulting inventory, without touching a database, and without allocating a hold, is a request the write path never has to reason about. The waiting room is deliberately the *dumbest, cheapest, most horizontally-scalable* tier in the stack — stateless per-request beyond a signed cookie and a counter — specifically so it can be the one absorbing 17,000 req/sec while the tiers behind it see a fraction of that.
 
+<!-- clip waiting-room-lets-in-a-few -->
+
 ### Multi-Region Buyers, Single-Region Inventory
 A global or national event (the Eras Tour spanned dozens of US cities; Alibaba's Singles' Day spans a country) draws buyers from many regions, but the inventory for a *given show* is not similarly distributed — 50,000 seats at one venue is one coherent pool, not something that can be sharded by buyer geography the way [`../../database/sharding_and_partitioning/sharding_and_partitioning.md`](../../database/sharding_and_partitioning/sharding_and_partitioning.md) shards a hotel-reservation system's inventory by `hotel_id`/region. The design's response is asymmetric: the **waiting room and edge/CDN tier are deployed multi-region**, close to buyers, because position-tracking and static-shell serving have no cross-region consistency requirement; the **admission gate, inventory, and purchase path stay single-region**, pinned to wherever that show's inventory lives, because the atomic decrement (§4.b) only has a well-defined "atomic" if it isn't also trying to stay consistent across regions. Buyers admitted from a distant region simply pay a longer round-trip on the purchase call itself — a small, bounded latency cost, versus the alternative of trying to keep a globally-distributed inventory count consistent under exactly the contention §4.b already shows is hard within one region.
 
@@ -260,7 +262,7 @@ sequenceDiagram
     Edge-->>Buyer: static shell, no origin call
 
     Buyer->>WR: POST /queue/join
-    WR-->>Buyer: ticket, position=340215, bucket=68043
+    WR-->>Buyer: ticket, position=340215, bucket=34
 
     loop every 5s until admitted
         Buyer->>WR: GET /queue/position
@@ -564,7 +566,7 @@ These are the same metric categories any production service tracks — the diffe
 
 ### Why "Queue Everyone" Wins Even Though It Feels Wasteful
 
-The admit-and-reject alternative is tempting precisely because queueing feels like unnecessary ceremony for the ~95% of buyers who were never going to get a seat regardless of which strategy is used — why not just let them all try and fail fast? The answer is that "try and fail fast" only stays fast if the backend can evaluate a failing request cheaply, and evaluating "is there still inventory" cheaply, for 17,000 requests/sec, against a hot key set of a few dozen rows, is exactly the contention problem §4.b exists to solve — admit-and-reject does not remove that problem, it just runs it at 1,000,000 requests/sec instead of the admission gate's chosen 2,000/sec. Queueing is not about being nice to the 95% who will not get a seat; it is about never letting the backend see more concurrent write attempts than it was built to serialize correctly.
+The admit-and-reject alternative is tempting precisely because queueing feels like unnecessary ceremony for the ~95% of buyers who were never going to get a seat regardless of which strategy is used — why not just let them all try and fail fast? The answer is that "try and fail fast" only stays fast if the backend can evaluate a failing request cheaply, and evaluating "is there still inventory" cheaply, for 17,000 requests/sec, against a hot key set of a few dozen rows, is exactly the contention problem §4.b exists to solve — admit-and-reject does not remove that problem, it just runs it at the full arrival rate (17,000 requests/sec on average, 110,000 at the peak) instead of the admission gate's chosen 2,000/sec. Queueing is not about being nice to the 95% who will not get a seat; it is about never letting the backend see more concurrent write attempts than it was built to serialize correctly.
 
 ### Why Pooled-Count Decrement Is the Default, Not Per-Seat Locking
 
@@ -804,8 +806,8 @@ Resolution from there is a business decision layered on a technical one: the tec
 
 | Tier | Peak load | Sizing basis | Provisioned capacity |
 |---|---|---|---|
-| Edge/CDN | 17,000 req/sec | Static, cacheable; CDN capacity is provider-managed | No dedicated sizing — standard CDN tier |
-| Waiting room | 17,000 joins/sec at burst, 200,000 position-polls/sec steady-state | In-memory counters only, O(1) per request | ~20 stateless instances behind a load balancer, horizontally trivial |
+| Edge/CDN | 110,000 req/sec in the first 5 s (17,000 average) | Static, cacheable; CDN capacity is provider-managed | No dedicated sizing — standard CDN tier |
+| Waiting room | 110,000 joins/sec at burst (17,000 average), 200,000 position-polls/sec steady-state | In-memory counters only, O(1) per request | ~20 stateless instances behind a load balancer, horizontally trivial |
 | Admission gate | 2,000 admissions/sec (chosen, §5) | Set below purchase path's tested ceiling with headroom | Single logical rate limiter, can run co-located with the waiting room |
 | Purchase path | ~30,000 concurrent in-flight checkouts | 500 concurrent conns/instance (I/O-bound JVM service) | ~60 application-server instances |
 | In-memory inventory | ~50,000 concurrent connections (read burst, War Story 2) | Connection count and read-burst headroom, not data volume | Primary + 3-4 read replicas |
@@ -843,7 +845,7 @@ A: Peak write volume (§2) is small enough that a well-tuned durable database co
 
 **Q: What's the actual difference between "queue everyone" and "admit and reject," and why does it matter beyond user experience?**
 **Short:** Admit-and-reject makes the backend evaluate all million requests, while queueing lets only the admission rate reach stateful checks, which cuts backend sizing by three to four orders of magnitude.
-A: Admit-and-reject means every one of the 1,000,000 arrivals hits the backend and gets a fast yes/no — which sounds efficient, but it means the backend has to be sized to at least *evaluate* all 1,000,000 requests, even the ones that will fail. Queue-everyone means only ~2,000/sec (the admission rate) ever reach anything resembling a stateful check — the other 998,000/sec are answered entirely by the stateless waiting room. The difference isn't just UX politeness, it's a 3-4 order-of-magnitude difference in what the backend has to be provisioned for.
+A: Admit-and-reject means every one of the 1,000,000 arrivals hits the backend and gets a fast yes/no — which sounds efficient, but it means the backend has to be sized to at least *evaluate* all 1,000,000 requests, even the ones that will fail. Queue-everyone means only ~2,000/sec (the admission rate) ever reach anything resembling a stateful check — everyone else (up to 110,000 arrivals/sec at the peak) is answered entirely by the stateless waiting room. The difference isn't just UX politeness, it's a factor of about 55 at the peak in what the backend has to be provisioned for.
 
 **Q: How would you detect an oversell has happened, and what would you do about it?**
 **Short:** Continuous reconciliation of confirmed orders against tier capacity pages on any overage, and a systemic drift from a non-atomic decrement means pulling the kill switch at once.

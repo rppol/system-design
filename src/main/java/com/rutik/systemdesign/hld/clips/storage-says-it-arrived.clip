@@ -1,0 +1,77 @@
+# File upload: who knows that the file has arrived?
+writer hld-04
+page hld/large_blobs_and_media_pipelines/large_blobs_and_media_pipelines.md
+stage 3.6 3 100
+P device-mobile 1,2.5 blue h=46 "phone" ""
+Q device-mobile 1,1.1 blue hidden h=46 "phone 2" ""
+A server 2.3,1.1 blue h=44 "app" ""
+D cells 3.5,0.94 grey "_" side=100 tall=36 "row in the database"
+S cells 2.3,2.65 grey "_" side=90 tall=44 below "storage"
+W gear 3.5,2.81 purple h=42 "worker" ""
+r1 text 0.62,1 left ""
+r2 text 0.62,1.2 left ""
+f value 1,1.85 gold hidden "file"
+
+> A phone gets a pass from the app and sends its file straight to the storage.
+quote The client never sends a byte to the API.
+send A P "pass"
+then show f from P
+then move f S[0]
+
+> The phone dies before it says "done". No row knows the file, so it is lost.
+quote The client uploads, then the app is killed before the callback.
+quote no row points at it, and nothing will ever delete it
+fail P
+then paint f red
+
+> Another case: phone 2 says "done" but sent nothing. The row names no real file.
+quote A malicious or buggy client calls `upload_done` without uploading.
+quote The row says `READY` and points at nothing.
+example 2 the name of the second phone
+hide f+P
+then show Q
+then send Q A "done"
+then send A D
+then set D[0] "READY"
+paint D[0] red
+
+> Go back. One fix: the app writes the row first, with the status PENDING.
+quote insert asset, status PENDING, key chosen by server
+hide Q
+set D[0] ""
+paint D[0] grey
+heal P
+show P
+then send P A "upload?"
+then send A D
+then set D[0] "PENDING"
+paint D[0] orange
+move f 1,1.85
+paint f gold
+
+> Now the phone sends the file. It may die after that: it has nothing to report.
+quote not from the client's `/complete` call
+quote and storage decides the upload happened
+show f from P
+then move f S[0]
+then fail P
+
+> The storage reports the file itself. The worker checks it and changes the row.
+quote ObjectCreated event, at least once
+quote HEAD object, read size and checksum
+quote UPDATE status UPLOADED WHERE status PENDING
+send S W "event"
+then send W S "look"
+then send W D
+then set D[0] "UPLOADED"
+paint D[0] green
+paint f green
+
+> The same event can come twice. No row is PENDING now, so nothing changes.
+quote zero rows updated means a duplicate event
+send S W "event"
+then send W D "PENDING?"
+then send D W "not PENDING"
+then set r1 "the storage reports,"
+set r2 "not the phone"
+expect 1 D green "UPLOADED"

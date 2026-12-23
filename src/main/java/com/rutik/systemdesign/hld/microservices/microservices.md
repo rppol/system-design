@@ -575,11 +575,13 @@ independently deployable and independently reversible; the rename in §10's War 
 (`order_total` -> `total_amount`) is precisely what happens when steps 1 and 3 are collapsed
 into one deploy.
 
+<!-- clip rename-a-field-in-three-steps -->
+
 **Schema registries enforce it for events.** Confluent Schema Registry rejects an
 incompatible schema at publish time rather than at consume time. Its default mode is
 `BACKWARD`: a consumer on the new schema can read data written with the old one, which permits
-adding optional fields (with defaults) and removing optional fields, and forbids adding a
-required field or renaming one. Under `BACKWARD` you upgrade **consumers first**; `FORWARD`
+adding optional fields (with defaults) and removing fields, and forbids adding a required
+field. A rename to a field with a default therefore passes and still breaks old readers. Under `BACKWARD` you upgrade **consumers first**; `FORWARD`
 inverts that (old consumers read new data, so producers go first) and `FULL` demands both, at
 the cost of allowing almost no change beyond optional fields. The `_TRANSITIVE` variants check
 against every prior version rather than only the immediately previous one — worth the strictness
@@ -645,6 +647,8 @@ For the full circuit-breaker state machine, bulkhead sizing, and retry/backoff/j
 ### 6.2 Saga Pattern (Distributed Transactions)
 
 Sagas manage distributed transactions across multiple services without 2-Phase Commit (2PC), which does not scale in microservices. A saga is a sequence of local transactions; each transaction publishes an event that triggers the next step. On failure, compensating transactions undo previous steps.
+
+<!-- clip saga-undoes-backwards -->
 
 **Orchestration-based** — a central coordinator calls each participant and drives compensation on failure:
 
@@ -1085,11 +1089,13 @@ The multiplier is the part people underestimate. Retries feel free from the call
     in which to recover.
 ```
 
+<!-- clip retry-storm-with-jitter -->
+
 Backoff and the breaker solve different halves of the problem. Backoff spreads a fixed amount of retry load over time; the breaker removes it. A service under sustained failure needs both — backoff alone still delivers `4x` eventually, just later.
 
 ### War Story 2: The Silent Schema Break
 
-A "minor" deploy renamed a field in the Order service's Kafka event schema (`order_total` → `total_amount`). Three downstream consumers (analytics, notifications, and a partner-facing webhook service) silently started reading `null` for the total — no errors, no alerts, just wrong data flowing into dashboards and customer emails for 6 hours before someone noticed the revenue dashboard looked off. **Fix**: a schema registry (Confluent Schema Registry / AWS Glue Schema Registry) with backward-compatibility enforcement on every schema change — the registry rejects a non-additive change at publish time, before it can reach consumers.
+A "minor" deploy renamed a field in the Order service's Kafka event schema (`order_total` → `total_amount`). Three downstream consumers (analytics, notifications, and a partner-facing webhook service) silently started reading `null` for the total — no errors, no alerts, just wrong data flowing into dashboards and customer emails for 6 hours before someone noticed the revenue dashboard looked off. **Fix**: a schema registry (Confluent Schema Registry / AWS Glue Schema Registry) with `FORWARD` or `FULL` compatibility on every schema change (old readers must read new data) — the registry rejects the removal of a required field at publish time, before it can reach consumers.
 
 ### War Story 3: The N+1 That Only Showed Up at Scale
 
@@ -1231,7 +1237,7 @@ Sequential chaining sums every hop's latency, so the chain's p99 approaches 8 x 
 **Q: During a rolling deploy, old and new versions of a service run at the same time — how do you stop that from breaking consumers?**
 **Short:** Expand-migrate-contract schema changes and contract testing prevent old and new service versions from breaking each other.
 
-Make every schema change additive and ship it as three separate deploys — expand, migrate, contract — so no single release ever removes something a live consumer still reads. In the expand step you add the new field beside the old one and write both; in migrate you move every consumer onto the new field; only in contract do you stop writing and then delete the old one. Enforce it mechanically rather than by review: a schema registry rejects an incompatible event schema at publish time (Confluent's default `BACKWARD` mode allows adding or removing optional fields and forbids adding a required one, and requires you to upgrade consumers before producers), and consumer-driven contract testing does the same for synchronous APIs — Pact replays each consumer's recorded expectations against the provider's CI, and `can-i-deploy` blocks the release until a successful verification exists against every version already live in the target environment. §10's War Story 2 is the failure mode when neither gate exists: a `order_total` -> `total_amount` rename that produced no errors at all, just six hours of `null` revenue in three downstream systems.
+Make every schema change additive and ship it as three separate deploys — expand, migrate, contract — so no single release ever removes something a live consumer still reads. In the expand step you add the new field beside the old one and write both; in migrate you move every consumer onto the new field; only in contract do you stop writing and then delete the old one. Enforce it mechanically rather than by review: a schema registry rejects an incompatible event schema at publish time (Confluent's default `BACKWARD` mode allows adding optional fields and removing any field, forbids adding a required one, and requires you to upgrade consumers before producers; `FORWARD` or `FULL` stops a producer from removing a required field that old consumers still read), and consumer-driven contract testing does the same for synchronous APIs — Pact replays each consumer's recorded expectations against the provider's CI, and `can-i-deploy` blocks the release until a successful verification exists against every version already live in the target environment. §10's War Story 2 is the failure mode when neither gate exists: a `order_total` -> `total_amount` rename that produced no errors at all, just six hours of `null` revenue in three downstream systems.
 
 ---
 
@@ -1256,6 +1262,8 @@ All mutating endpoints should be idempotent (same request repeated = same result
 
 ### Bulkhead Pattern
 Isolate resources (thread pools, connection pools) per dependency. If Dependency A becomes slow, it does not exhaust resources needed for Dependency B.
+
+<!-- clip slow-service-takes-all-threads -->
 
 ### Graceful Degradation
 Identify critical vs non-critical features. If the recommendation service is down, show the checkout page without recommendations rather than failing entirely.

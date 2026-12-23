@@ -812,6 +812,8 @@ managed there" or "Elasticsearch because we need feature X", not "Elasticsearch/
 
 **Fixed**: The `GeoRangeQuery.findNearby()` implementation in §4.1 always queries the **center cell plus its 8 neighbors** (a 3x3 block), merges results, and applies the exact haversine post-filter to discard any candidate outside the true requested radius. This guarantees that any business within `radiusMeters` of the search point is found, regardless of which cell — center or neighbor — it happens to fall in, at the cost of a constant 9x more candidate-set lookups against an index that's cheap enough (§2: ~1.2GB, in-memory) for that multiplier to be negligible. Business-owner tickets about "not appearing in nearby search" dropped to near-zero after this fix shipped.
 
+<!-- clip driver-across-the-cell-edge -->
+
 ### War Story 2: A One-Hour "Open Now" Cache TTL Sends Customers to a Locked Door on a Holiday — Broken, Then Fixed
 
 **Broken**: The initial caching design (§4.5) used a **single cache with a 1-hour TTL** for the entire business document — name, address, category, hours, *and* the `open_now` computed flag — on the reasoning that "most of this data barely changes, so a long TTL maximizes cache hit rate and minimizes load on the search index."

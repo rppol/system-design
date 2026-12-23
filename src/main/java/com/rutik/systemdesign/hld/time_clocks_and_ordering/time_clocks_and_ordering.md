@@ -162,6 +162,8 @@ that ever wrote the key, and systems prune or bound them. Cassandra deliberately
 do this — its documentation contrasts Dynamo's vector clocks with Cassandra's simpler
 last-write-wins model (§4.7).
 
+<!-- clip vector-clock-conflict -->
+
 ### 4.5 Hybrid Logical Clocks (HLC)
 
 Kulkarni, Demirbas and co-authors ("Logical Physical Clocks", OPODIS 2014) combined a
@@ -232,6 +234,7 @@ Pick the lowest rung that satisfies the requirement, then name the rung in the d
 
 ### 5.1 How Last-Writer-Wins Loses a Write Under Clock Skew
 
+<!-- clip last-write-wins-clock instead -->
 ```mermaid
 sequenceDiagram
     participant U as User
@@ -303,6 +306,8 @@ e = 250 ms  -> wait about 500 ms   (why commit wait needs GPS and atomic clocks,
 *Commit wait converts clock uncertainty directly into write latency. That is why it is
 worth building only with tight hardware-disciplined clocks: with typical NTP bounds the
 same rule would add half a second to every write.*
+
+<!-- clip commit-waits-for-the-clock -->
 
 ### 5.4 Choosing an Ordering Mechanism
 
@@ -963,8 +968,9 @@ a partitioned log. Illustrative scale: 40,000 orders per minute at peak, about 3
 cancelled, and about 1 in 2,000 cancellations arriving within 2 seconds of creation (fraud
 auto-cancels).
 
-The incident: a few hundred orders a week were cancelled, refunded, **and shipped**. Every
-replica agreed the order was CANCELLED; the warehouse had already picked it.
+The incident: a few hundred orders a week were cancelled, refunded, **and shipped**. In some
+of them a payment update had replaced CANCELLED on every replica. In others the row said
+CANCELLED, but the fulfilment service had dropped the event.
 
 ### Root Cause
 
@@ -1018,7 +1024,7 @@ conflict can occur for order state, so LWW is no longer needed.
 UPDATE orders SET status = 'CANCELLED', updated_at = :host_now
 WHERE order_id = :id AND updated_at < :host_now;
 
--- FIX: the row decides, and terminal states cannot be overwritten
+-- FIX: the row decides, and a lower rank cannot overwrite a higher one
 UPDATE orders
 SET status = 'CANCELLED', status_rank = 90, version = version + 1, updated_at = now()
 WHERE order_id = :id AND status_rank < 90;
@@ -1027,7 +1033,8 @@ WHERE order_id = :id AND status_rank < 90;
 Ranks: CREATED 10, PAYMENT_CAPTURED 20, PICKING 50, CANCELLED 90, SHIPPED 95. A cancel
 that arrives after PICKING still wins (90 is greater than 50) and triggers a pick-stop; a
 cancel after SHIPPED is rejected and starts a return flow instead of silently doing
-nothing.
+nothing. A SHIPPED event for a cancelled order replaces CANCELLED (95 is greater than 90),
+so it must start the return flow too.
 
 **3. One partition key for every event of an order.** All event types are keyed by
 `order_id`, so the log gives per-order order for free. Each event carries the row

@@ -196,6 +196,8 @@ sequenceDiagram
 
 The happy path (all three vote YES, then commit) versus the blocking failure: a coordinator crash after collecting votes but before broadcasting the decision leaves every participant stuck holding locks, unable to either commit or abort on its own.
 
+<!-- clip coordinator-dies-after-votes -->
+
 ### 5.2 TCC — Try / Confirm / Cancel (Flight Booking Example)
 
 ```mermaid
@@ -263,6 +265,8 @@ flowchart TD
 
 Without the outbox, the INSERT and the `kafka.publish` are two separate operations that can diverge on a crash; with the outbox, they collapse into one local transaction and a relay delivers the event at-least-once (a crash after publish but before the `UPDATE` just republishes it, which is why consumers must be idempotent per §4.6).
 
+<!-- clip outbox-one-transaction -->
+
 ### 5.4 Where This Fits in a Microservices Checkout Flow
 
 ```mermaid
@@ -303,6 +307,8 @@ flowchart LR
 ```
 
 The orchestrator drives four steps across three services, each writing to its own database plus outbox; all three converge on Kafka for idempotent downstream consumers, and a failure at any step unwinds the prior steps' compensations in reverse order.
+
+<!-- clip saga-undoes-backwards -->
 
 ### 5.5 Saga: Choreography vs Orchestration
 
@@ -432,13 +438,17 @@ CREATE INDEX idx_outbox_unpublished ON outbox (id) WHERE published_at IS NULL;
 def relay_loop():
     while True:
         rows = db.execute("""
-            SELECT id, event_type, payload FROM outbox
+            SELECT id, aggregate_type, aggregate_id, event_type, payload FROM outbox
             WHERE published_at IS NULL
             ORDER BY id LIMIT 100
             FOR UPDATE SKIP LOCKED
         """)
         for row in rows:
-            kafka.send(topic=row.event_type, key=row.id, value=row.payload)
+            # One topic per aggregate type and key = order id: the events of one order
+            # share a partition. A topic per event type would lose their order.
+            kafka.send(topic=row.aggregate_type, key=row.aggregate_id, value=row.payload,
+                       headers={"id": row.id,  # consumers deduplicate on this
+                                "event_type": row.event_type})
             db.execute("UPDATE outbox SET published_at = now() WHERE id = %s",
                        row.id)
         sleep(0.1)  # ~10 polls/sec; CDC (Debezium) eliminates this entirely
@@ -454,7 +464,7 @@ The poll loop's two literals (`LIMIT 100` and `sleep(0.1)`) are not style choice
 |--------|------------|
 | `LIMIT 100` | Batch size — the most rows one poll can claim and publish |
 | `sleep(0.1)` | Pause between polls, in seconds. `0.1s` = 10 polls per second |
-| `FOR UPDATE SKIP LOCKED` | Lets a second relay instance grab a *different* 100 rows instead of blocking |
+| `FOR UPDATE SKIP LOCKED` | Lets a second relay instance grab a *different* 100 rows instead of blocking. Two instances can then send the events of one order out of order, so give each instance its own share of `aggregate_id` when order matters |
 | relay instances | Horizontal multiplier — each one independently runs the same loop |
 | publish lag | Worst-case wait before an unpublished row is picked up: one full poll interval |
 

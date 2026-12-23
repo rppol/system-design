@@ -48,6 +48,8 @@ The companion is [SDI Vol 1 — Back-of-the-Envelope Estimation](../../book/syst
 **4. Little's Law connects concurrency, throughput, and latency — and it is exact, not a rule of thumb.**
 **L = λ × W**: the average number of items in a system (**L**) equals the average arrival rate (**λ**) times the average time each item spends in the system (**W**). It holds for any stable queueing system regardless of arrival distribution or service-time distribution — that generality is why it's usable everywhere from thread-pool sizing to connection-pool sizing to "how many in-flight requests does this service carry." The canonical, non-technical version of the law: a coffee shop that serves 30 customers/hour (λ), where each customer spends an average of 10 minutes (W = 1/6 hour) in the shop from order to finish, has on average L = 30 x 1/6 = **5 customers in the shop at any instant** — no assumption about how evenly customers arrive or how consistent each order takes was needed for that to be exactly true. Used numerically in a systems context in §6.4.
 
+<!-- clip littles-law-shop -->
+
 **5. State every assumption out loud, then move on.**
 "I'll assume 20% of DAU are active at peak, and reads outnumber writes 100:1" is a complete, defensible assumption — say it, write the number down, and don't relitigate it. An interview stalls not from wrong assumptions but from unstated ones, because nobody — including the candidate three steps later — can tell whether a downstream number is still consistent with an upstream guess.
 

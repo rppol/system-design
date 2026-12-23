@@ -1,0 +1,96 @@
+# Heartbeat limit: how a short wait throws out healthy servers
+writer hld-03
+page hld/failure_detection_and_membership/failure_detection_and_membership.md
+stage 3 8 46
+W eye 2,1.1 purple h=36 beside "watcher" "limit: 2 s"
+S1 server 1,3.75 blue h=36 "server 1" ""
+S2 server 2,3.75 blue h=36 "server 2" ""
+S3 server 3,3.75 blue h=36 "server 3" ""
+b1 bar 1,5.35 orange w=88 0
+b2 bar 2,5.35 orange w=88 0
+b3 bar 3,5.35 orange w=88 0
+bt text 2,5.8 "time with no word, up to the limit"
+q1 cells 1,7.1 grey "_ _ _|_ _ _" side=21 tall=17
+q2 cells 2,7.1 grey "_ _ _|_ _ _" side=21 tall=17
+q3 cells 3,7.1 grey "_ _ _|_ _ _" side=21 tall=17
+qt text 2,8.1 "work of each server"
+w10 cells 0.7917,6.8717 gold "_" side=21 tall=17
+w11 cells 1.0000,6.8717 gold "_" side=21 tall=17
+w20 cells 1.7917,6.8717 gold "_" side=21 tall=17
+w21 cells 2.0000,6.8717 gold "_" side=21 tall=17
+w30 cells 2.7917,6.8717 gold "_" side=21 tall=17
+w31 cells 3.0000,6.8717 gold "_" side=21 tall=17
+example 1 2 3 the numbers of the servers in this drawing
+
+> Each server says "I am alive" every second. No word for 2 s means dead.
+quote a 2 s heartbeat timeout chosen in testing
+example 1 a heartbeat every second
+send S1+S2+S3 W
+expect 3 S1+S2+S3 blue
+
+> Server 1 stops for 3 s to clean its memory. It is not dead, only silent.
+quote full GC pauses of 3 to 4 s under peak load
+paint S1 grey
+set S1 "stands still"
+then fill b1 1/2
+send S2+S3 W
+then fill b1 1
+send S2+S3 W
+
+> The limit is over, so it is called dead. Its work moves to the other two.
+quote convict healthy nodes, which triggers rebalancing
+send S2+S3 W
+then fail S1
+set S1 "called dead"
+then move w10 q2[0,2]
+move w11 q3[0,2]
+
+> More work means more to clean. Server 2 also stops too long and is thrown out.
+quote which adds load, which causes more pauses
+paint S2 grey
+set S2 "stands still"
+then fill b2 1/2
+send S3 W
+then fill b2 1
+send S3 W
+then fail S2
+set S2 "called dead"
+then move w20 q3[1,0]
+move w21 q3[1,1]
+move w10 q3[1,2]
+then paint S3 red
+set S3 "too much work"
+expect 6 w10+w11+w20+w21+w30+w31 gold
+
+> Start again with a limit above the longest pause: 6 s here. Server 1 stops.
+quote set the timeout or acceptable pause above them
+example 6 a limit above a pause of 4 s and the second before it
+heal S1+S2 blue
+set S1+S2+S3 ""
+paint S3 blue
+fill b1+b2 0
+move w10 q1[0,0]
+move w11 q1[0,1]
+move w20 q2[0,0]
+move w21 q2[0,1]
+set W "limit: 6 s"
+then paint S1 grey
+set S1 "stands still"
+then fill b1 1/6
+send S2+S3 W
+then fill b1 2/6
+send S2+S3 W
+then fill b1 3/6
+send S2+S3 W
+then fill b1 4/6
+send S2+S3 W
+example 4 the pause of 3 s and up to 1 s before it
+
+> It is back in time, and no work moved. But a real crash is now found later.
+quote Turn it up and you stop hanging up on pausers, but a real dropped call keeps you waiting.
+paint S1 blue
+set S1 ""
+then send S1 W "alive" green
+send S2+S3 W
+then fill b1 0
+expect 3 S1+S2+S3 blue

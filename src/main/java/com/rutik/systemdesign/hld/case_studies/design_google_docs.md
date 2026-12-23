@@ -371,6 +371,8 @@ Operational Transformation requires a central server to assign a total order and
 - A reference to the ID of the element it was inserted *after* (its "left origin").
 - A tombstone flag (deleted characters are marked, not physically removed, so concurrent operations referencing them remain well-defined).
 
+<!-- clip letters-with-names -->
+
 ```java
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -448,6 +450,7 @@ public final class RgaSite {
     /**
      * Inserts `value` immediately after the element with ID `leftOriginId`
      * (null means "insert at the very beginning of the document").
+     * `newId` is nextId() for a local edit, and the sender's ID for a remote one.
      *
      * Returns the new element. Insertion position into the underlying
      * list is found by scanning forward from leftOriginId and skipping
@@ -456,20 +459,18 @@ public final class RgaSite {
      * inserts at the same leftOrigin converge to the same final order
      * on every replica, with no central coordination.
      */
-    public RgaElement insertAfter(java.util.List<RgaElement> sequence,
+    public RgaElement insertAfter(java.util.List<RgaElement> sequence, RgaId newId,
                                    RgaId leftOriginId, char value) {
-        RgaId newId = nextId();
         RgaElement newElement = new RgaElement(newId, value, leftOriginId);
 
         int insertIndex = (leftOriginId == null)
                 ? 0
                 : indexOf(sequence, leftOriginId) + 1;
 
-        // Skip past any existing elements that share the same leftOrigin
-        // and sort BEFORE newId under the total order (this is the
-        // standard RGA "concurrent siblings" tie-break).
+        // Skip past every element that sorts BEFORE newId: concurrent
+        // siblings with a higher ID, and the elements inserted after them
+        // (their clocks are higher still).
         while (insertIndex < sequence.size()
-                && java.util.Objects.equals(sequence.get(insertIndex).leftOrigin, leftOriginId)
                 && sequence.get(insertIndex).id.compareTo(newId) < 0) {
             insertIndex++;
         }

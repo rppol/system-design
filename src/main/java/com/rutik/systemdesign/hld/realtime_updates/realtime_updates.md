@@ -300,12 +300,14 @@ socket.send(JSON.stringify({ type: "resume", lastSeq: lastSeenSeq }));
 // server, on receiving a resume message
 function handleResume(conn, lastSeq) {
   if (log.hasFrom(lastSeq)) {
-    for (const evt of log.readFrom(lastSeq)) conn.send(evt); // gap-fill from the durable log
+    for (const evt of log.readAfter(lastSeq)) conn.send(evt); // gap-fill: starts at lastSeq + 1
   } else {
     conn.send({ type: "resync_required" }); // gap too old, or never persisted at all
   }
 }
 ```
+
+<!-- clip missed-messages-after-reconnect -->
 
 **Sizing what the server must retain** is itself arithmetic, not a guess: retention window needed = `max_tolerable_reconnect_gap × peak_event_rate × avg_event_size`. A chat system that wants to gap-fill any reconnect up to 5 minutes long, at a peak of 50 events/sec per room and ~200 bytes/event, needs `300s × 50/s × 200 bytes ≈ 3 MB` of retained log per active room — cheap, and worth persisting exactly because the number is small. A system that decided to gap-fill an hour-long gap at the same rate needs `3600s × 50/s × 200 bytes ≈ 36 MB` per room, which is where the cost-benefit tips toward the §14 case study's choice instead: cap the tolerable gap deliberately (a shallow "last 50 items" resync) rather than retain indefinitely, because retention cost scales linearly with how much gap the design promises to close.
 

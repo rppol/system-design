@@ -219,6 +219,8 @@ Partition 0 on disk:
 
 The partitioner decides which partition a record lands in, which in turn determines its ordering guarantees (records to the same partition are ordered; records to different partitions are not) and which broker/consumer handles it.
 
+<!-- clip same-key-same-partition -->
+
 ```java
 package com.rutik.systemdesign.hld.case_studies.mq;
 
@@ -450,7 +452,7 @@ public class ConsumerGroupCoordinator {
         Map<String, List<Integer>> previousAssignment = copyOfAssignment();
 
         List<String> sortedMembers = members.stream().sorted().collect(Collectors.toList());
-        assignRoundRobin(sortedMembers);
+        assignSticky(sortedMembers, previousAssignment);
 
         Set<Integer> revoked = new HashSet<>();
         Set<Integer> newlyAssigned = new HashSet<>();
@@ -482,6 +484,25 @@ public class ConsumerGroupCoordinator {
         }
     }
 
+    /** Each member keeps what it has, up to its fair share. Only the rest moves. */
+    private void assignSticky(List<String> members, Map<String, List<Integer>> previous) {
+        assignment.clear();
+        int share = allPartitions.size() / members.size();
+        int extra = allPartitions.size() % members.size();   // members that may hold share + 1
+        Set<Integer> free = new TreeSet<>(allPartitions);
+        for (String member : members) {
+            List<Integer> had = previous.getOrDefault(member, List.of());
+            int limit = extra > 0 && had.size() > share ? share + 1 : share;
+            if (limit > share) extra--;
+            List<Integer> kept = new ArrayList<>(had.subList(0, Math.min(had.size(), limit)));
+            assignment.put(member, kept);
+            free.removeAll(kept);
+        }
+        for (int p : free) {
+            assignment.values().stream().min(Comparator.comparingInt(List::size)).orElseThrow().add(p);
+        }
+    }
+
     private Map<String, List<Integer>> copyOfAssignment() {
         Map<String, List<Integer>> copy = new LinkedHashMap<>();
         for (var entry : assignment.entrySet()) {
@@ -500,6 +521,8 @@ public class ConsumerGroupCoordinator {
 ```
 
 **Eager vs. cooperative, concretely**: with 96 partitions and 16 consumers (6 partitions each), if one consumer crashes, `eagerRebalance` revokes **all 96 partitions from all 16 consumers** — every consumer stops processing entirely — then reassigns ~6.4 partitions to each of the 15 survivors. `cooperativeRebalance`, by contrast, only revokes the ~6 partitions that belonged to the dead consumer, redistributing *those* among the 15 survivors — the other ~90 partitions never stop being processed. The cost difference scales with group size: for a 16-consumer group the eager "stop everything" window might be a second or two; for a **300-consumer group** (a realistic large deployment), it's the difference between a brief blip and War Story 1's multi-minute, repeated-rebalance stall.
+
+<!-- clip rebalance-stops-the-group -->
 
 **Static membership** (`group.instance.id`): normally, a consumer that restarts (e.g., during a rolling deploy) gets a *new* member ID, triggering a rebalance both when it leaves and again when it rejoins — two rebalances per restart, times however many instances are being rolled. Configuring a stable `group.instance.id` per consumer instance lets the coordinator recognize "this is the same logical member, just reconnecting" within a grace period (`session.timeout.ms`), skipping the rebalance entirely for a clean restart — directly addressed in War Story 1.
 

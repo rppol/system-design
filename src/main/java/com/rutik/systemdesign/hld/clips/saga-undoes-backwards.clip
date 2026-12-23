@@ -1,0 +1,66 @@
+# Saga: how to undo an order that is half done
+writer hld-03
+page hld/distributed_transactions/distributed_transactions.md
+stage 4 7.4 48
+g cells 0.85,1 purple "saga" side=48 tall=24
+S1 file-text 1,2.5 blue h=36 "order" ""
+S2 package 2,2.5 blue h=36 "stock" ""
+S3 credit-card 3,2.5 blue h=36 "payment" ""
+S4 flag 4,2.5 blue h=36 "confirm" ""
+a cells 1,4.2 grey "_" side=80 tall=26
+b cells 2,4.2 grey "_" side=80 tall=26
+c cells 3,4.2 grey "_" side=80 tall=26
+d cells 4,4.2 grey "_" side=80 tall=26
+a1 cells 1,4.2 green "created" side=80 tall=26 hidden
+b1 cells 2,4.2 green "reserved" side=80 tall=26 hidden
+c1 cells 3,4.2 green "charged" side=80 tall=26 hidden
+a2 cells 1,4.95 orange "cancelled" side=80 tall=26 hidden
+b2 cells 2,4.95 orange "released" side=80 tall=26 hidden
+c2 cells 3,4.95 orange "refunded" side=80 tall=26 hidden
+u user 1,7 purple h=36 beside hidden "another reader" ""
+
+> An order takes four steps. A saga runs them one by one.
+quote A saga is a sequence of **local transactions**
+quote The orchestrator drives four steps across three services
+quote 1. CreateOrder
+move g 1,1
+then show a1 from S1
+
+> Each step saves at once and holds no lock. So others see a half-done order.
+quote each committing independently
+quote There is no global lock and no coordinator that blocks participants.
+quote accepting a window of visible inconsistency
+show u
+then send u a1 "order?"
+then send a1 u "created" green
+move g 2,1
+then show b1 from S2
+
+> The card is charged. Then the last step fails, with three steps already saved.
+quote ChargeCard $50
+quote failure at step N
+hide u
+move g 3,1
+then show c1 from S3
+then move g 4,1
+then fail S4
+paint g[0] red
+expect 3 a1+b1+c1 green
+
+> The saga turns back, last step first. The card gets a refund, a new entry.
+quote calls compensations in reverse order
+quote RefundCard $50 only
+quote refunding a card and un-sending an email are separate actions
+paint g[0] orange
+move g 3,1
+then show c2 from S3
+
+> Then it frees the stock and cancels the order. The old entries all stay.
+quote triggers compensations for all prior steps in reverse
+quote ReleaseInventory(sku, qty)
+move g 2,1
+then show b2 from S2
+then move g 1,1
+then show a2 from S1
+expect 3 a2+b2+c2 orange
+expect 3 a1+b1+c1 green

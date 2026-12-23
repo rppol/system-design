@@ -172,6 +172,8 @@ Raft was designed to be understandable. It decomposes consensus into three sub-p
 - A log entry is committed once N/2+1 nodes have it in their logs
 - Leader applies committed entries to the state machine and responds to the client
 
+<!-- clip raft-write-becomes-safe -->
+
 `N/2+1` is the single most-quoted expression in distributed systems, and the number it *doesn't* produce is the interesting one:
 
 ```
@@ -560,6 +562,8 @@ Plotting the Latency/Complexity ratings from the table above onto coordination c
 **Assuming distributed caches are linearizable**: A team assumes their Redis replica read is up-to-date. Redis replication is asynchronous — the primary acknowledges the client before the replica has the write — so the replica lag is sub-millisecond on an idle LAN, tens of milliseconds under load, and unbounded when the replica is saturated or resyncing. If they check a rate limit counter on the replica, the counter may be under-reported, allowing rate limit bypass. Fix: for rate limiting, always read from the Redis primary.
 
 **Clock skew invalidating LWW**: Cassandra resolves conflicts by per-cell write timestamps, which current drivers set on the client by default (the coordinator sets them otherwise). Two machines with a 500ms clock skew can cause "future" writes to be overwritten by "past" writes. NTP is not precise enough for microsecond timestamp ordering. Fix: use Cassandra's lightweight transactions for true linearizable updates when correctness is critical.
+
+<!-- clip last-write-wins-clock -->
 
 **Raft split-vote delaying election**: In a 5-node Raft cluster, all nodes have the same election timeout (bad configuration). All 5 become candidates simultaneously. None gets a majority. Election repeats. System is unavailable for seconds. Fix: randomize election timeouts (Raft's design assumes randomization, e.g., 150–300ms random range). Production: etcd uses 1000–2000ms randomized range.
 

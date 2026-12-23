@@ -640,6 +640,8 @@ A ramp that hits a gate failure at any week does not simply pause — it **rolls
 ### Runbook: DKIM Key Rotation
 DKIM keys should rotate periodically (a compromised private key otherwise signs indefinitely), but rotating naively — publishing a new public key and immediately switching all outbound signing to it — breaks verification for any message signed with the *old* key that is still in flight or sitting in a receiver's queue at rotation time. The safe sequence: publish the new public key under a new DKIM **selector** while the old selector's key is still published and still signing; only remove the old selector's DNS record after a dwell period (typically several days) long enough that no legitimately-signed, still-unverified message could still be in transit.
 
+<!-- clip two-keys-until-the-mail-is-through -->
+
 ### Runbook: Sudden Bounce-Rate Spike
 1. Check whether the spike correlates with one specific sending campaign/segment, not the whole outbound fleet — isolates whether this is a bad list versus a systemic problem.
 2. If isolated to one segment: pause that segment's sends immediately (§4.f's complaint-rate math means even a short window of high-bounce sending measurably damages domain reputation).
@@ -696,7 +698,7 @@ The four war stories below are **composite, illustrative incidents** — recurri
 
 **What happened**: A DKIM key rotation (§8's runbook, written *after* this incident) published a new public key and immediately reconfigured the outbound MTA fleet to sign exclusively with the new private key, removing the old key's DNS record in the same change.
 
-**Impact**: Messages that had already been signed with the old key but were still queued for retry (§4.a's retry-on-`4xx` behavior) or sitting in a slow receiving MTA's own queue failed DKIM verification once the old public key vanished from DNS — and because DMARC alignment (§4.f) was configured at `p=quarantine` for the sending domain, every one of those in-flight messages was quarantined or rejected by receivers checking it after the key disappeared. A multi-hour window of legitimately-sent mail was affected before the pattern was diagnosed.
+**Impact**: Messages that had already been signed with the old key but were still queued for retry (§4.a's retry-on-`4xx` behavior) or sitting in a slow receiving MTA's own queue failed DKIM verification once the old public key vanished from DNS — and because DMARC alignment (§4.f) was configured at `p=quarantine` for the sending domain, every one of those in-flight messages without an aligned SPF pass (forwarded mail, for example) was quarantined by receivers checking it after the key disappeared. A multi-hour window of legitimately-sent mail was affected before the pattern was diagnosed.
 
 **Fixed**: The overlap-window rotation procedure in §8 — publish the new key under a new selector while the old selector stays live, remove the old selector only after a dwell period long enough that no legitimately-signed message could plausibly still be unverified. The generalizable point: **any credential rotation on a fire-and-forget protocol (SMTP retries, unlike a synchronous request that either uses the new credential or fails immediately) needs an overlap period sized to the protocol's own retry/queue horizon, not to how long the operator assumes propagation "should" take.**
 

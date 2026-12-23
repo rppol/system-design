@@ -1,0 +1,105 @@
+# CPU time or wall time: why a busy machine makes a fast program fail
+writer hld-09
+page hld/case_studies/design_online_judge.md
+stage 3 28.5 10
+me file-code 1.05,2.7 blue h=26 beside "your program"
+nb file-code 2.35,2.7 orange h=26 beside hidden "another program"
+cl bar 2.1,7.5 blue w=212 0 "" ""
+ct text 1.15,7.5 right "core"
+s1 bar 1.4667,7.5 blue hidden w=60 0
+n1 bar 1.7667,7.5 orange hidden w=12 0
+s2 bar 2.1,7.5 blue hidden w=68 0
+n2 bar 2.4333,7.5 orange hidden w=12 0
+s3 bar 2.7333,7.5 blue hidden w=60 0
+W bar 2.1,11.5 gold w=212 0 "wall clock" ""
+C bar 2.1,15.5 green hidden w=212 0 "CPU clock" ""
+lm cells 2.8833,12 red "_" side=2 tall=118
+lt text 2.8833,18.9 "limit 1.0 s"
+h text 2,21.5 "judged by the wall clock"
+r1 text 2,23.7 ""
+r2 text 2,25.9 ""
+
+> Run 1 has the core alone. A wall clock measures 0.94 s, the limit is 1.0 s.
+quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+fill cl 188/212
+fill W 188/212
+then set W "0.94 s"
+set r1 "run 1, alone: 0.94 s, passed"
+example 1 2 the two runs of the same program
+
+> Run 2 shares the core. While another program has its turn, yours waits.
+quote CPU time does not count time the program spent waiting for the CPU
+quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+example 2 the second run of the same program
+set W ""
+hide cl
+fill W 0
+show nb
+then show s1
+fill s1 1
+fill W 60/212
+then show n1
+fill n1 1
+fill W 72/212
+then show s2
+fill s2 1
+fill W 140/212
+then show n2
+fill n2 1
+fill W 152/212
+then show s3
+fill s3 1
+fill W 212/212
+then set W "1.06 s"
+
+> The wall clock counts the waiting too: 1.06 s. The same code is now too slow.
+quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+paint W red
+set r2 "run 2, shared: 1.06 s, too slow"
+expect 1 W red
+
+> Play run 2 again with a CPU clock. It stands still while your program waits.
+quote CPU time does not count time the program spent waiting for the CPU
+quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+set W ""
+paint W gold
+set h ""
+set r1 ""
+set r2 ""
+hide s1+n1+s2+n2+s3
+fill W 0
+fill s1 0
+fill n1 0
+fill s2 0
+fill n2 0
+fill s3 0
+show C
+then show s1
+fill s1 1
+fill W 60/212
+fill C 60/212
+then show n1
+fill n1 1
+fill W 72/212
+then show s2
+fill s2 1
+fill W 140/212
+fill C 128/212
+then show n2
+fill n2 1
+fill W 152/212
+then show s3
+fill s3 1
+fill W 212/212
+fill C 188/212
+then set W "1.06 s"
+set C "0.94 s"
+
+> The CPU clock shows 0.94 s in both runs. The same code gets the same verdict.
+quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+quote the same source code submitted twice must get the same verdict
+dim W
+set h "judged by the CPU clock"
+set r1 "run 1, alone: 0.94 s, passed"
+then set r2 "run 2, shared: 0.94 s, passed"
+expect 1 C green "0.94 s"

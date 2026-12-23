@@ -1,0 +1,64 @@
+# Commit wait: why a database waits for its own clock
+writer hld-07
+page hld/time_clocks_and_ordering/time_clocks_and_ordering.md
+stage 3 6.6 50
+D database 1,1.35 purple h=36 "server A"
+U user 2,1.35 blue h=34 "user"
+E database 3,1.35 purple h=36 "server B"
+P plot 2,3.8 w=320 h=20 x=0..40 y=0..1 tick=1
+x text 0.67,4.4 left "true time, in ms"
+Z cells 1.2,3.1 orange "_ _" side=52 tall=26 "band of the clock"
+T dot P:8,0 blue "now"
+S mark P:19,0 gold hidden "stamp 19"
+S2 mark P:36,0 green hidden "stamp 36"
+b1 bar 2.13,5.85 orange hidden w=150 0 "band 7 + 7 ms" "waits 0 ms"
+b2 bar 2.13,6.3 red hidden w=150 0 "250 + 250 ms" "waits 0 ms"
+set Z[0] "7 ms"
+set Z[1] "7 ms"
+
+> No clock is exact. This one says: the true time is somewhere in this band.
+quote the clock returns an interval
+quote guaranteed to contain true time
+quote e = 7 ms    -> wait about 14 ms per read-write transaction
+move Z 1.467,3.1
+move T P:12,0
+
+> A write comes at 12 ms. Its stamp is the right end of the band: 19 ms.
+quote pick a commit timestamp `s >= latest`
+math 12 + 7 = 19
+example 12 19 29 36 the moments of two writes on this time line
+send U D "write" wait
+set T "now: 12 ms"
+then show S
+
+> The server keeps the user waiting until the whole band is past the stamp.
+quote then do not report the commit until `earliest > s`
+example 0 the wait starts at nothing
+show b1
+set T "now"
+then move Z 2.427,3.1
+move T P:26.4,0
+count b1 0..14 "waits # ms"
+fill b1 14/500
+
+> Now every correct clock shows more than 19. Only now the user hears "saved".
+quote every correct clock in the system reads a time larger than `s`
+send D U "saved" green
+
+> So a write that starts later gets a higher stamp, on any server: here 36.
+quote any transaction that starts after the acknowledgement picks a larger timestamp
+math 29 + 7 = 36
+move Z 2.6,3.1
+move T P:29,0
+then set T "now: 29 ms"
+send U E "next write"
+then show S2
+
+> A worse clock has a wide band. With 250 ms to each side, a write waits 500 ms.
+math 7 + 7 = 14
+math 250 + 250 = 500
+quote e = 250 ms  -> wait about 500 ms
+quote Commit wait converts clock uncertainty directly into write latency.
+show b2
+then fill b2 1
+set b2 "waits 500 ms"

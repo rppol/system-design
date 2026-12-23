@@ -1,0 +1,70 @@
+# Auction with a moving end: how an old timer closes it too early
+writer hld-09
+page hld/case_studies/design_online_auction.md
+stage 3 29 10
+f flag 1.167,4.4 gold h=26 "end" "19:00:00"
+ax bar 2,9.2 blue w=320 0
+o bell 1.167,14 orange h=26 hidden "timer 1" "19:00:00"
+n bell 3,14 green h=26 hidden "timer 2" "19:01:50"
+u user 0.86,25.6 h=34 "a bidder" ""
+S server 2,25.6 h=36 "auction" "open, end 19:00:00"
+tl text 2,10.9 "time"
+c clock 3.12,25.6 grey h=34 "now" "18:59:30"
+
+> An auction ends at 19:00:00. A timer is set to close it at that time.
+quote the old timer fires a close at 19:00:00 against an auction that should still be open
+example 18 59 30 a moment before the late bid of the page
+show o from S
+
+> A bid comes at 18:59:50. A late bid moves the end: now 19:01:50. Timer 2 is set.
+quote A soft-close auction got a bid at 18:59:50, moving `ends_at` to 19:01:50.
+example 2 the second timer of this auction
+fill ax 20/160
+set c "18:59:50"
+send u S "bid"
+then move f 3,4.4
+then set f "19:01:50"
+set S "open, end 19:01:50"
+show n from S
+
+> Nobody removed timer 1. It rings at 19:00:00 and closes the auction too early.
+quote The original timer for 19:00:00 was still in the wheel and closed the auction at 19:00:00.
+quote Bidders saw a countdown at 1:50 and then "auction ended".
+example 1 the first timer of this auction
+fill ax 30/160
+set c "19:00:00"
+then send o S "close" red
+then set S "closed, 1:50 too early"
+paint S red
+expect 1 S red
+
+> Go back to the bid. Now each timer carries the end that it was set for.
+quote make the close command carry the `ends_at` it was armed for
+quote A soft-close auction got a bid at 18:59:50, moving `ends_at` to 19:01:50.
+fill ax 20/160
+set c "18:59:50"
+set S "open, end 19:01:50"
+paint S blue
+then set o "for 19:00:00"
+set n "for 19:01:50"
+
+> Timer 1 rings at 19:00:00. The auction ends later now, so it ignores timer 1.
+quote have the owner ignore it if the auction's current `ends_at` is later
+quote The original timer for 19:00:00 was still in the wheel
+example 1 the first timer of this auction
+fill ax 30/160
+set c "19:00:00"
+then send o S "close" orange
+then send S o "ignored"
+then dim o
+expect 1 S blue
+
+> Timer 2 rings at 19:01:50. That is the end of the auction, so it closes.
+quote A soft-close auction got a bid at 18:59:50, moving `ends_at` to 19:01:50.
+example 2 the second timer of this auction
+fill ax 140/160
+set c "19:01:50"
+then send n S "close" green
+then set S "closed at 19:01:50"
+paint S green
+expect 1 S green

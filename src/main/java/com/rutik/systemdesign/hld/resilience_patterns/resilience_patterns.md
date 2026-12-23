@@ -177,8 +177,8 @@ deployment wave, which single-region monoliths never manage.
 not to one cell but to a random *pair* of cells. With 8 cells and 2 per tenant there are
 `C(8,2) = 28` distinct combinations, so two random tenants share their full pair with
 probability `1/28` — roughly 3.6%. A "poison" tenant that takes down both of its cells fully
-affects only the ~3.6% of peers holding the identical pair; every other tenant loses one of its
-two cells and, if the client retries against the other, keeps working. The isolation improves
+affects only the ~3.6% of peers holding the identical pair; every other tenant loses at most
+one of its two cells and, if the client retries against the other, keeps working. The isolation improves
 combinatorially with cell count while the infrastructure cost grows linearly, which is why AWS
 uses it for Route 53 and for API throttling.
 
@@ -193,6 +193,8 @@ uses it for Route 53 and for API throttling.
   plain sharding, 8 shards:  a poison tenant takes out 1/8 = 12.5% of peers, fully
   shuffle sharding, 8 cells: it fully takes out 1/28 = 3.6%, degrades some others
 ```
+
+<!-- clip shuffle-shard-bad-tenant -->
 
 **Four decisions define a cell design.**
 
@@ -239,6 +241,8 @@ stateDiagram-v2
 
 Concrete thresholds shown here (sliding window of 20, 50% failure rate, 30s cooldown, 5 trial calls, 80% trial success to close) are worked through with example call sequences in §6.1.
 
+<!-- clip breaker-opens-and-tests -->
+
 ### 5.2 Bulkhead — Isolated Pools vs. Shared Pool
 
 ```mermaid
@@ -283,6 +287,8 @@ flowchart TD
 ```
 
 *One slow dependency (recommendations-svc, degraded from 50ms to 30s) exhausts the entire 50-thread shared pool and drags checkout and search down with it; giving each dependency its own pool confines the damage to that dependency's own threads, so only the 8-thread recs pool is exhausted and checkout/search keep working.*
+
+<!-- clip slow-service-takes-all-threads -->
 
 ### 5.3 Retry with Exponential Backoff and Full Jitter — Timeline
 
@@ -414,7 +420,7 @@ The threshold gets all the attention in configuration reviews, but the window is
   Half-open gate: 5 trial calls x 80% = 4 of 5 must succeed to re-close.
 ```
 
-Why the window cannot simply be made huge: at a given call rate, the window is also a *time* window. A 1,000-call window at 10 req/s spans `1,000 / 10 = 100 seconds`, so a real outage needs 100 seconds of sustained failure before the rate even has a chance to cross the threshold — the breaker becomes an obituary rather than a circuit breaker.
+Why the window cannot simply be made huge: at a given call rate, the window is also a *time* window. A 1,000-call window at 10 req/s spans `1,000 / 10 = 100 seconds`, so even a total outage needs 50 seconds of failures before the rate reaches a 50% threshold — the breaker becomes an obituary rather than a circuit breaker.
 
 ### 6.2 Exponential Backoff with Full Jitter — Worked Table
 
@@ -480,7 +486,9 @@ The formula is doing two independent jobs that are easy to confuse. The `2^attem
       0.2 + 0.4 + 0.8 + 1.6 + 3.2 = 6.2 s  (matches the table above)
 ```
 
-**Why the jitter term exists.** Remove `random(...)` and the delays become deterministic: every client that failed at the same instant retries at the same instant, forever. War Story 2's 3,000x spike is precisely this — the backoff was working (2 seconds of relief) and the system still collapsed, because 3,000 requests arriving within one millisecond is indistinguishable from a 3,000x traffic spike. Remove `2^attempt` instead and you keep the desynchronization but never reduce the aggregate retry rate, so a dependency that needs 30 seconds to recover is hammered at full rate the entire time.
+**Why the jitter term exists.** Remove `random(...)` and the delays become deterministic: every client that failed at the same instant retries at the same instant, forever. War Story 2's spike is precisely this — the backoff was working (2 seconds of relief) and the system still collapsed, because 3,000 requests arriving within one millisecond are 30 seconds of normal traffic at once. Remove `2^attempt` instead and you keep the desynchronization but never reduce the aggregate retry rate, so a dependency that needs 30 seconds to recover is hammered at full rate the entire time.
+
+<!-- clip retry-storm-with-jitter -->
 
 ### 6.3 Timeout / Deadline Budget Propagation Across a Call Chain
 
@@ -783,8 +791,8 @@ A `notification-service` called an internal `template-rendering-service` to rend
 
 **War Story 2 — Synchronized Retries with No Jitter Caused a Recurring Load Spike Every 30 Seconds**
 
-*(This is a complementary, design-focused angle on the retry-storm failure class also discussed from a microservices-decomposition perspective in [Microservices §10, War Story 1](../microservices/microservices.md).)* A fleet of ~3,000 mobile app instances all called a `pricing-service` on a periodic 30-second refresh timer. `pricing-service` had a brief 8-second blip (a deploy-triggered cache warm-up). Every client's in-flight request failed simultaneously and — per the client SDK's retry policy — retried after a **fixed 2-second delay, with no jitter**. All ~3,000 clients retried at almost exactly the same instant, 2 seconds later, producing a load spike roughly **3,000x the normal per-second rate** in a single burst. `pricing-service` (which had recovered from the original blip by then) buckled under this synchronized spike and returned errors again — to the SAME 3,000 clients, which retried again 2 seconds later, in another synchronized burst. This repeated every ~2 seconds (overlapping with the next scheduled 30-second refresh cycle for an increasing fraction of clients) for almost 4 minutes before the pattern desynchronized enough to fade out on its own.
-*Fix*: changed the retry delay to `random(1000, 3000)` ms (equal-jitter-style) instead of a fixed 2000ms. Additionally, the 30-second periodic refresh timer itself was changed from a fixed interval to `30s + random(0, 5s)` per client at startup, so that even the *originally scheduled* (non-retry) requests from 3,000 clients are spread across a 5-second window rather than all firing at the same wall-clock second. **The general lesson: jitter belongs not just on retries, but on any periodic/scheduled client behavior shared across a large fleet** — synchronized "normal" traffic is just as capable of producing a thundering herd as synchronized retries.
+*(This is a complementary, design-focused angle on the retry-storm failure class also discussed from a microservices-decomposition perspective in [Microservices §10, War Story 1](../microservices/microservices.md).)* A fleet of ~3,000 mobile app instances all called a `pricing-service` on a periodic 30-second refresh timer. `pricing-service` had a brief 8-second blip (a deploy-triggered cache warm-up). Every client's in-flight request failed simultaneously and — per the client SDK's retry policy — retried after a **fixed 2-second delay, with no jitter**. All ~3,000 clients retried at almost exactly the same instant, 2 seconds later, producing a load spike of **30 normal seconds of traffic in one moment** (3,000 clients / 30 s = 100 requests per second). `pricing-service` (which had recovered from the original blip by then) buckled under this synchronized spike and returned errors again — to the SAME 3,000 clients, which retried again 2 seconds later, in another synchronized burst. This repeated every ~2 seconds (overlapping with the next scheduled 30-second refresh cycle for an increasing fraction of clients) for almost 4 minutes before the pattern desynchronized enough to fade out on its own.
+*Fix*: changed the retry delay to `random(1000, 3000)` ms (a 1-second floor plus jitter) instead of a fixed 2000ms. Additionally, the 30-second periodic refresh timer itself was changed from a fixed interval to `30s + random(0, 5s)` per client at startup, so that even the *originally scheduled* (non-retry) requests from 3,000 clients are spread across a 5-second window rather than all firing at the same wall-clock second. **The general lesson: jitter belongs not just on retries, but on any periodic/scheduled client behavior shared across a large fleet** — synchronized "normal" traffic is just as capable of producing a thundering herd as synchronized retries.
 
 **War Story 3 — A Circuit Breaker Tuned for "Never Trip" Tripped on a 4-Second Blip and Triggered a False-Positive Incident**
 

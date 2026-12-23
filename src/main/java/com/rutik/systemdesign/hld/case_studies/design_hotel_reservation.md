@@ -684,6 +684,8 @@ WHERE hotel_id = 42 AND room_type_id = ? AND stay_date = '2026-12-31'
 
 The fix costs nothing extra in the success case (it's the same number of statements) and, critically, **removes the window entirely** rather than narrowing it — there is no interleaving of two concurrent `reserveRoom` calls for the same row that can both succeed, because the database's row lock makes the second `UPDATE` wait for the first to commit (or roll back) before it can even evaluate its own `WHERE` clause against the now-updated value. This is the same `UPDATE ... WHERE balance >= ?` pattern as [`./design_payment_system.md`](./design_payment_system.md) §9 War Story 2's wallet-balance race — the lesson generalizes: **any "check a number, then change it" sequence across two statements is a race; collapse it to one statement.**
 
+<!-- clip last-item-sold-twice -->
+
 ### War Story 2: Stale Search Cache Causes a Flash-Sale Failed-Booking Spike — Broken, Then Fixed
 
 **Broken**: For a major holiday flash sale, a popular destination's hotels were heavily discounted and promoted, driving search traffic to roughly 6x normal levels. The Search Cache (§4.4) was configured with a **15-minute TTL** — a value that had been perfectly adequate under normal booking velocity (a hotel's availability for a given date might change a handful of times per hour under normal conditions, so a 15-minute-stale count was rarely *wrong* in practice).

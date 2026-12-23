@@ -1,0 +1,85 @@
+# Rename a field: why one deploy breaks the readers and three do not
+writer hld-05
+page hld/microservices/microservices.md
+stage 3 7.5 52
+S server 2,1.35 blue h=40 "order service" ""
+O value 1,3.35 gold "order_total: 40"
+N value 2.93,3.35 purple hidden "total_amount: 40"
+A chart-bar 0.95,5.9 green h=36 "analytics" "total 40"
+B bell 2,5.9 green h=36 "notifications" "total 40"
+C globe 3.05,5.9 green h=36 "webhooks" "total 40"
+h text 1.97,3.35 hidden "6 hours"
+s1 text 0.95,7.45 gold hidden "1 add new"
+s2 text 1.95,7.45 hidden "2 move readers"
+s3 text 3,7.45 hidden "3 remove old"
+example 40 the total of one order in the drawing
+
+> An order carries its total in the field order_total. Three services read it.
+quote Three downstream consumers (analytics, notifications, and a partner-facing webhook service)
+link S O gold
+link O A gold
+link O B gold
+link O C gold
+then send S O
+then send O A+B+C
+expect 3 A+B+C green "total 40"
+
+> One deploy renames the field. The readers want the old name and find nothing.
+quote A "minor" deploy renamed a field in the Order service's Kafka event schema (`order_total` → `total_amount`).
+unlink S O
+paint O grey
+set O "order_total: ?"
+then show N from S
+then link S N purple
+then send O A+B+C
+then set A+B+C "total empty"
+paint A+B+C red
+expect 3 A+B+C red "total empty"
+
+> No reader reports an error. Wrong data goes out for 6 hours.
+quote no errors, no alerts, just wrong data flowing into dashboards and customer emails for 6 hours
+show h
+send S N
+then send O A+B+C
+then send S N
+then send O A+B+C
+expect 3 A+B+C red "total empty"
+
+> Start again. Deploy 1 adds the new field and still fills the old one.
+quote (1) *expand* — add the new field alongside the old one and write both
+hide h+N
+unlink S N
+paint O gold
+set O "order_total: 40"
+paint A+B+C green
+set A+B+C "total 40"
+link S O gold
+then show s1
+then show N from S
+then link S N purple
+then send S O+N
+then send O A+B+C
+expect 3 A+B+C green "total 40"
+
+> Deploy 2 moves the readers to the new field, one by one. All of them work.
+quote (2) *migrate* — update every consumer to read the new field
+show s2
+unlink O C
+then link N C purple
+then send N C
+then unlink O B
+then link N B purple
+then send N B
+then unlink O A
+then link N A purple
+then send N A
+expect 3 A+B+C green "total 40"
+
+> Nobody reads the old field now. So deploy 3 can remove it, and nothing breaks.
+quote (3) *contract* — stop writing the old field and remove it, only once no consumer reads it
+show s3
+unlink S O
+hide O
+then send S N
+then send N A+B+C
+expect 3 A+B+C green "total 40"

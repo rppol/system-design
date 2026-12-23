@@ -313,6 +313,8 @@ eBay calls this **automatic bidding**: "enter the maximum amount you'd like to p
 
 The resolution rule this design implements: the leader is the bidder with the highest maximum (earliest sequence wins a tie). The visible price is the **second-highest maximum plus one increment**, capped at the leader's maximum. This is a second-price auction with a minimum step, which is why a rational bidder's best strategy is to enter their true maximum once.
 
+<!-- clip hidden-top-bid-moves-the-price -->
+
 ```java
 public final class ProxyResolver {
     static long increment(long priceCents) {
@@ -718,6 +720,8 @@ An early API accepted a `placed_at` field from the client and compared it to `en
 
 ### War Story 3: Soft Close Extended the Auction, the Old Timer Closed It Anyway
 A soft-close auction got a bid at 18:59:50, moving `ends_at` to 19:01:50. The original timer for 19:00:00 was still in the wheel and closed the auction at 19:00:00. Bidders saw a countdown at 1:50 and then "auction ended". The defect ran for 3 days before detection and affected **every** soft-close auction with a final-minute bid, about **4% of soft-close auctions**. Fix: the close command carries `armedFor`, and the owner ignores stale timers (§4.c). Detection: a synthetic auction per shard every 10 minutes that bids at T minus 5 s and asserts the close happens after T plus 115 s.
+
+<!-- clip old-timer-closes-too-early -->
 
 ### War Story 4: The Final-Minute Fan-Out Took Down Unrelated Auctions
 A limited sneaker drop drew **80,000 watchers**. Fan-out pushed every price change to every socket: about 800,000 messages/s at peak. Gateway CPU hit 100%, sockets for **all** auctions on those gateways disconnected, and 60,000 reconnects in 5 seconds overloaded the auth service. For about 90 seconds, bidders on other auctions could not see prices. Fix: coalescing to 250 ms (§4.e), per-gateway fan-out, and reconnect with jittered backoff.

@@ -90,9 +90,7 @@ lat
  row 0  |  0 |  1 |  4 |  5 |
           col0 col1 col2 col3 -> lng
 
-Curve order (0 -> 15) traces: 0,1,2,3, 4,5,6,7, 8,9,10,11, 12,13,14,15
-                               \____NW block___/ \____NE block___/
-                                \____SW block___/ \____SE block___/
+Curve order (0 -> 15): 0-3 (SW block), 4-7 (SE block), 8-11 (NW block), 12-15 (NE block)
 
   Two points P (col3,row1 = cell 7) and Q (col3,row2 = cell 13):
   physically ADJACENT (share an edge, one row apart) but 13 - 7 = 6 apart
@@ -201,6 +199,8 @@ Bit  Dim   Range before        Midpoint   Value >= mid?  Bit  Range after
 ```
 
 Group the resulting bitstream into 5-bit chunks and map each chunk through the base-32 alphabet (`0123456789bcdefghjkmnpqrstuvwxyz`). The result for this point, carried to 5 characters, is `ezs42` — the classic geohash worked example. Every additional bit halves the remaining uncertainty in whichever dimension it belongs to; every additional *character* adds 5 bits, which split unevenly between the two dimensions — so each character multiplies precision by 4x in one dimension and 8x in the other, and divides the cell **area by 32**.
+
+<!-- clip geohash-cuts-the-map -->
 
 **Decoding** runs the same bisection in reverse: split the base-32 characters back into their 5-bit chunks, walk the interleaved bitstream, and narrow the same `lat_range`/`lng_range` pair on each bit — the decoded point is simply the midpoint of whatever range remains after the last bit, and the remaining range width *is* the precision error reported in §6.2's table. This symmetry (encode bisects forward, decode bisects backward, same interleave order) is why geohash needs no auxiliary lookup table: the string alone carries everything needed to reconstruct an approximate bounding box.
 
@@ -313,6 +313,8 @@ The quirk this module's H3 section (§4) warns about: **a resolution-9 cell is n
 ### 6.5 The neighbor-cell search that fixes the boundary problem
 
 A center-cell-only lookup misses any point whose true nearest cell differs from the query point's cell — which happens for every point within the query radius that happens to fall across a cell edge (§5's P/Q example). The fix: always query the center cell **plus its 8 (or, for hexagons, 6) surrounding neighbors**, union the results, then apply an exact distance filter to discard the false positives that crept in near the far corners of that 3x3 block.
+
+<!-- clip driver-across-the-cell-edge -->
 
 ```java
 List<Candidate> searchNearby(double lat, double lng, double radiusMeters) {

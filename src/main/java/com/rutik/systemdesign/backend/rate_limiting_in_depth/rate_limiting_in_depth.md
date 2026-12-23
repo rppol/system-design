@@ -54,6 +54,8 @@ A bucket holds up to `capacity` tokens. Tokens are added at `refillRate` tokens 
 
 Allows burst traffic up to `capacity`. Long-run average throughput is capped at `refillRate`. This is the natural fit for APIs where occasional bursts are acceptable but sustained high rates must be limited.
 
+<!-- clip tokens-fill-the-bucket -->
+
 ### Leaky Bucket
 
 Requests enter a queue (bucket) from the top. The queue drains at a fixed `outflowRate` requests per second. If the queue is full, new requests overflow (are rejected). The outflow is perfectly smooth — `outflowRate` requests per second, no more, no less.
@@ -65,6 +67,8 @@ Useful for smoothing bursty traffic before sending it to a downstream service th
 Divide time into fixed-size windows (e.g., 1-minute slots: 00:00–01:00, 01:00–02:00). Count requests per identity per window. Reset the counter at the window boundary.
 
 Simple to implement and understand. However, vulnerable to the boundary burst problem: a client can send `limit` requests in the last second of one window and `limit` requests in the first second of the next window — effectively `2 * limit` requests in 2 seconds, which violates the intent of the limit.
+
+<!-- clip minute-edge-lets-double-through -->
 
 ### Sliding Window Log
 

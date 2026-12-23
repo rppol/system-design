@@ -1,0 +1,195 @@
+# Failover: why one dead region can take all the others down
+writer hld-04
+page hld/global_traffic_management/global_traffic_management.md
+stage 36 26 10
+U cells 6.7,15.4 grey "_" side=100 tall=118 below "us: 70 of 100"
+E cells 18.5,16.5 grey "_" side=100 tall=96 below "eu: 55 of 80"
+A cells 30.3,17.6 grey "_" side=100 tall=74 below "ap: 35 of 60"
+u0 dot 3.4,19.8 orange hidden
+u1 dot 5.6,19.8 orange hidden
+u2 dot 7.8,19.8 orange hidden
+u3 dot 10,19.8 orange hidden
+u4 dot 3.4,17.6 orange hidden
+u5 dot 5.6,17.6 orange hidden
+u6 dot 7.8,17.6 orange hidden
+u7 dot 10,17.6 orange hidden
+u8 dot 3.4,15.4 orange hidden
+u9 dot 5.6,15.4 orange hidden
+u10 dot 7.8,15.4 orange hidden
+u11 dot 10,15.4 orange hidden
+u12 dot 3.4,13.2 orange hidden
+u13 dot 5.6,13.2 orange hidden
+e0 dot 15.2,19.8 blue hidden
+e1 dot 17.4,19.8 blue hidden
+e2 dot 19.6,19.8 blue hidden
+e3 dot 21.8,19.8 blue hidden
+e4 dot 15.2,17.6 blue hidden
+e5 dot 17.4,17.6 blue hidden
+e6 dot 19.6,17.6 blue hidden
+e7 dot 21.8,17.6 blue hidden
+e8 dot 15.2,15.4 blue hidden
+e9 dot 17.4,15.4 blue hidden
+e10 dot 19.6,15.4 blue hidden
+a0 dot 27,19.8 purple hidden
+a1 dot 29.2,19.8 purple hidden
+a2 dot 31.4,19.8 purple hidden
+a3 dot 33.6,19.8 purple hidden
+a4 dot 27,17.6 purple hidden
+a5 dot 29.2,17.6 purple hidden
+a6 dot 31.4,17.6 purple hidden
+t text 6.7,3.5 ""
+t2 text 6.7,5.2 ""
+s text 18.5,25.2 "one dot = 5 units of load"
+example 5 one dot stands for five units, so that all dots fit on the stage
+
+> Three regions (groups of data centers) share a load of 160. Each has free room.
+quote DEMAND = {"us": 70, "eu": 55, "ap": 35}
+quote CAPACITY = {"us": 100, "eu": 80, "ap": 60}
+math 70 + 55 + 35 = 160
+show u0+u1+u2+u3+u4+u5+u6+u7+u8+u9+u10+u11+u12+u13
+show e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10
+show a0+a1+a2+a3+a4+a5+a6
+expect 32 u0+u1+u2+u3+u4+u5+u6+u7+u8+u9+u10+u11+u12+u13+e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10+a0+a1+a2+a3+a4+a5+a6
+
+> "us" fails, and all its users go to "eu". That makes 125 units, room for 80.
+quote nearest_healthy: load={'eu': 125, 'ap': 35} shed=0
+fail U
+set U "us: down"
+then move u0 21.8,15.4
+move u1 15.2,13.2
+move u2 17.4,13.2
+move u3 19.6,13.2
+move u4 21.8,13.2
+move u5 15.2,11
+move u6 17.4,11
+move u7 19.6,11
+move u8 21.8,11
+move u9 15.2,8.8
+move u10 17.4,8.8
+move u11 19.6,8.8
+move u12 21.8,8.8
+move u13 15.2,6.6
+then paint E[0] red
+set E "eu: 125 of 80"
+expect 1 E red
+
+> Too much: "eu" fails as well. Now all go to "ap": 160 units, room for 60.
+quote nearest_healthy: load={'ap': 160} shed=0
+fail E
+paint E[0] grey
+set E "eu: down"
+then move e0 33.6,17.6
+move e1 27,15.4
+move e2 29.2,15.4
+move e3 31.4,15.4
+move e4 33.6,15.4
+move e5 27,13.2
+move e6 29.2,13.2
+move e7 31.4,13.2
+move e8 33.6,13.2
+move e9 27,11
+move e10 29.2,11
+move u0 31.4,11
+move u1 33.6,11
+move u2 27,8.8
+move u3 29.2,8.8
+move u4 31.4,8.8
+move u5 33.6,8.8
+move u6 27,6.6
+move u7 29.2,6.6
+move u8 31.4,6.6
+move u9 33.6,6.6
+move u10 27,4.4
+move u11 29.2,4.4
+move u12 31.4,4.4
+move u13 33.6,4.4
+then paint A[0] red
+set A "ap: 160 of 60"
+expect 1 A red
+
+> The last region fails too. One dead region has become three. Nobody is served.
+quote served: broken 0%, fixed 88%
+quote The model has three regions
+fail A
+paint A[0] grey
+set A "ap: down"
+then dim u0+u1+u2+u3+u4+u5+u6+u7+u8+u9+u10+u11+u12+u13+e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10+a0+a1+a2+a3+a4+a5+a6
+expect 0 u0+u1+u2+u3+u4+u5+u6+u7+u8+u9+u10+u11+u12+u13+e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10+a0+a1+a2+a3+a4+a5+a6
+
+> Go back. One fix: a region takes new users only until it is full.
+quote fill each region only to its limit, spill the rest onward, shed what is left
+move u0 3.4,19.8
+move u1 5.6,19.8
+move u2 7.8,19.8
+move u3 10,19.8
+move u4 3.4,17.6
+move u5 5.6,17.6
+move u6 7.8,17.6
+move u7 10,17.6
+move u8 3.4,15.4
+move u9 5.6,15.4
+move u10 7.8,15.4
+move u11 10,15.4
+move u12 3.4,13.2
+move u13 5.6,13.2
+move e0 15.2,19.8
+move e1 17.4,19.8
+move e2 19.6,19.8
+move e3 21.8,19.8
+move e4 15.2,17.6
+move e5 17.4,17.6
+move e6 19.6,17.6
+move e7 21.8,17.6
+move e8 15.2,15.4
+move e9 17.4,15.4
+move e10 19.6,15.4
+move a0 27,19.8
+move a1 29.2,19.8
+move a2 31.4,19.8
+move a3 33.6,19.8
+move a4 27,17.6
+move a5 29.2,17.6
+move a6 31.4,17.6
+heal U+E+A grey
+set U ""
+set E ""
+set A ""
+then show u0+u1+u2+u3+u4+u5+u6+u7+u8+u9+u10+u11+u12+u13+e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10+a0+a1+a2+a3+a4+a5+a6
+set U "us: 70 of 100"
+set E "eu: 55 of 80"
+set A "ap: 35 of 60"
+expect 32 u0+u1+u2+u3+u4+u5+u6+u7+u8+u9+u10+u11+u12+u13+e0+e1+e2+e3+e4+e5+e6+e7+e8+e9+e10+a0+a1+a2+a3+a4+a5+a6
+
+> "us" fails again. "eu" takes 25 units and is full. The next 25 go to "ap".
+quote capacity_aware: load={'eu': 80, 'ap': 60} shed=20
+math 80 - 55 = 25
+math 60 - 35 = 25
+fail U
+set U "us: down"
+then move u0 21.8,15.4
+move u1 15.2,13.2
+move u2 17.4,13.2
+move u3 19.6,13.2
+move u4 21.8,13.2
+then set E "eu: 80 of 80"
+then move u5 33.6,17.6
+move u6 27,15.4
+move u7 29.2,15.4
+move u8 31.4,15.4
+move u9 33.6,15.4
+then set A "ap: 60 of 60"
+expect 0 E red
+
+> No room for the last 20: they get a quick "no". But 140 of 160 are served.
+quote Shedding 20 units is the price of under-provisioning.
+quote assert broken == 0.0 and fixed == 140 / 160
+move u10 3.4,7.3
+move u11 5.6,7.3
+move u12 7.8,7.3
+move u13 10,7.3
+then paint u10+u11+u12+u13 red
+set t "20 units:"
+set t2 "come back later"
+then paint E[0]+A[0] green
+expect 4 u10+u11+u12+u13 red
+expect 1 E green

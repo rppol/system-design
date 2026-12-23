@@ -1,0 +1,75 @@
+# Follow: how a new follower can miss one post for ever
+writer hld-03
+page hld/fan_out_and_feeds/fan_out_and_feeds.md
+stage 3 7.4 50
+B user 1,1.2 gold h=36 "Bob" ""
+N user 3,1.2 green h=36 "Ann" ""
+T cells 1,3.6 grey "_ _ _" side=34 tall=30 below "posts of Bob"
+I cells 3,3.6 grey "_ _ _" side=34 tall=30 below "inbox of Ann"
+G cells 2,6.2 grey "_ _" side=66 tall=30 below "followers of Bob"
+q cells 0.6833,3.6 blue "1" side=34 tall=30
+q2 cells 1,3.6 blue "2" side=34 tall=30
+k cells 1.7083,6.2 purple "Cem" side=66 tall=30
+a1 cells 2.2917,6.2 green "Ann" side=66 tall=30 hidden
+a2 cells 2.2917,6.2 green "Ann" side=66 tall=30 hidden
+o0 cells 2.6833,3.6 blue "1" side=34 tall=30 hidden
+o1 cells 3.0000,3.6 blue "2" side=34 tall=30 hidden
+p3 cells 1.3167,3.6 gold "3" side=34 tall=30 hidden
+r3 cells 1.3167,3.6 gold "3" side=34 tall=30 hidden
+c3 cells 1.7,4.9 gold "3" side=34 tall=30 hidden
+d3 cells 1.7,4.9 gold "3" side=34 tall=30 hidden
+e3 cells 3.3167,3.6 gold "3" side=34 tall=30 hidden
+u0 cells 2.6833,3.6 blue "1" side=34 tall=30 hidden
+u1 cells 3.0000,3.6 blue "2" side=34 tall=30 hidden
+v3 cells 3.3167,2.75 gold "3" side=34 tall=30 hidden
+example 1 2 3 the numbers of the posts of Bob in this drawing
+
+> Ann follows Bob. This app first copies his old posts into her inbox.
+quote it copies recent posts
+quote The broken order reads the history first.
+show o0 from q
+show o1 from q2
+expect 2 o0+o1 blue
+
+> Just now Bob posts number 3. It goes to all his followers: only Cem so far.
+quote expanded before the edge exists
+show p3 from B
+then show c3 from p3
+then move c3 G[0]
+then hide c3
+expect 1 p3 gold "3"
+
+> Then Ann is added as a follower. Post 3 is past, so she never sees it.
+quote is in neither place
+quote the reader never sees that post
+show a1 from N
+then set I[2] "?"
+paint I[2] red
+expect 1 I red "?"
+
+> Go back, and use the other order. First Ann is added as a follower.
+quote FIX: edge first, never lost
+hide o0+o1+p3+a1
+set I[2] ""
+paint I[2] grey
+then show a2 from N
+expect 1 a2 green "Ann"
+
+> Bob posts number 3 before the copy. It goes to Cem and now also to Ann.
+quote push to the followers it read
+show r3 from B
+then show d3 from r3
+then move d3 G[0]
+show e3 from r3
+then hide d3
+expect 1 e3 gold "3"
+
+> The old posts are copied last. Number 3 comes again, and she keeps it once.
+quote never stored twice
+quote Whichever order the two run in, at least one of them sees the other.
+show u0 from q
+show u1 from q2
+show v3 from r3
+then hide v3
+expect 2 u0+u1 blue
+expect 1 e3 gold "3"

@@ -1,0 +1,83 @@
+# Flame graph: how many small samples become a few wide boxes
+writer hld-05
+page hld/observability/continuous_profiling.md
+stage 9 8.2 36
+k clock 1.5,2.05 blue h=34 beside "" ""
+c0 cells 1.5,6.5 grey hidden "pay|main" side=36 tall=32
+c1 cells 2.5,6.5 grey hidden "ship|main" side=36 tall=32
+c2 cells 3.5,6 grey hidden "rate|ship|main" side=36 tall=32
+c3 cells 4.5,6.5 grey hidden "pay|main" side=36 tall=32
+c4 cells 5.5,6.5 grey hidden "ship|main" side=36 tall=32
+c5 cells 6.5,6.5 grey hidden "save|main" side=36 tall=32
+c6 cells 7.5,6 grey hidden "rate|ship|main" side=36 tall=32
+c7 cells 8.5,6.5 grey hidden "pay|main" side=36 tall=32
+M cells 5,7 grey hidden "main" side=316 tall=32
+S cells 3,6 orange hidden "ship" side=156 tall=32
+R cells 2,5 gold hidden "rate" side=76 tall=32
+P cells 6.5,6 purple hidden "pay" side=116 tall=32
+V cells 8.5,6 green hidden "save" side=36 tall=32
+x text 5,8.1 ""
+paint c0[0] purple
+paint c1[0] orange
+paint c2[0] gold
+paint c2[1] orange
+paint c3[0] purple
+paint c4[0] orange
+paint c5[0] green
+paint c6[0] gold
+paint c6[1] orange
+paint c7[0] purple
+example 4 8 the drawing has eight samples, and ship is in four of them
+
+> A clock ticks every 10 ms. Each tick notes the stack: who called whom.
+quote Sampling rate: 100Hz (every 10ms) per profiled thread group
+quote y-axis = call-stack depth, root at the BOTTOM, leaf frames at the TOP
+show c0 from k
+then move k 2.5,2.05
+then show c1 from k
+then move k 3.5,2.05
+then show c2 from k
+set x "main called ship, ship called rate"
+expect 3 c0+c1+c2 grey "main"
+
+> The notes stand in the order of time. The same stacks come again and again.
+quote Input: N individual stack samples, each a list of frames from root to leaf.
+set x "time runs from left to right"
+move k 4.5,2.05
+then show c3 from k
+then move k 5.5,2.05
+then show c4 from k
+then move k 6.5,2.05
+then show c5 from k
+then move k 7.5,2.05
+then show c6 from k
+then move k 8.5,2.05
+then show c7 from k
+expect 8 c0+c1+c2+c3+c4+c5+c6+c7 grey "main"
+
+> Now give up the order of time. Equal stacks move together.
+quote POSITION (left-to-right) carries NO temporal meaning
+set x ""
+hide k
+move c2 1.5,6
+move c6 2.5,6
+move c1 3.5,6.5
+move c4 4.5,6.5
+move c0 5.5,6.5
+move c3 6.5,6.5
+move c7 7.5,6.5
+move c5 8.5,6.5
+
+> Equal boxes that touch melt into one. More samples make a wider box.
+quote frames shared by many samples accumulate a high count at that tree position
+show M+S+R+P+V
+then hide c0+c1+c2+c3+c4+c5+c6+c7
+
+> ship was in 4 of 8 samples, so about half of the time passed inside it.
+quote WIDTH = frequency in the sample set, i.e. proportion of time.
+math 4 / 8 * 100 = 50
+dim R+P+V
+then set S[0] "ship: 4 of 8"
+then show R+P+V
+set x "width = share of time, place = no meaning"
+expect 1 S orange "ship: 4 of 8"

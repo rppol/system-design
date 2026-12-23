@@ -375,7 +375,9 @@ Cache-Control: max-age=600, stale-while-revalidate=86400, stale-if-error=86400
 | `stale-while-revalidate=N` | the object is merely **expired** | "may I serve stale while I refresh in the background?" |
 | `stale-if-error=N` | the refresh **fails** | "may I serve stale because the origin is broken?" |
 
-`stale-if-error` permits the cache to answer from a stale copy for N seconds past staleness when an attempt to reach origin would produce a 500, 502, 503, or 504. That is the mechanism behind the availability claim above: with it, an origin outage shorter than N is invisible to users on cached paths; without it, the first expiry after the outage begins converts every cached URL into a 5xx.
+`stale-if-error` permits the cache to answer from a stale copy for N seconds past staleness when an attempt to reach origin would produce a 500, 502, 503, or 504. That is the mechanism behind the availability claim above: with it, an origin outage shorter than N is invisible to users on cached paths; without it, every cached URL turns into a 5xx once its copy is stale and its `stale-while-revalidate` window, if any, is over.
+
+<!-- clip stale-copy-when-origin-down -->
 
 Two practical notes. First, the windows are independent — `stale-while-revalidate=60, stale-if-error=86400` is a perfectly sensible pairing that says "refresh aggressively, but ride out a full day of origin downtime rather than serve an error." Second, `stale-if-error` only helps for content the edge has already seen; a cold URL during an origin outage is still a 5xx, which is the availability argument for pre-warming (Best Practices item 1) and for an origin shield that keeps a second, warmer copy behind the edge.
 
@@ -809,6 +811,8 @@ A purge is a distributed operation across hundreds of PoPs and takes seconds to 
 
 Each PoP misses independently. On a cache flush or a new release, hundreds of PoPs fetch the same object at the same moment and the origin receives hundreds of simultaneous requests per object. Enable **origin shield** (a designated mid-tier PoP that all others fetch through, collapsing N misses into one) and request coalescing.
 
+<!-- clip origin-shield-one-fetch -->
+
 ### 6. Forgetting the CDN Is a Dependency
 
 A CDN outage is global and yours to explain. Decide in advance whether the origin can serve directly at full traffic (usually not), whether DNS can fail over to a second CDN, and how long that failover takes. Multi-CDN is the answer at large scale; for everyone else, `stale-if-error` and an honest runbook are the answer.
@@ -849,7 +853,7 @@ A: Three main approaches: (1) Wait for TTL expiry — simplest but content can b
 **Q: Your origin goes down for ten minutes. Which Cache-Control directive keeps the CDN serving users, and why is `stale-while-revalidate` not it?**
 **Short:** stale-if-error, not stale-while-revalidate, keeps serving stale content when the origin refresh itself fails.
 
-A: `stale-if-error` is the directive that survives an origin outage; `stale-while-revalidate` only covers ordinary expiry. RFC 5861 defines both, and they trigger on different conditions: SWR says "the object expired, serve the stale copy while I refresh in the background", whereas SIE says "the refresh itself failed, keep serving the stale copy anyway" for a stated number of seconds past staleness, where a failure means a request that would produce a 500, 502, 503, or 504. Set only SWR and the very first expiry after the outage starts turns every cached URL into a 5xx, because the background refresh fails and there is no permission to keep the stale bytes. The windows are independent, so `max-age=600, stale-while-revalidate=60, stale-if-error=86400` is a sensible combination — refresh aggressively, but ride out a full day of origin downtime rather than serve an error. The limit to remember is that neither directive helps for a URL the edge has never fetched, which is why cache pre-warming and an origin shield are part of the same availability story.
+A: `stale-if-error` is the directive that survives an origin outage; `stale-while-revalidate` only covers ordinary expiry. RFC 5861 defines both, and they trigger on different conditions: SWR says "the object expired, serve the stale copy while I refresh in the background", whereas SIE says "the refresh itself failed, keep serving the stale copy anyway" for a stated number of seconds past staleness, where a failure means a request that would produce a 500, 502, 503, or 504. Set only SWR and every cached URL turns into a 5xx when its SWR window ends, because each background refresh fails and after the window there is no permission to serve the stale bytes. The windows are independent, so `max-age=600, stale-while-revalidate=60, stale-if-error=86400` is a sensible combination — refresh aggressively, but ride out a full day of origin downtime rather than serve an error. The limit to remember is that neither directive helps for a URL the edge has never fetched, which is why cache pre-warming and an origin shield are part of the same availability story.
 
 **Q: How does Anycast routing work in CDN?**
 **Short:** Anycast CDN routing announces one IP from multiple PoPs and lets BGP route users to the nearest one.
@@ -880,6 +884,8 @@ A: Pros: drastically reduces origin load, improves response time for cacheable A
 **Short:** Cache poisoning is prevented by normalizing cache keys, validating responses, and correct Vary header use.
 
 A: Cache poisoning occurs when an attacker causes the CDN to cache a malicious response that gets served to all users. Mitigations: (1) Normalize cache keys — strip or normalize query parameters, headers that shouldn't affect cache. (2) Validate responses before caching — don't cache 5xx responses. (3) Use Vary headers correctly — ensure `Vary: Accept-Encoding` doesn't allow different-encoding responses to poison each other. The common attack uses an unkeyed header: the origin reflects a header such as `X-Forwarded-Host` into the response, but the cache key ignores it, so one poisoned response is served to everyone who requests that URL. Strip such headers at the edge or add them to the key. (4) Disable caching for sensitive endpoints. (5) WAF rules to detect and block injection attempts. (6) CDN-level origin verification — only allow known origin IPs.
+
+<!-- clip cache-poisoned-by-header -->
 
 **Q: Explain the concept of "Origin Shield" in CDN.**
 **Short:** Origin Shield routes all edge cache misses through one shield node, sharply cutting fan-out to origin.

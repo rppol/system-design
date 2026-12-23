@@ -111,6 +111,8 @@ The standards stack has three layers, and interviews confuse them constantly:
 
 **Why this kills phishing, and why "MFA" does not.** A TOTP code or an SMS one-time password is a bearer secret: the user can be induced to read it aloud into a fake site, which replays it in real time. A passkey signature is bound to the origin the browser actually connected to. An attacker on `examp1e.com` cannot obtain a signature valid for `example.com`, because the authenticator will not produce one — there is no key registered for that origin, and the origin is inside the signed payload. Phishing resistance is a property of the protocol, not of user vigilance. Passkeys also remove the entire class of server-side credential-breach risk: a stolen public key is worthless.
 
+<!-- clip fake-site-gets-no-signature -->
+
 **The two flavours, and the design decision between them.**
 
 - **Synced passkeys** — the private key is backed up into the platform credential manager (iCloud Keychain, Google Password Manager, Windows Hello with a backing store) and syncs across the user's devices. This is what makes passkeys usable for consumers: losing a phone does not lock you out. The tradeoff is that the key's security now inherits the security of that cloud account, and the RP cannot prove which physical device holds it.
@@ -411,6 +413,8 @@ sequenceDiagram
 ```
 
 PKCE binds the code exchange to whichever party generated the original `code_verifier` — the malicious app has the intercepted code but never the verifier, so its exchange is rejected.
+
+<!-- clip stolen-code-is-useless -->
 
 ### 6.4 Password Storage — Hashing, Not Encryption
 

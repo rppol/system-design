@@ -1,0 +1,93 @@
+# Hot key: why more servers do not help one busy value
+writer hld-07
+page hld/case_studies/design_distributed_cache.md
+stage 8 7 50
+t text 4.5,0.8 "5,000 app hosts (3 drawn)"
+h1 pod 2,2 blue h=30
+h2 pod 4.5,2 blue h=30
+h3 pod 7,2 blue h=30
+s1 server 1,4.7 purple h=26
+s2 server 2,4.7 purple h=26
+s3 server 3,4.7 purple h=26
+s4 server 4,4.7 purple h=26
+s5 server 5,4.7 purple h=26 hidden
+s6 server 6,4.7 purple h=26 hidden
+s7 server 7,4.7 purple h=26 hidden
+s8 server 8,4.7 purple h=26 hidden
+b1 bar 1,5.05 blue w=34 6/100
+b2 bar 2,5.05 blue w=34 6/100
+b3 bar 3,5.05 blue w=34 6/100
+b4 bar 4,5.05 blue w=34 6/100
+b5 bar 5,5.05 blue w=34 6/100 hidden
+b6 bar 6,5.05 blue w=34 6/100 hidden
+b7 bar 7,5.05 blue w=34 6/100 hidden
+b8 bar 8,5.05 blue w=34 6/100 hidden
+k1 dot 1,5.45 gold hidden
+k2 dot 2,5.45 gold hidden
+k3 dot 3,5.45 gold
+k4 dot 4,5.45 gold hidden
+k5 dot 5,5.45 gold hidden
+k6 dot 6,5.45 gold hidden
+k7 dot 7,5.45 gold hidden
+k8 dot 8,5.45 gold hidden
+c1 dot 2.6,1.68 gold hidden
+c2 dot 5.1,1.68 gold hidden
+c3 dot 7.6,1.68 gold hidden
+l text 4.5,6.15 "bar: network load, gold dot: the post"
+n text 4.5,6.6 ""
+example 3 4 the hosts and servers that fit into the picture
+
+> App hosts read from cache servers. Each key, here a post, lives on one server.
+quote one key always lands on the same small set of nodes
+quote **5,000** application hosts
+send h1 s1
+send h3 s4
+
+> The post goes viral. All its reads go to one server: 180,000 a second.
+quote **180,000 gets/sec on one key**
+quote a key maps to exactly one primary
+send h1+h2+h3 s3 red
+then fill b3 1
+paint b3 red
+
+> The post has 20 KB. That makes 29 Gbps, but the server can send only 25.
+quote `180,000 x 20 KB` = **3.6 GB/s
+quote **3.6 GB/s, about 29 Gbps**, which exceeds the 25 Gbps NIC by itself
+quote the kernel dropped packets, and every other key on that shard
+set n "29 Gbps asked for, 25 Gbps possible"
+send s3 h1
+send s3 h3 lost
+
+> Four more servers do not help. The post still has one home, and all go there.
+quote A hot key cannot be fixed by adding nodes
+show s5+s6+s7+s8+b5+b6+b7+b8
+then send h1+h2+h3 s3 red
+expect 1 b1+b2+b3+b4+b5+b6+b7+b8 red
+
+> Go back. One fix: each host keeps a copy of the post for 1 second.
+quote routers (or the application) hold it in process for 1-2 seconds
+quote 1 s near-cache TTL
+send s3 h1+h2+h3 gold
+set n ""
+then show c1+c2+c3
+expect 3 c1+c2+c3 gold
+
+> Now a host asks once a second. 5,000 reads come, in place of 180,000.
+quote one refresh per host per second
+send h1+h2+h3 s3
+then fill b3 9/100
+paint b3 blue
+set n "5,000 reads a second for that key"
+expect 0 b1+b2+b3+b4+b5+b6+b7+b8 red
+
+> Still too much? Put 8 copies on 8 servers. Each host takes any one of them.
+quote whose hashes land on different shards. Readers pick one copy at random
+quote `key#0` to `key#7`
+math 5000 / 8 = 625
+show k1+k2+k4+k5+k6+k7+k8 from k3
+then send h1 s2
+send h2 s5
+send h3 s8
+then fill b3 7/100
+set n "5,000 reads / 8 copies = 625 for each server"
+expect 8 k1+k2+k3+k4+k5+k6+k7+k8 gold

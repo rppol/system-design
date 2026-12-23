@@ -1,0 +1,69 @@
+# Idempotency key: pay once, even when the answer gets lost
+writer hld-01
+page hld/api_design/api_design.md
+stage 3 5.1 56
+c user 0.9,1.35 blue h=42 "client" ""
+p server 2,1.35 blue h=42 "payment API" ""
+b credit-card 3.1,1.35 blue h=42 "card" ""
+t cells 2,4.2 grey "_ _" side=104 tall=36 below "Redis: the memory of the API"
+
+> A client pays 100 dollars. The payment API charges the card.
+quote { "amount": 100, "currency": "USD" }
+send c p "pay 100"
+then send p b "charge"
+then set b "charged once"
+
+> The answer gets lost. The client cannot know if the payment went through.
+quote clients retry on any 5xx or timeout
+send b p "ok" green
+then send p c "paid" lost
+then set c "paid or not?"
+
+> So it tries again. To the API this is a new payment: the card pays twice.
+quote network retries without idempotency keys cause duplicate charges
+send c p "pay 100"
+then send p b "charge" red
+then set b "charged twice"
+paint b red
+
+> Start again. Now the client adds a key to its payment: ik_4242.
+quote Idempotency-Key: ik_4242
+quote Client generates UUID for each logical request; resends same key on retry
+set c ""
+set b ""
+paint b blue
+then send c p "ik_4242"
+then send p t
+then set t[0] "ik_4242"
+set t[1] "STARTED"
+paint t[0..1] gold
+
+> While the API charges the card, a retry with this key only gets a 409: wait.
+quote STARTED --> STARTED: retry within 60s returns 409
+send p b "charge" wait
+then send c p "ik_4242"
+then send p c "409" orange
+expect 2 t gold
+
+> The charge is done. The API keeps the answer under the key for 24 hours.
+quote Persist final response<br/>+ result to Redis (24h)
+send b p "ok" green
+then set b "charged once"
+then send p t
+then set t[1] "paid"
+paint t[0..1] green
+
+> This answer gets lost too. The client tries again with the same key.
+quote resends same key on retry
+send p c "paid" lost
+then set c "paid or not?"
+then send c p "ik_4242"
+
+> The API finds the key and sends the kept answer. The card is not used again.
+quote On retry with same key, return cached result without re-executing the operation.
+send t p "paid" green
+then send p c "paid" green
+then set c "paid"
+paint c green
+paint b green
+expect 2 t green

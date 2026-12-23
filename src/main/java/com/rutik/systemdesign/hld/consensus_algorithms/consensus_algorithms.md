@@ -239,6 +239,8 @@ sequenceDiagram
 
 Commit requires a quorum of ACKs (2 of 3 nodes here) before the leader applies the entry and replies to the client; `leaderCommit` is then piggybacked to the remaining followers on the next `AppendEntries`.
 
+<!-- clip raft-write-becomes-safe -->
+
 **Quorum Sizing**
 
 ```
@@ -308,6 +310,8 @@ sequenceDiagram
 If a Promise returns a previously accepted value, the Proposer MUST re-propose
 that value (not its own) in Phase 2 -- this is what preserves Agreement.
 
+<!-- clip paxos-keeps-old-value -->
+
 **Raft State Transitions**
 
 ```mermaid
@@ -370,7 +374,7 @@ flowchart LR
     class cder train
 ```
 
-If the algorithm ignored term numbers, A and C would both be "leaders" with divergent committed state — irreconcilable split-brain.
+If the algorithm ignored term numbers, A would still act as leader after the network heals, and A and C would overwrite each other's logs: split-brain.
 
 **FIX: term numbers make the stale leader step down**
 
@@ -397,6 +401,8 @@ flowchart LR
 ```
 
 The key invariant: **only one leader can commit per term**, and a stale leader can never reach quorum in the minority partition.
+
+<!-- clip old-leader-without-majority -->
 
 **Log repair walk-back (divergence recovery):**
 
@@ -788,7 +794,7 @@ Jepsen is black-box: it needs no code changes, runs the real binary on real node
 
 - Use odd-numbered clusters (3, 5, 7) — even sizes add no fault tolerance and create partition ambiguity.
 - Set the heartbeat near the round-trip time between members and the election timeout to at least 10× that round-trip time (about 10 heartbeats) to prevent spurious elections during GC pauses.
-- Use NVMe SSD for Raft storage — fsync latency directly bounds commit latency; rotational disk (>5ms) triggers elections.
+- Use NVMe SSD for Raft storage — fsync latency directly bounds commit latency. Keep the p99 below 10ms; a disk that stalls for longer than the election timeout costs the leader its role.
 - Monitor `etcd_server_leader_changes_seen_total` in Prometheus — frequent leader changes signal instability (disk, CPU, or network).
 - Enable `acks=all` with `min.insync.replicas >= 2` in Kafka — a single ISR member is a single point of data loss.
 - Never co-locate etcd with high-CPU workloads — CPU starvation delays heartbeats and triggers elections.
@@ -921,4 +927,4 @@ Broken→fix: a team ran controllers watching etcd directly (5000 watches) → w
 - **Two AZs fail — what happens?** At least 3 of 5 voters are gone, so quorum is lost and writes freeze. Two node failures spread across AZs still leave exactly quorum (3/5); a third loses it. A 3-AZ layout survives one AZ, not two, which is why control planes that must survive two zone losses spread one voter each across 5 failure domains.
 - **Why learners?** Non-voting replicas catch up via snapshots without slowing the quorum, then can be promoted on failure. They also serve as fast-restore DR copies in a remote region without adding cross-region latency to the write path.
 - **Why does etcd cap DB size (2 GiB by default, 8 GiB suggested maximum)?** Past a few GB, snapshot transfer to a recovering follower and boot-time replay both slow dramatically, lengthening RTO. The quota forces operators to compact aggressively rather than let the keyspace grow unbounded.
-- **What single metric best predicts an etcd outage?** `etcd_disk_wal_fsync_duration_seconds` p99 — when fsync creeps above ~10ms, the leader cannot heartbeat in time, elections begin, and the cluster destabilizes. It is the leading indicator before user-visible latency appears.
+- **What single metric best predicts an etcd outage?** `etcd_disk_wal_fsync_duration_seconds` p99 — etcd asks for less than 10ms on a healthy disk. As fsync rises toward the 100ms heartbeat interval, heartbeats go out late, elections begin, and the cluster destabilizes. It is the leading indicator before user-visible latency appears.

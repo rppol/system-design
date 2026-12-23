@@ -1,0 +1,114 @@
+# Letters with names: how two phones reach the same text with no server
+writer hld-08
+page hld/case_studies/design_google_docs.md
+stage 3.6 3.2 100
+A device-mobile 1,1.05 gold "Ann" "empty page"
+B device-mobile 1,2.85 purple "Ben" "empty page"
+o text 1,1.93 ""
+C1 cells 1.68,1.05 gold hidden "C" side=31 below "a1"
+A1 cells 2.04,1.05 gold hidden "A" side=31 below "a2"
+R1 cells 2.4,1.05 gold hidden "R" side=31 below "a3"
+C2 cells 1.68,2.85 gold hidden "C" side=31 below "a1"
+A2 cells 2.04,2.85 gold hidden "A" side=31 below "a2"
+R2 cells 2.4,2.85 gold hidden "R" side=31 below "a3"
+T1 cells 2.76,1.05 gold hidden "T" side=31 below "a4"
+H2 cells 2.04,2.85 purple hidden "H" side=31 below "b4"
+T2 cells 3.12,2.85 gold hidden "T" side=31 below "a4"
+H1 cells 2.04,1.05 purple hidden "H" side=31 below "b4"
+S1 cells 3.48,1.05 gold hidden "S" side=31 below "a5"
+E2 cells 3.48,2.85 purple hidden "!" side=31 below "b5"
+S2 cells 3.48,2.85 gold hidden "S" side=31 below "a5"
+E1 cells 3.84,1.05 purple hidden "!" side=31 below "b5"
+m1 value 1.62,1.74 gold hidden "T after a3"
+m2 value 1.62,2.3 purple hidden "H after a1"
+m3 value 1.62,2.3 purple hidden "delete a3"
+m4 value 1.62,1.74 gold hidden "S after a4"
+m5 value 1.62,2.3 purple hidden "! after a4"
+r text 2.3,3.6 ""
+
+> Ann types CAR. Each letter gets a name: a for Ann, and a number that counts up.
+quote every character (or block) is given a globally unique identifier
+quote A unique ID: `(siteId, logicalClock)`
+link A B plain
+show C1
+then show A1
+then show R1
+then show C2+A2+R2 from A
+then set A+B "reads CAR"
+expect 6 C1+A1+R1+C2+A2+R2 gold
+
+> Both go offline. Ann adds a T. Her edit says "after a3", not "at place 4".
+quote A reference to the ID of the element it was inserted *after* (its "left origin").
+example 4 the place that the new letter has on the phone of Ann
+unlink A B
+then set o "offline"
+then show T1
+then set A "reads CART"
+
+> Ben adds H after a1 and deletes R. The R turns grey but keeps its name, a3.
+quote deleted characters are marked, not physically removed
+move A2 2.4,2.85
+move R2 2.76,2.85
+then show H2
+then paint R2[0] grey
+dim R2[0]
+then set B "reads CHA"
+expect 3 C2+H2+A2
+
+> Online again. T looks for a3 on Ben's phone. The grey R is a3: T goes after it.
+quote so concurrent operations referencing them remain well-defined
+set o ""
+then link A B plain
+then show m1 from T1
+then move m1 1.62,2.3
+then move m1 3.12,2.3
+then hide m1
+show T2
+then set B "reads CHAT"
+
+> Ben's two edits find a1 and a3 on Ann's phone. Now both read CHAT.
+quote identical everywhere without
+show m2 from H2
+then move m2 1.62,1.74
+then move A1 2.4,1.05
+move R1 2.76,1.05
+move T1 3.12,1.05
+move m2 2.04,1.74
+then hide m2
+show H1
+then show m3 from R2
+then move m3 1.62,1.74
+then move m3 2.76,1.74
+then hide m3
+paint R1[0] grey
+dim R1[0]
+then set A "reads CHAT"
+expect 4 C1+H1+A1+T1
+expect 4 C2+H2+A2+T2
+
+> At the same moment both type after the T: Ann an S, Ben an exclamation mark.
+quote concurrent inserts at the same leftOrigin converge to the same final order
+show S1
+show E2
+then set A "reads CHATS"
+set B "reads CHAT!"
+
+> Both new letters have number 5. The rule on each phone: then a comes before b.
+quote higher logical clock wins; ties broken by siteId.
+math 4 + 1 = 5
+show m4 from S1
+then move m4 1.62,2.3
+then move E2 3.84,2.85
+move m4 3.48,2.3
+then hide m4
+show S2
+then set B "reads CHATS!"
+then show m5 from E2
+then move m5 1.62,1.74
+then move m5 3.7,1.74
+then hide m5
+show E1
+then set A "reads CHATS!"
+then set r "same text on both, and no server decided"
+expect 6 C1+H1+A1+T1+S1+E1
+expect 6 C2+H2+A2+T2+S2+E2

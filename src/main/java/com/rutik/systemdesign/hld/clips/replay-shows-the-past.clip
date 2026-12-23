@@ -1,0 +1,87 @@
+# Event sourcing: what did the order look like before?
+writer hld-03
+page hld/event_sourcing_cqrs/event_sourcing_cqrs.md
+stage 5 6.6 50
+W text 0.55,1 left "changes"
+r cells 3,2.6 grey "_" side=80 tall=34 "one row: the status"
+p1 cells 3,2.6 blue "placed" side=80 tall=34 hidden
+p2 cells 3,2.6 blue "paid" side=80 tall=34 hidden
+p3 cells 3,2.6 blue "shipped" side=80 tall=34 hidden
+u user 3,5.4 purple h=38 hidden "question" ""
+L cells 3,2.6 grey hidden "_ _ _ _ _" side=62 tall=34 "v1 is the first change, v5 the last"
+e1 cells 1.1667,2.6 gold "placed" side=62 tall=34 hidden
+e2 cells 2.0833,2.6 gold "paid" side=62 tall=34 hidden
+e3 cells 3,2.6 gold "held" side=62 tall=34 hidden
+e4 cells 3.9167,2.6 gold "freed" side=62 tall=34 hidden
+e5 cells 4.8333,2.6 gold "shipped" side=62 tall=34 hidden
+h mark e1[0] green hidden "read"
+s cells 3,5.4 grey hidden "_" side=100 tall=38 below "state after the last change read"
+example 1 5 the first and the last of the five changes in this drawing
+
+> One row holds the status. Each change writes over the value before it.
+quote SET status = 'shipped'
+quote State mutation loses the audit trail
+show p1 from W
+then
+then move p1 3,4.1
+then hide p1
+show p2 from W
+then
+then move p2 3,4.1
+then hide p2
+show p3 from W
+expect 1 p1+p2+p3 blue "shipped"
+
+> Was it ever on hold? The row cannot say: it has only the last value.
+quote Was this order ever put on hold before shipping?
+quote Answer: unknown. The history is gone.
+show u
+then send u r "on hold?"
+then send r u "?" red
+
+> Go back. Now each change goes to the end of a list. No value is written over.
+quote append-only log of immutable facts
+quote No UPDATE, no DELETE.
+hide u+r+p3
+show L
+then show e1 from W
+then show e2 from W
+then show e3 from W
+then show e4 from W
+then show e5 from W
+expect 5 e1+e2+e3+e4+e5 gold
+
+> The status now comes from the list: read each change from the first to v5.
+quote Current state (status=shipped) is derived by replaying events v1..v5.
+show s+h
+set s[0] "placed"
+then move h e2[0]
+then set s[0] "paid"
+then move h e3[0]
+then set s[0] "held"
+then move h e4[0]
+then set s[0] "freed"
+then move h e5[0]
+then set s[0] "shipped"
+paint s[0] green
+expect 1 s green "shipped"
+
+> Stop after v1, and you see the order as it was when it was placed.
+quote replay events v1..v1 to answer "what was the order at placement time?"
+paint s[0] grey
+set s[0] ""
+move h e1[0]
+then set s[0] "placed"
+paint s[0] green
+expect 1 s green "placed"
+
+> Read on to v3 and stop: there is the hold. The list still has the whole past.
+quote Temporal queries become possible (replay to any point-in-time)
+example 3 the change that put the order on hold in this drawing
+paint s[0] grey
+move h e2[0]
+then set s[0] "paid"
+then move h e3[0]
+then set s[0] "held"
+paint s[0] green
+expect 1 s green "held"

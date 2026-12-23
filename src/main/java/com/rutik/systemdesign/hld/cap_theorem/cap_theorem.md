@@ -132,8 +132,9 @@ sequenceDiagram
     Note over Cl,Cn: During partition
     Cl->>A: write / read
     A--xB: sync blocked
-    A--xCn: sync blocked
-    A-->>Cl: served - A still holds quorum
+    A->>Cn: sync
+    Cn-->>A: ack
+    A-->>Cl: served - A and C are still a quorum
     Note over A,Cn: OR, if A loses quorum
     Cl->>B: request
     B-->>Cl: error - cannot reach quorum
@@ -231,6 +232,8 @@ Options:
 - **Return error or block** (CP: consistent, unavailable)
 - **There is no third option** that satisfies both
 
+<!-- clip partition-old-answer-or-none -->
+
 ### How a System Decides a Partition Is Happening
 
 Every sentence above assumes the system *knows* it is partitioned. It never does. On an asynchronous network a partitioned peer and a merely slow peer produce the identical observation — silence — and no algorithm can tell them apart, because any bound you pick could be exceeded by a GC pause, a saturated NIC, or a hypervisor stealing the CPU. Every real system therefore runs an *unreliable failure detector*: it guesses, and it is sometimes wrong in both directions.
@@ -320,6 +323,8 @@ Used by the original Amazon Dynamo (the 2007 paper, not the DynamoDB service), R
 
 When two conflicting versions are detected (neither dominates the other), the system stores both and returns them to the client for application-level resolution. Amazon shopping cart used this: "add to cart" conflicts were resolved by merging (unioning) the two carts.
 
+<!-- clip vector-clock-conflict -->
+
 ### Last-Write-Wins (LWW)
 
 Hybrid logical clocks and the LWW data-loss cases are in [Time, Clocks and Ordering](../time_clocks_and_ordering/time_clocks_and_ordering.md) §4.5 and §4.7.
@@ -327,6 +332,8 @@ Hybrid logical clocks and the LWW data-loss cases are in [Time, Clocks and Order
 Cassandra's default conflict resolution. Each write has a timestamp. On conflict, the write with the higher timestamp wins.
 
 Risk: clock skew between nodes means older writes can overwrite newer ones. Mitigated by NTP and hybrid logical clocks.
+
+<!-- clip last-write-wins-clock -->
 
 ### CRDTs (Conflict-free Replicated Data Types)
 

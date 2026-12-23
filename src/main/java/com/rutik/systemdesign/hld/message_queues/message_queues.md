@@ -579,6 +579,8 @@ Strict global ordering across a distributed queue is expensive and limits throug
 2. **Sequence numbers**: include a sequence number in the message; consumers reorder if needed (out-of-order buffer).
 3. **Idempotent + order-insensitive design**: redesign the consuming logic so order does not matter.
 
+<!-- clip same-key-same-partition -->
+
 ---
 
 ## 7. Real-World Examples
@@ -591,7 +593,7 @@ Uber processes millions of location updates per second. Kafka is used to:
 - Decouple the mobile app (producer) from all downstream systems.
 - Replay events for post-hoc analysis and ML feature engineering.
 
-Key design: partition by city/region to keep related events together, enabling efficient geospatial queries per partition.
+For a topic like this, use the driver ID as the partition key. The pings of one driver stay in order, and the load is even, because each driver sends at about the same rate. A city as the key would send all pings of a large city to one partition. A geospatial index behind the consumers answers "who is near", not the partition.
 
 ### LinkedIn — Activity Streams and Newsfeed
 
@@ -657,7 +659,9 @@ Netflix's "Keystone" pipeline is the vehicle for that volume: it grew past 1 tri
 
 *Broken:* a payment consumer reads a message, charges the card, then crashes before committing its offset. On restart the message is redelivered and the customer is charged twice.
 
-*Fix:* accept at-least-once and make the consumer idempotent. Derive a deterministic key from the message (`payment_id`), claim it with a conditional insert (`INSERT ... ON CONFLICT DO NOTHING`), and only do the side effect if the claim succeeded. Kafka's transactions give exactly-once *within* Kafka (read-process-write inside the cluster); the moment a side effect leaves the broker — a card charge, an email, a third-party API call — the guarantee ends and idempotency is the only thing left.
+*Fix:* accept at-least-once and make the consumer idempotent. Derive a deterministic key from the message (`payment_id`) and skip a payment that your table already marks as done. If it is not done, send `payment_id` as the idempotency key of the charge, so the card provider answers a retry with the first charge. A provider keeps a key for a limited time (Stripe can remove it after 24 hours), so check the charge by hand before an older retry. Mark the payment as done only after the charge (`INSERT ... ON CONFLICT DO NOTHING`). Do not write the row first and charge only if the insert succeeded: a crash between the two leaves a payment that is never charged. Kafka's transactions give exactly-once *within* Kafka (read-process-write inside the cluster); the moment a side effect leaves the broker — a card charge, an email, a third-party API call — the guarantee ends and idempotency is the only thing left.
+
+<!-- clip crash-before-offset-saved -->
 
 ### 2. Requiring Global Ordering
 
@@ -1004,7 +1008,7 @@ flowchart LR
 
     rider(["Rider App"]) --> gw
     driver(["Driver App"]) --> gw
-    gw --> locTopic("location-updates topic<br/>128 partitions, keyed by city")
+    gw --> locTopic("location-updates topic<br/>128 partitions, keyed by driver_id")
 
     locTopic --> dispatch["Dispatch Engine<br/>Consumer Group: dispatch"]
     dispatch --> match("Matches riders<br/>to drivers")
@@ -1026,7 +1030,7 @@ flowchart LR
 *Location pings fan out to three independent consumer groups (dispatch, ETA, surge); the dispatch group's match decision emits a second topic that itself fans out to notification, billing, and analytics.*
 
 ### Key Design Decisions
-1. **Partition by city**: keeps location events local to a regional consumer, reducing cross-region latency.
+1. **Partition by `driver_id`**: keeps the pings of each driver in order and spreads the load evenly. A city key would put all pings of a large city on one partition. A key does not choose a region: for low cross-region latency, run a cluster in each region.
 2. **At-least-once with idempotent dispatch**: if dispatch processes the same ride request twice, the second attempt is a no-op (ride already matched).
 3. **Separate consumer groups**: dispatch, ETA, and surge pricing each consume independently — a slow analytics job does not block real-time dispatch.
 4. **DLQ for failed matches**: if dispatch cannot find a driver (no availability), the event goes to a DLQ for rider notification ("no cars nearby").
@@ -1192,23 +1196,26 @@ Consumer with manual commit and DLQ:
 consumer.subscribe(List.of("ride.state.events"));
 while (running) {
   ConsumerRecords<String, RideStateEvent> recs = consumer.poll(Duration.ofMillis(500));
-  boolean commit = true;
-  for (ConsumerRecord<String, RideStateEvent> rec : recs) {
-    try {
-      pricingService.recalculateSurge(rec.value());
-    } catch (PoisonPillException e) {
-      // Unprocessable payload: park it and move past it, or it blocks the partition.
-      dlqProducer.send(new ProducerRecord<>("pricing.dlq", rec.key(), rec.value()));
-    } catch (TransientException e) {
-      // Rewind to THIS record so the next poll redelivers it, and skip the
-      // commit so nothing past it is marked done. Never `return` here: that
-      // would exit the loop and silently stop the consumer.
-      consumer.seek(new TopicPartition(rec.topic(), rec.partition()), rec.offset());
-      commit = false;
-      break;
+  for (TopicPartition tp : recs.partitions()) {
+    long next = -1;                                  // offset after the last handled record
+    for (ConsumerRecord<String, RideStateEvent> rec : recs.records(tp)) {
+      try {
+        pricingService.recalculateSurge(rec.value());
+      } catch (PoisonPillException e) {
+        // Unprocessable payload: park it and move past it, or it blocks the partition.
+        // get() waits for the DLQ write. If it fails, it throws before the commit.
+        dlqProducer.send(new ProducerRecord<>("pricing.dlq", rec.key(), rec.value())).get();
+      } catch (TransientException e) {
+        // Rewind this partition to THIS record, so the next poll redelivers it.
+        // The other partitions of the batch go on.
+        consumer.seek(tp, rec.offset());
+        break;
+      }
+      next = rec.offset() + 1;
     }
+    // Commit per partition. A plain commitSync() commits the whole batch.
+    if (next >= 0) consumer.commitSync(Map.of(tp, new OffsetAndMetadata(next)));
   }
-  if (commit) consumer.commitSync();
 }
 ```
 

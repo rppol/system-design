@@ -207,6 +207,7 @@ The backfill and the live stream share one apply step. That step holds the versi
 
 ### 5.3 The race that a blind backfill loses
 
+<!-- clip online-table-copy-swap instead -->
 ```mermaid
 sequenceDiagram
     participant B as Backfill
@@ -776,7 +777,7 @@ customers. The job was then moved to the API.
 - **Outbox against change data capture.** The team owned every known writer, so it chose the outbox. Change capture would have included
   the nightly job, and that was its strongest argument.
 - **Groups against one global cutover.** Groups need a router and two sync directions. They limited both faults to a small set of customers.
-- **14 days of reverse sync.** This covers two weekly cycles and one month-end run, at the cost of running both stores.
+- **14 days of reverse sync.** The dates are chosen so that they cover two weekly cycles and a month-end run, at the cost of running both stores.
 
 **Discussion questions:**
 

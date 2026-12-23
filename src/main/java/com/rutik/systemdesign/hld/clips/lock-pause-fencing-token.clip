@@ -1,0 +1,95 @@
+# Fencing token: how storage stops a client whose lock has ended
+writer hld-02
+page hld/coordination_and_contention/coordination_and_contention.md
+stage 3 29.1 10
+L lock 2,3.6 gold h=36 beside "lock service" ""
+A server 0.92,13.1 blue h=36 "client A" ""
+B server 3.08,13.1 purple h=36 "client B" ""
+S cells 2,19.5 grey "_" side=106 tall=40 below "storage"
+ta value 0.92,6.6 gold hidden "101"
+tb value 3.08,6.6 gold hidden "102"
+b value 2.58,11.7 purple hidden "B's data"
+b2 value 2.45,11.7 purple hidden "102, B's data"
+a value 1.42,11.7 blue hidden "A's data"
+a2 value 1.55,11.7 blue hidden "101, A's data"
+p bar 1.75,25.1 gold hidden w=150 0 "lock of A" ""
+q bar 2,27.3 blue hidden w=210 0 "pause" ""
+
+> Only the client that holds the lock may write. A gets the lock for 10 seconds.
+quote acquire lease, TTL=10s
+quote granted, token=101
+show p
+then send A L "lock?"
+then send L A "yes, 10 s" green
+then set A "has the lock"
+
+> A stops for 14 seconds: its runtime cleans up memory. The lock ends at 10 s.
+quote full GC pause begins,<br/>lasts 14 seconds
+quote lease TTL expires at 10s,<br/>A never renewed
+paint A grey
+set A "asleep"
+show q
+then fill p 1
+set p "10 s"
+fill q 150/210
+then fill q 1
+set p "10 s: over"
+set q "14 s"
+
+> The lock is free, so B gets it and writes its data.
+quote B->>S: write balance, token=102
+quote is granted to someone else
+send B L "lock?"
+then send L B "yes" green
+then set B "has the lock"
+then show b
+then move b 2,19.5
+
+> A wakes up. It still believes in its lock and writes. The data of B is lost.
+quote A wakes up,<br/>still believes it holds the lock
+quote A's stale write would have<br/>silently overwritten B's committed data
+paint A blue
+set A "has the lock?"
+then show a
+then move a 2,19.5
+then move b 2.86,19.5
+paint b red
+then hide b
+
+> Go back. Now each lock comes with a number that grows. A gets 101 and stops.
+quote granted, token=101
+quote token is monotonically increasing per resource_id
+hide a+q
+set A+B ""
+set p ""
+fill p 0
+then send L A "yes" green
+then show ta from L
+set A "has the lock"
+then paint A grey
+set A "asleep"
+
+> The 10 s are over. B gets 102 and writes with it. The storage remembers 102.
+quote lease TTL expires at 10s,<br/>A never renewed
+quote granted, token=102
+quote accepted, lastToken=102
+fill p 1
+then set p "10 s: over"
+then send L B "yes" green
+then show tb from L
+set B "has the lock"
+then show b2
+then move b2 2,19.5
+then set S "storage, highest number: 102"
+
+> A wakes up and writes with 101. That is lower than 102, so the storage says no.
+quote REJECTED, 101 less than lastToken 102
+paint A blue
+set A "has the lock?"
+then show a2
+then move a2 2.08,15.4
+then paint a2 red
+then send S A "no" red
+then set A "lost the lock"
+hide a2
+expect 1 b2 purple

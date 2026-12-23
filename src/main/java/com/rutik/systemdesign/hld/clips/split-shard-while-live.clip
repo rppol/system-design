@@ -1,0 +1,92 @@
+# Splitting a shard: how rows move while the app keeps writing
+writer hld-02
+page hld/database_sharding/database_sharding.md
+stage 3 27.4 10
+U user 0.8,4.6 blue h=36 "app" ""
+R gateway 1.95,3 gold h=36 beside "router" "e to h: shard 1"
+T cells 1.125,16.5 blue "a1 e1|b1 f1|c1 g1|d1 h1" side=34 tall=26 below "shard 1"
+N cells 2.75,16.5 grey hidden "_|_|_|_" side=34 tall=26 below "shard 4"
+w value 1.53,3 orange hidden "g2"
+p bar 1.125,25.6 blue w=76 0.8 "" "80% full"
+q bar 2.75,25.6 purple hidden w=76 0 "" ""
+
+> Shard 1 is 80% full. So half of its rows, e to h, must go to the new shard 4.
+quote Shard 1 is at 80% capacity
+quote R->>S4: provision empty shard
+paint T[1]+T[3]+T[5]+T[7] purple
+then show N+q
+expect 4 T purple
+
+> The rows are copied one by one. The app does not stop, it still uses shard 1.
+quote backfill copy of the range being moved
+quote not a maintenance window
+send T[1] N[0]
+then set N[0] "e1"
+paint N[0] purple
+send U R
+send T[3] N[1]
+then set N[1] "f1"
+paint N[1] purple
+send R T
+send T[5] N[2]
+then set N[2] "g1"
+paint N[2] purple
+send T[7] N[3]
+then set N[3] "h1"
+paint N[3] purple
+fill q 0.4
+expect 4 N purple
+
+> New writes change f and h in shard 1. Each change follows to shard 4 a bit late.
+quote stream ongoing changes (CDC / VReplication)
+send U R "f2, h2"
+then send R T "f2, h2"
+then set T[3] "f2"
+set T[7] "h2"
+paint T[3]+T[7] orange
+then send T[3] N[1] orange
+send T[7] N[3] orange late
+then set N[1] "f2"
+paint N[1] orange
+expect 1 N orange "f2"
+
+> Now writes to e to h wait for some seconds. The last change goes over.
+quote freeze writes for the moved range (seconds)
+quote drain the final changes
+set R "e to h: wait"
+then show w from U
+then arrive T[7] N[3]
+then set N[3] "h2"
+paint N[3] orange
+expect 2 N orange
+
+> Both sides are equal. The map changes, and the waiting write goes to shard 4.
+quote flip the shard map, unfreeze
+quote subsequent writes route to Shard 4
+set R "e to h: shard 4"
+then move w 1.95,3
+then move w N[2]
+then hide w
+set N[2] "g2"
+paint N[2] orange
+expect 3 N orange
+
+> For a while, new writes also go back to shard 1. So the switch can be undone.
+quote a reverse stream sends the new writes from Shard 4 back to Shard 1
+quote That makes the operation reversible
+send N[2] T[5] orange
+then set T[5] "g2"
+paint T[5] orange
+expect 3 T orange
+
+> When all works, shard 1 drops the old rows. Now both shards are 40% full.
+quote old range dropped after a bake period
+math 80 / 2 = 40
+dim T[1]+T[3]+T[5]+T[7]
+then hide T[1]+T[3]+T[5]+T[7]
+fill p 0.4
+set p "40% full"
+set q "40%"
+then send U R
+then send R N
+expect 4 T blue

@@ -204,6 +204,8 @@ replicas goes below it.
 
 Each cell is load over capacity. Three zones give the same protection as two for 25% less capacity.
 
+<!-- clip zone-loss-spare-capacity -->
+
 ### 5.4 Reactive recovery against static stability
 
 ```mermaid
@@ -450,7 +452,11 @@ if __name__ == "__main__":
     assert stable.handle(600) == 50 and stable.age(600) == 10   # refused, and the age shows it
 ```
 
-It prints `broken 36.7%, fixed 100.0%`. The fix makes three separate changes:
+It prints `broken 36.7%, fixed 100.0%`.
+
+<!-- clip config-cache-outage -->
+
+The fix makes three separate changes:
 
 1. A failed refresh keeps the old value. The dependency moves from "hard" to "startup only".
 2. A seed that ships with the build removes the startup dependency too.

@@ -415,6 +415,8 @@ jstack's automatic deadlock detector flags exactly this pattern — each thread 
 
 **Safepoint bias in traditional profilers**: VisualVM and older profilers sample only at JVM safepoints. Tight loops without safepoints (character parsing, hash computation) appear to consume zero CPU in these profiles. async-profiler samples from a timer signal at any point in execution, so use it for accurate CPU profiling.
 
+<!-- clip sampler-misses-the-hot-loop -->
+
 **Off-heap memory leaks not visible in heap dumps**: Direct ByteBuffers (NIO, Netty), JNI-allocated memory, and memory-mapped files are not in the heap. A service leaking off-heap memory shows normal heap metrics but grows in system RSS. Use JFR's `jdk.DirectBufferStatistics` event or `/proc/<pid>/smaps` to measure off-heap usage.
 
 **A 1-CPU pod silently runs SerialGC**: Through JDK 26, a JVM with no collector flag picks Serial when it sees one CPU or less than 1792 MB of memory, and container limits are what it sees. A Java 25 service in a pod with `cpu: 1` or a 1 Gi memory limit gets single-threaded stop-the-world collections and p99 spikes while the dashboard still says "G1 default". Check with `java -Xlog:gc -version` or `jcmd <pid> VM.flags` and set `-XX:+UseG1GC` explicitly. JDK 27 (JEP 523) picks G1 in every environment.

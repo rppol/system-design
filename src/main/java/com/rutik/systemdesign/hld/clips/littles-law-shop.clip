@@ -1,0 +1,224 @@
+# Little's Law: why slower service means more people inside
+writer hld-01
+page hld/capacity_estimation/capacity_estimation.md
+stage 3 4.4 56
+n text 2,0.9 "inside: 0"
+c cells 2,2.45 gold "_ _ _ _ _ _ _ _ _ _" side=25 tall=34 "coffee shop"
+i text 0.55,3.1 left "in"
+u text 3.45,3.1 right "out"
+f text 2,3.7 ""
+g text 2,4.15 ""
+d1 dot 0.642,2.45 blue
+d2 dot 0.642,2.45 blue hidden
+d3 dot 0.642,2.45 blue hidden
+d4 dot 0.642,2.45 blue hidden
+d5 dot 0.642,2.45 blue hidden
+d6 dot 0.642,2.45 blue hidden
+d7 dot 0.642,2.45 blue hidden
+d8 dot 0.642,2.45 blue hidden
+d9 dot 0.642,2.45 blue hidden
+d10 dot 0.642,2.45 blue hidden
+d11 dot 0.642,2.45 blue hidden
+d12 dot 0.642,2.45 blue hidden
+d13 dot 0.642,2.45 blue hidden
+d14 dot 0.642,2.45 blue hidden
+d15 dot 0.642,2.45 blue hidden
+d16 dot 0.642,2.45 blue hidden
+d17 dot 0.642,2.45 blue hidden
+d18 dot 0.642,2.45 blue hidden
+d19 dot 0.642,2.45 blue hidden
+d20 dot 0.642,2.45 blue hidden
+example 0 1 2 3 4 6 7 8 9 the count on its way to the values of the law
+
+> A coffee shop gets 30 customers an hour: here, one every 2 minutes.
+quote a coffee shop that serves 30 customers/hour
+math 60 / 30 = 2
+move d1 0.912,2.45
+show d2
+set n "inside: 1"
+set f "30 an hour come in"
+
+> Each one stays for 10 minutes. In that time, 5 people come in.
+quote where each customer spends an average of 10 minutes
+math 10 / 2 = 5
+move d1 1.396,2.45
+move d2 0.912,2.45
+show d3
+set n "inside: 2"
+then move d1 1.879,2.45
+move d2 1.396,2.45
+move d3 0.912,2.45
+show d4
+set n "inside: 3"
+then move d1 2.362,2.45
+move d2 1.879,2.45
+move d3 1.396,2.45
+move d4 0.912,2.45
+show d5
+set n "inside: 4"
+then move d1 2.846,2.45
+move d2 2.362,2.45
+move d3 1.879,2.45
+move d4 1.396,2.45
+move d5 0.912,2.45
+show d6
+set n "inside: 5"
+set g "each stays 1/6 hour: 30 x 1/6 = 5 inside"
+expect 5 d1+d2+d3+d4+d5 blue
+
+> From now on, one leaves each time that one comes in. The count stays at 5.
+quote has on average L = 30 x 1/6 = 5 customers in the shop at any instant
+move d1 3.358,2.45
+move d2 2.846,2.45
+move d3 2.362,2.45
+move d4 1.879,2.45
+move d5 1.396,2.45
+move d6 0.912,2.45
+show d7
+then move d2 3.358,2.45
+move d3 2.846,2.45
+move d4 2.362,2.45
+move d5 1.879,2.45
+move d6 1.396,2.45
+move d7 0.912,2.45
+show d8
+hide d1
+then move d3 3.358,2.45
+move d4 2.846,2.45
+move d5 2.362,2.45
+move d6 1.879,2.45
+move d7 1.396,2.45
+move d8 0.912,2.45
+show d9
+hide d2
+
+> Now the service gets slow, and each one stays for 20 minutes. The shop fills up.
+quote the average arrival rate (λ) times the average time each item spends in the system (W)
+example 20 twice the 10 minutes of the page
+paint c[0..9] orange
+set g ""
+then move d4 3.087,2.45
+move d5 2.604,2.45
+move d6 2.121,2.45
+move d7 1.637,2.45
+move d8 1.154,2.45
+move d9 0.912,2.45
+show d10
+hide d3
+set n "inside: 6"
+then move d4 3.358,2.45
+move d5 2.846,2.45
+move d6 2.362,2.45
+move d7 1.879,2.45
+move d8 1.396,2.45
+move d9 1.154,2.45
+move d10 0.912,2.45
+show d11
+then move d5 3.087,2.45
+move d6 2.604,2.45
+move d7 2.121,2.45
+move d8 1.637,2.45
+move d9 1.396,2.45
+move d10 1.154,2.45
+move d11 0.912,2.45
+show d12
+hide d4
+set n "inside: 7"
+then move d5 3.358,2.45
+move d6 2.846,2.45
+move d7 2.362,2.45
+move d8 1.879,2.45
+move d9 1.637,2.45
+move d10 1.396,2.45
+move d11 1.154,2.45
+move d12 0.912,2.45
+show d13
+then move d6 3.087,2.45
+move d7 2.604,2.45
+move d8 2.121,2.45
+move d9 1.879,2.45
+move d10 1.637,2.45
+move d11 1.396,2.45
+move d12 1.154,2.45
+move d13 0.912,2.45
+show d14
+hide d5
+set n "inside: 8"
+then move d6 3.358,2.45
+move d7 2.846,2.45
+move d8 2.362,2.45
+move d9 2.121,2.45
+move d10 1.879,2.45
+move d11 1.637,2.45
+move d12 1.396,2.45
+move d13 1.154,2.45
+move d14 0.912,2.45
+show d15
+then move d7 3.087,2.45
+move d8 2.604,2.45
+move d9 2.362,2.45
+move d10 2.121,2.45
+move d11 1.879,2.45
+move d12 1.637,2.45
+move d13 1.396,2.45
+move d14 1.154,2.45
+move d15 0.912,2.45
+show d16
+hide d6
+set n "inside: 9"
+then move d7 3.358,2.45
+move d8 2.846,2.45
+move d9 2.604,2.45
+move d10 2.362,2.45
+move d11 2.121,2.45
+move d12 1.879,2.45
+move d13 1.637,2.45
+move d14 1.396,2.45
+move d15 1.154,2.45
+move d16 0.912,2.45
+show d17
+then move d8 3.087,2.45
+move d9 2.846,2.45
+move d10 2.604,2.45
+move d11 2.362,2.45
+move d12 2.121,2.45
+move d13 1.879,2.45
+move d14 1.637,2.45
+move d15 1.396,2.45
+move d16 1.154,2.45
+move d17 0.912,2.45
+show d18
+hide d7
+set n "inside: 10"
+set g "each stays 1/3 hour: 30 x 1/3 = 10 inside"
+math 30 * 1 / 3 = 10
+example 1 3 20 minutes are 1/3 of an hour
+
+> The door is not busier. Twice the time inside means twice the people: 10.
+quote the average number of items in a system (L) equals the average arrival rate
+move d8 3.358,2.45
+move d9 3.087,2.45
+move d10 2.846,2.45
+move d11 2.604,2.45
+move d12 2.362,2.45
+move d13 2.121,2.45
+move d14 1.879,2.45
+move d15 1.637,2.45
+move d16 1.396,2.45
+move d17 1.154,2.45
+move d18 0.912,2.45
+show d19
+then move d9 3.358,2.45
+move d10 3.087,2.45
+move d11 2.846,2.45
+move d12 2.604,2.45
+move d13 2.362,2.45
+move d14 2.121,2.45
+move d15 1.879,2.45
+move d16 1.637,2.45
+move d17 1.396,2.45
+move d18 1.154,2.45
+move d19 0.912,2.45
+show d20
+hide d8
+expect 10 d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 blue

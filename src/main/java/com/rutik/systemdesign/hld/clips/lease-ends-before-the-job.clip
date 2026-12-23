@@ -1,0 +1,166 @@
+# Lease: why one slow job can run three times
+writer hld-04
+page hld/long_running_tasks_and_workflows/long_running_tasks_and_workflows.md
+stage 3.6 2.45 100
+t text 0.62,0.66 left "who may work on the job:"
+T plot 2.41,2.36 w=314 h=2 x=0..29 y=0..1 tick=1
+L cells 1.111,0.92 orange hidden "lease" side=54.1 tall=24
+N cells 2.410,0.92 blue hidden "lease" side=54.1 tall=24
+M mark 0.84,2.15 gold "0 min"
+A bar 1.490,1.36 orange w=129.9 0 "A" ""
+B bar 2.031,1.7 blue hidden w=129.9 0 "B" ""
+C bar 2.572,2.04 purple hidden w=129.9 0 "C" ""
+D bar 2.789,1.7 blue hidden w=129.9 0 "B" ""
+e1 envelope 2.289,1.36 blue hidden h=20 beside
+e2 envelope 2.831,1.7 blue hidden h=20 beside
+e3 envelope 3.372,2.04 blue hidden h=20 beside
+e4 envelope 3.588,1.7 blue hidden h=20 beside
+
+> Worker A gets a job of 12 minutes. A lease reserves it for A, but only for 5.
+quote VISIBILITY TIMEOUT 5 min, JOB TAKES 12 min (no heartbeat)
+quote t=0 worker A receives job
+show L
+
+> At minute 5 the lease ends. The queue cannot see that A works. B gets the job.
+quote t=5 timeout expires, job visible again
+quote t=5 worker B receives same job
+move M 1.382,2.15
+set M ""
+fill A 5/12
+then set M "5 min"
+hide L
+then move L 1.652,0.92
+paint L[0] blue
+then show L+B
+
+> At minute 10 it happens again, and C starts too. A and B are still working.
+quote t=10 worker C receives same job
+move M 1.923,2.15
+set M ""
+fill A 10/12
+fill B 5/12
+then set M "10 min"
+hide L
+then move L 2.194,0.92
+paint L[0] purple
+then show L+C
+expect 3 A+B+C
+
+> All three finish the same job. The customer gets three emails.
+quote result: 3 concurrent runs of one job, 3 emails
+move M 2.139,2.15
+set M ""
+fill A 1
+fill B 7/12
+fill C 2/12
+then show e1
+hide L
+then move M 2.681,2.15
+fill B 1
+fill C 7/12
+then show e2
+then move M 3.222,2.15
+fill C 1
+then show e3
+set M "22 min"
+paint e1+e2+e3 red
+math 10 + 12 = 22
+expect 3 e1+e2+e3 red
+
+> Start again. Now A says "still working" each minute, and its lease moves ahead.
+quote VISIBILITY TIMEOUT 5 min, HEARTBEAT EVERY 60 s
+quote A extends visibility each minute, lease always about 5 min ahead
+hide e1+e2+e3+B+C
+set M ""
+move M 0.840,2.15
+fill A 0
+paint L[0] orange
+move L 1.111,0.92
+then show L
+then move M 0.948,2.15
+fill A 1/12
+then move L 1.219,0.92
+then move M 1.057,2.15
+fill A 2/12
+then move L 1.327,0.92
+then move M 1.165,2.15
+fill A 3/12
+then move L 1.435,0.92
+then move M 1.273,2.15
+fill A 4/12
+then move L 1.544,0.92
+then move M 1.382,2.15
+fill A 5/12
+then move L 1.652,0.92
+then move M 1.490,2.15
+fill A 6/12
+then move L 1.761,0.92
+expect 1 A orange
+
+> So the lease never ends too early. A is done at minute 12: one run, one email.
+quote t=12 A done, deletes message
+quote result: 1 run
+move M 1.598,2.15
+fill A 7/12
+then move L 1.868,0.92
+then move M 1.706,2.15
+fill A 8/12
+then move L 1.977,0.92
+then move M 1.815,2.15
+fill A 9/12
+then move L 2.085,0.92
+then move M 1.923,2.15
+fill A 10/12
+then move L 2.194,0.92
+then move M 2.031,2.15
+fill A 11/12
+then move L 2.301,0.92
+then move M 2.139,2.15
+fill A 1
+then hide L
+show e1
+paint e1 green
+set M "12 min"
+expect 1 e1 green
+
+> If A dies at minute 7, its lease ends at 12. B takes over: still one email.
+quote if A dies at t=7, the lease lapses by t=12 and one other worker retries
+hide e1
+set M ""
+move M 1.598,2.15
+fill A 7/12
+move L 1.868,0.92
+then show L
+paint A red
+set M "7 min"
+then set A "died"
+set M ""
+then move M 2.139,2.15
+then dim L
+set M "12 min"
+then show N+D
+then move M 2.356,2.15
+set M ""
+fill D 2/12
+move N 2.627,0.92
+then move M 2.572,2.15
+fill D 4/12
+move N 2.843,0.92
+then move M 2.789,2.15
+fill D 6/12
+move N 3.060,0.92
+then move M 3.006,2.15
+fill D 8/12
+move N 3.276,0.92
+then move M 3.222,2.15
+fill D 10/12
+move N 3.493,0.92
+then move M 3.439,2.15
+fill D 1
+then hide N
+show e4
+paint e4 green
+set M "24 min"
+then set t "A died at 7, its lease ended at 12"
+math 12 + 12 = 24
+expect 1 e1+e4 green

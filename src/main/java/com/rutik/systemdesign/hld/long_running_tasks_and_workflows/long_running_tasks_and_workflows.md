@@ -337,6 +337,8 @@ VISIBILITY TIMEOUT 5 min, HEARTBEAT EVERY 60 s
 On SQS the ceiling is 12 hours from first receipt even with extensions, so work longer than that
 must be split or moved to a workflow engine.*
 
+<!-- clip lease-ends-before-the-job -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -446,11 +448,13 @@ INSERT INTO outbox (topic, payload) SELECT 'exports', jsonb_build_object('job_id
 WHERE EXISTS (SELECT 1 FROM jobs WHERE id = :id);
 COMMIT;
 
--- claim: only one worker can move a job to RUNNING, and the attempt counter fences it
+-- claim: only one worker can move a job to RUNNING, and the attempt counter fences it.
+-- The lease (14 min) ends before the message returns (visibility timeout 15 min).
 UPDATE jobs
 SET status = 'RUNNING', attempt = attempt + 1,
-    lease_owner = :worker, lease_until = now() + interval '15 minutes'
-WHERE id = :id AND status IN ('QUEUED', 'RETRY_WAIT')
+    lease_owner = :worker, lease_until = now() + interval '14 minutes'
+WHERE id = :id AND (status IN ('QUEUED', 'RETRY_WAIT')
+                    OR (status = 'RUNNING' AND lease_until < now()))   -- its worker is gone
 RETURNING attempt;
 
 -- complete: only the current lease holder's attempt may record the result
@@ -465,12 +469,14 @@ def worker_loop():
         job_id = msg.body["job_id"]
         claimed = db.claim(job_id, worker=ME)             # the claim UPDATE above
         if claimed is None:
-            queue.delete(msg)                             # already done or owned: drop dup
-            continue
-        with heartbeat(msg, db, job_id, every=60):        # extend visibility + lease_until
+            if db.is_finished(job_id):
+                queue.delete(msg)                         # duplicate of a finished job
+            continue                                      # still leased: the message comes back
+        with heartbeat(msg, db, job_id, every=60):        # visibility to 15 min, then lease to 14
             result = run_export(job_id, attempt=claimed.attempt)  # writes to a fixed key
-        db.complete(job_id, ME, claimed.attempt, result)  # guarded completion
-        queue.delete(msg)                                 # ack only after the commit
+        if db.complete(job_id, ME, claimed.attempt, result):  # guarded: did a row change?
+            queue.delete(msg)                             # ack only after the commit
+        # no row changed: another worker has the job now, and it needs the message
 ```
 
 An outbox relay publishes `outbox` rows to the queue and deletes them after the broker confirms
@@ -543,6 +549,9 @@ Temporal activity heartbeat timeout, a Kafka consumer's poll interval. The rule 
 **the holder renews while alive; expiry means "the holder stopped", never "the work was slow"**.
 Pair every lease with a fencing check on completion (the `attempt = :attempt` guard in §6.2), so
 a worker that wakes up after its lease was reassigned cannot overwrite the new owner's result.
+That worker must not delete the message either: if the new owner dies, the message is the only
+thing that starts the job again. When the job row has its own lease, make it a little shorter than
+the visibility timeout, or the returned message finds a job that is still leased and waits again.
 That fencing idea is developed fully in
 [Coordination and Contention](../coordination_and_contention/coordination_and_contention.md).
 
@@ -709,6 +718,8 @@ request at 29 seconds, the client sees a 504 and retries, and the first request 
 on the server. Large tenants get two, three, four identical reports and the database load doubles
 exactly when it is already high. *Fix:* `202` plus a job id, with an `Idempotency-Key` so the
 client's retry returns the same job instead of starting another.
+
+<!-- clip slow-request-runs-three-times -->
 
 **Visibility timeout shorter than the job.** *Broken:* the queue keeps the 30-second default,
 jobs take 3 minutes, and every job is picked up about six times while the first run is still
@@ -1016,8 +1027,8 @@ harmless lookup of the same operation.
 routes to the short or long queue. Misroutes are tolerated: a "short" job that runs long only
 occupies a short slot for longer, and the estimate is logged so the threshold can be tuned.
 
-**3. Workers with heartbeats and fencing.** Visibility timeout 10 minutes on the long queue, with a
-heartbeat every 60 seconds; the claim and completion `UPDATE`s from §6.2 fence on the attempt
+**3. Workers with heartbeats and fencing.** Visibility timeout 10 minutes on the long queue and a
+row lease of 9, with a heartbeat every 60 seconds; the claim and completion `UPDATE`s from §6.2 fence on the attempt
 number. Exports are written in parts to `exports/{job_id}/attempt-{n}/` and a completed attempt
 writes a manifest, so a retried attempt never mixes its parts with a dead attempt's parts. The
 result is served through a 1-hour signed URL, the download pattern from

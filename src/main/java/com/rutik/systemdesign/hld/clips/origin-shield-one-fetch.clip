@@ -1,0 +1,89 @@
+# Origin shield: one fetch in place of hundreds
+writer hld-01
+page hld/cdn/cdn.md
+stage 3 6.15 54
+u1 users 0.9,1.24 blue h=26
+u2 users 1.633,1.24 blue h=26
+u3 users 2.367,1.24 blue h=26
+u4 users 3.1,1.24 blue h=26
+e cells 2,2.44 gold "v1 v1 v1 v1" side=84 tall=34 below "edge sites"
+s cells 2,3.96 grey hidden "shield" side=170 tall=36
+O server 2,5.78 blue h=40 "origin" ""
+q1 dot 0.9,1.52 blue
+q2 dot 1.633,1.52 blue
+q3 dot 2.367,1.52 blue
+q4 dot 3.1,1.52 blue
+
+> A CDN has edge sites (PoPs) near the users. Each one keeps a copy of a file.
+quote Each PoP misses independently.
+move q1 0.9,1.95
+move q2 1.633,1.95
+move q3 2.367,1.95
+move q4 3.1,1.95
+then paint q1+q2+q3+q4 green
+move q1 0.9,1.52
+move q2 1.633,1.52
+move q3 2.367,1.52
+move q4 3.1,1.52
+
+> A new version comes out, so no edge site has the right file. All users ask.
+quote On a cache flush or a new release
+set e[0..3] ""
+paint e[0..3] grey
+paint q1+q2+q3+q4 blue
+then move q1 0.9,2.44
+move q2 1.633,2.44
+move q3 2.367,2.44
+move q4 3.1,2.44
+
+> Each edge site asks the origin by itself. Hundreds of sites are too much for it.
+quote hundreds of PoPs fetch the same object at the same moment
+move q1 1.45,4.72
+move q2 1.817,4.72
+move q3 2.183,4.72
+move q4 2.55,4.72
+then paint q1+q2+q3+q4 red
+paint O red
+set O "hundreds of requests"
+expect 4 q1+q2+q3+q4 red
+
+> Start again. Now a shield, one more cache, stands in front of the origin.
+quote a designated mid-tier PoP that all others fetch through
+set O ""
+paint O blue
+paint q1+q2+q3+q4 blue
+move q1 0.9,2.44
+move q2 1.633,2.44
+move q3 2.367,2.44
+move q4 3.1,2.44
+then show s
+
+> All edge sites ask the shield. It sends one request on, and the others wait.
+quote collapsing N misses into one
+move q1 1.45,3.45
+move q2 1.817,3.45
+move q3 2.183,3.45
+move q4 2.55,3.45
+then paint q2 gold
+move q2 2,4.72
+then set O "one request"
+expect 1 q1+q2+q3+q4 gold
+expect 3 q1+q2+q3+q4 blue
+
+> The new file comes back once. The shield keeps it and gives it to all sites.
+quote all PoP cache misses are routed through a single designated shield node, which is the only one that contacts origin
+move q2 1.817,3.45
+then set s[0] "shield: v2"
+paint s[0] gold
+paint q1+q2+q3+q4 green
+then move q1 0.9,2.44
+move q2 1.633,2.44
+move q3 2.367,2.44
+move q4 3.1,2.44
+then move q1 0.9,1.52
+move q2 1.633,1.52
+move q3 2.367,1.52
+move q4 3.1,1.52
+set e[0..3] "v2"
+paint e[0..3] gold
+expect 4 e gold "v2"

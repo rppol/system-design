@@ -265,6 +265,8 @@ levels may not insert one for a long stretch of iterations.
     loop is sampled in proportion to its actual CPU time
 ```
 
+<!-- clip sampler-misses-the-hot-loop -->
+
 **What this actually says.** "A biased sampler doesn't just add noise — it structurally cannot see some code at all, so the profile it produces can rank a genuine hotspot below code that merely visits safepoints more often."
 
 This is the specific defect that motivated `async-profiler`'s existence: rather than accept the JVM's own safepoint-gated stack walker, it combines `AsyncGetCallTrace` (unsupported, but capable of sampling at any point) with `perf_events` for native frames. JDK 25's JEP 518 ("JFR Cooperative Sampling") gives JFR a safe version of the same idea. At sample time the sampler thread records only the target's program counter and stack pointer. The target thread then walks its own stack at its next safepoint, where the JVM's metadata is valid, and adjusts the trace for the delay. JEP 509's experimental `CPUTimeSample` event uses this mechanism to sample on Linux CPU time with no unsupported internal API.
@@ -315,16 +317,17 @@ Algorithm:
   3. Repeat for all N samples -- frames shared by many samples
      accumulate a high count at that tree position; frames unique
      to one or few samples stay as thin leaves.
-  4. Render: each node's rectangle WIDTH = its sample count / N,
-     proportional to the parent's width (not the whole tree's width) --
-     a node with 50% of its PARENT's samples renders as half its
-     parent's width, regardless of what fraction of the total that is.
+  4. Render: each node's rectangle WIDTH = its sample count / N, its
+     share of the whole graph. A node with 50% of its PARENT's samples
+     is therefore half as wide as its parent.
 
 Reading rule: WIDTH = frequency in the sample set, i.e. proportion of
 time. POSITION (left-to-right) carries NO temporal meaning -- it is
 typically alphabetical or insertion order among siblings, an artifact
 of the rendering, not the profiled program's execution order.
 ```
+
+<!-- clip stacks-become-a-flame-graph -->
 
 The rule worth internalizing before ever reading one: a wide box means "this ran a lot," full stop — it does not mean "this ran first," "this ran continuously," or "this ran once for a long time" versus "this ran a thousand times briefly." Those are indistinguishable from width alone; only a trace (not a profile) preserves chronological order.
 

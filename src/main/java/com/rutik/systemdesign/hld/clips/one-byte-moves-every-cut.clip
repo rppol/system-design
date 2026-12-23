@@ -1,0 +1,128 @@
+# Cutting a file: why one new letter can change every piece
+writer hld-08
+page hld/case_studies/design_google_drive.md
+stage 3.6 2.95 100
+h text 1.5,0.62 "a file, one letter for one byte"
+F1 cells 0.955,1.02 blue hidden "_" side=77 tall=38 below ""
+F2 cells 1.765,1.02 blue hidden "_" side=77 tall=38 below ""
+F3 cells 2.575,1.02 blue hidden "_" side=77 tall=38 below ""
+F4 cells 3.385,1.02 blue hidden "_" side=77 tall=38 below ""
+F5 cells 3.925,1.02 blue hidden "_" side=23 tall=38 below ""
+P1 cells 0.955,1.02 green hidden "_" side=77 tall=38 below ""
+P2 cells 1.9,1.02 green hidden "_" side=104 tall=38 below ""
+P3 cells 2.98,1.02 green hidden "_" side=104 tall=38 below ""
+P4 cells 3.655,1.02 green hidden "_" side=23 tall=38 below ""
+Q1 cells 1.09,1.02 red hidden "_" side=104 tall=38 below ""
+L cells 2.17,1.02 grey "O N - S K Y - R E D - X" side=23 tall=22
+A cells 0.685,1.02 gold hidden "A" side=23 tall=22
+W mark 0.955,1.02 gold hidden "window"
+N cells 2.3,2.05 grey hidden "_ _ _ _ _" side=46 tall=30 below "sent after the change"
+M cells 1.18,2.05 grey hidden "_" side=46 tall=30 below "sent after the change"
+T cells 2.3,2.75 green hidden "QF YS NB XU" side=46 tall=30 below "in storage"
+S cells 2.3,2.75 blue hidden "QF HT BW MZ" side=46 tall=30 below "in storage"
+r text 2.3,3.32 ""
+
+> A file is cut in equal pieces. Here each has 3 letters, in real files 4 MB.
+quote is simple but has a fatal flaw for sync
+quote split every N bytes, e.g., 4MB
+example 3 the drawing uses 3 letters in place of 4 MB
+show F1
+then show F2
+then show F3
+then show F4
+expect 4 F1+F2+F3+F4 blue
+
+> Each piece gets a code made from its letters, a hash. The 4 pieces are stored.
+quote computes a SHA-256 content hash per chunk
+set F1 "QF"
+then set F2 "HT"
+then set F3 "BW"
+then set F4 "MZ"
+then show S from F3
+expect 4 S blue
+
+> An A goes in at the front. All letters move by one place, but the cuts stay.
+quote inserting or deleting even **one byte** near the start of a file shifts every byte after it
+move L 2.44,1.02
+show F5
+then show A
+
+> So each piece holds other letters. All 5 codes are new, all 5 pieces are sent.
+quote every subsequent chunk gets a different hash, even though most of the file's *content* is unchanged
+example 5 the longer file fills five pieces
+show N
+then set F1 "KD"
+paint F1[0] red
+set F2 "RV"
+paint F2[0] red
+set F3 "JP"
+paint F3[0] red
+set F4 "GL"
+paint F4[0] red
+set F5 "TC"
+paint F5[0] red
+then send F1 N[0] red
+then set N[0] "KD"
+paint N[0] red
+then send F2 N[1] red
+then set N[1] "RV"
+paint N[1] red
+then send F3 N[2] red
+then set N[2] "JP"
+paint N[2] red
+then send F4 N[3] red
+then set N[3] "GL"
+paint N[3] red
+then send F5 N[4] red
+then set N[4] "TC"
+paint N[4] red
+expect 5 N red
+expect 5 F1+F2+F3+F4+F5 red
+
+> Go back. Now a small window slides over the file and cuts after each dash.
+quote using a rolling hash (e.g., a Rabin fingerprint or Buzhash) over a sliding window of bytes
+quote A boundary is declared wherever the rolling hash's low N bits equal a fixed pattern
+hide A+F1+F2+F3+F4+F5+N+S
+move L 2.17,1.02
+then show W
+then move W 1.225,1.02
+then show P1
+then move W 2.305,1.02
+then show P2
+then move W 3.385,1.02
+then show P3
+then move W 3.655,1.02
+then show P4
+then hide W
+expect 4 P1+P2+P3+P4 green
+
+> These 4 pieces get their codes and are stored too.
+quote computes hashes for all chunks
+set P1 "QF"
+then set P2 "YS"
+then set P3 "NB"
+then set P4 "XU"
+then show T from P2
+expect 4 T green
+
+> The A goes in again. The dashes move with the text, so the cuts move too.
+quote purely a function of the local bytes, independent of position in the file
+hide P1
+move L 2.44,1.02
+move P2 2.17,1.02
+move P3 3.25,1.02
+move P4 3.925,1.02
+show Q1
+then show A
+
+> Only the first piece has a new code. 1 is sent, the other 3 are known.
+quote so only the chunk(s) containing the edit change
+example 3 1 pieces of the drawing with an old and with a new code
+show M
+set Q1 "EK"
+then send Q1 M[0] red
+then set M[0] "EK"
+paint M[0] red
+then set r "equal pieces: 5 of 5 sent. Cut by content: 1 of 4"
+expect 1 M red
+expect 3 P2+P3+P4 green

@@ -1,0 +1,91 @@
+# Queue lines: why the end of a ride can come before its start
+writer hld-04
+page hld/message_queues/message_queues.md
+stage 3.6 2.55 100
+P text 0.86,0.78 "one ride"
+z text 2.32,0.78 "partitions of one queue"
+v text 3.68,0.78 "readers"
+l0 cells 2.32,1.12 grey "_ _ _" side=50 tall=36
+r0 gear 3.68,1.12 blue h=30 beside
+l1 cells 2.32,1.58 grey "_ _ _" side=50 tall=36
+r1 gear 3.68,1.58 blue h=30 beside
+l2 cells 2.32,2.04 grey "_ _ _" side=50 tall=36
+r2 gear 3.68,2.04 blue h=30 beside
+h cells 2.32,2.68 grey "_ _ _" side=50 tall=36
+t text 0.62,2.68 left "handled:"
+ask value 0.86,1.12 orange "ask"
+start value 0.86,1.58 orange "start"
+end value 0.86,2.04 orange "end"
+b1 value 2.86,1.12 purple "B"
+c1 value 2.32,1.12 blue "C"
+c2 value 2.86,1.58 blue "C"
+
+> A taxi ride sends three events. The queue has three lines, called partitions.
+quote an ordered, immutable sequence of records. The unit of parallelism.
+expect 3 ask+start+end orange
+
+> Without a key, each event can land in another line, behind other rides (B, C).
+quote Ordering is per partition, never across a topic.
+move ask 1.78,1.12
+then move start 2.32,1.58
+then move end 2.86,2.04
+
+> Each line has its own reader. Nothing stands before "end", so it goes first.
+quote Any consumer, any order
+move end r2
+move b1 r0
+move c2 r1
+then hide b1+c2
+move end h[0]
+then move c1 2.86,1.12
+move ask 2.32,1.12
+move start 2.86,1.58
+
+> Then comes "start", and "ask" is last. The ride ends before it was asked for.
+quote relying on a guarantee that does not exist
+move start r1
+move c1 r0
+then hide c1
+move start h[1]
+then move ask 2.86,1.12
+then move ask r0
+then move ask h[2]
+then paint ask+start+end red
+expect 3 ask+start+end red
+
+> Start again. Now the ride number is the key. One key always picks one line.
+quote messages with same key go same partition
+quote Partition key = `ride_id`
+paint ask+start+end orange
+move ask 0.86,1.12
+move start 0.86,1.58
+move end 0.86,2.04
+move b1 2.86,1.12
+move c1 2.32,2.04
+move c2 2.86,2.04
+then show b1+c1+c2
+then move ask 2.86,1.58
+then move start 2.32,1.58
+then move end 1.78,1.58
+then paint l1[0..2] orange
+expect 3 ask+start+end orange
+
+> The three events stand in one line, so one reader handles them in order.
+quote All events for one ride land on the same partition, guaranteeing in-order delivery per ride.
+move ask r1
+move b1 r0
+move c2 r2
+then hide b1+c2
+move ask h[0]
+move start 2.86,1.58
+move end 2.32,1.58
+move c1 2.86,2.04
+then move start r1
+move c1 r2
+then hide c1
+move start h[1]
+move end 2.86,1.58
+then move end r1
+then move end h[2]
+then paint ask+start+end green
+expect 3 ask+start+end green

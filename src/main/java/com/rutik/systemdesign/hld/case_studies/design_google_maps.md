@@ -347,6 +347,8 @@ The order in which nodes are contracted matters enormously. The standard heurist
 
 Given the CH-augmented graph (original edges plus shortcuts) and each node's rank, a query runs **two simultaneous Dijkstra searches** — forward from the source, backward from the destination on the reverse graph — with one critical restriction: **each search only relaxes edges leading to a higher-rank node than the current one.** Both searches are forced to "climb" toward the highest-ranked nodes (the highway backbone) and never need to "descend" again. They meet somewhere in the middle — typically at or near the highway segments connecting the source and destination regions — and the shortest path is `min` over all settled nodes of `forwardDist[node] + backwardDist[node]`.
 
+<!-- clip both-searches-climb-to-the-highway -->
+
 ```mermaid
 flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -362,7 +364,7 @@ flowchart TD
     FSearch("Forward search<br/>relax only to<br/>higher-rank nodes")
     BSearch("Backward search<br/>relax only to<br/>higher-rank nodes")
     Meet("Node settled by<br/>both searches<br/>near the highway backbone")
-    Check{"frontier sums no<br/>longer beat bestDist?"}
+    Check{"each frontier<br/>past bestDist?"}
     Stop(["Return bestDist<br/>hundreds of nodes touched, not millions"])
 
     Source --> FSearch
@@ -464,7 +466,7 @@ public class ContractionHierarchyRouter {
             // distance found so far, no shorter meeting point remains
             double forwardMin = forwardPq.isEmpty() ? Double.POSITIVE_INFINITY : forwardPq.peek().dist();
             double backwardMin = backwardPq.isEmpty() ? Double.POSITIVE_INFINITY : backwardPq.peek().dist();
-            if (forwardMin + backwardMin >= bestDist) {
+            if (Math.min(forwardMin, backwardMin) >= bestDist) {
                 break;
             }
         }
@@ -926,8 +928,8 @@ A: S2, which is also Google's actual production choice (§4.1, §6). Geohash is 
 A: Nodes are contracted in increasing order of **edge difference** — `(shortcuts that contracting this node would add) minus (edges that would be removed)`. Low-edge-difference nodes (residential side streets and cul-de-sacs, where contraction adds few or no shortcuts) are contracted first; high-edge-difference nodes (major highway interchanges, which sit on many shortest paths) are contracted last and end up with the highest ranks (§4.5). This order matters because the query algorithm's "only relax to higher-rank nodes" rule depends on it — if highway nodes didn't naturally end up at the top of the hierarchy, the bidirectional search wouldn't reliably "climb" toward them, and the dramatic node-touch reduction wouldn't materialize.
 
 **Q: In the bidirectional CH search, how do the forward and backward searches "meet," and when does the algorithm stop?**
-**Short:** A candidate path forms when one search settles a node the other has reached, and the search stops once both frontier minimums sum to at least bestDist.
-A: Whenever one direction settles a node that the other direction has already *reached* (has any tentative distance for), the sum of the two distances is a candidate shortest path, and the minimum such sum is tracked as `bestDist` (§4.5's `ContractionHierarchyRouter`). "Reached," not "settled by both," is the load-bearing detail: the two upward searches settle different node sets, so waiting for both to settle the meeting node can let the stopping condition fire first and return a longer path. The algorithm stops once the sum of the two frontiers' minimum remaining distances (`forwardPq.peek().dist() + backwardPq.peek().dist()`) is no longer less than `bestDist` — at that point, no undiscovered meeting point could possibly produce a shorter path, so further search is provably wasted work. This early-termination condition is what keeps the "few hundred to a few thousand nodes touched" bound tight in practice.
+**Short:** A candidate path forms when one search settles a node the other has reached, and the search stops once each frontier minimum is at least bestDist.
+A: Whenever one direction settles a node that the other direction has already *reached* (has any tentative distance for), the sum of the two distances is a candidate shortest path, and the minimum such sum is tracked as `bestDist` (§4.5's `ContractionHierarchyRouter`). "Reached," not "settled by both," is the load-bearing detail: the two upward searches settle different node sets, so waiting for both to settle the meeting node can let the stopping condition fire first and return a longer path. The algorithm stops once the smaller of the two frontier minimums (`forwardPq.peek().dist()`, `backwardPq.peek().dist()`) is no longer less than `bestDist` — at that point, no undiscovered meeting point can produce a shorter path. The sum of both minimums, the rule of plain bidirectional Dijkstra, stops too early here, because an upward search does not settle every nearer node. This early-termination condition is what keeps the "few hundred to a few thousand nodes touched" bound tight in practice.
 
 **Q: How would you scale the Geocoding Service to handle a sudden 10x spike in search-as-you-type traffic?**
 **Short:** Treat it as a full-text search problem, so shard and replicate the inverted index and cache common partial-address prefixes.

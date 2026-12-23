@@ -215,6 +215,8 @@ costs you capacity.
 
 The numbers are illustrative and come from the code in section 6.3. Both policies start from the same single failure.
 
+<!-- clip next-region-falls-too -->
+
 ---
 
 ## 6. How It Works - Detailed Mechanics
@@ -230,6 +232,8 @@ For new connections:
 
 With evenly spread caches, the average client waits half the TTL and the last one waits all of it. Open connections add a second
 clock, which can be the longest of all. The code compares common settings. The 5-second publish step is an assumption.
+
+<!-- clip users-leave-one-by-one -->
 
 ```python
 from dataclasses import dataclass

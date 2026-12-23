@@ -1,0 +1,168 @@
+# Bulkhead: how one slow service stops the healthy ones, and one fix
+writer hld-05
+page hld/resilience_patterns/resilience_patterns.md
+stage 3 7.4 52
+K shopping-cart 1.05,1.25 blue h=34 "checkout" ""
+H browser 2.75,1.25 blue h=34 "homepage" ""
+P bar 2,3.15 blue w=250 0 "pool" ""
+pt text 2,3.65 "0 of 50 threads busy"
+A bar 1.05,3.15 blue hidden w=50 0 "" ""
+at text 1.6,3.15 hidden "0 of 10 busy"
+B bar 2.75,3.15 orange hidden w=40 0 "" ""
+bt text 3.12,3.15 hidden "0 of 8"
+I package 1.05,5.6 green h=34 "inventory" "20 ms"
+R star 2.75,5.6 green h=34 "recommendations" "50 ms"
+c1 dot 1.05,2.5 blue hidden
+c2 dot 1.05,2.5 blue hidden
+c3 dot 1.05,2.5 blue hidden
+c4 dot 1.05,2.5 blue hidden
+h1 dot 2.75,2.5 orange hidden
+h2 dot 2.75,2.5 orange hidden
+h3 dot 2.75,2.5 orange hidden
+h4 dot 2.75,2.5 orange hidden
+h5 dot 2.75,2.5 orange hidden
+g1 dot 2.75,2.5 orange hidden
+g2 dot 2.75,2.5 orange hidden
+g3 dot 2.75,2.5 orange hidden
+g4 dot 2.75,2.5 orange hidden
+g5 dot 2.75,2.5 orange hidden
+g6 dot 2.75,2.5 orange hidden
+g7 dot 2.75,2.5 orange hidden
+g8 dot 2.75,2.5 orange hidden
+g9 dot 2.75,2.5 orange hidden
+x text 2,7.2 ""
+example 0 1 10 20 30 40 threads that are busy at some moment in the drawing
+
+> All calls share a pool of 50 threads. A call keeps its thread until the answer.
+quote Without Bulkheads: one shared pool, 50 threads
+quote inventory-svc<br/>20ms
+quote recommendations-svc, degraded from 50ms to 30s
+show c1
+then move c1 1.05,3.15
+then fill P 1/50
+set pt "1 of 50 threads busy"
+move c1 1.05,4.6
+then move c1 1.05,3.15
+then fill P 0
+set pt "0 of 50 threads busy"
+move c1 1.05,2.5
+then paint c1 green
+
+> Then recommendations gets slow: 30 s an answer. Its calls keep their threads.
+quote recommendations-svc<br/>SLOW: 30s
+hide c1
+set x "an orange dot is 10 calls"
+paint R red
+set R "30 s"
+then show h1
+then move h1 2.45,4.6
+fill P 10/50
+set pt "10 of 50 threads busy"
+show h2
+then move h2 2.6,4.6
+fill P 20/50
+set pt "20 of 50 threads busy"
+paint P orange
+
+> More calls come in, and no thread comes back. Soon all 50 threads are stuck.
+quote all 50 threads<br/>stuck waiting
+show h3
+then move h3 2.75,4.6
+fill P 30/50
+set pt "30 of 50 threads busy"
+show h4
+then move h4 2.9,4.6
+fill P 40/50
+set pt "40 of 50 threads busy"
+show h5
+then move h5 3.05,4.6
+fill P 1
+set pt "50 of 50 threads busy"
+then paint P red
+
+> Checkout only needs inventory, which is fast. But no thread is free: it fails.
+quote checkout & search get<br/>NO threads, time out too
+show c2
+then move c2 1.05,3.15
+then paint c2 red
+then move c2 1.05,2.5
+set K "fails"
+paint K red
+
+> Start again. One fix: a pool for each service, here 10 threads and 8 threads.
+quote With Bulkheads: dedicated pool per dependency
+quote inventory pool<br/>10 threads
+quote recs pool<br/>8 threads
+hide c2+h1+h2+h3+h4+h5+pt
+set x ""
+paint P blue
+fill P 0
+paint K blue
+set K ""
+then show A+B from P
+hide P
+then show at+bt
+
+> Recommendations stays slow. Its 8 threads get stuck, so call 9 fails at once.
+quote only 8 recs-pool<br/>threads stuck
+quote homepage degrades
+math 8 + 1 = 9
+set x "now a dot is one call"
+show g1
+then move g1 2.26,4.6
+fill B 1/8
+set bt "1 of 8"
+show g2
+then move g2 2.40,4.6
+fill B 2/8
+set bt "2 of 8"
+show g3
+then move g3 2.54,4.6
+fill B 3/8
+set bt "3 of 8"
+show g4
+then move g4 2.68,4.6
+fill B 4/8
+set bt "4 of 8"
+show g5
+then move g5 2.82,4.6
+fill B 5/8
+set bt "5 of 8"
+show g6
+then move g6 2.96,4.6
+fill B 6/8
+set bt "6 of 8"
+show g7
+then move g7 3.10,4.6
+fill B 7/8
+set bt "7 of 8"
+show g8
+then move g8 3.24,4.6
+fill B 1
+set bt "8 of 8"
+then paint B red
+show g9
+then move g9 2.75,3.15
+then paint g9 red
+set g9 "call 9"
+then move g9 2.75,2.6
+set H "shows less"
+example 1 2 3 4 5 6 7 threads that are busy at some moment in the drawing
+expect 8 g1+g2+g3+g4+g5+g6+g7+g8+g9 orange
+
+> Checkout has its own 10 threads, so it works as before.
+quote giving each dependency its own pool confines the damage to that dependency's own threads
+quote inventory pool<br/>10 threads
+show c3
+then move c3 1.05,3.15
+then fill A 1/10
+set at "1 of 10 busy"
+move c3 1.05,4.6
+then move c3 1.05,3.15
+then fill A 0
+set at "0 of 10 busy"
+move c3 1.05,2.5
+then paint c3 green
+paint K green
+set K "works"
+set x "own pools: only one part suffers"

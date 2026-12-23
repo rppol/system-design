@@ -376,6 +376,8 @@ Durability comes from **redundancy**: storing extra copies or extra parity so th
 
 **Reed-Solomon Erasure Coding (6 data + 3 parity, "6+3")**: split each object chunk into 6 equal **data shards**, compute 3 **parity shards** via Reed-Solomon polynomial arithmetic over the 6 data shards, and store all 9 shards on 9 different nodes/racks/AZs. Storage overhead = `9/6` = **1.5x** the logical data size — **half the overhead of 3x replication** — while still tolerating the loss of **any 3 of the 9 shards** (any 6 of the 9 are sufficient to reconstruct the original chunk, whether those 6 are data shards, parity shards, or a mix).
 
+<!-- clip any-six-of-nine-bring-it-back -->
+
 #### Working the Durability Math
 
 Assume each shard (a disk/node) has an **annual failure rate (AFR) of 1%** (a realistic figure for modern enterprise HDDs) and failures are independent (placement groups, below, are what make this independence assumption defensible).
@@ -459,7 +461,7 @@ The production 6+3 scheme replaces this XOR with Reed-Solomon's Galois-field mat
 
 #### Placement Groups: Making "Independent Failure" True
 
-The durability math above assumes shard failures are **independent** — but 9 shards stored on 9 disks in the same rack all lose power together if that rack's PDU fails, which makes them perfectly *correlated*, not independent. **Placement groups** are the mechanism that makes the independence assumption hold: for a 6+3 scheme, the 9 shards of a chunk are distributed as **3 shards per AZ across 3 AZs**, and within an AZ, across **distinct racks/power domains**. A single rack failure costs at most 1-2 shards per chunk (well within the "any 3 of 9" tolerance); a full AZ failure costs exactly 3 shards per chunk (exactly at the tolerance boundary, which is why the scheme is *designed* around 3 AZs x 3 shards, not an arbitrary 9-way spread).
+The durability math above assumes shard failures are **independent** — but 9 shards stored on 9 disks in the same rack all lose power together if that rack's PDU fails, which makes them perfectly *correlated*, not independent. **Placement groups** are the mechanism that makes the independence assumption hold: for a 6+3 scheme, the 9 shards of a chunk are distributed as **3 shards per AZ across 3 AZs**, and within an AZ, across **distinct racks/power domains**. A single rack failure costs at most one shard per chunk (well within the "any 3 of 9" tolerance); a full AZ failure costs exactly 3 shards per chunk (exactly at the tolerance boundary, which is why the scheme is *designed* around 3 AZs x 3 shards, not an arbitrary 9-way spread).
 
 ### 4.3 Multipart Upload Protocol
 

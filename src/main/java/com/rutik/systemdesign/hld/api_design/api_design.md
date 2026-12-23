@@ -717,9 +717,9 @@ A Redis-backed idempotency check either short-circuits with a cached response (h
 
 2. **Composite key namespace `account_id:route:idempotency_key`.** Prevents collision when two customers happen to choose the same UUID. *Alternative rejected:* global key space — UUID collisions theoretically possible, and a malicious customer could probe other customers' keys.
 
-3. **State machine: STARTED → SUCCEEDED / FAILED.** Recorded in Redis with 24h TTL and replicated to Postgres for durability. *Alternative rejected:* boolean done/not-done — cannot distinguish "in progress, please wait" from "completed, here's response".
+3. **State machine: STARTED → SUCCEEDED / FAILED.** Recorded in Redis (STARTED is the lock key with its 60s TTL, a final state is a hash with 24h) and replicated to Postgres for durability. *Alternative rejected:* boolean done/not-done — cannot distinguish "in progress, please wait" from "completed, here's response".
 
-4. **Distributed lock during execution.** `SET key:lock STARTED NX PX 60000` blocks concurrent retries of the same key. Second request returns 409 `Conflict` with `retry_after`. *Alternative rejected:* allow parallel execution — both might call card network, causing double charge.
+4. **Distributed lock during execution.** `SET key:lock STARTED NX PX 60000` blocks concurrent retries of the same key. Second request returns 409 `Conflict` with `retry_after`. The lock must last longer than the slowest handler: a retry that arrives after 60s, while the first request still runs, starts a second execution. *Alternative rejected:* allow parallel execution — both might call card network, causing double charge.
 
 5. **Payload hash validation.** Store sha256(body) with the key; reject 422 if a retry has a different payload. *Alternative rejected:* trust the key alone — broken client reusing a key for different requests would receive a stale, incorrect response.
 
@@ -740,6 +740,8 @@ stateDiagram-v2
 ```
 
 The idempotency key's lifecycle is what makes retries safe: a same-key retry inside the 60-second lock window gets back a 409, a mid-flight crash lets the lock expire and reopens the key to a fresh attempt, and terminal SUCCEEDED/FAILED results are replayed to any retry for the full 24-hour TTL.
+
+<!-- clip idempotency-key-retry -->
 
 **Read it like this.** "A TTL is a memory budget in disguise. Keeping every key for 24 hours means the store holds exactly one day's worth of requests at all times, so the memory it needs is daily request volume multiplied by the size of one stored entry — nothing else."
 
@@ -804,26 +806,19 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 res.getWriter().write("{\"error\":\"idempotency_key_payload_mismatch\"}");
                 return;
             }
-            if ("STARTED".equals(existing.get("state"))) {
-                res.setStatus(409);
-                res.setHeader("Retry-After", "1");
-                return;
-            }
             // Replay cached response
             res.setStatus(Integer.parseInt(existing.get("status")));
             res.getWriter().write(existing.get("response"));
             return;
         }
 
-        // Acquire lock on a SEPARATE key -- `key` itself holds a hash,
-        // and a string SET on it would fail every later HSET with WRONGTYPE
+        // The lock IS the STARTED state. It has its own key, because a string SET
+        // on `key` would fail every later HSET with WRONGTYPE
         String ok = redis.set(key + ":lock", "STARTED",
                               SetArgs.Builder.nx().px(LOCK_MS));
         if (ok == null) {
             res.setStatus(409); res.setHeader("Retry-After", "1"); return;
         }
-        redis.hset(key, Map.of("state", "STARTED", "body_hash", bodyHash));
-        redis.expire(key, TTL.toSeconds());
 
         // Execute and capture response
         ContentCachingResponseWrapper wrapper = new ContentCachingResponseWrapper(res);
@@ -832,17 +827,22 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             String responseBody = new String(wrapper.getContentAsByteArray());
             redis.hset(key, Map.of(
                 "state", wrapper.getStatus() < 500 ? "SUCCEEDED" : "FAILED",
+                "body_hash", bodyHash,
                 "status", String.valueOf(wrapper.getStatus()),
                 "response", responseBody));
-            wrapper.copyBodyToResponse();
+            redis.expire(key, TTL.toSeconds());
         } catch (Exception e) {
-            // a replay reads status and response, so FAILED must store both
+            // a replay reads all four fields, so FAILED must store them too
             redis.hset(key, Map.of(
                 "state", "FAILED",
+                "body_hash", bodyHash,
                 "status", "500",
                 "response", "{\"error\":\"internal_error\"}"));
+            redis.expire(key, TTL.toSeconds());
             throw e;
         }
+        // outside the try: a lost client must not turn SUCCEEDED into FAILED
+        wrapper.copyBodyToResponse();
     }
 }
 ```

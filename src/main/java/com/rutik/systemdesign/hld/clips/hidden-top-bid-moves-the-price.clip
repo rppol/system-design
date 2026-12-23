@@ -1,0 +1,74 @@
+# Auction: how secret top prices move the price that all see
+writer hld-09
+page hld/case_studies/design_online_auction.md
+stage 36 26 10
+h text 14.7,2.4 "the system knows: secret top prices"
+ua user 2.5,8.1 blue h=26
+ub user 2.5,11.6 purple h=26
+uc user 2.5,15.1 orange h=26
+a bar 14.7,6.5 blue w=180 0 "A" ""
+b bar 14.7,10 purple w=180 0 "B" ""
+c bar 14.7,13.5 orange w=180 0 "C" ""
+ln cells 8.7,10.5 gold "_" side=2 tall=110
+m mark 8.7,14.3 gold "price $10"
+w value 32.5,6.5 green hidden "leads"
+t text 18.5,20.9 ""
+pub value 23,24 gold hidden "$56"
+all users 6,24 gold h=28 beside "everybody" "sees only the price"
+
+> Three people bid. A gives a secret top price: $40. The price starts at $10.
+quote | 1 | A | $40.00 | A | $10.00 | first bid opens at start price |
+example 3 the bidders A, B and C of the table on the page
+fill a 40/60
+set a "$40"
+then show w
+set t "one bidder: the start price stays"
+expect 1 w
+
+> B gives $25. The system bids for A: one step of $1 above B, so $26.
+quote | 2 | B | $25.00 | A | $26.00 | A defends: 25.00 + 1.00, below A's 40.00 |
+set t ""
+fill b 25/60
+set b "$25"
+then move ln 13.5,10.5
+move m 13.5,14.3
+then set m "price $26"
+set t "second highest 25 + step 1 = 26"
+
+> C gives $40, the same as A. A was first and stays in front, at $40.
+quote | 3 | C | $40.00 | A | $40.00 | tie on max, A bid first, price capped at 40.00 |
+set t ""
+fill c 40/60
+set c "$40"
+then move ln 17.7,10.5
+move m 17.7,14.3
+then set m "price $40"
+set t "never above the top price of A: 40"
+
+> C goes up to $55 and leads now. The price is one step above the $40 of A.
+quote | 4 | C | $55.00 | C | $41.00 | C beats 40.00, pays 40.00 + 1.00 |
+set t ""
+fill c 55/60
+set c "$55"
+then move w 32.5,13.5
+move ln 18,10.5
+move m 18,14.3
+then set m "price $41"
+set t "second highest 40 + step 1 = 41"
+
+> A goes up to $60 and leads again. Now C is second, so the price is $56.
+quote | 6 | A | $60.00 | A | $56.00 | A beats 55.00, pays 55.00 + 1.00 |
+set t ""
+fill a 1
+set a "$60"
+then move w 32.5,6.5
+move ln 22.5,10.5
+move m 22.5,14.3
+then set m "price $56"
+set t "second highest 55 + step 1 = 56"
+
+> Everybody sees $56. Only A and the system know that A would pay $60.
+quote the leader's max is stored, never sent to clients
+quote | 6 | A | $60.00 | A | $56.00 | A beats 55.00, pays 55.00 + 1.00 |
+show pub from m
+expect 1 pub

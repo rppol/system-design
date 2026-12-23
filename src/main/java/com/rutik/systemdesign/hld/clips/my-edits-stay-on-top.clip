@@ -1,0 +1,79 @@
+# Offline edits: why new data does not wipe out your own changes
+writer hld-06
+page hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md
+stage 3 4.65 62
+V cells 1.15,1.3 grey "Trip" side=140 tall=44 "screen of the phone"
+C cells 1.15,2.55 grey "_" side=140 tall=34
+c1 text 1.82,2.42 left "layer 2:"
+c2 text 1.82,2.7 left "own changes"
+D cells 1.15,3.75 grey "Trip" side=140 tall=34 below "layer 1: confirmed data"
+S server 2.85,2.8 purple h=36 "server" ""
+L laptop 2.85,1.05 blue h=34 "laptop"
+E cells 2.85,3.75 grey "Trip" side=120 tall=34
+X cloud-slash 2.04,3.85 orange hidden h=34 "offline"
+c value 1.15,1.3 gold hidden "7: gold"
+g value 2.85,3.75 grey hidden "Trip to Rome"
+n value 1.15,2.55 gold hidden "7: gold"
+k value 2.85,3.75 gold hidden "Trip to Rome"
+e text 2,4.65 ""
+example 1 2 the two layers of this drawing
+
+> A phone keeps two layers. The screen shows layer 2 on top of layer 1.
+quote Keep two layers on the device.
+quote The screen shows pending applied to base.
+send D C
+then send C V
+expect 1 D "Trip"
+
+> Offline, the user makes the card gold. This is change 7. It waits in layer 2.
+quote edit offline, pending = [7]
+show X
+then show c
+then move c C[0]
+then hide c
+set C[0] "7: gold"
+paint C[0] gold
+then send C V
+then paint V[0] gold
+
+> A laptop gives the trip a new title. The server has it, the phone does not.
+quote the last state the server confirmed
+send L S "new title"
+then set E[0] "Trip to Rome"
+
+> The network is back. The new title replaces layer 1, and layer 2 stays as it is.
+quote A download replaces parts of base.
+hide X
+then show g
+then move g D[0]
+then hide g
+set D[0] "Trip to Rome"
+expect 1 C gold "7: gold"
+
+> Change 7 is put on top again. The screen has the new title and is still gold.
+quote When a pull changes base, the pending changes are applied again on top.
+send D C
+then send C V
+then set V[0] "Trip to Rome"
+expect 1 V gold "Trip to Rome"
+
+> Now change 7 goes to the server, and the card there turns gold too.
+quote P->>S: push mutation 7
+show n
+then move n E[0]
+then hide n
+paint E[0] gold
+
+> The server sends the gold card and says that 7 is done. So layer 2 is empty now.
+quote An acknowledgement removes entries from pending.
+quote update base, drop 7 from pending
+show k
+then move k D[0]
+then hide k
+paint D[0] gold
+then set C[0] ""
+paint C[0] grey
+then send D C
+then send C V
+set e "your change was on the screen all the time"
+expect 3 V+D+E gold "Trip to Rome"

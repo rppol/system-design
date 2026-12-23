@@ -423,7 +423,7 @@ The `~80%` is not a measurement or a rule of thumb; it falls straight out of the
   fraction that MOVES   = 1 - 0.20 = 0.80 = 80%
 
   On 10 TB of data that is 8 TB copied across the network to add
-  ONE shard that only buys 20% more capacity.
+  ONE shard that only buys 25% more capacity.
 ```
 
 The general form is worth memorizing: going from `N` to `N+1` shards under plain modulo leaves only `1/(N+1)` of keys in place, so the migration cost approaches 100% as the cluster grows. Consistent hashing inverts this. It moves only the share the new shard takes on, about `1/(N+1)`, which is the `~20%` figure in the chart below.
@@ -646,12 +646,16 @@ sequenceDiagram
     S1->>S4: drain the final changes
     R->>R: flip the shard map, unfreeze
     App->>R: subsequent writes route to Shard 4
+    S4->>S1: stream new writes back until the old range is dropped
     Note over S1: old range dropped after a bake period
 ```
 
 Online resharding is a backfill plus a change stream plus a short write freeze at the cutover —
-not a maintenance window. The bake period before dropping the source range is what makes the
-operation reversible.
+not a maintenance window. For a bake period, a reverse stream sends the new writes from
+Shard 4 back to Shard 1. That makes the operation reversible: without it, the old rows miss every
+write after the cutover.
+
+<!-- clip split-shard-while-live -->
 
 ---
 
@@ -935,6 +939,8 @@ Salting is a deliberate trade: it converts a write hotspot into a read fan-out. 
   it only makes the read fan-out 10x worse.
 ```
 
+<!-- clip one-key-fills-one-shard -->
+
 That last line is the trap. `num_splits` should be set just high enough that sub-keys spread evenly over the shards (a small multiple of `num_shards`), not as high as possible.
 
 **Special-Case Hot Entities**
@@ -1200,7 +1206,7 @@ A: Options: (1) Scatter-gather: run the query on all relevant shards in parallel
 **Q: How does resharding work and what are the challenges?**
 **Short:** Resharding redistributes data across shard-count changes; consistent hashing keeps the moved fraction near 1/N.
 
-A: Resharding redistributes data when adding or removing shards. With simple hash modulo, changing N to N+1 shards moves ~80% of data. Consistent hashing reduces this to ~1/N. Online resharding steps: (1) dual-write to old and new shard, (2) backfill historical data in background, (3) verify consistency, (4) cutover reads, (5) clean up old shard. Challenges: maintaining consistency during migration, handling in-flight requests during cutover, throttling migration to avoid impacting production.
+A: Resharding redistributes data when adding or removing shards. With simple hash modulo, changing N to N+1 shards moves N/(N+1) of the data, 80% from 4 to 5 shards. Consistent hashing reduces this to ~1/(N+1). Online resharding steps: (1) dual-write to old and new shard, (2) backfill historical data in background, (3) verify consistency, (4) cutover reads, (5) clean up old shard. Challenges: maintaining consistency during migration, handling in-flight requests during cutover, throttling migration to avoid impacting production.
 
 **Q: What is the celebrity problem in social media platforms and how is it handled?**
 **Short:** The celebrity problem is a write/fan-out spike from one hot entity, solved with pull-based fan-out or key salting.
@@ -1242,7 +1248,7 @@ A: Scatter-gather sends a query to all shards simultaneously and merges results.
 **Q: What's the advantage of mapping 1000 "logical" shards onto 100 physical hosts instead of just using 100 shards directly?**
 **Short:** Mapping logical shards onto fewer physical hosts decouples capacity changes from the fixed shard-assignment formula.
 
-A: Logical shards decouple capacity changes from data movement, since you can remap which physical host owns a logical shard without touching the shard-assignment formula. The Instagram case study uses exactly this: `shard_id = user_id % 1000` never changes, but the Redis-cached logical-to-physical lookup table can move any of those 1000 logical shards to a different host. Adding capacity becomes "take a heavily loaded host's 10 logical shards, migrate 5 of them to a new host" rather than a full resharding event that remaps every key's formula — the case study's 50-to-100-host resharding takes 4 hours of data movement with zero downtime. Provision more logical shards than your current physical host count from day one, since splitting an already-deployed shard later is far more expensive than moving a pre-existing one.
+A: Logical shards decouple capacity changes from the shard-assignment formula: you copy a logical shard to another physical host, then change its entry in the map. The Instagram case study uses exactly this: `shard_id = user_id % 1000` never changes, but the Redis-cached logical-to-physical lookup table can move any of those 1000 logical shards to a different host. Adding capacity becomes "take a heavily loaded host's 10 logical shards, migrate 5 of them to a new host" rather than a full resharding event that remaps every key's formula — the case study's 50-to-100-host resharding takes 4 hours of data movement with zero downtime. Provision more logical shards than your current physical host count from day one, since splitting an already-deployed shard later is far more expensive than moving a pre-existing one.
 
 **Q: A tweet from a user with 1M followers, sharded across 4 shards, produces how much write amplification with fan-out-on-write, and how do you avoid it?**
 **Short:** Fan-out-on-write to a celebrity's million followers multiplies one post into hundreds of thousands of shard writes.
@@ -1331,7 +1337,7 @@ A photo-sharing platform stores photo metadata for 1B users with 100B photos. Ph
 - Latency SLA: p99 metadata read < 5 ms, p99 write < 30 ms
 - Availability: 99.99%
 
-The strategy: 1000 logical shards mapped to 100 physical PostgreSQL instances (10 shards/instance). Shard key is `user_id`, so all of a user's photos live on one shard, enabling profile-page queries with a single shard hit. The logical-to-physical mapping is stored in a lookup table cached in Redis, so resharding is a metadata-only operation (remap logical shards to physical hosts) rather than data movement.
+The strategy: 1000 logical shards mapped to 100 physical PostgreSQL instances (10 shards/instance). Shard key is `user_id`, so all of a user's photos live on one shard, enabling profile-page queries with a single shard hit. The logical-to-physical mapping is stored in a lookup table cached in Redis, so resharding never changes the formula or an ID: copy a logical shard to its new host, then change the map.
 
 ```
 per_unit_load = total_load / units
@@ -1397,7 +1403,7 @@ flowchart LR
     API -->|"lookup shard_id → host"| Redis
     Redis --> PG1[("pg-01<br/>shards 0-9")]
     Redis --> PG2[("pg-02<br/>shards 10-19")]
-    Redis --> PG99[("pg-99<br/>shards 990-999")]
+    Redis --> PG99[("pg-100<br/>shards 990-999")]
     PG1 --> S3b
     PG2 --> S3b
     PG99 --> S3b
@@ -1413,7 +1419,7 @@ flowchart LR
 1. **Shard key = `user_id`** — Collocates all of a user's photos on one shard. Profile page (most common query) hits one shard. Feed assembly fans out, but that's already inherent to social feeds.
    - *Alternative rejected*: shard by `photo_id` — every profile page becomes scatter-gather across 1000 shards.
 
-2. **1000 logical shards over 100 physical hosts** — Logical shards provide flexibility: rebalance by remapping shard→host without data movement. Adding capacity = split a host's 10 shards across 2 new hosts (5 each), then move the data.
+2. **1000 logical shards over 100 physical hosts** — Logical shards provide flexibility: to rebalance, copy a shard to another host and change the map, with no change of formula or ID. Adding capacity = move 5 of a host's 10 shards to a new host.
    - *Alternative rejected*: 100 shards (1 per host) — no room for rebalancing without splitting shards (expensive).
 
 3. **Immutable photos simplify consistency** — No updates means no write-write conflicts, no cross-shard transactions for photo data. Edits (caption change) are rare and handled as new versions.
@@ -1546,7 +1552,7 @@ public class ShardRouter {
 
 1. **Initial shard key was `photo_id`** — Broken: profile page issued queries to all 1000 shards. p99 was 800 ms. Fix: re-shard to `user_id`; required a 3-week migration with dual-writes during cutover. Lesson: pick the shard key based on the dominant query pattern, not the natural primary key.
 
-2. **Celebrity hotspot** — Broken: a single user_id with 10M photos and 500k follower-feed reads/sec collapsed onto one shard, peaking at 90% CPU. Fix: detect users above a threshold (100k photos or 100k follower reads/min), promote them to a "celebrity shard" on a larger memory-optimized instance with aggressive caching.
+2. **Celebrity hotspot** — Broken: a single user_id with 10M photos and 50k follower-feed reads/sec collapsed onto one shard, peaking at 90% CPU. Fix: detect users above a threshold (100k photos or 100k follower reads/min), promote them to a "celebrity shard" on a larger memory-optimized instance with aggressive caching.
 
 3. **Lookup table as single point of failure** — Broken: the config DB holding shard→host mapping became a bottleneck during deploys when caches were cold; thousands of services hit it simultaneously. Fix: cache in Redis with 1-day TTL, pre-warm caches at service startup, and gossip mapping updates via pub/sub instead of cold reads.
 
@@ -1555,7 +1561,7 @@ public class ShardRouter {
 ### Interview Discussion Points
 
 **Q1: Why 1000 logical shards instead of 100 physical shards?**
-Logical shards let you remap (shard_42 → new_host) without moving data initially; you only move data when you split (shard_42 → shard_42a + shard_42b). This decouples capacity addition from physical migrations. Starting with more logical shards than you need leaves headroom for years of growth.
+Logical shards let you move shard_42 to a new host as one unit: copy its rows, then change the map. No other key moves, and no shard has to be split. This decouples capacity addition from the shard formula. Starting with more logical shards than you need leaves headroom for years of growth.
 
 **Q2: How do you handle a hot shard caused by a celebrity user?**
 Detect via per-user metrics (photo count, read QPS) and promote celebrities to a dedicated shard with larger hardware and a higher read-replica count. Front the celebrity shard with a CDN-edge cache (5-minute TTL on profile data). For extreme cases (Beyoncé level), shard a single user's photos across multiple shards by photo_id range.

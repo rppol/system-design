@@ -1,0 +1,83 @@
+# Three-way merge: how two edits of one note fit together
+writer hld-09
+page hld/case_studies/design_offline_first_notes_sync.md
+stage 3 25.4 10
+ph device-mobile 1,4.4 blue h=34 "phone"
+lt laptop 3,4.4 orange h=34 "laptop"
+M cells 2,14.4 grey "flights|hotel|visa|_" side=100 tall=26 below "the note"
+P cells 1,14.4 grey hidden "flights|hotel|visa|_" side=100 tall=26 below "note on the phone"
+L cells 3,14.4 grey hidden "flights|hotel|visa|_" side=100 tall=26 below "note on the laptop"
+e value 1,9.9 blue hidden "flights booked"
+f value 3,18.9 orange hidden "rail pass"
+ma value 1,9.9 blue hidden "flights booked"
+mb value 3,18.9 orange hidden "rail pass"
+t text 2,24 ""
+
+> A note has three lines. The phone and the laptop each hold a copy of it.
+quote base = Note("Trip", ("flights", "hotel", "visa"), frozenset({"travel"}))
+show P from M
+show L from M
+then hide M
+expect 2 P+L grey "flights"
+
+> Both are offline. The phone changes line 1, the laptop adds a line 4.
+quote body=("flights booked", "hotel", "visa")
+quote body=("flights", "hotel", "visa", "rail pass")
+example 1 4 the first and the fourth line of the note in the code of the page
+show e from ph
+show f from lt
+then set P[0] "flights booked"
+paint P[0] blue
+set L[3] "rail pass"
+paint L[3] orange
+then hide e+f
+
+> Compare only these two. Did the laptop add "rail pass", or the phone remove it?
+quote could mean that I added it or that they removed it
+link P[0] L[0] "new or old?" red
+then link P[3] L[3] "added or removed?" red
+then set t "two copies do not show who changed what"
+
+> Go back. Each device also kept the old copy, the last one that both had.
+quote base (the last one both sides had)
+quote The base shows who changed what
+unlink P[0] L[0]
+unlink P[3] L[3]
+set t ""
+set M "old copy"
+then show M
+then set t "now each change is easy to see"
+expect 3 P+M+L grey "hotel"
+
+> Line 1 differs only on the phone, line 4 only on the laptop. Both go in.
+quote Between two anchors there are four cases: only I changed it, only they changed it
+quote Edits to different lines combine
+example 1 4 the first and the fourth line of the note in the code of the page
+set t ""
+show ma
+show mb
+then move ma M[0]
+move mb M[3]
+then set M[0] "flights booked"
+paint M[0] blue
+set M[3] "rail pass"
+paint M[3] orange
+set M "merged note"
+then hide ma+mb
+expect 1 M blue "flights booked"
+expect 1 M orange "rail pass"
+
+> The merged note goes to both devices. No edit is lost, and nobody was asked.
+quote edits to different parts of a note combine without a question to the user
+show ma
+show mb
+then move ma L[0]
+move mb P[3]
+then set P[3] "rail pass"
+paint P[3] orange
+set L[0] "flights booked"
+paint L[0] blue
+then hide ma+mb
+set t "old copy + both edits = one note"
+expect 3 P+M+L blue "flights booked"
+expect 3 P+M+L orange "rail pass"

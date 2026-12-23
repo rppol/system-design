@@ -36,7 +36,7 @@ This module owns the **stream-processing primitives**: how to carve an unbounded
 Event time is the default choice whenever the *answer itself* has meaning (billing, SLA reporting, anything a person will later ask "how many X happened during period Y"). Processing time survives only where the metric is explicitly about system behavior right now (raw ingestion throughput, operational dashboards where "roughly the last minute" is good enough).
 
 **2. Completeness is unknowable — a watermark is a heuristic, not a guarantee.**
-Because the stream never ends, there is no event that can prove "no more events for time `T` are coming." A watermark is the stream processor's best estimate of that fact, derived from what it has observed so far (typically `max event-time seen minus some allowed lateness`). It **will** be wrong sometimes — a genuinely late event will still arrive after the watermark has passed. The system's job is not to make the watermark never wrong; it's to make being wrong a handled, visible case (a side-output stream, a correction mechanism) rather than a silent gap in the data (§4.2, §10).
+Because the stream never ends, there is no event that can prove "no more events for time `T` are coming." A watermark is the stream processor's best estimate of that fact, derived from what it has observed so far (typically `max event-time seen minus an out-of-orderness bound`). It **will** be wrong sometimes — a genuinely late event will still arrive after the watermark has passed. The system's job is not to make the watermark never wrong; it's to make being wrong a handled, visible case (a side-output stream, a correction mechanism) rather than a silent gap in the data (§4.2, §10).
 
 **3. State is the hard part. Throughput is comparatively easy.**
 A stateless transform — `map`, `filter`, a per-event enrichment lookup — scales the same way any embarrassingly parallel workload does: add more workers, get more throughput, no coordination required. The moment an operator needs **state that spans events** — a running count per window, a join buffer waiting for its other side, a deduplication set — three new problems appear simultaneously that a batch job never has to solve concurrently: the state must be **partitioned** across workers (so it can scale), it must **survive a crash** without losing or duplicating updates (so the answer stays correct), and it must be **bounded** despite an unbounded input (so a long-running job doesn't grow memory or disk forever). §4.4 and §6 are almost entirely about managing this — throughput tuning is a small fraction of what makes streaming systems hard in practice.
@@ -80,7 +80,7 @@ This merge requirement is why session-window state per key is not just "a runnin
 
 ### 4.2 Watermarks and Allowed Lateness
 
-A **watermark** is a moving marker on the event-time axis representing the engine's claim: *"I do not expect to see an event with an event-time earlier than this, from here on."* The common formula: `watermark = max(event-time seen so far) − allowed lateness`. A window `[t, t+size)` is considered **closed** once the watermark passes `t+size`. `allowed lateness` is the deliberate slack built into that claim — the longer it is, the more out-of-order arrival and delivery delay the window tolerates before closing, at the direct cost of the window taking that much longer to produce any answer at all.
+A **watermark** is a moving marker on the event-time axis representing the engine's claim: *"I do not expect to see an event with an event-time earlier than this, from here on."* The common formula: `watermark = max(event-time seen so far) − out-of-orderness bound`. A window `[t, t+size)` is considered **closed** once the watermark passes `t+size`. The bound is the deliberate slack built into that claim — the longer it is, the more out-of-order arrival and delivery delay the window tolerates before closing, at the direct cost of the window taking that much longer to produce any answer at all.
 
 What happens to an event that arrives **after** its window has already closed depends entirely on a policy decision, not a law of physics:
 - **Drop it** — simplest, and silently wrong unless the business genuinely doesn't care (§10).
@@ -161,16 +161,16 @@ EVENT TIME vs PROCESSING TIME  --  events arrive out of order
                                       |       |       |       |       |       |
   processing time (wall clock) ----- 1 ------ 2 ------ 3 ------ 4 ------ 5 ------ 6 ---->
                                       |       |       |       |       |       |
-                                    on time  early  LATE:   early   LATE:   on time
+                                    on time  early  older:  early   older:  on time
                                                      e3's                   e5's
                                                      09:01                  09:03
                                                      arrives                arrives
                                                      after e2's             after e4's
                                                      09:02                  09:04
 
-  watermark(t) = max(event_time seen so far) - allowed_lateness
+  watermark(t) = max(event_time seen so far) - out_of_orderness_bound
 
-  allowed_lateness = 2 minutes
+  out_of_orderness_bound = 2 minutes
 
   after e6 arrives (event_time 09:05, the latest seen so far):
     max event_time seen   = 09:05
@@ -181,13 +181,13 @@ EVENT TIME vs PROCESSING TIME  --  events arrive out of order
     window [09:04, 09:05)  ->  09:03 <  09:05  ->  still OPEN, waiting
 
   e3 (event_time 09:01) arrives at processing step 3, watermark at that point
-  was only 09:00 - 00:02 (window [09:00,09:01) not yet closed) -- ON TIME.
+  was only 09:02 - 00:02 = 09:00 (window [09:01,09:02) not yet closed) -- ON TIME.
   A HYPOTHETICAL e_late (event_time 09:00) arriving at step 6, when the
   watermark has already reached 09:03, WOULD be late: its window closed
   two full minutes of watermark-time ago.
 ```
 
-*The watermark is not "now minus a delay" measured against wall-clock time — it only advances when a new maximum event-time is observed, which is why a stalled event source stalls the watermark too (§10). Six events arrive in an order that does not match their event-time; the watermark computed from the latest event-time seen, minus the allowed lateness, is what actually decides which windows are still open and which are closed for good.*
+*The watermark is not "now minus a delay" measured against wall-clock time — it only advances when a new maximum event-time is observed, which is why a stalled event source stalls the watermark too (§10). Six events arrive in an order that does not match their event-time; the watermark computed from the latest event-time seen, minus the out-of-orderness bound, is what actually decides which windows are still open and which are closed for good.*
 
 ### 5.2 Four Window Types Over the Same Stream
 
@@ -282,6 +282,8 @@ Three independent knobs are doing three independent jobs here: `forBoundedOutOfO
 
 The two bounds are doing different jobs and are easy to conflate: the out-of-orderness bound decides how long a window stays open *before ever emitting anything*; allowed lateness decides how long a *closed* window stays willing to accept one more correction. A pipeline that only tunes the first and leaves the second at zero gets exactly one, non-negotiable answer per window with no mechanism to revise it — which is fine for a dashboard, and not fine for a number someone bills against.
 
+<!-- clip watermark-closes-window -->
+
 **Multi-partition watermark generation: the operator's watermark is the minimum across every input, never the maximum.** The walkthrough above tracked one partition in isolation; a real windowed operator usually consumes several upstream partitions or parallel subtasks at once, and the operator's own watermark (Flink exposes it as the `currentInputWatermark` metric) is computed as the **minimum** of every input's individual watermark. This is the only choice that keeps the guarantee honest — declaring a window closed is a claim that *nothing* has more to contribute to it, and one partition still behind is enough to make that claim false no matter how far ahead the others have advanced:
 
 ```
@@ -295,7 +297,7 @@ The two bounds are doing different jobs and are easy to conflate: the out-of-ord
   operator watermark = min(09:04:10, 09:04:05, 09:03:40, 09:04:20) = 09:03:40
 
   a window ending at 09:04:00 is NOT closed yet, even though 3 of 4
-  partitions have already advanced 20-40 seconds past it -- partition 2
+  partitions have already advanced 5-20 seconds past it -- partition 2
   alone is what is still holding it open
 ```
 
@@ -321,10 +323,12 @@ sequenceDiagram
     Note over CK: every operator has acked barrier N
     CK->>Sink: tell sink: checkpoint N<br/>is complete
     Sink->>Sink: commit N
-    Note over Src,Sink: a crash before commit rolls back to checkpoint N-1. source offsets rewind, the sink discards the uncommitted write.
+    Note over Src,Sink: a crash before the last ack rolls back to checkpoint N-1,<br/>source offsets rewind, the sink discards its write.<br/>A crash after it restores checkpoint N, and the sink commits.
 ```
 
 *A checkpoint barrier flows through the job graph like a special record embedded in the stream; each operator snapshots its own state the moment the barrier passes, and only once every operator (source through sink) has acknowledged does the coordinator tell the sink it's safe to commit — which is what lets a mid-stream crash roll everything back to one single, globally consistent point instead of a mismatched patchwork of partially-updated state.*
+
+<!-- clip marker-saves-every-state -->
 
 **Aligned vs. unaligned checkpoints.** The "aligned" version above makes each operator wait for the barrier to arrive on *every* input channel before snapshotting, which guarantees a clean cut but stalls under backpressure — a slow channel delays the barrier, which delays the snapshot, which delays recovery. **Unaligned checkpoints** snapshot immediately on the first barrier seen, and additionally snapshot any in-flight records still buffered ahead of the barrier on the other channels — trading a slightly larger snapshot for a checkpoint that completes in bounded time even when the pipeline is backpressured. The tradeoff is genuinely mechanical: aligned checkpoints are smaller and simpler; unaligned checkpoints are the fix specifically for "checkpoints keep timing out because the pipeline is backpressured," which is otherwise a hard deadlock — the very congestion you need to snapshot through is what prevents the snapshot from completing.
 
@@ -347,13 +351,13 @@ sequenceDiagram
   UNALIGNED behavior:
     t=100ms   barrier seen on A, the first channel -> operator
               snapshots state immediately, including as part of the
-              snapshot every A/B record still in flight ahead of
-              where C's barrier has yet to arrive
+              snapshot every record on B and C that is still in
+              flight ahead of its barrier
     checkpoint 42 duration: bounded by A's arrival time (~100ms),
               independent of how backpressured C is
     cost: the snapshot payload is larger -- it carries the in-flight
-          A/B records that alignment would instead have processed
-          for free during the 750ms wait
+          records, mostly from C, that alignment would instead have
+          processed for free during the 750ms wait
 ```
 
 The number that matters operationally is checkpoint **duration**, not payload size: aligned duration is set by the single slowest channel — precisely the channel most likely to be backpressured under the exact conditions a checkpoint most needs to survive — while unaligned duration is decoupled from that slowest channel almost entirely, at the cost of a larger but still bounded snapshot.
@@ -410,7 +414,7 @@ The **pre-commit** happens when the checkpoint barrier reaches the sink (§6.2):
       -> the partial pre-commit is simply abandoned
       -> NO loss, NO duplicate (checkpoint N never happened)
 
-  crash between step 2 and step 5 (pre-committed, not yet told to commit)
+  crash between step 2 and the last ack of step 4 (checkpoint N not complete)
       -> on restart, job recovers from checkpoint N-1
       -> the pre-committed-but-uncommitted write is discarded
          (Kafka aborts the open transaction; an unrenamed temp
@@ -418,8 +422,9 @@ The **pre-commit** happens when the checkpoint barrier reaches the sink (§6.2):
       -> NO loss, NO duplicate -- checkpoint N is retried from
          scratch on the next attempt
 
-  crash between step 5 and step 6 (told to commit, hasn't finished)
-      -> on restart, the sink's committer re-attempts step 6 against
+  crash between the last ack of step 4 and step 6 (complete, not committed)
+      -> on restart, job recovers from checkpoint N
+      -> the sink's committer attempts step 6 (again) against
          the SAME pre-committed artifact -- committing an already-
          committed Kafka transaction, or renaming an already-renamed
          file, is itself effectively idempotent
@@ -598,7 +603,7 @@ The choice rarely comes down to raw throughput — all four rows in this table s
   *Fix:* event-time windowing is immune to this entirely, because the window boundary is derived from the data's own timestamps, not from when the job happened to process it — the concrete, mechanical reason event time is the default for anything that must survive a replay or backfill.
 
 - **Out-of-order data silently dropped by an unconfigured default.**
-  A job that never explicitly sets allowed lateness or a side output for late data (§4.2, §6.1) is, by most engines' defaults, simply discarding any event that arrives after its window's watermark has passed — with no error, no warning, and no metric that makes the loss visible by default.
+  A job that never explicitly sets allowed lateness or a side output for late data (§4.2, §6.1) is, by most engines' defaults, simply discarding any event that arrives after its window's watermark has passed — with no error and no warning, only a counter (`numLateRecordsDropped` in Flink) that nobody watches by default.
   *Symptom:* a specific event a customer or auditor can independently confirm happened (a support ticket referencing an exact transaction or click) is simply absent from the aggregate for its correct window, with nothing in the logs pointing at why.
   *Metric:* Flink's `numLateRecordsDropped` counter, exposed per windowed operator, is exactly this — it is zero-cost to check and, unlike the other pitfalls here, requires no derived signal or trend-watching: a nonzero, growing value on this counter *is* the defect made visible.
   *Fix:* the one from §6.1: always wire a `sideOutputLateData`-equivalent tag, even when the plan is "do nothing with it yet" — turning a silent, undetectable loss into a monitored, visible one is most of the fix, independent of what correction mechanism (if any) eventually consumes that side output.
@@ -626,7 +631,7 @@ No. The checkpointing and two-phase-commit machinery (§6.2-6.3) gives exactly-o
 **Q: What actually happens to an event that arrives after its window's watermark has already passed?**
 **Short:** By default it is silently dropped unless allowed lateness and a side output are explicitly configured.
 
-By an unconfigured engine's default, it is **silently dropped** — no error, no metric, unless the job specifically wires a side output for late data (§6.1, §10). With `allowedLateness` set, a closed window stays reopenable for that additional bound, re-firing an updated result if the late event lands within it; with `sideOutputLateData` set, anything still later than that gets routed to a separate stream rather than discarded outright. Neither is the engine's default behavior — both must be explicitly configured, which is precisely why unconfigured lateness handling is a recurring, hard-to-detect production defect (§10).
+By an unconfigured engine's default, it is **silently dropped** — no error, only a counter that nobody watches, unless the job specifically wires a side output for late data (§6.1, §10). With `allowedLateness` set, a closed window stays reopenable for that additional bound, re-firing an updated result if the late event lands within it; with `sideOutputLateData` set, anything still later than that gets routed to a separate stream rather than discarded outright. Neither is the engine's default behavior — both must be explicitly configured, which is precisely why unconfigured lateness handling is a recurring, hard-to-detect production defect (§10).
 
 **Q: Why does event time matter more than processing time for a result's correctness?**
 **Short:** Event time makes a replayed job reproducible; processing time's answer depends on when the job happened to run.

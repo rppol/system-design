@@ -1,0 +1,183 @@
+# Retry storm: why a random wait saves a service that just came back
+writer hld-05
+page hld/resilience_patterns/resilience_patterns.md
+stage 3 6.6 52
+S server 2,1.25 blue h=38 "service" ""
+b bar 1.7,2.55 green hidden w=130 0 "load" ""
+x text 2,6.25 "a dot is 300 clients"
+d0 dot 0.620,5.4 blue
+d1 dot 0.927,5.4 blue
+d2 dot 1.234,5.4 blue
+d3 dot 1.541,5.4 blue
+d4 dot 1.848,5.4 blue
+d5 dot 2.155,5.4 blue
+d6 dot 2.462,5.4 blue
+d7 dot 2.769,5.4 blue
+d8 dot 3.076,5.4 blue
+d9 dot 3.383,5.4 blue
+example 300 the 3,000 clients of the page are drawn as ten dots
+example 2 the 1.88 retries of the page, rounded
+example 100 200 400 600 700 900 1000 1200 1400 1500 random waits below the 1,600 ms of the page
+
+> 3,000 clients call one service. It has a short failure, so all calls fail.
+quote A fleet of ~3,000 mobile app instances all called a `pricing-service`
+quote Every client's in-flight request failed simultaneously
+move d0 1.438,3.35
+move d1 1.562,3.35
+move d2 1.688,3.35
+move d3 1.812,3.35
+move d4 1.938,3.35
+move d5 2.062,3.35
+move d6 2.188,3.35
+move d7 2.312,3.35
+move d8 2.438,3.35
+move d9 2.562,3.35
+then fail S
+paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+then move d0 0.620,5.4
+move d1 0.927,5.4
+move d2 1.234,5.4
+move d3 1.541,5.4
+move d4 1.848,5.4
+move d5 2.155,5.4
+move d6 2.462,5.4
+move d7 2.769,5.4
+move d8 3.076,5.4
+move d9 3.383,5.4
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+
+> The service works again. But every client waits 2,000 ms, then tries again.
+quote retried after a **fixed 2-second delay, with no jitter**
+quote fixed 2,000 ms delay  -> all 3,000 retries land in ~the same instant
+heal S blue
+show b
+set S "works again"
+set x "all wait 2,000 ms"
+paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+then
+then move d0 1.438,3.35
+move d1 1.562,3.35
+move d2 1.688,3.35
+move d3 1.812,3.35
+move d4 1.938,3.35
+move d5 2.062,3.35
+move d6 2.188,3.35
+move d7 2.312,3.35
+move d8 2.438,3.35
+move d9 2.562,3.35
+then fill b 1
+paint b red
+set b "3,000 at once"
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> All come at the same moment. That is too much, and the service fails again.
+quote buckled under this synchronized spike and returned errors again
+fail S
+set S "too much at once"
+paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+then move d0 0.620,5.4
+move d1 0.927,5.4
+move d2 1.234,5.4
+move d3 1.541,5.4
+move d4 1.848,5.4
+move d5 2.155,5.4
+move d6 2.462,5.4
+move d7 2.769,5.4
+move d8 3.076,5.4
+move d9 3.383,5.4
+fill b 0
+set b ""
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+then move d0 1.438,3.35
+move d1 1.562,3.35
+move d2 1.688,3.35
+move d3 1.812,3.35
+move d4 1.938,3.35
+move d5 2.062,3.35
+move d6 2.188,3.35
+move d7 2.312,3.35
+move d8 2.438,3.35
+move d9 2.562,3.35
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+fill b 1
+set b "3,000 at once"
+then move d0 0.620,5.4
+move d1 0.927,5.4
+move d2 1.234,5.4
+move d3 1.541,5.4
+move d4 1.848,5.4
+move d5 2.155,5.4
+move d6 2.462,5.4
+move d7 2.769,5.4
+move d8 3.076,5.4
+move d9 3.383,5.4
+fill b 0
+set b ""
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 red
+
+> Start again. Now each client waits a random time, here up to 1,600 ms.
+quote random(0, 1,600) ms   -> 3,000 retries spread over 1,600 ms
+heal S blue
+set S "works again"
+paint b green
+paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+set x "each waits its own time, in ms"
+then set d0 "900"
+set d1 "200"
+set d2 "1500"
+set d3 "600"
+set d4 "1200"
+set d5 "100"
+set d6 "1400"
+set d7 "400"
+set d8 "1000"
+set d9 "700"
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> Retries come at different times, about 2 in each ms. The service keeps up.
+quote 3,000 / 1,600 = 1.88 retries per millisecond
+fill b 1/10
+set b "about 2 in each ms"
+set d5 ""
+move d5 2,3.35
+then set d1 ""
+move d1 2,3.35
+paint d5 green
+move d5 2.155,5.4
+then set d7 ""
+move d7 2,3.35
+paint d1 green
+move d1 0.927,5.4
+then set d3 ""
+move d3 2,3.35
+paint d7 green
+move d7 2.769,5.4
+then set d9 ""
+move d9 2,3.35
+paint d3 green
+move d3 1.541,5.4
+then set d0 ""
+move d0 2,3.35
+paint d9 green
+move d9 3.383,5.4
+then set d8 ""
+move d8 2,3.35
+paint d0 green
+move d0 0.620,5.4
+then set d4 ""
+move d4 2,3.35
+paint d8 green
+move d8 3.076,5.4
+then set d6 ""
+move d6 2,3.35
+paint d4 green
+move d4 1.848,5.4
+then set d2 ""
+move d2 2,3.35
+paint d6 green
+move d6 2.462,5.4
+then paint d2 green
+move d2 1.234,5.4
+set S "answers all"
+set x "random waits spread the load"
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green

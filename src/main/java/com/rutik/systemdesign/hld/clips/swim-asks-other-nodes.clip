@@ -1,0 +1,64 @@
+# SWIM: is the node dead, or is only the link to it broken?
+writer hld-03
+page hld/failure_detection_and_membership/failure_detection_and_membership.md
+stage 3 7.6 48
+A server 0.87,3.7 blue h=38 "A" ""
+T server 3.13,3.7 blue h=38 "T" ""
+B server 2,1.25 blue h=38 "B" ""
+C server 2,6.2 blue h=38 "C" ""
+
+> A sends T a ping to see if it is alive. Their link is broken: no answer.
+quote a node pings
+quote a single bad link does not condemn the target
+send A T "ping" lost
+
+> So A asks B and C to try. T answers them: it is alive, only the link is bad.
+quote ping that target on its behalf
+quote (indirect probe)
+send A B+C "try T"
+then send B+C T "ping"
+then send T B+C "yes" green
+then send B+C A "T is up" green
+then paint T green
+
+> Start again, the links work. T says: alive, number 7. Then it stops for 2 s.
+quote in a 2 s GC pause,
+quote gossip T is suspect, incarnation 7
+paint T blue
+set T "alive, 7"
+then send T A "alive 7" green
+then set A "T: alive, 7"
+then paint T grey
+set T "stands still"
+then send A T "ping"
+
+> B and C ask T too, and nobody gets an answer. But T is not dead.
+quote no indirect ack either
+send A B+C "try T"
+then send B+C T "ping"
+
+> So A says only "T may be dead" and adds 7, the last number that T gave itself.
+quote gossip T is suspect, incarnation 7
+quote The target is marked **suspect**, and the suspicion is gossiped.
+set A "T: suspect, 7"
+then send A B+C "suspect 7" orange
+then set B+C "T: suspect, 7"
+expect 3 A+B+C blue "T: suspect, 7"
+
+> T runs again and hears it. Only T may raise its number: "I am alive", now 8.
+quote pause ends, T sees its own suspicion
+quote gossip T is alive, incarnation 8
+quote Each member owns an incarnation counter that only it may increment
+paint T blue
+set T "alive, 7"
+then send B T "suspect 7" orange
+then set T "alive, 8"
+paint T green
+then send T B+C "alive 8" green
+
+> The higher number wins. T stays in the group, and nobody removed it.
+quote higher incarnation wins, T is never declared dead
+set B+C "T: alive, 8"
+then send B+C A "alive 8" green
+then set A "T: alive, 8"
+expect 3 A+B+C blue "T: alive, 8"

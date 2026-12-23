@@ -1,0 +1,88 @@
+# Key change: why the old key must stay until the last mail is checked
+writer hld-07
+page hld/case_studies/design_email_service.md
+stage 3 6.6 50
+S server 1,1.45 blue h=34 "sender" "signs with A"
+V server 3,1.45 purple h=34 "receiver" ""
+Q cells 2,1.5 grey "_" side=134 tall=42 "queue"
+D cells 1.7,5.1 orange "A _" side=62 tall=34 below "public keys in DNS"
+m1 value 1,2.75 orange hidden "mail A"
+m2 value 1,2.75 orange hidden "mail A"
+m3 value 1,2.75 orange hidden "mail A"
+m4 value 1,2.75 blue hidden "mail B"
+n text 2,6.25 ""
+example 2 the two mails that wait stand for all mail on its way
+
+> A mail is signed with a secret key. The receiver checks it with public key A.
+quote the public key is published in DNS; the receiver verifies the signature
+paint D[1] grey
+then show m1
+then move m1 3.1,2.75
+then send V D[0] "A?"
+then send D[0] V "key A" green
+then paint m1 green
+expect 1 m1 green
+
+> Two more mails wait in a queue. The receiver could not take them yet.
+quote retrying with exponential backoff on transient failures
+show m2
+then move m2 2.26,1.5
+show m3
+then move m3 1.74,1.5
+expect 2 m2+m3 orange
+
+> The wrong way: the sender now signs with key B, and takes A out of DNS at once.
+quote removing the old key's DNS record in the same change
+send S D "B, not A"
+then set S "signs with B"
+set D[0] ""
+paint D[0] grey
+set D[1] "B"
+paint D[1] blue
+
+> The old mails arrive, signed with A. That key is gone, so the check fails.
+quote failed DKIM verification once the old public key vanished from DNS
+move m2 3.1,3.5
+then move m3 3.1,4.25
+then send V D[0] "A?"
+then send D[0] V "gone" red
+then paint m2+m3 red
+expect 2 m2+m3 red
+
+> Go back. The sender puts B next to A in DNS. Then it signs new mail with B.
+quote publish the new key under a new selector while the old selector stays live
+hide m1
+set S "signs with A"
+move m2 2.26,1.5
+move m3 1.74,1.5
+paint m2+m3 orange
+set D[0] "A"
+paint D[0] orange
+set D[1] ""
+paint D[1] grey
+then send S D "add B"
+then set D[1] "B"
+paint D[1] blue
+then set S "signs with B"
+expect 1 D orange "A"
+expect 1 D blue "B"
+
+> A new mail finds key B. The old mails come late, and still find key A.
+quote while the old selector's key is still published
+show m4
+then move m4 3.1,2.75
+then send V D[1] "B?"
+then paint m4 green
+then move m2 3.1,3.5
+then move m3 3.1,4.25
+then send V D[0] "A?"
+then paint m2+m3 green
+expect 3 m2+m3+m4 green
+
+> Some days later no mail with A can be under way. Only now A is taken out.
+quote only remove the old selector's DNS record after a dwell period (typically several days)
+send S D "remove A"
+then set D[0] ""
+paint D[0] grey
+set n "the old key goes after its last mail"
+expect 1 D blue "B"

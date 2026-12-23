@@ -1,0 +1,50 @@
+# A broken link between two nodes: an old answer or no answer
+writer hld-01
+page hld/cap_theorem/cap_theorem.md
+stage 3 7.1 56
+w user 0.8,1.35 blue h=40 "writer" ""
+r user 0.8,4.4 green h=40 "reader" ""
+A server 2.6,1.35 purple h=40 "node A" "X = 0"
+B server 2.6,4.4 purple h=40 "node B" "X = 0"
+c text 3.13,2.95 ""
+v1 value 0.8,5.95 orange hidden "X = 0"
+t1 text 1.2,5.95 left hidden "an answer, but it is old"
+v2 value 0.8,6.75 red hidden "error"
+t2 text 1.2,6.75 left hidden "nothing old, but no answer"
+link A B plain
+
+> Two nodes keep the same value: X is 0. A link keeps them the same.
+quote Consider two nodes, A and B
+quote Return stale X=0
+send A B "X = 0"
+then send r B "X?"
+then send B r "0" green
+
+> The link between them breaks. The nodes run, but they cannot talk.
+quote separated by a network partition
+unlink A B
+then send A B lost
+set c "broken"
+
+> A client writes X = 1 to node A. The copy for node B gets lost.
+quote Client writes X=1 to Node A. A cannot replicate to B.
+send w A "X = 1"
+then set A "X = 1"
+then send A B "X = 1" lost
+
+> Now a reader asks node B. B cannot know that X has changed.
+quote Client reads X from Node B.
+send r B "X?" wait
+
+> One choice: B answers with what it has. It is up, but the answer is old.
+quote Return stale X=0 (AP: available, inconsistent)
+send B r "0" orange
+then show v1 from r
+show t1
+
+> Go back. The other choice: an error. No old value, but also no answer.
+quote Return error or block (CP: consistent, unavailable)
+send r B "X?"
+then send B r "error" red
+then show v2 from r
+show t2

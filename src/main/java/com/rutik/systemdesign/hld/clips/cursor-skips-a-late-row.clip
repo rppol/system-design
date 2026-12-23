@@ -1,0 +1,117 @@
+# Sync cursor: how a phone misses a row for ever
+writer hld-06
+page hld/sync_and_conflict_resolution/sync_and_conflict_resolution.md
+stage 3 4.55 60
+K cells 2,1.15 gold "41" side=50 tall=32 "next number"
+A server 0.85,1.5 blue "writer A" ""
+B server 0.85,3.15 purple "writer B" ""
+T cells 2,3.15 blue "40|_|_" side=80 tall=30 "table"
+paint T[1..2] grey
+H device-mobile 3.2,1.2 blue "phone" "last: 40"
+Q cells 3.2,3.15 blue "40|_|_" side=44 tall=30 "phone has"
+paint Q[1..2] grey
+a value 1.25,1.3 blue hidden "41"
+b value 1.25,2.9 purple hidden "42"
+q value 2.67,1.9 gold hidden "after 40"
+r value 2.67,1.9 gold hidden "after 42"
+p1 value 2,3.15 blue hidden "41"
+p2 value 2,3.717 purple hidden "42"
+e text 2,4.4 ""
+example 43 the number after 42
+
+> Each new row gets the next number. Writer A takes 41 and still works on its row.
+quote writer A takes 41
+quote Numbers are handed out at t1 and t2, but rows become visible at commit.
+show a from K
+set K[0] "42"
+then set A "still works"
+
+> Writer B takes 42 and is done first. Now readers can see row 42.
+quote writer B takes 42 COMMIT
+show b from K
+set K[0] "43"
+then move b T[2]
+then hide b
+set T[2] "42"
+paint T[2] purple
+
+> The phone asks for all after 40. It gets 42, and it notes 42 as its last one.
+quote pull > 40 gets 42 saves cursor 42
+show q from H
+then show p2
+hide q
+then move p2 Q[2]
+then hide p2
+set Q[2] "42"
+paint Q[2] purple
+set H "last: 42"
+
+> Only now writer A is done, and row 41 appears in the table.
+quote visible[a_seq] = "A" # A commits
+set A ""
+move a T[1]
+then hide a
+set T[1] "41"
+paint T[1] blue
+
+> The phone asks for all after 42 and gets nothing. Row 41 never comes, no error.
+quote next pull asks for "> 42", so row 41 is never sent to this device
+quote # A is lost for this device, with no error
+show r from H
+then paint r red
+paint Q[1] red
+set Q[1] "none"
+
+> Start again. Now a writer holds the counter until its row is in the table.
+quote increment it in the same transaction as the write
+quote -- locks the row until COMMIT
+hide r
+set T[1] ""
+set T[2] ""
+paint T[1..2] grey
+set Q[1] ""
+set Q[2] ""
+paint Q[1..2] grey
+set H "last: 40"
+set K[0] "41"
+move a 1.25,1.3
+move b 1.25,2.9
+then show a from K
+set A "has the lock"
+paint K[0] red
+set K "taken: B must wait"
+set B "waits"
+
+> So row 41 appears first. Only then writer B gets its number 42.
+quote The row lock makes the second writer wait until the first one commits.
+move a T[1]
+then hide a
+set T[1] "41"
+paint T[1] blue
+set A ""
+set K[0] "42"
+paint K[0] gold
+set K "next number"
+then show b from K
+set B ""
+then move b T[2]
+then hide b
+set T[2] "42"
+paint T[2] purple
+set K[0] "43"
+
+> The phone asks for all after 40 again. Now it gets both rows, and none is lost.
+quote No reader can then see 42 before 41.
+show q from H
+move p2 2,3.717
+then hide q
+show p1+p2
+then move p1 Q[1]
+move p2 Q[2]
+then hide p1+p2
+set Q[1] "41"
+set Q[2] "42"
+paint Q[1] blue
+paint Q[2] purple
+set H "last: 42"
+set e "rows appear in the order of their numbers"

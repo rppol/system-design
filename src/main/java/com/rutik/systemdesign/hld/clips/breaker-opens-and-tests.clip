@@ -1,0 +1,130 @@
+# Circuit breaker: when it stops the calls, and when it lets them pass again
+writer hld-06
+page hld/resilience_patterns/resilience_patterns.md
+stage 3 4.9 56
+A browser 0.72,1.25 blue "app" ""
+G plugs-connected 2,1.25 green "breaker" "closed: calls pass"
+O plugs 2,1.25 red hidden "breaker" "open: no call passes"
+S server 3.28,1.25 purple "service" ""
+w cells 2,3.35 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=34 "each box is one call, the newest is on the right"
+paint w[0..9] green
+f bar 1.7083,3.9 gold w=276 1
+ft text 2,4.3 "the gold bar marks the last 20 calls"
+c bar 2,4.9 orange hidden w=150 0 "wait" "30 s"
+t cells 2,3.35 grey hidden "_ _ _ _ _" side=34 "5 test calls"
+r text 2,4.2 ""
+d0 dot 1.04,1.0 blue hidden
+d1 dot 0.93,1.0 blue hidden
+d2 dot 0.82,1.0 blue hidden
+d3 dot 0.71,1.0 blue hidden
+d4 dot 0.60,1.0 blue hidden
+
+> A breaker sits between the app and a service. It scores the last 20 calls.
+quote failures counted over a sliding window of 20 calls
+send A G "5 calls"
+then send G S
+then send S G "5 good" green
+then paint w[10..11] green
+then paint w[12..14] green
+expect 15 w green
+
+> The service gets sick: 5 of the last 20 calls fail, 25%. Calls still pass.
+quote all fail (25% over last 20)
+send A G "5 calls"
+then send G S
+then paint S red
+then send S G "5 errors" red
+then paint w[15..16] red
+then paint w[17..19] red
+set ft "5 of the last 20 calls failed"
+expect 5 w red
+
+> 5 more fail and the window moves on: 10 of 20, so 50%. The breaker opens.
+quote all fail (50% over last 20)
+quote threshold hit, circuit OPENS
+quote failures to trip = 20 x 0.50 = 10 failures
+send A G "5 calls"
+then send G S
+then send S G "5 errors" red
+then paint w[20..24] red
+move f 2.2917,3.9
+then set ft "10 of the last 20 calls failed"
+then hide G
+show O
+expect 10 w red
+
+> Now each call fails at once, at the breaker. The service gets 30 s of rest.
+quote calls fail IMMEDIATELY, no network call attempted, wait 30s cooldown
+send A O
+then send O A "no" red
+hide w+f+ft
+then show c
+then fill c 1
+then paint S purple
+
+> The 30 s are over. 5 calls may pass as a test, and only 2 are good.
+quote allow 5 trial calls through to test if dependency recovered
+quote only 2 of 5 succeed (40%)
+hide c+O
+set G "half open: a test"
+paint G orange
+show G+t
+then show d0+d1+d2+d3+d4
+then move d0 3.40,1.0
+move d1 3.29,1.0
+move d2 3.18,1.0
+move d3 3.07,1.0
+move d4 2.96,1.0
+then paint d0+d1 green
+paint d2+d3+d4 red
+then move d0 t[0]
+move d1 t[1]
+move d2 t[2]
+move d3 t[3]
+move d4 t[4]
+then set r "2 of 5 good: too few"
+expect 2 d0+d1+d2+d3+d4 green
+expect 3 d0+d1+d2+d3+d4 red
+
+> It takes 4 good ones. So the breaker opens again, for 30 s more.
+quote 80%, so 4 of 5
+quote back to OPEN, restart cooldown
+fill c 0
+hide G
+show O
+then hide d0+d1+d2+d3+d4+t
+set r ""
+show c
+then fill c 1
+expect 1 O red
+
+> Next test: 4 of 5 are good. The breaker closes, and calls pass again.
+quote 4 of 5 trials succeed (80%)
+quote CLOSE, resume normal traffic
+hide c+O
+show G+t
+move d0 1.04,1.0
+move d1 0.93,1.0
+move d2 0.82,1.0
+move d3 0.71,1.0
+move d4 0.60,1.0
+paint d0+d1+d2+d3+d4 blue
+then show d0+d1+d2+d3+d4
+then move d0 3.40,1.0
+move d1 3.29,1.0
+move d2 3.18,1.0
+move d3 3.07,1.0
+move d4 2.96,1.0
+then paint d0+d1+d2+d3 green
+paint d4 red
+then move d0 t[0]
+move d1 t[1]
+move d2 t[2]
+move d3 t[3]
+move d4 t[4]
+then set r "10 of 20 calls bad: open. 4 of 5 tests good: closed."
+paint G green
+set G "closed: calls pass"
+then send A G
+then send G S
+expect 4 d0+d1+d2+d3+d4 green

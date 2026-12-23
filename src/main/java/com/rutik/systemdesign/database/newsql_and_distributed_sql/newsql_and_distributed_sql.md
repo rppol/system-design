@@ -325,6 +325,8 @@ Every Spanner server has GPS receivers and atomic clocks. TrueTime provides `TT.
 
 **Commit-wait**: After choosing a commit timestamp T, the leader waits until `TT.now().earliest > T` before returning success. This guarantees no future transaction can receive a timestamp ≤ T. The expected wait is at least 2ε (twice the clock uncertainty), not a full round-trip time, and Spanner overlaps it with Paxos replication. Commit-wait gives external consistency; multi-group writes still run 2PC.
 
+<!-- clip commit-waits-for-the-clock -->
+
 ### CockroachDB Raft Ranges
 
 Data is split into ranges of up to 512 MiB (`range_max_bytes` default since v20.1). Each range is a Raft group with its own leader (on one of the 3+ replicas). The distributed SQL planner decomposes a query into sub-plans targeting the ranges that own the relevant data. Each sub-plan executes as a local read/write against Pebble, CockroachDB's LSM storage engine, which replaced RocksDB.

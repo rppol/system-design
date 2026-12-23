@@ -1,0 +1,58 @@
+# Passkey: why a fake site can steal a code but not a passkey login
+writer hld-06
+page hld/security_and_auth/security_and_auth.md
+stage 3 3.4 84
+U user 0.85,1.05 blue "user" ""
+F browser 3,1.05 orange "examp1e.com" "the fake site"
+E browser 3,2.8 purple "example.com" "the real site"
+H device-mobile 0.85,2.25 blue "phone" ""
+K key 0.68,3.1 green hidden h=34 beside "passkey" "only for example.com"
+c value 1.5,2.05 gold hidden "481 920"
+b bar 1.78,3.15 gold hidden w=90 1 "code time left" "of 30 s"
+example 481 920 a code of six digits
+
+> The user opens examp1e.com. It is a fake, but it looks like example.com.
+quote an attacker running `examp1e.com` proxies the login in real time
+send U F "opens"
+
+> It asks for the 6 digits that the phone shows. The user types them in.
+quote the user reads the six digits into the fake page
+quote replays them at the real site within the 30-second window
+example 6 the page writes the number as a word: six digits
+show c from H
+show b
+then move c 1.5,0.9
+fill b 4/5
+then move c 2.25,0.9
+fill b 3/5
+
+> The fake site types them at example.com before the 30 s end, and it is in.
+quote the attacker replays them at the real site within the 30-second window
+then move c 2.25,2.65
+fill b 2/5
+then paint E red
+set E "the thief is in"
+
+> Start again. Now the phone has a passkey, a key made for example.com only.
+quote The authenticator only holds a key registered for `example.com`
+hide b+c
+paint E purple
+set E "the real site"
+then show K
+
+> The fake site asks the phone to sign. There is no key for examp1e.com.
+quote there is no key registered for that origin
+send F H "sign this"
+then send H F "no key" red
+
+> So the fake site has nothing to pass on, and it does not get in.
+quote A passkey cannot be relayed this way.
+send F E lost
+then set F "got nothing"
+
+> On the real site, the phone signs its question together with the site name.
+quote the origin the browser actually connected to is included in the `clientDataJSON` that gets signed
+send E H "question"
+then send H E "signed for example.com" green
+then paint E green
+set E "the user is in"

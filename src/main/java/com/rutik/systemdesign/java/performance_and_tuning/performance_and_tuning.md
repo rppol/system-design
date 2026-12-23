@@ -169,6 +169,8 @@ What to look for:
   - Unexpected JVM frames = deoptimization, safepoint overhead
 ```
 
+<!-- clip stacks-become-a-flame-graph -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics

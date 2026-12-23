@@ -1,0 +1,78 @@
+# Two regions edit one cart: how an item disappears without an error
+writer hld-05
+page hld/multi_region_and_data_residency/multi_region_and_data_residency.md
+stage 2 7 52
+a browser 0.98,1.15 blue h=36 "tab 1" ""
+b browser 2.02,1.15 orange h=36 "tab 2" ""
+E cells 0.98,3.55 green "1xA _" side=60 "cart in Europe"
+U cells 2.02,3.55 green "1xA _" side=60 "cart in the US"
+C cells 0.98,3.55 blue hidden "1xA 1xB" side=60 below "written at 100 ms"
+D cells 2.02,3.55 orange hidden "2xA _" side=60 below "written at 140 ms"
+P value 0.98,5 blue hidden "add B"
+Q value 2.02,6.1 orange hidden "one more A"
+r text 1.5,6.9 ""
+
+> One cart has a copy in Europe and one in the US. Both hold one piece of A.
+quote replicated to both `eu-west-1` and `us-east-1`
+quote starting state `{items: [sku_A], qty: {sku_A: 1}}`
+send a E
+send b U
+then send E a "1xA" green
+send U b "1xA" green
+expect 2 E+U green "1xA"
+
+> Two tabs change it at almost the same time. One adds B, the other wants two A.
+quote a customer's two open tabs each fire a write within the same 200ms window
+quote EU write @ t=100ms (logical clock 100):  add sku_B, qty 1
+quote US write @ t=140ms (logical clock 140):  increment sku_A to qty 2
+send a E "add B" blue
+then set E[1] "1xB"
+paint E[1] blue
+then send b U "one more A" orange
+then set U[0] "2xA"
+paint U[0] orange
+
+> The two copies meet. The rule here: the later write wins, so 140 ms beats 100.
+quote LWW (compares clock 100 vs 140, US wins)
+show C+D
+then move C 0.98,5.35
+move D 2.02,5.35
+then paint C[0..1] grey
+dim C
+
+> The US cart replaces the one in Europe. B is gone, and nobody sees an error.
+quote LOST: sku_B was added and then silently vanishes -- no error
+hide C
+move D 0.98,3.55
+then set E[0] "2xA"
+set E[1] ""
+paint E[0] orange
+paint E[1] red
+hide D
+set r "later write wins: B is lost"
+
+> Go back. One fix: each region sends its change, and not the whole cart.
+quote CRDT (add-wins set for items, PN-counter for qty)
+quote both operations survive and compose
+set r ""
+set E[0] "1xA"
+set E[1] "1xB"
+paint E[0] green
+paint E[1] blue
+then show P from E
+show Q from U
+then move P 2.02,5
+move Q 0.98,6.1
+
+> Each cart adds the change from the other one. Both now have two A and one B.
+quote final state = {items: [sku_A, sku_B], qty: {sku_A:2, sku_B:1}}
+move P U[1]
+move Q E[0]
+then set U[1] "1xB"
+paint U[1] blue
+set E[0] "2xA"
+paint E[0] orange
+hide P+Q
+then set r "changes meet: nothing is lost"
+expect 2 E+U orange "2xA"
+expect 2 E+U blue "1xB"

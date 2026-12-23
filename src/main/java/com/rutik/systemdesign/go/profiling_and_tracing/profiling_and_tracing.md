@@ -549,6 +549,8 @@ The flame graph is the right default. Width is time; the vertical axis is stack 
 carries no ordering meaning; a wide plateau is where the CPU went. The full reading technique
 is in [Continuous Profiling](../../hld/observability/continuous_profiling.md).
 
+<!-- clip stacks-become-a-flame-graph -->
+
 ### 6.6 Symbolization, stripping, and `-trimpath`
 
 Go profiles are largely self-symbolizing, and this is where intuition carried over from C

@@ -1,0 +1,90 @@
+# Shuffle sharding: why a bad customer takes almost nobody down
+writer hld-02
+page hld/cell_based_architecture/cell_based_architecture.md
+stage 8 9.5 44
+C value 2.5,0.9 purple "C"
+A value 2.5,2.1 orange "A"
+T cells 4.5,3.6 grey "1 2 3 4 5 6 7 8" side=40 tall=34
+D value 4,5.1 gold "D"
+B value 4,7.2 blue "B"
+ct text 3.2,0.9 left ""
+at text 3.55,2.1 left ""
+dt text 4.5,5.1 left ""
+bt text 4.7,7.2 left ""
+one bar 4.6,8.45 red hidden w=120 0 "one cell each" ""
+two bar 4.6,9.05 red hidden w=120 0 "a pair each" ""
+example 1 2 3 4 5 6 7 8 the numbers of the eight cells
+
+> 8 cells are 8 separate copies of a service. Each customer lives in one.
+quote Plain cell routing assigns each tenant to exactly one cell
+quote plain sharding, n=8, k=1
+link A T[0] orange
+link B T[0] blue
+link C T[3] purple
+link D T[5] gold
+then send A T[0]
+send B T[0]
+send C T[3]
+send D T[5]
+then paint T[0]+T[3]+T[5] green
+set at+bt+ct+dt "works"
+
+> A sends a bad request that breaks cell 1. B lives there too, so B is down.
+quote losing that cell means losing that tenant completely
+quote P(collision) = 1/8 = 12.5%, always full
+send A T[0] red
+then paint T[0] red
+set at "broke its cell"
+set bt ""
+then send B T[0] red lost
+then set bt "down"
+show one
+then fill one 1/8
+set one "1 in 8 down"
+expect 1 T red
+
+> Start again. Now each customer gets two of the 8 cells, a random pair.
+quote assigns each tenant to a small, random *combination* of cells instead of one
+quote 8 cells, 2 per tenant
+paint T[0] green
+set at+bt "works"
+then link A T[3] orange
+then link B T[6] blue
+then link C T[0] purple
+then link D T[1] gold
+then paint T[1]+T[6] green
+expect 5 T green
+
+> A sends its bad request to both of its cells. Cells 1 and 4 break.
+quote if tenant A goes poison and cells 1 and 4 both go dark
+send A T[0]+T[3] red
+then paint T[0]+T[3] red
+set at "broke both cells"
+set ct ""
+expect 2 T red
+
+> B tries cell 1 and gets no answer. Then it tries cell 7, and that one works.
+quote shares only cell 1 with A -- degrades to cell 7, keeps serving
+send B T[0] red lost
+then set bt "tries its other cell"
+then send B T[6]
+then send T[6] B green
+then set bt "still works"
+
+> C has the same pair as A, so C is down. D shares no cell with A and works.
+quote identical pair to A       -- fully down (1 of 28 pairs = 3.6%)
+quote shares nothing with A     -- completely unaffected
+send C T[0]+T[3] red lost
+then set ct "down"
+then send D T[1]+T[5]
+then send T[1]+T[5] D green
+
+> 8 cells give 28 pairs. So only 1 in 28 customers has the same pair as A.
+quote `C(8,2) = 28` distinct pairs
+quote shuffle sharding
+math 8 * 7 / 2 = 28
+send C T[0]+T[3] red lost
+then show two
+then fill two 1/28
+set two "1 in 28 down"
+expect 2 T red

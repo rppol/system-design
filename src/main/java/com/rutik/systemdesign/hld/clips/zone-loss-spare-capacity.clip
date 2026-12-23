@@ -1,0 +1,79 @@
+# Lose a zone: why the spare servers must run already
+writer hld-01
+page hld/availability_engineering/availability_engineering.md
+stage 3 5.3 56
+K cloud 1,1.35 grey hidden h=40 "cloud provider" ""
+xa cells 1,2.73 grey hidden "_" side=76 tall=34
+xb cells 2,2.73 grey hidden "_" side=76 tall=34
+xc cells 3,2.73 grey hidden "_" side=76 tall=34
+za cells 1,3.75 grey "_|_" side=76 tall=34 below "zone A: 30 of 30"
+zb cells 2,3.75 grey "_|_" side=76 tall=34 below "zone B: 30 of 30"
+zc cells 3,3.75 grey "_|_" side=76 tall=34 below "zone C: 30 of 30"
+a1 value za[0,0] blue "15"
+a2 value za[1,0] blue "15"
+b1 value zb[0,0] blue "15"
+b2 value zb[1,0] blue "15"
+c1 value zc[0,0] blue "15"
+c2 value zc[1,0] blue "15"
+s text 2,5.35 "load 90, room 90"
+example 15 the load of a zone is drawn as two blocks of 15
+
+> Three zones (separate data centers) share a load of 90. All three are full.
+quote no headroom 30 / 30 30 / 30 30 / 30 90
+expect 6 a1+a2+b1+b2+c1+c2 blue
+
+> Zone A fails. Its load goes to B and C: each now has 45, but room for 30.
+quote zone A lost x 45 / 30 45 / 30 overload
+fail za
+set s ""
+set za "zone A: down"
+then move a1 2,2.73
+move a2 3,2.73
+then paint a1+a2 red
+set zb "zone B: 45 of 30"
+set zc "zone C: 45 of 30"
+set s "load 90, room 60"
+math 30 + 30 = 60
+expect 2 a1+a2 red
+
+> They ask the cloud for new servers. Everybody asks now, so they must wait.
+quote S->>C: launch replacements
+quote C-->>S: throttled, everyone is asking
+show K
+then send a1+a2 K "servers?"
+then send K a1+a2 "wait" orange
+then paint K orange
+
+> Start again. This time buy room for 45 in each zone, and use only 30 of it.
+quote three zones 30 / 45 30 / 45 30 / 45 135 (1.5x)
+hide K
+paint a1+a2 blue
+heal za grey
+set za ""
+set zb ""
+set zc ""
+set s ""
+then move a1 za[0,0]
+move a2 za[1,0]
+then show xa+xb+xc
+set za "zone A: 30 of 45"
+set zb "zone B: 30 of 45"
+set zc "zone C: 30 of 45"
+set s "load 90, room 135"
+expect 3 xa+xb+xc
+
+> Zone A fails again. Its load finds free room in B and C. No user has to wait.
+quote zone A lost x 45 / 45 45 / 45 carries all of it
+quote Note over S: load fits, no call to anyone
+fail za
+set s ""
+dim xa
+set za "zone A: down"
+then move a1 xb[0]
+move a2 xc[0]
+then paint a1+a2+b1+b2+c1+c2 green
+set zb "zone B: 45 of 45"
+set zc "zone C: 45 of 45"
+set s "load 90, room 90"
+math 45 + 45 = 90
+expect 6 a1+a2+b1+b2+c1+c2 green

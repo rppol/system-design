@@ -1,0 +1,68 @@
+# Raft: when is a write safe, and when does the client hear "ok"?
+writer hld-02
+page hld/consensus_algorithms/consensus_algorithms.md
+stage 3 23 10
+U user 0.79,6.1 blue h=34 "client" ""
+A server 1.75,6.1 gold h=34 "leader A" "x is 1"
+B server 0.83,17 blue h=34 beside "B" "x is 1"
+C server 2.5,17 blue h=34 beside "C" "x is 1"
+a cells 2.71,4.5 grey "1 2 3 _" side=28 tall=28 "log"
+b cells 1.17,21 grey "1 2 3 _" side=28 tall=28
+c cells 2.83,21 grey "1 2 3 _" side=28 tall=28
+n text 2.71,7.8 ""
+example 1 2 3 the old value of x and the entries before entry 4 in the log
+
+> A client sends x = 5. Leader A writes it in its log as entry 4. Not safe yet.
+quote Client->>A: write(x=5)
+quote append idx=4, x=5 to local log (uncommitted)
+quote Client sends a write request to the Leader.
+send U A "x = 5"
+then set a[3] "4"
+paint a[3] orange
+then set n "1 of 3 confirmed"
+expect 1 a orange "4"
+
+> A sends entry 4 to B and C. B has it soon. C is slow, its message takes long.
+quote Leader sends `AppendEntries` to all Followers in parallel.
+quote AppendEntries(4)
+send A C "entry 4" late
+send A B "entry 4"
+then set b[3] "4"
+paint b[3] orange
+expect 2 a+b orange "4"
+
+> B confirms. Now 2 of 3 logs have it, a majority. So it is safe, and x becomes 5.
+quote quorum = 2 ACKs, commit idx=4, apply x=5 to SM
+quote Commit requires a quorum of ACKs (2 of 3 nodes here)
+send B A "ok" green
+then set n "2 of 3 confirmed: safe"
+paint a[3] green
+then set A "x is 5"
+expect 1 a green "4"
+
+> Only now does the client hear "ok". Nobody waits for the slow C.
+quote before the leader applies the entry and replies to the client
+quote Leader waits for a quorum of ACKs
+send A U "ok" green
+then set U "got ok"
+
+> The next message from A tells B that entry 4 is safe. So B sets x to 5 too.
+quote In the next `AppendEntries` (or heartbeat), the Leader piggybacks `leaderCommit`
+quote Followers advance their `commitIndex` and apply the entry to their own state machines
+send A B "4 is safe"
+then set B "x is 5"
+paint b[3] green
+expect 2 a+b green "4"
+
+> Entry 4 comes to C at last. C catches up, and all three servers have x = 5.
+quote Followers advance their `commitIndex` and apply the entry to their own state machines
+quote apply x=5 to SM
+arrive A C
+then set c[3] "4"
+paint c[3] orange
+then send C A "ok" green
+then set n "safe since 2 of 3"
+then send A C "4 is safe"
+then set C "x is 5"
+paint c[3] green
+expect 3 a+b+c green "4"

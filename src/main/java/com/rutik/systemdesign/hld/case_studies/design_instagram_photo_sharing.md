@@ -270,7 +270,9 @@ public Post publishBroken(long ownerId, List<Long> mediaIds, String caption) {
 }
 ```
 
-Processing p50 is about 1.5 s, but its p99 under a queue backlog is minutes. Every follower whose feed is hydrated in that window gets a media id whose manifest is empty. Clients either render a broken image or, worse, request a predictable rendition URL that does not exist yet; the CDN caches the origin's `404` for its negative-caching TTL, and the image stays broken for that viewer's edge even after processing finishes. At 4,500 photos/sec at peak, a 2-minute backlog is 540,000 posts in that state.
+Processing p50 is about 1.5 s, but its p99 under a queue backlog is minutes. Every follower whose feed is hydrated in that window gets a media id whose manifest is empty. Clients either render a broken image or, worse, request a predictable rendition URL that does not exist yet; the CDN caches the origin's `404` for its negative-caching TTL, and the image stays broken for that viewer's edge even after processing finishes. At 4,500 photos/sec at peak, a 2-minute backlog is 540,000 photos in that state.
+
+<!-- clip post-waits-for-its-photos -->
 
 ***Fix:*** publish is a two-step contract. The post row is created immediately in a `PENDING` state (so the author sees it, optimistically, from local state), and it becomes visible to others only when every media item is `READY`. The transition is driven by whichever event happens last, "post created" or "last media item ready", and both paths run the same idempotent check:
 
@@ -278,12 +280,10 @@ Processing p50 is about 1.5 s, but its p99 under a queue backlog is minutes. Eve
 public final class PublishCoordinator {
     private final PostDao postDao;
     private final MediaDao mediaDao;
-    private final FanoutQueue fanout;
 
-    public PublishCoordinator(PostDao postDao, MediaDao mediaDao, FanoutQueue fanout) {
+    public PublishCoordinator(PostDao postDao, MediaDao mediaDao) {
         this.postDao = postDao;
         this.mediaDao = mediaDao;
-        this.fanout = fanout;
     }
 
     /** Called from POST /posts. Visible to the author at once, to others only when ready. */
@@ -304,9 +304,9 @@ public final class PublishCoordinator {
         Post post = postDao.get(postId);
         if (post.state() != PostState.PENDING) return;
         if (!mediaDao.allReady(post.mediaIds())) return;      // not yet: the last READY event will retry
-        // Conditional update: only one caller wins the PENDING -> PUBLISHED transition.
-        boolean won = postDao.compareAndSetState(postId, PostState.PENDING, PostState.PUBLISHED);
-        if (won) fanout.enqueue(postId);                       // fan-out happens exactly once
+        // One transaction: the conditional update PENDING -> PUBLISHED, and an outbox row for the
+        // fan-out if it won. A crash cannot leave a published post without its fan-out job.
+        postDao.publishWithFanoutJob(postId);
     }
 }
 ```
@@ -688,7 +688,7 @@ The war stories are **composite, illustrative incidents** built from common fail
 
 **Broken**: to cut perceived upload latency, a release moved fan-out to the moment the client tapped "Share", before processing finished. In normal conditions processing completed in about 1.5 s and fan-out took longer than that, so nobody noticed.
 
-**Impact**: two weeks later a safety-classifier deploy added 40 s of latency to every processing task during the evening peak. For about 25 minutes, about 4,500 posts per second were fanned out with empty manifests, around 6.7 million posts in total. Clients built the medium rendition's URL from a predictable pattern, requested it, and received `404`s, which edges cached for their 10-minute negative-caching TTL. Broken-image beacons went from 0.03% to 9% of image loads. Even after processing caught up, viewers behind those edges kept seeing broken images until the cached `404`s expired.
+**Impact**: two weeks later a safety-classifier deploy added 40 s of latency to every processing task during the evening peak. For about 25 minutes, about 3,500 posts per second were fanned out with empty manifests, around 5.2 million posts in total. Clients built the medium rendition's URL from a predictable pattern, requested it, and received `404`s, which edges cached for their 10-minute negative-caching TTL. Broken-image beacons went from 0.03% to 9% of image loads. Even after processing caught up, viewers behind those edges kept seeing broken images until the cached `404`s expired.
 
 **Fixed**: posts became `PENDING` until every item is `READY` (§4.2); rendition URLs became unguessable (content hash in the URL, only returned from a `READY` manifest); and negative caching for image paths was cut to 5 seconds.
 

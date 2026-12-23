@@ -361,6 +361,8 @@ The offset recorded in step 2 is what makes this correct: everything that change
 backfill is replayed into v2 by the stream, and external versions resolve any overlap. Without it,
 writes during the backfill window are silently missing from the new index.
 
+<!-- clip online-table-copy-swap -->
+
 ### 6.4 Shard Count, Fan-Out and the Tail
 
 Elastic's sizing guidance is to aim for shards of **10 GB to 50 GB** and keep each shard below

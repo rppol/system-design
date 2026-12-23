@@ -1,0 +1,73 @@
+# Copied table: how a late change brings a deleted row back
+writer hld-02
+page hld/data_platform_architecture/data_platform_architecture.md
+stage 3 24.5 10
+G cells 2,4.4 grey "_ _ _" side=108 tall=34 "log of the source database"
+m10 value 1,11.5 blue hidden "10: created"
+m12 value 2,11.5 purple hidden "12: deleted"
+m11 value 3,11.5 orange hidden "11: paid"
+T cells 2,20.5 grey "_ _" side=108 tall=38 below "row in the copy: status, number"
+example 10 11 12 the log positions of three changes of one order
+
+> An order is created, paid and deleted. The source log numbers each change.
+quote A CDC stream carries, per row change, the operation
+quote the source log position
+then set G[0] "10: created"
+paint G[0] blue
+then set G[1] "11: paid"
+paint G[1] orange
+then set G[2] "12: deleted"
+paint G[2] purple
+
+> The changes go to a copy of the table. Change 11 is late and comes after 12.
+quote a duplicated or reordered message
+show m10 from G[0]
+then show m12 from G[2]
+then show m11 from G[1]
+
+> With no check the last one to come wins. The deleted order is back, as paid.
+quote never let an older change overwrite a newer one
+quote an older change that comes later would insert it again
+move m10 T[0]
+then set T[0] "created"
+paint T[0] blue
+hide m10
+then move m12 T[0]
+then set T[0] ""
+paint T[0] grey
+hide m12
+then move m11 T[0]
+then set T[0] "paid"
+paint T[0] red
+hide m11
+expect 1 T red "paid"
+
+> Go back. Now the row also keeps the number of its last change. 10 makes the row.
+quote The `source_lsn` comparison is what makes the merge idempotent and order-safe
+set T[0] ""
+paint T[0] grey
+move m10 1,11.5
+move m12 2,11.5
+move m11 3,11.5
+then show m10+m12+m11
+then move m10 T[0]
+then set T[0] "created"
+set T[1] "10"
+paint T[0]+T[1] blue
+hide m10
+
+> Change 12 deletes the order. But its row stays as a mark, with the number 12.
+quote A deleted row stays as a mark with its `source_lsn`
+move m12 T[0]
+then set T[0] "deleted"
+set T[1] "12"
+paint T[0]+T[1] purple
+hide m12
+expect 2 T purple
+
+> Now 11 comes. It is older than 12, so it is refused. The order stays deleted.
+quote never let an older change overwrite a newer one
+move m11 2.45,16.2
+then paint m11 red
+then move m11 3,11.5
+expect 1 T purple "deleted"

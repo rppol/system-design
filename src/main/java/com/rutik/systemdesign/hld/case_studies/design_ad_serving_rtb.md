@@ -82,7 +82,7 @@ Fan-out multiplies the load by 15. Everything else in the exchange is smaller th
 ### Money
 
 - 68,000/s x 86,400 = 5.9 billion impressions per day. At an average price of $2 per thousand, that is $11.8M per day.
-- A counting error of 1% is $118,000 per day. This is why §4.7 exists.
+- A counting error of 1% is $118,000 per day. This is why §4.8 exists.
 - One large campaign spends $100,000 per day, or $1.16 per second on average.
 
 ### Money in Flight
@@ -255,7 +255,7 @@ assert time.monotonic() - start >= 0.9           # the page waited for d
 
 Cancelling the wait protects this auction. Three more limits protect the next ones:
 
-- **A limit on open requests per bidder.** At 200,000 requests per second, a bidder that hangs for 120 ms holds 24,000 open requests. When its limit is full, skip it at once. This is the bulkhead of [Resilience Patterns](../resilience_patterns/resilience_patterns.md).
+- **A limit on open requests per bidder.** At 200,000 requests per second, a bidder that is asked every time and hangs for 120 ms holds 24,000 open requests. When its limit is full, skip it at once. This is the bulkhead of [Resilience Patterns](../resilience_patterns/resilience_patterns.md).
 - **Traffic by success rate.** Reduce the requests to a bidder whose answers arrive late, and raise them slowly when it recovers.
 - **Warm connections.** The specification recommends persistent connections as a best practice. A new TLS connection inside a 120 ms budget is a lost bid.
 
@@ -330,6 +330,8 @@ assert stale_overspend(1_000 * dollar, price=5_000_000, wins_per_s=400, delay_s=
 A campaign with $1,000 left wins 400 impressions per second at $5 CPM. Its spend total is 60 seconds old. It overspends by $120, which is 12%. The error is `spend rate x delay`, so it grows with the speed of the campaign. A faster pipeline makes the error smaller and never zero, because the render itself takes time.
 
 An atomic counter does not help either. It makes the total correct when it is read, but the wins that are not billed yet are not in it.
+
+<!-- clip hold-money-until-the-bill -->
 
 ### 4.5 Budget Leases and Holds (FIX)
 
@@ -882,7 +884,7 @@ The selector learned that a bidder never bid on one publisher and stopped asking
 
 ### Bidder
 
-- It receives 200,000 requests per second. At 2,500 per server, that is 80 servers, or 120 with one zone lost.
+- A bidder that is asked every time receives 200,000 requests per second. At 2,500 per server, that is 80 servers, or 120 with one zone lost.
 - It reads one user record per request: 200,000 per second. At 500 million users x 1.5 KB, the store holds 750 GB, before replicas.
 - It writes one hold per bid. At a 10% bid rate, that is 20,000 per second.
 

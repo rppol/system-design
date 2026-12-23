@@ -1,0 +1,94 @@
+# Erasure coding: how a file comes back when a whole building is lost
+writer hld-09
+page hld/case_studies/design_object_storage_s3.md
+stage 3 26 10
+O cells 1.6,4.6 blue "_" side=188 tall=28 "one piece of a file"
+A cells 1,14.6 grey "_" side=108 tall=78 below "zone A"
+B cells 2,14.6 grey "_" side=108 tall=78 below "zone B"
+C cells 3,14.6 grey "_" side=108 tall=78 below "zone C"
+ca cells 1,14.6 orange hidden "_" side=92 tall=60
+cb cells 2,14.6 orange hidden "_" side=92 tall=60
+cc cells 3,14.6 orange hidden "_" side=92 tall=60
+da cells 1.2,4.6 blue hidden "D1 D2 D3" side=28 tall=28
+db cells 2,4.6 blue hidden "D4 D5 D6" side=28 tall=28
+p cells 2.8,4.6 purple hidden "P1 P2 P3" side=28 tall=28
+pl text 2.8,2.2 purple hidden "3 extra parts"
+ra cells 1,14.6 blue hidden "D1 D2 D3" side=28 tall=28
+rc cells 3,14.6 purple hidden "P1 P2 P3" side=28 tall=28
+nb cells 2,14.6 gold hidden "D4 D5 D6" side=28 tall=28
+t text 2,23.8 ""
+set O[0] "64 MB"
+set ca[0]+cb[0]+cc[0] "64 MB"
+
+> The simple way: a full copy of the piece in each of three buildings (zones).
+quote store 3 full copies of every object on 3 different nodes (typically one per AZ)
+quote Split into chunks<br/>64 MB each
+math 3 * 64 = 192
+show ca from O
+show cb from O
+show cc from O
+then set t "in all: 3 copies of 64 MB = 192 MB"
+expect 3 ca+cb+cc orange "64 MB"
+
+> Go back. Cut the piece into six parts instead, about 10.7 MB each.
+quote each shard is 64 / 6 ~= ~10.7 MB
+set t ""
+hide ca+cb+cc
+then hide O
+show da
+show db
+then set t "in all: 6 parts of 10.7 MB = 64 MB"
+expect 6 da+db blue
+
+> Three extra parts are calculated from the six. The sum is 96 MB, not 192.
+quote compute 3 parity shards via Reed-Solomon polynomial arithmetic over the 6 data shards
+quote the 9 shards together occupy ~96 MB
+math 3 * 64 = 192
+show p from db
+then show pl
+set t "in all: 9 parts of 10.7 MB = 96 MB"
+expect 3 p purple
+
+> Each zone gets three of the nine parts.
+quote 3 shards per AZ across 3 AZs
+quote the 9 shards together occupy ~96 MB
+quote each shard is 64 / 6 ~= ~10.7 MB
+hide pl
+then move da 1,14.6
+move db 2,14.6
+move p 3,14.6
+expect 9 da+db+p
+
+> Zone B loses its power. Three parts are gone, six are left.
+quote a full AZ failure costs exactly 3 shards per chunk
+paint B[0] red
+set B "zone B: no power"
+paint db[0..2] grey
+dim db
+set t "6 of 9 parts are left"
+expect 0 db
+expect 6 da+p
+
+> Any six are enough. D1 to D3 and P1 to P3 give back the whole piece.
+quote any 6 of the 9 are sufficient to reconstruct the original chunk
+quote whether those 6 are data shards, parity shards, or a mix
+show ra
+show rc
+then move ra 1.2,4.6
+move rc 2,4.6
+then hide ra+rc
+show O
+paint O[0] green
+set O "calculated from 6 parts"
+expect 1 O green "64 MB"
+
+> Zone B is back with empty disks. Its three parts are calculated again.
+quote read 6 surviving shards, run Reed-Solomon reconstruction, write new shard(s)
+quote the 9 shards together occupy ~96 MB
+math 3 * 64 = 192
+hide db
+paint B[0] grey
+set B "zone B"
+then show nb from O
+then set t "any 6 of 9 are enough: 96 MB, not 192 MB"
+expect 9 da+nb+p

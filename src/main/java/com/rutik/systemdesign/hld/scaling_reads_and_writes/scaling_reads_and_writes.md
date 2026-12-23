@@ -405,6 +405,8 @@ alternatives, and when each is enough:
 | `synchronous_commit = remote_apply` with a synchronous standby | the standby has applied the commit before the client hears success | every commit waits for a round trip to the standby |
 | Read from primary for the writer's own entity only | read-your-writes for that entity | simple; does not cover derived views |
 
+<!-- clip own-write-missing-on-replica -->
+
 The guarantee you are buying is per user, not global. Do not pay `remote_apply` latency on every
 write to fix a bug that only the writer can observe.
 

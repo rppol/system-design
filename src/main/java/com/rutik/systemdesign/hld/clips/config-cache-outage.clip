@@ -1,0 +1,115 @@
+# Config server down: why a 60 second copy only delays the outage
+writer hld-01
+page hld/availability_engineering/availability_engineering.md
+stage 3 6.3 52
+u users 0.9,1.35 blue h=40 "users" ""
+s server 2,1.35 blue h=40 "service" ""
+g gear 3.08,1.35 purple h=40 "config server" ""
+k value 2,2.75 gold hidden "limits"
+e text 2.35,2.75 left ""
+P plot 2,4.95 w=308 h=84 x=0..600 y=0..1 tick=100 "" ""
+bt text P:12,0.9 left "copy for 60 seconds"
+ft text P:12,0.42 left hidden "last good copy"
+b1 curve P green "0,0.7 60,0.7"
+b2 curve P green hidden "60,0.7 100,0.7"
+b3 curve P green hidden "100,0.7 120,0.7"
+b4 curve P red hidden "120,0.7 500,0.7"
+b5 curve P green hidden "500,0.7 600,0.7"
+f0 curve P green hidden "0,0.22 50,0.22"
+f1 curve P green hidden "50,0.22 100,0.22"
+f2 curve P green hidden "100,0.22 500,0.22"
+f3 curve P green hidden "500,0.22 600,0.22"
+m mark P:60,0.12 blue "60 s"
+example 50 the loop is drawn with one refresh each 50 seconds, the code on the page uses 10
+
+> A service gets its limits from a config server. It keeps a copy for 60 seconds.
+quote The broken client fetches on demand and caches for 60 seconds.
+math 60 + 60 = 120
+send g s "limits"
+then show k from s
+set e "good until 120 s"
+then send u s
+then send s u "ok" green
+
+> At 100 seconds the config server goes down. The copy still works for a while.
+quote The control plane is down from second 100 to second 500.
+quote A cache with a TTL only delays the outage.
+set m ""
+move m P:100,0.12
+trace b2
+then set m "100 s"
+fail g
+then send u s
+then send s u "ok" green
+
+> At 120 seconds the copy ends. The service gets no new one, so requests fail.
+quote A plain TTL turns an outage of the source into your outage, one minute later.
+set m ""
+move m P:120,0.12
+trace b3
+then set m "120 s"
+hide k
+set e ""
+then send u s
+then send s g "limits?" lost
+then send s u "error" red
+paint s red
+
+> Requests fail until the config server is back at 500: only 36.7% of them work.
+quote It prints `broken 36.7%, fixed 100.0%`.
+quote The control plane is down from second 100 to second 500.
+math (120 + 100) / 600 * 100 = 36.7
+set m ""
+move m P:500,0.12
+trace b4
+then set m "500 s"
+heal g purple
+then send g s "limits"
+then show k from s
+paint s blue
+set m ""
+move m P:600,0.12
+trace b5
+then set m "600 s"
+set bt "copy for 60 seconds: 36.7% of requests work"
+
+> Start again. Now requests only read the copy. A loop keeps it fresh.
+quote requests read local state. A background loop refreshes it and keeps the last good copy.
+set m ""
+move m P:0,0.12
+show ft
+then send g k "limits"
+then send u s
+then send s u "ok" green
+then set m ""
+move m P:50,0.12
+trace f0
+then set m "50 s"
+send g k "limits"
+then set e "from 50 s"
+
+> The config server goes down. The refresh fails, so the old copy stays in use.
+quote A failed refresh keeps the old value.
+set m ""
+move m P:100,0.12
+trace f1
+then set m "100 s"
+fail g
+then send g k lost
+then send u s
+then send s u "ok" green
+then set m ""
+move m P:500,0.12
+trace f2
+then set m "500 s"
+
+> The config server is back, and the refresh works again. No request failed.
+quote It prints `broken 36.7%, fixed 100.0%`.
+heal g purple
+then send g k "limits"
+then set e "from 500 s"
+then set m ""
+move m P:600,0.12
+trace f3
+then set m "600 s"
+set ft "last good copy: 100% of requests work"

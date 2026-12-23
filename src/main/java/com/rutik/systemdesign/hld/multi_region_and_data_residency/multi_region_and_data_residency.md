@@ -354,6 +354,8 @@ Active-active (§4.5) requires a rule for when two regions write the same record
       its own version of this function, reviewed and tested separately
 ```
 
+<!-- clip two-regions-edit-one-cart -->
+
 The three approaches don't just differ in engineering cost — LWW is the only one of the three that *loses information silently*, which is exactly why §10 and §13 both call out documenting what a conflict-resolution choice drops as a non-optional step, not a footnote.
 
 **A fourth option that sidesteps the conflict entirely: replicate the log, not the state.** [Event Sourcing / CQRS](../event_sourcing_cqrs/event_sourcing_cqrs.md) models every write as an immutable, appended event rather than an in-place mutation. Appends from two regions don't collide the way two competing updates to the same row do — both events are valid, ordered facts, and each region's read-model projection can fold them in as they arrive. This doesn't eliminate conflict resolution (two events that are semantically contradictory, like "cancel order" and "ship order" arriving out of causal order, still need a rule), but it narrows the problem from "reconcile arbitrary concurrent mutations" to "sequence and interpret a stream of facts," which is a meaningfully easier problem and is why event-sourced systems are a common answer to active-active correctness in domains — inventory, ledgers — where LWW's silent data loss (§10, Pitfall on conflict resolution) is unacceptable.

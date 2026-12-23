@@ -205,6 +205,8 @@ Kafka 4.x has two rebalance *protocols* (`group.protocol`, default `classic`), a
 - Implemented via `CooperativeStickyAssignor`.
 - Reduces rebalance impact in large consumer groups.
 
+<!-- clip rebalance-stops-the-group -->
+
 **New consumer group protocol, KIP-848 (`group.protocol=consumer`) — GA in Kafka 4.0**
 - Moves assignment from the client-side leader to the broker-side group coordinator; JoinGroup/SyncGroup rounds are replaced by a continuous heartbeat and server-driven reconciliation.
 - Rebalances are incremental by construction — there is no stop-the-world phase and no assignor to pick client-side.

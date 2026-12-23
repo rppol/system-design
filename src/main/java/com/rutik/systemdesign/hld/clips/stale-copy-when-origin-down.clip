@@ -1,0 +1,72 @@
+# CDN: two rules for an old copy, one for its age and one for a dead origin
+writer hld-01
+page hld/cdn/cdn.md
+stage 3 6.8 56
+u user 0.9,1.35 blue h=40 "user" ""
+e server 2,1.35 blue h=40 "edge cache" ""
+o server 3.1,1.35 purple h=40 "origin" ""
+k1 value 2,2.8 gold "v1"
+k2 value 2,2.8 gold hidden "v2"
+tf text 0.83,3.6 left "fresh: 600 s"
+f bar 1.29,3.95 gold w=110 1
+ns text 2.1,3.95 left "(bars not to scale)"
+t1 text 0.83,4.75 left hidden "stale-while-revalidate: 60 s more"
+b1 bar 1,5.1 orange hidden w=40 1
+t2 text 0.83,5.9 left hidden "stale-if-error: 86400 s if the origin fails"
+b2 bar 2,6.25 green hidden w=280 1
+example 0.5 0.9 the share of a time bar that is left, bars are not to scale
+
+> An edge cache has a copy of a page. The copy is fresh for 600 seconds.
+quote Cache-Control: max-age=600
+send u e
+then send e u "v1" green
+fill f 0.5
+
+> The time ends: the copy is stale (old). One rule allows it for 60 more seconds.
+quote `stale-while-revalidate=60, stale-if-error=86400` is a perfectly sensible pairing
+quote the object is merely expired
+fill f 0
+then paint k1 orange
+show t1+b1
+then send u e
+then send e u "v1" orange
+fill b1 0.5
+
+> The user got it at once. Behind that, the edge gets a new copy.
+quote the stale copy while I refresh in the background
+send e o "new?"
+then send o e "v2"
+then hide k1
+show k2 from e
+fill f 1
+fill b1 1
+
+> Now the origin goes down. The copy gets stale again, and the refresh fails.
+quote the refresh fails
+fail o
+fill f 0
+then paint k2 orange
+then send e o "new?" lost
+fill b1 0.5
+
+> After the 60 seconds the edge may not use the old copy. The user gets an error.
+quote every cached URL turns into a 5xx when its SWR window ends
+quote would produce a 500, 502, 503, or 504
+fill b1 0
+then dim k2
+then send u e
+then send e o lost
+then send e u "503" red
+
+> Go back. A second rule is for errors: it allows the old copy for a day.
+quote ride out a full day of origin downtime rather than serve an error
+quote stale-if-error=86400
+quote an origin outage shorter than N is invisible to users on cached paths
+show k2
+fill b1 1
+show t2+b2
+then fill b1 0
+fill b2 0.9
+then send u e
+then send e o lost
+then send e u "v2" orange

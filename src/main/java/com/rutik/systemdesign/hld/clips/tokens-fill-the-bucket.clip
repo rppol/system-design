@@ -1,0 +1,124 @@
+# Token bucket: how full it is decides how large a burst may pass
+writer hld-05
+page hld/rate_limiting/rate_limiting.md
+stage 3 8.3 36
+B cells 2,3.2 grey "_" side=78 tall=132
+a1 text 1,2.1 "10 new tokens"
+a2 text 1,2.65 "each second"
+b1 text 1,3.75 "room for 50"
+b2 text 1,4.3 "a dot is 5 tokens"
+n text 3.05,2.7 "10 tokens"
+z text 3.05,3.3 "at 0 s"
+R value 0.97,6.1 blue "100 requests"
+G value 2,6.1 green hidden "10 pass"
+N value 0.97,6.1 red hidden "90 refused"
+r value 0.97,6.1 blue hidden "5 requests"
+g value 2,6.1 green hidden "5 pass"
+Q value 0.97,6.1 blue hidden "100 requests"
+H value 2,6.1 green hidden "50 pass"
+M value 0.97,6.1 red hidden "50 refused"
+x text 2,8.1 ""
+t1 dot 1.858,4.47 gold
+t2 dot 2.142,4.47 gold
+t3 dot 1.858,0.8 gold hidden
+t4 dot 2.142,0.8 gold hidden
+t5 dot 1.858,0.8 gold hidden
+t6 dot 2.142,0.8 gold hidden
+t7 dot 1.858,0.8 gold hidden
+t8 dot 2.142,0.8 gold hidden
+t9 dot 1.858,0.8 gold hidden
+t10 dot 2.142,0.8 gold hidden
+t11 dot 1.858,0.8 gold hidden
+t12 dot 2.142,0.8 gold hidden
+t13 dot 1.858,0.8 gold hidden
+t14 dot 2.142,0.8 gold hidden
+example 0 1 2 3 4 5 6 15 25 35 45 seconds and tokens at 10 tokens each second, and one dot stands for five tokens
+
+> Each request needs one token. 100 requests come, and the bucket holds 10 tokens.
+quote Each incoming request consumes one or more tokens.
+quote burst of 100 requests arrives, bucket had 10 tokens
+move R 1.38,6.1
+expect 2 t1+t2+t3+t4 gold
+
+> 10 requests get a token and pass. The other 90 are refused at once.
+quote allowed = 10, rejected = 90, tokens -> 0
+move t1 1.858,6.1
+move t2 2.142,6.1
+then hide t1+t2+R
+show G+N
+set n "0 tokens"
+then move G 3.05,6.1
+move N 0.97,7.2
+expect 0 t1+t2+t3+t4 gold
+
+> After 1 second, 10 new tokens are in. 5 requests come, and all 5 pass.
+quote "0s after burst", "1s refilled", "1s after 5 req", "6s capped"
+quote [10, 0, 10, 5, 50]
+hide G+N
+show t3+t4
+then move t3 1.858,4.47
+move t4 2.142,4.47
+then set n "10 tokens"
+set z "at 1 s"
+show r
+then move r 1.38,6.1
+then move t4 2.142,6.1
+then hide t4+r
+show g
+set n "5 tokens"
+then move g 3.05,6.1
+expect 1 t3+t4 gold
+
+> Then nobody comes. The bucket fills to 50, and what does not fit falls over.
+quote uncapped    = 4.0 + 55.0 = 59.0
+quote min(50, 59.0) = 50
+hide g
+show t5+t6
+then move t5 2.142,4.47
+move t6 1.858,3.83
+then set n "15 tokens"
+set z "at 2 s"
+show t7+t8
+then move t7 2.142,3.83
+move t8 1.858,3.19
+then set n "25 tokens"
+set z "at 3 s"
+show t9+t10
+then move t9 2.142,3.19
+move t10 1.858,2.56
+then set n "35 tokens"
+set z "at 4 s"
+show t11+t12
+then move t11 2.142,2.56
+move t12 1.858,1.92
+then set n "45 tokens"
+set z "at 5 s"
+show t13+t14
+then move t13 2.142,1.92
+move t14 2.6,0.8
+then set n "50 tokens"
+set z "at 6 s"
+move t14 2.6,4.8
+then hide t14
+expect 10 t3+t5+t6+t7+t8+t9+t10+t11+t12+t13 gold
+
+> 100 requests come again. Now 50 pass, because the bucket was full.
+quote when 100 requests arrive at once, only 50 are allowed and 50 are rejected
+show Q
+then move Q 1.38,6.1
+then move t3 2.142,6.1
+move t5 2.142,6.1
+move t6 1.858,6.1
+move t7 2.142,6.1
+move t8 1.858,6.1
+move t9 2.142,6.1
+move t10 1.858,6.1
+move t11 2.142,6.1
+move t12 1.858,6.1
+move t13 2.142,6.1
+then hide t3+t5+t6+t7+t8+t9+t10+t11+t12+t13+Q
+show H+M
+set n "0 tokens"
+then move H 3.05,6.1
+move M 0.97,7.2
+then set x "room of the bucket = largest burst"

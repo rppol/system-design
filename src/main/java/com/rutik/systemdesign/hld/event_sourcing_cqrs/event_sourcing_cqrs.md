@@ -267,13 +267,13 @@ EventId:       "evt-7f3c2a91-..."   (globally unique UUID, immutable)
 AggregateId:   "order-123"          (which aggregate this event belongs to)
 AggregateType: "Order"              (for routing projectors)
 EventType:     "OrderPlaced"        (discriminator for handler dispatch)
-EventVersion:  3                    (position within this aggregate's stream)
+EventVersion:  1                    (position within this aggregate's stream)
 GlobalSeq:     90210                (monotonic position in the global event stream)
 OccurredAt:    "2024-03-15T10:30:00Z"
 Payload:       {
                  "customerId": "c-456",
                  "items": [{"sku": "ABC-1", "qty": 2, "unitPrice": 49.99}],
-                 "totalAmount": 99.99,
+                 "totalAmount": 99.98,
                  "currency": "USD"
                }
 SchemaVersion: 1                    (for upcasters — see §10)
@@ -378,6 +378,8 @@ VALUES (
 -- Full audit trail is free. No separate audit log table needed.
 ```
 
+<!-- clip replay-shows-the-past -->
+
 ### Optimistic Locking (Concurrency Control)
 
 Two concurrent commands on the same aggregate race to append at version N+1. The event store enforces uniqueness on (aggregateId, eventVersion):
@@ -470,7 +472,7 @@ Write latency to a well-tuned KurrentDB or PostgreSQL event store: p50 ~1ms, p99
 
 **6. Saga Timeout and Missing Compensation**: A saga step issues a `ProcessPayment` command to the payment service. The payment service does not respond within 30 seconds (timeout). The saga must issue a compensating event (`OrderPaymentCancelled`) to undo previously completed steps (`InventoryReleased`). Forgetting to define compensating events for every saga step leaves business data in an inconsistent state that requires manual intervention.
 
-**7. Storing Derived State in Events**: Events should capture intent and facts, not derived values. Storing `"discountedTotal": 89.99` in the event couples the event to the discount calculation logic at that moment. If discount logic changes, historical events reflect the wrong logic. Store inputs (`"basePrice": 99.99, "discountCode": "SAVE10"`) and compute outputs in the projection.
+**7. Storing Derived State in Events**: Events should capture intent and facts, not derived values. Storing `"discountedTotal": 89.99` in the event couples the event to the discount calculation logic at that moment. If discount logic changes, historical events reflect the wrong logic. Store inputs (`"basePrice": 99.99, "discountCode": "SAVE10"`) and compute outputs in the projection. An amount that the customer agreed to, such as `totalAmount` in `OrderPlaced`, is a fact: store it, because a later rule must not change it.
 
 **8. Putting Personal Data in an Immutable Log**: This is the pitfall that turns a design into a legal problem, and it is structural rather than a bug. GDPR Article 17 gives a data subject the right to erasure; an append-only event store's entire value proposition is that nothing is ever deleted. Storing a name, an email, an address, or an IP address directly in an event payload puts those two facts in direct conflict, and "we cannot delete it, it is our audit log" is not a recognised exemption. There are three workable strategies, and the choice should be made before the first event is written, not after the first erasure request:
 

@@ -1,0 +1,62 @@
+# Cache poisoning: one request gives every later visitor a bad page
+writer hld-01
+page hld/cdn/cdn.md
+stage 3 6.5 54
+a user 0.85,1.35 orange h=40 "attacker" ""
+u user 0.85,3.45 blue h=40 "visitor" ""
+e server 2,2.4 blue h=40 "edge cache" ""
+o server 3.15,2.4 purple h=40 "origin" ""
+t cells 2,5.15 grey "_ _" side=160 tall=36 "key, and the page that is stored under it"
+v cells 2,5.92 grey hidden "_ _" side=160 tall=36
+
+> An attacker asks for /home, and adds a header with a false host: evil.com.
+quote the origin reflects a header such as `X-Forwarded-Host` into the response
+quote send a request with a spoofed `Host: evil.com` header
+send a e "evil.com" orange
+
+> The origin writes this name into the page. Now its links go to evil.com.
+quote the origin reflects a header such as `X-Forwarded-Host` into the response
+send e o "evil.com" orange
+then send o e "bad" red
+
+> The edge stores the bad page. Its key is only the URL: it ignores the header.
+quote but the cache key ignores it
+send e t red
+then set t[0] "/home"
+set t[1] "links to evil.com"
+paint t[0..1] red
+
+> A normal visitor asks for /home. The key is the same, so the bad page comes.
+quote one poisoned response is served to everyone who requests that URL
+send u e "/home"
+then send t e red
+then send e u "bad" red
+then paint u red
+
+> Start again. One fix: add the header to the key. The bad page gets its own key.
+quote Strip such headers at the edge or add them to the key.
+set t[0] ""
+set t[1] ""
+paint t[0..1] grey
+paint u blue
+then send a e "evil.com" orange
+then send e o "evil.com" orange
+then send o e "bad" red
+then send e t red
+then set t[0] "/home + evil.com"
+set t[1] "links to evil.com"
+paint t[0..1] red
+
+> The visitor sends no such header, so the key is new. A good page is made.
+quote Strip such headers at the edge or add them to the key.
+send u e "/home"
+then send e o "/home"
+then send o e "good" green
+then show v from e
+then set v[0] "/home"
+set v[1] "normal links"
+paint v[0..1] green
+then send e u "good" green
+then paint u green
+expect 2 v green
+expect 2 t red

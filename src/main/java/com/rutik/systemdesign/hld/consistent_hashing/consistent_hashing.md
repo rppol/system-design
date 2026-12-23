@@ -426,6 +426,8 @@ physical node the vnode belongs to:
 
 Physical node ownership becomes roughly equal (each owns ~1/3 of the ring).
 
+<!-- clip many-points-share-the-load -->
+
 ### Visual comparison:
 
 ```
@@ -453,11 +455,11 @@ Rule of thumb: 100–200 vnodes per physical node when tokens are placed **rando
 xychart-beta
     title "Load Std Dev vs Vnodes per Physical Node"
     x-axis ["1", "10", "100", "256"]
-    y-axis "Std Dev (%)" 0 --> 50
-    bar [45, 15, 5, 3]
+    y-axis "Std Dev (%)" 0 --> 100
+    bar [100, 32, 10, 6]
 ```
 
-Standard deviation of load drops from 45% at 1 vnode/node to just 3% at 256 — this is why every ring-based system uses many vnodes per physical node, and why Cassandra could only cut its default to 16 once a deterministic token allocator replaced random placement.
+Standard deviation of load drops from about 100% at 1 vnode/node to about 6% at 256 — this is why every ring-based system uses many vnodes per physical node, and why Cassandra could only cut its default to 16 once a deterministic token allocator replaced random placement.
 
 **The idea behind it.** "Owning one random arc is a single coin flip and can go badly wrong; owning `V` independent random arcs averages `V` coin flips, and averages of `V` samples spread out about `sqrt(V)` times less than one sample does."
 
@@ -469,24 +471,24 @@ That is the standard averaging result — imbalance shrinks with `1/sqrt(V)`, no
 | load std dev | Spread of per-node load around the fair share, as a percent |
 | `1/sqrt(V)` | The shrink factor. Quadruple `V` to halve the spread |
 | `sqrt(V)` | 1, 3.16, 10, 16 for V = 1, 10, 100, 256 |
-| baseline 45% | The measured spread at `V = 1`, one arc per node |
+| baseline 100% | The spread at `V = 1`: the length of one random arc varies by about its own mean |
 
-**Walk one example.** Start from the 45% baseline and divide by `sqrt(V)`:
+**Walk one example.** Start from the 100% baseline and divide by `sqrt(V)`:
 
 ```
-  V      sqrt(V)     45 / sqrt(V)     chart value
-  ---    -------     ------------     -----------
-    1       1.00        45.00%            45%
-   10       3.16        14.23%            15%
-  100      10.00         4.50%             5%
-  256      16.00         2.81%             3%
+  V      sqrt(V)     100 / sqrt(V)    chart value
+  ---    -------     -------------    -----------
+    1       1.00       100.00%           100%
+   10       3.16        31.62%            32%
+  100      10.00        10.00%            10%
+  256      16.00         6.25%             6%
 
   Diminishing returns, priced out:
-    V:   1 ->  10   costs   9 extra vnodes,  saves 30 points of spread
-    V: 100 -> 256   costs 156 extra vnodes,  saves  1.7 points
+    V:   1 ->  10   costs   9 extra vnodes,  saves 68 points of spread
+    V: 100 -> 256   costs 156 extra vnodes,  saves  4 points
 ```
 
-The model reproduces every bar in the chart. It also explains the "100-200 vnodes" rule of thumb above: past `V = 100` you are paying linearly in ring entries, gossip traffic, and rebalancing bookkeeping to buy fractions of a percent of balance.
+The model reproduces every bar in the chart. It also explains the "100-200 vnodes" rule of thumb above: past `V = 100` you are paying linearly in ring entries, gossip traffic, and rebalancing bookkeeping to buy a few points of balance.
 
 ---
 
@@ -981,10 +983,10 @@ Consistent hashing defines data placement but not consistency guarantees. During
 
 A raw `user_id` creates unbounded partitions for power users, while a random UUID scatters every read across the cluster. Without a shared partition key to route on, a UUID-keyed table turns "get this user's events" into a scatter-gather query across every node instead of a single-partition lookup. The Cassandra ring case study's Key Design Decision #3 bounds this by combining `user_id` with a `day_bucket`, capping each partition at roughly one user's daily event volume (~50 KB) — small enough to avoid hotspots, large enough that a "get today's events for this user" query still lands on a single partition. Compute expected partition size at your target retention and write rate before picking the bucket granularity — hourly versus daily buckets change partition size by 24x.
 
-**Q: A cluster configured with only 8 vnodes per physical node saw one node hold 31% of the data — why, and how do you fix it?**
+**Q: A 20-node cluster with only 8 vnodes per physical node saw one node hold almost twice its fair share of the data — why, and how do you fix it?**
 **Short:** Too few vnodes leaves ownership uneven since each node has only a handful of randomly placed ring arcs.
 
-Too few vnodes means each node's ownership is just a handful of randomly-placed arcs, which stay uneven until you have many of them. The consistent-hashing Cassandra case study hit exactly this: 8 vnodes per node was chosen "for faster repair," but one node ended up owning 31% of the ring, hit its disk-IOPS limit, and p99 latency spiked to 200ms. The fix was raising vnode count to 256 — the module's vnode-count chart shows load std dev dropping from 45% at 1 vnode to 3% at 256 — and decommissioning the hot node so the cluster could rebalance, which took roughly 6 hours. Vnode count is a balance-vs-overhead dial: too few causes hotspots like this one, while too many (4096+) increases gossip and repair overhead for diminishing balance gains.
+Too few vnodes means each node's ownership is just a handful of randomly-placed arcs, which stay uneven until you have many of them. The consistent-hashing Cassandra case study hit exactly this: 8 vnodes per node was chosen "for faster repair," but one node ended up owning 9% of the ring against a fair share of 5%, hit its disk-IOPS limit, and p99 latency spiked to 200ms. The fix was raising vnode count to 256 — the module's vnode-count chart shows load std dev dropping from about 100% at 1 vnode to 6% at 256 — and decommissioning the hot node so the cluster could rebalance, which took roughly 6 hours. Vnode count is a balance-vs-overhead dial: too few causes hotspots like this one, while too many (4096+) increases gossip and repair overhead for diminishing balance gains.
 
 **Q: How does Redis Cluster's hash-slot design differ from a classic consistent-hash ring?**
 **Short:** Redis Cluster uses 16,384 fixed, explicitly assigned hash slots instead of virtual-node ring positions.
@@ -1006,7 +1008,7 @@ Salting turns one logical key into several physical keys, so a single GET become
 ## 13. Best Practices
 
 ### Vnode Count
-With randomly placed tokens, use 100–200 virtual nodes per physical node (256 was the Cassandra 3.x default); past about 100 the `1/sqrt(V)` gain is fractions of a percent while ring management overhead keeps growing. With a deterministic token allocator, start far lower — Cassandra 4.0+ defaults `num_tokens` to 16 for exactly this reason. Either way, tune on the actual standard deviation of key distribution observed in production, not on the default.
+With randomly placed tokens, use 100–200 virtual nodes per physical node (256 was the Cassandra 3.x default); past about 100 the `1/sqrt(V)` gain is a few points while ring management overhead keeps growing. With a deterministic token allocator, start far lower — Cassandra 4.0+ defaults `num_tokens` to 16 for exactly this reason. Either way, tune on the actual standard deviation of key distribution observed in production, not on the default.
 
 ### Replication Factor
 Set replication factor (RF) to 3 for production systems. RF=3 keeps a read/write quorum of 2 through one node failure, and keeps the data (but not quorum) through two. Never use RF=1 in production.
@@ -1079,7 +1081,7 @@ Add Node C9 (with 160 vnodes):
   Expected fraction moved: 1/(8+1) = ~11%
 
 500,000 * 0.11 = 55,000 cache misses/sec
-Database comfortably handles this with headroom.
+This is above the database limit, so move the keys over time.
 ```
 
 ### Migration procedure:
@@ -1110,11 +1112,11 @@ Replication runs per-vnode against the previous owner of each of C9's 160 vnodes
 xychart-beta
     title "Cache Hit Rate Through the Node-Addition Window"
     x-axis ["Before add", "During add", "After add"]
-    y-axis "Cache Hit Rate (%)" 88 --> 96
-    line [95, 89, 95]
+    y-axis "Cache Hit Rate (%)" 80 --> 96
+    line [95, 84, 95]
 ```
 
-Hit rate dips from 95% to ~89% only during the ~30-second window while 8 nodes become 9, then fully recovers; database load in that window is ~55,000 QPS — versus the ~335,000 QPS a naive modulo-hash resize would have caused (see the naive-hashing problem above).
+If all moved keys start cold, hit rate dips from 95% to ~84% (95% of the 8/9 of keys that stay) during the ~30-second window while 8 nodes become 9, then fully recovers; database load in that window is ~78,000 QPS, of which 25,000 are the normal misses — versus ~342,000 QPS for a naive modulo-hash resize (see the naive-hashing problem above).
 
 Adding new nodes in groups of 1–2 at a time, with monitoring between each addition, is the safe operational practice.
 
@@ -1143,12 +1145,12 @@ That is the whole reason this is an availability problem and not a housekeeping 
     remap fraction  = 1/(8+1)        = 0.11
     miss surge      = 500,000 x 0.11 =  55,000 q/s
     spread over the ~30s migration window, absorbed by
-    the 95% -> 89% hit-rate dip, not by a hard cutover
+    the 95% -> 84% hit-rate dip, not by a hard cutover
 
   ratio of the two surges: 335,000 / 55,000 = 6.1x less database load
 ```
 
-Note the second row is still marginally above the 50,000 q/s ceiling on paper — that is exactly why the guidance is to add 1–2 nodes at a time and watch. The arithmetic gives you the size of the risk; it does not remove it.
+Note the second row is still above the 50,000 q/s ceiling on paper, and the 25,000 q/s of normal misses come on top — that is exactly why the guidance is to add 1–2 nodes at a time and watch. The arithmetic gives you the size of the risk; it does not remove it.
 
 ---
 
@@ -1158,7 +1160,7 @@ Note the second row is still marginally above the 50,000 q/s ceiling on paper �
 
 A SaaS analytics platform stores user-event data (page views, clicks, conversions) for 50M end-users across 20 Cassandra nodes. Scale:
 
-- Data volume: 10 TB total, growing 20 GB/day
+- Data volume: 10 TB total
 - Write throughput: 80k events/sec sustained, 200k/sec peak
 - Read throughput: 15k queries/sec (point lookups on user_id + time range)
 - Latency SLA: p99 write < 10 ms, p99 read < 25 ms
@@ -1295,7 +1297,7 @@ session.execute(ps.bind(userId, today, Instant.now(), "click", json));
 
 ### Common Pitfalls / Lessons Learned
 
-1. **Too few vnodes** — Broken: started with 8 vnodes per node "for faster repair." One node ended up with 31% of the data, hit disk-IOPS limit, p99 spiked to 200 ms. Fix: increased to 256 vnodes, decommissioned the hot node, let cluster rebalance over 6 hours.
+1. **Too few vnodes** — Broken: started with 8 vnodes per node "for faster repair." One node ended up with 9% of the data against a fair share of 5%, hit disk-IOPS limit, p99 spiked to 200 ms. Fix: increased to 256 vnodes, decommissioned the hot node, let cluster rebalance over 6 hours.
 
 2. **Bootstrapping a node without waiting for streaming completion** — Broken: an operator marked a new node UP via JMX before it finished streaming. The node received reads, returned empty results, and clients saw missing data. Fix: never override `auto_bootstrap` to false on a new node; always wait for `nodetool netstats` to show streaming complete.
 
@@ -1324,4 +1326,4 @@ Use `nodetool tablehistograms` to find partitions with abnormal size or read cou
 Use `nodetool removenode <host_id>` (or `assassinate` for unreachable nodes). The surviving replicas stream the dead node's ranges to other nodes that become new replicas to maintain RF=3. Hinted handoff covers writes during the gap. Anti-entropy repair (`nodetool repair`) reconciles any divergence afterward.
 
 **Q: Why does Cassandra use Murmur3 instead of a cryptographic hash?**
-Speed and distribution quality. Murmur3 is ~3x faster than MD5 with comparable uniformity for the non-adversarial workload of partition keys. Cryptographic resistance is irrelevant — an attacker cannot bias partition placement in a meaningful way. The CPU savings compound at high write rates (80k+/sec).
+Speed, not distribution quality. Murmur3 is ~3x faster than MD5 with comparable uniformity for the non-adversarial workload of partition keys. Cryptographic resistance is irrelevant — an attacker cannot bias partition placement in a meaningful way. The CPU savings compound at high write rates (80k+/sec).

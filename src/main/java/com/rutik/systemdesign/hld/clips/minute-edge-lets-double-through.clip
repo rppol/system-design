@@ -1,0 +1,131 @@
+# Fixed window: how twice the limit passes at the edge of a minute
+writer hld-05
+page hld/rate_limiting/rate_limiting.md
+stage 36 10.6 20
+F cells 17.5,4.5 grey "_ _" side=152 tall=104
+E cells 17.5,4.5 red hidden "_" side=40 tall=112
+W cells 9.7,4.5 blue hidden "_" side=156 tall=112
+c1 text 8.9,1.15 "0 of 100"
+c2 text 26.1,1.15 "0 of 100"
+a0 text 2.9,7.9 "00:00"
+a1 text 17.5,7.9 "01:00"
+a2 text 33.1,7.9 "02:00"
+w1 text 9.7,8.9 "window 1: 0-59 s"
+w2 text 25.5,8.9 "window 2: 60-119 s"
+x text 18.5,10.3 "a dot is 20 requests"
+d0 dot 16.7,1 green hidden
+d1 dot 16.7,1 green hidden
+d2 dot 16.7,1 green hidden
+d3 dot 16.7,1 green hidden
+d4 dot 16.7,1 green hidden
+e0 dot 18.3,1 green hidden
+e1 dot 18.3,1 green hidden
+e2 dot 18.3,1 green hidden
+e3 dot 18.3,1 green hidden
+e4 dot 18.3,1 green hidden
+f0 dot 18.3,1 blue hidden
+f1 dot 18.3,1 blue hidden
+f2 dot 18.3,1 blue hidden
+f3 dot 18.3,1 blue hidden
+f4 dot 18.3,1 blue hidden
+g0 dot 32.3,1 green hidden
+g1 dot 32.3,1 green hidden
+g2 dot 32.3,1 green hidden
+g3 dot 32.3,1 green hidden
+g4 dot 32.3,1 green hidden
+example 0 20 60 a counter starts at nothing, a dot is 20 of the 100 requests, a minute has 60 seconds
+
+> The limit is 100 requests a minute. 100 of them come at 00:59, and all pass.
+quote Both windows individually stay within the 100/min limit
+quote the 2-second span straddling the boundary (00:59-01:00) sees all 200 requests
+show d0
+then move d0 16.7,6.5
+show d1
+then move d1 16.7,5.6
+show d2
+then move d2 16.7,4.7
+show d3
+then move d3 16.7,3.8
+show d4
+then move d4 16.7,2.9
+then set c1 "100 of 100"
+expect 5 d0+d1+d2+d3+d4 green
+
+> At 01:00 the next minute has a new counter, at 0. 100 more come, and all pass.
+quote At the start of a new window, reset the counter.
+quote (00:59-01:00)
+show e0
+then move e0 18.3,6.5
+show e1
+then move e1 18.3,5.6
+show e2
+then move e2 18.3,4.7
+show e3
+then move e3 18.3,3.8
+show e4
+then move e4 18.3,2.9
+then set c2 "100 of 100"
+expect 5 e0+e1+e2+e3+e4 green
+
+> Each minute keeps its limit. But 200 requests passed in about 2 seconds.
+quote ["Window 1 (0-59s)", "Window 2 (60-119s)", "Boundary span (~2s)"]
+quote [100, 100, 200]
+show E
+then set x "200 requests at the edge, twice the limit"
+
+> Start again. Now count the last 60 seconds: a window that moves with the clock.
+quote count how many timestamps fall within [now - window_size, now]
+hide e0+e1+e2+e3+e4+E+F+w1+w2
+set c2 ""
+set x ""
+set c1 ""
+then show W
+then move W 11.3,4.5
+then set c1 "100 of 100"
+expect 5 d0+d1+d2+d3+d4 green
+
+> At 01:00 the 100 from before are still in the window. New ones are refused.
+quote Perfectly accurate — no boundary spike problem
+quote (00:59-01:00)
+quote the 100/min limit
+show f0
+then move f0 18.3,6.5
+show f1
+then move f1 18.3,5.6
+show f2
+then move f2 18.3,4.7
+show f3
+then move f3 18.3,3.8
+show f4
+then move f4 18.3,2.9
+then paint f0+f1+f2+f3+f4 red
+then move f0 23.5,1
+move f1 25.3,1
+move f2 27.1,1
+move f3 28.9,1
+move f4 30.7,1
+then set x "the new 100 are refused"
+expect 5 f0+f1+f2+f3+f4 red
+expect 5 d0+d1+d2+d3+d4 green
+
+> The old ones leave the window after 60 seconds. Then new ones may pass.
+quote Remove timestamps outside the window
+hide f0+f1+f2+f3+f4
+set c1 ""
+set x ""
+then move W 25.3,4.5
+then dim d0+d1+d2+d3+d4
+set c2 "0 of 100"
+then show g0
+then move g0 32.3,6.5
+show g1
+then move g1 32.3,5.6
+show g2
+then move g2 32.3,4.7
+show g3
+then move g3 32.3,3.8
+show g4
+then move g4 32.3,2.9
+then set c2 "100 of 100"
+set x "in any 60 seconds: 100 at most"
+expect 5 g0+g1+g2+g3+g4 green

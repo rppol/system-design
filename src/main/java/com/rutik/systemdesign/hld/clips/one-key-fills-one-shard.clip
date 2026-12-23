@@ -1,0 +1,108 @@
+# Hot key: why do more shards not help?
+writer hld-03
+page hld/database_sharding/database_sharding.md
+stage 5 8 46
+in text 2.5,0.8 "writes"
+b0 cells 1,5.60 blue "7" side=46 tall=20 hidden
+b1 cells 1,5.14 blue "12" side=46 tall=20 hidden
+b2 cells 2,5.60 blue "19" side=46 tall=20 hidden
+b3 cells 2,5.14 blue "23" side=46 tall=20 hidden
+b4 cells 3,5.60 blue "35" side=46 tall=20 hidden
+b5 cells 3,5.14 blue "51" side=46 tall=20 hidden
+b6 cells 4,5.60 blue "64" side=46 tall=20 hidden
+b7 cells 4,5.14 blue "88" side=46 tall=20 hidden
+h0 cells 2,5.60 gold "42" side=46 tall=20 hidden
+h1 cells 2,5.14 gold "42" side=46 tall=20 hidden
+h2 cells 2,4.68 gold "42" side=46 tall=20 hidden
+h3 cells 2,4.22 gold "42" side=46 tall=20 hidden
+h4 cells 2,3.76 gold "42" side=46 tall=20 hidden
+h5 cells 2,3.30 gold "42" side=46 tall=20 hidden
+g0 cells 2,2.84 gold "42" side=46 tall=20 hidden
+p0 cells 1,5.60 gold "42:8" side=46 tall=20 hidden
+p1 cells 1,5.14 gold "42:61" side=46 tall=20 hidden
+p2 cells 2,5.60 gold "42:0" side=46 tall=20 hidden
+p3 cells 2,5.14 gold "42:37" side=46 tall=20 hidden
+p4 cells 3,5.60 gold "42:99" side=46 tall=20 hidden
+p5 cells 3,5.14 gold "42:14" side=46 tall=20 hidden
+p6 cells 4,5.60 gold "42:5" side=46 tall=20 hidden
+p7 cells 4,5.14 gold "42:72" side=46 tall=20 hidden
+S1 database 1,6.6 purple h=36 "shard 1" ""
+S2 database 2,6.6 purple h=36 "shard 2" ""
+S3 database 3,6.6 purple h=36 "shard 3" ""
+S4 database 4,6.6 purple h=36 "shard 4" ""
+S5 database 5,6.6 purple h=36 "shard 5" "" hidden
+m text 2.5,8.05 ""
+q1 text 1,4.55 ""
+q2 text 2,4.55 ""
+q3 text 3,4.55 ""
+q4 text 4,4.55 ""
+R user 2.5,1.9 green h=36 hidden
+rt text 2.95,1.9 left ""
+
+> Each write has a key, and a hash of the key picks the shard. All get the same.
+quote the pseudo-random hash spreads users roughly 25% per shard
+example 1 2 3 4 5 numbers of the shards
+example 7 12 19 23 35 51 64 88 keys of other users in this drawing
+show b0 from in
+show b2 from in
+then show b4 from in
+show b6 from in
+then show b1 from in
+show b3 from in
+then show b5 from in
+show b7 from in
+then set S1+S2+S3+S4 "25%"
+set m "share of all writes"
+
+> Then one user gets very popular. The key 42 always has the same hash.
+quote every celebrity write -> key "celebrity:42" -> one hash -> ONE shard
+quote that shard's share of celebrity writes = 100%
+hide b0+b1+b2+b3+b4+b5+b6+b7
+set S1+S2+S3+S4 ""
+set m "share of the writes to key 42"
+show h0 from in
+show h1 from in
+then show h2 from in
+show h3 from in
+then show h4 from in
+show h5 from in
+then set S2 "100%"
+paint S2 red
+set S1+S3+S4 "0%"
+expect 6 h0+h1+h2+h3+h4+h5 gold "42"
+
+> A fifth shard joins. It can take other keys, but not a part of key 42.
+quote adding a 5th shard doesn't fix this
+show S5
+then show g0 from in
+then set S5 "0%"
+
+> Go back. Now each write puts a random number behind the key: 42:0 to 42:99.
+quote sub-keys "celebrity:42:0" .. "celebrity:42:99" hash independently
+example 8 61 0 37 99 14 5 72 random numbers of this drawing
+hide h0+h1+h2+h3+h4+h5+g0+S5
+set S1+S2+S3+S4 ""
+paint S2 purple
+show p0 from in
+show p2 from in
+then show p4 from in
+show p6 from in
+
+> 100 names have 100 hashes. Each of the 4 shards gets about 25% of the load.
+quote sub-keys per shard   = 100 / 4  = 25
+quote hot-shard write load = 100% -> 25%
+show p1 from in
+show p3 from in
+then show p5 from in
+show p7 from in
+then set S1+S2+S3+S4 "25%"
+expect 4 S1+S2+S3+S4 purple "25%"
+
+> The price: a read asks for 100 names and joins the parts. So cut only hot keys.
+quote Identify celebrity/hot entities
+quote reads per lookup     = 1 -> 100 keys, scattered then merged
+set in ""
+show R
+then send R q1+q2+q3+q4 "?" green
+then send q1+q2+q3+q4 R "25" gold
+then set rt "100 parts, 1 answer"

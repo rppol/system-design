@@ -1,0 +1,142 @@
+# Safepoint bias: how a profiler misses the hottest loop
+writer hld-05
+page hld/observability/continuous_profiling.md
+stage 72 7.6 36
+sp text 57.2,0.9 hidden "safe place"
+fl flag 57.2,1.6 gold h=24 beside hidden "" ""
+L cells 31.5,3.2 orange "loop" side=246 tall=32
+S cells 61.5,3.2 purple "log" side=46 tall=32
+p mark 6.5,3.2 blue "program"
+lo bar 36.5,5.5 orange w=160 0 "loop" "0 samples"
+lg bar 36.5,6.4 purple w=160 0 "log" "0 samples"
+x text 36.5,7.4 ""
+e1 dot 11.5,2.2 blue hidden
+e2 dot 21.5,2.2 blue hidden
+e3 dot 31.5,2.2 blue hidden
+e4 dot 41.5,2.2 blue hidden
+e5 dot 51.5,2.2 blue hidden
+e6 dot 61.5,2.2 blue hidden
+example 0 1 2 3 4 5 6 the drawing has six ticks, one each 10 ms, and the log call takes 10 ms
+
+> A program runs a loop for 50 ms, then a short log call. Then it starts again.
+quote if this loop runs for, say, 50ms between safepoint polls
+move p 56.5,3.2
+then move p 66.5,3.2
+then hide p
+then move p 6.5,3.2
+then show p
+
+> A profiler wants a look every 10 ms. This kind can look only at a safe place.
+quote the profiler can only capture a stack when the JVM reaches a safepoint
+quote Sampling rate: 100Hz (every 10ms)
+set x "a dot is one tick, each 10 ms"
+show fl+sp
+move p 11.5,3.2
+then show e1
+move p 21.5,3.2
+then show e2
+move p 31.5,3.2
+then show e3
+move p 41.5,3.2
+then show e4
+move p 51.5,3.2
+then show e5
+
+> So all ticks wait until the loop ends. Only one look is left, and log gets it.
+quote the profiler is BLIND to it for that entire 50ms window
+move p 61.5,3.2
+then show e6
+then move e1+e2+e3+e4+e5 61.5,2.2
+then hide e1+e2+e3+e4+e5
+move e6 23.6,6.4
+then hide e6
+fill lg 1/6
+set lg "1 sample"
+
+> Each round ends the same way. The loop takes most of the time and has 0 samples.
+quote the loop's true cost is UNDER-represented in the resulting profile
+hide p
+move e1 11.5,2.2
+move e2 21.5,2.2
+move e3 31.5,2.2
+move e4 41.5,2.2
+move e5 51.5,2.2
+move e6 61.5,2.2
+then move p 6.5,3.2
+then show p
+then move p 11.5,3.2
+then show e1
+move p 21.5,3.2
+then show e2
+move p 31.5,3.2
+then show e3
+move p 41.5,3.2
+then show e4
+move p 51.5,3.2
+then show e5
+move p 61.5,3.2
+then show e6
+then move e1+e2+e3+e4+e5 61.5,2.2
+then hide e1+e2+e3+e4+e5
+move e6 28.9,6.4
+then hide e6
+fill lg 2/6
+set lg "2 samples"
+then set x "the profile says: log is slow"
+
+> Start again. A better kind notes the place at the moment of the tick.
+quote the sample point is recorded at the moment the timer fires
+quote INDEPENDENT of whether the thread is at a safepoint
+hide fl+sp+p
+set x "a dot is one tick, each 10 ms"
+move e1 11.5,2.2
+move e2 21.5,2.2
+move e3 31.5,2.2
+move e4 41.5,2.2
+move e5 51.5,2.2
+move e6 61.5,2.2
+fill lg 0
+set lg "0 samples"
+then move p 6.5,3.2
+then show p
+then move p 11.5,3.2
+then show e1
+then move e1 23.6,5.5
+then hide e1
+fill lo 1/6
+set lo "1 sample"
+then move p 21.5,3.2
+then show e2
+then move e2 28.9,5.5
+then hide e2
+fill lo 2/6
+set lo "2 samples"
+then move p 31.5,3.2
+then show e3
+then move e3 34.3,5.5
+then hide e3
+fill lo 3/6
+set lo "3 samples"
+
+> Now the loop gets 5 of 6 samples. That is its real share of the time.
+quote the tight loop is sampled in proportion to its actual CPU time
+math 50 / (50 + 10) * 6 = 5
+move p 41.5,3.2
+then show e4
+then move e4 39.6,5.5
+then hide e4
+fill lo 4/6
+set lo "4 samples"
+then move p 51.5,3.2
+then show e5
+then move e5 44.9,5.5
+then hide e5
+fill lo 5/6
+set lo "5 samples"
+then move p 61.5,3.2
+then show e6
+then move e6 23.6,6.4
+then hide e6
+fill lg 1/6
+set lg "1 sample"
+then set x "the profile says: the loop is slow"

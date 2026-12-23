@@ -1,0 +1,66 @@
+# Outbox: how a message survives a crash
+writer hld-03
+page hld/distributed_transactions/distributed_transactions.md
+stage 3 7.2 50
+S server 0.95,1.3 blue h=38 "order service" ""
+T package 3.05,1.3 purple h=38 "stock service" "5 left"
+R gear 2,4.6 orange h=36 hidden "relay" ""
+o cells 0.95,3.45 grey "_" side=84 tall=28 below "orders"
+x cells 0.95,5.05 grey hidden "_" side=84 tall=28 below "outbox"
+db text 0.95,6.35 "one database"
+seen cells 3.05,3.45 grey hidden "_ _" side=44 tall=28 below "seen numbers"
+o1 cells 0.95,3.45 green "7" side=84 tall=28 hidden
+o2 cells 0.95,3.45 green "7" side=84 tall=28 hidden
+x2 cells 0.95,5.05 gold "7" side=84 tall=28 hidden
+m0 cells 1.75,0.98 gold hidden "7" side=44 tall=28 below "message"
+m1 cells 2,3.6 gold "7" side=44 tall=28 hidden
+m2 cells 2,3.6 gold "7" side=44 tall=28 hidden
+example 5 4 7 the stock and the number of the order in this drawing
+
+> The service saves order 7. Next it must tell the stock service.
+quote INSERT INTO orders
+show o1 from S
+expect 1 o1 green "7"
+
+> It crashes before the message leaves. The order is saved, nobody takes the item.
+quote crash between 1 and 2
+quote event never published
+show m0 from S
+then fail S
+dim m0
+expect 1 o1 green "7"
+
+> Go back. Now it saves the order and the message together: both or none.
+quote in the same local database transaction
+heal S blue
+hide o1+m0
+show x
+then show o2+x2 from S
+expect 1 o2 green "7"
+expect 1 x2 gold "7"
+
+> It may crash now. A relay, another program, reads the message and sends it.
+quote A separate relay process
+quote reads unpublished rows from the outbox and publishes them
+fail S
+show R+seen
+then show m1 from x2
+then move m1 seen[0]
+then set T "4 left"
+expect 1 m1 gold "7"
+
+> The relay crashes before it marks the row as sent. So it sends it again.
+quote the relay can crash after publishing but before marking the row sent, causing a redelivery
+fail R
+then heal R orange
+then show m2 from x2
+then move m2 3.05,2.75
+expect 2 m1+m2 gold "7"
+
+> The stock service has seen number 7, so it drops the copy. Still 4 left.
+quote Consumers must therefore deduplicate (e.g., by tracking processed event IDs)
+paint m1[0] green
+then hide m2
+then send R x green
+then paint x2[0] green
+expect 1 m1 green "7"

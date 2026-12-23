@@ -1,0 +1,73 @@
+# Map cells: why the nearest driver can stay hidden
+writer hld-04
+page hld/geospatial_indexing/geospatial_indexing.md
+stage 36 38 10
+g cells 18.5,17 grey "_ _ _|_ _ _|_ _ _" side=96 tall=96
+Z ring 21.7,16.1 hidden r=100
+c arc Z:0..359 orange hidden
+k text 18.5,28.7 hidden "radius 500 m"
+F dot 15.9,20.6 grey "400 m"
+U dot 20.6,24.9 grey "450 m"
+P dot 6.7,7 grey "1000 m"
+Q dot 6.9,27.5 grey "1100 m"
+S dot 30.1,30.3 grey "900 m"
+N dot 32,18.1 grey ""
+R dot 16,14 orange "you"
+e text 33.3,32.8 right "sketch, not to scale"
+l text 0.8,36.4 left "found:"
+f dot 8.5,36.4 green hidden "400 m"
+u dot 13.5,36.4 green hidden "450 m"
+p dot 18.5,36.4 green hidden "1000 m"
+n dot 23.5,36.4 green hidden "10 m"
+q dot 28.5,36.4 green hidden "1100 m"
+s dot 33.5,36.4 green hidden "900 m"
+example 400 450 900 1000 1100 distances of drivers in a sketch that is not to scale
+
+> A map is cut into square cells. You stand near the edge of your cell.
+quote A cell-based spatial index divides space into discrete cells
+move R 21.7,16.1
+expect 9 g grey
+
+> You need a driver. A search in your cell finds only one, 400 m away.
+quote looks up only that one cell's entry list
+paint g[4] blue
+then show f from F
+paint F green
+expect 1 g blue
+
+> Then a driver stops 10 m away, but over the edge. The search misses it.
+quote A driver sitting 10 metres away, just across the cell's edge
+move N 25.7,18.1
+then set N "10 m"
+paint N red
+expect 1 g blue
+
+> One fix: also search the 8 cells around yours. Now the near driver is found.
+quote always query the center cell plus its 8 neighbors
+paint g[0..3]+g[5..8] blue
+then show u from U
+show p from P
+show n from N
+show q from Q
+show s from S
+paint U+P+N+Q+S green
+expect 9 g blue
+
+> But you want at most 500 m. The corners of the 9 cells reach farther.
+quote discard the false positives that crept in near the far corners of that 3x3 block
+quote the 9 cells can miss part of the circle
+example 500 a search radius below the 610 m of a cell with six characters
+trace c
+show k
+then paint P+Q+S grey
+paint p+q+s red
+expect 3 F+U+N green
+
+> So measure each real distance, and drop what is too far. The nearest is first.
+quote always follow with an exact Haversine filter to drop the false positives
+hide p+q+s
+then move n 8.5,36.4
+move f 13.5,36.4
+move u 18.5,36.4
+then paint n+N gold
+expect 3 n+f+u

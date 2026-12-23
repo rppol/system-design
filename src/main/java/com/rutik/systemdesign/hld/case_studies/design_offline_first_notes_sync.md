@@ -26,7 +26,7 @@ There is no live session, no operation log, no character id, and no transform fu
 - **Offline first**: create, edit, tag, move, search, and delete notes with no network, for any length of time.
 - **Multi-device sync**: a change made on one device appears on the user's other devices.
 - **Automatic merge**: edits to different parts of a note combine without a question to the user.
-- **No silent loss**: if two edits overlap, both texts remain visible to the user.
+- **No silent loss**: if two edits to the body of a note overlap, both texts remain visible to the user.
 - **Shared notebooks**: several people can read and edit a notebook, at different times.
 - **Attachments**: images and files in notes, uploaded when the network allows.
 - **Trash and history**: a deleted note can be restored for 30 days, and older revisions are kept for 90 days.
@@ -210,6 +210,8 @@ The Python blocks in this section are one program. Run them in order with Python
 ### 4.1 The Merge: One Rule per Field
 
 The device has three versions of the note: `base` (the last one both sides had), `mine`, and `theirs`. The base shows who changed what. Without it, "mine has a tag that theirs lacks" could mean that I added it or that they removed it.
+
+<!-- clip merge-needs-the-old-copy -->
 
 | Field | Rule | Reason |
 |---|---|---|

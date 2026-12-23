@@ -1,0 +1,92 @@
+# Split network: why the old leader cannot save a write
+writer hld-02
+page hld/consensus_algorithms/consensus_algorithms.md
+stage 4 27.6 10
+A server 1.167,10 gold h=34 "A" "leader, term 3"
+B server 1.167,22 blue h=34 "B" "follower"
+C server 2.7,6.6 blue h=34 "C" "follower"
+D server 3.833,17.5 blue h=34 "D" "follower"
+E server 2.722,23.6 blue h=34 "E" "follower"
+a cells 0.7,8.4 grey "_" side=26 tall=26
+b cells 0.7,20.4 grey "_" side=26 tall=26
+c cells 3.19,5 grey "_" side=26 tall=26
+d cells 4.3,15.9 grey "_" side=26 tall=26
+e cells 3.19,22 grey "_" side=26 tall=26
+P user 0.7,1.75 orange hidden h=22 beside "client"
+Q user 3.9,1.75 green hidden h=22 beside "client"
+W cells 2.078,14.4 red hidden "_|_|_|_|_|_" side=6 tall=32 "split"
+cw text 2.248,6 ""
+dw text 2.244,11.4 ""
+ew text 2.121,16.7 ""
+l text 1.167,27 ""
+r text 3.95,24 ""
+
+> Five servers. A leads in term 3. Each new leader gets a new, higher term.
+quote 5-node cluster<br/>Leader=A, term=3
+quote increments its term, votes for itself
+send A B+C+D+E
+expect 1 A gold
+
+> The network splits. What A sends to C, D and E does not arrive.
+quote side A,B:<br/>A still thinks<br/>it is Leader
+show W
+then send A cw+dw+ew lost
+
+> A client sends x to A. Only B confirms: 2 of 5. That is too few, x is not saved.
+quote needs quorum of 3<br/>only 2 nodes<br/>reachable
+quote writes stay<br/>uncommitted
+show P
+then send P a[0] "x"
+then set a[0] "x"
+paint a[0] orange
+then send A B
+then set b[0] "x"
+paint b[0] orange
+then send B A green
+then set l "2 of 5: not saved"
+expect 2 a+b orange "x"
+
+> C hears no leader. It asks D and E, gets 3 of 5 votes and leads in term 4.
+quote C times out,<br/>elects term=4
+quote C,D,E form<br/>a quorum of 3
+hide P
+set C "asks for votes"
+send C D+E
+then send D+E C "yes" green
+then paint C gold
+set C "leader, term 4"
+expect 2 A+C gold
+
+> Another client sends y to C. D and E confirm: 3 of 5, so y is saved.
+quote C,D,E form<br/>a quorum of 3
+quote writes<br/>committed
+show Q
+then send Q c[0] "y"
+then set c[0] "y"
+paint c[0] blue
+then send C D+E
+then set d[0]+e[0] "y"
+paint d[0]+e[0] blue
+then send D+E C green
+then paint c[0]+d[0]+e[0] green
+set r "3 of 5: saved"
+expect 3 c+d+e green "y"
+
+> The network works again. A hears term 4. That is more than 3, so A steps down.
+quote A receives message<br/>term=4
+quote A reverts to Follower,<br/>adopts term=4
+hide Q
+hide W
+then send C A "term 4"
+then paint A blue
+set A "follower, term 4"
+expect 1 A+B+C+D+E gold
+
+> A and B drop x, which was never saved, and copy y from C. All five agree.
+quote log-repair walk-back<br/>overwrites A's<br/>uncommitted entries
+send C A+B green
+then set a[0]+b[0] "y"
+paint a[0]+b[0] green
+set l ""
+set r "5 of 5: saved"
+expect 5 a+b+c+d+e green "y"

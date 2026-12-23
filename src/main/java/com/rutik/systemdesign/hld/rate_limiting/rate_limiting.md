@@ -63,6 +63,7 @@ The key insight: the bucket has a maximum capacity ("burst size"). You can accum
 
 #### ASCII Diagram
 
+<!-- clip tokens-fill-the-bucket instead -->
 ```mermaid
 xychart-beta
     title "Token Bucket Fill Over Time (refill 10 tok/s, capacity 50)"
@@ -143,7 +144,7 @@ The `min` is the term that makes this a rate limiter rather than a quota. Delete
 #### Cons
 - Two parameters to tune (capacity and refill rate), which can be non-intuitive
 - In a distributed system, token state must be shared (e.g., via Redis)
-- A fully drained bucket gives no signal about how long until next token
+- The wait until the next token is not stored; compute it for `Retry-After` as shortfall / refill rate
 
 ---
 
@@ -264,6 +265,7 @@ This is the critical flaw of fixed windows. If a user sends requests at the very
 
 #### ASCII Diagram
 
+<!-- clip minute-edge-lets-double-through instead -->
 ```mermaid
 xychart-beta
     title "Boundary Spike: 200 Requests in a 2-Second Span"

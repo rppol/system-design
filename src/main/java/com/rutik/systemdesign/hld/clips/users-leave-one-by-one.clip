@@ -1,0 +1,151 @@
+# Failover with DNS: why users leave a dead region one by one
+writer hld-04
+page hld/global_traffic_management/global_traffic_management.md
+stage 36 27.5 10
+A cells 6.7,6.7 grey "_" side=100 tall=74 below "region A"
+B cells 30.3,6.7 grey "_" side=100 tall=74 below "region B"
+D value 18.5,6.7 blue "DNS"
+X value 18.5,6.7 blue hidden "proxy"
+q text 18.5,3.9 "use A"
+T plot 18.5,20.4 w=320 h=2 x=0..100 y=0..1 tick=10
+M mark T:0,11 gold "0 s"
+c text 18.5,9.6 ""
+r1 text 2.5,24.5 left ""
+r2 text 2.5,26.5 left ""
+u0 dot 3.4,8.9 orange hidden
+u1 dot 5.6,8.9 orange hidden
+u2 dot 7.8,8.9 orange hidden
+u3 dot 10,8.9 orange hidden
+u4 dot 3.4,6.7 orange hidden
+u5 dot 5.6,6.7 orange hidden
+u6 dot 7.8,6.7 orange hidden
+u7 dot 10,6.7 orange hidden
+u8 dot 3.4,4.5 orange hidden
+u9 dot 5.6,4.5 orange hidden
+
+> DNS is the address book. Ten users asked it, and each stores the address of A.
+quote A process that resolves a name once
+quote + a few seconds + 0 .. TTL
+example 10 the ten users, one for each 6 seconds of the 60
+show u0+u1+u2+u3+u4+u5+u6+u7+u8+u9 from D
+expect 10 u0+u1+u2+u3+u4+u5+u6+u7+u8+u9 orange
+
+> A dies. DNS checks it every 10 s, and only 3 misses in a row count: 30 s.
+quote DNS, 10s checks, TTL 60 30s 65s 95s
+quote Path("DNS, 10s checks, TTL 60", 10, 3, 5, ttl=60)
+fail A
+set M ""
+then move M T:10,11
+then send D A lost
+then set c "1 miss"
+then move M T:20,11
+then send D A lost
+then set c "2 misses"
+then move M T:30,11
+then send D A lost
+then set c "3 misses"
+set M "30 s"
+example 1 2 the misses before the third one
+expect 10 u0+u1+u2+u3+u4+u5+u6+u7+u8+u9 orange
+
+> At 35 s, DNS names B. But a user asks again only when its address runs out.
+quote The 5-second publish step is an assumption.
+quote With evenly spread caches
+math 30 + 5 = 35
+move M T:35,11
+set M ""
+set c ""
+then set q "use B"
+paint D green
+set M "35 s"
+then set r1 "each user waits until its address runs out"
+move u0 T:41,10
+move u1 T:47,10
+move u2 T:53,10
+move u3 T:59,10
+move u4 T:65,10
+move u5 T:71,10
+move u6 T:77,10
+move u7 T:83,10
+move u8 T:89,10
+move u9 T:95,10
+
+> The first address runs out. This user asks again, hears "B", and goes there.
+quote time to move = detect + publish + client expiry
+move M T:41,11
+set M ""
+then move u0 18.5,9.7
+then move u0 27,8.9
+
+> One after the other follows. At 65 s, half of them have moved.
+quote the average client waits half the TTL
+quote DNS, 10s checks, TTL 60 30s 65s 95s
+move M T:47,11
+then move M T:53,11
+move u1 29.2,8.9
+then move M T:59,11
+move u2 31.4,8.9
+then move M T:65,11
+move u3 33.6,8.9
+then move u4 27,6.7
+set M "65 s"
+
+> At 95 s the last one goes. It waited the full 60 s that an address may be kept.
+quote the last one waits all of it
+quote DNS, 10s checks, TTL 60
+math 35 + 60 = 95
+set M ""
+then move M T:71,11
+then move M T:77,11
+move u5 29.2,6.7
+then move M T:83,11
+move u6 31.4,6.7
+then move M T:89,11
+move u7 33.6,6.7
+then move M T:95,11
+move u8 27,4.5
+then move u9 29.2,4.5
+set M "95 s"
+then set r1 "DNS: the users move from 35 s to 95 s"
+
+> Go back. Now a proxy stands in front, and the users only know its address.
+quote for a proxy: the address never changes
+quote + a few seconds + 0 .. TTL
+move M T:0,11
+set M ""
+heal A grey
+hide D
+set q ""
+move u0 3.4,8.9
+move u1 5.6,8.9
+move u2 7.8,8.9
+move u3 10,8.9
+move u4 3.4,6.7
+move u5 5.6,6.7
+move u6 7.8,6.7
+move u7 10,6.7
+move u8 3.4,4.5
+move u9 5.6,4.5
+then show X
+set q "use A"
+set M "0 s"
+
+> A dies again. The proxy sees it, and at 35 s it sends all users to B at once.
+quote Global proxy, 10s checks 30s 35s 35s
+fail A
+set M ""
+move M T:35,11
+then set q "use B"
+paint X green
+set M "35 s"
+then move u0 27,8.9
+move u1 29.2,8.9
+move u2 31.4,8.9
+move u3 33.6,8.9
+move u4 27,6.7
+move u5 29.2,6.7
+move u6 31.4,6.7
+move u7 33.6,6.7
+move u8 27,4.5
+move u9 29.2,4.5
+then set r2 "proxy: all users move at 35 s"

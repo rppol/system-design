@@ -550,6 +550,8 @@ public final class VectorClock {
 
 In practice, when a `get` returns multiple **CONCURRENT** versions (siblings), the coordinator returns all of them to the application — for many use cases (shopping carts, set-like data) the application can merge siblings semantically (union the cart items), and the *next* write carries a vector clock that is the **merge** of all the siblings' clocks, which causally dominates all of them and collapses the sibling set back to one version. Amazon's original Dynamo (the 2007 paper) and Riak both expose siblings this way; Cassandra instead resolves every conflict with per-cell LWW on microsecond timestamps (ties go to the larger value), trading away sibling-based conflict detection for simplicity (§5).
 
+<!-- clip vector-clock-conflict -->
+
 ### 4.4 Anti-Entropy — Merkle Trees and Read Repair
 
 Quorum reads (§4.2) only repair divergence for keys that are *actually read*. A key written once and never read again can sit divergent across replicas indefinitely — if one replica missed the write (a transient network blip during the original `put`), it silently holds stale data forever unless something proactively checks. **Anti-entropy** is that proactive check, run periodically and independently of client traffic.
