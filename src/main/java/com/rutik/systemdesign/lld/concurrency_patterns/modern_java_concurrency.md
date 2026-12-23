@@ -75,7 +75,7 @@ flowchart LR
     C1 --> CPU1["1 CPU core"]
     C2 --> CPU2["1 CPU core"]
 
-    class V1,V3 lossN
+    class V1,V3 mathOp
     class V2,V4 train
     class C1,C2 io
     class Pool frozen
@@ -102,9 +102,8 @@ flowchart TD
     Outer --> Join(["outer.join() —<br/>waits for User AND Pricing"])
 
     class Req train
-    class Outer,Inner io
+    class Outer,Inner,Join io
     class User,Pricing,Cdn1,Cdn2 frozen
-    class Join lossN
 ```
 
 *The nested scope must fully resolve — one winner, one cancelled loser — before `priceOrder` can return, and the outer scope in turn cannot return before both top-level forks resolve. Cancellation and completion both flow bottom-up through this tree; nothing outlives its enclosing `try` block.*

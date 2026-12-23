@@ -237,7 +237,7 @@ create it.
 flowchart LR
     classDef src fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef ing fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef store fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef store fill:#e5c07b,stroke:#f39c12,color:#1a1a1a,font-weight:bold
     classDef proc fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef serve fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
 
@@ -900,7 +900,7 @@ flowchart LR
 
     class pg,out src
     class dbz,topics,sink ing
-    class bronze,silver,gold store
+    class bronze,silver,gold ing
     class merge,marts,flink proc
     class feat,trino serve
 ```

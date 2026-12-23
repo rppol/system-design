@@ -147,7 +147,7 @@ flowchart LR
     class wa,sa,q,ph,ps mathOp
     class mw,ms train
     class gate req
-    class ce lossN
+    class ce mathOp
 ```
 
 *The pseudo-label is derived from the reliable weak view and applied only if confident; the loss makes the model reproduce it on the hard strong view. `mw` and `ms` are the same weights `f_theta`. This asymmetry is why FixMatch avoids the confirmation bias that plain pseudo-labeling suffers.*
@@ -201,7 +201,7 @@ flowchart LR
     class P base
     class N req
     class u1,u2 train
-    class u3,u4 lossN
+    class u4,u3 req
 ```
 
 *Labels diffuse along high-similarity edges: `u1,u2` absorb positive (green), `u3,u4` absorb negative (red). The dotted low-weight edge marks the sparse region where the boundary lands — the manifold and low-density assumptions working together. Predictions exist only for these graph nodes (transductive).*

@@ -729,7 +729,8 @@ flowchart LR
 
     class TrigDel req
     class VerCheck,ExpCheck,QCheck,Sweep mathOp
-    class Tomb,BillRisk lossN
+    class BillRisk lossN
+    class Tomb mathOp
     class KeepVer,ShardDel frozen
     class Reclaimed train
 ```

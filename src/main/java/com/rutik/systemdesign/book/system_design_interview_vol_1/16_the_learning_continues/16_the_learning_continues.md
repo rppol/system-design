@@ -208,62 +208,25 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph Designs["The 12 designs (Ch 4-15)"]
-        D4(["Ch 4<br/>Rate Limiter"])
-        D5(["Ch 5<br/>Consistent Hash"])
-        D6(["Ch 6<br/>KV Store"])
-        D7(["Ch 7<br/>Unique ID"])
-        D8(["Ch 8<br/>URL Shortener"])
-        D9(["Ch 9<br/>Web Crawler"])
-        D10(["Ch 10<br/>Notification"])
-        D11(["Ch 11<br/>News Feed"])
-        D12(["Ch 12<br/>Chat"])
-        D13(["Ch 13<br/>Autocomplete"])
-        D14(["Ch 14<br/>YouTube"])
-        D15(["Ch 15<br/>Google Drive"])
+    subgraph Prims["Ten recurring primitives, each with the chapters that use it"]
+        pRL(["Rate limiting<br/>Ch 4 Rate Limiter"])
+        pCH(["Consistent hashing<br/>Ch 5 Consistent Hash<br/>Ch 6 KV Store<br/>Ch 8 URL Shortener<br/>Ch 13 Autocomplete"])
+        pQR(["Quorum replication<br/>Ch 6 KV Store"])
+        pUID(["Unique ID<br/>Ch 7 Unique ID<br/>Ch 8 URL Shortener<br/>Ch 11 News Feed<br/>Ch 12 Chat"])
+        pFO(["Fan-out<br/>Ch 10 Notification<br/>Ch 11 News Feed<br/>Ch 12 Chat"])
+        pWS(["WebSocket / push<br/>Ch 10 Notification<br/>Ch 12 Chat"])
+        pCACHE(["Cache / top-k<br/>Ch 8 URL Shortener<br/>Ch 11 News Feed<br/>Ch 13 Autocomplete"])
+        pDAG(["DAG pipeline<br/>Ch 9 Web Crawler<br/>Ch 13 Autocomplete<br/>Ch 14 YouTube"])
+        pCDN(["Blob store + CDN<br/>Ch 8 URL Shortener<br/>Ch 14 YouTube<br/>Ch 15 Google Drive"])
+        pDS(["Delta sync<br/>Ch 15 Google Drive"])
     end
 
-    subgraph Prims["Recurring primitives"]
-        pRL(["Rate limiting"])
-        pCH(["Consistent hashing"])
-        pQR(["Quorum replication"])
-        pUID(["Unique ID"])
-        pFO(["Fan-out"])
-        pWS(["WebSocket / push"])
-        pCDN(["Blob store + CDN"])
-        pDAG(["DAG pipeline"])
-        pDS(["Delta sync"])
-        pCACHE(["Cache / top-k"])
-    end
-
-    D4 --> pRL
-    D5 --> pCH
-    D6 --> pCH
-    D6 --> pQR
-    D7 --> pUID
-    D8 --> pCACHE
-    D8 --> pUID
-    D9 --> pDAG
-    D10 --> pFO
-    D10 --> pWS
-    D11 --> pFO
-    D11 --> pCACHE
-    D12 --> pWS
-    D12 --> pFO
-    D13 --> pDAG
-    D13 --> pCACHE
-    D14 --> pCDN
-    D14 --> pDAG
-    D15 --> pDS
-    D15 --> pCDN
-
-    class D4,D5,D6,D7,D8,D9,D10,D11,D12,D13,D14,D15 train
     class pRL,pCH,pQR,pUID,pFO,pWS,pCDN,pDAG,pDS,pCACHE mathOp
 ```
 
-Caption: the twelve designs (green) fan into ten primitives (orange), and the primitives with
-many incoming edges — consistent hashing (Ch 5, 6, 8, 13), fan-out (Ch 10, 11, 12), blob+CDN
-(Ch 8, 14, 15), DAG pipelines (Ch 9, 13, 14) — are exactly the ones worth mastering because
+Caption: each of the ten primitives lists the chapters that use it, and the primitives with
+the most chapters, such as consistent hashing (Ch 5, 6, 8, 13), fan-out (Ch 10, 11, 12), blob+CDN
+(Ch 8, 14, 15), DAG pipelines (Ch 9, 13, 14), are exactly the ones worth mastering because
 they recur across the most systems.
 
 ---

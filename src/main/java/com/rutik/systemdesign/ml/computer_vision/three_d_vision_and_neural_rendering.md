@@ -194,11 +194,11 @@ flowchart LR
     img(["6 camera<br/>images"]) --> enc("Image<br/>encoder")
     enc --> dd("Per pixel:<br/>depth bins<br/>distribution")
     enc --> ctx("Per pixel:<br/>context<br/>feature")
-    dd --> lift("Lift: outer<br/>product into<br/>a frustum")
+    dd --> lift("Lift<br/>outer product<br/>into a frustum")
     ctx --> lift
-    lift --> splat("Splat: sum-pool<br/>frustum points<br/>into BEV cells")
+    lift --> splat("Splat<br/>sum-pool frustum<br/>points into BEV cells")
     k(["K, R, t<br/>per camera"]) --> splat
-    splat --> shoot("Shoot: 2D CNN<br/>on BEV grid")
+    splat --> shoot("Shoot<br/>2D CNN<br/>on BEV grid")
     shoot --> out(["BEV boxes,<br/>lanes, occupancy"])
 
     class img,k,out io

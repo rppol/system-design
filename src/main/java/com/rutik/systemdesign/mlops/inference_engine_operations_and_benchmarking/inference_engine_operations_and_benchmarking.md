@@ -227,10 +227,10 @@ xychart-beta
     x-axis "Offered load (req/s)" [2, 4, 6, 8, 10, 12]
     y-axis "Requests per second" 0 --> 12
     bar "goodput" [2.0, 4.0, 5.9, 7.4, 6.1, 3.2]
-    line "raw throughput" [2.0, 4.0, 6.0, 7.9, 9.4, 10.1]
+    bar "raw throughput" [2.0, 4.0, 6.0, 7.9, 9.4, 10.1]
 ```
 
-Bars are goodput, the line is raw completed throughput. Raw throughput keeps rising to 10.1 req/s
+Each load has two bars: goodput and raw completed throughput. Raw throughput keeps rising to 10.1 req/s
 while goodput peaks at 7.4 req/s near 8 req/s offered and then falls, because queueing pushes TTFT
 past 800 ms. The provisioning number is the knee, minus headroom: 7 req/s per replica. These are the
 case-study numbers from §14.

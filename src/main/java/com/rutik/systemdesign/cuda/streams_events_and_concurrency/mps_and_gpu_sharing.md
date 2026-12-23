@@ -144,11 +144,16 @@ On Volta and later the clients push work to the GPU themselves. The server is on
 ```mermaid
 stateDiagram-v2
     direction LR
+    classDef ok fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef bad fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> INITIALIZING
     INITIALIZING --> ACTIVE: init done
     ACTIVE --> FAULT: client fatal GPU fault
     FAULT --> ACTIVE: affected clients exited, contexts recreated
     ACTIVE --> [*]: other UID connects or quit
+
+    class ACTIVE ok
+    class FAULT bad
 ```
 
 While the server is `INITIALIZING`, the daemon holds new clients in its queue. While it is `FAULT`, new clients are rejected with `CUDA_ERROR_MPS_SERVER_NOT_READY`. On Volta MPS the server returns to `ACTIVE` after the affected clients exit. Pre-Volta MPS shut the server down on a fatal fault instead.

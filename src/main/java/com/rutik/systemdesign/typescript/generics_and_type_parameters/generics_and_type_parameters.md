@@ -120,7 +120,7 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     site(["call site"]) --> gather("collect candidates<br/>from each argument")
-    gather --> widen("rank by priority, then widen<br/>literals unless the constraint admits them")
+    gather --> widen("rank, then<br/>widen literals<br/>unless the constraint<br/>admits them")
     widen --> check("check against<br/>the constraint")
     check --> fixed(["parameter fixed,<br/>callbacks typed next"])
     check --> err(["error 2345 or<br/>error 2344"])
@@ -232,7 +232,8 @@ flowchart LR
     class q src
     class n,one,onlyret,two step
     class keep ok
-    class del,cast bad
+    class cast bad
+    class del step
 ```
 
 ---

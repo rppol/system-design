@@ -169,7 +169,7 @@ Linear warmup (~2,000 steps) to peak, then a flat stable phase that can be exten
 ```mermaid
 xychart-beta
     title "Loss spike from a bad batch (numbers from the section 14 incident)"
-    x-axis ["51200", "51342 (grad spike)", "51343 (loss spike)", "51400", "51600", "51843"]
+    x-axis "training step" ["51200", "51342 (grad spike)", "51343 (loss spike)", "51400", "51600", "51843"]
     y-axis "loss / grad norm" 0 --> 9
     line "loss" [2.77, 2.76, 8.3, 4.9, 3.1, 2.76]
     line "gradient norm" [0.6, 4.8, 3.0, 1.1, 0.7, 0.6]

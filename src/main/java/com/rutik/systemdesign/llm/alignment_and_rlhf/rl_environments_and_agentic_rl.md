@@ -93,11 +93,11 @@ flowchart LR
 
     W("Policy weights<br/>synced to rollout engine")
     GEN("vLLM / SGLang<br/>generate next turn<br/>GPUs BUSY")
-    HAR("Harness dispatches<br/>a tool or sandbox call")
+    HAR("Harness<br/>dispatches a tool or sandbox call")
     ENV("Environment step<br/>test run, browser act, API mock<br/>GPUs IDLE, waiting")
-    VER("Verifier scores the trace<br/>reward, per rollout")
+    VER("Verifier<br/>scores the trace,<br/>reward per rollout")
     ADV("Group-relative advantage")
-    TRN("Trainer step<br/>GPUs busy again")
+    TRN("Trainer step<br/>GPUs BUSY again")
 
     W --> GEN --> HAR --> ENV
     ENV -->|more turns needed| GEN

@@ -86,12 +86,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    RL("design_rate_limited_api_fastapi<br/>read first — DI + Redis + error patterns")
-    MT("design_multi_tenant_saas_api<br/>+ async SQLAlchemy + RBAC")
-    RC("design_realtime_chat_fastapi<br/>+ WebSocket + Redis pub/sub layer")
-    ML("design_ml_inference_api_fastapi<br/>+ lifespan + SSE + micro-batching")
-    ATQ("design_async_task_queue<br/>independent — BackgroundTasks first principles")
-    AWS("design_async_web_scraper<br/>shares Semaphore / producer-consumer patterns")
+    RL("Rate-limited API<br/>read first: DI + Redis + error patterns")
+    MT("Multi-tenant SaaS API<br/>+ async SQLAlchemy + RBAC")
+    RC("Real-time chat<br/>+ WebSocket + Redis pub/sub layer")
+    ML("ML inference API<br/>+ lifespan + SSE + micro-batching")
+    ATQ("Async task queue<br/>independent, BackgroundTasks first principles")
+    AWS("Async web scraper<br/>shares Semaphore / producer-consumer patterns")
 
     RL --> MT
     RL --> RC

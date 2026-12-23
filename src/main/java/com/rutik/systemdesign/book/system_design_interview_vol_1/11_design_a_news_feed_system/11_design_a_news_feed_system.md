@@ -405,7 +405,7 @@ flowchart LR
 
     class OP,CP,RD io
     class OFO train
-    class CNF lossN
+    class CNF base
     class F1,F2,F3,CPOST base
 ```
 
@@ -754,8 +754,7 @@ flowchart LR
     PULL --> W2["read = merge<br/>celebrity posts live"]
 
     class Q mathOp
-    class PUSH train
-    class PULL lossN
+    class PUSH,PULL io
     class W1,W2 base
 ```
 

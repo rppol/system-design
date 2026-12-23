@@ -431,7 +431,7 @@ flowchart LR
     class L req
     class F base
     class O mathOp
-    class E lossN
+    class E mathOp
 ```
 
 Caption: bias is not a single defect in the data — it can enter at data, labeling, features,
@@ -559,7 +559,7 @@ flowchart LR
     class C,MC,SF io
     class SME,E2E req
     class BIAS,TR,PROC base
-    class HUMAN lossN
+    class HUMAN io
 ```
 
 Caption: the chapter's three concerns — the user in front of the system, the team behind it, and

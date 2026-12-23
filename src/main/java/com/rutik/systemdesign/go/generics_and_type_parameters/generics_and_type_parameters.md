@@ -199,10 +199,10 @@ flowchart LR
     chk -->|"exact term"| ex(["Identical to<br/>a listed type?"])
     chk -->|"tilde term"| ap(["Underlying type<br/>matches?"])
     chk -->|"comparable"| eq(["Supports<br/>equality?"])
-    ms --> ok(["Instantiation<br/>succeeds"])
-    ex --> no(["Compile error:<br/>does not satisfy"])
-    ap --> ok
-    eq --> ok
+    ms -->|"yes"| ok(["Instantiation<br/>succeeds"])
+    ex -->|"no, UserID is<br/>a new type"| no(["Compile error<br/>does not satisfy"])
+    ap -->|"yes, string"| ok
+    eq -->|"yes"| ok
 
     class arg io
     class chk mathOp
@@ -230,20 +230,20 @@ flowchart TD
 
     src(["Generic function<br/>referenced"]) --> q1{"Appears in a<br/>call with args?"}
     q1 -->|"yes"| ta(["Type unification<br/>on each argument"])
-    q1 -->|"no"| q2{"Assigned or converted<br/>to a func type?"}
-    q2 -->|"yes 1.27"| fti(["Function type<br/>inference from<br/>the target type"])
+    q1 -->|"no"| q2{"Assigned (1.21) or<br/>converted (1.27)<br/>to a func type?"}
+    q2 -->|"yes"| fti(["Function type<br/>inference from<br/>the target type"])
     q2 -->|"no"| manual(["You must write<br/>the type argument"])
     ta --> cti(["Constraint type<br/>inference fills<br/>the remainder"])
-    cti --> done(["All parameters<br/>resolved"])
+    cti -->|"all found"| done(["All parameters<br/>resolved"])
     fti --> done
     cti -->|"result-only parameter"| manual
 
     class src io
     class q1,q2 mathOp
     class ta,cti req
-    class fti train
-    class done base
-    class manual lossN
+    class fti req
+    class done train
+    class manual req
 ```
 
 *The red box is the whole story: a type parameter that appears only in the result type
@@ -262,7 +262,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph SRC["One source function"]
-        f(["func Max T cmp.Ordered"])
+        f(["func Max<br/>[T cmp.Ordered]"])
     end
     subgraph SHAPES["GC shapes emitted"]
         s1(["shape int64<br/>8 bytes, no pointers"])
@@ -274,7 +274,7 @@ flowchart LR
     f --> s3
     s3 --> d(["Hidden dictionary<br/>type descriptors,<br/>itabs, sub-dicts"])
     d --> ind(["Indirect method call<br/>inliner cannot see<br/>through it"])
-    s1 --> fast(["Direct machine<br/>compare, inlinable"])
+    s1 --> fast(["Direct machine compare<br/>inlinable"])
     s2 --> fast
 
     class f io

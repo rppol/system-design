@@ -91,7 +91,7 @@ flowchart LR
     classDef propC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef compC fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     classDef ctxC fill:#2c313a,stroke:#c678dd,color:#abb2bf
-    classDef storeC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef storeC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
     Q1{"more than about<br/>3 hops deep?"}:::qC -->|"no"| A1(["pass a prop"]):::propC
     Q1 -->|"yes"| Q2{"does the middle<br/>need the value?"}:::qC

@@ -301,7 +301,7 @@ flowchart TD
     class ur,x,rec io
     class imp base
     class model train
-    class reward lossN
+    class reward train
 ```
 
 The dotted edge closes the online-learning loop: every impression is logged, its

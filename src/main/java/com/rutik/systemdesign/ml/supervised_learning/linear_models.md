@@ -295,7 +295,7 @@ flowchart LR
 
     class x io
     class z,p mathOp
-    class loss lossN
+    class loss mathOp
     class upd train
 ```
 

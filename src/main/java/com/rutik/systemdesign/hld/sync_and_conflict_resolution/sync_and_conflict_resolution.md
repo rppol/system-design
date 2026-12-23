@@ -286,7 +286,7 @@ flowchart LR
     e -->|"no"| three
 
     class a,b,c,d,e q
-    class lww risk
+    class lww q
     class set,srv,three ok
     class ot,crdt text
 ```
@@ -1118,7 +1118,7 @@ flowchart LR
     class t,p dev
     class api,apply srv
     class head,items store
-    class re warn
+    class re srv
 ```
 
 - **Space:** one feed per building. A building has at most a few inspectors, so one writer at a

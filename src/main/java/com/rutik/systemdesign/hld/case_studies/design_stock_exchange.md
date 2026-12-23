@@ -581,8 +581,8 @@ stateDiagram-v2
     Reopen --> Continuous: uncross price set
 
     note right of Halt
-        orders keep SEQUENCING (§4.3)
-        matching is PAUSED for the symbol
+        sequencing on,
+        matching paused
     end note
 ```
 

@@ -143,7 +143,7 @@ flowchart LR
 
     app("your code<br/>spans, events") --> reg("Registry")
     deps("tokio, hyper, tonic<br/>tracing callsites") --> reg
-    logc("reqwest, rustls<br/>log records") -->|"tracing-log"| reg
+    logc("reqwest, rustls<br/>log records<br/>via tracing-log") --> reg
     reg --> envf("EnvFilter<br/>info, h2=warn")
     envf --> fmtl("fmt JSON layer")
     envf --> otl("OpenTelemetryLayer")

@@ -311,16 +311,19 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     [*] --> IDLE
+    state "Money in the machine" as Held {
+        HAS_MONEY
+        PRODUCT_SELECTED
+        OUT_OF_STOCK
+    }
 
     IDLE --> HAS_MONEY : coin inserted
     HAS_MONEY --> HAS_MONEY : more coins
     HAS_MONEY --> PRODUCT_SELECTED : in stock, enough funds
     HAS_MONEY --> OUT_OF_STOCK : selected item has no stock
-    HAS_MONEY --> IDLE : refund
+    Held --> IDLE : refund
     PRODUCT_SELECTED --> DISPENSING : dispense
-    PRODUCT_SELECTED --> IDLE : refund
     DISPENSING --> IDLE : item dispensed, change returned
-    OUT_OF_STOCK --> IDLE : refund
 ```
 
 `OUT_OF_STOCK` is entered only when the selected item has no stock, and `refund()` is the only way out. `VendingMachine.java` has no restock entry point, which [VendingMachine.md](VendingMachine.md) names as its main gap.
@@ -427,9 +430,12 @@ classDiagram
     class ParkingSpot {
         <<abstract>>
     }
-    class SmallSpot
-    class MediumSpot
-    class LargeSpot
+    class SpotClasses["Spot classes"] {
+        <<3 classes>>
+        SmallSpot
+        MediumSpot
+        LargeSpot
+    }
     class ParkingSpotType {
         <<enumeration>>
         SMALL
@@ -440,9 +446,12 @@ classDiagram
         <<abstract>>
         +requiredSpotType()
     }
-    class Motorcycle
-    class Car
-    class Truck
+    class VehicleClasses["Vehicle classes"] {
+        <<3 classes>>
+        Motorcycle
+        Car
+        Truck
+    }
     class VehicleFactory {
         <<Factory>>
         +create(type, plate)
@@ -451,9 +460,12 @@ classDiagram
         <<interface>>
         +calculateFee(duration, spotType)
     }
-    class HourlyPricing
-    class DailyPricing
-    class WeekendPricing
+    class PricingClasses["Pricing classes"] {
+        <<3 classes>>
+        HourlyPricing
+        DailyPricing
+        WeekendPricing
+    }
     class ParkingSpotObserver {
         <<interface>>
         +onAvailability()
@@ -471,18 +483,12 @@ classDiagram
     ParkingLotSystem --> PricingStrategy : uses
     ParkingFloor "1" *-- "*" ParkingSpot : spotsByType
     ParkingFloor "1" o-- "*" ParkingSpotObserver : observers
-    ParkingSpot <|-- SmallSpot
-    ParkingSpot <|-- MediumSpot
-    ParkingSpot <|-- LargeSpot
+    ParkingSpot <|-- SpotClasses : extend
     ParkingSpot --> ParkingSpotType
-    Vehicle <|-- Motorcycle
-    Vehicle <|-- Car
-    Vehicle <|-- Truck
+    Vehicle <|-- VehicleClasses : extend
     Vehicle --> ParkingSpotType : requiredSpotType()
     VehicleFactory ..> Vehicle : creates
-    PricingStrategy <|.. HourlyPricing
-    PricingStrategy <|.. DailyPricing
-    PricingStrategy <|.. WeekendPricing
+    PricingStrategy <|.. PricingClasses : implement
     ParkingSpotObserver <|.. DisplayBoard
     ParkingTicket --> Vehicle
     ParkingTicket --> ParkingSpot
@@ -562,9 +568,9 @@ classDiagram
     BookingSystem "1" --> "*" Seat : tracks
     BookingSystem "1" --> "*" BookingObserver : notifies
     Seat --> SeatStatus
-    BookingObserver <|.. EmailNotifier
-    BookingObserver <|.. SMSNotifier
-    BookingObserver <|.. InvoiceGenerator
+    BookingObserver <|.. EmailNotifier : implements
+    BookingObserver <|.. SMSNotifier : implements
+    BookingObserver <|.. InvoiceGenerator : implements
     BookingSystem ..> BookingRecord : creates
 ```
 
@@ -585,7 +591,9 @@ classDiagram
         <<Simple Factory>>
         +create(VehicleType, plate) Vehicle
     }
-    class Vehicle
+    class Vehicle {
+        <<abstract>>
+    }
     class EconomyVehicle
     class PremiumVehicle
     class XLVehicle
@@ -626,9 +634,9 @@ classDiagram
     Vehicle <|-- EconomyVehicle
     Vehicle <|-- PremiumVehicle
     Vehicle <|-- XLVehicle
-    Ride --> RideState
     Ride --> FareStrategy
     Ride "1" --> "*" RideObserver : notifies
+    Ride --> RideState : is in
     FareStrategy <|.. StandardFareStrategy
     StandardFareStrategy <|-- SurgePricingFareStrategy
     StandardFareStrategy <|-- PremiumFareStrategy

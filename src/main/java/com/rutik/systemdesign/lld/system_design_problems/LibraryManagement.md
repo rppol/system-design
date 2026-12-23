@@ -357,14 +357,14 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph LLD["LLD — Library Management"]
+    subgraph LLD["LLD: Library Management"]
         A("Reservation queue<br/>per ISBN")
         B("Observer notifications")
         C("Availability tracking<br/>per branch")
         D("Builder for complex queries")
     end
 
-    subgraph HLD["HLD Scale-Out"]
+    subgraph HLD["HLD"]
         A2("Distributed priority queue<br/>spot instances, waitlists")
         B2("Notification microservice<br/>email / SMS / push")
         C2("Distributed inventory<br/>fulfillment centers")

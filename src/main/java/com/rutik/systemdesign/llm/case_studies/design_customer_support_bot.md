@@ -105,7 +105,7 @@ flowchart TD
     class CUST,DEL io
     class CA,SM,HQ req
     class IR,CB,VAL mathOp
-    class ESC lossN
+    class ESC mathOp
     class BOT,GEN base
     class AN train
 ```
@@ -529,7 +529,8 @@ flowchart TD
 
     class U,CONT io
     class IC,PC,SD,AC mathOp
-    class E1,E2,E3,E4 lossN
+    class E4 lossN
+    class E1,E2,E3 mathOp
 ```
 
 Each gate is evaluated in order — intent confidence, policy, sentiment, then attempt count — and any single trigger exits to escalation; only messages passing all four checks stay with the bot.
@@ -708,7 +709,7 @@ flowchart LR
     ROUTE["Route to language-specific<br/>KB index<br/>(EN, ES, FR, DE, JA, ZH, etc.)"]
     RETRIEVE["Retrieve KB articles<br/>in detected language<br/>translated by localization team"]
     GEN["Generate response<br/>in detected language<br/>system prompt: respond in lang_code"]
-    QC{"Quality check:<br/>response language matches<br/>CJK/Latin regex check"}
+    QC{"Quality check<br/>response language matches,<br/>CJK/Latin regex check"}
 
     MSG --> LD
     LD -->|"confidence < 0.8"| CLARIFY
@@ -717,7 +718,7 @@ flowchart LR
 
     class MSG io
     class LD,QC mathOp
-    class CLARIFY lossN
+    class CLARIFY req
     class ROUTE,RETRIEVE,GEN base
 ```
 

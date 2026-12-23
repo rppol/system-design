@@ -101,7 +101,7 @@ flowchart LR
     class SLI req
     class SLO mathOp
     class SLA frozen
-    class BUDGET lossN
+    class BUDGET mathOp
 ```
 
 If the error budget is exhausted (more than 40 minutes of >500ms responses in the trailing 28 days), the team **stops shipping risky changes** and focuses on reliability until the budget recovers — a mechanism popularized by Google's SRE practice for balancing feature velocity against reliability.
@@ -196,7 +196,7 @@ flowchart LR
     class COL mathOp
     class DEC mathOp
     class KEEP1,KEEP2 train
-    class RAND lossN
+    class RAND req
     class BACK base
 ```
 
@@ -343,7 +343,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    RATE(["Observed error rate"]) --> CALC{"Burn rate =<br/>error rate / (1 - SLO)"}
+    RATE(["Observed error rate"]) --> CALC{"Burn rate<br/>= error rate / (1 - SLO)"}
     CALC -->|"about 100x<br/>10% for 1h"| FAST{"5m AND 1h windows<br/>both breach?"}
     CALC -->|"about 2x<br/>0.2% for 6h"| SLOW{"1h AND 6h windows<br/>both breach?"}
     FAST -->|"yes"| PAGE(["PAGE immediately<br/>budget gone in about 6.7 h"])

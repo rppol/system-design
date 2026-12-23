@@ -168,19 +168,18 @@ flowchart LR
 
     subgraph CHORO["Choreography (no service knows the others)"]
         OS(["Order Svc"]) -->|"OrderPlaced"| BK1
-        BK1 -->|"OrderPlaced"| IV1(["Inventory Svc"])
-        BK1 -->|"OrderPlaced"| PV1(["Payment Svc"])
+        BK1 --> IV1(["Inventory Svc"])
+        BK1 --> PV1(["Payment Svc"])
         IV1 -.->|"InventoryReserved"| BK1
         PV1 -.->|"PaymentCharged"| BK1
     end
 
     subgraph ORCH["Orchestration (central coordinator)"]
-        SO(["Order Saga<br/>Orchestrator"]) -->|"ReserveInventory cmd"| IV2(["Inventory Svc"])
-        IV2 -.->|"InventoryReserved event"| BK2("Broker")
-        BK2 -.->|"InventoryReserved event"| SO
-        SO -->|"ChargeCard cmd"| PV2(["Payment Svc"])
-        PV2 -.->|"PaymentCharged event"| BK2
-        BK2 -.->|"PaymentCharged event"| SO
+        SO(["Order Saga<br/>Orchestrator"]) -->|"ReserveInventory"| IV2(["Inventory Svc"])
+        IV2 -.->|"InventoryReserved"| BK2("Broker")
+        BK2 -.->|"both events"| SO
+        SO -->|"ChargeCard"| PV2(["Payment Svc"])
+        PV2 -.->|"PaymentCharged"| BK2
     end
 
     class OS io
@@ -240,7 +239,7 @@ flowchart LR
     class L2,C1 io
     class L3,A1 base
     class L4,P1 frozen
-    class L5 lossN
+    class L5 mathOp
 ```
 
 The legend follows Brandolini's official EventStorming palette (orange domain event, blue command, big yellow aggregate, lilac policy, wide pink external system), and those colors carry straight into the timeline: the orange UserRegistered domain event triggers the blue SendWelcomeEmail command under a lilac policy rule, landing on the yellow Email aggregate.
@@ -781,7 +780,7 @@ flowchart TD
     class OSVC,ISO mathOp
     class NSV,ASV req
     class INV,PAY train
-    class SSM lossN
+    class SSM mathOp
 ```
 
 The order event fans out to three independent consumers; only the inventory-payment branch funnels back into a saga state machine that can trigger compensation, while notification and analytics stay fire-and-forget.

@@ -192,7 +192,8 @@ sequenceDiagram
         M->>A: challenge window
         A->>C: prompt in banking app or page
         C-->>A: approves with two factors
-        A->>S: result, CAVV
+        A->>D: result, CAVV
+        D->>S: result, CAVV
     end
     S-->>M: result and ECI
     M->>M: send authorization with ECI and CAVV
@@ -230,8 +231,7 @@ flowchart TD
     class pay io
     class mit,chan,cl,lv,tra,iss req
     class oos frozen
-    class ex train
-    class sca lossN
+    class ex,sca mathOp
     class auth base
 ```
 

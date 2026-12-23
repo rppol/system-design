@@ -117,28 +117,27 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    src([Sources<br/>app DB, logs, vendors])
-    raw@{ icon: "logos:aws-s3", form: "square", label: "lakeFS repo on S3<br/>ingest branch", pos: "b", h: 44 }
+    src([Sources<br/>app DB, logs,<br/>vendors])
+    raw@{ icon: "logos:aws-s3", form: "square", label: "lakeFS on S3<br/>ingest branch", pos: "b", h: 44 }
     contract("Contracts<br/>pre-merge hook")
-    cur("Curated commit<br/>on main")
-    lab("Label Studio<br/>round N")
-    ltab("Label table<br/>append-only")
+    cur("Curated<br/>commit on main")
+    lab("Label Studio<br/>round N, append-only<br/>label table")
     gate("Dedup and<br/>contamination gate")
-    man([Training manifest<br/>commit, round, schema])
+    man([Training manifest<br/>commit, round,<br/>schema])
     reject("Blocked merge<br/>or failed build")
 
     src --> raw --> contract
     contract -->|"pass"| cur
     contract -->|"fail"| reject
-    cur --> lab --> ltab
+    cur --> lab
     cur --> gate
-    ltab --> gate
+    lab --> gate
     gate -->|"pass"| man
     gate -->|"fail"| reject
 
     class src,man io
     class contract,gate mathOp
-    class cur,ltab base
+    class cur base
     class lab req
     class reject lossN
 ```

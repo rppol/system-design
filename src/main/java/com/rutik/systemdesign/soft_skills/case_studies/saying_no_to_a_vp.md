@@ -483,7 +483,7 @@ flowchart LR
     i1 --> r(Counter-offer:<br/>B now, funded<br/>fast-follow to Dec 5)
     i2 --> r
 
-    class p1,p2 bad
+    class p1,p2 info
     class q accent
     class i1,i2 info
     class r good

@@ -378,7 +378,7 @@ flowchart LR
 
     class fv,cand,best io
     class sketch mathOp
-    class gain lossN
+    class gain io
 ```
 
 Caption: instead of testing every one of N raw values, XGBoost proposes ~255 Hessian-weighted quantile candidates per feature, then scores each with the regularised gain formula — turning O(N) split search into O(k).

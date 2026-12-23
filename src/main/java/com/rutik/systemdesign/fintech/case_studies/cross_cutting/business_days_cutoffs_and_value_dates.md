@@ -131,8 +131,7 @@ flowchart LR
 
     class ev io
     class wire,now,nyse,t2 req
-    class d1 lossN
-    class d2,d3,d4 train
+    class d1,d2,d3,d4 train
 ```
 
 The same instant gets four business dates. The NYSE and T2 dates assume an instruction that misses the day's close and goes to the next session.

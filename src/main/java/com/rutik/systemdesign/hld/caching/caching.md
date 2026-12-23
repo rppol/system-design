@@ -672,7 +672,7 @@ flowchart LR
         client(["Client<br/>mobile/web"]) --> gateway("API Gateway")
         gateway --> timeline("Timeline Service<br/>L1 Caffeine")
         timeline -->|"L1 MISS"| redis
-        timeline -.->|"L1 HIT"| returned(["Return timeline"])
+        timeline -.->|"L1 HIT"| returned(["Timeline"])
         redis -.->|"L2 HIT"| returned
     end
 

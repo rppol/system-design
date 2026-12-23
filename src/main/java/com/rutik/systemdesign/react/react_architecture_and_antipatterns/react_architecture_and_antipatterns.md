@@ -131,9 +131,8 @@ flowchart LR
     classDef stopC fill:#2c313a,stroke:#e06c75,color:#abb2bf
 
     S(["features/search"]):::featC -->|"allowed"| I(["checkout/index.ts<br/>public exports"]):::pubC
-    S -->|"deep import"| X(["eslint<br/>no-restricted-imports"]):::stopC
-    X -.->|"blocked"| P(["checkout/internal/<br/>cart-reducer.ts"]):::privC
-    I --> P
+    S -->|"deep import, blocked"| X(["eslint<br/>no-restricted-imports"]):::stopC
+    I --> P(["checkout/internal/<br/>cart-reducer.ts"]):::privC
     A(["app/routes"]):::featC --> I
 ```
 
@@ -147,10 +146,10 @@ flowchart LR
     classDef cliC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef bndC fill:#2c313a,stroke:#e06c75,color:#abb2bf
 
-    R(["route page.tsx<br/>server"]):::srvC --> L(["checkout/summary.tsx<br/>server, reads the DB"]):::srvC
+    R(["page.tsx<br/>server"]):::srvC --> L(["summary.tsx<br/>checkout/, server,<br/>reads the DB"]):::srvC
     L --> B(["use client directive"]):::bndC
-    B --> W(["checkout/quantity-stepper.tsx<br/>client"]):::cliC
-    W --> W2(["every import below<br/>ships to the browser"]):::cliC
+    B --> W(["quantity-stepper.tsx<br/>checkout/, client"]):::cliC
+    W --> W2(["all its imports<br/>ship to the browser"]):::cliC
     L --> S2(["pricing table 210 KB<br/>never crosses"]):::srvC
 ```
 

@@ -154,23 +154,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    req0(["chatClient.prompt().user(...)"]) --> safe["SafeGuardAdvisor\nblock unsafe"]
+    req0(["chatClient.prompt()\n.user(...)"]) --> safe["Block unsafe text\nSafeGuardAdvisor"]
 
     subgraph chain ["Advisor chain (ordered)"]
         direction LR
-        safe --> qa["QuestionAnswerAdvisor\nRAG: retrieve top-k from VectorStore, augment prompt"]
-        qa --> mem["SessionMemoryAdvisor\ninject history"]
+        safe --> qa["Add context\nQuestionAnswerAdvisor,\ntop-k chunks"]
+        qa --> mem["Add history\nSessionMemoryAdvisor"]
     end
 
-    mem --> model["ChatModel.call()"]
-    model -- HTTP --> provider["LLM provider\nOpenAI / Claude / ..."]
-    provider --> model
-    model --> resp(["response parsed -> String / record / Flux"])
+    mem --> model["ChatModel.call()\nHTTP to OpenAI, Claude"]
+    model -->|"reply"| resp(["Response parsed\nto String, record or Flux"])
 
     class req0,resp io
     class safe,qa,mem train
     class model mathOp
-    class provider frozen
 ```
 
 Advisors wrap the call like AOP around-advice: each can mutate the request (add context) on the way down and the response on the way back up.
@@ -190,18 +187,16 @@ flowchart LR
     subgraph ingest ["INGESTION (offline)"]
         direction TB
         doc(["PDF / HTML / Markdown"]) -->|"DocumentReader"| docs["List of Document"]
-        docs -->|"TextSplitter (chunk ~800 tokens)"| chunks["chunks"]
-        chunks -->|"EmbeddingModel + VectorStore.add()"| store["PgVector / Redis\ncosine index"]
+        docs -->|"TextSplitter<br/>~800 tokens"| chunks["chunks"]
+        chunks -->|"EmbeddingModel,<br/>VectorStore.add()"| store["PgVector / Redis\ncosine index"]
     end
 
     subgraph query ["QUERY (online)"]
         direction TB
-        q(["user question"]) -->|"EmbeddingModel.embed()"| qvec["query vector (0.12, -0.4, ...)"]
-        qvec -->|"VectorStore.similaritySearch(topK=4)"| topk["top-4 nearest chunks"]
-        topk -->|"inject into prompt template"| augmented["augmented prompt -> ChatModel"]
+        q(["user question"]) -->|"EmbeddingModel<br/>.embed()"| qvec["query vector\n(0.12, -0.4, ...)"]
+        qvec -->|"similaritySearch()<br/>topK=4"| topk["top-4 nearest chunks\nfrom the same store"]
+        topk -->|"prompt template"| augmented["augmented prompt\nto ChatModel"]
     end
-
-    store -.->|"same VectorStore"| qvec
 
     class doc,q io
     class docs,chunks,qvec,topk mathOp
@@ -216,7 +211,7 @@ sequenceDiagram
     participant U as User
     participant SA as Spring AI (ChatClient)
     participant M as ChatModel (LLM)
-    participant T as @Tool getWeather(city)
+    participant T as @Tool getWeather
 
     U->>SA: "What's the weather in Pune and should I carry an umbrella?"
     SA->>M: prompt + registered tool schema
@@ -359,7 +354,7 @@ flowchart LR
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    q(["User query<br/>+ history"]) --> qt("QueryTransformer<br/>compress, rewrite,<br/>translate")
+    q(["User query<br/>+ history"]) --> qt("QueryTransformer<br/>rewrite, compress")
     qt --> qe("QueryExpander<br/>1 query to N")
     qe --> dr("DocumentRetriever<br/>per query")
     dr --> dj("DocumentJoiner<br/>merge, dedupe")

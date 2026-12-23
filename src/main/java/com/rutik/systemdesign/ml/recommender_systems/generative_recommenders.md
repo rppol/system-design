@@ -318,11 +318,11 @@ xychart-beta
     x-axis [1M, 10M, 50M, 100M]
     y-axis "Floats (millions)" 0 --> 3200
     bar "Atomic ID table (linear in n_items)" [32, 320, 1600, 3200]
-    line "RQ-VAE codebooks (constant, 768 rows)" [0.0246, 0.0246, 0.0246, 0.0246]
+    bar "RQ-VAE codebooks (constant, 768 rows)" [0.0246, 0.0246, 0.0246, 0.0246]
 ```
 
 The atomic-ID bar grows linearly with catalogue size — 1.6 billion floats at 50M items, the
-exact number Section 6 derives — while the RQ-VAE codebook line is flat at 24,576 floats
+exact number Section 6 derives — while the RQ-VAE codebook bar stays flat at 24,576 floats
 regardless of catalogue size, because the codebooks are shared across every item. A per-item
 integer ID table still grows with catalogue size in the generative design, but integers are far
 cheaper than a 32-float embedding row per item.
@@ -357,7 +357,7 @@ flowchart LR
     class u1,u2,o1,o2,gen io
     class ret,pre,rk,rr,enc,dec train
     class sel mathOp
-    class rm lossN
+    class rm mathOp
 ```
 
 Each cascade stage is trained on its own objective and only sees what the stage before it passed
@@ -1014,12 +1014,12 @@ flowchart LR
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    p0(["Phase 0<br/>Baseline metrics"]) --> p1["Phase 1<br/>Train tokenizer + decoder<br/>offline"]
+    p0(["Phase 0<br/>Baseline metrics"]) --> p1["Phase 1<br/>Train tokenizer<br/>+ decoder offline"]
     p1 --> gate1{"Code utilization<br/>and Gini OK?"}
     gate1 -- no --> p1
     gate1 -- yes --> p2["Phase 2<br/>Shadow, then blend<br/>with incumbent"]
-    p2 --> p3["Phase 3<br/>Online A/B<br/>engagement-gated"]
-    p3 --> gate3{"Cold-start visibility<br/>up, no regressions?"}
+    p2 --> p3["Phase 3<br/>Online A/B<br/>gated on<br/>engagement"]
+    p3 --> gate3{"Cold-start<br/>visibility up, no<br/>regressions?"}
     gate3 -- no --> p2
     gate3 -- yes --> p4["Phase 4<br/>Increase injection<br/>fraction gradually"]
 

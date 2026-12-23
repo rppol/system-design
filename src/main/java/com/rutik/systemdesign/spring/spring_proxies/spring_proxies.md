@@ -137,7 +137,7 @@ Because the CGLIB proxy is a real subclass, `proxy instanceof MyService` is `tru
 ```mermaid
 sequenceDiagram
     participant Controller as OrderController
-    participant Proxy as Proxy (advice applied)
+    participant Proxy as Proxy<br/>(advice applied)
     participant Service as OrderService
 
     Note over Controller,Service: External call - goes through the proxy
@@ -147,9 +147,9 @@ sequenceDiagram
     Service-->>Proxy: done
     Proxy-->>Controller: done
 
-    Note over Service: Internal call - self-invocation bypasses the proxy
-    Service->>Service: this.sendConfirmation()
-    Note right of Service: "this" is the raw OrderService, not the proxy<br/>@Transactional / @Cacheable on sendConfirmation() has no effect
+    Note over Controller,Service: Internal call - this.sendConfirmation() skips the proxy
+    Service->>Service: call on "this"
+    Note right of Service: "this" is the raw object,<br/>so @Transactional and<br/>@Cacheable have no effect
 ```
 
 The external call crosses the proxy boundary and gets advice; the internal `this.sendConfirmation()` call never leaves the target object, so any `@Transactional` or `@Cacheable` on that method is silently skipped.

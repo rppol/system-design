@@ -121,32 +121,21 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     INTERNET([Internet]) --> LB["Load Balancer\n(SNI / Host header)"]
-    LB --> TRF
-
-    subgraph APP["Spring Boot App"]
-        direction TD
-        TRF["TenantResolutionFilter\nextracts tenant from subdomain/header"] --> TC["TenantContext\nThreadLocal store, cleared in finally"]
-        TC --> SEC["Spring Security\nper-tenant AuthenticationManagerResolver"]
-        SEC --> TVI["TenantValidationInterceptor\nvalidates tenant active"]
+    LB --> TRF["Resolve the tenant\nTenantResolutionFilter,\nsubdomain or header"]
+    TRF --> TC["TenantContext\nThreadLocal store,\ncleared in finally"]
+        TC --> SEC["Spring Security\nper-tenant\nAuthenticationManager"]
+        SEC --> TVI["Interceptor\nchecks that the\ntenant is active"]
         TVI --> SVC["Service Layer"]
         SVC --> ORM["Hibernate ORM"]
-        ORM --> SCP["SchemaMultiTenantConnProv\nSET search_path per connection"]
-    end
-
-    SCP --> PUB
-
-    subgraph PG["PostgreSQL"]
-        direction TD
-        PUB[("schema: public\ntenant registry, system tables")]
-        ACME[("schema: tenant_acme\nACME Corp data")]
-        GLOBEX[("schema: tenant_globex\nGlobex Corp data")]
-        INITECH[("schema: tenant_initech\nInitech data")]
-    end
+        ORM --> SCP["Connection provider\nSET search_path\nto the tenant schema"]
+    SCP --> PG[("PostgreSQL\npublic, tenant_acme,\ntenant_globex,\ntenant_initech")]
 
     class INTERNET io
     class LB,TRF,TC,TVI,SEC,SVC,ORM,SCP base
-    class PUB,ACME,GLOBEX,INITECH frozen
+    class PG frozen
 ```
+
+Everything between the load balancer and PostgreSQL runs in one Spring Boot app. `TenantValidationInterceptor` checks that the tenant is active, and `SchemaMultiTenantConnectionProvider` sets the `search_path`. The `public` schema holds the tenant registry and system tables, and each tenant has a schema of its own.
 
 ### Request lifecycle
 
@@ -166,7 +155,7 @@ sequenceDiagram
     TRF->>TC: setTenantId(id)
     TRF->>SEC: filterChain.doFilter()
     SEC->>SEC: extract JWT, verify against tenant's signing key (per-tenant KMS key)
-    SEC->>SEC: TenantAuthenticationManagerResolver.resolve() -> per-tenant AuthMgr
+    Note over TVI,APP: TenantAuthenticationManagerResolver picks the AuthenticationManager of the tenant
     SEC->>TVI: DispatcherServlet, preHandle()
     TVI->>TC: getTenantId()
     TVI->>TVI: validate tenant exists and is active in registry
@@ -176,7 +165,8 @@ sequenceDiagram
         TVI->>APP: Controller -> Service -> Repository
         APP->>HIB: EntityManager operation
         HIB->>TC: CurrentTenantIdentifierResolver reads TenantContext
-        HIB->>DB: SchemaMultiTenantConnectionProvider sets search_path, unqualified table refs resolve to tenant schema
+        HIB->>DB: SET search_path, then SQL
+        Note over SEC,DB: SchemaMultiTenantConnectionProvider sets search_path, unqualified table names resolve to the tenant schema
         DB-->>HIB: result set
         HIB-->>APP: entities
         APP-->>C: response

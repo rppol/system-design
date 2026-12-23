@@ -289,7 +289,7 @@ flowchart LR
     Side -- sell --> Sh{"qty at or below<br/>available shares?"}
     BP -- no --> Rej(["REJECTED"])
     Sh -- no --> Rej
-    BP -- yes --> ResC["settled to reserved"]
+    BP -- yes --> ResC["reserve cash"]
     Sh -- yes --> ResS["reserve shares"]
     ResC --> Unlock["unlock account"]
     ResS --> Unlock

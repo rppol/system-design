@@ -145,10 +145,10 @@ flowchart LR
 
     subgraph vm["Virtual machines"]
         direction TB
-        va(["App A"]) --> gka("Guest kernel A")
         vb(["App B"]) --> gkb("Guest kernel B")
-        gka --> hv("Hypervisor<br/>KVM + VMM")
-        gkb --> hv
+        va(["App A"]) --> gka("Guest kernel A")
+        gkb --> hv("Hypervisor<br/>KVM + VMM")
+        gka --> hv
     end
     subgraph ct["Containers"]
         direction TB
@@ -161,7 +161,7 @@ flowchart LR
     class va,vb,ca,cb io
     class gka,gkb frozen
     class hv mathOp
-    class sk lossN
+    class sk io
     class hw train
 ```
 *In the VM stack each tenant has its own kernel and the shared component is the small hypervisor. In the container stack the shared component is the whole host kernel, shown red because one kernel bug reachable from an allowed system call is an escape for every tenant.*

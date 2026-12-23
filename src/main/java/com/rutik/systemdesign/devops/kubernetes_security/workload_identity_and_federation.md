@@ -187,9 +187,9 @@ sequenceDiagram
     B->>A: GET bundle endpoint
     A-->>B: A's trust bundle
     Note over A,B: refreshed periodically, nothing secret crosses
-    WA->>WB: mTLS, presents spiffe://prod.acme.com/svc/orders
+    WA->>WB: mTLS, ID from<br/>prod.acme.com<br/>/svc/orders
     WB->>WB: verify against A's bundle, authorize the ID
-    WB-->>WA: presents spiffe://partner.example/svc/fulfil
+    WB-->>WA: ID from<br/>partner.example<br/>/svc/fulfil
 ```
 
 ---

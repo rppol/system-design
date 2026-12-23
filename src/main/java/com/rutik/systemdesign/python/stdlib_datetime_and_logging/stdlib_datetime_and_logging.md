@@ -1185,7 +1185,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    http(["HTTP Request"]) --> mw("request_id_middleware<br/>sets ContextVar")
+    http(["HTTP Request"]) --> mw("request ID middleware<br/>sets ContextVar")
     mw --> handler("route handler<br/>LoggerAdapter reads ContextVar")
     handler --> fmt("JsonFormatter<br/>timestamp + request_id + message")
     fmt --> stream(["StreamHandler<br/>stderr"])

@@ -193,7 +193,7 @@ flowchart LR
     class q0,q1,q2,q3 mathOp
     class fix,cache train
     class rep,both frozen
-    class shard lossN
+    class shard mathOp
 ```
 
 The last question is the one teams skip. If the database must carry the full load without the cache, then the cache is a

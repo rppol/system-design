@@ -66,18 +66,18 @@ flowchart LR
     classDef live    fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
     classDef host    fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
 
-    G(["cudaGraph_t<br/>captured/built"])
-    INST["cudaGraphInstantiate(...,<br/>cudaGraphInstantiateFlagDeviceLaunch)"]
+    G(["cudaGraph_t"])
+    INST["cudaGraphInstantiate<br/>DeviceLaunch flag"]
     EXEC["cudaGraphExec_t<br/>device-launchable"]
     UP{"Uploaded to device?"}
     UPX["cudaGraphUpload<br/>(explicit)"]
-    UPI["Implicit upload on<br/>first HOST launch"]
-    LIVE(["Resident on device --<br/>callable from a kernel"])
-    DEV["Kernel calls<br/>cudaGraphLaunch(exec, mode)"]
+    UPI["Implicit upload<br/>first host launch"]
+    LIVE(["On device"])
+    DEV["cudaGraphLaunch<br/>in a kernel"]
 
     G --> INST --> EXEC --> UP
     UP -->|"no"| UPX --> LIVE
-    UP -->|"no, via host path"| UPI --> LIVE
+    UP -->|"no"| UPI --> LIVE
     UP -->|"yes"| LIVE
     LIVE --> DEV
 
@@ -148,6 +148,7 @@ flowchart TD
     P --> K1 --> C1
     P --> K2
     P --> PDONE --> C2
+    K2 -.->|"queues g2"| C2
 
     class P parent
     class K1,C1 fnf
@@ -164,15 +165,15 @@ flowchart LR
     classDef ctrl fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef host fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
 
-    H(["Host: ONE<br/>cudaGraphLaunch call"])
-    D1["Decode-step kernels<br/>(60 nodes, per parent module)"]
-    CK["Check kernel: EOS<br/>or max_len reached?"]
-    RL["Relaunch kernel:<br/>cudaGraphLaunch(<br/>cudaGetCurrentGraphExec(),<br/>TailLaunch)"]
-    STOP(["Stop -- no<br/>relaunch issued"])
+    H(["Host: ONE<br/>graph launch"])
+    D1["Decode step<br/>(60 kernel nodes)"]
+    CK["EOS or<br/>max_len<br/>reached?"]
+    RL["Relaunch kernel<br/>cudaGraphLaunch(<br/>cudaGetCurrentGraphExec(),<br/>TailLaunch)"]
+    STOP(["Stop"])
 
     H --> D1 --> CK
-    CK -->|"no, keep going"| RL
-    RL -.->|"tail launch,<br/>after this graph completes"| D1
+    CK -->|"no"| RL
+    RL -.->|"tail launch, after<br/>this graph completes"| D1
     CK -->|"yes"| STOP
 
     class H host

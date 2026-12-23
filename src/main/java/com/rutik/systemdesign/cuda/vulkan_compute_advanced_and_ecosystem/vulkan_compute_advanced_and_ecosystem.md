@@ -137,7 +137,7 @@ flowchart LR
     class nv2,khr,dp req
     class p1,p2 fast
     class p3 build
-    class p4 slow
+    class p4 req
 ```
 
 A simplified view of the checks in llama.cpp's `ggml-vulkan.cpp`: each rung is gated by a device extension, a build-time `GGML_VULKAN_*_GLSLC_SUPPORT` check that `glslc` can compile the shader, and an environment variable that disables it (`GGML_VK_DISABLE_COOPMAT2`, `GGML_VK_DISABLE_COOPMAT`, `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT`). The real selection also depends on the quantization type and the matrix shape of each operation.
@@ -175,9 +175,9 @@ sequenceDiagram
     participant App as Vulkan compute app
     participant R as Mesa RADV driver
     participant RGP as Radeon GPU Profiler
-    Dev->>App: run with MESA_VK_TRACE=rgp
-    Dev->>App: and MESA_VK_TRACE_PER_SUBMIT=1
-    App->>R: vkQueueSubmit with dispatches
+    Note over Dev,RGP: set MESA_VK_TRACE=rgp and<br/>MESA_VK_TRACE_PER_SUBMIT=1
+    Dev->>App: run
+    App->>R: vkQueueSubmit<br/>with dispatches
     R->>R: capture one submit as an RGP trace
     R-->>Dev: trace file written to /tmp
     Dev->>RGP: open the .rgp file
@@ -587,7 +587,7 @@ flowchart LR
     class q0 io
     class q1,q2,q3 req
     class a1,a3 train
-    class a2,a4 lossN
+    class a2,a4 req
 ```
 
 ---

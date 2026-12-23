@@ -459,7 +459,7 @@ flowchart LR
     class NEW,OLD io
     class HASH mathOp
     class SLOT base
-    class COL lossN
+    class COL io
     class UNIQ train
     class VEC req
 ```
@@ -626,17 +626,15 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     ROOT{"Where can info<br/>about the label<br/>leak from?"}
-    ROOT --> C1(["1. Random split of<br/>time-correlated data<br/>fix: split by time"])
-    ROOT --> C2(["2. Scaling stats from<br/>whole dataset<br/>fix: fit on train only"])
-    ROOT --> C3(["3. Impute with global<br/>statistics<br/>fix: impute from train"])
-    ROOT --> C4(["4. Duplicates across<br/>train/test — CIFAR ~10%<br/>fix: dedup first"])
+    ROOT --> C1(["1. Random split<br/>of time-correlated data<br/>fix: split by time"])
+    ROOT --> C2(["2. Scaling stats<br/>from the whole dataset<br/>fix: fit on train only"])
+    ROOT --> C3(["3. Imputation<br/>with global statistics<br/>fix: impute from train"])
+    ROOT --> C4(["4. Duplicates<br/>across train/test,<br/>CIFAR ~10%<br/>fix: dedup first"])
     ROOT --> C5(["5. Group leakage<br/>same patient both sides<br/>fix: split by group"])
-    ROOT --> C6(["6. Data-generation<br/>process — scanner fonts<br/>fix: domain knowledge"])
+    ROOT --> C6(["6. Data generation<br/>process: scanner fonts<br/>fix: domain knowledge"])
 
     class ROOT mathOp
-    class C1,C2,C3 lossN
-    class C4,C5 frozen
-    class C6 base
+    class C1,C2,C3,C4,C5,C6 lossN
 ```
 
 Caption: the six causes of leakage and their one-line fixes — the first three are
@@ -905,7 +903,7 @@ flowchart LR
 
     class GEN io
     class IMP,COV mathOp
-    class DROP lossN
+    class DROP mathOp
     class KEEP train
 ```
 

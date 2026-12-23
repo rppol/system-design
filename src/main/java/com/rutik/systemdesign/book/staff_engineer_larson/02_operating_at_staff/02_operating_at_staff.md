@@ -582,7 +582,7 @@ flowchart TD
     class R4 req
     class R5 mathOp
     class R6 base
-    class R7 lossN
+    class R7 req
 ```
 
 Caption: seven rungs, cheapest first — and the dashed edge is the point. Larson's own description

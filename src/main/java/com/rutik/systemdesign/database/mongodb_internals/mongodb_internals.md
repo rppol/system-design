@@ -188,7 +188,7 @@ flowchart LR
     class C req
     class Q io
     class T mathOp
-    class WT lossN
+    class WT base
     class OP,J base
     class CK frozen
     class S train

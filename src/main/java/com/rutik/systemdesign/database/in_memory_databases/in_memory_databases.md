@@ -224,7 +224,8 @@ flowchart LR
     VolPool --> TTL2("TTL<br/>evict soonest-expiring")
 
     class Full mathOp
-    class Err,LRU1,LFU1,RND1,LRM1,LRU2,LFU2,RND2,LRM2,TTL2 lossN
+    class Err lossN
+    class LRU1,LFU1,RND1,LRM1,LRU2,LFU2,RND2,LRM2,TTL2 base
     class AllPool,VolPool base
 ```
 

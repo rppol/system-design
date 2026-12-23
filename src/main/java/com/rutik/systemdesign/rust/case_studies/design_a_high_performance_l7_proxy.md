@@ -191,7 +191,7 @@ flowchart LR
     class pool req
     class snap,cp mathOp
     class reap frozen
-    class obs lossN
+    class obs base
 ```
 
 A request enters through one accept loop, runs as one Tokio task per connection on a 32-worker work-stealing runtime, passes through a tower middleware stack inside hyper, and leaves through a pool that every worker shares. Config arrives as a whole new snapshot behind an `ArcSwap`, and a dedicated thread drops the old one.

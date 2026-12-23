@@ -97,19 +97,18 @@ flowchart LR
     classDef info   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef warn   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef bad    fill:#e06c75,stroke:#c0392b,color:#fff
 
     brag(Weekly<br/>brag doc) --> review(Self-review<br/>vs ladder language)
     review --> packet(Promotion packet<br/>scope, not activity)
     packet --> calib(Calibration<br/>read cold by strangers)
     calib --> yes(Promoted)
-    calib --> no(Not yet -<br/>get the reason)
+    calib --> no(Not yet<br/>get the reason)
     no --> brag
 
     class brag info
     class review warn
     class packet accent
-    class calib bad
+    class calib info
     class yes good
     class no warn
 ```

@@ -173,7 +173,7 @@ flowchart LR
     class a1,a2,aN train
     class opt mathOp
     class prune req
-    class kill lossN
+    class kill mathOp
     class cont io
 ```
 
@@ -200,7 +200,7 @@ flowchart LR
     featurize --> features(["features/"])
     features --> train["train\npython train.py"]
     src(["src/train.py"]) --> train
-    train --> model(["models/model.pkl"])
+    train --> model(["models/\nmodel.pkl"])
     train --> metrics(["metrics.json"])
 
     class raw,processed,features,src,metrics io

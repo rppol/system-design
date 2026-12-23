@@ -147,18 +147,16 @@ stateDiagram-v2
     classDef wait  fill:#c678dd,stroke:#9b59b6,color:#fff
 
     [*] --> Absent
-    Absent --> Opening : first query needs one<br/>and the open count is<br/>below MaxOpenConns
+    Absent --> Opening : first query, open<br/>count is below<br/>MaxOpenConns
     Absent --> Queued : open count is at<br/>MaxOpenConns
-    Queued --> Idle : another goroutine<br/>released one
-    Queued --> Failed : context deadline<br/>fires while queued
-    Opening --> InUse : dial, TLS, auth<br/>then hand to the caller
-    InUse --> Idle : rows closed, tx ended,<br/>or Exec returned
+    Queued --> InUse : gets a<br/>released one
+    Queued --> Failed : context<br/>deadline
+    Opening --> InUse : dial,<br/>TLS,<br/>auth
+    InUse --> Idle : rows closed<br/>or tx ended
     Idle --> InUse : next query takes it
-    Idle --> Retired : older than<br/>ConnMaxLifetime
-    Idle --> Retired : unused longer than<br/>ConnMaxIdleTime
-    Idle --> Retired : over MaxIdleConns<br/>when returned
+    Idle --> Retired : over<br/>ConnMaxLifetime<br/>ConnMaxIdleTime<br/>or MaxIdleConns
     InUse --> Leaked : rows never closed
-    Leaked --> [*] : only at process exit
+    Leaked --> [*] : at process<br/>exit
     Retired --> [*]
     Failed --> [*]
 
@@ -213,7 +211,7 @@ flowchart LR
     c1 --> t1("BeginTx<br/>UPDATE accounts<br/>row lock held")
     t1 --> good("tx.QueryContext<br/>same connection,<br/>sees its own write")
     t1 --> wrong("db.QueryContext<br/>DIFFERENT connection,<br/>blocks on the row lock<br/>the tx still holds")
-    wrong --> stuck(["deadlock: the tx cannot<br/>commit until this query<br/>returns, and the query<br/>cannot return until<br/>the tx commits"])
+    wrong --> stuck(["deadlock<br/>the tx cannot commit<br/>until this query returns,<br/>and the query cannot<br/>return until the tx commits"])
     good --> done(["tx.Commit<br/>connection returns<br/>to the pool"])
 
     class dbp,c2 pool

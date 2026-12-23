@@ -701,7 +701,7 @@ flowchart LR
     end
     CT --> MK
 
-    class PM lossN
+    class PM base
     class VM base
     class CT mathOp
     class MK base

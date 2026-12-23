@@ -141,7 +141,7 @@ flowchart TD
     class COL,TP,DM,ET,CI mathOp
     class OER base
     class HAQ req
-    class AL lossN
+    class AL mathOp
 ```
 
 Kafka fans every ingested trace to two consumers: the trace-processing path that lands metadata in ClickHouse, and the 2% online eval path whose low-confidence scores escalate to the human annotation queue; the golden-dataset CI gate and the <5-minute alert engine sit downstream of the same stores.

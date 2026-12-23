@@ -432,6 +432,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
+    cl(["Clients, us-east"]) --> a
+    cle(["Clients, eu-west"]) --> pa
+
     subgraph P["Primary cluster, us-east"]
         direction LR
         a(["Active node<br/>holds the HA lock"])
@@ -450,15 +453,11 @@ flowchart LR
 
     subgraph DR["DR secondary, us-west"]
         direction LR
-        da(["Active<br/>serves NO clients"])
+        da(["Active<br/>serves NO clients until promoted<br/>with a DR operation token"])
     end
 
-    cl(["Clients, us-east"]) --> a
-    cle(["Clients, eu-west"]) --> pa
-    a -->|"replicates<br/>all shared mounts"| pa
+    a <-->|"replicates all shared mounts<br/>gets forwarded writes"| pa
     a -->|"replicates<br/>everything, incl. tokens"| da
-    pa -->|"forwards writes"| a
-    da -.->|"promote<br/>needs DR operation token"| cl
 
     class cl,cle io
     class a,pa,da train
@@ -989,10 +988,11 @@ sequenceDiagram
     participant K as Kubernetes API
 
     P->>P: read projected SA token from /var/run/secrets/...
-    P->>V: POST auth/kubernetes/login  role=orders, jwt=<SA token>
+    P->>V: POST auth/kubernetes/login<br/>role=orders, jwt=<SA token>
     V->>K: TokenReview with the presented JWT
     K-->>V: authenticated, ns=prod, sa=orders-sa, aud=vault
-    V->>V: match bound_service_account_names and namespaces
+    V->>V: match the bound names<br/>and namespaces
+    Note over P,K: bound_service_account_names<br/>bound_service_account_namespaces
     V->>V: resolve or create identity entity and alias
     V-->>P: Vault token, policies=orders, ttl=1h
     Note over P,V: no shared secret was distributed at any point

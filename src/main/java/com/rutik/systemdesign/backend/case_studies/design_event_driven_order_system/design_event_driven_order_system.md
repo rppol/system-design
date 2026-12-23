@@ -191,7 +191,7 @@ flowchart LR
     RELAY("Outbox Relay<br/>SKIP LOCKED poller")
     TOPIC(["order-events topic<br/>key = orderId, 24 partitions"])
 
-    subgraph CONS["Consumer fan-out — each an independent group"]
+    subgraph CONS["Consumer fan-out, one group each"]
         INV("Inventory Service<br/>group: inventory-svc")
         PAY("Payment Service<br/>delegates to saga")
         QRY("Order Query Service<br/>group: order-query-svc")
@@ -204,21 +204,19 @@ flowchart LR
 
     CLI --> API --> OBX
     OBX -.-> RELAY --> TOPIC
-    TOPIC --> INV
-    TOPIC --> PAY
-    TOPIC --> QRY
-    TOPIC -.->|"best-effort"| NOTIF
+    TOPIC --> CONS
     INV -.->|"poison pill, after 3 retries"| DLT
     QRY --> RMODEL --> GET
 
     class CLI,GET io
     class API,RELAY req
     class OBX,RMODEL base
-    class TOPIC,DLT train
+    class TOPIC train
+    class DLT lossN
     class INV,PAY,QRY,NOTIF mathOp
 ```
 
-Solid arrows are the durable event path; dotted arrows are the asynchronous machinery around it (the outbox relay draining to Kafka, notification's best-effort fan-out, and the DLQ escape hatch). No arrow anywhere points from a consumer back to the Order Service — that absence is the entire point of event-carried state transfer.
+Solid arrows are the durable event path; dotted arrows are the asynchronous machinery around it (the outbox relay draining to Kafka and the DLQ escape hatch). No arrow anywhere points from a consumer back to the Order Service — that absence is the entire point of event-carried state transfer.
 
 ### Choreography, End to End
 

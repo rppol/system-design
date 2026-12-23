@@ -220,7 +220,7 @@ flowchart LR
     C --> R2
     W -->|"postMessage"| M
     C -->|"input it cannot handle"| M
-    class M mai
+    class M cmp
     class C cmp
     class R1,R2 ras
     class W wrk

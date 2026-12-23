@@ -158,7 +158,7 @@ flowchart TD
     better -->|"yes"| surplus(["Surplus to the<br/>insurance fund"])
     better -->|"no"| fundq{"Insurance fund<br/>covers the gap?"}
     fundq -->|"yes"| absorb(["Insurance fund<br/>absorbs the loss"])
-    fundq -->|"no"| adl(["ADL: close profitable<br/>opposing positions at<br/>the bankruptcy price"])
+    fundq -->|"no"| adl(["ADL<br/>close profitable opposing<br/>positions at the<br/>bankruptcy price"])
 
     class trig io
     class cancel,mkt req

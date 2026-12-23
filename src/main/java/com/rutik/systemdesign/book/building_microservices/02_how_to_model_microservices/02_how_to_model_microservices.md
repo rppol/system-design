@@ -123,10 +123,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph GOOD["Good boundary: high cohesion, low coupling"]
-        G1["order logic"] --- G2["order validation"] --- G3["order pricing"]
-        G1 -.->|"hidden inside<br/>the boundary"| GB(("Order<br/>service"))
-        G2 -.-> GB
-        G3 -.-> GB
+        subgraph INSIDE["hidden inside the boundary"]
+            G1["order logic"] --- G2["order validation"] --- G3["order pricing"]
+        end
+        INSIDE -.-> GB(("Order<br/>service"))
         GB -->|"one stable<br/>interface"| GC(("consumers"))
     end
 

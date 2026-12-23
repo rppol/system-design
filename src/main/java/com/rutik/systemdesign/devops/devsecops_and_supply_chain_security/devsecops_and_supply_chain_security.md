@@ -155,7 +155,9 @@ flowchart LR
         build --> attest("cosign attest<br/>SLSA provenance")
     end
 
-    attest --> push(["push"])
+    cve -->|"pass"| push(["push"])
+    sign --> push
+    attest --> push
     push --> registry[("Registry")]
     registry --> admission{"Admission Controller<br/>verify sig + identity + Rekor"}
     admission -->|"pass"| admit(["ADMIT"])

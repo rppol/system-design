@@ -116,18 +116,18 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    req1(["Incoming Request"]) --> pred
+    req1(["Request"]) --> pred
 
     subgraph SCG["Spring Cloud Gateway"]
         pred{"Route Predicate<br/>Matching"} --> auth("AuthFilter")
         auth --> rl("RateLimiterFilter")
         rl --> log("LoggingFilter")
-        log --> up("HTTP call to upstream<br/>lb://USER-SERVICE")
+        log --> up("Upstream call<br/>lb://USER-SERVICE")
         up --> hdr("AddResponseHeader")
         hdr --> metrics("MetricsFilter")
     end
 
-    metrics --> resp(["Response to client"])
+    metrics --> resp(["Response"])
 
     class req1,resp io
     class pred,auth,rl,log,hdr,metrics mathOp
@@ -148,14 +148,14 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    c(["GET /products/123/detail"]) --> agg("Gateway<br/>AGG")
+    c(["GET<br/>/products/123/detail"]) --> agg("Gateway<br/>AGG")
 
     agg --> cat("Catalog Service<br/>name, images")
     agg --> price("Pricing Service<br/>price, discounts")
     agg --> inv("Inventory Service<br/>stock count")
     agg --> rev("Review Service<br/>rating, count")
 
-    cat --> merge((" + "))
+    cat --> merge(("merge"))
     price --> merge
     inv --> merge
     rev --> merge
@@ -190,27 +190,18 @@ flowchart LR
         gw4("GW4")
     end
 
-    lb --> gw1
-    lb --> gw2
-    lb --> gw3
-    lb --> gw4
+    lb --> GWT
 
-    gw1 --> mesh{"Service Mesh /<br/>Internal LB"}
-    gw2 --> mesh
-    gw3 --> mesh
-    gw4 --> mesh
+    GWT --> mesh{"Service Mesh /<br/>Internal LB"}
 
-    subgraph SVC["Downstream Services"]
+    subgraph SVC["Services"]
         sa("SvcA")
         sb("SvcB")
         sc("SvcC")
         sd("SvcD")
     end
 
-    mesh --> sa
-    mesh --> sb
-    mesh --> sc
-    mesh --> sd
+    mesh --> SVC
 
     class net io
     class lb,mesh mathOp
@@ -893,29 +884,21 @@ flowchart LR
         pbff("Partner BFF<br/>API key + quota")
     end
 
-    alb --> mbff
-    alb --> wbff
-    alb --> pbff
+    alb --> GWT
 
     net("Internal Network<br/>Redis rate limits")
 
-    mbff --> net
-    wbff --> net
-    pbff --> net
+    GWT --> net
 
     subgraph SVC["35 Downstream Services"]
         us("UserSvc")
         os("OrderSvc")
         ps("PaySvc")
         cs("CatalogSvc")
-        more("...32 more")
+        more("...31 more")
     end
 
-    net --> us
-    net --> os
-    net --> ps
-    net --> cs
-    net --> more
+    net --> SVC
 
     class mbff,wbff,pbff req
     class net base

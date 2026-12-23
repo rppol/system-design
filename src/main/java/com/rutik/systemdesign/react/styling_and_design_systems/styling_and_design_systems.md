@@ -117,7 +117,7 @@ flowchart LR
     Q1 -->|"no"| Q2{"want style objects<br/>the compiler checks"}:::qC
     Q2 -->|"yes"| A2(["vanilla-extract<br/>or Panda CSS"]):::bC
     Q2 -->|"no"| A3(["CSS Modules"]):::bC
-    Q3 -->|"yes"| A4(["keep it, isolate it<br/>below a use client leaf"]):::rC
+    Q3 -->|"yes"| A4(["keep it, isolate it<br/>below a use client leaf"]):::qC
     Q3 -->|"no"| A1
 ```
 
@@ -132,14 +132,16 @@ flowchart LR
     classDef cC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef uC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
 
+    classDef badC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+
     P1(["blue-500"]):::pC --> S1(["color-action-primary"]):::sC
     P2(["gray-900"]):::pC --> S2(["color-text-primary"]):::sC
     S1 --> C1(["button-primary-bg"]):::cC
     S2 --> C2(["card-title-color"]):::cC
     C1 --> U(["what a component<br/>actually references"]):::uC
     C2 --> U
-    S1 -.->|"also correct"| U
-    P1 -.->|"never do this"| U
+    S1 -->|"also correct"| U
+    P1 -.->|"never do this"| X(["wrong: component<br/>references blue-500"]):::badC
 ```
 
 The dotted red path is the one that costs a quarter. A component referencing `blue-500` must be edited when the brand stops being blue, and there are 400 of them.
@@ -195,7 +197,7 @@ flowchart LR
     T1 --> T2(["build logs every<br/>remaining old usage"]):::bC
     T2 --> T3(["codemod ships<br/>in the same release"]):::cC
     T3 --> T4(["visual regression proves<br/>no pixel moved"]):::cC
-    T4 --> T5(["next major<br/>removes the alias"]):::dC
+    T4 --> T5(["next major<br/>removes the alias"]):::bC
 ```
 
 The alias is the whole trick. It makes the rename a non-event for consumers and turns the deprecation into a countable number the platform team can watch fall to zero.

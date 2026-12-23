@@ -699,17 +699,17 @@ quadrantChart
     quadrant-3 Low priority
     quadrant-4 Reconsider
     "Algorithmic improvement": [0.5, 0.95]
-    "NumPy vectorization": [0.48, 0.68]
-    "Cython": [0.78, 0.7]
-    "C extension (manual)": [0.95, 0.78]
-    "mypyc": [0.48, 0.32]
-    "PyPy (alt runtime)": [0.22, 0.38]
-    "orjson / ujson": [0.08, 0.35]
-    "Local var aliasing": [0.18, 0.18]
-    "CPython 3.11 upgrade": [0.08, 0.15]
+    "NumPy vectorization": [0.48, 0.76]
+    "Cython": [0.78, 0.73]
+    "C extension (manual)": [0.95, 0.82]
+    "mypyc": [0.48, 0.44]
+    "PyPy (alt runtime)": [0.25, 0.62]
+    "orjson / ujson": [0.08, 0.55]
+    "Local var aliasing": [0.2, 0.2]
+    "CPython 3.11 upgrade": [0.08, 0.31]
 ```
 
-*Plotting the table above by effort (x) and speedup potential (y) makes the ROI clusters visible at a glance: `orjson` and the free 3.11 upgrade sit in the low-effort/solid-payoff quadrant, while C extensions and Cython demand the most engineering for their gains.*
+*Plotting the table above by effort (x) and speedup potential (y) makes the ROI clusters visible at a glance: `orjson` and PyPy sit in the low-effort/solid-payoff quadrant, the 3.11 upgrade costs almost no effort but pays only about 25%, and C extensions and Cython demand the most engineering for their gains.*
 
 **What the formula is telling you.** "The Speedup Potential column is what you get on the part you
 touched — what you get on the *whole program* is throttled by how big that part was." A 100x

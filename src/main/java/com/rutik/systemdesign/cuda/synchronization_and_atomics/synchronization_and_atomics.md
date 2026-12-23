@@ -240,11 +240,11 @@ starts, so Warp 3's read at t2 can observe a slot Warp 0 has not written yet
 ```mermaid
 sequenceDiagram
     participant WA as Warp 0 (writer)
-    participant Bar as __syncthreads()
+    participant Bar as Barrier
     participant WB as Warp 3 (reader)
 
     rect rgb(40, 44, 52)
-    Note over WA,WB: FIXED -- barrier between write and read phases
+    Note over WA,WB: FIXED: __syncthreads() between write and read phases
     WA->>Bar: write sdata[0..255] (t0-t3)
     WA->>Bar: arrive at barrier
     WB->>Bar: arrive at barrier (idle t0-t3)
@@ -395,15 +395,15 @@ stateDiagram-v2
     classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    [*] --> Running: thread executes<br/>pre-barrier code
-    Running --> Arrived: hits __syncthreads()
-    Arrived --> Waiting: not all threads<br/>arrived yet
-    Waiting --> Waiting: another thread<br/>arrives
-    Waiting --> AllArrived: last thread in<br/>block arrives
-    AllArrived --> Released: prior writes visible,<br/>every thread proceeds
+    [*] --> Running
+    Running --> Arrived: __syncthreads()
+    Arrived --> Waiting: others<br/>missing
+    Waiting --> Waiting: one more<br/>arrives
+    Waiting --> AllArrived: last one<br/>arrives
+    AllArrived --> Released: writes<br/>visible
     Released --> [*]
 
-    Running --> Deadlock: thread skips barrier<br/>(divergent branch)
+    Running --> Deadlock: divergent branch<br/>skips barrier
     Deadlock --> [*]: kernel hangs
 
     class Running req

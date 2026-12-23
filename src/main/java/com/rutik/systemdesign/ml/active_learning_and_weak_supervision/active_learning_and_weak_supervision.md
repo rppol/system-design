@@ -132,7 +132,7 @@ flowchart TD
     class seed,done io
     class fit train
     class score,select mathOp
-    class human lossN
+    class human mathOp
     class add base
 ```
 
@@ -501,7 +501,7 @@ flowchart LR
     class U,G io
     class P,C,M train
     class A,H mathOp
-    class R lossN
+    class R mathOp
     class Q req
     class T base
 ```

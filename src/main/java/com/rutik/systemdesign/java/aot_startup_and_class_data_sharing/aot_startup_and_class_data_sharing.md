@@ -105,14 +105,14 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph CI["CI — once per build"]
-        cp(["Assembled<br/>classpath"]) --> tr(["Training run<br/>AOTCacheOutput"])
+        cp(["Assembled<br/>classpath"]) --> tr(["Training run<br/>writes the cache"])
         tr --> rec(["Record what<br/>loaded + linked"])
         rec --> prof(["Record hot<br/>method profiles"])
         prof --> cache[("app.aot")]
     end
 
     subgraph PROD["Production — every launch"]
-        cache --> chk{{"Validate:<br/>JDK, classpath, ISA"}}
+        cache --> chk{{"Validate<br/>JDK, classpath, ISA"}}
         chk -->|"match"| fast(["Map cache<br/>skip load + link"])
         chk -->|"mismatch"| slow(["Silent fallback<br/>full startup"])
     end

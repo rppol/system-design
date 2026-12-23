@@ -427,7 +427,7 @@ flowchart LR
     class ACT,WF8,AF8,OUT io
     class MW train
     class GEMM,BGEMM,HIST,OPT mathOp
-    class GO,GFP32 lossN
+    class GO,GFP32 mathOp
 ```
 
 FP8 training data flow for one linear layer, one step (Transformer Engine pattern): E4M3 casts feed the forward GEMM (FP32 accumulate), gradients flow back in E5M2 (wider exponent range — gradients span more orders of magnitude than activations), and `optimizer.step()` touches only the FP32/BF16 master weights. The delayed-scaling history predicts the NEXT step's cast scale ("delayed scaling" below).

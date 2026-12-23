@@ -244,7 +244,7 @@ flowchart LR
     class ac,ag mathOp
     class aten frozen
     class alloc base
-    class q lossN
+    class q mathOp
     class comp train
 ```
 
@@ -319,7 +319,7 @@ flowchart LR
     class mm,rl,sm mathOp
     class b1,b2,b3 frozen
     class acc train
-    class free lossN
+    class free mathOp
 ```
 
 `next_functions` is the edge list, verified live: `loss.grad_fn` is `SumBackward0` and its
@@ -411,8 +411,8 @@ flowchart LR
     class g,chk req
     class fx,ind frozen
     class cache base
-    class brk,recomp train
-    class bail lossN
+    class recomp mathOp
+    class brk,bail lossN
 ```
 
 The three failure modes in one picture: a **graph break** shrinks the region you optimized, a
@@ -424,8 +424,8 @@ gives up. The limit is `torch._dynamo.config.recompile_limit`, verified `= 8` in
 
 ```mermaid
 xychart-beta
-    title "Per-GPU memory by component, 7B params, AdamW, bf16 autocast"
-    x-axis ["bf16 params", "bf16 grads", "fp32 master", "Adam m+v", "activations bs=4", "allocator overhead"]
+    title "Per-GPU memory by component, 7B params, AdamW, bf16 autocast, batch size 4"
+    x-axis ["bf16 params", "bf16 grads", "fp32 master", "Adam m+v", "activations", "allocator"]
     y-axis "GiB" 0 --> 60
     bar [13, 13, 26, 52, 9, 4]
 ```

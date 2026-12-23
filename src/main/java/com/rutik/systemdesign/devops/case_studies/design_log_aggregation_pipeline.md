@@ -176,7 +176,6 @@ flowchart LR
     end
 
     qt(["Query Tier<br/>Grafana LogQL /<br/>OpenSearch Dashboards"])
-    rh("cold rehydrate<br/>Athena / S3 Select")
 
     src -->|"stdout/files/<br/>syslog/json"| fb
     src --> vec
@@ -189,12 +188,12 @@ flowchart LR
     ok --> s3c
     loki --> qt
     osrch --> qt
-    s3c --> rh --> qt
+    s3c -->|"cold rehydrate:<br/>Athena, S3 Select"| qt
 
     class src io
     class fb,vec req
     class dbuf,loki,osrch base
-    class parse,norm,pii,enrich,route,rh mathOp
+    class parse,norm,pii,enrich,route mathOp
     class ok train
     class dlq lossN
     class qt io
@@ -373,7 +372,7 @@ flowchart LR
 
     class prod,cons io
     class topic base
-    class lag lossN
+    class lag io
 ```
 
 *Consumer-group lag — the gap between what's been written (`log_end_offset`) and what's been committed — is Kafka's backpressure signal: it climbs when a downstream sink slows, long before any data is actually at risk of loss.*
@@ -533,7 +532,7 @@ flowchart LR
     class dist,ingest mathOp
     class chunks,tsdb base
     class ia,glacier frozen
-    class expire,delete lossN
+    class expire,delete mathOp
 ```
 
 *`logs.parsed` tees into Loki (hot, label-indexed chunks plus a TSDB index) and S3 (cold, day/tenant-partitioned parquet); Loki expires chunks at 30 days while the cold copy steps down Standard-IA to Glacier IR before deleting at 365 days, per Decision 4.*

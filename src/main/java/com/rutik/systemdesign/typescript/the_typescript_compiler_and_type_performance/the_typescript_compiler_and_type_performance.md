@@ -124,11 +124,11 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef hot  fill:#2c313a,stroke:#d19a66,color:#abb2bf
     f(["source files<br/>plus lib.d.ts"]) --> sc("scanner<br/>text to tokens")
     sc --> pa("parser<br/>tokens to AST")
     pa --> bi("binder<br/>symbols, scopes,<br/>flow nodes")
-    bi --> ch(["checker<br/>types, on demand"])
+    bi --> ch(["checker<br/>types, on demand,<br/>most of the time"])
     ch --> em("emitter<br/>.js and .d.ts")
     em --> out(["output, or nothing<br/>under noEmit"])
     class f src
@@ -147,9 +147,9 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef hot  fill:#2c313a,stroke:#d19a66,color:#abb2bf
     q(["something asks:<br/>what type is x?"]) --> cache("is the type<br/>already cached?")
-    cache --> hit("yes") --> ret(["return it,<br/>near zero cost"])
+    cache --> hit("yes, near<br/>zero cost") --> ret(["return the type"])
     cache --> miss("no") --> res("resolve the symbol,<br/>walk its declaration")
     res --> inst("instantiate every<br/>generic on the path")
     inst --> store("cache the result") --> ret
@@ -207,7 +207,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     ed(["a change in<br/>packages/ui"]) --> bld("tsc --build reads<br/>each tsbuildinfo")
     bld --> core(["core: unchanged,<br/>skipped entirely"])
     bld --> ui(["ui: rebuilt,<br/>emits new d.ts"])
@@ -217,7 +216,6 @@ flowchart LR
     class ed src
     class bld,ui,app step
     class core,docs,done ok
-    class ui hot
 ```
 
 Without references, all four projects are one program and every change re-checks all of it.
@@ -657,7 +655,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef hot  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     s(["the build<br/>is slow"]) --> diag("run tsc with<br/>extendedDiagnostics")
     diag --> files("is Files larger<br/>than expected?") --> narrow(["narrow include,<br/>add exclude"])
     diag --> lib("is Lines of Library<br/>huge?") --> skip(["set skipLibCheck true"])
@@ -665,8 +662,7 @@ flowchart LR
     diag --> none("all three look fine") --> scale(["it is scale:<br/>references and checkers"])
     class s src
     class diag,files,lib,inst,none step
-    class narrow,skip,scale ok
-    class trace hot
+    class narrow,skip,trace,scale ok
 ```
 
 **Reach for `--generateTrace` when** `Instantiations` is disproportionate to `Lines of

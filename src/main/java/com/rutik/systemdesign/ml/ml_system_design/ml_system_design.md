@@ -139,7 +139,7 @@ flowchart TD
     class tp train
     class serve req
     class reg frozen
-    class mon lossN
+    class mon io
 ```
 
 The trained model is the smallest box in the system: raw events fan into a streaming and a batch path, both land in the feature store, and that single store feeds training and serving so the two paths compute identical features.
@@ -221,7 +221,7 @@ flowchart TD
     class s3 io
     class s4 train
     class s5 mathOp
-    class s6 lossN
+    class s6 mathOp
 ```
 
 Every step is justified by the one above it: you never pick a model (step 4) before the latency budget and data size are known (steps 1 and 3). The dotted edge is the feedback loop — monitoring feeds fresh signal back into features and retraining.
@@ -612,17 +612,17 @@ flowchart TD
     ad(["Ad serving"]) --> kafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>impression + click events", pos: "b", h: 44 }
     kafka --> flink@{ icon: "simple-icons:apacheflink", form: "square", label: "Flink streaming job<br/>join within attribution window", pos: "b", h: 44 }
     flink --> fs["Feature Store — Feast<br/>online Redis 2ms<br/>offline warehouse"]
-    fs --> model["Step 3 — LightGBM<br/>AUC 0.78"]
-    model --> serve["Step 4 — ONNX Runtime<br/>2ms p99"]
-    serve --> mon["Step 5 — Monitoring<br/>PSI, online AUC"]
-    mon --> retrain["Step 6 — Retraining<br/>daily full + hourly delta"]
+    fs --> model["LightGBM<br/>AUC 0.78"]
+    model --> serve["ONNX Runtime<br/>2ms p99"]
+    serve --> mon["Monitoring<br/>PSI, online AUC"]
+    mon --> retrain["Retraining<br/>daily full + hourly delta"]
 
     class ad io
     class fs base
     class model train
     class serve req
     class mon mathOp
-    class retrain lossN
+    class retrain train
 ```
 
 **Read it like this.** "The daily full run is the safety net; the hourly delta is the freshness lever. What the cadence actually buys is a bound on how old the model scoring a live impression is allowed to be."

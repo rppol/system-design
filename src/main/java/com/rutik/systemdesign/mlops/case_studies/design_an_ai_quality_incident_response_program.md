@@ -197,7 +197,7 @@ flowchart LR
         attr(Attribution<br/>ours, provider, world)
     end
     subgraph Act["Act"]
-        ks(Model-id kill switch<br/>to qualified alternate)
+        ks(Model-id kill switch<br/>gateway moves to<br/>qualified alternate)
         rq(Re-qualification<br/>campaign)
         comms(Comms<br/>status, CSM, vendor)
     end
@@ -211,13 +211,12 @@ flowchart LR
     attr --> ks
     attr --> comms
     ks --> rq
-    ks -.-> gw
 
     class app,prov io
     class gw,lineage base
     class traces,checks,judge,outcome,probes req
     class det,attr mathOp
-    class ks lossN
+    class ks mathOp
     class rq train
     class comms frozen
 ```

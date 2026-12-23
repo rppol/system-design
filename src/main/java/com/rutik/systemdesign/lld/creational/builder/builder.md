@@ -639,7 +639,7 @@ flowchart LR
     class B train
     class C base
     class D req
-    class E lossN
+    class E req
 ```
 
 *Each arrow is a trigger, not a fixed schedule — most DTOs never leave Phase 1, and only a steady-state, high-throughput service like the 1M-messages/sec `OrderProcessor` above needs Phase 4's pooled, reset-able builder.*

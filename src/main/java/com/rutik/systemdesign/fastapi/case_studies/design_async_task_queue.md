@@ -762,13 +762,13 @@ attempt 3 fails -> dead-letter, no further defer
 
 ```mermaid
 xychart-beta
-    title "Deferred delay after each failure (base 5 s, jitter 0-10 s)"
-    x-axis ["After attempt 1", "After attempt 2", "After attempt 3"]
+    title "Deferred delay after each failure (base 5 s, before 0-10 s of jitter)"
+    x-axis ["After attempt 1", "After attempt 2"]
     y-axis "Delay before next run (seconds)" 0 --> 30
-    bar [5, 10, 0]
+    bar [5, 10]
 ```
 
-The third bar is zero because attempt 3 dead-letters rather than deferring. Without jitter every
+Attempt 3 has no bar because the job then goes to the DLQ and has no next run. Without jitter every
 worker retrying a recovering downstream wakes at the same instant (§9 quantifies the resulting
 thundering herd); uniform jitter spreads that load across a 10-second
 window instead.

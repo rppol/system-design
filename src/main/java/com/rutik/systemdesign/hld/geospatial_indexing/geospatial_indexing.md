@@ -409,7 +409,7 @@ flowchart LR
     classDef store   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
     q(["query lat,lng,<br/>radius"]) --> enc["pick precision,<br/>encode center cell"]
-    enc --> nb["expand to center<br/>+ 8 neighbor cells"]
+    enc --> nb["add the 8<br/>neighbor cells"]
     nb --> lookup[("geo-index<br/>lookup, per cell")]
     lookup --> merge["merge candidate<br/>sets (superset)"]
     merge --> filt{"Haversine <=<br/>radius?"}
@@ -424,7 +424,7 @@ flowchart LR
     class lookup store
     class filt,enough mathOp
     class keep result
-    class drop alert
+    class drop mathOp
 ```
 *The pipeline every cell-based geo-index runs: approximate candidate retrieval (blue/orange), exact filtering (the Haversine gate), and an expanding-ring retry when the first pass under-fills — the same shape whether the backing cells are geohash, S2, or H3.*
 

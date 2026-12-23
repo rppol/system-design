@@ -589,7 +589,7 @@ flowchart LR
     etl(["Nightly ETL<br/>warehouse reload"])
     inc(["Incident, error data<br/>backfilled"])
     upd(["updateTag<br/>refresh in this request"])
-    rev(["revalidateTag with<br/>a cacheLife profile"])
+    rev(["revalidateTag<br/>with a cacheLife profile"])
     store(["Cache Components store"])
     user(["Acting user sees<br/>their own write"])
     others(["Other readers get<br/>stale, then fresh"])

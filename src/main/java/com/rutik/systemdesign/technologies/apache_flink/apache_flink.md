@@ -301,10 +301,10 @@ flowchart LR
 
     DISP --> JMASTER
     JMASTER --> RM
-    RM -->|"request slots"| S1
-    RM -->|"request slots"| S3
-    JMASTER -->|"deploy tasks"| S1
-    JMASTER -->|"deploy tasks"| S3
+    RM -->|"request slots"| TM1
+    RM -->|"request slots"| TM2
+    JMASTER -->|"deploy tasks"| TM1
+    JMASTER -->|"deploy tasks"| TM2
 ```
 
 *The Dispatcher accepts a submission and starts a per-job JobMaster; the JobMaster asks the
@@ -542,11 +542,12 @@ flowchart LR
     classDef store fill:#3d4451,stroke:#e5c07b,color:#e6e6e6
     classDef ctrl fill:#3d4451,stroke:#c678dd,color:#e6e6e6
 
-    CP1(["Checkpoint N starts"]):::ctrl --> PRE(["Sink pre-commits<br/>opens Kafka transaction"]):::proc
-    PRE --> WRITE(["Records written<br/>inside the transaction"]):::proc
-    WRITE --> CP2(["Checkpoint N completes<br/>on the JobManager"]):::ctrl
+    OPEN(["Sink opens a<br/>Kafka transaction"]):::proc --> WRITE(["Records written<br/>inside the transaction"]):::proc
+    WRITE --> CP1(["Checkpoint N starts<br/>barrier reaches the sink"]):::ctrl
+    CP1 --> PRE(["Sink pre-commits<br/>flushes the transaction"]):::proc
+    PRE --> CP2(["Checkpoint N completes<br/>on the JobManager"]):::ctrl
     CP2 --> COMMIT(["Sink commits<br/>the transaction"]):::store
-    COMMIT --> VISIBLE(["read_committed consumers<br/>see the data"]):::store
+    COMMIT --> VISIBLE(["Consumers see the data<br/>read_committed"]):::store
 ```
 
 The **KafkaSink**'s `DeliveryGuarantee.EXACTLY_ONCE` implements exactly this: it opens a new

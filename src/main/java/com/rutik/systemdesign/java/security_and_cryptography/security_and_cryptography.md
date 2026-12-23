@@ -108,7 +108,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    APP(["App: Cipher.getInstance(AES/GCM/NoPadding)"])
+    APP(["Cipher.getInstance()\nAES/GCM/NoPadding"])
     ENG["Engine class: Cipher\n(public API)"]
     FW{"Provider framework\nsearch ordered list"}
     P1["SunJCE\n(priority 1)"]
@@ -122,10 +122,12 @@ flowchart TD
     FW -.->|"if P1 lacks algo"| P2
     FW -.->|"e.g. Argon2, GOST"| P3
     P1 --> SPI --> OUT
+    P2 -.-> SPI
+    P3 -.-> SPI
 
     class APP,OUT io
     class ENG mathOp
-    class FW lossN
+    class FW req
     class P1,P2,P3 frozen
     class SPI train
 ```

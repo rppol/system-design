@@ -184,14 +184,14 @@ xychart-beta
 
 ```mermaid
 xychart-beta
-    title "Build time: JVM vs native (illustrative only, not measured)"
-    x-axis ["JVM (seconds)", "native (minutes)"]
-    y-axis "Illustrative relative scale" 0 --> 30
-    bar [2, 28]
+    title "Build time: JVM vs native (illustrative, not measured)"
+    x-axis ["JVM", "native"]
+    y-axis "Build time (seconds)" 0 --> 250
+    bar [10, 240]
 ```
 
-Peak throughput is charted at the ~70-85% midpoint stated above; build time has no
-fixed numbers and is shown only as an illustrative relative scale. Native wins
+Peak throughput is charted at the ~70-85% midpoint stated above; build time depends
+on the app, so the chart uses example values: 10 seconds on the JVM, 240 seconds (4 minutes) native. Native wins
 startup and memory by a wide margin; the JVM keeps peak throughput and fast builds.
 That is the entire decision.
 
@@ -210,16 +210,16 @@ flowchart TD
     subgraph RW["Reachable at build time (closed world)"]
         direction LR
         main(["main"]) --> ctl["Controller"] --> svc["Service"] --> repo["Repository"] --> ent["Entity"]
-        reflect["Class.forName('com.x.Plugin')"]
+        reflect["Class.forName(name)"]
     end
 
-    reflect -->|"teleports out — analyzer can't follow"| dropped["? Plugin DROPPED"]
-    hint["hints.reflection().registerType(Plugin.class,\nINVOKE_DECLARED_CONSTRUCTORS)"] -.->|"FIX: puts Plugin back inside the circle"| dropped
+    reflect -->|"analyzer can't follow"| dropped["Plugin dropped"]
+    hint["Register a hint\nhints.reflection()\n.registerType(Plugin.class,\nINVOKE_DECLARED_CONSTRUCTORS)"] -.->|"fix"| kept["Plugin kept\nback in the closed world"]
 
     class main,ent io
     class ctl,svc,repo,reflect frozen
     class dropped lossN
-    class hint train
+    class hint,kept train
 ```
 
 Any class reached only via reflection is invisible to static analysis and removed

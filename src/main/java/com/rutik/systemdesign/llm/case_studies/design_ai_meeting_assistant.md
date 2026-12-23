@@ -152,7 +152,7 @@ flowchart LR
     class STT1,STT2 base
     class TS frozen
     class LLM1,LLM2 train
-    class DL,UI lossN
+    class DL,UI io
 ```
 
 ### Full System Component Map
@@ -196,7 +196,7 @@ flowchart TD
     class STT,SUM base
     class DIA mathOp
     class DB io
-    class CONSENT lossN
+    class CONSENT mathOp
 ```
 
 Audio flows from the bot runner (or local agent) into the self-hosted Whisper STT cluster, then through diarization into the transcript store, while consent events from the capture layer land in the same store; the consent manager gates the on-meeting-end summarize-and-export chain.

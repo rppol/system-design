@@ -131,7 +131,7 @@ flowchart LR
     class ns,render,rl,fb svc
     class q,sup,log store
     class pref,router warn
-    class drop bad
+    class drop store
     class espA,espB svc
 ```
 
@@ -183,6 +183,7 @@ Caption: a message can pass SPF and DKIM and still fail DMARC if both passing id
 
 ```mermaid
 stateDiagram-v2
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     [*] --> Requested
     Requested --> Suppressed: on suppression list
     Requested --> Skipped: preference off or duplicate key
@@ -200,6 +201,7 @@ stateDiagram-v2
     Delivered --> [*]
     Suppressed --> [*]
     Skipped --> [*]
+    class HardBounced,Complained,Suppressed lossN
 ```
 
 Every terminal state except `Delivered` writes to the suppression or preference store. `Delivered` is the only state that changes nothing.
@@ -214,7 +216,7 @@ flowchart LR
     classDef bad  fill:#5c3a3a,stroke:#e06c75,color:#dcdfe4
 
     n(["Notification<br/>topic and priority"]) --> mand{"Mandatory class?<br/>security or legal"}
-    mand -->|"yes"| sendAll("Send on required<br/>channel, ignore opt-out")
+    mand -->|"yes"| sendAll("Send on required channel<br/>ignore opt-out")
     mand -->|"no"| sup{"Address suppressed<br/>or unsubscribed?"}
     sup -->|"yes"| stop(["Do not send"])
     sup -->|"no"| topic{"Topic enabled<br/>for channel?"}

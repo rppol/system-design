@@ -64,7 +64,7 @@ flowchart TD
     MONO --> RYW("Read-your-writes<br/>see your own writes")
     RYW --> EVT("Eventual<br/>converges eventually")
 
-    class LIN lossN
+    class LIN req
     class SEQ,CAU mathOp
     class FIFO,MONO,RYW req
     class EVT train

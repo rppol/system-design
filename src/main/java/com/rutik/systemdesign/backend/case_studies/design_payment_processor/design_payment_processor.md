@@ -249,7 +249,7 @@ flowchart LR
     class ORCH mathOp
     class INV,PAYS,ORD,NOTIF base
     class BUS train
-    class LEDG,RECON lossN
+    class LEDG,RECON base
     class PSP frozen
     class OBS train
 ```

@@ -90,8 +90,8 @@ flowchart LR
     A(["flat node_modules<br/>hoisted by a<br/>transitive dep"])
     B(["pnpm symlinks<br/>only declared deps<br/>are visible"])
     C(["Yarn PnP manifest<br/>lookup keyed by<br/>the importer"])
-    OK(["works today,<br/>breaks on the next<br/>dedupe"])
-    ER(["fails immediately<br/>at install or<br/>first import"])
+    OK(["works today<br/>breaks on the<br/>next dedupe"])
+    ER(["caught early<br/>fails at install<br/>or first import"])
     I --> A --> OK
     I --> B --> ER
     I --> C --> ER
@@ -215,8 +215,8 @@ flowchart LR
     classDef r2 fill:#2c313a,stroke:#e06c75,color:#abb2bf
     A(["app<br/>react caret 19.2.0"])
     L(["ui-kit<br/>bundled its own<br/>react 18.3.1"])
-    R1(["node_modules/react<br/>19.2.0<br/>dispatcher A"])
-    R2(["ui-kit/node_modules/react<br/>18.3.1<br/>dispatcher B"])
+    R1(["react 19.2.0<br/>node_modules/react<br/>dispatcher A"])
+    R2(["react 18.3.1<br/>ui-kit/<br/>node_modules/react<br/>dispatcher B"])
     E(["Invalid hook call<br/>thrown from<br/>correct code"])
     A --> R1 --> E
     L --> R2 --> E

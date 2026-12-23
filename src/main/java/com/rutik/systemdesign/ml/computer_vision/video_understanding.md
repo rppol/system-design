@@ -187,7 +187,7 @@ xychart-beta
     x-axis ["8 frames", "16 frames", "32 frames", "64 frames"]
     y-axis "Million pairs" 0 --> 160
     bar "joint attention" [2.46, 9.83, 39.3, 157.4]
-    line "divided attention" [0.32, 0.66, 1.43, 3.26]
+    bar "divided attention" [0.32, 0.66, 1.43, 3.26]
 ```
 
 Bars are joint space-time attention, `(T x 196)^2`. The line is divided attention, `T x 196^2 + 196 x T^2`. At 8 frames divided attention needs 7.7 times fewer pairs. At 64 frames it needs 48 times fewer, because joint cost grows with `T^2` and divided cost grows almost linearly in `T`.

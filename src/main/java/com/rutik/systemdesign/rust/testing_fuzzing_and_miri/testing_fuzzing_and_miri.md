@@ -152,29 +152,17 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     c([Crate or module]) --> u("Unit and<br/>integration tests")
-    u --> q1{Rule you<br/>can state?}
-    q1 -->|"yes"| p("proptest")
-    q1 -->|"no"| q2
-    p --> q2{Untrusted<br/>input?}
-    q2 -->|"yes"| f("cargo-fuzz")
-    q2 -->|"no"| q3
-    f --> q3{Contains<br/>unsafe?}
-    q3 -->|"yes"| m("Miri in CI")
-    q3 -->|"no"| q4
-    m --> q4{Atomics or<br/>custom locks?}
-    q4 -->|"yes"| l("loom")
-    q4 -->|"no"| q5
-    l --> q5{Talks over<br/>a network?}
-    q5 -->|"yes"| s("turmoil or<br/>madsim")
-    q5 -->|"no"| done([Ship])
-    s --> done
+    u --> q{Before you ship, add<br/>a tool for each<br/>that is true}
+    q -->|"rule you can state"| p("proptest")
+    q -->|"untrusted input"| f("cargo-fuzz")
+    q -->|"contains unsafe"| m("Miri in CI")
+    q -->|"atomics or custom locks"| l("loom")
+    q -->|"talks over a network"| s("turmoil or<br/>madsim")
 
-    class c,done io
+    class c io
     class u base
-    class q1,q2,q3,q4,q5 mathOp
-    class p,f train
-    class m lossN
-    class l,s req
+    class q mathOp
+    class p,f,m,l,s req
 ```
 
 Every crate gets the first rung. Each later rung is added only when the question before it

@@ -144,11 +144,10 @@ flowchart TD
     class USER io
     class DEP req
     class DS,TS,MR base
-    class DPIPE,TBOX mathOp
+    class DPIPE,TBOX,EVAL mathOp
     class RBOX frozen
     class GPU train
     class MET io
-    class EVAL lossN
 ```
 
 The gateway fans out to the three core services; training jobs flow through the scheduler onto the 1,600-GPU A100 cluster, and the data pipeline (S3) plus training metrics converge on the evaluation service that gates promotion into the deployment service.

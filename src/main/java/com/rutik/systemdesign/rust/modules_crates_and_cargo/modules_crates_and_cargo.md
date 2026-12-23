@@ -196,7 +196,7 @@ flowchart LR
     class u mathOp
     class s base
     class c frozen
-    class h lossN
+    class h frozen
 ```
 
 `cargo build --workspace` builds both binaries in one invocation, so `edge-proxy` gets

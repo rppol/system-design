@@ -172,7 +172,7 @@ flowchart LR
     class q mathOp
     class mono,direct train
     class fat,load frozen
-    class indirect lossN
+    class indirect frozen
     class tag req
     class arms base
 ```

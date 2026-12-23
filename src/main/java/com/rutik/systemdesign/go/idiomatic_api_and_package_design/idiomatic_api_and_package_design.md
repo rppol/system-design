@@ -198,13 +198,13 @@ flowchart TD
     q0{"Is the type correct<br/>with every field<br/>at its zero value?"}
     q0 -- "yes" --> zero(["Useful zero value<br/>var b bytes.Buffer<br/>no constructor at all"])
     q0 -- "no" --> q1{"More than 3<br/>parameters?"}
-    q1 -- "no" --> plain(["func New&#40;a, b&#41; *T<br/>positional and obvious"])
+    q1 -- "no" --> plain(["func New(a, b) *T<br/>positional and obvious"])
     q1 -- "yes" --> q2{"Are most of them<br/>optional?"}
-    q2 -- "no" --> cfg(["func New&#40;cfg Config&#41;<br/>one struct, validated once"])
+    q2 -- "no" --> cfg(["func New(cfg Config)<br/>one struct, validated once"])
     q2 -- "yes" --> q3{"Will you add more<br/>optional params later?"}
     q3 -- "no" --> cfg
-    q3 -- "yes" --> opts(["func New&#40;addr, opts ...Option&#41;<br/>additive forever"])
-    opts --> note(["Cost: every option<br/>is an exported func<br/>and godoc noise"])
+    q3 -- "yes" --> opts(["func New(addr, opts ...Option)<br/>additive forever"])
+    opts --> note(["Cost<br/>every option is<br/>an exported func<br/>and godoc noise"])
 
     class q0,q1,q2,q3 q
     class zero best
@@ -260,12 +260,12 @@ flowchart LR
 
     a(["myapp/cmd/api"]) -->|"allowed"| i(["myapp/internal/order"])
     b(["myapp/pkg/client"]) -->|"allowed"| i
-    c(["other.com/tool"]) -->|"compile error<br/>use of internal package<br/>not allowed"| i
+    c(["other.com/tool"]) -->|"denied"| err(["compile error<br/>use of internal package<br/>not allowed"])
     i -->|"allowed"| d(["myapp/internal/platform/postgres"])
 
-    class a,b root
+    class a,b,c root
     class i,d int
-    class c no
+    class err no
 ```
 The rule is purely lexical: an `internal/` directory is importable only by packages rooted
 at its parent. It is not a linter and it is not advisory — it is a compile error, which is

@@ -153,8 +153,8 @@ flowchart LR
     run --> syn(["syntax errors only"])
     class s src
     class chk,run step
-    class js,exec,err ok
-    class syn bad
+    class js,exec ok
+    class err,syn bad
 ```
 
 The two arrows out of `app.ts` never meet. Delete the upper branch and the program still runs,
@@ -173,7 +173,7 @@ flowchart LR
     era --> yes("yes") --> ws("annotation replaced<br/>by spaces")
     ws --> same(["same byte length,<br/>same line and column"])
     same --> v8(["V8 compiles<br/>the result"])
-    era --> no("no: enum, namespace,<br/>param property") --> thr(["ERR_UNSUPPORTED<br/>TYPESCRIPT_SYNTAX"])
+    era --> no("no: enum, namespace,<br/>param property") --> thr(["ERR_UNSUPPORTED_<br/>TYPESCRIPT_SYNTAX"])
     class f src
     class am,era,yes,no,ws step
     class same,v8 ok
@@ -615,18 +615,16 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     s(["a TypeScript program<br/>to run"]) --> pub("published as<br/>a library?")
     pub --> yp("yes") --> build(["tsc build:<br/>JS plus .d.ts"])
     pub --> np("no") --> dec("decorators or<br/>paths aliases?")
     dec --> yd("yes") --> tsx(["tsx, or a build"])
     dec --> nd("no") --> boot("startup latency<br/>budget under 200ms?")
     boot --> yb("yes") --> bundle(["bundle to one file"])
-    boot --> nb("no") --> plain(["node src/server.ts<br/>plus erasableSyntaxOnly"])
+    boot --> nb("no") --> plain(["node src/server.ts<br/>erasableSyntaxOnly on"])
     class s src
     class pub,dec,boot,yp,np,yd,nd,yb,nb step
-    class build,plain,bundle ok
-    class tsx bad
+    class build,plain,bundle,tsx ok
 ```
 
 **Run sources directly when:** it is a service, a script, a test or a dev loop, the code is

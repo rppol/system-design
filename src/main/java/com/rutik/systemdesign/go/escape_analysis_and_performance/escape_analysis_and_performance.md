@@ -189,7 +189,7 @@ flowchart TD
 
     V(["a value is created"]) --> Q1{"address taken<br/>at all?"}
     Q1 -->|"no"| STK(["stack slot"])
-    Q1 -->|"yes"| Q2{"size known and<br/>#quot;under 64 KB#quot;?"}
+    Q1 -->|"yes"| Q2{"size known and<br/>under 64 KB?"}
     Q2 -->|"no"| HP(["heap"])
     Q2 -->|"yes"| Q3{"boxed into an<br/>interface?"}
     Q3 -->|"yes"| HP
@@ -224,8 +224,8 @@ flowchart LR
     B --> C(["string(b) == #quot;literal#quot;<br/>comparison"])
     B --> R(["range over string(b)"])
     B --> SW(["switch string(b)"])
-    B --> T(["string(b) kept local<br/>and #quot;under 32 bytes#quot;"])
-    B --> E(["string(b) returned,<br/>stored or boxed"])
+    B --> T(["string(b) kept local<br/>under 32 bytes"])
+    B --> E(["string(b) escapes<br/>returned, stored or boxed"])
 
     M --> FREE(["zero allocations"])
     C --> FREE

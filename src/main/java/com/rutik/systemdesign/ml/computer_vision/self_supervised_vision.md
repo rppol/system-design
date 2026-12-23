@@ -200,7 +200,7 @@ flowchart TD
     class a1,a2 mathOp
     class f1,f2 train
     class g1,g2 train
-    class loss lossN
+    class loss mathOp
 ```
 
 *Two augmentations of one image form the positive pair; every other image in the 4096-batch supplies negatives, which is why SimCLR is batch-hungry. After pretraining the projector `g` is thrown away and only the backbone `f` is fine-tuned or linearly probed.*
@@ -270,7 +270,7 @@ flowchart TD
     class img1,img2 io
     class patch1,mask,rec,pool mathOp
     class enc1,enc2,dec,head train
-    class loss lossN
+    class loss mathOp
 ```
 
 *Encoding only the 25% visible patches makes MAE pretraining ~3× cheaper than full-image methods, and the 75% mask ratio is what forces semantic learning — you cannot inpaint 3 of every 4 patches by copying neighbors. At downstream use the decoder is discarded and the encoder sees all 196 patches.*
@@ -305,7 +305,7 @@ flowchart TD
     class oe,op,pred train
     class te,tp frozen
     class sg mathOp
-    class loss lossN
+    class loss mathOp
 ```
 
 *BYOL uses no negatives and no queue. Collapse is blocked by the online-only predictor MLP (plus its BatchNorm) and the stop-gradient EMA target: the asymmetry means a constant output cannot minimize the loss trivially.*

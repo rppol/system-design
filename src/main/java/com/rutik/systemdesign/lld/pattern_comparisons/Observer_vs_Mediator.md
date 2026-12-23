@@ -82,12 +82,11 @@ classDiagram
         +doAction()
     }
 
-    Mediator <|.. ConcreteMediator
+    Mediator <|.. ConcreteMediator : implements
     BaseComponent <|-- Component1
     BaseComponent <|-- Component2
     BaseComponent <|-- Component3
-    ConcreteMediator --> Component1 : routes to
-    ConcreteMediator --> Component2 : routes to
+    ConcreteMediator --> BaseComponent : routes to Component1, Component2
     BaseComponent --> Mediator : notifies via
 ```
 
@@ -250,7 +249,7 @@ sequenceDiagram
     S->>A: update("AAPL", 185.00)
     Note right of A: 185.00 > 180.00 threshold -> ALERT
     S->>L: update("AAPL", 185.00)
-    Note over S,L: Stock fans out directly to every registered Observer - no intermediary in between
+    Note over S: Stock calls each observer,<br/>no intermediary
 ```
 
 Stock (the Subject) walks its observer list inside `notifyObservers()` and pushes `update()` straight to MobileApp, AlertService, and AuditLogger — each is one hop from the subject, the direct star topology from the Key Differences Table above.

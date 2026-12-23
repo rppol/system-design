@@ -1067,7 +1067,7 @@ flowchart LR
     class commit,full io
     class build,stage train
     class canary mathOp
-    class rollback lossN
+    class rollback io
 ```
 
 Caption: a change flows review/build → staging → canary → full, and any stage can reject it; the

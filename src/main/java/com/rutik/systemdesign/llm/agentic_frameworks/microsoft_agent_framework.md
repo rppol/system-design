@@ -125,7 +125,7 @@ flowchart LR
     ScanB --> Join
     Join --> CK[("checkpoint_storage<br/>superstep saved")]
     CK --> Risk{"risky_action?"}
-    Risk -- "yes" --> Req["ctx.request_info#quot;approve?#quot;"]
+    Risk -- "yes" --> Req["ctx.request_info<br/>(#quot;approve?#quot;)"]
     Req --> Human(["human reviewer"])
     Human --> Resp["@response_handler<br/>resumes workflow"]
     Resp --> Done(["end_executor"])
@@ -136,7 +136,7 @@ flowchart LR
     class ScanA,ScanB parallel
     class Risk gate
     class CK ckpt
-    class Req,Human human
+    class Req,Human exec
 ```
 
 Typed edges (`PlanResult`, not a raw dict) mean a node can only be wired to an edge whose type it declares it accepts; the checkpoint after the fan-in means a crash or a long human-review wait does not force `plan_executor` and both scans to re-run. Read the `Risk` gate as a routing decision, not an executor — it decides which edge fires, the same role a LangGraph conditional edge plays, but here the branch targets and their payload types are fixed when the graph is built rather than resolved by a routing function at run time.
@@ -686,13 +686,13 @@ flowchart LR
 
     subgraph AF["After: AF Workflow, typed edges"]
         direction LR
-        A1["intake_executor"] --> A2["extraction_executor"] --> A3["compliance_executor"] --> A4["risk_router"] --> A5{"request_info#quot;approve?#quot;"} --> A6["notification_executor"]
+        A1["Intake<br/>executor"] --> A2["Extraction<br/>executor"] --> A3["Compliance<br/>executor"] --> A4["Risk<br/>router"] --> A5{"Approval<br/>request_info<br/>(#quot;approve?#quot;)"} --> A6["Notification<br/>executor"]
     end
 
     class B1,B2,B3,B4,B6 before
     class B5 human
     class A1,A2,A3,A4,A6 after
-    class A5 human
+    class A5 after
 ```
 
 The shape of the pipeline barely changed — six stages, one human gate — but the `Approval` stage went from a blocking in-process wait with no recovery story to a checkpointed `request_info()`/`@response_handler` pair that survives a restart.

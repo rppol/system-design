@@ -204,7 +204,7 @@ flowchart TD
     classDef bad fill:#3b4048,stroke:#e06c75,stroke-width:2px,color:#abb2bf
     classDef note fill:#3b4048,stroke:#56b6c2,stroke-width:2px,color:#abb2bf
 
-    issuer(["Issuer signs SD-JWT<br/>payload holds digest array only:<br/>sha256#quot;salt,name,age#quot;<br/>sha256#quot;salt,name,address#quot;"]) --> holder["Holder stores<br/>SD-JWT + all Disclosures<br/>(age, address, ...)"]
+    issuer(["Issuer signs SD-JWT<br/>payload holds digest array only:<br/>sha256(salt,name,age)<br/>sha256(salt,name,address)"]) --> holder["Holder stores<br/>SD-JWT + all Disclosures<br/>(age, address, ...)"]
     holder -->|"present to bar: age check only"| v1["Verifier A<br/>receives SD-JWT +<br/>ONE Disclosure: age"]
     holder -->|"present to bank: full KYC"| v2["Verifier B<br/>receives SD-JWT +<br/>ALL Disclosures + KB-JWT"]
     v1 --> check1["recompute digest(age)<br/>confirm in signed payload<br/>address: never seen"]

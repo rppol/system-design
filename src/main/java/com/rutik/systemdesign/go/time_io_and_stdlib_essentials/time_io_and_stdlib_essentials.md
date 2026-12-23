@@ -206,7 +206,7 @@ process.
 flowchart LR
     classDef src  fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef comb fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef guard fill:#e06c75,stroke:#c0392b,color:#fff
+    classDef guard fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef engine fill:#e5c07b,stroke:#f39c12,color:#1a1a1a,font-weight:bold
     classDef snk  fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
 
@@ -227,7 +227,7 @@ flowchart LR
 
 Reading it left to right gives you the whole handler in four lines of Go: limit, tee into a
 hash, copy into a multiwriter. No temporary file, no full body in memory, and the checksum
-is finished the instant the copy is. The `LimitReader` is red because it is the only node
+is finished the instant the copy is. The `LimitReader` is orange because it is the only node
 that is a safety control rather than a transformation — remove it and this pipeline
 happily streams a 40 GB body.
 
@@ -240,14 +240,14 @@ flowchart TD
     classDef slow fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef note fill:#abb2bf,stroke:#5c6370,color:#1a1a1a
 
-    start{"io.Copy dst, src"}
-    start -- "src implements WriterTo" --> wt("src.WriteTo dst<br/>the source drives<br/>zero intermediate buffer")
-    start -- "dst implements ReaderFrom" --> rf("dst.ReadFrom src<br/>the sink drives<br/>may become sendfile or splice")
-    start -- "neither" --> loop("allocate a 32 KB buffer<br/>read, write, repeat")
+    start{"io.Copy(dst, src)"}
+    start -- "src implements WriterTo" --> wt("WriteTo(dst)<br/>src drives,<br/>zero intermediate buffer")
+    start -- "dst implements ReaderFrom" --> rf("ReadFrom(src)<br/>dst drives,<br/>may become sendfile or splice")
+    start -- "neither" --> loop("allocate<br/>32 KB buffer<br/>read, write, repeat")
 
     rf --> kern("os.File to net.TCPConn<br/>becomes sendfile<br/>bytes never enter userspace")
-    loop --> alloc("one 32 KB heap allocation<br/>per Copy call")
-    alloc --> fix("io.CopyBuffer with a<br/>pooled buffer avoids it<br/>in a hot loop")
+    loop --> alloc("one heap<br/>allocation<br/>per Copy call")
+    alloc --> fix("io.CopyBuffer<br/>a pooled buffer<br/>avoids it in<br/>a hot loop")
 
     class start q
     class wt,rf,kern fast

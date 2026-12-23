@@ -148,7 +148,7 @@ flowchart LR
     P --> W(["render walks the ring<br/>oldest to newest"]):::sC
     W --> K{"is the update's lane<br/>in this render?"}:::dC
     K -->|"yes"| A(["fold into<br/>the running state"]):::sC
-    K -->|"no"| S(["skip it, and clone<br/>every later update too"]):::kC
+    K -->|"no"| S(["skip it, and clone<br/>every later update too"]):::dC
     S --> B(["baseQueue plus baseState<br/>replayed next render"]):::bC
 ```
 
@@ -200,7 +200,7 @@ flowchart LR
     classDef hkC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef cmpC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef stC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef xC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef xC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
     H(["useToggle<br/>an ordinary function"]):::hkC --> A(["Sidebar calls it"]):::cmpC
     H --> B(["Dialog calls it"]):::cmpC

@@ -606,19 +606,19 @@ flowchart TD
         G0(("G"))
         H0(("H"))
         I0(("I"))
-        J0(("J"))
+        J0(("etc."))
     end
 
     Result(["Top-k: G, H, I, F, E"])
 
-    Q --> G2
+    Q -->|"enter at A"| L2
     A2 --- G2
     A1 --- C1 --- E1 --- G1 --- I1
     A0 --- B0 --- C0 --- D0 --- E0 --- F0 --- G0 --- H0 --- I0 --- J0
 
-    G2 -.->|"descend"| G1
-    G1 -.->|"descend"| G0
-    G0 -->|"explore ef=50"| Result
+    L2 -.->|"descend at G"| L1
+    L1 -.->|"descend at G"| L0
+    L0 -->|"explore ef=50"| Result
 
     class Q io
     class A2,A1,A0,B0,C0,D0,J0 frozen

@@ -148,11 +148,12 @@ flowchart TD
 sequenceDiagram
     participant VT101 as VT-101
     participant Carrier1 as carrier-1
-    participant Scheduler as JVM Scheduler (ForkJoinPool)
+    participant Scheduler as JVM scheduler
     participant VT102 as VT-102
 
+    Note over Carrier1,VT102: the JVM scheduler is a ForkJoinPool
     VT101->>Carrier1: running (mounted)
-    VT101->>Carrier1: Socket.read() — blocking call
+    VT101->>Carrier1: Socket.read(), a blocking call
     Carrier1->>Scheduler: intercept at NIO layer
     Scheduler->>Scheduler: save VT-101 continuation (stack snapshot) to heap
     Scheduler->>VT102: mount on carrier-1
@@ -185,7 +186,7 @@ flowchart TD
     F2 --> J
     F3 --> J
     J --> D{"fetchOrders() throws?"}
-    D -->|"yes"| CANCEL["scope is cancelled\nother forks get InterruptedException"]
+    D -->|"yes"| CANCEL["scope is cancelled\ninterrupts the other forks"]
     CANCEL --> RETHROW["join() throws ExecutionException\nno subtask leaks, scope closes cleanly"]
     D -->|"no"| RESULT["return Dashboard(user, orders, prefs)"]
 

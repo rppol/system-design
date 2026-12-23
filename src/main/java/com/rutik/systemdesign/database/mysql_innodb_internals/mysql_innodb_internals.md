@@ -211,17 +211,17 @@ flowchart LR
 
     NEW(["New page read"]) --> INS("Insert point<br/>3/8 from tail")
     INS --> OLD("Old Sublist<br/>3/8 of pool")
-    OLD --> Q{"Re-accessed after<br/>innodb_old_blocks_time?<br/>default 1s"}
+    OLD --> Q{"Re-accessed after<br/>innodb_old_blocks_time,<br/>default 1s?"}
     Q -->|"Yes - hot page"| YOUNG("Young Sublist<br/>5/8 of pool, MRU head")
     Q -->|"No - one-off scan"| EVICT(["Evicted<br/>LRU tail"])
-    YOUNG -.->|"ages without re-access"| OLD
+    YOUNG -.->|"no re-access"| OLD
 
     class NEW io
     class INS mathOp
     class OLD frozen
     class Q mathOp
     class YOUNG train
-    class EVICT lossN
+    class EVICT mathOp
 ```
 New pages enter mid-list (3/8 from the tail) rather than at the MRU head; only pages re-touched after `innodb_old_blocks_time` (default 1s) get promoted to the young sublist, so a full table scan's pages age out of the old sublist without ever evicting genuinely hot data.
 
@@ -276,7 +276,7 @@ quadrantChart
     quadrant-3 Risky and slow
     quadrant-4 Fast but risky
     "flush=1 ACID default": [0.12, 0.95]
-    "flush=2 OS-crash safe": [0.55, 0.55]
+    "flush=2 mysqld-crash safe": [0.55, 0.55]
     "flush=0 fastest": [0.9, 0.15]
 ```
 Plotting the three settings on a durability-vs-performance plane makes the tradeoff explicit: `=1` buys full ACID durability at the cost of an fsync per commit, `=0` is fastest but risks up to a second of committed data on any crash, and `=2` splits the difference — surviving a mysqld crash but not a hardware failure.

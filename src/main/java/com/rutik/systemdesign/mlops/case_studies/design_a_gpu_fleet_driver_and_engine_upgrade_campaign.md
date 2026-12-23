@@ -413,6 +413,11 @@ stateDiagram-v2
     quarantine --> inOld: relabel back, revert
     serving --> [*]
     quarantine --> [*]: repair or RMA
+
+    classDef work fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef bad fill:#e06c75,stroke:#c0392b,color:#fff
+    class evicting work
+    class quarantine bad
 ```
 
 *The node is out of the scheduler's reach from `evicting` until `burnin` passes. The burn-in

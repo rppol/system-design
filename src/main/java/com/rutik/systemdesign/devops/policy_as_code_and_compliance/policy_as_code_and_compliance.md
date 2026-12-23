@@ -62,10 +62,10 @@ quadrantChart
     quadrant-1 Ideal, rarely achievable
     quadrant-2 Developer guardrail
     quadrant-3 Weakest control
-    quadrant-4 Non-bypassable backstop
+    quadrant-4 Last backstop
     "Conftest (CI)": [0.15, 0.88]
     "Gatekeeper / Kyverno (Admission)": [0.85, 0.42]
-    "Audit / kube-bench (Background)": [0.72, 0.12]
+    "Audit / kube-bench (Background)": [0.72, 0.31]
 ```
 
 Conftest sits top-left — seconds-fast PR feedback that is bypassable by editing the pipeline; the admission webhook sits bottom-right — non-bypassable but adding roughly 5-50ms per request and firing only after merge; the periodic audit is slowest of all yet still closes the drift gap, which is why mature platforms combine more than one gate instead of relying on a single point in this space.
@@ -118,12 +118,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     dev(["Developer<br/>edits manifest / *.tf"]) --> conftest{"Conftest<br/>Rego vs files"}
-    conftest -->|"deny"| ciReject(["'privileged container<br/>not allowed'"])
-    conftest -->|"pass"| merged(["merge"]) --> kubectl["kubectl apply"] --> webhook{"ValidatingAdmissionWebhook<br/>Gatekeeper / Kyverno"}
+    conftest -->|"deny"| ciReject(["privileged pod<br/>rejected"])
+    conftest -->|"pass"| merged(["merge"]) --> kubectl["kubectl apply"] --> webhook{"Admission webhook<br/>Gatekeeper / Kyverno"}
     webhook -->|"ADMIT"| etcd[("etcd")]
     webhook -->|"DENY"| reject403(["403 to user"])
-    etcd -.->|"every 60s"| audit["Gatekeeper audit<br/>scans existing objects"]
-    audit -.-> violations(["violations written<br/>to Constraint status"])
+    etcd -.->|"every 60s"| audit["Gatekeeper audit<br/>scans objects"]
+    audit -.-> violations(["violations in<br/>Constraint status"])
 
     class dev io
     class conftest,webhook mathOp

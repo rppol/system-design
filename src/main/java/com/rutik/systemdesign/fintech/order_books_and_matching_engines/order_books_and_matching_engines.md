@@ -239,7 +239,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     agg(["Aggressor"]) --> lvl("Next best level<br/>tree or ladder")
-    lvl --> stp{"Same STP key<br/>as resting?"}
+    lvl --> stp{"Same STP<br/>key?"}
     stp -->|"yes"| prev("Apply STP mode<br/>cancel or decrement")
     stp -->|"no"| alloc("Allocation<br/>FIFO or pro-rata")
     prev --> lvl
@@ -253,7 +253,7 @@ flowchart LR
     class agg io
     class lvl base
     class stp,rest mathOp
-    class prev lossN
+    class prev mathOp
     class alloc,fills train
     class ev,mbp req
     class book frozen

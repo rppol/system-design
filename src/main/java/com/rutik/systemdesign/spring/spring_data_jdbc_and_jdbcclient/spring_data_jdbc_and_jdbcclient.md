@@ -80,33 +80,31 @@ Key insight: Spring Data JDBC does not know the previous state of an aggregate. 
 ### Which layer calls which
 
 ```mermaid
-flowchart LR
+flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    svc([Service<br/>Transactional]) --> repo(ListCrudRepository)
+    svc([Service<br/>Transactional]) --> repo(Repository<br/>ListCrudRepository)
     svc --> client(JdbcClient)
-    svc --> jpa(JpaRepository)
-    repo --> agg(JdbcAggregate<br/>Template)
-    agg --> named(NamedParameter<br/>JdbcTemplate)
+    svc --> jpa(Repository<br/>JpaRepository)
+    repo --> agg(Aggregate mapping<br/>JdbcAggregateTemplate)
+    agg --> named(Named parameters<br/>:name becomes ?)
     client --> named
     named --> jt(JdbcTemplate)
     jpa --> em(EntityManager<br/>session + cache)
-    jt --> ds(HikariCP<br/>DataSource)
-    em --> ds
-    ds --> db@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
+    jt --> db@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>HikariCP pool", pos: "b", h: 44 }
+    em --> db
 
     class svc io
     class repo,client,agg train
     class jpa,em frozen
     class named,jt mathOp
-    class ds base
 ```
 
-Spring Data JDBC and `JdbcClient` end in the same `JdbcTemplate`. Only the JPA path holds state between calls, in the `EntityManager`.
+Spring Data JDBC and `JdbcClient` end in the same `JdbcTemplate`, and both reach it through `NamedParameterJdbcTemplate`. Only the JPA path holds state between calls, in the `EntityManager`.
 
 ### What one save() of an existing aggregate runs
 
@@ -118,9 +116,9 @@ sequenceDiagram
 
     S->>R: save(order with 2 lines, version 0)
     R->>DB: UPDATE purchase_order SET ... version = 1 WHERE id = 1 AND version = 0
-    alt 0 rows updated
+    alt 0 rows updated, OptimisticLockingFailureException
         DB-->>R: 0
-        R-->>S: OptimisticLockingFailureException
+        R-->>S: throw the exception
     else 1 row updated
         DB-->>R: 1
         R->>DB: DELETE FROM order_line WHERE purchase_order = 1

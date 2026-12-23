@@ -357,7 +357,8 @@ flowchart LR
     class SLO metric
     class MON metric
     class BUD budget
-    class BAD,HW,MAINT spend
+    class BAD,HW spend
+    class MAINT metric
     class G gate
     class SHIP ok
     class HALT stop

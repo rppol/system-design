@@ -422,7 +422,8 @@ flowchart LR
 
     class dead io
     class kind,check mathOp
-    class stuck,wait lossN
+    class stuck lossN
+    class wait mathOp
     class timer,taint train
 ```
 

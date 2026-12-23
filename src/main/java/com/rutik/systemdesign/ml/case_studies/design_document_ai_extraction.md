@@ -160,7 +160,7 @@ flowchart LR
     classDef slow    fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef human   fill:#c678dd,stroke:#8e44ad,color:#1a1a1a
     classDef store   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-    classDef gate    fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef gate    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
     doc(["Inbound<br/>document"]) --> split["Page split +<br/>doc-type classify"]
     split --> digital{"Born-digital<br/>text layer?"}

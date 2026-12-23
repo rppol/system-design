@@ -222,14 +222,15 @@ flowchart LR
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     p(["process.env<br/>string or undefined"]) --> ch("schema parse<br/>at module load")
     p --> bang("non-null assertion<br/>at the use site")
-    ch --> okc(["frozen Config,<br/>exit 1 in 40ms"])
+    ch -->|"valid"| okc(["frozen Config"])
+    ch -->|"invalid"| stop(["exit 1 in 40ms"])
     bang --> lat(["undefined reaches<br/>the Stripe client"])
     lat --> inc(["500s on one route,<br/>found by a customer"])
     okc --> srv(["server listens"])
     class p src
     class ch,bang step
     class okc,srv ok
-    class lat,inc bad
+    class lat,inc,stop bad
 ```
 
 The two branches cost the same to write. One fails in the deploy pipeline, the other fails in
@@ -432,7 +433,7 @@ flowchart LR
     ky --> stale(["stale unless someone<br/>edits the interface"])
     pr --> gen1(["fresh if generate<br/>runs in CI"])
     pg --> gen2(["fresh, checked against<br/>the real database"])
-    stale --> bug(["row.legacy_id types<br/>fine, is undefined"])
+    stale --> bug(["row.legacy_id<br/>types fine,<br/>is undefined"])
     class m,db src
     class ky,pr,pg step
     class gen1,gen2 ok

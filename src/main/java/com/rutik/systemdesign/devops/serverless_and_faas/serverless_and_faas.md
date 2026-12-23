@@ -125,7 +125,7 @@ flowchart LR
     ddb@{ icon: "logos:aws-dynamodb", form: "square", label: "DynamoDB", pos: "b", h: 44 }
 
     class client io
-    class alarmR lossN
+    class alarmR io
 ```
 
 *The upload path (top) and the thumbnail path (bottom) run independently: an S3 `ObjectCreated` event — not the client — triggers the thumbnail Lambda, and a failure there lands in a DLQ for alarming and replay instead of silently dropping the image.*

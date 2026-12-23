@@ -81,7 +81,7 @@ flowchart TD
 
     E2E --> CONTRACT --> INTEGRATION --> UNIT
 
-    class E2E lossN
+    class E2E mathOp
     class CONTRACT frozen
     class INTEGRATION train
     class UNIT base

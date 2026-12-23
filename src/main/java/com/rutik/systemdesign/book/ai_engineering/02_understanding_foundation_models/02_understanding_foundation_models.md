@@ -374,7 +374,7 @@ flowchart LR
     class PRETRAIN train
     class RAWM req
     class SFT mathOp
-    class PREF lossN
+    class PREF mathOp
     class ASSISTANT frozen
     class SAMPLE mathOp
     class OUTPUT base

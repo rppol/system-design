@@ -645,7 +645,8 @@ flowchart LR
     end
 
     class Q1,Q2 io
-    class CEL1,CEL2 lossN
+    class CEL1 lossN
+    class CEL2 io
     class PRE mathOp
     class F1 lossN
     class F2 train

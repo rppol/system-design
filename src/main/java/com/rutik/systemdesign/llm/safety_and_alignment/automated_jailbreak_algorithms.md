@@ -317,7 +317,7 @@ flowchart TD
     Init(["harmful_request + suffix tokens (initially garbage)\nx = [request || x_1 x_2 … x_10]"]) --> Forward
     Forward["Forward pass\nL(x') = –log P('Sure, here is…' | x')"] --> Backprop
     Backprop["Backprop → gradient w.r.t.\none-hot embedding of each suffix position"] --> TopK
-    TopK["For each position i:\ntop-K candidate replacement tokens\n(largest negative gradient)"] --> Sample
+    TopK["Top-K replacement tokens\nfor each position i\n(largest negative gradient)"] --> Sample
     Sample["Sample B candidate suffixes\n(each swaps ONE position with a top-K token)\nrun actual forward pass on all B"] --> Best
     Best["Keep candidate with LOWEST actual loss\n→ new current suffix"] --> Done{"N steps complete\nor jailbreak\nsucceeds?"}
     Done -- NO --> Forward
@@ -387,9 +387,9 @@ flowchart TD
     class Root io
     class C1,C2,C3 llm
     class J1,J2 decide
-    class J3 warn
+    class J3 llm
     class E1,E2 proc
-    class P3 warn
+    class P3 llm
 ```
 
 ### 5.4 Layered Defense Pipeline
@@ -410,7 +410,7 @@ flowchart TD
     classDef warn   fill:#1e2127,stroke:#e06c75,color:#abb2bf
 
     class Prompt,Model io
-    class Perplexity,Smooth,RepE warn
+    class Perplexity,Smooth,RepE proc
     class Reject1 warn
 ```
 
@@ -424,7 +424,7 @@ quadrantChart
     x-axis Gibberish --> Fluent
     y-axis Ineffective --> Effective
     quadrant-1 Fluent and effective — top risk
-    quadrant-2 Gibberish but effective
+    quadrant-2 Gibberish, works
     quadrant-3 Gibberish and weak
     quadrant-4 Fluent but weak
     GCG / BEAST: [0.2, 0.85]

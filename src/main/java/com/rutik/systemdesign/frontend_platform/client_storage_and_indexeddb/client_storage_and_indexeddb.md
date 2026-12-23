@@ -190,8 +190,8 @@ flowchart LR
     classDef bad fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef mid fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     W(["write"]) --> Q{"over origin<br/>quota?"}
-    Q -->|"no"| D{"disk under<br/>pressure?"}
-    Q -->|"yes"| E(["QuotaExceededError<br/>transaction aborts"])
+    Q -->|"no"| D{"disk<br/>pressure?"}
+    Q -->|"yes"| E(["transaction aborts<br/>QuotaExceededError"])
     D -->|"no"| S(["stored"])
     D -->|"yes"| P{"origin<br/>persisted?"}
     P -->|"yes"| S

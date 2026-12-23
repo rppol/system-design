@@ -166,24 +166,23 @@ flowchart LR
         gt --> gdb["3. get_db()<br/>set_config<br/>app.tenant_id, local"]
         gdb --> gcu["4. get_current_user()<br/>load user + roles"]
         gcu --> rh["5. Route handler<br/>query projects / tasks"]
+        rh --> pool[("Shared asyncpg<br/>connection pool")]
     end
 
     pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL", pos: "b", h: 44 }
-    tbl["tables: tenants, users,<br/>roles, projects, tasks"]
+    tbl["Tables<br/>tenants, users, roles,<br/>projects, tasks"]
     rls{"RLS policy<br/>tenant_id = current_setting(...)"}
-    pool[("Shared asyncpg<br/>connection pool")]
 
     client -->|"HTTPS + Bearer JWT"| lb
     lb --> mw
-    rh -->|"asyncpg"| pg
+    pool -->|"SQL"| pg
     pg --> tbl
     pg --> rls
-    pg --> pool
 
     class client io
     class lb req
     class mw,gt,gcu mathOp
-    class gdb,rls lossN
+    class gdb,rls frozen
     class rh train
     class tbl,pool base
 ```

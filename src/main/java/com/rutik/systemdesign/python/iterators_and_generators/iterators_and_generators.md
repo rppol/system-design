@@ -170,7 +170,7 @@ flowchart LR
 
     class Caller,IteratorObj,NextValue,ForLoop,Break io
     class IterDunder,NextDunder,HasMore,TryNext mathOp
-    class StopIter lossN
+    class StopIter io
     class Init,Body train
 ```
 *`for x in obj` is pure sugar over these two dunder calls — `iter()` fetches the iterator once, then `next()` is polled in a loop until it raises `StopIteration`, which the loop silently converts into `break`.*
@@ -1444,7 +1444,7 @@ before quoting any of them:
 
 ```mermaid
 xychart-beta
-    title "Peak memory by approach - 80M-row, 10 GB CSV (log-ish scale, MB)"
+    title "Peak memory by approach, 80M-row 10 GB CSV"
     x-axis ["pd.read_csv (full load)", "pd.read_csv (chunk 100k)", "Generator pipeline", "Generator x 4 workers"]
     y-axis "Peak memory (MB)" 0 --> 40000
     bar [40000, 400, 7.5, 30]

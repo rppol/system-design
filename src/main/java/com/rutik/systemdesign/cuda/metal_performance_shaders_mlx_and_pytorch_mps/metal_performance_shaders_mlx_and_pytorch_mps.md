@@ -156,38 +156,23 @@ flowchart LR
     classDef mtl fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef hw fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
 
-    pyt(["PyTorch<br/>device mps"])
-    mlx(["MLX<br/>lazy graph"])
-    cml(["Core ML model"])
-    swiftapp(["Swift Metal app"])
-    mpsg(["MPSGraph<br/>executables"])
-    mps(["MPS kernels"])
-    own(["Your MSL<br/>metal_kernel or<br/>compile_shader"])
-    nat(["Framework-native<br/>Metal kernels"])
+    pyt(["PyTorch, device mps<br/>MPSGraph, MPS kernels,<br/>native Metal, your MSL"])
+    mlx(["MLX, lazy graph<br/>native Metal kernels,<br/>your MSL"])
+    swiftapp(["Swift Metal app<br/>MPS kernels,<br/>MPSGraph"])
+    cml(["Core ML model<br/>MPSGraph<br/>executables"])
     cb(["MTLCommandBuffer<br/>compute encoders"])
     gpu(["Apple GPU"])
     ane(["Neural Engine"])
 
-    pyt --> mpsg
-    pyt --> mps
-    pyt --> nat
-    pyt --> own
-    mlx --> nat
-    mlx --> own
-    swiftapp --> mps
-    swiftapp --> mpsg
-    cml --> mpsg
+    pyt --> cb
+    mlx --> cb
+    swiftapp --> cb
+    cml --> cb
     cml --> ane
-    mpsg --> cb
-    mps --> cb
-    nat --> cb
-    own --> cb
     cb --> gpu
 
     class pyt,mlx,cml,swiftapp app
-    class mpsg fw
-    class mps,nat lib
-    class own,cb mtl
+    class cb mtl
     class gpu,ane hw
 ```
 

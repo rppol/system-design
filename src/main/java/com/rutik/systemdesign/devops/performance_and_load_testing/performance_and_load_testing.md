@@ -645,7 +645,7 @@ export const options = {
 
 **Fix 2 — spike test exposed the autoscaling gap; pre-scale + waiting room:**
 ```
-Spike test result: 100 -> 12000 RPS instant.
+Spike test result: 240 -> 12000 RPS instant.
  - HPA reaction (15s sync + 40s pod start) too slow; existing pods saturate first.
  - Aurora connection pool (default) exhausted -> the real failure.
 Fixes:
@@ -663,7 +663,7 @@ sequenceDiagram
     participant DB as Aurora DB Pool
     participant H as HPA Autoscaler
 
-    Note over T: T+0s — 50x spike: 100 → 12,000 RPS
+    Note over T: T+0s — 50x spike: 240 → 12,000 RPS
     T->>P: 12,000 RPS (instant)
     P->>DB: 30 pods × 50 conns = 1,500 requested
     DB-->>P: refused — pool cap is 1,000

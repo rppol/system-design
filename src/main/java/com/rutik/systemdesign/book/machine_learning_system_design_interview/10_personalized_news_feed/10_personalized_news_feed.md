@@ -224,20 +224,17 @@ flowchart LR
     UP(["user features"]) --> SB["Shared bottom<br/>embeddings + hidden layers"]
     PP(["post features"]) --> SB
     AFF(["user-author<br/>affinity"]) --> SB
-    SB --> HC["P(click) head"]
-    SB --> HL["P(like) head"]
-    SB --> HM["P(comment) head"]
-    SB --> HS["P(share) head"]
-    SB --> HH["P(hide) head"]
-    SB --> HD["dwell-time head<br/>(regression)"]
-    SB --> HK["P(skip) head"]
-    HC --> SCORE(("weighted<br/>engagement<br/>score"))
-    HL --> SCORE
-    HM --> SCORE
-    HS --> SCORE
-    HH --> SCORE
-    HD --> SCORE
-    HK --> SCORE
+    subgraph HEADS["Seven task heads"]
+        HC["P(click)"]
+        HL["P(like)"]
+        HS["P(share)"]
+        HH["P(hide)"]
+        HK["P(skip)"]
+        HD["dwell time<br/>(regression)"]
+        HM["P(comment)"]
+    end
+    SB --> HEADS
+    HEADS --> SCORE(("weighted<br/>engagement<br/>score"))
 
     class UP,PP,AFF io
     class SB base
@@ -247,7 +244,7 @@ flowchart LR
 
 Caption: one shared bottom feeds many lightweight per-reaction heads; a single forward pass yields
 all probabilities, which the business-chosen weights fold into one engagement score. The dwell and
-skip heads (right) are the passive-user fix from §10.2.
+skip heads are the passive-user fix from §10.2.
 
 ### The passive-user problem and the implicit heads
 

@@ -179,8 +179,8 @@ sequenceDiagram
     participant A as App (HTTP/1.1)
 
     B->>E: HTTP/2 connection preface
-    E-->>B: SETTINGS ENABLE_CONNECT_PROTOCOL=1
-    B->>E: stream 5 HEADERS<br/>:method=CONNECT :protocol=websocket<br/>:path=/ws
+    E-->>B: SETTINGS 0x8 = 1<br/>(extended CONNECT)
+    B->>E: stream 5 HEADERS<br/>:method=CONNECT<br/>:protocol=websocket<br/>:path=/ws
     E->>A: GET /ws HTTP/1.1<br/>Upgrade: websocket
     A-->>E: 101 Switching Protocols
     E-->>B: stream 5 HEADERS :status=200
@@ -424,8 +424,9 @@ WebSocket keeps connections alive with ping-pong frames:
 ```mermaid
 stateDiagram-v2
     [*] --> Open
-    Open --> AwaitingPong: send Ping (opcode 9)
-    AwaitingPong --> Open: Pong received (opcode 10, same payload)
+    state "AwaitingPong<br/>(Ping sent, opcode 9)" as AwaitingPong
+    Open --> AwaitingPong
+    AwaitingPong --> Open: Pong received<br/>(opcode 10, same payload)
     AwaitingPong --> Closed: no Pong before timeout
     Open --> Closed: Close frame (1000 Normal)
     Closed --> [*]
@@ -517,10 +518,10 @@ flowchart LR
 
     start(["Real-time push<br/>needed?"]) --> bidir{"Client also sends<br/>at high frequency?"}
 
-    bidir -->|"yes: gaming, trading,<br/>collaborative editing"| loss{"Stale updates useless,<br/>or many independent streams?"}
-    loss -->|"yes, and UDP 443<br/>is reachable"| wt(["WebTransport<br/>(WebSocket fallback)"])
+    bidir -->|"yes: gaming, trading,<br/>collaborative editing"| loss{"Stale updates useless,<br/>or many streams?"}
+    loss -->|"yes"| wt(["WebTransport<br/>(if UDP 443 is open,<br/>else WebSocket)"])
     loss -->|"no"| ws(["WebSocket"])
-    bidir -->|"no: server-to-client or<br/>occasional client sends"| proxy{"Strict corporate proxy<br/>blocks persistent streams?"}
+    bidir -->|"no: server-to-client or<br/>occasional client sends"| proxy{"Proxy blocks<br/>long streams?"}
 
     proxy -->|"yes"| lp(["Long polling<br/>(SockJS fallback)"])
     proxy -->|"no"| sse(["SSE<br/>(+ REST POST if client<br/>sends occasionally)"])
@@ -528,7 +529,7 @@ flowchart LR
     class start io
     class bidir,proxy,loss mathOp
     class ws,sse,wt train
-    class lp lossN
+    class lp mathOp
 ```
 
 The decision turns on three questions: does the client need to send at high frequency, if so can it tolerate dropped or out-of-order updates (WebTransport) or not (WebSocket), and does the network path even allow a persistent connection? SSE (optionally paired with a POST for the client's occasional sends, as LLM chat APIs do) and long polling are both server-push-oriented fallbacks for when the answer to the first question is no.

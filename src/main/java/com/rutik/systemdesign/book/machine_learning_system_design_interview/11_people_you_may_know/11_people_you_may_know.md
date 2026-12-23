@@ -149,7 +149,7 @@ flowchart LR
     Q{"How do we model<br/>the connection signal?"} -->|"flatten pair<br/>to a vector"| A(["Pairwise classifier<br/>hand-crafted features<br/>strong baseline"])
     Q -->|"keep the<br/>graph structure"| B(["GNN link prediction<br/>learns from neighbors<br/>book's choice"])
     A -->|"misses higher-order<br/>structure"| Gap(["Only sees what<br/>features encode"])
-    B -->|"message passing"| Emb(["Node embeddings<br/>P(edge)=sigmoid(z_u · z_v)"])
+    B -->|"message passing"| Emb(["Node embeddings<br/>P(edge) =<br/>sigmoid(z_u · z_v)"])
 
     class Q mathOp
     class A base
@@ -224,7 +224,7 @@ flowchart LR
     class Feat base
     class Win mathOp
     class Pos train
-    class Neg lossN
+    class Neg mathOp
     class Train io
 ```
 
@@ -775,7 +775,7 @@ flowchart LR
     class Zu,Zv base
     class Dec mathOp
     class P io
-    class Loss lossN
+    class Loss io
 ```
 
 Caption: link prediction is an encoder-decoder — the GNN encoder turns the graph into per-node
@@ -853,8 +853,8 @@ quadrantChart
     quadrant-4 Worst of both
     Pairwise features baseline: [0.25, 0.30]
     Personalized PageRank: [0.40, 0.60]
-    GNN on-demand scoring: [0.85, 0.88]
-    GNN precompute plus cache: [0.30, 0.85]
+    GNN on-demand scoring: [0.85, 0.8]
+    GNN precompute plus cache: [0.30, 0.78]
 ```
 
 Caption: precomputing the GNN's scores moves it from the expensive "powerful but heavy" quadrant

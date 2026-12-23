@@ -138,7 +138,7 @@ flowchart LR
     class matcher core
     class idx,seen,deck,pairs,hist store
     class bus,mevt async
-    class rank ml
+    class rank store
 ```
 
 *Reads (decks) go through the geoshard mapper to a few small indices; writes (swipes) go to a log partitioned by the unordered pair, where one consumer per partition decides matches. The two paths share only the seen-set filters and the block list.*

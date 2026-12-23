@@ -181,6 +181,7 @@ flowchart LR
 
     lb["Ingress<br/>TLS + rate limit"]:::edge
     lb --> rs
+    rs -. "JWKS + PRM" .-> authsrv
 
     subgraph server ["MCP server (Spring Boot 4.2 / Spring AI 2.1)"]
         direction LR
@@ -188,7 +189,7 @@ flowchart LR
         rs --> disc["tools/list<br/>scope-filtered"]:::core
         rs --> invoke["tools/call<br/>@McpTool beans"]:::core
         invoke --> guard["Tool guard<br/>scope + annotation"]:::authz
-        guard --> audit["Audit sink<br/>async batch"]:::core
+        guard --> audit["Audit<br/>async"]:::core
     end
 
     guard --> ex["Token exchange<br/>RFC 8693"]:::authz
@@ -196,7 +197,6 @@ flowchart LR
     svc --> invoke
 
     authsrv["Authorization server<br/>OAuth 2.1"]:::authz
-    rs -. "JWKS + PRM" .-> authsrv
     ide -. "auth code + PKCE + resource" .-> authsrv
 
     passthru["Forward the caller's token<br/>to internal services"]:::danger
@@ -213,25 +213,25 @@ exists.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant H as Model host
-    participant M as MCP server
-    participant A as Authorization server
-    participant S as Internal service
+    participant H as Model host<br/>(IDE, bot or chat app)
+    participant M as MCP server<br/>(Spring Boot 4.2)
+    participant A as Authorization server<br/>(OAuth 2.1)
+    participant S as Internal service<br/>(deploys, on-call)
 
     H->>M: tools/call (no token)
-    M-->>H: 401 + WWW-Authenticate with resource_metadata and scope
-    H->>M: GET /.well-known/oauth-protected-resource
-    M-->>H: PRM: authorization_servers, scopes_supported
+    M-->>H: 401 with the<br/>metadata URL<br/>and the scope
+    H->>M: GET protected resource metadata (PRM)
+    M-->>H: PRM: issuer<br/>and scopes
     H->>A: metadata discovery, then auth code + PKCE + resource=canonical URI
     A-->>H: access token, aud = MCP server canonical URI
     H->>M: tools/call with Bearer token
     M->>M: validate signature, exp, and that aud is this server
     M->>M: check tool scope against granted scopes
-    M->>A: token exchange for a downstream-audience token
+    M->>A: exchange it for a token for the internal service
     A-->>M: downstream token
     M->>S: internal call with the exchanged token
     S-->>M: result
-    M-->>H: content plus structuredContent, isError false
+    M-->>H: tool result,<br/>no error
 ```
 
 Note the two distinct tokens. The token in step 7 is for the MCP server and travels no

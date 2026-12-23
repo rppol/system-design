@@ -171,8 +171,7 @@ flowchart LR
     chk --> mint(["mint the brand,<br/>return UserId"])
     b --> lie(["UserId, with<br/>nothing checked"])
     mint --> use(["loadUser reads it<br/>and is correct"])
-    lie --> use
-    use --> boom(["route B fails here,<br/>four modules away"])
+    lie --> boom(["loadUser takes it too,<br/>fails four modules away"])
     class raw src
     class a,b,chk step
     class mint,use ok
@@ -403,8 +402,8 @@ flowchart LR
     c2 -->|"host()"| c3
     c3 --> gate{{"build requires<br/>host and db"}}
     c1 --> gate
-    gate --> pass(["c3 passes"])
-    gate --> fail(["c1 fails, ts 2684,<br/>six lines of variance"])
+    gate --> pass(["Conn of host<br/>or db passes"])
+    gate --> fail(["Conn of host fails:<br/>ts 2684, six lines<br/>of variance"])
     class c0 src
     class c1,c2,gate step
     class c3,pass ok
@@ -613,7 +612,7 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef alt  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     q(["I want to encode<br/>this rule in a type"]) --> b1("does it stop a bug that<br/>a cheap test misses?")
     b1 --> n1(["no, so write<br/>the test"])
     b1 --> y1("yes") --> b2("is the fact known<br/>at compile time?")
@@ -626,7 +625,7 @@ flowchart LR
     class q src
     class b1,b2,b3,b4,y1,y2,y3 step
     class y4 ok
-    class n1,n2,n3,n4 bad
+    class n1,n2,n3,n4 alt
 ```
 
 **Reach for the type system when** the fact is knowable at compile time, the bug it prevents is one

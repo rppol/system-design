@@ -118,7 +118,7 @@ flowchart LR
     subgraph Declare["Admin and user declare"]
         DC(["DeviceClass<br/>CEL selector"])
         RCT(["ResourceClaimTemplate"])
-        POD(["Pod<br/>spec.resourceClaims"])
+        POD(["Pod<br/>resourceClaims"])
     end
     subgraph Allocate["Scheduler allocates"]
         GEN(["Generated<br/>ResourceClaim"])
@@ -161,7 +161,7 @@ sequenceDiagram
     participant K as Kubelet
     participant D as DRA driver
 
-    U->>A: create Pod with resourceClaimTemplateName
+    U->>A: create Pod that names<br/>a claim template
     A->>A: claim controller generates ResourceClaim,<br/>ownerReference to the Pod
     S->>A: PreFilter — build device index from ResourceSlices
     S->>S: Filter — which nodes can satisfy the claim

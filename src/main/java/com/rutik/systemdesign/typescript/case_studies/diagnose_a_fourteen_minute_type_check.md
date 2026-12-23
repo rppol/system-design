@@ -186,7 +186,8 @@ flowchart LR
     order --> guard(["regression<br/>guards in CI"])
     class ci src
     class agg,per,trace,hot,types step
-    class sus,abl hot
+    class sus hot
+    class abl step
     class order,guard ok
 ```
 

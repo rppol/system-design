@@ -157,16 +157,14 @@ flowchart LR
     trust -- "no" --> iso{"Call rate above<br/>about 1k per second?"}
     iso -- "no" --> sub(["Subprocess<br/>or service"])
     iso -- "yes" --> wasm(["Wasm component<br/>in-process sandbox"])
-    trust -- "yes" --> lang{"Other side<br/>is C++?"}
-    lang -- "yes" --> cxx(["cxx bridge"])
-    lang -- "no" --> gen{"Generator for the<br/>target language?"}
-    gen -- "yes" --> tool(["PyO3, napi-rs,<br/>UniFFI, jni"])
-    gen -- "no" --> size{"More than about<br/>10 functions?"}
-    size -- "yes" --> bg(["bindgen plus<br/>safe wrapper"])
-    size -- "no" --> hand(["Hand-written<br/>unsafe extern"])
+    trust -- "yes" --> lang{"What is on the<br/>other side?"}
+    lang -- "C++" --> cxx(["cxx bridge"])
+    lang -- "has a generator" --> tool(["PyO3, napi-rs,<br/>UniFFI, jni"])
+    lang -- "C, over<br/>about 10<br/>functions" --> bg(["bindgen plus<br/>safe wrapper"])
+    lang -- "C, fewer<br/>functions" --> hand(["Hand-written<br/>unsafe extern"])
 
     class need io
-    class trust,iso,lang,gen,size req
+    class trust,iso,lang req
     class sub,wasm frozen
     class cxx,tool,bg,hand train
 ```

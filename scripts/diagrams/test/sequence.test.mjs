@@ -133,3 +133,20 @@ test("a tall drawing repeats the names at the bottom", async () => {
   assert.equal((await draw(many(5))).repeats, 0);
   assert.equal((await draw(many(25))).repeats, 1);
 });
+
+test("a name stays whole on a phone when small text makes room for it", async () => {
+  const r = await draw("participant T as 50 threads\nparticipant H as HikariCP Pool\nparticipant D as Database\nT->>H: borrow()\nH-->>D: execute query\nH--xT: ConnectionTimeoutException after 5000ms", 358);
+  assert.match(r.texts.find((t) => t.m === "2").text, /ConnectionTimeoutException/);
+  assert.ok(r.w <= 358 * 13 / 11, String(r.w));
+});
+
+test("a number stays with the name in a header", async () => {
+  const { svg } = await draw("participant C as Coordinator\nparticipant A as Participant 1<br/>(Paxos group)\nparticipant B as Participant 2<br/>(Paxos group)\nC->>A: Prepare\nC->>B: Prepare", 358);
+  assert.match(svg, />Participant 1</);
+});
+
+test("the numbers of a message and of a self-message below it stand apart", async () => {
+  const { numbers, faults, why } = await draw("autonumber\nA->>B: filter\nA->>A: open\nB->>A: done\nA->>A: close", 900);
+  numbers.sort((a, b) => a.y - b.y).slice(1).forEach((n, i) => assert.ok(n.y - numbers[i].y >= 20, `${n.text}: ${n.y - numbers[i].y}`));
+  assert.equal(faults, 0, String(why));
+});

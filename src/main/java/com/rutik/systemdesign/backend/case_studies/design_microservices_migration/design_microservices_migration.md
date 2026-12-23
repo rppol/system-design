@@ -260,18 +260,18 @@ stateDiagram-v2
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     [*] --> Routed
-    state "Routed (gateway in front, 0% split)" as Routed
-    state "Shadowed (new service reads only)" as Shadowed
-    state "Canary (1% -> 50% real traffic)" as Canary
-    state "Primary (100%, monolith still warm)" as Primary
-    state "Reclaimed (monolith code deleted)" as Reclaimed
+    state "Routed<br/>(0% split)" as Routed
+    state "Shadowed<br/>(reads only)" as Shadowed
+    state "Canary<br/>(1% to 50%)" as Canary
+    state "Primary<br/>(100%)" as Primary
+    state "Reclaimed<br/>(deleted)" as Reclaimed
 
-    Routed --> Shadowed: CDC sync + backfill complete
-    Shadowed --> Canary: zero mismatches for 7 days
-    Canary --> Primary: error rate and p99 within gate
-    Canary --> Shadowed: rollback, flag to 0%
-    Primary --> Reclaimed: 30 days stable
-    Primary --> Canary: rollback still possible
+    Routed --> Shadowed: backfill<br/>complete
+    Shadowed --> Canary: 0 diffs<br/>for 7 days
+    Canary --> Primary: errors, p99<br/>in gate
+    Canary --> Shadowed: rollback,<br/>flag to 0%
+    Primary --> Reclaimed: 30 days<br/>stable
+    Primary --> Canary: rollback<br/>possible
     Reclaimed --> [*]
 
     class Routed base

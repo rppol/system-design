@@ -197,18 +197,18 @@ This is precisely how the JDK's own `java.util.ResourceBundle` cache behaves int
 
 ```mermaid
 sequenceDiagram
-    participant App as Application thread
-    participant Map as WeakHashMap
+    participant App as App thread
+    participant Map as Weak hash map
     participant GC as Garbage Collector
-    participant Q as internal ReferenceQueue
-    App->>Map: put(key, value)  (key wrapped in a WeakReference)
-    Note over Map: last external strong reference to key goes out of scope
-    GC->>Map: clears the weak referent, enqueues the Entry on Q
-    Note over Map: entry is now stale -- the key slot reads null,\nbut the Entry object still occupies the table
-    App->>Map: get(otherKey) / put() / size()  (any operation, on any key)
+    participant Q as Reference queue
+    App->>Map: put(key, value), key sits in a WeakReference
+    Note over Map: last strong reference to the key is gone
+    GC->>Map: clears the key, enqueues the entry
+    Note over Map: stale entry: the key reads null,\nthe Entry object still sits in the table
+    App->>Map: any operation: get(), put(), size()
     Map->>Q: expungeStaleEntries() drains the queue
     Map->>Map: unlinks the stale slot from the table
-    Note over App,Map: size()/entrySet() only reflect the removal\nAFTER this next operation -- not at GC time
+    Note over App,Map: size() shows the removal only after\nthis next operation, not at GC time
 ```
 
 ### `PhantomReference` + `ReferenceQueue`: The Reference That Cannot Resurrect
@@ -230,12 +230,12 @@ dead.clear();                                        // defensive: lets the Refe
 
 ```mermaid
 flowchart TD
-    A["object becomes unreachable\n(no strong/soft/weak path remains)"] --> B["GC clears the PhantomReference,\nenqueues it on Cleaner's ReferenceQueue"]
-    B --> C["Cleaner's dedicated daemon thread:\nqueue.remove() blocks until an entry arrives"]
-    C --> D["run the registered Runnable\n(must NOT reference the cleaned object)"]
-    D --> E["Cleanable marked clean;\nnative handle / fd / buffer freed"]
-    F["caller calls cleanable.clean() explicitly\n(e.g. try-with-resources close())"] --> D
-    F -.->|"idempotent - the action still runs at most once"| E
+    A["object becomes unreachable\n(no strong/soft/weak path remains)"] --> B["GC clears the PhantomReference\nenqueues it on Cleaner's ReferenceQueue"]
+    B --> C["Cleaner daemon thread wakes\nqueue.remove() blocks until an entry arrives"]
+    C --> D["run the\nregistered Runnable\n(must NOT reference the cleaned object)"]
+    D --> E["Cleanable marked clean\nnative handle / fd / buffer freed"]
+    F["caller calls cleanable.clean()\n(e.g. try-with-resources close())"] --> D
+    F -.->|"runs at most once"| E
 ```
 
 The one rule that makes or breaks a `Cleaner` registration: **the `Runnable` must never hold a reference back to the object being cleaned.** A non-static inner class or a lambda that captures `this` implicitly carries a reference to its enclosing instance; if that instance is the object registered with the `Cleaner`, the action itself becomes a strong path back to it, the object can never become phantom-reachable, and the cleanup silently never fires automatically — a leak with no exception and no log line to notice it by. This is precisely why the JDK's own `Cleaner` javadoc example is built around a `static class State implements Runnable` holding only the raw resource, never the enclosing object.
@@ -309,15 +309,15 @@ Reachability is decided by the JIT's liveness analysis, not by source scope. JLS
 
 ```mermaid
 sequenceDiagram
-    participant App as "app thread: new Codec().encode(buf)"
+    participant App as "app thread"
     participant GC as "GC at safepoint"
     participant Cl as "Cleaner daemon thread"
-    App->>App: "long h = this.handle (last use of this)"
+    App->>App: "encode(buf): h = this.handle, last use of this"
     Note over App: "C2 liveness: this is dead from here"
     App->>GC: "safepoint poll inside encode loop"
-    GC->>Cl: "Codec phantom-reachable, enqueue PhantomReference"
+    GC->>Cl: "codec is phantom reachable, enqueue its reference"
     Cl->>Cl: "State.run(): free(h)"
-    App->>App: "nativeEncode(h, buf) reads freed memory"
+    App->>App: "nativeEncode uses h: freed memory"
     Note over App,Cl: "fix: Reference.reachabilityFence(this) in finally keeps this alive past nativeEncode"
 ```
 

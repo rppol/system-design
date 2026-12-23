@@ -595,7 +595,7 @@ flowchart LR
     class newCmd req
     class exec mathOp
     class doneStack train
-    class undoneStack lossN
+    class undoneStack mathOp
 ```
 
 `execute()` both pushes onto the done stack and clears the undone stack as a side effect (the dotted edge) — that is why redo is unavailable again the moment a fresh command runs; `undo()`/`redo()` simply move the top command between the two stacks.

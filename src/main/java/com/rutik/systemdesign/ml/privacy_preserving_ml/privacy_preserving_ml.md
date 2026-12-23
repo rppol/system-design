@@ -251,10 +251,10 @@ flowchart LR
     ATTR --> LEAK
     EXT --> LEAK
 
-    class D,ADV,LEAK io
+    class D,ADV io
     class M frozen
-    class MI,INV,ATTR mathOp
-    class EXT lossN
+    class MI,INV,ATTR,EXT mathOp
+    class LEAK lossN
 ```
 
 The four attacks share one root cause — the model's behavior depends measurably on individual training records. Differential privacy attacks that root by bounding exactly that dependence.
@@ -265,7 +265,7 @@ The four attacks share one root cause — the model's behavior depends measurabl
 xychart-beta
     title "Privacy budget (epsilon) vs model utility — smaller epsilon costs accuracy"
     x-axis "epsilon (smaller = stronger privacy)" ["0.5", "1", "2", "4", "8", "no DP"]
-    y-axis "test accuracy (%)" 70 --> 100
+    y-axis "test accuracy (%)" 78 --> 100
     line [79, 85, 89, 92, 94, 96]
 ```
 
@@ -383,7 +383,7 @@ flowchart LR
     class PSG,AVG train
     class CLIP,SUM,NOISE mathOp
     class STEP train
-    class ACCT lossN
+    class ACCT mathOp
 ```
 
 Clipping bounds each record's influence to C; the calibrated Gaussian noise then makes any single record statistically invisible, and the accountant reports the total ε spent.

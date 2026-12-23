@@ -174,6 +174,8 @@ stateDiagram-v2
     InReview --> InProgress: changes requested
     InReview --> Landed: merged, deployed,<br/>runbook updated
     Landed --> [*]
+    state "In progress" as InProgress
+    state "In review" as InReview
 
     note right of Blocked
         A tech lead's job: notice this

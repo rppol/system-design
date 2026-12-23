@@ -274,7 +274,7 @@ flowchart LR
     class silver train
     class gold mathOp
     class sem,wide frozen
-    class contract,tests lossN
+    class contract,tests io
 ```
 
 *Contracts guard the boundary a consumer reads from; tests run on every layer that has
@@ -350,7 +350,7 @@ flowchart LR
     scrm("sat_customer_crm<br/>hub key, load_ts<br/>hashdiff, attributes") --> hc
     sbil("sat_customer_billing<br/>hub key, load_ts<br/>hashdiff, attributes") --> hc
     sord("sat_order<br/>hub key, load_ts<br/>status, amounts") --> ho
-    pit("PIT table<br/>one row per key per day<br/>pointers to sat rows") --> hc
+    pit("PIT table<br/>one row per<br/>key and day,<br/>points to sat rows") --> hc
     pit --> mart(["Gold star<br/>built from vault"])
 
     class hc,ho base

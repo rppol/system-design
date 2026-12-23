@@ -109,7 +109,7 @@ flowchart TD
     class feat io
     class inf mathOp
     class post req
-    class total lossN
+    class total io
 ```
 
 Total latency is the sum of stage latencies (8 + 2 + 7 + 30 + 5 + 9 = 61ms), so per Amdahl's Law you optimize the largest stage first — here model inference (30ms of 61ms). Each stage must meet its own P99 budget; none can borrow slack from another at the tail.

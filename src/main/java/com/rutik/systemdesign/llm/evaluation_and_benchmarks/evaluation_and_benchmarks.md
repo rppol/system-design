@@ -589,7 +589,7 @@ flowchart LR
     class JUDGE frozen
     class NUM mathOp
     class GATE base
-    class FIX lossN
+    class FIX mathOp
     class SHIP train
 ```
 

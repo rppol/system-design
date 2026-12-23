@@ -126,21 +126,22 @@ guidance is `fixedDelay` for anything that must not overlap, regardless of pool 
 
 ```mermaid
 sequenceDiagram
-    participant S as OrderService (@Transactional)
+    participant S as OrderService<br/>(@Transactional)
     participant DB as Database
     participant M as Event Multicaster
-    participant L1 as @EventListener (emailService)
-    participant L2 as @TransactionalEventListener(AFTER_COMMIT)
-    participant L3 as @Async @EventListener
+    participant L1 as @EventListener<br/>(emailService)
+    participant L2 as After-commit listener
+    participant L3 as @Async<br/>@EventListener
 
     S->>DB: repo.save(order)
     S->>M: publisher.publishEvent(OrderCreatedEvent)
     M->>L1: dispatch (synchronous, same TX)
     L1-->>S: sendConfirmation() completes in-TX
     Note over S,DB: transaction commits here
-    M->>L2: dispatch (AFTER_COMMIT — no rollback possible)
-    L2-->>L2: notificationService.push(), kafkaTemplate.send() (fire-and-forget)
-    M->>L3: dispatch (on TaskExecutor thread — no TX context)
+    Note over L1,L3: @TransactionalEventListener(AFTER_COMMIT) runs only after the commit
+    M->>L2: dispatch (no rollback possible)
+    L2-->>L2: notificationService.push(), kafkaTemplate.send(), fire-and-forget
+    M->>L3: dispatch (TaskExecutor thread, no TX context)
 ```
 
 ### Distributed Scheduling with ShedLock
@@ -164,7 +165,7 @@ flowchart TD
     class pod1,pod2,pod3 req
     class lock base
     class winner train
-    class skip lossN
+    class skip req
 ```
 
 ---

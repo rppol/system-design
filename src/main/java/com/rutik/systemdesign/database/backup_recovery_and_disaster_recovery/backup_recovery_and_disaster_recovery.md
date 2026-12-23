@@ -807,31 +807,31 @@ flowchart LR
 
     Primary(["Primary DB<br/>200GB, 50K TPS"])
 
-    subgraph c1["1: Streaming replication (HA)"]
-        Patroni["Patroni failover"]
-        Replica(["Replica<br/>async, lag under 5s"])
-    end
-
-    subgraph c2["2: WAL-G continuous archiving"]
+    subgraph c2["WAL-G continuous archiving"]
         WALPush["wal-g wal-push<br/>every 1-5 min"]
         S3wal@{ icon: "logos:aws-s3", form: "square", label: "S3 us-east-1<br/>WAL segments", pos: "b", h: 44 }
     end
 
-    subgraph c3["3: Daily base backup"]
+    subgraph c3["Daily base backup"]
         Cron["02:00 UTC cron"]
         BackupPush["wal-g backup-push<br/>about 17 min for 200GB"]
     end
 
-    subgraph c4["4: Weekly restore test"]
+    subgraph c1["Streaming replication (HA)"]
+        Patroni["Patroni failover"]
+        Replica(["Replica<br/>async, lag under 5s"])
+    end
+
+    subgraph c4["Weekly restore test"]
         EC2@{ icon: "logos:aws-ec2", form: "square", label: "EC2", pos: "b", h: 44 }
         Verify{"checksum + row count<br/>match primary?"}
         Page["alert PagerDuty"]
         Terminate(["terminate instance"])
     end
 
-    Primary --> Patroni --> Replica
     Primary --> WALPush --> S3wal
     Primary --> Cron --> BackupPush
+    Primary --> Patroni --> Replica
     S3wal --> EC2
     BackupPush --> EC2
     EC2 --> Verify

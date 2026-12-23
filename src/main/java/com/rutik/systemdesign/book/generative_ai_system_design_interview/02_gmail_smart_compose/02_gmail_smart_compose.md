@@ -607,7 +607,7 @@ flowchart LR
     class ENC frozen
     class MS train
     class BS mathOp
-    class GATE lossN
+    class GATE mathOp
     class NONE base
     class FILT req
     class UI io

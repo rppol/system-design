@@ -203,8 +203,7 @@ flowchart LR
     hold -.-> blk
 
     class pr io
-    class gha,full mathOp
-    class safe lossN
+    class gha,full,safe mathOp
     class perf req
     class hold frozen
     class reg base

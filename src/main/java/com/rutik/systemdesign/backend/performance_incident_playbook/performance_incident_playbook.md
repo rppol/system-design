@@ -200,7 +200,7 @@ flowchart LR
     class page io
     class assess,verify,stop mathOp
     class capture base
-    class mitigate lossN
+    class mitigate train
     class diagnose req
     class handoff frozen
     class pm train

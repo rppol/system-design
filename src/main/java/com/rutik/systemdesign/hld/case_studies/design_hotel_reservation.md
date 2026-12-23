@@ -71,12 +71,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     C(["Clients<br/>Web / Mobile App"]) --> GW("API Gateway")
-    GW --> SS("Search Service<br/>read path §4.4")
-    GW --> BS("Booking Service<br/>write path / saga §4.2-4.3")
-    SS -.->|"cache-aside"| CACHE@{ icon: "logos:redis", form: "square", label: "Search Cache<br/>TTL 30-120s", pos: "b", h: 44 }
-    CACHE -.->|"cache miss"| INV("Inventory Service<br/>source of truth §4.1-4.2")
+    GW --> SS("Search<br/>read path §4.4")
+    GW --> BS("Booking<br/>write path / saga §4.2-4.3")
+    SS -.->|"cache-aside"| CACHE@{ icon: "logos:redis", form: "square", label: "Cache<br/>TTL 30-120s", pos: "b", h: 44 }
+    CACHE -.->|"cache miss"| INV("Inventory<br/>source of truth §4.1-4.2")
     BS --> INV
-    INV --> PAYSVC("Payment Service")
+    INV --> PAYSVC("Payment")
     INV --> WORKER("Hold-Expiry Worker<br/>background job")
 
     subgraph OOB["Out-of-band: Rate / Inventory Management"]

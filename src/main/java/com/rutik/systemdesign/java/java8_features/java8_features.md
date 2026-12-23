@@ -110,7 +110,7 @@ flowchart LR
     class S,Coll io
     class F,M,F2 mathOp
     class SO train
-    class L,FF lossN
+    class L,FF frozen
     class Stop base
 ```
 Filter/map are lazy no-ops until `collect()` triggers the single fused pass; `findFirst()` short-circuits so elements after the first match are never visited.
@@ -651,7 +651,7 @@ flowchart TD
 
     Recs(["10M records/day"]) --> Read["read"] --> St(["Stream&lt;Profile&gt;"])
     St --> MapOp["map: Optional chain\nprofile -> address -> city -> zipCode\nnever throws NPE; missing levels -> Optional.empty()"]
-    MapOp --> FilterOp["filter: keep valid, enrichable profiles"]
+    MapOp --> FilterOp["filter\nkeep valid, enrichable profiles"]
     FilterOp --> CollectOp["collect: groupingBy(country)\n-> Map&lt;Country, List&lt;EnrichedProfile&gt;&gt;"]
     CollectOp --> Sink(["downstream sink"])
 

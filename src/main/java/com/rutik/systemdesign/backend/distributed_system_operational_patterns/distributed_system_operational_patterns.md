@@ -495,7 +495,7 @@ less than the total with margin left over.
 
 | Symbol | What it is |
 |--------|------------|
-| `terminationGracePeriodSeconds` | Total budget from SIGTERM to SIGKILL. `60` s here |
+| `terminationGracePeriodSeconds` | Total budget from the pod deletion to SIGKILL, preStop included. `60` s here |
 | preStop sleep | Dead time bought so iptables endpoint removal propagates. `5` s |
 | `timeout-per-shutdown-phase` | Spring's cap on draining in-flight HTTP. `30` s (§6 comment) |
 | `@PreDestroy` work | Kafka `flush()` and friends, run *after* the HTTP drain |
@@ -517,27 +517,28 @@ less than the total with margin left over.
 ```
 
 **Why the order matters as much as the numbers.** The 5-second preStop must come first because
-Kubernetes removes the pod from Service endpoints *in parallel* with sending SIGTERM — for the
+Kubernetes updates the Service endpoints *in parallel* with the pod shutdown on the node. For the
 1-5 seconds it takes those iptables rules to propagate across nodes, load balancers are still
-sending new traffic to a pod that has already begun shutting down. Sleep first and the process
+sending new traffic to the terminating pod. The kubelet sends SIGTERM only after the preStop hook ends. Sleep first and the process
 is still fully healthy while that race resolves. Equally, the Kafka flush must come *last*: run
 it before the HTTP drain and a request handler that publishes an event finds itself holding an
 already-closing producer, throwing `IllegalStateException` instead of publishing.
 
-SIGTERM and endpoint removal fire at the same instant, which is exactly why the preStop sleep is needed:
+Pod shutdown and endpoint removal start at the same time, and SIGTERM waits for the preStop hook, which is exactly why the preStop sleep is needed:
 
 ```mermaid
 stateDiagram-v2
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     [*] --> Running
 
-    Running --> Terminating: SIGTERM + endpoint<br/>removal fire together
+    Running --> Terminating: pod deleted
 
     state Terminating {
         [*] --> DrainingLB
         DrainingLB --> ReadyToStop: preStop sleeps 5s<br/>while iptables propagates
     }
 
-    Terminating --> ShuttingDown: preStop hook completes
+    Terminating --> ShuttingDown: SIGTERM
 
     state ShuttingDown {
         [*] --> RejectingNew
@@ -545,10 +546,11 @@ stateDiagram-v2
         FlushingInFlight --> FlushingKafka: in-flight requests<br/>drain, up to 30s
     }
 
-    ShuttingDown --> Terminated: Kafka flush + close,<br/>within 60s grace period
+    ShuttingDown --> Terminated: Kafka closed
     Terminated --> [*]
+    class RejectingNew io
 ```
-*Kubernetes sends SIGTERM and removes the pod from Service endpoints in parallel, so the preStop sleep is what buys time for iptables to finish propagating before the process is signaled. Only after preStop completes does Spring's graceful shutdown reject new connections, drain in-flight requests, and flush the Kafka producer — all inside the 60s `terminationGracePeriodSeconds` budget.*
+*When a pod is deleted, Kubernetes starts its shutdown and removes it from the Service endpoints in parallel. The kubelet sends SIGTERM only after the preStop hook completes, so the preStop sleep is what buys time for iptables to finish propagating before the process is signaled. Only after SIGTERM does Spring's graceful shutdown reject new connections, drain in-flight requests, and flush the Kafka producer — all inside the 60s `terminationGracePeriodSeconds` budget.*
 
 ---
 
@@ -645,7 +647,7 @@ Both patterns deploy a helper container alongside the main application, but they
 **Q: What is graceful shutdown and why is the preStop hook important in Kubernetes?**
 **Short:** A preStop sleep bridges the gap while endpoint removal propagates, so a pod stops receiving new traffic before it drains in-flight requests.
 
-Graceful shutdown ensures that when a pod is terminated, it completes in-flight requests before shutting down. In Spring Boot 4.x this is the default for every embedded server — the acceptor stops taking new connections and active requests are given until `spring.lifecycle.timeout-per-shutdown-phase` to complete; `server.shutdown=immediate` opts back out. The Kubernetes preStop hook is important because Kubernetes sends SIGTERM to the container and simultaneously removes the pod from Service endpoints. iptables rules take 1-5 seconds to propagate across all nodes. Without a preStop sleep (typically 5-10 seconds), traffic continues arriving at the pod from load balancers that haven't yet received the endpoint update, resulting in connection reset errors for in-flight requests.
+Graceful shutdown ensures that when a pod is terminated, it completes in-flight requests before shutting down. In Spring Boot 4.x this is the default for every embedded server — the acceptor stops taking new connections and active requests are given until `spring.lifecycle.timeout-per-shutdown-phase` to complete; `server.shutdown=immediate` opts back out. The Kubernetes preStop hook is important because Kubernetes starts the pod shutdown and removes the pod from Service endpoints at the same time, and it sends SIGTERM only after the hook completes. iptables rules take 1-5 seconds to propagate across all nodes. Without a preStop sleep (typically 5-10 seconds), traffic continues arriving at the pod from load balancers that haven't yet received the endpoint update, resulting in connection reset errors for in-flight requests.
 
 **Q: How do you implement feature flags safely at scale?**
 **Short:** Evaluate flags client-side against downloaded rules from a dedicated flag service, and give every flag an owner and a removal date.
@@ -695,7 +697,7 @@ Treat every flag as a ticket with a mandatory expiry date, and fail the audit if
 **Q: What is the precise sequence of events when Kubernetes and Spring Boot coordinate a graceful shutdown?**
 **Short:** Readiness failure and traffic removal must happen first, then HTTP drain, then background resources like Kafka flush shut down last.
 
-Kubernetes and Spring Boot run six ordered steps: SIGTERM plus endpoint removal, preStop sleep, connection-accept stop, in-flight drain, Kafka flush, then JVM exit. The subtlety is that step order matters more than any individual timeout: if the Kafka producer's `flush()` call (bounded to 5 seconds in the `@PreDestroy` handler in §6) ran before Tomcat finished draining in-flight HTTP requests, a request that itself publishes to Kafka could be cut off mid-handler by a producer that is already closing, throwing an IllegalStateException instead of publishing the event. The correct order — readiness fails first to stop new traffic, then HTTP drain, then background resource shutdown last — is why `spring.lifecycle.timeout-per-shutdown-phase` must be shorter than `terminationGracePeriodSeconds` minus the preStop sleep: 60s total minus 5s preStop leaves 55s, so a 30s Spring timeout leaves 25s of margin for the Kafka flush and any custom `@PreDestroy` hooks. Getting this budget wrong is the difference between a clean shutdown and a burst of errors on every deploy.
+Kubernetes and Spring Boot run six ordered steps: pod deletion with endpoint removal in parallel, preStop sleep, SIGTERM with connection-accept stop, in-flight drain, Kafka flush, then JVM exit. The subtlety is that step order matters more than any individual timeout: if the Kafka producer's `flush()` call (bounded to 5 seconds in the `@PreDestroy` handler in §6) ran before Tomcat finished draining in-flight HTTP requests, a request that itself publishes to Kafka could be cut off mid-handler by a producer that is already closing, throwing an IllegalStateException instead of publishing the event. The correct order — readiness fails first to stop new traffic, then HTTP drain, then background resource shutdown last — is why `spring.lifecycle.timeout-per-shutdown-phase` must be shorter than `terminationGracePeriodSeconds` minus the preStop sleep: 60s total minus 5s preStop leaves 55s, so a 30s Spring timeout leaves 25s of margin for the Kafka flush and any custom `@PreDestroy` hooks. Getting this budget wrong is the difference between a clean shutdown and a burst of errors on every deploy.
 
 **Q: When should cross-cutting infrastructure logic live in a sidecar instead of a shared library?**
 **Short:** Use a sidecar for logic that must deploy independently or span languages, and a library for sub-millisecond in-process access.

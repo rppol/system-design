@@ -161,15 +161,15 @@ flowchart TD
         TrainOp["Kubeflow Trainer / KubeRay<br/>TrainJob · RayJob"]
         KServeN["KServe<br/>serving"]
         PipeN["Pipelines/Argo + Katib<br/>DAGs + HPO"]
-        MLflowN["MLflow<br/>tracking + registry"]
+        MLflowN["MLflow<br/>runs + registry"]
     end
 
     subgraph Sub["SUBSTRATE LAYER (Kubernetes / EKS)"]
         direction LR
         Sched["kube-scheduler + Volcano<br/>topology/gang"]
-        PoolServe["NodePool: serving<br/>On-Demand · MIG"]
-        PoolTrain["NodePool: training<br/>Spot · whole GPU"]
-        PoolDev["NodePool: dev<br/>time-sliced"]
+        PoolServe["Serving node pool<br/>On-Demand · MIG"]
+        PoolTrain["Training node pool<br/>Spot · whole GPU"]
+        PoolDev["Dev node pool<br/>time-sliced"]
         GPUNodes["GPU nodes + GPU Operator<br/>driver/toolkit/DCGM/MIG"]
     end
 
@@ -697,7 +697,8 @@ flowchart LR
     class Shadow,Canary req
     class Promote train
     class Register base
-    class Reject,Rollback lossN
+    class Reject lossN
+    class Rollback mathOp
 ```
 *Every promotion runs the same staged gate — offline eval, shadow, canary — with an automatic rollback the moment a metric gate breaks, so a bad model version never survives long enough to hurt the SLA.*
 

@@ -157,7 +157,9 @@ flowchart LR
     epc("Fresh literal?<br/>excess property check")
     yes(["Assignable"])
     no(["Error 2322 or 2345"])
-    q --> top --> uni --> members --> epc --> yes
+    q --> top
+    top -->|"yes"| yes
+    top -->|"no"| uni --> members --> epc --> yes
     members -->|"member missing<br/>or incompatible"| no
     epc -->|"unknown key"| no
     class q src

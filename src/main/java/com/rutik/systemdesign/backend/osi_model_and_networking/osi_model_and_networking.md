@@ -135,8 +135,8 @@ flowchart LR
 
     H1(["Internal<br/>10.0.0.5:49152"]) -->|"outbound"| NAT("NAT Gateway<br/>translate")
     H2(["Internal<br/>10.0.0.6:49153"]) -->|"outbound"| NAT
-    NAT --> E1(["Internet<br/>203.0.113.1:8000"])
-    NAT --> E2(["Internet<br/>203.0.113.1:8001"])
+    NAT --> E1(["Public address<br/>203.0.113.1:8000"])
+    NAT --> E2(["Public address<br/>203.0.113.1:8001"])
     NAT -->|"records mapping"| NT("NAT Table<br/>8000 to 10.0.0.5:49152<br/>8001 to 10.0.0.6:49153")
     E1 -.->|"return traffic,<br/>dst 8000"| NT
     NT -.->|"lookup, forward"| H1

@@ -145,16 +145,16 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     submit(["submit(task)"]) --> coreCheck{"corePoolSize\nreached?"}
-    coreCheck -->|"No"| newCore["create new core thread"] --> runCore["run task"]
+    coreCheck -->|"No"| newCore["new core thread\nruns the task"]
     coreCheck -->|"Yes"| queueCheck{"workQueue full?"}
-    queueCheck -->|"No"| enqueue["enqueue task"] --> waitCore["wait for a core thread"]
+    queueCheck -->|"No"| enqueue["enqueue task\nwaits for a core thread"]
     queueCheck -->|"Yes"| maxCheck{"maximumPoolSize\nreached?"}
-    maxCheck -->|"No"| newExtra["create extra thread"] --> runExtra["run task"]
-    maxCheck -->|"Yes"| reject["RejectedExecutionHandler\nAbortPolicy throws RejectedExecutionException"]
+    maxCheck -->|"No"| newExtra["new extra thread\nruns the task"]
+    maxCheck -->|"Yes"| reject["reject task\nRejectedExecutionHandler\nAbortPolicy throws"]
 
     class submit req
     class coreCheck,queueCheck,maxCheck mathOp
-    class newCore,newExtra,enqueue,waitCore,runCore,runExtra train
+    class newCore,newExtra,enqueue train
     class reject lossN
 ```
 

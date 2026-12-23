@@ -155,7 +155,7 @@ flowchart LR
     class Req req
     class Instr,SLI mathOp
     class Rec base
-    class Alert lossN
+    class Alert mathOp
     class AM mathOp
     class Page io
 ```

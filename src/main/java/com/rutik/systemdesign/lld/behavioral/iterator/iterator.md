@@ -84,8 +84,8 @@ classDiagram
     }
     class Client
 
-    Iterable <|.. ConcreteAggregate
-    Iterator~T~ <|.. ConcreteIterator
+    Iterable <|.. ConcreteAggregate : implements
+    Iterator~T~ <|.. ConcreteIterator : implements
     ConcreteAggregate ..> ConcreteIterator : creates
     ConcreteIterator --> ConcreteAggregate : aggregate
     Client ..> Iterator~T~ : uses only
@@ -114,9 +114,9 @@ classDiagram
     ArrayListItr : +next() T
     ArrayListItr : +remove() void
 
-    Iterable~T~ <|-- Collection~T~
-    Collection~T~ <|.. ArrayList~T~
-    Iterator~T~ <|.. ArrayListItr
+    Iterable~T~ <|-- Collection~T~ : extends
+    Collection~T~ <|.. ArrayList~T~ : implements
+    Iterator~T~ <|.. ArrayListItr : implements
     ArrayList~T~ ..> ArrayListItr : creates
 ```
 

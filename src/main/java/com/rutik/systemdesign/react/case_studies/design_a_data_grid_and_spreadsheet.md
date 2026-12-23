@@ -486,6 +486,7 @@ The editor's lifecycle is a small state machine, and every key binding in §4.4 
 ```mermaid
 stateDiagram-v2
     direction LR
+    [*] --> Navigating
     Navigating --> Editing: printable key, Enter or F2
     Editing --> Composing: IME composition starts
     Composing --> Editing: composition ends

@@ -44,7 +44,7 @@ flowchart LR
     class v,e io
     class t,r req
     class q mathOp
-    class pii lossN
+    class pii base
     class card base
 ```
 
@@ -146,7 +146,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph Browser["Browser, www.example.com"]
-        sdk(["web-vitals 6<br/>Sentry 11<br/>OTel web"])
+        sdk(["Telemetry SDKs<br/>web-vitals 6, Sentry 11,<br/>OTel web"])
         scrub1(["Scrub + route<br/>templating"])
         sdk --> scrub1
     end
@@ -172,7 +172,7 @@ flowchart LR
     be --> col
 
     class sdk io
-    class scrub1 lossN
+    class scrub1 io
     class ing,norm,api req
     class col,tail mathOp
     class traces,errs,metrics,wh base

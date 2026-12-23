@@ -89,7 +89,7 @@ flowchart TD
     class LLM base
     class TOOL req
     class VAL mathOp
-    class RETRY lossN
+    class RETRY io
 ```
 
 The typed `Agent` (generic over `CustomerDeps` and `OrderResult`) loops LLM call → tool execution → schema validation until the output parses as `OrderResult`; invalid outputs are fed back with the validation error for up to 3 retries.

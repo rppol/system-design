@@ -170,7 +170,7 @@ flowchart LR
     class s1,s2 io
     class s3,s4 train
     class s5,s6 mathOp
-    class s7 lossN
+    class s7 mathOp
 ```
 
 Blue and green states keep the old store as the authority, so going back is a flag. Orange states need a fence. The red state
@@ -734,9 +734,9 @@ flowchart LR
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    api([Orders API]) --> router{"Router<br/>group and epoch"}
-    router -->|groups not moved| old[(Shared<br/>database)]
-    router -->|moved groups| new[(Orders<br/>shards)]
+    api([Orders API]) --> router{"Router<br/>by group, epoch"}
+    router -->|not moved| old[(Shared<br/>database)]
+    router -->|moved| new[(Orders<br/>shards)]
     old -->|outbox| fwd(Forward<br/>apply)
     fwd --> new
     new -->|outbox| rev(Reverse<br/>apply)

@@ -482,7 +482,7 @@ sequenceDiagram
     Resolver->>Resolver: createInstance(B) needs A
     Resolver->>Resolver: resolve(A)
     Note right of Resolver: A already in inProgress!
-    Resolver-->>Caller: throw CircularDependencyException("A -> B -> A")
+    Resolver-->>Caller: throw CircularDependencyException<br/>("A -> B -> A")
 ```
 
 The error message shows the exact cycle path, enabling fast diagnosis. Spring's circular

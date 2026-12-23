@@ -111,7 +111,7 @@ flowchart LR
     dup -->|"no, exactly 1"| eo(["Exactly-Once<br/>txn or dedup table"])
 
     class start,dup mathOp
-    class amo lossN
+    class amo mathOp
     class alo train
     class eo frozen
 ```
@@ -483,20 +483,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph topic["Topic: orders (4 partitions)"]
-        p0(Partition 0)
-        p1(Partition 1)
-        p2(Partition 2)
-        p3(Partition 3)
+    subgraph topic["Topic: orders (partitions P0 to P3)"]
+        p0(P0)
+        p1(P1)
+        p2(P2)
+        p3(P3)
     end
-    subgraph gOrder["Consumer Group: order-processor (3 consumers)"]
-        ca(["Consumer A"])
-        cb(["Consumer B"])
-        cc(["Consumer C"])
+    subgraph gOrder["Group order-processor"]
+        ca(["A"])
+        cb(["B"])
+        cc(["C"])
     end
-    subgraph gAnalytics["Consumer Group: analytics (2 consumers)"]
-        cx(["Consumer X"])
-        cy(["Consumer Y"])
+    subgraph gAnalytics["Group analytics"]
+        cx(["X"])
+        cy(["Y"])
     end
 
     p0 --> ca

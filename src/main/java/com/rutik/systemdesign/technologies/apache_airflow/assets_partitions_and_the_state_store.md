@@ -214,7 +214,7 @@ flowchart LR
     end
 
     subgraph fanout["FanOutMapper — one to many"]
-        direction LR
+        direction TB
         WK(["weekly drop"]) --> FM{{"FanOutMapper<br/>WeekWindow"}}
         FM --> D0(["day 0"])
         FM --> D1(["day 1"])
@@ -236,11 +236,11 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant Q as SQS Queue
-    participant TR as MessageQueueTrigger
+    participant TR as Trigger
     participant TG as Triggerer
     participant SC as Scheduler
     participant DR as Consumer DAG Run
-    Q->>TR: new message
+    Q->>TR: MessageQueueTrigger<br/>reads a new message
     TR->>TG: async event, no worker slot held
     TG->>SC: asset event recorded
     SC->>SC: evaluate schedule for every watching DAG

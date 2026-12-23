@@ -527,14 +527,14 @@ sequenceDiagram
     participant L as Lease object
     participant B as Replica B (standby)
 
-    A->>L: renew, holderIdentity=A, renewTime now
-    Note over A,L: renews every RetryPeriod, 2s by default
+    A->>L: renew the lease
+    Note over A,L: holderIdentity=A, renewTime now, repeated every RetryPeriod, 2s by default
     B->>L: read lease, A holds it and it is fresh
     Note over B: B blocks in mgr.Start and runs no reconciler
     Note over A: process is SIGKILLed, no release
     B->>L: read lease, renewTime is 15s old
-    B->>L: acquire, holderIdentity=B
-    Note over B: LeaseDuration 15s must elapse before B may take it
+    B->>L: acquire the lease
+    Note over L,B: holderIdentity=B, allowed only after LeaseDuration, 15s
     B->>B: start caches, wait for sync, then reconcile
 ```
 

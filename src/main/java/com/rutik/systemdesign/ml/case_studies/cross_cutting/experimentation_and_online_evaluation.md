@@ -128,7 +128,8 @@ flowchart TD
     class plan,ship io
     class power,assign,run,cuped,analyze mathOp
     class srm,guard req
-    class invalid,rollback lossN
+    class invalid lossN
+    class rollback mathOp
 ```
 
 The plan is locked before any data is seen; SRM is checked on day 1, results are analyzed exactly once at the pre-committed horizon, and a guardrail breach overrides a winning primary metric.

@@ -165,8 +165,8 @@ flowchart LR
     walk("walk the proto<br/>link chain")
     hit(["value returned"])
     gone(["wrapper discarded,<br/>so a write is lost"])
-    v --> q -->|"object"| walk --> hit
-    q -->|"primitive"| box --> walk --> gone
+    v --> q -->|"object"| walk -->|"always"| hit
+    q -->|"primitive"| box --> walk -->|"primitive<br/>only"| gone
     class v src
     class q,box,walk st
     class hit ok
@@ -253,14 +253,14 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant App as application code
+    participant App as app code
     participant P as Proxy
     participant H as handler.get
     participant R as Reflect
-    participant T as target object
+    participant T as target
     App->>P: read state.count
     P->>H: get(target, "count", receiver)
-    H->>R: Reflect.get(target, "count", receiver)
+    H->>R: Reflect.get(), same args
     R->>T: default lookup along the proto chain
     T-->>R: 42
     R-->>H: 42
@@ -431,7 +431,7 @@ microtask — scheduling belongs to
 stateDiagram-v2
     classDef src fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef ok  fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef done fill:#2c313a,stroke:#c678dd,color:#abb2bf
     [*] --> Suspended: generator called, body has not run
     Suspended --> Running: next(v) resumes at the paused yield
     Running --> Suspended: yield hands a value back
@@ -440,7 +440,7 @@ stateDiagram-v2
     Done --> [*]: every later next reports done true
     class Suspended src
     class Running ok
-    class Done bad
+    class Done done
 ```
 
 ### 6.8 `Symbol`, `Proxy`, `Reflect`, and the invariants

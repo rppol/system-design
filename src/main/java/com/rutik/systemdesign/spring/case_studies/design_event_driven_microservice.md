@@ -121,7 +121,8 @@ flowchart TD
     class OrderSvc,OutboxPub,OrderShipped base
     class PaymentSvc,InventorySvc,FulfillmentSvc req
     class SagaHandler,Decision mathOp
-    class Refund,CompDone lossN
+    class CompDone lossN
+    class Refund req
 ```
 
 **Component inventory:**

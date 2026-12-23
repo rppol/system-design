@@ -184,9 +184,9 @@ flowchart TD
         bbf["Backbone\nfrozen or low LR"] --> nh["New FC\nnum_classes"]
     end
     subgraph s3["Step 3 · Fine-tune on target dataset"]
-        lp["Linear probe\nfreeze backbone, train head only"]
-        ff["Full fine-tune\nunfreeze all, LR 1e-4"]
-        lld["Layer-wise LR decay\ndeeper layers get lower LR"]
+        lp["Linear probe\nfreeze backbone,\ntrain head only"]
+        ff["Full fine-tune\nunfreeze all,\nLR 1e-4"]
+        lld["Layer-wise LR decay\ndeeper layers\nget lower LR"]
     end
     s1 --> s2 --> s3
 

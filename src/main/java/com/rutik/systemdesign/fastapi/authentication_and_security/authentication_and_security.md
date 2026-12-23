@@ -172,7 +172,7 @@ flowchart LR
     A(["POST /auth/token<br/>username + password + scope"]) --> B["authenticate_user<br/>fetch by username<br/>verify_password ~250ms"]
     B --> C{"credentials valid?"}
     C -->|"fail"| D(["401 Unauthorized"])
-    C -->|"ok"| E["create_access_token<br/>create_refresh_token"]
+    C -->|"ok"| E["create_access_token,<br/>create_refresh_token"]
     E --> F["store refresh hash<br/>in Redis, TTL 7 days"]
     F --> G(["TokenResponse<br/>access_token, refresh_token,<br/>expires_in: 900"])
 
@@ -224,6 +224,11 @@ stateDiagram-v2
     Expired --> [*]
     ReuseDetected --> FamilyRevoked : theft assumed
     FamilyRevoked --> [*] : entire token family deleted
+
+    classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff
+    classDef io fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    class ReuseDetected,FamilyRevoked lossN
+    class Expired io
 ```
 
 *Rotation is what makes reuse detectable: a legitimate refresh always retires the old token into a fresh `Active` one, so a second use of the same raw value can only mean the token already leaked (see Q5 and Q22).*
@@ -244,7 +249,7 @@ flowchart LR
     B --> C["SecurityScopes<br/>scopes: admin:read"]
     C --> D["get_current_user<br/>decode JWT"]
     D --> E{"all required scopes<br/>present in token?"}
-    E -->|"missing"| F(["403 Forbidden<br/>WWW-Authenticate lists scopes"])
+    E -->|"missing"| F(["403 Forbidden<br/>WWW-Authenticate<br/>lists the scopes"])
     E -->|"present"| G(["Handler executes"])
 
     class A io

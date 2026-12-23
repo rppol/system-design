@@ -181,12 +181,12 @@ data, which is why this outranks every other pitfall here.
 
 ```mermaid
 flowchart LR
-    edit(["User edits<br/>a record"]) --> local(["Write to IndexedDB<br/>UI updates now"])
-    local --> ob(["Append op to<br/>outbox store"])
-    ob --> on{"Network<br/>reachable?"}
-    on -->|no| park(["Park, badge<br/>shows N pending"])
+    edit(["User edits<br/>a record"]) --> local(["Write IndexedDB<br/>update the UI"])
+    local --> ob(["Append op<br/>to outbox"])
+    ob --> on{"Online?"}
+    on -->|no| park(["Park op, badge<br/>N pending"])
     park --> on
-    on -->|yes| send(["POST op with<br/>Idempotency-Key"])
+    on -->|yes| send(["POST with<br/>Idempotency-Key"])
     send --> ok{"2xx?"}
     ok -->|yes| del(["Delete op<br/>from outbox"])
     ok -->|"409 conflict"| merge(["Resolution<br/>path"])
@@ -209,17 +209,15 @@ Every arrow back into `send` is why the key is generated once per **operation**.
 flowchart LR
     d(["What are you<br/>storing?"]) --> r{"An HTTP<br/>response?"}
     r -->|yes| ca(["Cache API"])
-    r -->|"binary, random access"| opfs(["OPFS"])
-    r -->|"queried or over 100 KB"| idb(["IndexedDB"])
-    r -->|"a few small flags"| ls(["localStorage"])
+    r -->|"no, binary,<br/>random access"| opfs(["OPFS"])
+    r -->|"no, queried or<br/>over 100 KB"| idb(["IndexedDB"])
+    r -->|"no, a few<br/>small flags"| ls(["localStorage"])
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
-    classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef warn  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef store fill:#2c313a,stroke:#c678dd,color:#abb2bf
     class d start
     class r dec
-    class ca,idb,opfs good
-    class ls warn
+    class ca,opfs,idb,ls store
 ```
 
 ---
@@ -495,8 +493,8 @@ sequenceDiagram
     participant PS as Push service
     participant AS as App server
     participant SW as Service worker
-    P->>B: Notification.requestPermission() on a click
-    P->>B: pushManager.subscribe(VAPID public key)
+    P->>B: ask for permission on a click
+    P->>B: subscribe() with the VAPID key
     B->>PS: register
     PS-->>P: subscription endpoint and keys
     P->>AS: POST the subscription JSON
@@ -996,12 +994,10 @@ flowchart LR
     banner --> pick(["User keeps one<br/>or merges by hand"])
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
-    classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef warn  fill:#2c313a,stroke:#c678dd,color:#abb2bf
     class c start
     class f dec
-    class u,del good
-    class lww,ask,banner,pick warn
+    class u,lww,ask,del,banner,pick warn
 ```
 
 **Telling the user their change lost.** A lost edit is never silent and never

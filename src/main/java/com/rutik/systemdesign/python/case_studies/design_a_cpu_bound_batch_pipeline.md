@@ -198,7 +198,7 @@ flowchart LR
     end
     subgraph INTERP["InterpreterPoolExecutor [3.14]"]
         I1(["own heap,<br/>one GIL each"])
-        I2(["pickle args<br/>+ result, no new<br/>OS process"])
+        I2(["pickle args<br/>+ result<br/>no new OS process"])
     end
     subgraph FREET["Free-threaded python3.14t"]
         F1(["shared heap,<br/>no pickling"])

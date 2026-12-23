@@ -388,7 +388,7 @@ flowchart TD
     class img,txt io
     class ie,te,ip,tp train
     class sim mathOp
-    class loss lossN
+    class loss io
 ```
 
 *Training aligns the image and text embedding spaces so matching pairs land on the diagonal of the batch similarity matrix. At inference, zero-shot classification embeds the image once, embeds each class prompt ("a photo of a [class]"), and takes the argmax cosine similarity — no labeled fine-tuning required.*

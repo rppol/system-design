@@ -125,9 +125,9 @@ flowchart LR
     gw --> sync
     sync --> ndb
     sync -.->|"notebook changed"| hub
-    hub -.->|"app open"| eng
+    hub -.->|"app open"| D
     sync -.-> push
-    push -.->|"app closed"| eng
+    push -.->|"app closed"| D
     eng <-->|"signed URL"| blob
     ndb --> hist
 
@@ -313,7 +313,7 @@ flowchart LR
     class r in
     class a,b,c q
     class t,m,s ok
-    class x warn
+    class x q
 ```
 
 ### 4.2 The Server: Order, Version Check, and Stored Answers

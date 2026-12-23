@@ -154,6 +154,7 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
+    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     json(["form.json<br/>from builder"]) --> gen("gen-forms.mjs<br/>validate + emit")
     gen --> ts("generated .ts<br/>interfaces + path map")
     gen --> err(["build error<br/>with field path"])
@@ -163,7 +164,7 @@ flowchart LR
     class json src
     class gen,rt step
     class ts,app ok
-    class err step
+    class err bad
 ```
 
 One JSON file feeds two consumers: the generator, which writes types, and the runtime engine, which validates submitted values. Both read the same file, so a schema change updates both or neither.

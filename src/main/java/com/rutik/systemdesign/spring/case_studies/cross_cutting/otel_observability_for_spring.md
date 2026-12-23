@@ -215,7 +215,7 @@ flowchart TD
     dbcall["DB call\nOTel JDBC auto-spans"] --> batch
     kafka@{ icon: "logos:kafka", form: "square", label: "Kafka produce", pos: "b", h: 44 } --> batch
     batch["OTel SDK: BatchSpanProcessor\nOTLP exporter to OTel Collector"] --> jaeger
-    batch --> prom
+    service -->|"metrics"| prom
     jaeger@{ icon: "simple-icons:jaeger", form: "square", label: "Jaeger / Tempo", pos: "b", h: 44 }
     prom@{ icon: "logos:prometheus", form: "square", label: "Prometheus / Grafana", pos: "b", h: 44 }
 

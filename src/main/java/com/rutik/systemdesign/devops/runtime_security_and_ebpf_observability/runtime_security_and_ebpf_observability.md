@@ -197,7 +197,7 @@ flowchart LR
     class crd io
     class agent,hook base
     class sel mathOp
-    class act lossN
+    class act base
     class post req
     class skip frozen
     class out train

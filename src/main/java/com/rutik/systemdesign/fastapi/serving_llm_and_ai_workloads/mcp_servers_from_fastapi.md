@@ -188,13 +188,13 @@ directly are how the two surfaces drift apart.*
 sequenceDiagram
     participant C as Model client
     participant S as MCP server
-    C->>S: POST /mcp  server/discover
+    C->>S: POST /mcp<br/>server/discover
     S-->>C: versions, capabilities, serverInfo
-    C->>S: POST /mcp  tools/list  (Mcp-Method, Mcp-Name headers)
+    C->>S: POST /mcp tools/list<br/>Mcp-Method, Mcp-Name headers
     S-->>C: tools + ttlMs + cacheScope, deterministic order
-    C->>S: POST /mcp  tools/call  _meta carries protocolVersion
+    C->>S: POST /mcp tools/call<br/>_meta carries protocolVersion
     S-->>C: resultType complete, plus a server-minted handle
-    C->>S: POST /mcp  tools/call  handle passed as an argument
+    C->>S: POST /mcp tools/call<br/>handle passed as an argument
     S-->>C: resultType complete
 ```
 
@@ -216,7 +216,7 @@ flowchart LR
     classDef start fill:#61afef,stroke:#3b7dd8,color:#282c34
     classDef gate  fill:#e5c07b,stroke:#c9a227,color:#282c34
     classDef done  fill:#98c379,stroke:#6a9c4d,color:#282c34
-    classDef need  fill:#e06c75,stroke:#b8434c,color:#282c34
+    classDef need  fill:#d19a66,stroke:#b8434c,color:#282c34
     classDef work  fill:#c678dd,stroke:#a552c4,color:#282c34
     class A start
     class B gate

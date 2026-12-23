@@ -150,13 +150,13 @@ flowchart LR
 
     subgraph SS["Sealed Secrets"]
         direction LR
-        s1(["plaintext Secret"]) --> s2("kubeseal<br/>cluster pub key") --> s3(["SealedSecret<br/>ciphertext"]) --> s4(["Git"])
+        s1(["plaintext Secret"]) --> s2("kubeseal<br/>cluster pub key") --> s3(["Ciphertext<br/>SealedSecret"]) --> s4(["Git"])
         s4 --> s5("in-cluster controller<br/>decrypts with priv key") --> s6(["Secret in cluster"])
     end
 
     subgraph SO["SOPS"]
         direction LR
-        o1(["secret.yaml"]) --> o2("sops -e<br/>KMS / age key") --> o3(["ciphertext file"]) --> o4(["Git"])
+        o1(["secret.yaml"]) --> o2("sops -e<br/>KMS / age key") --> o3(["Ciphertext<br/>file"]) --> o4(["Git"])
         o4 --> o5("Flux / ArgoCD<br/>decrypts at apply") --> o6(["plaintext at apply"])
     end
 

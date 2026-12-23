@@ -677,17 +677,15 @@ flowchart LR
 
     x(["Input x\nseq_len × hidden_dim"]) --> R["Router: Linear\nd_model → N_experts"]
     R --> TK{"Top-K selection\npick k=2 experts"}
-    TK -->|"Token 1"| E3["Expert 3\nW1_3, W2_3"]
-    TK -->|"Token 1"| E7["Expert 7\nW1_7, W2_7"]
-    TK -->|"Token 2"| E1["Expert 1\nW1_1, W2_1"]
-    TK -->|"Token 2"| E5["Expert 5\nW1_5, W2_5"]
-    TK -->|"Token 3"| E2["Expert 2\nW1_2, W2_2"]
-    TK -->|"Token 3"| E3
-    E1 --> WS["Weighted sum\ngate_score × expert_output"]
-    E2 --> WS
-    E3 --> WS
-    E5 --> WS
-    E7 --> WS
+    subgraph EX["Experts that three tokens select"]
+        E1["Expert 1\ntoken 2\nW1_1, W2_1"]
+        E2["Expert 2\ntoken 3\nW1_2, W2_2"]
+        E3["Expert 3\ntokens 1, 3\nW1_3, W2_3"]
+        E5["Expert 5\ntoken 2\nW1_5, W2_5"]
+        E7["Expert 7\ntoken 1\nW1_7, W2_7"]
+    end
+    TK --> EX
+    EX --> WS["Weighted sum\ngate_score × expert_output"]
     WS --> out(["Output\nseq_len × hidden_dim"])
 
     class x,out io

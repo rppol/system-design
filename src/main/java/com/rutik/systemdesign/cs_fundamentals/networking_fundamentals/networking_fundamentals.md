@@ -35,7 +35,7 @@ Understanding these at a mechanistic level — with concrete numbers — is what
 
 **Why it matters**: Every performance problem in a distributed system is ultimately about bytes in flight, round-trip times, and protocol overhead. A 100 ms database call that makes 10 sequential network hops is 1 second of latency before your code runs. Choosing TCP vs UDP, HTTP/1.1 vs HTTP/2, or whether to place a CDN in front of your origin are all networking decisions with measurable, quantifiable impact.
 
-**Key insight**: Latency is bounded by the speed of light (~200 ms for a transatlantic round-trip), but protocol overhead multiplies that baseline. A TCP + TLS 1.3 connection costs ~1.5 RTT before the first byte of data arrives (1 RTT for TCP handshake + 1 RTT for TLS — but TLS 1.3 overlaps the last TCP ACK, making the effective cost ~1 RTT). HTTP/2 multiplexing eliminates head-of-line blocking that plagues HTTP/1.1. Every header you add, every round trip you introduce, compounds on this floor.
+**Key insight**: Latency is bounded by the speed of light (~200 ms for a transatlantic round-trip), but protocol overhead multiplies that baseline. A TCP + TLS 1.3 connection costs 2 RTT before the client can send its request (1 RTT for the TCP handshake + 1 RTT for TLS; the `ClientHello` travels with the last TCP ACK), so the first response byte arrives after 3 RTT. HTTP/2 multiplexing eliminates head-of-line blocking that plagues HTTP/1.1. Every header you add, every round trip you introduce, compounds on this floor.
 
 ---
 
@@ -105,7 +105,7 @@ TCP provides **reliable, ordered, connection-oriented** byte-stream delivery. Th
 1. Client → Server: SYN (seq=x)
 2. Server → Client: SYN-ACK (seq=y, ack=x+1)
 3. Client → Server: ACK (ack=y+1)
-Cost: 1.5 RTT before any application data. Data can be sent with the third ACK (on Linux with `TCP_FASTOPEN`: ~0.5 RTT on subsequent connections).
+Cost: 1 RTT before the client can send application data, because data can travel with the third segment. That data reaches the server at 1.5 RTT, and the first response byte reaches the client at 2 RTT. TCP Fast Open (`TCP_FASTOPEN` on Linux) puts data in the SYN on later connections and saves up to 1 RTT.
 
 **4-way FIN teardown (connection close)**:
 1. Initiator → Responder: FIN
@@ -272,17 +272,17 @@ sequenceDiagram
     participant S as Server
 
     C->>S: SYN (seq=1000)
-    Note right of S: t = 0
+    Note right of S: t = 0.5 RTT
     S-->>C: SYN-ACK (seq=2000, ack=1001)
-    Note left of C: t = 0.5 RTT
+    Note left of C: t = 1 RTT
     C->>S: ACK (ack=2001)
     C->>S: DATA (GET /index.html)
-    Note right of S: t = 1 RTT - data piggybacked on the ACK
+    Note right of S: t = 1.5 RTT - data piggybacked on the ACK
     S-->>C: DATA (HTTP 200 OK)
-    Note left of C: t = 1.5 RTT - first data byte received
+    Note left of C: t = 2 RTT - first data byte received
 ```
 
-Total: 1.5 RTT before the first application data byte arrives — the SYN/SYN-ACK pair costs 1 RTT, and the response only lands after the client's third-leg ACK reaches the server.
+Total: 2 RTT from the SYN to the first response byte. The SYN/SYN-ACK pair costs 1 RTT, and the request with its response costs 1 more. The request itself reaches the server at 1.5 RTT, together with the client's third-leg ACK.
 
 ### DNS Resolution Chain
 
@@ -591,7 +591,7 @@ def simulate_three_way_handshake() -> None:
     syn = client.connect()
     print(f"  t=0.000s  CLIENT --> SERVER  {syn}")
 
-    # Simulate network RTT = 100 ms
+    # Simulate one-way delay = 100 ms (RTT = 200 ms)
     time.sleep(0.1)
 
     # Step 2 (t=0.5 RTT): Server sends SYN-ACK
@@ -710,7 +710,7 @@ from typing import NamedTuple
 class ProtocolOverhead(NamedTuple):
     name: str
     header_bytes: int
-    setup_rtt: float   # RTTs before first byte of data
+    setup_rtt: float   # RTTs before the client can send its first data
     teardown_rtt: float
     ordered: bool
     reliable: bool
@@ -730,7 +730,7 @@ PROTOCOLS: list[ProtocolOverhead] = [
     ProtocolOverhead(
         name="TCP",
         header_bytes=20,  # minimum; options (timestamps, window scale) add up to 60 B
-        setup_rtt=1.5,    # SYN + SYN-ACK + ACK; data on 3rd segment
+        setup_rtt=1.0,    # SYN + SYN-ACK; data can go with the 3rd segment
         teardown_rtt=2.0, # 4-way FIN + TIME_WAIT (2×MSL ≈ 60 s)
         ordered=True,
         reliable=True,
@@ -739,7 +739,7 @@ PROTOCOLS: list[ProtocolOverhead] = [
     ProtocolOverhead(
         name="TCP + TLS 1.3",
         header_bytes=20 + 5,  # TCP min + TLS record header (type, version, length)
-        setup_rtt=1.0,  # TCP 3-way handshake partially overlaps TLS; effective ≈ 1 RTT
+        setup_rtt=2.0,  # TCP handshake (1 RTT) + TLS 1.3 handshake (1 RTT)
         teardown_rtt=2.0,
         ordered=True,
         reliable=True,
@@ -748,7 +748,7 @@ PROTOCOLS: list[ProtocolOverhead] = [
     ProtocolOverhead(
         name="TCP + TLS 1.2",
         header_bytes=20 + 5,
-        setup_rtt=2.0,   # TCP handshake (1 RTT) + TLS handshake (2 RTT) = overlapped ~2 RTT
+        setup_rtt=3.0,   # TCP handshake (1 RTT) + TLS 1.2 handshake (2 RTT)
         teardown_rtt=2.0,
         ordered=True,
         reliable=True,
@@ -795,7 +795,7 @@ print_protocol_comparison()
 |-----------|-----|-----|
 | Delivery guarantee | Reliable (retransmit on loss) | Best-effort (no retransmit) |
 | Ordering | Guaranteed | Not guaranteed |
-| Connection overhead | 3-way handshake (~1.5 RTT) | None |
+| Connection overhead | 3-way handshake (1 RTT before data) | None |
 | Header size | 20–60 bytes | 8 bytes |
 | Congestion control | Built-in (slow start, AIMD) | Application's responsibility |
 | Latency (established) | Higher (ACK wait, retransmit) | Lower |
@@ -1095,17 +1095,17 @@ You'll get a partial read. TCP is a byte stream; the OS splits data across segme
 **Short:** TIME_WAIT holds a closed socket for 60s so delayed duplicate packets can't corrupt a new connection reusing the same 5-tuple, but it can exhaust ephemeral ports under heavy churn.
 TIME_WAIT ensures delayed duplicates from the closed connection don't corrupt a new connection reusing the same 5-tuple. Linux holds it for a hardcoded 60 s (`TCP_TIMEWAIT_LEN`, not a sysctl). Problem: a service making many short-lived outbound connections exhausts the ~28,000 ephemeral port range. Fixes: connection pooling, `SO_REUSEADDR`, reducing TIME_WAIT duration via `net.ipv4.tcp_tw_reuse`, or using HTTP keep-alive.
 
-**Q: Why is TCP's 3-way handshake 1.5 RTTs, not 1 RTT?**
-**Short:** The server can't send data until the third ACK confirms the client got the SYN-ACK, so the first server response still arrives 1.5 RTTs after the initial SYN.
-The SYN takes 0.5 RTT to reach the server, the SYN-ACK takes 0.5 RTT to return (total 1 RTT) — but the server cannot deliver data until the third ACK arrives (confirming the client received the SYN-ACK). So the client can send data with the ACK, but the first server response arrives 1.5 RTTs after the SYN. TCP Fast Open allows data in the initial SYN, reducing this to 0.5 RTT on cached connections.
+**Q: Why is TCP's 3-way handshake called 1.5 RTTs when it delays the client by only 1 RTT?**
+**Short:** Its three segments take 1.5 RTTs to cross the network, but the client can send data with the third one, so it waits 1 RTT to send and 2 RTTs for the first response byte.
+The SYN takes 0.5 RTT to reach the server and the SYN-ACK takes 0.5 RTT to return, so the client is connected after 1 RTT. The third ACK reaches the server at 1.5 RTT, and only then does the server consider the connection established. The client can send its request with that ACK, so the handshake adds 1 RTT to the exchange and the first response byte arrives 2 RTTs after the SYN. TCP Fast Open puts data in the initial SYN on repeat connections, which saves up to 1 RTT and brings the first response byte down to 1 RTT.
 
 **Q: What is the difference between flow control and congestion control in TCP?**
 **Short:** Flow control (rwnd) protects a slow receiver's buffer end-to-end; congestion control (cwnd) protects the network from overload, and the send window is min(rwnd, cwnd).
 Flow control (receiver window, rwnd) prevents a fast sender from overrunning a slow receiver's buffer — it is end-to-end between sender and receiver. Congestion control (cwnd: slow start, AIMD, CUBIC) prevents the sender from overloading intermediate routers — it is a response to network conditions inferred from packet loss or delay. The effective send window is min(rwnd, cwnd).
 
 **Q: Why would you choose UDP over TCP for a DNS query?**
-**Short:** A DNS query and response fit in one datagram well under the MTU, so skipping TCP's 1.5-RTT handshake avoids overhead that would dwarf a lookup meant to resolve in under 10 ms.
-A DNS query and response each fit in a single datagram (~50–100 bytes), well under the 1500-byte MTU. No connection is needed. If no response arrives within ~200 ms, the stub resolver retransmits. The overhead of a TCP handshake (1.5 RTT) would dominate the actual DNS query (which should resolve in <10 ms from a nearby resolver). UDP is used by default; TCP is used when a response exceeds the client's advertised EDNS(0) buffer — 512 bytes without EDNS(0), commonly 1232 bytes with it (DNSSEC, large zone transfers).
+**Short:** A DNS query and response fit in one datagram well under the MTU, so skipping TCP's 1-RTT handshake avoids overhead that would double a lookup meant to resolve in under 10 ms.
+A DNS query and response each fit in a single datagram (~50–100 bytes), well under the 1500-byte MTU. No connection is needed. If no response arrives within ~200 ms, the stub resolver retransmits. A TCP handshake adds 1 RTT, which would double the time of a DNS query that itself takes 1 RTT (it should resolve in <10 ms from a nearby resolver). UDP is used by default; TCP is used when a response exceeds the client's advertised EDNS(0) buffer — 512 bytes without EDNS(0), commonly 1232 bytes with it (DNSSEC, large zone transfers).
 
 **Q: What does TLS 1.3 do differently than TLS 1.2 to achieve 1 RTT?**
 **Short:** TLS 1.3 sends the ECDHE key share inside the ClientHello itself, letting the server return its key share, certificate, and Finished in one flight instead of two.
@@ -1153,7 +1153,7 @@ QUIC is a transport protocol developed by Google (standardized as RFC 9000) that
 
 **Always use length-prefixed framing over TCP.** Never assume a single `recv()` returns a complete application message. Design your protocol with a fixed-size header (e.g., 4-byte big-endian length) followed by a variable-length payload, and loop until all bytes are received.
 
-**Prefer connection pools for short-lived operations.** Database connections, HTTP calls to downstream services, and RPC calls should reuse connections. Creating a new TCP connection per operation introduces 1.5 RTT latency, TIME_WAIT socket accumulation, and TLS handshake overhead (1 RTT additional for TLS 1.3).
+**Prefer connection pools for short-lived operations.** Database connections, HTTP calls to downstream services, and RPC calls should reuse connections. Creating a new TCP connection per operation introduces 1 RTT of latency, TIME_WAIT socket accumulation, and TLS handshake overhead (1 RTT additional for TLS 1.3).
 
 **Set TCP_NODELAY on latency-sensitive connections.** Nagle's algorithm (RFC 896) withholds a small segment until the previous one is acknowledged; the receiver's delayed ACK (RFC 813) withholds that acknowledgement waiting for data to piggyback on. Neither is slow alone — it is the *interaction* that stalls a write-write-read pattern for up to 40 ms, which is Linux's delayed-ACK timer, not a property of Nagle. Disable it with `sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)` for request-response protocols where you control framing.
 

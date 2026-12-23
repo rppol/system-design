@@ -104,19 +104,19 @@ flowchart TD
     BIND{"Classpath binding\nServiceLoader finds SLF4JServiceProvider"}
     LOGBACK["Logback Classic\nLogger / Appender / Encoder"]
     LOG4J2["Log4j2 Core\nvia log4j-slf4j2-impl"]
-    JUL["java.util.logging\nvia jul-to-slf4j bridge"]
-    CONSOLE["ConsoleAppender"]
-    FILE["RollingFileAppender"]
-    ASYNC["AsyncAppender / Async Logger\nbounded queue or Disruptor ring buffer"]
-    NET["Socket / Kafka Appender"]
+    JUL(["java.util.logging calls\nvia jul-to-slf4j bridge"])
+    CONSOLE["Console appender"]
+    FILE["Rolling file appender"]
+    ASYNC["Async appender / logger\nbounded queue or Disruptor ring buffer"]
+    NET["Socket / Kafka appender"]
     SINK1(["stdout - container log driver"])
     SINK2(["log files on disk"])
     SINK3(["ELK / Loki / Splunk"])
 
     APP --> API --> BIND
+    JUL -.->|"legacy bridge"| API
     BIND -->|"one provider found"| LOGBACK
     BIND -.->|"alternate backend"| LOG4J2
-    BIND -.->|"legacy bridge"| JUL
     LOGBACK --> CONSOLE
     LOGBACK --> FILE
     LOGBACK --> ASYNC

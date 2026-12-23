@@ -213,7 +213,7 @@ flowchart LR
     q1 -- "yes" --> q2{"Is x of type<br/>T or *T?"}
     q2 -- "*T" --> okPtr("Satisfied<br/>method set of *T<br/>has both kinds")
     q2 -- "T" --> failT("Compile error<br/>method has<br/>pointer receiver")
-    failT --> fix("Fix: assign &amp;x<br/>or make the<br/>method a value method")
+    failT --> fix("Fix<br/>assign &amp;x, or make the<br/>method a value method")
 
     class src ifc
     class q1,q2 step
@@ -233,12 +233,12 @@ flowchart LR
     classDef step fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef typ  fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    fnBad("func f&#40;&#41; *MyError<br/>returns nil") --> boxBad("assigned to<br/>error variable")
+    fnBad("func f() *MyError<br/>returns nil") --> boxBad("assigned to<br/>error variable")
     boxBad --> tagBad("tab = *MyError itab<br/>data = 0x0")
     tagBad --> chkBad("err != nil<br/>evaluates TRUE")
     chkBad --> wrong("Caller reports<br/>a failure that<br/>never happened")
 
-    fnGood("func g&#40;&#41; error<br/>returns nil") --> boxGood("nothing boxed")
+    fnGood("func g() error<br/>returns nil") --> boxGood("nothing boxed")
     boxGood --> tagGood("tab = 0x0<br/>data = 0x0")
     tagGood --> chkGood("err != nil<br/>evaluates FALSE")
     chkGood --> right("Caller takes the<br/>success path")

@@ -205,13 +205,13 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CP(["U+1F600<br/>code point"]) -->|"subtract 0x10000"| OFF("offset 0x0F600<br/>20 bits, padded")
+    CP(["U+1F600<br/>code point"]) -->|"- 0x10000"| OFF("offset 0x0F600<br/>20 bits, padded")
     OFF --> SPLIT{"split into<br/>two 10-bit halves"}
-    SPLIT -->|"high 10 bits"| HI("0x03D")
-    SPLIT -->|"low 10 bits"| LO("0x200")
-    HI -->|"+ 0xD800 base"| HISUR(["high surrogate<br/>0xD83D"])
-    LO -->|"+ 0xDC00 base"| LOSUR(["low surrogate<br/>0xDE00"])
-    HISUR --> PAIR(["UTF-16 pair<br/>D83D DE00 · 4 bytes"])
+    SPLIT --> HI("high 10 bits<br/>0000111101<br/>0x03D")
+    SPLIT --> LO("low 10 bits<br/>1000000000<br/>0x200")
+    HI -->|"+ 0xD800"| HISUR(["high surrogate<br/>0xD83D"])
+    LO -->|"+ 0xDC00"| LOSUR(["low surrogate<br/>0xDE00"])
+    HISUR --> PAIR(["UTF-16 pair<br/>D83D DE00<br/>4 bytes"])
     LOSUR --> PAIR
 
     class CP,PAIR io

@@ -139,7 +139,7 @@ None of these is a capacity problem. The design is constrained by version skew, 
 flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef art  fill:#2c313a,stroke:#d19a66,color:#abb2bf
-    classDef gate fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef gate fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     classDef ts   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef kt   fill:#2c313a,stroke:#c678dd,color:#abb2bf
     zod(["packages/contract<br/>Zod schemas"]) --> srv("Fastify server<br/>parses with Zod")
@@ -147,7 +147,7 @@ flowchart LR
     build --> d31("openapi.json<br/>OpenAPI 3.1")
     build --> d30("openapi.3.0.json<br/>projection")
     d31 --> diff("oasdiff breaking<br/>vs 15 snapshots")
-    d31 --> fix("future fixtures<br/>unknown field, value")
+    d31 --> fix("future fixtures<br/>unknown<br/>field, value")
     diff --> pub("publish on merge")
     pub --> tsgen("openapi-typescript<br/>plus openapi-fetch")
     tsgen --> web("web dashboard")

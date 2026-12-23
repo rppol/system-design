@@ -112,7 +112,7 @@ export async function strays(pages, blocks, all = pictures()) {
       const ids = new Set((await DIA_model(src)).nodes.map((n) => String(n.id)));
       for (const [id, name] of Object.entries(entry)) {
         if (!ids.has(id)) wrong.push(`${key}: no node ${id}`);
-        else if (name !== "-" && !(await DIA_kit.picture(name.replace("=", "")))) wrong.push(`${key}: no picture ${name}`);
+        else if (!/^-(\||$)/.test(name) && !(await DIA_kit.picture(name.replace("=", "").split("|")[0]))) wrong.push(`${key}: no picture ${name}`);
       }
     }
     return wrong;
@@ -149,9 +149,9 @@ export async function collect(pages, files) {
 const cost = (v) => v.cost ?? v.h;
 
 // The view that the reader shows in a column, by the rule of mmPick() in game/app.js:
-// the cheapest one at 93% of its size or more, else the one with the largest text.
+// the cheapest one at full size or close to it, else the one with the largest text.
 export function pick(views, width) {
-  const full = views.filter((v) => v.w * 0.93 <= width);
+  const full = views.filter((v) => v.w * (width < 800 ? 0.93 : 0.86) <= width);
   return full.length ? full.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : views.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a));
 }
 

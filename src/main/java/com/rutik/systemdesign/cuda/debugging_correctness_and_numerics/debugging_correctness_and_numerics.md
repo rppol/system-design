@@ -140,7 +140,7 @@ flowchart LR
     class SYM io
     class Q1,Q2,Q3 mathOp
     class MC,RC,IC req
-    class SC lossN
+    class SC mathOp
     class GDB train
 ```
 
@@ -163,15 +163,15 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     START(["Kernel misbehaves"]) --> Q1{"Did a CUDA API call\nor launch report an error?"}
-    Q1 -->|"no error, but wrong output"| Q2{"Crash / wrong output happens\non every run of the same input?"}
-    Q1 -->|"error, but at the wrong\nline / wrong kernel"| BLOCK["Set CUDA_LAUNCH_BLOCKING=1\n(or torch.cuda.synchronize())\nto pin error to launch site"]
+    Q1 -->|"wrong output"| Q2{"Same failure\non every run?"}
+    Q1 -->|"error at the\nwrong line"| BLOCK["Blocking launches\npin the error\nto its launch"]
 
-    Q2 -->|"yes, deterministic"| Q3{"Hangs, or\nfinishes with bad data?"}
-    Q2 -->|"no, varies run to run"| RACE["compute-sanitizer\n--tool racecheck"]
+    Q2 -->|"yes"| Q3{"Hangs, or\nfinishes with bad data?"}
+    Q2 -->|"no"| RACE["compute-sanitizer\n--tool racecheck"]
 
     Q3 -->|"hangs"| SYNC["compute-sanitizer\n--tool synccheck"]
-    Q3 -->|"finishes, garbage/NaN\nonly on first touch of memory"| INIT["compute-sanitizer\n--tool initcheck"]
-    Q3 -->|"finishes, garbage every time"| MEM["compute-sanitizer\n--tool memcheck"]
+    Q3 -->|"garbage on\nfirst touch"| INIT["compute-sanitizer\n--tool initcheck"]
+    Q3 -->|"garbage\nevery time"| MEM["compute-sanitizer\n--tool memcheck"]
 
     BLOCK --> MEM
     MEM --> GDB["cuda-gdb: break at the\nreported line, inspect\nthe offending thread"]
@@ -179,7 +179,7 @@ flowchart TD
     SYNC --> GDB
     INIT --> GDB
     GDB --> NUM{"Logic is correct, but the\nnumeric VALUE looks off vs CPU?"}
-    NUM -->|"yes"| NUMDOC["numerical_precision_and_\ndeterminism.md — FMA, reduction\norder, TF32 default (not a bug\nby itself)"]
+    NUM -->|"yes"| NUMDOC["Numerical precision reference\nFMA, reduction order, TF32 default\n(not a bug by itself)"]
 
     class START io
     class Q1,Q2,Q3,NUM mathOp
@@ -220,13 +220,22 @@ wrong tool against a symptom finds nothing and wastes the slowdown.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Healthy: cudaMalloc / kernel launch succeeds
-    Healthy --> Healthy: cudaGetLastError() returns cudaSuccess
-    Healthy --> NonSticky: e.g. cudaErrorInvalidValue\n(bad launch config)
-    NonSticky --> Healthy: cudaGetLastError() clears it,\ncontext still usable
-    Healthy --> Sticky: e.g. cudaErrorIllegalAddress\n(OOB write executed on device)
-    Sticky --> Sticky: every subsequent API call\nreturns the SAME error
-    Sticky --> [*]: only fixed by process exit\n+ fresh context (no in-process recovery)
+    classDef ok fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef wait fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+    classDef bad fill:#e06c75,stroke:#c0392b,color:#fff
+    [*] --> Healthy: launch succeeds
+    Healthy --> Healthy: returns<br/>cudaSuccess
+    Healthy --> NonSticky: bad launch<br/>config
+    NonSticky --> Healthy: read clears it,<br/>context usable
+    Healthy --> Sticky: OOB write<br/>on device
+    Sticky --> [*]: every call returns it<br/>until process exit
+
+    state "NonSticky<br/>cudaErrorInvalidValue" as NonSticky
+    state "Sticky<br/>cudaErrorIllegalAddress" as Sticky
+
+    class Healthy ok
+    class NonSticky wait
+    class Sticky bad
 ```
 
 *The practical consequence: if `cudaGetLastError()` keeps returning the same error after several unrelated calls, stop trying API-level recovery — the context is poisoned and the fix is to exit the process, not to call `cudaDeviceReset()` and hope.*
@@ -324,8 +333,8 @@ flowchart LR
     LAUNCH(["Kernel launch<br/>(async)"]) --> GLE["cudaGetLastError()<br/>config half"]
     GLE --> SYNC["cudaDeviceSynchronize()<br/>execution half"]
     SYNC --> WRONG{"Wrong kernel<br/>reported?"}
-    WRONG -->|"yes"| BLOCK["CUDA_LAUNCH_BLOCKING=1<br/>pins error to launch"]
-    WRONG -->|"no"| CONT2["trust the result"]
+    WRONG -->|"yes"| BLOCK["Pin error to launch<br/>CUDA_LAUNCH_BLOCKING=1"]
+    WRONG -->|"no"| CONT2["trust it"]
 
     class API,LAUNCH io
     class CHK,GLE,SYNC req

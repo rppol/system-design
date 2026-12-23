@@ -460,7 +460,7 @@ flowchart LR
     class BASE,TSR,SSR train
     class DEC frozen
     class PREV,ENC,OBJ,CDN io
-    class CKPT lossN
+    class CKPT io
 ```
 
 Caption: the cascade is visible as three separate model stages, and checkpointing between them
@@ -667,7 +667,7 @@ quadrantChart
     quadrant-4 "Chaotic - moves but morphs"
     "Independent per-frame": [0.62, 0.12]
     "Motion-collapsed model": [0.08, 0.95]
-    "Overtrained on static clips": [0.14, 0.82]
+    "Overtrained on static clips": [0.14, 0.76]
     "Good video model": [0.68, 0.85]
 ```
 

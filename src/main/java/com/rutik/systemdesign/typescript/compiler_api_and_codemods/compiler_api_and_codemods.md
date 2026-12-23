@@ -145,8 +145,8 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     d(["declaration:<br/>toCents in money.ts"]) --> q("which API<br/>gives the spans?")
-    q --> refs("getReferencesAtPosition:<br/>every use, same text")
-    q --> ren("findRenameLocations with<br/>prefix and suffix text")
+    q --> refs("getReferencesAtPosition<br/>every use, same text")
+    q --> ren("findRenameLocations<br/>adds prefix and suffix text")
     refs --> b(["shorthand key renamed,<br/>callers break: TS2339"])
     ren --> g(["shorthand becomes<br/>toCents: toMinorUnits"])
     class d src
@@ -630,7 +630,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     q(["a repetitive change"]) --> n("more than<br/>about 50 sites?")
     n --> few("no") --> hand(["edit by hand,<br/>use editor rename"])
     n --> many("yes") --> once("will people keep<br/>writing the old form?")
@@ -640,8 +639,7 @@ flowchart LR
     safe --> judge("no, needs<br/>judgment") --> list(["script a worklist,<br/>humans edit"])
     class q src
     class n,once,safe,few,many,y,no,rule,judge step
-    class cm,lint ok
-    class hand,list bad
+    class cm,lint,hand,list ok
 ```
 
 **Use a codemod when** the change is mechanical, spans many files, and must survive rebases of

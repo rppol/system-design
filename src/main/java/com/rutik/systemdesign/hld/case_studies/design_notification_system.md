@@ -306,7 +306,7 @@ flowchart LR
     class Notif io
     class Critical,OptIn,Quiet,Priority mathOp
     class SendNow,Downgrade train
-    class Suppress lossN
+    class Suppress mathOp
     class Defer frozen
 ```
 

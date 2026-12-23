@@ -242,7 +242,7 @@ flowchart TD
     class teacher frozen
     class student train
     class soft mathOp
-    class kl,ce,total lossN
+    class kl,ce,total io
 ```
 
 *The student learns from two signals at once: the teacher's softened distribution (dark knowledge in the wrong-class probabilities) via KL, and the ground-truth hard labels via cross-entropy — the frozen teacher and the T^2 scaling keep the soft target stable and gradient-balanced.*
@@ -280,7 +280,7 @@ flowchart LR
 xychart-beta
     title "Compression Pareto (schematic shape, not measured)"
     x-axis ["1x FP32", "1.4x Prune", "4x INT8", "8x INT4", "10x Distill", "40x Distill+INT4"]
-    y-axis "Relative quality retained (schematic)" 90 --> 100
+    y-axis "Relative quality retained (schematic)" 94 --> 100
     line [100, 99.5, 99.3, 98, 97, 95]
 ```
 

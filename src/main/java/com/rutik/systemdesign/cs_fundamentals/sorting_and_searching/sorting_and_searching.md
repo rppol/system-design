@@ -450,7 +450,7 @@ flowchart LR
     class start io
     class small,dup,bad mathOp
     class ins,eq,pis train
-    class shuf lossN
+    class shuf mathOp
     class piv,part req
 ```
 

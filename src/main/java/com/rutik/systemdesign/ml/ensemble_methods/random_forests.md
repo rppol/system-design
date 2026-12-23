@@ -328,9 +328,9 @@ flowchart TD
     TDATA --> BS1["Bootstrap_1<br/>63.2% unique"]
     TDATA --> BS2["Bootstrap_2<br/>63.2% unique"]
     TDATA --> BSB["Bootstrap_B<br/>63.2% unique"]
-    BS1 --> DT1["Decision Tree_1<br/>max_features=sqrt(p)"]
-    BS2 --> DT2["Decision Tree_2<br/>max_features=sqrt(p)"]
-    BSB --> DTB["Decision Tree_B<br/>max_features=sqrt(p)"]
+    BS1 --> DT1["Decision Tree_1<br/>max_features<br/>= sqrt(p)"]
+    BS2 --> DT2["Decision Tree_2<br/>max_features<br/>= sqrt(p)"]
+    BSB --> DTB["Decision Tree_B<br/>max_features<br/>= sqrt(p)"]
     DT1 --> PR1(["Prediction_1"])
     DT2 --> PR2(["Prediction_2"])
     DTB --> PRB(["Prediction_B"])
@@ -338,7 +338,7 @@ flowchart TD
     PR2 --> COMB
     PRB --> COMB
     COMB --> FIN(["Final prediction"])
-    OOB["OOB evaluation:<br/>for sample i, average only<br/>trees where i was NOT<br/>in that tree's bootstrap"] -.-> COMB
+    COMB -.-> OOB["OOB evaluation<br/>for sample i, combine only<br/>trees where i was NOT<br/>in that tree's bootstrap"]
 
     class TDATA,FIN io
     class BS1,BS2,BSB base

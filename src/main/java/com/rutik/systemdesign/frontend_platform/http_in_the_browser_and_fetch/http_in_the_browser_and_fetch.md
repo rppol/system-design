@@ -184,11 +184,10 @@ flowchart LR
     budget -->|no| fail(["Surface the error"])
     budget -->|yes| wait(["Sleep base times 2^n<br/>times random 0 to 1"])
     wait --> f
-    classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef bad   fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
-    class f start
+    class f bad
     class cls,idem,budget dec
     class stop,fail bad
     class wait good
@@ -206,10 +205,12 @@ flowchart LR
       b1(["1 connection<br/>many streams"]) --> b2(["No request queue<br/>at the client"])
       b2 --> b3(["Sharding splits the<br/>connection and hurts"])
     end
-    classDef old fill:#2c313a,stroke:#e06c75,color:#abb2bf
-    classDef new fill:#2c313a,stroke:#98c379,color:#abb2bf
-    class a1,a2,a3 old
-    class b1,b2,b3 new
+    classDef conn fill:#2c313a,stroke:#61afef,color:#abb2bf
+    classDef bad fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef good fill:#2c313a,stroke:#98c379,color:#abb2bf
+    class a1,b1 conn
+    class a2,b3 bad
+    class a3,b2 good
 ```
 
 Sharding across `img1.` and `img2.` bought 12 parallel slots under HTTP/1.1. Under HTTP/2
@@ -221,18 +222,18 @@ it buys an extra DNS lookup, TLS handshake, cold congestion window and split HPA
 flowchart LR
     ev(["visibilitychange<br/>to hidden"]) --> how{"How is it sent?"}
     how -->|"plain fetch"| kill(["Document torn down<br/>request cancelled"])
-    how -->|"sendBeacon"| queue(["Queued by the browser<br/>survives unload"])
-    how -->|"fetch keepalive"| queue
-    queue --> cap{"Body under<br/>64 KiB?"}
-    cap -->|"no: rejected"| kill
-    cap -->|yes| sent(["Delivered after<br/>the page is gone"])
+    how -->|"sendBeacon"| cap{"Body under<br/>64 KiB?"}
+    how -->|"fetch keepalive"| cap
+    cap -->|"no"| rej(["Refused at once<br/>nothing is sent"])
+    cap -->|"yes"| queue(["Queued by the browser<br/>survives unload"])
+    queue --> sent(["Delivered after<br/>the page is gone"])
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef bad   fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
     class ev start
     class how,cap dec
-    class kill bad
+    class kill,rej bad
     class queue,sent good
 ```
 

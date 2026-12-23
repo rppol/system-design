@@ -178,8 +178,7 @@ flowchart TD
 
     class USER,PULL,EVENT io
     class GW,QUEUE,NOTIF req
-    class MOD lossN
-    class SCHED,SSIM,C2PA mathOp
+    class MOD,SCHED,SSIM,C2PA mathOp
     class PREM,STD,FREE base
     class DIT train
 ```

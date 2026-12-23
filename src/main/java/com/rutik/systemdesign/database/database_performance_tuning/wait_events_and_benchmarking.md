@@ -126,17 +126,17 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Backend(["Backend process"]) -->|"waiting on"| Event("wait_event_type<br/>+ wait_event")
+    Backend(["Backend<br/>waits on"]) --> Event("wait_event_type<br/>+ wait_event")
     Event -->|"one-shot query"| Snap("pg_stat_activity<br/>photograph, gone next instant")
     Event -->|"every 10ms"| Sampler("pg_wait_sampling<br/>background worker")
     Sampler --> Ring("Ring buffer<br/>pg_wait_sampling_history")
     Sampler --> Hash("Hash table<br/>pg_wait_sampling_profile")
-    Ring --> Trend("Trend over time")
-    Hash --> Agg("Aggregate: which<br/>event dominates load")
+    Ring --> Trend("Trend<br/>over time")
+    Hash --> Agg("Which event<br/>dominates")
 
     class Backend io
     class Event mathOp
-    class Snap lossN
+    class Snap base
     class Sampler train
     class Ring base
     class Hash base

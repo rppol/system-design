@@ -126,7 +126,7 @@ flowchart LR
     quota --> gin(["Input hooks<br/>PII, injection"])
     gin --> cache@{ icon: "logos:redis", form: "square", label: "Cache lookup<br/>tenant scoped", pos: "b", h: 44 }
     cache --> route(["Route<br/>alias to deployment"])
-    route --> oai@{ icon: "logos:openai-icon", form: "square", label: "Primary", pos: "b", h: 44 }
+    route --> oai@{ icon: "logos:openai-icon", form: "square", label: "OpenAI<br/>primary", pos: "b", h: 44 }
     route -.->|"fallback"| aws@{ icon: "logos:aws", form: "square", label: "Bedrock<br/>geo profile", pos: "b", h: 44 }
     oai --> gout(["Output hooks<br/>un-redact, filter"])
     aws --> gout
@@ -254,7 +254,7 @@ flowchart LR
     class r,m io
     class sig mathOp
     class d1,d2 req
-    class safe lossN
+    class safe train
     class alg,dflt base
     class plug train
 ```

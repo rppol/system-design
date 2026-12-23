@@ -87,7 +87,7 @@ The practical lesson from the last row: making service time *deterministic* halv
 
 ```mermaid
 xychart-beta
-    title "M/M/1 response time R = S / (1 - rho), with S = 10 ms"
+    title "M/M/1: R = S / (1 - rho), S = 10 ms"
     x-axis ["rho=0.50", "rho=0.70", "rho=0.80", "rho=0.90", "rho=0.95", "rho=0.99"]
     y-axis "Response time in ms" 0 --> 1000
     line [20, 33, 50, 100, 200, 1000]
@@ -128,7 +128,7 @@ flowchart LR
     db --> out(["Response"])
 
     class cl,out io
-    class lbq,ack,tp,cpq lossN
+    class lbq,ack,tp,cpq io
     class wrk train
     class db base
 ```

@@ -139,7 +139,7 @@ flowchart LR
     class ALLOY mathOp
     class DIST,SW,CW,QF,QB base
     class OBJ frozen
-    class META lossN
+    class META base
     class GRAF train
 ```
 
@@ -169,7 +169,7 @@ flowchart LR
     class T io
     class U,H req
     class R,L mathOp
-    class S lossN
+    class S mathOp
     class P,Q base
     class F train
 ```
@@ -189,7 +189,7 @@ sequenceDiagram
     S->>T: start root span (span_id=ab12)
     T->>P: set pprof labels span_id=ab12, trace_id=9f3c
     Note over S,P: CPU samples taken during the span carry the labels
-    T->>T: set span attribute pyroscope.profile.id=ab12
+    T->>T: set span attribute<br/>pyroscope.profile.id<br/>= ab12
     S-->>C: 200 OK
     T->>B: export span
     P->>B: upload profile with labeled samples

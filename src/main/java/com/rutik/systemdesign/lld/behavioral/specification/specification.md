@@ -127,9 +127,9 @@ classDiagram
     Specification <|.. AndSpec
     Specification <|.. OrSpec
     Specification <|.. NotSpec
-    AndSpec o-- Specification
-    OrSpec o-- Specification
-    NotSpec o-- Specification
+    AndSpec o-- Specification : left, right
+    OrSpec o-- Specification : left, right
+    NotSpec o-- Specification : inner
 ```
 
 **Key structural insight:** `AndSpec`, `OrSpec` and `NotSpec` make Specification a [Composite](../../structural/composite/composite.md): a tree whose leaves are domain rules and whose inner nodes are boolean operators. Evaluating the tree is an [Interpreter](../interpreter/interpreter.md) over that tiny boolean grammar, and translating it to SQL is a second interpretation of the same tree.

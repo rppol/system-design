@@ -942,7 +942,7 @@ flowchart LR
     ad2 --> ci
     ci -->|"oras copy by digest"| prod[("Prod OCI registry<br/>3 regions")]
     ci -->|"move alias"| reg("MLflow registry<br/>@champion per queue")
-    prod --> pods(["Pods: image volume<br/>+ digest check"])
+    prod --> pods(["Pods<br/>image volume,<br/>digest check"])
     reg -.->|"resolved at deploy"| pods
 
     class base base

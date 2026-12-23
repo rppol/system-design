@@ -267,13 +267,13 @@ afterwards, in the same event loop, so it never blocks or delays the 202 Accepte
 sequenceDiagram
     participant C as Client
     participant H as Handler
-    participant BG as BackgroundTasks<br/>Queue
+    participant BG as Background<br/>task queue
 
     C->>H: POST /send-email
-    H-->>C: 202 Accepted
     H->>BG: add_task(send_email)
+    H-->>C: 202 Accepted
     Note over BG: Runs after response is sent
-    BG->>BG: send_email(to, subject, body)
+    BG->>BG: send_email()
 ```
 
 ### 5.4 Sync vs Async Route Dispatch
@@ -1305,10 +1305,10 @@ flowchart TD
 
     App@{ icon: "logos:fastapi", form: "square", label: "FastAPI app", pos: "b", h: 44 } --> V1("v1_router<br/>prefix=/api/v1<br/>deps=jwt_auth")
     App --> V2("v2_router<br/>prefix=/api/v2<br/>deps=jwt_auth")
-    App --> Health("health_router<br/>no prefix<br/>include_in_schema=False")
+    App --> Health("health_router<br/>no prefix<br/>not in the API schema")
 
-    V1 --> V1Routes(["/orders (GET, POST)<br/>/orders/{id} (GET)<br/>/orders/export"])
-    V2 --> V2Routes(["/orders (GET, POST)<br/>/orders/{id} (GET)<br/>/orders/export (CSV stream)"])
+    V1 --> V1Routes(["Order endpoints<br/>/orders (GET, POST)<br/>/orders/{id} (GET)<br/>/orders/export"])
+    V2 --> V2Routes(["Order endpoints<br/>/orders (GET, POST)<br/>/orders/{id} (GET)<br/>/orders/export (CSV stream)"])
     V2Routes -.->|"on order create"| BGTask(["BackgroundTask:<br/>send_confirmation_email"])
 
     class V1,V2 mathOp

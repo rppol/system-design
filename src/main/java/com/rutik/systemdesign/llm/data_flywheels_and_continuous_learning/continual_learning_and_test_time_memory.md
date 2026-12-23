@@ -129,7 +129,7 @@ flowchart LR
     B(["Agent memory store<br/>minutes to days, editable"]):::train
     C(["Test-time memory<br/>per sequence, research"]):::warn
     D(["LoRA adapter or merge<br/>days to weeks, gated"]):::mathOp
-    E(["Full fine-tune or CPT<br/>weeks, big blast radius"]):::danger
+    E(["Full fine-tune or CPT<br/>weeks, big blast radius"]):::mathOp
     F(["Base pre-training<br/>months"]):::frozen
 
     A --> B --> C --> D --> E --> F
@@ -149,12 +149,12 @@ flowchart LR
     X(["Segment of tokens"]):::io
     P(["Persistent memory<br/>fixed learned tokens"]):::frozen
     R(["Read memory<br/>M of query"]):::train
-    ATT(["Attention over<br/>local window"]):::mathOp
+    ATT(["Attention<br/>over local window"]):::mathOp
     Y(["Output"]):::io
     S(["Surprise<br/>grad of ||M k - v||^2"]):::mathOp
     U(["Update M<br/>momentum + decay"]):::train
 
-    X --> R
+    X -->|"query"| R
     P --> ATT
     X --> ATT
     R --> ATT
@@ -183,12 +183,14 @@ flowchart LR
     SH(["Shadow traffic<br/>compare outputs"]):::io
     CAN(["Canary<br/>small traffic share"]):::io
     PROD(["Alias: current"]):::frozen
-    RB(["Rollback<br/>repoint alias to prior"]):::danger
+    RJ(["Rejected<br/>alias stays"]):::danger
+    RB(["Rollback<br/>repoint alias to prior"]):::mathOp
 
     CAND --> G1 --> G2 --> G3 --> SH --> CAN --> PROD
-    G2 -. "fail" .-> RB
-    G3 -. "fail" .-> RB
-    CAN -. "guardrail breach" .-> RB
+    G1 -. "fail" .-> RJ
+    G2 -. "fail" .-> RJ
+    G3 -. "fail" .-> RJ
+    CAN -. "fail: guardrail" .-> RB
 ```
 
 Rollback is an alias flip to an artefact that is still on disk, which is why adapters and merges are released as new versioned artefacts instead of in-place weight updates.

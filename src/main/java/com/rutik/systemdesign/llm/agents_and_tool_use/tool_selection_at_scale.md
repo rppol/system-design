@@ -1143,15 +1143,12 @@ flowchart TD
     Filter --> Retrieve["FAISS Retrieval<br/>k=12, 8ms"]
     Retrieve --> Schemas["12 relevant tool schemas<br/>(~3360 tokens)"]
     Schemas --> Agent["gpt-6.2-sol Agent"]
-    Agent --> Call1["tool call:<br/>github_create_pr"]
-    Agent --> Call2["tool call:<br/>datadog_create_monitor"]
-    Call1 --> GH["GitHub API -> PR created"]
-    Call2 --> DD["Datadog API -> Monitor created"]
+    Agent -->|"github_create_pr"| GH["GitHub API<br/>PR created"]
+    Agent -->|"datadog_create_monitor"| DD["Datadog API<br/>monitor created"]
 
     class Query,Agent io
     class Classifier train
     class CatDevOps,CatMonitoring,Filter,Retrieve,Schemas mathOp
-    class Call1,Call2 req
     class GH,DD base
 ```
 

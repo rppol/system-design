@@ -107,14 +107,14 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     req(["HTTP Request"]) --> dfp["DelegatingFilterProxy\n(springSecurityFilterChain)"]
-    dfp --> fcp["FilterChainProxy\n(selects matching chain by request matcher)"]
-    fcp --> f1["1. SecurityContextHolderFilter"]
-    f1 -->|"loads SecurityContext from session/token store"| f2["2. UsernamePasswordAuthenticationFilter\n(POST /login)"]
-    f2 -->|"or BasicAuthFilter / OAuth2Filter / custom JWT filter"| f3["3. RememberMeAuthenticationFilter"]
-    f3 --> f4["4. AnonymousAuthenticationFilter"]
-    f4 -->|"sets AnonymousAuthenticationToken if still unauthenticated"| f5["5. ExceptionTranslationFilter"]
-    f5 -->|"catches AccessDeniedException / AuthenticationException"| f6["6. AuthorizationFilter"]
-    f6 -->|"calls AuthorizationManager.authorize(authentication, request)"| ctrl(["DispatcherServlet → Controller"])
+    dfp --> fcp["FilterChainProxy\npicks the chain by request matcher"]
+    fcp --> f1["1. Load the context\nwho is logged in"]
+    f1 --> f2["2. Log in\nform, Basic,\nOAuth2 or JWT"]
+    f2 --> f3["3. Remember me\nfrom the cookie"]
+    f3 --> f4["4. Set anonymous\nif still no login"]
+    f4 --> f5["5. Catch exceptions\nto 401, 403 or login"]
+    f5 --> f6["6. Authorize\ncheck the rules\nfor this path"]
+    f6 --> ctrl(["DispatcherServlet\nthen the controller"])
 
     class req,ctrl io
     class dfp,fcp base
@@ -122,6 +122,15 @@ flowchart TD
 ```
 
 Every request runs the same ordered gauntlet of filters before reaching a controller; any filter can short-circuit the chain, which is why filter order (not just filter presence) determines behavior.
+
+| Step | Filter class |
+|------|--------------|
+| 1 | `SecurityContextHolderFilter` |
+| 2 | `UsernamePasswordAuthenticationFilter`, `BasicAuthenticationFilter`, `OAuth2LoginAuthenticationFilter` or `BearerTokenAuthenticationFilter` |
+| 3 | `RememberMeAuthenticationFilter` |
+| 4 | `AnonymousAuthenticationFilter` |
+| 5 | `ExceptionTranslationFilter` |
+| 6 | `AuthorizationFilter`, which calls `AuthorizationManager.authorize()` |
 
 ### Authentication Flow (within step 2)
 
@@ -133,7 +142,8 @@ sequenceDiagram
     participant UDS as UserDetailsService
     participant SCH as SecurityContextHolder
 
-    Filter->>PM: authenticate(UsernamePasswordAuthenticationToken)
+    Note over Filter,DAP: token = UsernamePasswordAuthenticationToken
+    Filter->>PM: authenticate(token)
     PM->>DAP: authenticate(token)
     DAP->>UDS: loadUserByUsername(username)
     UDS-->>DAP: UserDetails
@@ -158,11 +168,11 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    af["AuthorizationFilter"] --> am["AuthorizationManager\n(RequestMatcherDelegatingAuthorizationManager)"]
-    am -->|"matches /api/admin/**"| ade["hasRole('ADMIN') fails"]
-    am -->|"matches /api/public/**"| pa["permitAll() — request proceeds"]
-    ade --> exc["AccessDeniedException"]
-    exc --> etf["ExceptionTranslationFilter"]
+    af["AuthorizationFilter"] --> am["AuthorizationManager\npicks the rule by\nrequest matcher"]
+    am -->|"matches /api/admin/**"| ade["Not an admin\nhasRole('ADMIN') fails"]
+    am -->|"matches /api/public/**"| pa["permitAll()\nrequest proceeds"]
+    ade --> exc["Access denied\nAccessDeniedException"]
+    exc --> etf["Translate the exception\nExceptionTranslationFilter"]
     etf --> anon{"caller anonymous?"}
     anon -->|"yes"| r401(["401 / redirect to login"])
     anon -->|"no (authenticated)"| r403(["403 Forbidden"])
@@ -188,22 +198,20 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ctrl["Controller"] --> svc["Service.someMethod()"]
-    svc --> proxy["AOP Proxy\n(created by @EnableMethodSecurity)"]
-    proxy --> pam["PreAuthorizeAuthorizationManager.authorize(...)"]
-    pam --> spel{"SpEL: hasRole('ADMIN') and\n#user.tenantId == authentication.tenantId"}
-    spel -->|"false"| ade["AccessDeniedException"]
-    spel -->|"true"| ok(["proceed to real method"])
+    ctrl["Controller\ncalls someMethod()"] --> proxy["AOP Proxy\n(created by @EnableMethodSecurity)"]
+    proxy --> pam["Check @PreAuthorize\nbefore the method runs"]
+    pam --> spel{"SpEL expression\nhasRole('ADMIN') and\n#user.tenantId ==\nauthentication.tenantId"}
+    spel -->|"false"| ade["Access denied"]
+    spel -->|"true"| ok(["Service method runs\nsomeMethod()"])
 
     class ctrl io
-    class svc train
     class proxy base
     class pam,spel mathOp
     class ade lossN
     class ok io
 ```
 
-Method security is orthogonal to the filter chain: it runs at the AOP proxy boundary, not the servlet boundary, which is exactly why self-invocation (calling `this.method()` instead of going through the proxy) silently bypasses it.
+`PreAuthorizeAuthorizationManager` evaluates the expression, and a false result ends in an `AccessDeniedException`. Method security is orthogonal to the filter chain: it runs at the AOP proxy boundary, not the servlet boundary, which is exactly why self-invocation (calling `this.method()` instead of going through the proxy) silently bypasses it.
 
 ---
 

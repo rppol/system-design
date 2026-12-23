@@ -133,7 +133,7 @@ flowchart LR
     class a,c io
     class f,p,v,n train
     class x,o mathOp
-    class m lossN
+    class m mathOp
 ```
 
 The loop closes on the running artifact. A merged pull request does not close it.

@@ -269,10 +269,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     L2(["L2 / HBM"]) -->|"A tile, one read"| MC(["TMA multicast<br/>ctaMask 0b11"])
-    MC --> S0(["CTA rank 0<br/>smem A + full bar"])
-    MC --> S1(["CTA rank 1<br/>smem A + full bar"])
-    L2 -->|"B0 tile"| S0
-    L2 -->|"B1 tile"| S1
+    MC --> S0(["CTA rank 0<br/>smem A + full bar<br/>B0 tile from L2"])
+    MC --> S1(["CTA rank 1<br/>smem A + full bar<br/>B1 tile from L2"])
     S0 --> W0(["MMA: C00"])
     S1 --> W1(["MMA: C01"])
 

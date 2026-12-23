@@ -75,10 +75,10 @@ sequenceDiagram
     participant W2 as Worker Thread 2
 
     M->>W1: submit task
-    Note over W1: GIL acquired<br/>execute bytecode
-    Note over W1: GIL released<br/>(I/O wait)
-    Note over W2: GIL acquired<br/>execute bytecode
-    Note over W1: I/O completes<br/>GIL acquired
+    Note over W1: GIL acquired, execute bytecode
+    Note over W1: GIL released (I/O wait)
+    Note over W2: GIL acquired, execute bytecode
+    Note over W1: I/O completes, GIL acquired
     Note over W2: GIL released
     Note over W1: execute bytecode
     W1-->>M: result returned
@@ -149,12 +149,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["New workload"]) --> B{"I/O-bound or<br/>CPU-bound?"}
-    B -->|"I/O-bound"| C{"Needs shared<br/>in-process state?"}
-    C -->|"Yes"| D(["ThreadPoolExecutor"])
-    C -->|"No - async code"| E(["asyncio"])
-    B -->|"CPU-bound"| F{"Data per task<br/>over 1MB?"}
-    F -->|"Yes"| G(["multiprocessing +<br/>SharedMemory"])
-    F -->|"No"| H(["ProcessPoolExecutor"])
+    B -->|"I/O"| C{"Needs shared<br/>in-process state?"}
+    C -->|"Yes"| D(["thread pool"])
+    C -->|"No, async"| E(["asyncio"])
+    B -->|"CPU"| F{"Data per task<br/>over 1MB?"}
+    F -->|"Yes"| G(["SharedMemory<br/>multiprocessing"])
+    F -->|"No"| H(["process pool"])
     B -->|"External binary"| I(["subprocess"])
 
     class A io

@@ -115,7 +115,7 @@ flowchart LR
 
     class dau input
     class assume,qps,storage,bw,conn derive
-    class decide decide
+    class decide derive
     class arch,simple axis
 ```
 
@@ -171,7 +171,7 @@ flowchart LR
     fo --> fn("...<br/>follower N")
 
     class post write
-    class fo fanout
+    class fo write
     class f1,f2,f3,fn sink
 ```
 

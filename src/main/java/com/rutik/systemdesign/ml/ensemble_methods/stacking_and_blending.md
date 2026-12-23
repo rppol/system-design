@@ -135,7 +135,7 @@ The meta-learner trains on B-dimensional feature vectors (one per base model, pl
 
 - Generate OOF predictions via K-fold CV for each base model
 - Train meta-learner on OOF predictions + true labels
-- Test time: each base model trained on all training data, predictions averaged (or use last fold model)
+- Test time: each base model refit on all training data (or the average of its K fold models)
 - Pros: uses all training data, unbiased OOF predictions
 - Cons: K× training cost per base model
 
@@ -193,8 +193,8 @@ flowchart TD
     pred --> oof(["OOF matrix 1000 × 3\nrow i predicted by a model\nthat never saw sample i"])
     oof --> meta["Meta-learner\nLogReg C=0.1"]
     meta --> out(["Final prediction"])
-    data -.-> retrain["Test time: retrain each\nbase model on ALL 1000"]
-    retrain -.-> meta
+    data -.-> retrain["Refit each base\nmodel on ALL 1000"]
+    retrain -.->|"test-time\npredictions"| meta
 
     class data,oof,out io
     class loop mathOp
@@ -202,7 +202,7 @@ flowchart TD
     class pred base
 ```
 
-Caption: the loop guarantees every training row's meta-feature comes from a base model that never saw it (out-of-fold), so the meta-learner trains on honest, generalisation-quality predictions; the dotted path shows test time uses base models refit on all 1000 rows.
+Caption: the loop guarantees every training row's meta-feature comes from a base model that never saw it (out-of-fold), so the meta-learner trains on honest, generalisation-quality predictions; the dotted path shows test time, when base models refit on all 1000 rows make the predictions that the meta-learner reads.
 
 ### Blending Architecture
 
@@ -907,7 +907,7 @@ tscv = TimeSeriesSplit(n_splits=5)
 
 ### Pitfall 6: Forgetting to Retrain Base Models on Full Data for Test Predictions
 
-After generating OOF predictions and training the meta-learner, a model must be retrained on all training data for final test predictions — the K fold models each saw only (K-1)/K of the training data.
+After generating OOF predictions and training the meta-learner, retrain each base model on all training data for the final test predictions, or average the K fold models — the K fold models each saw only (K-1)/K of the training data.
 
 ```python
 # After OOF generation, retrain base models on FULL training set
@@ -980,8 +980,8 @@ Diversity can be measured as the Pearson correlation between base models' OOF pr
 Multi-level stacking adds stacking layers on top of the first: level-2 trains a meta-learner on level-1's OOF predictions; level-3 trains on level-2's OOF. Each level requires an additional round of K-fold CV per model, multiplying training cost. Typical gains: level-1 stacking gives 0.5-2.0% AUC over the best single model; level-2 adds 0.1-0.5% marginal gain; level-3 adds < 0.1%. The exponential compute cost and negligible marginal gain make level-3 stacking impractical outside of high-stakes competitions. In production, a well-implemented level-1 stack is almost always sufficient.
 
 **Q: How do you handle the test set predictions in K-fold stacking — specifically, how do you aggregate test predictions across folds?**
-**Short:** Test predictions in K-fold stacking are standardly produced by averaging each fold's base model predictions on the test set, which reduces variance versus a single retrained model.
-During K-fold OOF generation, each fold produces a base model trained on (K-1)/K of training data. This fold-specific model can predict on the test set. Two approaches: (1) Average test predictions across all K fold models — this is the standard approach and reduces variance by averaging K slightly different models; (2) Retrain each base model on all training data and use that single model for test predictions — this produces test predictions from a model trained on more data, but only one model rather than the averaged K. Approach 1 is slightly more accurate due to averaging; approach 2 ensures consistency between training and test data sizes. Most production implementations use approach 1 (average across K fold models).
+**Short:** Either refit each base model on all the training data, as scikit-learn does, or average the test predictions of the K fold models. Never use the last fold model alone.
+During K-fold OOF generation, each fold produces a base model trained on (K-1)/K of the training data. There are two valid ways to predict on the test set: (1) refit each base model on all the training data and use that one model. scikit-learn's `StackingClassifier` does this. It costs one more fit for each base model, and each model learns from every row. (2) Average the test predictions of the K fold models. This needs no extra fit and the average has less variance, but each model saw only (K-1)/K of the rows, and serving must keep K models for each base model. Refit when you serve the stack in production, because it keeps one model for each base learner. Average the fold models when a full refit costs too much, or offline, as in a competition.
 
 **Q: Can you use the original training features as additional meta-features (passthrough), and when should you?**
 **Short:** Passthrough concatenates the original training features alongside base model OOF predictions as meta-learner input, useful when features help arbitrate between models but risky below about 10K rows.

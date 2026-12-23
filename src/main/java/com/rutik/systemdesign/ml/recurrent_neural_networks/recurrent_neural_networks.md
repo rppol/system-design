@@ -297,9 +297,9 @@ is exactly why bidirectional models cannot be used for streaming.
 ```mermaid
 xychart-beta
     title "Vanilla RNN gradient magnitude vanishes over timesteps (factor 0.9/step)"
-    x-axis ["t=0", "t=5", "t=10", "t=20", "t=30", "t=50", "t=75", "t=100"]
+    x-axis ["t=0", "t=5", "t=10", "t=20", "t=30", "t=50", "t=100"]
     y-axis "Gradient magnitude (relative)" 0 --> 1
-    line [1.0, 0.59, 0.35, 0.12, 0.04, 0.005, 0.0004, 0.00003]
+    line [1.0, 0.59, 0.35, 0.12, 0.04, 0.005, 0.00003]
 ```
 
 With a per-step gradient factor of 0.9 the magnitude decays as 0.9^t — effectively

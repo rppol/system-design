@@ -188,8 +188,8 @@ flowchart LR
     classDef impl   fill:#3d4451,stroke:#e5c07b,color:#e6e6e6
     classDef dp     fill:#3d4451,stroke:#c678dd,color:#e6e6e6
 
-    GA(["Gateway API core<br/>GatewayClass · Gateway<br/>HTTPRoute · GRPCRoute"])
-    GM(["GAMMA<br/>HTTPRoute -> Service<br/>east-west"])
+    GA(["Gateway API core<br/>GatewayClass · Gateway · HTTPRoute · GRPCRoute"])
+    GM(["GAMMA<br/>HTTPRoute to Service, east-west"])
     GIE(["Inference Extension<br/>InferencePool v1"])
 
     IMPL(["Conformant implementation<br/>Envoy Gateway · Istio<br/>kgateway · GKE Gateway · Cilium"])

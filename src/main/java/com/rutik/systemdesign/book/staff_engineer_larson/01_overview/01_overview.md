@@ -331,7 +331,7 @@ flowchart LR
     class DIR mathOp
     class MENT train
     class PERS req
-    class EXPL lossN
+    class EXPL frozen
     class GLUE base
     class PM,SPON,ROOM,TRUST,INVIS frozen
 ```

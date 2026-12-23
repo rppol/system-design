@@ -324,7 +324,7 @@ flowchart LR
 
     class D io
     class m1,m2,m3,mM train
-    class r1,r2 lossN
+    class r1,r2 mathOp
     class dots frozen
     class f mathOp
 ```

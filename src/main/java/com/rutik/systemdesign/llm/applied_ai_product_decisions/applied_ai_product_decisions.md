@@ -205,9 +205,7 @@ flowchart LR
 
     class task io
     class q1,q2,q3 mathOp
-    class auto train
-    class aug req
-    class man lossN
+    class auto,aug,man req
 ```
 
 Run the chart once per action class, not once per feature. One feature can automate tagging,
@@ -219,10 +217,10 @@ augment replies and keep refunds manual.
 xychart-beta
     title "Value per task over the manual baseline, USD"
     x-axis "Accuracy on sampled traffic" [0.80, 0.84, 0.88, 0.92, 0.96, 0.99]
-    y-axis "USD per task" -6 --> 4
-    line "no review" [-5.22, -3.38, -1.54, 0.30, 2.14, 3.52]
+    y-axis "USD per task" -6 --> 5
     line "$0.50 review" [1.75, 2.10, 2.44, 2.79, 3.13, 3.39]
     line "$2.50 review" [-0.25, 0.10, 0.44, 0.79, 1.13, 1.39]
+    line "no review" [-5.22, -3.38, -1.54, 0.30, 2.14, 3.52]
 ```
 
 The task is the §6.1 refund-reply case: `v_task` $6, manual cost $4, `c_error` $40. The steep
@@ -241,10 +239,10 @@ Exposed,Tried,4000
 Exposed,Never tried,6000
 Tried,Repeat use,2200
 Tried,Dropped after first use,1800
-Repeat use,Retained week 8,1500
+Repeat use,Week 8 use,1500
 Repeat use,Lapsed,700
-Retained week 8,Reached outcome,900
-Retained week 8,No outcome,600
+Week 8 use,Reached outcome,900
+Week 8 use,No outcome,600
 ```
 
 Of 10,000 exposed users, 40% tried the feature. That is the number a login dashboard shows. Only

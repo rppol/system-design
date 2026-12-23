@@ -145,7 +145,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph FASTAPI["FastAPI Process"]
-        CIM(CorrelationId<br/>Middleware) --> OTM(OTel ASGI<br/>Middleware) --> RH(Route handler)
+        CIM(Correlation ID<br/>middleware) --> OTM(OTel ASGI<br/>middleware) --> RH(Route handler)
     end
 
     RH --> LOG(structlog<br/>JSON logs)
@@ -219,10 +219,11 @@ sequenceDiagram
     participant P as Payment Service
 
     C->>F: X-Request-ID: req-7f2e
-    F-->>C: X-Request-ID: req-7f2e (echoed)
     Note over F: Log: request_id=req-7f2e,<br/>event=order.created
     F->>P: X-Request-ID: req-7f2e
-    Note over F,P: Log: request_id=req-7f2e,<br/>event=charge.ok
+    Note over P: Log: request_id=req-7f2e,<br/>event=charge.ok
+    P-->>F: charge ok
+    F-->>C: X-Request-ID: req-7f2e (echoed)
 ```
 
 The same X-Request-ID (req-7f2e) travels from the client into FastAPI, is echoed back in the
@@ -243,7 +244,7 @@ flowchart LR
 
     T(["Trace completes<br/>all spans buffered"]) --> E{Has error?}
     E -->|"yes"| KEEP1(Keep 100%)
-    E -->|"no"| P{p99 over 1s?}
+    E -->|"no"| P{duration over 1s?}
     P -->|"yes"| KEEP2(Keep 100%)
     P -->|"no"| S(Healthy + fast)
     S --> SAMPLE{Sample 1%?}
@@ -254,10 +255,10 @@ flowchart LR
     class E,P,SAMPLE mathOp
     class KEEP1,KEEP2,KEEP3 train
     class S req
-    class DROP lossN
+    class DROP mathOp
 ```
 
-Errors and slow (p99 over 1s) traces are always kept at 100% — only the remaining healthy-and-fast
+Errors and slow (duration over 1s) traces are always kept at 100% — only the remaining healthy-and-fast
 population is downsampled to 1%, which is why tail-based sampling preserves nearly all actionable
 signal while cutting storage by an order of magnitude.
 
@@ -302,18 +303,21 @@ the collector for `RPS x average trace duration x span size`, not for the sample
 stateDiagram-v2
     [*] --> Starting
 
-    Starting --> Alive: startupProbe passes
-    Alive --> Ready: readinessProbe passes (DB + Redis reachable)
-    Alive --> NotReady: readinessProbe fails
+    Starting --> Alive: startup passes
+    Alive --> Ready: readiness passes<br/>DB + Redis reachable
+    Alive --> NotReady: readiness fails
 
     Ready --> Serving: added to load balancer
-    Serving --> NotReady: readinessProbe fails (2 × 10s = 20s)
+    Serving --> NotReady: readiness fails<br/>2 × 10s = 20s
     NotReady --> Ready: dependency recovers
 
-    Alive --> Restarting: livenessProbe fails (3 × 15s = 45s)
-    Serving --> Restarting: livenessProbe fails (3 × 15s = 45s)
+    Alive --> Restarting: liveness fails<br/>3 × 15s = 45s
+    Serving --> Restarting: liveness fails<br/>3 × 15s = 45s
 
     Restarting --> [*]: pod killed and recreated
+
+    classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff
+    class NotReady lossN
 ```
 
 A readiness failure only removes the pod from the load balancer (20s at the default 2 × 10s
@@ -1254,16 +1258,16 @@ flowchart LR
     CL([Client]) --> ING
 
     subgraph POD["FastAPI Pod ×3"]
-        CIM(CorrelationId<br/>Middleware) --> OTM(OTel ASGI<br/>Middleware) --> RH(Route handlers)
+        CIM(Correlation ID<br/>middleware) --> OTM(OTel ASGI<br/>middleware) --> RH(Route handlers)
         RH --> HP(["/health<br/>liveness"])
         RH --> RP(["/ready<br/>PG + Redis"])
     end
 
     ING --> CIM
 
-    RH --> LOG(structlog<br/>JSON logs) --> STD(stdout) --> PTAIL(Promtail) --> LOKI(Loki)
+    RH --> LOG(structlog<br/>JSON logs) --> STD(stdout) --> ALLOY(Grafana Alloy) --> LOKI(Loki)
     RH --> MET(prometheus_client) --> MEP(["/metrics :9090"]) --> PROMETHEUS --> GRAF
-    RH --> TRC(manual OTel spans) --> BSP(BatchSpanProcessor) --> OCOL(OTel Collector) --> JAEG
+    RH --> TRC(manual OTel spans) --> BSP(Span batches<br/>BatchSpanProcessor) --> OCOL(OTel Collector) --> JAEG
 
     ING@{ icon: "logos:nginx", form: "square", label: "Nginx Ingress", pos: "b", h: 44 }
     PROMETHEUS@{ icon: "logos:prometheus", form: "square", label: "Prometheus", pos: "b", h: 44 }
@@ -1274,13 +1278,13 @@ flowchart LR
     class CIM,OTM,RH mathOp
     class HP,RP,LOG,MET,TRC io
     class STD,MEP,BSP req
-    class PTAIL,OCOL base
+    class ALLOY,OCOL base
     class LOKI frozen
 ```
 
 Nginx forwards the client's X-Request-ID into one of three FastAPI pods, whose route handlers fan
 out into the same three pipelines as the single-service view — now labeled with this deployment's
-concrete backends (Promtail, port 9090, BatchSpanProcessor) and readiness dependencies (PG + Redis).
+concrete backends (Grafana Alloy, port 9090, BatchSpanProcessor) and readiness dependencies (PG + Redis).
 
 #### Full application setup
 

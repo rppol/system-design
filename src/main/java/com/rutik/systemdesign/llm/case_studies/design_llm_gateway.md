@@ -325,9 +325,9 @@ stateDiagram-v2
     OPEN --> HALF_OPEN : re-check after 60s
     HALF_OPEN --> CLOSED : 10% probe traffic succeeds
     HALF_OPEN --> OPEN : probes still failing
-    CLOSED : normal routing — monitor metrics
-    OPEN : route 100% to fallback
-    HALF_OPEN : send 10% to primary as probe
+    CLOSED : CLOSED<br/>normal routing, monitor metrics
+    OPEN : OPEN<br/>route 100% to fallback
+    HALF_OPEN : HALF_OPEN<br/>send 10% to primary as probe
 ```
 
 The gateway runs the proportional `AdaptiveCircuitBreaker` (Section 9, Incident 2) rather than this binary lifecycle: it scales traffic down in proportion to the observed error rate, so the states above are the two endpoints of a continuous dial rather than the only two settings.

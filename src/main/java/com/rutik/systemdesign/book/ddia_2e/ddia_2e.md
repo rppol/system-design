@@ -73,12 +73,12 @@ flowchart TD
     class C6 frozen
     class C7 mathOp
     class C8 train
-    class C9 lossN
+    class C9 mathOp
     class C10 mathOp
     class C11 base
     class C12 req
     class C13 train
-    class C14 lossN
+    class C14 mathOp
 ```
 
 *Colour follows the content: the two new framing chapters in blue, storage foundations in gold,

@@ -122,27 +122,26 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph Build["Pipeline construction -- linked list of stages"]
-        Src(["Source\nCollection / array / generator"]) --> Spl["Spliterator\nhow to split the source for traversal / parallelism"]
-        Spl --> Head["Head (SourceStage)"]
-        Head --> Filt["StatelessOp: filter"]
-        Filt --> MapS["StatelessOp: map"]
-        MapS --> Sorted["StatefulOp: sorted\nmust buffer all elements before emitting"]
-        Sorted --> Term["TerminalOp: collect\ntriggers evaluation, walks back up the chain"]
+    subgraph Build["Pipeline construction: linked list of stages"]
+        Src(["Source\nCollection / array / generator"]) --> Spl["Spliterator\nwalks or splits the source"]
+        Spl --> Head["Head\nsource stage"]
+        Head --> Filt["filter\nStatelessOp"]
+        Filt --> MapS["map\nStatelessOp"]
+        MapS --> Sorted["sorted\nStatefulOp, buffers\nall elements"]
+        Sorted --> Term["collect\nTerminalOp, starts\nthe evaluation"]
     end
 
-    subgraph Exec["Execution (sequential) -- Sink chain, pulled one element at a time from source"]
+    subgraph Exec["Sequential execution: each element runs through the sinks"]
         direction LR
-        SortSink["sorted.Sink\nbuffers all; flushes when done"] --> MapSink["map.Sink"] --> FiltSink["filter.Sink"] --> SourcePull(["source"])
+        SourcePull(["source"]) --> FiltSink["filter.Sink"] --> MapSink["map.Sink"] --> SortSink["sorted.Sink\nbuffers all, flushes at the end"]
     end
 
-    Term -.->|"TerminalOp.evaluate()"| SortSink
+    Term -.->|"evaluate()"| SourcePull
 
     class Src req
     class Spl,Head base
-    class Filt,MapS mathOp
-    class Sorted train
-    class Term lossN
+    class Filt,MapS,Sorted mathOp
+    class Term train
     class SortSink,MapSink,FiltSink mathOp
     class SourcePull io
 ```
@@ -175,15 +174,15 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Src(["Source: List&lt;T&gt;\nSpliterator (SIZED + SUBSIZED + ORDERED)"]) --> Main["ForkJoinPool.commonPool()\nMain task: split via trySplit()"]
+    Src(["Source: List&lt;T&gt;\nSpliterator (SIZED, SUBSIZED, ORDERED)"]) --> Main["ForkJoinPool.commonPool()\nMain task: split via trySplit()"]
     Main --> W1["Worker 1\nleft half"]
     Main --> W2Split["Worker 2\nright half -- splits again"]
     W2Split --> W3["Worker 3\nquarter 3"]
     W2Split --> W4["Worker 4\nquarter 4"]
-    W1 --> Comb(["Combiner\nmerges partial results\ne.g. partial lists -> full list"])
+    W1 --> Comb(["Collector.combiner()\nmerges the partial lists"])
     W3 --> Comb
     W4 --> Comb
-    Comb --> Result["Collector.combiner()\nmerges worker results"]
+    Comb --> Result["Result\nfull list, in order"]
 
     class Src req
     class Main base
@@ -767,9 +766,9 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Log(["access.log.gz (100GB)"]) --> Spl["LineSpliterator\nlazy, splits on file regions, never materializes whole file"]
+    Log(["Partitioned log files\n100 GB, one shard per file"]) --> Spl["LineSpliterator\none per shard, holds\none line at a time"]
     Spl --> St(["Stream&lt;LogLine&gt;"])
-    St -->|"parallel(dedicatedPool=8)"| Hist["HistogramCollector\nper-thread accumulators merged by combiner"]
+    St -->|"dedicated pool, 8 threads"| Hist["HistogramCollector\nper-thread accumulators merged by combiner"]
     Hist --> Result(["Map&lt;Integer, Long&gt;\n200-&gt;8.2M, 404-&gt;410k, 500-&gt;12k, ..."])
 
     class Log req

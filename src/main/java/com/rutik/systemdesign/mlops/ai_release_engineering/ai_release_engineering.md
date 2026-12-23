@@ -229,7 +229,7 @@ flowchart LR
     bundle[("Bundle<br/>sha256:9c41")] --> gate("Offline gate<br/>per slice, cost")
     gate -->|pass| shadow("Shadow<br/>mirror 20%, 48 h")
     gate -->|fail| reject("Rejected")
-    shadow --> canary@{ icon: "logos:argo-icon", form: "square", label: "Canary 2%, 24 h<br/>Argo Rollouts", pos: "b", h: 44 }
+    shadow --> canary@{ icon: "logos:argo-icon", form: "square", label: "Canary<br/>2%, 24 h,<br/>Argo Rollouts", pos: "b", h: 44 }
     canary --> ab("A/B<br/>50/50, 14 days")
     ab --> ramp("Ramp<br/>25, 50, 100%")
     ramp --> ga("GA<br/>old bundle warm 7 d")

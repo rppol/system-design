@@ -228,14 +228,14 @@ flowchart LR
     TSDB --> QS["Query service"]
     QS --> ALERT["Alerting system<br/>rule engine"]
     QS --> VIZ["Visualization<br/>dashboards"]
-    ALERT --> PAGE(["Email · PagerDuty<br/>webhooks"])
+    ALERT --> PAGE(["Email · PagerDuty<br/>· webhooks"])
     VIZ --> ENG(["Engineer"])
 
     class SRC,PAGE,ENG io
     class COLL req
     class TSDB base
     class QS mathOp
-    class ALERT lossN
+    class ALERT io
     class VIZ train
 ```
 
@@ -916,7 +916,7 @@ work at 10M-metric scale.
 ### End-to-end architecture (full pipeline)
 
 ```mermaid
-flowchart LR
+flowchart TD
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -928,23 +928,25 @@ flowchart LR
     SRC(["Sources<br/>~10M metrics"]) --> COLL["Collector pool<br/>pull / push"]
     SD[("Service discovery")] -.->|"targets"| COLL
     COLL --> K@{ icon: "logos:kafka", form: "square", label: "Kafka", pos: "b", h: 44 }
-    K --> WR["TSDB writers"]
-    K --> FLINK@{ icon: "simple-icons:apacheflink", form: "square", label: "Flink", pos: "b", h: 44 }
-    WR --> TSDB[("Time-series DB")]
-    FLINK --> TSDB
+    subgraph CONS["Kafka consumers"]
+        WR["TSDB writers"]
+        FLINK@{ icon: "simple-icons:apacheflink", form: "square", label: "Flink", pos: "b", h: 44 }
+    end
+    K --> CONS
+    CONS --> TSDB[("Time-series DB")]
     TSDB --> ROLL["Rollup jobs<br/>downsample"]
     ROLL --> COLD@{ icon: "logos:aws-s3", form: "square", label: "S3", pos: "b", h: 44 }
     TSDB --> QS["Query service<br/>+ cache"]
     QS --> ALERT["Alerting"]
     QS --> GRAF@{ icon: "logos:grafana", form: "square", label: "Grafana", pos: "b", h: 44 }
-    ALERT --> NOTIFY(["Email · PagerDuty<br/>webhooks"])
+    ALERT --> NOTIFY(["Email · PagerDuty<br/>· webhooks"])
 
     class SRC,NOTIFY io
     class SD frozen
     class COLL,QS,WR req
     class TSDB base
     class ROLL mathOp
-    class ALERT lossN
+    class ALERT req
 ```
 
 Caption: the whole system on one canvas — service discovery drives the collector pool, Kafka

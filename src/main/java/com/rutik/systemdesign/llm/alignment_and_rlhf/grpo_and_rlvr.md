@@ -125,16 +125,16 @@ flowchart TD
     S1["Stage 1: Cold-start SFT\n~1000s curated long-CoT examples"]
     S2["Stage 2: Reasoning RL\nGRPO + accuracy / format / language rewards"]
     S3["Stage 3: Rejection sampling\n600K reasoning + 200K general = 800K SFT samples"]
-    S4["Stage 4: SFT on 800K (2-3 epochs)"]
+    S4["Stage 4: SFT\non 800K samples, 2-3 epochs"]
     S5["Stage 5: All-scenario RL\nreasoning + helpfulness + harmlessness rewards"]
     R1["DeepSeek-R1"]
-    DIST["Distillation\nSFT Qwen2.5 / Llama on 800K samples\n1.5B · 7B · 8B · 14B · 32B · 70B  (no RL on small models)"]
+    DIST["Distillation\nSFT Qwen2.5 / Llama on 800K samples\n1.5B · 7B · 8B · 14B · 32B · 70B\nno RL on small models"]
 
     BASE --> RZERO
     BASE --> S1 --> S2 --> S3 --> S4 --> S5 --> R1 --> DIST
 
     class BASE io
-    class RZERO warn
+    class RZERO store
     class S1,S2,S3,S4,S5 proc
     class R1 llm
     class DIST store

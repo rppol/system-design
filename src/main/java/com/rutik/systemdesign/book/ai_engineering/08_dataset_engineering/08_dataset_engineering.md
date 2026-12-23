@@ -625,7 +625,7 @@ flowchart LR
 
     class APP,PUB,BUY io
     class CUR,SYN base
-    class VER lossN
+    class VER mathOp
     class GAP mathOp
     class PROC,INS,DED,CLF,FMT train
     class RUN frozen

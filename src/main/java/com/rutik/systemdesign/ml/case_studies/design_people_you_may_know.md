@@ -113,8 +113,8 @@ flowchart LR
     priv("Privacy + spam gate<br/>blocks, hub contacts")
     out(["Top 10 + explanation"])
 
-    snap --> fof & ppr & emb & attr
-    fof & ppr & emb & attr --> merge --> kv
+    snap --> CG
+    CG --> merge --> kv
     req --> kv --> rank
     req --> rt --> rank
     rank --> priv --> out
@@ -125,7 +125,7 @@ flowchart LR
     class req io
     class rt req
     class rank train
-    class priv lossN
+    class priv mathOp
     class out io
 ```
 

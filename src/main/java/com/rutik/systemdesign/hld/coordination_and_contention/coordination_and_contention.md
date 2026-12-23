@@ -929,7 +929,7 @@ flowchart LR
     class buyers,gate edge
     class pick,checkout queue
     class hold,confirm hold
-    class inv store
+    class inv queue
     class expiry pay
 ```
 

@@ -188,9 +188,9 @@ flowchart TD
 %%{init: {'flowchart': {'curve': 'basis'}, 'theme': 'dark'}}%%
 flowchart TD
     Bus["SingleThreadedAgentRuntime\n(event bus)"] --> AA & CA & UPA
-    AA["AssistantAgent\n@message_handler(TextMessage)\nPublishes TextMessage to bus"]
-    CA["CoderAgent\n@message_handler(CodeRequest)\nPublishes CodeResult to bus"]
-    UPA["UserProxyAgent\n@message_handler(TextMessage)\nReads stdin / approves tool calls"]
+    AA["AssistantAgent\n@message_handler\n(TextMessage)\nPublishes TextMessage to bus"]
+    CA["CoderAgent\n@message_handler\n(CodeRequest)\nPublishes CodeResult to bus"]
+    UPA["UserProxyAgent\n@message_handler\n(TextMessage)\nReads stdin / approves tool calls"]
     AA -- TextMessage --> Bus
     CA -- CodeResult --> Bus
     UPA -- TextMessage --> Bus

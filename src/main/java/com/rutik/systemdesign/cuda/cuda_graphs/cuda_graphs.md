@@ -374,18 +374,16 @@ stateDiagram-v2
     classDef frozen fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    [*] --> Recording: cudaStreamBeginCapture
-    Recording --> Captured: cudaStreamEndCapture
-    Captured --> Instantiated: cudaGraphInstantiate
-    Instantiated --> Executable: cudaGraphExec_t ready
+    [*] --> Recording: begin<br/>capture
+    Recording --> Captured: end<br/>capture
+    Captured --> Executable: cudaGraphInstantiate
     Executable --> Launched: cudaGraphLaunch
-    Launched --> Executable: replay done,<br/>ready again
-    Executable --> Executable: cudaGraphExecUpdate<br/>(params changed only)
-    Executable --> Recording: topology changed<br/>(forces re-capture)
+    Launched --> Executable: replay done
+    Executable --> Executable: cudaGraphExecUpdate,<br/>params only
+    Executable --> Recording: topology changed,<br/>capture again
 
     class Recording req
     class Captured req
-    class Instantiated mathOp
     class Executable frozen
     class Launched train
 ```
@@ -715,7 +713,7 @@ flowchart LR
     class START io
     class Q1,Q2,Q3 req
     class YES train
-    class NO1,NO2,NO3 lossN
+    class NO1,NO2,NO3 req
 ```
 
 Only a "yes" at all three gates pays off: many tiny kernels make the launch

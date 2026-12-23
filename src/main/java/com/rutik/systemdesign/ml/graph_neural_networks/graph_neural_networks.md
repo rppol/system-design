@@ -440,8 +440,8 @@ flowchart LR
     Hin(["H^(l)
 N x d_in"]) --> mul1["A_norm x H^(l)
 aggregate neighbors"]
-    Anorm["A_norm =
-D^-1/2 . A_hat . D^-1/2"] --> mul1
+    Anorm["A_norm
+D^-1/2 A_hat D^-1/2"] --> mul1
     mul1 --> mul2["x W^(l)
 linear projection"]
     Wl["W^(l)

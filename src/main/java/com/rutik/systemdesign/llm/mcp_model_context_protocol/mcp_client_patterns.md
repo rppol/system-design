@@ -155,10 +155,10 @@ One `ClientSession` per server; the merged, prefix-namespaced tool list is what 
 sequenceDiagram
     participant S as Server
     participant C as Client
-    participant L as LLM (Claude API, OpenAI API, ...)
+    participant L as LLM
 
-    S->>C: sampling/createMessage(prompt)
-    C->>L: LLM call on the client's account/auth
+    S->>C: sampling/createMessage<br/>(prompt)
+    C->>L: LLM call on the<br/>client's account
     L-->>C: completion
     C-->>S: sampling/createMessage result
     Note over S: server uses the LLM result in its tool logic

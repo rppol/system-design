@@ -142,7 +142,7 @@ flowchart TD
     SRC(["String result = a + #quot; #quot; + b;"])
 
     subgraph J8["Java 8 bytecode"]
-        NSB["new StringBuilder"] --> INIT["invokespecial StringBuilder.&lt;init&gt;"]
+        NSB["new StringBuilder"] --> INIT["invokespecial &lt;init&gt;"]
         INIT --> AP1["aload a → invokevirtual append"]
         AP1 --> AP2["ldc #quot; #quot; → invokevirtual append"]
         AP2 --> AP3["aload b → invokevirtual append"]
@@ -151,7 +151,7 @@ flowchart TD
 
     subgraph J9["Java 9+ bytecode"]
         LA["aload a"] --> LB["aload b"]
-        LB --> IDY["invokedynamic makeConcatWithConstants(...)\nsingle call-site; JVM picks strategy at link-time"]
+        LB --> IDY["invokedynamic\nmakeConcatWithConstants()\none call site, the JVM picks\nthe strategy at link time"]
     end
 
     SRC --> NSB

@@ -262,7 +262,7 @@ flowchart TD
     class UC,SM,SL mathOp
     class OLTP,DISK,ROW train
     class OLAP,MEM,COL req
-    class HTAP lossN
+    class HTAP mathOp
     class base base
 ```
 
@@ -385,7 +385,7 @@ flowchart LR
     class LOG1,LOG2 base
     class CKPT mathOp
     class BACKUP train
-    class DISCARD lossN
+    class DISCARD io
     class CRASH lossN
     class RECOVER train
 ```

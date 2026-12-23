@@ -475,9 +475,9 @@ stateDiagram-v2
 
     [*] --> Detect
     Detect --> Fence: primary health fails 3x<br/>CloudWatch alarm
-    Fence --> Promote: conditional write<br/>SET writer=usw2 if stale over 30s
-    Promote --> Steer: failover_global_cluster<br/>Aurora managed promotion
-    Steer --> Verify: SSM active_write_region=usw2<br/>R53 already shifting reads
+    Fence --> Promote: SET writer=usw2<br/>if stale over 30s
+    Promote --> Steer: failover_global_cluster<br/>Aurora promotion
+    Steer --> Verify: SSM write region = usw2<br/>R53 already shifting reads
     Verify --> [*]: writer accepts writes,<br/>lag=0, DONE
 
     class Detect mathOp

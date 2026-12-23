@@ -249,9 +249,10 @@ flowchart LR
     NodeEU@{ icon: "simple-icons:cockroachlabs", form: "square", label: "DB nodes<br/>eu-west-1", pos: "b", h: 44 }
     NodeAP@{ icon: "simple-icons:cockroachlabs", form: "square", label: "DB nodes<br/>ap-southeast-1", pos: "b", h: 44 }
 
-    NodeNA <-->|"Raft: GLOBAL tables<br/>and stock moves"| NodeEU
-    NodeEU <-->|"Raft"| NodeAP
-    NodeNA <-->|"Raft"| NodeAP
+    Raft("Raft between regions<br/>GLOBAL tables<br/>and stock moves")
+    NodeNA <--> Raft
+    NodeEU <--> Raft
+    NodeAP <--> Raft
 
     AppNA -.->|"idempotency +<br/>hot-key cache"| RedisNA
     RedisNA@{ icon: "logos:redis", form: "square", label: "Redis<br/>regional", pos: "b", h: 44 }
@@ -262,7 +263,7 @@ flowchart LR
     class UserNA,UserEU,UserAP,Search io
     class DNS req
     class AppNA,AppEU,AppAP mathOp
-    class Search frozen
+    class Search,Raft frozen
 ```
 
 *Every user reaches the app tier in their own region. Whether that DB access stays local or

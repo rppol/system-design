@@ -130,12 +130,12 @@ flowchart LR
     classDef logic fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef net   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef out   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef risk  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef guard fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     class key,state,paint inp
     class gate,deb,norm,cache logic
     class req,edge,svc net
     class render,live,recent out
-    class guard risk
+    class guard guard
 ```
 
 The load-bearing detail is the **fork immediately after `useState`**. One branch goes straight to paint with zero delay — that is the controlled input, and it must never be gated on anything. The other branch is the request pipeline, where every millisecond of delay is a millisecond of saved QPS. Collapsing these two branches into one debounced value is the mistake in §9.2, and it is the mistake that a naive reading of "debounce the search box" produces.
@@ -358,7 +358,7 @@ flowchart LR
     class raw,norm,key input
     class exact,pref dec
     class serve,filt fast
-    class net slow
+    class net input
     class store,paint sink
 ```
 

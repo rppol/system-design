@@ -202,7 +202,7 @@ flowchart LR
     class compute mathOp
     class ship train
     class freeze lossN
-    class burn lossN
+    class burn mathOp
 ```
 
 SLIs are measured continuously against the SLO-derived budget: while budget remains, teams ship freely; once it's exhausted, launches freeze until reliability recovers, and burn-rate alerts (14.4x fast, 6x slower) page when the spend rate itself gets dangerous — closing the loop back into measurement.

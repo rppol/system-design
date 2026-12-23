@@ -564,7 +564,7 @@ Nothing is a committed date until it's been scoped and we've said so explicitly.
 
 ```mermaid
 quadrantChart
-    title Radical Candor: Care Personally x Challenge Directly
+    title Radical Candor: care vs challenge
     x-axis "Low challenge" --> "High challenge"
     y-axis "Low care" --> "High care"
     quadrant-1 "Radical Candor: the goal"
@@ -588,17 +588,17 @@ flowchart LR
     complicated(("Complicated")) -->|"sense, analyze,<br/>respond"| compR["Bring in expert<br/>analysis, then act"]
     complex(("Complex")) -->|"probe, sense,<br/>respond"| complexR["Run small,<br/>safe-to-fail<br/>experiments"]
     chaotic(("Chaotic")) -->|"act, sense,<br/>respond"| chaoticR["Stabilize first,<br/>analyze after"]
-    confused(("Confused /<br/>Disorder<br/>(centre)")) -.->|"which domain<br/>are we even in?"| clear
+    confused(("Confused /<br/>Disorder<br/>(centre)")) -.->|"which domain<br/>are we even in?"| confusedR["Break it into parts,<br/>place each in a domain"]
 
     class clear good
     class complicated info
     class complex warn
     class chaotic bad
-    class confused accent
+    class confused,confusedR accent
     class clearR good
     class compR info
     class complexR warn
-    class chaoticR bad
+    class chaoticR good
 
     classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef bad    fill:#e06c75,stroke:#c0392b,color:#fff
@@ -631,6 +631,7 @@ flowchart LR
     stream -.-> collab
     stream -.-> xaas
     platform -.-> xaas
+    subsys -.-> xaas
     enabling -.-> facil
 
     class stream good

@@ -104,7 +104,7 @@ flowchart LR
     class Deploy,Promote io
     class Shift5,Shift25,Shift50 req
     class Analyze1,Analyze2,Analyze3 mathOp
-    class Rollback lossN
+    class Rollback mathOp
 ```
 
 *The controller shifts traffic in steps (5% → 25% → 50% → 100%), pausing to analyze metrics at each step; any failed analysis snaps traffic back to 0% and alerts — no human in the loop.*
@@ -133,7 +133,7 @@ stateDiagram-v2
     GreenLive --> BlueLive: bad? flip router to BLUE<br/>(instant rollback)
     GreenLive --> [*]: healthy, keep serving
 
-    class BlueLive base
+    class BlueLive io
     class GreenLive train
 ```
 
@@ -352,7 +352,7 @@ flowchart LR
     class ob req
     class w1,w2,w3 base
     class w4 train
-    class rb lossN
+    class rb base
 ```
 
 Bake time exists because some failures need time or traffic to appear: a memory leak, a cache that expires after 6 hours, a nightly batch job, a daily traffic peak in a timezone that has not woken up yet. A canary that runs 10 minutes catches none of these; a 12-hour bake after the first wave covers one peak and one off-peak period.

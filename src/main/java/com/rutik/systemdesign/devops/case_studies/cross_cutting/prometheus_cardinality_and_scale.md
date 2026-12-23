@@ -242,10 +242,10 @@ flowchart LR
     end
 
     subgraph hashmod ["Hashmod Shard (by hash)"]
-        target(["Scrape Target"]) --> hashfn{"hashmod(__address__, 3)"}
-        hashfn -->|"0"| bucket0("Shard 0")
-        hashfn -->|"1"| bucket1("Shard 1")
-        hashfn -->|"2"| bucket2("Shard 2")
+        target(["Scrape Target"]) --> hashfn{"hash of<br/>__address__<br/>mod 3"}
+        hashfn -->|"0"| bucket0("shard0")
+        hashfn -->|"1"| bucket1("shard1")
+        hashfn -->|"2"| bucket2("shard2")
     end
 
     querier("Thanos Querier / Mimir<br/>fan-out + dedup")

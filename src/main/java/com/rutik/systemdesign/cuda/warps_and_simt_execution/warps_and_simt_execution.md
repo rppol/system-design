@@ -200,7 +200,7 @@ flowchart LR
 
     class w,full io
     class br mathOp
-    class pathA,pathB lossN
+    class pathA,pathB mathOp
     class reconv train
 ```
 
@@ -387,8 +387,7 @@ flowchart LR
 
     class p io
     class u,div mathOp
-    class uni train
-    class pred,real lossN
+    class uni,pred,real train
 ```
 
 Caption: a uniform predicate skips mask bookkeeping entirely (`bra.uni`), while a data-dependent predicate costs either a fixed predication tax (short bodies) or full branch-and-reconverge overhead (long bodies) — the warp-aligned fix in §10 works by moving a predicate from the right branch of this tree to the left.
@@ -678,13 +677,13 @@ Occupancy barely moves between the two kernels (it is governed by registers/shar
 ```mermaid
 xychart-beta
     title "Checkerboard vs. warp-aligned: Nsight Compute metrics"
-    x-axis ["Warp exec eff", "Branch eff", "Duration (us, inv)"]
-    y-axis "Percent (duration inverted to 100=fastest)" 0 --> 100
+    x-axis ["Warp exec eff", "Branch eff", "Speed (fastest = 100)"]
+    y-axis "Percent" 0 --> 100
     bar "warpAlignedKernel" [99.8, 100.0, 100.0]
     bar "checkerboardKernel" [50.1, 50.0, 52.9]
 ```
 
-Caption: warp and branch efficiency roughly double while duration (plotted inverted, so taller = faster) nearly doubles in the other direction — the same 2x the ASCII lockstep diagram in §5 predicts for a 2-way divergence.
+Caption: warp and branch efficiency roughly double, and speed (duration inverted, fastest kernel = 100) nearly doubles with them. This is the same 2x the ASCII lockstep diagram in §5 predicts for a 2-way divergence.
 
 **The idea behind it.** "Efficiency nearly doubled and runtime nearly halved — and the small
 gap between those two 'nearlys' is a measurement, not a rounding error: it tells you what
@@ -694,7 +693,7 @@ fraction of the kernel was actually inside the divergent region."
 |--------|------------|
 | efficiency ratio | Fixed metric over broken metric, `99.8 / 50.1` — the local win in the branch |
 | speedup | Broken duration over fixed duration, `412 / 218` — the win you actually shipped |
-| inverted duration | `218 / 412` as a percent — how the chart plots time so taller = faster |
+| inverted duration | `218 / 412` as a percent — how the chart plots time so a longer bar is a faster kernel |
 | `f` | Fraction of the original runtime spent in the divergent region (Amdahl's fraction) |
 
 **Walk one example.** Push the four measured numbers through:

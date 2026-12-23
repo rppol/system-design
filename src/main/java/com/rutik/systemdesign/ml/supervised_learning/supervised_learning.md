@@ -213,7 +213,7 @@ flowchart TD
     class pp,fe,sp mathOp
     class mt train
     class val base
-    class ev lossN
+    class ev mathOp
 ```
 
 The validation set (dotted path) never touches training loss directly — it only selects

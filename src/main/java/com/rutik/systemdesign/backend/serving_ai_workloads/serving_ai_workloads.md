@@ -464,7 +464,7 @@ flowchart LR
     start(["New endpoint"]) --> q1{"p99 measured<br/>in seconds?"}
     q1 -->|"no, sub-100ms"| skip(["Plain REST controller,<br/>no admission queue needed"])
     q1 -->|"yes"| q2{"Work is<br/>GPU-bound?"}
-    q2 -->|"no"| skip2(["Standard async job queue<br/>pattern, not this module"])
+    q2 -->|"no"| skip2(["Standard async<br/>job queue pattern<br/>not this module"])
     q2 -->|"yes"| q3{"Client can consume<br/>partial output?"}
     q3 -->|"no, needs one atomic result"| buffer(["Buffer full response<br/>server-side, return once,<br/>still admission-controlled"])
     q3 -->|"yes"| full(["Full pattern: admission +<br/>streaming + cancellation + budget"])
@@ -472,7 +472,7 @@ flowchart LR
     class start client
     class q1,q2,q3 check
     class full,buffer good
-    class skip,skip2 bad
+    class skip,skip2 check
 ```
 
 **Use this pattern when**: p99 latency is measured in seconds, the work is GPU-bound and therefore expensive per unit, and the client can meaningfully consume partial output (a chat UI, a CLI printing tokens as they arrive, a downstream service that pipelines on partial text).

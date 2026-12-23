@@ -502,7 +502,7 @@ flowchart TD
     class x io
     class ff,sf,tf frozen
     class w mathOp
-    class z lossN
+    class z frozen
 ```
 
 State features tie observations to tags; transition features tie adjacent tags together. Their

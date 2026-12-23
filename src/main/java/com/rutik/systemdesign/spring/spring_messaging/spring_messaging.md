@@ -186,7 +186,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    topicIn@{ icon: "logos:kafka", form: "square", label: "Kafka Topic<br/>orders-in", pos: "b", h: 44 } --> fn["Function bean: Order -> Receipt\nSpring Cloud Stream binder maps input binding to topic"]
+    topicIn@{ icon: "logos:kafka", form: "square", label: "Kafka Topic<br/>orders-in", pos: "b", h: 44 } --> fn["Function bean\nOrder to Receipt, the\nSpring Cloud Stream binder\nmaps bindings to topics"]
     fn --> topicOut@{ icon: "logos:kafka", form: "square", label: "Kafka Topic<br/>orders-out", pos: "b", h: 44 }
 
     class fn train
@@ -1204,19 +1204,20 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    topic(["orders topic\n24 partitions, 10k events/sec"]) --> factory["ConcurrentKafkaListenerContainerFactory\nconcurrency=24 (1 thread/partition), AckMode=RECORD"]
+    topic(["orders topic\n24 partitions, 10k events/sec"]) --> factory["Listener container factory\nconcurrency=24, 1 per partition\nAckMode=RECORD"]
     factory -- "@KafkaListener" --> process["@Transactional process()\nledger row + event ID, one DB commit\nthen the container commits the offset"]
-    process -- success --> notify["@Async notify\nemail / SMS"]
-    process -- "failure (3 retries, backoff)" --> handler["DefaultErrorHandler"]
-    handler --> recoverer["DeadLetterPublishingRecoverer"]
-    recoverer --> dlt["orders-dlt"]
+    process -- success --> notify["@Async notify\nemail, SMS"]
+    process -- "failure<br/>(3 retries)" --> handler["Error handler\nDefaultErrorHandler"]
+    handler --> dlt["Dead-letter topic\norders-dlt"]
 
     class topic frozen
     class factory,process train
     class notify req
-    class handler,recoverer mathOp
+    class handler mathOp
     class dlt lossN
 ```
+
+After the last retry, `DefaultErrorHandler` calls a `DeadLetterPublishingRecoverer`, which sends the record to `orders-dlt`.
 
 ### Listener and Container Configuration
 

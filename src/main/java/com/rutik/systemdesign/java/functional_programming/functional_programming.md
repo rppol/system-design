@@ -526,13 +526,10 @@ flowchart LR
     Filt --> Norm["andThen normalizeFx\nmemoized rate lookups"]
     Norm --> Agg["andThen aggregate\none-pass custom Collector"]
     Agg --> Csv["andThen toCsv"]
-    Csv --> Out(["String (the whole pipeline as one Function&lt;Query, String&gt; value)"])
+    Csv --> Out(["CSV String\npipeline is one value:\nFunction&lt;Query, String&gt;"])
 
     class Q req
-    class Load,Filt mathOp
-    class Norm train
-    class Agg lossN
-    class Csv mathOp
+    class Load,Filt,Norm,Agg,Csv mathOp
     class Out io
 ```
 

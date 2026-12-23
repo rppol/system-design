@@ -94,7 +94,7 @@ flowchart LR
 
     class G mathOp
     class MIN,MAX base
-    class EV1,EV2 lossN
+    class EV1,EV2 base
     class R1,R2 train
 ```
 

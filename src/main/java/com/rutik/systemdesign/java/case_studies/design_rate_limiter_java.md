@@ -171,7 +171,7 @@ flowchart TD
     RL@{ icon: "logos:redis", form: "square", label: "Redis Lua Limiter<br/>0.5ms RTT · cluster quota", pos: "b", h: 44 }
 
     R --> IP
-    R --> RL
+    IP -->|"passes"| RL
 
     class R req
     class IP mathOp

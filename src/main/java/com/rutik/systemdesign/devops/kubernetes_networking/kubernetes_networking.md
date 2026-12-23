@@ -196,18 +196,19 @@ flowchart LR
 
     subgraph before["No NetworkPolicy: Allow All"]
         direction LR
-        A1(["Pod A"]) -->|"any traffic, both ways"| B1(["Pod B"])
+        A1(["Pod A"]) <-->|"any traffic, both ways"| B1(["Pod B"])
     end
 
     subgraph after["Policy Selects Pod B: Default-Deny"]
         direction LR
-        A2(["Pod A"]) -.->|"denied (no policy allows it)"| B2(["Pod B"])
-        C2(["Allowed source<br/>(matches selector)"]) -->|"allowed"| B2
+        A2(["Pod A"]) -.->|"to Pod B"| X2(["Denied,<br/>no policy allows it"])
+        C2(["Allowed source<br/>(matches selector)"]) -->|"allowed"| B2(["Pod B"])
     end
 
     class A1,A2,C2 req
     class B1 train
     class B2 frozen
+    class X2 lossN
 ```
 
 *No policy means Pod A and Pod B can reach each other freely; the instant a policy selects Pod B for a direction, that direction flips to default-deny and only explicitly-allowed sources still get through — the same Pod B shown healthy-open on the left, locked-down on the right.*

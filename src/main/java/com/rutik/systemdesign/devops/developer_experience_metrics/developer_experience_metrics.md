@@ -152,23 +152,22 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
+    subgraph FW["Question and framework"]
+    direction LR
     Q1("Is delivery<br/>healthy?") --> DORA("DORA five<br/>per service")
     Q2("Where is the<br/>friction?") --> DEVEX("DevEx survey<br/>+ workflow data")
     Q3("Which metrics<br/>should we pick?") --> SPACE("SPACE<br/>3+ dimensions")
     Q4("What goes to<br/>leadership?") --> CORE("Core 4 style<br/>four dimensions")
     Q5("Is the platform<br/>used?") --> PLAT("Adoption, time<br/>to first deploy")
-    DORA --> ACT(["Pick one bottleneck<br/>fix, re-measure"])
-    DEVEX --> ACT
-    SPACE --> ACT
-    CORE --> ACT
-    PLAT --> ACT
+    end
+    FW --> ACT(["Pick one bottleneck<br/>fix, re-measure"])
 
     class Q1,Q2,Q3,Q4,Q5 io
     class DORA base
     class DEVEX req
     class SPACE mathOp
     class CORE frozen
-    class PLAT lossN
+    class PLAT train
     class ACT train
 ```
 

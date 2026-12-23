@@ -83,16 +83,16 @@ flowchart TD
 
     A["HTTP POST /orders with body"] --> B["DispatcherServlet"]
     B --> C["HandlerAdapter resolves @RequestBody"]
-    C --> D["HttpMessageConverter.read() - parse JSON to CreateOrderRequest"]
+    C --> D["HttpMessageConverter\nreads JSON into\nCreateOrderRequest"]
     D --> E{"@Valid annotation present?"}
     E -->|Yes| F["Invoke Validator"]
     E -->|No| I["@RestController method executes"]
     F --> G{"All constraints pass?"}
     G -->|Yes| I
-    G -->|"Violations found"| H["Throw MethodArgumentNotValidException"]
+    G -->|"Violations found"| H["Validation fails"]
     I --> J["Response"]
-    H --> K["@ControllerAdvice / ResponseEntityExceptionHandler"]
-    K --> L["ProblemDetail (RFC 9457) response"]
+    H --> K["Error handler\nin the advice class"]
+    K --> L["ProblemDetail\nRFC 9457"]
 
     class A req
     class B train
@@ -107,6 +107,8 @@ flowchart TD
     class K train
     class L io
 ```
+
+A violation throws `MethodArgumentNotValidException`. A `@ControllerAdvice` class that extends `ResponseEntityExceptionHandler` turns it into the response.
 
 Example `ProblemDetail` body produced on the violation path (`H` → `K` → `L`):
 
@@ -124,23 +126,24 @@ Example `ProblemDetail` body produced on the violation path (`H` → `K` → `L`
 
 ```mermaid
 flowchart TD
-    classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
-    A("Exception thrown<br/>in controller") --> B("1. @ExceptionHandler<br/>on the same controller")
-    B -->|"not handled"| C("2. @ExceptionHandler in @ControllerAdvice<br/>by @Order, incl. ResponseEntityExceptionHandler")
-    C -->|"not handled"| D("3. ResponseStatusExceptionResolver<br/>@ResponseStatus, ResponseStatusException")
-    D -->|"not handled"| E("4. DefaultHandlerExceptionResolver<br/>Spring MVC exceptions to 4xx/5xx")
+    A("Exception thrown<br/>in controller") --> B("1. Same controller<br/>@ExceptionHandler")
+    B -->|"not handled"| C("2. @ControllerAdvice<br/>@ExceptionHandler<br/>by @Order")
+    C -->|"not handled"| D("3. Status resolver<br/>@ResponseStatus,<br/>ResponseStatusException")
+    D -->|"not handled"| E("4. Default resolver<br/>MVC exceptions<br/>to 4xx or 5xx")
     E -->|"not handled"| F("5. Servlet container /error<br/>BasicErrorController, 500")
 
-    class A req
+    class A lossN
     class B train
     class C train
     class D train
     class E train
     class F lossN
 ```
+
+The resolver in step 3 is `ResponseStatusExceptionResolver`, and the one in step 4 is `DefaultHandlerExceptionResolver`. An advice class in step 2 can extend `ResponseEntityExceptionHandler` to handle the MVC exceptions itself.
 
 ---
 

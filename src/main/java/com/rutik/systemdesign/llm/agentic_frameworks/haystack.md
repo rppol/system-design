@@ -120,12 +120,12 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Q["Query"]
-    BM25["BM25Retriever\n(keyword)"]
-    EMBD["EmbeddingRetriever\n(dense)"]
-    JOIN["DocumentJoiner\n(concatenate + dedup)"]
-    RANK["SentenceTransformersSimilarityRanker\n→ top-3 docs"]
+    BM25["Keyword search\nBM25Retriever"]
+    EMBD["Dense search\nEmbeddingRetriever"]
+    JOIN["DocumentJoiner\nmerge, dedup"]
+    RANK["Reranker\ncross-encoder\n→ top-3 docs"]
     PB["PromptBuilder"]
-    GEN["Generator (LLM)"]
+    GEN["Generator"]
     ANS["Answer"]
 
     Q --> BM25 & EMBD
@@ -622,22 +622,22 @@ flowchart LR
     subgraph IDX["Indexing Pipeline (nightly batch)"]
         direction LR
         SP(["SharePointConnector +<br/>TextFileToDocument"])
-        SPLIT(["DocumentSplitter<br/>sentence, len=5, overlap=1"])
+        SPLIT(["DocumentSplitter<br/>sentence, len=5,<br/>overlap=1"])
         EMB(["OpenAIDocumentEmbedder<br/>text-embedding-3-large"])
         WRITE(["DocumentWriter"])
-        STORE[("OpenSearchDocumentStore<br/>2M documents")]
-        SP -->|"docs + metadata"| SPLIT --> EMB --> WRITE --> STORE
+        STORE[("Document store<br/>OpenSearch<br/>2M documents")]
+        SP --> SPLIT --> EMB --> WRITE --> STORE
     end
 
     subgraph QRY["Query Pipeline (per request)"]
         direction LR
         UQ(["user_query +<br/>practice_areas"])
-        QEMB(["OpenAITextEmbedder"])
-        MF(["MetadataFilter<br/>practice_area IN user.practice_areas"])
-        RET(["OpenSearchEmbeddingRetriever<br/>top_k=20"])
-        RANK(["SentenceTransformersSimilarityRanker<br/>top_k=5"])
+        QEMB(["Text embedder<br/>OpenAI"])
+        MF(["MetadataFilter<br/>practice_area IN<br/>user.practice_areas"])
+        RET(["Retriever<br/>OpenSearchEmbeddingRetriever<br/>top_k=20"])
+        RANK(["Reranker<br/>SentenceTransformersSimilarityRanker<br/>top_k=5"])
         PB(["PromptBuilder +<br/>citation template"])
-        GEN(["OpenAIChatGenerator<br/>gpt-6.2-sol"])
+        GEN(["Chat generator<br/>gpt-6.2-sol"])
         OUT(["Response +<br/>5 source citations"])
         UQ --> QEMB --> RET
         UQ --> MF --> RET

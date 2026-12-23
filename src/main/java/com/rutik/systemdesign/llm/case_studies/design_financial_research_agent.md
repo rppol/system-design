@@ -126,15 +126,15 @@ flowchart TD
     ORCH --> CV["Citation Verifier\n(post-gen gate)"]
     XBRL --> CA["Context Assembler\n(table + prose, token budget)"]
     RET --> CA
-    CA --> LLM["LLM (structured extraction\n+ citation slots)"]
+    CA --> LLM["LLM\nstructured extraction\n+ citation slots"]
     LLM --> MEMO["Memo Generator\n(inline citation formatter)"]
     MEMO --> CV
 
-    class CL req
+    class CL,GW req
     class ORCH mathOp
     class RET,CA,MEMO train
     class LLM frozen
-    class CV lossN
+    class CV mathOp
 ```
 
 The orchestrator fans out to the XBRL fast path (8 ms lookups serving ~60% of GAAP metric queries), the per-tenant semantic retriever, and the post-generation Citation Verifier — every generated memo must pass back through the verifier gate before delivery, enforcing the >= 99% citation accuracy requirement.
@@ -156,7 +156,7 @@ flowchart LR
     pdfp["PDF Parser<br/>(pdfplumber)"]
     xbrlx["XBRL iXBRL Extractor<br/>(EDGAR download)"]
     chunks["Section / Table Chunks<br/>(filing_id, page,<br/>table_type, text)"]
-    embed["Embedding Service<br/>(text-embedding-3-large,<br/>dimensions=1536)"]
+    embed["Embedding Service<br/>text-embedding-3-large,<br/>1536 dimensions"]
     qdrant["Qdrant<br/>(per-tenant collection)<br/>upsert chunks + metadata"]
     pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>chunk_metadata +<br/>xbrl_facts tables", pos: "b", h: 44 }
 

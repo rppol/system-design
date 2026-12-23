@@ -3,6 +3,7 @@
 (() => {
   const { esc, HUES, INK, tint, hueOf, plain, measure, wrap, text, icon, picture, lead, num, inRow } = DIA_kit;
   const NODE = 15, SMALL = 13, EDGE = 13, TITLE = 14, BOLD = 560, PAD = 16, TALL = 900, ROW = { x: 14, y: 8 };
+  const full = (width) => (width < 800 ? 0.93 : 0.86);   // mmFull in game/app.js: the reader takes this scale as full size
   const GAP = 5;
   const SHAPES = {
     squareRect: "part", roundedRect: "part", stadium: "part", circle: "part", doublecircle: "part", cylinder: "part", subroutine: "part", hexagon: "part", lean_right: "part", iconSquare: "part",
@@ -36,14 +37,14 @@
     const holders = new Map(data.nodes.filter((n) => n.shape === "noteGroup").map((n) => [n.id, n.parentId]));   // Mermaid boxes a state with its note
     for (const n of data.nodes) {
       if (holders.has(n.id)) continue;
-      const label = plain(n.label), named = !n.isGroup && PICTURED.has(SHAPES[n.shape]) && splitName(label);
-      const base = { id: n.id, label: named || label, titled: !!named, group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
+      const [pictured, lines] = (pictures[n.id] || "-").split("|"), label = plain(n.label), named = lines ? headline(label, +lines) : !n.isGroup && PICTURED.has(SHAPES[n.shape]) && splitName(label);
+      const base = { id: n.id, label: named || label, source: label, titled: lines ? named.includes("\n") : !!named, fixed: !!lines, group: (holders.has(n.parentId) ? holders.get(n.parentId) : n.parentId) ?? null, hue: hueOf([...(n.cssCompiledStyles || []), ...(n.cssStyles || [])]) };
       const shape = SHAPES[n.shape];
       if (n.isGroup) groups.push({ ...base, dir: n.explicitDir ? n.dir : null });
       else if (!shape) throw new Error(`no drawing for the shape ${n.shape}`);
       else if (shape === "class") nodes.push(classNode(n, { ...base, hue: base.hue === "neutral" ? KINDS[n.annotations[0]?.toLowerCase()] || "blue" : base.hue }));
       else {
-        const said = pictures[n.id] || "-", brand = shape === "part" && said[0] !== "=" ? DIA_logo(n.icon, base.label) : null, drawn = brand && (await icon(brand, 0, 0, 100, "", INK.ground)), logo = drawn ? brand : null, size = drawn && drawn.match(/ (width|height)="[\d.]+/g).slice(0, 2).map((s) => +s.split('"')[1] / 100);
+        const said = pictured, brand = shape === "part" && said[0] !== "=" ? DIA_logo(n.icon, base.label) : null, drawn = brand && (await icon(brand, 0, 0, 100, "", INK.ground)), logo = drawn ? brand : null, size = drawn && drawn.match(/ (width|height)="[\d.]+/g).slice(0, 2).map((s) => +s.split('"')[1] / 100);
         const name = said.replace("=", ""), art = PICTURED.has(shape) && !logo && name !== "-" && (await picture(name));   // "=" keeps the logo away from a label that only looks like a product
         if (shape === "state" && base.hue === "neutral") { const [name] = label.split("\n"); base.hue = FAIL.test(name) ? "red" : GOOD.test(name) ? "green" : "blue"; }
         nodes.push({ ...base, label: BLANK.has(shape) ? "" : base.label, shape, logo, size, product: !!n.icon, art: art ? { name, ...art } : null, value: PICTURED.has(shape) && !logo && !art && VALUE.test(base.label) });
@@ -67,16 +68,20 @@
     return { nodes, edges, groups, dir: FLOW[db.getDirection?.()] };
   }
 
-  const GOOD = /success|succeed|(?<!in)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|ready$|^ok$/i;
-  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blos[tes]|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|time.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
-  // A link from a decision to a failure or a success takes the colour of its end, and so does any link to a failure that is one of several ways out.
+  const GOOD = /success|succeed|(?<!in|auto)complete|\bdone|(?<!un)healthy|committed|approved|delivered|settled|resolved|paid|published|(?<!not ?)ready$|^ok$/i;
+  const FAIL = /fail|error|exception|reject|den(y|ied)|drop|\blost\b|\bloses?\b|(data|packet|message) loss|crash|taken.?down|overspen|\bfiring|\bdlq|dead.?letter|unhealthy|expired|abandon|escalat|abort|dead|timed?.?out|invalid|kill|block|unavailable|evict|stale|wrong|overload/i;
+  // A link that is one of several ways out takes the red or the green of its end when the words at its end or on it say failure or success.
   const YES = /^(yes|true)\b(?!\s+[a-z])/i, NO = /^(no|false)\b(?!\s+[a-z])/i;   // no green on a "no", no red on a "yes"
+  const PASS = /^(pass(es|ed)?(?! (along|on|through)\b)|ok|valid|allow(ed)?|accept(ed)?|hit)\b/i;
   function outcomes(nodes, edges) {
     const at = new Map(nodes.map((n) => [n.id, n])), out = Map.groupBy(edges, (e) => e.from);
-    for (const e of edges) {
-      const from = at.get(e.from), hue = at.get(e.to)?.hue;
-      if (from && PICTURED.has(from.shape) && from.hue !== hue && out.get(e.from).length > 1 && (from.shape === "decision" ? hue === "red" || hue === "green" : hue === "red" && FAIL.test(at.get(e.to).label)) && !(hue === "green" ? NO : YES).test(e.label)) e.hue = hue;
+    const forks = edges.filter((e) => PICTURED.has(at.get(e.from)?.shape) && out.get(e.from).length > 1);
+    for (const e of forks) {
+      const from = at.get(e.from), { hue, label = "" } = at.get(e.to) || {}, good = GOOD.test(e.label) || PASS.test(e.label), bad = FAIL.test(e.label);
+      if (from.hue === hue) continue;
+      if (hue === "red" ? (bad || FAIL.test(label)) && !good && !YES.test(e.label) : hue === "green" && from.shape === "decision" && (good || GOOD.test(label)) && !bad && !NO.test(e.label)) e.hue = hue;
     }
+    if (edges.some((e) => e.hue === "red")) for (const e of forks) if (at.get(e.to)?.hue === "red" && at.get(e.from).hue !== "red" && !GOOD.test(e.label) && !PASS.test(e.label)) e.hue = "red";   // all ways to a failure look the same
   }
 
   // Three or more equal choices share one colour: a red or a green one would read as the wrong or the right answer.
@@ -166,15 +171,15 @@
     const mend = async (items, room) => {
       const old = items.map((it) => it.room);
       for (const it of items) it.room = room;
-      const next = await lay(), fits = (next.w * 0.93 <= width || next.w <= d.w) && next.h < d.h * 1.2 && wire(next) < wire(d) * 1.1 + 20 && deep(next) <= deep(d);
+      const next = await lay(), fits = (next.w * full(width) <= width || next.w <= d.w) && next.h < d.h * 1.2 && wire(next) < wire(d) * 1.1 + 20 && deep(next) <= deep(d);
       if (fits) d = next; else items.forEach((it, i) => { it.room = old[i]; });
       return fits;
     };
     for (const it of [...m.all.values(), ...m.edges]) it.room = 0;
     let d = await lay();
-    if (dir === "RIGHT" && d.w * 0.93 > width) return d;   // the reader shows the DOWN view then
+    if (dir === "RIGHT" && d.w * full(width) > width) return d;   // the reader shows the DOWN view then
     const all = broken().filter((l) => !l.once);
-    const could = (w) => (w + 2 * PAD) * 0.93 <= width;
+    const could = (w) => (w + 2 * PAD) * full(width) <= width;
     if (all.length > 1 && all.every((l) => could(l.cut[0]))) await mend(all.map((l) => l.of), Infinity);
     for (const words of [true, false]) {   // no name in two pieces comes before whole lines
       const tried = new Set();
@@ -221,8 +226,9 @@
     const count = rows(width).length;
     while (hi - lo > 4) { const mid = (lo + hi) / 2; if (rows(mid).length > count) lo = mid; else hi = mid; }
     const out = { w: 0, h: 0, cost: 0, groups: [], nodes: [], edges: [] };
-    for (const row of rows(hi)) {
-      let x = 0, y = out.h && out.h + 24;
+    const lines = rows(hi), widestRow = Math.max(...lines.map((r) => r.w)), column = lines.every((r) => r.parts.length === 1) && parts.every((p) => p.nodes.length === 1 && !p.nodes[0].beside);   // names below their pictures: one axis
+    for (const row of lines) {
+      let x = column ? (widestRow - row.w) / 2 : 0, y = out.h && out.h + 24;
       for (const p of row.parts) { add(out, p, x, y); x += p.w + 24; }
       out.w = Math.max(out.w, row.w); out.h = y + Math.max(...row.parts.map((p) => p.h)); out.cost += Math.max(...row.parts.map((p) => p.cost));
     }
@@ -245,10 +251,10 @@
     const roots = treeOf(m, ids, dir);
     const run = async (plan) => {
       const beside = !!(plan.beside || plan.outline);
-      if (side !== undefined && side !== beside && ids.length > 1) return null;
-      const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.ladder ? ladder(m, plan.ladder, plan.room, plan.aside, width) : plan.steps ? steps(m, plan.steps, plan.across, width) : place(m, scope, ids, dir, width, { ...plan, roots, tight: narrow, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
+      if (side !== undefined && side !== beside) return null;
+      const found = await (plan.outline ? outline(m, ids, plan.room, width) : plan.ladder ? ladder(m, plan.ladder, plan.room, plan.aside, width) : plan.steps ? steps(m, plan.steps, plan.across, width) : place(m, scope, ids, dir, width, { ...plan, roots, tight: narrow || plan.tight, tagged: ids.length > 1 && m.edges.some((e) => e.label) })).catch((e) => { fault = e; });   // ELK can lose a route when it wraps loops
       if (!found) return null;
-      const over = Math.max(1, found.w / width), d = { ...found, beside, fit: (over * (scope === null ? 0.93 : 1) <= 1 ? 1 : 1 / over) * (found.mixed > 2 ? 0.4 : 1), cost: found.h * (plan.cost || 1) * (found.mixed || 1) * over ** 2 };   // the reader takes 0.93 as full size
+      const over = Math.max(1, found.w / width), d = { ...found, beside, fit: (over * (scope === null ? full(width) : 1) <= 1 ? 1 : 1 / over) * (found.mixed > 2 ? 0.4 : 1), cost: found.h * (plan.cost || 1) * (found.mixed || 1) * over ** 2 };
       const gain = win && win.cost - d.cost;
       if (!win || d.fit > win.fit + 0.01 || (d.fit > win.fit - 0.01 && (gain > 6 || (gain > -6 && wire(d) < wire(win) * 0.95)))) win = d;
       return d;
@@ -275,6 +281,7 @@
       if (win.w <= width) break;
     }
     if (win?.fit < 1 || win?.mixed > 1.2) await run({ room: 120, dense: true });
+    if (win?.fit < 1 && dir === "RIGHT" && !narrow) await run({ room: 90, tight: true });
     if (win?.fit < 0.85 && dir === "DOWN") for (const room of [160, 120]) if ((await run({ room, outline: true, cost: 1.5 }))?.w <= width) break;
     if (win?.fit < 0.85 || win?.mixed > 1.2) for (const bound of [4, 3, 2]) await run({ room: 120, bound, dense: true, turn: nested, cost: 1.5 });
     if (win?.h > TALL && !narrow) {
@@ -301,7 +308,7 @@
       return [id, { id, b, low: down ? b.cx : b.cy, high: down ? b.width - b.cx : b.height - b.cy }];
     }));
     for (const e of m.edges) if (items.has(e.to) && items.has(e.from)) { const it = items.get(e.to), tag = tagSize(e.label ? fold(e, narrow ? 90 : room) : []), half = (down ? tag.width : tag.height) / 2; Object.assign(it, { e, tag, low: Math.max(it.low, half), high: Math.max(it.high, half) }); }
-    const space = !narrow ? 16 : ids.every((id) => m.all.get(id).value) ? 0 : 8, number = (id) => +m.all.get(id).label;
+    const space = !narrow ? 16 : ids.every((id) => m.all.get(id).value) ? 0 : 8, number = (id) => +m.all.get(id).label, chain = ids.length - out.size === 1 && ids.some((id) => /^(null|nil|none)$/i.test(m.all.get(id).label));   // a linked list does not lean
     const grow = (id) => {
       const list = (out.get(id) || []).map((e) => ({ id: e.to, label: e.label, ...grow(e.to) })), it = items.get(id), low = [it.low], high = [it.high], far = [];
       for (const kid of list) {
@@ -309,7 +316,7 @@
         far.push(at);
         kid.low.forEach((v, i) => { low[i + 1] = Math.max(low[i + 1] ?? -Infinity, v - at); high[i + 1] = Math.max(high[i + 1] ?? -Infinity, at + kid.high[i]); });
       }
-      const middle = (far[0] + far.at(-1)) / 2, near = far.length > 2 && far.find((x) => Math.abs(x - middle) < 14), lean = list.length === 1 && m.all.get(id).value ? (/\bright\b/i.test(list[0].label) || number(list[0].id) > number(id)) - (/\bleft\b/i.test(list[0].label) || number(list[0].id) < number(id)) : 0;
+      const middle = (far[0] + far.at(-1)) / 2, near = far.length > 2 && far.find((x) => Math.abs(x - middle) < 14), lean = list.length === 1 && m.all.get(id).value && !chain ? (/\bright\b/i.test(list[0].label) || number(list[0].id) > number(id)) - (/\bleft\b/i.test(list[0].label) || number(list[0].id) < number(id)) : 0;
       const root = list.length ? (near || middle) - lean * 26 : 0;
       it.kids = list.map((kid, i) => [kid.id, far[i] - root]);
       for (let i = 1; i < low.length; i++) { low[i] += root; high[i] -= root; }
@@ -337,7 +344,7 @@
     }
     d.h = Math.ceil(y);
     if (!down) [d.w, d.h] = [d.h, d.w];
-    return d.w * 0.93 <= width ? d : null;
+    return d.w * full(width) <= width ? d : null;
   }
 
   const widest = (m, ids) => Math.max(...ids.map((id) => (m.side * (m.all.get(id).art?.w || 0)) / 48));
@@ -660,7 +667,7 @@
     }
     return Object.assign(lines, { first: parts[0].length, deep: parts.reduce((n, p) => n + p.deep, 0) });
   }
-  const entry = (above, line) => !/[,:(+&/-]$/.test(above) && !JOIN.test(above.split(" ").at(-1)) && /^([^a-z(+&/]|[a-z]\w*[._(@=])/.test(line) && !/^[A-Z]{2,}\b/.test(line);
+  const entry = (above, line) => !/[,:(+&/-]$|\([^)]*$/.test(above) && !/^-/.test(line) && !JOIN.test(above.split(" ").at(-1)) && /^([^a-z(+&/]|[a-z]\w*[._(@=])/.test(line) && !/^[A-Z]{2,}\b/.test(line);
 
   // Authors also break one sentence or a plain list over lines. So a first line is a title only when the next line looks like detail,
   // or when it could be a title and most of the boxes in the drawing have one.
@@ -668,10 +675,13 @@
   const CODE = /[._(@]|[a-z][A-Z]/;
   const DETAIL = /^[(§–•·→-]|[,·=:%]|\d| [+/] /;
   function titles(nodes) {
-    const several = nodes.filter((n) => !n.titled && n.shape !== "class" && n.shape !== "note" && n.label.includes("\n")).map((n) => ({ n, sure: titled(n) }));
-    const sure = several.filter((o) => o.sure).length + nodes.filter((n) => n.titled).length, no = several.filter((o) => o.sure === false).length;
-    for (const o of several) o.n.titled = o.sure ?? sure > no;
+    const several = nodes.filter((n) => (n.fixed || !n.titled) && n.shape !== "class" && n.shape !== "note" && n.source.includes("\n")).map((n) => ({ n, sure: titled({ ...n, label: n.source }) }));
+    const sure = several.filter((o) => o.sure).length + nodes.filter((n) => n.titled && !n.fixed).length, no = several.filter((o) => o.sure === false).length;
+    for (const o of several) if (!o.n.fixed) o.n.titled = o.sure ?? sure > no;   // a name set by hand counts as its source reads
   }
+
+  // The first `count` lines are the name, in one line.
+  const headline = (label, count) => { const all = label.split("\n"); return [all.slice(0, count).join(" "), ...all.slice(count)].join("\n"); };
 
   // "Name - what it does" and "Name (what it does)" on one line: the name is the title. Null for any other label.
   function splitName(label) {
@@ -722,7 +732,7 @@
       list.forEach((i) => { ends[i][end] = port; });
     };
     const split = (end, pick) => Map.groupBy(edges.keys().filter((i) => !edges[i].back && edges[i].from !== edges[i].to && !edges[i].cards.some(Boolean) && pick(edges[i], i)),
-      (i) => `${edges[i][end]}\0${edges[i].line}\0${edges[i][end === "from" ? "start" : "end"]}`).values();
+      (i) => `${edges[i][end]}\0${edges[i].line}\0${edges[i].start}\0${edges[i].end}`).values();   // a two-way line does not join a one-way line
     for (const list of split("from", () => true)) join(list, "from");
     for (const list of split("to", (e, i) => ends[i].from === e.from && e.line !== "dotted")) join(list, "to");
     edges.forEach((e, i) => ["from", "to"].forEach((end) => {
@@ -835,7 +845,19 @@
         } else if (edge.i >= 0) out.edges.push({ ...edge, tags: labels.filter((l) => l.lines), routes: sections.map((s) => square([s.startPoint, ...(s.bendPoints || []), s.endPoint], out.nodes.filter((n) => n.id !== edge.from && n.id !== edge.to).map((n) => area(n, GAP - 2)))) });
       }
     })(root, 0);
+    for (const e of out.edges) if (e.from === e.to) atPicture(e, out.nodes.find((n) => n.id === e.from));
     return out;
+  }
+
+  // ELK puts a loop in the middle of the block. Both of its ends belong at the picture, so the loop and its texts move there.
+  function atPicture(e, n) {
+    if (!n?.art || n.node.shape === "class") return;
+    for (const p of e.routes) {
+      const a = p[0], z = p.at(-1), [k, size] = Math.abs(a.x - p[1].x) < 0.5 ? ["x", "w"] : ["y", "h"], mid = n[k] + n.art[k] + n.art[size] / 2, half = Math.min(9, Math.max(5, n.art[size] / 2 - 4)), was = (a[k] + z[k]) / 2, up = Math.sign(z[k] - a[k]) || 1;
+      if (p.length !== 4) continue;
+      a[k] = p[1][k] = mid - up * half; z[k] = p[2][k] = mid + up * half;
+      for (const t of e.tags) if (t.end === undefined) t[k] += mid - was;
+    }
   }
 
   // ELK can lose the bends of a link that starts and ends on one line and shares a trunk. It then slopes.
@@ -908,10 +930,10 @@
     });
   }
 
-  // Links with the same head that reach a node side by side end in one point.
+  // Links with the same heads that reach a node side by side end in one point.
   function gather(d, m) {
     const at = new Map(d.nodes.map((n) => [n.id, n]));
-    const kind = (e) => { const [p, q] = ahead(e, 1), up = Math.abs(p.x - q.x) < 0.5; return [e.to, e.end, up, Math.round(up ? p.y : p.x), Math.sign(up ? q.y - p.y : q.x - p.x)].join("\0"); };
+    const kind = (e) => { const [p, q] = ahead(e, 1), up = Math.abs(p.x - q.x) < 0.5; return [e.to, e.start, e.end, up, Math.round(up ? p.y : p.x), Math.sign(up ? q.y - p.y : q.x - p.x)].join("\0"); };
     for (const list of Map.groupBy(d.edges.filter((e) => movable(e) && at.has(e.to) && !e.cards.some(Boolean)), kind).values()) {
       const [p, q] = ahead(list[0], 1), k = Math.abs(p.x - q.x) < 0.5 ? "x" : "y", ends = list.map((e) => ahead(e, 1)[0][k]), low = Math.min(...ends), high = Math.max(...ends);
       const straight = list.filter((e) => e.routes[0].length === 2), node = at.get(list[0].to);
@@ -1031,17 +1053,56 @@
 
   // A group title that a line crosses moves along the top edge to the first free place. The group grows for it when nothing is beside it.
   function aside(d, width) {
-    const lines = d.edges.flatMap(runsOf), boxes = d.nodes.map((n) => area(n, GAP - 2)), tags = d.edges.flatMap((e) => e.tags.map((t) => area(t)));
-    for (const g of d.groups.filter((b) => b.lines.length && hits(nameAt(b), lines))) {
+    const runs = () => d.edges.flatMap(runsOf);
+    for (const g of d.groups.filter((b) => b.lines.length && hits(nameAt(b), runs()))) {
+      const lines = runs(), boxes = d.nodes.map((n) => area(n, GAP - 2)), tags = d.edges.flatMap((e) => e.tags.map((t) => area(t)));
       const others = d.groups.filter((o) => o !== g).map((o) => area(o)), inner = d.groups.filter((o) => o.depth > g.depth).map((o) => area(o)), own = area(g), wide = longest(g.lines, TITLE, 500);
       const clear = (side) => { const r = nameAt(g, side); return !hits({ ...r, x0: r.x0 - 5, x1: r.x1 + 5 }, lines) && !hits(r, boxes) && !hits(r, inner); };
       let side = PAD + 8;
       while (side < width && !clear(side)) side += 4;
-      const more = Math.ceil(side + wide + PAD - g.width), strip = { x0: own.x1 + 1, x1: own.x1 + more + 12, y0: own.y0, y1: own.y1 };
-      if (side >= width || (more > 0 && (g.depth || g.x + g.width + more > width || [others, boxes, lines, tags].some((list) => hits(strip, list))))) continue;
-      g.side = side;
-      if (more > 0) { g.width += more; d.w = Math.max(d.w, g.x + g.width); }
+      const more = Math.ceil(side + wide + PAD - g.width);
+      const grow = (by) => {
+        if (by > 0 && (g.depth || own.x1 + by > width || [others, boxes, lines, tags].some((list) => hits({ ...own, x0: own.x1 + 1, x1: own.x1 + by + 12 }, list)))) return false;
+        g.width += Math.max(0, by); d.w = Math.max(d.w, g.x + g.width);
+        return true;
+      };
+      if (side < width && grow(more)) g.side = side;
+      else if (!narrower(d, g, lines, clear, grow)) drop(d, g, lines);
     }
+  }
+
+  // The title in more lines, in the widest place beside the lines that cross it, or at the end of a group that grows for it.
+  function narrower(d, g, lines, clear, grow) {
+    const name = nameAt(g), left = g.x + PAD, right = g.x + g.width - PAD, was = g.lines;
+    const cuts = lines.filter((l) => l.x1 - l.x0 < 1 && l.x0 > g.x && l.x0 < g.x + g.width && l.y0 < name.y1 && l.y1 > name.y0).map((l) => l.x0).sort((a, b) => a - b);
+    const places = [left, ...cuts.map((x) => x + 12)].map((x, i) => ({ x, w: (cuts[i] === undefined ? right : cuts[i] - 12) - x })).sort((a, b) => b.w - a.w);
+    const end = places.find((p) => p.x + p.w === right), free = (p) => { g.lines = p.lines.slice(0, was.length); const ok = clear(p.x - g.x); g.lines = was; return ok; };
+    const tries = [...places, ...[10, 20, 30, 40, 50, 60, 70, 80].map((by) => ({ x: end.x, w: end.w + by, by }))].map((p) => ({ by: 0, ...p, lines: title(g.group, Math.max(1, p.w)) }))
+      .filter(({ lines: l, w }) => l.length <= was.length + 2 && !l.torn?.length && longest(l, TITLE, 500) <= w).sort((a, b) => a.lines.length - b.lines.length);
+    for (const p of tries) {
+      const more = tall(p.lines, TITLE) - tall(was, TITLE);
+      if (!free(p) || !grow(p.by) || (more > 0 && !lower(d, (name.y0 + name.y1) / 2, more))) continue;
+      Object.assign(g, { lines: p.lines, side: p.x - g.x });
+      return true;
+    }
+    return false;
+  }
+
+  // A line that crosses a title goes on below it for a visible length.
+  function drop(d, g, lines) {
+    const name = nameAt(g), ends = lines.filter((l) => l.x1 - l.x0 < 1 && l.x0 > name.x0 && l.x0 < name.x1 && l.y0 < name.y0 && l.y1 > name.y1).map((l) => l.y1);
+    const by = Math.ceil(name.y1 + 26 - Math.min(...ends));
+    if (by > 0 && Number.isFinite(by)) lower(d, (name.y0 + name.y1) / 2, by);
+  }
+
+  // Moves all that is below y down. Not possible when a node stands on y.
+  function lower(d, y, by) {
+    const low = (o) => o.y > y;
+    if (d.nodes.some((n) => !low(n) && n.y + n.height > y)) return false;
+    for (const o of d.groups) if (!low(o) && o.y + o.height > y) o.height += by;
+    for (const o of [...d.nodes, ...d.groups, ...d.edges.flatMap((e) => [...e.tags, ...e.routes.flat()])].filter(low)) o.y += by;
+    d.h += by;
+    return true;
   }
 
   // Puts the text of each link on a straight part of its line, near the place that the layout gave it, with some line before it and after it.
@@ -1131,8 +1192,10 @@
     return `<g data-n="${esc(n.id)}">${out}</g>`;
   }
 
+  const SHADES = { white: "#fff", gray: "#7d879b", grey: "#7d879b", black: "#000" };   // the states of a graph search
+
   async function nodeSvg(b, id, use) {
-    const { node: n, x, y, width: w, height: h, art } = b, cx = num(x + b.cx), cy = num(y + b.cy), color = HUES[n.hue]?.[0] || INK.plain;
+    const { node: n, x, y, width: w, height: h, art } = b, cx = num(x + b.cx), cy = num(y + b.cy), color = HUES[n.hue]?.[0] || INK.plain, shade = SHADES[n.label.toLowerCase()];
     const ax = num(x + art.x), ay = num(y + art.y), size = `width="${num(art.w)}" height="${num(art.h)}"`;
     let mark;
     switch (n.shape) {
@@ -1149,7 +1212,7 @@
     }
     if (n.logo) mark = `<g data-p="">${await icon(n.logo, x + b.cx, y + b.cy, art.h * 0.8, id, INK.ground)}</g>`;
     else if (n.art) mark = `<use data-p="" href="#${use(n)}" x="${ax}" y="${ay}" ${size} color="${color}"/>`;
-    else if (n.shape === "state") mark = `<rect data-p="" x="${num(x + art.x + 1.5)}" y="${num(y + art.y + 1.5)}" width="${num(art.w - 3)}" height="${num(art.h - 3)}" rx="9" fill="${color}" fill-opacity=".24" stroke="${color}" stroke-width="2.6"/>`;
+    else if (n.shape === "state") mark = `<rect data-p="" x="${num(x + art.x + 1.5)}" y="${num(y + art.y + 1.5)}" width="${num(art.w - 3)}" height="${num(art.h - 3)}" rx="9" ${shade ? `fill="${shade}" stroke="${INK.plain}"` : `fill="${color}" fill-opacity=".24" stroke="${color}"`} stroke-width="2.6"/>`;
     else if (n.shape === "decision" && art.w === art.h) mark = `<path data-p="" d="M${cx} ${num(y + art.y + 1.5)}l7 7l-7 7l-7-7z" fill="${color}" stroke="${color}" stroke-opacity=".3" stroke-width="4" stroke-linejoin="round"/>`;
     else mark = `<rect data-p="" x="${num(x + art.x + 2.5)}" y="${num(y + art.y + 2.5)}" width="${num(art.w - 5)}" height="${num(art.h - 5)}" rx="6" fill="${color}" stroke="${color}" stroke-opacity=".3" stroke-width="5"/>`;
     return `<g data-n="${esc(n.id)}">${mark}${captions(b).map((t) => text(t.lines, x + b.tx, t.y + tall(t.lines, t.size) / 2, t.size, t.fill, { weight: t.weight, anchor: b.beside ? "start" : "middle" })).join("")}</g>`;

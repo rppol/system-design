@@ -169,11 +169,11 @@ Same behavior. One class. Immediately understandable. Easy to test. Easy to repl
 classDiagram
     class AbstractUserDataAccessStrategyFactoryManagerInterface~T~ {
         <<interface>>
-        +createFactory(context) UserDataAccessStrategyFactory~T~
+        +createFactory(context) UserDataAccessStrategyFactory
     }
     class UserDataAccessStrategyFactory~T~ {
         <<abstract>>
-        +buildStrategy() UserDataAccessStrategy~T~
+        +buildStrategy() UserDataAccessStrategy
     }
     class UserDataAccessStrategy~T~ {
         <<interface>>
@@ -193,7 +193,7 @@ classDiagram
 
     AbstractUserDataAccessStrategyFactoryManagerInterface ..> UserDataAccessStrategyFactory : creates
     UserDataAccessStrategyFactory ..> UserDataAccessStrategy : builds
-    UserDataAccessStrategy <|.. ConcreteUserDataAccessStrategy
+    UserDataAccessStrategy <|.. ConcreteUserDataAccessStrategy : implements
 ```
 
 *Three dependency/realization arrows chain four classes — the interface, its abstract factory, the strategy interface, and `ConcreteUserDataAccessStrategy` — before the three more Factory/Manager classes the code comment mentions even join the picture; `UserRepository` sits alone, with no arrows, because there is nothing left to indirect through.*

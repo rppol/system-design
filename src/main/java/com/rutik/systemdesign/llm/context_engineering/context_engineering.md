@@ -306,9 +306,9 @@ definitions after the retrieved context and the cacheable run collapses from 7,0
 
 ```mermaid
 xychart-beta
-    title "Lost in the Middle — GPT-3.5-Turbo, 20-document setting (Liu et al. 2023)"
-    x-axis ["doc 1", "doc 10", "doc 20"]
-    y-axis "retrieval accuracy (%)" 40 --> 100
+    title "Lost in the Middle: GPT-3.5-Turbo, 20-document setting (Liu et al. 2023)"
+    x-axis "position of the answer document" ["doc 1", "doc 10", "doc 20"]
+    y-axis "retrieval accuracy (%)" 0 --> 100
     line [75.8, 53.8, 63.2]
 ```
 

@@ -221,11 +221,10 @@ flowchart LR
     class reg base
     class conv,sign mathOp
     class farm train
-    class rc,ms,gates req
+    class rc,ms,gates,tel req
     class cdn,origin frozen
     class agent,rt,router io
     class gw,pool base
-    class tel lossN
 ```
 
 The control plane writes desired state and never pushes bytes. The CDN only serves immutable

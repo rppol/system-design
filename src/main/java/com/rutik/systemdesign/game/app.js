@@ -5249,7 +5249,7 @@ function mdInline(t) {
 // the view sizes in diagrams/sizes/<section>.json. The reader picks a view and keeps its room.
 const MM_REV = "r2";        // raise it when the drawings change: the files are fetched with force-cache
 const MM_FLOOR = 11;        // smallest text on screen, in px
-const MM_FULL = 0.93;       // a drawing at this scale or more counts as full size
+const mmFull = (room) => (room < 800 ? 0.93 : 0.86);   // a drawing at this scale or more counts as full size, its small text is 11px then
 
 const mmKey = (src) => `${cyrb53(src).toString(36)}-${MM_REV}`;
 window.mmKey = mmKey;       // the build names its files with it
@@ -5417,7 +5417,7 @@ function mmShow(n) {
 function mmPick(views, room) {
   const dir = { lr: "across", td: "down" }[diagramDir()], cost = (v) => v.cost ?? v.h;
   const some = views.some((v) => v.dir === dir) ? views.filter((v) => v.dir === dir) : views;
-  const full = some.filter((v) => v.w * MM_FULL <= room);
+  const full = some.filter((v) => v.w * mmFull(room) <= room);
   return views.indexOf(full.length ? full.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : some.reduce((a, b) => (b.t / b.w > a.t / a.w ? b : a)));
 }
 

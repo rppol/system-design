@@ -111,25 +111,23 @@ flowchart LR
 
     User(["User browser"]) --> Gw["API gateway<br/>auth + rate limit"]
     Gw --> SubSvc["Submission service<br/>idempotent accept"]
+    SubSvc --> Push["Result push<br/>SSE to browser"]
+    SubSvc --> Contest["Contest service<br/>scoring + penalty"]
+    Contest --> Board[("Ranking<br/>sorted set")]
     SubSvc --> SubDB[("Submission DB<br/>source + state")]
     SubSvc --> Queue(("Judge queue<br/>3 priority lanes"))
     Queue --> Disp["Dispatcher<br/>fair share per user"]
     Disp --> Agent["Worker host agent<br/>30 slots per host"]
     Agent --> Box["Sandbox slot<br/>isolate or microVM"]
-    TestStore[("Test pack store<br/>content-addressed")] --> Cache[("Local NVMe<br/>test cache")]
-    Cache --> Agent
+    Cache[("Local NVMe cache<br/>test packs from the<br/>content-addressed store")] --> Agent
     Agent -->|"verdict + timings"| SubSvc
-    SubSvc --> Push["Result push<br/>SSE"]
-    Push --> User
-    SubSvc --> Contest["Contest service<br/>scoring + penalty"]
-    Contest --> Board[("Ranking<br/>sorted set")]
 
     class User io
     class Gw,SubSvc base
-    class SubDB,TestStore,Cache train
+    class SubDB,Cache train
     class Queue,Disp mathOp
     class Agent req
-    class Box lossN
+    class Box mathOp
     class Push,Contest frozen
     class Board train
 ```
@@ -181,8 +179,8 @@ stateDiagram-v2
     Compiling --> CompileError : compiler exits non-zero
     Compiling --> Running : binary ready
     Running --> Judged : all tests done or first failure
-    Running --> Queued : lease expired, attempt plus 1
-    Compiling --> Queued : lease expired, attempt plus 1
+    Running --> Queued : expired, attempt + 1
+    Compiling --> Queued : expired, attempt + 1
     Queued --> SystemError : attempts exhausted
     Judged --> Queued : admin rejudge
     CompileError --> [*]

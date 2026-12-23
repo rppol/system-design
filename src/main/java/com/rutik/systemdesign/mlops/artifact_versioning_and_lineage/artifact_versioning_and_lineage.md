@@ -157,13 +157,12 @@ flowchart LR
     ev(["Eval set v7"]) -.->|"gated"| bun
     bun -->|"served"| tr(["Trace<br/>bundle=c07d"])
 
-    class ds,corp,ev io
+    class ds,corp,ev,tr io
     class bm,emb base
     class ad train
     class pr,tool req
     class idx frozen
     class bun mathOp
-    class tr lossN
 ```
 
 Every edge carries digests on both ends, and the trace carries the bundle digest. Walking left from a trace answers "what produced this answer"; walking right from the dataset snapshot answers "what did this data reach".
@@ -208,15 +207,15 @@ Per-file hashing runs in parallel, lets a loader verify each shard as it streams
 ```mermaid
 sequenceDiagram
     participant P as Pipeline step
-    participant L as OpenLineage backend
+    participant L as Lineage backend
     participant M as MLflow tracking
     participant R as Registry
-    P->>L: RunEvent START, inputs = dataset snapshot 8812
+    P->>L: OpenLineage START, inputs = dataset snapshot 8812
     P->>M: log_input(dataset, digest)
     P->>P: train adapter, hash output files
     P->>M: log_model, LoggedModel m-7c1 with digest
     P->>R: register version 18, source = models:/m-7c1
-    P->>L: RunEvent COMPLETE, outputs = adapter sha256:a41f
+    P->>L: OpenLineage COMPLETE, outputs = adapter sha256:a41f
     Note over P,R: every call carries the same run id and digests
 ```
 
@@ -854,8 +853,7 @@ flowchart LR
     k8s@{ icon: "logos:kubernetes", form: "square", label: "Kubernetes", pos: "b", h: 44 }
     dep --> k8s
 
-    class res,lint mathOp
-    class gate lossN
+    class res,lint,gate mathOp
     class bun base
     class dep io
     class srv req

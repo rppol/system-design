@@ -663,7 +663,7 @@ flowchart LR
     class C1,C2,C3 check
     class APP,FIT cheap
     class DEF costly
-    class SPL severe
+    class SPL check
 ```
 
 Caption: the ladder is ordered by cost — append is free, reusing a hole is nearly free,

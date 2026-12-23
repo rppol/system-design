@@ -195,7 +195,7 @@ flowchart LR
     class gha io
     class pol mathOp
     class appr frozen
-    class k8s lossN
+    class k8s mathOp
     class srv io
     class lin base
     class card train

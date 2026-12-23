@@ -206,8 +206,7 @@ flowchart LR
     class whole frozen
     class sor mathOp
     class ex1,ex2 train
-    class ats base
-    class sip lossN
+    class ats,sip base
 ```
 
 The router and the wholesaler both read the NBBO from the SIP. The ATS and the wholesaler add

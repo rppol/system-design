@@ -109,7 +109,7 @@ sequenceDiagram
     S->>S: 1. Parse: build AST from query string
     S->>S: 2. Validate: check AST against schema
     S->>UR: 3a. resolve Query.user(id: "123")
-    UR-->>S: User{id:123, name:"Alice", email:"alice@example.com"}
+    UR-->>S: User{123, Alice,<br/>alice@example.com}
     S->>OR: 3b. resolve User.orders(last: 5)
     OR-->>S: orders for user 123
     Note over S: 3c. resolve id/total/status per order<br/>(field accessors, no DB calls)

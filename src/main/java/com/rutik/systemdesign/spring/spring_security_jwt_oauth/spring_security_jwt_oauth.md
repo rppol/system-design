@@ -123,9 +123,9 @@ sequenceDiagram
     participant RS as Resource Server
 
     Note over Client: [1] Generate code_verifier (random)<br/>code_challenge = BASE64URL(SHA256(cv))
-    Client->>AS: [2] GET /authorize? response_type=code&client_id=...&code_challenge=...&code_challenge_method=S256
+    Client->>AS: [2] GET /authorize with response_type=code, client_id, code_challenge, code_challenge_method=S256
     AS-->>Client: [3] redirect with authorization code
-    Client->>AS: [4] POST /token code=...&code_verifier=... (no client_secret for public clients)
+    Client->>AS: [4] POST /token with code, code_verifier (no client_secret for public clients)
     AS-->>Client: [5] access_token + refresh_token
     Client->>RS: [6] GET /api/resource, Authorization: Bearer access_token
     Note over RS: [7] validate JWT locally (JWKS cache, no network)
@@ -147,7 +147,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     req(["HTTP Request"]) --> chain["SecurityFilterChain"]
-    chain --> upf["UsernamePasswordAuthenticationFilter\n(skipped for JWT paths)"]
+    chain --> upf["Form login filter\n(skipped for JWT paths)"]
     upf --> jwtf["JwtAuthenticationFilter\n1. Extract Bearer token\n2. Parse JWT\n3. Validate sig/exp/iss\n4. Set SecurityContext"]
     jwtf --> authf["AuthorizationFilter\n(check roles/scopes)"]
     authf --> ctrl(["Controller"])
@@ -159,7 +159,7 @@ flowchart TD
     class authf train
 ```
 
-The JWT filter sits between the (skipped) session-based filter and the authorization check — it is the only place credentials are extracted, so a failure here means every downstream filter sees an unauthenticated request.
+The JWT filter sits between the skipped form login filter (`UsernamePasswordAuthenticationFilter`) and the authorization check — it is the only place credentials are extracted, so a failure here means every downstream filter sees an unauthenticated request.
 
 ### Refresh Token Rotation
 
@@ -958,17 +958,17 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    as["Authorization Server (Keycloak)\nsigns JWT with RSA private key (RS256)\npublishes /.well-known/jwks.json\nrotates keys quarterly"]
-    pod1["API pod\nJWKS cache 1h"]
-    pod2["API pod\nJWKS cache 1h"]
-    podn["... 60 pods total\n(50k rps)"]
+    as["Authorization Server (Keycloak)\nsigns JWT with RSA private key (RS256)\npublishes /.well-known/jwks.json\npublic keys, rotated quarterly"]
+    pod1["API pod\nJWKS cache 1h,\nchecks the JWT itself"]
+    pod2["API pod\nJWKS cache 1h,\nchecks the JWT itself"]
+    podn["60 pods in total\n50k rps"]
     redis@{ icon: "logos:redis", form: "square", label: "Redis<br/>revoke list", pos: "b", h: 44 }
-    rot["refresh-token rotation +\njti revocation list (SETEX)"]
+    rot["Revocation\nrefresh-token rotation,\njti list (SETEX)"]
 
-    as -->|"JWKS (public keys, kid-tagged)"| pod1
+    as --> pod1
     as --> pod2
     as --> podn
-    pod1 -->|"validate sig + exp + iss + tenant claim (<1ms, no network)"| rot
+    pod1 --> rot
     pod2 --> rot
     podn --> rot
     rot --> redis

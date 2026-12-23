@@ -114,12 +114,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     respBase("Response<br/>(base)")
-    json("JSONResponse")
-    html("HTMLResponse")
-    plain("PlainTextResponse")
-    redirect("RedirectResponse")
-    file("FileResponse")
-    stream("StreamingResponse")
+    json("JSON<br/>JSONResponse")
+    html("HTML<br/>HTMLResponse")
+    plain("Plain text<br/>PlainTextResponse")
+    redirect("Redirect<br/>RedirectResponse")
+    file("File<br/>FileResponse")
+    stream("Stream<br/>StreamingResponse")
 
     respBase -->|"default for<br/>dict / BaseModel"| json
     respBase -->|"text/html"| html
@@ -174,7 +174,7 @@ flowchart TD
 
     subgraph ST["Starlette"]
         mw("Middleware stack:<br/>CORS, GZip, etc.")
-        router("Router:<br/>Radix-trie match")
+        router("Router:<br/>ordered regex match")
         mw --> router
     end
 
@@ -224,9 +224,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     reqIn(["incoming<br/>request"])
-    trusted("TrustedHost<br/>Middleware")
-    gzip("GZip<br/>Middleware")
-    cors("CORS<br/>Middleware")
+    trusted("TrustedHostMiddleware")
+    gzip("GZipMiddleware")
+    cors("CORSMiddleware")
     router@{ icon: "logos:fastapi", form: "square", label: "FastAPI Router", pos: "b", h: 44 }
     respOut(["outgoing<br/>response"])
 

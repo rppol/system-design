@@ -265,7 +265,7 @@ flowchart LR
     class cdn base
     class cq,ch mathOp
     class api req
-    class mdb,mcache lossN
+    class mdb,mcache mathOp
 ```
 
 Caption: the two flows share nothing except the metadata store — the heavy video bytes travel a→transcode→CDN while the lightweight metadata form is written in parallel, so the user can title a video before the file has finished uploading.
@@ -497,7 +497,7 @@ flowchart LR
     class pre train
     class sched mathOp
     class tq,wq,runq req
-    class tsch lossN
+    class tsch mathOp
     class workers base
     class temp frozen
 ```

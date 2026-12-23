@@ -534,7 +534,7 @@ flowchart LR
     class lik mathOp
     class post io
     class map mathOp
-    class reg lossN
+    class reg mathOp
 ```
 
 The prior belief P(θ) and the data-driven likelihood P(X∣θ) combine into the posterior
@@ -565,7 +565,7 @@ flowchart TD
     class gauss,cat base
     class mse,ce mathOp
     class prior frozen
-    class map lossN
+    class map mathOp
 ```
 
 Left path: with no prior, MLE reduces to plain MSE (Gaussian noise) or cross-entropy
@@ -578,15 +578,15 @@ prior variance — a tighter prior (smaller σ_w²) means a larger λ.
 ```mermaid
 xychart-beta
     title "Two-tailed rejection regions (alpha = 0.05, critical z = +/- 1.96)"
-    x-axis "z (standardized test statistic)" [-3, -2, -1.96, -1, 0, 1, 1.96, 2, 3]
+    x-axis "z (standardized test statistic)" -3.08 --> 3.08
     y-axis "density  phi(z)" 0 --> 0.45
-    bar "rejection tails" [0.004, 0.054, 0.058, 0, 0, 0, 0.058, 0.054, 0.004]
-    line "density under H0" [0.004, 0.054, 0.058, 0.242, 0.399, 0.242, 0.058, 0.054, 0.004]
+    bar "rejection tails" [0.003, 0.008, 0.017, 0.032, 0.058, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.058, 0.032, 0.017, 0.008, 0.003]
+    line "density under H0" [0.003, 0.008, 0.017, 0.032, 0.058, 0.097, 0.150, 0.213, 0.280, 0.341, 0.384, 0.399, 0.384, 0.341, 0.280, 0.213, 0.150, 0.097, 0.058, 0.032, 0.017, 0.008, 0.003]
 ```
 
 The line is the standard-normal density of the test statistic under H0; the shaded bars are
 the two rejection tails. With alpha = 0.05 two-tailed, each tail holds 2.5% of the mass, so
-you reject H0 whenever |z| > 1.96 (p-value < 0.05) and fail to reject inside the tails. The
+you reject H0 whenever |z| > 1.96 (p-value < 0.05) and fail to reject between them. The
 p-value is the tail mass at least as extreme as the observed z.
 
 ### Central Limit Theorem — Sampling Distribution of the Mean

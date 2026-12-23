@@ -387,7 +387,7 @@ sequenceDiagram
     D-->>C: load balancer IP
     C->>LB: open TCP connection
     LB->>LB: select backend<br/>(routing algorithm)
-    LB->>BE: forward request<br/>(+ X-Forwarded-For)
+    LB->>BE: forward request,<br/>X-Forwarded-For
     BE-->>LB: response
     LB-->>C: forward response
     Note over C,LB: connection kept alive<br/>or closed

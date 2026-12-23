@@ -1284,25 +1284,17 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     ORCH["Report Orchestrator Agent\n(A2A client + task coordinator)"]
-    MKT["Market Data\nAgent"]
-    POS["Positions\nAgent"]
-    CRD["Credit Exposure\nAgent"]
-    CPT["Counterparty Risk\nAgent"]
-    REG["Regulatory Limits\nAgent"]
-    MKTDB[["Market DB\nTool"]]
-    POSDB[["Positions DB\nTool"]]
-    CRDDB[["Credit DB\nTool"]]
-    CPTDB[["Counterparty DB\nTool"]]
-    REGDB[["Regulatory Rules\nTool"]]
+    subgraph AGENTS["Specialist agents"]
+        MKT["Market Data Agent"] -->|"MCP"| MKTDB[["Market DB\nTool"]]
+        POS["Positions Agent"] -->|"MCP"| POSDB[["Positions DB\nTool"]]
+        CRD["Credit Exposure Agent"] -->|"MCP"| CRDDB[["Credit DB\nTool"]]
+        CPT["Counterparty Risk Agent"] -->|"MCP"| CPTDB[["Counterparty DB\nTool"]]
+        REG["Regulatory Limits Agent"] -->|"MCP"| REGDB[["Regulatory Rules\nTool"]]
+    end
     AGG["Report Aggregator\n(receives all A2A results, formats report)"]
 
-    ORCH -->|"A2A"| MKT & POS & CRD & CPT & REG
-    MKT -->|"MCP"| MKTDB
-    POS -->|"MCP"| POSDB
-    CRD -->|"MCP"| CRDDB
-    CPT -->|"MCP"| CPTDB
-    REG -->|"MCP"| REGDB
-    MKT & POS & CRD & CPT & REG -.->|"results"| AGG
+    ORCH -->|"A2A"| AGENTS
+    AGENTS -.->|"results"| AGG
 
     class ORCH req
     class MKT,POS,CRD,CPT,REG train

@@ -54,12 +54,12 @@ flowchart LR
     P1 -.->|"flow control<br/>becomes backpressure"| P4
     P2 -.->|"quorums & leases<br/>under partitioning"| P3
     P3 -.->|"every cache & queue<br/>is a failure mode"| P4
-    P4 -.->|"resilience needs<br/>SLOs to be seen"| P5
+    P4 -.->|"resilience<br/>needs SLOs"| P5
 
     class P1 io
     class P2 mathOp
     class P3 train
-    class P4 lossN
+    class P4 frozen
     class P5 req
 ```
 

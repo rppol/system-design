@@ -652,12 +652,12 @@ flowchart LR
 
     C(["Client"]) --> MW["Rate Limiter<br/>Middleware"]
     DISK[("Rules<br/>on disk")] -->|"pull"| WK["Workers"]
-    WK -->|"cache rules"| RC[("Rules<br/>Cache")]
-    RC -->|"load rules"| MW
-    REDIS@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 } <-->|"fetch / INCR / EXPIRE"| MW
-    MW -->|"within limit"| API["API Servers"]
-    MW -->|"over limit"| E(["HTTP 429"])
-    E -.->|"optional"| Q[["Queue<br/>process later"]]
+    WK -->|"cache"| RC[("Rules<br/>Cache")]
+    RC -->|"load"| MW
+    REDIS@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 } <-->|"fetch,<br/>INCR,<br/>EXPIRE"| MW
+    MW -->|"within<br/>limit"| API["API Servers"]
+    MW -->|"over<br/>limit"| E(["HTTP 429"])
+    E -.->|"optional"| Q[["Queue<br/>for later"]]
 
     class C req
     class MW mathOp

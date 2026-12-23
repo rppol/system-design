@@ -219,7 +219,7 @@ flowchart TD
     fs --> o1
     t3 --> o2
     o3 --> m1
-    m1 -->|"PSI > 0.2 → retrain"| t1
+    m1 -.->|"PSI > 0.2 → retrain"| t1
 
     class s1 io
     class p1 base
@@ -231,7 +231,7 @@ flowchart TD
     class o1 req
     class o2 req
     class o3 req
-    class m1 lossN
+    class m1 req
 ```
 
 The feature store is the seam that eliminates training-serving skew: the same feature definitions feed both offline training and online serving. Monitoring closes the loop — a PSI breach on any top feature triggers retraining.
@@ -361,7 +361,7 @@ flowchart LR
     class s3 base
     class s4 train
     class s5 mathOp
-    class s6 lossN
+    class s6 mathOp
 ```
 
 The order is the grading rubric: candidates who skip step 1 or step 6 fail on judgment, not knowledge. Requirements and metrics come before any model, and the dotted arrow shows production feedback flowing back into data and features.
@@ -395,9 +395,9 @@ flowchart TD
     class q3 mathOp
     class q4 mathOp
     class fixdata base
-    class overfit train
-    class drift lossN
-    class leak lossN
+    class overfit base
+    class drift base
+    class leak base
     class rollback frozen
 ```
 

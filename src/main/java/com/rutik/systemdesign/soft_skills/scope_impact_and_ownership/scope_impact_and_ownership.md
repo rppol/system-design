@@ -238,11 +238,15 @@ stateDiagram-v2
     classDef calm   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff
 
+    state "Nominal ownership" as NominalOwnership
+    state "Working ownership" as WorkingOwnership
+    state "Full ownership" as FullOwnership
+
     [*] --> Unowned
     Unowned --> Assigned: ticket filed
     Assigned --> NominalOwnership: task shipped,<br/>no cadence set
     NominalOwnership --> WorkingOwnership: pager rotation<br/>established
-    WorkingOwnership --> FullOwnership: roadmap and<br/>deprecation authority granted
+    WorkingOwnership --> FullOwnership: roadmap and<br/>deprecation<br/>authority granted
     FullOwnership --> Transferred: explicit handoff
     FullOwnership --> Deprecated: owner sunsets it
     Transferred --> WorkingOwnership
@@ -256,7 +260,7 @@ stateDiagram-v2
     class Deprecated accent
 ```
 
-Most systems get stuck in the two middle states for years, not because nobody cares but because nobody explicitly negotiated the jump from "answers the pager" to "sets the roadmap and can say no" — see §4.3 for the table version of this same progression, and §10 for what it costs when a system never leaves `WorkingOwnership`.
+Most systems get stuck in the two middle states for years, not because nobody cares but because nobody explicitly negotiated the jump from "answers the pager" to "sets the roadmap and can say no" — see §4.3 for the table version of this same progression, and §10 for what it costs when a system never leaves working ownership.
 
 ### The two-question test for counterfeit impact
 

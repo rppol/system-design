@@ -315,9 +315,8 @@ flowchart LR
     class fail io
     class dedup,cap mathOp
     class route req
-    class qq,rq,tq,lq train
-    class sq lossN
-    class rev frozen
+    class qq,rq,tq,sq,lq frozen
+    class rev train
     class eset,tset base
 ```
 

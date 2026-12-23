@@ -965,11 +965,11 @@ flowchart TD
     classDef base fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start(["User request:<br/>Search latest AI safety news"])
-    layer1["Layer 1 - Input Sanitization<br/>Classify intent, detect injection<br/>patterns, sanitize user message"]
-    layer2["Layer 2 - Tool Output Sanitization<br/>All outputs untrusted, strip patterns,<br/>wrap in delimiters, cap length"]
-    layer3["Layer 3 - Hardened System Prompt<br/>Tool outputs untrusted, structured<br/>justification, self-reflection"]
-    layer4["Layer 4 - Action Validation<br/>Allowlist by purpose, anomaly detection,<br/>destructive action gate, rate limit"]
-    layer5["Layer 5 - Minimal Privilege Execution<br/>Sandboxed tools, email read-only<br/>by default, zero-byte exfiltration"]
+    layer1["Layer 1: Input Sanitization<br/>Classify intent, detect injection<br/>patterns, sanitize user message"]
+    layer2["Layer 2: Tool Output Sanitization<br/>All outputs untrusted, strip patterns,<br/>wrap in delimiters, cap length"]
+    layer3["Layer 3: Hardened System Prompt<br/>Tool outputs untrusted, structured<br/>justification, self-reflection"]
+    layer4["Layer 4: Action Validation<br/>Allowlist by purpose, anomaly detection,<br/>destructive action gate, rate limit"]
+    layer5["Layer 5: Minimal Privilege Execution<br/>Sandboxed tools, email read-only<br/>by default, zero-byte exfiltration"]
 
     start --> layer1
     layer1 -->|"tool execution - web search"| layer2

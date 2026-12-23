@@ -196,8 +196,7 @@ flowchart LR
     class parse,fx,round mathOp
     class money,eur train
     class rate frozen
-    class ledger base
-    class resid lossN
+    class ledger,resid base
 ```
 
 Rounding happens in exactly one node. The parse step rejects precision instead of rounding it,

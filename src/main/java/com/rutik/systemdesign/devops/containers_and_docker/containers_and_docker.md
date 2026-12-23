@@ -176,7 +176,7 @@ flowchart LR
     class artifacts train
     class copyart req
     class cmd train
-    class trash lossN
+    class trash mathOp
 ```
 
 *Multi-stage build: the builder's 900 MB toolchain and source are discarded when the stage ends — only `dist/` and `node_modules` cross into the ~80 MB runtime image that actually ships.*
@@ -193,11 +193,11 @@ flowchart LR
 
     start(["starting<br/>container just started"]) -->|"first pass<br/>any time"| healthy(["healthy"])
     start -->|"failure inside<br/>start-period: not counted"| start
-    healthy -->|"retries consecutive<br/>failures (3)"| unhealthy(["unhealthy"])
-    unhealthy -->|"one pass"| healthy
-    healthy --> compose(["Compose<br/>service_healthy"])
     healthy -.->|"not read"| k8s(["Kubernetes kubelet<br/>uses Pod probes only"])
     healthy -.->|"not read unless<br/>in task definition"| ecs(["Amazon ECS<br/>task definition only"])
+    healthy --> compose(["Compose<br/>service_healthy"])
+    healthy -->|"retries consecutive<br/>failures (3)"| unhealthy(["unhealthy"])
+    unhealthy -->|"one pass"| healthy
 
     class start base
     class healthy train

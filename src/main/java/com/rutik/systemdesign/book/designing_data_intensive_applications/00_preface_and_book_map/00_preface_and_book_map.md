@@ -105,7 +105,7 @@ flowchart LR
     p2 --> p3("Part III — Derived Data (combining systems)<br/>batch and stream processing · integration")
 
     class p1 base
-    class p2 lossN
+    class p2 base
     class p3 train
 ```
 

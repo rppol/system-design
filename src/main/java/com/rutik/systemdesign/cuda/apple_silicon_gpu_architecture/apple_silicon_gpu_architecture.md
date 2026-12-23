@@ -605,7 +605,7 @@ flowchart LR
     class S start
     class Q1,Q3,Q4 q
     class A1,A2 yes
-    class B1,B2 no
+    class B1,B2 q
 ```
 
 **Use the Apple GPU when:**

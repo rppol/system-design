@@ -238,7 +238,7 @@ flowchart LR
     ondemand --> lb
 
     class asg mathOp
-    class spot lossN
+    class spot mathOp
     class ondemand train
     class lb base
 ```
@@ -309,10 +309,10 @@ provider "aws" {
 ```python
 # Pull CloudWatch utilization; flag instances < 40% sustained CPU as rightsizing candidates
 def rightsize(instance, p95_cpu, p95_mem):
-    if p95_cpu < 40 and p95_mem < 50:
-        return "DOWNSIZE"          # e.g., m6i.2xlarge -> m6i.xlarge (~50% cost)
     if p95_cpu < 15 and p95_mem < 20:
         return "STOP_OR_SCHEDULE"  # idle: schedule off-hours shutdown or terminate
+    if p95_cpu < 40 and p95_mem < 50:
+        return "DOWNSIZE"          # e.g., m6i.2xlarge -> m6i.xlarge (~50% cost)
     return "OK"
 # Also consider Graviton (arm64): ~20% cheaper at equal/better perf for many workloads
 ```
@@ -327,21 +327,21 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    start(["Instance metrics<br/>p95 CPU, p95 mem"]) --> chk1{"p95 CPU under 40%<br/>and mem under 50%?"}
-    chk1 -->|"yes"| down(["DOWNSIZE<br/>e.g. 2xlarge to xlarge,<br/>~50% cost"])
-    chk1 -->|"no"| chk2{"p95 CPU under 15%<br/>and mem under 20%?"}
-    chk2 -->|"yes"| stop(["STOP_OR_SCHEDULE<br/>idle: shutdown or terminate"])
+    start(["Instance metrics<br/>p95 CPU, p95 mem"]) --> chk1{"p95 CPU under 15%<br/>and mem under 20%?"}
+    chk1 -->|"yes"| stop(["Stop or schedule<br/>idle: shutdown or terminate"])
+    chk1 -->|"no"| chk2{"p95 CPU under 40%<br/>and mem under 50%?"}
+    chk2 -->|"yes"| down(["Downsize<br/>e.g. 2xlarge to xlarge,<br/>~50% cost"])
     chk2 -->|"no"| ok(["OK<br/>no change"])
 
     class start io
     class chk1 mathOp
     class chk2 mathOp
     class down train
-    class stop lossN
+    class stop mathOp
     class ok frozen
 ```
 
-The checks run in order and return on first match: DOWNSIZE's wider band (under 40%/50%) is tested before STOP_OR_SCHEDULE's narrower idle band (under 15%/20%), so only instances clearing both fall through to OK.
+The checks run in order and return on first match: STOP_OR_SCHEDULE's narrow idle band (under 15%/20%) is tested before DOWNSIZE's wider band (under 40%/50%), because every idle instance is also inside the wider band. Only an instance outside both bands gets OK.
 
 **The idea behind it.** "Instance families price roughly linearly in size, so dropping one size halves the bill and doubles the utilization percentage — which is why the 40% threshold exists: below it, one step down still leaves you under 80% loaded."
 

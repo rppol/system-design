@@ -135,10 +135,10 @@ flowchart LR
     s(["src/client.ts"]) --> emit("declaration emit<br/>names every public type")
     emit --> d(["dist/client.d.ts"])
     emit --> m(["dist/client.d.ts.map"])
-    d --> cond("exports: types<br/>condition matched")
-    cond --> ide(["consumer editor:<br/>autocomplete and errors"])
+    d --> cond("exports: is the types<br/>condition reached?")
+    cond -->|"yes"| ide(["consumer editor:<br/>autocomplete and errors"])
     m --> nav(["go-to-definition lands<br/>in src/client.ts"])
-    cond --> missed(["condition never reached:<br/>ts 7016, all any"])
+    cond -->|"no"| missed(["ts 7016: the whole<br/>package is any"])
     class s src
     class emit,cond step
     class d,m,ide,nav ok
@@ -199,10 +199,10 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     f(["src/augment-express.d.ts<br/>in the program"]) --> re("declare module express")
-    re --> merge("merged into the<br/>library interface")
-    merge --> every(["every file sees<br/>req.user, no import"])
-    merge --> two(["a second package<br/>augments the same field"])
-    two --> clash(["ts 2717: subsequent<br/>property declarations<br/>must have the same type"])
+    re --> merge("merged into<br/>the library")
+    merge --> every(["req.user in every<br/>file, no import"])
+    merge --> two(["a second package<br/>adds that field"])
+    two --> clash(["ts 2717: the<br/>types differ"])
     class f src
     class re,merge,two step
     class every ok
@@ -594,7 +594,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     n(["I need a type<br/>that does not exist"]) --> own("is it my code?")
     own --> mine("yes") --> gen(["annotate the source,<br/>let tsc emit it"])
     own --> theirs("no") --> ships("does the package<br/>ship types?")
@@ -603,8 +602,7 @@ flowchart LR
     ships --> nomod("not a module at all,<br/>a bundler global") --> amb(["declare global"])
     class n src
     class own,ships,mine,theirs,y,n2,nomod step
-    class gen,aug ok
-    class at,amb bad
+    class gen,aug,at,amb ok
 ```
 
 **Reach for a generated declaration when:** the code is yours. There is no second case.

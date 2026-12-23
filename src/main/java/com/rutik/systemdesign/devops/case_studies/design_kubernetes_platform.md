@@ -255,7 +255,7 @@ flowchart LR
         capicore("CAPI core")
         xplane2("Crossplane")
         capa("CAPA · AWS provider<br/>AWSManagedControlPlane")
-        pool("AWSManagedMachinePool<br/>Karpenter NodePool")
+        pool("Karpenter NodePool<br/>AWSManagedMachinePool")
         capicore --> capa
         xplane2 --> pool
     end
@@ -876,7 +876,7 @@ flowchart LR
     apilim --> minop
     minop --> result
 
-    class policy lossN
+    class policy mathOp
     class etcdlim,apilim frozen
     class minop mathOp
     class result io

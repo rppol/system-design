@@ -33,17 +33,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start(["Start"]) --> Time{"Time until<br/>interview?"}
-    Time -->|"2-4 weeks"| B75Path("Work B75 rows only<br/>phase order")
+    Time{"Time until<br/>interview?"}
+    Time -->|"2-4 weeks"| B75Path("Work B75 rows<br/>phase order")
     Time -->|"8-12 weeks"| FullPath("Work B75 + NC150<br/>phase order")
-    B75Path --> ReadMd("Read pattern .md<br/>Recognition · Mental Model<br/>· Template")
+    B75Path --> ReadMd("Read pattern .md<br/>Recognition,<br/>Mental Model,<br/>Template")
     FullPath --> ReadMd
     ReadMd --> Drill("Drill problems<br/>easiest to hardest")
     Drill --> FinishPhase("Finish phase")
     FinishPhase -.->|"next phase"| ReadMd
-    FinishPhase -.->|"spaced repetition"| Recall("Re-attempt 1 old<br/>problem from memory")
+    FinishPhase -.->|"spaced<br/>repetition"| Recall("Re-attempt 1<br/>old problem<br/>from memory")
 
-    class Start io
     class Time mathOp
     class B75Path,FullPath,Drill,FinishPhase train
     class ReadMd base
@@ -137,7 +136,7 @@ flowchart LR
     class P1 base
     class P2,P3 train
     class P4,P5 mathOp
-    class P6 lossN
+    class P6 mathOp
     class P7 frozen
 ```
 

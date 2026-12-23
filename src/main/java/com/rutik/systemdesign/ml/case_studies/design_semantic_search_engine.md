@@ -118,7 +118,7 @@ flowchart TD
     class Q,EMB,RES,ND io
     class QE,DE train
     class PP,SR,KR,RRF mathOp
-    class CE lossN
+    class CE mathOp
     class IDX base
 ```
 

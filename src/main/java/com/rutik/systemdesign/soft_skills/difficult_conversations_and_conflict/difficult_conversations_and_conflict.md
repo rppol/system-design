@@ -146,8 +146,8 @@ flowchart LR
     Start --> FE(Feelings<br/>is anyone allowed<br/>to be upset)
     Start --> ID(Identity<br/>what this says<br/>about me)
 
-    WH --> Loud{{"The one argued<br/>out loud, usually<br/>at length"}}
-    ID --> Quiet{{"The one steering<br/>the argument, rarely<br/>named"}}
+    WH --> Loud{{"The one argued<br/>out loud<br/>usually at length"}}
+    ID --> Quiet{{"The one steering<br/>the argument<br/>rarely named"}}
 
     class Start accent
     class WH info

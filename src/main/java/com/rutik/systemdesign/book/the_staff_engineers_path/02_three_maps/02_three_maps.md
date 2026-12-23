@@ -254,23 +254,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     YOU(["you, here,<br/>right now"])
-
-    subgraph LOC["Locator Map"]
-        L1["where does my<br/>work sit in the<br/>bigger picture?"]
-    end
-    subgraph TOPO["Topographic Map"]
-        T1["what's the real<br/>terrain (culture,<br/>politics, obstacles)?"]
-    end
-    subgraph TREAS["Treasure Map"]
-        R1["where is everyone<br/>actually headed,<br/>and why?"]
-    end
-
-    YOU --> LOC
-    YOU --> TOPO
-    YOU --> TREAS
-    LOC -.->|"without this:<br/>misaligned priorities"| BAD1(("local maxima,<br/>lost empathy"))
-    TOPO -.->|"without this:<br/>good ideas die"| BAD2(("chasms, fortresses,<br/>bad timing"))
-    TREAS -.->|"without this:<br/>stalled initiatives"| BAD3(("tech debt,<br/>competing work"))
+    YOU --> L1["Locator Map<br/>where does my work sit<br/>in the bigger picture?"]
+    YOU --> T1["Topographic Map<br/>what's the real terrain<br/>(culture, politics, obstacles)?"]
+    YOU --> R1["Treasure Map<br/>where is everyone actually<br/>headed, and why?"]
+    L1 -.->|"without this:<br/>misaligned priorities"| BAD1(("local maxima,<br/>lost empathy"))
+    T1 -.->|"without this:<br/>good ideas die"| BAD2(("chasms, fortresses,<br/>bad timing"))
+    R1 -.->|"without this:<br/>stalled initiatives"| BAD3(("tech debt,<br/>competing work"))
 
     class YOU io
     class L1,T1,R1 base

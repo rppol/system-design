@@ -200,16 +200,15 @@ xychart-beta
     title "p99 by commit -- a 6 percent step hidden inside 4 percent noise"
     x-axis "Commit index" [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39]
     y-axis "p99 latency, ms" 90 --> 125
-    line "raw p99" [101, 99, 103, 98, 102, 100, 97, 104, 100, 99, 102, 101, 98, 103, 100, 101, 99, 102, 100, 98]
+    line "raw p99" [101, 99, 103, 98, 102, 100, 97, 104, 100, 99, 108, 107, 104, 109, 106, 107, 105, 108, 106, 104]
     line "change-point fit" [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 106, 106, 106, 106, 106, 106, 106, 106, 106, 106]
 ```
 
-*The jagged line is the raw measurement, which happens to be flat here so the second line
-is visible: the step line is what a change-point detector reports after segmenting the
-series at commit 21. No individual point after the step is obviously out of family — the
-step is 6% and the run-to-run spread is 4% — but the persistence of the shift across ten
-subsequent points is decisive. A threshold at 106 would have fired on commits 8, 14 and 18
-before the regression even landed.*
+*The jagged line is the raw measurement. The step line is what a change-point detector
+reports after segmenting the series at commit 21. A single point after the step proves
+little, because the step is 6% and the run-to-run spread is 4%, but the persistence of
+the shift across ten measured points is decisive. A threshold at 103 would have fired on
+commits 5 and 15 before the regression even landed.*
 
 ### 5.2 The detection pipeline
 
@@ -222,14 +221,14 @@ flowchart LR
     classDef alt   fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Merge(["Commit merged<br/>to main"]) --> Runner(["Pinned bare-metal<br/>runner, queued"])
+    Merge(["Commit merged<br/>to main"]) --> Runner(["Pinned bare-metal<br/>runner<br/>queued"])
     Runner --> Reps(["k interleaved reps<br/>vs stored baseline"])
     Reps --> Store[("Result time series<br/>commit, metric, samples")]
     Store --> Detect(["E-Divisive over<br/>the whole series"])
     Detect --> Perm{"Permutation test<br/>significant?"}
     Perm -->|no| Quiet(["No alert<br/>keep accumulating"])
     Perm -->|yes| Alert(["Alert names<br/>the commit"])
-    Alert --> Triage(["Owner triages"])
+    Alert --> Triage(["Owner<br/>triages"])
     Triage --> Fix(["Fix or revert"])
     Triage --> Ratchet(["Accept and<br/>ratchet baseline"])
     Ratchet --> Store
@@ -241,7 +240,7 @@ flowchart LR
     class Detect good
     class Perm warn
     class Quiet good
-    class Alert bad
+    class Alert warn
     class Triage warn
     class Fix good
     class Ratchet good

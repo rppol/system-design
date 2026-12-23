@@ -143,10 +143,10 @@ classDiagram
     AuAuction o-- AuAuctionListener : notifies
     AuAuction *-- AuBidEvent : append-only log
     AuAuction ..> AuBidResult : returns
-    AuIncrementPolicy <|.. AuLadderIncrements
-    AuEndPolicy <|.. AuFixedEnd
-    AuEndPolicy <|.. AuSoftClose
-    AuClock <|.. AuFakeClock
+    AuIncrementPolicy <|.. AuLadderIncrements : implements
+    AuEndPolicy <|.. AuFixedEnd : implements
+    AuEndPolicy <|.. AuSoftClose : implements
+    AuClock <|.. AuFakeClock : implements
 ```
 
 `AuAuction` owns all mutable state of one auction and the lock that guards it. `AuAuctionHouse` is the facade a controller would call: it finds the auction, reads the clock once, and owns request-id idempotency, which spans auctions. The three strategies (increments, end policy, clock) are the parts a product team changes; the bid algorithm itself is not a strategy, because there is one correct way to resolve proxy bids.

@@ -646,7 +646,7 @@ flowchart LR
     class REQ,DONE io
     class QUE base
     class PRE mathOp
-    class DEC lossN
+    class DEC mathOp
     class FT train
     class B1,B2 frozen
 ```
@@ -691,7 +691,7 @@ flowchart LR
     class Q1,Q2 mathOp
     class T1,T2 base
     class T3 train
-    class EVAL lossN
+    class EVAL mathOp
     class SHIP frozen
 ```
 

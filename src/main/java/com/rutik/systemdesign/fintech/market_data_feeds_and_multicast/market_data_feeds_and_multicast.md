@@ -180,7 +180,7 @@ flowchart LR
     class la,lb io
     class arb,dec mathOp
     class gap mathOp
-    class rr,snap lossN
+    class rr,snap mathOp
     class bb train
     class ring base
     class conf req

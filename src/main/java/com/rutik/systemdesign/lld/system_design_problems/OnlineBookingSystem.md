@@ -87,11 +87,14 @@ classDiagram
         <<interface>>
         +calculatePrice(seat, show) double
     }
-    class RegularPricing
-    class PeakHourPricing
-    class MemberDiscountPricing
-    class ChildPricing
-    class GroupPricing
+    class PricingClasses["Pricing classes"] {
+        <<5 classes>>
+        RegularPricing
+        PeakHourPricing
+        MemberDiscountPricing
+        ChildPricing
+        GroupPricing
+    }
 
     class BookingObserver {
         <<interface>>
@@ -116,11 +119,7 @@ classDiagram
     Booking "*" --> "1" Show : show
     Booking "1" o-- "*" Seat : books
     Booking "*" --> "1" PricingStrategy : pricingStrategy
-    PricingStrategy <|.. RegularPricing
-    PricingStrategy <|.. PeakHourPricing
-    PricingStrategy <|.. MemberDiscountPricing
-    PricingStrategy <|.. ChildPricing
-    PricingStrategy <|.. GroupPricing
+    PricingStrategy <|.. PricingClasses : implement
     BookingObserver <|.. EmailNotificationService
     BookingObserver <|.. SMSNotificationService
     BookingObserver <|.. LoyaltyPointsService

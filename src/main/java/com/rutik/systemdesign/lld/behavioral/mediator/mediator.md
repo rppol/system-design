@@ -69,28 +69,16 @@ flowchart LR
 
     subgraph S["Without Mediator (spaghetti)"]
         direction LR
-        SA(A) --- SB(B)
-        SA --- SC(C)
-        SA --- SD(D)
-        SB --- SC
-        SB --- SD
-        SC --- SD
-        SC --- SE(E)
-        SD --- SF(F)
-        SE --- SF
+        SM("Each colleague linked<br/>to every other one<br/>6 colleagues, 15 links")
     end
 
     subgraph H["With Mediator (hub-and-spoke)"]
         direction LR
-        HA(A) --> HM([Mediator])
-        HB(B) --> HM
-        HC(C) --> HM
-        HD(D) --> HM
+        HM("Each colleague linked<br/>to the Mediator only<br/>6 colleagues, 6 links")
     end
 
-    class SA,SB,SC,SD,SE,SF lossN
-    class HA,HB,HC,HD train
-    class HM base
+    class SM lossN
+    class HM train
 ```
 
 The class shape behind the hub: every `Colleague` implementation holds a reference to the `Mediator` interface and calls it on any state change; `ConcreteMediator` realizes `Mediator` and aggregates the concrete colleagues it coordinates, so colleagues never hold references to each other.

@@ -158,7 +158,7 @@ flowchart LR
     classDef entry fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef ctx   fill:#c678dd,stroke:#9b59b6,color:#ffffff
     classDef hand  fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef guard fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef guard fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef sink  fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
     site("log.InfoContext<br/>ctx, msg, attrs")
@@ -196,7 +196,7 @@ flowchart LR
 
     lib("library code<br/>otel API only<br/>no-op if unwired")
     tp("TracerProvider<br/>resource, sampler<br/>set up in main")
-    bsp("BatchSpanProcessor<br/>queue 2048<br/>flush every 5s")
+    bsp("span batcher<br/>BatchSpanProcessor<br/>queue 2048<br/>flush every 5s")
     mp("MeterProvider<br/>PeriodicReader<br/>every 60s")
     otlp("OTLP exporter<br/>gRPC or HTTP<br/>to the collector")
     col("Collector<br/>tail sampling<br/>attribute scrubbing")
@@ -227,11 +227,12 @@ right of it is the
 sequenceDiagram
     autonumber
     participant A as Service A handler
-    participant P as TextMapPropagator
+    participant P as Propagator
     participant H as HTTP or gRPC headers
     participant B as Service B handler
 
     A->>A: ctx already carries the active span
+    Note over P: OTel TextMapPropagator
     A->>P: Inject ctx into a header carrier
     P->>H: writes traceparent and baggage
     H->>B: request arrives at otelhttp handler

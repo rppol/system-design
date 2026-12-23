@@ -151,9 +151,9 @@ flowchart TB
     class P3 train
     class P4 frozen
     class P5 mathOp
-    class P6 lossN
+    class P6 mathOp
     class P7 req
-    class P8 lossN
+    class P8 mathOp
     class P9 base
     class P10 req
     class P11 io
@@ -173,47 +173,47 @@ flowchart TB
 
     subgraph SG1["Phase 1 - GPU Foundations"]
         direction TB
-        m1("gpu_computing_foundations<br/>gpu_hardware_architecture<br/>cuda_toolkit_and_compilation")
+        m1("3 modules<br/>GPU computing foundations<br/>GPU hardware architecture<br/>CUDA toolkit and compilation")
     end
     subgraph SG2["Phase 2 - Core CUDA Programming"]
         direction TB
-        m2("cuda_programming_model_and_kernels<br/>warps_and_simt_execution<br/>cuda_memory_model_and_hierarchy<br/>memory_management_and_data_transfer")
+        m2("4 modules<br/>CUDA programming model<br/>Warps and SIMT execution<br/>CUDA memory model<br/>Memory management, transfer")
     end
     subgraph SG3["Phase 3 - Performance Engineering (interview core)"]
         direction TB
-        m3("memory_coalescing_and_access_patterns<br/>shared_memory_and_bank_conflicts<br/>occupancy_and_launch_configuration<br/>synchronization_and_atomics<br/>parallel_patterns_reduction_scan_histogram<br/>warp_level_primitives_and_cooperative_groups<br/>gpu_algorithms_sort_sparse_graph_and_search")
+        m3("7 modules<br/>Memory coalescing<br/>Shared memory, bank conflicts<br/>Occupancy and launch config<br/>Synchronization and atomics<br/>Reduction, scan, histogram<br/>Warp-level primitives<br/>Sort, sparse, graph, search")
     end
     subgraph SG4["Phase 4 - Advanced Execution"]
         direction TB
-        m4("streams_events_and_concurrency<br/>cuda_graphs<br/>multi_gpu_programming_and_nccl<br/>dynamic_parallelism_and_advanced_kernels")
+        m4("4 modules<br/>Streams and events<br/>CUDA graphs<br/>Multi-GPU and NCCL<br/>Dynamic parallelism")
     end
     subgraph SG5["Phase 5 - Tensor Cores & Libraries"]
         direction TB
-        m5("tensor_cores_and_mixed_precision<br/>async_data_movement_and_warp_specialization<br/>cute_layout_algebra<br/>cuda_math_and_dnn_libraries<br/>python_gpu_ecosystem<br/>triton_and_kernel_dsls")
+        m5("6 modules<br/>Tensor cores<br/>Async data movement<br/>CuTe layout algebra<br/>Math and DNN libraries<br/>Python GPU ecosystem<br/>Triton and kernel DSLs")
     end
     subgraph SG6["Phase 6 - Profiling & Correctness"]
         direction TB
-        m6("profiling_and_performance_analysis<br/>debugging_correctness_and_numerics")
+        m6("2 modules<br/>Profiling and performance<br/>Debugging and numerics")
     end
     subgraph SG7["Phase 7 - Cross-Vendor Map"]
         direction TB
-        m7("cross_vendor_gpu_concept_map")
+        m7("Cross-vendor GPU concept map")
     end
     subgraph SG8["Phase 8 - AMD ROCm & HIP"]
         direction TB
-        m8("amd_gpu_architecture_cdna_and_rdna<br/>hip_programming_and_porting<br/>rocm_libraries_and_kernel_dsls<br/>rocm_profiling_and_debugging<br/>multi_gpu_on_amd_rccl_and_xgmi")
+        m8("5 modules<br/>CDNA and RDNA<br/>HIP programming<br/>ROCm libraries<br/>ROCm profiling<br/>RCCL and xGMI")
     end
     subgraph SG9["Phase 9 - Apple Silicon & Metal"]
         direction TB
-        m9("apple_silicon_gpu_architecture<br/>metal_compute_programming<br/>metal_performance_shaders_mlx_and_pytorch_mps<br/>metal_profiling_and_debugging")
+        m9("4 modules<br/>Apple GPU<br/>Metal compute<br/>MPS, MLX, PyTorch<br/>Metal profiling")
     end
     subgraph SG10["Phase 10 - Vulkan Compute"]
         direction TB
-        m10("vulkan_compute_fundamentals<br/>vulkan_compute_advanced_and_ecosystem")
+        m10("2 modules<br/>Vulkan compute fundamentals<br/>Vulkan advanced, ecosystem")
     end
     subgraph SG11["Phase 11 - Portability Strategy"]
         direction TB
-        m11("gpu_portability_hip_sycl_and_beyond")
+        m11("GPU portability: HIP, SYCL and more")
     end
 
     SG1 --> SG2 --> SG3
@@ -233,9 +233,9 @@ flowchart TB
     class m3 train
     class m4 frozen
     class m5 mathOp
-    class m6 lossN
+    class m6 req
     class m7 req
-    class m8 lossN
+    class m8 req
     class m9 base
     class m10 req
     class m11 io

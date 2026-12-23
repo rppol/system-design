@@ -162,7 +162,7 @@ flowchart LR
     class Sidecar frozen
     class Idle mathOp
     class SSE io
-    class Cancel lossN
+    class Cancel mathOp
 ```
 
 A request is admitted or shed at the `CapacityLimiter` gate before it touches either model
@@ -187,7 +187,7 @@ flowchart LR
     class Slots base
     class LoadB frozen
     class Flip mathOp
-    class Unload lossN
+    class Unload mathOp
     class Drain mathOp
 ```
 
@@ -875,15 +875,16 @@ flowchart LR
     classDef mathOp  fill:#e5c07b,stroke:#e67e22,color:#282c34,font-weight:bold
     classDef base    fill:#56b6c2,stroke:#0097a7,color:#282c34
 
-    Gunicorn(["Gunicorn<br/>-w 4"]) --> W1("Worker 1<br/>classifier + GPU copy")
-    Gunicorn --> W2("Worker 2<br/>classifier + GPU copy")
-    Gunicorn --> W3("Worker N<br/>classifier + GPU copy")
+    Gunicorn(["Gunicorn<br/>-w 4"]) --> Pool
 
-    W1 --> SharedCache[("Shared Redis<br/>semantic cache")]
-    W2 --> SharedCache
-    W3 --> SharedCache
+    subgraph Pool["Workers, each with a classifier + GPU copy"]
+        W1("Worker 1")
+        W2("Worker 2")
+        W3("Worker N")
+    end
 
-    W1 -.->|"HTTP"| Sidecar("vLLM sidecar fleet<br/>independent scaling")
+    Pool --> SharedCache[("Shared Redis<br/>semantic cache")]
+    Pool -.->|"HTTP"| Sidecar("vLLM sidecar fleet<br/>independent scaling")
 
     class Gunicorn base
     class W1 train

@@ -151,7 +151,7 @@ flowchart LR
     class s2,s3 base
     class s4 train
     class r1,r2 train
-    class t1,t2,t3,t4 lossN
+    class t1,t2,t3,t4 frozen
 ```
 
 The four phases run in strict order for every test; Setup instantiates fixtures from widest scope to narrowest (session to function) and Teardown reverses that order, so a function-scoped fixture is always torn down before the session-scoped one it depends on.

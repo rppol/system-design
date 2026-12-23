@@ -333,7 +333,7 @@ flowchart LR
 
     class WANT io
     class METRICS mathOp
-    class GAP lossN
+    class GAP mathOp
     class ASK train
     class STAY train
     class MENU base

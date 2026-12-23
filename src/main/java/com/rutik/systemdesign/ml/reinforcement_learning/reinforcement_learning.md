@@ -112,7 +112,7 @@ flowchart LR
     class s io
     class agent train
     class env frozen
-    class ret lossN
+    class ret io
 ```
 
 The agent observes a state, its policy emits an action, and the environment
@@ -218,7 +218,7 @@ flowchart LR
     class qnet train
     class tnet frozen
     class qv,y mathOp
-    class loss lossN
+    class loss io
 ```
 
 The online Q-network (green, trained) picks actions by argmax; a frozen target
@@ -242,7 +242,7 @@ flowchart TD
     roll(["Collect rollout\nT steps with pi_old"]) --> gae["GAE advantages A_t\ndelta = r + gamma·V(s') - V(s)"]
     gae --> ratio["ratio = pi_new / pi_old"]
     ratio --> clip["L_CLIP = min(ratio·A, clip(ratio, 1-eps, 1+eps)·A)"]
-    clip --> obj["maximize L_CLIP - c1·L_VF + c2·H"]
+    clip --> obj["maximize\nL_CLIP - c1·L_VF + c2·H"]
     obj -->|"repeat K epochs\nover minibatches"| ratio
     obj --> sync["theta_old <- theta"]
     sync -.->|"next rollout"| roll
@@ -251,7 +251,7 @@ flowchart TD
     class gae mathOp
     class ratio mathOp
     class clip mathOp
-    class obj lossN
+    class obj mathOp
     class sync train
 ```
 
@@ -878,7 +878,7 @@ flowchart TD
     class feat base
     class linucb,thompson mathOp
     class rank train
-    class reward lossN
+    class reward train
 ```
 
 The context and feature stages feed a bandit policy engine running LinUCB and

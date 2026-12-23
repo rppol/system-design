@@ -213,13 +213,12 @@ flowchart LR
     gw -.->|"503 or queue full"| burst
 
     class users io
-    class gw req
+    class gw,burst req
     class eng train
     class prom,keda,hpa mathOp
     class dep base
     class k8s frozen
     class gpu base
-    class burst lossN
 ```
 
 The control path (Prometheus, KEDA, HPA) decides in about a minute. The capacity path (scheduler,

@@ -354,7 +354,7 @@ sequenceDiagram
     participant B as Kafka Broker
     participant C as Consumer
 
-    Note over P: enable.idempotence=true<br/>transactional.id=producer-instance-1
+    Note over P: enable.idempotence=true<br/>transactional.id=<br/>producer-instance-1
 
     P->>TC: initTransactions, get PID + epoch
     P->>B: send partition-0 (seq=0)
@@ -431,12 +431,12 @@ flowchart LR
     Comp --> A2("k2=v4")
     Comp -.->|"k3 purged"| Gone(["key removed<br/>entirely"])
 
-    class B1,B2 lossN
+    class B1,B2 mathOp
     class B3,B5 train
-    class B4 lossN
+    class B4 mathOp
     class Comp mathOp
     class A1,A2 train
-    class Gone lossN
+    class Gone mathOp
 ```
 
 Compaction keeps only the newest physical record per key — k1's and k2's superseded values (red) are discarded once a newer one lands — while k3's tombstone (null value) removes the key from the log entirely, leaving a compact snapshot of current state.

@@ -749,13 +749,13 @@ A new demand model or objective changes prices for 50k SKUs within one 15-minute
 stateDiagram-v2
     direction LR
     [*] --> Offline
-    Offline --> Shadow: MAPE under 15 percent, elasticities negative
-    Shadow --> Switchback: shadow prices within guard bounds for 7 days
-    Switchback --> FullRollout: margin up, units guardrail holds
-    Switchback --> Rollback: units down over 3 percent
+    Offline --> Shadow: MAPE under 15%, elasticity negative
+    Shadow --> Switchback: 7 days in bounds
+    Switchback --> FullRollout: margin up, units hold
+    Switchback --> Rollback: units down over 3%
     FullRollout --> Rollback: kill switch
-    Rollback --> [*]
     FullRollout --> [*]
+    Rollback --> [*]
 ```
 
 *Shadow mode computes and logs the new price beside the live one without publishing it, which surfaces the share of SKUs the new policy would move and by how much; a policy that would move more than 10% of SKUs by over 5% in its first cycle goes back for review.*

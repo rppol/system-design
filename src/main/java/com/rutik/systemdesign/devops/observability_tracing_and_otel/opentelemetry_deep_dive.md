@@ -260,7 +260,7 @@ flowchart LR
     PRW --> Prom([Prometheus / Mimir])
 
     class OTLPin io
-    class ML lossN
+    class ML mathOp
     class K8s,Redact mathOp
     class Tail frozen
     class Conn train
@@ -1546,7 +1546,7 @@ quadrantChart
     "JVM agent": [0.20, 0.60]
     "Python or Node launcher": [0.24, 0.55]
     "Instrumentation libraries": [0.45, 0.62]
-    "Manual business spans": [0.82, 0.94]
+    "Manual business spans": [0.82, 0.78]
     "Manual protocol spans": [0.88, 0.35]
 ```
 

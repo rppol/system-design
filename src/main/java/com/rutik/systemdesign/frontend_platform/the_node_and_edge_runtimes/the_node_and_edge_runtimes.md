@@ -102,7 +102,7 @@ flowchart LR
     E(["Edge only<br/>KV and D1 bindings<br/>waitUntil, geo"])
     NR(["Node runtime<br/>full API surface"])
     ER(["Edge runtime<br/>isolate sandbox"])
-    X(["absent at the edge<br/>most of node colon star"])
+    X(["absent at the edge<br/>most of node:*"])
     W --> NR
     W --> ER
     N --> NR
@@ -179,13 +179,13 @@ before the *next timer callback in the same phase*, never at the end of the loop
 flowchart LR
     classDef js fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef kern fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef pool fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef pool fill:#2c313a,stroke:#d19a66,color:#abb2bf
     classDef out fill:#2c313a,stroke:#98c379,color:#abb2bf
     JS(["your callback<br/>on the one thread"])
     K(["epoll / kqueue<br/>readiness, no threads<br/>10k sockets, cost zero"])
     P(["libuv thread pool<br/>4 threads by default"])
     S(["net, http, tls<br/>TCP and UDP sockets"])
-    F(["fs, dns.lookup<br/>zlib, pbkdf2, scrypt"])
+    F(["fs, dns.lookup, zlib,<br/>pbkdf2, scrypt"])
     Q(["poll phase<br/>picks the completion up"])
     JS --> S --> K --> Q
     JS --> F --> P --> Q
@@ -205,23 +205,20 @@ fifth waits for a thread, even on a 16-core box with an idle loop.
 flowchart LR
     classDef br fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef nd fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef sh fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     subgraph Browser
       B1(["pick ONE task<br/>from a task source"])
       B2(["drain microtasks"])
       B3(["rendering opportunity<br/>rAF, style, layout, paint"])
       B1 --> B2 --> B3 --> B1
     end
-    subgraph Node
+    subgraph Node["Node, drain is nextTick then microtasks"]
       N1(["timers"])
       N2(["poll<br/>blocks here"])
       N3(["check<br/>setImmediate"])
-      N4(["drain nextTick<br/>then microtasks"])
-      N1 --> N4 --> N2 --> N4 --> N3 --> N4 --> N1
+      N1 -->|"drain"| N2 -->|"drain"| N3 -->|"drain"| N1
     end
     class B1,B2,B3 br
     class N1,N2,N3 nd
-    class N4 sh
 ```
 
 Three differences that change how you reason. Node has **no rendering step**, so nothing
@@ -449,11 +446,11 @@ not count. Exceed it and the isolate is terminated mid-request.
 
 ```mermaid
 flowchart LR
-    classDef cold fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef cold fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef warm fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef step fill:#2c313a,stroke:#61afef,color:#abb2bf
-    C1(["pull image"]) --> C2(["start container"]) --> C3(["boot Node<br/>load modules"]) --> C4(["serve<br/>200 to 500 ms"])
-    I1(["process already<br/>running, V8 warm"]) --> I2(["create isolate<br/>heap and globals"]) --> I3(["evaluate script"]) --> I4(["serve<br/>under 5 ms"])
+    C1(["pull image"]) --> C2(["start container"]) --> C3(["boot Node,<br/>load modules"]) --> C4(["serve<br/>200 to 500 ms"])
+    I1(["process already running<br/>V8 warm"]) --> I2(["create isolate<br/>heap and globals"]) --> I3(["evaluate script"]) --> I4(["serve<br/>under 5 ms"])
     class C1,C2,C3,I1,I2,I3 step
     class C4 cold
     class I4 warm

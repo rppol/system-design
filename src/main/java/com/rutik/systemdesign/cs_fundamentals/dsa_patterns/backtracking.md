@@ -139,7 +139,7 @@ flowchart LR
 
     class N req
     class V mathOp
-    class P lossN
+    class P mathOp
     class C train
     class E mathOp
     class U frozen

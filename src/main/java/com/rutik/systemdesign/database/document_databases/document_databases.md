@@ -255,8 +255,8 @@ flowchart LR
 
     SK{"Shard key<br/>choice"} -->|"range, e.g. order_id"| RG["Range sharding<br/>good ranges,<br/>hotspot-prone"]
     SK -->|"hash of key"| HS["Hash sharding<br/>uniform,<br/>poor range queries"]
-    SK -->|"low cardinality<br/>e.g. status"| BAD1["2 shards max<br/>can't scale"]
-    SK -->|"monotonic<br/>e.g. timestamp"| BAD2["all writes to<br/>one shard"]
+    SK -->|"low cardinality<br/>e.g. status"| BAD1["2 shards max,<br/>fails to scale"]
+    SK -->|"monotonic<br/>e.g. timestamp"| BAD2["all writes<br/>overload one shard"]
     SK -->|"user_id or<br/>region+user_id"| GOOD["uniform writes,<br/>scales cleanly"]
 
     class SK,RG,HS mathOp

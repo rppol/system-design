@@ -393,8 +393,6 @@ flowchart LR
         crashpt("Crash") --> readckpt("Read last<br/>checkpoint LSN") --> replay("Replay WAL<br/>records") --> undo("Roll back uncommitted<br/>via undo log") --> consistent(["Consistent state"])
     end
 
-    walfile -.-> crashpt
-
     class client io
     class txn mathOp
     class walbuf,heap base

@@ -195,22 +195,22 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    x(["x"]) --> z1["z1 = W1·x + b1"]
+    x(["x"]) --> z1["z1 =\nW1·x + b1"]
     z1 --> a1["a1 = f(z1)"]
-    a1 --> z2["z2 = W2·a1 + b2"]
-    z2 --> yh(["ŷ softmax output"])
-    yh --> L(["Loss — cross-entropy"])
+    a1 --> z2["z2 =\nW2·a1 + b2"]
+    z2 --> yh(["ŷ\nsoftmax"])
+    yh --> L(["Loss\ncross-entropy"])
     L -.->|"∂L/∂ŷ"| yh
     yh -.->|"∂L/∂z2"| z2
     z2 -.->|"∂L/∂a1"| a1
     a1 -.->|"∂L/∂z1"| z1
-    z2 -.->|"∂L/∂W2"| W2["∂L/∂W2\nupdate W2"]
-    z1 -.->|"∂L/∂W1"| W1["∂L/∂W1\nupdate W1"]
+    z2 -.-> W2["∂L/∂W2\nupdate W2"]
+    z1 -.-> W1["∂L/∂W1\nupdate W1"]
 
     class x,yh io
     class z1,z2,a1 mathOp
     class W1,W2 train
-    class L lossN
+    class L mathOp
 ```
 
 Solid arrows are the forward pass (compute predictions, then loss); dotted arrows are the backward pass, where the chain rule telescopes ∂L/∂· from the red loss node back through every intermediate to each weight. Because the stored forward activations (a1, z1) are reused, the backward pass costs roughly the same compute as the forward pass.

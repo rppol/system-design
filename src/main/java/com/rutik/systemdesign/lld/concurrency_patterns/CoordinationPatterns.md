@@ -124,7 +124,7 @@ flowchart LR
     class C io
     class B,W1,W2 loop
     class H1,H2 h
-    class X bad
+    class X h
 ```
 
 *Each channel is pinned to one worker loop for its life, so its handlers never run concurrently and need no locks. Netty's default worker count is twice the available processors.*

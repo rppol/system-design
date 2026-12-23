@@ -1077,7 +1077,8 @@ flowchart LR
 
     class W1,W2 io
     class W3 mathOp
-    class W4,W5 lossN
+    classDef fresh fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    class W4,W5 fresh
 ```
 
 Caption: the happens-before graph for the shopping-cart walkthrough — w1 and w2 start concurrent,

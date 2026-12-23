@@ -205,10 +205,10 @@ flowchart LR
     ADM(["Admission controller<br/>bounded per-tenant queues"])
     ROUTE(["Router<br/>prefix-affinity / least-loaded"])
 
-    subgraph POOL["GPU worker pool"]
-        W1(["Worker 1<br/>vLLM, model A"])
-        W2(["Worker 2<br/>vLLM, model A"])
-        W3(["Worker N<br/>vLLM, model B"])
+    subgraph POOL["GPU workers, vLLM"]
+        W1(["Worker 1<br/>model A"])
+        W2(["Worker 2<br/>model A"])
+        W3(["Worker N<br/>model B"])
     end
 
     BUDGET(["Token budget store<br/>Redis, reserve/reconcile"])
@@ -217,18 +217,12 @@ flowchart LR
     OBS(["Metrics, traces,<br/>admission-reject rate"])
 
     CLI --> AUTH --> ADM --> ROUTE
-    ROUTE --> W1
-    ROUTE --> W2
-    ROUTE --> W3
-    W1 -.-> CLI
-    W2 -.-> CLI
-    W3 -.-> CLI
+    ROUTE --> POOL
+    POOL -->|"token stream"| CLI
 
     AUTH <-.-> BUDGET
     ADM <-.-> BUDGET
-    W1 -.->|"usage on completion"| METER
-    W2 -.->|"usage on completion"| METER
-    W3 -.->|"usage on completion"| METER
+    POOL -.->|"usage on completion"| METER
     ROUTE <-.-> CFG
     ADM -.-> OBS
     ROUTE -.-> OBS

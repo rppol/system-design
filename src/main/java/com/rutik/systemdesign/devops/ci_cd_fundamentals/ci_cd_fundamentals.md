@@ -35,7 +35,7 @@ flowchart LR
     class unit,scan,integ train
     class pkg base
     class stage req
-    class prod lossN
+    class prod mathOp
 ```
 
 *Any stage can stop the line; only a commit that clears every gate reaches production.*
@@ -127,7 +127,7 @@ flowchart LR
     class commit io
     class build mathOp
     class staging req
-    class prod lossN
+    class prod mathOp
 ```
 
 *The image is built exactly once and promoted unchanged to every environment — only the deploy-time configuration differs; the binary itself (the digest) is identical in staging and prod.*
@@ -164,7 +164,7 @@ flowchart LR
     class unit,lint,sast,integ,smoke train
     class pkg,registry base
     class stage req
-    class prod lossN
+    class prod mathOp
 ```
 
 *Unit tests, lint, and SAST/scan run in parallel so wall-clock time is bounded by the slowest check, not their sum; the final canary-then-full prod rollout waits behind a pass-plus-approval gate under Continuous Delivery.*

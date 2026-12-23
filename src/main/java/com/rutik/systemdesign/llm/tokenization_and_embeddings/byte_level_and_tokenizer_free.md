@@ -159,23 +159,19 @@ boundary learning are complementary data points, not a settled ranking.
 
 ```mermaid
 xychart-beta
-    title "Self-attention FLOPs vs. document size (same content, three encodings)"
-    x-axis ["512", "1024", "2048", "4096", "8192 BPE-tokens"]
-    y-axis "Attention FLOPs (relative, billions)" 0 --> 9000
-    line "BPE tokens" [2.15, 8.59, 34.36, 137.44, 549.76]
-    line "naive bytes" [34.36, 137.44, 549.76, 2199.02, 8796.09]
-    line "patched bytes" [1.70, 6.78, 27.14, 108.60, 434.40]
+    title "Self-attention FLOPs for one 2,048-token document, three encodings"
+    x-axis "encoding" ["naive bytes", "BPE tokens", "patched bytes"]
+    y-axis "Attention FLOPs (relative, billions)" 0 --> 600
+    bar [549.76, 34.36, 27.14]
 ```
 
-Middle line: BPE-token baseline (2048 attention positions for a 2048-token document). Top line:
-naive byte-level attention with no patching — the same document is ~4x more bytes, and attention
-cost is quadratic, so FLOPs are ~16x higher at every point. Bottom line at
-each x: entropy-patched bytes at BLT's measured ~4.5-bytes/patch average — this lands *below* the
-token baseline (~21% fewer attention FLOPs), because the average patch is slightly larger than
-BPE's own ~4-bytes/token fertility. Patching does not merely fix the byte penalty — at BLT's
-measured patch size, it can undercut the original tokenized cost (Section 6.2/6.3 derive the exact
-numbers; this chart is attention-only and illustrative — real total-FLOP comparisons are in
-Section 7).
+BPE tokens are the baseline: 2048 attention positions for a 2048-token document. Naive bytes have no
+patching. The same document is ~4x more bytes, and attention cost is quadratic, so FLOPs are ~16x
+higher. The ratio is the same at every document size. A document twice as long costs 4x as much in
+all three encodings. Patched bytes use BLT's measured ~4.5-bytes/patch average. Their cost is
+*below* the token baseline (~21% fewer attention FLOPs), because the average patch is slightly larger
+than BPE's own ~4-bytes/token fertility. Section 6.2/6.3 derive the exact numbers. This chart is
+attention-only and illustrative. Section 7 has real total-FLOP comparisons.
 
 ### 5.2 BLT Pipeline
 

@@ -180,7 +180,8 @@
     const paint = (hue) => DIA_kit.HUES[hue][0];
     edges.forEach((e, i) => {
       const path = svg.querySelector(`path[data-e="${i}"]`), stroke = path.getAttribute("stroke");
-      if ((/^(no|false)\b(?!\s+[a-z])/i.test(e.label) && stroke === paint("green")) || (/^(yes|true)\b(?!\s+[a-z])/i.test(e.label) && stroke === paint("red"))) out.push(`edge ${i}: "${e.label}" in the colour of the other answer`);
+      const to = nodes.find((n) => n.id === e.to)?.hue, against = (hue) => stroke === paint(hue) && to !== hue;
+      if ((/^(no|false)\b(?!\s+[a-z])/i.test(e.label) && against("green")) || (/^(yes|true)\b(?!\s+[a-z])/i.test(e.label) && against("red"))) out.push(`edge ${i}: "${e.label}" in the colour of the other answer`);
       const points = [...path.getAttribute("d").matchAll(/([ML])(-?[\d.]+) (-?[\d.]+)/g)].map(([, k, x, y]) => ({ k, x: +x, y: +y }));
       if (points.some((p, j) => j && p.k === "L" && points[j - 1].k === "M" && Math.abs(p.x - points[j - 1].x) > 1.5 && Math.abs(p.y - points[j - 1].y) > 1.5)) out.push(`edge ${i}: slopes`);
       const text = [...svg.querySelectorAll(`text[data-e="${i}"]`)].find((el) => squash(el.textContent) === squash(e.label));

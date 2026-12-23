@@ -179,7 +179,7 @@ flowchart LR
     class F,M,B1,B2 bad
     class R mid
     class G1 fix
-    class G2 bad
+    class G2 mid
 ```
 
 `overflow: hidden` fixes both problems because a scroll container is a BFC — and it also
@@ -332,7 +332,7 @@ flowchart LR
     end
     NORMAL --> IMPORTANT
     class N1,N2,N3,N4,N5 n
-    class I1,I2,I3,I4,I5 i
+    class I1,I2,I3,I4,I5 h
     class NORMAL,IMPORTANT h
 ```
 
@@ -424,17 +424,17 @@ flowchart LR
     classDef mq fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef cq fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef box fill:#2c313a,stroke:#61afef,color:#abb2bf
-    V(["viewport 1280px"]) --> S(["sidebar slot<br/>320px wide"])
-    V --> M(["main slot<br/>1100px wide"])
-    S --> C1(["the same card<br/>component"])
-    M --> C2(["the same card<br/>component"])
-    MQ(["media query asks<br/>the viewport: 1280px"]) -.->|"one answer for<br/>both slots — wrong"| C1
-    MQ -.-> C2
-    CQ(["container query asks<br/>the nearest container"]) -->|"320px: stacked"| C1
-    CQ -->|"1100px: side by side"| C2
-    class MQ mq
-    class CQ cq
-    class V,S,M,C1,C2 box
+    subgraph MG["Media query: one answer for both slots"]
+      MQ(["asks the viewport<br/>1280px wide"]) -->|"side by side,<br/>wrong"| A1(["card in the sidebar<br/>320px wide"])
+      MQ -->|"side by side"| A2(["card in the main slot<br/>1100px wide"])
+    end
+    subgraph CG["Container query: one answer per slot"]
+      CQ(["asks the nearest<br/>container"]) -->|"stacked"| B1(["card in the sidebar<br/>320px wide"])
+      CQ -->|"side by side"| B2(["card in the main slot<br/>1100px wide"])
+    end
+    class A1 mq
+    class B1,B2 cq
+    class MQ,CQ,A2 box
 ```
 
 Media queries still own what is genuinely global: `prefers-color-scheme`,

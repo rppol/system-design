@@ -154,7 +154,7 @@ flowchart LR
     class cache,vel,fraud req
     class gw,hooks io
     class holds,ledger,settle frozen
-    class force,disp lossN
+    class force,disp io
     class bus base
 ```
 

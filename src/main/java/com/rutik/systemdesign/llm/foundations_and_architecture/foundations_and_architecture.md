@@ -109,18 +109,18 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    IN([Input Tokens]) --> EMB["Token Embeddings + Positional Encoding"]
+    IN([Input Tokens]) --> EMB["Token Embeddings\n+ Positional\nEncoding"]
     subgraph blk["Transformer Block (× N)"]
-        LN1["Layer Norm (pre)"] --> MHA["Multi-Head Self-Attention\nQ=K=V=x·W\nAttn = softmax(QKᵀ/√d) · V"]
-        MHA --> ADD1((" + "))
+        LN1["Layer Norm (pre)"] --> MHA["Multi-Head Self-Attention\nQ=K=V=x·W\nsoftmax(QKᵀ/√d)·V"]
+        MHA --> ADD1((" "))
         ADD1 --> LN2["Layer Norm (pre)"] --> FFN["Feed-Forward Layer\nFFN(x) = GELU(xW1)W2"]
-        FFN --> ADD2((" + "))
+        FFN --> ADD2((" "))
     end
     EMB --> LN1
     EMB -->|"residual"| ADD1
     ADD1 -->|"residual"| ADD2
-    ADD2 --> HEAD["LM Head: Linear + Softmax over vocab"]
-    HEAD --> OUT([Next Token Probabilities])
+    ADD2 --> HEAD["LM Head\nLinear + Softmax\nover vocab"]
+    HEAD --> OUT([Next Token\nProbabilities])
 
     class IN,OUT io
     class EMB,MHA,FFN,HEAD train

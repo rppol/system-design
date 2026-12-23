@@ -236,19 +236,17 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    RH(["Request Handler<br/>(asyncio Task)"]) --> TG["TaskGroup scope"]
-    TG --> FU["fetch_user() Task"]
-    TG --> FP["fetch_permissions()<br/>Task"]
-    TG --> FC["fetch_config() Task"]
+    RH(["Request Handler<br/>(asyncio Task)"]) -->|"opens the scope,<br/>later CancelledError"| TG["TaskGroup scope<br/>__aexit__ catches it"]
+    TG -->|"start,<br/>later cancel"| KIDS
+
+    subgraph KIDS["Child tasks"]
+        FU["fetch_user()"]
+        FP["fetch_permissions()"]
+        FC["fetch_config()"]
+    end
 
     DISC(["Client disconnects"]) -.->|"CancelledError"| RH
-    RH -.->|"__aexit__ catches it"| TG
-    TG -.->|"cancel"| FU
-    TG -.->|"cancel"| FP
-    TG -.->|"cancel"| FC
-    FU -.->|"ack"| TG
-    FP -.->|"ack"| TG
-    FC -.->|"ack"| TG
+    KIDS -.->|"all three ack"| TG
     TG -.->|"re-raise<br/>CancelledError"| UV(["uvicorn"])
 
     class RH io
@@ -305,7 +303,8 @@ flowchart TD
 
     class START io
     class Q1,Q2,Q3 mathOp
-    class CANCELALL,BUILD,RERAISE lossN
+    class BUILD,RERAISE lossN
+    class CANCELALL mathOp
     class WAIT,COLLECT req
     class DONE train
 ```
@@ -327,7 +326,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["parent.cancel()"]) --> B["task.__step() raises<br/>CancelledError at current<br/>await point"]
-    B --> C["task is in TaskGroup:<br/>TaskGroup catches<br/>CancelledError"]
+    B --> C["its TaskGroup catches<br/>CancelledError"]
     C --> D["cancels all<br/>sibling tasks"]
     D --> E["waits for siblings"]
     E --> F["re-raises CancelledError"]
@@ -336,7 +335,7 @@ flowchart TD
     class A io
     class B mathOp
     class C req
-    class D,E lossN
+    class D,E mathOp
     class F lossN
     class G frozen
 ```
@@ -711,9 +710,9 @@ flowchart TD
     Q1 -->|"no"| Q2{"must outlive this<br/>request/scope?"}
     Q2 -->|"yes"| LEAF2(["create in lifespan<br/>TaskGroup instead"])
     Q2 -->|"no"| Q3{"library code needing<br/>asyncio + Trio?"}
-    Q3 -->|"yes"| LEAF3(["anyio.create_task_group()"])
+    Q3 -->|"yes"| LEAF3(["anyio task group"])
     Q3 -->|"no"| Q4{"stuck on<br/>Python 3.8-3.10?"}
-    Q4 -->|"yes"| LEAF4(["asyncio.gather()<br/>return_exceptions if needed"])
+    Q4 -->|"yes"| LEAF4(["asyncio.gather()<br/>can return exceptions"])
     Q4 -->|"no"| LEAF5(["asyncio.TaskGroup"])
 
     class START io

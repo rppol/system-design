@@ -143,12 +143,12 @@ usually phrased as "processes vs. threads," but Python 3.14 makes it a four-way 
 ```mermaid
 flowchart LR
     q["CPU-bound work,<br/>need real parallelism?"]:::req
-    q -->|no, I/O-bound| th["threading.Thread /<br/>asyncio"]:::io
+    q -->|no, I/O-bound| th["threads or<br/>asyncio"]:::train
     q -->|yes| iso{"Need OS-level<br/>isolation?"}:::mathOp
-    iso -->|yes, untrusted code<br/>or crash containment| pp["ProcessPoolExecutor"]:::base
-    iso -->|no, trusted code| gil{"C extensions audited<br/>for free-threading?"}:::mathOp
-    gil -->|no, or unknown| ip["InterpreterPoolExecutor"]:::train
-    gil -->|yes, every dependency| ft["python3.14t<br/>free-threaded build"]:::lossN
+    iso -->|yes, untrusted code<br/>or crash containment| pp["process pool"]:::train
+    iso -->|no, trusted code| gil{"C extensions<br/>free-threading safe?"}:::mathOp
+    gil -->|no, or unknown| ip["interpreter pool"]:::train
+    gil -->|yes, every dependency| ft["free-threaded build<br/>python3.14t"]:::train
 
     classDef req  fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef io   fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -227,7 +227,7 @@ macOS 26.6.2 — see Section 6 for the raw script and numbers):
 
 ```mermaid
 xychart-beta
-    title "Startup cost per unit, milliseconds (measured, log scale in reality)"
+    title "Startup cost per unit (measured)"
     x-axis ["thread", "interpreter bare", "interpreter +6 imports", "process spawn"]
     y-axis "Milliseconds" 0 --> 40
     bar [0.03, 19.2, 27.7, 36.4]

@@ -193,7 +193,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    client(["Tenant request<br/>model: support"]) --> gw("Gateway<br/>key to tenant, alias map")
+    client(["Tenant request<br/>model: support"]) --> gw("Gateway<br/>tenant, alias map")
     gw --> epp("llm-d scheduler<br/>affinity + queue")
     subgraph pools["Pools keyed by base digest"]
         p8("b8-r16<br/>96 pods")
@@ -210,7 +210,7 @@ flowchart LR
         camp("Campaign controller")
         evalh("Eval harness<br/>per-adapter sets")
     end
-    sync("Node sync DaemonSet<br/>digest filter") --> p8
+    sync("Node sync<br/>digest filter") --> p8
     sync --> p32
     sync --> p70
     store[("Object store<br/>adapters by digest")] --> sync

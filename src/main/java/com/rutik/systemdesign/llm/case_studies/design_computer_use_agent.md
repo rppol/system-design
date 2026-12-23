@@ -114,8 +114,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    USER(["User"]) -->|"POST /tasks"| TAPI["Task API"]
-    TAPI -->|"create_session()"| SM["Session Manager"]
+    USER(["User"]) --> TAPI["Task API\nPOST /tasks"]
+    TAPI --> SM["Session Manager\ncreate_session()"]
     SM --> VMO["VM Orchestrator\n(Firecracker VMs)"]
     SM --> ACG["Action Confirmation Gate\n(for write/irreversible actions)"]
     VMO --> SC["Screenshot Capturer\n(X11/CDP)"]
@@ -133,7 +133,7 @@ flowchart TD
     class SM,VMO,CKPT,AL base
     class SC,GE,AE,RV mathOp
     class VLMR frozen
-    class ACG lossN
+    class ACG mathOp
 ```
 
 The action loop (left branch) runs the 385ms haiku fast path per screenshot, while the

@@ -268,7 +268,7 @@ test("groups that hang from one box form a list on a phone", async () => {
 test("a chain with labels folds into rows, a chain with a loop does not", async () => {
   const chain = "stateDiagram-v2\n" + Array.from({ length: 8 }, (_, i) => `State${i} --> State${i + 1}: after step ${i}`).join("\n");
   const r = await draw(chain, "RIGHT", 900);
-  assert.ok(r.w * 0.93 <= 900, `${r.w}`);
+  assert.ok(r.w * 0.86 <= 900, `${r.w}`);
   assert.deepEqual(await faults(r.svg), { n: 0, why: [] });
   assert.deepEqual((await edges(r.svg)).length, 8);
   assert.ok((await draw(chain + "\nState8 --> State0: again", "RIGHT", 900)).w > 1000);
@@ -404,5 +404,60 @@ for (const [name, dir, width, pictured, src] of [
 ]) test(name, async () => {
   const { svg, w } = await draw(src, dir, width, Object.fromEntries(pictured.split(" ").map((id) => [id, "gear"])));
   assert.deepEqual(await wrong(svg, src), []);
-  if (name.includes("list")) assert.ok(w <= Math.max(width / 0.93, 960), `${w} wide`);
+  if (name.includes("list")) assert.ok(w <= Math.max(width / 0.86, 960), `${w} wide`);
+});
+
+test("a picture entry can say how many lines are the name", async () => {
+  const src = 'flowchart TD\nA["Dimensionality<br/>reduction"] --> B["Partition layer<br/>single writer, seq N"]', sizes = (svg) => inPage(svg, (root) => [...root.querySelectorAll("[data-n]")].map((n) => new Set([...n.querySelectorAll("text")].map((t) => t.getAttribute("font-size"))).size));
+  assert.deepEqual(await sizes((await draw(src, "DOWN", 358, { A: "graph|2", B: "stack|1" })).svg), [1, 2]);
+});
+
+test("a name set by hand does not change the other labels", async () => {
+  const bold = async (pictures) => inPage((await draw('flowchart LR\nA["Not enough<br/>hand labels"] --> B["Weak rules<br/>of thumb"]\nA --> C["Transfer it<br/>and tune"]', "DOWN", 358, pictures)).svg, (root) => [...root.querySelectorAll('[data-n="A"] text, [data-n="A"] tspan')].filter((t) => !t.children.length).map((t) => getComputedStyle(t).fontWeight));
+  assert.deepEqual(await bold({ B: "-|1", C: "-|1" }), await bold({}));
+});
+
+test("a line is green or red only when its words say success or failure", async () => {
+  const hues = async (src) => inPage((await draw(`flowchart LR\nclassDef g fill:#98c379\nclassDef r fill:#e06c75\n${src}`)).svg, (root) => [...root.querySelectorAll("path[data-e]")].map((n) => n.hasAttribute("stroke")));
+  assert.deepEqual(await hues("A{Static?} -->|yes| B[Use a grid]\nA -->|no| C[Default grid]\nclass B g\nclass C r"), [false, false]);
+  assert.deepEqual(await hues("A{Check} -->|pass| B[Deploy]\nA -->|fail| C[Page a human]\nclass B g\nclass C r"), [true, true]);
+});
+
+test("a line that crosses a group title goes on below it", async () => {
+  const src = 'flowchart TD\nR[Request] --> A\nR --> B\nR --> C\nsubgraph S["Feature Assembly, below 10 ms"]\nA["Historical Features"]\nB["Session Features"]\nC["Context Features"]\nend';
+  const { svg } = await draw(src);
+  assert.deepEqual(await faults(svg), { n: 0, why: [] });
+  const left = await inPage(svg, (root) => { const t = root.querySelector("[data-g] > text").getBBox(); return [...root.querySelectorAll("path[data-e]")].map((p) => p.getAttribute("d").split("M").at(-1)).filter((d) => !d.includes("Q")).map((d) => { const y = d.split("L").map((q) => +q.split(" ")[1]); return y.at(-1) - y[0]; }); });
+  assert.ok(left.every((l) => l > 8), JSON.stringify(left));
+});
+
+test("a loop starts and ends beside the picture of its state", async () => {
+  const { svg } = await draw("stateDiagram-v2\n[*] --> Browsing\nBrowsing --> Browsing: sentinel visible, append page\nBrowsing --> Leaving: reader taps");
+  const { b, p } = await inPage(svg, (root) => { const b = root.querySelector('[data-n="Browsing"] rect').getBBox(), p = root.querySelector('path[data-e="1"]'), n = p.getTotalLength(); return { b: { y0: b.y, y1: b.y + b.height }, p: [p.getPointAtLength(0).y, p.getPointAtLength(n).y] }; });
+  assert.ok(p.every((y) => y > b.y0 && y < b.y1), JSON.stringify({ b, p }));
+});
+
+test("a line into a group passes beside its title", async () => {
+  const { svg } = await draw("flowchart TD\nA(Client) --> B\nsubgraph G[Node 1 - replica 1]\nB(GPU 0) --> C(GPU 1)\nend", 358);
+  const { t, x } = await inPage(svg, (root) => { const t = root.querySelector('[data-g="G"] text').getBBox(), p = root.querySelector('path[data-e="0"]'); return { t: { x0: t.x, x1: t.x + t.width }, x: p.getPointAtLength(p.getTotalLength()).x }; });
+  assert.ok(x < t.x0 - 4 || x > t.x1 + 4, JSON.stringify({ t, x }));
+});
+
+test("every way to a failure is red when one is", async () => {
+  const { edges } = await model('flowchart LR\n  classDef bad fill:#e06c75\n  a{"in stock?"} -->|"low stock"| b["OUT"]\n  a -->|"yes"| c{"charged?"}\n  c -->|"charge fails"| d["ERR"]\n  c -->|"yes"| e["done"]\n  class b,d bad');
+  assert.deepEqual(edges.map((e) => e.hue || ""), ["red", "", "red", ""]);
+});
+
+test("the check allows a red yes only on the way to a failure", async () => {
+  const src = 'flowchart LR\n  classDef bad fill:#e06c75\n  a{"overlap?"} -->|"yes"| b["OVERLAP"]\n  a -->|"no"| c{"right place?"}\n  c -->|"wrong place"| d["ERR"]\n  c -->|"yes"| e["insert"]\n  class b,d bad';
+  const { svg } = await draw(src), stroke = (i) => svg.match(new RegExp(`<path data-e="${i}"[^>]*`))[0].match(/ stroke="([^"]+)"/)?.[1];
+  assert.deepEqual(await wrong(svg, src), []);
+  const line = svg.match(/<path data-e="3"[^>]*/)[0], red = line.replace(/ stroke="[^"]+"/, "").replace("<path", `<path stroke="${stroke(0)}"`);
+  assert.match((await wrong(svg.replace(line, red), src)).join(), /edge 3: "yes" in the colour of the other answer/);
+});
+
+test("a one-way line does not end where a two-way line ends", async () => {
+  const svg = await page.evaluate(async (src) => (await DIA_graph(src, { width: 900, dir: "LR" })).svg, "flowchart LR\n  a[App] --> e[Envoy]\n  b[Other Envoy] <-->|mTLS| e");
+  const tips = [...svg.matchAll(/<path data-e="\d+"[^>]* d="([^"]+)"/g)].map((m) => m[1].match(/-?[\d.]+/g).slice(-2).join());
+  assert.equal(new Set(tips).size, 2, tips.join(" | "));
 });

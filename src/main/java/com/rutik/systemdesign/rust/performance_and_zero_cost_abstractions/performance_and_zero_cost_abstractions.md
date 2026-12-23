@@ -193,7 +193,7 @@ flowchart LR
     v -.->|"regressed"| m
 
     class m,v io
-    class a lossN
+    class a frozen
     class al,ly train
     class c req
     class bf base

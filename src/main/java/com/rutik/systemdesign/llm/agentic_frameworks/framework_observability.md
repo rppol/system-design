@@ -77,9 +77,9 @@ The LLM observability ecosystem has three layers: (1) framework-specific tools (
 %%{init: {'flowchart': {'curve': 'basis'}, 'theme': 'dark'}}%%
 flowchart TD
     App([LangChain Application\nLANGSMITH_TRACING=true]) --> Callbacks
-    Callbacks["LangChain Callbacks (automatic)\non_llm_start / on_llm_end\non_tool_start / on_tool_end\non_chain_start / on_chain_end"] -- "async HTTP (non-blocking)" --> Collector
-    Collector["LangSmith Collector API\n(api.smith.langchain.com)"] --> UI
-    UI["LangSmith UI\n– Trace view (full execution tree)\n– Run search + filter\n– Dataset management\n– Evaluator runner\n– Cost dashboard"]
+    Callbacks["LangChain Callbacks\nstart and end hooks:\nLLM, tool, chain"] -- "async\nHTTP" --> Collector
+    Collector["LangSmith Collector\napi.smith.langchain.com"] --> UI
+    UI["LangSmith UI\n– Trace view\n– Search + filter\n– Datasets\n– Evaluators\n– Cost dashboard"]
 
     classDef io     fill:#282c34,stroke:#61afef,color:#abb2bf
     classDef proc   fill:#1e2127,stroke:#98c379,color:#abb2bf

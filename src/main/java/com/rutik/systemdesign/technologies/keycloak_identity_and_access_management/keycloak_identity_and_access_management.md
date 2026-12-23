@@ -200,18 +200,17 @@ flowchart LR
 
     B(["Browser"]):::client --> LB(["Proxy / Ingress"]):::client
     APP(["App backend"]):::client --> LB
+    API(["Resource API"]):::client -.->|"JWKS, cached"| LB
     LB --> K1
     LB --> K2
-    subgraph KC["Keycloak cluster"]
+    subgraph KC["Keycloak cluster, nodes joined by JGroups"]
         K1(["Node 1<br/>Infinispan"]):::ctrl
         K2(["Node 2<br/>Infinispan"]):::ctrl
     end
-    K1 <-->|"JGroups"| K2
-    K1 --> DB[("PostgreSQL<br/>source of truth")]:::store
-    K2 --> DB
     K1 --> LDAP(["LDAP / AD<br/>federation"]):::ext
     K1 --> IDP(["External IdP<br/>brokering"]):::ext
-    API(["Resource API"]):::client -.->|"JWKS, cached"| LB
+    K1 --> DB[("PostgreSQL<br/>source of truth")]:::store
+    K2 --> DB
 ```
 
 *The proxy forwards to any node. Nodes share distributed caches over JGroups and persist

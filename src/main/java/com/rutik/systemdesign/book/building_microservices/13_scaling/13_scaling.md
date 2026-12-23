@@ -742,7 +742,7 @@ flowchart LR
     class HD train
     class CA mathOp
     class DP frozen
-    class FD lossN
+    class FD base
 ```
 
 *Caption: the decision walks from cheapest and most reversible to most expensive and most

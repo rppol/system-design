@@ -178,25 +178,20 @@ body, remains harmless and is what `go fix` removes.
 flowchart LR
     classDef src  fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     classDef stg  fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef pipe fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef snk  fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
     classDef ctl  fill:#e06c75,stroke:#c0392b,color:#fff
 
-    gen("generator<br/>owns ch1<br/>defer close ch1") --> ch1(["ch1<br/>buffer 64"])
-    ch1 --> enrich("enrich stage<br/>owns ch2<br/>defer close ch2")
-    enrich --> ch2(["ch2<br/>buffer 64"])
-    ch2 --> writer("writer stage<br/>owns results<br/>defer close results")
-    writer --> res(["results<br/>buffer 64"])
-    res --> consumer("consumer<br/>ranges to close")
+    gen("generator<br/>owns ch1<br/>defer close ch1") -->|"ch1<br/>buffer 64"| enrich("enrich stage<br/>owns ch2<br/>defer close ch2")
+    enrich -->|"ch2<br/>buffer 64"| writer("writer stage<br/>owns results<br/>defer close results")
+    writer -->|"results<br/>buffer 64"| consumer("consumer<br/>ranges to close")
     ctxN("ctx.Done closed") -.-> gen
     ctxN -.-> enrich
     ctxN -.-> writer
 
     class gen src
     class enrich,writer stg
-    class ch1,ch2,res pipe
     class consumer snk
-    class ctxN ctl
+    class ctxN stg
 ```
 
 Solid arrows are data, dotted arrows are the shutdown signal. Every stage selects on
@@ -221,8 +216,11 @@ flowchart LR
     w1 --> out(["out chan"])
     w2 --> out
     wn --> out
-    out --> merge("closer goroutine<br/>waits on the group<br/>then closes out")
-    merge --> sink("consumer<br/>ranges over out")
+    w1 -.-> merge("closer goroutine<br/>waits on the group")
+    w2 -.-> merge
+    wn -.-> merge
+    merge -.->|"close"| out
+    out --> sink("consumer<br/>ranges over out")
 
     class prod prod
     class jobs,out pipe

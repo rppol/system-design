@@ -183,7 +183,7 @@ flowchart LR
     class MT req
     class FL mathOp
     class S3,S2,S1 base
-    class MQ,Q3,Q2,Q1 lossN
+    class MQ,Q1,Q2,Q3 mathOp
 ```
 
 Writes fan out to the WAL for durability and the in-RAM memtable; once the memtable exceeds
@@ -685,7 +685,7 @@ flowchart LR
 
     class BW,LW io
     class BWAL,LWAL train
-    class BPG,BSPLIT,LFLUSH,LCOMP lossN
+    class BPG,BSPLIT,LFLUSH,LCOMP io
     class BOUT,LOUT base
 ```
 

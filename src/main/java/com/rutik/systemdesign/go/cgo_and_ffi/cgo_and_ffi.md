@@ -165,7 +165,7 @@ flowchart TD
     q4 -- "no" --> q5{"Library compiles<br/>to wasm32-wasi<br/>and 2x slower is OK?"}
     q5 -- "yes" --> wasm(["WASM via wazero<br/>sandboxed<br/>still CGO_ENABLED=0"])
     q5 -- "no" --> cgoUse(["cgo<br/>you now own a<br/>C build pipeline"])
-    cgoUse --> bill(["Bill due: cross-compile<br/>static link, image size<br/>build time, tooling"])
+    cgoUse --> bill(["Bill due<br/>cross-compile, static link,<br/>image size, build time,<br/>tooling"])
 
     class start q
     class q1,q2,q3,q4,q5 q

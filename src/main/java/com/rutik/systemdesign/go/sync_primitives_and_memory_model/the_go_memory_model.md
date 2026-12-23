@@ -194,7 +194,8 @@ flowchart LR
     classDef src  fill:#d19a66,stroke:#e67e22,color:#1a1a1a
     classDef chn  fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef lck  fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef atm  fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
+    classDef atm  fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef good fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
     classDef none fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     goStmt("go statement") --> hb(("happens<br/>before"))
@@ -213,7 +214,8 @@ flowchart LR
     class send,recvU,closeC,capC chn
     class unlock,onceDo lck
     class atomOp atm
-    class nope,hb,eff none
+    class nope none
+    class hb,eff good
 ```
 
 Eight edges in, one non-edge dotted off to the side. Goroutine *exit* is the missing arrow
@@ -232,7 +234,7 @@ sequenceDiagram
     W->>M: store b = 2 (compiler or CPU moved it first)
     R->>M: read b, observes 2
     R->>M: read a, observes 0
-    W->>M: store a = 1 (arrives second)
+    W->>M: store a = 1<br/>(arrives second)
     Note over R: g printed 2 then 0<br/>an order no interleaving of the source could produce
 ```
 

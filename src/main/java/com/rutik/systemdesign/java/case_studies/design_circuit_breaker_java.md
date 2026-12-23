@@ -92,7 +92,7 @@ flowchart TD
     class execute io
     class stateCheck,outcome,thresholdCheck req
     class proceed,probe,callSupplier train
-    class fallbackNode lossN
+    class fallbackNode req
     class recordOutcome,transition mathOp
     class noop base
 ```

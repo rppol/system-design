@@ -172,11 +172,11 @@ stateDiagram-v2
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     [*] --> Idle: pool init<br/>(TCP connect + auth)
-    Idle --> InUse: getConnection()<br/>ConcurrentBag borrow
-    InUse --> Idle: conn.close()<br/>returns to pool
-    Idle --> Validating: idle over keepaliveTime<br/>(HouseKeeper check)
-    Validating --> Idle: isValid() succeeds
-    Validating --> Retired: isValid() fails
+    Idle --> InUse: getConnection()
+    InUse --> Idle: close()
+    Idle --> Validating: idle over<br/>keepaliveTime
+    Validating --> Idle: valid
+    Validating --> Retired: not valid
     Idle --> Retired: age over maxLifetime<br/>or idle over idleTimeout
     Retired --> [*]: closed,<br/>replacement created
 

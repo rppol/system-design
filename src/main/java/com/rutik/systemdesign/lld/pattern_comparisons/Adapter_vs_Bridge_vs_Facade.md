@@ -71,10 +71,10 @@ classDiagram
     }
 
     AdapterClient --> Target : uses
-    Target <|.. Adapter
+    Target <|.. Adapter : implements
     Adapter --> Adaptee : translates to
 
-    Abstraction o-- Implementor : bridge
+    Abstraction o-- "1" Implementor : bridge
     Abstraction <|-- RefinedAbstraction
     Implementor <|.. ConcreteImplementorA
     Implementor <|.. ConcreteImplementorB

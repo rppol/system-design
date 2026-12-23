@@ -179,8 +179,7 @@ flowchart LR
     e1 --> e2("Entry 2<br/>Dr payable:merchant 3.00<br/>Cr revenue:fees")
     stl(["PSP settles<br/>97.80 net"]) --> e3("Entry 3<br/>Dr cash:fbo 97.80<br/>Dr expense:psp_fees 2.20<br/>Cr receivable:psp 100.00")
     pay(["Payout<br/>97.00"]) --> e4("Entry 4<br/>Dr payable:merchant<br/>Cr cash:fbo")
-    e2 --> bal("Balances after<br/>cash 0.80, fees 3.00<br/>psp fees 2.20, merchant 0")
-    e3 --> bal
+    e2 --> e3 --> bal("Balances after<br/>cash 0.80, fees 3.00<br/>psp fees 2.20, merchant 0")
     e4 --> bal
     bank(["Bank statement"]) -.-> rec("Reconcile<br/>cash:fbo")
     bal --> rec

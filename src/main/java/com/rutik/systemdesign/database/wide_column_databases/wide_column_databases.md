@@ -239,7 +239,7 @@ flowchart LR
     class coord,back,bloom,rowcache,pkcache,repair mathOp
     class replica frozen
     class skip,offset,index,read,merge base
-    class rr lossN
+    class rr mathOp
 ```
 A replica checks the row cache first (off by default, `row_cache_size: 0MiB`). On a miss it checks each SSTable's Bloom filter. A NO is never wrong and costs zero I/O. A YES is wrong 1% of the time at the default `bloom_filter_fp_chance` of 0.01. Then the replica tries the key cache before it walks the SSTable index, and merges versions from the memtable and SSTables by timestamp. The coordinator triggers read repair only when replicas disagree.
 
@@ -575,19 +575,22 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     key(["device_id =<br/>UUID-42"]) --> hash{"murmur3 hash<br/>→ token 47"}
-    hash --> n1("Node1<br/>0-17")
-    n1 --> n2("Node2<br/>17-34")
-    n2 --> n3("Node3<br/>34-51<br/>PRIMARY")
-    n3 --> n4("Node4<br/>51-68<br/>REPLICA")
-    n4 --> n5("Node5<br/>68-85<br/>REPLICA")
-    n5 --> n6("Node6<br/>85-99")
+    subgraph ring["Token ring 0-99"]
+        n3("Node3<br/>34-51<br/>PRIMARY")
+        n4("Node4<br/>51-68<br/>REPLICA")
+        n5("Node5<br/>68-85<br/>REPLICA")
+        n6("Nodes 1, 2, 6<br/>0-34 and 85-99")
+    end
+    hash --> n3
+    hash --> n4
+    hash --> n5
     n3 -.->|"CL=QUORUM<br/>2 of 3 ACK"| ack(["Write/read<br/>acknowledged"])
     n4 -.-> ack
     n5 -.-> ack
 
     class key io
     class hash mathOp
-    class n1,n2,n6 base
+    class n6 base
     class n3 train
     class n4,n5 frozen
     class ack io
@@ -669,16 +672,16 @@ stateDiagram-v2
     end note
 
     note right of Removed
-        Fixes: TTL instead of DELETE (TWCS expires the whole SSTable);
-        tombstone_threshold=0.1 with unchecked_tombstone_compaction=true;
-        ALLOW FILTERING is never the fix.
+        Fixes: TTL instead of DELETE,
+        or compaction at a lower
+        tombstone_threshold.
     end note
 
     class Live train
     class Tombstone lossN
     class Removed base
 ```
-The tombstone marker must outlive `gc_grace_seconds` (10 days by default) so it reaches every replica before compaction can drop it — for as long as it lives, every read pays the cost of scanning past it.
+The tombstone marker must outlive `gc_grace_seconds` (10 days by default) so it reaches every replica before compaction can drop it — for as long as it lives, every read pays the cost of scanning past it. The fix is a TTL instead of DELETE, because TWCS then expires the whole SSTable. For data that needs a DELETE, set `tombstone_threshold=0.1` with `unchecked_tombstone_compaction=true`, so compaction drops old tombstones sooner. `ALLOW FILTERING` is never the fix.
 
 ### Anti-Patterns
 

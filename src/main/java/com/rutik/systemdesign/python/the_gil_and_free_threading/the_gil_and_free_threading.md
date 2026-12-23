@@ -115,7 +115,7 @@ flowchart LR
     Q3 -->|"yes"| CEXT(["C extension,<br/>GIL release<br/>Strategy 4"])
     Q3 -->|"no, pure Python"| Q4{"free-threading 3.14t<br/>acceptable?"}
     Q4 -->|"yes, deps are<br/>GIL-safe"| FREET(["free-threading 3.14t<br/>Strategy 6"])
-    Q4 -->|"no, C deps<br/>re-enable the GIL"| MP(["multiprocessing /<br/>ProcessPoolExecutor<br/>Strategy 2 / 5"])
+    Q4 -->|"no, C deps<br/>re-enable the GIL"| MP(["multiprocessing<br/>or a process pool<br/>Strategy 2 / 5"])
 
     class START io
     class Q1,Q2,Q3,Q4 mathOp
@@ -265,8 +265,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    TA(["Thread-A (owner)"])
-    TB(["Thread-B (visitor)"])
+    TA(["Thread-A<br/>(owner)"])
+    TB(["Thread-B<br/>(visitor)"])
 
     subgraph OBJ["Object — free-threaded build, no GIL"]
         L(ob_ref_local<br/>thread-local shard)

@@ -250,7 +250,7 @@ flowchart LR
     class FM mathOp
     class CODE,IMG,WRITE,EDU base
     class BOT,AGG req
-    class ORG,FLOW lossN
+    class ORG,FLOW base
     class VERIFY train
     class HUMAN base
     class RISK lossN
@@ -415,7 +415,7 @@ flowchart LR
     class RNN train
     class TRANS req
     class SCALE mathOp
-    class EMERGE lossN
+    class EMERGE mathOp
     class FM frozen
 ```
 

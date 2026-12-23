@@ -191,7 +191,7 @@ flowchart LR
 
     subgraph NODE["Each GPU node"]
         agent("Weight agent<br/>DaemonSet")
-        nvme[("NVMe cache<br/>4 TB partition")]
+        nvme[("NVMe<br/>4 TB cache")]
         eng("vLLM ranks<br/>0-7 or 8-15")
     end
 
@@ -570,14 +570,17 @@ The cache entry lifecycle:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Fetching: pre-seed or scale-out asks for a manifest
-    Fetching --> Verified: every layer digest matches
+    [*] --> Fetching: pre-seed or scale-out
+    Fetching --> Verified: digests match
     Fetching --> Failed: digest mismatch or timeout
-    Failed --> Fetching: retry, origin fallback after 2 P2P failures
-    Verified --> Pinned: bundle is live, previous or seeding
+    Failed --> Fetching: retry, origin after 2 P2P failures
+    Verified --> Pinned: live, previous or seeding
     Pinned --> Evictable: bundle retired
     Verified --> Evictable: never pinned
-    Evictable --> [*]: LRU eviction under space pressure
+    Evictable --> [*]: LRU eviction
+
+    classDef work fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    class Evictable work
 ```
 
 Pinned entries are never evicted. If the partition fills with pinned entries the agent refuses

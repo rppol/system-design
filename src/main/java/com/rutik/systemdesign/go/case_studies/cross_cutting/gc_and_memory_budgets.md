@@ -91,16 +91,15 @@ resources:
 
 ```mermaid
 flowchart LR
-    classDef limitc  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef gomem   fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef heapc   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef slack   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef rt      fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef off     fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    LIM(["container memory limit<br/>cgroup memory.max<br/>700 MiB"]):::limitc
+    LIM(["container memory limit<br/>cgroup memory.max<br/>700 MiB (734 MB)"]):::gomem
 
-    subgraph GOMEM["GOMEMLIMIT accounts for these — 630 MiB"]
+    subgraph GOMEM["GOMEMLIMIT accounts for these: 630 MiB (661 MB)"]
         direction LR
         LIVE(["live heap<br/>reachable objects<br/>221 MB"]):::heapc
         GARB(["garbage + GC headroom<br/>allocated since last cycle<br/>up to 221 MB at GOGC=100"]):::slack
@@ -144,11 +143,11 @@ stateDiagram-v2
     classDef dead    fill:#e06c75,stroke:#c0392b,color:#fff
 
     [*] --> Healthy
-    Healthy --> Tightening : live heap grows<br/>toward GOMEMLIMIT
-    Tightening --> Thrashing : headroom below<br/>one cycle of allocation
-    Thrashing --> Thrashing : GC runs back to back,<br/>CPU fraction climbs
-    Thrashing --> Capped : GC CPU limiter<br/>holds GC at 50%
-    Capped --> OOMKilled : live heap alone<br/>exceeds the limit
+    Healthy --> Tightening : live heap<br/>grows
+    Tightening --> Thrashing : headroom<br/>under one<br/>GC cycle
+    Thrashing --> Thrashing : GC runs<br/>back to back
+    Thrashing --> Capped : limiter holds<br/>GC at 50% CPU
+    Capped --> OOMKilled : live heap<br/>exceeds<br/>the limit
     Capped --> Healthy : load sheds or<br/>the leak is fixed
     OOMKilled --> [*]
 
