@@ -6,6 +6,7 @@ import { appPage } from "./harness.mjs";
 let app, page;
 before(async () => {
   app = await appPage(); page = app.page;
+  await page.addStyleTag({ content: ".mm-grip { display: block !important; }" });   // a CI machine has no mouse, and the app hides the grip there
   // Serves hand-made files under diagrams/ and counts the requests.
   await page.evaluate(() => {
     const real = window.fetch;
