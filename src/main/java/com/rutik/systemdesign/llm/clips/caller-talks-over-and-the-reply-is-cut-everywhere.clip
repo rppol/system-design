@@ -1,0 +1,84 @@
+# Barge-in: what must stop when the caller talks over the agent
+writer llm-07
+page llm/voice_agents/voice_agents.md
+stage 1 4.7 50
+M brain 0.65,1.7 purple h=38 "Model" "writes"
+S speaker-high 1.35,1.7 blue h=38 "Speaker" ""
+C user 1.35,4.38 gold h=38 "Caller" "listens"
+c1 value 1.17,1.38 blue hidden "1"
+c2 value 1.17,1.38 blue hidden "2"
+c3 value 1.05,1.38 blue hidden "3"
+c4 value 1.05,1.38 blue hidden "4"
+c5 value 0.93,1.38 blue hidden "5"
+h text 0.75,3.2 left "History, which the model reads"
+h1 value 0.61,3.86 blue "Reply"
+h2 value 0.836,3.86 red hidden "interrupted"
+h3 value 0.715,4.66 gold hidden "Wait, I have a..."
+g1 value 1.17,1.38 green hidden "1"
+g2 value 1.17,1.38 green hidden "2"
+g3 value 1.05,1.38 green hidden "3"
+
+> The agent sends its reply in chunks of sound. One plays, the next ones wait.
+quote TTS streaming chunks 1, 2, 3
+show c1 from M
+then move c1 1.35,1.38
+show c2 from M
+then hide c1
+set S "plays 1"
+show c3 from M
+expect 2 c2+c3 blue
+
+> The caller cuts in. The agent hears it and stops the sound within 100 ms.
+quote Stop TTS immediately (within 100ms)
+quote audio detected via VAD
+move c2 1.35,1.38
+then hide c2
+set S "plays 2"
+move c3 1.17,1.38
+show c4 from M
+example 4 5 the next chunks of the same reply
+then set C "speaks"
+send C S "Wait" gold
+then fail S
+set S "stopped"
+expect 2 c3+c4 blue
+
+> That is not enough. Old chunks still wait, and the model writes more of them.
+quote Cancel LLM generation (if streaming)
+quote Discard any uncommitted audio in playback buffer
+show c5 from M
+expect 3 c3+c4+c5 blue
+
+> So stop the model run too, and throw away the chunks that nobody heard.
+quote Cancel LLM generation (if streaming)
+quote Discard any uncommitted audio in playback buffer
+fail M
+set M "cancelled"
+then paint c3+c4+c5 grey
+then move c3 1.17,2.6
+move c4 1.05,2.6
+move c5 0.93,2.6
+then hide c3+c4+c5
+expect 0 c3+c4+c5
+
+> A note goes into the history, so the model knows that its reply was cut.
+quote Append interrupted marker so LLM knows context was cut
+quote Inform LLM that user interrupted (so context is accurate)
+show h2 from S
+expect 1 h2 red
+
+> The new words become text. The model reads them, and a new reply starts.
+quote Start STT on user's new utterance
+show h3 from C
+then send h1 M
+then heal M purple
+set M "writes"
+set C "listens"
+show g1 from M
+then heal S
+move g1 1.35,1.38
+show g2 from M
+then hide g1
+set S "plays 1"
+show g3 from M
+expect 2 g2+g3 green

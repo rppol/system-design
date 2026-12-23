@@ -1,0 +1,91 @@
+# Autoscaling: why do four full pods become two?
+writer mlops-05
+page mlops/inference_autoscaling_and_capacity_planning/inference_autoscaling_and_capacity_planning.md
+stage 8 6.5 50
+f1 text 4.5,0.85 "four pods, memory 90% full"
+f2 text 4.5,1.3 ""
+x1 cells 1,3.4 grey "_" side=34 tall=124
+x2 cells 2,3.4 grey "_" side=34 tall=124
+x3 cells 3,3.4 grey "_" side=34 tall=124
+x4 cells 4,3.4 grey "_" side=34 tall=124
+x5 cells 5,3.4 grey hidden "_" side=34 tall=124
+x6 cells 6,3.4 grey hidden "_" side=34 tall=124
+x7 cells 7,3.4 grey hidden "_" side=34 tall=124
+x8 cells 8,3.4 grey hidden "_" side=34 tall=124
+al cells 1,4 teal "_|_|_|_|_" side=26 tall=8
+ah cells 1,2.92 teal "_|_|_|_" side=26 tall=8
+bl cells 2,4 teal "_|_|_|_|_" side=26 tall=8
+bh cells 2,2.92 teal "_|_|_|_" side=26 tall=8
+cl cells 3,4 teal "_|_|_|_|_" side=26 tall=8
+ch cells 3,2.92 teal "_|_|_|_" side=26 tall=8
+dl cells 4,4 teal "_|_|_|_|_" side=26 tall=8
+dh cells 4,2.92 teal "_|_|_|_" side=26 tall=8
+t1 cells 1,2.32 red hidden "_" side=26 tall=8
+t2 cells 2,2.32 red hidden "_" side=26 tall=8
+g cells 4.5,3.4 gold hidden "_" side=344 tall=2
+gt text 8.45,3.1 right ""
+w text 4.5,6.45 ""
+
+> Each pod keeps its chats in memory, the KV cache. Four pods are 90% full.
+quote so 4 pods at 0.9 against 0.5 scaled down to 2
+example 90 0.9 as a percentage
+expect 4 x1+x2+x3+x4 grey
+
+> The wanted level is 50%. All four are above it, so the fleet needs more pods.
+quote so 4 pods at 0.9 against 0.5 scaled down to 2
+example 50 0.5 as a percentage
+show g
+then set gt "wanted: 50%"
+
+> A wrong rule takes the average, 0.9, as if it were the load of the whole fleet.
+quote Feed its fleet mean with "total" semantics into `ceil(metric / target)`
+math 0.9 / 0.5 = 1.8
+example 2 pods, 1.8 rounded up
+set f1 "average / wanted level"
+then set f2 "0.9 / 0.5 = 1.8, so 2 pods"
+
+> So two pods go, though all are nearly full. Their chats find almost no room.
+quote so 4 pods at 0.9 against 0.5 scaled down to 2
+hide x3+x4
+then move cl 3,5.5
+move ch 4,5.62
+move dl 5,5.5
+move dh 6,5.62
+then paint cl[0..4]+ch[0..3]+dl[0..4]+dh[0..3] red
+set w "no room"
+expect 2 x1+x2+x3+x4 grey
+
+> Even at 100% full it says 2. An average stops at 1, so the rule stops at 2 pods.
+quote the result can never exceed `ceil(1 / target)`: 2 replicas for a target of 0.5
+math 1 / 0.5 = 2
+example 100 1.0 as a percentage
+show t1+t2
+then set f2 "1 / 0.5 = 2, the most it can ask for"
+
+> Start again. First make the total: 4 pods x 0.9 = 3.6. Then divide: 8 pods.
+quote multiplies the mean by the ready pod count for per-pod sources
+math 4 * 0.9 = 3.6
+math 3.6 / 0.5 = 7.2
+example 8 pods, 7.2 rounded up
+hide t1+t2
+set w ""
+set gt ""
+set f1 "4 pods x 0.9 = 3.6"
+set f2 ""
+show x3+x4
+then move cl 3,4
+move ch 3,2.92
+move dl 4,4
+move dh 4,2.92
+then paint cl[0..4]+ch[0..3]+dl[0..4]+dh[0..3] teal
+set f2 "3.6 / 0.5 = 7.2, so 8 pods"
+then show x5+x6+x7+x8
+set w "gold line: the wanted 50%"
+expect 8 x1+x2+x3+x4+x5+x6+x7+x8 grey
+
+> The four new pods take new chats as old ones end. No pod is above the line now.
+quote For a ratio, use `metricType: Value` on the fleet mean, so the HPA multiplies the current count by `mean / target`
+move dh 8,4.12
+then move ch 7,4.12
+then move bh 6,4.12
+then move ah 5,4.12

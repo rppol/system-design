@@ -62,6 +62,8 @@ The most widely used algorithm. Starts with individual bytes/characters, iterati
 V_final = V_init + N + S
 ```
 
+<!-- clip top-pair-fuses-and-the-counts-move -->
+
 **The idea behind it.** "Start with an alphabet you know can spell anything — the 256 byte values — then buy one new vocabulary entry per merge. Vocabulary size is not a knob you set; it is a count of how many merges you paid for, plus the alphabet you started with."
 
 That framing kills a common confusion. `vocab_size` in a config file is not a target the trainer approximates — it is an exact arithmetic consequence of the merge budget, which is why merge tables and vocabularies are always in lockstep and why you cannot "trim" a vocabulary without invalidating the merge ranks.

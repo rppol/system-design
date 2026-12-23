@@ -1,0 +1,69 @@
+# Robot planning with the cross-entropy method
+writer llm-06
+page llm/vla_and_robotics_foundation_models/world_models.md
+stage 1 2.55 100
+P plot 1,1.69 hidden w=286 h=132 x=0..10 y=0..6
+heading text 1,0.70 "Example search in model space"
+goal dot P:9,3 green
+goalname text 1.315,1.15 "Goal"
+robot dot P:1,3 blue
+robotname text 0.6822,1.50 "Robot"
+a dot P:2.3,4.5 purple hidden
+b dot P:4.1,5.4 purple hidden
+c dot P:3.5,1.2 purple hidden
+d dot P:5.1,1.1 purple hidden
+e dot P:6.35,3.7 purple hidden
+f dot P:6,4.9 purple hidden
+g dot P:6.55,2.35 purple hidden
+center dot P:6.45,3.025 gold hidden
+h dot P:6,3.7 purple hidden
+i dot P:6.65,2.0 purple hidden
+j dot P:7.1,3.5 purple hidden
+k dot P:7.6,3.35 purple hidden
+l dot P:7.5,2.75 purple hidden
+plan curve P gold hidden "1,3 3.2,2.55 5.4,2.35 7.55,3.05"
+middle dot P:5.4,2.35 gold hidden
+last dot P:7.55,3.05 gold hidden
+m dot P:5,3.9 purple hidden
+n dot P:7.1,4.1 purple hidden
+o dot P:8.15,2.75 purple hidden
+p dot P:6.35,1.65 purple hidden
+status text 1,2.48 "The robot waits while the planner tests moves"
+report text 1,2.71 "V-JEPA 2-AC test: 800 guesses per round"
+rounds text 1,2.94 "Keep the best 10 in each of 10 rounds."
+
+> Each purple dot shows where a series of moves could take the robot.
+quote 800 candidate action sequences
+quote imagined z after the horizon
+quote Latent MPC step (V-JEPA 2-AC)
+quote keep top 10, refit mean and std
+show a+b+c+d+e+f+g from robot
+
+> Keep the guesses whose predicted results are closest to the goal.
+quote The cost is the L1 distance between the imagined latent after `horizon` steps and the goal latent
+dim a+b+c+d+f
+then show center
+then set status "Refit the spread around the best guesses"
+
+> Draw fresh guesses from that smaller spread. The robot still waits.
+quote keep top 10, refit mean and std
+hide a+b+c+d+e+f+g
+show h+i+j+k+l from center
+then hide center
+then set status "The next guesses cluster closer to the goal"
+
+> After the last round, the robot takes just the first move from the plan.
+quote execute the first action only
+quote The robot executes only `mu[0]` and re-plans
+hide h+i+j+k+l+robotname
+set status "Gold shows the planned path"
+then trace plan
+then show middle+last
+then move robot P:3.2,2.55 trail
+then set status "The blue dot is the measured position"
+
+> A fresh observation starts the search again from where the robot landed.
+quote new frame, plan again
+hide plan+middle+last
+show m+n+o+p from robot
+then set status "Move once. Measure. Plan again."

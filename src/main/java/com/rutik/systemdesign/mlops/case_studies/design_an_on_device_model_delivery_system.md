@@ -297,7 +297,7 @@ different model.
 ### 4.1 Variant build and the device matrix
 
 One entry in the [model registry](../model_registry_and_packaging/model_registry_and_packaging.md)
-becomes four phone variants plus the cloud twin. The export job runs `torch.export`, lowers to
+becomes five phone variants plus the cloud twin. The export job runs `torch.export`, lowers to
 each ExecuTorch delegate, and writes the base weights to a separate `.ptd` file so the program
 and weights are versioned apart. The QNN variant compiles a context binary per NPU generation,
 which is why T1 is limited to two Snapdragon generations. ExecuTorch v1.6.0 can pack both into one
@@ -428,7 +428,7 @@ class Variant:
 class Release:
     name: str
     percent: float
-    killed: bool
+    killed: bool               # one Release object per device class
     variants: tuple            # ordered best first
 
 def resolve(dev: Device, candidate: Release, stable: Release) -> list:
@@ -580,7 +580,7 @@ The router runs per request on the phone. Its order:
 
 | Step | Check | Result if it fails | Reason code |
 |---|---|---|---|
-| 1 | Manifest younger than 72 hours | Cloud | `ttl_expired` |
+| 1 | Manifest fetched, or confirmed by a 304, in the last 72 hours | Cloud | `ttl_expired` |
 | 2 | Feature enabled for this variant in the manifest | Cloud | `feature_off` |
 | 3 | Active slot holds a verified base and the feature adapter | Cloud | `not_ready` |
 | 4 | Live check: available memory, thermal below severe, not low-power | Next variant held, else cloud | `live_ineligible` |
@@ -670,10 +670,13 @@ and [Privacy-Preserving ML](../../ml/privacy_preserving_ml/privacy_preserving_ml
 | Roll back a base | Manifest points to previous base | Next fetch | On reconnect | None for 7 days, then 1.7 GB |
 
 The TTL is the bound for offline phones. A phone uses the local model only while its last
-verified manifest is younger than 72 hours. From the fetch distribution (80% within 6 hours,
+verified manifest is younger than 72 hours. The age counts from the last fetch, and a 304 answer
+is a fetch too. From the fetch distribution (80% within 6 hours,
 93% within 24 hours, 98.5% within 72 hours), a kill at hour 0 leaves 1.5% of treated phones
 running the old state until their TTL runs out. A shorter TTL turns the local feature off for
 travellers and rural users, so the TTL is a product decision with a number on it.
+
+<!-- clip kill-waits-for-each-phone-to-fetch -->
 
 The kill switch moves load to the cloud. A full local kill takes the cloud share from 37% to
 100% of requests, 2.7 times the normal cloud load. Section 10 sizes that and section 8 has the
@@ -747,7 +750,7 @@ base change, even when the platform ships the base.
 
 | Tool | Role in this design | Notes |
 |---|---|---|
-| ExecuTorch | Phone runtime | v1.5.1; `.pte` program and `.ptd` weights; XNNPACK, Core ML, QNN delegates; schema-version checks on load |
+| ExecuTorch | Phone runtime | v1.6.0; `.pte` program and `.ptd` weights; XNNPACK, Core ML, QNN delegates; schema-version checks on load |
 | llama.cpp | CI reference runner for golden outputs | v1.0.0 stable, b12722 rolling; GGUF on CPU |
 | Core ML | iOS delegate target | Compiled per OS version |
 | Qualcomm QNN | NPU context binaries for T1 Android | One binary per NPU generation |

@@ -129,6 +129,8 @@ System detects barge-in:
   5. Inform LLM that user interrupted (so context is accurate)
 ```
 
+<!-- clip caller-talks-over-and-the-reply-is-cut-everywhere -->
+
 ### Turn Detection
 
 ```
@@ -192,6 +194,8 @@ under this model. The extra 200 ms in the "700-900 ms" best practice is safety m
 the tail beyond 700 ms, and it costs 200 ms of latency on every turn to buy. This is exactly why
 prosody and semantic-completeness checks are worth adding: they let you drop `T` back toward 500 ms
 and recover a quarter-second per turn, because the cut decision no longer rests on silence alone.
+
+<!-- clip silence-timer-cuts-the-sentence-in-half -->
 
 ---
 

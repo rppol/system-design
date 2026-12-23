@@ -463,8 +463,7 @@ def compute_scale(amax: float, fmt: Fp8Format, margin: float = 0.9) -> float:
 
 
 def to_fp8(values_fp32: list[float], scale: float, fmt: Fp8Format) -> list[float]:
-    """values_fp8 = round(values_fp32 / scale), clamped to +/- fmt.max_magnitude.
-    `scale` travels with the FP8 tensor for dequantization downstream."""
+    """Show scale and clamp with integer rounding in place of FP8 rounding."""
     bound = fmt.max_magnitude
     return [max(-bound, min(bound, round(v / scale))) for v in values_fp32]
 ```
@@ -490,7 +489,13 @@ class DelayedScalingState:
         self.history.append(observed_amax)
 ```
 
-The "one step behind" tradeoff: if a tensor's magnitude jumps sharply between steps (a loss spike, a learning-rate warmup discontinuity), the predicted scale can be too small for the new amax — `to_fp8` clamps the overflow rather than producing `inf`, but the clamped values are wrong, and enough clamped elements visibly perturbs the loss for that step. The `margin=0.9` headroom (use only 90% of the format's range) exists specifically to absorb modest step-to-step amax growth without clamping.
+A sudden increase in magnitude can make values exceed the format's range when divided by
+the old scale. A saturating cast clamps those values to the format's limit. If enough values
+are clamped, the loss can jump. In this example, `margin=0.9` maps the largest stored
+`amax` to 90% of the format's limit before rounding. That leaves room for a small increase.
+The current `amax` enters the history after the cast and can change the scale for the next step.
+
+<!-- clip stale-scale-clamps-the-spike -->
 
 **Microscaling / MXFP8.** A single scale factor per tensor assumes that tensor's elements share roughly one magnitude. MoE models violate this routinely: a layer's activation tensor mixes tokens routed to many experts, and different experts' activations can differ by 10-100x in magnitude. **Microscaling** (the OCP Microscaling spec; MXFP8 on Blackwell) assigns one scale factor per small block — typically 32 elements — instead of one per tensor:
 
@@ -510,9 +515,15 @@ The cost is bookkeeping: 8× more scale factors for 32-element blocks vs. one pe
 
 **DeepSeek-V3** (671B total / 37B active parameters) reported training with FP8 GEMMs for the large majority of compute, using **fine-grained scaling** beyond simple per-tensor: 128×128 tile-wise scales for weights and 1×128 (per-token, per-channel-group) scales for activations — a middle ground between per-tensor and full microscaling, chosen to fit H800's reduced NVLink bandwidth (connecting to §7's interconnect-constrained training framing). Reported relative loss difference versus a BF16 baseline: under 0.25% — the most-cited public evidence that careful scaling closes FP8 training's historical stability gap at frontier scale.
 
-**Divergence pitfalls** — BROKEN: a single global per-tensor scale, recalibrated only every 1024 steps with no margin (`margin=1.0`), on a model with MoE routing. For most steps this is fine; periodically, a step routes an unusually large fraction of tokens to one expert, that expert's activation amax spikes 50-100× above its recent history, `to_fp8` clamps a large fraction of that tensor's elements to `fmt.max_magnitude`, and the clamped GEMM output corrupts the loss for that step — visible as a sharp, intermittent loss spike that's hard to reproduce because it depends on the routing decisions of that specific step's batch.
+**Divergence pitfalls.** A per-tensor delayed scale can lag a sudden change in an MoE tensor.
+The [Transformer Engine delayed scaling recipe](https://docs.nvidia.com/deeplearning/transformer-engine/features/low_precision_training/fp8_delayed_scaling/fp8_delayed_scaling.html)
+updates the scale each step from the history. For most steps this is fine; periodically, a step routes an unusually large fraction of tokens to one expert, that expert's activation amax spikes 50-100× above its recent history, `to_fp8` clamps a large fraction of that tensor's elements to `fmt.max_magnitude`, and the clamped GEMM output corrupts the loss for that step — visible as a sharp, intermittent loss spike that's hard to reproduce because it depends on the routing decisions of that specific step's batch.
 
-FIX: (1) `margin=0.9` (used throughout the code above) absorbs moderate amax growth without clamping; (2) per-block scaling (microscaling) for the MoE activation tensors specifically, so one expert's outlier amax doesn't dictate the scale for all experts' activations in the same tensor; (3) keep gradients in E5M2 (wider range) even when forward tensors use E4M3, since gradient distributions are the most prone to sudden multi-order-of-magnitude shifts. All three are defaults in Transformer Engine's MoE-aware FP8 recipes and DeepSeek-V3's fine-grained scheme — the fix is "use the finer-grained scaling the library already provides for this case," not a new algorithm.
+Headroom absorbs modest growth. [Transformer Engine's `DelayedScaling`](https://docs.nvidia.com/deeplearning/transformer-engine-releases/release-2.21/api/common.html)
+defaults to `margin=0`, which leaves no extra headroom. Block scaling gives each group of
+activations its own scale. [DeepSeek-V3](https://arxiv.org/abs/2412.19437) uses separate scales
+for small groups of activations and weights. E5M2 gives gradients a wider range in recipes
+that use separate formats.
 
 ---
 
@@ -567,7 +578,7 @@ FIX: (1) `margin=0.9` (used throughout the code above) absorbs moderate amax gro
 6. **Low decode MFU treated as a bug.** Teams burn weeks "optimizing" 3% MFU decode that is already at 75% MBU — i.e., near-optimal. Wrong metric, wasted sprint. Conversely, 30% MBU decode *is* a real bug (fragmentation, bad kernels, host gaps).
 7. **Ignoring power/thermals.** 700W×8 H100s per node: dense racks hit facility limits and throttle; sustained ≠ datasheet. Derate ~10–15% in plans, more in air-cooled DCs.
 8. **Assuming quantization helps everywhere equally.** INT4 weights barely move prefill (compute-bound) and can *hurt* quality-sensitive long-form tasks; the win is decode bandwidth. Eval per phase, per task — see [README](optimization_and_quantization.md) for quality methodology.
-9. **FP8 training with coarse, no-margin scaling on MoE models.** A single per-tensor scale recalibrated every 1024 steps with `margin=1.0` works fine until one step's routing sends an outsized fraction of tokens to one expert — that expert's activation amax spikes 50-100× above its history, the stale scale clamps a large fraction of the tensor, and the loss spikes that step (§6.7). The fix is finer-grained scaling (per-block/microscaling for MoE activations, §6.7), not abandoning FP8.
+9. **FP8 training with coarse, no-margin scaling on MoE models.** A delayed per-tensor scale can lag when one step sends many tokens to one expert — that expert's activation amax spikes 50-100× above its history, the stale scale clamps a large fraction of the tensor, and the loss spikes that step (§6.7). The fix is finer-grained scaling (per-block/microscaling for MoE activations, §6.7), not abandoning FP8.
 
 ---
 
@@ -654,8 +665,8 @@ Gate 1 — capacity: 70B FP8 ≈ 70 GB weights; choose H200 (141 GB) → ~60 GB 
 Because activations/weights and gradients have different precision-vs-range needs, and the two FP8 formats trade one for the other (§6.7). E4M3 (3 mantissa bits, max 448) spaces representable values 12.5% apart over a narrower range — fine for activations and weights, whose magnitudes normalization layers keep roughly stable step to step. E5M2 (2 mantissa bits, max 57,344) gives a much wider range at 25% spacing — needed for gradients, which routinely span several more orders of magnitude than activations, especially early in training and in layers far from the loss. Using E5M2 everywhere wastes precision on activations/weights (slower convergence for no range benefit); using E4M3 for gradients risks clamping the rare large gradient values that *also* tend to be the ones carrying the most learning signal. The split is a direct application of "use the cheapest representation that doesn't clip the tensor's actual distribution," applied per tensor role rather than globally.
 
 **Q17: What specific failure mode does "delayed scaling" introduce, and how do production FP8 training recipes mitigate it?**
-**Short:** Delayed scaling predicts this step's FP8 scale from past amax values, so a sudden magnitude jump clamps the new tensor's overflowing elements before the scale catches up.
-Delayed scaling predicts this step's FP8 scale factor from a window of *past* amax values (Transformer Engine: last 1024 steps) rather than the current tensor's exact amax — avoiding a synchronizing reduction before every cast (§6.7). The failure mode is a one-step lag: if a tensor's magnitude jumps sharply between steps (a loss spike, an MoE routing imbalance sending a disproportionate share of tokens to one expert), the predicted scale is too small for the new amax, `to_fp8` clamps the overflowing elements, and the corrupted GEMM output perturbs the loss for that step — intermittently and batch-dependently, which makes it hard to reproduce. Production mitigations: a scaling `margin` — this file's code uses a multiplicative `margin=0.9` (target only 90% of the format's range) to leave headroom for amax to grow one step before clamping; Transformer Engine expresses the same knob as an integer power of two, `new_scale = (FP8_MAX / amax) / 2^margin`, and defaults it to `margin=0`, i.e. **no** headroom, so this is a value teams raise deliberately after seeing clamping. Also per-block/microscaling for tensors prone to heavy-tailed magnitude distributions across blocks (MoE activations), and E5M2 specifically for gradients, whose distributions are the most prone to sudden multi-order-of-magnitude shifts. DeepSeek-V3's 128×128/1×128 fine-grained scaling is the production-scale instance of "go finer-grained where delayed scaling's lag is most likely to bite."
+**Short:** Delayed scaling uses past maxima. A spike can exceed FP8's range and clamp before the next scale update.
+Delayed scaling predicts this step's FP8 scale factor from a window of *past* amax values (`DelayedScaling` defaults to a 1024-entry history and updates the scale each step) rather than the current tensor's exact amax — avoiding a synchronizing reduction before every cast (§6.7). The failure mode is a one-step lag: if a tensor's magnitude jumps sharply between steps (a loss spike, an MoE routing imbalance sending a disproportionate share of tokens to one expert), the predicted scale is too small for the new amax, `to_fp8` clamps the overflowing elements, and the corrupted GEMM output perturbs the loss for that step — intermittently and batch-dependently, which makes it hard to reproduce. Production mitigations: a scaling `margin` — this file's code uses a multiplicative `margin=0.9` (target only 90% of the format's range) to leave headroom for amax to grow one step before clamping; Transformer Engine expresses the same knob as an integer power of two, `new_scale = (FP8_MAX / amax) / 2^margin`, and defaults it to `margin=0`, i.e. **no** headroom, so this is a value teams raise deliberately after seeing clamping. Also per-block/microscaling for tensors prone to heavy-tailed magnitude distributions across blocks (MoE activations), and E5M2 specifically for gradients, whose distributions are the most prone to sudden multi-order-of-magnitude shifts. DeepSeek-V3's 128×128/1×128 fine-grained scaling is the production-scale instance of "go finer-grained where delayed scaling's lag is most likely to bite."
 
 **Q18: Batching amortizes the weight reads across sequences — why does it not amortize the KV cache reads, and what does that cost you?**
 **Short:** KV cache bytes are added per sequence rather than shared like weight bytes, so attention stays memory-bound at every batch size no matter how much batching helps the GEMMs.

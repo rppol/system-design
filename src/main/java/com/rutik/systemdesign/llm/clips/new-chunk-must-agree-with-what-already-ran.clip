@@ -1,0 +1,66 @@
+# Real-time action chunking
+writer llm-06
+page llm/vla_and_robotics_foundation_models/vla_and_robotics_foundation_models.md
+stage 1 3.12 100
+compute text 1,0.67 "Plan starts at t0. Delay is 3 steps."
+old cells 0.9111,1.12 blue side=28 tall=21 "a0 a1 a2 a3 a4 a5 a6 a7" "Chunk N"
+next text 1,1.38 hidden "Chunk N+1"
+frozen cells 0.6889,1.60 blue hidden side=28 tall=21 below "a0' a1' a2'" "Frozen"
+guided cells 1.0444,1.60 purple hidden side=28 tall=21 below "a3' a4' a5' a6' a7'" "Less guidance each step"
+free cells 1.3556,1.60 green hidden side=28 tall=21 below "a8' a9'" "Free"
+P plot 1,2.58 w=288 h=86 x=0..9 y=0..1 tick=1 "" "Arm command (example)"
+t0 text 0.6,3.16 "t0"
+t1 text 0.6889,3.16 "t1"
+t2 text 0.7778,3.16 "t2"
+t3 text 0.8667,3.16 "t3"
+t4 text 0.9556,3.16 "t4"
+t5 text 1.0444,3.16 "t5"
+t6 text 1.1333,3.16 "t6"
+t7 text 1.2222,3.16 "t7"
+t8 text 1.3111,3.16 "t8"
+t9 text 1.4,3.16 "t9"
+oldtail curve P blue "2,0.48 3,0.57 4,0.64 5,0.68 6,0.7 7,0.7"
+prefix curve P blue hidden "0,0.24 1,0.36 2,0.48"
+jump curve P red hidden "2,0.48 3,0.13"
+draft curve P red hidden "3,0.13 4,0.10 5,0.13 6,0.19 7,0.27 8,0.34 9,0.4"
+overlap curve P purple hidden "2,0.48 3,0.56 4,0.61 5,0.62 6,0.59 7,0.54"
+tail curve P green hidden "7,0.54 8,0.45 9,0.37"
+arm dot P:0,0.24 gold
+status text 1,3.47 "Arm follows chunk N"
+
+> The arm keeps moving while the model plans the next set of actions.
+quote the robot keeps executing the first `d` remaining actions of chunk N
+quote inference starts at t0, takes d = 3 steps
+quote chunk N+1 plan:   [a0'  a1'  a2']
+follow arm prefix
+then set status "Next chunk is ready at t3"
+
+> If the new plan ignores the actions that ran, the next command can jump.
+quote Switching at the boundary can make the action command jump.
+trace draft
+then follow arm jump
+then set status "Switch to an independent plan"
+
+> Start again. Freeze the 3 actions that will run before the next plan arrives.
+quote the first `d` actions are **frozen** to the values already committed
+hide jump+draft+prefix+arm
+set status ""
+then move arm P:0,0.24
+then show arm+next+frozen
+then follow arm prefix
+then set status "The first 3 actions match chunk N"
+expect 3 frozen blue
+
+> Keep the next command close to the old one. Guide later commands less.
+quote the overlapping actions after them are guided toward the old chunk with a weight that decays over the overlap
+show guided
+follow arm overlap
+then set status "Small change at the handoff"
+expect 5 guided purple
+
+> With no old actions left to match, the model can plan the rest freely.
+quote the rest are generated freely
+show free
+follow arm tail
+then set status "Freeze, guide, then plan freely"
+expect 2 free green

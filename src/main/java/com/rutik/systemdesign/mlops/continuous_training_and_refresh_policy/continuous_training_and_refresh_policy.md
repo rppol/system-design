@@ -335,6 +335,8 @@ completeness curve in §5), so they read a fraud rate near 0.14% against a true 
 newest week reads far lower. The model learns that recent patterns, which are exactly the new attacks, are safe. Offline AUC
 looks better, because the eval split has the same bias.
 
+<!-- clip clean-rows-turn-into-fraud-later -->
+
 Fixed: compute label completeness by event age from history, and cut the window where it
 crosses the policy level.
 
@@ -447,7 +449,7 @@ against the champion, with a forgetting budget.
 
 With no replay, the new-data slice gains 3.5 points and German drops 6.7, because the month's
 data was 96% English. With 25% replay, the gain shrinks to 2.8 and every slice is inside the
-1-point budget. The aggregate score hid this: it rose in both runs.
+1-point budget. The aggregate score hid this: weighted by `n`, it fell only 0.2 points without replay.
 
 **Adapter-based refresh.** Training a new LoRA adapter on a frozen base instead of updating full
 weights reduces forgetting. Biderman et al., "LoRA Learns Less and Forgets Less" (TMLR 2024),
@@ -477,7 +479,7 @@ twice are served on the new base with the tenant notified, or retired.
 
 ### 6.7 Embedding and index refresh economics
 
-Two refreshes share the word "re-index" and differ by three orders of magnitude in cost.
+Two refreshes share the word "re-index" and differ by about 200 times in cost.
 
 **Content refresh** keeps the index in step with the corpus: changed and new documents are
 re-chunked and embedded through CDC. At 0.5% daily churn on 2 billion chunks of 300 tokens, that

@@ -1,0 +1,108 @@
+# Release tests: how does quality fall when each step passes?
+writer mlops-05
+page mlops/evaluation_gates_and_eval_sets/statistics_of_release_gates.md
+stage 1 6.7 50
+P plot 1,3.3 w=320 h=230 x=-0.8..20.8 y=-4.4..1.3 "releases" "quality"
+bar cells P:10,0 grey "_" side=310 tall=3
+bt text P:20.4,0.35 right "the bar to beat"
+fl cells P:10,0 red hidden "_" side=310 tall=3
+ft text P:20.4,-2.3 right ""
+c dot P:0,0 orange
+n1 dot P:3,-0.6 blue hidden
+m1 dot P:3,-0.6 purple hidden
+mt text P:3.9,0.8 left ""
+ct text P:-0.3,0.45 left "champion"
+nt text P:3.9,-0.6 left ""
+gap curve P "20,0 20,-3.6" red hidden
+gt text P:19.3,-1.3 right ""
+f dot P:0,0 gold hidden
+g dot P:0,0 green hidden
+n3 dot P:9,-1.8 blue hidden
+rg curve P "9,-1.22 9,-2.38" blue hidden
+rt text P:9.8,-2.75 left ""
+e1 text 1,6.3 ""
+e2 text 1,6.72 ""
+
+> A release test compares each new version with the one in use, the champion.
+quote Every rule that compares only with the current champion lets some through
+show n1
+then set nt "new version"
+
+> This one is 0.6 points worse. But scores have noise, and luck lifts this one.
+quote Each of 20 candidates is truly 0.6 points worse.
+quote Noise passes small losses.
+set ct ""
+set nt "true quality"
+show m1
+then move m1 P:3,0.42
+then set mt "score: it passes"
+
+> It is the new champion now. So the next one has a lower bar to beat.
+quote Every pass becomes the next champion. The next comparison starts from the lower level
+hide m1
+set mt ""
+set nt ""
+set bt ""
+then move c P:3,0 trail
+then move c P:3,-0.6 trail
+move bar P:10,-0.6
+hide n1
+then set bt "0.6 lower"
+
+> The next ones lose 0.6 each, too. In this example, luck lets 6 of 20 pass.
+quote Simulated, 20 releases each truly 0.6 points worse
+example 6 a number of lucky passes close to the mean loss of 3.36 points of the page
+set bt ""
+move c P:5,-0.6 trail
+then move c P:5,-1.2 trail
+move bar P:10,-1.2
+then move c P:9,-1.2 trail
+then move c P:9,-1.8 trail
+move bar P:10,-1.8
+then move c P:12,-1.8 trail
+then move c P:12,-2.4 trail
+move bar P:10,-2.4
+then move c P:16,-2.4 trail
+then move c P:16,-3 trail
+move bar P:10,-3
+then move c P:19,-3 trail
+then move c P:19,-3.6 trail
+move bar P:10,-3.6
+then move c P:20,-3.6 trail
+
+> Each step looked safe, but 3.6 points are gone. No single test saw the sum.
+quote no single gate sees the cumulative loss
+math 6 * 0.6 = 3.6
+trace gap
+then set gt "3.6 points lost"
+
+> Start again, and keep the first version. Its floor, 2 points down, never moves.
+quote floor (lower bound of quality against the anchor above minus 2 points)
+quote The anchor is a bundle frozen at a known-good point
+hide gap+bar
+set gt ""
+dim c
+show f+g
+then set ct "first version, frozen"
+show fl
+then move fl P:10,-2
+then set ft "floor"
+
+> Two small losses pass. The third may be as low as the end of its line: too low.
+quote Only the frozen-anchor floor (lower bound of quality against the anchor above minus 2 points) stops the slide.
+move g P:3,0 trail
+then move g P:3,-0.6 trail
+then move g P:5,-0.6 trail
+then move g P:5,-1.2 trail
+then show n3
+then trace rg
+then fail n3
+set rt "blocked"
+
+> The slide stops above the floor. On average it loses 1.43 points, and not 3.36.
+quote bar [3.36, 7.53, 3.64, 1.43]
+hide n3+rg
+set rt ""
+move g P:20,-1.2 trail
+then set e1 "20 releases, mean loss in a simulation:"
+set e2 "3.36 with no floor, 1.43 with the floor"

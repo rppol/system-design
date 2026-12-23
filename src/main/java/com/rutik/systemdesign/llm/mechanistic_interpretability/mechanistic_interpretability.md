@@ -307,14 +307,16 @@ flowchart TD
     Prompt(["Prompt: 'When Mary and John went to the<br/>store, John gave a drink to ___'<br/>Correct: ' Mary' (the name that appears ONCE)"]) --> Dup
     Dup["Duplicate Token Heads (layer ~0-3)<br/>detect: 'John2 is a repeat of<br/>an earlier token (John1)'"] --> Inhib
     Inhib["S-Inhibition Heads (layer ~7-8)<br/>write to residual stream at END position:<br/>'suppress attention to the DUPLICATED name'"] --> Mover
-    Mover["Name Mover Heads (layer ~9-11)<br/>at END position, attend to all earlier<br/>names EXCEPT the inhibited one -> copy 'Mary'"] --> NegMover
-    NegMover["Negative Name Mover Heads<br/>small correction: slightly down-weight<br/>the copied name (calibration)"] --> Result
+    Mover["Name Mover Heads (layer ~9-11)<br/>at END position, pay less attention to 'John'<br/>and favor 'Mary'"] --> NegMover
+    NegMover["Negative Name Mover Heads<br/>reduce the score of the copied name"] --> Result
 
     Result(["logit Mary ><br/>logit John"])
 
     class Prompt,Result io
     class Dup,Inhib,Mover,NegMover frozen
 ```
+
+<!-- clip the-repeated-name-gets-struck-out -->
 
 ### 5.5 Cross-Layer Transcoder (CLT) / Attribution Graph Pipeline
 
@@ -376,8 +378,6 @@ class SAEConfig:
     d_model: int = 4096       # residual stream width (Llama-3-8B)
     d_sae: int = 4096 * 16    # 65,536 -- 16x expansion factor
     k: int = 32               # active features per token (TopK)
-    aux_k: int = 512          # extra "dead feature" recovery slots
-    dead_feature_window: int = 10_000  # steps before a feature is "dead"
 
 
 class TopKSAE(nn.Module):
@@ -466,7 +466,7 @@ def train_sae(
     return sae
 ```
 
-**Concrete numbers**: for Claude 3 Sonnet, Anthropic trained SAEs with up to **34 million** features (`d_sae`) on a `d_model` in the low thousands — an expansion factor far beyond the 16x shown above. Gemma Scope trains SAEs at **every layer and sublayer** of Gemma 2 (2B and 9B), at multiple widths (16K, 65K, 1M features), totaling hundreds of individual SAEs. Training a single 16x SAE on a 7-8B model's layer over a few hundred million tokens typically takes single-digit GPU-days on a single high-end GPU — cheap relative to pretraining, but not free, and the *evaluation* of feature quality (interpreting thousands of features) is the real bottleneck.
+**Concrete numbers**: for Claude 3 Sonnet, Anthropic trained SAEs with up to **34 million** features (`d_sae`) on activations from a middle layer. Gemma Scope trains SAEs at **every layer and sublayer** of Gemma 2 (2B and 9B), at multiple widths (16K, 65K, 1M features), totaling hundreds of individual SAEs. Training a single 16x SAE on a 7-8B model's layer over a few hundred million tokens typically takes single-digit GPU-days on a single high-end GPU — cheap relative to pretraining, but not free, and the *evaluation* of feature quality (interpreting thousands of features) is the real bottleneck.
 
 **Read it like this.** `recon_loss = (x_hat - x)² .sum(-1) / x².sum(-1)` says: "what fraction of this activation's total size did I fail to rebuild?" — a scale-free error, not a raw one.
 
@@ -480,7 +480,8 @@ The division is the whole point. Raw squared error is meaningless on its own bec
 | `(x_hat - x)².sum(-1)` | Squared error left over after reconstruction, summed over all `d_model` dims |
 | `x².sum(-1)` | Squared norm of the original activation — its total "energy" |
 | the ratio | Fraction of energy unexplained. `1 - ratio` = variance explained |
-| `aux_k` | 512 spare slots reserved for reviving dead features — a repair mechanism, not part of the sparsity budget |
+
+This example tracks dead features. Gao et al. also train dead features to reconstruct part of the error with an auxiliary loss called AuxK.
 
 **Walk one example.** Size the dictionary first, then score one token's reconstruction:
 
@@ -570,7 +571,7 @@ def run_activation_patching(
             )
             patched_diff = logit_diff(patched_logits, correct_id, incorrect_id)
             # Normalize: 0 = no effect (still corrupted), 1 = fully
-            # recovers the clean answer.
+            # recovers the clean logit difference.
             results[layer, pos] = (patched_diff - corrupted_diff) / (
                 clean_diff - corrupted_diff
             )
@@ -578,19 +579,19 @@ def run_activation_patching(
     return results  # [n_layers, seq_len] patching heatmap
 ```
 
-In practice, this `O(n_layers * seq_len)` sweep (here `32 * ~15 = 480` forward passes for a short prompt) takes seconds on a single GPU for a 7-8B model and produces a heatmap where bright cells indicate "patching this activation recovers most of the clean behavior" — directly localizing the computation, exactly as shown in the patching heatmap in §5.3.
+In practice, this `O(n_layers * seq_len)` sweep (here `32 * ~15 = 480` forward passes for a short prompt) takes seconds on a single GPU for a 7-8B model and produces a heatmap where bright cells indicate "patching this activation recovers most of the clean behavior".
 
 **What this actually says.** `(patched_diff - corrupted_diff) / (clean_diff - corrupted_diff)` asks: "of the entire gap between the broken run and the working run, what fraction did this one activation close by itself?"
 
-Framing it as a fraction of a *gap* is what makes a heatmap readable. Raw logit differences vary with prompt, vocabulary, and model, so `+3.3` is uninterpretable — but `0.73` means the same thing in every cell of every heatmap you ever plot.
+The score measures the share of the clean-to-corrupted logit gap that a patch closes. Each prompt pair has its own gap. A score of `0.73` closes 73% of that gap.
 
 | Symbol | What it is |
 |--------|------------|
-| `clean_diff` | Logit difference on the correct prompt. The target — "fully working" |
-| `corrupted_diff` | Logit difference on the corrupted prompt. The floor — "fully broken" |
-| `clean_diff - corrupted_diff` | The full gap the patch could possibly close. The denominator, the yardstick |
+| `clean_diff` | Logit difference on the clean prompt |
+| `corrupted_diff` | Logit difference on the corrupted prompt |
+| `clean_diff - corrupted_diff` | Gap between the clean and corrupted scores |
 | `patched_diff` | Logit difference after overwriting one activation with the clean value |
-| the ratio | `0` = patch changed nothing; `1` = patch fully restored the clean answer |
+| the ratio | `0` = no change in the gap. `1` = the patch reaches the clean score |
 | `results[layer, pos]` | One cell of the heatmap. Bright = causally load-bearing |
 
 **Walk one example.** Use the Eiffel Tower / Colosseum pair from §5.3, scoring on `logit(" Paris") - logit(" Rome")`:
@@ -606,7 +607,7 @@ Framing it as a fraction of a *gap* is what makes a heatmap readable. Raw logit 
 
       score = (3.3 - (-4.0)) / 10.0
             =  7.3 / 10.0
-            =  0.73        <- this single activation carries 73% of the difference
+            =  0.73        <- this patch closes 73% of the gap
 
   Sanity checks the formula gives you for free:
       patched_diff = -4.0 (nothing moved)   -> score = 0.0
@@ -614,7 +615,9 @@ Framing it as a fraction of a *gap* is what makes a heatmap readable. Raw logit 
       patched_diff = -6.0 (made it WORSE)   -> score = -0.2, negative by design
 ```
 
-That `0.73` is exactly the number the §14 case study reports for its layer-41 peak — a patch that flips the model toward the clean behavior about three-quarters of the way. Scores above `1.0` are possible and informative too: they mean the patch overshot the clean run, usually a sign your corrupted prompt was suppressing the answer rather than merely failing to produce it.
+A score above `1.0` means the patch moves the score beyond the clean run.
+
+<!-- clip patch-one-cell-and-read-how-much-gap-closes -->
 
 **Why the sweep cost is what it is.** The double loop runs one forward pass per `(layer, position)` cell: `n_layers x seq_len = 32 x 15 = 480` passes for a short prompt. That is fine at 8B scale and seconds long — but note it grows with prompt length, and moving from residual-stream patching to *per-head* patching multiplies it by `n_heads = 32` again. This is precisely the wall attribution patching (§4.2) exists to get around: one backward pass instead of hundreds of forward ones.
 
@@ -686,7 +689,7 @@ For the IOI task (§5.4), DLA over `attention_heads` is exactly how the "Name Mo
 
 **Put simply.** `logit_diff_direction = W_U[:, correct] - W_U[:, incorrect]`, then `component_output @ direction`, says: "point an arrow in logit space from the wrong answer toward the right one, and ask each component how far it pushed along that arrow."
 
-Because the final step `logits = LayerNorm(resid) @ W_U` is linear and the residual stream is a plain sum, every component's push adds up *exactly* to the model's final logit difference. DLA is not an estimate — it is complete bookkeeping.
+LayerNorm uses a scale that depends on the final residual stream. For an exact sum, use that same scale for every term and include the embeddings and biases. The code above projects only attention and MLP outputs.
 
 | Symbol | What it is |
 |--------|------------|
@@ -696,7 +699,7 @@ Because the final step `logits = LayerNorm(resid) @ W_U` is linear and the resid
 | `stack_head_results` | Each head's write to the residual stream, *before* it is summed in — the whole reason per-head attribution is possible |
 | "direct" | Only what a component writes straight into the final logits. Effects routed through *later* components are invisible here |
 
-**Walk one example.** Decompose the IOI logit difference from §5.4 (`logit(" Mary") - logit(" John")`):
+**Walk one example.** Use these example contributions to the IOI logit difference, `logit(" Mary") - logit(" John")`:
 
 ```
   component                              contribution to the logit diff
@@ -708,14 +711,14 @@ Because the final step `logits = LayerNorm(resid) @ W_U` is linear and the resid
     all other attention heads (summed)             +0.3
     all MLP layers (summed)                        +0.6
                                                   ------
-    total                                          +5.5   = the model's actual diff
+    total                                          +5.5   = final gap in this example
 
   Three name movers alone contribute +2.6 +1.9 +1.4 = +5.9
       -- MORE than the entire final answer of +5.5.
   The negative name movers hand back -0.9 -0.4 = -1.3 of it.
 ```
 
-The name movers overshooting and the negative name movers clawing back is the calibration story in §5.4, now as arithmetic: the circuit deliberately overshoots and then damps, rather than aiming once and landing.
+In this example, the negative name movers lower the score gap. The other heads and MLPs add a smaller positive contribution.
 
 **Why "direct" is a real limitation, not a footnote.** The duplicate-token and S-inhibition heads (layers ~0-8) score near `0.0` in this table, despite being essential — they never write toward `" Mary"` themselves; they write a *signal* that the name movers later read. DLA sees only the last hop. A head can be indispensable and score zero, which is exactly why a DLA ranking is a starting hypothesis and path patching (§4.2) is the confirmation.
 
@@ -806,7 +809,7 @@ The steering vector is built by *subtraction* — average(positive activations) 
   At 75% the injection nearly rivals everything the model computed itself.
 ```
 
-The published `4x-15x` band maps exactly onto that 20%-to-75% span: the low end is "noticeable," the high end is "the injected opinion is comparable to the model's own thinking." Golden Gate Claude clamped its feature to **10x its typical maximum** — above the top of the band, deliberately — which is precisely why it could not answer "what's your favorite food?" without reaching the bridge. This is also why §10.5 calls coefficient tuning a cliff rather than a slope: `||resid||` is not constant, so a coefficient calibrated at `||resid|| = 40` lands at a different *ratio* on a longer prompt where the residual norm has grown, and the same number silently moves from "20%" to "no effect" or from "40%" to "incoherent."
+The 20% to 75% span comes from the norms in this example. In a separate experiment, Anthropic set the Golden Gate Bridge feature to 10 times its observed maximum activation. This is also why §10.5 calls coefficient tuning a cliff rather than a slope: `||resid||` is not constant, so a coefficient calibrated at `||resid|| = 40` lands at a different *ratio* on a longer prompt where the residual norm has grown, and the same number silently moves from "20%" to "no effect" or from "40%" to "incoherent."
 
 ---
 
@@ -1130,9 +1133,9 @@ A vanilla SAE applies `ReLU` then adds an L1 penalty on `f(x)` to the loss, enco
 Activation patching runs the model on two inputs — a "clean" prompt and a "corrupted" prompt that differs in some targeted way — caches activations from the clean run, then overwrites a specific `(layer, position, component)` activation in the corrupted run with the clean-run value and re-runs from that point. If the output shifts toward the clean answer, that activation is causally implicated. This is different from (zero-)ablation, which sets an activation to zero — an out-of-distribution value the model never produces naturally, which can trigger unrelated downstream effects and make a component look "important" purely because you broke its inputs, not because it implements the behavior you're studying. Mean- or resample-ablation (replacing with a realistic average or a value from a different real input) avoids this OOD problem and is generally preferred.
 
 **Q7: Walk through, at a high level, what the IOI circuit in GPT-2 small tells us, and why it's a landmark result.**
-**Short:** The IOI circuit chains duplicate-token, S-inhibition, and name-mover heads to copy the non-repeated name, with every edge validated by path patching.
+**Short:** In GPT-2 small, name movers favor the name that appears once because S-inhibition heads reduce attention to the repeated name.
 
-The IOI (Indirect Object Identification) circuit explains how GPT-2 small completes "When Mary and John went to the store, John gave a drink to ___" with " Mary" — roughly: **duplicate-token heads** detect that "John" appears twice in the prompt; **S-inhibition heads** use this to write "suppress attention to the duplicated name" into the residual stream at the final position; **name-mover heads** then attend to all earlier names *except* the suppressed one and copy "Mary" into the output, with **negative name-mover heads** providing a small calibration correction. It's a landmark because every edge of this ~26-head circuit was validated via path patching (not just observed) — it was the first fully end-to-end, causally-validated account of a non-trivial behavior in a language model, and it established the path-patching methodology still in use.
+The IOI (Indirect Object Identification) circuit explains how GPT-2 small completes "When Mary and John went to the store, John gave a drink to ___" with " Mary" — roughly: **duplicate-token heads** detect that "John" appears twice in the prompt; **S-inhibition heads** use this to write "suppress attention to the duplicated name" into the residual stream at the final position; **name-mover heads** pay less attention to John and raise the score for Mary. **Negative name-mover heads** lower the score for the copied name. Wang et al. used path patching and other interventions to test the roles of the circuit components.
 
 **Q8: When would you use attribution patching instead of full activation patching, and what's the catch?**
 **Short:** Attribution patching uses one backward pass as a linear approximation to rank components fast, but it misjudges heads operating in a saturated, non-linear regime.
@@ -1170,9 +1173,9 @@ No — in general, the two SAEs will find a *similar but not identical* set of f
 Run the model on a prompt that elicits a CoT, then use attribution graphs / activation patching to trace which features and circuits actually drove the final answer, and compare that causal story to the *steps stated in the CoT text*. If the CoT says "first I'll check X, then conclude Y," but the attribution graph shows the answer was effectively determined *before* the "check X" step (e.g., by an early-layer feature unrelated to X), that's mechanistic evidence of unfaithfulness — exactly the kind of finding Anthropic reported in "On the Biology of a Large Language Model." This is a case where mech interp provides evidence *no* behavioral/output-based eval can: the output (a plausible-sounding CoT) looks identical whether or not it reflects the actual computation.
 
 **Q15: Your production support bot confidently states a made-up "return policy exception" for a product it has no real information about. How would you use mech interp techniques (beyond "add a disclaimer to the prompt") to find the root cause?**
-**Short:** Patching a known-entity prompt against the unknown-product prompt isolates a misfiring 'familiar entity' SAE feature responsible for the confident hallucination.
+**Short:** Use activation patching to find where the logit gap closes. Compare SAE features there, then test whether the suspected feature causes hallucinations.
 
-Following Anthropic's hallucination-circuit findings: hypothesize that there's a default "I don't have reliable information, decline/hedge" circuit, and a separate "this is a known entity, answer confidently" circuit that is *misfiring* for this product. Use activation patching between a prompt about a genuinely well-known product (clean) and the problem product (corrupted) to find the layer/position where the "known entity" signal diverges; then look up SAE features active at that layer for both prompts to identify a specific "familiar entity" feature that's incorrectly active for the unknown product. Validate causally by ablating/patching that feature and confirming the hallucination rate drops in a held-out eval set (full walkthrough in §14).
+Following Anthropic's hallucination-circuit findings: hypothesize that there's a default "I don't have reliable information, decline/hedge" circuit, and a separate "this is a known entity, answer confidently" circuit that is *misfiring* for this product. Use activation patching between a prompt about a genuinely well-known product (clean) and the problem product (corrupted) to find the layer and token position where a patch closes the largest share of the logit gap. Then compare SAE features at that layer and position for both prompts to identify a specific "familiar entity" feature that's incorrectly active for the unknown product. Validate causally by ablating/patching that feature and confirming the hallucination rate drops in a held-out eval set (full walkthrough in §14).
 
 **Q16: What's the practical cost breakdown of an SAE-based interpretability project — where does the time actually go?**
 **Short:** Training one SAE is cheap, single-digit GPU-days, but evaluating and labeling the resulting tens of thousands of features is the real, often underestimated cost.
@@ -1264,11 +1267,11 @@ print(f"Most causally relevant layer: {top_layer}")
 # Output: Most causally relevant layer: 41 (of 80)
 ```
 
-The patching heatmap shows a sharp peak at **layer 41**, at the token position corresponding to the product name — patching the layer-41 residual stream at that position from the "clean" (well-known SKU) run into the "corrupted" (long-tail SKU) run is sufficient to flip the model from fabrication toward hedging **73% of the time** in this prompt pair, with effects at other layers/positions an order of magnitude smaller.
+In this example, the largest score is at layer 41 and the final token position. Copying the activation at that position from the clean run closes 73% of the hedge-versus-fabrication logit gap.
 
 ### Step 4 — Identifying the Feature via a Pretrained SAE
 
-A 16x TopK SAE (trained per §6.1) on layer 41's `resid_post` is loaded, and the feature activations are compared between the clean and corrupted runs at the product-name position:
+A 16x TopK SAE (trained per §6.1) on layer 41's `resid_post` is loaded, and the feature activations are compared between the clean and corrupted runs at the final token position:
 
 ```python
 sae = load_pretrained_sae(layer=41)  # SAELens-compatible checkpoint

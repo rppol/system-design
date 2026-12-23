@@ -754,6 +754,8 @@ Interleaved, one pool                 Disaggregated, two pools
 
 The motivation is that the two phases want different machines. Prefill is compute-bound and rewards high TFLOPS and a larger tensor-parallel degree; decode is memory-bandwidth-bound and rewards HBM capacity for KV plus a batch big enough to amortize the weight read. Split them and you can size, scale and tune TTFT and inter-token latency independently, and no burst of long prompts can inject prefill work into a live decode batch — the mechanism behind tail ITL spikes.
 
+<!-- clip long-prompt-stalls-every-stream -->
+
 The caveat is the one vLLM's own documentation states flatly: **"Disaggregated prefill DOES NOT improve throughput."** It is a latency-shaping and SLO tool, not a capacity tool, and it buys that shaping with a KV transfer on the critical path plus a second failure domain to operate.
 
 Engine support as of this writing:

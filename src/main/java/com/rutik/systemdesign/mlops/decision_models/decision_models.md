@@ -790,6 +790,8 @@ question fell from 0.9 to 0.3 and the renormalized scores became noisy. Fix: mon
 per question next to the probability histogram, gate a template or engine change on it, and
 re-run the calibration set before the change ships.
 
+<!-- clip label-scores-hide-the-word-that-moved -->
+
 ---
 
 ## 11. Technologies & Tools
@@ -1044,7 +1046,8 @@ an infrastructure change. The gate was skipped because "same questions". The new
 overconfident in a different region: `team` ECE rose to 0.11, and the 0.80 threshold now
 auto-routed tickets that were right only 68% of the time. The top-probability PSI alert fired 4
 hours after the switch, and the per-slice action-rate alert fired with it: the auto-routed share of
-Portuguese tickets jumped from 81% to 95%. Rollback to the previous bundle digest took 6 minutes.
+Portuguese tickets jumped from 81% to 95%. The rollback, the old `modelPath`
+back in the Helm values, took 6 minutes.
 
 **Fix.** The model id moved into the artifact so the change could not bypass the gate. The second
 attempt refitted calibration on the same 12,000 labels, re-derived thresholds, and passed the gate

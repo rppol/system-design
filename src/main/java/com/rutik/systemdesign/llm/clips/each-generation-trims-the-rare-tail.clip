@@ -1,0 +1,59 @@
+# Rare outputs in recursive training
+writer llm-06
+page llm/synthetic_data_generation/synthetic_data_generation.md
+stage 1 2.88 100
+common text 0.72,0.73 "Common"
+less text 1,0.73 "Less common"
+rare text 1.32,0.73 "Rare"
+start text 1,1.05 "Original output mix"
+a dot 0.665,1.31 blue
+b dot 0.72,1.31 blue
+c dot 0.775,1.31 blue
+d dot 0.97,1.31 purple
+e dot 1.03,1.31 purple
+r dot 1.32,1.31 gold
+middle text 1,1.75 hidden "Training sample"
+f dot 0.6375,2.01 blue hidden
+g dot 0.6925,2.01 blue hidden
+h dot 0.7475,2.01 blue hidden
+i dot 0.8025,2.01 blue hidden
+j dot 0.97,2.01 purple hidden
+k dot 1.03,2.01 purple hidden
+last text 1,2.45 hidden "Next training sample"
+l dot 0.5825,2.71 blue hidden
+m dot 0.6375,2.71 blue hidden
+n dot 0.6925,2.71 blue hidden
+o dot 0.7475,2.71 blue hidden
+p dot 0.8025,2.71 blue hidden
+s dot 0.8575,2.71 blue hidden
+human value 1.29,3.12 gold hidden "Real data"
+kept dot 1.32,2.71 gold hidden
+
+> The original model can produce rare outputs. Each dot shows an example.
+quote rare outputs can disappear from the training data
+show a+b+c+d+e+r
+
+> A sample can miss rare outputs. Watch where the gold dot stays.
+quote A sample can miss rare outputs.
+show middle
+show f+g from a
+show h from b
+show i from c
+show j from d
+show k from e
+expect 0 f+g+h+i+j+k gold
+
+> The next model trains on that sample. Its own sample can lose more variety.
+quote Later models can lose more of this diversity.
+show last
+show l from f
+show m+n from g
+show o+p from h
+show s from i
+expect 6 l+m+n+o+p+s blue
+
+> Keep examples from real data so rare cases can still appear in training.
+quote Keep original data in the training mix
+show human
+then show kept from human
+expect 1 kept gold

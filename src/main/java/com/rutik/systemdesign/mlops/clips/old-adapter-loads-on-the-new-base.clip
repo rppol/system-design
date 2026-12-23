@@ -1,0 +1,87 @@
+# LoRA adapters: how can an adapter run on the wrong base model?
+writer mlops-03
+page mlops/case_studies/design_a_multi_tenant_lora_serving_platform.md
+stage 2 35.5 10
+A cells 1.056,4.3 blue "A-old" side=56 tall=26 hidden
+B cells 1.5,4.3 blue "B-old" side=56 tall=26 hidden
+C cells 1.944,4.3 gold "A-new" side=56 tall=26 hidden
+st text 1.5,1.7 "store of adapters"
+f value 1.5,8.9 green hidden "copy if family = b8"
+g value 1.5,8.9 green hidden "copy if digest = same"
+T1 cells 1,15.5 grey "_ _ _" side=46 tall=26 "files on the old nodes"
+T2 cells 2,15.5 grey "_ _ _" side=46 tall=26 hidden "files on the new nodes"
+P1 pod 0.667,21.0 blue beside h=40 "old base" "family b8"
+P2 pod 1.678,21.0 gold beside h=40 hidden "new base" "family b8"
+a1 cells 0.722,15.5 blue "A-old" side=46 tall=26 hidden
+b1 cells 1.0,15.5 blue "B-old" side=46 tall=26 hidden
+c1 cells 1.278,15.5 gold "A-new" side=46 tall=26 hidden
+a2 cells 1.722,15.5 blue "A-old" side=46 tall=26 hidden
+b2 cells 2.0,15.5 blue "B-old" side=46 tall=26 hidden
+c2 cells 2.278,15.5 gold "A-new" side=46 tall=26 hidden
+r1 cells 1.317,21.0 blue "A-old" side=46 tall=26 hidden
+r2 cells 2.339,21.0 blue "A-old" side=46 tall=26 hidden
+x1 cells 0.811,8.9 blue "A-old" side=56 tall=26 hidden
+x2 cells 2.189,8.9 blue "B-old" side=56 tall=26 hidden
+u user 1.5,30.1 purple h=36 "customer" ""
+q bar 1.4,35.1 green w=120 hidden 86/100 "answers" ""
+
+> An adapter fits a model to one customer. It is trained on one exact base model.
+quote sha256 of the exact base weights it was trained on
+show A
+then show B
+then show a1 from A
+then show b1 from B
+expect 2 a1+b1 blue
+
+> A new base comes, in gold, with its own adapter. Both have the label "b8".
+quote During the first b8 campaign the new pool's pods carried family b8 too.
+show P2
+show T2
+then show C
+expect 2 P1+P2 "family b8"
+
+> The copy job looks only at that label. So the old adapters go to the new nodes.
+quote The sync agent on new-base nodes copied every old-base adapter
+show f
+then show a2 from f
+then show b2 from f
+then show c2 from f
+expect 3 a2+b2+c2
+
+> An old routing entry sends a request there. The pod loads A-old, and it fits.
+quote Requests that the gateway routed to the new pool under a stale canary entry got an old adapter on a new base.
+quote the resolver loaded them on request, and the shapes matched
+send u P2
+then show r2 from a2
+
+> No error and no delay. Only the answers get worse: a median drop of 7 points.
+quote No errors, no latency change.
+quote a median drop of 7 points on their task scores
+example 86 79 100 a score before and after the drop of 7 points
+math 86 - 7 = 79
+show q
+send P2 u red
+then fill q 79/100
+paint q red
+set q "7 points lower"
+
+> Go back. One fix: compare the digest, a hash of the exact base. Old ones stop.
+quote The fix keys the filter on the digest
+quote OLD, NEW = "sha256:7c1e", "sha256:a94f"
+hide r2+a2+b2+c2+f+q
+set P1 "hash 7c1e"
+set P2 "hash a94f"
+then show g
+then show x1 from A
+show x2 from B
+then paint x1[0]+x2[0] red
+then
+then hide x1+x2
+then show c2 from C
+expect 1 a2+b2+c2
+
+> The pool name has the digest too. So A-old gets its request on the old base.
+quote the pool name the gateway routes to contains the digest prefix (b8-a94f), so a canary entry cannot route an old-base adapter into the new pool
+send u P1
+then show r1 from a1
+then send P1 u green

@@ -479,6 +479,8 @@ every 2.6 seconds per pod) and the busiest pod serves 11.6 req/s at peak, under 
 SLO rate of Section 2. The platform runs `c = 1.1`; at `c = 1.25` the busiest pod would serve
 13.1 req/s, more than the 12 extra replicas of headroom allow.
 
+<!-- clip hot-adapter-spills-to-the-next-pod -->
+
 In production the scheduler is llm-d's, not this simulator. `lora-affinity-scorer` scores a
 pod 1.0 when the adapter is active there, 0.8 when the pod has a free slot, 0.6 when the
 adapter is already waiting to load there, and 0.0 when the pod is full. `queue-scorer`
@@ -542,6 +544,8 @@ During the first `b8` campaign the new pool's pods carried family `b8` too. The 
 new-base nodes copied every old-base adapter, the resolver loaded them on request, and the
 shapes matched. Nothing failed. Requests that the gateway routed to the new pool under a stale
 canary entry got an old adapter on a new base.
+
+<!-- clip old-adapter-loads-on-the-new-base -->
 
 The fix keys the filter on the digest and on the states that may serve:
 
@@ -879,6 +883,8 @@ rolled back in the registry in 20 seconds, but 40% of the tenant's requests stil
 bad version for the next 10 minutes because each gateway expired its cache on its own clock.
 About 9,000 bad responses went out. Fix: pushed snapshots with a `revision`, rollback complete
 when every gateway reports it. Measured rollback since: 6 to 14 seconds.
+
+<!-- clip gateway-ttls-expire-one-by-one -->
 
 **One `ModelAdapter` per adapter.** An early design created a `ModelAdapter` for every `b8`
 adapter with `replicas` omitted. Each new pod received load calls for all of them and spent

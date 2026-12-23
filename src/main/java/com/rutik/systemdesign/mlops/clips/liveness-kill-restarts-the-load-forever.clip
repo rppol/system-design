@@ -1,0 +1,96 @@
+# Liveness probe: why does a big model never finish its load?
+writer mlops-07
+page mlops/model_storage_loading_and_cold_start/model_storage_loading_and_cold_start.md
+stage 1 6.7 50
+P plot 1,2.75 w=310 h=150 x=0..300 y=0..100 "time" "share of the model in the GPU"
+top curve P "0,100 300,100" green
+tt text P:4,91 left "all loaded"
+plan curve P "0,0 240,100" grey hidden
+pt text P:150,42 left hidden "needs 4 minutes"
+s1 curve P "0,0 30,12.5" blue hidden
+s2 curve P "30,12.5 60,25" blue hidden
+s3 curve P "60,25 90,37.5" blue hidden
+f1 curve P "90,37.5 90,0" red hidden
+u2 curve P "90,0 180,37.5" blue hidden
+f2 curve P "180,37.5 180,0" red hidden
+u3 curve P "180,0 270,37.5" blue hidden
+f3 curve P "270,37.5 270,0" red hidden
+all curve P "0,0 240,100" blue hidden
+on curve P "240,100 300,100" green hidden
+d dot P:0,0 blue
+k1 dot P:30,-24 red hidden
+k2 dot P:60,-24 red hidden
+k3 dot P:90,-24 red hidden
+k4 dot P:120,-24 red hidden
+k5 dot P:150,-24 red hidden
+k6 dot P:180,-24 red hidden
+k7 dot P:210,-24 red hidden
+k8 dot P:240,-24 red hidden
+k9 dot P:270,-24 red hidden
+g1 dot P:270,-24 green hidden
+g2 dot P:300,-24 green hidden
+kt text P:0,-42 left ""
+b bar 1.02,6.45 orange w=130 hidden 0 "startup probe" "of 600 s"
+
+> A server starts. It must load a model of 140 GB, and that takes 4 minutes.
+quote is still loading 140 GB
+quote into a 4-minute load
+trace plan
+then show pt
+
+> A liveness probe asks every 30 s: do you work? A loading server says nothing.
+quote A 70B deployment with a 30 s liveness probe and no startup probe
+hide plan+pt
+follow d s1
+then show k1
+set kt "liveness checks: no answer"
+
+> The third miss comes after about 90 s. The server is killed: back to zero.
+quote restarted every pod at about 90 s into a 4-minute load
+quote failureThreshold: 3
+math 3 * 30 = 90
+follow d s2
+then show k2
+then follow d s3
+then show k3
+then paint d red
+then follow d f1
+expect 3 k1+k2+k3 red
+
+> The next try gets the same 90 s, and so does each one after. It never ends.
+quote which restarts the load from zero
+paint d blue
+follow d u2
+then show k4+k5+k6
+then follow d f2
+then follow d u3
+then show k7+k8+k9
+then follow d f3
+expect 9 k1+k2+k3+k4+k5+k6+k7+k8+k9 red
+
+> One fix: a startup probe. It gives 600 s, and the liveness checks wait.
+quote 600 s budget for load, compile and graph capture
+quote start only after it passes, so a slow load is waited for
+hide s1+s2+s3+f1+u2+f2+u3+f3
+hide k1+k2+k3+k4+k5+k6+k7+k8+k9
+set kt "liveness checks: on hold"
+then move d P:0,0
+show b
+
+> Start again. Nobody kills the server now, so the load runs to its end.
+quote so a slow load is waited for
+math 4 * 60 = 240
+follow d all
+fill b 240/600
+then set b "240 s of 600 s"
+
+> Now the startup probe passes. The liveness checks begin and get an answer.
+quote start only after it passes
+paint b green
+set b "passed"
+then set kt "liveness checks: all good"
+paint d green
+follow d on
+show g1
+then show g2
+expect 2 g1+g2 green

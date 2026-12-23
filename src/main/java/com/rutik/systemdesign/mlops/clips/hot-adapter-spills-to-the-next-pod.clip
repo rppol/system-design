@@ -1,0 +1,105 @@
+# Many adapters, few pods: which pod gets the next request?
+writer mlops-03
+page mlops/case_studies/design_a_multi_tenant_lora_serving_platform.md
+stage 4 36.5 10
+in text 2.5,1.7 "requests"
+P1 pod 1,20.1 h=30 "pod 1" ""
+P2 pod 2,20.1 h=30 "pod 2" ""
+P3 pod 3,20.1 h=30 "pod 3" ""
+P4 pod 4,20.1 h=30 "pod 4" ""
+M1 cells 1,24.8 grey "_ _" side=26
+M2 cells 2,24.8 grey "_ _" side=26
+M3 cells 3,24.8 grey "_ _" side=26
+M4 cells 4,24.8 grey "_ _" side=26
+mt text 0.55,27.0 left "memory"
+D database 2.5,30.1 grey h=30 "disk"
+L1 text 0.53,7.7 ""
+L2 text 4.47,7.7 ""
+r1 bar 2.4,33.4 red w=120 hidden 0 "random" ""
+r2 bar 2.4,35.6 green w=120 hidden 0 "with a limit" ""
+lt text 0.55,6.7 left ""
+m1 cells 0.833,24.8 orange "H" side=26 hidden
+m2 cells 1.833,24.8 orange "H" side=26 hidden
+m3 cells 2.833,24.8 orange "H" side=26 hidden
+m4 cells 3.833,24.8 orange "H" side=26 hidden
+k4 cells 4.167,24.8 purple "C" side=26 hidden
+a1 cells 3,15.5 orange "H" side=30 tall=18 hidden
+a2 cells 1,15.5 orange "H" side=30 tall=18 hidden
+a3 cells 4,15.5 orange "H" side=30 tall=18 hidden
+b1 cells 2,15.5 orange "H" side=30 tall=18 hidden
+b2 cells 2,13.3 orange "H" side=30 tall=18 hidden
+b3 cells 2,11.1 orange "H" side=30 tall=18 hidden
+b4 cells 2,8.9 orange "H" side=30 tall=18 hidden
+b5 cells 2,6.7 orange "H" side=30 tall=18 hidden
+b6 cells 2,4.5 orange "H" side=30 tall=18 hidden
+d1 cells 2,6.7 orange "H" side=30 tall=18 hidden
+d2 cells 3,13.3 orange "H" side=30 tall=18 hidden
+d3 cells 3,11.1 orange "H" side=30 tall=18 hidden
+e1 cells 4,15.5 purple "C" side=30 tall=18 hidden
+e2 cells 4,13.3 purple "C" side=30 tall=18 hidden
+
+> Adapter H fits the model to one customer. A pod reads it from disk to use it.
+quote whether a request finds its adapter in memory or pays a disk read and a slot swap
+quote each one a 40 ms NVMe read plus a slot swap
+example 1 2 3 4 names of the pods in this drawing
+show a1 from in
+then show m3 from D
+
+> Random choice: H comes to other pods, and each one reads H from disk again.
+quote Random routing spreads load evenly and misses often.
+show a2 from in
+then show m1 from D
+then show a3 from in
+then show m4 from D
+expect 3 m1+m3+m4
+
+> Start again: H has one fixed pod. It reads H once, but too many requests come.
+quote Pure affinity (always the same pod per adapter) almost never misses and piles the top adapters onto a few pods
+hide a1+a2+a3+m1+m3+m4
+then show b1 from in
+then show m2 from D
+then show b2 from in
+then show b3 from in
+then show b4 from in
+then show b5 from in
+then show b6 from in
+then paint P2 red
+expect 6 b1+b2+b3+b4+b5+b6
+
+> Go back. Now each pod has a limit a bit above the mean load: 4 in this drawing.
+quote take the first pod whose in-flight count is under c times the pool mean
+example 4 the limit of the drawing
+hide b5+b6
+paint P2 blue
+then link L1 L2 gold plain
+set lt "limit"
+expect 4 b1+b2+b3+b4
+
+> H has a fixed order of pods. Pod 2 is full, so the next request walks to pod 3.
+quote walk the adapter's fixed pod order and take the first pod
+show d1 from in
+then
+then move d1 3,15.5
+then show m3 from D
+expect 2 m2+m3
+
+> More requests for H find it in the memory of pod 3. No new read is needed.
+quote cuts that to 10 a second
+show d2 from in
+then show d3 from in
+expect 3 d1+d2+d3
+
+> A rare adapter C never fills its first pod. So it stays there, with one read.
+quote consistent hashing with bounded loads
+show e1 from in
+then show k4 from D
+then show e2 from in
+
+> In a simulation few requests read the disk. The top pod has 1.10x the mean load.
+quote random cpu-cache miss 38.6% busiest pod 1.05x mean
+quote bounded c=1.1 cpu-cache miss 3.6% busiest pod 1.10x mean
+show r1+r2
+then fill r1 386/1000
+then set r1 "38.6% read it"
+then fill r2 36/1000
+then set r2 "3.6% read it"

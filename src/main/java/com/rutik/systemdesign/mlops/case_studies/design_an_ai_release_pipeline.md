@@ -389,6 +389,8 @@ result, and the team that shipped v15 sees its dashboard drift back with no rele
 says why. This is a lost update; the bundle digests make it invisible because each promotion
 looks like a clean swap to a gated digest.
 
+<!-- clip second-promotion-erases-the-first -->
+
 ```python
 # FIXED: promotion is compare-and-set on the champion the release was gated against
 class Superseded(Exception):

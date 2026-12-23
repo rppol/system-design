@@ -391,6 +391,8 @@ The broken query reports a separation-of-duties breach that did not happen: in M
 tier needed a named reviewer, which the approval shows. The reverse error is worse. A system
 whose tier was lowered after an incident looks compliant for decisions made while it was high.
 
+<!-- clip audit-reads-todays-tier-for-marchs-decision -->
+
 `recorded_at` answers a second question: "what did the bank know on the date of the decision".
 A tier raised on 2026-06-01 but recorded on 2026-06-03 means two days in which the platform
 enforced the old tier. Exam reports ask for both views, so the audit API takes `as_of_valid` and
@@ -574,6 +576,8 @@ The docstring line is the lesson from §9's envelope story. If slice deltas are 
 the previous release, fourteen changes of 0.5 points each pass one at a time and move the slice
 7 points. Measuring against the last validated bundle makes the envelope a fixed fence instead of
 a moving one.
+
+<!-- clip envelope-baseline-walks-with-each-release -->
 
 | Route | Who acts | Validator hours | Ships |
 |---|---|---|---|

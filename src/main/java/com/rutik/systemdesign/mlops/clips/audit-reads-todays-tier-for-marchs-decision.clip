@@ -1,0 +1,56 @@
+# Audit: how can a clean decision look like a breach?
+writer mlops-03
+page mlops/case_studies/design_an_ai_governance_and_model_inventory_platform.md
+stage 36 24.5 10
+de value 15.5,3.1 purple hidden "decision"
+ar text 15.5,5.9 ""
+au text 31.1,3.1 ""
+md cells 12.1,13.5 blue "medium" side=172 tall=34 hidden
+hi cells 28.6,13.5 orange "high" side=146 tall=34 hidden
+lt text 0.9,10.5 left "risk tier of the model"
+a0 text 1.1,16.7 ""
+a1 text 35.9,16.7 ""
+link a0 a1
+x1 text 3.7,18.3 "Nov 1"
+x2 text 15.5,18.3 ""
+x3 text 21.1,18.3 ""
+x4 text 32.5,18.3 ""
+q dot 15.5,8.1 gold hidden
+q2 dot 15.5,8.1 green hidden
+no value 26.7,21.9 red hidden "high: breach"
+yes value 11.1,21.9 green hidden "medium: no breach"
+
+> A credit model has the risk tier medium. The ok of a reviewer is enough.
+quote ('ai-0731', 'medium', 'cards-credit', 'p1', '2025-11-01', '2026-06-01', '2025-11-01')
+quote medium tier: a reviewer was enough
+show md
+
+> On March 14 it makes a decision. The log keeps the date and the reviewer.
+quote ('APP-118734', 'ai-0731', 'sha256:9c1e', '2026-03-14T10:22:00')
+quote 'reviewer-12', 'model_reviewer'
+show de
+then set ar "ok by a reviewer"
+set x2 "Mar 14"
+
+> On June 1 the model may act alone. So its tier goes up to high: harder rules.
+quote moved from medium to high on 2026-06-01, when the business line extended it to automatic increases without a human
+show hi from a1
+then set x3 "Jun 1"
+
+> An audit checks the decision with the tier of today: high. It sees a breach.
+quote BROKEN: joins the decision to the inventory row that is current today
+quote The broken query reports a separation-of-duties breach that did not happen
+set au "audit"
+set x4 "today"
+show q
+then move q 32.5,8.1 trail
+then move q 32.5,11.7 trail
+then show no from q
+
+> Go back. One fix: the query takes the tier that was valid on March 14.
+quote FIXED: joins to the row that was valid when the decision was made
+dim q+no
+show q2
+then
+then move q2 15.5,11.7 trail
+then show yes from q2

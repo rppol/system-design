@@ -1,0 +1,57 @@
+# RAPTOR tree traversal and collapsed search
+writer llm-06
+page llm/rag_fundamentals/retrieval_methods.md
+stage 1 2.55 100
+q text 1,0.72 "What is the port limit?"
+query text 1,0.97 ""
+power value 0.72,1.48 purple hidden "Power"
+ports value 1.28,1.48 purple hidden "Ports"
+cable value 0.80,2.28 blue "Cable"
+usb value 1,2.28 blue "USB"
+limit value 1.37,2.28 blue "Limit"
+status text 1,2.90 "Document chunks"
+
+> RAPTOR groups chunks of text and makes a summary for each group.
+quote a chunk may belong to more than one cluster
+quote producing one new node per cluster
+show power from cable
+show ports from limit
+then link power cable+usb plain
+link ports usb+limit plain
+set status "USB belongs to both groups"
+
+> This search keeps only the best summary. Here it picks Power.
+quote start at the top layer, keep its top-scoring nodes
+send query power+ports
+then paint power gold
+set status "Traversal keeps Power"
+expect 1 power+ports gold
+
+> It checks the chunks below Power. The Limit chunk is outside that group.
+quote descend to their children, repeat to the leaves
+quote a wrong turn at a coarse layer cannot be corrected
+send power cable+usb
+then dim ports+limit
+set status "Limit stays unscored"
+
+> Start again. Collapsed search puts summaries and chunks in one pool.
+quote flatten every node at every level into one pool
+set status ""
+unlink power cable+usb
+unlink ports usb+limit
+show ports+limit
+paint power purple
+then move power 0.61,2.48
+move cable 0.805,2.48
+move usb 1,2.48
+move ports 1.195,2.48
+move limit 1.39,2.48
+then set status "Collapsed tree"
+
+> It scores every node. In this example, Limit is the best match.
+quote run a single kNN search against the query
+send query power+cable+usb+ports+limit
+then paint limit green
+move limit 1,1.63
+then set status "All levels scored"
+expect 1 power+cable+usb+ports+limit green "Limit"

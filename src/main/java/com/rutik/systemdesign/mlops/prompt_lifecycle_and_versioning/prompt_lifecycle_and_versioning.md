@@ -457,7 +457,10 @@ def resolve_prompt(conv) -> PromptUnit:
 Storing the version on the conversation means increasing the rollout percentage only affects new
 conversations, and a rollback (alias move) also only affects new conversations unless the
 rollback is flagged as forced. For a harmful version, the on-call sets a kill flag that ignores
-`conv.prompt_version` and serves the champion to every turn.
+`conv.prompt_version` and serves the champion to every turn. Set the rollout percentage to 0 in the
+same step: `canary` still points at v15, so the candidate bucket would go on getting it.
+
+<!-- clip sticky-chats-never-see-the-kill-switch -->
 
 **Rollback time**, with Langfuse or MLflow defaults:
 
@@ -502,8 +505,11 @@ The money is small; the latency is not. The next turn of each of those conversat
 uncached 29,000-token prefill.
 
 Per-request random assignment is where the cost becomes large. At a 10% rollout, a turn lands on
-a different variant from the previous turn with probability 2 x 0.1 x 0.9 = 0.18, and each switch
-rewrites the 29,000-token prefix.
+a different variant from the previous turn with probability 2 x 0.1 x 0.9 = 0.18, and a switch
+rewrites the 29,000-token prefix, unless the cache still holds an earlier turn on that version
+(5-minute lifetime, refreshed at each use). The sum takes no such hit, so it is an upper bound.
+
+<!-- clip each-turn-rolls-the-prompt-version-again -->
 
 ```
 turns per day:                         2,000,000
@@ -660,7 +666,7 @@ deprecated on September 30, 2026 and retires on November 30, 2026.
 
 | Assignment unit | Coherence | Cache cost | Statistical power |
 |---|---|---|---|
-| Per request | Breaks mid-conversation | High (§6.5: $25,056 per day in the example) | Highest |
+| Per request | Breaks mid-conversation | High (§6.5: up to $25,056 per day in the example) | Highest |
 | Per conversation | Coherent | Low | Medium |
 | Per user | Coherent across sessions | Low | Lowest, users are fewer than conversations |
 
@@ -793,13 +799,13 @@ add a webhook that invalidates caches on alias moves, and use a kill flag that o
 per-conversation pinning for harmful versions.
 
 **Q: Why assign prompt variants per conversation rather than per request?**
-**Short:** Per-request assignment switches versions mid-conversation, which breaks coherence and invalidates the provider prompt cache on every switch.
+**Short:** Per-request assignment switches versions mid-conversation, which breaks coherence and can miss the provider prompt cache at each switch.
 
 Two reasons. A conversation that changes system prompt between turns changes tone and rules
 mid-dialogue. And the provider cache prefix runs tools, system, messages, so a switch rewrites
-the whole history at cache-write price. At a 10% rollout, 18% of turns switch (2 x 0.1 x 0.9); for
+the whole history at cache-write price once the other version's entry has expired. At a 10% rollout, 18% of turns switch (2 x 0.1 x 0.9); for
 29,000 prefix tokens, 2 million turns a day and a $2.40 per million write-minus-read difference,
-that is about $25,000 a day. Assign on the first turn, store the version on the conversation, and
+that is up to about $25,000 a day. Assign on the first turn, store the version on the conversation, and
 let rollout percentages affect only new conversations.
 
 **Q: What does changing a long system prompt cost beyond running the eval?**

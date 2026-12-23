@@ -1,0 +1,111 @@
+# Quality alarm: why does it ring each night when nothing is broken?
+writer mlops-03
+page mlops/case_studies/design_an_ai_quality_incident_response_program.md
+stage 36 29.6 10
+mt text 0.9,1.7 left "uploads now (orange: scans)"
+mx cells 14.9,3.7 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=10 tall=14
+fb bar 15.1,6.3 orange w=120 8/16 "failed" "8%"
+eb bar 15.1,8.3 blue w=120 8/16 "expected" "8%"
+be bell 32.7,5.5 grey h=30 "" ""
+p plot 18.5,19.5 w=320 h=150 x=0..24 y=0..470 "18:00" "running sum of the failures above expected"
+p2 plot 18.5,19.5 w=320 h=150 x=0..24 y=0..60 hidden "18:00" "running sums, on a larger scale"
+nt text 14.0,28.5 ""
+ct text 23.8,28.5 ""
+li cells p:12,12 gold "_" side=316 tall=4
+l1 text 2.9,25.0 left "limit 12"
+l2 text 2.9,12.8 left ""
+lj cells p2:12,12 gold "_" side=316 tall=4 hidden
+l3 text 2.9,22.4 left ""
+a1 curve p blue hidden "0,0 5,0"
+a2 curve p blue hidden "5,0 6,39"
+a3 curve p blue hidden "6,39 7,82 8,106 9,150 10,176 11,203"
+a4 curve p blue hidden "11,203 12,161 13,135 14,103 15,64 16,49"
+a5 curve p blue hidden "16,49 17,30 18,52 19,66 20,97 21,142 22,250 23,359 24,446"
+b1 curve p2 blue hidden "0,0 5,0"
+b2 curve p2 blue hidden "5,0 15,0"
+b3 curve p2 blue hidden "15,0 24,0"
+c1 curve p2 purple hidden "15,0 16,5.2"
+c2 curve p2 purple hidden "16,5.2 17,18.4"
+d dot p:0,0 blue
+e dot p2:0,0 blue hidden
+n dot p2:15,0 purple hidden
+paint mx[0..3] orange
+
+> By day 8% of the tasks fail, as expected. The sum of extra failures stays at 0.
+quote the feature's expected failure rate moves from 8.0% by day to 11.75% at night with no change to anything
+quote With h = 12 the detector paged every night.
+quote raise the scanned share from 20% to 45%
+example 0 18 the start of the sum, and the hour at which this drawing ends
+math 4 / 20 = 0.2
+follow d a1
+
+> At night more scans come. They fail more often, so the sum passes the limit.
+quote Scanned PDFs fail 20% of the time and native PDFs 5%.
+quote Overnight batch uploads raise the scanned share from 20% to 45%
+math 9 / 20 = 0.45
+set nt "night"
+paint mx[4]+mx[5]+mx[6]+mx[7]+mx[8] orange
+then fill fb 11.75/16
+set fb "11.75%"
+then follow d a2
+then paint be red
+then follow d a3
+
+> Nothing is broken, but it rings each night. So the team lifts the limit to 400.
+quote With h = 12 the detector paged every night. The team raised h to 400.
+set l1 ""
+move li p:12,400
+paint be grey
+then set l2 "limit 400"
+paint mx[4]+mx[5]+mx[6]+mx[7]+mx[8] grey
+fill fb 8/16
+set fb "8%"
+then follow d a4
+
+> Then a new model really fails more. The sum needs 8 hours to reach 400.
+quote A replay of the 2026-08-11 change then paged 8 hours after the ramp began.
+quote daytime failures 8.0% -> 15.4%
+set ct "new model"
+then fill fb 15.4/16
+follow d a5
+then set fb "15.4%"
+paint be red
+
+> Start again. One fix: more scans, more expected failures. The sum stays at 0.
+quote The expected failure rate is computed for each hour from that hour's slice mix, so a mix shift is not a regression.
+hide p+d+a1+a2+a3+a4+a5+li
+set l2 ""
+set ct ""
+set nt ""
+paint be grey
+fill fb 8/16
+set fb "8%"
+then show p2+lj+e
+set l3 "limit 12"
+then follow e b1
+then set nt "night"
+paint mx[4]+mx[5]+mx[6]+mx[7]+mx[8] orange
+then fill fb 11.75/16
+fill eb 11.75/16
+set fb "11.75%"
+set eb "11.75%"
+then follow e b2
+
+> The new model gets its own sum: 5.2, then 18.4. The alarm comes after 2 hours.
+quote the sum is 5.2 after the first batch and 18.4 after the second, past 12
+quote a page about 2 hours after the change started
+paint mx[4]+mx[5]+mx[6]+mx[7]+mx[8] grey
+quote daytime failures 8.0% -> 15.4%
+fill eb 8/16
+set eb "8%"
+set ct "new model"
+set fb ""
+name fb "new model"
+paint fb purple
+fill fb 15.4/16
+then set fb "15.4%"
+then show n
+then follow n c1
+then follow n c2
+then paint be red
+follow e b3

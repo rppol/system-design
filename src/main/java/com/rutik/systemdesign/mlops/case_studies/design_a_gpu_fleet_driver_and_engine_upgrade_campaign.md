@@ -646,6 +646,8 @@ through the spare instead of upgrading in place:
 
 *Each job moves once, onto a slice already upgraded and tested at scale, instead of finding out at restart.*
 
+<!-- clip jobs-hop-onto-the-spare-slice -->
+
 The cost is the restart, not the upgrade. The checkpoint cadence uses the Young formula from the
 training module, and a move that did not force a checkpoint also loses the mean half interval:
 
@@ -910,6 +912,8 @@ arm showed TTFT p95 up 11% on three models with 48-token system prompts. v0.34.0
 default block size from 16 to 64 and prefix caching reuses whole blocks only, so the shared prefix
 stopped hitting. Golden accuracy passed and the paired latency comparison caught it. Fix:
 `--block-size 16` for those models and the second canary arm kept.
+
+<!-- clip big-block-size-loses-the-shared-prefix -->
 
 ### Impact Summary
 

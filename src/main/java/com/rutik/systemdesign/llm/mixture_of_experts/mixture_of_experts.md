@@ -215,13 +215,13 @@ All-to-All is the dominant communication cost in expert parallelism; it fires tw
   Without aux loss (expert collapse):
   E1: 0%   E2:85%   E3: 2%   E4: 0%
   E5: 0%   E6:10%   E7: 3%   E8: 0%
-  --> E2 and E6 see all gradients, others starve
+  E2 and E6 get most assignments. Four experts get none.
 
-  Aux loss = alpha * sum_i(f_i * P_i)
+  Aux loss = alpha * N * sum_i(f_i * P_i)
     f_i = fraction of tokens routed to expert i
     P_i = average routing probability assigned to expert i
     alpha = 0.01 (Switch Transformer / ST-MoE published value)
-  --> minimized when routing is uniform across experts
+  N = number of experts
 
   DeepSeek-V3 does NOT use this as its primary mechanism: it balances with a
   per-expert bias (update speed gamma = 0.001) and keeps only a small
@@ -299,7 +299,7 @@ The re-normalization step is the one people forget. After top-k you are holding 
   Step 4  output = 0.525 * E2(token) + 0.475 * E6(token)
 ```
 
-**Why renormalize at all.** Skip step 3 and the layer output is scaled by 0.379 instead of 1.0 — every MoE layer would shrink its own activations by ~62%, and 32 stacked layers would drive the residual stream toward zero. Worse, the shrink factor varies per token (a confident token whose top-2 hold 0.7 of the mass shrinks less than an uncertain one), so the scale of the hidden state would start encoding router confidence rather than content. Renormalizing makes the blend a true convex combination and keeps activation magnitude stable regardless of how peaked the routing was.
+**Why renormalize.** In this example, the selected weights sum to 0.379. Without renormalization, the layer adds 37.9% of the normalized expert output to the residual stream. Renormalization keeps the selected weights at a sum of 1 for each token.
 
 ### 6.2 Expert Computation and Output Combination
 
@@ -336,29 +336,29 @@ Total loss = task_loss + alpha * auxiliary_loss
 auxiliary_loss = N * sum_{i=1}^{N} ( f_i * P_i )
 
 where:
-  f_i = (number of tokens routed to expert i) / (total tokens)
+  f_i = (assignments to expert i) / (all assignments)
   P_i = mean routing probability assigned to expert i across all tokens
   N   = number of experts
   alpha = 0.01 (Switch Transformer, ST-MoE). DeepSeek-V3 replaces this loss
           with a bias controller and keeps only a sequence-wise term at 0.0001
 
-When f_i = 1/N for all i (uniform distribution), aux_loss is minimized.
+When f_i = 1/N for all i, auxiliary_loss equals 1.
 ```
 
-**Stated plainly.** "Charge the model a fee proportional to how lopsided its routing is. The fee is smallest when every expert gets an equal share, and it climbs fast when one expert hogs the traffic."
+The loss rises when the same experts get both high routing probabilities and many assignments. It gives the router a training signal that favors more even use.
 
-**Why this term exists at all.** Without it, MoE training has a runaway feedback loop. Suppose E2 wins slightly more tokens than average by pure initialization luck. E2 therefore receives more gradient updates, gets better faster, so the router scores it higher, so it wins even more tokens. Within a few thousand steps E2 and one friend take everything, the other six experts never receive gradient and stay at their random initialization, and you have paid for a 46.7B model that behaves like a 12.9B one with 34B of dead weight. The aux loss is the counterweight that keeps the loop from closing — it is not a nice-to-have regularizer, it is the thing that makes sparse training work.
+**Why this term exists at all.** Suppose E2 wins slightly more tokens than average at the start of training. E2 gets more training signal. If the router scores it higher as a result, E2 can win even more tokens and leave other experts with little work.
 
 | Symbol | What it is |
 |--------|------------|
-| `f_i` | Fraction of tokens actually **routed** to expert i. Hard counts. All `f_i` sum to 1 |
+| `f_i` | Share of all assignments routed to expert i. All `f_i` sum to 1 |
 | `P_i` | Mean routing **probability** the softmax assigned expert i. Also sums to 1 |
 | `sum_i` | Add the product across all N experts |
-| `N *` | Scale factor that fixes the minimum at 1.0 regardless of expert count |
+| `N *` | Scale factor that gives uniform routing a score of 1.0 |
 | `alpha` | Fee rate. 0.01 in Switch Transformer / ST-MoE |
 | `f_i * P_i` | Pairs hard counts with soft probabilities — this is what makes it differentiable |
 
-**Walk two distributions.** Same 8 experts, same formula, `alpha = 0.01`. Take `P_i ~ f_i`:
+**Walk two distributions.** Use 8 experts, one expert per token, and `alpha = 0.01`. In this example, take `P_i = f_i`:
 
 ```
   BALANCED (the target)                  COLLAPSED (the failure)
@@ -381,7 +381,9 @@ When f_i = 1/N for all i (uniform distribution), aux_loss is minimized.
   Penalty difference added to the task loss: 0.0587 - 0.0100 = 0.0487
 ```
 
-Three things to say about that table in an interview. First, **1.0 is the floor**, not 0 — the `N *` factor is chosen so perfectly uniform routing always scores exactly 1.0 whether you have 8 experts or 256, which makes `alpha` mean the same thing across architectures. Second, the penalty is **quadratic in the imbalance**: E2's share went up 6.8x (0.125 -> 0.85) but its contribution went up 46x (0.0156 -> 0.7225), so the gradient gets sharply stronger the closer you drift to collapse. Third, `f_i` alone has **no gradient** — it comes from a discrete top-k argmax. Multiplying it by the differentiable `P_i` is the trick that lets backprop reach the router at all; that is the entire reason the formula is a product of two things that look redundant.
+When `P_i = f_i`, the loss grows with the sum of the squared assignment shares. During training, the assignment counts `f_i` are discrete. The gradient reaches the router through the probabilities `P_i`.
+
+<!-- clip one-lucky-expert-takes-all-the-tokens -->
 
 DeepSeek-V3 introduced a "bias" term added to router logits that adjusts dynamically to maintain balance without the auxiliary loss degrading task performance. Its published settings: bias update speed gamma = 0.001 for the first 14.3T training tokens then 0.0 for the final 500B, plus a complementary sequence-wise balance loss at alpha = 0.0001.
 
@@ -652,7 +654,7 @@ Meta's current open-weight flagship, and both variants are MoE with alternating 
 |---|---|---|---|---|
 | Top-1 (Switch) | Hardest to balance | Strongest | Low | High risk |
 | Top-2 (Mixtral) | Balanced with aux loss | Good | Medium | Moderate |
-| Expert Choice | Perfect | Moderate | Medium | None |
+| Expert Choice | Equal per expert | Moderate | Medium | A token can receive no expert |
 | Soft MoE | Perfect | Weak | Low | None |
 | Hash-based | Perfect | None | Lowest | None |
 
@@ -787,9 +789,9 @@ A MoE layer replaces a single dense FFN with N parallel expert FFNs and a router
 The router is a learned linear projection that maps each token's hidden state to N logits (one per expert). A softmax normalizes the logits to probabilities. The top-k highest-probability experts are selected; their weights are renormalized to sum to 1. The token is processed by each of the k selected experts independently, and their outputs are combined as a weighted sum. The router weights are trained jointly with the rest of the model via gradient descent.
 
 **Q: What is expert collapse and how do you prevent it?**
-**Short:** Expert collapse is the router funneling nearly all tokens to 1-2 experts in a self-reinforcing loop, prevented by an auxiliary load-balancing loss on per-expert token fraction and routing probability.
+**Short:** Expert collapse sends most assignments to a few experts. A load-balancing loss or a bias controller can help spread assignments.
 
-Expert collapse is when the router learns to send all (or nearly all) tokens to the same 1-2 experts, starving the rest of gradient signal. It is a self-reinforcing failure: experts that receive more tokens improve faster, making the router prefer them more. Prevention requires an auxiliary load-balancing loss added to the training objective. The standard formulation is the scaled dot product of the per-expert token fraction f_i and mean routing probability P_i, `alpha * N * sum_i(f_i * P_i)`, published at alpha = 0.01 in both Switch Transformer and ST-MoE. Monitoring the histogram of tokens per expert during training is essential; any expert consistently above 25-30% of traffic signals incipient collapse.
+Expert collapse is when the router learns to send all (or nearly all) tokens to the same 1-2 experts, starving the rest of gradient signal. It is a self-reinforcing failure: experts that receive more tokens improve faster, making the router prefer them more. An auxiliary load-balancing loss is one way to reduce this effect. The standard formulation is the scaled dot product of the per-expert token fraction f_i and mean routing probability P_i, `alpha * N * sum_i(f_i * P_i)`, published at alpha = 0.01 in both Switch Transformer and ST-MoE. Monitoring the histogram of tokens per expert during training is essential; any expert consistently above 25-30% of traffic signals incipient collapse.
 
 **Q: Why does a MoE model require much more memory than a dense model of equivalent inference cost?**
 **Short:** All expert weights must sit in GPU memory simultaneously even though only k of N run per token, so Mixtral 8x7B needs ~93GB versus ~25GB for a dense model of equal active compute.
@@ -862,9 +864,9 @@ At batch size 1, MoE is at a disadvantage. Expert parallelism all-to-all overhea
 Router z-loss (introduced in ST-MoE) penalizes large router logits by adding a term proportional to the squared log-sum-exp of the gating logits, `z_loss = (1/B) * sum(logsumexp(logits)^2)`, typically weighted at ~0.001. It addresses a failure mode distinct from load imbalance: during training the router logits can grow very large, which makes the softmax numerically unstable (overflow in bfloat16) and causes sharp, brittle routing that hurts convergence. Where the load-balancing auxiliary loss encourages uniform expert *utilization*, z-loss keeps the routing logit *magnitudes* bounded and well-conditioned. Large MoE training runs commonly use both together — load-balancing loss (alpha ~0.01) for balance and z-loss (~0.001) for numerical stability — and dropping z-loss is a common cause of mid-training loss spikes in bfloat16.
 
 **Q: How does DeepSeek-V3's auxiliary-loss-free load balancing work, and why prefer it?**
-**Short:** DeepSeek-V3 balances routing with a per-expert learnable bias added only to top-k selection, steering assignment toward balance without the auxiliary loss's tax on task-quality gradients.
+**Short:** DeepSeek-V3 adjusts each expert's selection bias from its load after each training step. The bias does not change the output weights.
 
-DeepSeek-V3 replaces the load-balancing auxiliary loss with a per-expert learnable bias added to the router logits *only for the top-k selection*, not for the combining weights. A controller nudges each expert's bias up when it is under-utilized and down when over-utilized, steering token assignment toward balance without injecting a gradient that fights the task loss. This matters because the classic auxiliary loss is a tax on quality: it pulls routing toward uniformity even when the task would benefit from mild specialization, so setting alpha too high measurably degrades task performance. The bias-based scheme achieves balance while letting the language-modeling gradient shape routing freely, which is one reason DeepSeek-V3 reached strong quality at 671B/37B-active scale. The tradeoff is added controller machinery and a hyperparameter for the bias update rate.
+DeepSeek-V3 replaces the load-balancing auxiliary loss with a per-expert bias that affects top-k selection. The combining weights use the original affinity scores. A controller nudges each expert's bias up when it is under-utilized and down when over-utilized, steering token assignment toward balance without injecting a gradient that fights the task loss. This matters because the classic auxiliary loss is a tax on quality: it pulls routing toward uniformity even when the task would benefit from mild specialization, so setting alpha too high measurably degrades task performance. The bias-based scheme achieves balance while letting the language-modeling gradient shape routing freely, which is one reason DeepSeek-V3 reached strong quality at 671B/37B-active scale. The tradeoff is added controller machinery and a hyperparameter for the bias update rate.
 
 ---
 
@@ -946,18 +948,18 @@ Each token: router selects top-2 experts. All-to-All: tokens go to the GPU holdi
 
 #### Implementation
 
-```python
+```sh
 # vLLM launch command per replica (4x A100 80GB with NVLink)
 
 vllm serve mistralai/Mixtral-8x7B-Instruct-v0.1 \
-    --tensor-parallel-size 4 \       # 4 GPUs in one NVLink domain
-    --enable-expert-parallel \       # MoE layers use EP, not TP sharding
+    --tensor-parallel-size 4 \
+    --enable-expert-parallel \
     --max-model-len 8192 \
-    --max-num-seqs 512 \             # max concurrent sequences (continuous batching)
-    --gpu-memory-utilization 0.90 \  # leave 10% for CUDA kernels
-    --kv-cache-dtype fp8 \           # FP8 KV cache (weights stay bfloat16 by default)
-    --enable-chunked-prefill \       # better latency for mixed short/long requests
-    --max-num-batched-tokens 8192    # max tokens per vLLM scheduler step
+    --max-num-seqs 512 \
+    --gpu-memory-utilization 0.90 \
+    --kv-cache-dtype fp8 \
+    --enable-chunked-prefill \
+    --max-num-batched-tokens 8192
 ```
 
 ```python
@@ -1035,7 +1037,7 @@ Total GPUs: 21 replicas * 4 A100 80GB = 84 A100 80GB GPUs
 On-demand cost: AWS p4de.24xlarge (8x A100 80GB) is $27.447/hr in us-east-1
   = $3.43 per GPU-hour  ->  84 * 3.43 = ~$288/hour
   You cannot rent half an instance: 84 / 8 = 10.5, so you actually provision 11
-  p4de.24xlarge (88 GPUs) = 11 * 27.447 = ~$302/hour, with 1 spare GPU pair.
+  p4de.24xlarge (88 GPUs) = 11 * 27.447 = ~$302/hour, with 4 spare GPUs.
 
 Sanity check the other way: 20 replicas * 18,000 output tok/s = 360,000 output
 tok/s, against a demand of 1000 * 300 = 300,000 output tok/s. The 500,000
@@ -1091,25 +1093,20 @@ def moe_loss_broken(
     alpha = 0.001  # BUG: too small — collapse prevention is ineffective
     return lm_loss + alpha * aux_loss
 
-# FIX: use DeepSeek-style bias-based load balancing with monitoring
+# FIX: use the selected experts to measure assignment shares
 def moe_loss_with_monitoring(
     router_logits: torch.Tensor,
     expert_outputs: torch.Tensor,
     labels: torch.Tensor,
-    expert_bias: torch.Tensor,   # learnable per-expert bias added to router logits
     num_experts: int = 64,
     top_k: int = 2,
     alpha: float = 0.01,         # increased coefficient
-    collapse_threshold: float = 0.5,  # alert if any expert gets >50% of tokens
+    collapse_threshold: float = 0.35,
 ) -> tuple[torch.Tensor, dict]:
     lm_loss = F.cross_entropy(expert_outputs, labels)
 
-    # DeepSeek-V3 approach: the per-expert bias steers TOP-K SELECTION ONLY.
-    # Combining weights come from the UNBIASED probabilities, or the balancing
-    # controller would distort the layer's output as well as its routing.
-    biased_logits = router_logits + expert_bias.unsqueeze(0)
-    _, selected = torch.topk(biased_logits, k=top_k, dim=-1)   # selection: biased
-    router_probs = F.softmax(router_logits, dim=-1)            # weights: unbiased
+    _, selected = torch.topk(router_logits, k=top_k, dim=-1)
+    router_probs = F.softmax(router_logits, dim=-1)
 
     # f_i: hard fraction of assignments per expert (no gradient -- it comes
     # from an argmax). P_i: mean soft probability per expert (differentiable).
@@ -1118,7 +1115,6 @@ def moe_loss_with_monitoring(
     p_i = router_probs.mean(dim=0)
 
     # Switch-style aux loss: the f_i * P_i product is what makes it trainable.
-    # Minimum is exactly 1.0 at uniform routing, for any num_experts.
     aux_loss = num_experts * (f_i.detach() * p_i).sum()
 
     # Monitor for expert collapse
@@ -1147,5 +1143,5 @@ def moe_loss_with_monitoring(
 |---|---|---|
 | Load balancing loss alpha | 0.01 (Switch/ST-MoE value) | Too low (<0.001): expert collapse; too high (>0.1): forces uniform routing, kills specialization |
 | Capacity factor C | 1.25-1.5 (training), 1.5-2.0 (inference), or no limit at all | C at or below 1.0: token dropping; C>2.0: wasted GPU memory allocation |
-| Top-K experts | 2 (standard), 1 (ultra-efficient), 8 (quality-focused) | K=1: routing instability; K=8: approaches dense model computation cost |
+| Top-K experts | 2 (standard), 1 (ultra-efficient), 8 (quality-focused) | K=1: routing instability; Expert compute rises with K for a fixed expert size |
 | Number of experts per layer | 8 (Mixtral, Grok-1) to 128-256 (Qwen3, DeepSeek-V3); 2048 at the Switch-C extreme | <8: insufficient specialization; in the hundreds you must raise top-k and add a shared expert or routing overhead and collapse risk grow |

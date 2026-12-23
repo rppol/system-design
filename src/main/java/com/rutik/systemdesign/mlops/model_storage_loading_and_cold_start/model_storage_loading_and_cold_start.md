@@ -374,6 +374,8 @@ Three defects. Every byte crosses storage twice (S3 to disk, disk to GPU) and th
 only after the last byte lands. The `emptyDir` counts against the node's ephemeral storage, so
 140 GB on a node with less free disk evicts the pod. And each pod on the node downloads its own copy.
 
+<!-- clip download-then-load-waits-for-the-last-byte -->
+
 Fixed: stream straight from the object store into GPU memory.
 
 ```yaml
@@ -403,6 +405,8 @@ example ends in a digest-named prefix, so a re-upload cannot change what the pod
 Safetensors loading defaults to mmap. On local NVMe that is ideal: the kernel pages in exactly the
 byte ranges each tensor needs. On Lustre or NFS each page fault is a small network read, and a
 70B load turns into millions of 4 KB to 1 MB requests.
+
+<!-- clip each-page-fault-is-its-own-network-trip -->
 
 ```bash
 # broken on Lustre: lazy mmap turns each page fault into a small remote read
@@ -726,6 +730,8 @@ version, and log the loaded checksum at startup.
 restarted every pod at about 90 s into a 4-minute load. The ReplicaSet showed CrashLoopBackOff with
 healthy logs. Fix: a `startupProbe` sized for the measured worst-case load.
 
+<!-- clip liveness-kill-restarts-the-load-forever -->
+
 **`emptyDir` download evicted by the kubelet.** An init container wrote 140 GB into `emptyDir` on a
 node whose ephemeral storage was 200 GB with images already using 70 GB. The kubelet evicted the pod
 for disk pressure, the next pod tried again on the same node, and the GPU sat idle for an hour. Fix:
@@ -999,8 +1005,8 @@ starts. New replicas become Ready after the spike has already peaked.
   killed slow loads:
 
 ```yaml
-# BROKEN: liveness only. 30 s delay plus 3 failed checks 10 s apart kills a pod that is still
-# compiling at second 60, and the restart begins the 540 s cold start again.
+# BROKEN: liveness only. 30 s delay plus 3 failed checks 10 s apart kills a container that is still
+# compiling at second 50, and the restart begins the GPU load and the compile again.
 livenessProbe:
   httpGet: {path: /health, port: 8000}
   initialDelaySeconds: 30
@@ -1026,7 +1032,7 @@ readinessProbe:
 
 **Result.** Median cold start 54 s, p95 75 s. p99 TTFT during spikes stays under 1.5 s. The team
 lowered `minReplicas` by two, since a replica now arrives within one autoscaler cycle, which saved
-more GPU-hours per day than the warm node costs.
+as many GPU-hours per day as the warm node costs.
 
 **What they did not do.** They did not adopt P2P: the fleet tops out at 12 nodes per region, well
 below the fan-out where the bucket throttles. They revisit it when a planned failover design would

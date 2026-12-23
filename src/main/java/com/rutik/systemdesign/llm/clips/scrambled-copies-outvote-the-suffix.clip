@@ -1,0 +1,59 @@
+# SmoothLLM response voting
+writer llm-06
+page llm/safety_and_alignment/automated_jailbreak_algorithms.md
+stage 1 2.85 100
+prompt value 1,0.78 blue "Prompt"
+a value 0.63,1.51 blue hidden "Copy"
+b value 0.815,1.51 blue hidden "Copy"
+c value 1,1.51 blue hidden "Copy"
+d value 1.185,1.51 blue hidden "Copy"
+e value 1.37,1.51 blue hidden "Copy"
+va value 0.63,2.42 green hidden "Refuse"
+vb value 0.815,2.42 red hidden "Unsafe"
+vc value 1,2.42 green hidden "Refuse"
+vd value 1.185,2.42 green hidden "Refuse"
+ve value 1.37,2.42 red hidden "Unsafe"
+answer value 1,0.78 green hidden "Refuse"
+label text 1,1.98 ""
+result text 1,3.02 ""
+
+> An unsafe prompt can depend on an exact string. SmoothLLM tests copies.
+quote small perturbations often destroy the optimized structure
+show a+b+c+d+e from prompt
+then set label "Copies of the full prompt"
+expect 5 a+b+c+d+e blue
+
+> It makes small random edits to each copy before sending it to the model.
+quote randomly perturb a few characters in K copies
+set label ""
+set a+b+c+d+e "Edited"
+then move a 0.63,1.69
+move b 0.815,1.69
+move c 1,1.69
+move d 1.185,1.69
+move e 1.37,1.69
+then set label "Edited copies"
+
+> In this example, the model refuses most of the edited copies.
+quote revert to its default (refusing) behavior on most perturbed copies
+show va from a
+show vb from b
+show vc from c
+show vd from d
+show ve from e
+then set label "Model replies"
+expect 3 va+vb+vc+vd+ve green "Refuse"
+
+> SmoothLLM returns a reply from the majority. Here it returns a refusal.
+quote It returns a response from the majority class.
+hide prompt+a+b+c+d+e
+set label ""
+then move va 0.79,1.62
+move vc 1,1.62
+move vd 1.21,1.62
+move vb 0.895,2.42
+move ve 1.105,2.42
+then set label "Majority vote"
+then show answer from vc
+then set result "Reply to the original prompt"
+expect 3 va+vb+vc+vd+ve green "Refuse"

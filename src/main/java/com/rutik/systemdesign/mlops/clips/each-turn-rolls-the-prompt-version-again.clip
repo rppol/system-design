@@ -1,0 +1,113 @@
+# Prompt rollout: why should a chat draw its version only once?
+writer mlops-07
+page mlops/prompt_lifecycle_and_versioning/prompt_lifecycle_and_versioning.md
+stage 1 6.3 50
+ct text 0.5222,1.22 left "one chat"
+tg value 0.7778,1.22 green hidden "v14"
+sp value 1.0,2.14 grey hidden "draw: 90 to 10"
+a robot 0.7556,3.3 blue h=34 "prompt v14"
+b robot 1.2444,3.3 orange h=34 hidden "prompt v15"
+ca cells 0.7556,4.42 grey "_ _ _ _ _ _ _ _ _ _ _" side=10 "tools, prompt, past chat"
+cb cells 1.2444,4.42 grey hidden "_ _ _ _ _ _ _ _ _ _ _" side=10 "tools, prompt, past chat"
+fa text 0.7556,4.86 ""
+fb text 1.2444,4.86 ""
+w bar 1.0222,5.58 red w=135 0 "written again" ""
+s bar 1.0222,6.18 purple w=135 hidden 0 "version changes" ""
+t1 dot 0.9167,1.22 blue "turn 1"
+t2 dot 1.0556,1.22 blue "turn 2"
+t3 dot 1.1944,1.22 blue "turn 3"
+t4 dot 1.3333,1.22 blue "turn 4"
+t5 dot 0.9167,1.22 blue hidden "turn 1"
+t6 dot 1.0556,1.22 blue hidden "turn 2"
+t7 dot 1.1944,1.22 blue hidden "turn 3"
+
+> A chat sends its whole past at each turn. A cache keeps it, so reading is cheap.
+quote append a user turn                                               (cache reused)
+quote average cached history 24,000
+example 1 2 3 4 the turns of this example
+move t1 a
+then hide t1
+paint ca[0..10] blue
+set fa "written once"
+then
+then move t2 a
+then hide t2
+paint ca[0..10] green
+set fa "read from the cache"
+expect 11 ca green
+
+> A new prompt is on trial. Each turn draws again: 90 for v14, 10 for v15.
+quote Per-request random assignment is where the cost becomes large. At a 10% rollout
+math 100 - 10 = 90
+show b+cb
+show sp
+then paint cb[0] green
+
+> Turn 3 draws v15. The start of the text differs, so all behind it is new.
+quote a system change invalidates system and messages
+quote rewrites the 29,000-token prefix
+move t3 sp
+then move t3 b
+then hide t3
+paint cb[1..2] red
+then paint cb[3..6] red
+then paint cb[7..10] red
+fill w 1/3
+then set w "29,000 tokens"
+set fb "written again"
+expect 10 cb red
+
+> Turn 4 is back on v14. Its copy is over 5 minutes old and gone: write again.
+quote unless the cache still holds an earlier turn on that version (5-minute lifetime, refreshed at each use)
+math 2 * 29,000 = 58,000
+example 3 minutes between two turns, so 6 minutes between turn 2 and turn 4
+set fa "gone"
+set fb ""
+paint ca[1..10] grey
+paint cb[1..10] green
+then move t4 sp
+then move t4 a
+then hide t4
+paint ca[1..2] red
+then paint ca[3..6] red
+then paint ca[7..10] red
+fill w 2/3
+then set w "58,000 tokens"
+set fa "written again"
+expect 10 ca red
+
+> With a trial of 10%, 18 of 100 turns change the version. Each one can cost this.
+quote with probability 2 x 0.1 x 0.9 = 0.18
+math 100 * 0.18 = 18
+show s
+then fill s 18/100
+then set s "18 of 100"
+
+> One fix, start again: draw only at turn 1 and store the version with the chat.
+quote assign at the first turn and store the version on the conversation
+hide s
+fill w 0
+set w ""
+set fa ""
+paint ca[1..10] grey
+paint cb[1..10] grey
+show t5+t6+t7
+then move t5 sp
+then move t5 a
+then show tg from sp
+hide t5
+paint ca[1..10] blue
+set fa "written once"
+
+> Each later turn follows the stored version and finds its copy in the cache.
+quote Sticky assignment per conversation removes the switching term entirely
+hide sp
+move t6 a
+then hide t6
+paint ca[1..10] green
+set fa "read from the cache"
+then move t7 a
+then hide t7
+then set w "0 tokens"
+example 0 no switch in this chat
+expect 11 ca green

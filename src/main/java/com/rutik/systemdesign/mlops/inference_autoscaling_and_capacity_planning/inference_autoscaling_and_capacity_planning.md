@@ -440,6 +440,8 @@ against 0.95) can ask for at most `ceil(1 / 0.95)` = 2 replicas by itself. For a
 `metricType: Value` on the fleet mean, so the HPA multiplies the current count by `mean / target`,
 and let an unbounded metric (in-flight requests) size the fleet.
 
+<!-- clip ratio-metric-can-only-ask-for-two -->
+
 **Aggregate across pods in the query.** A Prometheus query that returns one series per pod gives
 KEDA a vector, not a number. Write `sum(...)` for an AverageValue total, or `max(...)` when the
 worst pod should drive a threshold. Label by model, since one Prometheus usually scrapes several
@@ -450,6 +452,8 @@ is empty, which is the normal state of a healthy fleet. The HPA then shrinks to 
 rate set only by the scale-down policy, a queue forms, the fleet grows, and the cycle repeats.
 In-flight requests per replica do not have this problem, because running requests keep the value
 near L while the fleet is healthy.
+
+<!-- clip queue-only-trigger-shrinks-a-healthy-fleet -->
 
 ### 6.3 Broken-then-fixed: KEDA triggers on an `LLMInferenceService`
 
@@ -536,6 +540,8 @@ target returns an empty result, which reads as 0, not as an error. Without `igno
 "false"`, a scrape outage scales the fleet down and the fallback never fires. AIBrix fixed the same
 failure in its own controller in v0.8.0 (PR #2592, "stop KPA/APA scaling down on unknown
 metrics"): a metrics outage must hold or raise replicas, never lower them.
+
+<!-- clip lost-scrape-reads-as-no-load -->
 
 ### 6.4 Admission limits: the bound the autoscaler needs
 
@@ -767,7 +773,7 @@ scale-up rate limit of 1-2 pods per minute.
 target of 0.8. A vLLM replica keeps a kernel running for every decode step, so each replica read
 1.0 as soon as it served a single stream. The HPA scaled to `maxReplicas` 40 at 03:00 with traffic
 at 10% of peak and stayed there, about 30 idle replicas every night of the month. Fix: scale on
-`vllm:num_requests_waiting` or KV-cache usage per replica, and keep GPU utilization as a
+in-flight requests per replica (running plus waiting), and keep GPU utilization as a
 dashboard signal, as the §4.1 signal table says.
 
 **Scale-down faster than a cold start.** To cut cost, a team set the HPA scale-down
@@ -1068,7 +1074,9 @@ triggers:
   - type: prometheus
     metadata:
       serverAddress: http://prometheus.monitoring:9090
-      query: sum(vllm:num_requests_running{model_name="support-chat"})
+      query: >-
+        sum(vllm:num_requests_running{model_name="support-chat"}
+          + vllm:num_requests_waiting{model_name="support-chat"})
       threshold: "60"
 ```
 
@@ -1082,7 +1090,9 @@ triggers:
   - type: prometheus
     metadata:
       serverAddress: http://prometheus.monitoring:9090
-      query: sum(vllm:num_requests_running{model_name="support-chat"})
+      query: >-
+        sum(vllm:num_requests_running{model_name="support-chat"}
+          + vllm:num_requests_waiting{model_name="support-chat"})
       threshold: "60"
       ignoreNullValues: "false"
 ```

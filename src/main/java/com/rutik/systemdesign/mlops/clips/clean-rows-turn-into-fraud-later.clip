@@ -1,0 +1,164 @@
+# Fraud model: why do the newest payments look clean?
+writer mlops-04
+page mlops/continuous_training_and_refresh_policy/continuous_training_and_refresh_policy.md
+stage 1 5.6 50
+F1 cells 1.0000,3.70 purple hidden "_" side=300 tall=128
+F2 cells 0.8667,3.70 purple hidden "_" side=196 tall=128
+t cells 1.0000,3.70 green "_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _|_ _ _ _ _ _" side=44 tall=18
+R robot 0.5722,1.14 purple h=34 beside "fraud model" "learns from the past"
+B bank 1.4000,1.14 orange h=34 "bank" 
+a0 text 0.6667,2.22 "150"
+c0 text 0.6667,5.22 ""
+a1 text 0.8000,2.22 "120"
+c1 text 0.8000,5.22 ""
+a2 text 0.9333,2.22 "90"
+c2 text 0.9333,5.22 ""
+a3 text 1.0667,2.22 "60"
+c3 text 1.0667,5.22 ""
+a4 text 1.2000,2.22 "30"
+c4 text 1.2000,5.22 ""
+a5 text 1.3333,2.22 "today"
+c5 text 1.3333,5.22 ""
+q text 0.7611,2.62 ""
+l text 1.0000,5.74 "days ago"
+d00 dot 1.3111,1.10 red
+d01 dot 1.3111,1.10 red
+d02 dot 1.3111,1.10 red
+d03 dot 1.3111,1.10 red
+d04 dot 1.3111,1.10 red
+d10 dot 1.3111,1.10 red
+d11 dot 1.3111,1.10 red
+d12 dot 1.3111,1.10 red
+d13 dot 1.3111,1.10 red
+d14 dot 1.3111,1.10 red
+d20 dot 1.3111,1.10 red
+d21 dot 1.3111,1.10 red
+d22 dot 1.3111,1.10 red
+d23 dot 1.3111,1.10 red
+d24 dot 1.3111,1.10 red
+d30 dot 1.3111,1.10 red
+d31 dot 1.3111,1.10 red
+d32 dot 1.3111,1.10 red
+d33 dot 1.3111,1.10 red
+d34 dot 1.3111,1.10 red
+d40 dot 1.3111,1.10 red
+d41 dot 1.3111,1.10 red
+d42 dot 1.3111,1.10 red
+d43 dot 1.3111,1.10 red
+d44 dot 1.3111,1.10 red
+d50 dot 1.3111,1.10 red
+d51 dot 1.3111,1.10 red
+d52 dot 1.3111,1.10 red
+d53 dot 1.3111,1.10 red
+d54 dot 1.3111,1.10 red
+
+> These 30 payments used stolen cards. But at first each one looks clean: green.
+quote treats any transaction without a chargeback as legitimate
+example 30 payments drawn here, all of them fraud, 5 in each month
+example 5 150 120 90 60 30 0 ages from the diagram of the page
+expect 30 t green
+
+> Weeks later the owner complains, and the bank sends a chargeback: a red dot.
+quote complete 100% 100% 99.6% 97.1% 81.0% 0%
+quote Chargebacks keep landing for up to 90 days after the transaction
+quote history: delays in days from event to chargeback
+then move d00 t[0,0]
+move d01 t[1,0]
+move d02 t[2,0]
+move d03 t[3,0]
+move d04 t[4,0]
+then move d10 t[0,1]
+move d11 t[1,1]
+move d12 t[2,1]
+move d13 t[3,1]
+move d14 t[4,1]
+then move d20 t[0,2]
+move d21 t[1,2]
+move d22 t[2,2]
+move d23 t[3,2]
+move d24 t[4,2]
+then move d30 t[0,3]
+move d31 t[1,3]
+move d32 t[2,3]
+move d33 t[3,3]
+move d34 t[4,3]
+then move d40 t[0,4]
+move d41 t[1,4]
+move d42 t[2,4]
+move d43 t[3,4]
+then
+set c0 "100%"
+set c1 "100%"
+set c2 "99.6%"
+set c3 "97.1%"
+set c4 "81.0%"
+set c5 "0%"
+set l "days ago, and the part of the chargebacks that came"
+
+> The newest payments have no dot yet. A model learns: the newest attack is safe.
+quote Rows from the last 60 days look partly legitimate only because their chargebacks have not arrived yet.
+quote The model learns that recent patterns, which are exactly the new attacks, are safe.
+quote the training job takes everything up to yesterday
+show F1
+then send q R purple
+then set R "the new attack is safe"
+
+> But 60 days later the missing chargebacks come. It was fraud all the time.
+quote The newest 60 days of the window hold about two thirds of their eventual chargebacks
+set l "60 days later" 
+set c0 ""
+set c1 ""
+set c2 ""
+set c3 ""
+set c4 ""
+set c5 ""
+set a0 ""
+set a1 ""
+set a2 ""
+set a3 ""
+set a4 ""
+set a5 ""
+then move d44 t[4,4]
+then move d50 t[0,5]
+move d51 t[1,5]
+move d52 t[2,5]
+move d53 t[3,5]
+move d54 t[4,5]
+then paint R red
+expect 1 R red "the new attack is safe"
+
+> Go back. One fix: learn only from days with 97% of their chargebacks.
+quote policy: train only where label completeness >= 97%
+quote The next challenger's training window stops at the 97% line.
+hide F1
+paint R purple
+set R "learns from the past"
+
+set c0 "100%"
+set c1 "100%"
+set c2 "99.6%"
+set c3 "97.1%"
+set c4 "81.0%"
+set c5 "0%"
+set a0 "150"
+set a1 "120"
+set a2 "90"
+set a3 "60"
+set a4 "30"
+set a5 "today"
+set l "days ago, and the part of the chargebacks that came"
+move d50 1.3111,1.10
+move d51 1.3111,1.10
+move d52 1.3111,1.10
+move d53 1.3111,1.10
+move d54 1.3111,1.10
+move d44 1.3111,1.10
+then show F2
+dim t[4]+t[10]+t[16]+t[22]+t[28]+t[5]+t[11]+t[17]+t[23]+t[29]
+
+> Now almost no fraud looks clean. The price: the model is 60 days behind.
+quote Fixed: compute label completeness by event age from history, and cut the window where it crosses the policy level.
+quote When 60 days of staleness costs too much, there are two honest options
+send q R purple
+then set R "few false clean rows"
+

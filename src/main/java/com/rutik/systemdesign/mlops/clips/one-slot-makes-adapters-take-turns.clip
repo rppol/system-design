@@ -1,0 +1,111 @@
+# LoRA adapters: why do requests wait when the GPU has room?
+writer mlops-05
+page mlops/lora_adapter_serving_and_lifecycle/lora_adapter_serving_and_lifecycle.md
+stage 1 6.3 50
+qt text 1,0.8 "requests of four customers"
+T cells 1,2.7 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=22 tall=26 "one batch: room for 12"
+S cells 1,4.1 grey "_" side=46 tall=38 "1 slot on the GPU"
+M cells 1,4.1 grey hidden "_ _ _ _" side=46 tall=38 "16 slots, 4 in use"
+A value 0.7917,5.4 blue "A"
+B value 0.9306,5.4 orange "B"
+C value 1.0694,5.4 purple "C"
+D value 1.2083,5.4 teal "D"
+r0 dot 0.6028,1.35 blue
+r1 dot 0.6750,1.35 orange
+r2 dot 0.7472,1.35 purple
+r3 dot 0.8194,1.35 teal
+r4 dot 0.8917,1.35 orange
+r5 dot 0.9639,1.35 blue
+r6 dot 1.0361,1.35 teal
+r7 dot 1.1083,1.35 purple
+r8 dot 1.1806,1.35 blue
+r9 dot 1.2528,1.35 purple
+r10 dot 1.3250,1.35 orange
+r11 dot 1.3972,1.35 teal
+n text 1,6.3 "the adapters, one for each customer"
+
+> One model serves many customers. An adapter is a small add-on for one of them.
+quote Broken: 40 tenant adapters, defaults left alone
+example 4 12 customers, requests and seats of this small picture
+
+> With one slot, the GPU holds one adapter. Only the requests of A can run.
+quote `--max-loras` defaults to 1, so a batch can hold rows for one adapter
+move A S[0]
+then move r0 T[0]
+move r5 T[1]
+move r8 T[2]
+expect 12 T grey
+
+> The batch has 9 free seats, but a request of B cannot run without its adapter.
+quote requests for 40 adapters take turns
+math 12 - 3 = 9
+send r1 T[3] orange lost
+expect 3 r0+r5+r8 blue
+
+> A is done. B takes the slot, and after it C: only 3 requests each time.
+quote requests for 40 adapters take turns and throughput drops to a fraction of the base model's
+example 3 requests for each customer in this picture
+hide r0+r5+r8
+move A 0.7917,5.4
+then move B S[0]
+then move r1 T[0]
+move r4 T[1]
+move r10 T[2]
+then hide r1+r4+r10
+move B 0.9306,5.4
+then move C S[0]
+then move r2 T[0]
+move r7 T[1]
+move r9 T[2]
+
+> With 40 customers, one fleet fell to a fifth of its speed. Users waited 9 s.
+quote throughput fell to about a fifth of the base model's and TTFT p95 went from 600 ms to 9 s
+hide r2+r7+r9
+move C 1.0694,5.4
+then move D S[0]
+then move r3 T[0]
+move r6 T[1]
+move r11 T[2]
+then set n "wait for the first word: 9 s, not 600 ms"
+
+> Start again with 16 slots. All four adapters fit on the GPU at the same time.
+quote --max-loras 16
+hide S+r3+r6+r11
+set n ""
+move D 1.2083,5.4
+then show M
+then move r0 0.6028,1.35
+move r1 0.6750,1.35
+move r2 0.7472,1.35
+move r3 0.8194,1.35
+move r4 0.8917,1.35
+move r5 0.9639,1.35
+move r6 1.0361,1.35
+move r7 1.1083,1.35
+move r8 1.1806,1.35
+move r9 1.2528,1.35
+move r10 1.3250,1.35
+move r11 1.3972,1.35
+then show r0+r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11
+move A M[0]
+move B M[1]
+move C M[2]
+move D M[3]
+expect 4 A+B+C+D
+
+> Each request reads its own adapter, so all 12 run in one batch.
+quote W x runs once for all 6 rows as one dense GEMM.
+quote kernel that reads a per-row slot index, not one matmul per adapter
+move r0 T[0]
+move r1 T[1]
+move r2 T[2]
+move r3 T[3]
+move r4 T[4]
+move r5 T[5]
+move r6 T[6]
+move r7 T[7]
+move r8 T[8]
+move r9 T[9]
+move r10 T[10]
+move r11 T[11]
+then set n "one pass of the model for all"

@@ -1,0 +1,120 @@
+# Model start: why is the GPU empty until the last byte is on disk?
+writer mlops-06
+page mlops/model_storage_loading_and_cold_start/model_storage_loading_and_cold_start.md
+stage 3 6.6 50
+s cells 1.0,2.3 purple "1 2|3 4|5 6" side=26 "object store"
+d cells 2.0,2.3 grey "_ _|_ _|_ _" side=26 "disk"
+u cells 2.0,2.3 grey hidden "_|_" side=26 "small buffer"
+g cells 3.0,2.3 grey "_ _|_ _|_ _" side=26 "GPU memory"
+ta cells 2.2667,4.6 grey "_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=20 below "turns"
+a1 text 0.55,4.36 left "to disk"
+a2 text 0.55,4.84 left "to GPU"
+tb cells 1.7667,6.14 grey hidden "_ _ _ _ _ _ _|_ _ _ _ _ _ _" side=20 tall=20 below "turns"
+b1 text 0.55,5.9 left hidden "to buffer"
+b2 text 0.55,6.38 left hidden "to GPU"
+d1 cells 1.875,1.7 blue "1" side=26 hidden
+d2 cells 2.125,1.7 blue "2" side=26 hidden
+d3 cells 1.875,2.3 blue "3" side=26 hidden
+d4 cells 2.125,2.3 blue "4" side=26 hidden
+d5 cells 1.875,2.9 blue "5" side=26 hidden
+d6 cells 2.125,2.9 blue "6" side=26 hidden
+g1 cells 2.875,1.7 green "1" side=26 hidden
+g2 cells 3.125,1.7 green "2" side=26 hidden
+g3 cells 2.875,2.3 green "3" side=26 hidden
+g4 cells 3.125,2.3 green "4" side=26 hidden
+g5 cells 2.875,2.9 green "5" side=26 hidden
+g6 cells 3.125,2.9 green "6" side=26 hidden
+h1 cells 2.0,2.0 blue "1" side=26 hidden
+h2 cells 2.0,2.6 blue "2" side=26 hidden
+h3 cells 2.0,2.0 blue "3" side=26 hidden
+h4 cells 2.0,2.6 blue "4" side=26 hidden
+h5 cells 2.0,2.0 blue "5" side=26 hidden
+h6 cells 2.0,2.6 blue "6" side=26 hidden
+
+> The weights of a model must get from a store into GPU memory. Here: 6 blocks.
+quote stream straight from the object store into GPU memory
+example 1..12 the blocks and the turns of this small example
+paint s[0..5] blue
+expect 6 s blue
+
+> A common way: first copy all of it to disk. In this time the GPU gets nothing.
+quote an init container copies the model from S3 to an `emptyDir`, then vLLM reads it
+quote waits for the last byte before the first tensor moves
+show d1 from s[0]
+paint ta[0] blue
+then show d2 from s[1]
+paint ta[1] blue
+then show d3 from s[2]
+paint ta[2] blue
+then show d4 from s[3]
+paint ta[3] blue
+then show d5 from s[4]
+paint ta[4] blue
+then show d6 from s[5]
+paint ta[5] blue
+expect 6 d1+d2+d3+d4+d5+d6
+
+> Then each block moves again, to the GPU. In one case: 95 s, and then 30 s more.
+quote the second pass starts only after the last byte lands
+quote | Weight fetch, init container `aws s3 cp` | 95 s |
+quote | GPU load from `emptyDir` | 30 s |
+show g1 from d1
+paint ta[18] green
+then show g2 from d2
+paint ta[19] green
+then show g3 from d3
+paint ta[20] green
+then show g4 from d4
+paint ta[21] green
+then show g5 from d5
+paint ta[22] green
+then show g6 from d6
+paint ta[23] green
+then set ta "12 turns"
+expect 6 g1+g2+g3+g4+g5+g6 green
+
+> Start again with a streaming loader. It has no disk copy, only a small buffer.
+quote Fixed: stream straight from the object store into GPU memory.
+quote `memory_limit` caps the host buffer in bytes
+hide g1+g2+g3+g4+g5+g6+d1+d2+d3+d4+d5+d6+d
+then show u+tb+b1+b2
+then show h1 from s[0]
+paint tb[0] blue
+expect 1 h1
+
+> Block 1 goes on to the GPU while block 2 comes in. The two moves overlap.
+quote Streaming overlaps the storage read with the GPU copy
+move h1 2.875,1.7
+show h2 from s[1]
+paint tb[1] blue
+paint tb[8] green
+then paint h1[0] green
+then move h2 3.125,1.7
+show h3 from s[2]
+paint tb[2] blue
+paint tb[9] green
+then paint h2[0] green
+expect 2 h1+h2 green
+
+> So 7 turns are enough here, not 12. The slower of the two moves sets the time.
+quote total time approaches the slower of the two, not their sum
+move h3 2.875,2.3
+show h4 from s[3]
+paint tb[3] blue
+paint tb[10] green
+then paint h3[0] green
+then move h4 3.125,2.3
+show h5 from s[4]
+paint tb[4] blue
+paint tb[11] green
+then paint h4[0] green
+then move h5 2.875,2.9
+show h6 from s[5]
+paint tb[5] blue
+paint tb[12] green
+then paint h5[0] green
+then move h6 3.125,2.9
+paint tb[13] green
+then paint h6[0] green
+set tb "7 turns"
+expect 6 h1+h2+h3+h4+h5+h6 green

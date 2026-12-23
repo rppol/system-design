@@ -1,0 +1,157 @@
+# Model as a judge: are the answers better, or did the judge move?
+writer mlops-07
+page mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md
+stage 1 7 50
+bot robot 0.6278,1.46 blue h=38 "assistant"
+jd scales 1.0,1.46 purple h=38 "judge" "jev-latest"
+m1 value 1.0,2.62 purple "model A"
+m2 value 1.35,2.62 orange hidden "model B"
+pt text 1.2,0.94 left "pass"
+ft text 1.2,1.62 left "fail"
+P plot 1,4.1 w=330 h=56 x=0..8 y=76..86 "days" "live answers that pass"
+l1 curve P "0,80 1,80.3 2,79.8 3,80.2 4,80" green hidden
+l2 curve P "4,80 4.4,83 5,83.2 6,82.9 7,83" red hidden
+l3 curve P "7,83 7.3,80 8,80" green hidden
+up text P:4.6,79 left hidden "3 points up"
+d dot P:0,80 green hidden
+a0 dot 0.7222,1.14 blue hidden
+a1 dot 0.7222,1.14 blue hidden
+a2 dot 0.7222,1.14 blue hidden
+a3 dot 0.7222,1.14 blue hidden
+a4 dot 0.7222,1.14 blue hidden
+ht text 0.5722,5.42 left hidden "old answers: verdicts of people"
+h cells 1,5.82 blue hidden "ok ok no ok no ok ok no ok ok no ok" side=22
+jt text 0.5722,6.42 left hidden "the judge on the same answers"
+j cells 1,6.82 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _" side=22
+s dot 0.6028,7.24 purple hidden
+
+> A model checks live answers and gives each one a pass or a fail: the judge.
+quote Generative judge
+quote pinned snapshot
+show a0+a1
+then move a0 0.8889,1.14
+then paint a0 green
+move a0 1.3056,0.94
+move a1 0.8889,1.14
+show a4
+then paint a1 green
+move a1 1.3528,0.94
+move a4 0.8889,1.14
+show a2
+then paint a4 red
+move a4 1.3056,1.62
+move a2 0.8889,1.14
+show a3
+then paint a2 green
+move a2 1.4,0.94
+move a3 0.8889,1.14
+then paint a3 green
+move a3 1.4472,0.94
+expect 4 a0+a1+a2+a3+a4 green
+
+> People have rated 300 to 500 old answers. This set stays the same. Here are 12.
+quote The control is a fixed canary set of 300 to 500 production samples with human verdicts
+example 12 a small part of the set
+show ht+h
+expect 12 h blue
+
+> Each day the judge rates the same set. It agrees with the people on 11 of 12.
+quote scored by every judge every day
+example 11 12 the agreement of the first judge in this example
+show jt+j
+then show s from m1
+then move s 0.7472,7.24
+then set j[0] "ok"
+set j[1] "ok"
+set j[2] "no"
+paint j[0]+j[1]+j[2] green
+then move s 0.9639,7.24
+then set j[3] "ok"
+set j[4] "no"
+set j[5] "ok"
+paint j[3]+j[4]+j[5] green
+then move s 1.1806,7.24
+then set j[6] "ok"
+set j[7] "ok"
+set j[8] "ok"
+paint j[6]+j[8] green
+paint j[7] red
+then move s 1.3972,7.24
+then set j[9] "ok"
+set j[10] "no"
+set j[11] "ok"
+paint j[9]+j[10]+j[11] green
+then hide s
+set jt "the judge on the same answers: 11 of 12 agree"
+expect 11 j green
+
+> The live share is steady, then jumps 3 points. No release. Are answers better?
+quote pass rates rose 3 points overnight with no system change
+show d
+then follow d l1
+then paint d red
+follow d l2
+then show up
+set m1 "model ?"
+
+> Ask the fixed set. On the same old answers, the judge now agrees on only 9.
+quote Score the fixed human-labeled canary set and compare Cohen's kappa and pass rate to the baseline
+example 9 the agreement after the change in this example
+set jt "the judge on the same answers"
+move s 0.6028,7.24
+then show s
+then move s 0.7472,7.24
+then set j[2] "ok"
+paint j[0]+j[1] green
+paint j[2] red
+then move s 0.9639,7.24
+then set j[4] "ok"
+paint j[3]+j[5] green
+paint j[4] red
+then move s 1.1806,7.24
+then paint j[6]+j[8] green
+paint j[7] red
+then move s 1.3972,7.24
+then paint j[9]+j[10]+j[11] green
+then hide s
+set jt "the judge on the same answers: 9 of 12 agree"
+expect 9 j green
+
+> Those answers did not change, so the judge did: a new model has the old name.
+quote If the provider moves the alias, scores move with no change in the system being judged
+set m1 "model A"
+move m1 0.65,2.62
+show m2
+then move m2 1.0,2.62
+dim m1
+then paint jd orange
+
+> One fix: name one exact version. It agrees on 11 again, the live share is back.
+quote Pin a versioned snapshot id, never an alias
+example 11 the agreement of the first judge in this example
+move m2 1.35,2.62
+show m1
+then move m1 1.0,2.62
+hide m2
+then paint jd purple
+set jd "always model A"
+move s 0.6028,7.24
+set jt "the judge on the same answers"
+then show s
+then move s 0.7472,7.24
+then set j[2] "no"
+paint j[0]+j[1]+j[2] green
+then move s 0.9639,7.24
+then set j[4] "no"
+paint j[3]+j[4]+j[5] green
+then move s 1.1806,7.24
+then paint j[6]+j[8] green
+paint j[7] red
+then move s 1.3972,7.24
+then paint j[9]+j[10]+j[11] green
+then hide s
+set jt "the judge on the same answers: 11 of 12 agree"
+then paint d green
+hide up
+follow d l3
+expect 11 j green

@@ -1,0 +1,115 @@
+# Turn detection: is the caller done or only thinking?
+writer llm-07
+page llm/voice_agents/voice_agents.md
+stage 1 3.95 50
+lc text 0.639,1.34 right "Caller"
+lt text 0.639,2.02 right "Timer"
+la text 0.639,3.06 right "Agent"
+s1 bar 0.7361,1.34 blue w=50 0
+s2 bar 1.0139,1.34 blue w=50 hidden 0
+w1 text 0.7361,0.94 ""
+w2 text 1.0139,0.94 ""
+short bar 0.8472,2.02 orange w=30 hidden 0
+p9 bar 0.9306,2.02 orange w=90 hidden 0
+e9 bar 1.2083,2.02 orange w=90 hidden 0
+p5 bar 0.875,2.02 orange w=50 hidden 0
+e5 bar 1.1528,2.02 orange w=50 hidden 0
+n0 text 0.8472,2.38 ""
+n1 text 0.875,2.38 ""
+n2 text 1.18,2.38 ""
+cut bar 0.9861,3.06 red w=70 hidden 0
+late bar 1.4028,3.06 green w=50 hidden 0
+soon bar 1.3472,3.06 green w=90 hidden 0
+no value 0.875,3.06 red hidden "not done"
+yes value 1.14,3.06 green hidden "done"
+r text 1.03,3.85 ""
+
+> When the caller is silent, a timer runs. When it is full, the agent answers.
+quote how long the agent waits after the last speech frame before assuming the turn ended
+quote the agent cannot start until the timer expires
+quote I want to... order a... [thinking] medium pizza
+fill s1 1
+set w1 "I want a"
+then show short
+set n0 "300 ms"
+quote agent interrupts after 300ms and starts responding to incomplete utterance
+
+> But this caller only thinks. The short timer fires, and both talk at once.
+quote T = 300 ms  -> every hesitation is an interruption; agent talks over the user
+fill short 1
+then show cut+s2
+fill cut 1
+fill s2 1
+set w2 "pizza"
+then set r "The agent talks over the caller"
+expect 1 cut red
+
+> Start again with 900 ms. The caller goes on after 500 ms: the timer resets.
+quote 900ms + completion check avoids cutting off natural pauses
+quote User's mid-sentence pause typically 400-700ms
+example 500 a pause inside the 400 to 700 ms of the page
+hide cut+s2+short
+set w1 ""
+set w2 ""
+set n0 ""
+set r ""
+fill s1 0
+then fill s1 1
+set w1 "I want a"
+then show p9
+set n1 "900 ms"
+fill p9 5/9
+then fill s2 0
+then show s2
+fill s2 1
+set w2 "pizza"
+fill p9 0
+expect 0 cut
+
+> Now the caller is done. But 900 ms of silence must pass before the answer.
+quote dead air | T ms of silence added to every turn, whether or not the user was actually done
+quote 900 ms    none                        0.0%            900 ms
+hide p9
+set n1 ""
+show e9
+set n2 "900 ms"
+fill e9 1
+then show late
+fill late 1
+then set r "Each answer comes 900 ms late"
+expect 1 late green
+
+> One fix: a 500 ms timer, then a check. "I want a" is not a full sentence.
+quote semantic-completeness checks are worth adding: they let you drop T back toward 500 ms
+hide late+e9+s2
+set n2 ""
+set r ""
+set w1 ""
+set w2 ""
+fill s1 0
+fill p9 0
+then fill s1 1
+set w1 "I want a"
+then show p5
+set n1 "500 ms"
+fill p5 1
+then show no from p5
+expect 1 no red
+
+> So the agent waits. "I want a pizza" is a full sentence: it can answer.
+quote the cut decision no longer rests on silence alone
+fill s2 0
+hide no+p5
+set n1 ""
+then show s2
+fill s2 1
+set w2 "pizza"
+then show e5
+set n2 "500 ms"
+fill e5 1
+then show yes from e5
+then show soon
+fill soon 1
+then set r "No cut, and 400 ms faster"
+math 900 - 500 = 400
+expect 1 soon green

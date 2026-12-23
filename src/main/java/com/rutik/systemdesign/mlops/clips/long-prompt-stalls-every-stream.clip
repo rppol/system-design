@@ -1,0 +1,145 @@
+# Long prompt: why do all the other answers freeze?
+writer mlops-04
+page mlops/distributed_inference_and_disaggregation/distributed_inference_and_disaggregation.md
+stage 1 6.24 50
+pt text 0.5333,0.94 left hidden "new prompt: 2,048 tokens"
+la text 0.5333,1.78 left "all in one step"
+lb text 0.5333,3.10 left hidden "in 4 pieces"
+lc text 0.5333,4.46 left hidden "on other GPUs"
+A cells 0.6283,2.22 blue "_ _ _" side=18.8 tall=20
+Z cells 1.1561,2.22 blue "_ _ _" side=18.8 tall=20
+B cells 0.6283,3.54 blue "_ _ _" side=18.8 tall=20
+B4 cells 0.8394,3.54 blue "_" side=18.8 tall=20
+B5 cells 0.9872,3.54 blue "_" side=18.8 tall=20
+B6 cells 1.1350,3.54 blue "_" side=18.8 tall=20
+C cells 0.8711,5.42 blue "_ _ _ _ _ _ _ _ _ _" side=20.3 tall=20
+a cells 1.1389,0.94 purple hidden "160ms" side=117.6 tall=20
+b0 cells 1.0122,0.94 purple hidden "40" side=26.4 tall=20
+b1 cells 1.0967,0.94 purple hidden "40" side=26.4 tall=20
+b2 cells 1.1811,0.94 purple hidden "40" side=26.4 tall=20
+b3 cells 1.2656,0.94 purple hidden "40" side=26.4 tall=20
+c cells 1.1389,0.94 purple hidden "160ms" side=117.6 tall=20
+x0 dot 0.5856,2.66 blue hidden
+x1 dot 0.6489,2.66 blue hidden
+x2 dot 1.0500,2.66 blue hidden
+x3 dot 1.1133,2.66 blue hidden
+x4 dot 1.1767,2.66 blue hidden
+x5 dot 1.2400,2.66 blue hidden
+y0 dot 0.5856,3.98 blue hidden
+y1 dot 0.6489,3.98 blue hidden
+y2 dot 0.7967,3.98 blue hidden
+y3 dot 0.9444,3.98 blue hidden
+y4 dot 1.0922,3.98 blue hidden
+y5 dot 1.2400,3.98 blue hidden
+z0 dot 0.5898,5.86 blue hidden
+z1 dot 0.6573,5.86 blue hidden
+z2 dot 0.7249,5.86 blue hidden
+z3 dot 0.7924,5.86 blue hidden
+z4 dot 0.8600,5.86 blue hidden
+z5 dot 0.9276,5.86 blue hidden
+z6 dot 0.9951,5.86 blue hidden
+z7 dot 1.0627,5.86 blue hidden
+z8 dot 1.1302,5.86 blue hidden
+z9 dot 1.1978,5.86 blue hidden
+n0 dot 1.0627,6.22 gold hidden
+n1 dot 1.1302,6.22 gold hidden
+n2 dot 1.1978,6.22 gold hidden
+kv dot 0.9809,4.90 gold hidden
+ga text 1.2694,2.22 left ""
+gb text 1.2694,3.54 left ""
+gc text 1.2694,5.42 left ""
+t text 0.5333,6.58 left "a dot: each answer gets one more word"
+hide A[0..2]+Z[0..2]+B[0..2]+B4[0]+B5[0]+B6[0]+C[0..9]
+set a[0]+c[0] "160 ms"
+
+> A model writes many answers together. A step of 30 ms adds one word to each.
+quote lands inside a 30 ms decode step
+show A[0]
+then show x0
+then show A[1]
+then show x1
+expect 2 x0+x1
+
+> A long prompt comes. The model reads it inside the next step: 190 ms, not 30.
+quote A 2,048-token chunk on a 70B TP4 replica costs about 160 ms of compute
+quote p95 ITL 190 ms
+math 30 + 160 = 190
+show pt+a
+then show A[2]
+then move a 0.8922,2.22
+then
+then show x2
+set ga "190 ms"
+
+> In that time all answers stand still: no new word. Then they go on.
+quote lands inside a 30 ms decode step
+hide pt
+show Z[0]
+then show x3
+then show Z[1]
+then show x4
+then show Z[2]
+then show x5
+set ga "190 ms gap"
+
+> Now read it in 4 pieces. The gaps are only 70 ms, but the prompt takes 4 steps.
+quote Smaller chunks cut the spike but stretch each prompt over 4x more steps
+quote p95 ITL 70 ms
+math 2048 / 512 = 4
+math 30 + 40 = 70
+show lb+pt
+show b0+b1+b2+b3
+show B[0..1]
+show y0+y1
+then show B[2]
+move b0 0.7656,3.54
+then show y2
+then show B4[0]
+move b1 0.9133,3.54
+then show y3
+then show B5[0]
+move b2 1.0611,3.54
+then show y4
+then show B6[0]
+move b3 1.2089,3.54
+then show y5
+set gb "70 ms gap"
+hide pt
+
+> Or let other GPUs read it. The GPUs that write never stop: about 32 ms a step.
+quote Disaggregated, decode pool never runs prefill
+quote Disaggregation removes prefill from the decode GPUs entirely.
+quote 32 32 33 32 32 33 32 32 33 32
+show lc+pt+c
+show C[0..1]
+show z0+z1
+then move c 0.8373,4.90
+show C[2]
+then show z2
+then show C[3]
+then show z3
+then show C[4]
+then show z4
+then show C[5]
+then show z5
+then show C[6]
+then show z6
+hide pt
+set gc "33 ms gap"
+quote p95 ITL 33 ms
+
+> The result of the reading, the KV cache, moves over. Then the new answer starts.
+quote KV transfer time for one 8,192-token prompt
+quote more than half the 645 ms prefill it was meant to isolate
+show kv
+then move kv 1.0062,6.22
+then show C[7]
+then show z7+n0
+then show C[8]
+then show z8+n1
+then show C[9]
+then show z9+n2
+hide kv
+set t "gold: the words of the new answer"
+expect 3 n0+n1+n2 gold
+expect 10 C blue

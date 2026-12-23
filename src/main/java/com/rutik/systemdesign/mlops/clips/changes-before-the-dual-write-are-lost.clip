@@ -1,0 +1,199 @@
+# Move to a new index: which changes get lost on the way?
+writer mlops-07
+page mlops/rag_and_vector_index_lifecycle/rag_and_vector_index_lifecycle.md
+stage 1 5.1 50
+lg cells 1,1.26 grey "1 2 3 4 5 6 7 8" side=30 tall=26 "changes to the documents, in time"
+t1 mark 0.9056,1.14 purple hidden "T1: copy"
+t2 mark 1.0944,1.14 blue hidden "T2: both"
+w1 mark 0.9056,1.14 blue hidden "T1: both"
+v1 cells 1,3.06 grey "_ _ _ _ _ _ _ _" side=30 tall=26 "old index v1"
+v2 cells 1,4.42 grey hidden "_ _ _ _ _ _ _ _" side=30 tall=26 "new index v2"
+rt text 1,5.06 ""
+a0 dot 0.6694,1.26 blue hidden
+a1 dot 0.7639,1.26 blue hidden
+a2 dot 0.8583,1.26 blue hidden
+a3 dot 0.9528,1.26 blue hidden
+a4 dot 1.0472,1.26 blue hidden
+a5 dot 1.1417,1.26 blue hidden
+a6 dot 1.2361,1.26 blue hidden
+a7 dot 1.3306,1.26 blue hidden
+k0 dot 0.6694,3.06 purple hidden
+k1 dot 0.7639,3.06 purple hidden
+k2 dot 0.8583,3.06 purple hidden
+b3 dot 0.9528,1.26 blue hidden
+b4 dot 1.0472,1.26 blue hidden
+b5 dot 1.1417,1.26 blue hidden
+b6 dot 1.2361,1.26 blue hidden
+b7 dot 1.3306,1.26 blue hidden
+
+> People change documents all day. Each change goes to the search index, v1.
+quote v2 sees every mutation v1 sees from W on
+example 1 2 3 4 5 6 7 8 the changes of this example
+then paint lg[0] blue
+show a0
+then move a0 v1[0]
+then hide a0
+set v1[0] "1"
+paint v1[0] blue
+then paint lg[1] blue
+show a1
+then move a1 v1[1]
+then hide a1
+set v1[1] "2"
+paint v1[1] blue
+then paint lg[2] blue
+show a2
+then move a2 v1[2]
+then hide a2
+set v1[2] "3"
+paint v1[2] blue
+expect 3 v1 blue
+
+> A new index, v2, must take over. At T1 you copy all documents as they are now.
+quote If the snapshot is read at T1 and the dual write starts at T2
+show v2
+show t1
+then show k0+k1+k2
+then move k0 v2[0]
+move k1 v2[1]
+move k2 v2[2]
+then hide k0+k1+k2
+set v2[0] "1"
+set v2[1] "2"
+set v2[2] "3"
+paint v2[0..2] purple
+expect 3 v2 purple
+
+> The copy takes long. Changes 4 and 5 come in, and they go to v1 only.
+quote every change between T1 and T2 is missing from v2
+then paint lg[3] blue
+show a3
+then move a3 v1[3]
+then hide a3
+set v1[3] "4"
+paint v1[3] blue
+then paint lg[4] blue
+show a4
+then move a4 v1[4]
+then hide a4
+set v1[4] "5"
+paint v1[4] blue
+
+> At T2 you start to write each change to both. So 6, 7 and 8 reach v2 too.
+quote the dual write starts at T2
+show t2
+then paint lg[5] blue
+show a5+b5
+then move a5 v1[5]
+move b5 v2[5]
+then hide a5+b5
+set v1[5] "6"
+paint v1[5] blue
+set v2[5] "6"
+paint v2[5] blue
+then paint lg[6] blue
+show a6+b6
+then move a6 v1[6]
+move b6 v2[6]
+then hide a6+b6
+set v1[6] "7"
+paint v1[6] blue
+set v2[6] "7"
+paint v2[6] blue
+then paint lg[7] blue
+show a7+b7
+then move a7 v1[7]
+move b7 v2[7]
+then hide a7+b7
+set v1[7] "8"
+paint v1[7] blue
+set v2[7] "8"
+paint v2[7] blue
+expect 8 v1 blue
+
+> 4 and 5 came too late for the copy and too early for T2. v2 never gets them.
+quote every change between T1 and T2 is missing from v2
+paint v2[3]+v2[4] red
+set v2[3] "?"
+set v2[4] "?"
+set rt "4 and 5 are missing in v2"
+expect 2 v2 red
+
+> Start again, in the other order: first write to both, then copy. 4 and 5 arrive.
+quote The dual write must start before the job reads the snapshot
+hide t1+t2
+set rt ""
+set v2[0] ""
+set v2[1] ""
+set v2[2] ""
+set v2[3] ""
+set v2[4] ""
+set v2[5] ""
+set v2[6] ""
+set v2[7] ""
+paint v2[0..7] grey
+set v1[3] ""
+move a3 0.9528,1.26
+set v1[4] ""
+move a4 1.0472,1.26
+set v1[5] ""
+move a5 1.1417,1.26
+set v1[6] ""
+move a6 1.2361,1.26
+set v1[7] ""
+move a7 1.3306,1.26
+paint v1[3..7] grey
+paint lg[3..7] grey
+move k0 0.6694,3.06
+move k1 0.7639,3.06
+move k2 0.8583,3.06
+move b5 1.1417,1.26
+move b6 1.2361,1.26
+move b7 1.3306,1.26
+then show w1
+then show k0+k1+k2
+paint lg[3..4] blue
+show a3+a4+b3+b4
+then move k0 v2[0]
+move k1 v2[1]
+move k2 v2[2]
+move a3 v1[3]
+move a4 v1[4]
+move b3 v2[3]
+move b4 v2[4]
+then hide k0+k1+k2+a3+a4+b3+b4
+set v2[0] "1"
+set v2[1] "2"
+set v2[2] "3"
+paint v2[0..2] purple
+set v1[3] "4"
+set v1[4] "5"
+paint v1[3..4] blue
+set v2[3] "4"
+set v2[4] "5"
+paint v2[3..4] blue
+expect 2 v2 blue
+expect 3 v2 purple
+
+> Now the copy and the changes meet with no gap. v2 has all 8 and can take over.
+quote so no change can fall between the snapshot and the delta stream
+then paint lg[5]+lg[6]+lg[7] blue
+show a5+a6+a7+b5+b6+b7
+then move a5 v1[5]
+move b5 v2[5]
+move a6 v1[6]
+move b6 v2[6]
+move a7 v1[7]
+move b7 v2[7]
+then hide a5+a6+a7+b5+b6+b7
+set v1[5] "6"
+set v2[5] "6"
+set v1[6] "7"
+set v2[6] "7"
+set v1[7] "8"
+set v2[7] "8"
+paint v1[5]+v1[6]+v1[7] blue
+paint v2[5]+v2[6]+v2[7] blue
+set rt "nothing lost"
+expect 5 v2 blue
+expect 3 v2 purple

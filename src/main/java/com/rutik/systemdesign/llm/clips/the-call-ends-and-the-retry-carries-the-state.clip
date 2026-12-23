@@ -1,0 +1,45 @@
+# MCP tool retry with request state
+writer llm-05
+page llm/mcp_model_context_protocol/mcp_transports_and_jsonrpc.md
+stage 3 3 88
+client value 1,1.58 blue "Client"
+first value 2.91,1.09 purple "Server A"
+second value 2.91,2.39 purple "Server B"
+user value 1,2.98 grey "User"
+state value 1,0.82 gold hidden "requestState"
+status text 2,3.28 ""
+
+> The client asks a server to open a pull request.
+quote "name": "open_pull_request",
+quote --> POST /mcp   (id: 1)
+send client first "tools/call, id 1" blue
+
+> The server needs a GitHub name. It returns its state and ends the call.
+quote "resultType": "input_required",
+quote it returns an input-required result and the call ends.
+send first client "input_required, id 1" gold
+then show state
+set status "Call ended"
+
+> The client keeps the state while it asks the user for the name.
+quote "message": "Which GitHub username should open this PR?",
+send client user "GitHub name?" blue
+
+> The user gives the client the name octocat.
+quote "github_login": { "action": "accept", "content": { "name": "octocat" } }
+send user client "octocat" grey
+
+> A new call carries the answer and state. Another server can take it.
+quote the echoed requestState as top-level params fields.
+quote --> POST /mcp   (id: 2)
+quote A different server instance can handle the retry if it can read and verify the returned state.
+set status ""
+send client second "tools/call, id 2" blue
+move state 2.91,1.93
+then set status "Retry carried the answer and state"
+
+> The second server reads the state and completes the call.
+quote "resultType": "complete",
+quote Opened PR #482 as octocat.
+send second client "complete, id 2" green
+then set status "Opened PR #482 as octocat"

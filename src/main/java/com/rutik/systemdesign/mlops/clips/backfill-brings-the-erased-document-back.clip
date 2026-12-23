@@ -1,0 +1,73 @@
+# New search index: how does an erased document come back?
+writer mlops-04
+page mlops/case_studies/design_an_embedding_model_migration.md
+stage 1 5.5 50
+c consumer 0.79,0.98 orange h=38 beside "CDC consumer" "brings each change"
+S cells 0.7111,3.6 grey "_" side=132 tall=112 "snapshot at LSN 100"
+V cells 1.2778,3.6 grey "_" side=146 tall=112 "new index (v2)"
+s1 value 0.7111,3.1 blue "d1, LSN 90"
+s2 value 0.7111,4.1 blue "d2, LSN 95"
+b1 value 0.7111,3.1 blue hidden "d1, LSN 90"
+x value 1.2778,1.74 orange hidden "delete d2, LSN 120"
+b2 value 0.7111,4.1 blue hidden "d2, LSN 95"
+w text 0.7111,5.05 "read by the backfill"
+t text 1,5.55 "LSN: the number of a change. A larger one is newer"
+
+> A backfill copies each document from a snapshot, an old copy, to a new index.
+quote reads snapshot at LSN 100, doc d2 present at LSN 95
+quote snapshot = {"d1": (90, "refund policy v1"), "d2": (95, "Jane Roe address")}
+show b1
+then move b1 1.2778,3.1
+expect 1 b1 blue
+
+> Meanwhile a person asks to be erased. The delete of d2 comes at once.
+quote delete d2 at LSN 120 (erasure)
+quote two writers write into v2
+set t ""
+show x
+then
+then move x 1.2778,4.1
+
+> But the backfill has not brought d2 yet. There is nothing to delete.
+quote d2 not in v2 yet, delete is a no-op
+set t "nothing to delete here, so the delete does nothing"
+then
+then hide x
+expect 0 x
+
+> Then the backfill gets to d2. The erased document is searchable again.
+quote upsert d2 from snapshot, LSN 95
+quote erased document is searchable again
+set t ""
+show b2
+then move b2 1.2778,4.1
+then paint b2 red
+set t "one migration found 412 such documents"
+quote a shadow parity check counted 412 erasure-request documents live in v2
+expect 1 b2 red
+
+> Go back. One fix: the delete leaves a note, a tombstone, with its number.
+quote A delete records a tombstone even when the row is absent.
+set t ""
+hide b2
+then paint b2 blue
+move b2 0.7111,4.1
+move x 1.2778,1.74
+then show x
+then move x 1.2778,4.1
+then paint x gold
+set t "gold: a tombstone stays in the place of d2"
+expect 1 x gold
+
+> The old d2 comes with 95. The note says 120, which is newer: refused.
+quote upsert applies only if its LSN is newer than both the stored row and any tombstone
+quote upsert d2 from snapshot, LSN 95
+show b2
+then move b2 0.955,4.1
+then set t "95 is older than 120: d2 stays erased"
+paint b2 red
+then
+then move b2 0.7111,4.1
+then hide b2
+expect 1 x gold
+expect 0 b2

@@ -1,0 +1,73 @@
+# Activation patching and logit gap recovery
+writer llm-05
+page llm/mechanistic_interpretability/mechanistic_interpretability.md
+stage 3 3 90
+clean cells 1.27,1.66 blue "_ _ _" side=26 tall=25 "Eiffel Tower"
+changed cells 2.73,1.66 purple hidden "_ _ _" side=26 tall=25 "Colosseum"
+source dot clean[1] blue hidden ""
+copy dot clean[1] blue hidden ""
+run dot changed[0] gold hidden ""
+rerun dot changed[1] blue hidden ""
+cleanScore text 1.27,2.12 ""
+otherScore text 2.73,2.12 ""
+key text 2,0.76 "Paris score minus Rome score"
+recovered bar 2.04,2.66 green hidden w=142 0 "Gap closed" ""
+map cells 2,1.64 grey hidden "_ _ _|_ _ _" side=41 tall=30 "Token position"
+layers text 1.01,1.64 hidden "Layer"
+result text 2,2.46 ""
+first dot map[4] green hidden ""
+next dot map[3] green hidden ""
+last dot map[5] green hidden ""
+foot text 2,3.18 ""
+
+> An activation is a value inside the model. Save the Eiffel Tower run's values.
+quote Cache every residual-stream activation on the CLEAN run.
+show source
+set cleanScore "Paris leads by 6.0"
+
+> Run the changed prompt. In the Colosseum run, Rome leads.
+quote corrupted_diff = -4.0
+show changed+run
+then move run changed[1]
+then hide run
+paint changed[1] gold
+set otherScore "Rome leads by 4.0"
+
+> Copy the clean value into the same layer and token position of the other run.
+quote Patch (L2, pos=subject) from the clean run into the corrupted run, re-run:
+show copy
+set otherScore ""
+then move copy changed[1]
+then paint changed[1] blue
+expect 1 changed blue
+
+> The patched run favors Paris. The patch closes 73% of the score gap.
+quote patched_diff = +3.3
+quote this patch closes 73% of the gap
+quote full gap available to close = 6.0 - (-4.0) = 10.0
+show rerun
+then move rerun changed[2]
+then hide rerun
+set otherScore "Paris leads by 3.3"
+show recovered
+then fill recovered 73/100
+then set recovered "73%"
+expect 1 recovered green "73%"
+
+> Test each position and layer on its own. File each score in its cell.
+quote The double loop runs one forward pass per `(layer, position)` cell
+quote n_layers x seq_len = 32 x 15 = 480
+hide clean+changed+source+copy+cleanScore+otherScore+key+recovered
+then show map+layers
+then show first from result
+then hide first
+then set map[4] "0.73"
+paint map[4] green
+then show next from result
+then hide next
+then paint map[3] green
+then show last from result
+then hide last
+then paint map[5] green
+set foot "480 tests for 32 layers and 15 positions"
+expect 1 map green "0.73"

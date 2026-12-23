@@ -265,6 +265,8 @@ A 2,048-token chunk on a 70B TP4 replica costs about 160 ms of compute and lands
 30 ms decode step. Smaller chunks cut the spike but stretch each prompt over 4x more steps,
 which moves the pain to TTFT. Disaggregation removes prefill from the decode GPUs entirely.
 
+<!-- clip long-prompt-stalls-every-stream -->
+
 ### KV transfer time for one 8,192-token prompt on Llama 3.1 70B
 
 ```mermaid
@@ -1008,8 +1010,8 @@ Each prompt carries a 2,000-token system prompt and about 4,100 tokens of retrie
 **Before.** 48 colocated TP4 replicas (192 GPUs) behind a ClusterIP Service, with chunked
 prefill at 2,048 tokens. At 60% of peak load the fleet already broke the ITL SLO: p95 ITL was
 190 ms, from prefill chunks landing in decode steps. Shrinking chunks to 512 tokens brought ITL
-p95 to 70 ms and pushed TTFT p95 to 2.4 s. The team held the SLOs only by keeping replicas below
-40% utilization, hence 48 of them. Prefix hit rate was 22%.
+p95 to 70 ms and pushed TTFT p95 to 2.4 s. Both SLOs held only below 40%
+utilization, which is 24 requests/s on the 48 replicas. Prefix hit rate was 22%.
 
 **Design.** 18 prefill and 14 decode TP4 instances under one DisaggregatedSet, an llm-d router
 EPP behind a GIE `InferencePool` with prefix, queue and KV scorers, NIXL over four rails, and a

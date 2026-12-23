@@ -983,6 +983,8 @@ fell from 440 to 122 vCPU (98 dedicated plus 24 Triton). p99 latency for tail mo
 **Decision 2: the 8B assistant.** The low throughput was `max_ongoing_requests` at its default of 5.
 Raising it to 64 alone moved throughput to 139 tokens/s per GPU.
 
+<!-- clip five-request-cap-starves-the-batch -->
+
 ```python
 # BROKEN: the hand-written deployment kept Ray Serve's default of 5 ongoing requests per
 # replica. vLLM batches only what reaches it, so the GPU decoded 5 sequences at a time.

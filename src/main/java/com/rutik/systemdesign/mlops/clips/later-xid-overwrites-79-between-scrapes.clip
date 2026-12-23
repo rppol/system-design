@@ -1,0 +1,90 @@
+# GPU errors: why does the alert miss a dead card?
+writer mlops-05
+page mlops/gpu_observability_and_fleet_health/gpu_observability_and_fleet_health.md
+stage 4 3.1 84
+ln cells 2.5,0.95 grey "_" side=300 tall=3
+s0 text 0.9,0.65 "read"
+s1 text 4.45,0.65 right "read, 30 s later"
+t dot 0.9,0.95 gold
+g graphics-card 0.82,1.95 blue "GPU" "works"
+b cells 1.8,1.80 grey "_" side=62 tall=38 "last code"
+p logos:prometheus 2.95,1.95 "reader" ""
+a bell 3.95,1.95 grey "alert" "waits for 79"
+c79 value 0.82,1.80 red hidden "79"
+c45 value 0.82,1.80 orange hidden "45"
+k cells 1.8,1.85 grey hidden "_ _|_ _" side=32 tall=30 below "code, count"
+d79 value 0.82,1.80 red hidden "79"
+d45 value 0.82,1.80 orange hidden "45"
+n text 2.5,3.1 ""
+
+> A GPU reports each error with a code. A reader takes the last code every 30 s.
+quote `DCGM_FI_DEV_XID_ERROR` holds the value of the last XID seen.
+quote Within one 30 s scrape interval
+send p b
+then send b p
+then move t 1.5,0.95
+
+> The card fails and drops out of the machine. That is code 79.
+quote A GPU fell off the bus, logged XID 79, and the driver then logged XID 45 for the cleanup.
+paint g red
+set g "lost"
+show c79
+then move c79 1.8,1.80
+move t 2,0.95
+expect 1 c79 red "79"
+
+> The driver cleans up and writes 45. There is room for one code, so 79 is gone.
+quote A later XID overwrites an earlier one between scrapes.
+show c45
+then move c45 1.8,1.80
+move c79 1.8,2.60
+move t 2.7,0.95
+then hide c79
+expect 1 c45 orange "45"
+
+> Now the reader comes. It finds 45, so the alert for 79 stays quiet.
+quote moved from 79 to 45, and the alert on `== 79` never saw it
+move t 4.1,0.95
+then send p b
+then send b p "45" orange
+then send p a "45" orange
+then set a "quiet"
+set n "in one case a job hung for 40 minutes"
+quote The job hung in an NCCL all-reduce for 40 minutes
+
+> Start again, with a counter for each code. A new code gets a row of its own.
+quote Use the cumulative `DCGM_EXP_XID_ERRORS_TOTAL` with its `xid` label.
+quote with the value 1
+set n ""
+hide c45+b
+paint g blue
+set g "works"
+set a "waits for 79"
+move t 0.9,0.95
+then show k
+then paint g red
+set g "lost"
+show d79
+then move d79 1.8,1.85
+move t 2,0.95
+then hide d79
+set k[0,0] "79"
+set k[0,1] "1"
+paint k[0,0]+k[0,1] red
+then show d45
+then move d45 1.8,1.85
+move t 2.7,0.95
+then hide d45
+set k[1,0] "45"
+set k[1,1] "1"
+paint k[1,0]+k[1,1] orange
+expect 2 k red
+
+> The reader finds both rows. Code 79 has a count above 0, so the alert rings.
+quote `DCGM_EXP_XID_ERRORS_TOTAL{xid="79"} > 0`
+move t 4.1,0.95
+then send p k
+then send k p "79: 1" red
+then send p a "79: 1" red
+then paint a red
+set a "rings"

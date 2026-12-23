@@ -1,0 +1,96 @@
+# Autoscaling: why does a healthy fleet shrink?
+writer mlops-05
+page mlops/inference_autoscaling_and_capacity_planning/inference_autoscaling_and_capacity_planning.md
+stage 6 3.7 84
+t gauge 1.1,1 purple h=36 beside "trigger" "asks for pods"
+q cells 5.15,1 grey "_" side=92 tall=34 "queue"
+p1 pod 1,2.35 blue h=36 "" "ready"
+b1 bar 1,2.95 teal w=44 40/70
+p2 pod 2,2.35 blue h=36 "" "ready"
+b2 bar 2,2.95 teal w=44 40/70
+p3 pod 3,2.35 blue h=36 "" "ready"
+b3 bar 3,2.95 teal w=44 40/70
+p4 pod 4,2.35 blue h=36 "" "ready"
+b4 bar 4,2.95 teal w=44 40/70
+p5 pod 5,2.35 blue h=36 "" "ready"
+b5 bar 5,2.95 teal w=44 40/70
+p6 pod 6,2.35 blue h=36 "" "ready"
+b6 bar 6,2.95 teal w=44 40/70
+d1 dot 4.7,1 orange hidden
+d2 dot 5.15,1 orange hidden
+d3 dot 5.6,1 orange hidden
+n text 3.5,3.55 "each pod runs 40 requests and has room for 70"
+
+> Six pods run 240 requests. All pods have room, so no request waits.
+example 40 70 240 requests and room for this clip
+quote zero at steady state, so not a sizing trigger alone
+math 6 * 40 = 240
+send q p1+p2+p3+p4+p5+p6
+expect 6 p1+p2+p3+p4+p5+p6 blue
+
+> This trigger counts only the queue. It is empty, so it asks for 0 pods.
+quote `ceil(sum(waiting) / 4)` is 0 whenever the queue is empty, which is the normal state of a healthy fleet
+send q t "0 wait"
+then set t "asks for 0"
+
+> So pods leave, one by one. The others take over their requests.
+quote The HPA then shrinks to `minReplicas` at a rate set only by the scale-down policy
+set n ""
+hide p6+b6
+fill b1+b2+b3+b4+b5 48/70
+then
+then hide p5+b5
+fill b1+b2+b3+b4 60/70
+set n "each pod runs 60 requests and has room for 70"
+math 240 / 4 = 60
+expect 4 p1+p2+p3+p4+p5+p6 blue
+
+> With three pods there is no room. 30 requests wait, and their users wait too.
+quote a queue forms, the fleet grows, and the cycle repeats
+math 240 - 3 * 70 = 30
+hide p4+b4
+fill b1+b2+b3 1
+paint b1+b2+b3 red
+set n "each pod runs 70 requests, and it is full"
+then show d1+d2+d3 from p4
+expect 3 b1+b2+b3 red
+expect 3 p1+p2+p3+p4+p5+p6 blue
+
+> It wants a pod for every 4 that wait, so it asks for 8. They load for minutes.
+quote `ceil(sum(waiting) / 4)`
+quote Cold start: 2.5 minutes into a free slot on a running node, 8 minutes when a node must launch.
+math 30 / 4 = 7.5
+example 7.5 rounds up to eight pods
+send q t "30 wait"
+then set t "asks for 8"
+then set p4+p5+p6 "loads"
+show p4+p5+p6
+
+> They are ready and the queue is empty: 0 pods again. The circle starts again.
+quote A second draft scaled on waiting requests alone and swung between 4 and 11 replicas
+set p4+p5+p6 "ready"
+then move d1 4,2.35
+move d2 5,2.35
+move d3 6,2.35
+then hide d1+d2+d3
+show b4+b5+b6
+paint b1+b2+b3 teal
+fill b1+b2+b3+b4+b5+b6 40/70
+set n "one fleet swung between 4 and 11 pods all afternoon"
+then send q t "0 wait"
+then set t "asks for 0"
+expect 6 p1+p2+p3+p4+p5+p6 blue "ready"
+
+> One fix: count the running requests too. 240 at 60 for each pod: 4 pods.
+quote in-flight requests at 60 per replica
+quote running requests keep the value near L while the fleet is healthy
+math 240 / 60 = 4
+set n ""
+send p1 t "240 run"
+then set t "asks for 4"
+then hide p6+b6
+fill b1+b2+b3+b4+b5 48/70
+then hide p5+b5
+fill b1+b2+b3+b4 60/70
+then set n "it still asks for 4, so the fleet stays"
+expect 4 p1+p2+p3+p4+p5+p6 blue

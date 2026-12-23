@@ -1,0 +1,101 @@
+# Pipeline retry: why does the table end with 170% of the rows?
+writer mlops-06
+page mlops/ml_pipelines_and_orchestration/ml_pipelines_and_orchestration.md
+quote retry after 70% = 170% rows
+stage 1 6.9 50
+w1 server 1,1.1 orange h=34 beside "attempt 1" ""
+w2 server 1,1.1 blue h=34 hidden beside "attempt 2" ""
+w3 server 1.36,6.2 purple h=34 hidden "attempt 3" ""
+tb cells 1,3.18 grey "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=28 below "table of results"
+f1 cells 1,2.9 grey hidden "_ _ _ _ _ _ _ _ _ _" side=28 "folder of attempt 1"
+f2 cells 1,4.5 grey hidden "_ _ _ _ _ _ _ _ _ _" side=28 "folder of attempt 2"
+a1 cells 0.6889,2.86 orange "1 2 3" side=28 hidden
+a2 cells 0.9111,2.86 orange "4 5" side=28 hidden
+a3 cells 1.0889,2.86 orange "6 7" side=28 hidden
+b1 cells 1.3111,2.86 blue "1 2 3" side=28 hidden
+b2 cells 0.7333,3.5 blue "4 5 6 7" side=28 hidden
+b3 cells 1.0444,3.5 blue "8 9 10" side=28 hidden
+c1 cells 0.6889,2.9 orange "1 2 3" side=28 hidden
+c2 cells 0.9111,2.9 orange "4 5" side=28 hidden
+c3 cells 1.0889,2.9 orange "6 7" side=28 hidden
+d1 cells 0.6889,4.5 blue "1 2 3" side=28 hidden
+d2 cells 1.0,4.5 blue "4 5 6 7" side=28 hidden
+d3 cells 1.3111,4.5 blue "8 9 10" side=28 hidden
+k flag 1,6.2 gold h=30 hidden "marker" "attempt 2 is done"
+r user 0.64,6.2 teal h=34 "reader" ""
+s text 1,2.02 ""
+
+> A step has 10 batches of rows. It writes each one directly into the table.
+quote Broken: appends to the output table as rows are produced.
+example 1..10 ten batches in this example
+show a1 from w1
+then show a2 from w1
+then show a3 from w1
+expect 7 a1+a2+a3 orange
+
+> The machine goes away after 7 of the 10. The 7 batches stay in the table.
+quote spot node reclaimed at 70 percent
+math 7 / 10 * 100 = 70
+fail w1
+then set s "70% of the rows"
+expect 7 a1+a2+a3 orange
+
+> A new attempt starts from zero and writes all 10. The table now has 170%.
+quote each retried from the start
+math 7 + 10 = 17
+math 17 / 10 * 100 = 170
+hide w1
+show w2
+set s ""
+then show b1 from w2
+then show b2 from w2
+then show b3 from w2
+then set s "170% of the rows"
+expect 17 a1+a2+a3+b1+b2+b3
+
+> Batches 1 to 7 are there twice. The reader takes them all and cannot tell.
+quote the prediction table ended up with 4.1% duplicate rows
+paint b1[0..2] red
+paint b2[0..3] red
+paint a1[0..2]+a2[0..1]+a3[0..1] red
+then send tb r red
+expect 14 a1+a2+a3+b1+b2 red
+
+> Start again. One fix: each attempt gets its own folder. Attempt 1 is lost again.
+quote Write to an attempt-scoped prefix.
+hide a1+a2+a3+b1+b2+b3+tb+w2
+set s ""
+heal w1 orange
+then show w1+f1
+then show c1 from w1
+then show c2 from w1
+then show c3 from w1
+then fail w1
+expect 7 c1+c2+c3 orange
+
+> Attempt 2 writes all 10 into a new folder. Only then it sets a marker: done.
+quote A marker object written last
+hide w1
+show w2+f2
+then show d1 from w2
+then show d2 from w2
+then show d3 from w2
+then show k from w2
+expect 10 d1+d2+d3 blue
+
+> The reader starts at the marker, so it never opens the half folder.
+quote Attempt 1's partial files are never read because no marker points at them.
+send r k "which?"
+then send k f2 gold
+dim c1+c2+c3
+expect 10 d1+d2+d3 blue
+
+> Attempt 3 starts by mistake. It finds the marker and stops: nothing is double.
+quote duplicate attempt 3 after a lost ack
+quote If the marker exists, exit 0.
+hide w2
+show w3
+then send w3 k "done?"
+then send k w3 "yes" green
+then dim w3
+expect 10 d1+d2+d3 blue

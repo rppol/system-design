@@ -1,0 +1,64 @@
+# World-model score versus game score
+writer llm-06
+page llm/vla_and_robotics_foundation_models/world_models.md
+stage 1 2.85 100
+heading text 1,0.69 "Example of the same policy in two runs"
+seen text 0.83,0.93 "Familiar states"
+rare text 1.20,0.93 "Rare states"
+model text 0.57,1.21 left "World model"
+game text 0.57,2.07 left "Actual game"
+P plot 1,1.83 hidden w=262 h=86 x=0..10 y=0..1
+ma curve P grey "0,1 4.8,1"
+mb curve P grey "5.2,1 10,1"
+ga curve P grey "0,0 4.8,0"
+gb curve P grey "5.2,0 10,0"
+mp dot P:1.7,1 purple
+gp dot P:1.7,0 blue
+ms bar 1.04,1.72 purple w=144 1/3 "Model score" "Low"
+gs bar 1.04,2.58 blue w=144 1/3 "Game score" "Low"
+mshot dot P:4.5,1 orange hidden
+gshot dot P:4.5,0 orange hidden
+impact dot P:10,0 orange hidden
+repair dot P:10,1 orange hidden
+sample value 1.28,2.04 blue hidden "Game data"
+status text 1,3.13 "Orange dots show fireballs"
+
+> The model learns how the game behaves in states from its training data.
+quote the agent visits states away from the training distribution where the model is wrong
+show mshot+gshot
+then move mshot P:3.1,1
+move gshot P:3.1,0
+
+> As training tests more moves, the policy enters a region with little data.
+quote it visited states away from the training distribution where the model was wrong
+hide mshot+gshot
+set status ""
+then move mp P:7.3,1 trail
+move gp P:7.3,0 trail
+
+> Here the model misses the fireball. The same move still fails in the game.
+quote the model sometimes generated no fireballs, even though the game could still fire them
+show impact
+then move impact P:7.9,0
+then fill ms 9/10
+dim gp
+set ms "High"
+set status "Only the model score rises"
+
+> Record what happens when the policy makes this move in the actual game.
+quote Collect fresh real rollouts with the current policy
+hide impact
+then show sample from gp
+then move sample 1.28,1.18
+then set status "Game data goes into model training"
+
+> More data can teach the model the outcome it missed. Check it in the game.
+quote retrain the model on them
+quote Track real-environment return
+hide sample
+then show repair
+then move repair P:7.9,1
+then fill ms 1/3
+dim mp
+set ms "Low"
+set status "Check policy scores in the actual game"

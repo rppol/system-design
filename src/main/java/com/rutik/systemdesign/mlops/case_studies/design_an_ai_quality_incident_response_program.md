@@ -316,6 +316,8 @@ Three catalog rules matter in an incident:
   old. A fallback that was never evaluated adds an unmeasured quality change on top of the
   incident.
 
+<!-- clip rolling-baseline-follows-the-drop-down -->
+
 ### 4.2 Cohort change-point detector: broken, then fixed
 
 The first detector the program shipped was a Bernoulli CUSUM on the feature's hourly failure
@@ -425,12 +427,13 @@ first = next((h, a) for h, b in simulate(48, 10, RAMP) for a in [c.update(h, b)]
 assert first[1] == ["pa-large-0811"] and first[0] - 10 <= 1
 ```
 
-With seed 7 the loose global detector pages at hour 18, 8 hours after the change, and only
-because the night mix added to the regression. The cohort detector pages at hour 11 on
+With seed 7 the loose global detector pages at hour 18, 8 hours after the change. The cohort detector pages at hour 11 on
 `pa-large-0811` alone. The 10% ramp gives the new cohort 400 tasks in each of its first two hours:
 the sum is 5.2 after the first batch and 18.4 after the second, past 12. On hourly batches that is
 a page about 2 hours after the change started, 4 hours before the ramp completes. It stays silent
 through 14 quiet days with the same threshold that made the global version page nightly.
+
+<!-- clip night-uploads-push-the-running-sum-over -->
 
 In production, `min_n` stops a 3-request cohort (a retry on an old id) from alarming on noise.
 After a page, the on-call resets the stream or marks the cohort as the new reference; neither is
@@ -902,7 +905,7 @@ was one write in the 2026-10-07 drill, 48 seconds to clean traffic.
 
 **The rolling baseline that absorbed the ramp.** Before the incident, a weekly report compared each
 feature with its trailing 7 days. Provider A's six-hour ramp, followed by a day at 100%, moved the
-trailing baseline down by 2.1 points within 3 days, and the report flagged nothing. Fix: the
+trailing baseline down by 1.3 points within 34 hours, and the report flagged nothing. Fix: the
 reference week is frozen at the last bundle release (§4.1).
 
 **The failover to an unqualified snapshot.** On 2026-08-12 the team pinned back to
@@ -1041,7 +1044,7 @@ next to a failover that makes things worse.
 **Short:** A rolling baseline follows a gradual provider ramp downward and stops seeing it; a reference frozen at the last bundle release keeps the drop visible until someone decides to accept it.
 
 Providers ramp new models over hours or days, and real input mixes drift weekly. A trailing 7-day
-baseline moved 2.1 points in 3 days at Acme and the report flagged nothing. Refresh the reference
+baseline moved 1.3 points in 34 hours at Acme and the report flagged nothing. Refresh the reference
 only on an explicit event: a bundle release, or a qualified migration where the on-call marks the
 new cohort as the reference.
 

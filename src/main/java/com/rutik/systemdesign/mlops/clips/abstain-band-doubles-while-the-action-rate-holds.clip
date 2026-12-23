@@ -1,0 +1,157 @@
+# Monitoring: how does a quiet alarm miss a doubled workload?
+writer mlops-07
+page mlops/production_quality_monitoring_and_drift/production_quality_monitoring_and_drift.md
+stage 1 7.4 50
+wk text 0.5111,0.74 left "reference week: 210k answers"
+h1 text 0.5111,1.22 left "a clear no"
+h2 text 0.5111,3.46 left "not sure"
+h3 text 0.5111,4.86 left "yes"
+b0 bar 0.8389,1.66 blue w=120 0 "0.0-0.1" ""
+b1 bar 0.8389,2.08 blue w=120 0 "0.1-0.2" ""
+b2 bar 0.8389,2.5 blue w=120 0 "0.2-0.3" ""
+b3 bar 0.8389,2.92 blue w=120 0 "0.3-0.4" ""
+b4 bar 0.8389,3.9 blue w=120 0 "0.4-0.5" ""
+b5 bar 0.8389,4.32 blue w=120 0 "0.5-0.6" ""
+b6 bar 0.8389,5.3 blue w=120 0 "0.6-0.7" ""
+b7 bar 0.8389,5.72 blue w=120 0 "0.7-0.8" ""
+b8 bar 0.8389,6.14 blue w=120 0 "0.8-0.9" ""
+b9 bar 0.8389,6.56 blue w=120 0 "0.9-1.0" ""
+e1 bell 1.3944,6.18 grey h=30 hidden "alarm" "reads yes"
+e2 bell 1.3944,4.12 grey h=28 hidden "" ""
+pt text 0.5111,7.08 left hidden "for a person to check, each box is 1%"
+p cells 0.7194,7.48 gold hidden "_ _ _ _ _ _ _ _ _ _" side=11
+p2 cells 1.1569,7.48 gold hidden "_ _ _ _ _ _ _ _ _ _ _" side=11
+d0 dot 0.9465,1.66 blue hidden
+d1 dot 0.9604,1.66 blue hidden
+d2 dot 0.9743,1.66 blue hidden
+d3 dot 0.9882,1.66 blue hidden
+d4 dot 1.0021,1.66 blue hidden
+d5 dot 1.016,1.66 blue hidden
+d6 dot 0.8111,2.08 blue hidden
+d7 dot 0.825,2.08 blue hidden
+d8 dot 0.759,2.5 blue hidden
+d9 dot 0.759,6.14 orange hidden
+d10 dot 0.7903,6.56 orange hidden
+d11 dot 0.8042,6.56 orange hidden
+q dot 1.1389,4.86 orange hidden
+
+> A model rates each chat: does it need a human? 0 is a clear no, 1 a clear yes.
+quote "escalate to human?" P(yes), 10 bins
+quote reference week (n=210k)
+quote 0.0-0.1    ##########################  31%  #####################       25%
+quote 0.1-0.2    ############                14%  ##########                  12%
+quote 0.2-0.3    #######                      8%  ######                       7%
+quote 0.3-0.4    #####                        6%  #####                        6%
+quote 0.4-0.5    ####                         5%  ########                    10%
+quote 0.5-0.6    ####                         5%  #########                   11%
+quote 0.6-0.7    ####                         5%  #####                        6%
+quote 0.7-0.8    #####                        6%  #####                        6%
+quote 0.8-0.9    #######                      8%  ######                       7%
+quote 0.9-1.0    ##########                  12%  #########                   10%
+fill b0 31/32
+fill b1 14/32
+fill b2 8/32
+fill b3 6/32
+fill b4 5/32
+fill b5 5/32
+fill b6 5/32
+fill b7 6/32
+fill b8 8/32
+fill b9 12/32
+then set b0 "31%"
+set b1 "14%"
+set b2 "8%"
+set b3 "6%"
+set b4 "5%"
+set b5 "5%"
+set b6 "5%"
+set b7 "6%"
+set b8 "8%"
+set b9 "12%"
+
+> From 0.60 up, the chat goes to a human: 31%. An alarm watches this share.
+quote threshold 0.60, abstain band 0.40-0.60
+quote The threshold-crossing rate (share above 0.60) moved only from 31% to 29%
+math 5 + 6 + 8 + 12 = 31
+paint b6+b7+b8+b9 orange
+set h3 "yes, from 0.60 up: 31%"
+then show e1
+paint e1 green
+expect 4 b6+b7+b8+b9 orange
+
+> From 0.40 to 0.60 the model is not sure. A person must check these: 10%.
+quote the abstain band, which doubled the human-review load
+math 5 + 5 = 10
+paint b4+b5 gold
+set h2 "not sure, 0.40 to 0.60: 10%"
+then show pt
+show p from b5
+example 1 each box stands for one part in a hundred
+expect 10 p gold
+
+> A new kind of chat comes in. The model has never seen it, so it is less sure.
+quote The cause was a new product line whose tickets the decision model had never seen
+quote this week (n=198k)
+quote abstain share:           10%                           21%
+math 25 + 12 + 7 + 6 = 50
+math 31 + 14 + 8 + 6 = 59
+math 6 + 6 + 7 + 10 = 29
+math 10 + 11 = 21
+set wk "this week: 198k answers"
+show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11
+fill b0 25/32
+fill b1 12/32
+fill b2 7/32
+fill b8 7/32
+fill b9 10/32
+set b0 "25%, was 31%"
+set b1 "12%, was 14%"
+set b2 "7%, was 8%"
+set b8 "7%, was 8%"
+set b9 "10%, was 12%"
+then move d0 0.7382,3.9
+move d1 0.7521,3.9
+move d2 0.766,3.9
+move d3 0.7799,3.9
+move d4 0.7937,3.9
+move d5 0.7382,4.32
+move d6 0.7521,4.32
+move d7 0.766,4.32
+move d8 0.7799,4.32
+move d9 0.7937,4.32
+move d10 0.8076,4.32
+move d11 0.7382,5.3
+then
+fill b4 10/32
+fill b5 11/32
+fill b6 6/32
+set b4 "10%, was 5%"
+set b5 "11%, was 5%"
+set b6 "6%, was 5%"
+set h1 "a clear no: 50%, was 59%"
+set h2 "not sure, 0.40 to 0.60: 21%, was 10%"
+set h3 "yes, from 0.60 up: 29%, was 31%"
+then hide d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11
+
+> The alarm sees only the yes share. From 31% to 29% is a small step: no alarm.
+quote moved only from 31% to 29%, so a monitor that watched the action rate alone stayed green
+show q
+then move q e1
+then hide q
+
+> But the share for a person went from 10% to 21%. The work has doubled.
+quote doubling human-review load
+show p2 from b5
+then set pt "for a person to check, twice as much, each box is 1%"
+expect 21 p+p2 gold
+
+> One fix: an alarm for each part of the picture. This one rings.
+quote Fix: monitor the full histogram and abstain share per slice
+show e2
+move q 1.2278,3.46
+then paint q gold
+show q
+then move q e2
+then hide q
+paint e2 red
+name e2 "rings"

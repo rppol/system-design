@@ -1,0 +1,84 @@
+# Two releases at once: how does the second erase the first?
+writer mlops-04
+page mlops/case_studies/design_an_ai_release_pipeline.md
+stage 3 4.5 50
+F cells 2,1.7 grey "_" side=156 tall=74 "live version (the champion)"
+A cells 2,1.5 blue "v14 _" side=62 tall=30 below "version A"
+r1 cells 1.1,3.4 blue hidden "v14 _" side=62 tall=30 below "release 1"
+r3 cells 1.1,3.4 blue hidden "v15 _" side=62 tall=30 below "release 1 + 2"
+r2 cells 2.9,3.4 blue hidden "v14 _" side=62 tall=30 below "release 2"
+t text 2,4.6 ""
+set A[1] "8 docs"
+set r1[1]+r2[1]+r3[1] "8 docs"
+paint r3[0] green
+
+> Users get version A. It has prompt v14, and it looks up 8 documents.
+quote changes the prompt from v14 to v15
+quote changes `retriever_top_k` from 8 to 12
+quote start from the same champion `A`
+quote release 1, the champion becomes
+expect 1 A blue "v14"
+
+> Two teams copy A. One writes prompt v15. The other one looks up 12 documents.
+quote changes the prompt from v14 to v15
+quote changes `retriever_top_k` from 8 to 12
+show r1 from A
+show r2 from A
+then set r1[0] "v15"
+paint r1[0] green
+then set r2[1] "12 docs"
+paint r2[1] gold
+expect 1 r1 green "v15"
+expect 1 r2 gold "12 docs"
+
+> Both beat A in the tests. Release 1 goes live first.
+quote Both are gated against `A`, both pass canary, both promote.
+set t "both are tested against A: better"
+then
+then set A ""
+then move r1 2,1.5
+then hide A
+
+> Then release 2 goes live. It still holds the old v14, so v15 is gone.
+quote Release 2's bundle was built from `A`, so it still carries prompt v14.
+quote Prompt v15 is gone, no gate ran on the result
+set t ""
+set r1 ""
+then move r2 2,1.5
+then hide r1
+paint r2[0] red
+set t "each swap looked clean, so nobody sees it"
+expect 1 r2 red "v14"
+
+> Go back. One fix: before the swap, ask if A is still live. It is not: refused.
+quote promotion is compare-and-set on the champion the release was gated against
+quote the conditional `UPDATE` succeeds only if nobody promoted in between
+set t ""
+show r1
+paint r2[0] blue
+set r1 "release 1"
+move r2 2.9,3.4
+then
+then move r2 2.45,2.95
+then set t "release 2 was tested against A, not release 1"
+then
+then move r2 2.9,3.4
+
+> So copy release 1, and put the change of release 2 into the copy.
+quote disjoint field changes merge
+set t ""
+show r3 from r1
+then send r2 r3 "12 docs" gold
+then set r3[1] "12 docs"
+paint r3[1] gold
+
+> The copy is tested against release 1. Now v15 and 12 documents are both live.
+quote `r2b` runs the offline gate against `r1`
+quote "prompt": "v15", "retriever_top_k": 12
+set t "tested again, now against release 1: better"
+then
+then set r1 ""
+then move r3 2,1.5
+then hide r1
+expect 1 r3 green "v15"
+expect 1 r3 gold "12 docs"

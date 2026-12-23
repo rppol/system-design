@@ -120,7 +120,7 @@ rule against the champion; it is a second comparison against a frozen anchor.
 
 | Framing | Null hypothesis | Block when | More slices cause | Fix |
 |---|---|---|---|---|
-| Non-inferiority | Challenger worse by at least m | Lower bound not above minus m | More false blocks (power multiplies) | Size each slice for 95%+ power, or widen slice margins |
+| Non-inferiority | Challenger worse by at least m | Lower bound not above minus m | More false blocks (power multiplies) | Size each slice for 99%+ power, or widen slice margins |
 | Harm detection | No change | Significant decrease | More false blocks (alpha adds up) | Holm across slices |
 | Harm detection, no correction | No change | Any slice p below 0.05 | 40% false blocks at 10 slices | Do not ship this |
 
@@ -458,6 +458,8 @@ Three mechanisms stack.
    release by design. Clinical-trial statisticians call the pattern biocreep: a drug proved
    non-inferior to a drug that was proved non-inferior to a third.
 
+<!-- clip small-passes-add-up-to-a-big-loss -->
+
 Simulated, 20 releases each truly 0.6 points worse, 2,400 items, 3% discordance where paired:
 
 | Rule | Mean points lost | Neutral changes blocked |
@@ -486,6 +488,8 @@ with 10. Group sequential designs fix boundaries in advance so the overall rate 
 | 4 | 1,920 | 1.96 | 2.413 | 2.281 |
 | 5 | 2,400 | 1.96 | 2.413 | 2.040 |
 | Overall false-positive rate (simulated) | | 14.1% | 4.9% | 5.0% |
+
+<!-- clip stop-at-the-first-green-crosses-by-luck -->
 
 O'Brien-Fleming suits a gate: it stops early only for clear results and costs little at the
 final look. Simulated with 5 looks over 2,400 items at 3% discordance, stopping to

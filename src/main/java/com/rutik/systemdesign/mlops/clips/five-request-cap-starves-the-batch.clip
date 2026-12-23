@@ -1,0 +1,72 @@
+# LLM serving: why is the GPU almost empty while questions wait?
+writer mlops-06
+page mlops/model_serving_platforms/model_serving_platforms.md
+stage 1 7.5 48
+gp cells 1,2.0833 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=17 tall=17 "the batch of the engine: 64 places"
+u bar 0.95,3.4375 green w=150 0 "in use" "0 of 64"
+dr value 1,4.4167 purple "Ray Serve: 64 at a time"
+wq text 1,5.1667 "waiting questions"
+a1 cells 0.6792,5.8021 blue "_ _ _ _ _" side=17 tall=17 hidden
+a2 cells 0.9708,5.8021 blue "_ _ _ _ _" side=17 tall=17 hidden
+a3 cells 1.2625,5.8021 blue "_ _ _ _ _" side=17 tall=17 hidden
+a4 cells 1.4375,5.8021 blue "_" side=17 tall=17 hidden
+b cells 1.0,6.2396 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=17 tall=17 hidden
+c cells 1.0,6.6771 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=17 tall=17 hidden
+d cells 1.0,7.1146 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=17 tall=17 hidden
+set dr "Ray Serve: 5 at a time"
+
+> An LLM engine works on many answers in one GPU step. Here it has 64 places.
+quote an LLM replica needs tens of concurrent sequences to reach its throughput
+quote 64 held p95 TTFT inside the SLO in the load test.
+example 0 no question is in the engine yet
+show a1+a2+a3+a4
+then show b
+
+> Ray Serve stands in front of it. By default it lets only 5 questions in.
+quote `max_ongoing_requests` defaults to 5.
+move a1 0.6792,1.4271
+then fill u 5/64
+set u "5 of 64"
+expect 5 a1
+
+> The engine can only batch what gets to it. So 59 of the 64 places stay empty.
+quote vLLM batches only what reaches it, so the GPU decoded 5 sequences at a time.
+math 64 - 5 = 59
+hide a1
+then move a2 0.6792,1.4271
+then hide a2
+then move a3 0.6792,1.4271
+expect 5 a3
+
+> More questions come. The queue grows, and the GPU has room for all of them.
+quote starves continuous batching
+show c
+then show d
+expect 5 a3
+
+> Start again with a cap of 64. Now the questions go in together.
+quote Raising it to 64 alone moved throughput
+hide a3
+fill u 0
+set u "0 of 64"
+set dr "Ray Serve: 64 at a time"
+move a1 0.6792,5.8021
+move a2 0.9708,5.8021
+then move a3 1.2625,5.8021
+show a1+a2
+then show a3
+then move a1 0.6792,1.4271
+move a2 0.9708,1.4271
+move a3 1.2625,1.4271
+move a4 1.4375,1.4271
+then move b 1.0,1.8646
+then move c 1.0,2.3021
+then move d 1.0,2.7396
+fill u 1
+then set u "64 of 64"
+expect 64 a1+a2+a3+a4+b+c+d
+
+> Each step now helps 64 answers. Find the cap with a load test, not by a guess.
+quote set the cap from the engine's measured concurrency at the latency SLO
+paint a1[0..4]+a2[0..4]+a3[0..4]+b[0..15]+c[0..15]+d[0..15]+a4[0] green
+expect 64 a1+a2+a3+a4+b+c+d green

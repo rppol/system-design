@@ -163,12 +163,9 @@ cap session length.
 
 ### 3.7 The exploit problem
 
-Ha and Schmidhuber's VizDoom section is titled "Cheating the World Model". Their agent found a policy
-that moved so the model's monsters never fired a single fireball: it looked excellent under the
-dynamics model and would fail in the real game. The paper's own diagnosis: the agent visits states away
-from the training distribution where the model is wrong. Their mitigation was an iterative procedure
-that collects fresh real rollouts with the current policy and retrains the model, plus raising the
-sampling temperature `tau` to make the dream harder.
+In Ha and Schmidhuber's VizDoom experiments, the model sometimes generated no fireballs, even though the game could still fire them. A policy can score well if the agent visits states away from the training distribution where the model is wrong. The authors tested higher sampling temperatures in VizDoom. They proposed collecting real runs with the current policy and retraining the model for harder tasks. [World Models](https://worldmodels.github.io/)
+
+<!-- clip policy-learns-the-hole-in-the-dream -->
 
 ### 3.8 Evaluation has three separate questions
 
@@ -266,7 +263,7 @@ flowchart LR
 ```
 
 The loop on the right is what keeps the model honest: the robot's new real data flows back into the
-model's training set, which is the iterative procedure Ha and Schmidhuber used to fight the exploit in §3.7.
+model's training set, as Ha and Schmidhuber propose in their iterative training procedure.
 
 ### 5.2 Latent MPC step (V-JEPA 2-AC)
 
@@ -289,6 +286,8 @@ sequenceDiagram
 
 The sample and iteration counts match §6.2. V-JEPA 2 reports 16 seconds per action on one RTX 4090
 with 10x more samples per refinement step than the Cosmos baseline's 80.
+
+<!-- clip guesses-narrow-on-the-goal-then-one-step-is-taken -->
 
 ### 5.3 Planning time per action
 
@@ -401,12 +400,12 @@ def cem_plan(
     return mu[0]
 ```
 
-The cost is the L1 distance between the imagined latent after `horizon` steps and the goal latent, which is
-what the V-JEPA 2 paper minimizes with CEM (800 samples, 10 iterations and a horizon of 1 in its Lab 2
-table, against 80, 10 and 1 for the Cosmos baseline). The robot executes only `mu[0]` and re-plans, so
-rollout error never compounds beyond the horizon. On a toy linear latent model (`z' = z + a @ B`), 12
-replans shrink the L1 distance to the goal to under 0.1% of its starting value. That toy proves the loop,
-not the accuracy of any real model.
+The cost is the L1 distance between the imagined latent after `horizon` steps and the goal latent.
+In Lab 2, [V-JEPA 2](https://arxiv.org/html/2506.09985v1#A2.SS2) used 800 samples, 10 iterations,
+and a horizon of 1. The Cosmos baseline used 80 samples, 10 iterations, and the same horizon.
+The robot executes only `mu[0]` and re-plans from a fresh observation. Each search starts from a
+measured state. Model errors can still affect which action the planner selects. On a toy linear
+latent model (`z' = z + a @ B`), 12 replans shrink the L1 distance to under 0.1% of its starting value.
 
 ### 6.3 Training an action-conditioned predictor: two losses
 
@@ -644,10 +643,7 @@ real policies the way real trials do (§6.5) before its output trains or judges 
 
 ### 10.2 Letting the policy exploit the dream
 
-**BROKEN**: Run RL to convergence inside a frozen world model. Ha and Schmidhuber's VizDoom agent found a
-policy that stood so the model's monsters never fired a fireball. It scored well in the dream and would
-fail in the real game, because it visited states away from the training distribution where the model
-was wrong.
+**BROKEN**: Run RL to convergence inside a frozen world model. In VizDoom, the model sometimes missed fireballs. The policy could score well in the model because it visited states away from the training distribution where the model was wrong. A policy trained at a low sampling temperature scored poorly in the actual game.
 
 **FIX**: Alternate. Collect fresh real rollouts with the current policy, retrain the model on them, and
 only then continue policy learning (the paper's iterative procedure). Track real-environment return, not
@@ -747,9 +743,9 @@ review forward and assumes the terms are identical.
 The Physics-IQ benchmark tested Sora, Runway, Pika, Lumiere, Stable Video Diffusion and VideoPoet and concluded that "visual realism does not imply physical understanding". Meta's IntPhys 2 shows video models near chance at identifying a physics-breaking clip, where humans are near perfect. A frame that looks right can still have an object pass through a gripper or a liquid defy gravity, and a policy trained on it learns the wrong contact behavior. Gate generated data on a physics probe tied to your task and on rank agreement with real outcomes, not on FVD or rater scores alone.
 
 **Q: A policy trained entirely inside a world model scores well in the dream and fails on the real robot. What happened?**
-**Short:** The policy exploited world-model errors in states the model never saw, finding behavior that looks good in the dream and fails in reality.
+**Short:** The policy found moves that score well because the world model predicts the wrong outcome. Those moves can fail in the actual environment.
 
-Ha and Schmidhuber named this "cheating the world model": their VizDoom agent learned to move so that the model's monsters never fired, which the real game would not allow. An optimizer is an adversary to its own simulator, because it seeks out the states where the model is most wrong in its favor. The fixes are structural: periodically collect real rollouts with the current policy and retrain the model on them, evaluate on the real environment, and make the dream harder (higher sampling temperature). Never report dream return as a result.
+Ha and Schmidhuber's VizDoom model sometimes missed fireballs when the agent made certain moves. A policy can learn to repeat moves that benefit from such prediction errors. Evaluate the policy in the actual environment. Use those runs to retrain the model, as the authors proposed. The authors also tested higher sampling temperatures in VizDoom to make outcomes less predictable.
 
 **Q: What is the difference between a world model, a policy and a VLA?**
 **Short:** A world model predicts the next state given state and action, a policy chooses the action, and a VLA is a policy built on a vision-language backbone.
@@ -762,9 +758,9 @@ A policy or VLA maps observation to action. A world model maps observation plus 
 On one RTX 4090, V-JEPA 2-AC planned an action in 16 seconds using 800 samples, while a fine-tuned 7B Cosmos latent-diffusion model needed 4 minutes with only 80 samples: about 15x faster overall and 150x per sample. Latent models skip unpredictable detail such as texture and lighting. The tradeoff is that nobody can watch a latent, and the encoder may drop something the task needs. Pixel models are the right choice for synthetic data, human inspection and anything that must match a camera feed.
 
 **Q: Walk through how V-JEPA 2-AC plans a pick-and-place.**
-**Short:** It encodes current and goal frames, samples action sequences with CEM, rolls them out in latent space, scores L1 distance to the goal, executes the first action, then re-plans.
+**Short:** V-JEPA 2-AC scores predicted outcomes by distance to the goal in latent space. It executes the first planned action and re-plans from a fresh observation.
 
-Pretraining on 1M+ hours of video and 1M images gives a frozen encoder. A 300M-parameter block-causal predictor is then trained on under 62 hours of DROID robot video with a teacher-forcing loss and a rollout loss. At run time the encoder produces `z_now` and `z_goal`, CEM samples 800 action sequences per iteration for 10 iterations, each action constrained to an L1 ball of radius 0.075 (about 13 cm), and the planner minimizes the L1 gap between the imagined final latent and `z_goal`. Only the first action is executed. For longer tasks the system is given a sequence of image subgoals, which produced 65% to 80% pick-and-place success on new objects in unseen environments.
+Pretraining on 1M+ hours of video and 1M images gives a frozen encoder. The team trains a 300M-parameter block-causal predictor on under 62 hours of DROID robot video with a teacher-forcing loss and a rollout loss. At run time the encoder produces `z_now` and `z_goal`. CEM samples 800 action sequences per iteration for 10 iterations, with each action constrained to an L1 ball of radius 0.075 (about 13 cm). The planner minimizes the L1 gap between the imagined final latent and `z_goal`. The robot executes the first planned action, then the planner uses the next camera frame to plan again. For longer tasks the system uses a sequence of image subgoals, which produced 65% to 80% pick-and-place success on new objects in unseen environments.
 
 **Q: What is the real disagreement between the JEPA and generative-video camps?**
 **Short:** JEPA argues predicting pixels wastes capacity on unpredictable detail, while generative camps value pixels for data and checkability; evidence supports each on different jobs.
@@ -777,9 +773,9 @@ I-JEPA is explicitly non-generative: it predicts the representations of masked b
 Genie 3's authors state that generating an environment autoregressively is harder than generating a whole video because inaccuracies accumulate, and they report visual memory reaching back about a minute. GameNGen uses conditioning augmentations to stabilize rollouts and still has only about 3 seconds of context. V-JEPA 2-AC trains a rollout loss and re-plans after every action. Genie 1 had 16 frames of memory. Genie 4's page lists object-permanence drift as a known limit. Design around it: short horizons, receding-horizon control, periodic re-grounding in real observations.
 
 **Q: Can a world model be trusted to rank robot policy checkpoints?**
-**Short:** It ranked Gemini Robotics checkpoints well (Pearson 0.86 in out-of-distribution tests) but predicted success below real, so use it for ranking and screening.
+**Short:** Veo ranked Gemini Robotics checkpoints in standard tasks. It predicted lower success rates than hardware trials, so confirm absolute rates on hardware.
 
-The Gemini Robotics team built an action-conditioned, multi-view Veo system and validated it with 1,600+ real trials over 8 checkpoints and 5 tasks. Policy ranking and linear correlation held, and the system could also red-team policies for physical and semantic safety violations. Absolute predicted success rates were lower than real ones. Use MMRV (rank violation weighted by real gap) and Pearson as acceptance metrics, calibrate absolute numbers on a few real trials, and spend scarce hardware time on finalists.
+The Gemini Robotics team tested an action-conditioned, multi-view Veo system against more than 1,600 hardware trials across 8 checkpoints and 5 tasks. Veo ranked the checkpoints in standard tasks and predicted lower success rates than hardware trials. The Pearson correlation of 0.86 compared success rates across unfamiliar conditions for one checkpoint. Use MMRV to check rank agreement and hardware trials to check predicted success rates. [Veo evaluation, sections 3 and 4](https://arxiv.org/html/2512.10675v1#S4.SS1)
 
 **Q: How would you train a robot policy on generated video?**
 **Short:** Fine-tune a video world model on your robot, generate videos of new tasks, recover pseudo-actions with an inverse-dynamics or latent action model, filter, then train.

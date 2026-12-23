@@ -1,0 +1,40 @@
+# Untrusted records in shared agent storage
+writer llm-05
+page llm/multi_agent_systems/multi_agent_security.md
+stage 1 4.24 75
+A robot 0.72,1.24 blue h=36 "agent A"
+B robot 1.28,1.24 blue h=36 "agent B"
+R robot 1.35,2.49 blue hidden h=36 "later agent"
+D database 1,2.49 purple h=36 "shared store"
+w text 1,1.42 hidden "Days later"
+rec value 1,3.13 red hidden "untrusted record"
+copy dot 1,3.64 red hidden ""
+check value 1.24,4.02 orange hidden "read check"
+status text 1,4.52 ""
+
+> Two agents share a message during a run.
+quote If the system discards a run's messages and keeps no copies
+send A B "message" blue
+
+> This run also leaves a record in shared storage.
+quote Multi-agent systems also share state that outlives the run
+send A D purple
+then show rec
+
+> This run discards its messages. The store keeps the record.
+quote later runs cannot read those messages
+quote An injection that reaches one of those does not propagate hop by hop
+hide A+B
+
+> Days later, a different run reads from the same store.
+quote in sessions that start days later, on behalf of users who were never near the original malicious source
+show R+w
+then send R D "read" blue
+
+> Check who wrote the record and where it came from before the agent uses it.
+quote Provenance must be persisted with the record, not just logged.
+quote Validate on read, not only on write.
+show check
+then show copy
+then move copy 1.24,3.64
+then set status "Unsafe record blocked"

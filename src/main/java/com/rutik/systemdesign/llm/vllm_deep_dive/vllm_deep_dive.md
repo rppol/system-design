@@ -177,6 +177,8 @@ Shared prefix (A+B):      [0]              → maps to shared physical [B2]
 
 **Block table** per sequence maps logical block index → physical block index. The attention kernel uses this table to gather K/V from non-contiguous physical memory.
 
+<!-- clip kv-reservation-sits-empty-until-pages-come-on-demand -->
+
 ### Memory Formula
 
 ```
@@ -493,10 +495,12 @@ that never ran the prefill (§7), or cache capacity beyond HBM (§5).
 
 **Why preemption *rate* matters more than preemption cost.** A single preemption is a few tens of
 milliseconds; the incident in §21 is a p99 TTFT jump from 600 ms to 8,000 ms. That gap is not one
-preemption but a cascade — preempting frees blocks, the freed blocks admit a new request, the new
-request exhausts the pool, and something else gets preempted. Alert on
+preemption but a cascade: preempting frees blocks, the queue moves again with the preempted request
+first in line, growing requests fill the pool, and something gets preempted again. Alert on
 `vllm:num_preemptions_total` rather than on latency: above roughly 5/minute the pool is
 oversubscribed and no per-preemption tuning will save you. Lower `max_num_seqs` instead.
+
+<!-- clip freed-blocks-invite-the-next-preemption -->
 
 ### Priority Scheduling
 
@@ -1841,6 +1845,8 @@ server {
 ```
 
 **Note**: For prefix caching to be effective with load balancing, route requests with the same system prompt to the same backend (sticky session by system-prompt hash). Otherwise cache hit rates will be low.
+
+<!-- clip turn-two-lands-on-a-cold-pod -->
 
 ---
 

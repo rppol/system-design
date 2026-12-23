@@ -117,14 +117,14 @@ Streamable HTTP Flow
     Server: 200 OK, Content-Type: application/json
             Body: {"jsonrpc":"2.0","id":1,"result":{...}}
 
-  Stateful session (multiple requests, one stream):
+  Stateful session (one request per POST, shown for 2025-11-25):
     Client: POST /mcp
             Header: MCP-Session-Id: abc123
             Header: MCP-Protocol-Version: 2025-11-25
             Body: {"jsonrpc":"2.0","id":1,"method":"...","params":{...}}
     Server: 200 OK, Content-Type: text/event-stream
-            Body: data: {"jsonrpc":"2.0","id":1,"result":...}\n\n
-                  data: {"jsonrpc":"2.0","method":"notifications/...","params":...}\n\n
+            Body: data: {"jsonrpc":"2.0","method":"notifications/...","params":...}\n\n
+                  data: {"jsonrpc":"2.0","id":1,"result":...}\n\n
 ```
 
 Lifecycle Sequence:
@@ -383,7 +383,7 @@ launch — and it deletes the two things this chapter spends the most words on.
 
 | 2025-11-25 | 2026-07-28 |
 |------------|------------|
-| `initialize` + `notifications/initialized` handshake | Removed. Protocol version, client info and capabilities travel in `_meta` on **every** request (`io.modelcontextprotocol/clientInfo`), plus required `MCP-Protocol-Version` and `Mcp-Method` headers. A new mandatory `server/discover` RPC advertises supported versions and capabilities up front or as a backward-compatibility probe on stdio |
+| `initialize` + `notifications/initialized` handshake | Removed. Protocol version, client info and capabilities travel in `_meta` on **every** request (`io.modelcontextprotocol/clientInfo`), plus required `MCP-Protocol-Version` and `Mcp-Method` headers. Clients can call `server/discover` to learn versions and capabilities |
 | `Mcp-Session-Id` header and the protocol-level session | Removed. Every request is self-contained |
 | Server-initiated requests (`roots/list`, `sampling/createMessage`, `elicitation/create`) held open on a stream | Multi Round-Trip Requests (MRTR): the server returns an `InputRequiredResult` (`resultType: "input_required"`, an `inputRequests` map, an opaque `requestState`); the client gathers answers and **re-issues the original call** with top-level `inputResponses` and the echoed `requestState` — see the worked example below |
 | HTTP GET endpoint + `resources/subscribe`/`unsubscribe` | Replaced by `subscriptions/listen`: one long-lived POST-response stream a client opts into per notification type (`toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, `resourceSubscriptions`), tagged with `io.modelcontextprotocol/subscriptionId` |
@@ -411,7 +411,7 @@ stream. **SSE resumability** is separately removed — a dropped connection no l
 `Last-Event-ID`; the client just re-issues the request. All three point the same direction: nothing
 has to stay connected, which is precisely why the session itself could be deleted.
 
-**Worked MRTR example** — a `tools/call` that needs the caller's GitHub username mid-call:
+**Worked MRTR example.** A `tools/call` needs the caller's GitHub username. The example omits required HTTP headers and some required `_meta` fields.
 
 ```json
 // 1. Client calls a tool; _meta carries protocol version/capabilities on every request
@@ -482,7 +482,9 @@ has to stay connected, which is precisely why the session itself could be delete
 Note the two ids: MRTR is two independent JSON-RPC requests, not one held-open call, which is exactly
 why nothing has to stay connected between steps 2 and 3 — the client can prompt the user, restart, or
 switch networks in between, and the retry in step 3 is indistinguishable from a fresh call plus two
-extra fields.
+extra fields. A different server instance can handle the retry if it can read and verify the returned state.
+
+<!-- clip the-call-ends-and-the-retry-carries-the-state -->
 
 Migration is client-first: a client that speaks 2026-07-28 falls back to the `initialize` handshake
 when it reaches a server on 2025-11-25 or earlier, so servers are not forced to move on day one.
@@ -577,11 +579,11 @@ only where the network is actually buying you something.
 # BROKEN: sent a request that should have been a notification
 send_message({
     "jsonrpc": "2.0",
-    "id": 1,  # Has id! But it's a notification by spec
+    "id": 1,  # The id makes this a request
     "method": "notifications/initialized",
     "params": {},
 })
-# Server waits for response forever (you didn't send one)
+# The server returns a JSON-RPC response, typically a method-not-found error.
 ```
 
 ```python
@@ -656,7 +658,7 @@ No. The current `2026-07-28` revision removed the `ping` request together with t
 Under the still-widely-deployed `2025-11-25` revision: the client proposes the newest version it supports, the server replies with that version or the newest one it supports instead, and each side lists its optional features. The client declares `roots`, `sampling`, `elicitation` and `tasks`; the server declares `prompts`, `resources`, `tools`, `logging`, `completions` and `tasks`, with sub-flags such as `listChanged` and `subscribe`. If the client cannot accept the version the server named, it should disconnect. Over HTTP, the agreed version must then be sent as an `MCP-Protocol-Version` header on every later request. The current `2026-07-28` revision removed this handshake entirely, carrying client info and version in per-request `_meta` and headers instead, with a mandatory `server/discover` RPC available for up-front version selection.
 
 **Q: What does the 2026-07-28 revision change about the connection lifecycle?**
-**Short:** It removes the `initialize` handshake and session entirely, making every request self-contained so a server can sit behind a plain load balancer.
+**Short:** MCP removes the handshake and session. The client retries a call that needs input with the answers and any state the server returned.
 It deletes the lifecycle — the `initialize` handshake and the protocol-level session both go away and every request becomes self-contained. Protocol version, client info and capabilities move into `_meta` on each request (`io.modelcontextprotocol/clientInfo`) alongside required `MCP-Protocol-Version` and `Mcp-Method` headers, and `Mcp-Session-Id` disappears with the session it identified. The operational payoff is that a remote server that previously needed sticky sessions, a shared session store and body inspection at the gateway can sit behind an ordinary round-robin load balancer. Mid-request questions are handled by Multi Round-Trip Requests instead of a held-open SSE stream: the server returns an `InputRequiredResult` carrying `inputRequests` and an opaque `requestState`, and the client re-issues the original call with `inputResponses` and that state echoed back. Practical guidance: migrate clients first — a 2026-07-28 client falls back to the `initialize` handshake against a 2025-11-25 server, so servers are not forced to move on day one.
 
 **Q: What's the typical latency for each transport?**
@@ -695,6 +697,8 @@ MCP defines no shutdown or exit message — termination is signalled entirely by
 
 ## 13. Best Practices
 
+Items 3 through 7 describe MCP 2025-11-25. For 2026-07-28, see the revision table in section 6.
+
 1. Use the SDK's built-in transports — don't roll your own JSON-RPC unless absolutely necessary.
 2. For stdio: log to stderr ONLY in your server. Stdout is sacred.
 3. For HTTP: one MCP endpoint serving POST and GET, and validate the `Origin` header on every connection (403 when present and invalid) — DNS rebinding is the local-server threat.
@@ -724,7 +728,7 @@ MCP defines no shutdown or exit message — termination is signalled entirely by
 - Per-team rate limits + budget caps enforced
 
 **Wire-protocol benefits**:
-- Stateless clients to gateway (any client instance can serve any request)
+- Clients keep session affinity at the gateway when they use `MCP-Session-Id`
 - Backend servers can use whatever transport suits them
 - Gateway issues independent discovery calls concurrently where possible (saving round-trips; MCP allows only one JSON-RPC message per POST)
 

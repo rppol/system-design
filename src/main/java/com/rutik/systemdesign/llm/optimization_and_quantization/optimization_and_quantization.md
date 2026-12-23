@@ -216,8 +216,10 @@ Key idea: minimize quantization error layer by layer using Hessian information
 For each layer W:
   1. Compute Hessian H = 2XX^T (sensitivity of loss to weight changes)
   2. Quantize weights column by column
-  3. For each quantized weight, compensate remaining weights:
-     w_remaining -= (quantization_error × H_inv)
+  3. For each quantized weight, compensate the remaining weights:
+     G = inverse of the damped Hessian for the unquantized columns
+     err = w_i - quantize(w_i)
+     w_remaining -= err * G[i, remaining] / G[i, i]
   4. This propagates error to remaining unquantized weights
 
 Result: Much lower error than simple rounding at INT4
@@ -245,7 +247,9 @@ Round-to-nearest treats every weight as an independent problem. GPTQ treats the 
 
 **What the Hessian *is*, without calculus.** Take a one-row layer, `y = w1·x1 + w2·x2`. If you perturb `w1` by `e`, the output moves by `e × x1`. So a weight multiplied by a *large* activation is a *sensitive* weight — the same rounding error there costs more output error. `XX^T` is literally the table of `x_i · x_j` averaged over calibration data: its diagonal is each channel's squared magnitude (the sensitivity), and its off-diagonal is how much two channels co-vary (the substitutability). That is all GPTQ needs. No derivatives required.
 
-**Walk one example — two weights, one row.** Calibration says channel 1 is loud (`x1 = 4.0`) and channel 2 is quiet (`x2 = 1.0`). Quantization grid is 0.1:
+**Two weights in one row.** The calibration example has `x1 = 4.0` and `x2 = 1.0`.
+The quantization grid has a step size of 0.1. For this one sample, the example
+shows the compensation as damping tends to zero.
 
 ```
   True weights: w1 = 0.62, w2 = 0.31       True output: 0.62×4.0 + 0.31×1.0 = 2.79
@@ -261,7 +265,7 @@ Round-to-nearest treats every weight as an independent problem. GPTQ treats the 
       w1: 0.62 -> 0.6   error -0.02   output debt = -0.080
       Compensate: how much must w2 move to repay -0.080 of output?
           delta_w2 = 0.080 / x2 = 0.080 / 1.0 = +0.080
-          w2_adjusted = 0.31 + 0.080 = 0.39     <- this is the H^-1 step
+          w2_adjusted = 0.31 + 0.080 = 0.39
       w2: 0.39 -> 0.4   error +0.01   output cost +0.01 × 1.0 = +0.010
       Output = 0.6×4.0 + 0.4×1.0 = 2.80        error vs true = +0.010
 
@@ -269,7 +273,11 @@ Round-to-nearest treats every weight as an independent problem. GPTQ treats the 
           using the SAME INT grid and the SAME number of stored bits.
 ```
 
-Notice that GPTQ made `w2` *further* from its original value (0.4 vs a true 0.31) and that was the right move — the point was never per-weight fidelity. It also explains the ordering rule: GPTQ quantizes sensitive columns **first**, while there are still many untouched columns left to absorb the debt. The last column quantized has nobody to pass its error to, which is why per-column error grows toward the end of the matrix and why group-wise scales (above) matter most there.
+<!-- clip rounding-debt-moves-to-the-next-weight -->
+
+The new `w2` is farther from its original value. The layer output is closer to 2.79.
+[GPTQ](https://arxiv.org/html/2210.17323v2#S4) uses a fixed column order for all rows.
+Compensation adjusts only columns that the algorithm has yet to quantize.
 
 **Why the compensation term exists — the failure mode without it.** Remove step 3 and GPTQ degenerates to round-to-nearest: errors accumulate independently across 4096 columns instead of cancelling, and layer reconstruction error grows roughly with the square root of the column count. At INT8 that is survivable; at INT4 the step size doubles and the accumulated error is what produces the -4.2% naive-INT4 collapse in the case study chart below.
 
@@ -362,10 +370,11 @@ Used for: production deployments where quality at INT4 is critical
 |-------|---------------------|
 | `quantize(w)` | `round(w/scale) + zp` from Section 4.1 — snap to the integer grid |
 | `dequantize(...)` | `(q - zp) × scale` — back to float. Same value the deployed model will see |
-| "fake quantized" | Still an FP16 number, but one that INT4 can represent exactly. Noise, not compression |
+| Fake quantized | A floating-point value obtained by mapping an integer code back to the weight scale |
 | STE | Backward pass pretends `round()` was the identity function: gradient passes through unchanged |
 
-**Walk one example — one weight through one QAT step.** Reusing the group from Section 4.1 (`scale = 0.09333`, `zero_point = 1`):
+**One weight through one QAT step.** The scale is `1.4 / 15` and the zero point is `1`.
+The example rounds displayed values.
 
 ```
   Master weight (FP32, what the optimizer owns):   w = 0.9100
@@ -387,10 +396,16 @@ Used for: production deployments where quality at INT4 is critical
 
   Next forward: round(0.9060 / 0.09333) + 1 = round(9.707) + 1 = 11  -> same code.
   The weight drifts smoothly in FP32 until it crosses a step boundary at 0.8867,
-  at which point the stored code flips to 10.
+  at which point the simulated code changes to 10.
 ```
 
-**Why the master weights must stay FP32 — the failure mode without them.** The learning rate produces updates far smaller than one quantization step (`0.09333` here). Apply them directly to the quantized weight and every update rounds back to where it started: training freezes at step one. Keeping a full-precision shadow copy lets thousands of tiny updates accumulate until they are collectively large enough to move a weight to the next integer code. This same shadow-weight pattern reappears in the TransformerEngine FP8 workflow below, for exactly the same reason.
+**Small updates to the master weight.** In this example, rounding back to the same code
+after each update would discard the update. In
+[quantization-aware training](https://pytorch.org/blog/quantization-aware-training/),
+the optimizer can keep those changes in a floating-point weight. The simulated code changes
+once the accumulated updates cross a rounding boundary.
+
+<!-- clip small-nudges-pile-up-until-the-code-flips -->
 
 ### 4.3 KV Cache Quantization
 
@@ -1057,6 +1072,8 @@ Benefits:
   - Preemption: swap individual blocks to CPU, not whole sequence
 ```
 
+<!-- clip kv-reservation-sits-empty-until-pages-come-on-demand -->
+
 ### Activation Checkpointing Tradeoffs
 
 Activation checkpointing (also called gradient checkpointing) trades compute for memory **during training**:
@@ -1414,7 +1431,7 @@ calibration set, and the only number that binds is the one your eval produces.
 ## 12. Interview Questions with Answers
 
 **Q: What is the difference between GPTQ and AWQ?**
-**Short:** GPTQ uses Hessian-based error compensation column by column, while AWQ scales important weight channels found from activation magnitudes, giving AWQ the edge at 3-bit.
+**Short:** GPTQ adjusts the unquantized columns after rounding each column. AWQ uses activation magnitudes to choose channels to scale before rounding.
 A: GPTQ uses second-order information (Hessian H = 2XX^T) to compensate for quantization error as it quantizes column by column — each column's error is redistributed to remaining unquantized columns, dramatically reducing layer-level reconstruction error. AWQ profiles activation magnitudes across a calibration dataset to identify important weight channels, then scales those channels up before quantization so they get more quantization precision. AWQ is faster to apply (no Hessian inversion) and gives better quality at 3-bit (its paper reports Llama-2-7B INT3 perplexity 6.24 vs GPTQ's 6.43); GPTQ is competitive at 4-bit. Both require ~128-512 calibration samples. In practice, AWQ is preferred for latency-sensitive deployment; GPTQ for maximum quality at INT4.
 
 **Q: How do you choose between INT8 and INT4 quantization for a production deployment?**
@@ -1426,7 +1443,7 @@ A: Evaluate on domain-specific benchmarks first — not just MMLU. INT8 gives 2�
 A: Calibration data mismatch. GPTQ and AWQ calibration on general text (C4, wikitext) optimizes for average-case activation distributions. Your domain has different activation patterns — certain channels that are critical for domain-specific reasoning may be systematically under-protected. Fix: re-quantize using 128-512 calibration samples from your actual task domain. If re-quantization is not feasible (no access to quantization pipeline), fall back to INT8 PTQ, which is less sensitive to calibration mismatch. If INT8 quality is also insufficient, escalate to QAT fine-tuning on domain data.
 
 **Q: What is QAT and when is it worth the cost over PTQ?**
-**Short:** QAT simulates quantization noise during training so weights adapt to it, worth its training cost only when calibrated PTQ quality is unacceptable for production.
+**Short:** QAT simulates rounding in the forward pass and updates floating-point weights. Try it when post-training quantization misses the quality target.
 A: QAT (Quantization-Aware Training) simulates quantization noise during the forward pass using fake-quantized weights — the model sees quantized values and adapts its weight distribution to be robust to quantization. The backward pass uses a straight-through estimator (gradient passes through the rounding operation as if it were identity) because the true gradient of a step function is zero. Cost: requires training compute, typically 1-10% of original training. Worth it when: INT4 PTQ quality is insufficient on your task, you have GPU training infrastructure, and the model will serve production traffic long-term. PTQ (GPTQ/AWQ) is always the first attempt — only escalate to QAT if PTQ quality is unacceptable after domain-specific calibration.
 
 **Q: How does Flash Attention reduce memory from O(n²) to O(n)?**

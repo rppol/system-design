@@ -1,0 +1,87 @@
+# Quality alert: why does a slow drop stay hidden?
+writer mlops-04
+page mlops/case_studies/design_an_ai_quality_incident_response_program.md
+stage 1 5.7 50
+at text 0.59,0.75 left "tasks that succeed, day by day"
+W cells 0.6955,2.95 grey "_" side=80 tall=186 below "last 7 days"
+P plot 1,2.95 w=300 h=186 x=0..26 y=79..94
+r1 curve P purple "0,92 7,92"
+l1 curve P orange "0,88 7,88"
+r2 curve P purple hidden "7.00,92.00 7.88,91.97 8.75,91.88 9.62,91.74 10.50,91.54 11.38,91.28 12.25,90.96 13.12,90.58 14.00,90.15"
+l2 curve P orange hidden "7.00,88.00 7.88,87.96 8.75,87.83 9.62,87.61 10.50,87.31 11.38,86.92 12.25,86.44 13.12,85.88 14.00,85.23"
+r3 curve P purple hidden "14.00,90.15 14.88,89.69 15.75,89.22 16.62,88.76 17.50,88.30 18.38,87.84 19.25,87.38 20.12,86.91 21.00,86.45"
+l3 curve P orange hidden "14.00,85.23 14.88,84.53 15.75,83.84 16.62,83.14 17.50,82.45 18.38,81.76 19.25,81.06 20.12,80.37 21.00,79.68"
+rf curve P purple hidden "7,92 24,92"
+lf curve P orange hidden "7,88 24,88"
+g1 curve P gold hidden "21.6,84.6 21.6,86.45"
+g2 curve P gold hidden "21.6,84.6 21.6,92"
+q0 curve P blue "0,92.35 7,92.35"
+q1 curve P blue hidden "7.00,92.00 7.88,91.54 8.75,91.08 9.62,90.61 10.50,90.15 11.38,89.69 12.25,89.22 13.12,88.76 14.00,88.30"
+q2 curve P blue hidden "14.00,88.30 14.88,87.84 15.75,87.38 16.62,86.91 17.50,86.45 18.38,85.99 19.25,85.53 20.12,85.06 21.00,84.60"
+q3 curve P blue hidden "7,92 14.57,88"
+q4 curve P red hidden "14.57,88 21,84.6"
+d dot P:7,92 blue
+e dot P:7,92 blue hidden
+n0 text P:3.5,93.4 "92.0%"
+n1 text P:21.6,83.2 left hidden "84.6%"
+gt text P:22,85.6 left hidden "gap 1.9"
+gu text P:22,90 left hidden "gap 7.4"
+al text P:17.6,89 hidden "alarm"
+k1 dot 0.61,5.5 blue
+t1 text 0.645,5.5 left "today"
+k2 dot 0.83,5.5 purple
+t2 text 0.865,5.5 left "reference"
+k3 dot 1.13,5.5 orange
+t3 text 1.165,5.5 left "alarm below this"
+
+> An alert compares today with a reference: here the mean of the last 7 days.
+quote A trailing 7-day
+quote baseline moved
+quote fell from 92.0% to 84.6%, a relative drop of 8%
+quote alert on failure rate 1.5x the reference
+math 1.5 * (100 - 92) = 12
+math 100 - 12 = 88
+
+> The model gets worse, but slowly. In this example the drop takes 14 days.
+quote Providers ramp new models over hours or days
+example 14 days of the drop in this example, longer than the six hours of the incident
+follow d q1
+then move W 0.9199,2.95
+trace r2+l2
+
+> The bad days enter the 7 days. So the reference sinks, and the alarm line too.
+quote A rolling window absorbs a provider's gradual ramp.
+quote A trailing 7-day
+follow d q2
+then move W 1.1442,2.95
+trace r3+l3
+then show n1
+
+> Today is never more than 1.9 points below the reference. No alarm comes.
+quote A rolling baseline follows a gradual provider ramp downward and stops seeing it
+math 7.4 / 14 * 3.5 = 1.9
+math 92 - 84.6 = 7.4
+trace g1
+then show gt
+
+> Start again. Now the reference is one fixed week from before the drop.
+quote The detector compares against a reference week recorded at the last bundle release
+hide q1+q2+r2+r3+l2+l3+d+g1+gt+n1
+then move W 0.6955,2.95
+then set W "fixed week"
+paint W[0] purple
+show e
+then trace rf
+trace lf
+
+> The same slow drop now crosses the alarm line. The gap stays in sight.
+quote a reference frozen at the last bundle release keeps the drop visible until someone decides to accept it
+quote alert on failure rate 1.5x the reference
+follow e q3
+then paint e red
+show al
+then follow e q4
+then show n1
+trace g2
+then show gu
+expect 1 e red

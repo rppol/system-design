@@ -1,0 +1,120 @@
+# Slow model load: why does a fast network disk feel so slow?
+writer mlops-06
+page mlops/model_storage_loading_and_cold_start/model_storage_loading_and_cold_start.md
+stage 1 6.8 48
+l graphics-card 1.0,1.125 purple h=34 beside "model loader" ""
+c cells 1.0,3.3125 grey "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=34 tall=22
+cl text 0.5778,4.75 left "page cache: the pieces in RAM"
+n text 1.4278,4.75 right ""
+st database 1.0,6.3333 teal h=36 beside "network" "file system"
+p1 cells 0.6306,2.5 blue hidden "_" side=34 tall=22
+p2 cells 0.7361,2.5 blue hidden "_" side=34 tall=22
+p3 cells 0.8417,2.5 blue hidden "_" side=34 tall=22
+p4 cells 0.9472,2.5 blue hidden "_" side=34 tall=22
+p5 cells 1.0528,2.5 blue hidden "_" side=34 tall=22
+p6 cells 1.1583,2.5 blue hidden "_" side=34 tall=22
+p7 cells 1.2639,2.5 blue hidden "_" side=34 tall=22
+p8 cells 1.3694,2.5 blue hidden "_" side=34 tall=22
+r1 cells 0.7889,2.5 green hidden "_ _ _ _" side=34 tall=22
+r2 cells 1.2111,2.5 green hidden "_ _ _ _" side=34 tall=22
+r3 cells 0.7889,3.0417 green hidden "_ _ _ _" side=34 tall=22
+r4 cells 1.2111,3.0417 green hidden "_ _ _ _" side=34 tall=22
+r5 cells 0.7889,3.5833 green hidden "_ _ _ _" side=34 tall=22
+r6 cells 1.2111,3.5833 green hidden "_ _ _ _" side=34 tall=22
+r7 cells 0.7889,4.125 green hidden "_ _ _ _" side=34 tall=22
+r8 cells 1.2111,4.125 green hidden "_ _ _ _" side=34 tall=22
+q1 dot 0.6306,2.5 orange hidden
+q2 dot 0.7361,2.5 orange hidden
+q3 dot 0.8417,2.5 orange hidden
+q4 dot 0.9472,2.5 orange hidden
+q5 dot 1.0528,2.5 orange hidden
+q6 dot 1.1583,2.5 orange hidden
+q7 dot 1.2639,2.5 orange hidden
+q8 dot 1.3694,2.5 orange hidden
+h1 dot 0.6306,2.5 orange hidden
+h2 dot 1.1583,3.0417 orange hidden
+h3 dot 1.2639,3.5833 orange hidden
+h4 dot 1.3694,4.125 orange hidden
+
+> With mmap, a file looks like memory. A piece comes when the loader wants it.
+quote Safetensors loading defaults to mmap.
+quote the kernel pages in exactly the byte ranges each tensor needs
+show q1 from l
+
+> The piece is not in RAM. So one small request goes out, and the loader waits.
+quote each page fault is a small network read
+example 1..8 the count of the trips in the picture
+move q1 1.0,6.4583
+then hide q1
+show p1 from st
+then set n "trips: 1"
+expect 1 p1
+
+> The next piece needs the next trip. The loader waits each time.
+quote each page fault becomes a small remote read
+show q2 from l
+then move q2 1.0,6.4583
+then hide q2
+show p2 from st
+then set n "trips: 2"
+then show q3 from l
+then move q3 1.0,6.4583
+then hide q3
+show p3 from st
+then set n "trips: 3"
+then show q4 from l
+then move q4 1.0,6.4583
+then hide q4
+show p4 from st
+then set n "trips: 4"
+expect 4 p1+p2+p3+p4
+
+> A 70B model needs millions of these trips. In one case a load took 6 minutes.
+quote a 70B load turns into millions of 4 KB to 1 MB requests
+quote Load took 6 minutes on a file system rated at several GB/s.
+show q5
+then move q5 1.0,6.4583
+then hide q5
+show p5 from st
+then set n "trips: 5"
+then show q6
+then move q6 1.0,6.4583
+then hide q6
+show p6 from st
+then set n "trips: 6"
+then show q7
+then move q7 1.0,6.4583
+then hide q7
+show p7 from st
+then set n "trips: 7"
+then show q8
+then move q8 1.0,6.4583
+then hide q8
+show p8 from st
+then set n "trips: 8"
+expect 8 p1+p2+p3+p4+p5+p6+p7+p8
+
+> Start again with prefetch: 8 threads bring large blocks, all at the same time.
+quote `prefetch` uses 8 threads and 16 MiB reads by default
+quote read files sequentially into the page cache first
+hide p1+p2+p3+p4+p5+p6+p7+p8
+set n ""
+then show r1 from st
+show r2 from st
+show r3 from st
+show r4 from st
+show r5 from st
+show r6 from st
+show r7 from st
+show r8 from st
+then set n "8 large reads"
+expect 32 r1+r2+r3+r4+r5+r6+r7+r8 green
+
+> Each piece is in RAM before the loader wants it. The price: RAM for all of it.
+quote reads files into the page cache with parallel 16 MiB reads
+quote enough host RAM for it
+show h1 from l
+then show h2 from l
+then show h3 from l
+then show h4 from l
+expect 32 r1+r2+r3+r4+r5+r6+r7+r8 green

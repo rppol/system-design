@@ -1,0 +1,129 @@
+# Model update: how do a few bytes cost 1.7 GB?
+writer mlops-04
+page mlops/edge_and_on_device_deployment/edge_and_on_device_deployment.md
+stage 1 4.72 50
+H cells 0.5667,1.50 gold "h" side=20 tall=26
+t1 cells 0.7000,1.50 blue "a b c" side=20 tall=26
+t2 cells 0.9000,1.50 teal "d e f" side=20 tall=26
+t3 cells 1.1000,1.50 blue "g h i" side=20 tall=26
+t4 cells 1.3000,1.50 teal "j k l" side=20 tall=26
+n cells 0.6333,0.78 gold hidden "+" side=20 tall=26
+c0 cells 0.7333,1.50 purple hidden "_" side=2 tall=50
+c1 cells 0.9333,1.50 purple hidden "_" side=2 tall=50
+c2 cells 1.1333,1.50 purple hidden "_" side=2 tall=50
+c3 cells 1.3333,1.50 purple hidden "_" side=2 tall=50
+N0 text 0.6333,2.34 hidden "a4"
+N1 text 0.8333,2.34 hidden "c9"
+N2 text 1.0333,2.34 hidden "e1"
+N3 text 1.2333,2.34 hidden "b7"
+N4 text 1.4000,2.34 hidden "d2"
+M0 text 0.5667,2.34 hidden "g5"
+M1 text 0.7000,2.34 hidden "u8"
+M2 text 0.9000,2.34 hidden "w3"
+M3 text 1.1000,2.34 hidden "x6"
+M4 text 1.3000,2.34 hidden "z9"
+P cells 1.0000,3.54 grey "a4 c9 e1 b7 d2" side=52 tall=28 below "pieces on the phone"
+t text 1.1250,0.78 ""
+b bar 0.9306,4.78 orange w=150 0 "download" ""
+
+> A 1.7 GB model file is cut in 27 pieces. The bytes of a piece make its name.
+quote 3B model, 4-bit, 1.7 GB, cut into 64 MB content-addressed chunks (27 chunks)
+quote every fixed-offset 64 MB chunk
+example 5 pieces drawn here in place of 27
+show c0
+then show c1
+then show c2
+then show c3
+quote chunks named by hash let a device fetch only chunks it does not hold
+then show N0+N1+N2+N3+N4
+set t "5 of the 27 pieces are drawn"
+then paint P[0..4] green
+expect 5 P green
+
+> An update adds a few bytes to the header h. All bytes behind it slide.
+quote a header that grows by a few bytes shifts every fixed-offset 64 MB chunk after it
+show n
+then move n 0.6333,1.50
+move t1 0.7667,1.50
+move t2 0.9667,1.50
+move t3 1.1667,1.50
+move t4 1.3667,1.50
+
+> But the cuts stay. Now each piece holds other bytes, so each name is a new one.
+quote changes every hash
+set N0 "f3"
+then set N1 "k8"
+then set N2 "m5"
+then set N3 "r6"
+then set N4 "s2"
+then paint P[0..4] red
+expect 5 P red
+
+> The phone has none of these names. So it fetches all 27 pieces again: 1.7 GB.
+quote changed chunks: 27 of 27
+quote download: 1.7 GB
+send N0 P[0] orange
+send N1 P[1] orange
+send N2 P[2] orange
+send N3 P[3] orange
+send N4 P[4] orange
+fill b 1
+then set P[0] "f3"
+set P[1] "k8"
+set P[2] "m5"
+set P[3] "r6"
+set P[4] "s2"
+paint P[0..4] green
+set b "27 of 27: 1.7 GB"
+
+> Go back. Cut where one tensor, a block of weights, ends and the next begins.
+quote Content-defined or tensor-aligned chunks named by hash
+hide N0+N1+N2+N3+N4+n
+fill b 0
+set b ""
+then move n 0.6333,0.78
+move t1 0.7000,1.50
+move t2 0.9000,1.50
+move t3 1.1000,1.50
+move t4 1.3000,1.50
+then move c0 0.6000,1.50
+move c1 0.8000,1.50
+move c2 1.0000,1.50
+move c3 1.2000,1.50
+then show M0+M1+M2+M3+M4
+set P[0] "g5"
+set P[1] "u8"
+set P[2] "w3"
+set P[3] "x6"
+set P[4] "z9"
+
+> The header grows again. Now the cuts slide with the tensors.
+quote tensor-aligned boundaries keep the weights chunks stable
+show n
+then move n 0.6333,1.50
+move t1 0.7667,1.50
+move t2 0.9667,1.50
+move t3 1.1667,1.50
+move t4 1.3667,1.50
+move c0 0.6667,1.50
+move M1 0.7667,2.34
+move c1 0.8667,1.50
+move M2 0.9667,2.34
+move c2 1.0667,1.50
+move M3 1.1667,2.34
+move c3 1.2667,1.50
+move M4 1.3667,2.34
+move M0 0.6000,2.34
+then set M0 "v7"
+paint P[0] red
+expect 4 P green
+
+> Only the first name is new. The phone fetches 1 of 27 pieces: 64 MB.
+quote changed chunks: 1 of 27
+quote download: 64 MB
+send M0 P[0] orange
+fill b 1/27
+then set P[0] "v7"
+paint P[0] green
+set b "1 of 27: 64 MB"
+expect 5 P green

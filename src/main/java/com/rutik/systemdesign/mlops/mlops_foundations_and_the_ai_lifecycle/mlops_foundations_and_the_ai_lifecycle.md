@@ -376,6 +376,8 @@ associative, so the logits for your request differ in the last bits depending on
 other requests were in flight. When two tokens have near-equal logits, that last-bit
 difference flips the argmax, and from that token on the completion diverges.
 
+<!-- clip batch-neighbours-flip-a-near-tie -->
+
 Thinking Machines Lab measured this on September 10, 2025 ("Defeating Nondeterminism in LLM
 Inference"): 1,000 completions of the same prompt at temperature 0 on
 Qwen3-235B-A22B-Instruct-2507 produced 80 distinct outputs. With batch-invariant kernels, all 1,000 matched, at a throughput cost.

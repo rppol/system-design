@@ -1,0 +1,65 @@
+# Email draft changes after approval
+writer llm-05
+page llm/personal_and_ambient_agents/personal_and_ambient_agents.md
+stage 3 3.23 78
+O device-mobile 1.07,1.15 blue h=34 "owner"
+G server 2,1.15 purple h=34 "send gate"
+M envelope 2.96,1.15 blue h=32 "mail provider"
+A value 2.15,2.07 purple "to: vendor"
+B value 2.15,2.07 red hidden "to: broker"
+T text 2.15,2.48 "Draft: Order confirmed"
+To text 1.13,1.94 ""
+Body text 1.13,2.21 ""
+H text 1.13,2.48 ""
+S text 2,3.29 ""
+
+> The owner sees a question about the email and taps yes.
+quote Shall I reply to the vendor?
+quote approval is a boolean about a topic.
+send G O "Reply?" purple
+then send O G "yes" green
+then set S "Approval: yes"
+
+> New mail arrives. The agent changes the draft to use a different recipient.
+quote the draft may have changed after the owner said yes
+send M G "new mail" blue
+then hide A
+then show B
+
+> The gate has a yes, so the changed draft goes to the mail provider.
+quote cannot stop a changed action from riding on an earlier yes
+send G M "send" red
+then set S "Sent to the wrong recipient"
+
+> Start again. The owner approves the draft's hash, a fingerprint of the email.
+quote The card shows the recipient, subject, and body and binds the approval to the payload hash.
+hide B
+set S ""
+then show A
+then send G O "review" purple
+then set To "To: vendor"
+set Body "Order confirmed"
+set H "Hash H"
+set T "Draft hash: H"
+then send O G "yes to H" green
+then set S "Approval: hash H"
+
+> The recipient changes. The draft now has a different hash.
+quote the executor hashes an immutable copy of the final action.
+send M G "new mail" blue
+then hide A
+then show B
+set T "Draft hash: J"
+
+> The gate checks the approved hash against the draft and blocks the send.
+quote If the draft changes, the gate blocks the send
+move B 2.65,2.07
+then set S "Blocked: H and J differ"
+move B 2.15,2.07
+
+> The agent asks the owner to approve the updated email.
+quote the agent asks for a new approval.
+send G O "review" purple
+then set To "To: broker"
+set H "Hash J"
+set S "Pending approval for the changed draft"

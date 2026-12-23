@@ -327,6 +327,7 @@ pretrained embedding table never has to be resized.
 
 ### 5.3 Action Chunking Timeline
 
+<!-- clip next-chunk-is-computed-while-this-one-runs instead -->
 ```
 WITHOUT chunking (H=1): VLM forward pass required EVERY control step
 
@@ -391,8 +392,7 @@ The `H >= 8` floor is the number worth remembering. Below it the action queue dr
 chunk arrives and the robot stalls mid-motion — visible as a stutter, and dangerous if the gripper is
 mid-grasp. `H = 16` doubles that floor, buying 170 ms of slack to absorb a GPU hiccup or a slow
 camera frame. Push `H` much higher and a different cost appears: the chunk is executed open-loop, so
-`H = 50` at 20 ms means the robot commits to a full second of motion based on a one-second-old
-observation. `H` is therefore squeezed from both sides — too small and you stall, too large and you
+`H = 50` at 20 ms means the robot commits to a full second of motion based on an observation that can be over a second old by the end of the chunk. `H` is therefore squeezed from both sides — too small and you stall, too large and you
 stop reacting to the world.
 
 ### 5.4 Dual-System Architecture (Helix / GR00T style)
@@ -616,53 +616,23 @@ without the amortization gymnastics that discrete-token VLAs depend on.
 
 ### 6.4 Control Loop with Latency Budget
 
-```python
-import time
+The model runs on a worker while the controller runs at a fixed period. This is a timing example.
 
-class VLAControlLoop:
-    """Demonstrates the timing relationships from §5.3: a slow VLM forward
-    pass produces an action chunk that is executed at the robot's fast
-    control rate while the next chunk is computed."""
-
-    def __init__(self, vla_model, chunk_size: int = 16, control_hz: float = 50.0):
-        self.vla_model = vla_model
-        self.chunk_size = chunk_size
-        self.control_period_s = 1.0 / control_hz   # 20ms at 50Hz
-
-    def run(self, observation_stream, n_chunks: int = 100) -> dict:
-        total_actions = 0
-        chunk_latencies = []
-
-        action_queue: list = []
-        for _ in range(n_chunks):
-            obs = observation_stream.get_latest()
-
-            if len(action_queue) <= self.chunk_size // 2:
-                # Trigger the (slow) VLM forward pass for the NEXT chunk
-                # BEFORE the current queue is exhausted -- pipelining.
-                start = time.perf_counter()
-                next_chunk = self.vla_model.predict_action_chunk(obs)  # ~100-300ms
-                chunk_latencies.append((time.perf_counter() - start) * 1000)
-                action_queue.extend(next_chunk)
-
-            # Execute one action from the queue at the control rate.
-            action = action_queue.pop(0)
-            self._execute(action)              # ~control_period_s
-            total_actions += 1
-            time.sleep(self.control_period_s)
-
-        return {
-            "control_hz_achieved": total_actions / (total_actions * self.control_period_s),
-            "p50_chunk_latency_ms": sorted(chunk_latencies)[len(chunk_latencies) // 2],
-        }
-
-    def _execute(self, action) -> None:
-        ...  # send to robot controller
+```text
+start one model job with the latest observation
+at each control tick:
+    if the model job is ready:
+        append its actions to the queue
+        clear the job
+    if no job is pending and the queue reaches the refill point:
+        start one model job on the worker with the latest observation
+    if the queue has an action:
+        execute the next action
+    else:
+        hold position
 ```
 
-This loop appends the new chunk after the old one, so the first action of chunk N+1 was planned
-from an observation that is already one inference delay old and need not match where chunk N left
-the arm. §6.6 fixes that seam.
+Start the refill with enough actions to cover the model delay. Measure the action rate as executed actions divided by elapsed time, including stalls. The refill point depends on the time to compute and deliver the next chunk.
 
 ### 6.5 FAST Action Tokenization
 
@@ -726,8 +696,8 @@ the same bussing task in Physical Intelligence's comparison.
 
 ### 6.6 Real-Time Action Chunking (RTC)
 
-Real-time chunking (Black, Galliker and Levine, June 9, 2025; NeurIPS 2025) removes the seam between
-chunks for any flow-matching or diffusion policy, at inference time and without retraining.
+Real-time chunking (Black, Galliker, and Levine, 2025) can reduce abrupt changes between chunks.
+It works at inference time with flow-matching and diffusion policies and needs no retraining.
 
 Let `d` be the inference delay in control steps. While the model computes chunk N+1, the robot keeps
 executing the first `d` remaining actions of chunk N; those are certain to run. RTC treats the new
@@ -736,6 +706,7 @@ committed, the overlapping actions after them are guided toward the old chunk wi
 decays over the overlap, and the rest are generated freely. The guidance is applied during the
 flow-matching denoising steps, the same way image inpainting fills a masked region.
 
+<!-- clip new-chunk-must-agree-with-what-already-ran instead -->
 ```
 control step:      t0   t1   t2   t3   t4   t5   t6   t7   t8   t9
 chunk N plan:      a0   a1   a2   a3   a4   a5   a6   a7
@@ -745,10 +716,9 @@ chunk N+1 plan:   [a0'  a1'  a2'] a3'  a4'  a5'  a6'  a7'  a8'  a9'
                    (already run)    (weight decays)
 ```
 
-Naive concatenation (§6.4) jumps at the boundary; waiting for the full chunk to finish before
-inferring adds a pause every chunk. RTC keeps both continuity and reactivity, and the paper reports
-it stays robust as inference delay grows, on 12 dynamic simulated tasks and 6 real bimanual tasks
-including lighting a match.
+Switching at the boundary can make the action command jump. Waiting until the chunk ends to start
+inference adds a pause between chunks. The [RTC paper](https://arxiv.org/abs/2506.07339) tested
+continuity under inference delays on 12 simulated tasks and 6 real bimanual tasks, including lighting a match.
 
 ### 6.7 Knowledge Insulation
 
@@ -1051,8 +1021,8 @@ At a high level, yes — a VLA is a VLM (vision encoder + language model backbon
 Fine-tuning purely on robot demonstrations does produce a policy that's accurate *on the demonstrated tasks*, but it tends to suffer catastrophic forgetting of the broad visual-semantic knowledge from VLM pretraining (see [Fine-Tuning](../fine_tuning/fine_tuning.md)) — the model "forgets" what an "extinct animal" looks like because robot demo data never mentions extinct animals. RT-2's co-fine-tuning mixes the original web-scale vision-language data into the *same* fine-tuning run as robot data, acting as a regularizer that preserves general knowledge while still teaching the action-token "language." The 3x improvement on emergent/novel-skill evaluations (§7) is the direct empirical payoff of this regularization — it's the mechanism, not just "more data is better."
 
 **Q3: A robot needs 50Hz control, but your VLA's forward pass takes 150ms. Isn't that fundamentally incompatible?**
-**Short:** Action chunking decouples VLM thinking rate from robot acting rate by producing many future actions per forward pass, amortizing the 150ms latency across all of them.
-Not if you decouple the VLM's *thinking rate* from the robot's *acting rate* via action chunking (§3.3, §5.3): the 150ms forward pass produces a *chunk* of, say, 16 future actions (16 x 20ms = 320ms of execution time) in one pass. The robot executes that chunk at 50Hz while the *next* chunk is computed in parallel/pipelined — so the achieved control rate is 50Hz (limited by execution, not VLM latency), and the 150ms VLM latency is amortized across 16 actions (effectively ~9.4ms of "VLM cost" per action). The tradeoff is that for `H` steps, the robot is executing somewhat open-loop (committed to a plan made `H` steps ago) — dual-system architectures (§5.4, Q4) address this by adding a fast reactive layer on top.
+**Short:** With one action every 20 ms, keep at least 8 actions queued when a 150 ms background refill starts. The robot can keep moving while the model runs.
+Not if you decouple the VLM's *thinking rate* from the robot's *acting rate* via action chunking (§3.3, §5.3): the 150ms forward pass produces a *chunk* of, say, 16 future actions (16 x 20ms = 320ms of execution time) in one pass. The robot executes that chunk at 50Hz while the *next* chunk is computed in parallel/pipelined — so the robot can sustain 50 Hz if each refill arrives before the queue empties, and the 150ms VLM latency is amortized across 16 actions (effectively ~9.4ms of "VLM cost" per action). The tradeoff is that for `H` steps, the robot is executing somewhat open-loop (committed to a plan made `H` steps ago) — dual-system architectures (§5.4, Q4) address this by adding a fast reactive layer on top.
 
 **Q4: What problem does a "dual-system" architecture (Helix, GR00T) solve that action chunking alone doesn't?**
 **Short:** A dual-system architecture adds a fast 100-200Hz reactive layer reading current sensor state every tick, letting the robot react to sudden change within a chunk instead of waiting.
@@ -1111,8 +1081,8 @@ The VLA inference server is typically a ROS2 node (or equivalent) that subscribe
 With RT-2/OpenVLA-style binning, each token is one bin of one action dimension at one timestep. At 50 Hz the arm barely moves between steps, so each token almost equals the previous one, the model can minimize next-token loss by copying, and training learns little about the actual motion; Physical Intelligence found naive tokenization fails on high-frequency dexterous tasks for this reason. FAST (January 2025) applies a discrete cosine transform over time to each normalized dimension of the chunk, scales and rounds the coefficients so most high-frequency ones become zero, flattens low frequencies first, and compresses the result with BPE, so a 50-step chunk becomes tens of informative tokens instead of 350 redundant ones. With the pi-0 backbone, pi-0-FAST matched the diffusion pi-0 while cutting training time by up to 5x, and FAST+, trained on 1M real trajectories, works across robots. The trade-off is inference: decoding stays autoregressive, and pi-0-FAST took about twice as long as flow-matching pi-0 on the same task, so use FAST as a training signal or where latency allows, and a flow-matching expert where the control loop is tight.
 
 **Q18: What goes wrong at the boundary between two action chunks, and how does real-time chunking fix it?**
-**Short:** The next chunk is planned from an observation one inference delay old, so naive switching jerks the arm; real-time chunking freezes the actions that will run during inference and inpaints the rest to match.
-If inference takes d control steps, the robot keeps executing the old chunk while the new one is computed, and the new chunk was planned from a stale observation, so its first actions can disagree with where the old chunk actually took the arm. Switching at the boundary produces a jump; pausing until inference finishes adds a stall every chunk; averaging the two chunks (temporal ensembling) can blend two different strategies into a third, invalid one, such as passing between two grasp points. Real-time chunking (Black, Galliker and Levine, June 2025) treats the new chunk as inpainting during flow-matching sampling: the first d actions are frozen to what will certainly be executed, the overlap after them is guided toward the old chunk with a decaying weight, and the tail is free. It needs no retraining, works with any flow or diffusion policy, and stayed robust as delay grew on 12 dynamic simulated tasks and 6 real bimanual tasks including lighting a match. Measure your p99 inference delay in control steps and set d from it, not from the p50.
+**Short:** Switching chunks can make the next action jump. Real-time chunking keeps the actions that run during inference fixed and guides the remaining overlap toward the old chunk.
+If inference takes `d` control steps, the robot keeps executing the old chunk during that time. A plan based on the observation at the start of inference can disagree with the arm's motion at the handoff. Waiting for inference stalls the arm, and averaging two plans can produce an invalid action, such as reaching between two grasp points. Real-time chunking fixes the first `d` actions during sampling. It guides later actions toward the old chunk with less weight at each step of the overlap. Actions beyond the overlap have no guidance from the old chunk. The method needs no retraining for flow or diffusion policies. Measure the p99 inference delay in control steps to choose `d`.
 
 **Q19: How do you apply reinforcement learning to a VLA on real hardware without on-policy PPO?**
 **Short:** Train a value function on demonstrations, autonomous episodes and human corrections, then condition the VLA on each action's advantage and ask for high-advantage actions at deployment, as in Recap for pi*0.6.
@@ -1288,7 +1258,8 @@ those become candidates for additional fine-tuning demonstrations.
 ### Embedded Q&A
 
 **Why "hold_position() and re-plan" instead of having the safety layer compute a corrected, safe alternative action itself?**
-Computing a corrected action would require the safety layer to have its own notion of "what the task is trying to achieve" — which is exactly the VLA's job, and duplicating it in the safety layer reintroduces the complexity the VLA was meant to handle. Holding position is a *safe, simple, model-independent* fallback that buys time for the next VLA inference cycle (15ms in this config) to produce a fresh action chunk from the now-current (post-hold) state — the cost is one wasted control cycle, not a safety risk.
+**Short:** Holding gives the model time to plan from the post-hold state. The hold may span several control cycles.
+Computing a corrected action would require the safety layer to have its own notion of "what the task is trying to achieve" — which is exactly the VLA's job, and duplicating it in the safety layer reintroduces the complexity the VLA was meant to handle. Holding position is a *safe, simple, model-independent* fallback that buys time for a fresh action chunk based on the post-hold state. One model pass takes 180 ms in this example. The hold can last several control cycles.
 
 **The fine-tuning set has 50 SKUs but the catalog has 2,000 — how do you decide WHICH 50 to use?**
 Sample to cover the *distribution* of relevant variation (size, shape category, surface material/friction, packaging type) across the full catalog, not just the most common SKUs — the goal is for the 50 demonstrations to span the feature space the model needs to generalize across, similar in spirit to how Open X-Embodiment's value comes from *diversity* of embodiments rather than volume on any one. The safety-layer rejection logs (Step 3) provide a feedback loop: SKUs whose shapes correlate with rejections are strong candidates for the *next* round of fine-tuning data collection.

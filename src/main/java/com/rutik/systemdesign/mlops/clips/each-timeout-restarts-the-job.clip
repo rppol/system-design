@@ -1,0 +1,121 @@
+# Stream job: how does one late answer make a queue?
+writer mlops-04
+page mlops/deployment_targets_and_serving_patterns/deployment_targets_and_serving_patterns.md
+stage 1 5.3 50
+a cells 1.0000,1.98 blue "1 2 3 4 5 6 7 8 9 10" side=30 tall=30
+c dot 0.7639,1.42 gold hidden "checkpoint"
+J mark 0.5750,1.98 purple "job"
+S modelserver 0.8333,4.62 teal h=42 beside "model" "answers in time"
+b bar 0.9722,5.54 orange w=130 0.04 "job is late by" "" 
+k text 1.2278,3.42 ""
+d0 dot 0.5750,1.98 blue hidden
+d1 dot 0.6694,1.98 blue hidden
+d2 dot 0.7639,1.98 blue hidden
+d3 dot 0.8583,1.98 blue hidden
+d4 dot 0.9528,1.98 blue hidden
+d5 dot 1.0472,1.98 blue hidden
+d6 dot 1.1417,1.98 blue hidden
+d7 dot 1.2361,1.98 blue hidden
+d8 dot 1.3306,1.98 blue hidden
+d9 dot 1.4250,1.98 blue hidden
+
+> A job reads events from a stream. It asks a model for a score for each event.
+quote A model on an event stream scores each event as it arrives
+example 1..10 numbers of the events in this small example
+show d0+d1+d2
+then move d0 0.7833,3.86
+move d1 0.8333,3.86
+move d2 0.8833,3.86
+move J 0.7639,1.98
+then move d0 a[0]
+move d1 a[1]
+move d2 a[2]
+then hide d0+d1+d2
+paint a[0]+a[1]+a[2] green
+expect 3 a green
+
+> Now and then it saves its place: a checkpoint. After it, 3 more events are done.
+quote restarts it from the last checkpoint
+show c
+then show d3+d4+d5
+then move d3 0.7833,3.86
+move d4 0.8333,3.86
+move d5 0.8833,3.86
+move J 1.0472,1.98
+then move d3 a[3]
+move d4 a[4]
+move d5 a[5]
+then hide d3+d4+d5
+paint a[3]+a[4]+a[5] green
+expect 6 a green
+
+> Then the model gets slow: 1.4 s for an answer. But the job waits only 1 s.
+quote with a 1 s timeout and the default `timeout()` behavior
+quote raised p99 to 1.4 s for 20 minutes
+paint S orange
+set S "answers in 1.4 s" 
+then show d6+d7
+then move d6 0.8083,3.86
+move d7 0.8583,3.86
+move J 1.2361,1.98
+then
+then paint d6+d7 red
+
+> Flink's default: a late answer stops the job. It restarts at the checkpoint.
+quote when a request times out, Flink throws, fails the job and restarts it from the last checkpoint
+hide d6+d7
+paint J red
+then move J 0.7639,1.98
+then paint a[3]+a[4]+a[5] blue
+paint J purple
+fill b 0.3
+expect 3 a green
+
+> So events 4 to 6 go out again. The model gets more work and is late again.
+quote each restart replays every event since the checkpoint
+quote the replays added load
+show d3+d4+d5
+then move d3 0.7833,3.86
+move d4 0.8333,3.86
+move d5 0.8833,3.86
+move J 1.0472,1.98
+then
+then paint d3+d4+d5 red
+then hide d3+d4+d5
+paint J red
+then move J 0.7639,1.98
+then paint J purple
+fill b 0.7
+then
+then fill b 1
+then set b "25 min in one team"
+quote consumer lag reached 25 minutes
+
+> Go back. One fix: after 1 s the job takes a score from simple rules and goes on.
+quote override `timeout()` to emit a rules-based score tagged `model_timeout`
+quote with a 1 s timeout
+set b ""
+fill b 0.04
+paint a[3]+a[4]+a[5] green
+paint d6+d7 blue
+move J 1.0472,1.98
+then show d6+d7
+then move d6 0.8083,3.86
+move d7 0.8583,3.86
+move J 1.2361,1.98
+then
+then paint d6+d7 red
+then hide d6+d7
+paint a[6]+a[7] gold
+set k "gold: score from rules"
+then show d8+d9
+then move d8 0.8083,3.86
+move d9 0.8583,3.86
+move J 1.4250,1.98
+then
+then paint d8+d9 red
+then hide d8+d9
+paint a[8]+a[9] gold
+set k "gold: score from rules"
+expect 4 a gold
+expect 6 a green

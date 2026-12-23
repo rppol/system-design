@@ -933,11 +933,21 @@ A generic confirmation ("I will handle your email, OK?") trains the user to tap 
 if ask_owner("Shall I reply to the vendor?"):
     send_email(draft)               # the draft may have changed after the owner said yes
 
-# FIXED: the approval card shows recipient and body, is bound to their hash, and expires.
-card = {"to": draft.to, "subject": draft.subject, "body": draft.body, "hash": h, "ttl_s": 900}
-if ask_owner_signed(card) and draft_hash(draft) == h:
-    send_email(draft, idempotency_key=h)
+shown = draft_snapshot()
+card = approval_card(shown, ttl_s=900)
+approval = ask_owner_signed(card)
+outgoing = draft_snapshot()
+if verify_approval(approval, card) and draft_hash(outgoing) == card["hash"]:
+    send_email(outgoing, idempotency_key=card["id"])
 ```
+
+`draft_snapshot()` returns an immutable copy of the full send payload. The card shows the
+recipient, subject, and body and binds the approval to the payload hash. The verifier checks
+the owner, card ID, hash, and expiry. A timeout means deny. If the draft changes, the gate
+blocks the send and the agent asks for a new approval.
+[OWASP Transaction Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html)
+
+<!-- clip draft-changes-after-the-yes -->
 
 ### Pitfall 7: Letting the agent schedule itself without limits
 
@@ -1004,9 +1014,9 @@ Meta's Agents Rule of Two names the properties A (processes untrustworthy input)
 Define five tiers: observe (read), reversible private (label, draft), visible to others (send, accept), irreversible or financial (permanent delete, pay) and forbidden (change own permissions). Observe and reversible run silently and are logged. Visible actions need a per-action approval showing recipients and body, bound to a hash, or a narrow standing grant with a TTL and a use cap that is honored only on untainted context. Irreversible actions need a second factor or are not delegated at all. Unknown tools default to forbidden, and approval timeouts mean deny. Enforce all of this in code at a policy gate, never in the system prompt.
 
 **Q: Why is "May I proceed?" a weak confirmation and what should the approval look like instead?**
-**Short:** It is not bound to a concrete action and trains users to tap yes; show the exact recipients and body on a separate channel, bound to a hash, with a short expiry.
+**Short:** Show the exact email, bind approval to its hash, and check it at send time. A changed draft needs a new approval.
 
-A generic prompt gives the user nothing to verify, causes approval fatigue and cannot stop a changed action from riding on an earlier yes. A good approval card carries the tool name, the exact arguments (recipient, subject, body, amount), a hash of that payload and a short TTL such as 15 minutes. The approval is signed or recorded against the hash, and the executor re-hashes the final action and refuses on mismatch. Send it on a different channel from the one an attacker may control, which is the shape OpenID CIBA formalizes with a consumption device and a separate authentication device. If the underlying thread changed since the proposal, mark the approval stale and re-plan.
+A generic prompt gives the user nothing to verify, causes approval fatigue and cannot stop a changed action from riding on an earlier yes. A good approval card carries the tool name, the exact arguments (recipient, subject, body, amount), a hash of that payload and a short TTL such as 15 minutes. The approval is signed or recorded against the hash, and the executor hashes an immutable copy of the final action. It rejects a mismatch and sends that same copy if approval is valid. Send it on a different channel from the one an attacker may control, which is the shape OpenID CIBA formalizes with a consumption device and a separate authentication device. If the underlying thread changed since the proposal, mark the approval stale and re-plan.
 
 **Q: When do you use polling heartbeats versus push triggers for an always-on agent?**
 **Short:** Use provider push wherever it exists because idle cost is near zero, and fall back to a gated heartbeat only for sources with no push API.

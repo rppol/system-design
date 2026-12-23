@@ -1,0 +1,116 @@
+# Prefix cache: why does a short shared prompt stop matching?
+writer mlops-03
+page mlops/case_studies/design_a_gpu_fleet_driver_and_engine_upgrade_campaign.md
+stage 36 28 10
+h1 text 18.5,1.7 "request 1 (each box is 8 tokens)"
+q1 cells 8.9,4.4 blue "S S" side=28
+q2 cells 15.3,4.4 blue "S S" side=28
+q3 cells 21.7,4.4 blue "S S" side=28
+q4 cells 32.1,4.4 orange "A A" side=28 hidden
+m text 18.5,4.4 ""
+h2 text 18.5,8 ""
+k1 cells 7.7,10.7 blue "S S" side=28 hidden
+k2 cells 14.9,10.7 blue "S S" side=28 hidden
+k3 cells 22.1,10.7 blue "S S" side=28 hidden
+k4 cells 29.3,10.7 orange "A A" side=28 hidden
+r1 cells 7.7,18.5 grey "S S" side=28 hidden
+r2 cells 14.9,18.5 grey "S S" side=28 hidden
+r3 cells 22.1,18.5 grey "S S" side=28 hidden
+r4 cells 29.3,18.5 grey "B B" side=28 hidden
+c1 cells 7.7,18.5 blue "S S" side=28 hidden
+c2 cells 14.9,18.5 blue "S S" side=28 hidden
+c3 cells 22.1,18.5 blue "S S" side=28 hidden
+K cells 18.5,10.7 blue "S S S S S S A A" side=28 hidden
+Q cells 18.5,18.5 grey "S S S S S S B B" side=28 hidden
+h3 text 18.5,21.2 ""
+lo bar 18.5,24.2 purple w=130 hidden 0 "blocks of 16" ""
+hi bar 18.5,26.6 red w=130 hidden 0 "blocks of 64" ""
+paint K[6]+K[7] orange
+
+> Each request starts with the same system prompt S: 48 tokens. Then its own text.
+quote three models with 48-token system prompts
+example 8 the size of a box in this drawing
+example 1 2 names of the two requests
+math 6 * 8 = 48
+show q4
+then move q4 28.1,4.4
+expect 6 q1+q2+q3 blue "S"
+
+> The engine cuts it in blocks of 16 tokens. It keeps the work of each full block.
+quote default block size from 16 to 64 and prefix caching reuses whole blocks only
+math 2 * 8 = 16
+move q1 7.7,4.4
+move q2 14.9,4.4
+move q3 22.1,4.4
+move q4 29.3,4.4
+then set h2 "prefix cache: work that is kept"
+show k1 from q1
+then show k2 from q2
+then show k3 from q3
+then show k4 from q4
+
+> Request 2 starts the same way. Three blocks fit, so only 16 tokens need work.
+quote prefix caching reuses whole blocks only
+math 48 / 16 = 3
+math 6 * 8 + 2 * 8 = 64
+math 16 / 64 = 0.25
+show r1+r2+r3+r4
+set h3 "request 2"
+show lo
+then show c1 from k1
+then hide r1
+show c2 from k2
+then hide r2
+show c3 from k3
+then hide r3
+then paint r4[0]+r4[1] purple
+fill lo 16/64
+then set lo "16 to compute"
+expect 6 c1+c2+c3 blue "S"
+
+> Go back. A new engine version makes the block 64 tokens. Now all is one block.
+quote v0.34.0 raised the default block size from 16 to 64
+hide k1+k2+k3+k4+r1+r2+r3+r4+c1+c2+c3
+set h3 ""
+move q1 8.9,4.4
+move q2 15.3,4.4
+move q3 21.7,4.4
+move q4 28.1,4.4
+then show K from m
+expect 8 K
+
+> A block fits as a whole or not at all. The end differs, so nothing is reused.
+quote prefix caching reuses whole blocks only, so the shared prefix stopped hitting
+show Q
+set h3 "request 2"
+show hi
+then move K 18.5,15.1
+then paint K[6]+K[7]+Q[6]+Q[7] red
+then
+then move K 18.5,10.7
+then paint Q[0..5] red
+fill hi 1
+then set hi "64 to compute"
+expect 8 Q red
+
+> The wait for the first word (p95) grew 11%. One fix: block size 16 again.
+quote arm showed TTFT p95 up 11% on three models with 48-token system prompts
+quote --block-size 16 for those models
+hide K+Q
+set h3 ""
+move q1 7.7,4.4
+move q2 14.9,4.4
+move q3 22.1,4.4
+move q4 29.3,4.4
+then show k1 from q1
+show k2 from q2
+show k3 from q3
+show k4 from q4
+set h3 "request 2"
+show r1+r2+r3+r4
+then show c1 from k1
+show c2 from k2
+show c3 from k3
+then hide r1+r2+r3
+paint r4[0]+r4[1] purple
+expect 6 c1+c2+c3 blue "S"

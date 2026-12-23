@@ -1,0 +1,49 @@
+# Delayed FP8 scaling and clamping
+writer llm-05
+page llm/optimization_and_quantization/gpu_architecture_and_roofline.md
+stage 1 3.55 76
+H text 1,0.9 "Past maximum: 100"
+S text 1,1.48 "Scale from past maximum"
+U text 0.58,2.4 ""
+V text 1.42,2.4 ""
+L text 1.14,2.71 "FP8 limit: 448"
+M text 1.14,2.4 ""
+K text 1.14,1.95 ""
+T text 1,3.5 "Current maximum: 100"
+A dot 1.084,2.4 purple
+inbox text 1.4,0.9 ""
+outbox text 1.4,3.5 ""
+
+> Delayed scaling uses past maxima to set the scale for this step.
+quote predicts this step's scale from a rolling window of past amax values
+quote 3 mantissa bits, max magnitude 448
+example 100 105 160 maximum magnitudes in a simple tensor example
+link U V plain
+link M K plain
+set S "Scale leaves room below the limit"
+
+> A small rise still fits in the range. The dot shows the value before rounding.
+quote That leaves room for a small increase.
+set T "Current maximum: 105"
+move A 1.1092,2.4
+
+> When the next tensor spikes, the stored scale puts it beyond the limit.
+quote A sudden increase in magnitude can make values exceed the format's range
+set H "Past maximum: 105"
+set T "Current maximum: 160"
+move A 1.348,2.4
+
+> The cast clamps the value to the limit. This can change the training loss.
+quote A saturating cast clamps those values to the format's limit.
+move A 1.14,2.4
+then paint A red
+set S "Clamped at the limit"
+
+> The cast records the spike. The next scale can fit a maximum that large.
+quote The current amax enters the history after the cast
+set S ""
+send outbox inbox purple
+then set H "Past maximum: 160"
+then move A 1.084,2.4
+then paint A purple
+set S "Next scale fits the larger maximum"

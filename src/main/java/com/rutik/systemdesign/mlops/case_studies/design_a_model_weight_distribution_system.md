@@ -149,6 +149,8 @@ the striped drives sustain 20 GB/s. Writing through RAM and flushing to NVMe in 
 moves the floor to the ingress rate, which saves about 5 s and costs host-memory pressure while
 the engine is also loading. This design keeps write-through and spends the 5 s.
 
+<!-- clip seeds-take-one-copy-peers-do-the-rest -->
+
 ### Release volume
 
 ```
@@ -446,6 +448,8 @@ Nothing failed. The engine opened only its own ranks and ignored the extra files
 symptom was time: the modeled P2P fetch rose from 51 s to 90 s, and the cold path missed 180 s
 in the first failover drill. Worker nodes were not affected, because `rank-8` through `rank-15` match no other
 rank's name, which is why the per-node fetch histogram showed two humps instead of one.
+
+<!-- clip rank-1-substring-matches-rank-12 -->
 
 The fix reads an exact integer from an annotation the packer writes, and the test asserts that
 the two node roles select disjoint rank sets. A regex anchored on `-rank-(\d+)-` would also work;

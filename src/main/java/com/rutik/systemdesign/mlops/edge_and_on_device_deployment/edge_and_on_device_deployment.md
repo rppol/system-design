@@ -426,7 +426,8 @@ def sha256_file(path):
 ```
 
 Activation is a second rename from `staged` to `active`, done when no session holds the old
-file open, after the old `active` has been renamed to `previous`. The app reads only `active`.
+file open, after the old `active` has been renamed to `previous`. The app reads `active`, or `previous` when a
+kill between the two renames left no `active`.
 Assembling doubles peak disk use for the duration, which is why the manifest asks for free disk
 of twice the model size plus 1 GB. A runtime that can mmap a list of chunk files skips the assembly
 step.
@@ -464,6 +465,8 @@ Chunk-level dedupe is the cheap general form of a delta. Content-defined or tens
 chunks named by hash let a device fetch only chunks it does not hold. Tensor-aligned chunking
 matters for GGUF: a header that grows by a few bytes shifts every fixed-offset 64 MB chunk after
 it and changes every hash, while tensor-aligned boundaries keep the weights chunks stable.
+
+<!-- clip few-header-bytes-shift-every-chunk -->
 
 ### 6.5 Storage location and eviction
 
@@ -515,6 +518,8 @@ device. A shorter TTL disables the feature for users on planes and in rural area
 is a product decision written down with the rollout plan. The server-side counterpart of these
 stages is in
 [Progressive Delivery for Model Servers](../progressive_delivery_for_model_servers/progressive_delivery_for_model_servers.md).
+
+<!-- clip kill-waits-for-each-phone-to-fetch -->
 
 ### 6.7 Model-to-app-version compatibility
 

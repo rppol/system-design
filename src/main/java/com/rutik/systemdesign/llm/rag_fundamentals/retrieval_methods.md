@@ -96,8 +96,7 @@ high-level synthesis of dozens of chunks, from the same index.
 4. Summarize each cluster with an LLM (RAPTOR's own experiments used `gpt-3.5-turbo` with a
    single "write a summary… including as many key details as possible" prompt), producing one
    new node per cluster.
-5. Embed the summary nodes and repeat steps 3-4 one level up, until a level collapses to a
-   single root summary.
+5. Embed the summary nodes and repeat steps 3-4 to build higher levels.
 
 Each level is coarser and smaller than the one below it — RAPTOR's own runs compressed a
 cluster's combined text to roughly 28% of its input token count per summarization pass. The
@@ -107,11 +106,12 @@ vector store; nothing is discarded once a chunk has been summarized.
 **Query — two modes.**
 - **Collapsed tree**: flatten every node at every level into one pool and run a single kNN
   search against the query, keeping results up to a token budget (RAPTOR's paper found 2,000
-  tokens the best cutoff). This is what RAPTOR's own evaluation found performed best, and what
-  production implementations default to.
-- **Tree traversal**: start at the root, keep the top-scoring nodes at that layer, descend to
+  tokens the best cutoff). RAPTOR used this mode in its main experiments.
+- **Tree traversal**: start at the top layer, keep its top-scoring nodes, descend to
   their children, repeat to the leaves. Cheaper to reason about, but rigid — a wrong turn at a
   coarse layer cannot be corrected by a strong match deeper down.
+
+<!-- clip wrong-branch-hides-the-right-leaf -->
 
 **The arithmetic.** Building the tree costs one LLM call per *cluster* per level, not one per
 chunk — the cost lives in the summaries, not the leaves. For a 100,000-leaf-chunk corpus, at an
@@ -890,11 +890,11 @@ A: Apply Maximal Marginal Relevance, which picks each next chunk by relevance mi
 
 **Q: What problem does RAPTOR solve that flat chunk retrieval cannot?**
 **Short:** RAPTOR indexes an LLM-built hierarchy of cluster summaries alongside the leaf chunks, so a thematic or multi-hop query can retrieve a synthesis no single chunk contains.
-A: Flat retrieval — dense, sparse, or hybrid — always returns independent chunks bounded by wherever chunking cut the document, so a query asking "what is this document about" or "how do these three sections relate" has no single chunk that answers it; the LLM would need every relevant chunk retrieved and stitched together itself. RAPTOR (Sarthi et al., 2024, arXiv 2401.18059) builds a second axis at index time: recursively cluster chunk embeddings with a soft Gaussian Mixture Model over UMAP-reduced vectors, summarize each cluster with an LLM, embed the summary, and repeat one level up until a single root summary remains. Every level — leaf chunks and every summary node — is embedded into the same flat index, so a query can land on a precise leaf fact or a high-level synthesis depending on which is closer in embedding space. The cost is real: one LLM summarization call per cluster per level, paid once at build time and again on any re-summarization after a corpus edit, so it is worth it only when the query mix actually contains thematic or multi-hop questions.
+A: Flat retrieval — dense, sparse, or hybrid — always returns independent chunks bounded by wherever chunking cut the document, so a query asking "what is this document about" or "how do these three sections relate" has no single chunk that answers it; the LLM would need every relevant chunk retrieved and stitched together itself. RAPTOR (Sarthi et al., 2024, arXiv 2401.18059) builds a second axis at index time: recursively cluster chunk embeddings with a soft Gaussian Mixture Model over UMAP-reduced vectors, summarize each cluster with an LLM, embed the summary, and repeat to build higher levels. Every level — leaf chunks and every summary node — is embedded into the same flat index, so a query can land on a precise leaf fact or a high-level synthesis depending on which is closer in embedding space. The cost is real: one LLM summarization call per cluster per level, paid once at build time and again on any re-summarization after a corpus edit, so it is worth it only when the query mix actually contains thematic or multi-hop questions.
 
 **Q: RAPTOR's paper describes two ways to query the tree — collapsed tree and tree traversal. What is the difference, and which did the paper find better?**
-**Short:** Collapsed tree flattens every level into one pool and runs a single kNN search up to a token budget, and RAPTOR's own evaluation found it beats layer-by-layer tree traversal.
-A: Tree traversal starts at the root, keeps the top-scoring nodes at that layer, descends only to their children, and repeats down to the leaves — cheap to reason about but rigid, since a wrong turn at a coarse layer can never be corrected by a strong match sitting deeper in a sibling branch. Collapsed tree instead flattens every node at every level — leaves and every summary — into one pool and runs a single kNN search against the query, keeping results up to a token budget; RAPTOR's paper found 2,000 tokens the best cutoff and reports collapsed tree as producing its best results, which is why production RAPTOR implementations default to it. The practical reason collapsed tree wins is that it lets the retriever pick its own granularity per query instead of committing to one path top-down — a specific-fact query naturally surfaces leaf nodes, a thematic query naturally surfaces root-level summaries, from the same undifferentiated search.
+**Short:** Tree traversal can miss matches below excluded nodes. Collapsed tree searches all levels at once and scored better on RAPTOR's QASPER subset.
+A: Tree traversal starts at the top layer and follows only the best matches at each level. A strong match below an excluded node can be missed. Collapsed tree instead flattens every node at every level — leaves and every summary — into one pool and runs a single kNN search against the query, keeping results up to a token budget; RAPTOR's paper found 2,000 tokens the best cutoff and used collapsed tree in its main experiments. The practical reason collapsed tree wins is that it lets the retriever pick its own granularity per query instead of committing to one path top-down — a specific-fact query naturally surfaces leaf nodes, a thematic query naturally surfaces root-level summaries, from the same undifferentiated search.
 
 ---
 

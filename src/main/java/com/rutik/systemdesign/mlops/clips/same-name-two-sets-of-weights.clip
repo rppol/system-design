@@ -1,0 +1,76 @@
+# LoRA adapters: why do two pods answer differently under one name?
+writer mlops-06
+page mlops/lora_adapter_serving_and_lifecycle/lora_adapter_serving_and_lifecycle.md
+stage 3 5 74
+d folder 0.72,0.95 gold h=36 "files" ""
+j robot 3.15,0.95 purple h=36 "retrain job" ""
+f7 value 1.52,0.85 blue "acme"
+f8 value 1.52,0.85 orange hidden "acme"
+e7 value 1.52,0.85 blue hidden "acme-v7"
+e8 value 2.32,0.85 orange hidden "acme-v8"
+p1 pod 1,3.1 teal h=38 "pod 1" ""
+p2 pod 2,3.1 teal h=38 "pod 2" ""
+p3 pod 3,3.1 teal h=38 "pod 3" ""
+a1 value 1,2.3 blue hidden "acme"
+a2 value 2,2.3 blue hidden "acme"
+a3 value 3,2.3 orange hidden "acme"
+b1 value 1,2.3 blue hidden "acme-v7"
+b2 value 2,2.3 blue hidden "acme-v7"
+n1 value 1,1.75 orange hidden "acme-v8"
+n2 value 2,1.75 orange hidden "acme-v8"
+n3 value 3,1.75 orange hidden "acme-v8"
+g gateway 2,4.85 gold h=36 "gateway" ""
+kb text 0.52,4.75 left "blue: old"
+ko text 0.52,5.05 left "orange: new"
+
+> An adapter is a small file of weights for one customer. Two pods load "acme".
+quote the registry maps the tenant alias to the version
+quote Pods that had `acme` loaded kept serving the old weights from GPU and CPU cache
+example 1 2 3 the names of three pods in this clip
+show a1 from f7
+then show a2 from f7
+expect 2 a1+a2 blue
+
+> A retrain job puts new weights in the same place, under the same name.
+quote A retrain job wrote new weights to `/adapters/acme/` under the same name.
+show f8 from j
+then hide f7
+expect 1 f8 orange
+
+> Pod 3 loads "acme" later and gets the new file. No one tells pods 1 and 2.
+quote pods that loaded it later served the new ones
+quote Nothing tells a running server the files changed
+show a3 from f8
+expect 2 a1+a2+a3 blue
+expect 1 a1+a2+a3 orange
+
+> The same question now gets two answers. In one case this went on for three days.
+quote For three days the tenant saw different answers depending on the pod, and no metric showed it.
+send g p1 "acme?"
+then send p1 g "answer A" blue
+then send g p3 "acme?"
+then send p3 g "answer B" orange
+
+> Go back. One fix: new weights get a new name and a folder of their own.
+quote New weights get a new name (`acme-support-v8`), never an overwrite in place.
+quote content-addressed path, a new immutable serving name
+hide a1+a2+a3+f8
+then show e7+b1+b2
+then show e8 from j
+expect 3 e7+b1+b2 blue "acme-v7"
+expect 1 e8 orange "acme-v8"
+
+> The gateway now asks for "acme-v8". A pod that does not have this name loads it.
+quote one mapping flip at the gateway
+quote a pod either has `acme-v8` or loads it
+send g p1+p3 "acme-v8?"
+send g p2
+then show n1+n2+n3 from e8
+expect 3 n1+n2+n3 orange "acme-v8"
+
+> Now each pod gives the same answer. One name always means one set of weights.
+quote A name never changes meaning after this
+dim b1+b2
+send p1+p3 g "answer B" orange
+send p2 g orange
+expect 3 n1+n2+n3 orange "acme-v8"

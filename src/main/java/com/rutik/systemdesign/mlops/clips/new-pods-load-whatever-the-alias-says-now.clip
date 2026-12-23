@@ -1,0 +1,86 @@
+# Model alias: how can two versions run when nobody deployed?
+writer mlops-06
+page mlops/model_registry_and_packaging/model_registry_and_packaging.md
+stage 1 8 48
+al value 0.8,1 gold "@champion"
+v1 value 0.8,2.1 blue "v42"
+v2 value 1.2,2.1 orange "v43"
+rt text 0.52,2.1 left "registry"
+p1 pod 0.5833,5.1 teal h=30 "" ""
+p2 pod 0.7222,5.1 teal h=30 "" ""
+p3 pod 0.8611,5.1 teal h=30 "" ""
+p4 pod 1.0,5.1 teal h=30 "" ""
+p5 pod 1.1389,5.1 teal h=30 hidden "" ""
+p6 pod 1.2778,5.1 teal h=30 hidden "" ""
+p7 pod 1.4167,5.1 teal h=30 hidden "" ""
+w1 value 0.5833,4 blue hidden "v42"
+w2 value 0.7222,4 blue hidden "v42"
+w3 value 0.8611,4 blue hidden "v42"
+w4 value 1.0,4 blue hidden "v42"
+w5 value 1.1389,4 orange hidden "v43"
+w6 value 1.2778,4 orange hidden "v43"
+w7 value 1.4167,4 orange hidden "v43"
+k5 value 1.1389,4 blue hidden "v42"
+k6 value 1.2778,4 blue hidden "v42"
+k7 value 1.4167,4 blue hidden "v42"
+g1 text 0.7917,5.85 "4 x 10 pods"
+g2 text 1.2778,5.85 ""
+b1 bar 1.02,6.9 blue w=130 hidden 0 "old pods" "clicks as before"
+b2 bar 1.02,7.4 orange w=130 hidden 0 "new pods" "3% fewer"
+b3 bar 1.02,7.9 grey w=130 hidden 0 "all pods" "1.3% fewer"
+d1 value 0.7917,7.1 blue hidden "log: v42"
+d2 value 1.2778,7.1 orange hidden "log: v43"
+
+> An alias is a name that points to one version. 40 pods load @champion at start.
+quote ran pods that resolved `models:/ranker@champion` at start
+quote A **pointer you can move**: an alias
+quote the original 40 stayed on the old version
+math 4 * 10 = 40
+show w1 from v1
+show w2 from v1
+show w3 from v1
+show w4 from v1
+expect 4 w1+w2+w3+w4 blue "v42"
+
+> Someone moves the alias to v43 for a test. Pods that run do not look again.
+quote A data scientist moved the alias to test a candidate in a notebook.
+quote Serving systems resolve a model reference at load time.
+move al 1.2,1
+expect 4 w1+w2+w3+w4 blue "v42"
+
+> Traffic grows, so 30 new pods start. They ask for @champion and get v43.
+math 3 * 10 = 30
+quote the autoscaler added 30 pods, all on the candidate
+show p5+p6+p7
+set g2 "3 x 10 new pods"
+then show w5 from v2
+show w6 from v2
+show w7 from v2
+expect 3 w5+w6+w7 orange "v43"
+expect 4 w1+w2+w3+w4 blue "v42"
+
+> On the new pods clicks fall by 3%. The average of all pods shows only 1.3%.
+quote Click-through dropped 3% on the new pods, and the dashboards averaged it into noise for a day.
+math 3 * 10 = 30
+math 30 / 70 * 3 = 1.3
+show b1
+then fill b1 0.9
+show b2
+then fill b2 0.873
+show b3
+then fill b3 0.888
+
+> One fix: each pod logs the version that it loaded. Now the mix is easy to see.
+quote serving logs the resolved version and digest at load so a mixed fleet shows up in one query
+hide b1+b2+b3
+then show d1 from w2
+show d2 from w6
+expect 2 d1+d2
+
+> Go back. Better: the deploy reads the alias once and pins v42 for every pod.
+quote the deploy job resolves @champion once and commits the digest
+hide d1+d2+w5+w6+w7
+then show k5 from v1
+show k6 from v1
+show k7 from v1
+expect 7 w1+w2+w3+w4+k5+k6+k7 blue "v42"

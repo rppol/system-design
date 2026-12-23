@@ -241,6 +241,8 @@ after it, and used 7z instead of PyTorch's ZIP container. The unpickler executes
 the payload ran; picklescan validated first, failed on the corruption, and flagged nothing until
 Hugging Face patched it.
 
+<!-- clip broken-pickle-runs-before-the-scan-fails -->
+
 ### Which control catches which threat
 
 ```

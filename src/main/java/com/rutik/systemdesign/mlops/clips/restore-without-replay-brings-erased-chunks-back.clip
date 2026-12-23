@@ -1,0 +1,103 @@
+# Rollback of a search index: why are erased documents back?
+writer mlops-07
+page mlops/rag_and_vector_index_lifecycle/rag_and_vector_index_lifecycle.md
+stage 1 5.1 50
+u users 1.0,1.26 grey h=32 "users"
+li cells 0.7556,2.86 blue "1 2 3 4 5 6|7 8 9 10 11 12" side=22 "live index"
+r cells 1.2444,2.86 blue hidden "1 2 3 4 5 6|7 8 9 10 11 12" side=22 "restored index"
+lg cells 0.7556,4.9 orange hidden "_ _ _" side=34 "delete log"
+sn cells 1.2444,4.9 purple hidden "1 2 3 4 5 6|7 8 9 10 11 12" side=22 "snapshot"
+tl text 0.7556,3.66 ""
+tr text 1.2444,3.66 ""
+e0 dot 1.0,0.98 orange hidden
+e1 dot 1.0,0.98 orange hidden
+e2 dot 1.0,0.98 orange hidden
+p0 dot 0.65,4.9 orange hidden
+p1 dot 0.7556,4.9 orange hidden
+p2 dot 0.8611,4.9 orange hidden
+z dot 1.2083,2.6 red hidden
+link u li
+
+> A search index holds 12 documents. Before a risky change you take a snapshot.
+quote snapshot the live collection before a risky change
+example 1 2 3 4 5 6 7 8 9 10 11 12 the documents of this example
+show sn from li
+expect 12 li blue
+expect 12 sn purple
+
+> In the next 9 days, users have 3, 8 and 11 erased. A log keeps each delete.
+quote Every document deleted in those 9 days is back
+quote erased under a data-subject request
+show lg
+then show e0
+then move e0 li[2]
+then set li[2] ""
+paint li[2] grey
+move e0 lg[0]
+then hide e0
+set lg[0] "3"
+then show e1
+then move e1 li[7]
+then set li[7] ""
+paint li[7] grey
+move e1 lg[1]
+then hide e1
+set lg[1] "8"
+then show e2
+then move e2 li[10]
+then set li[10] ""
+paint li[10] grey
+move e2 lg[2]
+then hide e2
+set lg[2] "11"
+expect 9 li blue
+
+> A bad release breaks the index. You restore the snapshot, and users move there.
+quote A bad chunker release was rolled back by restoring an 11-day-old snapshot
+paint li[0..1]+li[3..6]+li[8..9]+li[11] red
+set tl "broken"
+then show r from sn
+then unlink u li
+link u r
+
+> The snapshot is older than the erasures. So 3, 8 and 11 are back for all to see.
+quote The restored index served chunks from those documents until an audit query found them
+paint r[2]+r[7]+r[10] red
+set tr "erased, but back"
+then show z
+then move z u
+expect 3 r red
+
+> Go back. One fix: before the users move, run the delete log on the restored one.
+quote rollback replays the erasure log from the snapshot's recorded offset before the alias moves
+hide z
+unlink u r
+link u li
+set tr ""
+paint r[2]+r[7]+r[10] blue
+then show p0
+then move p0 r[2]
+then hide p0
+set r[2] ""
+paint r[2] grey
+then show p1
+then move p1 r[7]
+then hide p1
+set r[7] ""
+paint r[7] grey
+then show p2
+then move p2 r[10]
+then hide p2
+set r[10] ""
+paint r[10] grey
+expect 9 r blue
+
+> The users move only when it has all deletes of the log. Now none is back.
+quote the alias does not move until the target has applied every delete up to the log head
+paint lg[0..2] green
+set tr "all deletes done"
+then unlink u li
+link u r green
+dim li+tl
+then send u r
+expect 9 r blue

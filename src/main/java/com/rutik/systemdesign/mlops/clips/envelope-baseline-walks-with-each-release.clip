@@ -1,0 +1,88 @@
+# Release limit: how can 14 small drops all pass?
+writer mlops-03
+page mlops/case_studies/design_an_ai_governance_and_model_inventory_platform.md
+stage 36 30.4 10
+s text 0.9,1.7 left "score of one group of customers"
+r text 36.1,1.7 right ""
+l text 36.1,3.7 right ""
+v dot 4.5,5.7 gold
+vt text 6.1,3.9 left "checked version"
+f cells 18.5,9.2 red "_" side=340 tall=4 below hidden "limit"
+f2 cells 18.5,9.2 red "_" side=340 tall=4 below hidden "limit (fixed)"
+q dot 4.5,5.7 blue hidden
+q2 dot 4.5,5.7 blue hidden
+u user 17.5,18.7 purple beside h=36 hidden "validator" ""
+
+> A validator checks a credit model. A later release may lose 1 point at most.
+quote An envelope is set by the validator at the last full validation
+quote no protected slice may lose more than 1 point
+show f
+
+> Here the limit is 1 point below the last release. A drop of 0.5 points passes.
+quote If slice deltas are measured against the previous release, fourteen changes of 0.5 points each pass one at a time
+example 1..14 the releases one by one
+show q
+then move q 6.5,7.0 trail
+set r "release 1"
+then set l "0.5 points lost"
+then move f 18.5,10.5
+
+> The limit goes down with each release. After 14 of them, 7 points are lost.
+quote fourteen changes of 0.5 points each pass one at a time and move the slice 7 points
+math 14 * 0.5 = 7
+set l ""
+then move q 8.5,8.3 trail
+then move q 10.5,9.6 trail
+move f 18.5,11.8
+then move q 12.5,10.9 trail
+move f 18.5,13.1
+then move q 14.5,12.2 trail
+move f 18.5,14.4
+set r "release 5"
+then move q 16.5,13.5 trail
+move f 18.5,15.7
+then move q 18.5,14.8 trail
+move f 18.5,17.0
+then move q 20.5,16.1 trail
+move f 18.5,18.3
+then move q 22.5,17.4 trail
+move f 18.5,19.6
+then move q 24.5,18.7 trail
+move f 18.5,20.9
+set r "release 10"
+then move q 26.5,20.0 trail
+move f 18.5,22.2
+then move q 28.5,21.3 trail
+move f 18.5,23.5
+then move q 30.5,22.6 trail
+move f 18.5,24.8
+then move q 32.5,23.9 trail
+move f 18.5,26.1
+set r "release 14"
+then move f 18.5,27.4
+set l "7 points lost"
+
+> Start again. Now the limit stays 1 point below the checked version. Two pass.
+quote Measuring against the last validated bundle makes the envelope a fixed fence instead of a moving one.
+quote stops the third change, when cumulative drift passes 1 point
+math 2 * 0.5 = 1
+hide q+f
+set r ""
+set l ""
+then show f2
+show q2
+then move q2 6.5,7.0 trail
+set r "release 1"
+then move q2 8.5,8.3 trail
+set r "release 2"
+then set l "1 point lost"
+
+> Release 3 would be 1.5 points down, below the limit. So a person checks it.
+quote Measuring every change against the bundle the validator last approved stops the third change
+math 3 * 0.5 = 1.5
+set l ""
+set r "release 3"
+then move q2 10.5,9.6 trail
+then paint q2 red
+show u
+then move q2 14.3,18.3 trail

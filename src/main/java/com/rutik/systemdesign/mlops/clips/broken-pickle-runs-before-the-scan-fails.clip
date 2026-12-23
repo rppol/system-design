@@ -1,0 +1,71 @@
+# Pickle files: how does a broken file pass the scan and still attack?
+writer mlops-06
+page mlops/ml_supply_chain_security/ml_supply_chain_security.md
+stage 1 6.7 50
+s text 1,0.75 ""
+sc magnifying-glass 0.6111,1.75 teal h=30 "scanner" ""
+lo gear 0.6111,1.75 purple h=30 hidden "loader" ""
+t cells 1,3.3 grey hidden "PROTO os.system args REDUCE junk" side=66 tall=36
+tl text 0.5139,4.05 left "a model file, format: pickle"
+n cells 1,3.3 blue hidden "header 0.12 -0.7 0.31 0.05" side=66 tall=36
+pc server 1,5.95 blue h=36 "your machine" ""
+
+> A pickle file is a list of instructions. This one hides a command, then junk.
+quote pickle stream | PROTO | GLOBAL os.system | args | REDUCE | ...junk, invalid opcode...
+show t
+then paint t[0] blue
+then paint t[1]+t[2]+t[3] orange
+then paint t[4] gold
+expect 3 t orange
+
+> In 2025 a scanner read the file to its end first. The junk there stopped it.
+quote scanner (2025) parse whole stream first
+quote parse error on bad opcode
+move sc 0.8056,1.75
+then move sc 1,1.75
+then move sc 1.1944,1.75
+then move sc 1.3889,1.75
+then paint t[4] red
+set s "scan error, no danger reported"
+
+> So the file has no warning on it, and someone loads it.
+quote reports "scan error", lists no dangerous import, file not flagged
+hide sc
+then show lo
+set s "not flagged"
+
+> The loader does not check the end first. It does one instruction, then the next.
+quote The unpickler executes sequentially
+set s ""
+paint t[0] green
+then move lo 0.8056,1.75
+then paint t[1] green
+then move lo 1,1.75
+then paint t[2] green
+
+> REDUCE means: run it. The command of the attacker now runs on your machine.
+quote REDUCE runs os.system(args)
+quote payload has executed
+move lo 1.1944,1.75
+then paint t[3] red
+then send t[3] pc "command" red
+then paint pc red
+expect 1 pc red
+
+> Only then the loader gets to the junk and stops with an error. That is too late.
+quote then the bad opcode raises an error, too late
+move lo 1.3889,1.75
+then set s "error"
+expect 1 pc red
+
+> One fix: safetensors. It has a header and numbers, so there is nothing to run.
+quote Safetensors is a JSON header plus raw tensors, so opening it executes nothing.
+example 0.12 -0.7 0.31 0.05 four weights of a model, made up for this clip
+hide t+lo
+set s ""
+paint pc blue
+set tl "format: safetensors"
+then show n
+then send n[3] pc "numbers" blue
+then paint pc green
+expect 1 pc green

@@ -359,6 +359,8 @@ The `version` label in each selector is load-bearing. A pool that selects only `
 picks up canary pods too, and the endpoint picker sends stable-route traffic to them, so the real
 canary share is higher than 5%.
 
+<!-- clip pool-without-a-version-label-takes-the-canary-pods -->
+
 **KServe `InferenceService` canary (Standard mode).** In v0.21.0 the `InferenceService` has a
 `spec.canary` list. Each entry has its own predictor, merged over the stable predictor, and a
 `trafficPercent`; the controller creates a Deployment and Service named
@@ -988,6 +990,8 @@ canary, then surge.
 stable fleet. The fix was not a looser threshold: a 30-minute pause after each weight change and
 a second TTFT query restricted to requests with no prefix hit, which read 1.02 even in the first
 run.
+
+<!-- clip cold-canary-fails-the-gate-on-cache-warmth -->
 
 ```yaml
 # BROKEN: analysis starts the moment the weight moves. The canary's prefix cache is empty (11%

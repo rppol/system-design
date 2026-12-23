@@ -262,6 +262,7 @@ under a helpfulness-and-safety rubric.
 
 ### Decision-probability histogram, reference week vs this week
 
+<!-- clip abstain-band-doubles-while-the-action-rate-holds instead -->
 ```
  decision model: "escalate to human?" P(yes), 10 bins, threshold 0.60, abstain band 0.40-0.60
 
@@ -449,6 +450,8 @@ as well as the boolean; a pass rate at a hard 0.5 cut hides a slide from 0.9 to 
 The judge is itself a model behind an API. If the provider moves the alias, scores move with no
 change in the system being judged. The control is a fixed canary set of 300 to 500 production
 samples with human verdicts, scored by every judge every day:
+
+<!-- clip fixed-canary-rows-show-the-judge-moved -->
 
 ```python
 from sklearn.metrics import cohen_kappa_score

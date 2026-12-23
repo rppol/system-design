@@ -1,0 +1,103 @@
+# GPU driver upgrade: how can training jobs avoid most of the wait?
+writer mlops-03
+page mlops/case_studies/design_a_gpu_fleet_driver_and_engine_upgrade_campaign.md
+stage 3 22.5 10
+S cells 1,7.6 blue "_ _ _ _|_ _ _ _" side=20
+A cells 2,7.6 blue "_ _ _ _|_ _ _ _" side=20
+B cells 3,7.6 blue "_ _ _ _|_ _ _ _" side=20
+nS text 1,11.4 "slice S (spare)"
+nA text 2,11.4 "slice A"
+nB text 3,11.4 "slice B"
+tS text 1,13.4 "R580, idle"
+tA text 2,13.4 "R580"
+tB text 3,13.4 "R580"
+jA value 2,2.6 orange hidden "job A trains"
+jB value 3,2.6 purple hidden "job B trains"
+dS dot 0.70,7.6 gold hidden ""
+dA dot 1.70,7.6 gold hidden ""
+dB dot 2.70,7.6 gold hidden ""
+one bar 2,17.5 green w=120 hidden 0 "one by one" ""
+all bar 2,20.3 red w=120 hidden 0 "in place" ""
+
+> Two training jobs fill two slices of 128 servers. The third slice is a spare.
+quote The fleet's two jobs each hold a 128-node slice and the third slice is spare.
+quote (jobs A, B run on R580)
+show jA
+then show jB
+expect 2 jA+jB
+
+> The spare gets the new driver R620 first, and then a test. No job has to stop.
+quote Slice S (spare): upgrade to R620, burn-in r3, nccl-tests at 1,024 ranks
+set tS "upgrade"
+paint S[0]+S[4] green
+then paint S[1]+S[5] green
+then paint S[2]+S[6] green
+then paint S[3]+S[7] green
+then set tS "test"
+show dS
+then move dS 1.30,7.6
+then hide dS
+set tS "R620, tested"
+expect 8 S green
+
+> Job A saves its state and starts again on the spare. It loses only this restart.
+quote Job A checkpoints on demand, resumes on S (R620).
+quote The cost is the restart, not the upgrade.
+set jA "job A saves"
+then
+then set jA "restarts"
+move jA 1,2.6
+set nS "slice S"
+then
+then set jA "job A trains"
+set tA "R580, idle"
+
+> Slice A is empty now, so it gets the new driver and the test too.
+quote Slice A is vacated, upgraded idle, burned in.
+set tA "upgrade"
+paint A[0]+A[4] green
+then paint A[1]+A[5] green
+then paint A[2]+A[6] green
+then paint A[3]+A[7] green
+then set tA "test"
+show dA
+then move dA 2.30,7.6
+then hide dA
+set tA "R620, tested"
+expect 16 S+A green
+
+> Job B makes the same move. Its new slice has passed the test before it comes.
+quote Job B checkpoints on demand, resumes on A (R620).
+quote Each job moves once, onto a slice already upgraded and tested at scale
+set jB "job B saves"
+then
+then set jB "restarts"
+move jB 2,2.6
+then
+then set jB "job B trains"
+set tB "R580, idle"
+
+> Slice B is the last one. It becomes the new spare.
+quote Slice B is vacated, upgraded idle, burned in.
+quote Slice B becomes the spare. Every slice is on R620
+set tB "upgrade"
+paint B[0]+B[4] green
+then paint B[1]+B[5] green
+then paint B[2]+B[6] green
+then paint B[3]+B[7] green
+then set tB "test"
+show dB
+then move dB 3.30,7.6
+then hide dB
+set tB "R620, tested"
+set nB "slice B (spare)"
+expect 24 S+A+B green
+
+> Each move costs 205 GPU-hours. With no spare, a job also waits for the upgrade.
+quote in place: 1,024 GPUs x (18 + 10.5 upgrade + 12 restart) min / 60 = 691 GPU-h per job
+quote rotation: 1,024 GPUs x 12 restart min / 60 = 205 GPU-h per job
+show one+all
+then fill one 205/691
+then set one "205 GPU-hours"
+then fill all 1
+then set all "691 GPU-hours"

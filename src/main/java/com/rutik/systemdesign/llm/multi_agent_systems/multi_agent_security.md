@@ -182,9 +182,8 @@ mediating between them.
 
 ### 3.9 Persistent Shared State as a Cross-Agent Vector
 
-Everything in §3.1-§3.3 describes injection travelling along a **message**, which bounds it to a
-run: the pipeline finishes, the transcript is discarded, the exposure ends. Multi-agent systems
-also share **state that outlives the run** — the blackboard of
+If the system discards a run's messages and keeps no copies, later runs cannot read those
+messages. Multi-agent systems also share **state that outlives the run** — the blackboard of
 [Multi-Agent Systems §4.4](multi_agent_systems.md), a shared
 [agent memory](../agents_and_tool_use/agent_memory.md) store, a team-wide RAG index that any agent
 may write findings into. An injection that reaches one of those does not propagate hop by hop; it
@@ -192,6 +191,8 @@ may write findings into. An injection that reaches one of those does not propaga
 start days later, on behalf of users who were never near the original malicious source. The trust
 graph you drew in §3.1 was a graph over one execution; a shared store quietly makes it a graph
 over *every* execution that touches the same store.
+
+<!-- clip poisoned-record-waits-for-a-later-run -->
 
 The economics are brutal because retrieval is a matching problem, not a majority vote. Chen,
 Xiang, Xiao, Song and Li, "AgentPoison" (arXiv 2407.12784) — described by its authors as the first
@@ -831,8 +832,8 @@ Automated jailbreak algorithms (GCG, AutoDAN, etc.) optimize adversarial inputs 
 (1) "For each agent, list every data source its output could possibly be influenced by, directly or transitively (§3.1) — does this include any external/untrusted source?" — establishes the actual trust graph, which is often undocumented and broader than assumed (§10.2). (2) "For each privileged action (sends data externally, spends money, modifies persistent state), what capability/permission check runs immediately before it, and what are that check's ACTUAL configured bounds (not just 'does a check exist')?" — surfaces over-scoped capabilities (§10.3, §Q14) that provide no real protection despite "having" a capability system. (3) "If agent X's output were entirely attacker-controlled, what's the WORST action any DOWNSTREAM agent could be made to take?" — this question forces tracing the full propagation graph (§5.2) for the worst case, which is the actual security-relevant question (versus "what's the LIKELY outcome," which is what most functional testing checks).
 
 **Q17: Why is poisoning a shared memory store (§3.9) a different threat from cross-agent message injection (§3.2), rather than just another hop?**
-**Short:** A poisoned shared store outlives any single run and is read by unrelated future sessions, unlike an injection that dies with its pipeline.
-Because a message-borne injection dies with the run, while a poisoned store waits and is read by agents that never ran alongside the compromised one, in later sessions, for other users. That converts §3.1's transitive-trust graph from a graph over one execution into a graph over every execution that touches the store, so the blast radius is no longer bounded by the pipeline you drew. It is also far cheaper to mount, because retrieval is a nearest-neighbour match rather than a vote: AgentPoison (arXiv 2407.12784) reports over 80% average attack success across three real-world agent types at a poison rate under 0.1% of the corpus, with benign performance dropping less than 1% — so the quality dashboards you would rely on to notice stay green. The defenses diverge accordingly: §6.3's output scanning happens at write time and is a snapshot of the threat model you held that day, so a long-lived store needs read-time validation, persisted provenance on each record (not just a log line), a TTL that bounds the waiting window, and — the structural one — §3.8's trust zones extended to *storage*, so an untrusted-zone agent cannot cross a boundary simply by writing a record the reasoning zone will later read. OWASP's Agentic Security Initiative separates these for the same reason, listing Memory Poisoning (T1) apart from Agent Communication Poisoning (T12).
+**Short:** Later runs can read a poisoned record from shared storage after the original run and its messages are gone.
+When a system discards its messages, the messages can no longer affect later runs directly. A record in shared storage can still reach agents in other sessions and for other users. That converts §3.1's transitive-trust graph from a graph over one execution into a graph over every execution that touches the store, so the blast radius is no longer bounded by the pipeline you drew. It is also far cheaper to mount, because retrieval is a nearest-neighbour match rather than a vote: AgentPoison (arXiv 2407.12784) reports over 80% average attack success across three real-world agent types at a poison rate under 0.1% of the corpus, with benign performance dropping less than 1% — so the quality dashboards you would rely on to notice stay green. The defenses diverge accordingly: §6.3's output scanning happens at write time and is a snapshot of the threat model you held that day, so a long-lived store needs read-time validation, persisted provenance on each record (not just a log line), a TTL that bounds the waiting window, and — the structural one — §3.8's trust zones extended to *storage*, so an untrusted-zone agent cannot cross a boundary simply by writing a record the reasoning zone will later read. OWASP's Agentic Security Initiative separates these for the same reason, listing Memory Poisoning (T1) apart from Agent Communication Poisoning (T12).
 
 ---
 

@@ -1,0 +1,126 @@
+# Model weights to 64 nodes: why does it help when nodes trade pieces?
+writer mlops-03
+page mlops/case_studies/design_a_model_weight_distribution_system.md
+stage 4 27.6 10
+O cells 2.5,3.7 grey "1 2 3 4" side=26 "origin: one model in 4 pieces"
+s cells 2.5,9.6 grey "_ _ _ _" side=26 hidden "seed peer"
+N1 cells 1,17 grey "_ _|_ _" side=26 below hidden "node 1"
+N2 cells 2,17 grey "_ _|_ _" side=26 below hidden "node 2"
+N3 cells 3,17 grey "_ _|_ _" side=26 below hidden "node 3"
+N4 cells 4,17 grey "_ _|_ _" side=26 below hidden "node 4"
+s1 cells 2.0,9.6 blue "1" side=26 hidden
+s2 cells 2.333,9.6 orange "2" side=26 hidden
+s3 cells 2.667,9.6 purple "3" side=26 hidden
+s4 cells 3.0,9.6 gold "4" side=26 hidden
+c11 cells 0.833,15.5 blue "1" side=26 hidden
+c12 cells 1.167,15.5 orange "2" side=26 hidden
+c13 cells 0.833,18.5 purple "3" side=26 hidden
+c14 cells 1.167,18.5 gold "4" side=26 hidden
+c21 cells 1.833,15.5 blue "1" side=26 hidden
+c22 cells 2.167,15.5 orange "2" side=26 hidden
+c23 cells 1.833,18.5 purple "3" side=26 hidden
+c24 cells 2.167,18.5 gold "4" side=26 hidden
+c31 cells 2.833,15.5 blue "1" side=26 hidden
+c32 cells 3.167,15.5 orange "2" side=26 hidden
+c33 cells 2.833,18.5 purple "3" side=26 hidden
+c34 cells 3.167,18.5 gold "4" side=26 hidden
+c41 cells 3.833,15.5 blue "1" side=26 hidden
+c42 cells 4.167,15.5 orange "2" side=26 hidden
+c43 cells 3.833,18.5 purple "3" side=26 hidden
+c44 cells 4.167,18.5 gold "4" side=26 hidden
+no bar 2.3,24.2 red w=130 hidden 0 "direct" ""
+yes bar 2.3,26.6 green w=130 hidden 0 "with peers" ""
+
+> Many nodes need the same model. In this example: 4 nodes, and 4 pieces for each.
+quote Direct pull, unsharded (every node reads all 1,030 GB)
+example 1..4 the pieces and the nodes of the drawing
+paint O[0] blue
+paint O[1] orange
+paint O[2] purple
+paint O[3] gold
+show N1
+then show N2
+then show N3
+then show N4
+
+> Direct: the origin sends each piece to each node, 2 at a time. That is 8 turns.
+quote Without P2P, 64 nodes ask the origin for 33 TB
+example 2 the copies that the origin of the drawing sends at a time
+math 4 * 4 = 16
+math 16 / 2 = 8
+show no
+then show c11 from O[0]
+show c21 from O[0]
+fill no 2/16
+then show c31 from O[0]
+show c41 from O[0]
+fill no 4/16
+then show c12 from O[1]
+show c22 from O[1]
+fill no 6/16
+then show c32 from O[1]
+show c42 from O[1]
+fill no 8/16
+then show c13 from O[2]
+show c23 from O[2]
+fill no 10/16
+then show c33 from O[2]
+show c43 from O[2]
+fill no 12/16
+then show c14 from O[3]
+show c24 from O[3]
+fill no 14/16
+then show c34 from O[3]
+show c44 from O[3]
+fill no 16/16
+then set no "16 from the origin"
+expect 16 c11+c12+c13+c14+c21+c22+c23+c24+c31+c32+c33+c34+c41+c42+c43+c44
+
+> Start again with a seed peer. It takes each piece from the origin only once.
+quote Seed peers fetch each unique piece from the origin once
+hide c11+c12+c13+c14+c21+c22+c23+c24+c31+c32+c33+c34+c41+c42+c43+c44
+then show s
+show yes
+then show s1 from O[0]
+show s2 from O[1]
+fill yes 2/16
+then show s3 from O[2]
+show s4 from O[3]
+fill yes 4/16
+then set yes "4 from the origin"
+expect 4 s1+s2+s3+s4
+
+> Each node first gets a different piece. So each node has one to give away.
+quote the scheduler assigns pieces so peers holding them serve others
+then show c11 from s1
+show c22 from s2
+then show c33 from s3
+show c44 from s4
+expect 4 c11+c22+c33+c44
+
+> Now the nodes trade. 4 of them send at once, and the origin sends no more.
+quote aggregate supply grows with every node that already has pieces
+then show c21 from c11
+show c32 from c22
+show c43 from c33
+show c14 from c44
+then show c31 from c11
+show c42 from c22
+show c13 from c33
+show c24 from c44
+then show c41 from c11
+show c12 from c22
+show c23 from c33
+show c34 from c44
+expect 16 c11+c12+c13+c14+c21+c22+c23+c24+c31+c32+c33+c34+c41+c42+c43+c44
+
+> The real 64 nodes: direct, 33 TB leave the origin. With peers it is 1 TB.
+quote Bytes delivered for 64 nodes: 64 x 515 GB = 32,960 GB
+quote 32,960 GB / 50 GB/s = 659 s (11 min)
+quote planning factor 0.5 (from drills) -> 51.5 s
+quote Unique bytes per version: 1,030 GB
+math 32,960 / 1,000 = 33
+math 1,030 / 1,000 = 1
+fill yes 1030/32960
+set no "33 TB, 659 s"
+set yes "1 TB, 51.5 s"

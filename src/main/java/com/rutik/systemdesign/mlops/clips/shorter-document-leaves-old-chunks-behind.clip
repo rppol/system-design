@@ -1,0 +1,76 @@
+# Search index: why does the bot quote a rule that is gone?
+writer mlops-07
+page mlops/rag_and_vector_index_lifecycle/rag_and_vector_index_lifecycle.md
+stage 1 5 50
+dt text 0.5361,0.82 left "document, old text"
+it text 0.5361,2.62 left "search index"
+da cells 0.8833,1.34 blue "1 2 3 4 5 6 7 8 9" side=24
+db cells 1.35,1.34 blue "10 11 12" side=24
+nd cells 0.8833,1.34 green hidden "1 2 3 4 5 6 7 8 9" side=24
+ia cells 0.8833,3.14 blue hidden "1 2 3 4 5 6 7 8 9" side=24
+ib cells 1.35,3.14 blue hidden "10 11 12" side=24
+nx cells 0.8833,3.14 green hidden "1 2 3 4 5 6 7 8 9" side=24
+u user 0.8333,4.74 grey beside h=36 "user" ""
+q dot 0.8333,4.3 grey hidden
+s dot 0.5722,3.62 orange hidden
+
+> A document is cut into 12 pieces. A search index gets a copy of each piece.
+quote A policy document shrank from 12 chunks to 9 after a rewrite
+quote upserting chunks 1 to 9 overwrites them
+quote leaves chunks 10, 11 and 12 searchable forever, with the old text
+example 2 3 4 5 6 7 8 the numbers of the pieces between 1 and 9
+show ia from da
+show ib from db
+expect 12 ia+ib blue
+
+> The document is written again and is now shorter: 9 pieces.
+quote A document edited from 12 chunks to 9
+hide da+db
+then show nd
+set dt "document, new text"
+expect 9 nd green
+
+> The update goes by number. Pieces 1 to 9 land on the old 1 to 9.
+quote upserting chunks 1 to 9 overwrites them
+show nx from nd
+then hide ia
+expect 9 nx green
+
+> No new piece has the number 10, 11 or 12. So these three keep the old text.
+quote but chunks 10 to 12 keep their old text and stay searchable
+paint ib[0..2] red
+set it "search index: three old pieces are left"
+expect 3 ib red
+
+> A user asks about refunds. The search finds piece 11, and the bot quotes it.
+quote the assistant quoted a removed refund rule for weeks
+example 11 one of the three old pieces
+show q
+then move q 1.35,3.14
+then paint q red
+then move q 0.8333,4.3
+then set u "gets a rule that is gone"
+
+> One fix: compare the numbers. Which ones are not in the new document?
+quote compute the new set, delete the old ids not in it
+hide q
+set u ""
+show s
+then move s 1.1944,3.62
+then move s 1.4278,3.62
+paint ib[0..2] orange
+then set it "search index: 10, 11, 12 are not in the new text"
+
+> Delete those three. The same question now finds only the new text.
+quote delete chunk ids that the new version no longer produces
+hide s
+hide ib
+paint q grey
+set it "search index"
+then show q
+then move q 0.9611,3.14
+then paint q green
+then move q 0.8333,4.3
+then set u "gets the rule of today"
+expect 9 nx green
+expect 0 ib

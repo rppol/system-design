@@ -1,0 +1,190 @@
+# Bad model on all phones: how do you stop it?
+writer mlops-04
+page mlops/case_studies/design_an_on_device_model_delivery_system.md
+stage 1 6.1 50
+m file-text 1.0000,1.10 purple h=38 beside "manifest" "use the model"
+h text 0.5556,0.98 left "hour 0"
+A cells 0.7333,3.64 grey "_" side=146 tall=106 "answers from the phone"
+B cells 1.2667,3.64 grey "_" side=146 tall=106 "answers from the cloud"
+p00 dot 0.5681,2.84 blue
+p01 dot 0.6153,2.84 blue
+p02 dot 0.6625,2.84 blue
+p03 dot 0.7097,2.84 blue
+p04 dot 0.7569,2.84 blue
+p05 dot 0.8042,2.84 blue
+p06 dot 0.8514,2.84 blue
+p07 dot 0.8986,2.84 blue
+p10 dot 0.5681,3.24 blue
+p11 dot 0.6153,3.24 blue
+p12 dot 0.6625,3.24 blue
+p13 dot 0.7097,3.24 blue
+p14 dot 0.7569,3.24 blue
+p15 dot 0.8042,3.24 blue
+p16 dot 0.8514,3.24 blue
+p17 dot 0.8986,3.24 blue
+p20 dot 0.5681,3.64 blue
+p21 dot 0.6153,3.64 blue
+p22 dot 0.6625,3.64 blue
+p23 dot 0.7097,3.64 blue
+p24 dot 0.7569,3.64 blue
+p25 dot 0.8042,3.64 blue
+p26 dot 0.8514,3.64 blue
+p27 dot 0.8986,3.64 blue
+p30 dot 0.5681,4.04 blue
+p31 dot 0.6153,4.04 blue
+p32 dot 0.6625,4.04 blue
+p33 dot 0.7097,4.04 blue
+p34 dot 0.7569,4.04 blue
+p35 dot 0.8042,4.04 blue
+p36 dot 0.8514,4.04 blue
+p37 dot 0.8986,4.04 blue
+p40 dot 0.5681,4.44 blue
+p41 dot 0.6153,4.44 blue
+p42 dot 0.6625,4.44 blue
+p43 dot 0.7097,4.44 blue
+p44 dot 0.7569,4.44 blue
+p45 dot 0.8042,4.44 blue
+p46 dot 0.8514,4.44 blue
+p47 dot 0.8986,4.44 blue
+k text 1.0000,5.02 "40 dots stand for all phones with the new model"
+b bar 1.1167,5.54 teal w=150 0 "read the kill" "0%"
+c bar 1.1167,6.02 gold w=150 hidden 1 "old manifest" "72 h left"
+
+> A new model runs on the phones, with no server. Then it turns out to be bad.
+quote running the old state until their TTL runs out
+example 40 dots for all phones, so one dot is about 2.5% of them
+example 0 the hour of the kill and the share that read it then
+expect 40 p00+p01+p02+p03+p04+p05+p06+p07+p10+p11+p12+p13+p14+p15+p16+p17+p20+p21+p22+p23+p24+p25+p26+p27+p30+p31+p32+p33+p34+p35+p36+p37+p40+p41+p42+p43+p44+p45+p46+p47 blue
+
+> The team can only write "kill" in the manifest. An old one is good for 72 hours.
+quote A phone uses the local model only while its last verified manifest is younger than 72 hours.
+quote Every manifest empty
+quote a kill at hour 0
+then set m "kill"
+paint m red
+then show c
+
+> Each phone reads this file when it asks for it. After 6 hours, 80% did.
+quote 80% within 6 hours
+math 40 * 0.8 = 32
+then move p00 0.8347,2.06
+move p01 0.8819,2.06
+move p02 0.9292,2.06
+move p03 0.9764,2.06
+move p04 1.0236,2.06
+move p05 1.0708,2.06
+move p06 1.1181,2.06
+move p07 1.1653,2.06
+then move p00 1.1014,2.84
+move p01 1.1486,2.84
+move p02 1.1958,2.84
+move p03 1.2431,2.84
+move p04 1.2903,2.84
+move p05 1.3375,2.84
+move p06 1.3847,2.84
+move p07 1.4319,2.84
+then move p10 0.8347,2.06
+move p11 0.8819,2.06
+move p12 0.9292,2.06
+move p13 0.9764,2.06
+move p14 1.0236,2.06
+move p15 1.0708,2.06
+move p16 1.1181,2.06
+move p17 1.1653,2.06
+then move p10 1.1014,3.24
+move p11 1.1486,3.24
+move p12 1.1958,3.24
+move p13 1.2431,3.24
+move p14 1.2903,3.24
+move p15 1.3375,3.24
+move p16 1.3847,3.24
+move p17 1.4319,3.24
+then move p20 0.8347,2.06
+move p21 0.8819,2.06
+move p22 0.9292,2.06
+move p23 0.9764,2.06
+move p24 1.0236,2.06
+move p25 1.0708,2.06
+move p26 1.1181,2.06
+move p27 1.1653,2.06
+then move p20 1.1014,3.64
+move p21 1.1486,3.64
+move p22 1.1958,3.64
+move p23 1.2431,3.64
+move p24 1.2903,3.64
+move p25 1.3375,3.64
+move p26 1.3847,3.64
+move p27 1.4319,3.64
+then move p30 0.8347,2.06
+move p31 0.8819,2.06
+move p32 0.9292,2.06
+move p33 0.9764,2.06
+move p34 1.0236,2.06
+move p35 1.0708,2.06
+move p36 1.1181,2.06
+move p37 1.1653,2.06
+then move p30 1.1014,4.04
+move p31 1.1486,4.04
+move p32 1.1958,4.04
+move p33 1.2431,4.04
+move p34 1.2903,4.04
+move p35 1.3375,4.04
+move p36 1.3847,4.04
+move p37 1.4319,4.04
+then fill b 0.8
+fill c 66/72
+set b "80%"
+set h "hour 6"
+set c "66 h left"
+math 72 - 6 = 66
+
+> After 24 hours it is 93%, and shortly before hour 72 it is 98.5%.
+quote 93% within 24 hours, 98.5% within 72 hours
+math 40 * 0.93 = 37
+math 40 * 0.985 = 39
+then move p40 0.8347,2.06
+move p41 0.8819,2.06
+move p42 0.9292,2.06
+move p43 0.9764,2.06
+move p44 1.0236,2.06
+then move p40 1.1014,4.44
+move p41 1.1486,4.44
+move p42 1.1958,4.44
+move p43 1.2431,4.44
+move p44 1.2903,4.44
+then fill b 0.93
+fill c 48/72
+set b "93%"
+set h "hour 24"
+set c "48 h left"
+math 72 - 24 = 48
+then
+then move p45 1.0708,2.06
+move p46 1.1181,2.06
+then move p45 1.3375,4.44
+move p46 1.3847,4.44
+then fill b 0.985
+fill c 2/72
+set b "98.5%"
+set h "almost hour 72"
+set c "almost 0"
+expect 1 p47 blue
+
+> The last 1.5% are offline. The kill does not reach them.
+quote leaves 1.5% of treated phones
+math 100 - 98.5 = 1.5
+paint p47 red
+send m p47 lost
+expect 1 p47 red
+
+> But their old manifest runs out. So they stop the bad model by themselves.
+quote The TTL is the bound for offline phones.
+quote running the old state until their TTL runs out
+fill c 0
+then set c "0 h left"
+set h "hour 72"
+then
+then paint p47 grey
+move p47 1.0000,4.44
+then set k "grey: the model is off, with no message at all"
+expect 1 p47 grey

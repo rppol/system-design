@@ -642,23 +642,23 @@ flow of funds purely by signature — EIP-3009 `transferWithAuthorization`, with
 fallback for tokens that lack it. The signed `authorization` is `from`, `to`, `value`,
 `validAfter`, `validBefore`, `nonce`.
 
-**The retry trap.** Those last two fields are the entire replay story, and they set a rule that
-catches agent authors out. The `nonce` is single-use — the token contract records it, so a
-second submission of the same authorization reverts — and the validity window is short (65
-seconds in the spec's own example). So when a request times out and the agent does not know
-whether settlement happened:
+**The retry trap.** With [EIP-3009](https://eips.ethereum.org/EIPS/eip-3009), the token contract
+records the payer's nonce when the transfer settles. A second submission of the same
+authorization reverts if it reaches the contract. When a request times out, the agent may
+have missed the reply to a settled payment:
 
 - **Resend the identical `PAYMENT-SIGNATURE`.** Same nonce, so at worst the duplicate settlement
-  reverts on-chain. You pay once. This is the correct behaviour.
+  reverts on-chain. The same authorization can settle at most once.
 - **Sign a fresh authorization.** New nonce, so both are independently valid and both can
   settle. One logical request, two payments — and on-chain settlement is not reversible, which
   is the §8 dispute-mechanism row biting in practice.
 
 Make the signed authorization part of the retryable unit of work, not something regenerated
 inside the retry — the same discipline as task idempotency in
-[Orchestrator-Worker](orchestrator_worker_pattern.md), with money attached. If the window
-expires before the retry succeeds, the authorization is dead rather than dangerous: sign a new
-one, because the old one can no longer settle.
+[Orchestrator-Worker](orchestrator_worker_pattern.md). After expiry, verify whether the
+original payment settled before signing a new authorization. Expiry only bars later settlement.
+
+<!-- clip same-signature-pays-once-new-signature-pays-twice -->
 
 ---
 
@@ -992,8 +992,8 @@ The recurring agent's open mandate should have a **longer `exp`** (e.g., 90 days
 A long-running procurement agent operating autonomously under an open mandate (§3.2) across many tool calls and a growing context could, late in a long session, lose track of *how much of its cumulative cap it has already used* if that tracking relies on the agent's own context rather than the external `SpendLimitGuard`'s state (§6.3) — the agent might "believe" (based on degraded recall of earlier context) that it has more remaining budget than it does, and attempt a transaction that should be rejected. AP2's `payment.budget` constraint makes the same demand of a verifier: evaluating it requires tracking the accumulated total across every previously closed Payment Mandate, which is external bookkeeping by definition. This is precisely why §6.3's FIXED design keeps `spent_so_far_usd` in the **guard's own state**, external to the agent's context — the enforcement must not depend on the agent's own (potentially degraded) recall of its transaction history, the same architectural lesson as keeping authentication/authorization state external to an LLM's context window rather than trusting the model to "remember" what it's allowed to do.
 
 **Q17: An agent's x402-paid request times out and you don't know whether it settled. Do you retry with the same signed payment, or sign a new one?**
-**Short:** Retry with the identical signed authorization, since its single-use nonce makes a duplicate submission settle at most once on-chain.
-Retry with the identical `PAYMENT-SIGNATURE` payload — reusing the same authorization is what makes the retry safe, and signing a fresh one is what makes you pay twice. The signed `authorization` carries a single-use `nonce` alongside `validAfter`/`validBefore`, and the token contract records the nonce, so a duplicate submission of the same authorization simply reverts on-chain: at most one payment happens no matter how many times you resend it. Sign a new authorization and you have created a second, independently valid payment for one logical request — and on-chain settlement is not reversible, so there is no chargeback to fall back on. Treat the signed authorization as part of the retryable unit of work rather than something regenerated inside the retry loop, exactly as [Orchestrator-Worker](orchestrator_worker_pattern.md) treats an idempotency key. The validity window is short (65 seconds in the spec's example), so if it lapses before you succeed, the old authorization is dead rather than dangerous and you may safely sign a fresh one.
+**Short:** For EIP-3009, retry with the same signed authorization. After expiry, verify settlement before signing a new one.
+The token contract records the payer's `nonce` when the transfer settles. A duplicate submission of the same authorization reverts if it reaches the contract. A new nonce can authorize a separate payment for the same order. Keep the signed `PAYMENT-SIGNATURE` with the retryable work. After `validBefore`, the original transfer can still have settled before expiry.
 
 **Q18: What is the difference between an open and a closed mandate in AP2, and which of the five roles is forbidden from being agentic?**
 **Short:** A closed mandate is bound to one checkout while an open mandate is not, and the consent-signing Trusted Surface must never be agentic.
@@ -1044,8 +1044,8 @@ closed Checkout Mandate for $50,000 against what should have been a ~$300 order)
 `SpendLimitGuard` rejected it — $50,000 exceeded both the $2,000 `payment.amount_range` max and
 would have exhausted the entire quarterly `payment.budget` in one transaction — escalating to a
 human reviewer, who identified the unit-of-measure error and corrected the agent's product-catalog
-parser. Because the rejection produced a rejection receipt, the agent was also barred from
-presenting a fresh open mandate to retry around the block.
+parser. AP2 requires a rejection receipt before the agent can present another open mandate.
+The per-transaction cap still applies to each checkout under the original mandate.
 
 **Quantified outcome**: zero erroneous charges reached the payment processor; the escalation rate
 for the quarter was 3 out of 1,140 total restock transactions (0.26%) — all 3 were genuine

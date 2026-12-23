@@ -448,6 +448,8 @@ invisible to a goodput run that copies the champion's command line:
 | Default `--block-size` 64 (was 16) | Prefix caching reuses whole blocks only, so shared prefixes shorter than 64 tokens stop hitting; an external KV connector configured with `block_size: 16` no longer matches the engine | Pin `--block-size` explicitly and set the connector to the same value |
 | Model Runner V1 removed | A Deployment that sets `VLLM_USE_V2_MODEL_RUNNER=0` fails at startup | Remove the variable before the canary |
 
+<!-- clip big-block-size-loses-the-shared-prefix -->
+
 ```bash
 # BROKEN: candidate started with the champion's arguments; the diff shows "no flag changes"
 vllm serve "$MODEL" --tensor-parallel-size 2 --gpu-memory-utilization 0.9
@@ -473,6 +475,8 @@ that are not batch-invariant produce slightly different floating-point results d
 many sequences share a step, and a different token at one position changes everything after it.
 Thinking Machines Lab's 2025 write-up "Defeating Nondeterminism in LLM Inference" traced this to
 batch-size-dependent reductions in matmul, attention and normalization kernels.
+
+<!-- clip batch-neighbours-flip-a-near-tie -->
 
 So a numerics check compares two disagreement rates:
 

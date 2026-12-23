@@ -322,6 +322,8 @@ base model's. `--max-lora-rank` defaults to 16, so the one rank-32 adapter fails
 `--max-cpu-loras` defaults to `max_loras`, so the CPU cache holds one adapter and every switch
 re-reads from disk.
 
+<!-- clip one-slot-makes-adapters-take-turns -->
+
 ```bash
 # Fixed: sized from traffic and the adapter inventory
 vllm serve meta-llama/Llama-3.1-8B-Instruct \
@@ -718,6 +720,8 @@ the same name. Pods that had `acme` loaded kept serving the old weights from GPU
 pods that loaded it later served the new ones. For three days the tenant saw different answers
 depending on the pod, and no metric showed it. Fix: immutable versioned names (`acme-v8`), the
 registry maps the tenant alias to the version, and old names unload after a grace period.
+
+<!-- clip same-name-two-sets-of-weights -->
 
 **Public load endpoint.** A team set `VLLM_ALLOW_RUNTIME_LORA_UPDATING=True` and exposed the
 whole vLLM API through an ingress. A scanner found `/v1/load_lora_adapter`. Nothing was

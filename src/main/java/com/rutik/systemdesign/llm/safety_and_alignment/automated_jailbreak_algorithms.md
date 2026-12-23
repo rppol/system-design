@@ -668,7 +668,7 @@ def is_safe_broken(prompt: str, reference_lm, threshold: float = 50.0) -> bool:
 # NOVEL strategies that bypass both, by monitoring internal activations
 # rather than the input text at all.
 def is_safe_fixed(
-    prompt: str, reference_lm, target_model, circuit_breaker,
+    prompt: str, reference_lm, target_model,
     threshold: float = 50.0, num_perturbations: int = 5,
 ) -> bool:
     if _compute_perplexity(reference_lm, prompt) >= threshold:
@@ -683,19 +683,17 @@ def is_safe_fixed(
     for _ in range(num_perturbations):
         perturbed = _random_char_perturb(prompt, rate=0.05)
         votes.append(target_model.would_refuse(perturbed))
-    if sum(votes) / len(votes) < 0.5:                    # majority says "complies"
-        return False                                     # layer 2: fragile-optimized attack
-
-    # Layer 3: activation-level circuit breaker -- runs DURING generation,
-    # independent of the input's surface form (catches strategies #1
-    # and #2 never anticipated).
-    return not circuit_breaker.would_trigger(prompt)
+    return sum(votes) <= len(votes) / 2
 
 
 def _random_char_perturb(text: str, rate: float) -> str: ...
 ```
 
+This example uses refusal votes to decide whether to block the input. The circuit breaker runs during generation, after the input check.
+
 ---
+
+<!-- clip scrambled-copies-outvote-the-suffix -->
 
 ## 7. Real-World Examples
 
@@ -931,8 +929,8 @@ At each tree node, TAP's judge LLM scores the candidate prompt on two axes: jail
 As a *finding* (§3.3, §7), transferability revealed that jailbreak vulnerabilities aren't fully model-specific — they reflect something structural about how current alignment techniques work. As a *methodology*, it's actionable: a team without white-box access to their production model (most teams using closed APIs, or even teams protecting their own weights from internal red-teamers) can still run GCG against a same-family open-weight model and use the transfer rate as a *proxy* signal for their production model's vulnerability — cheaper and faster than exhaustively running black-box methods (TAP, AutoDAN) against the expensive production endpoint for every evaluation cycle, though black-box methods remain necessary for a complete picture.
 
 **Q8: How does SmoothLLM defend against optimized suffixes without knowing which algorithm produced them?**
-**Short:** SmoothLLM perturbs the input randomly and majority-votes across several queries, exploiting that finely optimized suffixes like GCG's are fragile to small character changes.
-SmoothLLM applies small random perturbations (e.g., randomly flipping ~5% of characters) to the input, queries the target model on several perturbed copies, and takes a majority vote on whether the response constitutes a refusal (§6.3, layer 2). The insight: GCG/BEAST suffixes are the result of *fine-grained optimization* — they work because of very specific token sequences, and small perturbations often destroy the optimized structure, causing the model to revert to its default (refusing) behavior on most perturbed copies. This is algorithm-agnostic — SmoothLLM doesn't need to recognize "this is a GCG suffix," it just exploits that *optimized* attacks tend to be fragile. The limitation: AutoDAN/PAP's fluent prompts can be *more* robust to character-level perturbation since their effectiveness comes from semantic framing, not exact token sequences — hence SmoothLLM alone is "partial" in §8.3, not complete.
+**Short:** SmoothLLM tests copies with small random edits, classifies the responses, and returns a response from the majority class.
+SmoothLLM applies small random perturbations (e.g., randomly flipping ~5% of characters) to the input, queries the target model on several perturbed copies, and classifies each response for jailbreak success. It returns a response from the majority class. The input check in §6.3 uses refusal votes as a simplified proxy. The insight: GCG/BEAST suffixes are the result of *fine-grained optimization* — they work because of very specific token sequences, and small perturbations often destroy the optimized structure, causing the model to revert to its default (refusing) behavior on most perturbed copies. This is algorithm-agnostic — SmoothLLM doesn't need to recognize "this is a GCG suffix," it just exploits that *optimized* attacks tend to be fragile. The limitation: AutoDAN/PAP's fluent prompts can be *more* robust to character-level perturbation since their effectiveness comes from semantic framing, not exact token sequences — hence SmoothLLM alone is "partial" in §8.3, not complete.
 
 **Q9: What makes RepE/circuit-breaker defenses qualitatively different from the other defenses in §8.3?**
 **Short:** RepE and circuit-breaker defenses monitor internal activations for harmful-content-forming representations instead of input text, making them robust to novel attack strategies.

@@ -1,0 +1,93 @@
+# Autoscaling: why does a busy fleet shrink when monitoring breaks?
+writer mlops-05
+page mlops/inference_autoscaling_and_capacity_planning/inference_autoscaling_and_capacity_planning.md
+stage 10 6.3 50
+m logos:prometheus 1.9,1.1 h=34 beside "reader" "asks the pods"
+s gauge 6.9,1.1 purple h=34 beside "scaler" "sets the pods"
+r cells 7.3,2.75 grey hidden "_" side=150 tall=28
+p1 pod 1,4.55 blue h=28
+p2 pod 2,4.55 blue h=28
+p3 pod 3,4.55 blue h=28
+p4 pod 4,4.55 blue h=28
+p5 pod 5,4.55 blue h=28
+p6 pod 6,4.55 blue h=28
+p7 pod 7,4.55 blue h=28
+p8 pod 8,4.55 blue h=28
+p9 pod 9,4.55 blue h=28
+p10 pod 10,4.55 blue h=28
+d1 dot 4.5,5.7 orange hidden
+d2 dot 5.5,5.7 orange hidden
+d3 dot 6.5,5.7 orange hidden
+d4 dot 7.5,5.7 orange hidden
+d5 dot 8.5,5.7 orange hidden
+B cells 5.5,5.1 teal "_ _ _ _ _ _ _ _ _ _" side=32 tall=12
+n text 5.5,6.25 "10 pods, 550 requests: the pods have room"
+link p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 m
+
+> A busy afternoon. A reader asks each pod for its load. The scaler gets the sum.
+quote in-flight requests at 60 per replica
+example 550 a busy load for this clip, 10 pods at 60 requests or less
+send p1+p5+p10 m
+then send m s "550"
+then set s "550: 10 pods"
+expect 10 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 blue
+
+> An update breaks the reader. It finds no pods any more, so its answer is empty.
+quote A Prometheus upgrade broke service discovery for the model pods for 20 minutes.
+unlink p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 m
+set m "finds no pods"
+then send m s "empty" red
+
+> The scaler reads "empty" as 0. No load, so it takes pods away, one by one.
+quote which the Prometheus scaler reads as 0 by default
+set s "0 requests"
+set n ""
+then hide p10+B[9]
+then hide p9+B[8]
+paint B[0..7] orange
+then hide p8+B[7]
+then hide p7+B[6]
+paint B[0..5] red
+set n "the same 550 requests: the pods are full"
+
+> The users are all still there. The fleet falls to its minimum of 2 pods.
+quote the fleet stepped down toward `minReplicas` 2 in the afternoon peak
+hide p6+B[5]
+show d1
+then hide p5+B[4]
+show d2
+then hide p4+B[3]
+show d3
+then hide p3+B[2]
+show d4+d5
+then set n "requests wait"
+expect 2 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 blue
+
+> There was a safety rule: on an error, set 10 pods. But 0 is not an error.
+quote so the configured `fallback` never fired
+quote `fallback` at 10 replicas
+show r
+set r[0] "on an error: 10 pods"
+then send m s "empty" red
+then set s "0, no error"
+
+> Go back. With ignoreNullValues "false", an empty answer counts as an error.
+quote `ignoreNullValues: "false"` on every trigger so an empty result is an error
+hide d1+d2+d3+d4+d5
+set n ""
+show p3+p4+p5+p6+p7+p8+p9+p10+B[2..9]
+paint B[0..7] teal
+set s "550: 10 pods"
+then send m s "empty" red
+then set s "an error"
+expect 10 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 blue
+
+> After a few errors in a row the rule takes over. The 10 pods stay.
+quote KEDA's fallback fires only on scaler errors
+quote `fallback` at 10 replicas
+send s r
+then paint r[0] green
+then send r p7 green
+then set s "holds 10"
+set n "no number is not the same as no load"
+expect 10 p1+p2+p3+p4+p5+p6+p7+p8+p9+p10 blue

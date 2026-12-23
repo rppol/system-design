@@ -1,0 +1,108 @@
+# Model weights: why does one node load files that it never opens?
+writer mlops-03
+page mlops/case_studies/design_a_model_weight_distribution_system.md
+stage 36 26.5 10
+F cells 18.5,5.7 grey "0 1 2 3 4 5 6 7|8 9 10 11 12 13 14 15" side=32 tall=28 "files of rank-0 to rank-15, 64.4 GB each"
+T cells 18.5,17 grey "_ _ _ _ _ _ _ _" side=32 tall=28 "disk of node 0: it needs 0 to 7" hidden
+d0 cells 5.9,17 blue "0" side=32 tall=28 hidden
+d1 cells 9.5,17 blue "1" side=32 tall=28 hidden
+d2 cells 13.1,17 blue "2" side=32 tall=28 hidden
+d3 cells 16.7,17 blue "3" side=32 tall=28 hidden
+d4 cells 20.3,17 blue "4" side=32 tall=28 hidden
+d5 cells 23.9,17 blue "5" side=32 tall=28 hidden
+d6 cells 27.5,17 blue "6" side=32 tall=28 hidden
+d7 cells 31.1,17 blue "7" side=32 tall=28 hidden
+d10 cells 13.1,20.2 red "10" side=32 tall=28 hidden
+d11 cells 16.7,20.2 red "11" side=32 tall=28 hidden
+d12 cells 20.3,20.2 red "12" side=32 tall=28 hidden
+d13 cells 23.9,20.2 red "13" side=32 tall=28 hidden
+d14 cells 27.5,20.2 red "14" side=32 tall=28 hidden
+d15 cells 31.1,20.2 red "15" side=32 tall=28 hidden
+p value 5.9,11.6 gold hidden "rank-0"
+no bar 17.5,23.4 red w=130 hidden 0 "text" ""
+yes bar 17.5,25.6 green w=130 hidden 0 "number" ""
+
+> A model is cut for 16 GPUs: each box is the files of one. Node 0 has 0 to 7.
+quote Serving layout: one replica = 2 nodes x 8 GPUs = 16 ranks
+quote ranks 0 to 7 on the leader node, ranks 8 to 15 on the worker node
+quote Per-rank bytes: 1,030 GB / 16 = 64.4 GB
+example 3 4 5 9 11 13 the ranks between 0 and 15
+paint F[0..3] blue
+then paint F[4..7] blue
+then show T
+expect 8 F blue
+
+> Its loader looks for the text "rank-0" in all names. One box fits.
+quote The first agent selected layers by matching the rank number in the filename.
+show p
+then move p 31.1,11.6
+then show d0 from F[0]
+expect 1 d0
+
+> Next is "rank-1". But rank-10 to rank-15 begin with the same text: 7 boxes come.
+quote "rank-1" in "model-rank-12-part-0.safetensors" is true.
+quote The leader node, which owns ranks 0 to 7, also fetched ranks 10 to 15
+math 1 + 6 = 7
+move p 5.9,11.6
+then set p "rank-1"
+then move p 31.1,11.6
+paint F[10..15] red
+then show d1 from F[1]
+then show d10 from F[10]
+show d11 from F[11]
+then show d12 from F[12]
+show d13 from F[13]
+then show d14 from F[14]
+show d15 from F[15]
+expect 7 d1+d10+d11+d12+d13+d14+d15
+
+> The other names bring one box each. That makes 14, but node 0 needs only 8.
+quote the parts of 14 ranks instead of 8, 901 GB instead of 515 GB
+math 8 + 6 = 14
+move p 5.9,11.6
+then set p "rank-2"
+then show d2 from F[2]
+then set p "rank-3"
+show d3 from F[3]
+then set p "rank-4"
+show d4 from F[4]
+then set p "rank-5"
+show d5 from F[5]
+then set p "rank-6"
+show d6 from F[6]
+then set p "rank-7"
+show d7 from F[7]
+then hide p
+expect 14 d0+d1+d2+d3+d4+d5+d6+d7+d10+d11+d12+d13+d14+d15
+
+> The engine opens only its own 8 boxes, so there is no error. Only time is lost.
+quote Nothing failed. The engine opened only its own ranks and ignored the extra files
+quote the modeled P2P fetch rose from 51 s to 90 s
+show no
+then fill no 1
+then set no "901 GB, 90 s"
+dim d10+d11+d12+d13+d14+d15
+paint d0[0]+d1[0]+d2[0]+d3[0]+d4[0]+d5[0]+d6[0]+d7[0] green
+expect 8 d0+d1+d2+d3+d4+d5+d6+d7 green
+
+> Start again. One fix: each file has its rank as a number, and 1 is not 12.
+quote The fix reads an exact integer from an annotation the packer writes
+hide d0+d1+d2+d3+d4+d5+d6+d7+d10+d11+d12+d13+d14+d15
+paint F[10..15] grey
+show yes
+set p "0 to 7"
+move p 5.9,11.6
+then show p
+then move p 31.1,11.6
+paint d0[0]+d1[0]+d2[0]+d3[0]+d4[0]+d5[0]+d6[0]+d7[0] blue
+then show d0 from F[0]
+then show d1 from F[1]
+then show d2 from F[2]
+show d3 from F[3]
+then show d4 from F[4]
+show d5 from F[5]
+then show d6 from F[6]
+show d7 from F[7]
+then fill yes 515/901
+then set yes "515 GB, 51 s"
+expect 8 d0+d1+d2+d3+d4+d5+d6+d7 blue

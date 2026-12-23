@@ -1,0 +1,70 @@
+# Tests in parts: why not stop at the first clear signal?
+writer mlops-05
+page mlops/evaluation_gates_and_eval_sets/statistics_of_release_gates.md
+stage 1 6.7 50
+P plot 1,3.3 w=320 h=240 x=0..5.3 y=-5..5 tick=1 "looks at the data" "signal: how far from pure luck"
+up curve P "0,1.96 5.3,1.96" red hidden
+dn curve P "0,-1.96 5.3,-1.96" red hidden
+lt text P:5.2,2.45 right ""
+g1 curve P "0,0 0.5,0.7 1,-0.4 1.5,-1.1 2,-0.7 2.5,-1.6 3,-2.4 3.5,-1.7 4,-1.2 4.5,-1.5 5,-0.9" grey hidden
+g2 curve P "0,0 0.5,-0.6 1,0.5 1.5,0.1 2,-0.5 2.5,0.4 3,0.9 3.5,0.3 4,-0.3 4.5,0.2 5,-0.2" grey hidden
+g3 curve P "0,0 0.5,-0.3 1,-1 1.5,-0.2 2,0.4 2.5,-0.4 3,-0.9 3.5,-1.4 4,-0.6 4.5,-1 5,-1.4" grey hidden
+w1 curve P "0,0 0.3,-0.5 0.6,0.6 1,1.1" blue hidden
+w2 curve P "1,1.1 1.3,0.7 1.6,1.6 2,2.4" blue hidden
+w3 curve P "2,2.4 2.4,2.0 2.7,1.3 3,1.5 3.4,0.8 3.7,1.1 4,0.6 4.4,0.9 4.7,0.2 5,0.4" blue hidden
+wa curve P "0,0 0.3,-0.5 0.6,0.6 1,1.1 1.3,0.7 1.6,1.6 2,2.4 2.4,2.0 2.7,1.3 3,1.5 3.4,0.8 3.7,1.1 4,0.6 4.4,0.9 4.7,0.2 5,0.4" green hidden
+ou curve P "1,4.562 2,3.226 3,2.634 4,2.281 5,2.04" gold hidden
+od curve P "1,-4.562 2,-3.226 3,-2.634 4,-2.281 5,-2.04" gold hidden
+ot text P:2.2,3.9 left ""
+d dot P:0,0 blue
+e dot P:0,0 green hidden
+st text P:2,3.05 ""
+r1 text 1,6.35 ""
+r2 text 1,6.75 ""
+
+> A new version changes nothing. Its test runs in five parts. We look after each.
+quote Simulated under no change, with a nominal two-sided 5% test at each look
+quote | 5 | 2,400 | 1.96 | 2.413 | 2.040 |
+quote | 1 | 480 | 1.96 | 2.413 | 4.562 |
+follow d w1
+
+> Past a red line it counts as real. With one look, luck gets there in 5%.
+quote with a nominal two-sided 5% test at each look
+trace up+dn
+then set lt "limit 1.96"
+
+> At look 2 the signal is over the line. Stop now, and luck becomes a "result".
+quote Running items in batches and stopping at the first significant look inflates the error rate.
+quote | 2 | 960 | 1.96 | 2.413 | 3.226 |
+follow d w2
+then paint d red
+set st "stop?"
+
+> Go on, and it falls back. There was nothing to find.
+quote Each look is another chance for noise to cross the line.
+set st ""
+then paint d blue
+follow d w3
+
+> More looks give luck more chances. With five, 14.1% of such tests cross.
+quote | Overall false-positive rate (simulated) | | 14.1% | 4.9% | 5.0% |
+dim d+w1+w2+w3
+then trace g1
+then trace g2
+then trace g3
+then set r1 "flat limit: 14.1% false results"
+
+> One fix: a limit that is wide at the first look and narrow at the last.
+quote Group sequential designs fix boundaries in advance so the overall rate stays at 5%.
+quote O'Brien-Fleming suits a gate: it stops early only for clear results
+hide g1+g2+g3+up+dn+d+w1+w2+w3
+set lt ""
+then trace ou+od
+then set ot "4.56 at look 1, 2.04 at look 5"
+quote O'Brien-Fleming critical z values of 4.56, 3.23, 2.63, 2.28 and 2.04 for 5 looks
+
+> The same signal again. The limit at look 2 is 3.23, so it stays inside.
+quote O'Brien-Fleming critical z values of 4.56, 3.23, 2.63, 2.28 and 2.04 for 5 looks keep the overall rate at 5%
+show e
+then follow e wa
+then set r2 "this limit: 5% false results"

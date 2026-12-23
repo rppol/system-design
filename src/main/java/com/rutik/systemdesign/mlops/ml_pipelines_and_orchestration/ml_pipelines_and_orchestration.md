@@ -65,7 +65,7 @@ What changes when the steps are ML steps instead of ETL steps:
 
 | Orchestrator | Execution model | Runs on | Strength for ML | Weak spot |
 |---|---|---|---|---|
-| Kubeflow Pipelines (KFP) 2.17 | Task DAG compiled to an IR YAML; each task is a pod (Argo Workflows backend on open source) | Kubernetes, Vertex AI Pipelines | Typed artifacts, default execution caching, `ParallelFor`, GPU requests per task | Kubernetes required; pod-per-task overhead; UI and metadata store to run |
+| Kubeflow Pipelines (KFP) 2.18.2 | Task DAG compiled to an IR YAML; each task is a pod (Argo Workflows backend on open source) | Kubernetes, Vertex AI Pipelines | Typed artifacts, default execution caching, `ParallelFor`, GPU requests per task | Kubernetes required; pod-per-task overhead; UI and metadata store to run |
 | Airflow 3 | Task DAG with a scheduler loop and executors; assets for data-aware scheduling | VMs, Kubernetes, managed (MWAA, Cloud Composer, Astronomer) | Mature scheduling, backfills, huge operator library, DAG versioning | Not built for passing large artifacts; GPU work is delegated to other systems |
 | Argo Workflows | Kubernetes CRD; each step a pod; DAG or steps template | Kubernetes | Native to Kubernetes, memoization, `withParam` fan-out | YAML-heavy; the Workflow object in etcd limits huge fan-outs |
 | Metaflow | Python flow of steps; `foreach` fan-out; content-addressed artifact store | Local, AWS Batch, Kubernetes; schedules via Argo or Step Functions | Data scientist ergonomics, every step artifact persisted and addressable, `resume` | Scheduling delegated to another system |
@@ -167,6 +167,8 @@ Key built from digests (fixed)
 ```
 
 The orchestrator hashes what it is given. A path that points at different bytes tomorrow hashes the same as today, so the step must take the snapshot id or digest as its input.
+
+<!-- clip latest-path-hits-the-cache-forever -->
 
 ### Shard size vs per-task overhead
 
@@ -334,6 +336,8 @@ if not committed():
     except botocore.exceptions.ClientError:
         pass                                       # another attempt committed first
 ```
+
+<!-- clip retry-writes-aside-and-commits-once -->
 
 For training, idempotence means resume. A fine-tune that checkpoints every 500 steps to `run_id/ckpt/step-N/` and writes `latest` last restarts from the last full checkpoint. Expected loss per preemption is half the checkpoint interval. With 3 minutes per 100 steps and a 500-step interval, that is 7.5 minutes per reclaim instead of the full run. Checkpoint mechanics for multi-node jobs (sharded state, async save, NCCL timeouts) are in [Training Infrastructure Operations](../training_infrastructure_operations/training_infrastructure_operations.md).
 

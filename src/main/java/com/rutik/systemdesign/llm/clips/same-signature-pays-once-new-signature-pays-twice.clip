@@ -1,0 +1,55 @@
+# x402 with EIP-3009: payment retries
+writer llm-05
+page llm/multi_agent_systems/agentic_commerce_and_payments.md
+stage 4 2.6 78
+A robot 1,1.2 blue h=32 "agent"
+S server 2,1.2 blue h=32 "server"
+F server 3,1.2 purple h=32 "facilitator"
+C database 4,1.2 green h=32 "token contract"
+L cells 2.5,2.22 grey "_ _" side=112 tall=34 "settled transfers"
+N text 2.5,2.87 ""
+
+> The agent signs a payment with a nonce, an ID it can use once.
+quote EIP-3009 transferWithAuthorization, with a Permit2 fallback
+quote the token contract records the payer's nonce when the transfer settles
+example 1 2 labels for distinct nonces
+send A S "nonce 1" purple
+then set N "Signed payment: nonce 1"
+
+> After verification, the server asks the facilitator to settle the payment.
+quote does it POST to `/settle`, where the facilitator submits the transaction and waits for confirmation
+send S F "settle" purple
+then send F C "submit" purple
+then paint L[0] green
+set L[0] "nonce 1"
+
+> The chain has the payment, but the agent never gets the reply.
+quote the agent may have missed the reply to a settled payment
+send S A "reply" blue lost
+then set N "Reply lost"
+expect 1 L green "nonce 1"
+
+> The retry uses the same nonce. The contract rejects the duplicate.
+quote Same nonce, so at worst the duplicate settlement reverts on-chain
+send A S "nonce 1" purple
+then send S F "settle" purple
+then send F C "submit" purple
+then send C F "used nonce" red
+then send F S "rejected" red
+then set N "Same signature: one transfer"
+expect 1 L green "nonce 1"
+
+> Go back to the lost reply. This time the agent signs with a fresh nonce.
+quote New nonce, so both are independently valid and both can settle
+send S A "reply" blue lost
+set N ""
+then send A S "nonce 2" gold
+
+> The contract accepts the unused nonce. Now the same order has two payments.
+quote One logical request, two payments
+send S F "settle" gold
+then send F C "submit" gold
+then paint L[1] green
+set L[1] "nonce 2"
+set N "New signature: two transfers"
+expect 2 L green

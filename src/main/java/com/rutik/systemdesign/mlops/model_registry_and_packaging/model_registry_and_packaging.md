@@ -87,6 +87,8 @@ is mutable and nobody recorded what it resolved to, two replicas that started an
 run different weights with no deploy, no diff and no alert, and the auditor or incident
 commander who opens the registry next finds nothing to go on.
 
+<!-- clip new-pods-load-whatever-the-alias-says-now -->
+
 **Key insight.** Promote the bytes; never rebuild them. A version that passed evals in staging
 must be the same digest in production. Re-exporting, re-quantizing or re-packaging between
 environments produces a different artifact that skipped the gate.

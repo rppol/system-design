@@ -1,0 +1,112 @@
+# Yes or no score: how can it look fine and be useless?
+writer mlops-04
+page mlops/decision_models/decision_models.md
+stage 1 5.72 50
+F cells 0.7111,2.72 blue "_" side=140 tall=102 "read by the engine"
+R robot 1.1667,0.98 purple h=34 beside "model" "1 dot = 5%" 
+wyes text 0.6167,3.50 "yes"
+wno text 0.8056,3.50 "no"
+wYes text 1.0278,3.50 "Yes"
+wNo text 1.2056,3.50 "No"
+wother text 1.3833,3.50 "other"
+d0 dot 1.0944,0.98 grey
+d1 dot 1.0944,0.98 grey
+d2 dot 1.0944,0.98 grey
+d3 dot 1.0944,0.98 grey
+d4 dot 1.0944,0.98 grey
+d5 dot 1.0944,0.98 grey
+d6 dot 1.0944,0.98 grey
+d7 dot 1.0944,0.98 grey
+d8 dot 1.0944,0.98 grey
+d9 dot 1.0944,0.98 grey
+d10 dot 1.0944,0.98 grey
+d11 dot 1.0944,0.98 grey
+d12 dot 1.0944,0.98 grey
+d13 dot 1.0944,0.98 grey
+d14 dot 1.0944,0.98 grey
+d15 dot 1.0944,0.98 grey
+d16 dot 1.0944,0.98 grey
+d17 dot 1.0944,0.98 grey
+d18 dot 1.0944,0.98 grey
+d19 dot 1.0944,0.98 grey
+by bar 1.0056,4.42 blue w=150 0 "score of yes" ""
+bn bar 1.0056,4.90 blue w=150 0 "score of no" ""
+m bar 1.0056,5.62 gold w=150 0 "label_mass" ""
+
+> A model gives each word a chance to come next. Here "yes" is the most likely.
+quote probability moved from the lowercase `yes` and `no` tokens to `Yes` and `No`
+example 1 5 one dot is 5% of the probability in this picture, so there are 20 dots
+math 100 / 5 = 20
+then move d0 0.5694,3.10
+move d1 0.6167,3.10
+move d2 0.6639,3.10
+move d3 0.5694,2.76
+move d4 0.6167,2.76
+move d5 0.6639,2.76
+then move d6 0.5694,2.42
+move d7 0.6167,2.42
+move d8 0.6639,2.42
+move d9 0.5694,2.08
+move d10 0.6167,2.08
+move d11 0.6639,2.08
+then move d12 0.7583,3.10
+move d13 0.8056,3.10
+move d14 0.8528,3.10
+move d15 0.7583,2.76
+move d16 0.8056,2.76
+move d17 0.8528,2.76
+then move d18 1.3361,3.10
+move d19 1.3833,3.10
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17 blue
+expect 18 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 blue
+
+> The engine reads only these two, 90% of all, and scales them up to 100%.
+quote The engine renormalizes over the four label tokens only, so the returned probabilities always sum to 1
+quote lowercase `yes` and `no` for `yes_no`
+quote `label_mass` is the share of full-vocabulary probability that lands on the offered labels.
+math 100 * 12 / 18 = 67
+math 100 * 6 / 18 = 33
+math 100 * 18 / 20 = 90
+math 18 / 20 = 0.9
+fill m 0.9
+then set m "0.9"
+then
+then fill by 12/18
+fill bn 6/18
+then set by "67%"
+set bn "33%"
+
+> An update changes the chat template. Now the model writes "Yes" and "No".
+quote A chat-template update changed how a self-hosted model wrote its answers
+quote moved from the lowercase `yes` and `no` tokens to `Yes` and `No`
+then move d11 0.9806,3.10
+move d10 1.0278,3.10
+move d9 1.0750,3.10
+then move d8 0.9806,2.76
+move d7 1.0278,2.76
+move d6 1.0750,2.76
+then move d5 0.9806,2.42
+move d4 1.0278,2.42
+move d3 1.0750,2.42
+then move d17 1.1583,3.10
+move d16 1.2056,3.10
+move d15 1.2528,3.10
+then paint d11+d10+d9+d8+d7+d6+d5+d4+d3+d17+d16+d15 grey
+expect 6 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 blue
+
+> The engine scales up the few dots that are left. The two still make 100%.
+quote The returned probabilities still summed to 1 over the labels, so every dashboard looked healthy
+math 100 * 3 / 6 = 50
+fill by 1/2
+fill bn 1/2
+then set by "50%"
+set bn "50%"
+
+> Only label_mass, the part it reads, falls: 0.9 to 0.3. So put an alarm on it.
+quote mean `label_mass` on a `yes_no` question fell from 0.9 to 0.3 and the renormalized scores became noisy
+quote Fix: monitor `label_mass` per question
+math 6 / 20 = 0.3
+fill m 0.3
+then set m "0.3"
+paint m red
+paint by+bn grey

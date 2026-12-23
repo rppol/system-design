@@ -266,7 +266,7 @@ GPU-second at the SLO are the right ones (§6.6). The chart plots the 0 to 1 rat
 stateDiagram-v2
     [*] --> Healthy
     Healthy --> Suspect: SBE rate rise, XID 94, clock events
-    Healthy --> Fenced: XID 79, 95, 64, row remap failure
+    Healthy --> Fenced: XID 48, 64, 74, 79, 95, row remap failure
     Suspect --> Fenced: repeat within 24 h
     Suspect --> Healthy: quiet 7 days
     Fenced --> Diagnosing: workloads drained
@@ -356,6 +356,8 @@ What this produces:
 - Alerts on `DCGM_FI_DEV_XID_ERROR == 79` miss a fall-off-the-bus event if any other XID, or a
   reset to 0, lands before the next scrape.
 
+<!-- clip later-xid-overwrites-79-between-scrapes -->
+
 Fixed: a custom field list and label handling that keeps the workload's identity.
 
 ```text
@@ -399,13 +401,13 @@ the old behavior.
 ```yaml
 # Prometheus alert rules
 - alert: GPUFellOffBus
-  expr: increase(DCGM_EXP_XID_ERRORS_TOTAL{xid="79"}[10m]) > 0
+  expr: DCGM_EXP_XID_ERRORS_TOTAL{xid="79"} > 0
   labels: {severity: page, action: RESTART_BM}
 - alert: GPUUncontainedMemoryError
-  expr: increase(DCGM_EXP_XID_ERRORS_TOTAL{xid="95"}[10m]) > 0
+  expr: DCGM_EXP_XID_ERRORS_TOTAL{xid="95"} > 0
   labels: {severity: page, action: RESET_GPU}
 - alert: GPUDoubleBitECC
-  expr: increase(DCGM_EXP_XID_ERRORS_TOTAL{xid="48"}[10m]) > 0
+  expr: DCGM_EXP_XID_ERRORS_TOTAL{xid="48"} > 0
   labels: {severity: page, action: WORKFLOW_XID_48}
 - alert: GPURowRemapFailed
   expr: DCGM_FI_DEV_ROW_REMAP_FAILED == 1
@@ -415,6 +417,9 @@ the old behavior.
   for: 10m
   labels: {severity: ticket}
 ```
+
+The exporter creates an `xid` series at the first error, with the value 1, so `increase()` sees no
+rise and misses that error. `> 0` fires at once and clears when the exporter restarts.
 
 The last rule catches a GPU that vanished from the exporter, which happens after XID 79 when NVML
 can no longer see the card. Its series stops instead of reporting an error. `hostname` is the
@@ -510,6 +515,8 @@ GPU on first occurrence. A fleet that fences on every XID turns one buggy model 
 cluster-wide capacity loss as its pods crash and reschedule onto fresh GPUs, fencing each one.
 Fence on the hardware XIDs (48, 64, 74, 79, 95) and on a repeat of 13 or 31 on one GPU across
 different workloads, which points at the card.
+
+<!-- clip one-bad-build-fences-the-whole-pool -->
 
 ### 6.5 ECC, row remapping, thermals and clock events
 
@@ -774,7 +781,7 @@ CSV, so the alert had evaluated an empty vector since day one. Fix: a custom CSV
 logged XID 45 for the cleanup. Within one 30 s scrape interval `DCGM_FI_DEV_XID_ERROR` moved from
 79 to 45, and the alert on `== 79` never saw it. The job hung in an NCCL all-reduce for 40
 minutes before the training watchdog killed it. Fix: alert on
-`increase(DCGM_EXP_XID_ERRORS_TOTAL{xid="79"}[10m]) > 0`, and on the GPU's series disappearing.
+`DCGM_EXP_XID_ERRORS_TOTAL{xid="79"} > 0`, and on the GPU's series disappearing.
 
 **`exported_pod` broke every join.** A cost dashboard divided engine tokens by GPU count per pod.
 After a Prometheus Operator upgrade the `ServiceMonitor` used the chart default
@@ -849,8 +856,8 @@ at all.
 often logs XID 45 for cleanup, and the gauge moves to 45 inside one 30 s scrape interval. The
 GPU's series can also disappear entirely when NVML loses the card. dcgm-exporter provides
 `DCGM_EXP_XID_ERRORS_TOTAL` (opt-in) with an `xid` label; alert on
-`increase(...{xid="79"}[10m]) > 0`. Add a rule on the GPU count per host dropping, which catches
-the card that vanished without a clean error.
+`{xid="79"} > 0`, not on `increase()`, because the series starts at 1. Add a rule on the GPU count
+per host dropping, which catches the card that vanished without a clean error.
 
 **Q: Your fleet has never recorded a double-bit ECC error in a year. Should you believe it?**
 **Short:** Not until you check the exporter's field list; the default dcgm-exporter CSV ships ECC counters commented out, so the alert may be reading an empty vector.

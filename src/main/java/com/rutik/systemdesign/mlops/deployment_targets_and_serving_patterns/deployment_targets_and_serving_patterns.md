@@ -161,7 +161,7 @@ quota   = provider rate limits throttle a hot stream partition
 ```
 
 Read across a row to see the target options for a pattern. Read down a column to see what a
-target is good at. The dedicated cluster column is all checks or calls, which is why platform
+target is good at. Apart from the in-process row, the dedicated cluster column is all checks, which is why platform
 teams default to it, and why it is the most expensive column when its utilization is low.
 
 ### 4.4 Dedicated versus shared endpoints
@@ -402,11 +402,8 @@ the write idempotent, so a second delivery overwrites the same key:
 # FIXED: lease, compute, durable write, then ack
 def handle(msg):
     key = f"jobs/{msg.job_id}/result.json"
-    if store.exists(key):               # redelivery after a crash post-write
-        queue.ack(msg)
-        return
-    result = model.extract(msg.payload)
-    store.put(key, result)              # same key on retry: idempotent
+    if not store.exists(key):           # there already on a redelivery after the write
+        store.put(key, model.extract(msg.payload))
     jobs.mark_done(msg.job_id, uri=key, model_version=MODEL_VERSION)
     queue.ack(msg)
 ```
@@ -727,6 +724,8 @@ s for 20 minutes. Every timeout failed the job, every restart replayed 90 second
 replays added load, and consumer lag reached 25 minutes. Fix: override `timeout()` to emit a
 rules-based score tagged `model_timeout`, alert on the fallback rate, and size capacity for p99
 latency times event rate.
+
+<!-- clip each-timeout-restarts-the-job -->
 
 **Port 8080 to 9931.** An internal assistant's `llama-server` image was rebuilt on llama.cpp v0.7.0.
 The default port moved from 8080 to 9931, the Kubernetes readiness probe still checked 8080, and

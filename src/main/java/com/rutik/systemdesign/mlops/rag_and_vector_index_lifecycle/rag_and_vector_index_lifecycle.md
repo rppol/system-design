@@ -322,6 +322,8 @@ def upsert_document(doc, manifest, vec_store, index):
 
 Broken version: the same function without the `stale` delete. A document edited from 12 chunks to 9 leaves chunks 10, 11 and 12 searchable forever, with the old text. This is the most common source of "the bot quotes a policy we removed".
 
+<!-- clip shorter-document-leaves-old-chunks-behind -->
+
 A typical edit touches one paragraph of a 20-chunk document. With content-addressed keys, 19 of 20 chunks hit the vector store and only one goes to the GPU.
 
 ### 6.3 Tombstones, compaction and HNSW degradation
@@ -359,6 +361,8 @@ curl -X POST "http://qdrant:6333/collections/aliases" -H 'Content-Type: applicat
 ```
 
 Broken rollback: restore `kb_v6` from a snapshot taken 9 days ago and flip the alias. Every document deleted in those 9 days is back, including any that were erased under a data-subject request.
+
+<!-- clip restore-without-replay-brings-erased-chunks-back -->
 
 Fixed rollback:
 
@@ -417,6 +421,8 @@ vecs.write_parquet("s3://kb-vectors/model-b@rev-5617a9f/")
 ```
 
 The dual write must start before the job reads the snapshot. If the snapshot is read at T1 and the dual write starts at T2, every change between T1 and T2 is missing from v2.
+
+<!-- clip changes-before-the-dual-write-are-lost -->
 
 ### 6.6 Recall@k gate against exact kNN
 

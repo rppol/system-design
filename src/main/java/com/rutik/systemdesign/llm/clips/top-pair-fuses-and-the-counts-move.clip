@@ -1,0 +1,92 @@
+# BPE pair counts and merge order
+writer llm-06
+page llm/tokenization_and_embeddings/tokenization_and_embeddings.md
+stage 1 2.6 100
+mode text 0.782,0.79 "Training words"
+counts text 1.25,1.35 ""
+rule1 text 1.25,1.84 ""
+rule2 text 1.25,2.33 ""
+t0 value 0.61,1.35 blue hidden "t"
+h0 value 0.77,1.35 blue hidden "h"
+e0 value 0.91,1.35 blue hidden "e"
+th0 value 0.69,1.35 purple hidden "th"
+the0 value 0.8,1.35 gold hidden "the"
+t1 value 0.61,1.84 blue hidden "t"
+h1 value 0.77,1.84 blue hidden "h"
+e1 value 0.91,1.84 blue hidden "e"
+th1 value 0.69,1.84 purple hidden "th"
+the1 value 0.8,1.84 gold hidden "the"
+t2 value 0.61,2.33 blue hidden "t"
+h2 value 0.77,2.33 blue hidden "h"
+e2 value 0.91,2.33 blue hidden "i"
+n2 value 1.03,2.33 blue hidden "n"
+th2 value 0.69,2.33 purple hidden "th"
+x value 0.61,1.84 blue hidden "t"
+y value 0.77,1.84 blue hidden "h"
+z value 0.91,1.84 blue hidden "e"
+n value 1.03,1.84 blue hidden "n"
+xy value 0.69,1.84 purple hidden "th"
+xyz value 0.8,1.84 gold hidden "the"
+result text 1,2.87 ""
+
+> Byte pair encoding (BPE) starts with letters here and counts pairs.
+quote Starts with individual bytes/characters, iteratively merges the most frequent adjacent pair.
+show t0+h0+e0
+then show t1+h1+e1
+then show t2+h2+e2+n2
+then set counts "t h appears 3 times"
+example 3 t h occurs in the, the, and thin
+expect 3 t0+t1+t2 blue "t"
+
+> BPE joins each 't h' pair to make 'th'. This is the first rule.
+quote Replace all occurrences of the pair in corpus
+set counts ""
+move t0 0.636,1.35
+move h0 0.744,1.35
+move t1 0.636,1.84
+move h1 0.744,1.84
+move t2 0.636,2.33
+move h2 0.744,2.33
+then hide t0+h0+t1+h1+t2+h2
+then show th0+th1+th2
+then set rule1 "1. t h to th"
+example 1 the first merge rank
+expect 3 th0+th1+th2 purple "th"
+
+> Count the pairs again. Now 'th e' occurs most often.
+quote Count frequency of all adjacent pairs in corpus
+move th0 0.745,1.35
+move e0 0.855,1.35
+move th1 0.745,1.84
+move e1 0.855,1.84
+then set counts "th e appears 2 times"
+example 2 th e occurs in both copies of the
+expect 2 e0+e1 blue "e"
+
+> BPE joins each 'th e' pair into 'the' and saves the second rule.
+quote Merge the most frequent pair
+set counts ""
+hide th0+e0+th1+e1
+then show the0+the1
+then set rule2 "2. th e to the"
+expect 2 the0+the1 gold "the"
+
+> To split 'then', BPE starts with letters and uses its saved rules.
+quote Apply learned merges in order
+hide the0+the1+th2+e2+n2
+set mode "Encode then"
+then show x+y+z+n
+
+> The first rule makes 'th'. The next rule uses 'th' to make 'the'.
+quote Encoding replays merges in rank order
+move x 0.636,1.84
+move y 0.744,1.84
+then hide x+y
+then show xy
+then move xy 0.745,1.84
+move z 0.855,1.84
+then hide xy+z
+then show xyz
+then set result "Output tokens: the and n"
+expect 1 xyz gold "the"
+expect 1 n blue "n"

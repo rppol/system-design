@@ -1,0 +1,112 @@
+# Canary release: why does the new version get 31 of 100, not 5?
+writer mlops-07
+page mlops/progressive_delivery_for_model_servers/progressive_delivery_for_model_servers.md
+stage 1 7.2 50
+bx cells 1.0,5.06 blue hidden "_" side=346 tall=148
+bn cells 0.8278,5.06 blue hidden "_" side=216 tall=148
+bc cells 1.35,5.26 orange "_" side=78 tall=118 "new pool"
+bt text 0.5222,3.38 left "old pool"
+rt text 1.0111,0.78 right "route"
+r gateway 1.0889,1.26 grey h=32
+k value 0.8278,2.66 blue "picker"
+c value 1.35,2.66 orange "picker"
+p0 pod 0.6333,6.02 blue h=32 "v14"
+p1 pod 0.8278,6.02 blue h=32 "v14"
+p2 pod 1.0222,6.02 blue h=32 "v14"
+pn pod 1.35,6.02 orange h=32 "v15"
+q00 dot 0.6333,5.14 blue
+q01 dot 0.6333,4.82 blue
+q10 dot 0.8278,5.14 blue
+q11 dot 0.8278,4.82 blue
+q20 dot 1.0222,5.14 blue
+q21 dot 1.0222,4.82 blue
+m0 dot 1.0889,0.94 blue hidden
+m1 dot 1.0889,0.94 blue hidden
+m2 dot 1.0889,0.94 blue hidden
+m3 dot 1.0889,0.94 blue hidden
+m4 dot 1.0889,0.94 blue hidden
+m5 dot 1.0889,0.94 blue hidden
+m6 dot 1.0889,0.94 blue hidden
+o0 dot 1.0889,0.94 orange hidden
+o1 dot 1.0889,0.94 orange hidden
+e dot 0.8278,2.66 purple hidden
+w1 text 0.9,1.6 right "95 of 100"
+w2 text 1.2778,1.6 left "5 of 100"
+b bar 1.0889,7.06 orange w=120 0 "sent to v15" ""
+
+> A new version is on trial. The route sends it 5 of 100 requests, as a test.
+quote route -->|"95"| stable("InferencePool v14<br/>8 replicas")
+quote route -->|"5"| canary("InferencePool v15<br/>1 replica")
+math 95 + 5 = 100
+link r k blue
+link r c orange
+show m0
+then move m0 k
+show m1
+then move m0 0.6333,4.5
+move m1 k
+show m2
+then move m1 0.8278,4.5
+move m2 k
+show o0
+then move m2 1.0222,4.5
+move o0 c
+then move o0 1.35,5.14
+fill b 5/100
+then hide o0
+set b "5 of 100"
+expect 3 p0+p1+p2 blue "v14"
+
+> A pool finds its pods by a label. The old pool wants llama-70b: all pods fit.
+quote the v14 pool selected `app: llama-70b` only
+show bx
+set bt "old pool: app llama-70b"
+
+> A picker looks for the shortest queue in its pool. The new pod has none.
+quote The endpoint picker favors short queues, and a fresh canary has the shortest
+show e
+then move e 0.6333,4.14
+then move e 0.8278,4.14
+then move e 1.0222,4.14
+then move e 1.35,5.14
+
+> So requests of the 95 path go to the new pod too, past the split of the route.
+quote the endpoint picker sends stable-route traffic to them
+hide e
+show m3
+then move m3 k
+show m4
+then move m3 1.35,5.14
+move m4 k
+then move m4 1.35,4.82
+expect 2 m3+m4 blue
+
+> In one case the new version got 31 of 100. A fault in it hits far more users.
+quote the "5% canary" took 31% of traffic during its first hour
+fill b 31/100
+paint b red
+then set b "31 of 100"
+
+> One fix: the old pool asks for the version too. Then only old pods fit.
+quote a version label in every pool selector
+hide bx
+set bt "old pool: app llama-70b, version v14"
+hide m3+m4
+then show bn
+
+> Now the picker can choose old pods only. The new one gets just its 5 of 100.
+quote canary pods are members of both pools
+hide m0+m2
+show m5
+then move m5 k
+show m6
+then move m5 0.6333,4.5
+move m6 k
+show o1
+then move m6 1.0222,4.5
+move o1 c
+then move o1 1.35,5.14
+fill b 5/100
+paint b orange
+set b "5 of 100"
+expect 4 pn+p0+p1+p2

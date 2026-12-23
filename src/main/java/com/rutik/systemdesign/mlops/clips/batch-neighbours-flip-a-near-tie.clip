@@ -1,0 +1,114 @@
+# Temperature 0: why does the same question get another answer?
+writer mlops-06
+page mlops/mlops_foundations_and_the_ai_lifecycle/mlops_foundations_and_the_ai_lifecycle.md
+quote "30 days" in o and "store credit" not in o
+stage 1 7.9 48
+b cells 1,0.98 grey "_ _ _ _ _ _ _ _" side=34 tall=26 below "the batch: questions that the GPU computes together"
+me dot 0.6306,0.98 blue
+x1 dot 0.7361,0.98 purple hidden
+x2 dot 0.8417,0.98 purple hidden
+x3 dot 0.9472,0.98 purple hidden
+x4 dot 1.0528,0.98 purple hidden
+x5 dot 1.1583,0.98 purple hidden
+x6 dot 1.2639,0.98 purple hidden
+x7 dot 1.3694,0.98 purple hidden
+pt text 1,2.12 "parts of the score for the word Refunds"
+p0 value 0.62,2.75 blue "1.00"
+p1 value 0.81,2.75 blue "0.004"
+p2 value 0.99,2.75 blue "0.004"
+p3 value 1.17,2.75 blue "0.004"
+p4 value 1.35,2.75 blue "0.004"
+m1 value 0.9,3.4 blue hidden "0.008"
+m2 value 1.26,3.4 blue hidden "0.008"
+m3 value 1.08,4.05 blue hidden "0.016"
+t value 0.8,4.05 blue hidden "1.02"
+n text 1.08,4.05 ""
+r bar 0.99,5.1 blue w=150 0 "Refunds" ""
+y bar 0.99,5.6 orange w=150 101/120 "You" "score 1.01"
+l1 text 0.52,6.6 left "alone"
+l2 text 0.52,7.4 left "with others"
+o1 value 1.11,6.6 orange hidden "You have 30 days for a refund."
+o2 value 1.11,7.4 blue hidden "Refunds are open for 30 days."
+g magnifying-glass 1.44,6.6 green h=22 hidden beside
+
+> At temperature 0 a model takes the word with the best score. A score is a sum.
+quote An LLM call at temperature 0 does not, because GPU kernels are not batch-invariant.
+example 1.00 0.004 1.01 the parts and the scores of this small example
+show p0+p1+p2+p3+p4
+expect 5 p0+p1+p2+p3+p4
+
+> In this example the chip keeps 3 digits. Added one by one, small parts get lost.
+quote floating-point addition is not associative
+example 3 digits in this example, where a real chip keeps more
+math 1.00 + 0.004 = 1.004
+math 1.00 + 0.004 = 1.00
+move p0 0.8,4.05
+then move p1 0.8,4.05
+then hide p1
+set n "1.004 rounds to 1.00"
+then move p2 0.8,4.05
+then hide p2
+then move p3 0.8,4.05
+then hide p3
+then move p4 0.8,4.05
+then hide p4
+then fill r 100/120
+then set r "score 1.00"
+expect 1 p0 blue "1.00"
+
+> So "You" wins by a hair, and the rest of the answer follows this word.
+quote When two tokens have near-equal logits, that last-bit difference flips the argmax
+math 1.01 - 1.00 = 0.01
+show o1 from y
+
+> The same question again, but now others share the batch. The order changes.
+quote different reduction orders for different batch sizes
+hide p0
+set n ""
+move p1 0.81,2.75
+move p2 0.99,2.75
+move p3 1.17,2.75
+move p4 1.35,2.75
+fill r 0
+set r ""
+show x1+x2+x3+x4+x5+x6+x7
+move p0 0.62,2.75
+then show p0+p1+p2+p3+p4
+expect 8 me+x1+x2+x3+x4+x5+x6+x7
+
+> Here the small parts come together first. Now they are large enough to count.
+quote floating-point addition is not associative
+math 0.004 + 0.004 = 0.008
+math 0.008 + 0.008 = 0.016
+math 1.00 + 0.016 = 1.016
+math 1.00 + 0.016 = 1.02
+move p1+p2 0.9,3.4
+move p3+p4 1.26,3.4
+then hide p1+p2+p3+p4
+show m1+m2
+then move m1+m2 1.08,4.05
+then hide m1+m2
+show m3
+move p0 0.8,4.05
+then move m3 0.8,4.05
+then hide m3+p0
+show t
+set n "1.016 rounds to 1.02"
+expect 1 t blue "1.02"
+
+> Now "Refunds" wins. In one test, 1,000 equal runs gave 80 different answers.
+quote 1,000 completions of the same prompt at temperature 0 on Qwen3-235B-A22B-Instruct-2507 produced 80 distinct outputs
+math 1.02 - 1.01 = 0.01
+fill r 102/120
+then set r "score 1.02"
+then show o2 from r
+expect 1 o1 orange
+expect 1 o2 blue
+
+> So a test must look for facts, such as "30 days", and not for one exact text.
+quote Check properties such as required facts
+show g
+then paint o1 green
+then move g 1.44,7.4
+then paint o2 green
+expect 2 o1+o2 green

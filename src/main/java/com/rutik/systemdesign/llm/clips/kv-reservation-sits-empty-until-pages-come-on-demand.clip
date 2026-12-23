@@ -1,0 +1,106 @@
+# PagedAttention: take memory only when a token needs it
+writer llm-07
+page llm/vllm_deep_dive/vllm_deep_dive.md
+stage 1 4.91 50
+pool cells 1.0611,3.02 grey "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=34 tall=30 "GPU memory, one box = 256 tokens"
+Ra cells 1.0611,2.00 blue hidden "_ _ _ _ _ _ _ _" side=34 tall=30
+Rb cells 1.0611,2.68 purple hidden "_ _ _ _ _ _ _ _" side=34 tall=30
+Rc cells 1.0611,3.36 orange hidden "_ _ _ _ _ _ _ _" side=34 tall=30
+Rd cells 1.0611,4.04 green hidden "_ _ _ _ _ _ _ _" side=34 tall=30
+A value 0.561,2.00 blue "A"
+B value 0.561,2.68 purple "B"
+C value 0.561,3.36 orange "C"
+D value 0.561,4.04 green "D"
+E value 0.561,0.86 gold "E"
+q text 0.63,0.86 left ""
+a1 cells 0.6917,2.00 blue hidden "A" side=34 tall=30
+b1 cells 0.7972,2.00 purple hidden "B" side=34 tall=30
+c1 cells 0.9028,2.00 orange hidden "C" side=34 tall=30
+d1 cells 1.0083,2.00 green hidden "D" side=34 tall=30
+e1 cells 1.1139,2.00 gold hidden "E" side=34 tall=30
+a2 cells 1.2194,2.00 blue hidden "A" side=34 tall=30
+b2 cells 1.325,2.00 purple hidden "B" side=34 tall=30
+c2 cells 1.4306,2.00 orange hidden "C" side=34 tall=30
+d2 cells 0.6917,2.68 green hidden "D" side=34 tall=30
+e2 cells 0.7972,2.68 gold hidden "E" side=34 tall=30
+f1 cells 1.1667,2.68 grey hidden "F F G G H H" side=34 tall=30
+f2 cells 1.0611,3.36 grey hidden "I I J J K K L L" side=34 tall=30
+f3 cells 1.0611,4.04 grey hidden "M M N N O O P P" side=34 tall=30
+r text 1.06,4.82 ""
+T cells 1,4.82 blue hidden "1 6" side=36 tall=30
+tl text 0.86,4.82 right ""
+t1 text 0.6917,2.2 ""
+t6 text 1.2194,2.2 ""
+paint f1[0..1]+f2[0..1]+f2[6..7]+f3[4..5] blue
+paint f1[2..3]+f2[2..3]+f3[0..1]+f3[6..7] purple
+paint f1[4..5]+f2[4..5]+f3[2..3] orange
+
+> Each request needs memory for its past tokens. The old way reserves 2,048.
+quote contiguous @ 2048 2,048 tok 500 tok 1,548 tok 75.6%
+example 256 tokens in one box, so that a slot has eight boxes
+math 8 * 256 = 2,048
+show Ra from A
+then show Rb from B
+then show Rc from C
+then show Rd from D
+
+> But a request writes about 500. The rest of its slot is empty, and E waits.
+quote allocate for max_len, use only current_len
+quote contiguous @ 2048 2,048 tok 500 tok 1,548 tok 75.6%
+set Ra[0]+Ra[1] "A"
+set Rb[0]+Rb[1] "B"
+set Rc[0]+Rc[1] "C"
+set Rd[0]+Rd[1] "D"
+then paint Ra[2..7]+Rb[2..7]+Rc[2..7]+Rd[2..7] red
+then set q "waits: no slot is free"
+set r "Empty in each slot: 1,548 of 2,048 tokens"
+expect 24 Ra+Rb+Rc+Rd red
+
+> Start again. Now a request takes one box at a time, only when it writes.
+quote a paged cache pays only for the tokens that exist right now
+hide Ra+Rb+Rc+Rd
+set q ""
+set r ""
+move A 0.561,0.86
+move B 0.672,0.86
+move C 0.783,0.86
+move D 0.894,0.86
+move E 1.005,0.86
+then show a1 from A
+then show b1 from B
+then show c1 from C
+then show d1 from D
+then show e1 from E
+then show a2 from A
+then show b2 from B
+then show c2 from C
+then show d2 from D
+then show e2 from E
+then set r "A vLLM block is smaller: 64 tokens by default"
+quote 64 by default from v0.34.0
+expect 2 a1+a2 blue
+
+> The boxes of A do not stand side by side. A block table says where they are.
+quote Block table per sequence maps logical block index → physical block index
+dim b1+c1+d1+e1+b2+c2+d2+e2
+set r ""
+then show T
+set tl "Block table of A"
+then send T[0] t1 blue
+then send T[1] t6 blue
+example 1 6 the places of the two boxes of A in this picture
+expect 2 a1+b1+c1+d1+e1+a2+b2+c2+d2+e2
+
+> No box is reserved, so more requests fit: 16 here, and only 4 before.
+quote 960 / 240 = 4.0x more users, same card, same model
+math 32 / 2 = 16
+math 32 / 8 = 4
+hide T
+set tl ""
+show b1+c1+d1+e1+b2+c2+d2+e2
+then show f1 from r
+then show f2 from r
+then show f3 from r
+then set r "In a 60 GiB pool: 960 requests, 240 before"
+quote 60 GiB pool, LLaMA 3 8B at 128 KB/token
+expect 32 a1+b1+c1+d1+e1+a2+b2+c2+d2+e2+f1+f2+f3

@@ -355,6 +355,7 @@ They are not ordered with respect to each other.
 
 #### Broken: unconditional upsert and delete
 
+<!-- clip backfill-brings-the-erased-document-back instead -->
 ```mermaid
 sequenceDiagram
     participant B as Backfill
@@ -558,7 +559,8 @@ The migration adds three rules.
 
 **ACL changes are writes with an LSN.** A folder re-share emits one ACL event per affected
 chunk, carrying the source LSN. Both CDC consumer groups apply it as a metadata-only patch, and
-the v2 writer applies it through the same version guard as content writes. A backfill row older
+the v2 writer applies it through the same version guard as content writes. When v2 does not hold
+the chunk yet, the writer keeps the LSN of the patch in the tombstone table. A backfill row older
 than the ACL patch is rejected by the guard and re-read from the source by the catch-up step,
 instead of overwriting the newer ACL with the snapshot's ACL.
 

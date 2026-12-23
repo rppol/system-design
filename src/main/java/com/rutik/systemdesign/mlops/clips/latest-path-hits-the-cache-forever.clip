@@ -1,0 +1,94 @@
+# Pipeline cache: why does a model train on day 1 data for 23 days?
+writer mlops-06
+page mlops/ml_pipelines_and_orchestration/ml_pipelines_and_orchestration.md
+quote the classifier was retrained on day-1 data for 23 days
+stage 3 5.3 74
+f folder 0.88,0.95 gold h=36 "latest/" ""
+l gear 1.7,0.95 purple h=36 "load step" ""
+m robot 2.5,0.95 teal h=36 "training" ""
+e gauge 3.2,0.95 teal h=36 "eval" ""
+sh cells 2,4.4 grey "_ _|_ _" side=120 tall=40 below "cache: the key, and the output that it stands for"
+d1 value 0.88,2.1 blue "day 1"
+d2 value 0.88,2.1 green hidden "day 23"
+k1 value 1.7,2.1 gold hidden "latest/"
+k2 value 1.7,2.1 gold hidden "latest/"
+i1 value 1.4833,4.1027 gold hidden "id a3d9"
+i2 value 1.7,2.1 gold hidden "id c7e2"
+o1 value 1.7,2.1 blue hidden "day 1"
+o2 value 2.5167,4.1027 blue hidden "day 1"
+o3 value 1.7,2.1 green hidden "day 2"
+o4 value 1.7,2.1 green hidden "day 2"
+t text 1.4833,3.55 ""
+set d2 "day 2"
+
+> A step reads a folder. It saves its output under a key made of the input text.
+quote The orchestrator hashes what it is given.
+quote A string path is the same value every day
+example 1 2 the first two days of the case on the page
+show k1 from f
+then move k1 sh[0,0]
+then show o1 from d1
+then move o1 sh[0,1]
+then show o2 from o1
+move o2 2.5,2.1
+expect 1 o2 blue "day 1"
+
+> Day 2: new files come into the folder. The path is still the same text.
+quote the bytes behind it change
+hide o2
+hide d1
+then show d2
+expect 1 d2 green
+
+> The step makes its key again. It is the same, so the cache says: done before.
+quote The cache key never changes.
+quote From day 2 the load step hit the cache
+show k2 from f
+then move k2 sh[1,0]
+then paint sh[0]+sh[2] gold
+set t "same key: cache hit"
+
+> The step does not run. The old output goes on to training, and "day 2" stays.
+quote the step hits the cache and returns stale outputs
+then show o2 from o1
+then move o2 2.5,2.1
+then paint o2 red
+expect 1 o2 red "day 1"
+expect 1 d2 green
+
+> The eval step hits the cache too, so the score never moves, up to day 23.
+quote the classifier was retrained on day-1 data for 23 days
+quote Offline metrics looked stable because the eval step was also cached.
+set t ""
+send sh[1] e "old score"
+then count d2 3..23 "day #"
+example 3 the day after day 2
+send sh[1] e "old score"
+then send sh[1] e "old score"
+expect 1 o2 red "day 1"
+
+> Go back to day 2. One fix: the input is an id that names these exact files.
+quote the input is a snapshot id resolved before the run starts
+quote resolve "latest" in the trigger into a commit id, snapshot id or content digest
+hide k1+k2+o2
+paint sh[0]+sh[2] grey
+set d2 "day 2"
+then set f "id c7e2"
+show i1
+expect 1 i1 gold
+
+> New files have a new id, so the key is new. The cache has no output for it.
+quote changed (new commit)
+quote new key -> cache MISS, re-embed
+show i2 from f
+then move i2 sh[1,0]
+then set t "new key: no hit"
+expect 2 i1+i2 gold
+
+> So the step runs. It reads the files of day 2, and training gets them.
+quote new key -> cache MISS, re-embed
+show o3 from d2
+then move o3 sh[1,1]
+then show o4 from o3
+move o4 2.5,2.1
+expect 1 o4 green "day 2"

@@ -1,0 +1,118 @@
+# Canary release: is the new model slow, or is its cache just empty?
+writer mlops-07
+page mlops/progressive_delivery_for_model_servers/progressive_delivery_for_model_servers.md
+stage 1 7 50
+u users 1.0,1.18 grey h=34 "requests"
+po pod 0.7556,2.5 blue h=38 "old version"
+pn pod 1.2444,2.5 orange h=38 "new version"
+co cells 0.7556,3.46 blue "_ _ _ _ _ _ _ _ _ _" side=11 "prompts in the cache"
+cn cells 1.2444,3.46 grey "_ _ _ _ _ _ _ _ _ _" side=11 "prompts in the cache"
+fo text 0.7556,3.9 ""
+fn text 1.2444,3.9 ""
+ht text 0.5333,4.54 left "wait for the first word, old version = 1"
+bo bar 0.9444,5.02 blue w=196 0 "old" ""
+bn bar 0.9444,5.5 orange w=196 0 "new" ""
+lm mark 1.1194,5.26 grey "limit 1.15"
+g gate 1.4278,5.5 grey h=34 "gate"
+t text 0.5333,6.5 left ""
+paint co[7]+co[8]+co[9] grey
+s0 dot 1.0,0.86 blue hidden
+s1 dot 1.0,0.86 blue hidden
+s2 dot 1.0,0.86 blue hidden
+q dot 1.1806,5.5 orange hidden
+n0 dot 1.0,0.86 orange hidden
+n1 dot 1.0,0.86 orange hidden
+n2 dot 1.0,0.86 orange hidden
+n3 dot 1.0,0.86 orange hidden
+n4 dot 1.0,0.86 orange hidden
+n5 dot 1.0,0.86 orange hidden
+
+> A few requests go to a new version. A gate compares its wait with the old one.
+quote The canary pool runs 1 replica at 5% weight
+quote - setWeight: 5
+quote successCondition: result[0] <= 1.15
+example 1 the wait of the old version, which is the base of the ratio
+show s0
+then move s0 po
+show n0
+then hide s0
+move n0 pn
+show s1
+then hide n0
+move s1 po
+then hide s1
+
+> The old pods keep the prompts that they saw: 74% is in the cache, so it is fast.
+quote stable fleet
+quote hit rate 11% vs 74%
+show s2
+then move s2 po
+then hide s2
+set fo "74% found"
+fill bo 100/140
+then set bo "1"
+
+> The new pod has just begun. Its cache has only 11%, so it computes nearly all.
+quote hit rate against 74%), so its TTFT ratio reads 1.31
+quote First analysis failed on TTFT ratio 1.31; hit rate 11% vs 74%
+show n1
+then move n1 pn
+then hide n1
+paint cn[0] orange
+set fn "11% found"
+fill bn 131/140
+then set bn "1.31"
+
+> The wait is 1.31 times the old one, over the limit. The gate stops the release.
+quote the step fails on cache warmth alone
+then show q
+then move q g
+then hide q
+paint g red
+paint bn red
+set t "stopped, but is the model slow?"
+
+> One fix: wait 30 minutes first. Each request leaves its prompt in the cache.
+quote pause 30 minutes after every weight change
+quote let the canary's prefix cache fill
+paint g grey
+paint bn grey
+set t "a pause of 30 minutes"
+set fn ""
+move q 1.1806,5.5
+show n2
+then move n2 pn
+show n3
+then hide n2
+paint cn[1]+cn[2] orange
+move n3 pn
+show n4
+then hide n3
+paint cn[3]+cn[4] orange
+move n4 pn
+then hide n4
+paint cn[5]+cn[6] orange
+then set t "30 minutes later"
+expect 7 cn orange
+
+> Now both caches are warm, and the gate measures 1.06. The release goes on.
+quote 30-min pause added; ratio 1.06, eval ratio 0.995
+paint bn orange
+fill bn 106/140
+then set bn "1.06"
+then show q
+then move q g
+then paint g green
+hide q
+set t "passed"
+
+> A second check: only prompts that no cache has. 1.02, also in the first run.
+quote a second TTFT query restricted to requests with no prefix hit, which read 1.02 even in the first run
+set ht "wait, only prompts that no cache has"
+set t ""
+show n5
+then move n5 pn
+then hide n5
+fill bn 102/140
+then set bn "1.02"
+set t "the model is not slow"
