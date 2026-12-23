@@ -16,7 +16,7 @@ math 78 - 58 = 20
 math 3 * 60 = 180
 math 20 + 180 = 200
 math 200 + 20 = 220
-U users 0.98,0.85 blue h=30 "calls a second" "50 for each pod"
+U users 0.98,0.85 blue h=30 "calls a second" "50 per pod"
 H gauge 2.3,0.85 purple h=30 "HPA" "adds pods"
 K gear 3.45,0.85 purple h=30 "Karpenter" "adds nodes"
 N1 cells 1.1,2.5 grey "_" side=112 tall=46
@@ -40,7 +40,7 @@ o2 text 0.53,4.39 left ""
 > Node 1 is full of pods. Then 10 times more calls come in.
 quote t=0s 10x spike
 send U a3 blue
-then set U "500 for each pod"
+then set U "500 per pod"
 then send U a1 red
 send U a2 red
 send U a4 red
@@ -95,7 +95,7 @@ set b "78 s"
 then paint W blue
 then send U W blue
 send U P1 blue
-then set U "50 for each pod"
+then set U "50 per pod"
 paint P1 blue
 set o1 "machine in 38 s: serves at 15 + 5 + 38 + 20 = 78 s"
 expect 2 W+P1 blue
@@ -105,7 +105,7 @@ quote 3–5 min legacy Cluster Autoscaler
 move W 2.3,1.85
 paint W orange
 paint P1 red
-set U "500 for each pod"
+set U "500 per pod"
 name K "Cluster"
 set K "Autoscaler"
 set n2 "node 2 starts"
@@ -125,6 +125,6 @@ then fill b 1
 set b "220 s"
 then paint W blue
 paint P1 blue
-set U "50 for each pod"
+set U "50 per pod"
 set o2 "machine in 3 min: serves at 20 + 180 + 20 = 220 s"
 expect 2 W+P1 blue

@@ -20,8 +20,8 @@ bt text 3.6,3.38 "10.0.3.7"
 st value 1.14,2.24 grey hidden "connected"
 lg text 0.53,4.09 left "gold: both clusters use it. orange: waits for the packet"
 lh text 0.53,4.26 left "green: got the packet. red: the wrong Pod got it"
-o1 text 0.53,4.44 left ""
-o2 text 0.53,4.61 left ""
+o1 text 0.53,4.42 left ""
+o2 text 0.53,4.58 left ""
 
 > Two clusters give their Pods addresses from one and the same range: 10.0.0.0/16.
 quote (e.g. both `10.0.0.0/16`)

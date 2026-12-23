@@ -331,7 +331,7 @@ spec:
   template:
     spec:
       clusterName: prod-use1
-      version: "1.35"             # bumped after the control plane
+      version: v1.35.0            # bumped after the control plane; Cluster API needs all three parts
       bootstrap:
         dataSecretName: ""        # EKS bootstraps the nodes of a managed node group
       infrastructureRef:
@@ -356,7 +356,7 @@ spec:
       effect: no-schedule         # CAPA spelling; the node gets NoSchedule
 ```
 
-The two version fields are the upgrade knobs: bump `1.35` to `1.36` on the control plane, let Argo CD roll it, then bump the `MachinePool`, and CAPA has EKS replace the nodes surge-style. The whole fleet upgrade is "merge two PRs for each of 50 clusters" (automated via a renovate-style bot), gated by the eval pipeline in §8.
+The two version fields are the upgrade knobs: bump `1.35` to `1.36` on the control plane, let Argo CD roll it, then bump the `MachinePool` from `v1.35.0` to `v1.36.0`, and CAPA has EKS replace the nodes surge-style. The whole fleet upgrade is "merge two PRs for each of 50 clusters" (automated via a renovate-style bot), gated by the eval pipeline in §8.
 
 Cluster lifecycle internals reference: [../kubernetes_architecture/kubernetes_architecture.md](../kubernetes_architecture/kubernetes_architecture.md).
 
