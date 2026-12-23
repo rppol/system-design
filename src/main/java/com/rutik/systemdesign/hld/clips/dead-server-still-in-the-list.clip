@@ -1,0 +1,105 @@
+# Chat servers: how a list forgets a server that died
+writer hld-10
+page hld/case_studies/design_whatsapp.md
+stage 36 28.2 10
+L cells 15.5,4.2 gold "_" side=130 tall=28 "list: who is where"
+b bar 27.5,4.2 green hidden w=62 1 "" ""
+bt text 27.5,2.2 hidden "entry lives for"
+S3 server 4.5,17 purple h=32
+n3 text 4.5,18.3 "server 3"
+S7 server 18.5,17 blue h=32
+n7 text 18.5,18.3 "server 7"
+V device-mobile 32.7,17 blue h=34
+nv text 32.7,18.3 "Bob"
+D database 18.5,25 grey hidden h=32
+nd text 23.5,23.9 left hidden "waits for Bob"
+m value 11.2,15.5 orange hidden "hi Bob"
+w text 18.5,21.6 ""
+wb bar 18.5,20.2 red hidden w=90 0 "wait" ""
+z text 18.5,27.3 ""
+example 7 3 the names of the servers, chat-07 on the page
+
+> Bob's phone has a line to server 7. The server writes this into a list.
+quote store userId_B -> serverN
+link V S7 "line"
+then send S7 L "Bob is here"
+then set L[0] "Bob: server 7"
+
+> Server 7 dies. It cannot remove its entry, so the list still names it.
+quote a crashed chat server never runs onClose, so Redis keeps pointing at it.
+unlink V S7
+fail S7
+then paint L[0] red
+expect 1 L red "Bob: server 7"
+
+> Server 3 asks the list for Bob. So it sends his message to a dead server.
+quote lookup - where is B?
+quote Every sender then forwards to a dead server
+send S3 L "Bob?"
+then send L S3 "server 7"
+then show m from S3
+then paint m red
+expect 1 m red
+
+> Server 3 waits for 5 seconds and gets no answer. Bob never sees the message.
+quote the forward times out after (say) 5 seconds
+quote the messages are neither delivered nor queued
+example 0..5 the seconds of this wait
+show wb
+then fill wb 1
+count w 0..5 "# s, no answer"
+
+> Start again. Now each entry lives for 30 s only, and each ping of Bob renews it.
+quote redis.expire(key, LEASE_SECONDS)
+quote LEASE_SECONDS = 30
+quote Called from the heartbeat handler on every client ping (every ~10s).
+math 30 - 10 = 20
+hide m+wb
+set w ""
+heal S7
+paint L[0] gold
+link V S7 "line"
+then show b+bt
+set b "30 s"
+then fill b 2/3
+set b "20 s"
+then send V S7
+then send S7 L "still here"
+then fill b 1
+set b "30 s"
+then fill b 2/3
+set b "20 s"
+then send V S7
+then send S7 L "still here"
+then fill b 1
+set b "30 s"
+
+> Server 7 dies. No more pings come through, so after 30 s the entry is gone.
+quote Now a server crash self-heals in at most 30 seconds
+math 30 - 20 = 10
+math 30 - 30 = 0
+unlink V S7
+fail S7
+then fill b 2/3
+set b "20 s"
+then fill b 1/3
+set b "10 s"
+then fill b 0
+set b "0 s"
+then set L[0] ""
+paint L[0] grey
+
+> Server 3 finds no entry. So it stores the message, and Bob's phone gets a push.
+quote If the TTL expires the device is considered offline, so the message is queued durably and a push notification is sent instead.
+hide b+bt
+set b ""
+send S3 L "Bob?"
+then send L S3 "no entry"
+then show D+nd
+show m from S3
+paint m orange
+then move m 11.2,23.6
+then send D V "push" green
+then paint m green
+set z "an entry that nobody renews ends by itself"
+expect 1 m green

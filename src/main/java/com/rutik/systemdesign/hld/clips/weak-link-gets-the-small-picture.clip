@@ -11,9 +11,10 @@ L cells 14,18.8 gold hidden "0.15" side=36 tall=22
 v1 laptop 34,8.2 blue h=34
 v2 laptop 34,15.2 blue h=34
 v3 device-mobile 34,22.3 blue h=34
-t1 text 28.5,3.3 "line: 5 Mbps"
-t2 text 28.5,10.3 "line: 5 Mbps"
-t3 text 28.5,17.3 "line: 5 Mbps"
+th text 36,2.3 right "speed of each line"
+t1 text 36,9.2 right "5 Mbps"
+t2 text 36,16.2 right "5 Mbps"
+t3 text 36,23.4 right "5 Mbps"
 a1 cells 28.5,6.7 blue hidden "1.5" side=60 tall=40
 a2 cells 28.5,13.7 blue hidden "1.5" side=60 tall=40
 a3 cells 28.5,20.7 blue hidden "1.5" side=60 tall=40
@@ -21,7 +22,7 @@ b1 cells 28.5,6.7 purple hidden "0.5" side=46 tall=30
 b2 cells 28.5,13.7 purple hidden "0.5" side=46 tall=30
 b3 cells 28.5,20.7 purple hidden "0.5" side=46 tall=30
 x cells 22,20.7 red hidden "1.5" side=60 tall=40
-n value 28.5,24.9 red hidden "too much"
+n value 26.5,24.9 red hidden "too much"
 t text 18.5,28.5 ""
 example 5 0.6 a fast line and a weak line in this drawing
 
@@ -40,7 +41,7 @@ expect 3 a1+a2+a3 blue "1.5"
 > The line of the phone gets weak. The large picture does not fit through it.
 quote A receiver whose real capacity is about 1.4 Mbps sees estimates
 quote a burst of 30 packets from a large keyframe can overflow a small router buffer
-set t3 "line: 0.6 Mbps"
+set t3 "0.6 Mbps"
 hide a3
 then show x from H
 expect 1 x red
@@ -66,7 +67,7 @@ quote The SFU terminates feedback on each side.
 quote 1.5 + 0.5 + 0.15 = 2.15 Mbps
 hide n+b1+b2+b3
 set t ""
-then move n 28.5,24.9
+then move n 26.5,24.9
 show H from C
 then show a1+a2 from H
 show x from H

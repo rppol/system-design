@@ -566,6 +566,8 @@ Writer updates k=5 -> "z":  copies the root-to-leaf PATH only
   A transaction opened after commit gets ROOT A'.
 ```
 
+<!-- clip copy-on-write-tree -->
+
 Only the path from root to the changed leaf is copied — `NODE C`/`LEAF E` are shared, unchanged,
 between the old and new trees — which is why LMDB's write amplification scales with tree height
 (3–4 pages typically) rather than with total database size, and why a reader's view is frozen

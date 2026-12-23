@@ -1,0 +1,107 @@
+# HOT update in PostgreSQL: when can the indexes stay as they are?
+writer database-02
+page database/indexing_deep_dive/indexing_deep_dive.md
+stage 36 27.6 10
+P cells 6.3,12 grey "_" side=100 tall=170 "page 1"
+Q cells 30.7,12 grey "_" side=100 tall=170 "page 2"
+S cells 8.9,12 blue "slot" side=40 tall=24
+S2 cells 28.1,12 orange hidden "slot" side=40 tall=24
+O cells 4.1,6 purple "row" side=46 tall=26
+F cells 4.1,18 grey "free" side=46 tall=26
+n cells 4.1,18 orange hidden "new" side=46 tall=26
+m cells 4.1,21.5 orange hidden "new" side=46 tall=26
+I cells 17,12 blue "_|_|_|_|_|_|_|_" side=26 tall=18
+J cells 20,12 orange "_|_|_|_|_|_|_|_" side=26 tall=18
+il text 18.5,2.3 "8 indexes"
+A user 7.7,24.9 blue h=30 beside "app"
+c1 text 15.5,24.6 left ""
+c2 text 15.5,26.6 left ""
+example 1 2 the numbers of the two pages in the drawing
+example 2..8 the writes are counted one by one up to the 9 of the page
+hide J[0..7]
+link I[0..7] S
+link S O
+
+> All 8 indexes point at one slot of page 1. The slot leads to the row.
+quote non-HOT UPDATE on a table with 8 indexes
+quote the index entry keeps pointing at the original item identifier
+send I[3] S
+then send S O
+expect 8 I blue
+
+> The app updates the row. Page 1 has room, so the new version goes in there.
+quote There is sufficient free space on the same heap page for the new version.
+show n from A
+then hide F
+set O[0] "old"
+set c1 "room in page 1: 1 write"
+expect 1 n orange "new"
+
+> No indexed column changed. So the old version just gets a link to the new one.
+quote The update modifies no column referenced by any of the table's indexes
+quote 1 heap write + 0 index writes = 1 structure write
+link O n orange
+then send I[3] S
+then send S O
+then send O n
+expect 8 I blue
+
+> Later nobody needs the old version. It goes, and the slot leads to the new one.
+quote Intermediate versions that nobody can see are removed
+quote which becomes a redirect into a HOT chain on that page
+unlink S O
+unlink O n
+then link S n orange
+then paint O[0] grey
+set O[0] "free"
+then send I[3] S
+then send S n
+expect 1 n orange "new"
+
+> Start again, but page 1 is full. So the new version must go to page 2.
+quote Without that free space the new version migrates to another page
+unlink S n
+hide n
+set F[0] "other"
+paint F[0] purple
+show F
+set O[0] "row"
+paint O[0] purple
+link S O
+then show m from A
+then move m 32.9,21.5
+then move m 32.9,6
+then set O[0] "old"
+show S2
+set c2 "page 1 full: 1 write"
+then link S2 m orange
+expect 2 O+F purple
+
+> Now each of the 8 indexes needs a new entry for page 2. That makes 9 writes.
+quote 1 heap write + 8 index writes = 9 structure writes
+show J[0]
+link J[0] S2 orange
+set c2 "page 1 full: 2 writes"
+then show J[1]
+link J[1] S2 orange
+set c2 "page 1 full: 3 writes"
+then show J[2]
+link J[2] S2 orange
+set c2 "page 1 full: 4 writes"
+then show J[3]
+link J[3] S2 orange
+set c2 "page 1 full: 5 writes"
+then show J[4]
+link J[4] S2 orange
+set c2 "page 1 full: 6 writes"
+then show J[5]
+link J[5] S2 orange
+set c2 "page 1 full: 7 writes"
+then show J[6]
+link J[6] S2 orange
+set c2 "page 1 full: 8 writes"
+then show J[7]
+link J[7] S2 orange
+set c2 "page 1 full: 1 + 8 = 9 writes"
+expect 8 J orange
+expect 8 I blue

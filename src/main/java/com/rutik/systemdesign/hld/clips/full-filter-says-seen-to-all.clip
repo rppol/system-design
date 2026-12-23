@@ -1,0 +1,153 @@
+# Bloom filter: how a full one loses new links without an error
+writer hld-10
+page hld/case_studies/design_web_crawler.md
+stage 36 24.4 10
+S trash 4.2,4.2 grey h=30
+st text 4.2,5.6 "skipped"
+W robot 32.8,4.2 purple h=30
+wt text 32.8,5.6 "crawler"
+F cells 18.5,9.8 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ " side=10 tall=26
+ft text 1.7,12 left "filter 1"
+G cells 18.5,14.6 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ " side=10 tall=26
+gt text 1.7,16.8 left hidden "filter 2"
+s1 text 18.5,20 "3 bits for each link in this drawing, 7 in the real one"
+s2 text 18.5,22.2 ""
+LA value 18.5,2.6 blue hidden "link A"
+LB value 18.5,2.6 gold hidden "link B"
+LC value 18.5,2.6 orange hidden "link C"
+LO value 18.5,2.6 grey hidden "many other links"
+bl bell 31,21.4 gold hidden h=20
+a0 dot 6.6,9.8 blue hidden
+a1 dot 15,9.8 blue hidden
+a2 dot 26.2,9.8 blue hidden
+b0 dot 10.8,9.8 gold hidden
+b1 dot 15,9.8 gold hidden
+b2 dot 30.4,9.8 gold hidden
+c0 dot 9.4,9.8 orange hidden
+c1 dot 20.6,9.8 orange hidden
+c2 dot 27.6,9.8 orange hidden
+d0 dot 9.4,14.6 orange hidden
+d1 dot 20.6,14.6 orange hidden
+d2 dot 27.6,14.6 orange hidden
+r0 dot 3.8,9.8 grey hidden
+r1 dot 13.6,9.8 grey hidden
+r2 dot 17.8,9.8 grey hidden
+r3 dot 22,9.8 grey hidden
+r4 dot 33.2,9.8 grey hidden
+r5 dot 2.4,9.8 grey hidden
+r6 dot 29,9.8 grey hidden
+example 3 1 2 the bits for each link in this drawing, and the numbers of the filters
+
+> A crawler keeps its known links in a filter, a row of bits. Link A sets 3 bits.
+quote add(url) : marks a URL as seen (sets k bits)
+quote (1 - e^(-7*4/9.585))^7 ~= 0.679
+show LA
+then show a0+a1+a2 from LA
+then hide a0+a1+a2
+paint F[3]+F[9]+F[17] blue
+then move LA 26.5,2.6
+expect 3 F blue
+
+> Link A comes again. All its bits are set already, so it is known and skipped.
+quote true => "possibly seen" (could be a false positive)
+hide LA
+set s1 ""
+then move LA 18.5,2.6
+then show LA
+then show a0+a1+a2 from LA
+then hide a0+a1+a2
+set s1 "link A: all 3 bits are set"
+then move LA 9.5,2.6
+
+> Link B is new: at least one of its bits is empty. It goes on to the crawler.
+quote false => "definitely never seen"
+hide LA
+set s1 ""
+show LB
+then show b0+b1+b2 from LB
+then set s1 "link B: 2 of 3 bits are empty"
+then hide b0+b1+b2
+paint F[6]+F[20] blue
+then move LB 26.5,2.6
+expect 5 F blue
+
+> 1 billion links are in, as planned. Half the bits are set, and errors are rare.
+quote sized at launch for 1 billion URLs at a 1% false-positive rate
+quote 1 in 100 *genuinely new* URLs gets incorrectly skipped
+example 50 half of the bits: 1 - e^(-7/9.585) is 0.52
+hide LB
+set s1 ""
+show LO
+then show r0+r1+r2+r3+r4+r5+r6 from LO
+then hide r0+r1+r2+r3+r4+r5+r6
+paint F[1]+F[8]+F[11]+F[14]+F[22]+F[0]+F[19] blue
+set s1 "1 billion links in the filter"
+set s2 "1 of 100 new links is lost"
+expect 12 F blue
+
+> More links come and set more bits. At 4 billion links nearly all bits are set.
+quote grew to roughly 4 billion
+quote false-positive rate grew roughly 68x (1% to 68%, already ~16% at only 2x)
+quote 2x (2B URLs)
+quote 1 in 100 *genuinely new* URLs
+move r0 5.2,9.8
+move r1 8,9.8
+move r2 9.4,9.8
+move r3 12.2,9.8
+move r4 16.4,9.8
+move r5 20.6,9.8
+move r6 23.4,9.8
+then show r0+r1+r2+r3+r4+r5+r6 from LO
+then hide r0+r1+r2+r3+r4+r5+r6
+paint F[2]+F[4]+F[5]+F[7]+F[10]+F[13]+F[15] blue
+set s1 "2 billion links in the filter"
+set s2 "16 of 100 new links are lost"
+then move r0 24.8,9.8
+move r1 27.6,9.8
+move r2 31.8,9.8
+move r3 34.6,9.8
+then show r0+r1+r2+r3 from LO
+then hide r0+r1+r2+r3
+paint F[16]+F[18]+F[21]+F[23] blue
+set s1 "4 billion links in the filter"
+set s2 "68 of 100 new links are lost"
+expect 23 F blue
+
+> Link C is new, but others have set all its bits. It is skipped, with no error.
+quote silently dropping them from the frontier forever
+quote a Bloom filter false positive produces *no error, no log entry, and no metric by default*
+quote roughly 4 billion
+hide LO
+show LC
+then show c0+c1+c2 from LC
+then set s1 "link C: all 3 bits are set, by other links"
+then hide c0+c1+c2
+then move LC 9.5,2.6
+then paint LC red
+
+> Start again. At 75% of the plan a bell rings, and a second filter opens.
+quote with an alert when observed insertions exceed ~75% of design capacity
+quote a new, larger filter is added to the chain and becomes the active one for new insertions
+hide LC
+paint F[0]+F[2]+F[4]+F[5]+F[7]+F[10]+F[13]+F[15]+F[16]+F[18]+F[19]+F[21]+F[23] grey
+set s1 "filter 1: 75% of the planned links"
+set s2 ""
+then show bl
+then show G+gt from F
+expect 10 F blue
+
+> Link C finds empty bits in both. So it is new, and it gets to the crawler.
+quote mightContain checks all filters in the chain
+hide bl
+set s1 ""
+move LC 18.5,2.6
+paint LC orange
+then show LC
+then show c0+c1+c2+d0+d1+d2 from LC
+then set s1 "link C: empty bits, so it is new"
+then hide c0+c1+c2+d0+d1+d2
+paint G[5]+G[13]+G[18] blue
+then move LC 26.5,2.6
+then set s2 "the second filter came before the first was full"
+expect 3 G blue
+expect 10 F blue

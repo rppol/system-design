@@ -1,0 +1,103 @@
+# Torn page: what if the power fails in the middle of a write?
+writer database-01
+page database/storage_engines_internals/storage_engines_internals.md
+stage 3 29.9 10
+A server 0.7,2.4 purple h=28 beside "InnoDB"
+M cells 1.033,11.8 blue hidden "old|old|old|old" side=56 tall=22 "page in memory"
+D cells 2.967,11.8 blue "old|old|old|old" side=56 tall=22 "page on disk"
+C cells 2,23.2 grey hidden "_|_|_|_" side=56 tall=22 below "side copy on disk"
+Z lightning-slash 2,12.6 red hidden h=34 "power cut"
+w cells D[0] orange hidden "new" side=56 tall=22
+s cells 2,23.2 orange hidden "new|new|new|new" side=56 tall=22
+r cells 2.967,11.8 orange hidden "new|new|new|new" side=56 tall=22
+t text 2.967,18.3 ""
+
+> InnoDB changes a page of 16 KB in memory. The disk takes it in blocks of 4 KB.
+quote partial 16KB write during crash
+quote Page write OS 4KB chunks
+math 16 / 4 = 4
+show M from D
+then set M[0..3] "new"
+paint M[0..3] orange
+set t "4 blocks of 4 KB"
+expect 4 M orange "new"
+
+> It writes the new page over the old one. One block lands, then the power fails.
+quote several 16KB pages had only their first 4KB written
+set t ""
+show w from M[0]
+then hide w
+set D[0] "new"
+paint D[0] orange
+then show Z
+hide M
+fail A
+expect 1 D orange "new"
+
+> After the restart, one block is new and three are old. The page is lost.
+quote Partial page corrupted, unrecoverable
+hide Z
+heal A purple
+then send A D "read"
+then send D A "torn page" red
+paint D[0..3] red
+expect 1 D red "new"
+expect 3 D red "old"
+
+> Start again. Now the whole page goes to a side copy first.
+quote 1. Write to DW buffer sequential
+quote Double-Write Buffer (InnoDB)
+set D[0] "old"
+paint D[0..3] blue
+show M+C
+then show s from M
+then hide s
+set C[0..3] "new"
+paint C[0..3] orange
+expect 4 C orange "new"
+expect 4 D blue "old"
+
+> Only then does InnoDB write over the old page. The power fails after one block.
+quote 3. Write to actual location
+show w from M[0]
+then hide w
+set D[0] "new"
+paint D[0] orange
+then show Z
+hide M
+fail A
+expect 1 D orange "new"
+expect 4 C orange "new"
+
+> After the restart the page is torn again. But the side copy is whole.
+quote Crash after 1, before 3?
+hide Z
+heal A purple
+then send A D "read"
+then send D A "torn page" red
+paint D[0..3] red
+then paint C[0..3] green
+expect 4 C green "new"
+
+> So InnoDB puts the side copy over the torn page. All four blocks are new.
+quote Recover from DW buffer
+show r from C
+then hide r
+set D[1..3] "new"
+paint D[0..3] green
+expect 4 D green "new"
+
+> The price: InnoDB writes each page twice. That takes 5 to 10% of write speed.
+quote at a cost of roughly 5-10% write throughput
+quote D1(["1. Write to DW buffer<br/>sequential"]) --> D2["2. fsync"]
+paint D[0..3]+C[0..3] blue
+set M[0..3] "next"
+then show M
+then send M C "1st"
+then set C[0..3] "next"
+paint C[0..3] orange
+then send M D "2nd"
+then set D[0..3] "next"
+paint D[0..3] orange
+expect 4 C orange "next"
+expect 4 D orange "next"

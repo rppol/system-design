@@ -148,6 +148,8 @@ flowchart LR
 
 Writes land in the fast in-memory MemTable and only reach disk once it fills at ~64MB; reads fall through every level in turn, taking the newest version when several layers hold the same key.
 
+<!-- clip lsm-flush-and-compact -->
+
 Compaction strategies:
 - **STCS (Size-Tiered Compaction)**: merge SSTables of similar size. Good write amplification, bad space amplification.
 - **LCS (Leveled Compaction)**: each level is a sorted run. Good space and read amplification, higher write amplification (~10-30x).
@@ -252,6 +254,8 @@ Used in LMDB, and at the filesystem layer in ZFS and Btrfs:
 - Enables lock-free MVCC: readers always see a consistent snapshot
 - Higher write amplification than B+tree in-place (must copy full path)
 
+<!-- clip copy-on-write-tree -->
+
 ### Disaggregated Compute and Storage (Aurora, Neon, AlloyDB, Hyperscale)
 
 A classic engine owns its disk: the buffer pool flushes dirty pages, a checkpoint bounds recovery, and a replica is a second full copy kept current by WAL replay. Disaggregated OLTP engines keep the query engine (parser, planner, buffer pool, lock manager) on a compute node and move durability into a shared, multi-tenant storage service. The compute node sends only log records over the network. Storage nodes apply those records to rebuild pages and serve page reads on a buffer-pool miss. In the phrase from the Aurora SIGMOD 2017 paper, "the log is the database".
@@ -341,7 +345,7 @@ flowchart LR
     CW([Client WRITE]) --> WAL2["WAL<br/>Commit Log, durability"]
     WAL2 --> MT3["MemTable<br/>skiplist, ~64MB"]
     MT3 -->|"flush when full"| L0b["L0 SSTables<br/>4-8 files, may overlap"]
-    L0b -->|"compaction"| L1b["L1 SSTables<br/>10x size of L0, no overlap"]
+    L0b -->|"compaction"| L1b["L1 SSTables<br/>about the size of L0, no overlap"]
     L1b -->|"compaction"| L2b["L2, L3... SSTables<br/>each level 10x previous"]
 
     class CW io
@@ -349,7 +353,7 @@ flowchart LR
     class L0b,L1b,L2b frozen
 ```
 
-Every write is durable in the WAL before it lands in the ~64MB in-memory MemTable; once full, data cascades through L0 into L1, L2 and beyond, each level roughly 10x the size of the one before.
+Every write is durable in the WAL before it lands in the ~64MB in-memory MemTable; once full, data cascades through L0 into L1, L2 and beyond, each level from L2 on roughly 10x the size of the one before.
 
 ---
 
@@ -407,6 +411,8 @@ flowchart LR
     class Search io
     class L1d,CheckFile frozen
 ```
+
+<!-- clip lsm-read-skips-files -->
 
 Without bloom filters: O(levels) SSTable reads per lookup.
 With bloom filters: O(1) SSTable reads with 99% probability.
@@ -532,6 +538,8 @@ flowchart LR
     class D2,D3 base
     class D5 train
 ```
+
+<!-- clip torn-page-two-copies -->
 
 Without the buffer, a crash mid-write can corrupt a page beyond recovery; with it enabled, InnoDB replays the last-known-good copy from the sequential double-write area, at a cost of roughly 5-10% write throughput.
 
@@ -757,14 +765,16 @@ The doublewrite buffer is a sequential area where InnoDB writes pages before it 
 Columnar stores adjacent values of the same column together. Same-type data compresses dramatically: (1) Delta encoding for sorted numeric columns (timestamps, sequential IDs) — store deltas instead of full values. Example: [1000, 1001, 1002] → delta=[1000, 1, 1], fits in fewer bits. (2) RLE (Run-Length Encoding) for low-cardinality columns (e.g., country codes) — store [US×1000, UK×500]. (3) Dictionary encoding for string columns — map values to 2-byte integers. (4) Bit-packing for small integers. ClickHouse uses LZ4 on top of these encoding, achieving 10-100x compression on typical analytical data.
 
 **Q: What is the role of the WAL sender and WAL receiver in PostgreSQL streaming replication?**
-**Short:** The WAL sender streams WAL from the primary while the WAL receiver applies it on the replica.
+**Short:** The WAL sender streams WAL from the primary while the WAL receiver writes it to disk on the replica, where the startup process replays it.
 
-The WAL sender is a backend process on the primary that continuously reads the WAL and streams WAL records to connected replicas. The WAL receiver is a process on the replica that receives WAL records, writes them to the replica's WAL, and applies them to update the replica's data files. This is physical replication: the replica applies the exact same byte changes as the primary. Recovery point: if the primary crashes, promote the replica (it has replayed all received WAL). Monitoring: `pg_stat_replication` on primary shows WAL sender lag per replica.
+The WAL sender is a backend process on the primary that continuously reads the WAL and streams WAL records to connected replicas. The WAL receiver is a process on the replica that receives WAL records and writes them to the replica's WAL. The startup process then replays them to update the replica's data files. This is physical replication: the replica applies the exact same byte changes as the primary. Recovery point: if the primary crashes, promote the replica (it has replayed all received WAL). Monitoring: `pg_stat_replication` on primary shows WAL sender lag per replica.
 
 **Q: Explain the InnoDB redo log (circular) and why it has a size limit.**
 **Short:** The InnoDB redo log is a circular buffer sized to balance write-burst absorption against longer crash recovery.
 
 The redo log is a circular buffer: new records are appended at the write position, and records whose dirty pages have already been flushed are overwritten. If flushing falls behind, the write position catches the oldest still-needed record, and InnoDB must force a "sharp checkpoint" — an emergency flush of dirty pages — which is what a sudden I/O spike under steady write load usually is. The log lives in the `#innodb_redo` directory as a set of files InnoDB manages itself, sized by `innodb_redo_log_capacity` (default ~100MB, and resizable online without a restart). Sizing is a genuine tradeoff, not "bigger is better": a larger capacity absorbs write bursts and lets the flusher spread I/O out, but it also lengthens crash recovery, since recovery replays from the last checkpoint. Size it so the log holds well over an hour of peak redo generation — measure with `SHOW ENGINE INNODB STATUS` and watch `Log sequence number` advance — and let `innodb_dedicated_server=ON` pick it for you if the host runs nothing else.
+
+<!-- clip redo-log-catches-its-tail -->
 
 **Q: How do MVCC dead tuples cause table bloat in PostgreSQL?**
 **Short:** Updates leave dead tuples behind under MVCC, and PostgreSQL only reclaims their space once VACUUM runs.

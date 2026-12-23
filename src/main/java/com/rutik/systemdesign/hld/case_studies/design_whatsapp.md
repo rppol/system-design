@@ -171,18 +171,25 @@ void onOpen(Session session, String userId, String deviceId) {
 }
 
 // Called from the heartbeat handler on every client ping (every ~10s).
-void onHeartbeat(String userId, String deviceId) {
-    redis.expire("conn:" + userId + ":" + deviceId, LEASE_SECONDS);
+// Writes the entry again, because EXPIRE does nothing when the key is gone.
+void onHeartbeat(Session session, String userId, String deviceId) {
+    String key = "conn:" + userId + ":" + deviceId;
+    redis.hset(key, Map.of("serverId", SERVER_ID, "socketId", session.getId()));
+    redis.expire(key, LEASE_SECONDS);
 }
 
-void onClose(String userId, String deviceId) {
-    redis.del("conn:" + userId + ":" + deviceId);          // fast path only
+// Fast path only. A late close must not delete the entry of a newer connection.
+void onClose(Session session, String userId, String deviceId) {
+    String key = "conn:" + userId + ":" + deviceId;
+    if (session.getId().equals(redis.hget(key, "socketId"))) redis.del(key);
 }
 ```
 
 Now a server crash self-heals in at most 30 seconds with no cleanup job, no distributed lock,
 and no cross-server coordination. This is the general shape: **any registry entry describing a
 live process must be a lease that the process renews, never a record it promises to delete.**
+
+<!-- clip dead-server-still-in-the-list -->
 
 ---
 
@@ -586,6 +593,8 @@ flowchart LR
 ```
 
 *The DH ratchet steps forward only on a message-direction change; the chain ratchet derives a fresh Message Key on every message, and each Chain Key is discarded the instant it's used - the mechanism behind forward secrecy.*
+
+<!-- clip each-message-its-own-key -->
 
 #### Server's Limited View
 

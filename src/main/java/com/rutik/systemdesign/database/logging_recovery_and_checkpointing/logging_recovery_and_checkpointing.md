@@ -534,6 +534,8 @@ innodb_doublewrite = ON              # write pages to the doublewrite area first
 
 InnoDB pages are 16 KB, so a torn write is a real risk. Instead of logging full page images, InnoDB first writes each batch of dirty pages to a sequential doublewrite area, flushes it, and then writes the pages to their real locations. If a page is torn by a crash, recovery restores the intact copy from the doublewrite area and then applies redo. The redo capacity plays the role of `max_wal_size`: a small capacity forces aggressive page flushing to free log space, and a large one lengthens recovery. See [MySQL InnoDB Internals](../mysql_innodb_internals/mysql_innodb_internals.md) for the file layout.
 
+<!-- clip torn-page-two-copies -->
+
 ### RocksDB: WAL Replay Into a Memtable
 
 A RocksDB write goes to the WAL and then to the active memtable. When the memtable reaches `write_buffer_size` (default 64 MB per column family) it becomes immutable and is flushed to a new SSTable; once every column family's data in a WAL file has been flushed, that WAL file can be deleted. Recovery reads the `MANIFEST` to learn which SSTables exist and replays only the WAL files not yet covered by an SSTable into a new memtable.

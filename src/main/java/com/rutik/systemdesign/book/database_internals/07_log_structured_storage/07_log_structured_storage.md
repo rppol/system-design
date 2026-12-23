@@ -321,6 +321,8 @@ underneath it. The file's deletion just waits for the last reader to finish. Com
 B-tree, where an in-place page modification must be coordinated with every concurrent reader of
 that page.
 
+<!-- clip lsm-flush-and-compact -->
+
 Compaction is not optional and it is not free. It reads and rewrites data that the user never asked
 to be touched, and that rewriting **is** the write amplification of an LSM tree.
 
@@ -690,6 +692,8 @@ lookup against a table that does not hold the key does a wasted disk read only 1
 about 1.2 bytes of RAM per key. Push to 20 bits and you cut the waste to 0.03% but double the memory
 — and memory is the third axis of the RUM conjecture, so this is the same trade again, one level
 down.
+
+<!-- clip lsm-read-skips-files -->
 
 What Bloom filters do **not** help with: **range scans** (membership is a point question, so there
 is nothing to ask about a range) and **keys that are actually present** (the filter says yes and the

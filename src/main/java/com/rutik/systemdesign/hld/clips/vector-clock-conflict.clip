@@ -1,25 +1,23 @@
 # Vector clock: how a store sees that two writes missed each other
 writer hld-07
 page hld/time_clocks_and_ordering/time_clocks_and_ordering.md
-stage 3 7.5 50
+stage 3 7.4 50
 A server 1,1.25 blue h=32 "server A"
 B server 3,1.25 blue h=32 "server B"
 X value 2,0.93 red hidden "cut"
 U user 2,2.75 purple h=34 "user's app"
-z1 text 1.66,3.9 ""
-z2 text 2.34,3.9 ""
 Ka cells 1,2.9 grey "_ _ _" side=33 tall=28 "cart at A"
 Kb cells 3,2.9 grey "_ _ _" side=33 tall=28 "cart at B"
 va cells 1,3.6 grey "A0 B0" side=51.5 tall=26 below "changes counted"
 vb cells 3,3.6 grey "A0 B0" side=51.5 tall=26 below "changes counted"
-r1 cells 2,5.15 blue hidden "tea milk _ A2 B0" side=50 tall=28 "both versions"
-r2 cells 2,5.79 blue hidden "tea _ egg A1 B1" side=50 tall=28
-r3 cells 2,7 grey hidden "_ _ _ _ _" side=50 tall=28 "joined"
-j0 cells 1.1,5.15 blue hidden "tea" side=50 tall=28
-j1 cells 1.55,5.15 blue hidden "milk" side=50 tall=28
-j2 cells 2,5.8 blue hidden "egg" side=50 tall=28
-j3 cells 2.45,5.15 green hidden "A2" side=50 tall=28
-j4 cells 2.9,5.8 green hidden "B1" side=50 tall=28
+r3 cells 2,4.7 green hidden "tea milk egg" side=33 tall=28 "joined"
+v3 cells 2,5.32 grey hidden "_ _" side=51.5 tall=26
+ta text 1.45,6.2 right hidden "from A"
+tb text 1.45,6.85 right hidden "from B"
+ca cells 2,6.2 blue hidden "A2 B0" side=51.5 tall=26
+cb cells 2,6.85 blue hidden "A1 B1" side=51.5 tall=26
+jA cells 1.769,6.2 green hidden "A2" side=51.5 tall=26
+jB cells 2.231,6.85 green hidden "B1" side=51.5 tall=26
 link A B plain
 example 0 1 2 3 the counts of this example, in the form of compare() in 6.2
 
@@ -34,7 +32,7 @@ paint va[0..1] blue
 
 > A sends the cart and its counts to B. Both servers now hold the same version.
 quote the canonical example being a shopping-cart union
-send A B
+send A B "tea, A1 B0"
 then set Kb[0] "tea"
 paint Kb[0] blue
 set vb[0] "A1"
@@ -61,40 +59,43 @@ set vb[1] "B1"
 quote Comparing two vectors tells you exactly one of three things
 hide X
 then link A B plain
-then show r1 from z1
-then show r2 from z2
-then paint r1[3] green
-paint r2[4] green
-expect 1 r1 green "A2"
-expect 1 r2 green "B1"
+then show ca from va
+show cb from vb
+then show ta+tb
+then paint ca[0] green
+paint cb[1] green
+expect 1 ca green "A2"
+expect 1 cb green "B1"
 
 > Neither knew of the other, so both stay. The app joins them. No item is lost.
 quote it is what lets a store keep both conflicting writes
 quote max(a.get(k, 0), b.get(k, 0))
-show r3
-then show j0+j1+j2+j3+j4
-then move j0 r3[0]
-move j1 r3[1]
-move j2 r3[2]
-move j3 r3[3]
-move j4 r3[4]
-then dim r1+r2
+send Ka U
+send Kb U
+then show r3 from U
+then show v3
+then show jA from ca[0]
+show jB from cb[1]
+then move jA v3[0]
+move jB v3[1]
+expect 3 r3 green
+expect 2 jA+jB green
 
 > The app writes it back at A. A counts that too. A3, B1 is newer than both.
 quote writes back with the merged vector, and the siblings collapse
 math 2 + 1 = 3
-send U Ka "all"
+send U Ka "joined"
 then set Ka[2] "egg"
 paint Ka[0..2] green
 set va[0] "A3"
 set va[1] "B1"
 paint va[0..1] green
-set j3[0] "A3"
-set r3 "joined: newer than both"
-then send A B
+then send A B "tea, milk, egg, A3 B1"
 then set Kb[1] "milk"
 paint Kb[0..2] green
 set vb[0] "A3"
 paint vb[0..1] green
+hide r3+v3+jA+jB
+dim ca+cb+ta+tb
 expect 6 Ka+Kb green
 expect 2 va+vb green "A3"

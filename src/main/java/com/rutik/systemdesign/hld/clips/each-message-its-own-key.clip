@@ -1,0 +1,131 @@
+# Double Ratchet: why a stolen phone state does not open old messages
+writer hld-10
+page hld/case_studies/design_whatsapp.md
+stage 36 29.2 10
+at text 1.2,2.7 left "Alice's phone"
+B device-mobile 18.5,2.7 blue hidden h=32 beside
+bt text 16.2,2.7 right hidden "Bob"
+R value 30.5,2.7 green hidden "fresh secret"
+S cells 4.5,8.6 gold "_" side=62 tall=28
+set S[0] "state 1"
+m1 cells 4.5,17.2 blue "_" side=62 tall=28
+set m1[0] "text 1"
+l1 lock 3.9,15.8 green hidden h=22
+k1 key 6.5,15.8 gold hidden h=20
+m2 cells 11.5,17.2 blue "_" side=62 tall=28
+set m2[0] "text 2"
+l2 lock 10.9,15.8 green hidden h=22
+k2 key 13.5,15.8 gold hidden h=20
+m3 cells 18.5,17.2 blue "_" side=62 tall=28
+set m3[0] "text 3"
+l3 lock 17.9,15.8 green hidden h=22
+k3 key 20.5,15.8 gold hidden h=20
+m4 cells 25.5,17.2 blue "_" side=62 tall=28
+set m4[0] "text 4"
+l4 lock 24.9,15.8 green hidden h=22
+k4 key 27.5,15.8 gold hidden h=20
+m5 cells 32.5,17.2 blue hidden "_" side=62 tall=28
+set m5[0] "text 5"
+l5 lock 31.9,15.8 green hidden h=22
+k5 key 34.5,15.8 gold hidden h=20
+u4 lock-open 24.9,15.8 red hidden h=22
+q key 25.5,22.2 red hidden h=20
+q1 key 4.5,22.2 red hidden h=20
+q5 key 32.5,22.2 red hidden h=20
+H detective 34,27 red hidden h=32
+ht text 34,28.3 hidden "thief"
+C cells 32.5,8.6 red hidden "_" side=62 tall=28 below "his copy"
+set C[0] "state 4"
+z text 12,25.4 ""
+example 1 2 3 4 5 the numbers of the messages and of the states in this drawing
+
+> Alice's phone has a secret state. It makes a key, and the key locks text 1.
+quote RootKey → ChainKey → MessageKey (a new key for every message)
+quote deriving the next symmetric key per direction
+show k1 from S
+then show l1
+paint m1[0] green
+
+> The key is deleted, and the state takes a step that has no way back: state 2.
+quote each Chain Key is discarded the instant it's used
+quote Every message is encrypted with a unique key that is derived, used once, and then discarded
+fail k1
+then hide k1
+move S 11.5,8.6
+set S[0] ""
+then set S[0] "state 2"
+
+> Text 2 and text 3 go the same way. Each has a key of its own, used only once.
+quote a new key for every message
+quote derived, used once, and then discarded
+then show k2 from S
+then hide k2
+show l2
+paint m2[0] green
+set S[0] ""
+move S 18.5,8.6
+then set S[0] "state 3"
+then show k3 from S
+then hide k3
+show l3
+paint m3[0] green
+set S[0] ""
+move S 25.5,8.6
+then set S[0] "state 4"
+expect 3 l1+l2+l3 green
+
+> A thief copies what is in the phone now: state 4. The older states are gone.
+quote If an attacker compromises a device and extracts the current key state
+show H+ht
+then show C from S
+then move C 32.5,21
+then move C 27,25.4
+expect 1 C red
+
+> He tries text 1. But state 4 makes only new keys, and none of them fits.
+quote earlier message keys were already derived and discarded
+quote they aren't recoverable from the current state
+show q1 from C
+then fail q1
+expect 3 l1+l2+l3 green
+
+> But he can read text 4. His copy makes the same key as the phone.
+quote they can decrypt messages going forward (until the next DH ratchet step)
+hide q1
+show k4 from S
+then hide k4
+show l4
+paint m4[0] green
+set S[0] ""
+move S 32.5,8.6
+then set S[0] "state 5"
+then show q from C
+then hide l4
+show u4
+paint m4[0] red
+expect 1 u4 red
+
+> Bob answers. Now Alice's phone makes a fresh secret and mixes it into its state.
+quote A DH ratchet, renewed on each message-direction change.
+hide q
+show B+bt
+then send B S "answer"
+then show R
+then move R 30.5,8.6
+then hide R
+paint S[0] green
+set S[0] "new state"
+
+> The new state locks text 5. The copy of the thief has no part of the secret.
+quote until the next DH ratchet step
+quote break-in recovery
+show m5
+then show k5 from S
+then hide k5
+show l5
+paint m5[0] green
+then show q5 from C
+then fail q5
+then set z "he can read text 4 only"
+expect 4 l1+l2+l3+l5 green
+expect 1 u4 red

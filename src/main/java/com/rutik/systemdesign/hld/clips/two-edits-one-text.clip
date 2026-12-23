@@ -1,63 +1,72 @@
 # Two edits at once: why a place in a text must be moved first
 writer hld-07
 page hld/case_studies/design_google_docs.md
-stage 3 6.6 50
-la text 0.72,1.1 left "screen of A"
-lb text 0.72,4.1 left "screen of B"
-ah cells 1.067,2 blue "Hello" side=81 tall=32
-aw cells 1.708,2 blue "world" side=67 tall=32
-a1 cells 1.708,2 purple hidden "Wonde" side=67 tall=32
-a2 cells 2.292,2 purple hidden "rful" side=67 tall=32
-ax cells 2.058,2 orange hidden "!" side=11 tall=32
-bh cells 1.067,5 blue "Hello" side=81 tall=32
-bw cells 1.708,5 blue "world" side=67 tall=32
-b1 cells 1.708,5 purple hidden "Wonde" side=67 tall=32
-b2 cells 2.292,5 purple hidden "rful" side=67 tall=32
-bx cells 2.058,5 orange hidden "!" side=11 tall=32
-ma mark 0.717,2 gold "0"
-mb mark 1.417,5 gold hidden "6"
-pa value 2.62,3.5 orange hidden "! at 11"
-pb value 1.3,3.5 purple hidden "Wonderful at 6"
-n text 2,6.4 ""
+stage 3 7.4 50
+la text 0.625,1.1 left "screen of A"
+lb text 0.625,4.1 left "screen of B"
+ah cells 1,2 blue "Hello_" side=86 tall=32
+aw cells 1.6875,2 blue "world" side=71 tall=32
+an cells 2,2 purple hidden "Wonderful_" side=146 tall=32
+ax cells 2.0625,2 orange hidden "!" side=11 tall=32
+bh cells 1,5 blue "Hello_" side=86 tall=32
+bw cells 1.6875,5 blue "world" side=71 tall=32
+bn cells 2,5 purple hidden "Wonderful_" side=146 tall=32
+b1 cells 1.6875,5 purple hidden "Wonde" side=71 tall=32
+b2 cells 2.3125,5 purple hidden "rful_" side=71 tall=32
+bx cells 2.0625,5 orange hidden "!" side=11 tall=32
+ma mark 0.625,2 gold "0"
+mb mark 1.375,5 gold hidden "6"
+pa value 3,3.5 orange hidden "! at 11"
+pb value 2,3.5 purple hidden "Wonderful_ at 6"
+n text 2,6.4 "_ stands for the space"
+r text 2,6.95 ""
 example 0 the first place of a text
 
 > Two people have the same text open. A place is a number: the end is 11.
 quote Two users, A and B, are both looking at this same state.
 quote position 11 (end of string)
-move ma 2.000,2
-then set ma "11"
+move ma 1.375,2
+count ma 0..6 "#"
+then move ma 2,2
+count ma 6..11 "#"
 
 > A adds "!" at 11. B adds "Wonderful" at 6. Each sees only its own edit.
 quote User A inserts `"!"` at position 11
 quote User B inserts `"Wonderful "` at position 6
-show ax
+show ax from ma
 show mb
-then move bw 2.875,5
-then show b1+b2
+then move bw 2.9375,5
+then show bn from mb
+set n ""
 
 > The edits cross. On screen A, "Wonderful" goes in at 6. That is correct.
 quote gives `"Hello Wonderful world!"` — correct
-show pa from ma
-show pb from mb
-then move ma 1.417,2
-set ma "6"
-then move aw 2.875,2
-move ax 3.225,2
-then show a1+a2
+show pa from ax
+show pb from bn
+move ma 1.375,2
+count ma 11..6 "#"
+then move aw 2.9375,2
+move ax 3.3125,2
+then move pb 2,2
+then show an from an
 hide pb
 
 > On screen B, "!" goes in at 11. But 11 is now in the middle of "Wonderful".
 quote which is now in the middle of "Wonderful "
 quote producing `"Hello Wonde!rful world"`
 hide ma
-move mb 2.000,5
-then set mb "11"
-then move b2 2.408,5
-move bw 2.992,5
-then show bx from pa
+move mb 2,5
+count mb 6..11 "#"
+then show b1 from b1
+show b2 from b2
+hide bn
+then move b2 2.4375,5
+move bw 3.0625,5
+then move pa 2.0625,5
+then show bx from bx
 hide pa
 then paint bx[0] red
-set n "Hello Wonde!rful world"
+set r "B: Hello Wonde!rful world"
 expect 1 bx red
 
 > Go back. B put 9 letters and a space before 11. So it adds 10 to the place.
@@ -65,20 +74,25 @@ math 9 + 1 = 10
 quote transform its position against every operation that was applied locally
 math 11 + 10 = 21
 hide bx
-set n ""
-then move b2 2.292,5
-move bw 2.875,5
-show pa
-then move mb 3.167,5
-then set mb "21"
-set pa "! at 21"
-set n "'Wonderful ' has 10 characters: 11 + 10 = 21"
+set r ""
+move b2 2.3125,5
+move bw 2.9375,5
+move pa 3,3.5
+then show pa from pa
+show bn from bn
+hide b1+b2
+then move mb 3.25,5
+count mb 11..21 "#"
+then set pa "! at 21"
+set n "'Wonderful_' is 10 long: 11 + 10 = 21"
 
 > Now "!" goes in at 21, the end. Both screens show the same text.
 quote both replicas converge<br/>on the identical final document
-move bx 3.225,5
-paint bx[0] green
-then show bx from pa
+move pa 3.25,5
+then paint bx[0] green
+move bx 3.3125,5
+then show bx from bx
 hide pa
-then paint ax[0] green
+paint ax[0] green
+set r "A and B: Hello Wonderful world!"
 expect 2 ax+bx green

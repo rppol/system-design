@@ -118,3 +118,7 @@ Places: `2,1` on the grid, `a[2]` or `t[1,0]` a cell, `R:210` degrees on a ring,
 `writer NAME` is your agent name. You never review your own clip. One reviewer checks the facts and another one views the frames. `scripts/clips/reviews.json` keeps both verdicts with a hash of the script. A clip ships only when both say "right", so each change to the script needs both reviews again. Do not edit that file.
 
 A reviewer runs `node scripts/clips/reviews.mjs give facts 30 > BATCH` (or `give view`), writes a verdict after each line, and runs `take facts BATCH RESULT by=REVIEWER`. The command refuses a result that misses a clip or names one twice.
+
+## MORE SYNTAX NOTES
+- `show` does nothing on a curve that is hidden: use `trace`.
+- The label of a `send` must be shorter than its line; on a short line put the words beside it.

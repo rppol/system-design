@@ -1,7 +1,7 @@
 # Count-Min Sketch: why four rows of counters beat one
 writer hld-10
 page hld/case_studies/design_top_k_heavy_hitters.md
-stage 36 29 10
+stage 36 28.2 10
 S value 6.5,2.4 orange "star video"
 Q value 18.5,2.4 blue "quiet video"
 O value 31,2.4 grey "other videos"
@@ -13,8 +13,7 @@ r1 text 3,8.5 "row 1"
 r2 text 3,11.7 hidden "row 2"
 r3 text 3,14.9 hidden "row 3"
 r4 text 3,18.1 hidden "row 4"
-n text 18.5,21 "a row has 256 counters, 5 of them are drawn"
-q text 18.5,23.4 ""
+q text 18.5,25.7 ""
 s1 value 15,8.5 orange hidden "108,959"
 s2 value 27,11.7 orange hidden "108,959"
 s3 value 9,14.9 orange hidden "108,959"
@@ -27,12 +26,12 @@ o1 value 15,8.5 grey hidden "710"
 o2 value 9,11.7 grey hidden "538"
 o3 value 33,14.9 grey hidden "78"
 o4 value 21,18.1 grey hidden "368"
-A value 18.5,26 red hidden "110,611"
-a1 value 5.2,26 red hidden "110,611"
-a2 value 14,26 grey hidden "1,480"
-a3 value 22.8,26 grey hidden "1,020"
-a4 value 31.6,26 grey hidden "1,310"
-w text 18.5,28.6 ""
+A value 18.5,22.6 red hidden "110,611"
+a1 value 5.2,22.6 red hidden "110,611"
+a2 value 14,22.6 grey hidden "1,480"
+a3 value 22.8,22.6 grey hidden "1,020"
+a4 value 31.6,22.6 grey hidden "1,310"
+w text 18.5,27.5 "a row has 256 counters, 5 of them are drawn"
 
 > 3,000 videos share 256 counters. A hash, a fixed rule, picks a counter for each.
 quote `depth=1`, `width=256` (256 buckets for 3,000 distinct keys guarantees heavy collision
@@ -58,9 +57,10 @@ then hide o1
 set c1[1] "110,611"
 paint c1[1] red
 
-> Ask for the quiet video. Its counter says 110,611, so it looks like a star.
+> The counter of the quiet video says 110,611. So it looks like a star.
 quote (a long-tail key with a true count of about 942) is reported at 110,611
-set q "quiet video, the answer:"
+set q "the answer for the quiet video"
+set w ""
 then show A from c1[1]
 then set w "far too high: it has 942 views"
 expect 1 A red "110,611"
@@ -70,7 +70,7 @@ quote **Fixed**: same narrow `width=256`, but `depth=4` (min-of-4-independent-ro
 example 2 3 4 the numbers of the rows
 hide A
 set q ""
-set w ""
+set w "a row has 256 counters, 5 of them are drawn"
 set c1[1] ""
 paint c1[1] grey
 then show c2+c3+c4+r2+r3+r4
@@ -100,14 +100,15 @@ set c3[4] "1,020"
 set c4[2] "1,310"
 expect 3 c1+c2+c3+c4 blue
 
-> Ask again and take the smallest of its four counters. The star falls away.
+> Now the smallest of its four counters is the answer. The star falls away.
 quote so the `min` across rows discards the row-1 accident and returns something close to the true count
 quote collisions can only add, never subtract
-set q "quiet video, its four counters:"
-then show a1 from c1[1]
-show a2 from c2[0]
-show a3 from c3[4]
-show a4 from c4[2]
+set q "its counters in rows 1, 2, 3 and 4"
+set w ""
+then show a1
+then show a2
+then show a3
+then show a4
 then paint a3 green
 dim a1+a2+a4
 then set w "the smallest, 1,020, is close to its 942 views"

@@ -221,6 +221,8 @@ overlap the predicate:
 and still gets consulted; it just stops excluding anything, and you pay a full 13-million-page
 scan plus the index read. BRIN has no partial failure mode: it is either ~99% skip or ~0%.
 
+<!-- clip brin-skips-block-ranges -->
+
 ### Covering Index (Include Columns)
 
 A covering index contains all columns referenced by a query, enabling index-only scans (no heap fetch).
@@ -544,6 +546,8 @@ flowchart LR
     class VAC frozen
 ```
 
+<!-- clip index-only-scan-visibility-bit -->
+
 ### HOT Updates — When an UPDATE Skips the Indexes Entirely
 
 Pitfall 5 prices an INSERT at `1 + n_indexes` structure writes. For an UPDATE that
@@ -570,6 +574,8 @@ Second, HOT chains are cleaned by **pruning**, which happens during ordinary pag
 access — including plain `SELECT`s. Intermediate versions that nobody can see are
 removed and their item identifiers reused, so a hot-updated row does not have to wait
 for VACUUM to reclaim its own churn.
+
+<!-- clip hot-update-no-index-write -->
 
 The trap is how easily this is lost. Adding one index on a frequently-updated column
 silently converts every such UPDATE from HOT to non-HOT for the whole table — the cost

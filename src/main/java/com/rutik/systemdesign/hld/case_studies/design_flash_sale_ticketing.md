@@ -45,13 +45,13 @@
 
 ### The Shape of Demand — a Single Vertical Line
 - Unlike every read-heavy case study in this section, traffic is **not** a diurnal curve — it is near-zero for days, then a step function at a known instant. For a headline event: **50,000 seats**, **500,000–2,000,000 concurrent buyers** attempting to reach the page in the first 10–30 seconds after T+0.
-- Ticketmaster's own published account of the November 2022 Taylor Swift *Eras Tour* Verified Fan presale is the reference data point for this shape: **1.5 million verified fans were invited**, but **over 14 million people** showed up to the site, generating **3.5 billion total system requests** — roughly **4x Ticketmaster's previous single-day peak** — while **over 2 million tickets sold** in the day, the most ever sold for a single artist in one day (source: [Ticketmaster Business, "Taylor Swift | The Eras Tour On Sale Explained"](https://business.ticketmaster.com/press-release/taylor-swift-the-eras-tour-onsale-explained/); corroborated by [Variety](https://variety.com/2022/music/news/ticketmaster-explains-taylor-swift-ticket-crisis-eras-tour-1235435673/)). Read that ratio again: **14M visitors chasing tickets that, across all shows, numbered in the low millions at most** — a demand:supply ratio in the same 5–10x range this design assumes, sustained across an entire on-sale campaign rather than one instant.
+- Ticketmaster's own published account of the November 2022 Taylor Swift *Eras Tour* Verified Fan presale is the reference data point for this shape: **1.5 million verified fans were invited**, but **over 14 million people** showed up to the site, generating **3.5 billion total system requests** — roughly **4x Ticketmaster's previous single-day peak** — while **over 2 million tickets sold** in the day, the most ever sold for a single artist in one day (source: [Ticketmaster Business, "Taylor Swift | The Eras Tour On Sale Explained"](https://business.ticketmaster.com/press-release/taylor-swift-the-eras-tour-onsale-explained/); corroborated by [Variety](https://variety.com/2022/music/news/ticketmaster-explains-taylor-swift-ticket-crisis-eras-tour-1235435673/)). Read that ratio again: **14M visitors chasing tickets that, across all shows, numbered in the low millions at most** — a demand:supply ratio of about 7 to 1 (this design assumes 20 to 1), sustained across an entire on-sale campaign rather than one instant.
 - Take a single-venue instance of this pattern for our own numbers: **50,000 seats**, **1,000,000 buyers** hitting the gate within **60 seconds** of T+0. That is roughly **17,000 buyers/sec** arriving at the edge, most of whom will get nothing.
 
 ### The First 60 Seconds — Arrival Is Not Uniform Either
 Averaging "1,000,000 buyers in 60 seconds" to a flat 17,000 req/sec understates the true instantaneous peak, because arrivals are not spread evenly across that window — they cluster tightly around T+0 and taper as the fastest-arriving buyers are absorbed into the queue and stop generating new page-load requests. A representative shape, modeled as a decaying arrival rate rather than a flat one:
 
-| Window after T+0 | Cumulative arrivals | Instantaneous rate in that window |
+| Window after T+0 | Arrivals in the window | Instantaneous rate in that window |
 |---|---|---|
 | 0-5s | 550,000 (55% of total) | ~110,000 req/sec |
 | 5-15s | 250,000 (25%) | ~25,000 req/sec |
@@ -63,9 +63,9 @@ The **peak 5-second window runs at roughly 6x the 60-second average** — 110,00
 ### Requests/Sec at Each Layer — and How Much Never Reaches Inventory
 - **Edge/CDN (static shell + queue-join call)**: absorbs the full 17,000 req/sec — this tier is stateless and horizontally trivial, the same as any CDN-fronted static page. **This is the layer that must absorb ~99% of the load**, because almost none of these 1,000,000 people can be served a seat.
 - **Waiting-room admission-decision service**: receives one "join queue" call per buyer (~1,000,000 total, spread over the sale's opening seconds) and issues admission tokens at a rate the purchase backend has been sized for — say **2,000 admissions/sec**, chosen so the purchase path (§4.b) never sees more concurrent checkouts than it was load-tested against.
-- **Purchase/checkout path**: at 2,000 admissions/sec, and assuming each buyer takes ~15 seconds to pick seats and pay, that's a **steady-state concurrency of ~30,000 in-flight checkouts** — two orders of magnitude smaller than the 1,000,000 who showed up, and a load profile the checkout tier can actually be capacity-planned against (§10).
+- **Purchase/checkout path**: at 2,000 admissions/sec, and assuming each buyer takes ~15 seconds to pick seats and pay, that's a **steady-state concurrency of ~30,000 in-flight checkouts** — about 33 times fewer than the 1,000,000 who showed up, and a load profile the checkout tier can actually be capacity-planned against (§10).
 - **Inventory service**: for 50,000 seats sold across the sale's admitted population, that is **at most 50,000 successful decrement operations** total — trivial volume for any datastore. The inventory service's hard problem is not throughput, it is **correctness under contention on a tiny hot key set** (a handful of seat-map rows, or a single pooled counter per price tier, all being decremented by the entire first wave of admitted buyers within the same few seconds) — see §4.b.
-- **The headline number to defend in a design interview**: of **17,000 req/sec at the edge**, only **~2,000/sec** (12%) reach anything resembling a write path, and of *those*, the inventory service itself does at most a few hundred writes/sec at the very peak. **The admission layer's entire job is compressing a 3–4 order-of-magnitude demand spike down to a rate the write path was actually built for** — that compression, not the write path itself, is where the engineering effort goes.
+- **The headline number to defend in a design interview**: of **17,000 req/sec at the edge**, only **~2,000/sec** (12%) reach anything resembling a write path, and of *those*, the inventory service itself does at most a few hundred writes/sec at the very peak. **The admission layer's entire job is compressing an arrival peak of 110,000/sec to 2,000/sec, a rate the write path was actually built for** — that compression, not the write path itself, is where the engineering effort goes.
 
 ### Bandwidth and Connection Load
 - 1,000,000 concurrent long-poll or WebSocket connections for live queue-position updates, at roughly 200 bytes/update every 5 seconds, is **~40 MB/sec** of steady egress just for position pings — small in absolute terms but a connection-count problem (§4.a) more than a bandwidth one, similar in kind to WhatsApp's presence system.
@@ -84,7 +84,7 @@ Most case studies in this section are anchored by a read:write ratio that stays 
 That collapse is precisely why the admission gate matters so much more here than in a hotel-reservation-style system: a system whose ratio stays read-heavy can lean on caching and read replicas to absorb a spike (as the hotel-reservation design does), but a system whose *admitted* population is almost entirely intending to write cannot cache its way out — every admitted request is, almost by definition, headed for the contended write path in §4.b. The waiting room's real job, restated in this framing, is holding back everyone who has not yet been converted from "read-only looker" into "about-to-write buyer," for as long as the write path needs.
 
 ### Alibaba Singles' Day — the Other End of the Spectrum
-- Flash-sale traffic shape is not unique to ticketing. Alibaba's Apsara operating system publicly reported **544,000 orders/sec** at the 2019 Singles' Day peak and **583,000 orders/sec** at the 2020 peak (source: [Alibaba Cloud Community, "Learn How Alibaba Cloud's Databases Could Support 87 Million Transactions per Second"](https://www.alibabacloud.com/blog/learn-how-alibaba-clouds-databases-could-support-87-million-transactions-per-second_595593); order-rate figures corroborated by contemporaneous coverage). Alibaba has not published a peak-TPS figure publicly since 2020/2021, holding sales-total figures back to just gross merchandise value in recent years — but the 2019–2020 numbers stand as the highest publicly disclosed order-throughput figures for any flash-sale-shaped event, roughly **1,000x** this design's target rate, and a useful sanity check: **the architecture in §3 is the same shape at 1,000x scale**, just with more shards.
+- Flash-sale traffic shape is not unique to ticketing. Alibaba's Apsara operating system publicly reported **544,000 orders/sec** at the 2019 Singles' Day peak and **583,000 orders/sec** at the 2020 peak (source: [Alibaba Cloud Community, "Learn How Alibaba Cloud's Databases Could Support 87 Million Transactions per Second"](https://www.alibabacloud.com/blog/learn-how-alibaba-clouds-databases-could-support-87-million-transactions-per-second_595593); order-rate figures corroborated by contemporaneous coverage). Alibaba has not published a peak-TPS figure publicly since 2020/2021, holding sales-total figures back to just gross merchandise value in recent years — but the 2019–2020 numbers stand as the highest publicly disclosed order-throughput figures for any flash-sale-shaped event, roughly **270 to 290 times** this design's 2,000 admissions/sec, and a useful sanity check: **the architecture in §3 is the same shape at about 300x scale**, just with more shards.
 
 ---
 
@@ -140,7 +140,7 @@ The single architectural decision that recurs across every real flash sale in §
 It's worth being precise about what the static/CDN shell (§3's diagram) can and cannot absorb, because "just cache it at the edge" is the first instinct and it only half-applies here. The **event page's static content** — description, venue, price tiers, the on-sale time itself — is genuinely cacheable and edge-servable with zero origin calls, because it does not change from one buyer's request to the next. **Remaining-inventory is not** — it is the one piece of information on that page that is simultaneously the most requested and the most volatile, changing with every successful purchase. Caching it at the edge with any TTL longer than near-zero reproduces exactly [`./design_hotel_reservation.md`](./design_hotel_reservation.md) §9 War Story 2's stale-search-cache failure, at flash-sale velocity where the staleness window that mattered there (15 minutes) would need to shrink to single-digit seconds to stay useful here — and at single-digit-second TTLs, the "cache" is providing little protection anyway. The practical resolution is the one this design already uses: **don't answer "is there inventory left" from the edge at all** — the waiting room answers "are you allowed to try yet," and only the admitted, narrow population downstream ever asks the inventory question, against the atomically-consistent source in §4.b.
 
 ### Why the Waiting Room Comes Before Any Stateful Read
-Every request that can be answered "you are #340,215 in line, check back in ~4 minutes" without consulting inventory, without touching a database, and without allocating a hold, is a request the write path never has to reason about. The waiting room is deliberately the *dumbest, cheapest, most horizontally-scalable* tier in the stack — stateless per-request beyond a signed cookie and a counter — specifically so it can be the one absorbing 17,000 req/sec while the tiers behind it see a fraction of that.
+Every request that can be answered "you are #340,215 in line, check back in ~3 minutes" without consulting inventory, without touching a database, and without allocating a hold, is a request the write path never has to reason about. The waiting room is deliberately the *dumbest, cheapest, most horizontally-scalable* tier in the stack — stateless per-request beyond a signed cookie and a counter — specifically so it can be the one absorbing 17,000 req/sec while the tiers behind it see a fraction of that.
 
 <!-- clip waiting-room-lets-in-a-few -->
 
@@ -173,33 +173,50 @@ Routing off the token's `region` claim, rather than the buyer's own geo-IP at re
 
 The waiting room's job is to convert "1,000,000 simultaneous arrivals" into "a bounded admission rate" without itself becoming a bottleneck, and without lying to buyers about where they stand.
 
-**Position estimation.** Position is not tracked as an exact per-buyer rank (that would require a globally ordered structure updated 17,000 times/sec) — it is derived from an atomically incremented counter at join time and the admission service's known throughput:
+**Position estimation.** Position is not tracked as an exact per-buyer rank (that would require a globally ordered structure updated 17,000 times/sec) — it is estimated from one join counter for each 5-second window, a random draw on the ticket, and the admission service's known throughput:
 
 ```java
 public final class WaitingRoomService {
-    private final AtomicLong joinSequence = new AtomicLong(0);
-    private final AtomicLong admittedSoFar = new AtomicLong(0);
     private static final long ADMISSIONS_PER_SECOND = 2_000;
+    private static final long WINDOW_SECONDS = 5;
 
-    /** Called once per buyer when they land on the sale page after T+0. */
-    public QueueTicket join(String visitorId) {
-        long position = joinSequence.incrementAndGet();
-        // Randomized-window admission (§1 fairness policy): buyers who join
-        // within the same 5-second bucket are shuffled together rather than
-        // strictly FIFO'd, removing the reward for sub-second refresh timing.
-        long bucket = position / (ADMISSIONS_PER_SECOND * 5);
-        long jitterSeed = bucket * 31 + visitorId.hashCode();
-        return new QueueTicket(visitorId, position, bucket, jitterSeed, Instant.now());
+    private final Instant saleStart;
+    private final SecureRandom random = new SecureRandom();
+    private final ConcurrentNavigableMap<Long, LongAdder> joined = new ConcurrentSkipListMap<>();
+    private final AtomicLong admittedSoFar = new AtomicLong(0);
+
+    public WaitingRoomService(Instant saleStart) {
+        this.saleStart = saleStart;
     }
 
-    /** Polled by the client every ~5s; O(1), no per-visitor state lookup. */
+    /** Called once per buyer. Who is early joins bucket 0. */
+    public QueueTicket join(String visitorId) {
+        // Randomized-window admission (§1 fairness policy): the bucket comes from
+        // the clock, and a random draw gives the place inside the bucket, so an
+        // earlier arrival in the same 5 seconds brings nothing.
+        long bucket = currentBucket();
+        joined.computeIfAbsent(bucket, b -> new LongAdder()).increment();
+        return new QueueTicket(visitorId, bucket, random.nextDouble());
+    }
+
+    /** Polled by the client every ~5s; one counter per bucket, no per-visitor state lookup. */
     public QueuePosition estimate(QueueTicket ticket) {
-        long ahead = Math.max(0, ticket.position() - admittedSoFar.get());
-        long etaSeconds = ahead / ADMISSIONS_PER_SECOND;
-        return new QueuePosition(ahead, Duration.ofSeconds(etaSeconds));
+        if (ticket.bucket() == currentBucket()) {
+            return QueuePosition.pending(); // the bucket still fills, so it has no order yet
+        }
+        long before = joined.headMap(ticket.bucket()).values().stream().mapToLong(LongAdder::sum).sum();
+        long position = before + (long) (ticket.draw() * joined.get(ticket.bucket()).sum());
+        long ahead = Math.max(0, position - admittedSoFar.get());
+        return new QueuePosition(ahead, Duration.ofSeconds(ahead / ADMISSIONS_PER_SECOND));
+    }
+
+    private long currentBucket() {
+        return Math.max(0, Duration.between(saleStart, Instant.now()).toSeconds()) / WINDOW_SECONDS;
     }
 }
 ```
+
+A bucket is admitted only after it has closed, so the gate opens at T+5 s. Bucket 0 holds about 550,000 buyers (§2), and all of them have the same chance of one of the first 50,000 places. The draw comes from a secure random source and not from `visitorId`, because a buyer could search for an ID with a good draw. The ticket is signed, so the client cannot change its draw.
 
 **The admission token.** Once a buyer's turn arrives, the waiting room issues a short-lived, signed token — not a session cookie — because it must be independently verifiable by the purchase service without a round-trip back to the waiting room on every request:
 
@@ -262,7 +279,10 @@ sequenceDiagram
     Edge-->>Buyer: static shell, no origin call
 
     Buyer->>WR: POST /queue/join
-    WR-->>Buyer: ticket, position=340215, bucket=34
+    WR-->>Buyer: signed ticket, bucket=0
+    Note over WR: T+5s, bucket 0 closes, gate opens
+    Buyer->>WR: GET /queue/position
+    WR-->>Buyer: ahead=340215, eta=170s
 
     loop every 5s until admitted
         Buyer->>WR: GET /queue/position
@@ -558,8 +578,8 @@ These are the same metric categories any production service tracks — the diffe
 | Concurrency control on the decrement | Optimistic (version check, retry on conflict) | Pessimistic (row/key lock, atomic conditional write) | **Atomic conditional write (§4.b), not classic optimistic-with-retry.** Optimistic retry-on-conflict is fine at low contention; at flash-sale contention (hundreds of writers targeting the same key within the same second) it produces a retry storm on the losers. A single atomic `DECRBY`/`UPDATE...WHERE` resolves the contention inside the datastore in one round trip per caller, win or lose, with no retry loop needed. |
 | Per-seat locking vs. pooled-count decrement | Lock/hold each specific seat individually | Decrement a single pooled count per price tier, assign the specific seat after the count succeeds | **Pooled count for GA/unassigned tiers; per-seat hold (hotel-reservation-style) for assigned seating.** A pooled counter is one hot key, trivially made atomic, and sidesteps a combinatorial seat-picking UI under contention; assigned seating still needs the per-seat mechanism because the buyer is choosing a specific seat, not just a quantity. |
 | Overselling policy | Never oversell, reject at the boundary | Oversell slightly, compensate/cancel after the fact | **Never oversell** for tickets/seats (§1 hard invariant) — unlike an airline overbooking a flight against predictable no-show rates, a sold-out concert has no no-show buffer to bank on, and "your ticket was cancelled after purchase" is a worse experience than "sold out" shown honestly. |
-| Fairness policy (§1) | Strict FIFO | Randomized-window admission | **Randomized-window (§4.a)** — FIFO rewards raw speed (favoring bots and best-network-path buyers over patient humans); randomizing within short join windows removes that incentive while still bounding total wait. |
-| Queue position accuracy | Exact global rank, recomputed per poll | Estimated position from two counters (§4.a) | **Estimated.** An exact rank requires a globally-ordered, contended structure updated on every poll — reintroducing the exact hot-key write contention the waiting room exists to keep away from the write path. An estimate is close enough to be useful and costs one atomic read. |
+| Fairness policy (§1) | Strict FIFO | Randomized-window admission | **Randomized-window (§4.a)** — FIFO rewards raw speed (favoring bots and best-network-path buyers over patient humans); randomizing within short join windows removes that incentive while still bounding total wait. The price: the gate stays closed until the first 5-second window ends. |
+| Queue position accuracy | Exact global rank, recomputed per poll | Estimated position from the window counters and a random draw (§4.a) | **Estimated.** An exact rank requires a globally-ordered, contended structure updated on every poll — reintroducing the exact hot-key write contention the waiting room exists to keep away from the write path. An estimate is close enough to be useful and costs one atomic read. |
 | Metrics granularity for the sale window | Standard platform 1-minute rollups | Second-level, sale-specific emission (§4.g) | **Second-level, for the sale's duration only.** A sale that can sell out in under a minute (§6) makes a 1-minute rollup useless for any live intervention decision; the finer granularity is deliberately scoped to the sale window rather than adopted platform-wide. |
 
 **What "oversell-then-compensate" actually costs, when an interviewer pushes on why it isn't the default here.** Airlines can oversell because a predictable fraction of booked passengers simply don't show, so the airline is betting on a statistical pattern with decades of data behind it — bump a handful of the unlucky remainder onto a later flight plus a travel voucher, and the math works out favorably at scale. A flash sale has no equivalent no-show pattern to bet on: **every unit "sold" was actively, competitively fought for by a buyer who wants exactly that seat at exactly that show**, so an oversell has to be resolved by canceling a real, wanted purchase after the fact. The compensation is categorically worse than an airline's: a refund plus a goodwill credit does not give the guest back the concert they now cannot attend, unlike a rebooked flight that still gets the traveler to the same destination a few hours later. Compounding that, a cancelled ticket after confirmation is exactly the kind of story that becomes public (a support-forum post, a local news item, a viral social post) in a way a routine flight rebooking rarely does — the reputational cost is asymmetric with the airline case in both directions, which is why this design treats "never oversell" as non-negotiable rather than a tunable business parameter.
@@ -807,7 +827,7 @@ Resolution from there is a business decision layered on a technical one: the tec
 | Tier | Peak load | Sizing basis | Provisioned capacity |
 |---|---|---|---|
 | Edge/CDN | 110,000 req/sec in the first 5 s (17,000 average) | Static, cacheable; CDN capacity is provider-managed | No dedicated sizing — standard CDN tier |
-| Waiting room | 110,000 joins/sec at burst (17,000 average), 200,000 position-polls/sec steady-state | In-memory counters only, O(1) per request | ~20 stateless instances behind a load balancer, horizontally trivial |
+| Waiting room | 110,000 joins/sec at burst (17,000 average), 200,000 position-polls/sec steady-state | In-memory counters only, no per-buyer state | ~20 stateless instances behind a load balancer, horizontally trivial |
 | Admission gate | 2,000 admissions/sec (chosen, §5) | Set below purchase path's tested ceiling with headroom | Single logical rate limiter, can run co-located with the waiting room |
 | Purchase path | ~30,000 concurrent in-flight checkouts | 500 concurrent conns/instance (I/O-bound JVM service) | ~60 application-server instances |
 | In-memory inventory | ~50,000 concurrent connections (read burst, War Story 2) | Connection count and read-burst headroom, not data volume | Primary + 3-4 read replicas |
@@ -828,8 +848,8 @@ Reading the table top to bottom is itself the design's thesis: **each successive
 A: Autoscaling reacts to load that has already arrived — it takes seconds to minutes to provision new capacity, and a flash sale's load arrives as a near-vertical step function within the first 10–30 seconds of T+0. By the time autoscaling reacts, the spike that mattered has already either been absorbed or has already broken something. The system has to be pre-shaped (pre-scaled, admission-gated) ahead of a known T+0, not reactively scaled after it.
 
 **Q: Why is the waiting room's queue position an estimate rather than an exact rank?**
-**Short:** An exact global rank needs a contended structure updated on every join and poll, so the waiting room compares a join counter with an admitted counter for a cheap O(1) estimate.
-A: Tracking an exact global rank for a million concurrent joiners requires a globally ordered, contended structure updated on every join and every poll — exactly the kind of hot-key write contention this design works hard to avoid everywhere else. An atomically-incremented join counter compared against an admitted-so-far counter (§4.a) gives a position estimate that is O(1) to compute, close enough to be useful, and cannot itself become a bottleneck.
+**Short:** An exact global rank needs a contended structure updated on every join and poll, so the waiting room compares join counters per window with an admitted counter for a cheap estimate.
+A: Tracking an exact global rank for a million concurrent joiners requires a globally ordered, contended structure updated on every join and every poll — exactly the kind of hot-key write contention this design works hard to avoid everywhere else. One join counter for each 5-second window, the buyer's random draw and an admitted-so-far counter (§4.a) give a position estimate that needs no per-buyer state, close enough to be useful, and cannot itself become a bottleneck.
 
 **Q: Walk through what happens when two buyers are both admitted and both try to buy the last seat in a tier within the same millisecond.**
 **Short:** The atomic conditional UPDATE serializes both writes on the row, so the first succeeds and the second matches zero rows and gets SoldOutException instead of a false confirmation.
@@ -844,7 +864,7 @@ A: FIFO's promise is "whoever acted first, or whose network was fastest, wins" �
 A: Peak write volume (§2) is small enough that a well-tuned durable database could handle it on throughput alone — the reason to move off it isn't throughput, it's coupling. A purchase path that reads/writes the same database instance the rest of the platform's checkout uses means a flash-sale-induced connection-pool saturation degrades unrelated checkout traffic too, and it means the sale's peak latency includes the durable store's tail latency on every request. An isolated in-memory tier removes both problems, at the cost of an asynchronous reconciliation step (§4.c) that has to be built and monitored.
 
 **Q: What's the actual difference between "queue everyone" and "admit and reject," and why does it matter beyond user experience?**
-**Short:** Admit-and-reject makes the backend evaluate all million requests, while queueing lets only the admission rate reach stateful checks, which cuts backend sizing by three to four orders of magnitude.
+**Short:** Admit-and-reject makes the backend evaluate all million requests, while queueing lets only the admission rate reach stateful checks, about 55 times less than the arrival peak.
 A: Admit-and-reject means every one of the 1,000,000 arrivals hits the backend and gets a fast yes/no — which sounds efficient, but it means the backend has to be sized to at least *evaluate* all 1,000,000 requests, even the ones that will fail. Queue-everyone means only ~2,000/sec (the admission rate) ever reach anything resembling a stateful check — everyone else (up to 110,000 arrivals/sec at the peak) is answered entirely by the stateless waiting room. The difference isn't just UX politeness, it's a factor of about 55 at the peak in what the backend has to be provisioned for.
 
 **Q: How would you detect an oversell has happened, and what would you do about it?**

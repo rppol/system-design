@@ -419,6 +419,8 @@ The server rules that make this correct:
 - **Limits are advertised**: `Tus-Max-Size` tells the client the maximum upload size before it sends anything. A `PATCH` without `Content-Type: application/offset+octet-stream` should get `415`. An unsupported `Tus-Resumable` version gets `412 Precondition Failed` with the `Tus-Version` list.
 - **The offset is persisted only after the bytes are durable.** If the server acknowledges offset 100 MB and then crashes before the chunk reached storage, the client will never resend those bytes.
 
+<!-- clip lost-answer-doubles-a-piece -->
+
 ```java
 // Server-side append with an offset compare-and-set. Returns the new offset or throws 409.
 long append(String uploadId, long clientOffset, java.io.InputStream chunk, long chunkLength) throws Exception {

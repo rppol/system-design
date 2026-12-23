@@ -495,6 +495,8 @@ Nothing about the write rate changed across those three rows — only the runway
 10x jump from 3.3s to 34.1s is why the fix is a one-line config change rather than
 faster disks: the flusher was never too slow, it was never given time.
 
+<!-- clip redo-log-catches-its-tail -->
+
 **Pitfall 2: An ADD COLUMN that silently rebuilds the table**
 ```sql
 -- Broken: no ALGORITHM clause. MySQL uses INSTANT when the change qualifies and

@@ -529,31 +529,48 @@ Operation Log (Kafka topic, partitioned by doc_id):
 
 ### 4.5 Offline Sync
 
-A client that loses connectivity continues to accept local edits, applying them to its local document copy immediately (local echo) and appending them to a local outgoing buffer tagged with the last server sequence number the client had observed before disconnecting (`baseSeq`).
+A client that loses connectivity continues to accept local edits, applying them to its local document copy immediately (local echo) and appending them to a local outgoing buffer tagged with the last server sequence number the client had observed before disconnecting (`baseSeq`). Each operation also carries an id, the client and a counter (`B:17`), and the server stores this id in the log entry.
 
 On reconnect:
 
-1. Client sends its buffered operations plus `baseSeq` to the collab server.
-2. The server looks up every operation with sequence number > `baseSeq` that was applied while the client was offline — these are the operations the client "missed" and that are *concurrent* with the client's buffered operations.
+1. Client sends its buffered operations with their ids, plus `baseSeq`, to the collab server.
+2. The server looks up every operation with sequence number > `baseSeq` that was applied while the client was offline — these are the operations the client "missed" and that are *concurrent* with the client's buffered operations. An entry with the id of a buffered operation is different: an earlier try wrote it, and the line was cut before the ack. The server takes that operation out of the buffer and does not apply it again.
 3. The server transforms (OT) each buffered client operation against every one of those missed operations, in sequence order — exactly the same `transform()` machinery used for live concurrent edits, just applied to a (potentially large) batch at once. After each client operation, the missed operations move over it too, because the next client operation was made after it and `transform()` needs one common base.
-4. The transformed client operations are applied, assigned new sequence numbers, appended to the log, and broadcast to all currently-connected clients (including the reconnecting one, which now reconciles its local state with the server's canonical sequence numbering).
+4. The transformed client operations that are left are applied, assigned new sequence numbers, appended to the log, and broadcast to all currently-connected clients (including the reconnecting one, which now reconciles its local state with the server's canonical sequence numbering).
 
 ```
 Client baseSeq = 1000 (last server seq known before disconnect)
 Client buffered ops (generated offline): [opC1, opC2, opC3]
 
-Server has applied seq 1001..1007 while client was offline (ops from
-other users: opS1..opS7)
+Log after 1000: opS1..opS7 of other users (seq 1001..1007).
+After an earlier try without an ack, the log can also hold opC1, or opC1 and opC2, ...
 
 Reconnect handling:
-  missed = [opS1, opS2, ..., opS7]
-  for each clientOp in [opC1, opC2, opC3]:
-      pending = clientOp            // can become a list: transform() can split a delete
-      for i in 0 .. missed.length - 1:      // both sides use the old values
-          pending, missed[i] = transform(pending, missed[i]), transform(missed[i], pending)
-      apply(pending)                // now seq 1008, 1009, 1010
-      broadcast(pending)
+  for each entry in log after baseSeq:
+      if buffer is not empty and entry.id == buffer[0].id:
+          ack(buffer.removeFirst())           // already in the log: do not apply it twice
+      else:
+          theirs = entry.ops
+          for each clientOp in buffer:
+              clientOp.ops, theirs = cross(clientOp.ops, theirs)
+  for each clientOp in buffer:
+      append(clientOp.id, clientOp.ops)       // one entry each: seq 1008, 1009, 1010
+      apply, ack and broadcast clientOp
+
+cross(mine, theirs):          // lists, because transform() can split a delete in two
+  if mine or theirs is empty: return mine, theirs
+  if both hold one operation:
+      return transform(mine[0], theirs[0]), transform(theirs[0], mine[0])
+  if mine holds more than one:
+      head, theirs = cross(first of mine, theirs)
+      tail, theirs = cross(rest of mine, theirs)
+      return head + tail, theirs
+  mine, head = cross(mine, first of theirs)
+  mine, tail = cross(mine, rest of theirs)
+  return mine, head + tail
 ```
+
+`cross` moves two sides over each other. For one pair, both results use the old values. When a side is a list, its pieces go in order: a piece moves over the other side, and the other side moves over that piece before the next piece comes. The ids cover a line that is cut after the server wrote some operations and before the ack. The client then sends the same buffer again, and without the ids its text would be in the document twice.
 
 This is exactly why **causality preservation** (an NFR from §1) matters: if `opC2` references text inserted by `opC1`, and `opC1` is transformed and applied first, `opC2`'s position references remain valid relative to the post-`opC1` document. Buffered operations must be transformed and applied **in their original relative order**, never reordered relative to each other.
 
@@ -924,8 +941,8 @@ A: It's the canonical question because it's a genuine, well-studied tradeoff wit
 A: Both operations are generated against the same base document state, describing "insert at position 6." Without transformation, applying both naively in arrival order produces different results on different replicas depending on which arrives first. The fix is `transform(opB, opA)`: when the collab server (or a CRDT merge) sees two concurrent inserts at the same position, it applies a deterministic tie-break — e.g., compare `siteId` lexicographically — so that *every* replica decides the same winner, and the loser's text is shifted to appear immediately after the winner's. The critical property is that the tie-break rule is the same function, applied identically, everywhere — see §4.1 and War Story 1 for what happens when two "mirror" transform branches use inconsistent tie-breaks.
 
 **Q: A user edits offline for an hour, then reconnects. How does their work get merged in without conflicts wiping out either side's changes?**
-**Short:** The server transforms each buffered offline operation, in its original order, against every operation applied since the client's baseSeq.
-A: The client buffers its local operations while offline, tagged against `baseSeq` — the last server sequence number it had observed before disconnecting. On reconnect, it sends those buffered operations plus `baseSeq` to the collab server, which fetches every operation applied since `baseSeq` (everything that happened concurrently, from the server's perspective) and runs each buffered client operation through `transform()` against each of those server-side operations, in order — exactly the same transform machinery used for live concurrent edits, just applied as a batch (§4.5). The buffered operations must be transformed and applied in their *original relative order* to preserve causality (an op that depends on an earlier buffered op must still see that op's effects).
+**Short:** The server transforms each buffered offline operation, in its original order, against every operation applied since the client's baseSeq, and applies each one once by its id.
+A: The client buffers its local operations while offline, tagged against `baseSeq` — the last server sequence number it had observed before disconnecting. On reconnect, it sends those buffered operations plus `baseSeq` to the collab server, which fetches every operation applied since `baseSeq` (everything that happened concurrently, from the server's perspective) and runs each buffered client operation through `transform()` against each of those server-side operations, in order — exactly the same transform machinery used for live concurrent edits, just applied as a batch (§4.5). After each buffered operation the server-side operations move over it too, so that the next one has the same base. Each operation carries an id that the log stores, so a buffer that is sent again after a lost ack is applied once. The buffered operations must be transformed and applied in their *original relative order* to preserve causality (an op that depends on an earlier buffered op must still see that op's effects).
 
 **Q: How is live cursor/selection presence handled differently from the actual document content?**
 **Short:** Presence goes over the same WebSocket but stays in memory only, and the system never writes it to the operation log or any durable store.

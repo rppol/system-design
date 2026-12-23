@@ -1,0 +1,92 @@
+# Upload in pieces: how one lost answer breaks a video
+writer hld-10
+page hld/case_studies/design_youtube_upload_pipeline.md
+stage 36 24.4 10
+P device-mobile 2.6,5.6 blue h=36
+pt text 1.2,6.6 left "phone"
+A cells 18.4,4 blue "1 2 3 4 5 6" side=38 tall=30 "the file in 6 pieces"
+V server 2.6,17.1 purple h=34
+vt text 1.2,18.4 left "server"
+G cells 20.5,15.5 grey "_ _ _ _ _ _ _" side=38 tall=30
+G2 cells 20.5,18.2 grey "1 2 3 4 5 6 7" side=38 tall=18 below "places in the copy"
+z text 18.5,23.3 ""
+d1 cells 7.9,15.5 blue hidden "1" side=38 tall=30
+d2 cells 12.1,15.5 blue hidden "2" side=38 tall=30
+d3 cells 16.3,15.5 blue hidden "3" side=38 tall=30
+w3 cells 20.5,15.5 red hidden "3" side=38 tall=30
+w4 cells 24.7,15.5 red hidden "4" side=38 tall=30
+w5 cells 28.9,15.5 red hidden "5" side=38 tall=30
+w6 cells 33.1,15.5 red hidden "6" side=38 tall=30
+e4 cells 20.5,15.5 green hidden "4" side=38 tall=30
+e5 cells 24.7,15.5 green hidden "5" side=38 tall=30
+e6 cells 28.9,15.5 green hidden "6" side=38 tall=30
+
+f3 value 16.3,11.6 gold hidden "3, after 2"
+f4 value 20.5,11.6 gold hidden "4, after 3"
+f5 value 24.7,11.6 gold hidden "5, after 4"
+f6 value 28.9,11.6 gold hidden "6, after 5"
+r3 value 20.5,11.6 gold hidden "3, after 2"
+example 1 2 3 4 5 6 7 the numbers of the pieces and of the places in this drawing
+
+> A phone sends a file in 6 pieces. The server puts each one behind the last.
+quote Client sends the file as a sequence of PATCH requests, each carrying one chunk
+quote storage.appendBytes(uploadId, chunkBytes); // (1) write bytes
+show d1 from A[0]
+then show d2 from A[1]
+expect 6 A
+expect 2 d1+d2
+
+> Piece 3 arrives too. But the answer of the server gets lost on its way back.
+quote the bytes land, but the response is lost to a network blip *before* the client sees it
+show d3 from A[2]
+then send d3 A[2] "got it" green lost
+
+> The phone hears nothing and sends piece 3 again. The server adds it again.
+quote its correct, spec-following behavior is to retry the same chunk
+quote appends the *same bytes again*
+show w3 from A[2]
+expect 1 w3 red "3"
+
+> Pieces 4 to 6 follow. Each lies one place too far, so the video is broken.
+quote every subsequent byte offset is now wrong, and every later chunk lands at the wrong position
+show w4 from A[3]
+then show w5 from A[4]
+then show w6 from A[5]
+then set z "7 pieces, piece 3 is in it twice"
+expect 7 d1+d2+d3+w3+w4+w5+w6
+
+> Start again after piece 2. Now each piece also says where it starts.
+quote stating where in the file this chunk starts
+hide w3+w4+w5+w6+d3
+set z ""
+then show f3 from A[2]
+then hide f3
+show d3 from f3
+then send d3 A[2] "got it" green lost
+
+> The answer got lost again. So the phone sends the same piece once more.
+quote its correct, spec-following behavior is to retry the same chunk
+show r3 from A[2]
+expect 1 r3 gold
+
+> It starts after 2, but the server has 3 already. It refuses it and says so.
+quote a stale/duplicate PATCH from a client
+quote 409 Conflict with the real offset, nothing is written
+paint r3 red
+then move r3 24.7,8.4
+then send d3 A[2] "I have 3" green
+
+> So the phone goes on with piece 4. In the end each piece is there once.
+quote resumes the PATCH sequence from exactly that byte
+hide r3
+then show f4 from A[3]
+then hide f4
+show e4 from f4
+then show f5 from A[4]
+then hide f5
+show e5 from f5
+then show f6 from A[5]
+then hide f6
+show e6 from f6
+then set z "6 pieces, each in its place"
+expect 6 d1+d2+d3+e4+e5+e6

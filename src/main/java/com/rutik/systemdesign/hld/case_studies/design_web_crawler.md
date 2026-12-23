@@ -901,6 +901,8 @@ xychart-beta
 1. **Monitoring**: added a metric tracking *observed insertions* into each Bloom filter against its *designed capacity*, with an alert when observed insertions exceed ~75% of design capacity (giving lead time before the false-positive rate becomes problematic) — this is the kind of metric that should sit alongside the frontier-queue-depth and dedup-hit-rate metrics in §8.
 2. **Resize strategy**: rather than a single fixed-size filter, adopted a **scalable/layered Bloom filter** — a chain of Bloom filters where, when the active filter approaches its capacity, a new, larger filter is added to the chain and becomes the active one for new insertions; `mightContain` checks all filters in the chain (a small, bounded number in practice). This avoids both the silent-degradation failure mode and the operational disruption of a full rebuild-and-cutover of a single monolithic filter.
 
+<!-- clip full-filter-says-seen-to-all -->
+
 ### War Story 5: Frontier Shard Restart Without Checkpointing — Silent Coverage Regression
 
 **Broken**: Before §4.7's checkpointing existed, each frontier shard's back queues and `nextAllowedFetchTime` map lived purely in memory. A routine deployment — rolling out a config change to adjust the default `crawlDelayMs` — restarted every frontier shard, one at a time, as part of a standard rolling-restart procedure. Each shard came back up with **empty back queues**: every URL discovered for that shard's ~1,700 hosts but not yet fetched was simply gone.

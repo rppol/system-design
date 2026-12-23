@@ -2,7 +2,7 @@
 writer hld-10
 page hld/case_studies/design_uber.md
 stage 36 32.2 10
-M server 18.5,5.7 purple h=34 beside "matcher"
+M server 21,5.7 purple h=34 beside "matcher"
 R1 user 12.8,14.0 blue h=32 beside "rider 1"
 R2 user 29.3,14.0 green hidden h=32 beside "rider 2"
 B car 19.4,18.2 orange h=24 beside "car B"
@@ -11,10 +11,10 @@ road plot 16.1,23.0 w=264 h=2 x=0..8 y=0..1 tick=1 "one mark is 1 minute"
 w1 bar 19.5,26.9 blue w=190 0 "rider 1 waits" ""
 w2 bar 19.5,28.9 green hidden w=190 0 "rider 2 waits" ""
 s text 18.5,31.3 ""
-j1 value 19.4,18.2 orange hidden "go to rider 1"
-j2 value 6.5,21.2 gold hidden "go to rider 2"
-k1 value 6.5,21.2 gold hidden "go to rider 1"
-k2 value 19.4,18.2 orange hidden "go to rider 2"
+j1 dot 19.4,18.2 orange hidden
+j2 dot 2.9,21.2 gold hidden
+k1 dot 2.9,21.2 gold hidden
+k2 dot 19.4,18.2 orange hidden
 p value 9,2.2 grey hidden "as before: 2 + 8 = 10"
 r value 28.5,2.2 grey hidden "swapped: 3 + 3 = 6"
 example 1 2 the numbers of the riders, and one minute for each mark on this road
@@ -64,8 +64,8 @@ then send R2 M "car?" wait
 quote a small assignment-problem solver
 math 2 + 8 = 10
 math 3 + 3 = 6
-show p from M
-then show r from M
+show p
+then show r
 then paint p red
 paint r green
 

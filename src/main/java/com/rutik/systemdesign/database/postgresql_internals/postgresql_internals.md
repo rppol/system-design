@@ -77,6 +77,8 @@ PostgreSQL's MVCC creates dead tuples (old row versions after UPDATE/DELETE). VA
 4. Updates the Visibility Map (enables index-only scans)
 5. Advances the relfrozenxid (prevents XID wraparound)
 
+<!-- clip index-only-scan-visibility-bit -->
+
 **What VACUUM does NOT do**:
 - Does not return space to the OS (only marks pages as reusable within the file)
 - Exception: `REPACK` (and the older `VACUUM FULL` and `CLUSTER`, which it replaces) compacts the table and returns space. Plain `REPACK` holds ACCESS EXCLUSIVE for the whole rewrite. `REPACK (CONCURRENTLY)` `[19]` holds it only for the final file swap

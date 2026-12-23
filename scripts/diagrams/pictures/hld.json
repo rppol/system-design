@@ -212,7 +212,7 @@
 "a49zr9myaa-r2": {"p0":"stack","p1":"stack","p2":"stack","p3":"stack","ca":"cpu","cb":"cpu","cc":"cpu","cx":"cpu","cy":"cpu"},
 "aig582x50z-r2": {"q":"crosshair","enc":"map-pin","nb":"grid-nine|2","lookup":"magnifying-glass","merge":"arrows-merge","filt":"ruler","keep":"check-circle","drop":"trash","enough":"scales","widen":"resize"},
 "as414g9qgh-r2": {"k":"key","b":"scene:leader-db","a":"scene:server","c":"scene:replica-db","d":"scene:replica-db","e":"scene:server","quorum":"list-checks|1"},
-"752lyo9yvv-r2": {"In":"identification-card","C1":"seal-check","Reject":"prohibit","C2":"clock","C3":"buildings","C4":"target","C5":"list-checks","Accept":"check-circle"},
+"752lyo9yvv-r2": {"In":"identification-card","C1":"list-checks","Reject":"prohibit","C2":"seal-check","C3":"clock","C4":"buildings","C5":"target","Accept":"check-circle"},
 "b8rohjh8lr-r2": {"ui":"pencil-simple","ldb":"database","eng":"arrows-merge","gw":"scene:gateway","sync":"arrows-clockwise","ndb":"scene:shards","hub":"broadcast|1","push":"bell|9","blob":"scene:bucket","hist":"scroll"},
 "bn30wj1i73-r2": {"Client":"device-mobile","DNS":"book-open|1","Tier1":"scene:cache","Workers":"scene:lambda|1","Tier2":"scene:cache","Origin":"scene:bucket|1"},
 "c4jlj6d7oi-r2": {"ui":"device-mobile","pend":"pencil-simple","base":"floppy-disk","eng":"swap","api":"scene:api","db":"database","push":"bell"},

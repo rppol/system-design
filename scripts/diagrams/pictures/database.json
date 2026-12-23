@@ -81,7 +81,7 @@
 "238889eq81r-r2": {"ckh2":"scene:warehouse","exp":"upload-simple","s3out":"scene:bucket"},
 "23cgm6487xg-r2": {"Upload":"upload-simple|9","Chunk":"scene:chunks","Embed":"scene:vector|9","Lex":"text-t|9","VStore":"scene:vectordb","ES":"scene:searchindex","S3":"scene:bucket","Q":"scene:prompt","Router":"scene:api","QEmbed":"scene:vector","RRF":"arrows-merge","Rescore":"ruler","Rerank":"list-numbers|2","VStore2":"scene:vectordb","ES2":"scene:searchindex"},
 "23jv2fdn4t1-r2": {"erq":"envelope","soft":"flag","fail":"x-circle","hard":"trash","fk":"link","pseudo":"eye-slash","sep":"table","ret":"hourglass","done":"check-circle"},
-"23nxptk4gu9-r2": {"CW":"pencil-simple","WAL2":"scene:timeline","MT3":"memory","L0b":"files","L1b":"scene:lsm","L2b":"scene:lsm"},
+"23w19ll4cwb-r2": {"CW":"pencil-simple","WAL2":"scene:timeline","MT3":"memory","L0b":"files","L1b":"scene:lsm","L2b":"scene:lsm"},
 "2491wnr32gf-r2": {"APP":"scene:server","ALIAS":"scene:pointer","V1":"scene:searchindex|1","V2":"scene:searchindex|1","SWAP":"swap|1","DEL":"trash|9"},
 "25g5sri784q-r2": {"PG":"database","Seg":"scene:timeline","Push":"upload-simple","BPush":"floppy-disk","S3b":"scene:bucket|9","Fetch":"download-simple","WFetch":"download-simple","Local":"hard-drive","Replay2":"play-circle"},
 "2620sz1wfbp-r2": {"ALT":"table","Q1":"columns","INSTANT":"lightning|1","Q2":"hammer","INPLACE":"wrench","Q3":"ruler","COPY":"copy|1","EXT":"toolbox"},

@@ -1,0 +1,81 @@
+# LSM read: which files can it skip?
+writer database-01
+page database/storage_engines_internals/storage_engines_internals.md
+stage 3 31.7 10
+example 1 2 3 4 the numbers of the files in this example
+A server 0.8,2.1 blue h=28 beside "app"
+q value 0.8,6.6 blue hidden "k5"
+M cells 1.42,6.6 purple "k2 k6" side=34 tall=26
+mt text 1.82,6.6 left "newest writes, in memory"
+hf text 1.5,10 hidden "filters, in memory"
+hd text 2.87,10 "files, on disk"
+W cells 2.87,14.3 grey "k1 k3 k7 k9" side=30 tall=24 "file 1, newest"
+X cells 2.87,19 grey "k2 k4 k6 k8" side=30 tall=24 "file 2"
+Y cells 2.87,23.7 grey "k1 k4 k8 k9" side=30 tall=24 "file 3"
+Z cells 2.87,28.4 grey "k3 k5 k6 k7" side=30 tall=24 "file 4, oldest"
+a value 1.5,14.3 purple hidden "filter 1"
+b value 1.5,19 purple hidden "filter 2"
+c value 1.5,23.7 purple hidden "filter 3"
+d value 1.5,28.4 purple hidden "filter 4"
+n text 1.5,31.1 ""
+
+> The app reads key k5. First stop: the newest writes in memory. k5 is not there.
+quote K([Read key K]) --> MT4{"In MemTable?"}
+show q from A
+then set mt "newest writes: no k5"
+
+> It can be in any of four files. Each file has a small filter in memory.
+quote Without bloom filters: O(levels) SSTable reads per lookup.
+quote Each SSTable has a bloom filter
+show hf
+show a from W[0]
+show b from X[0]
+show c from Y[0]
+show d from Z[0]
+expect 4 a+b+c+d
+
+> Filter 1 says no, and a no is always right. So the read skips file 1.
+quote NO — no false negatives
+quote Skip SSTable zero I/O
+move q 0.95,14.3
+then set a "no"
+paint a grey
+dim W
+
+> Filter 2 says maybe, so file 2 is read. k5 is not in it: a false alarm.
+quote YES — ~1% false positive
+quote Search SSTable 1 disk I/O
+move q 0.95,19
+then set b "maybe"
+paint b orange
+then send b X "read"
+then set n "disk reads: 1"
+paint X[0..3] orange
+then send X b "no k5" red
+
+> A false alarm comes about 1 time in 100. Filter 3 says no: skip file 3.
+quote ~1% false positive rate
+math 1 / 100 * 100 = 1
+dim X
+move q 0.95,23.7
+then set c "no"
+paint c grey
+dim Y
+
+> Filter 4 says maybe, and this time it is true: k5 is in file 4.
+quote Search SSTable 1 disk I/O
+move q 0.95,28.4
+then set d "maybe"
+paint d orange
+then send d Z "read"
+then set n "disk reads: 2"
+paint Z[1] green
+then send Z d "k5" green
+then paint q green
+
+> The app has its value after two disk reads. Without filters it needs four.
+quote Without bloom filters: O(levels) SSTable reads per lookup.
+quote With bloom filters: O(1) SSTable reads with 99% probability.
+move q 0.8,6.6
+then set n "2 disk reads, not 4"
+expect 1 Z green

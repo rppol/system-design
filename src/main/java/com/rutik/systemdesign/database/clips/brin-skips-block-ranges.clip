@@ -1,0 +1,151 @@
+# BRIN: a tiny index that skips most of a table, until rows are mixed
+writer database-01
+page database/indexing_deep_dive/indexing_deep_dive.md
+stage 3 28.8 10
+example 1..20 the days in January and the numbers of the ranges in this example
+example 21..27 more days in January
+G plot 2.317,15.10 w=250 h=192 x=1..27 y=0..6 "day in January"
+h1 text 0.533,3.90 left hidden "index"
+h2 text 1.233,3.90 left "rows of the table"
+I cells 0.817,15.10 blue hidden "_|_|_|_|_|_" side=60 tall=28
+c0 curve G blue hidden "1,5.5 4,5.5"
+e0 curve G orange hidden "4,5.5 24,5.5"
+d00 dot G:1,5.5 blue hidden
+d01 dot G:4,5.5 blue hidden
+n0 dot G:24,5.5 orange hidden
+c1 curve G blue hidden "5,4.5 8,4.5"
+e1 curve G orange hidden "8,4.5 20,4.5"
+d10 dot G:5,4.5 blue hidden
+d11 dot G:8,4.5 blue hidden
+n1 dot G:20,4.5 orange hidden
+c2 curve G blue hidden "9,3.5 12,3.5"
+e2 curve G orange hidden "12,3.5 25,3.5"
+d20 dot G:9,3.5 blue hidden
+d21 dot G:12,3.5 blue hidden
+n2 dot G:25,3.5 orange hidden
+c3 curve G blue hidden "13,2.5 17,2.5"
+d30 dot G:13,2.5 blue hidden
+d31 dot G:17,2.5 blue hidden
+c4 curve G blue hidden "18,1.5 21,1.5"
+e4 curve G orange hidden "18,1.5 6,1.5"
+d40 dot G:18,1.5 blue hidden
+d41 dot G:21,1.5 blue hidden
+n4 dot G:6,1.5 orange hidden
+c5 curve G blue hidden "22,0.5 25,0.5"
+e5 curve G orange hidden "22,0.5 3,0.5"
+d50 dot G:22,0.5 blue hidden
+d51 dot G:25,0.5 blue hidden
+n5 dot G:3,0.5 orange hidden
+q value 2.397,2.30 gold hidden "15"
+qt text 2.597,2.30 left ""
+rt text 0.533,27.40 left ""
+
+> A log table grows in time order. BRIN cuts it into ranges of 128 blocks each.
+quote Stores min/max values per block range (128 pages by default)
+quote timestamp tables written sequentially, append-only logs
+show d00+d01
+then show d10+d11
+then show d20+d21
+then show d30+d31
+then show d40+d41
+then show d50+d51
+set rt "6 ranges, one in each line"
+
+> For each range, the index keeps only the lowest and the highest day.
+quote Stores min/max values per block range
+show h1+I
+trace c0
+then set I[0] "1 to 4"
+then trace c1
+then set I[1] "5 to 8"
+then trace c2
+then set I[2] "9 to 12"
+then trace c3
+then set I[3] "13 to 17"
+then trace c4
+then set I[4] "18 to 21"
+then trace c5
+then set I[5] "22 to 25"
+expect 6 I
+
+> A query wants January 15. It skips each range that cannot have this day.
+quote it eliminates ranges whose `[min, max]` cannot overlap the predicate
+quote WHERE ts BETWEEN '2024-01-15' AND '2024-01-16'
+set rt "ranges read: 0"
+example 0 the count starts at nothing
+show q
+set qt "query"
+then move q 2.397,7.10
+then dim d00+d01+c0+I[0]
+then move q 2.397,10.30
+then dim d10+d11+c1+I[1]
+then move q 2.397,13.50
+then dim d20+d21+c2+I[2]
+expect 3 I
+
+> Only range 4 can have it, so only that one is read. In a big table: 1% read.
+quote fraction read = 131,072 / 13,107,200 = 1%
+move q 2.397,16.70
+then paint d30+d31+c3+I[3] green
+set rt "ranges read: 1 of 6"
+then move q 2.397,19.90
+then dim d40+d41+c4+I[4]
+then move q 2.397,23.10
+then dim d50+d51+c5+I[5]
+expect 1 I green
+
+> Later, updates and late rows land in any range. One row makes a range wide.
+quote random inserts, or updates relocating rows
+quote each range's `[min, max]` widens until nearly every range overlaps every predicate
+hide q
+set qt ""
+set rt ""
+show d00+d01+c0+I[0]+d10+d11+c1+I[1]+d20+d21+c2+I[2]+d30+d31+c3+I[3]+d40+d41+c4+I[4]+d50+d51+c5+I[5]
+paint d30+d31+c3+I[3] blue
+then show n0 from qt
+then trace e0
+set I[0] "1 to 24"
+paint I[0] orange
+then show n1 from qt
+then trace e1
+set I[1] "5 to 20"
+paint I[1] orange
+then show n2 from qt
+then trace e2
+set I[2] "9 to 25"
+paint I[2] orange
+then show n4 from qt
+then trace e4
+set I[4] "6 to 21"
+paint I[4] orange
+then show n5 from qt
+then trace e5
+set I[5] "3 to 25"
+paint I[5] orange
+
+> The same query again. Now each range can have January 15, so all 6 are read.
+quote it just stops excluding anything
+quote it is either ~99% skip or ~0%
+move q 2.397,2.30
+then show q
+set qt "query"
+set rt "ranges read: 0"
+then move q 2.397,7.10
+then paint I[0] red
+set rt "ranges read: 1 of 6"
+then move q 2.397,10.30
+then paint I[1] red
+set rt "ranges read: 2 of 6"
+then move q 2.397,13.50
+then paint I[2] red
+set rt "ranges read: 3 of 6"
+then move q 2.397,16.70
+then paint I[3] red
+set rt "ranges read: 4 of 6"
+then move q 2.397,19.90
+then paint I[4] red
+set rt "ranges read: 5 of 6"
+then move q 2.397,23.10
+then paint I[5] red
+set rt "ranges read: 6 of 6, nothing skipped"
+expect 6 I red

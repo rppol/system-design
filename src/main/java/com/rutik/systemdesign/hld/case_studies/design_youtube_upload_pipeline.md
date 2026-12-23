@@ -267,7 +267,8 @@ public class ResumableUploadService {
         // stream currently ends -- a stale/duplicate PATCH from a client
         // that never saw our last response.
         if (claimedOffset != session.committedOffset()) {
-            return session.committedOffset(); // idempotent: tell it where it really is
+            // 409 Conflict with the real offset, nothing is written
+            throw new OffsetConflictException(session.committedOffset());
         }
 
         String chunkId = chunkStore.writeChunk(uploadId, claimedOffset,
@@ -307,26 +308,32 @@ public long advanceOffsetFixed(String uploadId, long claimedOffset,
 
     String chunkId = sha256Hex(uploadId, claimedOffset, chunkBytes);
 
-    // Conditional commit: INSERT ... ON CONFLICT (chunk_id) DO NOTHING,
-    // then read back what actually committed -- equivalent to an S3
-    // If-None-Match precondition on a content-addressed key.
-    int rowsInserted = jdbc.update("""
-        INSERT INTO upload_chunks (chunk_id, upload_id, claimed_offset, length)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT (chunk_id) DO NOTHING
-        """, chunkId, uploadId, claimedOffset, chunkLength);
+    // Bytes first: the key is the hash, so a repeated write changes nothing.
+    // A crash after this line leaves no row, and the retry starts over.
+    storage.putChunk(chunkId, chunkBytes);
 
-    if (rowsInserted == 1) {
-        storage.writeChunkExactlyOnce(chunkId, chunkBytes); // new chunk: write it
-        sessions.advanceOffsetIfMatches(uploadId, claimedOffset, claimedOffset + chunkLength);
-    }
-    // rowsInserted == 0: this exact chunk was already committed by a prior
-    // attempt -- storage write is skipped, offset is NOT advanced again.
-    // Either branch, the caller gets the correct current offset back.
-    return sessions.getCommittedOffset(uploadId);
+    // Conditional commit: INSERT ... ON CONFLICT (chunk_id) DO NOTHING.
+    // The row and the offset move in one transaction, or not at all.
+    return tx.execute(status -> {
+        int rowsInserted = jdbc.update("""
+            INSERT INTO upload_chunks (chunk_id, upload_id, claimed_offset, length)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (chunk_id) DO NOTHING
+            """, chunkId, uploadId, claimedOffset, chunkLength);
+
+        if (rowsInserted == 1) {
+            sessions.advanceOffsetIfMatches(uploadId, claimedOffset, claimedOffset + chunkLength);
+        }
+        // rowsInserted == 0: this exact chunk was already committed by a prior
+        // attempt -- the offset is NOT advanced again.
+        // Either branch, the caller gets the correct current offset back.
+        return sessions.getCommittedOffset(uploadId);
+    });
 }
 ```
 The load-bearing change is turning "did this chunk get written" from an *implicit* fact inferred from a response the network may have eaten, into an *explicit*, queryable fact (`upload_chunks` row existence) that survives any number of retries. The same pattern recurs at every other retry-prone boundary in this system: publish-state transitions (§4.6) and transcode-job completion both use the identical content-addressed-id-plus-conditional-write shape.
+
+<!-- clip lost-answer-doubles-a-piece -->
 
 ### 4.3 The Transcoding DAG
 

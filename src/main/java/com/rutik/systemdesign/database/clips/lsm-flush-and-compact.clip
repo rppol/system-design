@@ -1,0 +1,105 @@
+# LSM tree: where does the old value go if a file never changes?
+writer database-01
+page database/storage_engines_internals/storage_engines_internals.md
+stage 3 30.2 10
+example 1 2 5 6 7 8 9 the file numbers and the values of the keys in this example
+A server 2.167,2.3 blue h=30 beside "app"
+lm text 0.54,8.5 left "table in memory"
+M cells 2.167,8.5 grey "_ _ _" side=44 tall=30
+F cells 1.25,16 grey hidden "_ _ _" side=44 tall=30 ""
+G cells 2.75,16 grey hidden "_ _ _" side=44 tall=30 ""
+N cells 2,27 grey hidden "_ _ _ _ _" side=44 tall=30 below "new file on disk"
+w3 cells 1.767,8.5 blue hidden "k3:7" side=44 tall=30
+w1 cells 1.767,8.5 blue hidden "k1:5" side=44 tall=30
+w2 cells 2.167,8.5 blue hidden "k2:9" side=44 tall=30
+v4 cells 1.767,8.5 orange hidden "k4:2" side=44 tall=30
+v1 cells 1.767,8.5 orange hidden "k1:6" side=44 tall=30
+v5 cells 2.567,8.5 orange hidden "k5:8" side=44 tall=30
+o cells 0.85,21.8 blue hidden "k1:5" side=44 tall=30
+n cells 2.35,21.8 orange hidden "k1:6" side=44 tall=30
+m2 cells N[1] blue hidden "k2:9" side=44 tall=30
+m3 cells N[2] blue hidden "k3:7" side=44 tall=30
+m4 cells N[3] orange hidden "k4:2" side=44 tall=30
+m5 cells N[4] orange hidden "k5:8" side=44 tall=30
+kt text 2,21.8 "k1:5 means: key k1, value 5"
+X trash 3.2,21.8 grey hidden h=28 beside
+
+> Writes go to a table in memory. It keeps the keys in order: k1, k2, k3.
+quote Writes land in the fast in-memory MemTable
+quote in-memory sorted tree
+show w3 from A
+then move w3 M[1]
+then show w1 from A
+then move w3 M[2]
+then show w2 from A
+expect 3 w1+w2+w3 blue
+
+> When the table is full (64 MB in RocksDB), it goes to disk as one file.
+quote only reach disk once it fills at ~64MB
+quote MemTable skiplist, ~64MB
+show F
+then move w1 F[0]
+move w2 F[1]
+move w3 F[2]
+then set F "file 1 on disk"
+expect 3 w1+w2+w3 blue
+
+> A file on disk never changes. So the new value of k1 also goes to memory.
+quote immutable, flushed
+show v4 from A
+then move v4 M[1]
+then show v1 from A
+then show v5 from A
+expect 3 v1+v4+v5 orange
+
+> The table is full again and becomes file 2. Now k1 is in both files: 5 and 6.
+quote when several layers hold the same key
+show G
+then move v1 G[0]
+move v4 G[1]
+move v5 G[2]
+then set G "file 2 on disk"
+paint w1[0]+v1[0] gold
+expect 2 w1+v1 gold
+
+> A merge cleans up. Both files start with k1: the newer 6 stays, the 5 goes.
+quote Merge newest wins
+set kt ""
+show N+X
+then show o from w1
+show n from v1
+then move o 1.8,21.8
+move n 2.2,21.8
+then move n N[0]
+then paint o[0] red
+move o 3.2,21.8
+then hide o
+expect 1 n orange "k1:6"
+
+> The next keys are in one file only. They follow in order: k2, k3, k4, k5.
+quote each level is a sorted run
+hide X
+dim w1+v1
+show m2 from w2
+then dim w2
+show m3 from w3
+then dim w3
+show m4 from v4
+then dim v4
+show m5 from v5
+then dim v5
+expect 5 n+m2+m3+m4+m5
+
+> Now the two old files can go. One file holds each key once, newest value only.
+quote merge SSTables of similar size
+quote Merge newest wins
+hide F+G
+hide w1+w2+w3+v1+v4+v5
+then move N 2,16
+move n 1.2,16
+move m2 1.6,16
+move m3 2,16
+move m4 2.4,16
+move m5 2.8,16
+set N "one file on disk: each key once"
+expect 5 n+m2+m3+m4+m5

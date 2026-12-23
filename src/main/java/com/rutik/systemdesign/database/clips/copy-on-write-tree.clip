@@ -1,0 +1,90 @@
+# Copy-on-write tree: how can a write not disturb a reader?
+writer database-01
+page database/storage_engines_internals/storage_engines_internals.md
+stage 3 25.6 10
+example 10 20 30 40 41 the values in the leaves of this example
+example 1 2 the names of the two readers
+P value 2.125,2.4 gold "root pointer"
+A user 0.8,10.6 purple hidden h=30 "reader 1" ""
+B user 3.2,10.6 purple hidden h=30 "reader 2" ""
+R cells 1.75,9 blue "root" side=44 tall=26
+Rn cells 2.5,9 orange hidden "root" side=44 tall=26
+I cells 1.2,16 blue "page" side=44 tall=26
+J cells 2.2,16 blue "page" side=44 tall=26
+Jn cells 2.95,16 orange hidden "page" side=44 tall=26
+L1 cells 0.85,23 blue "10" side=44 tall=26
+L2 cells 1.4,23 blue "20" side=44 tall=26
+L3 cells 1.95,23 blue "30" side=44 tall=26
+L4 cells 2.5,23 blue "40" side=44 tall=26
+Ln cells 3.2,23 orange hidden "40" side=44 tall=26
+t text 0.6,9 left ""
+link P R gold
+link R I
+link R J
+link I L1
+link I L2
+link J L3
+link J L4
+
+> A tree of pages in a file. Reader 1 starts at the root and goes down to 40.
+quote readers always see a consistent snapshot
+quote Readers take a pointer to the root at their snapshot time
+show A
+then link A R purple
+then send A R purple
+then send R J purple
+then send J L4 purple
+then set A "sees 40"
+expect 7 R+I+J+L1+L2+L3+L4 blue
+
+> A write must change 40 to 41. It copies the leaf and changes only the copy.
+quote On write, copy modified path from root to leaf, never mutate in-place
+show Ln from L4
+then set Ln[0] "41"
+expect 1 L4 blue "40"
+
+> The new leaf needs a link from above. So the page above is copied too.
+quote On write, copy modified path from root to leaf, never mutate in-place
+show Jn from J
+then link Jn Ln orange
+link Jn L3 orange
+
+> Then the root is copied. It also links to the old page that did not change.
+quote Full root-to-leaf path copied per commit
+show Rn from R
+then link Rn Jn orange
+link Rn I orange
+expect 3 Rn+Jn+Ln orange
+
+> Now one pointer moves to the new root. Reader 2 comes later and finds 41.
+quote every write creates a new version of the modified path from root to the changed leaf
+unlink P R
+then link P Rn gold
+then show B
+then link B Rn purple
+then send B Rn purple
+then send Rn Jn purple
+then send Jn Ln purple
+then set B "sees 41"
+
+> Reader 1 still has the old root. It reads again and finds 40, without a lock.
+quote the old path remains unchanged
+quote Lock-free reads
+send A R purple
+then send R J purple
+then send J L4 purple
+then set A "still sees 40"
+expect 1 L4 blue "40"
+
+> Reader 1 is done. Nobody can reach the three old pages now, so they are free.
+quote Old version remains accessible until readers release it
+quote Freed pages are reused only after the oldest reader ends
+unlink A R
+hide A
+then unlink R I+J
+unlink J L3+L4
+paint R[0]+J[0]+L4[0] grey
+dim R+J+L4
+expect 3 I+L1+L2 blue
+then set t "3 free pages"
+math 1 + 1 + 1 = 3

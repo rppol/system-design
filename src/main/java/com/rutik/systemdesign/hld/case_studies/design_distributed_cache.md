@@ -714,9 +714,9 @@ The war stories below are **composite, illustrative incidents** that combine com
 
 ### War Story 2: A Delete Lost in a Failover Serves the Wrong Price
 
-**Broken**: a pricing service updated a product price from 49.00 to 39.00, committed, and deleted `price:{sku}`. The delete reached the shard's primary, which acknowledged it and failed 300 ms later before replicating it. The promoted replica still held 49.00 with a 6-hour TTL. There was no CDC path; the service's own delete was the only invalidation.
+**Broken**: a promotion changed many prices in one batch. For each product the pricing service committed the lower price (for example 39.00 in place of 49.00) and deleted `price:{sku}`. One shard's primary acknowledged its deletes and failed before it replicated those of the last 300 ms. The promoted replica still held the old prices with a 6-hour TTL. There was no CDC path; the service's own delete was the only invalidation.
 
-**Impact**: for 6 hours, about 1 in 85 product pages (the keys on that shard, roughly 1.2% of prices) could show a price that no longer matched the checkout price. About 3,100 orders hit a checkout-time price mismatch; support handled about 400 tickets; the price promotion's measured conversion uplift for that window had to be discarded.
+**Impact**: for up to 6 hours, each product on that shard whose delete fell into those 300 ms showed a price that no longer matched the checkout price. All other prices were right. About 3,100 orders hit a checkout-time price mismatch; support handled about 400 tickets; the price promotion's measured conversion uplift for that window had to be discarded.
 
 **Fixed**: (1) a CDC invalidator on the pricing database, which re-sends the delete within about 200 ms of the commit regardless of what happens to the first delete; (2) price TTLs cut from 6 hours to 5 minutes, with fill tokens to absorb the extra misses; (3) checkout reads price from the database, never from the cache, so the cache can only ever make a page display wrong, never an order.
 

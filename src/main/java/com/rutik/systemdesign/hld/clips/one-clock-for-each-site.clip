@@ -3,7 +3,7 @@ writer hld-10
 page hld/case_studies/design_web_crawler.md
 stage 36 27.4 10
 L value 18.5,2.3 blue "10 links to one small site"
-mt text 32,5 "10 machines"
+mt text 4.7,3.2 "10 machines"
 m0 server 3.2,10.9 purple h=24
 m1 server 6.6,10.9 purple h=24
 m2 server 10,10.9 purple h=24

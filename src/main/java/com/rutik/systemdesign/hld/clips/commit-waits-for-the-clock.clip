@@ -1,64 +1,122 @@
 # Commit wait: why a database waits for its own clock
 writer hld-07
 page hld/time_clocks_and_ordering/time_clocks_and_ordering.md
-stage 3 6.6 50
+stage 3 7.6 50
 D database 1,1.35 purple h=36 "server A"
 U user 2,1.35 blue h=34 "user"
 E database 3,1.35 purple h=36 "server B"
-P plot 2,3.8 w=320 h=20 x=0..40 y=0..1 tick=1
-x text 0.67,4.4 left "true time, in ms"
-Z cells 1.2,3.1 orange "_ _" side=52 tall=26 "band of the clock"
-T dot P:8,0 blue "now"
+P plot 2,4.9 w=320 h=20 x=0..40 y=0..1 tick=10
+n0 text 0.667,5.4 "0"
+n2 text 2,5.4 "20"
+n4 text 3.3,5.4 "40"
+x text 0.62,6 left "true time, in ms"
+ZA cells 1.2,3 orange "_ _" side=52 tall=26 "clock of server A"
+ZB cells 2.4,3.95 purple hidden "_ _" side=52 tall=26 "clock of server B"
+T dot P:8,0 blue "now: 8"
 S mark P:19,0 gold hidden "stamp 19"
 S2 mark P:36,0 green hidden "stamp 36"
-b1 bar 2.13,5.85 orange hidden w=150 0 "band 7 + 7 ms" "waits 0 ms"
-b2 bar 2.13,6.3 red hidden w=150 0 "250 + 250 ms" "waits 0 ms"
-set Z[0] "7 ms"
-set Z[1] "7 ms"
+Q plot 2,4.9 w=320 h=20 x=0..1100 y=0..1 tick=100 hidden
+m0 text 0.667,5.4 hidden "0"
+m2 text 3.091,5.4 hidden "1,000"
+ZC cells 1.394,3 red hidden "_ _" side=68.7 tall=26 "a worse clock of server A"
+T2 dot Q:300,0 blue hidden "now: 300"
+S3 mark Q:550,0 gold hidden "stamp 550"
+b1 bar 2.03,6.65 orange hidden w=130 0 "7 + 7 ms" "waits 0 ms"
+b2 bar 2.03,7.15 red hidden w=130 0 "250 + 250 ms" "waits 0 ms"
+set ZA[0] "7 ms"
+set ZA[1] "7 ms"
+set ZB[0] "7 ms"
+set ZB[1] "7 ms"
+set ZC[0] "250 ms"
+set ZC[1] "250 ms"
+example 0 8 20 40 numbers at the time line and the first moment on it
 
 > No clock is exact. This one says: the true time is somewhere in this band.
 quote the clock returns an interval
 quote guaranteed to contain true time
 quote e = 7 ms    -> wait about 14 ms per read-write transaction
-move Z 1.467,3.1
+move ZA 1.467,3
 move T P:12,0
+count T 8..12 "now: #"
 
 > A write comes at 12 ms. Its stamp is the right end of the band: 19 ms.
 quote pick a commit timestamp `s >= latest`
 math 12 + 7 = 19
 example 12 19 29 36 the moments of two writes on this time line
 send U D "write" wait
-set T "now: 12 ms"
-then show S
+then show S from ZA[1]
 
 > The server keeps the user waiting until the whole band is past the stamp.
 quote then do not report the commit until `earliest > s`
-example 0 the wait starts at nothing
+math 12 + 14 = 26
+example 5 10 17 22 two moments of the wait, after 5 and 10 ms
 show b1
-set T "now"
-then move Z 2.427,3.1
-move T P:26.4,0
-count b1 0..14 "waits # ms"
-fill b1 14/500
+then move ZA 1.8,3
+move T P:17,0
+count T 12..17 "now: #"
+fill b1 5/14
+count b1 0..5 "waits # ms"
+then move ZA 2.133,3
+move T P:22,0
+count T 17..22 "now: #"
+fill b1 10/14
+count b1 5..10 "waits # ms"
+then move ZA 2.4,3
+move T P:26,0
+count T 22..26 "now: #"
+fill b1 1
+count b1 10..14 "waits # ms"
 
-> Now every correct clock shows more than 19. Only now the user hears "saved".
+> The clock of server B is past 19 too. Only now the user hears "saved".
 quote every correct clock in the system reads a time larger than `s`
-send D U "saved" green
+show ZB from E
+then send D U "saved" green
 
 > So a write that starts later gets a higher stamp, on any server: here 36.
 quote any transaction that starts after the acknowledgement picks a larger timestamp
 math 29 + 7 = 36
-move Z 2.6,3.1
+move ZA 2.6,3
+move ZB 2.6,3.95
 move T P:29,0
-then set T "now: 29 ms"
-send U E "next write"
-then show S2
+count T 26..29 "now: #"
+then send U E "next write"
+then show S2 from ZB[1]
 
 > A worse clock has a wide band. With 250 ms to each side, a write waits 500 ms.
 math 7 + 7 = 14
 math 250 + 250 = 500
+math 300 + 250 = 550
+example 100 200 300 400 500 600 700 800 1,000 the moments of a third write on a longer time line
 quote e = 250 ms  -> wait about 500 ms
 quote Commit wait converts clock uncertainty directly into write latency.
-show b2
-then fill b2 1
+hide ZA+ZB+T+S+S2+P+n0+n2+n4
+then show Q+m0+m2+ZC+T2+b2
+fill b1 14/500
+send U D "write" wait
+then show S3 from ZC[1]
+then move ZC 1.636,3
+move T2 Q:400,0
+fill b2 1/5
+then set T2 "now: 400"
+set b2 "waits 100 ms"
+move ZC 1.879,3
+move T2 Q:500,0
+fill b2 2/5
+then set T2 "now: 500"
+set b2 "waits 200 ms"
+move ZC 2.121,3
+move T2 Q:600,0
+fill b2 3/5
+then set T2 "now: 600"
+set b2 "waits 300 ms"
+move ZC 2.364,3
+move T2 Q:700,0
+fill b2 4/5
+then set T2 "now: 700"
+set b2 "waits 400 ms"
+move ZC 2.606,3
+move T2 Q:800,0
+fill b2 1
+then set T2 "now: 800"
 set b2 "waits 500 ms"
+then send D U "saved" green

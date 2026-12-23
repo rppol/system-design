@@ -63,7 +63,7 @@ expect 8 M
 
 > Four more groups vote. Each vote moves the sum of its column up or down by 1.
 quote sum +1 if the bit is 1 in the shingle's hash, -1 if it's 0, across all shingles
-then show l2 from T
+then show l2
 then show r2
 then show g2
 then move g2 25.4,18.3
@@ -76,7 +76,7 @@ set M[4] "-2"
 set M[5] "-2"
 set M[6] "0"
 set M[7] "2"
-then show l3 from T
+then show l3
 then show r3
 then show g3
 then move g3 25.4,18.3
@@ -89,7 +89,7 @@ set M[4] "-1"
 set M[5] "-3"
 set M[6] "1"
 set M[7] "3"
-then show l4 from T
+then show l4
 then show r4
 then show g4
 then move g4 25.4,18.3
@@ -102,7 +102,7 @@ set M[4] "-2"
 set M[5] "-2"
 set M[6] "2"
 set M[7] "2"
-then show l5 from T
+then show l5
 then show r5
 then show g5
 then move g5 25.4,18.3
@@ -128,9 +128,9 @@ quote pages differing only by a tracking parameter or a timestamp footer
 quote Two documents with similar shingle sets produce signatures that differ in only a small number of bits
 hide w1+l4+r4+l5+r5
 then show w2
-then show l6 from T
+then show l6
 then show r6
-then show l7 from T
+then show l7
 then show r7
 then set M[1] "-1"
 set M[2] "-3"

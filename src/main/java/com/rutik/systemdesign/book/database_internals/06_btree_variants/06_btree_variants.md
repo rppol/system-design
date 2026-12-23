@@ -142,6 +142,8 @@ flowchart TD
 here — while every subtree the path did not touch is shared by pointer, not copied. Readers on the
 old root never see any of it, which is why copy-on-write needs no reader latches at all.*
 
+<!-- clip copy-on-write-tree -->
+
 ### Implementing Copy-on-Write: LMDB
 
 **LMDB** — the Lightning Memory-Mapped Database, the key-value store underneath **OpenLDAP** — is
