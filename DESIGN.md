@@ -161,7 +161,7 @@ The drawing rules:
 | Frontend | `.pg-front` | orange | yellow |
 | AI and ML | `.pg-ai` | blue | orange |
 | Infrastructure | `.pg-infra` | silver | sky |
-| Domains and career | `.pg-domain` | orange | lime |
+| Domains and skills | `.pg-domain` | orange | lime |
 
 Medals use the bronze, silver or gold medal colour for `--pa`. An award you hold uses orange. An award you do not hold uses two silver tints.
 

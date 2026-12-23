@@ -68,7 +68,7 @@ const SECTION_GROUPS = [
   ["Frontend", ["typescript", "frontend_platform", "react"]],
   ["AI and ML", ["ml", "llm", "mlops", "cuda"]],
   ["Infrastructure", ["devops", "technologies"]],
-  ["Domains and career", ["fintech", "soft_skills", "book"]],
+  ["Domains and skills", ["fintech", "soft_skills", "book"]],
 ];
 function sectionGroups() {
   const secs = state.index.sections, grouped = SECTION_GROUPS.flatMap(([, ss]) => ss);
@@ -77,7 +77,7 @@ function sectionGroups() {
     .filter(([, ss]) => ss.length);
 }
 // Two-tone subject artwork from assets/pictograms.svg. ui.css colours each family.
-const PG_FAMILY = { "Backend languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and career": "domain" };
+const PG_FAMILY = { "Backend languages": "lang", Frontend: "front", "AI and ML": "ai", Infrastructure: "infra", "Domains and skills": "domain" };
 function pictogram(id, cls = "") {
   const group = SECTION_GROUPS.find(([, ss]) => ss.includes(id));
   const fam = group && PG_FAMILY[group[0]];
@@ -4320,14 +4320,17 @@ function renderStudy() {
   state.inQuiz = false;
   refreshStats();
   const next = continueStop();
+  const mine = loadCareer();
   const subject = (s) => `<button class="subject-tile" data-section="${s}">${pictogram(s)}
       <span class="subject-name">${esc(label(s))}</span></button>`;
   app.innerHTML = `<div class="study-home"><h1 class="h1">What do you want to read?</h1>
     ${next ? `<p class="lede">Continue with <button class="inlink" id="contBtn" data-k="continue">${esc(next.name)}</button></p>` : ""}
-    ${careerData() ? `<p class="lede">${next ? "Or work on" : "You can also work on"} <button class="inlink" id="careerBtn" data-k="career">your career path</button></p>` : ""}
+    ${mine ? `<p class="lede">${next ? "Or do" : "Do"} <button class="inlink" id="careerBtn" data-k="career">your next career task</button></p>` : ""}
+    ${careerData() ? careerSection(mine) : ""}
     ${sectionGroups().map(([name, ss]) => `<section><h2 class="h2">${esc(name)}</h2><div class="subjects">${ss.map(subject).join("")}</div></section>`).join("")}</div>`;
   app.firstElementChild._paint = () => keepFocus(renderStudy);
-  document.querySelectorAll(".subject-tile").forEach((b) => b.addEventListener("click", () => {
+  app.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+  app.querySelectorAll("[data-section]").forEach((b) => b.addEventListener("click", () => {
     b.firstElementChild.style.viewTransitionName = "subject";
     go("#/study/" + b.dataset.section);
   }));
@@ -4379,9 +4382,22 @@ function paintCareer(html) {
   app.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => openCareerPage(b.dataset.page)));
 }
 
+// The subject artwork that stands for each main track in Study.
+const CAREER_ART = { backend: "backend", frontend: "frontend_platform", ai: "llm", ml: "ml", sre: "devops", gpu: "cuda" };
+function careerSection(c) {
+  const { tracks } = careerData();
+  const track = (t, cls, art = "") => `<button class="${cls}" data-go="#/career/track/${t.id}" data-k="track-${t.id}">${art}<span class="subject-name">${esc(t.label)}</span>${c?.track === t.id ? "<small>Your path</small>" : ""}</button>`;
+  return `<section><h2 class="h2">Career paths</h2><div class="subjects ca-topics">${tracks.filter((t) => !t.parent).map((t) => `<div>
+      ${track(t, "subject-tile", CAREER_ART[t.id] ? pictogram(CAREER_ART[t.id]) : "")}${tracks.filter((s) => s.parent === t.id).map((s) => track(s, "ca-role")).join("")}</div>`).join("")}</div>
+    ${c ? "" : `<button class="quiet ca-back" data-go="#/career/start" data-k="career-start">Help me choose</button>`}</section>`;
+}
+
 function renderCareer(route) {
   if (!careerData()) { redirect("#/study"); return; }
   const c = loadCareer(), [, , view, pid] = route.split("/");
+  const track = view === "track" && careerData().tracks.find((t) => t.id === pid);
+  if (track && track.id !== c?.track) return careerBrowse(track, c);
+  if (track) return careerPath(c);
   if (!c || view === "start") return careerStart(c, pid);
   if (view === "path") return careerPath(c);
   if (view === "proof" && careerData().proofs[pid]) return careerProof(c, pid);
@@ -4461,6 +4477,24 @@ function careerProof(c, pid) {
   }));
 }
 
+// A track that is not the user's: every level, with no progress. "Start here" makes it the user's track.
+function careerBrowse(track, c) {
+  const { proofs, steps } = careerData();
+  paintCareer(`<h1 class="h1">${esc(track.label)}</h1>
+    <p class="lede">Open a level to see what you must show. ${c ? "You can change your path, and what you passed stays." : "Start at the level that you want next."}</p>
+    <div class="line"><ol>${track.steps.map((key) => `<li class="stop"><i class="dot"></i><details>
+      <summary class="stop-name">${esc(levelLabel(steps[key].level))}</summary>
+      <ul class="ca-proofs">${stepProofs(key).map((p) => `<li><button class="ca-proof" data-proof="${p}"><span>${qInline(proofs[p].label)}</span></button></li>`).join("")}</ul>
+      <div class="ca-acts"><button class="quiet" data-level="${steps[key].level}">Start here</button>${careerPages(steps[key])}</div></details></li>`).join("")}</ol></div>
+    <button class="quiet ca-back" data-go="#/study">All paths</button>`);
+  app.querySelectorAll("[data-proof]").forEach((b) => b.addEventListener("click", () => openProofPage(b.dataset.proof)));
+  app.querySelectorAll("[data-level]").forEach((b) => b.addEventListener("click", () => {
+    saveCareer({ v: 1, done: {}, passed: {}, ...c, track: track.id, level: b.dataset.level });
+    go("#/career");
+  }));
+}
+const careerPages = (step) => step.pages.map((pg) => `<button class="quiet" data-page="${pg}">${step.pages.length > 1 ? esc(titleFromPath(pg)) : "Read the page"}</button>`).join("");
+
 function careerPath(c) {
   const { proofs, steps, levels } = careerData(), track = careerTrack(c), now = careerNext(c).key;
   const from = levels.findIndex((l) => l.id === c.level);
@@ -4475,7 +4509,7 @@ function careerPath(c) {
     return `<li class="stop${key === now ? " now" : passed ? " read" : ""}"><i class="dot"></i><details ${key === now ? "open" : ""}>
       <summary class="stop-name">${esc(levelLabel(step.level))}${note ? ` <small>${note}</small>` : ""}</summary>
       <ul class="ca-proofs">${ids.map((p) => `<li><button class="ca-proof" data-go="#/career/proof/${p}"><span>${qInline(proofs[p].label)}</span><small>${status(p)}</small></button></li>`).join("")}</ul>
-      <div class="ca-acts">${step.pages.map((pg) => `<button class="quiet" data-page="${pg}">${step.pages.length > 1 ? esc(titleFromPath(pg)) : "Read the page"}</button>`).join("")}</div></details></li>`;
+      <div class="ca-acts">${careerPages(step)}</div></details></li>`;
   };
   paintCareer(`<h1 class="h1">${esc(track.label)}</h1>
     <div class="ca-acts"><button class="quiet" data-go="#/career">Next task</button><button class="quiet" data-go="#/career/start">Change</button><button class="quiet" data-page="career/start/companies.md">Companies</button></div>
