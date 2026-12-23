@@ -150,7 +150,7 @@ flowchart LR
         A1(["App"]):::curT --> D1(["div"]):::curT --> L1(["ul"]):::curT
     end
 
-    subgraph sgB["workInProgress - scratch, freely mutated"]
+    subgraph sgB["workInProgress - freely mutated"]
         A2(["App alt"]):::wipT --> D2(["div alt"]):::wipT --> L2(["ul alt"]):::wipT
     end
 
@@ -180,7 +180,7 @@ stateDiagram-v2
     CompleteWork --> CompleteWork: no sibling<br/>climb via return
     CompleteWork --> Finished: climbed back to root
     BeginWork --> Yielded: shouldYield after 5ms
-    Yielded --> BeginWork: scheduler resumes<br/>same workInProgress
+    Yielded --> BeginWork: scheduler resumes<br/>at the same fiber
     Finished --> [*]
 
     class BeginWork beginC
@@ -196,7 +196,7 @@ stateDiagram-v2
 ```mermaid
 flowchart LR
     classDef renderC fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef commitC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef commitC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef passiveC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef gateC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
 
@@ -404,7 +404,7 @@ flowchart LR
     E --> F{"found and index<br/>below lastPlacedIndex?"}:::p2
     F -->|"yes"| G(["mark Placement<br/>this node moved"]):::p2
     F -->|"no"| H(["keep in place<br/>advance lastPlacedIndex"]):::okC
-    E --> I(["anything left in the Map<br/>gets ChildDeletion"]):::delC
+    E --> I(["anything left in the Map<br/>gets ChildDeletion"]):::p2
 ```
 
 The first pass is the common case: append, or change one item's props, and the loop never breaks, so no `Map` is allocated. The second pass runs only on a genuine reorder or a mid-list removal. `lastPlacedIndex` is a monotonic watermark — a reused fiber whose old index is below it must have moved and gets a `Placement` flag; everything else stays put, which is how React marks a *minimal* set of moves rather than repositioning every node after an insertion.
@@ -423,7 +423,7 @@ flowchart LR
         O2(["key 2<br/>Cal"]):::oldC
     end
 
-    subgraph after["after: two rows remain"]
+    subgraph after["after"]
         N0(["key 0<br/>Ben"]):::newC
         N1(["key 1<br/>Cal"]):::newC
     end

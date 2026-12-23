@@ -330,17 +330,16 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     laptop(["Stolen key,<br/>unknown network"])
-    ext(["Bucket in an<br/>outside project"])
     ci(["CI runner,<br/>known IP range"])
     subgraph P["Service perimeter"]
         vm("VM in<br/>orders-prod") --> bq("BigQuery<br/>dataset")
         vm --> gcs("Storage<br/>bucket")
     end
-    laptop -.->|"blocked, valid IAM"| gcs
-    gcs -.->|"copy blocked"| ext
+    laptop -.->|"valid IAM"| stopin(["Blocked,<br/>no ingress rule"])
+    gcs -.->|"copy to outside<br/>project"| stopout(["Blocked,<br/>no egress rule"])
     ci -->|"ingress rule"| gcs
 
-    class laptop,ext lossN
+    class laptop,stopin,stopout lossN
     class ci io
     class vm train
     class bq,gcs base

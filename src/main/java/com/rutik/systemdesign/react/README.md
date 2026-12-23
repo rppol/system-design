@@ -80,7 +80,7 @@ flowchart LR
     classDef data fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef serv fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef appl fill:#2c313a,stroke:#56b6c2,color:#abb2bf
-    classDef cstu fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef cstu fill:#2c313a,stroke:#d19a66,color:#abb2bf
     class p1 comp
     class p2 intr
     class p3 data

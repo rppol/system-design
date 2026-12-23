@@ -36,7 +36,7 @@ flowchart LR
     class S1 io
     class S2,S3 mathOp
     class D1 mathOp
-    class S4 lossN
+    class S4 mathOp
     class S5,S6 req
     class S7 train
 ```
@@ -71,7 +71,7 @@ flowchart LR
     class M mathOp
     class P base
     class I train
-    class R lossN
+    class R mathOp
     class E req
 ```
 
@@ -182,13 +182,13 @@ row, then only consider patterns in that row" — the search space for the
 
 ```mermaid
 xychart-beta
-    title "Max affordable complexity shrinks as n grows"
-    x-axis ["n≤12", "n≤20", "n≤25", "n≤500", "n≤10^4", "n≤5x10^5", "n≤10^7", "n≤10^8", "n over 10^9"]
-    y-axis "Complexity tier (9=O(n!) ... 1=O(log n))" 0 --> 10
-    bar [9, 8, 7, 6, 5, 4, 3, 2, 1]
+    title "Largest n that each complexity class can afford"
+    x-axis ["O(n!): 12", "O(2^n): 20", "O(2^(n/2)): 25", "O(n^3): 500", "O(n^2): 10^4", "O(n log n): 5x10^5", "O(n): 10^8", "O(log n): over 10^9"]
+    y-axis "log10(n)" 0 --> 10
+    bar [1.1, 1.3, 1.4, 2.7, 4, 5.7, 8, 9]
 ```
 
-*Same table as above, collapsed to one bar per complexity tier: the staircase only ever steps down — a larger n never buys you a more expensive complexity class, it takes one away.*
+*Same table as above, collapsed to one bar per complexity class. The bar is log10 of the largest n that still fits the budget: a larger n never buys you a more expensive class, it takes one away.*
 
 ---
 
@@ -593,7 +593,7 @@ flowchart LR
     class A1,A2 req
     class B1,B2,B3,B4 req
     class C1,C2 req
-    class E1,E2 lossN
+    class E1,E2 req
 ```
 
 *Diagnose which of the four stuck-states you're in, then apply the matching remedy — "completely blank" (red) is the only branch that doesn't re-derive anything, it just buys you time to start talking.*

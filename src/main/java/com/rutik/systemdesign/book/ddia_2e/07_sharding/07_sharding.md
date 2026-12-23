@@ -576,12 +576,12 @@ flowchart LR
     K(["partition key"]) --> Q{"do nearby keys<br/>need to be<br/>together?"}
     Q -->|"yes - range scans"| KR("key-range<br/>sharding")
     Q -->|"no"| H("hash the key")
-    KR --> KRW["✓ range scans<br/>✗ sequential<br/>hot spots"]
+    KR --> KRW["✓ range scans<br/>✗ sequential hot spots"]
     H --> Q2{"can you predict<br/>the shard count?"}
     Q2 -->|"yes"| FIX("fixed shard count<br/>e.g. 1000 shards<br/>on 10 nodes")
     Q2 -->|"no"| HR("hash-range<br/>sharding")
-    FIX --> FIXW["✓ move whole shards<br/>✗ nodes ≤ shards<br/>✗ resharding is costly"]
-    HR --> HRW["✓ splits on demand<br/>✗ no range scans<br/>on partition key"]
+    FIX --> FIXW["✓ move whole shards<br/>✗ nodes ≤ shards, costly resharding"]
+    HR --> HRW["✓ splits on demand<br/>✗ no range scans on partition key"]
 
     class K io
     class Q,Q2 mathOp

@@ -139,7 +139,7 @@ flowchart LR
     class artifact,seed base
     class gen,sut req
     class obs train
-    class gate lossN
+    class gate mathOp
     class report frozen
 ```
 
@@ -178,7 +178,7 @@ xychart-beta
     title "Production RPS by hour (UTC) - mean 4,900, peak 16,800"
     x-axis "Hour" [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]
     y-axis "Requests per second" 0 --> 18000
-    line [1900, 1400, 1300, 2100, 4200, 8100, 11200, 13400, 16800, 14100, 9300, 4400]
+    line [900, 700, 600, 800, 1900, 4300, 7200, 10400, 16800, 9300, 4400, 1500]
 ```
 
 Peak-to-mean is 3.4x. A capacity test run at the daily mean of 4,900 RPS certifies a fleet
@@ -211,7 +211,7 @@ flowchart LR
     class primary req
     class shadow train
     class shdb,stub base
-    class drop lossN
+    class drop io
     class cmp frozen
 ```
 

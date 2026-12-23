@@ -92,9 +92,9 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    D["DataInputStream\n(adds readInt, readLong)"] -->|wraps| C["BufferedInputStream\n(adds 8KB buffer)"]
-    C -->|wraps| B["FileInputStream\n(concrete source)"]
-    B -->|"is-a"| A["InputStream (abstract)"]
+    D["DataInputStream\nreadInt, readLong"] -->|wraps| C["BufferedInputStream\n8 KB buffer"]
+    C -->|wraps| B["FileInputStream\nsource"]
+    B -->|"is-a"| A["InputStream\nabstract"]
 
     class A base
     class B io
@@ -121,8 +121,8 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Client["Client Code"] -->|"calls method on proxy\n(same interface)"| Proxy["$Proxy0\n(JVM-generated, implements UserService)"]
-    Proxy -->|"delegates to"| Handler["InvocationHandler.invoke\n(proxy, method, args)"]
-    Handler -->|"before: log, time,\ntransaction start"| Real["RealUserService.findById(id)"]
+    Proxy -->|"delegates to"| Handler["InvocationHandler\ninvoke(proxy, method, args)"]
+    Handler -->|"before: log, time,\ntransaction start"| Real["RealUserService\nfindById(id)"]
     Real -->|"after: log result,\ncommit transaction"| Handler
 
     class Client req
@@ -144,11 +144,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Source["EventSource (Subject)\naddListener / removeListener / fireEvent"] -->|"UserCreatedEvent"| L1["UserAuditListener"]
-    Source -->|"UserCreatedEvent"| L2["EmailNotificationListener"]
-    Source -->|"UserCreatedEvent"| L3["MetricsListener"]
+    Source["EventSource (Subject)\naddListener / removeListener / fireEvent"] --> EV(["UserCreatedEvent"])
+    EV --> L1["UserAuditListener"]
+    EV --> L2["EmailNotificationListener"]
+    EV --> L3["MetricsListener"]
 
     class Source base
+    class EV io
     class L1,L2,L3 req
 ```
 
@@ -786,14 +788,12 @@ flowchart TD
     Facade --> Payment["PaymentSvc (STRATEGY)\npick processor by scheme"]
     Facade --> Saga["SagaRunner (COMMAND)\nreserve -> charge -> ship, each undoable"]
     Facade --> Inventory["InventorySvc (OBSERVER subscriber)\non OrderCompleted: inventory.deduct()"]
+    Facade --> Notify["NotificationSvc (OBSERVER subscriber)\non OrderCompleted: notify the customer"]
     Facade --> Audit["AuditSvc (OBSERVER subscriber)\non OrderCompleted: audit.record()"]
 
-    class Client req
+    class Client io
     class Facade base
-    class Price mathOp
-    class Payment train
-    class Saga lossN
-    class Inventory,Audit req
+    class Price,Payment,Saga,Inventory,Notify,Audit req
 ```
 
 ### How the Patterns Compose (Most Complex Interaction)

@@ -117,15 +117,15 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     post([User Post]) --> gw[["API Gateway / CDN Edge"]]
-    gw --> pre["Pre-Processing Layer\ntext normalization · language detection (fastText, < 1ms) · PII redaction"]
-    pre --> t1["Tier 1: Fast Classifier\nDistilBERT multi-label · < 10ms · handles 80% of decisions"]
+    gw --> pre["Pre-Processing Layer\ntext normalization · language detection (fastText, under 1ms) · PII redaction"]
+    pre --> t1["Tier 1: Fast Classifier\nDistilBERT multi-label · under 10ms · handles 80% of decisions"]
     t1 --> conf{"Tier 1\nconfidence?"}
-    conf -->|"high-confidence SAFE\nscore < 0.05, conf > 0.95 (65%)"| pub(["PUBLISH immediately\nlog decision"])
-    conf -->|"high-confidence VIOLATION\nscore > 0.95, conf > 0.95 (15%)"| act["ACTION immediately: remove / warn / restrict\nuser notified + appeal link"]
+    conf -->|"high-confidence SAFE\nscore under 0.05,\nconf over 0.95 (65%)"| pub(["PUBLISH immediately\nlog decision"])
+    conf -->|"high-confidence VIOLATION\nscore over 0.95,\nconf over 0.95 (15%)"| act["ACTION immediately\nremove / warn / restrict\nuser notified + appeal link"]
     conf -->|"borderline 0.4–0.95 (15%)\npublished with under-review flag"| t2["Tier 2: LLM Judge\nClaude Sonnet 5.5 / gpt-6-luna + policy prompt · 500ms–2s"]
     pub -.->|"async spot-check (1% sample)"| t2
     t2 --> t2conf{"LLM\nconfidence?"}
-    t2conf -->|"confident (> 0.85)\nexecute decision"| exec["Decision Execution Layer\nremove / warn / restrict · notify user\nupdate trust score · immutable audit trail"]
+    t2conf -->|"confident (over 0.85)\nexecute decision"| exec["Decision Execution Layer\nremove / warn / restrict · notify user\nupdate trust score · immutable audit trail"]
     t2conf -->|"uncertain OR high-severity\n(CSAM, credible threats) (5%)"| t3["Tier 3: Human Review Queue\nAI-assisted moderators · minutes to hours"]
     t3 --> exec
     act --> exec
@@ -133,7 +133,7 @@ flowchart TD
     fb -.->|"retrained classifier"| t1
     fb -.->|"updated policy prompt"| t2
 
-    appeal([User contests decision]) --> arev["Appeals: independent human reviewer\nverdict: uphold / overturn (restore + trust score up)"]
+    appeal([User contests decision]) --> arev["Appeals\nindependent human reviewer\nverdict: uphold / overturn (restore + trust score up)"]
     arev -->|"high-value training signal"| fb
 
     scan["Retroactive Scanning (nightly batch)\nre-scan last 7 days · 700M posts · latest model version"] -.-> t1
@@ -144,7 +144,8 @@ flowchart TD
     class t1,fb train
     class t2 frozen
     class t3,arev,scan base
-    class act,exec lossN
+    class act lossN
+    class exec mathOp
 ```
 
 The three-tier cascade fans out at each confidence gate: Tier 1 clears 80% of the 100M posts/day in < 10ms, Tier 2 reasons over the 15% borderline slice, and only 5% reaches human review. The dotted edges are the feedback loops — human decisions and appeals outcomes retrain Tier 1 weekly, which is what lets the classifier absorb more volume over time.

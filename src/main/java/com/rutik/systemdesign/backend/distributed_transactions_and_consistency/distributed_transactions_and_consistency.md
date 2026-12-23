@@ -246,8 +246,8 @@ flowchart LR
 
     client(["Client sends<br/>Idempotency-Key"]) --> lookup{"key in<br/>idempotency_requests?"}
     lookup -->|"not found"| process("Process request,<br/>store result + key<br/>in one transaction")
-    lookup -->|"found, complete"| cached("Return cached<br/>response")
-    lookup -->|"found, in-flight"| conflict("Return 409 Conflict<br/>or wait and retry")
+    lookup -->|"complete"| cached("Return cached<br/>response")
+    lookup -->|"in flight"| conflict("Return 409 Conflict<br/>or wait and retry")
     process --> respond(["Response to client"])
     cached --> respond
     conflict --> respond

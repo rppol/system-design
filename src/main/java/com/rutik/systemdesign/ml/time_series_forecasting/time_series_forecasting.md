@@ -451,10 +451,10 @@ flowchart LR
     rich -->|"yes"| gbdt(["LightGBM<br/>with lag features"])
     rich -->|"no"| few{"Many related<br/>series?"}
     few -->|"yes"| glob(["Global model<br/>DeepAR / GBDT"])
-    few -->|"no"| clas(["ARIMA / ETS<br/>or Prophet"])
+    few -->|"no"| clas(["ETS, ARIMA<br/>or Prophet"])
     tsfm --> ft{"Beats the<br/>baseline?"}
     ft -->|"no"| clas
-    ft -->|"yes, but tail only"| hyb(["Hybrid: TSFM tail<br/>+ GBDT head"])
+    ft -->|"yes, but tail only"| hyb(["TSFM tail<br/>+ GBDT head"])
     ft -->|"yes"| ship(["Ship it"])
 
     classDef entry  fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
@@ -462,14 +462,13 @@ flowchart LR
     classDef modern fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef legacy fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef out    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a,font-weight:bold
-    classDef warn   fill:#e06c75,stroke:#c0392b,color:#fff
 
     class problem,base entry
     class hist,rich,few,ft gate
     class tsfm,glob modern
     class clas,gbdt legacy
     class ship,hyb out
-    class cold warn
+    class cold entry
 ```
 
 The hybrid terminal state is where large catalogues actually land: a TSFM serving the cold-start tail

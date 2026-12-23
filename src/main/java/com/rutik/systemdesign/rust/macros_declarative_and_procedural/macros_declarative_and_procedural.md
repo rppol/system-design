@@ -174,7 +174,7 @@ flowchart LR
     class mr train
     class pm frozen
     class ast,nr base
-    class tc lossN
+    class tc req
 ```
 
 Expansion loops until no macro calls remain. Imports and macro paths resolve inside the loop,
@@ -187,11 +187,10 @@ and the remaining name resolution and all type checking run after it. The recurs
 sequenceDiagram
     participant U as user crate
     participant R as rustc
-    participant P as describe_derive dylib
+    participant P as describe_derive<br/>dylib
     U->>R: derive Describe on struct Order
     R->>P: TokenStream of the struct
-    P->>P: syn parses DeriveInput
-    P->>P: quote builds the impl
+    Note over P: syn parses,<br/>quote builds impl
     alt struct input
         P-->>R: TokenStream with impl Order
     else enum input

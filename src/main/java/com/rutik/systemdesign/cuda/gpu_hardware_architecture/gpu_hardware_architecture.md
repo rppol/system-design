@@ -484,7 +484,7 @@ flowchart LR
 
     class K io
     class R,S,B mathOp
-    class M lossN
+    class M mathOp
     class O train
 ```
 

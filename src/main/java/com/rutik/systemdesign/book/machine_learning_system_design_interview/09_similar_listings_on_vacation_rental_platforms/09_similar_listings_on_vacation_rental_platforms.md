@@ -623,14 +623,14 @@ flowchart LR
     subgraph Offline["Daily batch"]
         LOGS(["Click logs"]) --> SESS["Rebuild<br/>sessions"]
         SESS --> TRAIN["Adapted<br/>skip-gram"]
-        TRAIN --> TAB(["Embedding<br/>table dim 32"])
+        TRAIN --> TAB(["Embedding table<br/>dim 32"])
         TAB --> IDX[["Build ANN<br/>index"]]
     end
     subgraph Online["Listing view"]
         VIEW(["Viewed<br/>listing id"]) --> LOOK["Embedding<br/>lookup"]
         LOOK --> Q[["ANN top-k"]]
-        Q --> RR["Filter + rerank<br/>availability, region, active"]
-        RR --> CARO(["Similar<br/>listings carousel"])
+        Q --> RR["Filter + rerank<br/>availability,<br/>region, active"]
+        RR --> CARO(["Similar listings<br/>carousel"])
     end
     IDX --> Q
 
@@ -718,7 +718,7 @@ flowchart TD
 
     class Q mathOp
     class RAND frozen
-    class HARD lossN
+    class HARD mathOp
     class COARSE base
     class FINE req
 ```
@@ -791,10 +791,10 @@ quadrantChart
     quadrant-2 Anonymous but cold-weak
     quadrant-3 Worst fit
     quadrant-4 Cold-strong but user-bound
-    Content-based: [0.85, 0.75]
-    Session item embeddings: [0.6, 0.9]
+    Content-based: [0.85, 0.66]
+    Session item embeddings: [0.6, 0.94]
     User-based CF: [0.2, 0.15]
-    Two-tower hybrid: [0.9, 0.85]
+    Two-tower hybrid: [0.9, 0.8]
 ```
 
 Caption: session item embeddings and a two-tower hybrid occupy the top-right (anonymous-friendly);

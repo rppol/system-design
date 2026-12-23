@@ -125,19 +125,19 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
+    kubectl(["kubectl<br/>(users)"])
+
     subgraph CP["Control Plane (hub-and-spoke)"]
         direction LR
-        kubectl(["kubectl<br/>(users)"])
         apiserver("kube-apiserver<br/>(the ONLY hub)")
-        scheduler("kube-scheduler")
-        ctrlmgr("controller-manager")
-        cloudctrl("cloud-controller-mgr")
+        subgraph CTL["Schedulers and controllers"]
+            scheduler("kube-scheduler")
+            ctrlmgr("controller-manager")
+            cloudctrl("cloud-controller-mgr")
+        end
         etcd[("etcd<br/>Raft · 3 or 5 nodes")]
 
-        kubectl --> apiserver
-        scheduler -.->|"watch"| apiserver
-        ctrlmgr -.->|"watch"| apiserver
-        cloudctrl -.->|"watch"| apiserver
+        CTL -.->|"watch"| apiserver
         apiserver -->|"only writer"| etcd
     end
 
@@ -155,6 +155,7 @@ flowchart LR
         netrules -.->|"Service VIP to<br/>pod IPs"| pods
     end
 
+    kubectl --> apiserver
     kubelet -->|"reports status /<br/>watches PodSpecs"| apiserver
 
     class kubectl io
@@ -171,11 +172,11 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant kubectl
-    participant api as kube-apiserver
+    participant api as API<br/>server
     participant etcd
     participant dc as Deployment<br/>controller
     participant rsc as ReplicaSet<br/>controller
-    participant sched as kube-scheduler
+    participant sched as Scheduler
     participant kubelet
     participant eps as EndpointSlice<br/>controller
 
@@ -190,7 +191,7 @@ sequenceDiagram
     sched->>api: 5. watch: unscheduled Pods
     sched->>api: bind Pod to node (nodeName)
     kubelet->>api: 6. watch: Pod bound to this node
-    kubelet->>kubelet: CRI pulls image,<br/>starts container
+    kubelet->>kubelet: CRI starts<br/>container
     kubelet->>api: 7. update status Running/Ready
     eps->>api: watch: add pod IP to Service
     Note over kubectl,eps: every step is an independent loop<br/>reading/writing etcd via the apiserver
@@ -317,17 +318,17 @@ sequenceDiagram
     participant C as kubectl top
     participant K as kube-apiserver
     participant E as metrics-server
-    C->>K: GET /apis/metrics.k8s.io/v1beta1/pods
+    C->>K: GET pods from<br/>metrics.k8s.io
     K->>K: authenticate and authorize the user
     K->>E: proxy with front-proxy client cert<br/>and X-Remote-User, X-Remote-Group
     E->>E: check cert against the<br/>requestheader CA
-    E->>K: SubjectAccessReview for that user
+    E->>K: may this user<br/>read metrics?
     K-->>E: allowed
     E-->>K: pod metrics
     K-->>C: pod metrics
 ```
 
-*The user authenticates once, at `kube-apiserver`. The extension server trusts the identity headers only because the front-proxy certificate proves who sent them.*
+*The user authenticates once, at `kube-apiserver`. metrics-server then sends a `SubjectAccessReview` to ask if that user may read the metrics. The extension server trusts the identity headers only because the front-proxy certificate proves who sent them.*
 
 That trust uses its own certificate authority. `--requestheader-client-ca-file` names the CA for front-proxy certificates, `--requestheader-allowed-names=front-proxy-client` limits the accepted common names, and `--proxy-client-cert-file` with `--proxy-client-key-file` is the certificate that `kube-apiserver` presents. The `caBundle` covers the other direction, so that `kube-apiserver` can verify the extension server. The upstream metrics-server manifest skips that check with `insecureSkipTLSVerify: true`, so replace it with a `caBundle` in production. Do not reuse the CA from `--client-ca-file`. The request-header CA is checked first, so a normal user certificate signed by the same CA matches it, fails the allowed-names check, and is rejected.
 
@@ -503,7 +504,7 @@ sequenceDiagram
     participant A as kube-apiserver
     participant W as watch cache
     participant E as etcd
-    C->>A: LIST pods?fieldSelector=spec.nodeName=n1 (resourceVersion unset)
+    C->>A: LIST pods where<br/>spec.nodeName=n1<br/>(resourceVersion unset)
     A->>E: watch progress request
     E-->>A: progress notification, revision 9041
     A->>W: wait until cache revision >= 9041

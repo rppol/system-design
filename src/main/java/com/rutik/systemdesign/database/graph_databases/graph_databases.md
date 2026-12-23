@@ -85,7 +85,7 @@ flowchart LR
     end
 
     class S1,S4 io
-    class S2,S3 lossN
+    class S2,S3 base
     class N1,N5 io
     class N2,N3,N4 train
 ```
@@ -645,7 +645,8 @@ flowchart LR
     end
 
     class Q1,Q2 io
-    class CEL1,CEL2 lossN
+    class CEL1 lossN
+    class CEL2 io
     class PRE mathOp
     class F1 lossN
     class F2 train

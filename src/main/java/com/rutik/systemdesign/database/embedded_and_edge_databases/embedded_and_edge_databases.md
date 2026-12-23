@@ -824,7 +824,7 @@ flowchart LR
     class E4 train
     class E5 base
     class E6 base
-    class E7 lossN
+    class E7 req
 ```
 
 The first question decides most cases. If one process owns every write, any embedded engine

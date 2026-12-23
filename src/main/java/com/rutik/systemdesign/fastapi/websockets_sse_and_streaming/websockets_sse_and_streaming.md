@@ -160,9 +160,9 @@ sequenceDiagram
 
     C->>U: HTTP GET /ws (Upgrade: ws)
     U->>F: scope={type: websocket}
-    U-->>C: 101 Switching Protocols
     Note over F: await ws.accept()
     F-->>U: websocket.accept message
+    U-->>C: 101 Switching Protocols
     C->>U: ws frame (text: "hello")
     U->>F: receive() msg
     Note over F: await ws.receive_text()
@@ -195,15 +195,15 @@ flowchart TD
     C([Client C]) --> P2
 
     subgraph P1["Pod 1"]
-        M1["ConnectionManager<br/>ws_A, ws_B"]
+        M1["Connection manager<br/>ws_A, ws_B"]
     end
 
     subgraph P2["Pod 2"]
-        M2["ConnectionManager<br/>ws_C"]
+        M2["Connection manager<br/>ws_C"]
     end
 
-    M1 -->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
-    M2 -->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
+    M1 <-->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
+    M2 <-->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
 
     R@{ icon: "logos:redis", form: "square", label: "Redis Pub/Sub", pos: "b", h: 44 }
 
@@ -948,7 +948,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start([Need to push data<br/>to the client?]) --> D1{"Client also sends often,<br/>or needs binary /<br/>sub-100ms RTT?"}
+    Start([Server has data<br/>to send to the client]) --> D1{"Client also sends often,<br/>or needs binary /<br/>sub-100ms RTT?"}
     D1 -->|"yes"| WS([WebSocket])
     D1 -->|"no"| D2{"Consumer is a browser<br/>that only listens?"}
     D2 -->|"yes"| SSE([SSE])

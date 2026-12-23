@@ -385,7 +385,7 @@ flowchart LR
     class TE,VE train
     class TV,VV base
     class SIM mathOp
-    class CE lossN
+    class CE io
 ```
 
 Caption: the dual encoder is trained contrastively — the diagonal of the batch's similarity matrix is

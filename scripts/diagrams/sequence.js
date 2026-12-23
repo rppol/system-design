@@ -26,10 +26,11 @@
   // and the widest word, text, name and outer edge. A drawing takes the widest mix that fits.
   const PLANS = [
     { column: 60, label: 6, note: 9, word: 84, most: 110, name: 84, edge: 104 },
-    { column: 84, label: 3, note: 5, word: 150, most: 180, name: 132, edge: 160 },
+    { column: 84, label: 3, note: 5, word: 190, most: 190, name: 132, edge: 160 },
     { column: 112, label: 2, note: 3, word: 200, most: 260, name: 132, edge: 220 },
     { column: 160, label: 1, note: 2, word: 260, most: 360, name: 132, edge: 300 },
   ];
+  const WHOLE = [[190, 160], [190, 104], [130, 104], [105, 104], [PLANS[0].word, PLANS[0].edge]];   // the widest word and the outer edge of the tightest plan, the best first
   const LEAST = 11 / SMALL;   // the reader may shrink a drawing until its small text is 11px
 
   window.DIA_sequence = async (src, { width, id }) => {
@@ -42,7 +43,12 @@
     };
     let lo = 0, hi = PLANS.length - 1, best = at(hi);
     if (best.w > width) {
-      best = at(lo);
+      for (const [word, edge] of WHOLE) {   // small text before a name in two pieces
+        const plan = { ...PLANS[0], word, edge };
+        plans[0] = { ...plan, gaps: gaps(model, plan) };
+        best = at(lo);
+        if (best.w * LEAST <= width) break;
+      }
       if (best.w * LEAST > width) best = at(1, width);
       else if (best.w <= width) while (hi - lo > 0.02) {
         const mid = (lo + hi) / 2, trial = at(mid);
@@ -64,11 +70,12 @@
     const { db } = await parse(src);
     if (db.getBoxes().length || db.getCreatedActors().size || db.getDestroyedActors().size || db.getDiagramTitle()) return null;
     const names = Object.fromEntries(Object.entries(db.LINETYPE).map(([name, n]) => [n, name]));
-    const actors = [...db.getActors().values()].map((a) => ({ id: a.name, label: plain(a.description), person: a.type === "actor" }));
+    const said = (s) => plain(s).replace(/^"([^"]*)"$/, "$1");   // Mermaid keeps the quotes of a sequence label
+    const actors = [...db.getActors().values()].map((a) => ({ id: a.name, label: said(a.description), person: a.type === "actor" }));
     const messages = [], notes = [], frames = [], steps = [], open = [];
     let count = null;
     for (const m of db.getMessages()) {
-      const name = names[m.type], label = typeof m.message === "string" ? plain(m.message) : "";
+      const name = names[m.type], label = typeof m.message === "string" ? said(m.message) : "";
       const start = /^(LOOP|ALT|OPT|PAR|RECT|CRITICAL|BREAK)_START$/.exec(name);
       if (SIGNALS[name] && !m.centralConnection) {
         const [line, start, end] = SIGNALS[name];
@@ -127,7 +134,8 @@
   }
 
   function plate(a, most) {
-    const lines = wrap(a.label, NODE, most, 500), glyph = a.person ? 24 : 0;
+    const numbered = a.label.match(/\S+ \d{1,2}(?!\S)/g) || [];   // "Participant 1" stays on one line
+    const lines = wrap(a.label, NODE, Math.max(most, Math.min(120, wide(numbered, NODE, 500) + 1)), 500), glyph = a.person ? 24 : 0;
     return { lines, glyph, w: Math.max(56, wide(lines, NODE, 500) + glyph + 2 * (most < 100 ? 9 : PLATE.x)), h: lines.length * lead(NODE) + 2 * PLATE.y };
   }
 
@@ -166,7 +174,7 @@
       if (s.kind === "message") {
         const m = messages[s.i], a = xs[col.get(m.from)], b = xs[col.get(m.to)], disc = m.number ? DISC : 0;
         if (a === b) {
-          const room = (xs[col.get(m.from) + 1] ?? Infinity) - a - LOOP.w - 2 * GAP;
+          const room = (xs[col.get(m.from) + 1] ?? Infinity) - a - LOOP.w - 2 * GAP + 0.5;
           const lines = wrap(m.label, SMALL, Math.min(room, edge)), at = a + LOOP.w + GAP;
           return grow({ lines, x0: a - 8 - disc, x1: at + wide(lines, SMALL), at });
         }
@@ -182,7 +190,7 @@
         const most = i !== j ? xs[j] - xs[i] + 2 * NOTE.over : n.place === "over" ? 2 * Math.min(left, right, edge / 2 + GAP + NOTE.x) - 2 * GAP : Math.min(n.place === "left" ? left : right, edge + 2 * (GAP + NOTE.x)) - 2 * GAP;
         const lines = wrap(n.label, SMALL, most - 2 * NOTE.x + 0.5), w = i !== j ? most : wide(lines, SMALL) + 2 * NOTE.x;
         const at = n.place === "over" ? (xs[i] + xs[j]) / 2 : n.place === "left" ? xs[i] - GAP - w / 2 : xs[i] + GAP + w / 2;
-        const text = near && w > near / 2 ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
+        const text = near && w > near ? at - w / 2 + NOTE.x + wide(lines, SMALL) / 2 : at;
         return grow({ lines, at: text, x0: at - w / 2, x1: at + w / 2 });
       }
       if (s.kind === "open") open.push({ x0: Infinity, x1: -Infinity, titles: [] });
@@ -232,6 +240,7 @@
         const short = (h) => h === "none" ? 0 : h === "cross" ? 9 : h === "open" ? 1 : HEAD;
         if (a === b) {
           const h = Math.max(LOOP.h, tall), out = edge(a, 1) + (m.number ? DISC + 1 : 0), to = edge(a, 1, extra) + short(m.end), far = xs[a] + LOOP.w;
+          if (m.number && k) y = Math.max(y, last + 2 * DISC - 4 - (h - LOOP.h) / 2);   // two numbers in a column do not touch
           lineY = y + 7 + (h - LOOP.h) / 2;
           d = `M${num(out)} ${num(lineY)}H${num(far - 6)}q6 0 6 6v${LOOP.h - 12}q0 6-6 6H${num(to)}`;
           if (row.lines.length) labels.push(say(row, row.at - x0, lineY + LOOP.h / 2, mark, "start"));

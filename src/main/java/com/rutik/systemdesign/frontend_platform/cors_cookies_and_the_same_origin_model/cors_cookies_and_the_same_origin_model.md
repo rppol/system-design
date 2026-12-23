@@ -149,10 +149,10 @@ flowchart LR
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad   fill:#2c313a,stroke:#e06c75,color:#abb2bf
-    class req start
+    class req,pre start
     class simple,ok,hdr dec
     class send,read good
-    class pre,block,opaque bad
+    class block,opaque bad
 ```
 
 The two rejection points are different failures with different fixes. A preflight failure
@@ -202,10 +202,10 @@ flowchart LR
 ```mermaid
 flowchart LR
     r(["Cross-site request<br/>carrying a cookie"]) --> ss{"SameSite<br/>value?"}
-    ss -->|Strict| never(["Never attached"])
+    ss -->|Strict| never(["Cookie blocked"])
     ss -->|Lax| nav{"Top-level<br/>GET navigation?"}
     nav -->|yes| attach1(["Attached"])
-    nav -->|no| never2(["Not attached"])
+    nav -->|no| never2(["Cookie blocked"])
     ss -->|None plus Secure| attach2(["Attached"])
     attach1 --> cors(["CORS then decides<br/>the read"])
     attach2 --> cors
@@ -251,10 +251,10 @@ flowchart LR
     q1 -->|"absent or ok"| q2{"200 but JS<br/>cannot read?"}
     q2 -->|yes| f2(["Allow-Origin mismatch<br/>or missing Expose-Headers"])
     q2 -->|no| f3(["Cookie never attached<br/>check SameSite and Secure"])
-    classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
+    classDef bad   fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef fix   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    class sym start
+    class sym bad
     class q1,q2 dec
     class f1,f2,f3 fix
 ```

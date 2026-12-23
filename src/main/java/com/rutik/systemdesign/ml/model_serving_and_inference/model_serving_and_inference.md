@@ -181,20 +181,23 @@ flowchart TD
     router -->|"Canary"| canV1["v1 stable\nserves 95%"]
     router -->|"Canary"| canV2["v2 candidate\nserves 5%"]
 
-    router -->|"Shadow"| shV1["v1 serves users\n100%"]
-    router -->|"Shadow"| shV2["v2 shadow\nlogged, not served"]
+    router -->|"Shadow"| shV1["v1 live\nserves 100%"]
+    router -->|"Shadow"| shV2["v2 shadow\nlogged, reply dropped"]
 
     router -->|"Blue-Green"| blue["Blue v1\nactive"]
     router -->|"Blue-Green"| green["Green v2\nidle, warmed"]
 
+    canV1 --> metrics
     canV2 --> metrics["Compare metrics\nlatency / accuracy / KPI"]
+    shV1 --> metrics
     shV2 --> metrics
+    blue --> metrics
     green --> metrics
     metrics --> decide{"Promote or\nrollback?"}
 
     class traffic io
     class router,decide mathOp
-    class canV1,shV1,blue base
+    class canV1,shV1,blue io
     class canV2,shV2,green train
     class metrics req
 ```
@@ -214,16 +217,16 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph Training
-        pt@{ icon: "logos:pytorch-icon", form: "square", label: "PyTorch Model", pos: "b", h: 44 }
-        pt -->|"torch.onnx.export()"| onnx["model.onnx"]
+        pt@{ icon: "logos:pytorch-icon", form: "square", label: "PyTorch", pos: "b", h: 44 }
+        pt -->|"export"| onnx["model.onnx"]
     end
     subgraph Serving
-        inp(["Input Tensor"]) --> sess["ONNXRuntime Session\nCUDA / CPU provider"]
+        inp(["Input Tensor"]) --> sess["ONNXRuntime\nSession\nCUDA / CPU"]
         sess --> outp(["Output Tensor"])
         outp --> post2["Postprocess"]
         post2 --> resp2(["Response"])
     end
-    onnx -.->|"load at startup"| sess
+    onnx -.->|"load"| sess
 
     class inp,outp,resp2 io
     class onnx base

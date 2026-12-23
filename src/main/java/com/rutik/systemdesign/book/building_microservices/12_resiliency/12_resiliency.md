@@ -354,7 +354,7 @@ flowchart LR
 
     subgraph SHARED["shared pool - no bulkhead"]
         S1(["Order service"]) --> SP(["one pool<br/>200 conns"])
-        SP --> SI(["Inventory"])
+        SP --> SI(["Inventory<br/>starved, unreachable"])
         SP --> SR(["Recommendations<br/>HUNG"])
     end
     subgraph SPLIT["split pools - bulkheaded"]
@@ -366,8 +366,8 @@ flowchart LR
 
     class S1,B1 io
     class SP,BP1,BP2 base
-    class SI,BI train
-    class SR,BR lossN
+    class BI train
+    class SI,SR,BR lossN
 ```
 
 *Caption: with one shared pool, a hung recommendations service drains all 200 connections and

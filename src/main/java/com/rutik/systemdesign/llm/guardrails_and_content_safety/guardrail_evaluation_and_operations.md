@@ -112,7 +112,8 @@ flowchart LR
     class SAMP,SWEEP mathOp
     class LBL,DIS train
     class POL,SHDW,CAN,ENF base
-    class RB,INC lossN
+    class INC lossN
+    class RB base
     class DRIFT,APP req
 ```
 

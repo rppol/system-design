@@ -149,7 +149,7 @@ flowchart LR
     route -->|"team=payments"| payTeam(["Payments<br/>on-call only"])
 
     class am,proc,route mathOp
-    class pd,payTeam lossN
+    class pd,payTeam mathOp
     class slack train
 ```
 
@@ -173,7 +173,7 @@ flowchart LR
 
     class overview io
     class service req
-    class trace lossN
+    class trace req
     class logs base
 ```
 

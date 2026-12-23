@@ -145,7 +145,7 @@ flowchart LR
     class start io
     class web,trust,hot,needs req
     class wb,comp train
-    class native lossN
+    class native base
     class svc frozen
 ```
 

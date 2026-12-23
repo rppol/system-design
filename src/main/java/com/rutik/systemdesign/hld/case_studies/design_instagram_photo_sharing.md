@@ -146,7 +146,7 @@ flowchart LR
     Cache("Metadata cache<br/>distributed cache tier")
 
     Client -->|"1 create upload"| API
-    API --> Meta
+    API -->|"asset row"| Meta
     Client -->|"2 PUT bytes"| Ingest
     Ingest --> Blob
     Blob -->|"3 object created"| Queue
@@ -155,20 +155,20 @@ flowchart LR
     Proc --> Safety
     Proc -->|"4 renditions ready"| Meta
     Client -->|"5 publish"| API
-    Feed --> Cache
-    Cache --> Meta
     Client -->|"6 GET image"| CDN
     CDN -->|"miss"| Shield
     Shield --> Blob
     Shield --> Warm
     Blob -.->|"tier after 30 days"| Warm
+    Meta --> Cache
+    Cache --> Feed
 
     class Client io
     class API,Ingest,Feed req
     class Meta,Cache frozen
     class Blob,Warm base
     class Queue,Proc mathOp
-    class Safety lossN
+    class Safety req
     class CDN,Shield train
 ```
 

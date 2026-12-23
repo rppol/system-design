@@ -243,7 +243,7 @@ flowchart LR
     class Start io
     class Q1,Q2 base
     class Block train
-    class Oldest,Newest lossN
+    class Oldest,Newest io
 ```
 
 Default to `DROP_OLDEST` for general application logging unless the log stream itself is the compliance record, in which case `BLOCK` is the only defensible choice — and the caller's SLA has to budget for that stall. Logback's `AsyncAppender` shows a fourth option by default: once its queue is 80% full, it discards incoming `TRACE`, `DEBUG` and `INFO` events and still blocks for `WARN` and `ERROR`, so it drops by severity, not by age.

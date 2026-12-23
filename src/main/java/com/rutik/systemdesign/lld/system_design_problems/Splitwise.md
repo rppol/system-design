@@ -214,7 +214,7 @@ flowchart TD
     Heaps --> Cond{"Both heaps non-empty?"}
     Cond -- no --> Done(["Return transactions<br/>(at most N-1 for N users)"])
     Cond -- yes --> Pop["Pop largest creditor C<br/>and largest debtor D"]
-    Pop --> Settle["settle = min(creditAmt, debtAmt)<br/>add Transaction(D to C, settle)"]
+    Pop --> Settle["Settle C and D<br/>settle = min(creditAmt, debtAmt)<br/>Transaction(D to C, settle)"]
     Settle --> Remainder["remainder_C = creditAmt - settle<br/>remainder_D = debtAmt - settle"]
     Remainder --> CheckC{"remainder_C above 0?"}
     CheckC -- yes --> PushC["Push C back onto creditorHeap"] --> Cond

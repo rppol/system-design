@@ -154,8 +154,7 @@ flowchart LR
     class chain base
     class anchor,build mathOp
     class worm frozen
-    class file req
-    class ack lossN
+    class file,ack req
     class recon train
 ```
 
@@ -187,7 +186,7 @@ anchor catches an admin who recomputes every hash after the edit.
 
 ```mermaid
 timeline
-    title SAR filing clock for a US bank (F27a)
+    title SAR filing clock for a US bank
     Day 0 : Initial detection of facts that may require a SAR
     Day 30 : Filing due when a suspect is identified
     Day 60 : Latest filing date when no suspect is identified

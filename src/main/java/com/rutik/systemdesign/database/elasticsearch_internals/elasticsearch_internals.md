@@ -408,7 +408,7 @@ flowchart LR
     class COLD req
     class FRZ frozen
     class REPO mathOp
-    class DEL lossN
+    class DEL mathOp
 ```
 
 Cold and frozen are the same underlying feature — a snapshot mounted as a searchable index — used
@@ -452,7 +452,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CL(["HTTP 9200<br/>Transport 9300"]) --> NET("Netty<br/>http_worker threads")
+    CL(["HTTP 9200,<br/>Transport 9300"]) --> NET("Netty<br/>http_worker threads")
     NET --> COORD("Coordination<br/>route by shard")
     COORD --> WP("write pool<br/>size = CPUs<br/>queue 10000")
     COORD --> SP("search pool<br/>size = 1.5xCPU + 1<br/>queue 1000")
@@ -472,7 +472,7 @@ flowchart LR
     class COORD mathOp
     class WP,SP train
     class ENG,SRCH base
-    class TLOG lossN
+    class TLOG mathOp
     class BUF req
     class SEG frozen
     class MRG mathOp
@@ -1389,11 +1389,11 @@ flowchart LR
     Q(["terms agg<br/>size 3"]) --> S0("Shard 0<br/>sends top shard_size")
     Q --> S1("Shard 1<br/>sends top shard_size")
     Q --> S2("Shard 2<br/>sends top shard_size")
+    S0 -.->|"a term below<br/>the cutoff<br/>is not sent"| ERR("Undercount")
     S0 --> RED("Coordinator<br/>sum by key<br/>keep top 3")
     S1 --> RED
     S2 --> RED
-    RED --> OUT(["buckets<br/>+ doc_count_error_upper_bound<br/>+ sum_other_doc_count"])
-    S1 -.->|"a term below this<br/>shard's cutoff is<br/>invisible forever"| ERR("Undercount")
+    RED --> OUT(["buckets<br/>doc_count_error_upper_bound<br/>sum_other_doc_count"])
     ERR -.-> OUT
 
     class Q io
@@ -1797,7 +1797,7 @@ quadrantChart
     quadrant-3 "Batch and focused"
     quadrant-4 "Batch and analytical"
     "Elasticsearch": [0.72, 0.74]
-    "PostgreSQL FTS": [0.55, 0.95]
+    "PostgreSQL FTS": [0.55, 0.88]
     "ClickHouse": [0.88, 0.55]
     "Redis": [0.16, 0.97]
     "Solr": [0.62, 0.72]

@@ -122,13 +122,13 @@ flowchart LR
     classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     ws(["WebSocket / SockJS session"]) --> inbound["clientInboundChannel"]
-    inbound --> ann["SimpAnnotationMethodMessageHandler\n@MessageMapping / @SubscribeMapping"]
-    inbound --> userDest["UserDestinationMessageHandler\nresolves /user/** to a per-session queue"]
+    inbound --> ann["App destinations\n@MessageMapping,\n@SubscribeMapping"]
+    inbound --> userDest["User destinations\n/user/** to a\nper-session queue"]
     ann --> broker["brokerChannel"]
     userDest --> broker
     broker --> pick{"Which broker is configured?"}
-    pick -- "enableSimpleBroker" --> simple["SimpleBroker\nin-JVM subscription registry"]
-    pick -- "enableStompBrokerRelay" --> relay["StompBrokerRelay\nTCP relay to RabbitMQ / ActiveMQ"]
+    pick -- "in memory" --> simple["SimpleBroker\nin-JVM subscription registry"]
+    pick -- "external" --> relay["Broker relay\nTCP to RabbitMQ\nor ActiveMQ"]
     simple --> outbound["clientOutboundChannel"]
     relay --> outbound
     outbound --> ws2(["Every subscribed WebSocket / SockJS session"])
@@ -140,7 +140,7 @@ flowchart LR
     class simple,relay base
 ```
 
-Every `@MessageMapping`/`@SubscribeMapping` handler and every `SimpMessagingTemplate` call only ever talks to `brokerChannel`; the `pick` decision — simple broker or relay — is made once, in configuration, and is invisible to application code. This is exactly why swapping brokers to fix Pitfall 1 (below) requires no changes to any controller.
+`SimpAnnotationMethodMessageHandler` serves the app destinations, and `UserDestinationMessageHandler` resolves the user destinations. Every `@MessageMapping`/`@SubscribeMapping` handler and every `SimpMessagingTemplate` call only ever talks to `brokerChannel`; the broker choice, `enableSimpleBroker` or `enableStompBrokerRelay`, is made once, in configuration, and is invisible to application code. This is exactly why swapping brokers to fix Pitfall 1 (below) requires no changes to any controller.
 
 ### Broken — simple broker across two instances
 
@@ -154,10 +154,10 @@ flowchart TD
     classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     subgraph Instance1["Instance 1 - SimpleBroker (local JVM memory)"]
-        reg1["subscription registry: Bidder A -> /topic/auction.42"]
+        reg1["Subscription registry\nBidder A on /topic/auction.42"]
     end
     subgraph Instance2["Instance 2 - SimpleBroker (local JVM memory)"]
-        reg2["subscription registry: empty - Bidder A is not connected here"]
+        reg2["Subscription registry\nempty, Bidder A is not here"]
     end
     bidderA(["Bidder A's browser\nSUBSCRIBE /topic/auction.42"]) --> Instance1
     bidderB(["Bidder B's browser\nSEND /app/auction.42.bid"]) --> Instance2
@@ -172,7 +172,7 @@ flowchart TD
 ### Fixed — external STOMP broker relay
 
 ```mermaid
-flowchart TD
+flowchart LR
     classDef io     fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -187,13 +187,10 @@ flowchart TD
         relay2["StompBrokerRelay\nTCP client to broker:61613"]
     end
     rmq@{ icon: "logos:rabbitmq", form: "square", label: "RabbitMQ<br/>STOMP plugin", pos: "b", h: 44 }
-    bidderA(["Bidder A's browser\nSUBSCRIBE /topic/auction.42"]) --> Instance1
-    bidderB(["Bidder B's browser\nSEND /app/auction.42.bid"]) --> Instance2
-    relay1 <--> rmq
-    relay2 <--> rmq
-    Instance2 -- "relay forwards the SEND frame" --> rmq
-    rmq -- "fans out to every relay subscribed to auction.42" --> relay1
-    relay1 -- "delivered over Bidder A's own open connection" --> bidderA
+    bidderB(["Bidder B's browser\nSEND /app/auction.42.bid"]) --> relay2
+    relay2 -- "SEND" --> rmq
+    rmq -- "fans out" --> relay1
+    relay1 --> bidderA(["Bidder A's browser\nSUBSCRIBE /topic/auction.42"])
 
     class relay1,relay2 train
     class bidderA,bidderB io
@@ -952,7 +949,7 @@ flowchart TD
     i1 <--> rmq
     i2 <--> rmq
     i3 <--> rmq
-    i2 -. "outbid user offline<br/>per SimpUserRegistry" .-> push("Push notification service<br/>offline outbid alerts")
+    i3 -. "outbid user offline<br/>per SimpUserRegistry" .-> push("Push notification service<br/>offline outbid alerts")
 
     class lb req
     class i1,i2,i3 train

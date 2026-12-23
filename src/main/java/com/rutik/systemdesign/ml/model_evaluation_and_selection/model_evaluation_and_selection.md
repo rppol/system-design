@@ -179,7 +179,7 @@ flowchart TD
     class TS frozen
     class TP,CV,RT train
     class MS mathOp
-    class EV lossN
+    class EV mathOp
 ```
 
 The 20% test set (purple, locked) stays untouched until the single final evaluation; every model-selection decision runs off the mean CV score, so the test estimate remains unbiased.
@@ -253,7 +253,7 @@ flowchart TD
     class OTr,HP,RF train
     class OTe frozen
     class BP mathOp
-    class SC lossN
+    class SC mathOp
 ```
 
 Nested CV separates tuning from evaluation: the inner loop picks hyperparameters while the outer test fold is scored exactly once, so the reported number is not inflated by reusing the selection data — the trap behind Pitfall 2.

@@ -157,7 +157,7 @@ flowchart LR
     class TM,IM,VM train
     class TS,IS,VS req
     class C mathOp
-    class Y lossN
+    class Y req
 ```
 
 Caption: late fusion decides each modality in isolation and only merges the *numbers* at the end —
@@ -200,7 +200,7 @@ flowchart LR
     class TE,IE,VE frozen
     class F mathOp
     class CL train
-    class Y lossN
+    class Y io
 ```
 
 Caption: early fusion joins the modality embeddings *before* the classifier, so a single model can
@@ -307,7 +307,7 @@ flowchart LR
     class F io
     class S base
     class H1,H2,H3,H4 train
-    class P1,P2,P3,P4 lossN
+    class P1,P2,P3,P4 io
 ```
 
 Caption: the multi-task shape — one expensive shared bottom computed once, then cheap per-category

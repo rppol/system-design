@@ -197,11 +197,11 @@ flowchart LR
     classDef bad fill:#2c313a,stroke:#e06c75,color:#abb2bf
     Q(["need a control"]) -->|"a native element<br/>exists"| N(["button, a, input,<br/>select, details,<br/>dialog"])
     N --> F(["free: focusable,<br/>keyboard, state,<br/>name, forms"])
-    Q -->|"no native element<br/>tabs, tree, combobox"| R(["div plus ARIA"])
-    R --> B1(["you implement<br/>tabindex"])
-    R --> B2(["you implement<br/>Enter, Space, arrows"])
-    R --> B3(["you implement<br/>aria-expanded,<br/>aria-selected"])
-    R --> B4(["you implement<br/>the name"])
+    Q -->|"no native element<br/>tabs, tree, combobox"| R(["div plus ARIA<br/>you implement the rest"])
+    R --> B1(["Focus<br/>tabindex"])
+    R --> B2(["Keyboard<br/>Enter, Space, arrows"])
+    R --> B3(["State<br/>aria-expanded,<br/>aria-selected"])
+    R --> B4(["Name<br/>the accessible name"])
     B1 --> D(["four chances<br/>to ship it wrong"])
     B2 --> D
     B3 --> D

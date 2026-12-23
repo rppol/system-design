@@ -123,11 +123,11 @@ flowchart TD
     img([Input image]) --> bb["ResNet-50 / Xception backbone"]
     bb --> enc([Encoder features\nstride 16 · dilated conv])
     subgraph aspp["ASPP · Atrous Spatial Pyramid Pooling"]
-        a1["1×1 conv"]
-        a2["3×3 conv · d=6"]
-        a3["3×3 conv · d=12"]
-        a4["3×3 conv · d=18"]
-        a5["Global Avg Pool"]
+        a1["1×1\nconv"]
+        a2["3×3\nd=6"]
+        a3["3×3\nd=12"]
+        a4["3×3\nd=18"]
+        a5["global\npool"]
     end
     enc --> a1
     enc --> a2
@@ -195,10 +195,10 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    roi([RoI Align · 14×14×C per RoI]) --> heads["Existing Faster R-CNN heads\nclass + box"]
+    roi([RoI Align\n14×14×C per RoI]) --> heads["Existing Faster R-CNN heads\nclass + box"]
     roi --> m1["Mask Head NEW\nConv3×3 ×4 → 14×14×256"]
-    m1 --> m2["Deconv2×2 stride 2 → 28×28"]
-    m2 --> m3["Conv1×1 → 28×28×num_cls\none mask per class"]
+    m1 --> m2["Deconv2×2\nstride 2 → 28×28"]
+    m2 --> m3["Conv1×1\n28×28×num_cls\none mask per class"]
     m3 --> outp([Binary mask for predicted class\n28×28 → upsample to RoI size])
 
     class roi,outp io

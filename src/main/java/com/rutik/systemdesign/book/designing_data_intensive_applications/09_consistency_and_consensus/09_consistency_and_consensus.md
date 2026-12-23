@@ -570,8 +570,8 @@ stateDiagram-v2
     state "Voted YES" as VotedYes
     state "In Doubt" as InDoubt
 
-    [*] --> VotedYes: participant votes YES<br/>(promised, cannot abort alone)
-    VotedYes --> InDoubt: coordinator CRASHES<br/>before broadcasting decision
+    [*] --> VotedYes: votes YES,<br/>cannot abort alone
+    VotedYes --> InDoubt: coordinator CRASHES<br/>before it broadcasts
     InDoubt --> Blocked: must WAIT, holding locks
     Blocked --> Committed: coordinator recovers,<br/>sends COMMIT
     Blocked --> Aborted: coordinator recovers,<br/>sends ABORT
@@ -579,9 +579,8 @@ stateDiagram-v2
     Aborted --> [*]
 
     note right of Blocked
-        Raft/Paxos avoid this — decide via a MAJORITY,
-        not ALL, so a minority failure (incl. the
-        leader) can't freeze the decision
+        Raft/Paxos avoid this:
+        a MAJORITY decides, not ALL
     end note
 ```
 
@@ -613,8 +612,8 @@ flowchart TD
     class P mathOp
     class PC mathOp
     class EC mathOp
-    class CPN train
-    class APN lossN
+    class CPN base
+    class APN io
     class LATN req
     class CONN frozen
 ```

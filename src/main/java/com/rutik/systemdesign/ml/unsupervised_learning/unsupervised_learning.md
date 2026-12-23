@@ -90,7 +90,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    init([Initialize k centroids\nrandom or k-means++]) --> assign["Assign each point to\nnearest centroid · Euclidean\nO(n·k·d) per iteration"]
+    init([Initialize k centroids\nrandom or k-means++]) --> assign["Assign each point to\nnearest centroid\nEuclidean · O(n·k·d) per iteration"]
     assign --> recompute["Recompute centroids\nas cluster means"]
     recompute --> moved{"Centroids moved?"}
     moved -->|"yes — iterate"| assign
@@ -278,7 +278,7 @@ flowchart TD
     center --> cov["Covariance matrix\nC = X_c^T · X_c / (n−1) · d×d"]
     cov --> eig["Eigendecomposition\nC = V · diag(λ) · V^T"]
     eig --> sort["Sort eigenvectors by\neigenvalue, descending"]
-    sort --> project["Project onto top-k → X_reduced\n= X_c · V(:, :k) · n×k"]
+    sort --> project["Project onto top-k\nX_reduced =\nX_c · V(:, :k)\nn×k"]
     project --> evr([explained_variance_ratio\n= λ_i / Σλ])
 
     class X,evr io

@@ -156,7 +156,7 @@ flowchart TD
     mr --> ev
     mw --> ev
 
-    class ss,lin,seq lossN
+    class ss,lin,seq req
     class ser frozen
     class cau,pram,wfr base
     class ryw,mr,mw req

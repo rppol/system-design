@@ -125,7 +125,7 @@ classDiagram
     C4Game *-- C4Board : owns
     C4Game o-- C4Move : history stack
     C4Game --> C4GameState : state
-    C4Game o-- C4GameListener : notifies
+    C4Game o-- "*" C4GameListener : notifies
     C4MoveStrategy <|.. C4ScriptedStrategy
     C4MoveStrategy <|.. C4WinOrBlockStrategy
     C4MoveStrategy ..> C4Board : reads
@@ -257,13 +257,16 @@ stateDiagram-v2
     classDef done fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     [*] --> IN_PROGRESS
+    state "Terminal states" as Over {
+        RED_WINS
+        YELLOW_WINS
+        DRAW
+    }
     IN_PROGRESS --> IN_PROGRESS : legal move, no four, board not full
     IN_PROGRESS --> RED_WINS : RED connects four
     IN_PROGRESS --> YELLOW_WINS : YELLOW connects four
     IN_PROGRESS --> DRAW : 42nd disc, no four
-    RED_WINS --> IN_PROGRESS : undo
-    YELLOW_WINS --> IN_PROGRESS : undo
-    DRAW --> IN_PROGRESS : undo
+    Over --> IN_PROGRESS : undo
 
     class IN_PROGRESS live
     class RED_WINS,YELLOW_WINS,DRAW done

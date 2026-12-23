@@ -1774,11 +1774,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    C(["Client<br/>one request"]) --> G(["API gateway<br/>auth, rate limit,<br/>routing, composition"])
+    C(["Client<br/>one request"]) --> G(["API gateway<br/>auth, rate limit,<br/>routing, composition<br/>availability 0.999^3"])
     G --> S1(["Orders svc"])
     G --> S2(["Users svc"])
     G --> S3(["Inventory svc"])
-    S1 -.->|"availability<br/>multiplies:<br/>0.999^3"| G
 
     class C io
     class G req
@@ -1908,11 +1907,8 @@ flowchart LR
         D2(["Node 2"])
         D3(["Node 3"])
     end
-    ST -.->|"soft dependency:<br/>poll last-known-good"| D1
-    ST -.-> D2
-    ST -.-> D3
-    U(["User traffic"]) --> D1
-    U --> D2
+    ST -.->|"soft dependency:<br/>poll last-known-good"| DP
+    U(["User traffic"]) --> DP
 
     class M mathOp
     class ST train
@@ -2103,6 +2099,7 @@ flowchart LR
     T --> P1(["Partition 1"])
     P0 --> GA(["Consumer group A<br/>own offsets"])
     P1 --> GA
+    P1 --> GB
     P0 --> GB(["Consumer group B<br/>independent offsets"])
 
     class P io
@@ -2365,7 +2362,7 @@ flowchart LR
     class EC train
     class DB mathOp
     class BLOB frozen
-    class MQ lossN
+    class MQ req
 ```
 
 Caption: every layer between the client and the database exists to keep requests *away* from the
@@ -2530,10 +2527,10 @@ quadrantChart
     quadrant-2 Scales freely
     quadrant-3 Avoid at scale
     quadrant-4 Correct but capped
-    CDN and caching: [0.12, 0.9]
-    Consistent hashing shards: [0.35, 0.78]
-    Leader-follower replicas: [0.5, 0.6]
-    Message broker decoupling: [0.28, 0.82]
+    CDN and caching: [0.12, 0.94]
+    Consistent hashing: [0.35, 0.7]
+    Leader-follower replicas: [0.52, 0.6]
+    Message broker: [0.28, 0.82]
     Cross-partition 2PC: [0.9, 0.2]
 ```
 

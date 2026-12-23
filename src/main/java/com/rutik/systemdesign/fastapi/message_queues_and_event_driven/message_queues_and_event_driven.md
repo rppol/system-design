@@ -668,17 +668,17 @@ async for msg in consumer:
 
 ### Pitfall 5: Ignoring Consumer Lag Until Queues Blow Up
 
-Consumer lag (difference between latest offset and committed offset) is the primary health signal for a Kafka consumer. Teams that only monitor HTTP error rates miss growing backlogs. With a 6-partition topic and each consumer processing 500 msg/s, a consumer processing 400 msg/s accumulates 36 k messages of lag per minute. At that rate, a 30-minute outage creates an 18-million-message backlog requiring 10 hours to drain at normal throughput. Alert when lag exceeds a threshold that would breach your processing SLA.
+Consumer lag (difference between latest offset and committed offset) is the primary health signal for a Kafka consumer. Teams that only monitor HTTP error rates miss growing backlogs. With a 6-partition topic and each consumer processing 500 msg/s, a consumer processing 400 msg/s accumulates 36 k messages of lag per minute. A full outage is much worse. On a topic that takes 10,000 msg/s, 30 minutes without consumers builds a backlog of 18 million messages, and 500 msg/s of spare capacity needs 10 hours to drain it. Alert when lag exceeds a threshold that would breach your processing SLA.
 
 ```mermaid
 xychart-beta
-    title "Consumer Lag: 30-min Outage, Then Drain at Normal Throughput"
-    x-axis ["outage start", "+10m", "+20m", "outage ends (30m)", "+2h30", "+5h", "+7h30", "drained (+10h)"]
+    title "Consumer Lag: 18 M After a 30-min Outage, Then a 10 h Drain"
+    x-axis "Hours since the outage started" 0 --> 10.5
     y-axis "Backlog (millions of messages)" 0 --> 18
-    line [0, 6, 12, 18, 12, 8, 4, 0]
+    line [0, 18, 17.1, 16.2, 15.3, 14.4, 13.5, 12.6, 11.7, 10.8, 9.9, 9, 8.1, 7.2, 6.3, 5.4, 4.5, 3.6, 2.7, 1.8, 0.9, 0]
 ```
 
-A 30-minute outage lets the entire producer rate pile up as backlog; draining those 18 million messages at normal throughput then takes 10 hours — 20x longer than the outage itself, and invisible to anyone watching only HTTP error rates.
+During the 30-minute outage, all 10,000 msg/s from the producers become backlog. With 500 msg/s of spare capacity, the 18 million messages take 10 hours to drain, 20 times longer than the outage. HTTP error rates do not show this.
 
 Lag and its drain time are two applications of the same subtraction:
 
@@ -919,7 +919,7 @@ flowchart TD
     poller -->|"send_and_wait, mark sent"| topic
 
     topic --> invoiceSvc["invoice-svc<br/>group: invoice<br/>manual commit, idempotent"]
-    topic --> inventorySvc["inventory-svc<br/>group: invnty<br/>manual commit, idempotent"]
+    topic --> inventorySvc["inventory-svc<br/>group: inventory<br/>manual commit, idempotent"]
     topic --> notifySvc["notification-svc<br/>group: notify<br/>at-most-once ok"]
 
     invoiceSvc -.->|"3 retries exhausted"| dlt["orders.DLT topic"]

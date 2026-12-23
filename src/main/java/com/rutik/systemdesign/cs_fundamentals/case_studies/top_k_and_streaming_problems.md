@@ -230,7 +230,7 @@ flowchart LR
     class A,G io
     class B,D mathOp
     class C train
-    class E,F lossN
+    class E,F mathOp
 ```
 
 The size-k min-heap is a bouncer: only a value that beats the current weakest entry (the root) survives, so the heap never exceeds k and every branch costs O(log k) — the identical decision flow drives Variant 1's static heap build above.

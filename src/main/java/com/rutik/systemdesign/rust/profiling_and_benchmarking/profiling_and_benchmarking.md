@@ -177,7 +177,7 @@ flowchart LR
     class cpu,heap train
     class con req
     class off frozen
-    class fix lossN
+    class fix base
 ```
 
 A flat CPU profile with high latency points away from CPU tools. In an async service,

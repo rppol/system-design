@@ -116,7 +116,7 @@ flowchart LR
     cq{"Consistency<br/>requirement?"}
     cq -->|"Strong ACID<br/>payments, inventory, auth"| strong(["PostgreSQL, MySQL,<br/>CockroachDB, TiDB, Spanner"])
     cq -->|"Eventual BASE<br/>feeds, counts, search"| eventual(["Cassandra, DynamoDB,<br/>Elasticsearch, Redis"])
-    cq -->|"Read-your-writes<br/>profile updates"| ryw(["PG primary read<br/>DynamoDB strong read<br/>Cassandra CL=QUORUM<br/>MongoDB primary read"])
+    cq -->|"Read-your-writes<br/>profile updates"| ryw(["PG primary,<br/>DynamoDB strong read,<br/>Cassandra QUORUM,<br/>MongoDB primary"])
 
     class cq mathOp
     class strong,eventual,ryw base

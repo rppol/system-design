@@ -757,7 +757,7 @@ flowchart LR
     Q2 -->|"yes"| Q3{"is anyone else<br/>already paged for it?"}
     Q3 -->|"yes"| DROP(["Drop the<br/>duplicate page"])
     Q3 -->|"no"| PAGE(["Page a human"])
-    DASH --> TICK(["Ticket if it needs<br/>work, not urgency"])
+    DASH --> TICK(["Ticket<br/>if it needs work,<br/>not urgency"])
 
     class C io
     class Q1,Q2,Q3 mathOp
@@ -823,7 +823,7 @@ flowchart LR
     end
     subgraph OUT["what the user gets"]
         LA(["Latency<br/>split success vs error"])
-        ER(["Errors<br/>explicit, implicit, by policy"])
+        ER(["Errors<br/>explicit, implicit,<br/>by policy"])
     end
     subgraph CAP["headroom"]
         SA(["Saturation<br/>how full, and how soon full"])
@@ -890,14 +890,14 @@ stateDiagram-v2
 
     [*] --> MeanSLO
     MeanSLO: SLO based on a synthetic client mean
-    MeanSLO --> Volume: worst 5 percent drives the mean
+    MeanSLO --> Volume: worst 5 percent<br/>drives mean
     Volume: Email and paging alerts fire voluminously
-    Volume --> Triage: engineers triage instead of engineering
+    Volume --> Triage: engineers triage<br/>instead of engineering
     Triage: Real user-affecting problems get missed
     Triage --> Volume: nothing gets fixed, so alerts continue
-    Triage --> Relax: dial SLO back to p75, disable email alerts
+    Triage --> Relax: SLO back to p75,<br/>email alerts off
     Relax: Deliberate short-term availability hit
-    Relax --> Fixed: breathing room to fix Bigtable and the storage stack
+    Relax --> Fixed: room to fix<br/>Bigtable<br/>and storage
     Fixed: Faster progress toward a better service
 
     class MeanSLO warn

@@ -65,18 +65,18 @@ The lowest level: `JsonParser.nextToken()` pulls one `JsonToken` at a time (`STA
 
 ```mermaid
 flowchart TD
-    START(["Need to read or write JSON"]) --> Q1{"Compile-time POJO\nor record available?"}
-    Q1 -->|"yes"| DATABIND["Data binding\nObjectMapper readValue / writeValueAsString"]
+    START(["Need to read or write JSON"]) --> Q3{"Payload huge, or on a\nlatency/throughput hot path?"}
+    Q1{"Compile-time POJO\nor record available?"}
+    Q1 -->|"yes"| DATABIND["Data binding\nreadValue,\nwriteValueAsString"]
     Q1 -->|"no — shape unknown\nor varies per message"| Q2{"Need to inspect or route\nbefore deciding what to do?"}
-    Q2 -->|"yes — partial read,\ntransform, dynamic routing"| TREE["Tree model\nJsonNode, ObjectNode\nmapper.readTree(json)"]
+    Q2 -->|"yes — partial read,\ntransform, dynamic routing"| TREE["Tree model\nJsonNode, readTree(json)"]
     Q2 -->|"no — just want raw\nkeys and values"| SIMPLE["Simple data binding\nMap of String to Object"]
-    START --> Q3{"Payload huge, or on a\nlatency/throughput hot path?"}
     Q3 -->|"yes — GB files, NDJSON,\nvery high QPS"| STREAM["Streaming API\nJsonParser, JsonGenerator"]
     Q3 -->|"no — typical request\nor response size"| Q1
-    DATABIND --> DONE(["POJO / record in hand"])
+    DATABIND --> DONE(["Value in memory\nPOJO, JsonNode, or Map"])
     TREE --> DONE
     SIMPLE --> DONE
-    STREAM --> DONE
+    STREAM --> TOK(["Tokens, one at a time\nyour code builds the value"])
 ```
 
 Reader note: this flowchart's nodes are intentionally left uncolored so the reader's automatic tinting applies uniformly.
@@ -88,12 +88,11 @@ Default to data binding; drop to tree only when the shape genuinely varies; drop
 ```mermaid
 sequenceDiagram
     participant App as Application code
-    participant OM as ObjectMapper
-    participant JF as JsonFactory
-    participant JP as JsonParser
-    participant DC as DeserializationContext
-    participant BD as BeanDeserializer (cached)
-    participant POJO as MyType instance
+    participant OM as Object mapper
+    participant JF as JSON factory
+    participant JP as JSON parser
+    participant DC as Deserialization<br/>context
+    participant BD as Bean deserializer
 
     App->>OM: readValue(bytes, MyType.class)
     OM->>JF: createParser(bytes)
@@ -101,14 +100,13 @@ sequenceDiagram
     OM->>DC: findRootValueDeserializer(MyType)
     DC->>BD: look up in per-mapper deserializer cache
     alt cache miss — first call ever for MyType
-        BD->>BD: introspect MyType via reflection,\nbuild BeanDeserializer, cache it
+        BD->>BD: introspect MyType,<br/>build and cache it
     end
     DC-->>OM: BeanDeserializer for MyType
     OM->>JP: nextToken() loop
     JP-->>OM: START_OBJECT, FIELD_NAME, VALUE_STRING, ...
     OM->>BD: deserialize(parser, context)
-    BD->>POJO: invoke constructor / setters per field
-    POJO-->>BD: populated instance
+    BD->>BD: call constructor,<br/>set each field
     BD-->>OM: MyType instance
     OM-->>App: MyType instance
 ```
@@ -387,17 +385,16 @@ flowchart LR
     ann(["jackson-annotations 2.20+<br/>com.fasterxml.jackson.annotation"]):::base
     m2(["jackson-databind 2.x<br/>com.fasterxml.jackson.databind"]):::frozen
     m3(["jackson-databind 3.x<br/>tools.jackson.databind"]):::train
-    a2(["@JsonSerialize, JsonSerializer,<br/>Module (2.x packages)"]):::lossN
-    a3(["@JsonSerialize, ValueSerializer,<br/>JacksonModule (3.x packages)"]):::lossN
+    a2(["@JsonSerialize, JsonSerializer,<br/>Module (2.x packages)"]):::io
+    a3(["@JsonSerialize, ValueSerializer,<br/>JacksonModule (3.x packages)"]):::io
     dto --> ann
     ann --> m2
     ann --> m3
-    a2 -->|"seen only by"| m2
-    a3 -->|"seen only by"| m3
+    m2 -->|"sees only"| a2
+    m3 -->|"sees only"| a3
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 ```
 

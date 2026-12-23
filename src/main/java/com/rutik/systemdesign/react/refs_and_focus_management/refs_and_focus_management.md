@@ -205,10 +205,10 @@ flowchart LR
     classDef warnC fill:#2c313a,stroke:#e06c75,color:#abb2bf
 
     Q1{"does the size change<br/>after mount?"}:::qC -->|"no"| L(["getBoundingClientRect<br/>in useLayoutEffect"]):::oneC
-    Q1 -->|"yes"| O(["ResizeObserver,<br/>batched by the browser"]):::obsC
-    L --> W(["blocks paint,<br/>forces sync layout"]):::warnC
-    O --> S(["store in a ref,<br/>setState only if it matters"]):::obsC
-    W --> R(["keep the body under<br/>2 ms per commit"]):::warnC
+    Q1 -->|"yes"| O(["ResizeObserver<br/>batched by the browser"]):::obsC
+    L --> W(["blocks paint<br/>forces sync layout"]):::warnC
+    O --> S(["store in a ref<br/>setState only if it matters"]):::obsC
+    W --> R(["keep the body short<br/>under 2 ms per commit"]):::obsC
 ```
 
 The layout-effect path is correct and sometimes required, but it is on the critical path of the frame. Anything ongoing belongs to the observer, which never blocks paint.

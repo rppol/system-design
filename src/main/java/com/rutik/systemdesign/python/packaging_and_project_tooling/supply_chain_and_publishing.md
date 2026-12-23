@@ -153,7 +153,8 @@ flowchart LR
 
     class a1,a2,a3,a4 attack
     class v vector
-    class exec,pwn victim
+    class exec victim
+    class pwn attack
 ```
 
 *Four different attack classes converge on the same chokepoint — a developer or CI job typing an
@@ -184,33 +185,39 @@ flowchart LR
     classDef risk      fill:#e06c75,stroke:#c0392b,color:#fff
     classDef defense   fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    author(["Author<br/>account"]) --> index(["Package<br/>index"])
-    index --> resolver(["Resolver<br/>(pip / uv)"])
-    resolver --> backend(["Build backend<br/>(sdist only)"])
-    backend --> ci(["Your CI"])
-    ci --> image(["Your container<br/>/ deploy target"])
+    subgraph author["Author account"]
+        riskA["Phishing,<br/>credential theft"]
+        defA["Mandatory 2FA,<br/>Organizations"]
+    end
+    subgraph index["Package index"]
+        riskB["Typosquat, starjack,<br/>quarantine gap"]
+        defB["Quarantine,<br/>attestations"]
+    end
+    subgraph resolver["Resolver, pip or uv"]
+        riskC["Dependency confusion,<br/>unvetted new release"]
+        defC["Explicit index,<br/>cooldown"]
+    end
+    subgraph backend["Build backend, sdist only"]
+        riskD["Arbitrary code<br/>at install time"]
+        defD["--only-binary,<br/>hash pinning"]
+    end
+    subgraph ci["Your CI"]
+        riskE["Stolen long-lived<br/>upload token"]
+        defE["Trusted publishing<br/>with OIDC"]
+    end
+    image(["Your container<br/>or deploy target"])
 
-    riskA["Phishing,<br/>credential theft"] -.->|"compromises"| author
-    riskB["Typosquat,<br/>starjack, quarantine gap"] -.->|"compromises"| index
-    riskC["Dependency confusion,<br/>unvetted new release"] -.->|"compromises"| resolver
-    riskD["Arbitrary code<br/>at install time"] -.->|"compromises"| backend
-    riskE["Stolen long-lived<br/>upload token"] -.->|"compromises"| ci
+    author --> index --> resolver --> backend --> ci --> image
 
-    defA["Mandatory 2FA,<br/>Organizations"] -.->|"protects"| author
-    defB["Quarantine,<br/>attestations"] -.->|"protects"| index
-    defC["Explicit index,<br/>cooldown"] -.->|"protects"| resolver
-    defD["--only-binary,<br/>hash pinning"] -.->|"protects"| backend
-    defE["Trusted publishing<br/>(OIDC)"] -.->|"protects"| ci
-
-    class author,index,resolver,backend,ci,image hop
+    class image hop
     class riskA,riskB,riskC,riskD,riskE risk
     class defA,defB,defC,defD,defE defense
 ```
 
-*Six hops, six distinct compromise points — the point of laying them out linearly is that no
-single control (not even trusted publishing, the newest and most celebrated one) covers more
-than one or two hops. A team that only adopts OIDC publishing has secured the last hop and left
-the first five exactly as exposed as before.*
+*Each box is one hop, with its threat in red and its defence in green; the deploy target only
+inherits what passed the five hops before it. No single control (not even trusted publishing)
+covers more than one or two hops. A team that only adopts OIDC publishing has secured the CI hop
+and left the other four exactly as exposed as before.*
 
 ### PEP 740 Attestation: Producer and Consumer Sides
 

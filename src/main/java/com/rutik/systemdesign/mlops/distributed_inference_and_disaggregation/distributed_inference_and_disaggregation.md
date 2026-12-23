@@ -214,8 +214,7 @@ flowchart LR
     class client,out io
     class gw,pool req
     class epp mathOp
-    class pre train
-    class dec base
+    class pre,dec base
 ```
 
 The EPP picks a decode pod and a prefill pod per request; the decode pod reads the prompt's KV

@@ -119,7 +119,7 @@ flowchart LR
 
     class dl io
     class fwd,bwd mathOp
-    class loss lossN
+    class loss mathOp
     class clip,opt,sched,zero train
 ```
 

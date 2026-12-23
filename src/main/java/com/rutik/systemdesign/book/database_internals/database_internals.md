@@ -54,14 +54,14 @@ flowchart TD
     class C1 io
     class C2,C6 mathOp
     class C3,C4 base
-    class C5 lossN
+    class C5 mathOp
     class C7 train
     class C8 io
-    class C9 lossN
+    class C9 mathOp
     class C10 mathOp
     class C11 frozen
     class C12 req
-    class C13 lossN
+    class C13 mathOp
     class C14 mathOp
 ```
 
@@ -147,7 +147,7 @@ flowchart LR
     class goal mathOp
     class p1 base
     class p2 train
-    class p3 lossN
+    class p3 io
     class p4 frozen
     class p5 req
 ```

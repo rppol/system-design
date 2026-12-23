@@ -373,7 +373,7 @@ flowchart TD
     DOTS --> FM(["FM = F0 + η · Σ Tree_m"])
 
     class F0,FM io
-    class R1,R2 lossN
+    class R1,R2 mathOp
     class T1,T2 train
     class U1,U2 mathOp
     class DOTS base

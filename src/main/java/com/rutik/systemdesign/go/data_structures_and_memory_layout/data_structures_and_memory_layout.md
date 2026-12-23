@@ -104,7 +104,7 @@ flowchart LR
     Q2 -->|"never appends"| CLONE(["slices.Clone<br/>breaks the pin"])
     Q2 -->|"may append"| Q3{"Must the original<br/>stay untouched?"}
     Q3 -->|"yes"| CLONE
-    Q3 -->|"tolerable to share<br/>until first growth"| CAP(["three-index form<br/>s a colon b colon b"])
+    Q3 -->|"tolerable to share<br/>until first growth"| CAP(["three-index form<br/>s[a:b:b]"])
     Q1 -->|"unsure"| RISK(["plain sub-slice<br/>pins the whole array"])
 
     class ENTRY entry

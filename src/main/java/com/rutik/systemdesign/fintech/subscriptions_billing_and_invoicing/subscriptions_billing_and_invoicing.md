@@ -185,10 +185,9 @@ flowchart LR
     class prod,fin io
     class ingest,agg req
     class dedupe,rate mathOp
-    class store base
+    class store,adj base
     class draft train
     class drop frozen
-    class adj lossN
 ```
 
 The dedupe check sits before storage, so a producer can retry freely. An event that arrives after

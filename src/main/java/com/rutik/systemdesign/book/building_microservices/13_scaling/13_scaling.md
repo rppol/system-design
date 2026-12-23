@@ -397,10 +397,10 @@ flowchart LR
     C(["Client cache<br/>fastest hit<br/>CANNOT invalidate"]) --> PX(["Proxy / CDN cache<br/>many clients<br/>partly yours"])
     PX --> SS(["Server-side cache<br/>Redis, in-process<br/>easy to invalidate"])
     SS --> OR(["Origin<br/>source of truth"])
-    L1(["latency benefit<br/>DECREASES ---->"]) -.-> C
-    L2(["invalidation control<br/>INCREASES ---->"]) -.-> C
+    L1(["latency benefit<br/>falls from client to origin"]) -.-> C
+    L2(["invalidation control<br/>grows from client to origin"]) -.-> C
 
-    class C lossN
+    class C req
     class PX mathOp
     class SS train
     class OR io
@@ -742,7 +742,7 @@ flowchart LR
     class HD train
     class CA mathOp
     class DP frozen
-    class FD lossN
+    class FD base
 ```
 
 *Caption: the decision walks from cheapest and most reversible to most expensive and most

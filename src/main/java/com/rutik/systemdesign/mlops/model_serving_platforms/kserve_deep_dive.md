@@ -162,30 +162,27 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    isvc(["InferenceService<br/>v1beta1"]) --> ctl("KServe controller")
-    llm(["LLMInferenceService<br/>v1alpha2"]) --> ctl
-    cfg("LLMInferenceServiceConfig<br/>baseRefs") -.-> llm
-    rt("ClusterServingRuntime") -.-> isvc
-    ctl --> dep("Deployment<br/>+ storage init")
+    isvc(["Predictive service<br/>InferenceService"]) --> ctl("KServe controller<br/>calls the Kubernetes API")
+    llm(["LLM service<br/>LLMInferenceService"]) --> ctl
+    cfg("Shared config<br/>LLMInferenceServiceConfig") -.-> llm
+    rt("Shared runtime<br/>ClusterServingRuntime") -.-> isvc
+    ctl --> dep("Deployment<br/>storage init")
     ctl --> svc("Service")
     ctl --> hpa("HPA or KEDA<br/>ScaledObject")
     ctl --> route("HTTPRoute")
     ctl --> lws("LeaderWorkerSet<br/>multi-node")
     ctl --> pool("InferencePool")
     ctl --> epp("Endpoint picker<br/>llm-d v0.10 default")
-    k8s@{ icon: "logos:kubernetes", form: "square", label: "Kubernetes API", pos: "b", h: 44 }
-    ctl -.-> k8s
 
     class isvc,llm io
     class cfg,rt frozen
     class ctl mathOp
     class dep,lws train
-    class svc,route req
+    class svc,route,hpa req
     class pool,epp base
-    class hpa lossN
 ```
 
-The left side is what you write; the right side is what you debug.
+The resources before the controller are what you write. The objects after it are what you debug.
 
 ### Generated objects by front end and mode
 

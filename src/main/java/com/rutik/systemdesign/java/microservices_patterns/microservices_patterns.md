@@ -197,7 +197,7 @@ sequenceDiagram
     participant Sender
     participant Dedup as Dedup Store
     Sender->>Dedup: msg-42 (attempt 1, network gave up waiting)
-    Dedup-->>Sender: processed - side effect #1 applied
+    Dedup-->>Sender: processed - side effect #35;1 applied
     Sender->>Dedup: msg-42 (attempt 2, retry)
     Dedup-->>Sender: key 42 already seen - SKIP (cached result)
     Sender->>Dedup: msg-42 (attempt 3, retry)

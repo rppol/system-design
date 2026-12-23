@@ -1034,7 +1034,7 @@ understand the handful of ideas underneath all of them.
 
 ```mermaid
 xychart-beta
-    title "Test pyramid: how many of each, and how fast"
+    title "Test pyramid: how many of each"
     x-axis ["Unit (small)", "Integration (medium)", "E2E (large)"]
     y-axis "Relative count in a healthy suite" 0 --> 100
     bar [80, 15, 5]
@@ -1067,7 +1067,7 @@ flowchart LR
     class commit,full io
     class build,stage train
     class canary mathOp
-    class rollback lossN
+    class rollback io
 ```
 
 Caption: a change flows review/build → staging → canary → full, and any stage can reject it; the

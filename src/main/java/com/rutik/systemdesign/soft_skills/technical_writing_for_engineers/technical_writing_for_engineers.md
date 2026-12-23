@@ -176,6 +176,7 @@ stateDiagram-v2
     Revise --> Draft
     Review --> Shipped: approved
     Shipped --> [*]
+    state "Self-edit" as SelfEdit
 
     classDef info   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef warn   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
@@ -387,7 +388,7 @@ flowchart LR
     class draft info
     class claims,cut info
     class check warn
-    class fix bad
+    class fix info
     class note,send good
 ```
 

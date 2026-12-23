@@ -104,18 +104,18 @@ flowchart LR
     ZK(["ZooKeeper / etcd cluster<br/>/snowflake/workers/"])
 
     subgraph S1["App Server 1"]
-        G1(["Snowflake Generator<br/>workerId=3"])
-        L1(business logic)
+        G1(["Snowflake<br/>workerId=3"])
+        L1("app<br/>logic")
         G1 --> L1
     end
     subgraph S2["App Server 2"]
-        G2(["Snowflake Generator<br/>workerId=7"])
-        L2(business logic)
+        G2(["Snowflake<br/>workerId=7"])
+        L2("app<br/>logic")
         G2 --> L2
     end
     subgraph S3["App Server N"]
-        G3(["Snowflake Generator<br/>workerId=K"])
-        L3(business logic)
+        G3(["Snowflake<br/>workerId=K"])
+        L3("app<br/>logic")
         G3 --> L3
     end
 

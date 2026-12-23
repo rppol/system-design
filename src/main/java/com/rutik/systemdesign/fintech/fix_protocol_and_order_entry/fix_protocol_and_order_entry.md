@@ -143,9 +143,10 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    classDef live fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef live fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef pend fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-    classDef done fill:#e06c75,stroke:#c0392b,color:#fff
+    classDef filled fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef fail fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> PendingNew : sent D
     PendingNew --> New : 150=0
     PendingNew --> Rejected : 150=8
@@ -163,7 +164,8 @@ stateDiagram-v2
     Rejected --> [*]
     class PendingNew,PendingCancel pend
     class New,PartiallyFilled live
-    class Filled,Canceled,Rejected done
+    class Filled filled
+    class Canceled,Rejected fail
 ```
 
 `PendingNew` and `PendingCancel` are states the OMS enters when it sends, before the venue answers. The cancel can lose a race to a fill, which is why `PendingCancel` has three exits.

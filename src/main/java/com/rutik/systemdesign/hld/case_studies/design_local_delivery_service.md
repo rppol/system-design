@@ -122,7 +122,7 @@ flowchart LR
     pick --> wms("WMS and<br/>picker scanners")
     wms --> inv
     ord --> disp("Dispatch<br/>courier assignment")
-    disp --> track("Tracking<br/>live location")
+    disp --> track("Tracking<br/>location")
     inv --> evt(("Inventory<br/>events"))
     evt --> snap
     ops1("Zone controller<br/>supply and load") --> zt
@@ -135,7 +135,7 @@ flowchart LR
     class snap,ledger store
     class evt async
     class pick,wms,disp svc
-    class ops1 ops
+    class ops1 geo
 ```
 
 *Serviceability and catalogue reads are served from in-memory tables and snapshots; only checkout touches the inventory ledger. The zone controller closes the loop between dispatch load and which addresses a DC accepts.*

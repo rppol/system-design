@@ -130,7 +130,7 @@ When going from N to N+1 servers, only `1/(N+1)` of keys need to move — the th
 ```mermaid
 xychart-beta
     title "Keys Remapped: Modulo vs Consistent Hashing"
-    x-axis ["3 → 4", "9 → 10", "99 → 100"]
+    x-axis "Number of nodes, before and after" ["3 → 4", "9 → 10", "99 → 100"]
     y-axis "Keys Remapped (%)" 0 --> 100
     bar "modulo" [75, 90, 99]
     line "consistent hashing" [25, 10, 1]
@@ -745,8 +745,7 @@ flowchart LR
     b -->|"replica"| c("Node C")
     c -->|"replica"| d("Node D")
     d --> e("Node E")
-    b -.->|"B fails"| quorum{"Quorum<br/>2 of 3"}
-    c --> quorum
+    c --> quorum{"Quorum if B fails<br/>2 of 3: C and D"}
     d --> quorum
 
     class k req
@@ -1117,7 +1116,7 @@ Replication runs per-vnode against the previous owner of each of C9's 160 vnodes
 xychart-beta
     title "Cache Hit Rate Through the Node-Addition Window"
     x-axis ["Before add", "During add", "After add"]
-    y-axis "Cache Hit Rate (%)" 80 --> 100
+    y-axis "Cache Hit Rate (%)" 88 --> 96
     line [95, 89, 95]
 ```
 
@@ -1191,7 +1190,7 @@ flowchart TD
     ring --> r1["Replica 1<br/>AZ-a"]
     ring --> r2["Replica 2<br/>AZ-b"]
     ring --> r3["Replica 3<br/>AZ-c"]
-    r1 --> maint["Gossip (1s tick)<br/>Hinted handoff<br/>Read repair + anti-entropy"]
+    r1 --> maint["Cluster upkeep<br/>gossip every 1 s<br/>hinted handoff<br/>read repair, anti-entropy"]
     r2 --> maint
     r3 --> maint
 

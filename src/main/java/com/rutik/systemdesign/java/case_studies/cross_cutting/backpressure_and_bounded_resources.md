@@ -290,14 +290,14 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     kc@{ icon: "logos:kafka", form: "square", label: "Kafka Consumer<br/>λ = 5000 rec/s", pos: "b", h: 44 }
-    kc --> q1["ArrayBlockingQueue(2000)"]
+    kc --> q1["queue of 2000\nArrayBlockingQueue"]
     q1 --> proc["Processor\nμ = 1000 rec/s"]
-    proc --> q2["ArrayBlockingQueue(1000)"]
+    proc --> q2["queue of 1000\nArrayBlockingQueue"]
     q2 --> dbw["DB Writer\nμ = 500 rec/s"]
-    dbw --> q3["BatchBuffer(100)"]
+    dbw --> q3["buffer of 100\nBatchBuffer"]
     q3 --> batch["DB executeBatch()"]
 
-    q1 -.->|"consumer pauses if full"| kc
+    q1 -.->|"pauses if full"| kc
     q2 -.->|"slows consumer"| proc
 
     class proc,dbw req

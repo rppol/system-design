@@ -103,7 +103,7 @@ flowchart LR
     class route,balCheck mathOp
     class pushL train
     class pushR req
-    class move lossN
+    class move mathOp
 ```
 
 The two decision diamonds are the whole algorithm: `route` picks which heap
@@ -333,7 +333,7 @@ flowchart LR
 
     class start io
     class stale mathOp
-    class pop lossN
+    class pop mathOp
     class clean train
 ```
 

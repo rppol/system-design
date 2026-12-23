@@ -61,8 +61,8 @@ Understanding JVM internals is what separates engineers who can explain *why* a 
 | Tier | Compiler | Trigger | Notes |
 |------|---------|---------|-------|
 | 0 | Interpreter | All code | Initial execution |
-| 1 | C1, no profiling | Trivial methods, or when the C2 queue is long | Terminal tier — fully optimized C1 code, never re-profiled |
-| 2 | C1, counters only | Used when the C1 queue is long | Invocation/back-edge counters, no type profile |
+| 1 | C1, no profiling | Trivial methods only | Terminal tier — fully optimized C1 code, never re-profiled |
+| 2 | C1, counters only | Used when the C2 queue is long | Invocation/back-edge counters, no type profile |
 | 3 | C1, full profiling | `Tier3InvocationThreshold=200`, `Tier3CompileThreshold=2000` | The normal first compile; collects the profile C2 needs |
 | 4 | C2 (server) | `Tier4InvocationThreshold=5000`, `Tier4CompileThreshold=15000` | Aggressive optimization (inlining, escape analysis) |
 
@@ -208,6 +208,10 @@ actual header size and field offsets for the JVM and flags genuinely in use.
 
 ```mermaid
 stateDiagram-v2
+    classDef white fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef gray fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef black fill:#c678dd,stroke:#9b59b6,color:#fff
+    classDef gone fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> WHITE: object allocated
     WHITE --> GRAY: Phase 1 (STW) - mark\nGC roots gray
     GRAY --> GRAY: Phase 2 (concurrent) - scan\nrefs, mark them gray
@@ -217,9 +221,13 @@ stateDiagram-v2
     note right of GRAY
         Mutator writing a black -> white reference mid-scan
         breaks the invariant unless a write barrier catches it.
-        G1: incremental update (post-write barrier).
+        G1: snapshot-at-the-beginning (pre-write barrier).
         ZGC: load barrier (colored pointers).
     end note
+    class WHITE white
+    class GRAY gray
+    class BLACK black
+    class Reclaimed gone
 ```
 
 WHITE = not yet visited (candidate for collection); GRAY = visited but references not yet scanned; BLACK = visited with all references scanned (definitely live). The write barrier is what makes concurrent marking safe: without it, a mutator thread could point a BLACK object at a WHITE one mid-scan and the WHITE object would be wrongly collected even though it is still reachable.

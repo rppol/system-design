@@ -151,7 +151,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    callExpr(["read_config() returns<br/>Result of Config, io::Error"]) --> q{"match on the value"}
+    callExpr(["read_config()<br/>returns Result of<br/>Config, io::Error"]) --> q{"match on the value"}
     q -->|"Ok(v)"| keep(["v is the value of<br/>the whole expression"])
     q -->|"Err(e)"| conv("From::from(e)<br/>io::Error to AppError")
     conv --> early(["return Err(converted)<br/>from the enclosing fn"])
@@ -182,9 +182,9 @@ flowchart LR
     mode -->|"abort"| ab(["process aborts<br/>no destructors"])
     mode -->|"unwind"| un("unwind frame by frame<br/>run Drop for each local")
     un --> edge{"what stops it?"}
-    edge -->|"catch_unwind"| caught(["Err with the payload<br/>caller continues"])
+    edge -->|"a catch"| caught(["catch_unwind gives Err<br/>caller continues"])
     edge -->|"thread top"| th(["thread ends<br/>join returns Err"])
-    edge -->|"extern C frame"| ffi(["abort since 1.81"])
+    edge -->|"extern C frame"| ffi(["abort<br/>since 1.81"])
     edge -->|"Drop panics again"| dbl(["abort<br/>panic during cleanup"])
     class p lossN
     class hook base

@@ -280,8 +280,8 @@ flowchart TD
     Tertiary["Tertiary Provider\n(Gemini)"] --> Resp
 
     class Query,Resp io
-    class Primary base
-    class Secondary,Tertiary lossN
+    class Primary,Secondary,Tertiary base
+
 ```
 
 ---
@@ -1101,9 +1101,9 @@ flowchart TD
         CF["Cascade Fallback\nfor low-confidence classifier outputs"]
     end
 
-    PA["Model Pool A\nClaude Haiku 5.5 · GPT-6 Luna\n(Tier 1 - cheap)"]
-    PB["Model Pool B\nClaude Sonnet 5.5 · GPT-6.1 Sol\n(Tier 2 - mid)"]
-    PC["Model Pool C\nClaude Opus 5.5 · GPT-6 Astra\n(Tier 3 - front)"]
+    PA["Model Pool A\nClaude Haiku 5.5\nGPT-6 Luna\n(Tier 1 - cheap)"]
+    PB["Model Pool B\nClaude Sonnet 5.5\nGPT-6.1 Sol\n(Tier 2 - mid)"]
+    PC["Model Pool C\nClaude Opus 5.5\nGPT-6 Astra\n(Tier 3 - front)"]
     RH["Response Handler"]
     QS["Quality Sampler\nsamples 2% for LLM-as-judge scoring"]
     MS[("Metrics Store\nper-route quality, cost, latency dashboards")]

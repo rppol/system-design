@@ -114,7 +114,8 @@ flowchart LR
     class sel,enq mathOp
     class custom,glob,loc req
     class cpu train
-    class err,fair lossN
+    class err lossN
+    class fair req
 ```
 
 A CPU only ever runs tasks from its own local DSQ, so the BPF code decides *which* task reaches each
@@ -661,7 +662,7 @@ flowchart LR
     class prio req
     class mlfq base
     class cfs base
-    class rt lossN
+    class rt base
 ```
 
 A quick decision guide distilling the five profiles above: match the workload's knowledge, latency, and fairness needs to the scheduler that targets them, falling back to a dedicated real-time policy when the fair class's guarantees are not tight enough.

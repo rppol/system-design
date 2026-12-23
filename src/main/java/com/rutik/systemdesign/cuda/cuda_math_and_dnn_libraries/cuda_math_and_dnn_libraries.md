@@ -131,28 +131,27 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     APP(["Application code"]) --> PY["Python: torch.matmul /\nnn.Conv2d / jnp.dot"]
-    APP --> CPP["CUDA C++: direct library call"]
-
+    APP --> CPP["CUDA C++: direct\nlibrary call"]
     PY --> DISPATCH{"Framework dispatcher\n(ATen / XLA)"}
-    DISPATCH -->|"dense matmul"| CUBLAS_P["cuBLAS / cuBLASLt"]
-    DISPATCH -->|"conv / RNN / attention"| CUDNN_P["cuDNN"]
-    DISPATCH -->|"fused custom op"| CUTLASS_P["CUTLASS-based kernel"]
-    DISPATCH -->|"no library match"| CUSTOM_P["torch.compile / Triton\ncustom fused kernel"]
 
-    CPP -->|"cublasSgemm / GemmEx"| CUBLAS_C["cuBLAS / cuBLASLt"]
-    CPP -->|"cudnnConvolutionForward"| CUDNN_C["cuDNN"]
-    CPP -->|"template instantiation"| CUTLASS_C["CUTLASS"]
-    CPP -->|"device_vector + algorithm"| THRUST_C["Thrust / CUB"]
+    subgraph PICK["The dispatcher picks"]
+        CUBLAS_P["cuBLAS / cuBLASLt\ndense matmul"]
+        CUDNN_P["cuDNN\nconv, RNN, attention"]
+        CUTLASS_P["CUTLASS kernel\nfused custom op"]
+        CUSTOM_P["torch.compile / Triton\nno library match"]
+    end
 
-    CUBLAS_P --> SASS["Tuned SASS kernel\n(tile size, TC path selected\nby heuristic or autotune)"]
-    CUDNN_P --> SASS
-    CUTLASS_P --> SASS
-    CUBLAS_C --> SASS
-    CUDNN_C --> SASS
-    CUTLASS_C --> SASS
-    THRUST_C --> SASS
-    CUSTOM_P --> SASS
+    subgraph CALL["You call"]
+        CUBLAS_C["cuBLAS / cuBLASLt\nGEMM call"]
+        CUDNN_C["cuDNN\nconvolution call"]
+        CUTLASS_C["CUTLASS\ntemplates"]
+        THRUST_C["Thrust / CUB\ndevice_vector"]
+    end
 
+    DISPATCH --> PICK
+    CPP --> CALL
+    PICK --> SASS["Tuned SASS kernel\n(tile size, TC path selected\nby heuristic or autotune)"]
+    CALL --> SASS
     SASS --> GPU(["SM execution"])
 
     class APP io
@@ -754,9 +753,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CALL(["torch.matmul(x, w)"]) --> ATEN{"ATen dispatcher<br/>(device, dtype, op)"}
-    ATEN -->|"dense GEMM,<br/>fp16/bf16 shape"| CUBLASLT("cuBLASLt kernel")
-    ATEN -->|"fused epilogue,<br/>shape match"| CUTLASS_K("CUTLASS-based<br/>kernel")
+    CALL(["torch.matmul(x,w)"]) --> ATEN{"ATen dispatcher<br/>(device, dtype, op)"}
+    ATEN -->|"dense GEMM,<br/>fp16/bf16"| CUBLASLT("cuBLASLt kernel")
+    ATEN -->|"fused<br/>epilogue"| CUTLASS_K("CUTLASS-based<br/>kernel")
     ATEN -->|"conv/RNN/<br/>attention op"| CUDNN_K("cuDNN kernel<br/>(autotuned)")
     CUBLASLT --> SM(["SM execution"])
     CUTLASS_K --> SM
@@ -828,7 +827,7 @@ flowchart LR
     class LIB base
     class CUTLASS_N req
     class CUSTOM train
-    class CHECK lossN
+    class CHECK mathOp
 ```
 
 The decision collapses to two questions in sequence: does a fixed-API library already solve this op, and — only if not — is the real motivation to eliminate an HBM round-trip between two or more ops, which is the one case a custom kernel can actually win.
@@ -1128,7 +1127,7 @@ flowchart LR
         B2 --> B3["GELU: separate elementwise kernel"]
         B3 --> B4["Read + write full tensor, HBM"]
         B4 --> B5(["Linear 2: cublasSgemm"])
-        B5 --> B6["Both GEMMs near-peak individually,\nbut 2 extra HBM round-trips between them"]
+        B5 --> B6["2 extra HBM round-trips\neach GEMM is\nnear peak alone"]
     end
 
     subgraph fixed["FIXED -- fuse the epilogue"]

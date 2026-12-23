@@ -701,7 +701,7 @@ flowchart LR
     class cur,baseline io
     class z,dec mathOp
     class normal train
-    class alert lossN
+    class alert mathOp
 ```
 *Every 5-minute window's event count is compared against its 30-day baseline; a z-score beyond ±2σ — the `Math.abs(zScore) > 2.0` check below — fires an alert instead of silently folding into the baseline.*
 

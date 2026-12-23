@@ -239,23 +239,23 @@ flowchart LR
     classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     repo(["Repo with<br/>passing tests"])
-    env("One Docker env<br/>per repo")
-    bugs("Make candidate bugs:<br/>LM rewrite, AST edit,<br/>combine, revert a PR")
+    env("Docker env<br/>per repo")
+    bugs("Make bugs<br/>LM rewrite, AST edit,<br/>combine, revert a PR")
     check("Run tests")
     drop(["Discard"])
-    task("Task = bug +<br/>failing tests +<br/>LM-written issue")
-    traj("Agent attempts<br/>with a strong model")
-    keep(["Keep resolved<br/>trajectories for SFT"])
+    task("Task<br/>bug, failing tests,<br/>LM-written issue")
+    traj("Agent attempts<br/>strong model")
+    keep(["Keep resolved<br/>runs for SFT"])
 
     repo --> env --> bugs --> check
-    check -->|"no test breaks"| drop
-    check -->|"tests break"| task --> traj --> keep
+    check -->|"none break"| drop
+    check -->|"some break"| task --> traj --> keep
 
     class repo io
     class env req
     class bugs mathOp
     class check mathOp
-    class drop lossN
+    class drop mathOp
     class task req
     class traj mathOp
     class keep train
@@ -332,7 +332,7 @@ flowchart TD
 
     SEED["Seed Instructions\n175 human-written examples"]
     SAMPLE["Sample 6 seeds"]
-    GEN["LLM Generation\n\"Generate 4 new diverse instructions\""]
+    GEN["LLM Generation\n#quot;Generate 4 new diverse instructions#quot;"]
     SIM{"Similarity filter\nROUGE > 0.7?"}
     DISCARD["Discard (too similar)"]
     RESP["Response Generation\nLLM generates response per instruction"]
@@ -352,7 +352,7 @@ flowchart TD
     class SEED,ADD,FINAL io
     class SAMPLE,SIM,QUAL,LOOP mathOp
     class GEN,RESP base
-    class DISCARD lossN
+    class DISCARD mathOp
 ```
 
 The feedback loop from pool back to sample is what makes Self-Instruct self-reinforcing: as the pool grows, the 6 sampled seeds become increasingly diverse, steering generation away from already-covered topics.

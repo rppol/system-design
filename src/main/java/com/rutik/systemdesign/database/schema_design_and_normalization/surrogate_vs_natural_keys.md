@@ -223,7 +223,7 @@ flowchart LR
     J1 & J2 & J3 --> Resp(["Response<br/>public ids only"])
 
     class Cli,Resp io
-    class Auth lossN
+    class Auth mathOp
     class Look req
     class Id base
     class J1,J2,J3 train

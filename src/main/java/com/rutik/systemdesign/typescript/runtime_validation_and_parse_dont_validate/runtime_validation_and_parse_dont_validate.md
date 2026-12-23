@@ -175,7 +175,7 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    z(["Zod 4"]) --> spec("the tilde-standard<br/>property, version 1")
+    z(["Zod 4"]) --> spec("the ~standard<br/>property, version 1")
     val(["Valibot 1.6"]) --> spec
     ark(["ArkType 3.0"]) --> spec
     spec --> trpc(["tRPC 11"])
@@ -589,7 +589,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     q(["a value is about<br/>to enter a function"]) --> ext("did it come from<br/>outside this program?")
     ext --> no1("no, a caller<br/>inside my code built it") --> skip(["do not parse.<br/>the parameter type<br/>is already the proof"])
     ext --> yes1("yes") --> own("do I own the producer,<br/>with shared types and<br/>one deploy gate?")
@@ -597,8 +596,7 @@ flowchart LR
     own --> theirs("no: browser, third party,<br/>storage, env") --> parse(["parse into a domain type<br/>at the perimeter, once"])
     class q src
     class ext,own,no1,yes1,mine,theirs step
-    class parse,skip ok
-    class thin bad
+    class parse,skip,thin ok
 ```
 
 **Reach for a parser when:** the value crossed a process boundary, a network, a disk, a form, or

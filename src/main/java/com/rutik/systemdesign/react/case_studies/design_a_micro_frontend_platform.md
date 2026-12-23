@@ -203,7 +203,7 @@ flowchart LR
     class shell,scope core
     class res,br,tel net
     class r1,r2,r3,r4 rem
-    class ph fail
+    class ph rem
 ```
 
 Five things in that picture carry the design. **The shared scope is a single node with four arrows into it** — React, the design system, auth and the router are resolved once and every remote gets the same instance, which is §4.2 and §4.6 and is the entire difference between this and six applications. **Every remote is reached through the boundary node, never directly**, so timeout, circuit breaker, error boundary and placeholder are structural rather than something a team remembers to add (§4.4). **The resolver sits between the manifest and the URL**, which is where immutability is enforced and where a skew check happens (§4.3). **The manifests are inlined into the document**, removing a round trip from the critical path (§2.4). And **telemetry hangs off the boundary, not off each remote**, so attribution is a platform property rather than six teams' good intentions (§4.7).
@@ -316,7 +316,7 @@ Team A deploys the checkout remote at 14:02. A user's tab has been open since 13
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser tab
+    participant B as Browser
     participant S as Shell 13:15
     participant M as Manifest CDN
     participant C as Chunk CDN

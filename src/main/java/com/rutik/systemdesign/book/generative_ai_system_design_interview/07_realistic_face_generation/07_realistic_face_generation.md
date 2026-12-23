@@ -479,7 +479,7 @@ flowchart LR
     class D mathOp
     class FAKE base
     class REAL req
-    class SCORE lossN
+    class SCORE mathOp
 ```
 
 Caption: the adversarial loop — D learns to separate real from generated, G learns to defeat
@@ -511,7 +511,7 @@ flowchart TD
     class W req
     class A1,A2,A3 mathOp
     class SYN base
-    class OUT lossN
+    class OUT mathOp
 ```
 
 Caption: StyleGAN's signature move — `w` is injected at every resolution via AdaIN rather than

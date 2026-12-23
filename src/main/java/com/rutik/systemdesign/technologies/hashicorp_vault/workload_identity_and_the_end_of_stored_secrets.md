@@ -206,13 +206,14 @@ short TTL rather than by how fast a human notices.
 sequenceDiagram
     autonumber
     participant J as GitHub Actions Job
-    participant G as token.actions.githubusercontent.com
+    participant G as GitHub OIDC issuer
     participant A as AWS STS
 
-    J->>G: request ID token (audience=sts.amazonaws.com)
+    J->>G: request ID token<br/>for the AWS audience
     G-->>J: signed JWT (iss, sub, repository, ref, aud, ...)
-    J->>A: AssumeRoleWithWebIdentity(JWT)
+    J->>A: AssumeRoleWithWebIdentity<br/>with the JWT
     A->>G: fetch JWKS to verify signature (cached)
+    Note over J,A: iss = token.actions.githubusercontent.com<br/>aud = sts.amazonaws.com
     A->>A: evaluate trust policy condition on sub/aud
     A-->>J: short-lived AWS credentials (~1h, or job duration)
     Note over J,A: no AWS access key ever existed in a GitHub secret
@@ -441,7 +442,7 @@ flowchart LR
     SVID1 --> ODP["SPIRE OIDC<br/>Discovery Provider"]
     ODP --> JWT["Vault jwt auth<br/>(Community)"]
 
-    SVID1 --> SPA["Vault SPIFFE<br/>auth method [2.0] Enterprise"]
+    SVID1 --> SPA["Vault SPIFFE<br/>auth method<br/>[2.0] Enterprise"]
     SVID2 --> SPA
 
     JWT --> POL["Vault-issued policy/token"]

@@ -195,18 +195,19 @@ flowchart TD
 
     clients(["External Clients"]) --> gw
     gw@{ icon: "logos:spring-icon", form: "square", label: "Spring Cloud<br/>Gateway", pos: "b", h: 44 }
-    gw --> rpm["1. RoutePredicateHandlerMapping\nmatch request to route"]
-    rpm --> gf["2. GlobalFilters (all routes)\nAuthenticationFilter, LoggingFilter, MetricsFilter"]
-    gf --> rf["3. GatewayFilters (per route)\nRateLimiter (Redis, 100 req/s), CircuitBreaker,\nRewritePath, AddRequestHeader"]
+    gw --> rpm["1. Match the route\nRoutePredicateHandlerMapping"]
+    rpm --> gf["2. GlobalFilters (all routes)\nAuthenticationFilter,\nLoggingFilter, MetricsFilter"]
+    gf --> rf["3. GatewayFilters (per route)\nRateLimiter (Redis, 100 req/s),\nCircuitBreaker, RewritePath,\nAddRequestHeader"]
     rf --> order["order-service\nlb://order-service"]
     rf --> payment["payment-service\nlb://payment-service"]
     rf --> user["user-service\nlb://user-service"]
-    order -->|"LoadBalancer resolves from Eureka registry"| pod1["pod-1"]
-    order --> pod2["pod-2"]
-    order --> pod3["pod-3"]
+    order --> lbal["LoadBalancer\ninstances from Eureka"]
+    lbal --> pod1["pod-1"]
+    lbal --> pod2["pod-2"]
+    lbal --> pod3["pod-3"]
 
     class clients req
-    class rpm,gf,rf mathOp
+    class rpm,gf,rf,lbal mathOp
     class order,payment,user train
     class pod1,pod2,pod3 io
 ```
@@ -218,7 +219,7 @@ stateDiagram-v2
     [*] --> CLOSED
 
     CLOSED --> OPEN: failure rate >= 50%\n(10-call sliding window)
-    OPEN --> HALF_OPEN: wait-duration elapses\n(60s waitDurationInOpenState)
+    OPEN --> HALF_OPEN: wait duration elapses\n(60 s)
     HALF_OPEN --> CLOSED: success rate >= threshold\n(5 test calls pass)
     HALF_OPEN --> OPEN: test call fails
 

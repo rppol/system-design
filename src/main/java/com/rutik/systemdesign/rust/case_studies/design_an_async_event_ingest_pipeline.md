@@ -142,10 +142,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     kafka(["Kafka topic events<br/>64 partitions"])
-    cons(["Consumer task<br/>copies into 1 MiB chunks"])
+    cons(["Consumer task<br/>copies 1 MiB chunks"])
     budget(["Byte budget<br/>1 GiB semaphore"])
-    chans(["64 chunk channels<br/>capacity 2 each"])
-    part(["64 partition tasks<br/>size or time cut"])
+    chans(["Chunk channels<br/>64, capacity 2 each"])
+    part(["Partition tasks<br/>size or time cut"])
     zstd(["spawn_blocking zstd<br/>6 permits"])
     up(["Uploaders<br/>16 permits"])
     s3(["Object store<br/>11 MB objects"])
@@ -158,17 +158,17 @@ flowchart LR
     part <--> zstd
     part -->|"sealed object"| up --> s3
     up -->|"receipt"| commit
-    commit -->|"commit offsets"| kafka
+    commit --> koff(["Kafka committed<br/>offsets"])
     stop -.-> cons
     stop -.-> part
     stop -.-> up
 
-    class kafka,s3 io
+    class kafka,s3,koff io
     class cons,part req
     class budget,chans base
     class zstd mathOp
     class up train
-    class commit lossN
+    class commit base
     class stop frozen
 ```
 
@@ -176,6 +176,7 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
+    state "Open object" as OpenObject
     [*] --> Chunk: consumer reserves budget and copies
     Chunk --> OpenObject: partition task compresses a frame
     OpenObject --> OpenObject: more frames

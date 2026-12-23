@@ -119,16 +119,16 @@ flowchart TD
     IN(["Input array\nN floats in HBM"])
     LOAD["Grid-stride load\n(rung 4: 2 elements/thread\nadded during load)"]
     TREE["Intra-block tree reduction\n(shared memory, log2(blockDim) steps)"]
-    WARP["Last-warp / warp-shuffle\ncollapse (rungs 5-7)\nno __syncthreads needed"]
+    WARP["Warp-shuffle collapse\n(rungs 5-7)\nno __syncthreads needed"]
     PART[("Per-block partial sums\ngridDim.x floats in HBM")]
     COMBINE{"Combine strategy"}
     K2["Second kernel launch\n(same reduction, 1 block)"]
-    ATOMIC["Grid-level atomicAdd\nor cooperative-groups\ngrid.sync()"]
+    ATOMIC["Grid-level atomicAdd\nor grid.sync()\n(CUDA 9+ cooperative launch)"]
     OUT(["Final scalar sum"])
 
     IN --> LOAD --> TREE --> WARP --> PART --> COMBINE
-    COMBINE -->|"portable, works\npre-Cooperative-Groups"| K2
-    COMBINE -->|"single-launch,\nCUDA 9+ cooperative\nlaunch required"| ATOMIC
+    COMBINE -->|"portable"| K2
+    COMBINE -->|"single launch"| ATOMIC
     K2 --> OUT
     ATOMIC --> OUT
 

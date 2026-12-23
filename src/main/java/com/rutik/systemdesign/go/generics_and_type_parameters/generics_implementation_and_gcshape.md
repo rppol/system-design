@@ -160,23 +160,23 @@ flowchart LR
     classDef fast   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef slow   fill:#e06c75,stroke:#c0392b,color:#ffffff
 
-    src(["one source type<br/>#quot;Stack[T]#quot;"])
+    src(["one source type<br/>Stack[T]"])
 
-    src --> i1(["#quot;Stack[*User]#quot;"])
-    src --> i2(["#quot;Stack[*Order]#quot;"])
-    src --> i3(["#quot;Stack[chan Job]#quot;"])
-    src --> i4(["#quot;Stack[int64]#quot;"])
-    src --> i5(["#quot;Stack[float64]#quot;"])
+    src --> i1(["Stack[*User]"])
+    src --> i2(["Stack[*Order]"])
+    src --> i3(["Stack[chan#160;Job]"])
+    src --> i4(["Stack[int64]"])
+    src --> i5(["Stack[float64]"])
 
-    i1 --> ptr(["stencil<br/>#quot;go.shape.*uint8#quot;<br/>ONE body"])
+    i1 --> ptr(["stencil<br/>go.shape.*uint8<br/>ONE body"])
     i2 --> ptr
     i3 --> ptr
-    i4 --> s64(["stencil<br/>#quot;go.shape.int64#quot;"])
-    i5 --> sf64(["stencil<br/>#quot;go.shape.float64#quot;"])
+    i4 --> s64(["stencil<br/>go.shape.int64"])
+    i5 --> sf64(["stencil<br/>go.shape.float64"])
 
-    i1 --> d1(["dict for #quot;*User#quot;"])
-    i2 --> d2(["dict for #quot;*Order#quot;"])
-    i3 --> d3(["dict for #quot;chan Job#quot;"])
+    i1 --> d1(["dict for *User"])
+    i2 --> d2(["dict for *Order"])
+    i3 --> d3(["dict for chan#160;Job"])
 
     ptr --> ind(["indirect method call<br/>inliner stops here"])
     s64 --> dir(["native compare<br/>inlined, folded"])
@@ -221,9 +221,9 @@ because identity is what varies across the instantiations that share the body.*
 
 ```mermaid
 xychart-beta
-    title "Sum over 1000 elements, ns/op — lower is better"
+    title "Sum over 1000 elements"
     x-axis ["concrete", "interface", "generic ptr", "generic int"]
-    y-axis "ns/op" 0 --> 2400
+    y-axis "ns/op, lower is better" 0 --> 2400
     bar [612, 2047, 2184, 271]
 ```
 

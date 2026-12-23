@@ -148,9 +148,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     sale(["Sale<br/>100.00"]) --> mdr(["MDR<br/>2.33"])
     sale --> net(["Merchant net<br/>97.67"])
-    mdr --> ic(["Interchange 1.90<br/>to issuer"])
-    mdr --> sf(["Scheme fee 0.13<br/>to network"])
-    mdr --> mk(["Markup 0.30<br/>to acquirer"])
+    mdr --> ic(["Interchange<br/>1.90 to issuer"])
+    mdr --> sf(["Scheme fee<br/>0.13 to network"])
+    mdr --> mk(["Markup<br/>0.30 to acquirer"])
     class sale io
     class net train
     class mdr mathOp

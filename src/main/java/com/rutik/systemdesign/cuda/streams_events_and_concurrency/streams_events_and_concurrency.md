@@ -720,9 +720,9 @@ which have nothing to overlap with) becomes a smaller fraction of total time.
 ```mermaid
 xychart-beta
     title "Speedup vs Stream Count (copy time approx equals compute time)"
-    x-axis ["1", "2", "3", "4", "6", "8", "12", "16"]
+    x-axis "Number of streams" ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
     y-axis "Speedup over serial (x)" 0 --> 3.2
-    line [1.0, 1.5, 1.8, 2.0, 2.25, 2.4, 2.57, 2.67]
+    line [1.00, 1.50, 1.80, 2.00, 2.14, 2.25, 2.33, 2.40, 2.45, 2.50, 2.54, 2.57, 2.60, 2.63, 2.65, 2.67]
 ```
 
 Using one chunk per stream and three equal 10 ms stages (serial = `3N x 10 ms`,

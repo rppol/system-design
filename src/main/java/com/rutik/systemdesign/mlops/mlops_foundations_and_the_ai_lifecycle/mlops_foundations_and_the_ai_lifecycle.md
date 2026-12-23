@@ -235,13 +235,12 @@ flowchart LR
     obs -.->|new eval cases| evalg
     obs -.->|new data| data
 
-    class data io
+    class data,obs io
     class adapt train
     class evalg mathOp
     class reg base
     class rel req
     class serve frozen
-    class obs lossN
 ```
 
 The loop has two feedback edges, not one. Observed failures become eval cases (the dotted edge

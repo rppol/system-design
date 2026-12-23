@@ -222,13 +222,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    img([Input 800×1333]) --> bb["CNN Backbone + FPN"]
-    bb --> fm([Feature maps · P2–P6])
+    img([Input\n800×1333]) --> bb["CNN backbone\n+ FPN"]
+    bb --> fm([Feature maps\nP2-P6])
     subgraph st1["Stage 1 · Region Proposal Network"]
         rpn["RPN\n3×3 conv → objectness + box deltas"] --> prop([~2000 proposals])
     end
     subgraph st2["Stage 2 · Classify + Refine"]
-        roi["RoI Align → 7×7 features"] --> cls["FC → softmax · class scores"]
+        roi["RoI Align\n7×7 features"] --> cls["FC → softmax · class scores"]
         roi --> reg["FC → box delta · refinement"]
     end
     fm --> rpn

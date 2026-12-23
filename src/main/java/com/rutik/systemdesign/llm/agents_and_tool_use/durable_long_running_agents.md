@@ -143,12 +143,12 @@ The "never" row is the diagram's first case: a crash at Step 4 sends you back to
 ```mermaid
 stateDiagram-v2
     [*] --> Running : process starts (thread_id assigned)
-    Running --> AwaitingInput : checkpoint reached — user input needed
+    Running --> AwaitingInput : checkpoint reached, user input needed
     note right of AwaitingInput
-        State persisted to DB, status = awaiting_input
-        Process exits — zero compute cost while waiting
+        State persisted to DB, status = awaiting_input.
+        Process exits, zero compute cost while waiting
     end note
-    AwaitingInput --> Running : user submits input via API (hours-days later) — new process loads state, resumes
+    AwaitingInput --> Running : user submits input via API (hours-days later), new process loads state, resumes
     Running --> [*] : final output
 ```
 

@@ -1017,12 +1017,11 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     P{"network partition<br/>splits the replicas"} -->|"favor consistency"| CP(["CP: block writes<br/>until heal<br/>(bank systems)"])
-    P -->|"favor availability"| AP(["AP: accept writes,<br/>reconcile later<br/>(Dynamo, Cassandra)"])
+    P -->|"favor availability"| AP(["AP: accept writes<br/>reconcile later<br/>(Dynamo, Cassandra)"])
     AP --> VC(["vector clocks +<br/>anti-entropy repair<br/>the divergence"])
 
     class P mathOp
-    class CP lossN
-    class AP train
+    class CP,AP io
     class VC base
 ```
 

@@ -136,7 +136,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     tj(["TrainJob<br/>suspend: true"]) --> kq("Kueue<br/>admission")
-    rt("ClusterTrainingRuntime<br/>platform-owned") --> ctl("Trainer<br/>controller")
+    rt("Training runtime<br/>platform-owned") --> ctl("Trainer<br/>controller")
     kq -->|"unsuspend"| ctl
     ctl --> js("JobSet<br/>failurePolicy")
     js --> pods("Pods with<br/>torchrun")
@@ -152,8 +152,7 @@ flowchart LR
     class kq,js req
     class pods train
     class ck frozen
-    class hc lossN
-    class spare mathOp
+    class spare,hc mathOp
 ```
 
 The researcher submits only the TrainJob. Everything that decides how the job survives a failure (the runtime template, the JobSet failure policy, the spare pool and the health controller) is owned by the platform team.
@@ -908,15 +907,14 @@ flowchart LR
     hc -->|"swap"| sp("4 validated<br/>spares")
     sp --> job("TrainJob<br/>128 nodes")
     hc -.->|"restart gang"| job
-    job --> ck("Async sharded<br/>ckpt every 15 min")
+    job --> ck("Async sharded<br/>checkpoint<br/>every 15 min")
     ck --> cm("Commit<br/>marker")
     q -.->|"passes"| sp
     nv@{ icon: "logos:nvidia", form: "square", label: "H100 fleet", pos: "b", h: 44 }
     job -.-> nv
 
     class hb,xid io
-    class hc lossN
-    class q mathOp
+    class q,hc mathOp
     class sp base
     class job train
     class ck,cm frozen

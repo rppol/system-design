@@ -192,7 +192,7 @@ flowchart LR
     q1 -- "yes" --> chn("Channel<br/>send the value,<br/>do not share it")
     q1 -- "no" --> q2{"Does the whole<br/>operation fit in<br/>one machine word?"}
     q2 -- "no" --> q3{"Read critical section<br/>longer than 1 us<br/>and reads dominate?"}
-    q2 -- "yes" --> at1("Typed atomic<br/>Int64, Bool,<br/>Pointer of T")
+    q2 -- "yes, not<br/>init-once" --> at1("Typed atomic<br/>Int64, Bool,<br/>Pointer[T]")
     q3 -- "no" --> mtx("sync.Mutex<br/>the default answer")
     q3 -- "yes" --> rw("sync.RWMutex<br/>benchmark against<br/>Mutex before keeping it")
     q2 -- "yes, and it is<br/>init-once" --> onc("sync.Once<br/>or OnceValue")

@@ -118,7 +118,6 @@ flowchart LR
     classDef store   fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef async   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef ext     fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
-    classDef risk    fill:#e06c75,stroke:#c0392b,color:#fff
 
     bidder(["Bidder<br/>app or web"]) --> gw("API gateway<br/>auth, rate limit")
     watcher(["Watcher"]) --> ws("WebSocket<br/>gateway fleet")
@@ -144,7 +143,7 @@ flowchart LR
     class evt,notif,search async
     class sched core
     class settle,pay ext
-    class risk1 risk
+    class risk1 core
 ```
 
 *Every bid for one auction is routed to one owner process, which orders it, applies the compare-and-set, persists it, and only then acknowledges. Everything downstream of the owner (fan-out, notifications, search) consumes ordered price-change events and may lag without affecting correctness.*

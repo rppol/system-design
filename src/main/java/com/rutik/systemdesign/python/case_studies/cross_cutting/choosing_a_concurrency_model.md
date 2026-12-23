@@ -190,18 +190,18 @@ flowchart TD
     Ratio -->|"bursty / mixed"| MixedNode(["Composite workload:<br/>split it, see 6.3"])
 
     IOQ -->|"yes"| Asyncio(["asyncio + TaskGroup"])
-    IOQ -->|"no, sync-only"| Threads(["ThreadPoolExecutor"])
+    IOQ -->|"no"| Threads(["thread pool<br/>for sync-only calls"])
 
-    CPUQ -->|"yes, GIL releases"| Threads2(["ThreadPoolExecutor<br/>overlaps the C portion"])
+    CPUQ -->|"yes, GIL releases"| Threads2(["thread pool<br/>overlaps the C portion"])
     CPUQ -->|"no, pure bytecode"| IsolationQ{"Untrusted code or<br/>hard crash isolation?"}
 
-    IsolationQ -->|"yes"| Processes(["ProcessPoolExecutor"])
+    IsolationQ -->|"yes"| Processes(["process pool"])
     IsolationQ -->|"no"| AuditQ{"C-extensions audited<br/>free-threading safe?"}
 
-    AuditQ -->|"yes"| FreeThreaded(["python3.14t<br/>free-threaded pool"])
+    AuditQ -->|"yes"| FreeThreaded(["free-threaded pool<br/>python3.14t"])
     AuditQ -->|"no / unknown"| PayloadQ{"Per-task payload<br/>small?"}
 
-    PayloadQ -->|"small"| Subinterp(["InterpreterPoolExecutor"])
+    PayloadQ -->|"small"| Subinterp(["interpreter pool"])
     PayloadQ -->|"large"| Processes
 
     class Start,Ratio base

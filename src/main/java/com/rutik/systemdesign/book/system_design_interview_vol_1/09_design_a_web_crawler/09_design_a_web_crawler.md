@@ -218,7 +218,7 @@ flowchart LR
     class SEED,FRONT,CSTORE,USTORE,DNS io
     class DL,PARSE,EXT,UFILT train
     class CSEEN,USEEN mathOp
-    class DROP1,DROP2 lossN
+    class DROP1,DROP2 io
 ```
 
 Caption: the whole crawler is one feedback loop — URLs flow out of the Frontier, get

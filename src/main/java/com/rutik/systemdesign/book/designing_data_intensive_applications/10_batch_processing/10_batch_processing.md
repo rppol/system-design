@@ -131,16 +131,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    b1(["block 1"]) --> m1("mapper") --> shuf{"shuffle<br/>partition + sort by key"}
+    b1(["block 1"]) --> m1("mapper") --> shuf{"shuffle<br/>sort by key, each key goes to one reducer"}
     b2(["block 2"]) --> m2("mapper") --> shuf
     b3(["block 3"]) --> m3("mapper") --> shuf
-    shuf -->|"key K routes to<br/>one reducer"| rA("reducer A") --> pA(["part-A"])
+    shuf --> rA("reducer A") --> pA(["part-A"])
     shuf --> rB("reducer B") --> pB(["part-B"])
     shuf --> rC("reducer C") --> pC(["part-C"])
 
     class b1,b2,b3 base
     class m1,m2,m3 mathOp
-    class shuf lossN
+    class shuf req
     class rA,rB,rC train
     class pA,pB,pC io
 ```
@@ -282,7 +282,7 @@ flowchart TD
     class start io
     class q1,q2,q3 mathOp
     class bhj,mmj,phj train
-    class smj lossN
+    class smj mathOp
 ```
 Caption: the join strategy reduces to three questions — does a side fit in memory (broadcast hash),
 are both sides already co-partitioned by key (partitioned hash), and are they also sorted within
@@ -654,7 +654,7 @@ flowchart LR
     end
 
     class dsA,dsB,joinR,small,big,joinM io
-    class shufR lossN
+    class shufR mathOp
     class redR,mapM mathOp
     class hashM base
 ```

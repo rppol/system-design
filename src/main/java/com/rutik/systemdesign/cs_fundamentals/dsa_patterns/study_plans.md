@@ -33,17 +33,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start(["Start"]) --> Time{"Time until<br/>interview?"}
-    Time -->|"2-4 weeks"| B75Path("Work B75 rows only<br/>phase order")
+    Time{"Time until<br/>interview?"}
+    Time -->|"2-4 weeks"| B75Path("Work B75 rows<br/>phase order")
     Time -->|"8-12 weeks"| FullPath("Work B75 + NC150<br/>phase order")
-    B75Path --> ReadMd("Read pattern .md<br/>Recognition · Mental Model<br/>· Template")
+    B75Path --> ReadMd("Read pattern .md<br/>Recognition,<br/>Mental Model,<br/>Template")
     FullPath --> ReadMd
     ReadMd --> Drill("Drill problems<br/>easiest to hardest")
     Drill --> FinishPhase("Finish phase")
     FinishPhase -.->|"next phase"| ReadMd
-    FinishPhase -.->|"spaced repetition"| Recall("Re-attempt 1 old<br/>problem from memory")
+    FinishPhase -.->|"spaced<br/>repetition"| Recall("Re-attempt 1<br/>old problem<br/>from memory")
 
-    class Start io
     class Time mathOp
     class B75Path,FullPath,Drill,FinishPhase train
     class ReadMd base
@@ -127,7 +126,7 @@ flowchart LR
     P1("Phase 1 · ~1 week<br/>Arrays, Hashing, Two<br/>Pointers & Prefix Sum<br/>hashing_patterns,<br/>two_pointers, prefix_sum")
     P2("Phase 2 · ~1 week<br/>Sliding Window &<br/>Monotonic Stack<br/>sliding_window,<br/>monotonic_stack")
     P3("Phase 3 · ~1 week<br/>Binary Search, Linked<br/>Lists & Cyclic Sort<br/>modified_binary_search,<br/>fast_and_slow_pointers,<br/>in_place_linked_list_reversal,<br/>cyclic_sort")
-    P4("Phase 4 · ~1.5 weeks<br/>Trees, Heaps, K-Way<br/>Merge & Tries<br/>tree_bfs, tree_dfs,<br/>top_k_elements, two_heaps,<br/>k_way_merge, trie_patterns")
+    P4("Phase 4 · ~1.5&nbsp;weeks<br/>Trees, Heaps, K-Way<br/>Merge & Tries<br/>tree_bfs, tree_dfs,<br/>top_k_elements, two_heaps,<br/>k_way_merge, trie_patterns")
     P5("Phase 5 · ~1.5 weeks<br/>Backtracking & Graphs<br/>backtracking, graph_traversal,<br/>topological_sort, union_find,<br/>shortest_path")
     P6("Phase 6 · ~2 weeks<br/>DP, Greedy & Intervals<br/>dynamic_programming,<br/>greedy, merge_intervals")
     P7("Phase 7 · ~3-4 days<br/>Bit Manipulation &<br/>Math/Simulation<br/>bit_manipulation,<br/>Appendix — Math & Simulation")
@@ -137,7 +136,7 @@ flowchart LR
     class P1 base
     class P2,P3 train
     class P4,P5 mathOp
-    class P6 lossN
+    class P6 mathOp
     class P7 frozen
 ```
 

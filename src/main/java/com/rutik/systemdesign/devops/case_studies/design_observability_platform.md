@@ -275,7 +275,7 @@ flowchart LR
     class gw mathOp
     class policy mathOp
     class keep train
-    class drop lossN
+    class drop mathOp
 ```
 
 *Agent batches spans and load-balances by `trace_id` so every span of one trace lands on the same gateway, where a ~30s decision window buffers the trace before the policy keeps errors/slow traces and drops the rest.*

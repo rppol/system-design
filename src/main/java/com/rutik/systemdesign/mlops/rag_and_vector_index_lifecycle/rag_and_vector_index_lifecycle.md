@@ -250,8 +250,7 @@ flowchart LR
 
     class embA frozen
     class embB train
-    class shadow mathOp
-    class gate lossN
+    class shadow,gate mathOp
     class flip req
 ```
 

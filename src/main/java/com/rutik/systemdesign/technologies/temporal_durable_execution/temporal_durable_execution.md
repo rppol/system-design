@@ -257,7 +257,7 @@ flowchart LR
     subgraph yours["YOUR processes — your VPC, your secrets, your dependencies"]
         WFW(["Workflow worker<br/>replays · emits commands"])
         ACW(["Activity worker<br/>does the I/O"])
-        ACW --> DEP(["Your Postgres · Stripe<br/>S3 · internal gRPC"])
+        ACW --> DEP(["Your Postgres · Stripe ·<br/>S3 · internal gRPC"])
     end
 
     WFW -.->|"RespondWorkflowTaskCompleted"| FE
@@ -333,13 +333,13 @@ stateDiagram-v2
     Scheduled --> Started: a worker long-poll matches
     Started --> Completed: worker returns a valid command list
     Started --> Failed: workflow code threw, or the command list diverged from history
-    Started --> TimedOut: worker did not respond within the workflow task timeout (10s default)
+    Started --> Timeout: worker did not respond within the workflow task timeout (10s default)
     Failed --> Scheduled: retried FOREVER with backoff — the workflow is NOT failed
-    TimedOut --> Scheduled: retried FOREVER with backoff
+    Timeout --> Scheduled: retried FOREVER with backoff
     Completed --> [*]
 ```
 
-The two red arrows are the ones that surprise people at 3am. A workflow **task** failure is retried indefinitely with exponential backoff and leaves the workflow execution in `Running`. A bad deploy therefore **freezes** every in-flight execution rather than failing them — no alert fires, nothing is marked failed, and rolling the worker back resumes all of them (§6.14, §10, §12 Q1).
+The two retry arrows are the ones that surprise people at 3am. A workflow **task** failure is retried indefinitely with exponential backoff and leaves the workflow execution in `Running`. A bad deploy therefore **freezes** every in-flight execution rather than failing them — no alert fires, nothing is marked failed, and rolling the worker back resumes all of them (§6.14, §10, §12 Q1).
 
 ### 5.5 The four activity timeouts over a retry chain (ASCII — nested brackets on one shared time axis)
 
@@ -371,25 +371,25 @@ sequenceDiagram
     participant S as Temporal Service
     participant W as Worker (workflow)
     rect rgb(30,34,42)
-    Note over C,W: SIGNAL — async, durable, no result
-    C->>S: SignalWorkflowExecution(payload)
+    Note over C,W: SIGNAL: async, durable, no result<br/>SignalWorkflowExecution(payload)
+    C->>S: signal + payload
     S-->>C: ack (accepted, not processed)
-    S->>W: WorkflowTask with WorkflowExecutionSignaled
+    S->>W: WorkflowTask with the signal event
     W->>W: handler mutates workflow state
     end
     rect rgb(30,34,42)
-    Note over C,W: QUERY — sync, read-only, writes NOTHING to history
-    C->>S: QueryWorkflow(name)
+    Note over C,W: QUERY: sync, read-only, writes NOTHING to history<br/>QueryWorkflow(name)
+    C->>S: query + name
     S->>W: QueryTask against cached or replayed state
     W-->>S: value
     S-->>C: value
     end
     rect rgb(30,34,42)
-    Note over C,W: UPDATE — sync AND durable AND may mutate
-    C->>S: UpdateWorkflowExecution(args)
-    S->>W: validator runs first — reject writes no history
+    Note over C,W: UPDATE: sync AND durable AND may mutate<br/>UpdateWorkflowExecution(args)
+    C->>S: update + args
+    S->>W: validator runs first, a reject writes no history
     W-->>S: accepted
-    S->>S: WorkflowExecutionUpdateAccepted persisted
+    S->>S: accepted event persisted
     W-->>S: result
     S-->>C: result
     end
@@ -409,17 +409,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    WID(["workflowId<br/>order-1043-2026"]) --> H(["hash namespaceId<br/>+ workflowId"])
-    H --> MOD(["mod numHistoryShards<br/>FIXED at cluster creation"])
-    MOD --> SH(["shard 3117<br/>owned by one History pod"])
+    WID(["workflowId<br/>order-1043-2026"]) --> H(["hash namespaceId<br/>+ workflowId<br/>mod numHistoryShards<br/>FIXED at cluster creation"])
+    H --> SH(["shard 3117<br/>owned by one History pod"])
     SH --> ML(["mutable state<br/>+ event history"])
-    SH --> TT(["transfer task<br/>-> Matching"])
+    SH --> TT(["transfer task<br/>to Matching"])
     TT --> TQ(["task queue<br/>order-tq, partition 2"])
     TQ -.->|"sync match if a poller waits"| WK(["your worker"])
     TQ -.->|"async match otherwise"| WK
 
     class WID io
-    class H,MOD mathOp
+    class H mathOp
     class SH train
     class ML base
     class TT,TQ req
@@ -433,10 +432,10 @@ Every operation on one workflow ID is serialized through one shard owned by one 
 ```mermaid
 xychart-beta
     title "Event count over a polling loop, with and without Continue-As-New"
-    x-axis ["0", "1k", "2k", "3k", "4k", "5k", "6k", "7k"]
+    x-axis "Loop iterations" ["0", "1k", "2k", "3k", "4k", "5k", "6k", "7k"]
     y-axis "Events in the current run" 0 --> 55000
-    line "no Continue-As-New" [0, 8000, 16000, 24000, 32000, 40000, 48000, 51200]
-    line "with Continue-As-New" [0, 8000, 1000, 9000, 2000, 10000, 3000, 11000]
+    line "no Continue-As-New: ends at 51,200" [0, 8000, 16000, 24000, 32000, 40000, 48000, 51200]
+    line "with Continue-As-New: 11,000 at most" [0, 8000, 1000, 9000, 2000, 10000, 3000, 11000]
 ```
 
 The rising line is a loop with no Continue-As-New: it crosses the **10,240-event warning** around iteration 1,300 and is **terminated by the server at 51,200 events**. The sawtooth is the same loop calling Continue-As-New every few thousand events — same workflow ID, new run ID, fresh history, unbounded lifetime.

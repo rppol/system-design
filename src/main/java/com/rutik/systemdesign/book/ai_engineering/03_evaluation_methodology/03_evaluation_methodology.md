@@ -372,7 +372,7 @@ flowchart LR
     class OUT io
     class EM,LEX,SEM mathOp
     class JUDGE base
-    class S1 lossN
+    class S1 mathOp
     class S2,S3 train
     class S4 base
 ```

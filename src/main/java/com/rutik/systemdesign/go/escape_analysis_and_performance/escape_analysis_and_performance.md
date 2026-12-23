@@ -157,7 +157,6 @@ flowchart LR
     classDef pass  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef key   fill:#c678dd,stroke:#9b59b6,color:#ffffff
     classDef good  fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef bad   fill:#e06c75,stroke:#c0392b,color:#ffffff
 
     SRC(["Go source"]) --> TC(["type check"])
     TC --> INL(["inliner<br/>budget 80 nodes"])
@@ -168,10 +167,9 @@ flowchart LR
     SSA --> GEN(["machine code"])
 
     class SRC src
-    class TC,SSA,GEN pass
+    class TC,SSA,GEN,HP pass
     class INL,EA key
     class STK good
-    class HP bad
 ```
 
 Read left to right and the reason inlining matters falls out: by the time escape analysis runs, an
@@ -189,7 +187,7 @@ flowchart TD
 
     V(["a value is created"]) --> Q1{"address taken<br/>at all?"}
     Q1 -->|"no"| STK(["stack slot"])
-    Q1 -->|"yes"| Q2{"size known and<br/>#quot;under 64 KB#quot;?"}
+    Q1 -->|"yes"| Q2{"size known and<br/>under 64 KB?"}
     Q2 -->|"no"| HP(["heap"])
     Q2 -->|"yes"| Q3{"boxed into an<br/>interface?"}
     Q3 -->|"yes"| HP
@@ -224,8 +222,8 @@ flowchart LR
     B --> C(["string(b) == #quot;literal#quot;<br/>comparison"])
     B --> R(["range over string(b)"])
     B --> SW(["switch string(b)"])
-    B --> T(["string(b) kept local<br/>and #quot;under 32 bytes#quot;"])
-    B --> E(["string(b) returned,<br/>stored or boxed"])
+    B --> T(["string(b) kept local<br/>under 32 bytes"])
+    B --> E(["string(b) escapes<br/>returned, stored or boxed"])
 
     M --> FREE(["zero allocations"])
     C --> FREE

@@ -75,23 +75,23 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["HandlerMethod\n(controller method + bean + annotations)"] --> B["1. InvocableHandlerMethod.invokeForRequest()"]
-    B --> C["2. HandlerMethodArgumentResolverComposite.resolveArgument()\n(per method parameter)"]
-    C --> D["@PathVariable -> PathVariableMethodArgumentResolver"]
-    C --> E["@RequestParam -> RequestParamMethodArgumentResolver"]
-    C --> F["@RequestBody -> RequestResponseBodyMethodProcessor\n(HttpMessageConverter deserializes body)"]
-    C --> G["@Valid -> triggers Bean Validation after resolution"]
-    C --> H["Principal / HttpSession -> dedicated resolvers"]
-    D --> I["3. controller method invoked with resolved args"]
+    A["HandlerMethod\n(controller method + bean + annotations)"] --> B["1. Start the call\ninvokeForRequest()"]
+    B --> C["2. Resolve each parameter\nthe first resolver that\nsupports it wins"]
+    C --> D["@PathVariable\nfrom the URL path"]
+    C --> E["@RequestParam\nfrom the query"]
+    C --> F["@RequestBody\na converter\nreads the body"]
+    C --> G["@Valid\nchecked after\nthat"]
+    C --> H["Principal, session\ntheir own resolvers"]
+    D --> I["3. Controller method\ncalled with the resolved arguments"]
     E --> I
     F --> I
     G --> I
     H --> I
-    I --> J["4. HandlerMethodReturnValueHandlerComposite.handleReturnValue()"]
-    J --> K["ResponseEntity (typed) -> HttpEntityMethodProcessor"]
-    J --> L["@ResponseBody -> RequestResponseBodyMethodProcessor\n(HttpMessageConverter serializes)"]
-    J --> M["String (view name) -> ViewNameMethodReturnValueHandler"]
-    J --> N["ModelAndView -> ModelAndViewMethodReturnValueHandler"]
+    I --> J["4. Handle the return value\nthe first handler that\nsupports it wins"]
+    J --> K["ResponseEntity\nstatus, headers,\nbody"]
+    J --> L["An object\n@ResponseBody,\na converter\nwrites it"]
+    J --> M["String\na view name"]
+    J --> N["ModelAndView\nview and model"]
 
     class A base
     class B,I train
@@ -100,7 +100,16 @@ flowchart TD
     class K,L,M,N io
 ```
 
-Argument resolution and return-value handling are both composite dispatchers: each registered resolver/handler is asked in order whether it supports the parameter or return type, and the first match wins.
+Argument resolution and return-value handling are both composite dispatchers: each registered resolver/handler is asked in order whether it supports the parameter or return type, and the first match wins. The dispatchers are `HandlerMethodArgumentResolverComposite` and `HandlerMethodReturnValueHandlerComposite`. `InvocableHandlerMethod` runs the whole call. These classes do the work for each branch:
+
+| Parameter or return value | Class |
+|---------------------------|-------|
+| `@PathVariable` | `PathVariableMethodArgumentResolver` |
+| `@RequestParam` | `RequestParamMethodArgumentResolver` |
+| `@RequestBody`, `@ResponseBody` | `RequestResponseBodyMethodProcessor` |
+| `ResponseEntity` | `HttpEntityMethodProcessor` |
+| `String` as a view name | `ViewNameMethodReturnValueHandler` |
+| `ModelAndView` | `ModelAndViewMethodReturnValueHandler` |
 
 ```mermaid
 flowchart TD
@@ -112,12 +121,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["Controller method throws\nUserNotFoundException"] --> B["DispatcherServlet catches exception"]
-    B --> C["HandlerExceptionResolver chain"]
-    C --> D["ExceptionHandlerExceptionResolver\nfinds @ControllerAdvice with\n@ExceptionHandler(UserNotFoundException.class)"]
-    D --> E["GlobalExceptionHandler.handleUserNotFound()\nreturns ResponseEntity (ErrorResponse) 404"]
-    E --> F["JacksonJsonHttpMessageConverter writes JSON body"]
-    F --> G(["HTTP 404\nerror: not_found, message: User 123 not found"])
+    A["Controller\nmethod throws\nuser not found"] --> B["Dispatcher\ncatches the\nexception"]
+    B --> C["Resolver chain\nasks each\nin order"]
+    C --> D["Find the handler\nin the\nadvice class"]
+    D --> E["Handler runs\nreturns a 404\nresponse"]
+    E --> F["Write the body\nJackson makes\nthe JSON"]
+    F --> G(["HTTP 404\nerror: not_found\nmessage: User 123 not found"])
 
     class A lossN
     class B,C frozen
@@ -126,7 +135,7 @@ flowchart TD
     class G io
 ```
 
-A thrown exception is routed through the `HandlerExceptionResolver` chain to the matching `@ControllerAdvice` method, which produces the error response that the same message-converter pipeline serializes.
+A thrown exception, here `UserNotFoundException`, is routed through the `HandlerExceptionResolver` chain, where `ExceptionHandlerExceptionResolver` finds the matching `@ControllerAdvice` method. That method produces the error response that the same message-converter pipeline serializes.
 
 ---
 
@@ -612,19 +621,19 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    P(["Partner request"]) --> RC["@RestController\n@Valid @RequestBody, @PathVariable,\n@RequestParam, MultipartFile (up to 25MB)"]
-    RC -->|"validation fails"| MANV["MethodArgumentNotValidException"]
-    MANV --> ADV["@RestControllerAdvice"]
-    ADV --> PD(["ProblemDetail\napplication/problem+json"])
-    RC -->|"success"| DS["domain service"]
+    P(["Partner request"]) --> RC["@RestController\n@Valid @RequestBody,\n@PathVariable, @RequestParam,\nMultipartFile (up to 25 MB)"]
+    RC -->|"invalid"| MANV["Validation fails"]
+    MANV --> PD(["ProblemDetail\nfrom the advice class"])
+    RC -->|"valid"| DS["Domain service"]
 
     class P req
     class RC base
     class MANV lossN
-    class ADV train
     class PD io
     class DS mathOp
 ```
+
+A failed `@Valid` check throws `MethodArgumentNotValidException`. The `@RestControllerAdvice` class turns it into an `application/problem+json` body.
 
 ### Controller and Validation
 

@@ -193,6 +193,7 @@ runs off the bottom of RAM and raises a fault you can see in `probe-rs`.
 
 ```mermaid
 stateDiagram-v2
+    state "Trial boot" as TrialBoot
     [*] --> Running
     Running --> Downloading: new image announced
     Downloading --> Staged: image written to DFU, mark_updated

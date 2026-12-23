@@ -110,10 +110,13 @@ classDiagram
         <<abstract>>
         #inner PriceComponent
     }
-    class LoyaltyDiscount
-    class InsuranceAddOn
-    class YoungDriverSurcharge
-    class OneWayDropFee
+    class PriceDecorators["Price decorators"] {
+        <<4 classes>>
+        LoyaltyDiscount
+        InsuranceAddOn
+        YoungDriverSurcharge
+        OneWayDropFee
+    }
     class PricingPipeline {
         <<Builder>>
         +add(stage, wrap) PricingPipeline
@@ -136,10 +139,7 @@ classDiagram
     VehicleCalendar ..> BookingCheck
     PriceComponent <|.. DailyRate
     PriceComponent <|.. PriceDecorator
-    PriceDecorator <|-- LoyaltyDiscount
-    PriceDecorator <|-- InsuranceAddOn
-    PriceDecorator <|-- YoungDriverSurcharge
-    PriceDecorator <|-- OneWayDropFee
+    PriceDecorator <|-- PriceDecorators : extend
     PriceDecorator --> PriceComponent : wraps
     PricingPipeline ..> PriceComponent : builds
 ```

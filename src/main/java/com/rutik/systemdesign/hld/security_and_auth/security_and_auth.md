@@ -292,17 +292,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    In([Incoming JWT]) --> C1{Signature valid?}
-    C1 -->|no| Reject((Reject))
-    C1 -->|yes| C2{Not expired?}
-    C2 -->|no| Reject
-    C2 -->|yes| C3{"iss matches<br/>expected server?"}
-    C3 -->|no| Reject
-    C3 -->|yes| C4{"aud includes<br/>this service?"}
-    C4 -->|no| Reject
-    C4 -->|yes| C5{"alg in allowlist<br/>never none?"}
-    C5 -->|no| Reject
-    C5 -->|yes| Accept([Accept request])
+    In(["JWT"]) --> C1
+    subgraph Checks["Five checks, each must pass"]
+        direction LR
+        C1{"Signature<br/>valid?"} --> C2{"Not<br/>expired?"}
+        C2 --> C3{"iss as<br/>expected?"}
+        C3 --> C4{"aud is this<br/>service?"}
+        C4 --> C5{"alg allowed,<br/>never none?"}
+    end
+    C5 -->|"all pass"| Accept(["Accept"])
+    Checks -->|"any check fails"| Reject((Reject))
 
     class In io
     class C1,C2,C3,C4,C5 mathOp

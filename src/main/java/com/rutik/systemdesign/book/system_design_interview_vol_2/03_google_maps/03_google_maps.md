@@ -441,7 +441,7 @@ flowchart TD
     class Origin,Dest io
     class L1,L3 train
     class A1,A2 mathOp
-    class H1 lossN
+    class H1 mathOp
 ```
 
 Caption: a long route climbs from small local tiles up to a few huge highway tiles for the
@@ -479,7 +479,7 @@ flowchart LR
 
     subgraph Nav["Navigation service"]
         Geo(["Geocoding<br/>service"]) --> Planner(["Route<br/>planner"])
-        Planner --> SP(["Shortest-path<br/>svc · A*/Dijkstra"])
+        Planner --> SP(["Shortest-path<br/>svc<br/>A*/Dijkstra"])
         Planner --> ETA(["ETA service<br/>ML + traffic"])
         Planner --> Rank(["Ranker<br/>apply filters"])
         SP --> RTiles(["Routing tiles<br/>object store"])

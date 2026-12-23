@@ -248,7 +248,7 @@ flowchart TD
         direction LR
         f1(["BEGIN"]) --> f2["INSERT order<br/>+ INSERT outbox row"] --> f3(["COMMIT"])
         f3 -.->|"relay polls or<br/>CDC-tails outbox"| f4["SELECT unpublished<br/>FOR UPDATE SKIP LOCKED"]
-        f4 --> f5["kafka.publish(row.payload)"]
+        f4 --> f5["kafka.publish<br/>(row.payload)"]
         f5 --> f6["UPDATE outbox<br/>published_at = now()"]
     end
 
@@ -297,7 +297,7 @@ flowchart LR
 
     class client io
     class s1,s2,s3,s4 mathOp
-    class comp lossN
+    class comp mathOp
     class orderDb,invDb,payDb base
     class consumers req
 ```
@@ -310,19 +310,19 @@ The orchestrator drives four steps across three services, each writing to its ow
 
 ```mermaid
 sequenceDiagram
-    participant O as OrderService
-    participant P as PaymentService
-    participant I as InventoryService
-    participant S as ShipmentService
+    participant O as Order
+    participant P as Payment
+    participant I as Inventory
+    participant S as Shipment
 
     O->>P: OrderPlaced
-    P->>I: PaymentConfirmed
-    I->>S: InventoryReserved
+    P->>I: PaymentCharged
+    I->>S: StockReserved
     S->>O: Shipped (updates status)
 
     opt Inventory reservation fails
-        I->>P: InventoryFailed
-        P->>P: emits PaymentRefunded
+        I->>P: StockFailed
+        P->>P: refund payment
     end
 ```
 
@@ -343,7 +343,7 @@ sequenceDiagram
     Saga->>Ship: Command: ShipOrder
 ```
 
-In the choreography diagram the refund path exists only because PaymentService happens to listen for `InventoryFailed`. With orchestration, the same failure is one branch in the OrderSaga state machine: the saga gets a failure reply and sends the refund command itself. Choose with [Long-Running Tasks and Workflows](../long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) §4.7, which covers the same choice for any multi-step job.
+In the choreography diagram the refund path exists only because PaymentService happens to listen for `StockFailed`. With orchestration, the same failure is one branch in the OrderSaga state machine: the saga gets a failure reply and sends the refund command itself. Choose with [Long-Running Tasks and Workflows](../long_running_tasks_and_workflows/long_running_tasks_and_workflows.md) §4.7, which covers the same choice for any multi-step job.
 
 ---
 
@@ -505,7 +505,7 @@ Only `ReleaseInventory` is a true inverse of its forward step (green); refunding
 sequenceDiagram
     participant A as Request A
     participant B as Request B
-    participant D as idempotency_keys (DB)
+    participant D as Key table (DB)
 
     Note over A,D: BROKEN - two concurrent requests, same NEW key
     A->>D: SELECT WHERE key='abc123'
@@ -531,9 +531,9 @@ flowchart TD
 
     start(["INSERT ... ON CONFLICT<br/>DO NOTHING RETURNING key"]) --> rows{"rows<br/>returned?"}
     rows -->|"0 rows"| claimed{"existing key's<br/>status?"}
-    rows -->|"1 row"| own["this request owns the key -<br/>do the work"]
+    rows -->|"1 row"| own["own the key,<br/>do the work"]
     claimed -->|"IN_PROGRESS"| retry["return 409<br/>retry shortly / poll"]
-    claimed -->|"COMPLETED"| cached["return stored result -<br/>do not re-execute"]
+    claimed -->|"COMPLETED"| cached["return stored result,<br/>do not re-execute"]
     own --> complete["UPDATE status = COMPLETED,<br/>store result"]
 
     class start,rows,claimed mathOp
@@ -602,9 +602,9 @@ quadrantChart
     "2PC": [0.92, 0.95]
     "3PC": [0.55, 0.78]
     "TCC": [0.3, 0.68]
-    "Saga (orchestration)": [0.12, 0.32]
-    "Saga (choreography)": [0.05, 0.28]
-    "Outbox + Idempotency": [0.08, 0.4]
+    "Saga (orchestration)": [0.24, 0.29]
+    "Saga (choreography)": [0.16, 0.12]
+    "Outbox + Idempotency": [0.12, 0.43]
 ```
 
 2PC buys strong consistency by blocking every participant until the coordinator decides (top-right); Saga and Outbox give up strong consistency to stay non-blocking (bottom-left); TCC and 3PC sit in between, trading a bounded amount of blocking for a stronger guarantee.
@@ -981,7 +981,7 @@ flowchart LR
     payments -->|"after COMMIT"| ext(["External Payment Network<br/>(NOT part of the 2PC -<br/>can't 2PC a 3rd party)"])
 
     class wallet,payments frozen
-    class ext lossN
+    class ext frozen
 ```
 
 The external payment network call happens **after** the 2PC commits — meaning the design already had a gap (what if the wallet is debited, the ledger entry created, but the external call fails?) that was "handled" with a manual reconciliation spreadsheet. On top of that gap, the 2PC itself caused the incident in §10 War Story 1 of this module: an Atomikos coordinator crash left both databases' rows locked for 45 minutes, during which `wallet-service`'s connection pool (size 50) was exhausted and **all wallet reads** (balance checks) failed across the platform — not just transfers.

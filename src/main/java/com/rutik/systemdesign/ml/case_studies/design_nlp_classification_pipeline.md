@@ -114,7 +114,7 @@ flowchart TD
     ROUTE --> STORE["Prediction Store + Audit Log\ndoc_id · label · confidence · tier"]
     STORE --> DOWN([Downstream\nrouting · alerts · dashboards])
     STORE --> AL["Active Learning\nembed · select uncertain/diverse"]
-    AL -.-> T2
+    AL -.-> RT["Retrain Tier-2\non new labels"]
 
     class ING,DOWN io
     class PRE,STORE base
@@ -122,7 +122,7 @@ flowchart TD
     class T2 train
     class T3 mathOp
     class ROUTE req
-    class AL train
+    class AL,RT train
 ```
 
 Every document is tokenized once, then a confidence-gated cascade router sends it to the cheapest tier that can classify it confidently — most exit at TF-IDF+LR, ambiguous cases escalate to DistilBERT, novel categories fall through to the LLM — while the active-learning loop feeds fresh labels back into the DistilBERT tier.
@@ -416,7 +416,7 @@ flowchart LR
     class STUD train
     class LAB io
     class SOFTT,SOFTS mathOp
-    class KL,CE,COMB,OUT lossN
+    class KL,CE,COMB,OUT mathOp
 ```
 
 The student learns from two signals: temperature-softened teacher probabilities via a KL term (scaled by T squared) and the true labels via cross-entropy, blended by alpha=0.7 — the soft targets carry inter-class similarity that hard labels alone cannot convey.
@@ -752,9 +752,9 @@ flowchart LR
     D -->|yes| E(["A/B 10% of traffic<br/>reroute and handle time"])
     E --> F(["Full rollout"])
 
-    class A,C,E step
+    class A,C,E,R step
     class B,D gate
-    class X,R stop
+    class X stop
     class F ok
 ```
 

@@ -217,9 +217,8 @@ flowchart LR
 
     class reg base
     class conv,stage mathOp
-    class evalD train
+    class evalD,sign train
     class man req
-    class sign lossN
     class cdn base
     class dev,run io
     class tel frozen
@@ -289,6 +288,11 @@ stateDiagram-v2
     Active --> Disabled: kill switch or TTL expired
     Disabled --> Active: flag back on
     Evicted --> [*]
+
+    classDef work fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef bad fill:#e06c75,stroke:#c0392b,color:#fff
+    class Evicted work
+    class Disabled bad
 ```
 
 Two slots, active and previous, let a rollback happen without a download. The previous slot is

@@ -155,7 +155,8 @@ flowchart TD
     class REG io
     class L1,L2,L3 base
     class DRAM frozen
-    class SSD,HDD lossN
+    class SSD lossN
+    class HDD base
 ```
 
 Each hop down trades latency for capacity: registers answer in under a cycle, but a full miss cascading to DRAM costs ~300 cycles on a 3 GHz core, and a miss all the way to disk is roughly five orders of magnitude slower than an L1 hit.
@@ -249,6 +250,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph S0["Socket 0"]
+        direction TB
         c0(["Core 0"]) --> l1a["L1"]
         c1(["Core 1"]) --> l1b["L1"]
         l1a --> l2a["L2"]
@@ -259,6 +261,7 @@ flowchart LR
     end
 
     subgraph S1["Socket 1"]
+        direction TB
         c4(["Core 4"]) --> l1c["L1"]
         c5(["Core 5"]) --> l1d["L1"]
         l1c --> l2b["L2"]
@@ -268,7 +271,7 @@ flowchart LR
         mc1 --> dram1(["DRAM<br/>~100 ns"])
     end
 
-    mc0 -.->|"QPI/UPI<br/>200-300 ns"| mc1
+    S0 <-.->|"QPI/UPI<br/>200-300 ns"| S1
 
     class c0,c1,c4,c5 io
     class l1a,l1b,l2a,l3a,l1c,l1d,l2b,l3b base
@@ -505,7 +508,7 @@ stateDiagram-v2
 
     [*] --> Invalid
 
-    Invalid --> Exclusive: local read, no other copy
+    Invalid --> Exclusive: local read, sole copy
     Invalid --> Shared: local read, other core has copy
     Invalid --> Modified: local write
 

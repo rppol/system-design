@@ -214,10 +214,10 @@ flowchart TD
     y --> l2["P(x2 | y)"]
     y --> l3["P(x3 | y)"]
     y --> l4["P(xd | y)"]
-    l1 --> x1(["x1\nword1 count"])
-    l2 --> x2(["x2\nword2 count"])
-    l3 --> x3(["x3\nword3 count"])
-    l4 --> x4(["xd\nwordd count"])
+    l1 --> x1(["x1\nword 1 count"])
+    l2 --> x2(["x2\nword 2 count"])
+    l3 --> x3(["x3\nword 3 count"])
+    l4 --> x4(["xd\nword d count"])
 
     class cp base
     class y io

@@ -226,12 +226,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    IDY["invokedynamic #idx\nunlinked call site"] -->|"first call only"| BSM["Bootstrap method\nLambdaMetafactory.metafactory"]
+    IDY["invokedynamic #idx\nunlinked call site"] -->|"first call only"| BSM["Bootstrap method\nmetafactory() of\nLambdaMetafactory"]
     CP["Constant pool\nBootstrapMethods attribute"] --> BSM
     BSM --> CS["CallSite\nholds MethodHandle target"]
     CS --> TGT["Target MethodHandle\nhidden lambda class"]
     TGT --> RESULT([invocation result])
-    IDY -.->|"all later calls: direct, cached"| TGT
+    IDY -.->|"later calls"| TGT
 
     class RESULT io
     class CP frozen
@@ -246,19 +246,23 @@ The first execution runs the bootstrap method (BSM), which manufactures the impl
 
 ```mermaid
 stateDiagram-v2
+    classDef step fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef good fill:#98c379,stroke:#27ae60,color:#1a1a1a
     [*] --> Loaded: read .class bytes, defineClass
-    Loaded --> Verified: verifier checks types + StackMapTable
-    Verified --> Prepared: alloc static fields, set defaults (0/null/false)
+    Loaded --> Verified: check types
+    Verified --> Prepared: static fields get defaults
     Prepared --> Resolved: symbolic refs to direct refs (lazy)
     Resolved --> Initialized: run clinit (static blocks + assignments)
     Initialized --> [*]
-    Loaded --> Errored: ClassFormatError
+    Loaded --> Errored: bad class format
     Verified --> Errored: VerifyError (bad frames)
     Errored --> [*]
+    class Loaded,Verified,Prepared,Resolved step
+    class Initialized good
 
     note right of Verified
-        Verify + Prepare + Resolve = Linking
-        Initialize runs at most once, thread-safe
+        Verify + Prepare + Resolve = Linking.
+        Initialize runs at most once, thread-safe.
     end note
 ```
 
@@ -271,17 +275,17 @@ sequenceDiagram
     participant JVM
     participant Agent as Agent (premain)
     participant Inst as Instrumentation
-    participant TR as ClassFileTransformer
+    participant TR as Class file<br/>transformer
     participant App as Application
 
     JVM->>Agent: premain(args, inst) before main()
-    Agent->>Inst: addTransformer(tr, canRetransform=true)
+    Agent->>Inst: addTransformer(tr,<br/>canRetransform=true)
     Note over Inst: transformer registered
     App->>JVM: first load of com.example.Service
     JVM->>TR: transform(loader, name, ..., classfileBuffer)
     TR-->>JVM: modified byte array (instrumented)
     JVM->>App: define instrumented class
-    Agent->>Inst: retransformClasses(Service.class)
+    Agent->>Inst: retransformClasses<br/>(Service.class)
     Inst->>TR: transform(...) again with current bytes
     TR-->>Inst: re-instrumented byte array
     Note over JVM: verifier re-runs, schema (fields/methods) must not change

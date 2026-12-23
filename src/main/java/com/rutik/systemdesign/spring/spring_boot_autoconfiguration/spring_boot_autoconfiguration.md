@@ -57,25 +57,25 @@ Auto-configuration is like a smart hotel room that detects your preferences and 
 **Auto-Configuration Loading Flow**
 
 ```mermaid
-flowchart TD
+flowchart LR
     classDef io    fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     A(["@SpringBootApplication"]) --> B["@EnableAutoConfiguration"]
-    B --> C["AutoConfigurationImportSelector.selectImports()"]
-    C --> D["merges every jar's\nAutoConfiguration.imports"]
-    D --> E{"DataSourceAutoConfiguration:\n@ConditionalOnClass(DataSource,\nEmbeddedDatabaseType)"}
+    B --> C["selectImports()\nof AutoConfigurationImportSelector"]
+    C --> D["Merge the lists\nAutoConfiguration.imports\nof every jar"]
+    D --> E{"Conditions met?\nDataSourceAutoConfiguration:\n@ConditionalOnClass(DataSource,\nEmbeddedDatabaseType)"}
     E -->|"pass"| F["register bean"]
     E -->|"fail"| G["skip"]
-    F --> H["container processes registered configs\nalongside user @Configuration classes"]
+    F --> H["Container processes it\nwith the user's\n@Configuration classes"]
 
     class A io
     class B,C,D req
     class E train
     class F,H train
-    class G lossN
+    class G req
 ```
 
 `AutoConfigurationImportSelector` loads every class listed in `AutoConfiguration.imports`, then the container evaluates each one's `@Conditional` gates independently — a single failing condition skips only that configuration class, not the whole import list.
@@ -86,21 +86,21 @@ flowchart TD
 flowchart TD
     classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A{"@ConditionalOnClass:\nDataSource + EmbeddedDatabaseType?"} -->|"no"| X1["skip"]
-    A -->|"yes"| B{"@ConditionalOnMissingBean:\nDataSource or XADataSource bean?"}
-    B -->|"yes (user has one)"| X2["skip - user config wins"]
-    B -->|"no"| C{"PooledDataSourceCondition:\nspring.datasource.type set,\nOR a pool impl on classpath?"}
-    C -->|"no"| X3["fall through to\nEmbeddedDatabaseConfiguration"]
-    C -->|"yes"| D["register HikariDataSource\nfrom spring.datasource.*"]
+    A{"Classes present?\n@ConditionalOnClass\nDataSource,\nEmbeddedDatabaseType"} -->|"no"| X1["Skip"]
+    A -->|"yes"| B{"User bean defined?\n@ConditionalOnMissingBean\nDataSource, XADataSource"}
+    B -->|"yes"| X2["Skip\nuser config wins"]
+    B -->|"no"| C{"Pool available?\nPooledDataSourceCondition:\nspring.datasource.type set,\nor a pool on the classpath"}
+    C -->|"no"| X3["Embedded database\ntried next"]
+    C -->|"yes"| D["Register the pool\nHikariDataSource from\nspring.datasource.*"]
 
     class A,B,C req
     class D train
-    class X1,X2,X3 lossN
+    class X1,X2,X3 base
 ```
 
-Each gate runs in sequence; a "yes, so skip" outcome (a user already defined the bean) short-circuits registration just as reliably as a missing dependency does. Note the last gate is `PooledDataSourceCondition`, an `AnyNestedCondition` — not a `@ConditionalOnProperty` on `spring.datasource.url`. With HikariCP on the classpath the pooled branch matches even when no URL is set, so the failure surfaces at bean creation as "Failed to determine a suitable driver class" (rendered by `DataSourceBeanCreationFailureAnalyzer`) rather than as a silently skipped auto-configuration.
+When no pool is available, `EmbeddedDatabaseConfiguration` is tried. Each gate runs in sequence; a "yes, so skip" outcome (a user already defined the bean) short-circuits registration just as reliably as a missing dependency does. Note the last gate is `PooledDataSourceCondition`, an `AnyNestedCondition` — not a `@ConditionalOnProperty` on `spring.datasource.url`. With HikariCP on the classpath the pooled branch matches even when no URL is set, so the failure surfaces at bean creation as "Failed to determine a suitable driver class" (rendered by `DataSourceBeanCreationFailureAnalyzer`) rather than as a silently skipped auto-configuration.
 
 ---
 
@@ -499,18 +499,17 @@ flowchart TD
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    A(["consuming-service\n(depends on starter jar)"]) --> B["Spring Boot startup"]
-    B --> C["AutoConfigurationImportSelector reads\nAutoConfiguration.imports"]
-    C --> D{"TracingAutoConfiguration:\n@ConditionalOnClass(Tracer)\n@ConditionalOnMissingBean(Tracer)"}
-    D -->|"both pass"| E["Tracer bean (default)\nvia @EnableConfigurationProperties"]
+    A(["consuming-service\nstarts with the starter jar"]) --> C["Read the list\nAutoConfiguration.imports"]
+    C --> D{"Two conditions\nTracer class is present,\nno Tracer bean yet"}
+    D --> E["Both pass\ndefault Tracer bean"]
 
     class A io
-    class B,C base
+    class C base
     class D train
     class E req
 ```
 
-`TracingAutoConfiguration` backs off the moment either condition fails — no tracing library on the classpath, or the consuming service already defines its own `Tracer` bean.
+`AutoConfigurationImportSelector` reads the list. `TracingAutoConfiguration` backs off the moment either condition fails — no tracing library on the classpath, or the consuming service already defines its own `Tracer` bean.
 
 ### Implementation
 

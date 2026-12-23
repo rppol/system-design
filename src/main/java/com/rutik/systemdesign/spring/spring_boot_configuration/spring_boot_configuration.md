@@ -100,13 +100,10 @@ flowchart LR
     classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
-    A["app.max-connections=25\nkebab-case"] --> F["private int maxConnections"]
-    B["APP_MAX_CONNECTIONS=25\nSCREAMING_SNAKE env var"] --> F
-    C["app.maxConnections=25\ncamelCase"] --> F
-    D["app.max_connections=25\nunderscore"] --> F
-    X["@Value on app.max-connections\nmatches ONLY that exact key"] -.->|"no relaxed binding"| F
+    A["Four spellings match\napp.max-connections\nAPP_MAX_CONNECTIONS\napp.maxConnections\napp.max_connections"] -->|"relaxed binding"| F["maxConnections = 25\nprivate int field"]
+    X["@Value\nmatches only the exact key\napp.max-connections"] -.->|"no relaxed binding"| F
 
-    class A,B,C,D req
+    class A req
     class F io
     class X lossN
 ```

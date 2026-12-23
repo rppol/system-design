@@ -40,7 +40,7 @@ flowchart LR
 
     F(["Frame the<br/>problem"]) --> P("Prompt at the<br/>highest ladder<br/>rung you can")
     P --> O("Read the<br/>output")
-    O --> V{"Verify:<br/>run it, trace it,<br/>count the ops"}
+    O --> V{"Verify:<br/>run, trace,<br/>count ops"}
     V -->|"holds up"| N("Integrate")
     V -->|"fails a check"| D("Discard or<br/>fix, out loud")
     N --> X("Explain it in<br/>your own words")

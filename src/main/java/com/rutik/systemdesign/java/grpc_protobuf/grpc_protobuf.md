@@ -242,7 +242,7 @@ sequenceDiagram
     Note right of Client: 300ms budget travels in the grpc-timeout header
     A->>A: spends 50ms
     A->>B: call, remaining deadline = 250ms
-    B->>B: spends 250ms - deadline hit
+    Note over A,B: B spends 250ms, deadline hit
     B-->>A: DEADLINE_EXCEEDED
     A-->>Client: DEADLINE_EXCEEDED
     Note over A,B: cancellation propagates back up automatically, B stops work and A stops waiting
@@ -308,7 +308,7 @@ flowchart LR
     class prod,cli io
     class gate base
     class buf,win,net req
-    class park lossN
+    class park req
 ```
 `onNext` never blocks. It appends to the call's send buffer, and `isReady()` turns
 false once more than 32 KiB (`DEFAULT_ONREADY_THRESHOLD` in grpc-java) is queued

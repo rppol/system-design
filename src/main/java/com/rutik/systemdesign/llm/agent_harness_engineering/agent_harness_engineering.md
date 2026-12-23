@@ -147,7 +147,7 @@ flowchart LR
     S1 -- "pass" --> S2{"Inferential sensors<br/>review agent, QA agent"}:::sensor
     S2 -- "findings" --> A
     S2 -- "approved" --> M(["PR merged"]):::ok
-    M --> GC["Garbage-collection agents<br/>drift scans, doc gardening"]:::gc
+    M --> GC["Garbage-collection agents<br/>drift scans, doc gardening"]:::sensor
     GC --> A
     A -. "same failure twice" .-> P["Human promotes the rule<br/>doc, then lint, then test"]:::human
     P --> G
@@ -229,7 +229,7 @@ sequenceDiagram
 ```mermaid
 xychart-beta
     title "Per-trial success 0.75: pass@k rises, pass^k falls"
-    x-axis [1, 2, 3, 4, 5]
+    x-axis "k (number of trials)" [1, 2, 3, 4, 5]
     y-axis "probability" 0 --> 1
     line "pass@k" [0.75, 0.9375, 0.984, 0.996, 0.999]
     line "pass^k" [0.75, 0.5625, 0.4219, 0.3164, 0.2373]

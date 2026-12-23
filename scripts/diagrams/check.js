@@ -132,8 +132,9 @@
     const root = svg.getScreenCTM().inverse(), known = new Map();
     const boxes = (id) => {
       const key = CSS.escape(id), group = svg.querySelector(`[data-g="${key}"]`), node = svg.querySelector(`[data-n="${key}"]`);
+      const rows = group ? [] : [...node.querySelectorAll("text")].flatMap((el) => textRows(el, root).map((r) => bounds(r.quad)));
       const marks = group ? [group.querySelector("rect")] : [...node.querySelectorAll("[data-p],rect,path,circle")];
-      return [...marks.map((el) => bounds(boxQuad(el, root))), ...(group ? [] : [...node.querySelectorAll("text")].flatMap((el) => textRows(el, root).map((r) => bounds(r.quad))))];
+      return [...marks.map((el) => bounds(boxQuad(el, root))), ...(group || !rows.length ? [] : [{ x0: Math.min(...rows.map((r) => r.x0)), x1: Math.max(...rows.map((r) => r.x1)), y0: Math.min(...rows.map((r) => r.y0)), y1: Math.max(...rows.map((r) => r.y1)) }])];   // a line starts after the widest row of the text
     };
     return edges.flatMap((e, i) => {
       const path = svg.querySelector(`path[data-e="${i}"]`), ends = [[0, e.from], [path.getTotalLength(), e.to]];
@@ -179,7 +180,8 @@
     const paint = (hue) => DIA_kit.HUES[hue][0];
     edges.forEach((e, i) => {
       const path = svg.querySelector(`path[data-e="${i}"]`), stroke = path.getAttribute("stroke");
-      if ((/^(no|false)\b(?!\s+[a-z])/i.test(e.label) && stroke === paint("green")) || (/^(yes|true)\b(?!\s+[a-z])/i.test(e.label) && stroke === paint("red"))) out.push(`edge ${i}: "${e.label}" in the colour of the other answer`);
+      const to = nodes.find((n) => n.id === e.to)?.hue, against = (hue) => stroke === paint(hue) && to !== hue;
+      if ((/^(no|false)\b(?!\s+[a-z])/i.test(e.label) && against("green")) || (/^(yes|true)\b(?!\s+[a-z])/i.test(e.label) && against("red"))) out.push(`edge ${i}: "${e.label}" in the colour of the other answer`);
       const points = [...path.getAttribute("d").matchAll(/([ML])(-?[\d.]+) (-?[\d.]+)/g)].map(([, k, x, y]) => ({ k, x: +x, y: +y }));
       if (points.some((p, j) => j && p.k === "L" && points[j - 1].k === "M" && Math.abs(p.x - points[j - 1].x) > 1.5 && Math.abs(p.y - points[j - 1].y) > 1.5)) out.push(`edge ${i}: slopes`);
       const text = [...svg.querySelectorAll(`text[data-e="${i}"]`)].find((el) => squash(el.textContent) === squash(e.label));

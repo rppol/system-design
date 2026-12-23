@@ -543,9 +543,9 @@ flowchart TD
     Un --> Car["carrier serves another VT"]
 
     class A1,A2,Req req
-    class B1,B2,VT train
-    class C1,C2 lossN
-    class Un,Car mathOp
+    class B2,C2,VT train
+    class C1 lossN
+    class B1,Un,Car mathOp
 ```
 
 #### The migration: one line, plus structured concurrency

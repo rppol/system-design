@@ -219,14 +219,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph N0["Node 0"]
-        N0G["GPUs 0-7 TP=8<br/>Layers 0-11 PP"]
-    end
-    subgraph N1["Node 1"]
-        N1G["GPUs 8-15 TP=8<br/>Layers 12-23 PP"]
-    end
+    N0G["Node 0<br/>GPUs 0-7 TP=8<br/>Layers 0-11 PP"]
+    N1G["Node 1<br/>GPUs 8-15 TP=8<br/>Layers 12-23 PP"]
 
-    N0G -- "InfiniBand 800 Gbps<br/>(data parallel across node groups)" --> N1G
+    N0G -- "InfiniBand 800 Gbps<br/>(activations to the next pipeline stage)" --> N1G
 
     class N0G,N1G train
 ```

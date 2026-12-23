@@ -196,7 +196,7 @@ flowchart LR
     DEV(["MTLDevice"])
     LIB(["MTLLibrary<br/>from .metallib<br/>or source"])
     FN(["MTLFunction<br/>kernel vadd"])
-    PSO(["MTLComputePipelineState<br/>width 32, max threads"])
+    PSO(["Compute pipeline<br/>state (PSO)<br/>width 32, max threads"])
     BUF(["MTLBuffer x3<br/>storageModeShared"])
     Q(["MTLCommandQueue"])
     CB(["MTLCommandBuffer"])
@@ -230,13 +230,13 @@ stateDiagram-v2
     classDef ok fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef bad fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
-    [*] --> NotEnqueued: makeCommandBuffer
-    NotEnqueued --> Enqueued: enqueue reserves queue slot
-    NotEnqueued --> Committed: commit without enqueue
+    [*] --> NotEnqueued
+    NotEnqueued --> Enqueued: enqueue
+    NotEnqueued --> Committed: commit
     Enqueued --> Committed: commit
-    Committed --> Scheduled: dependencies resolved
-    Scheduled --> Completed: GPU finished
-    Scheduled --> GpuError: fault or timeout
+    Committed --> Scheduled: ready
+    Scheduled --> Completed: done
+    Scheduled --> GpuError: fault
     Completed --> [*]
     GpuError --> [*]
 
@@ -263,15 +263,15 @@ flowchart LR
 
     MS(["kernels.metal<br/>MSL source"])
     C1(["xcrun metal -c<br/>compile"])
-    IR(["kernels.ir<br/>intermediate repr."])
+    IR(["kernels.ir"])
     C2(["xcrun metal -o<br/>link library"])
     ML(["kernels.metallib"])
-    LIB(["makeLibrary URL<br/>at run time"])
-    PSO(["makeComputePipelineState<br/>device-specific code"])
-    RTS(["makeLibrary source<br/>run-time compile"])
+    LIB(["makeLibrary<br/>from URL"])
+    PSO(["makeComputePipelineState<br/>device code"])
+    RTS(["makeLibrary<br/>from source"])
 
     MS --> C1 --> IR --> C2 --> ML --> LIB --> PSO
-    MS -.->|"dev or JIT path"| RTS --> PSO
+    MS -.->|"dev, JIT"| RTS --> PSO
 
     class MS src
     class C1,C2 tool

@@ -151,7 +151,7 @@ test("text stays at 11px and the box scrolls", async () => {
 
 test("a slow drag of the pane changes the view", async () => {
   await mount([{ src: FLOW, views: [PHONE, READER, WIDE] }], 900);
-  for (let w = 880; w >= 800; w -= 20) await resize(w);
+  for (let w = 880; w >= 720; w -= 20) await resize(w);
   assert.equal(await pick(), "reader");
 });
 

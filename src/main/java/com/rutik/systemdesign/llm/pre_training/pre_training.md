@@ -1517,7 +1517,7 @@ flowchart TD
     DEDUP --> LANG["Language Detection\nlangdetect, pycld3\nKeep: Python, Java, Go, SQL, Bash, JS, TS"]
     LANG --> QUAL["Quality Scoring\nline length (under 1000) · comment ratio (0.05–0.5)\nfunction density · perplexity filter · AST parse success"]
     QUAL --> DEDUP2["Near-Dedup Pass 2\nBM25 + SimHash\nfile-level + chunk-level, removes copy-paste code"]
-    DEDUP2 --> CORPUS(["Final Corpus: 400B tokens\nPython 38%, Java 22%,\nGo 14%, SQL 9%, other 17%"])
+    DEDUP2 --> CORPUS(["Final Corpus: 400B tokens\nPython 38%, Java 22%,\nGo 14%, SQL 9%,\nother 17%"])
 
     class GH,SE,IC,CORPUS io
     class LIC,SCORE,DEDUP,LANG,QUAL,DEDUP2 mathOp

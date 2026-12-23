@@ -667,9 +667,9 @@ quadrantChart
     x-axis "Lower cost per hour" --> "Higher cost per hour"
     y-axis "Less compression control" --> "More compression control"
     quadrant-1 "Reserve for top rendition"
-    quadrant-2 "Avoid at UGC volume"
+    quadrant-2 "Ideal, rarely available"
     quadrant-3 "Bulk ladder default"
-    quadrant-4 "Rare, niche use"
+    quadrant-4 "Avoid at UGC volume"
     "Hardware H.264": [0.2, 0.3]
     "Hardware AV1": [0.35, 0.35]
     "Software x264": [0.55, 0.7]
@@ -747,7 +747,7 @@ flowchart LR
     Cold -.->|"rare cold read"| Regen
     Regen -.-> Hot
 
-    class Hot hot
+    class Hot cold
     class Cool cool
     class Cold cold
     class Regen gone

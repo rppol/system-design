@@ -137,22 +137,18 @@ flowchart LR
     x(["input x"]) --> m1["model 1 / dropout sample 1"]
     x --> m2["model 2 / dropout sample 2"]
     x --> mN["model N / dropout sample N"]
-    m1 --> p1(["p_1"])
-    m2 --> p2(["p_2"])
-    mN --> pN(["p_N"])
-    p1 --> mean(("mean"))
-    p2 --> mean
-    pN --> mean
-    p1 --> var(("variance"))
-    p2 --> var
-    pN --> var
+    m1 -->|"p_1"| all(["N predictions"])
+    m2 -->|"p_2"| all
+    mN -->|"p_N"| all
+    all --> mean(("mean"))
+    all --> var(("variance"))
     mean --> pred(["prediction"])
     var --> epi(["epistemic uncertainty (high = models disagree)"])
 
-    class x,p1,p2,pN,pred io
+    class x,all,pred io
     class m1,m2,mN base
     class mean,var mathOp
-    class epi lossN
+    class epi io
 ```
 
 A single deterministic pass cannot express ignorance, so both methods generate *several*
@@ -176,13 +172,13 @@ flowchart TD
         fit["Fit model f on the training split"]
     end
     subgraph CAL["Calibrate — held-out split"]
-        score["For each (x_i, y_i): score s_i = 1 - prob of true label"]
-        quant["q_hat = the ceil((n+1)(1 - alpha)) / n -th smallest s_i"]
+        score["For each (x_i, y_i):\nscore s_i = 1 - prob\nof true label"]
+        quant["q_hat = k-th\nsmallest s_i\nk = ceil((n+1)\n· (1 - alpha))"]
     end
     subgraph TE["Test — new input x"]
         newx(["new x"])
         cand["Score every candidate label y"]
-        keep["Keep y in the set if score(x, y) <= q_hat"]
+        keep["Keep y in the set if\nscore(x, y) <= q_hat"]
         out(["Prediction SET, coverage >= 1 - alpha"])
     end
 
@@ -192,7 +188,7 @@ flowchart TD
 
     class fit train
     class score mathOp
-    class quant lossN
+    class quant mathOp
     class newx req
     class cand mathOp
     class keep mathOp

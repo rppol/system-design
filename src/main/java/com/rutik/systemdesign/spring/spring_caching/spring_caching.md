@@ -82,7 +82,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["@EnableCaching activates CacheInterceptor\nvia CachingConfigurationSelector"] --> B["ProxyFactory wraps @Cacheable beans\nwith CglibAopProxy / JdkDynamicProxy"]
+    A["@EnableCaching\nCachingConfigurationSelector\nadds CacheInterceptor"] --> B["ProxyFactory\nwraps @Cacheable beans in\na CGLIB or JDK proxy"]
     B --> C["Caller invokes proxy method"]
     C --> D["CacheInterceptor.invoke()"]
     D --> E["CacheAspectSupport.execute()"]
@@ -90,9 +90,9 @@ flowchart TD
     F --> G["2. Lookup CacheManager -> Cache"]
     G --> H{"3. Cache hit?"}
     H -->|"YES"| I["Return cached value\n(method skipped)"]
-    H -->|"NO"| J["4. Invoke real method\n(ProceedingJoinPoint.proceed())"]
-    J --> K["5. @CacheEvict(beforeInvocation=false) executions"]
-    K --> L["6. @CachePut / @Cacheable store result"]
+    H -->|"NO"| J["4. Invoke real method\nProceedingJoinPoint.proceed()"]
+    J --> K["5. Run @CacheEvict\nbeforeInvocation=false"]
+    K --> L["6. Store the result\n@CachePut, @Cacheable"]
     L --> M["7. Return result to caller"]
     I --> M
 
@@ -129,7 +129,7 @@ flowchart TD
     class CS frozen
 ```
 
-**Redis serialization pipeline** — how a cached Java object becomes a Redis key/value pair on the wire:
+**Redis serialization pipeline** — how a cached Java object becomes a Redis key/value pair on the wire. The value serializer here is `GenericJacksonJsonRedisSerializer`:
 
 ```mermaid
 flowchart LR
@@ -137,9 +137,9 @@ flowchart LR
     classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef frozen fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    A["Java Object"] --> B["GenericJacksonJsonRedisSerializer\n(value)"]
-    B --> C["JSON payload with type hint:\n'@class' = com.example.Product,\n'id' = 1, 'name' = Laptop"]
-    C --> D["StringRedisSerializer (key):\ncacheName::key = products::1"]
+    A["Java Object"] --> B["Value serializer\nJackson, with the type"]
+    B --> C["JSON with type hint\n@class: com.example.Product\nid: 1, name: Laptop"]
+    C --> D["Key serializer\nStringRedisSerializer\ncacheName::key = products::1"]
     D --> E
 
     E@{ icon: "logos:redis", form: "square", label: "Redis SET PX<br/>products::1 600000", pos: "b", h: 44 }
@@ -750,13 +750,14 @@ flowchart TD
     Client["storefront (25k req/sec)"] --> App["@Cacheable('catalog') / @Cacheable('pricing')"]
     App -->|"hit 98.5%"| Redis
     App -->|"miss 1.5% / early-refresh on hot keys"| DB[("ProductRepository (DB)")]
-    DB -->|"@CachePut('catalog') on create\n@CacheEvict on update"| Redis
+    DB -->|"result stored"| Redis
+    Write["Catalog write"] -->|"@CachePut on create\n@CacheEvict on update"| Redis
 
     Redis@{ icon: "logos:redis", form: "square", label: "Redis<br/>catalog TTL=1h, pricing TTL=5m", pos: "b", h: 44 }
 
     class Client io
-    class App req
-    class DB lossN
+    class App,Write req
+    class DB frozen
 ```
 
 ### Cache Configuration

@@ -128,7 +128,7 @@ flowchart LR
     ct --> te(["Trajectory eval<br/>per pinned agent"])
     te -->|"pass"| pub(["Publish<br/>new version"])
     te -->|"fail"| block(["Block and<br/>report slices"])
-    pub --> NPM@{ icon: "logos:npm-icon", form: "square", label: "Package", pos: "b", h: 44 }
+    pub --> pkg(["Package"])
     pub --> cat(["Internal catalog<br/>entry and digest"])
     cat --> pin(["Agent config PR<br/>bumps pin"])
     pin --> flag(["Per-tool flag<br/>5 then 50 then 100%"])
@@ -137,7 +137,7 @@ flowchart LR
 
     class diff mathOp
     class ct,te train
-    class pub,cat base
+    class pub,cat,pkg base
     class block lossN
     class pin,flag req
     class mon io

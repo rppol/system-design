@@ -143,6 +143,8 @@ threads. The memory safety follows from the aliasing discipline, not the other w
 
 ```mermaid
 stateDiagram-v2
+    state "Shared borrowed" as SharedBorrowed
+    state "Mut borrowed" as MutBorrowed
     [*] --> Owned: let s = String from "hi"
     Owned --> SharedBorrowed: take shared refs
     SharedBorrowed --> Owned: last shared use
@@ -215,7 +217,7 @@ flowchart LR
     class endScope io
     class v,s,x train
     class v0,fa mathOp
-    class freed lossN
+    class freed io
 ```
 
 Locals drop last-declared first. Inside each local, a struct drops its fields top to bottom and

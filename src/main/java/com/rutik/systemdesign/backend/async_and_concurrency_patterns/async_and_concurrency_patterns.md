@@ -197,8 +197,8 @@ flowchart LR
 
     subgraph SEQ["Sequential Async Chain"]
         direction LR
-        S1(["fetchOrder(id)"]) -->|"supplyAsync<br/>ioExecutor"| S2["enrichOrder()"]
-        S2 -->|"thenApplyAsync<br/>ioExecutor"| S3["computeTotal()"]
+        S1(["fetchOrder(id)"]) -->|"supplyAsync<br/>ioExecutor"| S2["enrich()"]
+        S2 -->|"thenApplyAsync<br/>ioExecutor"| S3["total()"]
         S3 -->|"thenApplyAsync<br/>cpuExecutor"| S4{"exceptionally"}
         S4 -->|"success"| S5(["orderFuture"])
         S4 -.->|"failure"| S6(["handleError()"])
@@ -215,7 +215,7 @@ flowchart LR
     class S1,U,O io
     class S2,S3,S4,MRG,BP mathOp
     class S5,PF train
-    class S6 lossN
+    class S6 mathOp
 ```
 
 The sequential chain alternates IO and CPU executors per stage so no single pool absorbs both wait time and computation, and `exceptionally` catches a failure from any upstream stage; the fan-out/fan-in half fetches the user and their orders concurrently and joins with `allOf` only once both complete.

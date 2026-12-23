@@ -149,7 +149,7 @@ quadrantChart
     y-axis Low bandwidth --> High bandwidth
     quadrant-1 Big and fast
     quadrant-2 Fast but small
-    quadrant-3 Entry level
+    quadrant-3 Entry
     quadrant-4 Big but slower
     "RTX 5090 32GB": [0.25, 0.93]
     "RTX 5080 16GB": [0.10, 0.50]
@@ -170,11 +170,11 @@ Positions are scaled from the spec table: x roughly on a log scale of capacity, 
 
 ```mermaid
 xychart-beta
-    title "llama.cpp decode tok/s: DGX Spark bars, M2 Ultra line"
+    title "llama.cpp decode tok/s: DGX Spark vs M2 Ultra"
     x-axis ["gpt-oss-20b", "gpt-oss-120b", "Qwen3-Coder-30B", "Qwen2.5-Coder-7B", "Gemma-3-4B QAT", "GLM-4.7-Flash"]
     y-axis "tok/s" 0 --> 140
+    bar "M2 Ultra" [130.0, 85.6, 79.0, 79.7, 134.3, 59.6]
     bar "DGX Spark" [83.4, 58.7, 61.1, 29.4, 81.1, 48.7]
-    line "M2 Ultra" [130.0, 85.6, 79.0, 79.7, 134.3, 59.6]
 ```
 
 Decode follows bandwidth: the 800 GB/s M2 Ultra wins every model, by the widest margin (2.7x) on the
@@ -218,7 +218,7 @@ flowchart LR
     FIT -->|"no"| SIZE{"Fit in 128 GB?"}
     SIZE -->|"yes"| PHASE{"Long prompts<br/>dominate?"}
     PHASE -->|"yes, prefill"| SPARK(DGX Spark or<br/>RTX Spark: CUDA)
-    PHASE -->|"no, decode"| MAX(M5 Max 614 GB/s<br/>Strix Halo on x86)
+    PHASE -->|"no, decode"| MAX(M5 Max 614 GB/s or<br/>Strix Halo on x86)
     SIZE -->|"no"| BIG{"Fit in 512 GB?"}
     BIG -->|"yes"| ULTRA(Mac Studio<br/>M5 Ultra)
     BIG -->|"no"| CLUSTER(2-4 boxes,<br/>tensor parallel)
@@ -230,9 +230,9 @@ flowchart LR
 
     class START,BENCH io
     class FIT,SIZE,PHASE,BIG mathOp
-    class GPU,MAX,ULTRA train
+    class GPU,MAX,ULTRA,CLUSTER train
     class SPARK req
-    class CLUSTER lossN
+
 ```
 
 The first question is always fit, the second is which phase dominates your traffic. A fit at 32 GB

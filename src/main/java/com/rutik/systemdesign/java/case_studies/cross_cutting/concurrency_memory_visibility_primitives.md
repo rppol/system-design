@@ -282,13 +282,15 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    T1["Thread 1 (CPU 0)\nL1 cache: x = 1 (pending)"] --> SB["Store buffer (per-core)\nWrites queued before reaching L3"]
-    T2["Thread 2 (CPU 1)\nL1 cache: reads x (stale?)"] --> SB
-    SB --> L3["L3 (shared)\nx = 0 (not yet updated)"]
+    T1["Thread 1 (CPU 0)\nwrites x = 1"] --> SB1["Store buffer of CPU 0\nx = 1 waits here"]
+    T2["Thread 2 (CPU 1)\nits writes wait too"] --> SB2["Store buffer of CPU 1\nCPU 0 cannot see it"]
+    SB1 -->|"drains later"| L3["L3 (shared)\nx = 0, not updated yet"]
+    SB2 --> L3
+    L3 -.->|"reads x = 0, stale"| T2
     L3 --> MM["Main memory"]
 
     class T1,T2 req
-    class SB,L3,MM base
+    class SB1,SB2,L3,MM base
 ```
 
 Without a memory fence: Thread 2 may read x = 0 even after Thread 1 wrote 1. With

@@ -101,7 +101,7 @@ flowchart TD
     class trigger,model io
     class dv,fc,dvgate mathOp
     class mt train
-    class gate lossN
+    class gate mathOp
     class halt1,halt2 frozen
     class reg base
 ```
@@ -133,7 +133,7 @@ flowchart TD
 
     class cand,promote io
     class g1,g2,g3,g4 mathOp
-    class allpass lossN
+    class allpass mathOp
     class reject frozen
 ```
 
@@ -162,7 +162,7 @@ flowchart TD
     class reg,full io
     class shadow,canary mathOp
     class scorr,cgate mathOp
-    class rb1,rb2 lossN
+    class rb1,rb2 mathOp
 ```
 
 Deployment is staged so each step limits blast radius: shadow proves correctness and latency under real load with zero user impact, canary risks only 5% of traffic, and either gate can auto-rollback before a full rollout.

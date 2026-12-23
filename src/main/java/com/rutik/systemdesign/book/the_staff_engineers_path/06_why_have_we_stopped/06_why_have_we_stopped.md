@@ -206,7 +206,7 @@ flowchart LR
     class DIAG base
     class BLOCK,LOST,ARRIVE mathOp
     class MOVE1,MOVE2,DONE train
-    class REOPEN lossN
+    class REOPEN mathOp
 ```
 
 Caption: three genuinely different diagnoses share one entry point — a direct, individual

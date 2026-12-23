@@ -206,13 +206,13 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    X(["tokens: word + POS embeddings"]) --> ENC["BiLSTM or BERT\ncontextual encoder"]
-    ENC --> HMLP["MLP-head\nr_i for word as head"]
-    ENC --> DMLP["MLP-dep\nr_j for word as dependent"]
+    X(["tokens: word\n+ POS\nembeddings"]) --> ENC["BiLSTM or BERT\ncontextual encoder"]
+    ENC --> HMLP["MLP-head\nr_i: word\nas head"]
+    ENC --> DMLP["MLP-dep\nr_j: word as\ndependent"]
     HMLP --> BI["Biaffine\ns_ij = h_i^T U d_j"]
     DMLP --> BI
     BI --> SC(["arc score matrix\nn x n"])
-    SC --> MST["decode: Chu-Liu/Edmonds\nor Eisner (projective)"]
+    SC --> MST["decode:\nChu-Liu/Edmonds\nor Eisner\n(projective)"]
     MST --> TREE(["dependency tree\nUAS ~96, LAS ~95"])
 
     class X,SC,TREE io

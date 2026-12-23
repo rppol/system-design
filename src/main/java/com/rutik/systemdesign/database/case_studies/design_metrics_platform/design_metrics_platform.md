@@ -643,7 +643,7 @@ flowchart LR
     class r1,r2,r3 train
     class v,h12,h24 mathOp
     class h2 frozen
-    class ret lossN
+    class ret mathOp
 ```
 *Compaction ladder used here: 2h, 12h, 24h. Vertical compaction removes replica copies; each
 horizontal step leaves chunk bytes unchanged and shrinks the index, because a long-lived series

@@ -95,10 +95,9 @@ flowchart LR
     LB -->|"health-checked<br/>nearest-healthy"| regionA
     LB -->|"health-checked<br/>nearest-healthy"| regionB
     EWGWA <-->|"mTLS<br/>shared root"| EWGWB
-    CA -.->|"issues identity"| EWGWA
-    CA -.->|"issues identity"| EWGWB
-    LOC -.-> EWGWA
-    LOC -.-> EWGWB
+    CA -.->|"issues identity"| regionA
+    CA -.->|"issues identity"| regionB
+    LOC -.-> FE
 
     class LB,EWGWA,EWGWB mathOp
     class FE req

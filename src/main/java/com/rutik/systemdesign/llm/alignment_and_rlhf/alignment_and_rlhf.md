@@ -361,23 +361,18 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     BASE["Pre-trained LLM"]
-    SFT_D["Demonstration dataset\n(prompt, ideal_response)"]
-    SFT["Stage 1: SFT\nSupervised fine-tuning"]
-    SFT_M["SFT Model"]
-    RM_D["Human comparisons\n(prompt, chosen, rejected)"]
-    RM_T["Stage 2: Reward Model\nBradley-Terry: P(A>B) = σ(r_A − r_B)"]
-    RM["Reward Model\nRM(prompt, response) → scalar"]
+    SFT["Stage 1: SFT\ndemonstrations:\n(prompt, ideal_response)\n→ SFT model"]
+    RM_T["Stage 2: Reward Model\nhuman comparisons:\n(prompt, chosen, rejected)\nBradley-Terry: P(A>B) = σ(r_A − r_B)\nRM(prompt, response) → scalar"]
     PPO["Stage 3: PPO\npolicy generates response\nRM scores · KL penalty −β·KL(policy ‖ SFT)\nPPO update to maximise reward"]
     OUT["RLHF Aligned Model"]
 
-    BASE --> SFT_D --> SFT --> SFT_M
-    SFT_M --> RM_D --> RM_T --> RM
-    SFT_M & RM --> PPO --> OUT
+    BASE --> SFT
+    SFT --> RM_T
+    SFT & RM_T --> PPO --> OUT
 
-    class SFT_D,RM_D,OUT io
+    class OUT io
     class BASE base
     class SFT,RM_T,PPO train
-    class SFT_M,RM frozen
 ```
 
 Three distinct training stages; PPO requires four models in VRAM simultaneously (actor, critic, reward model, reference), which is why DPO/SimPO are preferred when memory is constrained.
@@ -387,7 +382,7 @@ Three distinct training stages; PPO requires four models in VRAM simultaneously 
 ```mermaid
 xychart-beta
     title "Peak model VRAM to align a 7B model"
-    x-axis ["RLHF/PPO (4 models)", "DPO (2 models)", "SimPO (1 model)", "GRPO (2 models)"]
+    x-axis "models held: PPO 4, DPO 2, SimPO 1, GRPO 2" ["PPO", "DPO", "SimPO", "GRPO"]
     y-axis "Model VRAM (GB)" 0 --> 60
     bar [56, 28, 14, 28]
 ```
@@ -1287,8 +1282,8 @@ flowchart TD
     PREF["Phase 2: Preference Data\n4 responses/prompt → compliance team annotates\n2,000 (prompt, chosen, rejected) pairs"]
     RM["Phase 3: Reward Model\nLLaMA-3-8B + Bradley-Terry head\n82% validation accuracy"]
     CHOICE{"Phase 4\nalignment method"}
-    PPO["PPO\nKL β=0.05  clip ε=0.2\n4×A100, 6 h"]
-    DPO["DPO (preferred path)\nβ=0.1  lr=5e-7  2 epochs\n1×A100, 45 min"]
+    PPO["PPO\nKL β=0.05 · clip ε=0.2\n4×A100, 6 h"]
+    DPO["DPO (preferred path)\nβ=0.1 · lr=5e-7 · 2 epochs\n1×A100, 45 min"]
     EVAL["Evaluation\n500 held-out prompts\nauto refusal/tone + human satisfaction"]
 
     BASE --> SFT --> SFT_M --> PREF --> RM --> CHOICE

@@ -160,7 +160,7 @@ flowchart TD
     FIX --> INC["iter_count++"]
     INC --> ITER{"iter_count > 5?"}
     ITER -->|"Yes"| FAILED([mark FAILED])
-    ITER -.->|"No — loop back"| APPLY
+    ITER -.->|"no, loop back"| APPLY
 
     class GEN,FIX base
     class APPLY,RUN,PARSE,INC mathOp

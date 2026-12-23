@@ -123,12 +123,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    T["type<br/>metaclass of everything"] -->|"instance of"| T2["type (itself)<br/>fixed point: type(type) is type"]
-    T2 -->|"subclass"| CM["ABCMeta, ModelMeta, ...<br/>custom metaclasses"]
-    CM -->|"instance of"| Foo["class Foo(Base)<br/>Foo.__class__ is ModelMeta"]
-    Foo -->|"instance of"| foo(["foo = Foo()<br/>foo.__class__ is Foo"])
+    foo(["foo = Foo()<br/>foo.__class__ is Foo"]) -->|"instance of"| Foo["class Foo(Base)<br/>Foo.__class__ is ModelMeta"]
+    Foo -->|"instance of"| CM["ABCMeta, ModelMeta, ...<br/>custom metaclasses"]
+    CM -->|"subclass of"| T["type<br/>type(type) is type"]
+    T -->|"instance of itself"| T
 
-    class T,T2 frozen
+    class T frozen
     class CM base
     class Foo train
     class foo io
@@ -151,7 +151,7 @@ flowchart LR
     src(["class Foo(Base,<br/>metaclass=Meta): x = 1"]) --> S1["Step 1: determine metaclass<br/>bases + metaclass= kwarg to Meta"]
     S1 --> S2["Step 2: Meta.__prepare__<br/>returns namespace (default: empty dict)"]
     S2 --> S3["Step 3: exec(class_body, namespace)<br/>populates x=1, __module__, __qualname__"]
-    S3 --> S4["Step 4: Meta.__new__ allocates,<br/>then Meta.__init__ configures"]
+    S3 --> S4["Step 4: Meta.__new__<br/>allocates, then Meta.__init__ configures"]
     S4 --> out(["Foo class object"])
 
     class src io
@@ -174,12 +174,12 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Start(["obj.name lookup"]) --> D1{"Data descriptor<br/>in type(obj).__mro__?"}
-    D1 -->|"found"| G1["call descriptor.__get__<br/>(obj, type(obj))"]
-    D1 -->|"not found"| D2{"name in<br/>obj.__dict__?"}
-    D2 -->|"found"| G2["return value<br/>directly"]
-    D2 -->|"not found"| D3{"Non-data descriptor<br/>in type(obj).__mro__?"}
-    D3 -->|"found"| G3["call descriptor.__get__<br/>(obj, type(obj))"]
-    D3 -->|"not found"| Err["raise AttributeError<br/>(triggers __getattr__)"]
+    D1 -->|"yes"| G1["call descriptor.__get__<br/>(obj, type(obj))"]
+    D1 -->|"no"| D2{"name in<br/>obj.__dict__?"}
+    D2 -->|"yes"| G2["return value<br/>directly"]
+    D2 -->|"no"| D3{"Non-data descriptor<br/>in type(obj).__mro__?"}
+    D3 -->|"yes"| G3["call descriptor.__get__<br/>(obj, type(obj))"]
+    D3 -->|"no"| Err["raise AttributeError<br/>(triggers __getattr__)"]
 
     class Start io
     class D1,D2,D3 mathOp
@@ -1111,7 +1111,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    body(["class body:<br/>Field descriptors"]) --> scan["ModelMeta.__new__<br/>scans namespace"]
+    body(["class body:<br/>Field descriptors"]) --> scan["ModelMeta:<br/>__new__ scans<br/>the namespace"]
     scan --> merge["merge with<br/>inherited fields"]
     merge --> registry[("cls._fields<br/>registry")]
     registry --> init["Model.__init__<br/>setattr per field"]

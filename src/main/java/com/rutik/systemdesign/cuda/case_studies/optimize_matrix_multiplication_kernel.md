@@ -224,7 +224,7 @@ flowchart TD
     class LOAD io
     class As,Bs shmem
     class REGA,REGB,ACC reg
-    class FMA comp
+    class FMA reg
     class SYNC1,MORE,CWRITE ctrl
 ```
 

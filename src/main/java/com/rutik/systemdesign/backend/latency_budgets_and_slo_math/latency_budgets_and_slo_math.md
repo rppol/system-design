@@ -139,8 +139,8 @@ flowchart LR
     class au frozen
     class sv train
     class cch io
-    class db lossN
-    class pr lossN
+    class db io
+    class pr io
     class resp mathOp
     class hd train
 ```
@@ -152,9 +152,9 @@ Note that `Redis` and `Pricing` are drawn as separate branches from the service:
 ```mermaid
 sankey-beta
 
-SLO 200ms,Allocated work,82
-SLO 200ms,Jitter reserve,25
-SLO 200ms,Retained headroom,93
+SLO budget in ms,Allocated work,82
+SLO budget in ms,Jitter reserve,25
+SLO budget in ms,Retained headroom,93
 Allocated work,Gateway,12
 Allocated work,Auth,3
 Allocated work,Network hops,2

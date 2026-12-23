@@ -77,7 +77,7 @@ flowchart LR
     class N1 io
     class N2,N5 train
     class N3 frozen
-    class N4 lossN
+    class N4 io
 ```
 
 ```

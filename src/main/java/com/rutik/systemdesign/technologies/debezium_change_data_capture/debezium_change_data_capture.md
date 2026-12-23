@@ -312,7 +312,7 @@ flowchart LR
     schema --> seam
     seam --> stream
     stream --> emit(["Emit event<br/>c / u / d / t / m"])
-    emit --> commit(["Commit offset<br/>and flush LSN to the slot"])
+    emit --> commit(["Commit offset<br/>flush LSN to the slot"])
     commit --> stream
 
     class start io
@@ -402,7 +402,7 @@ flowchart LR
     end
 
     kafka@{ icon: "logos:kafka-icon", form: "square", label: "Apache Kafka", pos: "b", h: 44 }
-    other(["Kinesis, Google Pub/Sub<br/>Pulsar, Redis Streams"])
+    other(["Kinesis, Google Pub/Sub,<br/>Pulsar, Redis Streams"])
     appcb(["Your callback<br/>in-process"])
 
     db --> kc

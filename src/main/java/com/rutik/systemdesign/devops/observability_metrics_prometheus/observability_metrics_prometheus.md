@@ -146,7 +146,7 @@ flowchart LR
     sd["Service discovery<br/>k8s / EC2 + relabel"] --> prom
     prom -->|"PromQL"| dash(["Dashboards<br/>Grafana / API"])
     prom -->|"firing alerts"| am["Alertmanager<br/>dedupe / group / route"]
-    am --> recv(["PagerDuty<br/>Slack / email"])
+    am --> recv(["PagerDuty / Slack<br/>/ email"])
 
     class t1,t2,t3,dash,recv io
     class sd,am mathOp
@@ -199,17 +199,17 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    s1(["user=abc<br/>path=/u/123"]) --> sum((" × "))
+    s1(["user=abc<br/>path=/u/123"]) --> sum(["every label pair<br/>= one series"])
     s2(["user=def<br/>path=/u/124"]) --> sum
     dots(["... × 5,000,000 users"]) --> sum
     sum --> mem["5M series<br/>× ~1.5KB each"]
     mem --> oom(["≈7.5 GB head RAM<br/>OOM"])
-    fix(["FIX: bounded labels<br/>method + route + status"]) -.->|"instead of"| mem
+    fix(["FIX: bounded labels<br/>method + route + status"]) --> few(["few series<br/>head RAM stays small"])
 
     class s1,s2,dots io
     class sum,mem mathOp
     class oom lossN
-    class fix train
+    class fix,few train
 ```
 
 Every unique label combination is a new series: 5M distinct `{path,user}` pairs at ~1.5KB each blow up to ~7.5 GB of head RAM and OOM-kill the server; the fix is dropping unbounded ID labels and keeping only bounded dimensions like `method`/`route_template`/`status`.

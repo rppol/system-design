@@ -204,7 +204,7 @@ flowchart LR
     class MR base
     class AN mathOp
     class RD train
-    class UN lossN
+    class UN io
 ```
 
 Analysis reads forward from the checkpoint and builds two tables; redo uses the dirty page table to decide where to start, and undo uses the active transaction table to decide what to reverse. Redo moves forward through the log, undo moves backward.
@@ -254,7 +254,7 @@ flowchart LR
 
     class BW,LW io
     class BR,LR train
-    class BU lossN
+    class BU mathOp
     class LM base
     class Ready frozen
 ```

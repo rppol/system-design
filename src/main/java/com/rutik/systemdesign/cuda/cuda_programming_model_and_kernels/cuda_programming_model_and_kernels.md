@@ -208,17 +208,17 @@ why the same compiled kernel scales from 20 SMs to 132 SMs without recompiling.
 
 ```mermaid
 sequenceDiagram
-    participant Host as Host (CPU thread)
-    participant Driver as CUDA Driver / Launch Queue
-    participant GPU as GPU (SMs executing blocks)
+    participant Host as Host thread
+    participant Driver as CUDA driver queue
+    participant GPU as GPU SMs
 
     Host->>Driver: vecAdd<<<gridSize, blockSize>>>(dA, dB, dC, n)
     Note over Host,Driver: Launch call returns immediately - non-blocking
     Driver->>GPU: Distribute gridSize blocks across free SMs
     Host->>Host: Continues host code (queue next kernel, prep next batch, etc.)
-    GPU-->>GPU: Each block runs blockDim threads in warps of 32
+    Note over Driver,GPU: Each block runs blockDim threads in warps of 32
     GPU->>Driver: Signal kernel completion
-    Host->>Driver: cudaDeviceSynchronize() (or stream/event wait)
+    Host->>Driver: cudaDeviceSynchronize()<br/>(or stream/event wait)
     Driver-->>Host: Blocks host until GPU work is done, then returns
 ```
 
@@ -525,7 +525,7 @@ quadrantChart
     quadrant-3 "Avoid: neither"
     quadrant-4 Convenience first
     CUDA C++: [0.10, 0.95]
-    CuPy RawKernel: [0.30, 0.90]
+    CuPy RawKernel: [0.30, 0.80]
     Numba cuda.jit: [0.45, 0.65]
     CuPy ElementwiseKernel: [0.85, 0.25]
 ```
@@ -624,7 +624,7 @@ flowchart LR
 
     Q{"blockDim.x<br/>multiple of 32?"} -- no --> Bad(["Wasted lanes<br/>every instruction"])
     Q -- yes --> Q2{"blockDim.x<br/>&lt;= 1024?"}
-    Q2 -- no --> Fail(["cudaErrorInvalid<br/>Configuration"])
+    Q2 -- no --> Fail(["Launch fails<br/>cudaErrorInvalidConfiguration"])
     Q2 -- yes --> Good(["Full warps<br/>128 or 256 typical"])
 
     class Q,Q2 req

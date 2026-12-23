@@ -223,8 +223,8 @@ flowchart LR
     s2 --> s3["3. Fix JSpecify errors<br/>each one is a real question"]:::loud
     s3 --> s4["4. Jackson 3<br/>group id, annotations, keys"]:::loud
     s4 --> q1["5. Hunt lost starters<br/>dependency-tree diff"]:::quiet
-    q1 --> q2["6. Hunt renamed properties<br/>properties-migrator"]:::quiet
-    q2 --> q3["7. Fix the tests<br/>MockMvc no longer auto-provided"]:::quiet
+    q1 --> q2["6. Hunt renamed properties<br/>properties-migrator"]:::done
+    q2 --> q3["7. Fix the tests<br/>MockMvc no longer auto-provided"]:::done
     q3 --> done(["Deploy behind a canary"]):::done
 ```
 

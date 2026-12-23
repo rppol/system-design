@@ -691,7 +691,7 @@ flowchart LR
     class PT,SFT,RM,PPO train
     class BASE,SFTM,RMM base
     class REF frozen
-    class FINAL lossN
+    class FINAL io
 ```
 
 Caption: the SFT model appears three times — as the policy's starting point, as the reward
@@ -791,7 +791,7 @@ flowchart LR
 
     class U,CLIENT io
     class RL,ASM req
-    class INMOD,OUTMOD lossN
+    class INMOD,OUTMOD mathOp
     class REF1,REF2 frozen
     class KVC base
     class INF train

@@ -166,7 +166,7 @@ flowchart LR
 
     class src io
     class hip,build frozen
-    class wave,lds lossN
+    class wave,lds frozen
     class mm mathOp
     class test req
     class prof base

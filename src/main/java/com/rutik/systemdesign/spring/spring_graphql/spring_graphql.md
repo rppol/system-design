@@ -149,9 +149,9 @@ flowchart TD
 
     A["Query: books { title author { name } } - returns 100 books"] --> B["Load 100 books - 1 query"]
     B --> C{"Naive resolver or DataLoader?"}
-    C -->|"Naive @SchemaMapping"| D["Load each book's author one at a time - 100 queries"]
+    C -->|"naive"| D["One query per author\n@SchemaMapping,\n100 queries"]
     D --> E["101 DB hits total"]
-    C -->|"DataLoader / @BatchMapping"| F["DataLoader collects author keys a1..a100 during the pass"]
+    C -->|"DataLoader"| F["Collect the author keys\n@BatchMapping,\na1..a100"]
     F --> G["1 batch query: WHERE author_id IN (a1..a100)"]
     G --> H["2 DB hits total"]
 

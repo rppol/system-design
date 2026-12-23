@@ -670,7 +670,7 @@ flowchart LR
     class TML io
     class INT base
     class OK train
-    class MUST lossN
+    class MUST base
 ```
 
 Caption: the architectural thesis (the database inside out) and the correctness rule (eventual

@@ -765,12 +765,12 @@ def exist_broken(board, word):
 ```mermaid
 xychart-beta
     title "Nodes Explored vs Grid and Word Size"
-    x-axis ["3×3, L=4", "10×10, L=8", "30×30, L=12"]
-    y-axis "Nodes explored" 0 --> 15000000000
-    bar [576, 6500000, 15000000000]
+    x-axis ["3×3, L=4: 576", "10×10, L=8: 6.5M", "30×30, L=12: 15B"]
+    y-axis "log10(nodes explored)" 0 --> 11
+    bar [2.8, 6.8, 10.2]
 ```
 
-Nodes explored grow only *linearly* with grid size (the m × n starting cells) but *exponentially* with word length, so the 4^L term is the one that decides feasibility — 576 and 6.5M both round to a sliver next to the 30×30 case's 15B ceiling.
+Nodes explored grow only *linearly* with grid size (the m × n starting cells) but *exponentially* with word length, so the 4^L term is the one that decides feasibility. The bars are log10 values: 576, 6.5M and 15B stand at 2.8, 6.8 and 10.2, so each case is 3 to 4 powers of ten above the one before it.
 
 Pruning (early `board[r][c] != word[idx]` check) cuts the actual explored nodes to a tiny fraction of the theoretical maximum in practice.
 

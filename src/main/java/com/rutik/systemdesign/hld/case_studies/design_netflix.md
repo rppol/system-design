@@ -75,20 +75,19 @@ flowchart TD
 
     Client(["Client Apps<br/>iOS · Android · TV · Web"])
     Control(Control Plane<br/>AWS Cloud)
-    Data(Data Plane<br/>Open Connect CDN)
+    Data(Data Plane<br/>Open Connect CDN<br/>edge nodes stream<br/>video direct)
     Gateway(API Gateway<br/>Zuul)
-    OCAEdge(["OCA edge nodes<br/>video served direct"])
 
     subgraph MS["Netflix Microservices (700+)"]
-        UserSvc(User Service)
-        CatalogSvc(Catalog Service)
+        UserSvc(User)
+        CatalogSvc(Catalog)
         SearchSvc@{ icon: "logos:elasticsearch", form: "square", label: "Search<br/>Elasticsearch", pos: "b", h: 44 }
-        PlaybackSvc(Playback Service)
-        RecSvc(Recommendation<br/>Service)
-        BillingSvc(Billing Service)
-        EncodingSvc(Encoding Service)
+        PlaybackSvc(Playback)
+        RecSvc(Recs)
+        BillingSvc(Billing)
+        EncodingSvc(Encoding)
         AnalyticsSvc@{ icon: "simple-icons:apacheflink", form: "square", label: "Analytics<br/>Flink", pos: "b", h: 44 }
-        ABSvc(A/B Test Platform)
+        ABSvc(A/B tests)
     end
 
     subgraph DS["Data Stores"]
@@ -101,7 +100,6 @@ flowchart TD
     Client --> Control
     Client --> Data
     Control --> Gateway
-    Data -.->|"direct stream"| OCAEdge
     Gateway --> MS
     MS --> DS
 
@@ -112,7 +110,7 @@ flowchart TD
     class Client,Studio io
     class Control req
     class Gateway mathOp
-    class Data,OCAEdge frozen
+    class Data frozen
     class UserSvc,CatalogSvc,PlaybackSvc,RecSvc,BillingSvc,EncodingSvc,ABSvc train
     class EVC base
 ```
@@ -288,7 +286,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Studio([Studio Delivery]) --> Raw@{ icon: "logos:aws-s3", form: "square", label: "S3 Raw<br/>Content Bucket", pos: "b", h: 44 }
-    Raw --> Valid(Validation Service<br/>integrity · format · metadata)
+    Raw --> Valid(Validation Service<br/>integrity, format, metadata)
     Valid --> Sched(Job Scheduler<br/>splits into parallel jobs)
     Sched -->|"100s of jobs<br/>in parallel"| Farm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>borrowed EC2 + FFmpeg", pos: "b", h: 44 }
     Farm --> QVal(Quality Validation<br/>PSNR · VMAF scores)
@@ -492,15 +490,14 @@ stateDiagram-v2
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     [*] --> Closed
+    state "Closed<br/>requests flow normally" as Closed
+    state "Open<br/>Service A returns cached<br/>or fallback response" as Open
     state "Half-Open" as HalfOpen
 
     Closed --> Open: error rate over 50%<br/>in last 10 sec
     Open --> HalfOpen: after 5 sec,<br/>allow one request through
     HalfOpen --> Closed: request succeeds
     HalfOpen --> Open: request fails
-
-    note right of Closed: requests flow normally
-    note right of Open: Service A returns cached<br/>or fallback response immediately
 
     class Closed train
     class Open lossN

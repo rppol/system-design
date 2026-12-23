@@ -80,7 +80,7 @@ flowchart LR
     end
 
     subgraph Services["API Services · ~20K req/sec peak"]
-        GW("API Gateway")
+        GW("Gateway")
         Geocode("Geocoding Service")
         Places("Places / POI Search")
         Routing("Routing Service")
@@ -692,7 +692,7 @@ flowchart LR
     class RM mathOp
     class FanOut mathOp
     class TileBump train
-    class CHQueue lossN
+    class CHQueue mathOp
     class POIApply train
     class Rollout io
 ```

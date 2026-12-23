@@ -134,24 +134,22 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start(["asyncio.run(coro)"]) --> Create(["create SelectorEventLoop"])
-    Create --> SetCur(["set as current<br/>(thread-local)"])
-    SetCur --> RUC(["loop.run_until_complete(coro)"])
+    Start(["asyncio.run(coro)"]) --> Create(["create the loop<br/>set as current"])
+    Create --> RUC(["run_until_complete(coro)"])
 
     subgraph RunPhase[Inside run_until_complete]
-        Wrap(["wrap coro via<br/>ensure_future()"]) --> Forever(["loop.run_forever()"])
+        Wrap(["wrap coro<br/>ensure_future()"]) --> Forever(["run_forever()"])
         Forever --> Tick(["_run_once()<br/>in while True"])
     end
 
     RUC --> Wrap
-    Tick --> ShutGen(["shutdown_asyncgens()"])
-    ShutGen --> ShutExec(["shutdown_default_executor()"])
-    ShutExec --> Close(["loop.close()"])
+    Tick --> Shut(["shut down<br/>asyncgens, then<br/>default executor"])
+    Shut --> Close(["loop.close()"])
 
     class Start io
-    class Create,SetCur,RUC,Wrap,Forever mathOp
+    class Create,RUC,Wrap,Forever mathOp
     class Tick train
-    class ShutGen,ShutExec frozen
+    class Shut frozen
     class Close io
 ```
 
@@ -175,7 +173,7 @@ flowchart LR
 
     S1(["1. Purge cancelled<br/>TimerHandles"]) --> S2(["2. Compute poll timeout<br/>0, next deadline, or None"])
     S2 --> S3(["3. selector.select(timeout)<br/>only blocking syscall"])
-    S3 --> S4(["4. _process_events()<br/>append ready FDs to _ready"])
+    S3 --> S4(["4. Process events<br/>_process_events() appends<br/>ready FDs to _ready"])
     S4 --> S5(["5. Move expired timers<br/>_scheduled to _ready"])
     S5 --> S6(["6. Drain _ready<br/>ntodo snapshot, run handles"])
     S6 -.->|"next _run_once() tick"| S1
@@ -435,19 +433,19 @@ flowchart LR
     Send --> Outcome{"what did the<br/>coroutine do?"}
     Outcome -->|"returned"| Stop(["StopIteration"])
     Stop --> SetRes(["set_result(value)"])
-    Outcome -->|"raised Cancelled"| Cancel(["super().cancel()"])
-    Outcome -->|"raised Keyboard-<br/>Interrupt/SystemExit"| Fatal(["set_exception<br/>+ re-raise"])
-    Outcome -->|"raised other<br/>exception"| SetExc(["set_exception(exc)"])
-    Outcome -->|"yielded a value"| Blocking{"_asyncio_future_<br/>blocking set?"}
-    Blocking -->|"yes — a Future"| Park(["add_done_callback<br/>Task parks"])
-    Blocking -->|"no — bare yield"| Resched(["call_soon(__step)<br/>back to _ready"])
+    Outcome -->|"CancelledError"| Cancel(["super().cancel()"])
+    Outcome -->|"KeyboardInterrupt<br/>or SystemExit"| Fatal(["set_exception<br/>+ re-raise"])
+    Outcome -->|"other<br/>exception"| SetExc(["set_exception(exc)"])
+    Outcome -->|"yielded"| Blocking{"is it a Future?<br/>_asyncio_future_blocking"}
+    Blocking -->|"yes"| Park(["Task parks<br/>add_done_callback"])
+    Blocking -->|"no"| Resched(["back to _ready<br/>call_soon(__step)"])
 
     class Fire io
     class Send mathOp
     class Outcome mathOp
     class Stop train
     class SetRes train
-    class Cancel lossN
+    class Cancel mathOp
     class Fatal lossN
     class SetExc lossN
     class Blocking mathOp

@@ -188,7 +188,7 @@ flowchart LR
 
     SIEM(["SIEM · Splunk · Loki"])
     DR(["DR secondary<br/>warm standby, other region"])
-    TARGETDB(["Postgres / MySQL<br/>MongoDB / Redis"])
+    TARGETDB(["Postgres / MySQL /<br/>MongoDB / Redis"])
 
     subgraph ESOSYNC["In-cluster sync path"]
         CSSTORE(["ClusterSecretStore"])
@@ -285,7 +285,7 @@ flowchart LR
     class LEASE,RAFTN base
     class DECISION mathOp
     class RENEW train
-    class DROP lossN
+    class DROP mathOp
 ```
 
 A dynamic credential's whole lifecycle — mint, use, renew at 2/3 TTL, or drop on expiry/revoke — runs without a human ever seeing the password.

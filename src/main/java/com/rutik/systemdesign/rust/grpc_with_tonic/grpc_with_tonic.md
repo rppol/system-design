@@ -212,7 +212,7 @@ sequenceDiagram
     participant A as Orders service
     participant B as Inventory service
     C->>A: GetOrder, grpc-timeout 300000u
-    Note over A: GrpcTimeout picks min(300 ms, Server::timeout 10 s)
+    Note over A: GrpcTimeout picks<br/>min(300 ms, Server::timeout 10 s)
     A->>A: database read takes 120 ms
     Note over A: remaining 180 ms, keep 20 ms for the reply
     A->>B: Reserve, grpc-timeout 160000u

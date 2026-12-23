@@ -178,7 +178,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start(["asyncio.run(main())"]) --> Create("Create loop<br/>run_until_complete(main)")
+    Start(["asyncio.run(main())"]) --> Create("Create loop<br/>run_until_complete")
     Create --> S1
 
     subgraph Iteration["each iteration, ~5-50 µs on idle"]
@@ -188,7 +188,7 @@ flowchart LR
     end
 
     S4 -.->|"repeat"| S1
-    S4 -->|"no tasks remain"| Done(["loop exits"])
+    S4 -->|"no tasks<br/>remain"| Done(["loop exits"])
 
     class Start,Done io
     class Create base

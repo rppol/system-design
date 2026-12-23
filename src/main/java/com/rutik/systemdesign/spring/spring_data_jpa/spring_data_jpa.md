@@ -17,8 +17,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["Your Code\n(Service / Controller)"] --> B["Spring Data JPA Repository\n(proxy)"]
-    B --> C["JPA EntityManager\n(jakarta.persistence)"]
+    A["Your Code\n(Service / Controller)"] -->|"calls"| B["Spring Data JPA Repository\n(proxy)"]
+    B --> C["EntityManager\nJPA, jakarta.persistence"]
     C --> D["Hibernate ORM\n(default JPA provider)"]
     D --> E["JDBC DataSource"]
     E --> F[("Database\n(PostgreSQL, MySQL, Oracle, etc.)")]
@@ -77,12 +77,11 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A["Repository&lt;T, ID&gt;\nmarker, no methods"] --> B["CrudRepository&lt;T, ID&gt;\nsave, findById, findAll, delete, count, existsById"]
-    A --> C["PagingAndSortingRepository&lt;T, ID&gt;\nfindAll(Pageable), findAll(Sort)"]
-    B --> B2["ListCrudRepository&lt;T, ID&gt;\nsame, but returns List not Iterable"]
-    C --> C2["ListPagingAndSortingRepository&lt;T, ID&gt;"]
-    B2 --> D["JpaRepository&lt;T, ID&gt;\nflush, saveAndFlush, deleteAllInBatch,\ngetReferenceById"]
-    C2 --> D
+    A["Repository&lt;T, ID&gt;\nmarker, no methods"] --> B["CrudRepository\nsave, findById, findAll,\ndelete, count, existsById"]
+    A --> C["PagingAndSortingRepository\nfindAll(Pageable),\nfindAll(Sort)"]
+    B --> B2["List version\nListCrudRepository\nreturns List, not Iterable"]
+    C --> C2["List version\nListPagingAndSortingRepository"]
+    B2 --> D["JpaRepository\nalso extends the List paging one\nflush, saveAndFlush,\ndeleteAllInBatch, getReferenceById"]
 
     class A base
     class B,B2 io
@@ -1075,11 +1074,11 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Client["Mobile/Web"] --> Controller["OrderController\nGET /orders?customerId&page (projection)\nGET /orders/search (Specification)\nPOST /checkout (pessimistic lock)"]
+    Client["Mobile/Web"] --> Controller["OrderController\nGET /orders (projection)\nGET /orders/search (Specification)\nPOST /checkout (pessimistic lock)"]
     Controller --> Service["OrderService\n@Transactional boundaries"]
-    Service -->|"read (readOnly)"| OrderRepo["OrderRepository\nEntityGraph / JOIN FETCH / Projections"]
-    Service -->|"write (PESSIMISTIC_WRITE)"| InvRepo["InventoryRepository\nSELECT ... FOR UPDATE"]
-    OrderRepo --> DB@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL 15<br/>orders 50M rows, partitioned by created_at month", pos: "b", h: 44 }
+    Service -->|"read (readOnly)"| OrderRepo["Read path\nOrderRepository,\nEntityGraph, JOIN FETCH,\nprojections"]
+    Service -->|"write (lock)"| InvRepo["Write path\nInventoryRepository,\nSELECT ... FOR UPDATE"]
+    OrderRepo --> DB@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL 15<br/>orders 50M rows,<br/>partitioned by month", pos: "b", h: 44 }
     InvRepo --> DB
 
     class Client io

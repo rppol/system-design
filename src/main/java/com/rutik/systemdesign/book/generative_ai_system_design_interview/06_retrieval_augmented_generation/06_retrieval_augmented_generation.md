@@ -558,19 +558,19 @@ flowchart LR
         RR --> ASM(("assemble prompt<br/>top 5 passages"))
         ASM --> LLM(("LLM generate<br/>with citations"))
         LLM --> ANS(["answer<br/>plus sources"])
+        Q --> ACL{"ACL filter"}
+        ACL --> HYB
+        Q --> SC{"semantic<br/>cache"}
+        SC -->|"hit"| ANS
     end
 
     VDB --> HYB
-    Q --> ACL{"ACL filter"}
-    ACL --> HYB
-    Q --> SC{"semantic<br/>cache"}
-    SC -->|"hit"| ANS
 
     class SRC,Q io
     class PARSE,CHUNK,EMB,QEMB,REW train
     class VDB base
     class HYB,RRF,RR mathOp
-    class ACL,SC lossN
+    class ACL,SC mathOp
     class ASM,LLM frozen
     class ANS req
 ```

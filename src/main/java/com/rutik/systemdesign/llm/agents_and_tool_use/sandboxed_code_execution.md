@@ -150,15 +150,15 @@ flowchart TD
     Agent([Agent]) --> Unsandboxed & MicroVM & WASM
 
     subgraph Unsandboxed["Unsandboxed (dangerous)"]
-        UN["subprocess.run('python code.py')\n→ Host OS\nFull filesystem / network / process access"]
+        UN["Host process\nsubprocess.run('python code.py')\nfull filesystem, network\nand process access"]
     end
 
     subgraph MicroVM["MicroVM Sandbox (E2B)"]
-        MV["Sandbox SDK → API Gateway → Firecracker VM\nIsolated filesystem, configurable network\n1–4 vCPU, 512MB–8GB RAM\n15–300s timeout, destroyed on close"]
+        MV["Firecracker VM\nSandbox SDK → API Gateway → VM\nisolated filesystem, configurable network\n1-4 vCPU, 512MB-8GB RAM\n15-300s timeout, destroyed on close"]
     end
 
     subgraph WASM["WebAssembly Sandbox (Riza)"]
-        WA["Riza API → Wasm Runtime\nNo real OS / filesystem / network (default)\nUnder 10ms to first instruction, no VM to boot"]
+        WA["Wasm runtime\nRiza API → runtime\nno real OS, filesystem\nor network by default\nunder 10ms to first instruction,\nno VM to boot"]
     end
 
     classDef io     fill:#282c34,stroke:#61afef,color:#abb2bf

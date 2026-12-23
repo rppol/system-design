@@ -74,10 +74,9 @@ classDiagram
     class Adapter {
         +request()
     }
-    Target <|.. Adapter : implements
-    Adaptee <|-- Adapter : extends
+    Adapter ..|> Target : implements
+    Adapter --|> Adaptee : extends, calls specificRequest()
     note for Adaptee "e.g., StripeClient"
-    note for Adapter "request() delegates internally to specificRequest()"
 ```
 
 *Adapter inherits from both `Target` and `Adaptee`, so `request()` and `specificRequest()` live in one class. This compiles in Java as `class Adapter extends Adaptee implements Target` because `Target` is an interface; GoF describe it as multiple inheritance because in C++ the Target is a class too. The Java cost is that a class adapter binds to exactly one adaptee class and exposes the adaptee's public API through the adapter.*

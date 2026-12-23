@@ -98,11 +98,13 @@ flowchart TD
         AGENT["Agent Engine\ntool execution (code runner)\nmulti-step planning\nerror recovery loop"]
     end
 
+    subgraph TOOLS["Agent tools"]
     RUNNER[["Code Runner\n(Docker sandboxes)"]]
     WEB[["Web Search\n(docs, Stack Overflow)"]]
     GIT[["Git Client\n(branch/commit operations)"]]
     LINT[["Linter/Type Checker\n(ESLint, mypy)"]]
     TEST[["Test Runner"]]
+    end
 
     IDE --> EDGE
     EDGE --> COMP
@@ -111,11 +113,7 @@ flowchart TD
     CHAT --> CTX
     CTX --> ORCH
     ORCH --> AGENT
-    AGENT --> RUNNER
-    AGENT --> WEB
-    AGENT --> GIT
-    AGENT --> LINT
-    AGENT --> TEST
+    AGENT --> TOOLS
 
     class IDE io
     class EDGE,COMP,CHAT req

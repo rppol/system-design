@@ -238,7 +238,7 @@ flowchart LR
     class enc,dec train
     class mu,lv,rp mathOp
     class eps frozen
-    class recon,kl lossN
+    class recon,kl mathOp
 ```
 
 The encoder emits (mu, log_var); the reparameterization trick z = mu + sigma·eps (sigma = exp(0.5·log_var)) keeps eps a fixed, no-gradient noise draw so gradients still flow through mu and sigma. The objective sums reconstruction against beta·KL toward the N(0, I) prior. Because that KL keeps the latent space a continuous Gaussian, linear interpolation z_interp = (1-t)·z_a + t·z_b for t in [0, 1] decodes to smooth intermediate images.
@@ -259,7 +259,7 @@ flowchart LR
     G --> fake(["x_fake"])
     real(["x_real"]) --> D["Discriminator D"]
     fake --> D
-    D --> dec{"D(x): real vs fake"}
+    D --> dec{"D(x)\nreal vs fake"}
     dec --> lg["L_G = -E(log D(G(z)))"]
     dec --> ld["L_D = -E(log D(x)) - E(log(1 - D(G(z))))"]
     lg -.->|"gradient"| G
@@ -268,7 +268,7 @@ flowchart LR
     class z,fake,real io
     class G,D train
     class dec mathOp
-    class lg,ld lossN
+    class lg,ld io
 ```
 
 Generator G turns noise into x_fake; discriminator D scores real vs fake and the two networks train against opposed losses (dotted arrows are the gradient signals flowing back to each network). At equilibrium D(x) = 0.5 everywhere and G matches the data distribution.

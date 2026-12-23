@@ -171,20 +171,21 @@ flowchart TD
     fw["forward pass f(x)"]
     L["loss L(f(x), y)"]
     g["backprop to the INPUT\ngrad = dL/dx"]
-    step["x_adv = x + epsilon · sign(grad)\nFGSM: one step"]
-    proj["project into the Lp ball\nclip to valid pixel range\nPGD: repeat k steps"]
-    xadv(["adversarial x_adv\nlooks identical to humans"])
+    step["x_adv = x +\nepsilon · sign(grad)\nFGSM: one step"]
+    proj["project into\nthe Lp ball,\nclip to pixel range"]
+    xadv(["adversarial x_adv\nlooks the same\nto humans"])
     out(["forward pass\nlabel: gibbon 0.99"])
 
     x --> fw --> L
     L -.->|"∂L/∂x"| g
     g --> step --> proj --> xadv
-    proj -.->|"loop k steps · PGD"| fw
+    proj -.->|"k steps · PGD"| fw
     xadv --> out
 
-    class x,xadv,out io
+    class x io
     class fw frozen
-    class L lossN
+    class xadv,out lossN
+    class L mathOp
     class g,step,proj mathOp
 ```
 
@@ -259,7 +260,7 @@ flowchart LR
     class batch,robust io
     class inner mathOp
     class fwd frozen
-    class loss lossN
+    class loss io
     class outer train
 ```
 

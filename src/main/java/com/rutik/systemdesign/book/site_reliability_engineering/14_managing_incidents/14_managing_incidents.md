@@ -508,7 +508,7 @@ flowchart LR
     classDef ext fill:#56b6c2,stroke:#0097a7,color:#1a1a1a,font-weight:bold
     class ALERT alert
     class IC cmd
-    class OPS ops
+    class OPS ext
     class COMM comm
     class PLAN,SUB plan
     class SYS,STAKE ext
@@ -563,7 +563,7 @@ flowchart TD
     Q1 -->|yes| DECL(Declare an incident)
     Q1 -->|no| Q2{Visible to<br/>customers?}
     Q2 -->|yes| DECL
-    Q2 -->|no| Q3{Unsolved after an hour<br/>of concentrated analysis?}
+    Q2 -->|no| Q3{Unsolved after<br/>an hour of<br/>concentrated<br/>analysis?}
     Q3 -->|yes| DECL
     Q3 -->|no| KEEP(Keep debugging<br/>re-evaluate as it grows)
     DECL --> ASSIGN(Assign command<br/>open the doc and command post)
@@ -577,7 +577,7 @@ flowchart TD
     classDef act fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
     class EV ev
     class Q1,Q2,Q3 q
-    class DECL yes
+    class DECL q
     class KEEP,CLOSE no
     class ASSIGN act
 ```

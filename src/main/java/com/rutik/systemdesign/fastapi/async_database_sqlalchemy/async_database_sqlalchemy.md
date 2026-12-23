@@ -146,7 +146,7 @@ sequenceDiagram
     H-->>C: Response serialized (Pydantic)
     Note over Dep,Eng: finally block in yield dependency
     Dep->>Eng: await session.close()
-    Eng-->>DB: connection returned to pool
+    Eng->>Eng: connection returned to pool
 ```
 
 The `get_async_session()` yield dependency borrows a connection from the pool, hands the `AsyncSession` to the route handler, and — whether the handler succeeds or raises — commits or rolls back before its `finally` block returns the connection to the pool.
@@ -213,25 +213,21 @@ flowchart TD
 
     PG@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>max_connections tuned to 200", pos: "b", h: 44 }
     LB("PgBouncer / LB<br/>optional")
-    W1(Worker-1)
-    W2(Worker-2)
-    W3(Worker-3)
-    W4(Worker-4)
-    TOTAL(("Total: 4 × 15 = 60<br/>connections"))
+    subgraph WS["Each worker: pool_size=5, max_overflow=10"]
+        W1(Worker-1)
+        W2(Worker-2)
+        W3(Worker-3)
+        W4(Worker-4)
+    end
 
-    PG --> LB
-    LB -->|"pool_size=5<br/>max_overflow=10"| W1
-    LB -->|"pool_size=5<br/>max_overflow=10"| W2
-    LB -->|"pool_size=5<br/>max_overflow=10"| W3
-    LB -->|"pool_size=5<br/>max_overflow=10"| W4
-    W1 --> TOTAL
-    W2 --> TOTAL
-    W3 --> TOTAL
-    W4 --> TOTAL
+    W1 --> LB
+    W2 --> LB
+    W3 --> LB
+    W4 --> LB
+    LB -->|"4 × 15 = 60<br/>connections in total"| PG
 
     class LB mathOp
     class W1,W2,W3,W4 req
-    class TOTAL mathOp
 ```
 
 Four Uvicorn workers × (`pool_size=5` + `max_overflow=10`) = 60 connections total, leaving headroom under a server *tuned* to `max_connections=200` for admin sessions, migrations, and monitoring. Note that 200 is a raised value, not the shipped default — PostgreSQL's own default is 100, which is where the arithmetic below goes wrong.
@@ -1127,8 +1123,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     CLIENT([Client Request]) --> UVI(["Uvicorn Worker<br/>4 workers"]) --> APP(FastAPI App)
-    APP --> AUTH{"Auth dependency<br/>JWT validation"}
-    APP --> SESS("get_async_session<br/>yield dep")
+    APP --> AUTH{"Auth check<br/>JWT validation"}
+    APP --> SESS("DB session<br/>get_async_session")
     SESS --> ENGINE(AsyncEngine)
     ENGINE -->|"pool_size=5, max_overflow=10<br/>pool_recycle=1800, pool_pre_ping=true"| PG
     PG@{ icon: "logos:aws-rds", form: "square", label: "PostgreSQL RDS", pos: "b", h: 44 }

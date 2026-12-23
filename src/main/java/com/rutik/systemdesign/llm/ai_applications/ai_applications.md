@@ -364,7 +364,7 @@ flowchart TD
 
     class Encounter,EHR io
     class Transcribe,Draft mathOp
-    class PHI lossN
+    class PHI mathOp
     class ClinLLM base
     class Physician req
 ```
@@ -394,7 +394,7 @@ flowchart TD
     class Classify,Escalate mathOp
     class Human req
     class RAG base
-    class Guard lossN
+    class Guard mathOp
 ```
 
 ### Socratic Tutoring Pipeline

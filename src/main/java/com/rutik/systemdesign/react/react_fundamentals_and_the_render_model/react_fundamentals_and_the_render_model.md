@@ -117,7 +117,7 @@ flowchart LR
     classDef cmpC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef outC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef runC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef oldC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef oldC fill:#2c313a,stroke:#d19a66,color:#abb2bf
 
     J(["JSX source"]):::inC --> B(["Babel, SWC or tsc<br/>jsx set to react-jsx"]):::cmpC
     B --> A(["_jsx and _jsxs calls"]):::outC
@@ -131,7 +131,7 @@ The dashed branch is what every pre-2020 tutorial shows. On the automatic runtim
 
 ```mermaid
 flowchart LR
-    classDef causeC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef causeC fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     classDef schedC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef runC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef skipC fill:#2c313a,stroke:#98c379,color:#abb2bf
@@ -176,15 +176,15 @@ flowchart LR
     classDef renC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef syncC fill:#2c313a,stroke:#e06c75,color:#abb2bf
 
-    A(["click handler<br/>3 setters"]):::evC --> M(["updates coalesce<br/>at the microtask edge"]):::batC
-    B(["setTimeout callback<br/>2 setters"]):::evC --> M
-    C(["await fetch, then<br/>2 setters"]):::evC --> M
-    D(["native addEventListener<br/>1 setter"]):::evC --> M
+    B(["setTimeout callback<br/>2 setters"]):::evC --> M(["updates coalesce<br/>at the microtask edge"]):::batC
+    C(["after await fetch<br/>2 setters"]):::evC --> M
+    D(["DOM listener<br/>1 setter"]):::evC --> M
+    A(["click handler<br/>3 setters"]):::evC --> M
     M --> R(["one render<br/>one commit"]):::renC
-    A -->|"wrapped in flushSync"| S(["render and commit<br/>before the next line"]):::syncC
+    A -->|"wrapped in flushSync"| S(["render and commit<br/>before the next line"]):::evC
 ```
 
-Before React 18 only the first row batched; the other three rendered once per setter. Upgrading a React 17 app therefore *reduces* render counts, and the only way to opt out is `flushSync`.
+Before React 18 only the click handler batched; the other three rendered once per setter. Upgrading a React 17 app therefore *reduces* render counts, and the only way to opt out is `flushSync`.
 
 ### Choosing a key
 

@@ -177,7 +177,7 @@ flowchart LR
     classDef tool  fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef plug  fill:#c678dd,stroke:#9b59b6,color:#ffffff
     classDef out   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef gate  fill:#e06c75,stroke:#c0392b,color:#ffffff
+    classDef gate  fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
     proto("proto/user/v1<br/>user.proto")
     cfg("buf.gen.yaml<br/>plugins pinned<br/>by version")
@@ -215,7 +215,6 @@ schema is reviewed before it is allowed to become code.
 ```mermaid
 flowchart LR
     classDef net   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef guard fill:#e06c75,stroke:#c0392b,color:#ffffff
     classDef obs   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef sec   fill:#c678dd,stroke:#9b59b6,color:#ffffff
     classDef work  fill:#98c379,stroke:#27ae60,color:#1a1a1a
@@ -232,7 +231,7 @@ flowchart LR
     handler -->|"response or status"| wire
 
     class wire net
-    class rec guard
+    class rec obs
     class trace,metric obs
     class auth,valid sec
     class handler work

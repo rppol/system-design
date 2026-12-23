@@ -168,7 +168,7 @@ flowchart LR
     class summary info
     class impact warn
     class timeline accent
-    class factors bad
+    class factors info
     class worked good
     class actions calm
     class lessons info
@@ -556,7 +556,7 @@ flowchart LR
     det --> s1
 
     class det start
-    class d2,n1 fast
+    class d2,n1 mid
     class d1,s1,d3,n2,s2 mid
     class d4,n3 late
 ```

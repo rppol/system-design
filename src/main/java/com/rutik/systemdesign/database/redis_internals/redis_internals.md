@@ -548,7 +548,7 @@ flowchart LR
     MAIN -.->|"fork()"| CH
     JE -.-> MAIN
 
-    class MAIN lossN
+    class MAIN mathOp
     class IOT io
     class B1,B2,B3 train
     class JE frozen
@@ -578,11 +578,11 @@ flowchart LR
     BS --> REPL("propagate to<br/>replicas + AOF")
     BS --> WR("write pending<br/>replies to clients")
     WR --> POLL
-    TIM(["serverCron<br/>hz times per second"]) -.-> EXEC
+    TIM(["serverCron<br/>hz times per second"]) -.->|"timer"| POLL
 
     class POLL,TIM io
     class READ,WR req
-    class EXEC lossN
+    class EXEC req
     class BS mathOp
     class EXP,REPL train
     class AOF frozen

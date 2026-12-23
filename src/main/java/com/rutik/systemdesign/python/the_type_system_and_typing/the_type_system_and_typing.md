@@ -927,9 +927,9 @@ flowchart LR
 
     start(["class Node:<br/>value: int"])
     mode{"Which annotation<br/>mode is in effect?"}
-    rawStr("PEP 563 future-import:<br/>__annotations__ holds strings")
-    lazyObj("3.14 default, PEP 649:<br/>__annotate__ runs on first read,<br/>yields type objects")
-    liveObj("pre-3.14, no future-import:<br/>evaluated eagerly at import")
+    rawStr("PEP 563 future-import<br/>__annotations__ holds strings")
+    lazyObj("3.14 default, PEP 649<br/>__annotate__ runs on first read,<br/>yields type objects")
+    liveObj("pre-3.14, no future-import<br/>evaluated eagerly at import")
     resolve("get_type_hints()<br/>resolves in module namespace")
     resolved(["resolved types<br/>e.g. int, Node or None"])
 

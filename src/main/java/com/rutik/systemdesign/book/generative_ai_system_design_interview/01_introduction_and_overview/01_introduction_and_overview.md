@@ -171,7 +171,7 @@ flowchart LR
     class S4 train
     class S5 mathOp
     class S6 frozen
-    class S7 lossN
+    class S7 mathOp
 ```
 
 Caption: the same seven boxes reappear as `## N.1` through `## N.7` in every worked chapter
@@ -378,7 +378,7 @@ flowchart LR
     class X,Z io
     class D mathOp
     class G train
-    class Y,NEWX lossN
+    class Y,NEWX io
 ```
 
 Caption: a discriminative model consumes an input and returns a judgment about it; a

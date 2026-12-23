@@ -66,17 +66,16 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start([Substring search need]) --> exact{"Exact match<br/>required?"}
-    exact -->|"No"| bitap("Bitap / DP<br/>edit distance up to k")
+    exact -->|"No"| bitap("Bitap / DP<br/>up to k edits")
     exact -->|"Yes"| count{"How many<br/>patterns?"}
-    count -->|"Single"| alpha{"Large or Unicode<br/>alphabet?"}
+    count -->|"one"| alpha{"Large or Unicode<br/>alphabet?"}
     alpha -->|"Yes"| kmp("KMP<br/>alphabet-agnostic")
     alpha -->|"No"| bm("Boyer-Moore<br/>fastest in practice")
-    count -->|"Multiple"| samelen{"Patterns share one<br/>fixed length?"}
-    samelen -->|"Yes"| rk("Rabin-Karp<br/>rolling hash set")
-    samelen -->|"No"| ac("Aho-Corasick<br/>trie + failure links")
+    count -->|"many,<br/>one length"| rk("Rabin-Karp<br/>rolling hash set")
+    count -->|"many,<br/>any length"| ac("Aho-Corasick<br/>trie + failure links")
 
     class start io
-    class exact,count,alpha,samelen mathOp
+    class exact,count,alpha mathOp
     class bitap,kmp,bm,rk,ac train
 ```
 

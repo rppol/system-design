@@ -446,7 +446,7 @@ flowchart LR
     class P3 base
     class P4 req
     class TITLE mathOp
-    class COMMON lossN
+    class COMMON mathOp
 ```
 
 Caption: four published paths, no shared mechanism. This is the Stories section's actual argument

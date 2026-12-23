@@ -100,19 +100,23 @@ flowchart LR
 
     src(["Source text<br/>x = 2 + 3 * 4"])
 
-    subgraph FE["Front End -- source-language specific"]
-        lex["1 Lexer<br/>chars to tokens"] --> parse["2 Parser<br/>tokens to AST"] --> sem["3 Semantic analysis<br/>scopes, types checked"]
+    subgraph FE["Front End:<br/>source-language specific"]
+        lex["1 Lexer<br/>chars to tokens"] --> parse["2 Parser<br/>tokens to AST"] --> sem["3 Semantic<br/>analysis<br/>scopes, types"]
     end
 
-    subgraph ME["Middle End -- target-independent"]
-        ir["4 Lower to IR<br/>AST to SSA / 3-address code"] --> opt["5 Optimize<br/>fold, DCE, inline"]
+    subgraph ME["Middle End:<br/>target-independent"]
+        ir["4 Lower to IR<br/>AST to SSA /<br/>3-address code"] --> opt["5 Optimize<br/>fold, DCE, inline"]
     end
 
-    subgraph BE["Back End -- target-machine specific"]
-        isel["6 Instruction selection<br/>IR to machine instrs"] --> ra["7 Register allocation<br/>temps to registers"] --> cg["8 Code generation<br/>emits object code (.o)"]
+    subgraph BE["Back End:<br/>target-machine specific"]
+        isel["6 Instruction<br/>selection<br/>IR to machine code"] --> ra["7 Register<br/>allocation<br/>temps to registers"] --> cg["8 Code<br/>generation<br/>emits .o files"]
     end
 
-    src --> FE --> ME --> BE --> linker["Linker<br/>merge .o + libs,<br/>resolve + relocate"] --> loader["Loader (OS)<br/>map segments, build stack,<br/>jump to entry point"] --> proc(["Running process"])
+    subgraph RUN["Link and run:<br/>by the linker and the OS"]
+        linker["Linker<br/>merge .o + libs,<br/>resolve,<br/>relocate"] --> loader["Loader (OS)<br/>map segments,<br/>build stack,<br/>jump to entry"] --> proc(["Running process"])
+    end
+
+    src --> FE --> ME --> BE --> RUN
 
     class src,proc io
     class lex,parse,sem,ir,opt,isel,ra,cg mathOp

@@ -442,7 +442,7 @@ flowchart LR
 
     class Long io
     class Key mathOp
-    class BF,DB lossN
+    class BF,DB mathOp
     class Perturb frozen
     class Save train
 ```
@@ -638,7 +638,8 @@ flowchart LR
     class User,Redirect io
     class LB req
     class Web train
-    class Cache,DB lossN
+    class DB mathOp
+    class Cache mathOp
     class Fill base
     class Resp mathOp
 ```
@@ -691,7 +692,7 @@ The non-functional backbone the whole design serves:
 
 ```mermaid
 xychart-beta
-    title "Base-62 code space vs the 365 billion requirement (log-ish view, in billions)"
+    title "Base-62 code space: only n=7 covers 365 billion URLs"
     x-axis ["n=5", "n=6", "n=7"]
     y-axis "Codes (billions)" 0 --> 4000
     bar [0.9, 56.8, 3521]

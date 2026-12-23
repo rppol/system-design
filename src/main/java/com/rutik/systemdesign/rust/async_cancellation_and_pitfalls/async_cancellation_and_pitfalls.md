@@ -97,7 +97,7 @@ This page also collects the other async traps that show up in production: blocki
 ```mermaid
 sequenceDiagram
     participant L as select loop
-    participant R as read_exact(4 bytes)
+    participant R as read_exact<br/>(4 bytes)
     participant S as socket
     participant T as tick timer
     L->>R: create and poll

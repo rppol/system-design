@@ -398,8 +398,8 @@ Models favor the beginning and end of the context — in Liu et al.'s 20-documen
 
 ```mermaid
 xychart-beta
-    title "Context rot — same simple task, same fixed answer position, only length grows"
-    x-axis ["1K", "10K", "50K", "100K", "200K"]
+    title "Context rot: same simple task, same fixed answer position, only length grows"
+    x-axis "context length in tokens, steps not to scale" ["1K", "10K", "50K", "100K", "200K"]
     y-axis "Reliability %" 0 --> 100
     line [99, 97, 89, 74, 61]
 ```

@@ -127,9 +127,13 @@ stateDiagram-v2
 
     note right of Gray: Revisiting a gray node<br/>means a cycle exists
 
-    class White frozen
-    class Gray mathOp
-    class Black train
+    classDef white fill:#ffffff,stroke:#ffffff,color:#1a1a1a
+    classDef gray fill:#808080,stroke:#b0b0b0,color:#fff
+    classDef black fill:#000000,stroke:#b0b0b0,color:#fff
+
+    class White white
+    class Gray gray
+    class Black black
 ```
 
 A node is gray only while it sits on the current DFS call stack; if DFS follows an edge back into a still-gray node, that back edge is exactly the cycle the three-color scheme is built to catch.

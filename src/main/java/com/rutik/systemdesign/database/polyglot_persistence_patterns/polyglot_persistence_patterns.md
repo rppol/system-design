@@ -146,19 +146,20 @@ flowchart LR
     EV -.-> OC{OrderCreated<br/>projector}
     OC --> ORD
     OC --> INV
-    OC --> ANA[("Analytics read model<br/>ClickHouse")]
+    OC --> ANA
 
-    Q1(Order detail) --> ORD
-    Q2(Inventory check) --> INV
-    Q3(Sales report) --> ANA
+    ORD --> Q1(Order detail<br/>query)
+    INV --> Q2(Inventory check<br/>query)
+    ANA --> Q3(Sales report<br/>query)
 
     EV@{ icon: "logos:postgresql", form: "square", label: "Events Table<br/>(PostgreSQL)", pos: "b", h: 44 }
     ORD@{ icon: "logos:postgresql", form: "square", label: "Orders<br/>(PostgreSQL)", pos: "b", h: 44 }
     INV@{ icon: "logos:cassandra", form: "square", label: "Inventory<br/>(Cassandra)", pos: "b", h: 44 }
 
+    ANA@{ icon: "simple-icons:clickhouse", form: "square", label: "Analytics<br/>(ClickHouse)", pos: "b", h: 44 }
+
     class CL io
     class Q1,Q2,Q3 req
-    class ANA base
     class OC mathOp
 ```
 
@@ -342,7 +343,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(Debezium down) --> B(Outbox entries<br/>accumulate) --> C([Monitor slot lag,<br/>alert over 5 min])
-    D(Elasticsearch<br/>consumer fails) --> E(Messages remain<br/>in Kafka) --> F([Retry, idempotent<br/>upsert by doc id])
+    D(Elasticsearch consumer<br/>fails) --> E(Messages remain<br/>in Kafka) --> F([Retry, idempotent<br/>upsert by doc id])
     G(Kafka down) --> H(Debezium blocks,<br/>buffers internally) --> I([Reconnect<br/>triggers replay])
 
     class A,D,G lossN

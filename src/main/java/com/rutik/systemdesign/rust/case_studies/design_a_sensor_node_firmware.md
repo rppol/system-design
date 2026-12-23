@@ -203,7 +203,7 @@ flowchart LR
     class sampler,report,ota,sup train
     class chan,flog,dfu base
     class ble frozen
-    class wdt lossN
+    class wdt base
 ```
 
 Four async tasks share one thread-mode executor. The sample task owns the I2C bus. The report task owns the BLE host and the flash log. The OTA task owns the flash controller for the DFU slot. The supervisor owns the watchdog handle and pets it only when every other task has set its alive bit since the last pet. No two tasks share a peripheral, and the type system enforces that, because each driver takes its peripheral singleton by value.

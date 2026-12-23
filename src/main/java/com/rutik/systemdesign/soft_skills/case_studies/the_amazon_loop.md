@@ -127,7 +127,7 @@ flowchart LR
     dec --> l6(L6, target level)
     dec --> l5(L5, one rung down)
 
-    class r1 bad
+    class r1 warn
     class r2 good
     class r3 warn
     class r4 calm

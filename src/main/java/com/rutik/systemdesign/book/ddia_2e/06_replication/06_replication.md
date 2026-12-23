@@ -490,8 +490,8 @@ flowchart LR
         A1 --- A3
     end
 
-    A1 -.->|"fast link"| A2X["A's insert<br/>arrives first"]
-    A3 -.->|"slow link"| A2Y["B's update<br/>arrives first"]
+    A1 -.->|"slow link"| A2X["A's insert<br/>arrives late"]
+    A3 -.->|"fast link"| A2Y["B's update<br/>arrives first"]
     A2X -.-> WRONG(("wrong order at<br/>leader 2: update<br/>before insert"))
     A2Y -.-> WRONG
 
@@ -1077,7 +1077,8 @@ flowchart LR
 
     class W1,W2 io
     class W3 mathOp
-    class W4,W5 lossN
+    classDef fresh fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    class W4,W5 fresh
 ```
 
 Caption: the happens-before graph for the shopping-cart walkthrough — w1 and w2 start concurrent,

@@ -1388,11 +1388,11 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     reqIn(["POST /rules/validate<br/>pattern + test_input"]) --> g1{"length under<br/>200 / 2000 chars?"}
-    g1 -->|"no"| r1(["400<br/>too long"])
+    g1 -->|"no, rejected"| r1(["400<br/>too long"])
     g1 -->|"yes"| g2{"heuristic ReDoS<br/>blocklist match?"}
-    g2 -->|"yes"| r2(["400<br/>unsafe pattern"])
+    g2 -->|"match, rejected"| r2(["400<br/>unsafe pattern"])
     g2 -->|"no"| g3{"re.compile()<br/>valid syntax?"}
-    g3 -->|"no"| r3(["400<br/>invalid regex"])
+    g3 -->|"no, rejected"| r3(["400<br/>invalid regex"])
     g3 -->|"yes"| g4{"child process<br/>under 500ms?"}
     g4 -->|"timeout, killed"| r4(["400<br/>pattern timed out"])
     g4 -->|"yes"| ok(["200<br/>matched + span"])

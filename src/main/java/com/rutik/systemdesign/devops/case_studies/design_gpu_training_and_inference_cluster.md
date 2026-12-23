@@ -198,7 +198,7 @@ flowchart LR
         BURST(["Burst pool<br/>spot, checkpointed"])
     end
     subgraph Data["State"]
-        FSX(["FSx for Lustre<br/>datasets + checkpoints"])
+        FSX(["FSx for Lustre<br/>datasets,<br/>checkpoints"])
         S3(["S3<br/>archive, model registry"])
     end
     subgraph Ops["Health and cost"]
@@ -227,7 +227,7 @@ flowchart LR
     class TRAIN,BURST train
     class SERVE mathOp
     class FSX,S3 base
-    class DCGM,PROM lossN
+    class DCGM,PROM base
 ```
 
 ### The three-pool split, and why it is not negotiable

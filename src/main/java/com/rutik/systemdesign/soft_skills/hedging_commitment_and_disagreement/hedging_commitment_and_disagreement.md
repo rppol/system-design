@@ -103,12 +103,12 @@ flowchart TD
     classDef high   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef top    fill:#61afef,stroke:#2e86c1,color:#1a1a1a
 
-    DH6(["DH6 - Refuting the<br/>Central Point"]) --> DH5(["DH5 - Refutation"])
-    DH5 --> DH4(["DH4 - Counterargument"])
-    DH4 --> DH3(["DH3 - Contradiction"])
-    DH3 --> DH2(["DH2 - Responding<br/>to Tone"])
-    DH2 --> DH1(["DH1 - Ad Hominem"])
-    DH1 --> DH0(["DH0 - Name-calling"])
+    DH6(["DH6<br/>Refuting the<br/>Central Point"]) --> DH5(["DH5<br/>Refutation"])
+    DH5 --> DH4(["DH4<br/>Counterargument"])
+    DH4 --> DH3(["DH3<br/>Contradiction"])
+    DH3 --> DH2(["DH2<br/>Responding<br/>to Tone"])
+    DH2 --> DH1(["DH1<br/>Ad Hominem"])
+    DH1 --> DH0(["DH0<br/>Name-calling"])
 
     class DH0,DH1 low
     class DH2,DH3 mid
@@ -135,7 +135,7 @@ flowchart LR
     C --> D(["Likely<br/>55-80%"])
     D --> E(["Almost certain<br/>95-99%"])
 
-    class A vlow
+    class A mid
     class B low
     class C mid
     class D high

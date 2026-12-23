@@ -132,13 +132,14 @@ flowchart LR
     a(["TTFB<br/>40 percent<br/>1000ms of 2500ms"]) --> b(["Resource<br/>load delay<br/>10 percent"])
     b --> c(["Resource<br/>load duration<br/>40 percent"])
     c --> d(["Element<br/>render delay<br/>10 percent"])
+    d --> fd
     d --> e(["LCP<br/>2500ms budget"])
     a --> fa(["Edge cache HTML<br/>kill redirects<br/>stream response"])
     b --> fb(["Hero in raw HTML<br/>fetchpriority high<br/>never a CSS background"])
     c --> fc(["AVIF and WebP<br/>srcset and sizes<br/>nearer CDN edge"])
-    d --> fd(["Unblock CSS<br/>defer client hydration<br/>font-display swap"])
+    fd(["Unblock CSS<br/>defer client hydration<br/>font-display swap"])
     class a net
-    class b delay
+    class b total
     class c load
     class d render
     class e total
@@ -170,10 +171,10 @@ flowchart LR
     classDef src fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef fix fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef mid fill:#2c313a,stroke:#c678dd,color:#abb2bf
-    s1(["img with no<br/>width and height"]) --> f1(["Set width and height<br/>attributes"])
+    s1(["img with no<br/>width and height"]) --> f1(["Set width<br/>and height"])
     s2(["Banner injected<br/>at 1200ms"]) --> f2(["Fixed overlay<br/>or reserved slot"])
-    s3(["Web font swaps<br/>with wrong metrics"]) --> f3(["size-adjust and<br/>ascent-override"])
-    s4(["Ad slot of<br/>unknown height"]) --> f4(["min-height sized to<br/>the p90 creative"])
+    s3(["Font swap with<br/>wrong metrics"]) --> f3(["size-adjust and<br/>ascent-override"])
+    s4(["Ad slot of<br/>unknown height"]) --> f4(["min-height of<br/>the p90 creative"])
     s5(["content-visibility<br/>with no size hint"]) --> f5(["contain-intrinsic-size<br/>with an estimate"])
     f1 --> R(["CLS below 0.1 at p75"])
     f2 --> R

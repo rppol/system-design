@@ -108,7 +108,7 @@ flowchart TD
     class txt,out,tags io
     class pre,win,tok,span,dedup mathOp
     class enc train
-    class conf lossN
+    class conf mathOp
     class ui req
     class store base
     class retrain frozen
@@ -766,7 +766,7 @@ flowchart TD
 
     class gold io
     class f1,brk,dom,cal mathOp
-    class gate lossN
+    class gate base
     class block lossN
     class ship train
 ```
@@ -788,7 +788,7 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    root(["ner_request · root span"]) --> pre["preprocess\nsentence_split · sliding_window"]
+    root(["ner_request\nroot span"]) --> pre["preprocess\nsentence_split · sliding_window"]
     pre --> tok["tokenize\nwordpiece · offset_mapping"]
     tok --> bert["bert_forward\nGPU time · batch_size · seq_len"]
     bert --> crf["crf_viterbi\nnum_tags · seq_len"]
@@ -798,7 +798,7 @@ flowchart TD
     class root req
     class pre,tok,crf,span mathOp
     class bert train
-    class conf lossN
+    class conf mathOp
 ```
 
 Each OpenTelemetry child span wraps one pipeline stage in execution order; the per-span attributes (GPU time, seq_len, queue_depth) localize exactly where a latency regression originates.

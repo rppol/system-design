@@ -234,7 +234,7 @@ flowchart LR
     class GRAPH frozen
     class QMM,SDPA train
     class CK mathOp
-    class GPU,UM lossN
+    class GPU,UM req
 ```
 
 The editor talks to a separate inference process, so an out-of-memory kill or a Metal validation abort costs one request, not the user's unsaved files. The memory planner runs before the model loads and picks the model, the context limit and the wired-memory limit from `mx.device_info()`. Inside the process, MLX builds a lazy graph for each decode step and dispatches mostly built-in kernels; only the projection the team chose to own goes through the custom kernel (orange). Everything reads the same unified memory pool (red), which is the one shared resource every decision in this file is about.

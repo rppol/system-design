@@ -133,13 +133,13 @@ flowchart LR
     user([Browser]) --> ctl(AnswerController<br/>JWT tenant)
     ctl --> svc(AnswerService<br/>ChatClient)
     svc --> rag(Retrieval<br/>order 0)
+    rag --> emb([OpenAI<br/>embeddings])
     rag --> none(No evidence<br/>order 10)
     none --> route(Model routing<br/>order 20)
     route --> bud(Budget<br/>order 30)
     bud --> fb(Fallback<br/>order 40)
     fb --> claude([Anthropic API])
     fb -.-> openai([OpenAI chat])
-    rag --> emb([OpenAI<br/>embeddings])
     rag --> pg[(PostgreSQL<br/>pgvector + RLS)]
     bud --> pg
 

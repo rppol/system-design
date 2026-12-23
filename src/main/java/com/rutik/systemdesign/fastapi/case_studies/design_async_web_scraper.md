@@ -90,12 +90,12 @@ flowchart LR
     client(["Client<br/>submits job"])
 
     subgraph control ["Control Plane · FastAPI process"]
-        submit(["POST /jobs"])
         status(["GET /jobs/id"])
+        submit(["POST /jobs"])
         stream(["GET /jobs/id/results<br/>JSON Lines"])
     end
 
-    subgraph fleet ["Worker Fleet · asyncio tasks, no HTTP involved"]
+    subgraph fleet ["Worker Fleet, no HTTP"]
         frontier(URL Frontier<br/>priority queue)
         gate(Per-host<br/>politeness gate)
         fetch(Fetcher)
@@ -104,10 +104,10 @@ flowchart LR
 
     store(PostgreSQL<br/>+ Redis dedup)
 
+    client --> status --> store
     client --> submit --> frontier
     frontier --> gate --> fetch --> parse --> store
     store --> stream --> client
-    client --> status --> store
 
     class client,submit,status,stream io
     class frontier,gate,fetch,parse proc

@@ -472,14 +472,16 @@ flowchart LR
 
     subgraph KR["By key range"]
         KRP1("P1: A to F") --- KRP2("P2: G to M") --- KRP3("P3: N to Z")
-        KRP1 -.-> KRpro["range scan G-K<br/>= 1 partition"]
+        KRP2 -.-> KRpro["range scan G-K<br/>= 1 partition"]
         KRP3 -.->|"today's writes<br/>all land here"| KRhot(("P3<br/>overloaded"))
     end
 
     subgraph HK["By hash of key"]
         HKP1("P1: hash 0-1/3") --- HKP2("P2: hash 1/3-2/3") --- HKP3("P3: hash 2/3-1")
         HKP1 -.-> HKpro["even spread,<br/>no sequential<br/>hot spot"]
-        HKP3 -.-> HKcon["G-K scattered<br/>across ALL partitions"]
+        HKP1 -.-> HKcon
+    HKP2 -.-> HKcon
+    HKP3 -.-> HKcon["G-K scattered<br/>across ALL partitions"]
     end
 
     class KRP1,KRP2,KRP3,HKP1,HKP2,HKP3 base

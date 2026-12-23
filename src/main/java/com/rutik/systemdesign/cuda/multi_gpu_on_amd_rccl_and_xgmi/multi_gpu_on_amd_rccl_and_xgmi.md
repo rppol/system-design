@@ -213,13 +213,13 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    app(["dist.all_reduce<br/>or ncclAllReduce"]) --> lib(["librccl.so<br/>RCCL 2.32.3"])
-    lib --> topo(["topology detect<br/>at ncclCommInitRank"])
+    app(["dist.all_reduce,<br/>ncclAllReduce"]) --> lib(["librccl.so<br/>RCCL 2.32.3"])
+    lib --> topo(["topology detect<br/>ncclCommInitRank"])
     topo --> xg(["xGMI P2P<br/>same node"])
     topo --> pcie(["PCIe P2P<br/>needs large BAR"])
-    topo --> net(["IB or RoCE<br/>GPUDirect RDMA"])
+    topo --> net(["IB or RoCE<br/>RDMA"])
     topo --> sock(["TCP sockets<br/>fallback"])
-    xg --> kern(["RCCL kernel<br/>on a HIP stream"])
+    xg --> kern(["RCCL kernel<br/>HIP stream"])
     pcie --> kern
     net --> kern
     sock --> kern

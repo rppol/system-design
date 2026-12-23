@@ -318,7 +318,7 @@ flowchart LR
     class b1,b2,b3,b4 req
     class allset mathOp
     class yes req
-    class no lossN
+    class no mathOp
 ```
 
 All three diagrams tie back to the same trade: Diagram 1 shows where the saved memory comes

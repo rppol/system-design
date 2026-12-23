@@ -197,7 +197,7 @@ flowchart LR
     MAP --> USR(["userspace reads<br/>the aggregate<br/>once per interval"])
 
     class SRC,BC src
-    class VER gate
+    class VER src
     class ERR gate
     class JIT kern
     class ATT hook

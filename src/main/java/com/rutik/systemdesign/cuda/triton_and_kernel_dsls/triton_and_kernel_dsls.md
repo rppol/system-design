@@ -151,30 +151,19 @@ flowchart LR
 
     subgraph P["Compile pipeline"]
         direction LR
-        SRC(["@triton.jit<br/>source"]) --> TIR["Triton IR"] --> LLVM["LLVM IR"] --> PTX["PTX"] --> SASS(["SASS"])
+        SRC(["@triton.jit<br/>source"]) --> TIR["Triton IR"] --> TTGIR["Triton<br/>GPU IR"] --> LLVM["LLVM IR"] --> PTX["PTX"] --> SASS(["SASS"])
     end
 
-    subgraph A["Compiler<br/>auto-manages"]
-        direction LR
-        COAL["Coalescing"]
-        SHM["Shared-mem<br/>staging"]
-        SCHED["Instr<br/>scheduling"]
-    end
+    A["Compiler does it<br/>Coalescing<br/>Shared-memory staging<br/>Instruction scheduling"]
+    M["You do it in CUDA C++<br/>threadIdx math<br/>__syncthreads()<br/>__shared__ arrays"]
 
-    subgraph M["Manual in<br/>CUDA C++"]
-        direction LR
-        IDX["threadIdx<br/>math"]
-        SYNC["__syncthreads()"]
-        BUF["__shared__<br/>arrays"]
-    end
-
-    P -.->|"handled<br/>for you"| A
-    P -.->|"you'd write<br/>these by hand"| M
+    P -.->|"with Triton"| A
+    P -.->|"without Triton"| M
 
     class SRC,SASS io
-    class TIR,LLVM,PTX frozen
-    class COAL,SHM,SCHED train
-    class IDX,SYNC,BUF req
+    class TIR,TTGIR,LLVM,PTX frozen
+    class A train
+    class M req
 ```
 
 The same compile pipeline that produces SASS also produces the layout and
@@ -462,7 +451,7 @@ flowchart TD
 
     SRC(["Python source\n@triton.jit def kernel(...)"])
     AST["Parse to Triton AST\n(Python ast module)"]
-    TIR["Triton IR\nblock-level ops: tl.load/tl.dot/tl.store"]
+    TIR["Triton IR\nblock-level ops: tl.load,\ntl.dot, tl.store"]
     LAYOUT{"Layout assignment\nwhich threads own which elements?"}
     TTGIR["Triton GPU IR (TTGIR)\nshared-mem staging + pipelining inserted"]
     LLVM["LLVM IR\n(NVPTX backend)"]
@@ -923,7 +912,7 @@ winner keyed by that shape.
 ```mermaid
 sequenceDiagram
     participant U as Caller
-    participant AT as triton.autotune
+    participant AT as autotune
     participant Cache as Config cache
     participant GPU as GPU (benchmark)
 

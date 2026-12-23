@@ -307,9 +307,9 @@ flowchart TD
     MAC["Ollama / llama.cpp\n(Metal backend)"]
     CONS["Ollama / vLLM\n(small models)"]
     DC{"Data centre\nNVIDIA A100/H100?"}
-    TRT["TensorRT-LLM\n(max throughput)"]
-    VLM["vLLM\n(flexibility)"]
-    SGL["SGLang\n(multi-turn / shared prefix)"]
+    TRT["TensorRT-LLM"]
+    VLM["vLLM"]
+    SGL["SGLang"]
     CPU["llama.cpp\n(CPU only)"]
     TGI["TGI\n(HuggingFace Hub integration)"]
 
@@ -320,7 +320,7 @@ flowchart TD
     HW -->|"HuggingFace focus"| TGI
     DC -->|"max throughput"| TRT
     DC -->|"flexibility"| VLM
-    DC -->|"shared prefix"| SGL
+    DC -->|"multi-turn, shared prefix"| SGL
 
     class HW,DC mathOp
     class MAC,CONS,TRT,VLM,SGL,CPU,TGI train

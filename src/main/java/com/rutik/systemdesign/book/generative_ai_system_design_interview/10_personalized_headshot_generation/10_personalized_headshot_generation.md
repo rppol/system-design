@@ -437,7 +437,7 @@ flowchart LR
 
     UP(["user uploads<br/>10-20 photos"]) --> PREP(["detect, crop,<br/>filter, cluster"])
     PREP --> TQ(["training job<br/>queue"])
-    TQ --> TRAIN(("per-user LoRA<br/>training, 5-15 min"))
+    TQ --> TRAIN(("per-user LoRA training<br/>5-15 min"))
     CLS(["class images<br/>from base model"]) --> TRAIN
     TRAIN --> STORE(["adapter store<br/>keyed by user id"])
     PROMPT(["style prompt"]) --> INF(("inference worker<br/>base model resident"))
@@ -454,7 +454,7 @@ flowchart LR
     class CLS frozen
     class STORE mathOp
     class INF train
-    class DEL lossN
+    class DEL io
 ```
 
 Caption: the two pipelines are asynchronous and meet only at the adapter store — which is also
@@ -611,19 +611,17 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    TI(["textual inversion<br/>new token embedding"]) --> TE(("text encoder<br/>frozen"))
-    LR(["LoRA matrices<br/>A and B"]) --> UN(("U-Net<br/>base weights frozen"))
-    DB(["DreamBooth<br/>full weight delta"]) --> UN
+    TI(["textual inversion<br/>new token embedding, KBs per user"]) --> TE(("text encoder<br/>frozen"))
+    LR(["LoRA matrices<br/>A and B, MBs per user"]) --> UN(("U-Net<br/>base weights frozen"))
+    DB(["DreamBooth<br/>full weight delta, GBs per user"]) --> UN
     TE --> UN
     UN --> IMG(["headshot of<br/>the subject"])
-    SZ(["KBs vs MBs vs GBs<br/>per user"]) -.-> LR
 
     class TI req
     class LR train
-    class DB lossN
+    class DB base
     class TE,UN frozen
     class IMG io
-    class SZ base
 ```
 
 Caption: the three techniques differ in *where* the new identity is stored — in a word

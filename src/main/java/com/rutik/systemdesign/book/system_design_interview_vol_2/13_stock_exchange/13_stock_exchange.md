@@ -344,7 +344,7 @@ flowchart LR
     class CL,BR io
     class CG,OM req
     class RM,WL base
-    class SEQ lossN
+    class SEQ mathOp
     class ME train
     class MDP,RPT frozen
 ```
@@ -500,11 +500,11 @@ sequenceDiagram
     participant BK as Order Book (ask side)
     participant EX as Executions
 
-    Note over BK: resting asks — 100.03 has ord#7 x200 then ord#9 x50 (FIFO)
+    Note over BK: resting asks — 100.03 has ord#35;7 x200 then ord#35;9 x50 (FIFO)
     IN->>BK: cross best ask (buy 100.03 >= ask 100.03)
-    BK-->>EX: fill 200 @ 100.03 (buy vs ord#7) — ord#7 removed
+    BK-->>EX: fill 200 @ 100.03 (buy vs ord#35;7) — ord#35;7 removed
     Note over IN: 50 shares remaining
-    BK-->>EX: fill 50 @ 100.03 (buy vs ord#9) — ord#9 removed
+    BK-->>EX: fill 50 @ 100.03 (buy vs ord#35;9) — ord#35;9 removed
     Note over BK: 100.03 level now empty — node removed, best ask becomes 100.04
     Note over IN: buy fully filled — nothing rests
 ```
@@ -672,7 +672,7 @@ flowchart LR
     BUS -.->|"poll (off path)"| MDP(["Market Data<br/>Publisher"])
 
     class GW,OM io
-    class BUS lossN
+    class BUS mathOp
     class ME train
     class MDP frozen
 ```
@@ -728,7 +728,7 @@ flowchart LR
     LOG -->|"replay / fold"| RPT(["Reporter"])
 
     class OM io
-    class SEQ lossN
+    class SEQ frozen
     class LOG base
     class ME train
     class MDP,RPT frozen
@@ -782,7 +782,7 @@ flowchart LR
     SEQ -.->|"async, cross-DC"| DR(["DR site<br/>remote replica"])
     P -.->|"promote on failure"| B1
 
-    class SEQ lossN
+    class SEQ mathOp
     class P train
     class B1,B2 req
     class DR frozen
@@ -833,7 +833,7 @@ flowchart LR
     MC --> S3(["Subscriber C"])
     RT(["Retransmission<br/>service"]) -.->|"gap fill on request"| S3
 
-    class STREAM lossN
+    class STREAM io
     class MDP train
     class MC mathOp
     class S1,S2,S3 io

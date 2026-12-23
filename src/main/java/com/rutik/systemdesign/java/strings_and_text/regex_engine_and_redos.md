@@ -170,26 +170,22 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    S(["input 'aaaa' then 'X'\nregex ^(a+)+$"]) --> W1["split (aaaa)"]
-    S --> W2["split (aaa)(a)"]
-    S --> W3["split (aa)(aa)"]
-    S --> W4["split (aa)(a)(a)"]
-    S --> W5["split (a)(a)(a)(a)"]
-    W1 --> X1["'X' cannot match end anchor"]
-    W2 --> X2["'X' cannot match end anchor"]
-    W3 --> X3["'X' cannot match end anchor"]
-    W4 --> X4["'X' cannot match end anchor"]
-    W5 --> X5["'X' cannot match end anchor"]
-    X1 --> B["backtrack to next split"]
-    X2 --> B
-    X3 --> B
-    X4 --> B
-    X5 --> B
-    B --> R["n a's produce 2^(n-1) splits\nbut see Section 7: HotSpot memoizes\nTHIS shape; nest it deeper and 2^n is real"]
+    S(["try each split of aaaa\ninput aaaaX, regex ^(a+)+$"]) --> W1["(aaaa)"]
+    S --> W2["(aaa)(a)"]
+    S --> W3["(aa)(aa)"]
+    S --> W4["(aa)(a)(a)"]
+    S --> W5["(a)(a)(a)(a)"]
+    W1 --> X["each one fails\nX is not the end of input"]
+    W2 --> X
+    W3 --> X
+    W4 --> X
+    W5 --> X
+    X --> B["backtrack to next split"]
+    B --> R["2^(n-1) splits for n letters\nsection 7: HotSpot memoizes this\nshape, deeper nesting is really 2^n"]
 
     class S io
     class W1,W2,W3,W4,W5 mathOp
-    class X1,X2,X3,X4,X5 lossN
+    class X lossN
     class B req
     class R base
 ```

@@ -204,7 +204,7 @@ sequenceDiagram
     J->>X: trace, lower, compile
     X-->>J: executable for len 317
     J-->>U: result after a long stall
-    Note over U,J: jax_explain_cache_misses names the changed input
+    Note over U,X: jax_explain_cache_misses names the changed input
     U->>J: step(params, batch padded to 512)
     J-->>U: cache hit
 ```

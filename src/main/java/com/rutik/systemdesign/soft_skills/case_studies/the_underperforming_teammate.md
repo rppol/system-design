@@ -100,8 +100,8 @@ flowchart LR
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    a(6 months of<br/>silent pattern) --> b(Evidence log,<br/>Feb-Apr)
-    b --> c(First SBI<br/>conversation, Apr)
+    a(6 months of<br/>silent pattern) --> b(Evidence log<br/>Feb-Apr)
+    b --> c(First SBI<br/>conversation<br/>Apr)
     c --> d(Dmitri's real<br/>reason surfaces)
     d --> e(Two commitments<br/>made, tracked)
     e --> f(Six weeks pass,<br/>one improves)
@@ -504,10 +504,10 @@ quadrantChart
     quadrant-2 "Ruinous Empathy"
     quadrant-3 "Manipulative Insincerity"
     quadrant-4 "Obnoxious Aggression"
-    "Two teammates saying #quot;that's just Dmitri#quot; privately": [0.15, 0.7]
-    "The unsent draft to Priya": [0.85, 0.2]
+    "Two teammates, privately: that's just Dmitri": [0.15, 0.7]
+    "The unsent draft to Priya": [0.85, 0.3]
     "Renee's actual April 6 opener": [0.8, 0.85]
-    "Complaining about Dmitri without raising it to him": [0.2, 0.15]
+    "Complaining about Dmitri without raising it to him": [0.2, 0.25]
 ```
 
 *Caption: the two failure modes this case study is built to avoid sit in the left column —

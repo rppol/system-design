@@ -69,7 +69,7 @@ flowchart TD
     class C2,C3 base
     class C4 mathOp
     class C5 train
-    class C6 lossN
+    class C6 io
     class C7 frozen
     class C8 train
     class C9 io

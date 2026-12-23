@@ -109,8 +109,8 @@ quadrantChart
     quadrant-2 Stateless workloads
     quadrant-3 Rarely used
     quadrant-4 Cache / session workloads
-    Round Robin: [0.05, 0.92]
-    Least Connections: [0.1, 0.75]
+    Round Robin: [0.08, 0.85]
+    Least Connections: [0.16, 0.66]
     Consistent Hashing: [0.8, 0.45]
     IP Hash: [0.75, 0.2]
 ```
@@ -387,7 +387,7 @@ sequenceDiagram
     D-->>C: load balancer IP
     C->>LB: open TCP connection
     LB->>LB: select backend<br/>(routing algorithm)
-    LB->>BE: forward request<br/>(+ X-Forwarded-For)
+    LB->>BE: forward request,<br/>X-Forwarded-For
     BE-->>LB: response
     LB-->>C: forward response
     Note over C,LB: connection kept alive<br/>or closed
@@ -843,8 +843,8 @@ flowchart LR
     class STATICTG frozen
     class WSTG frozen
     class HOTNLB mathOp
-    class BLUE train
-    class GREEN frozen
+    class BLUE io
+    class GREEN train
 ```
 
 *One ALB fans traffic into three algorithm-matched groups by path. ALB has no hash-based algorithm, so both hashing hops run in Envoy with `ring_hash`: the hot-SKU tier hashes on `product_id`, and the WebSocket tier hashes on `user_id` and splits into blue (current) and green (new version) groups for zero-downtime deploys.*

@@ -109,9 +109,9 @@ stateDiagram-v2
     Draining --> Saturated : queue depth reaches HIGH_WATER_MARK (1000)
     Saturated --> Draining : client drains queue to LOW_WATER_MARK (200)
     Saturated --> Aborted : still saturated after grace period
-    Draining : gateway pulls from engine.generate() into a bounded asyncio.Queue
-    Saturated : gateway stops pulling — GPU keeps decoding into vLLM's own buffer
-    Aborted : engine.abort(request_id) — GPU slot and KV pages released
+    Draining : Draining<br/>gateway pulls from engine.generate() into a bounded asyncio.Queue
+    Saturated : Saturated<br/>gateway stops pulling, GPU keeps decoding into vLLM's own buffer
+    Aborted : Aborted<br/>engine.abort(request_id), GPU slot and KV pages released
 ```
 
 The gateway's own memory oscillates between two states driven by queue depth: at 1,000 buffered tokens it stops pulling from the engine, and at 200 it resumes. Be precise about what this does and does not buy you — it bounds the *gateway's* memory, which is what OOM-kills an edge PoP. It does **not** stop the GPU: vLLM has no per-request pause (`pause_generation()` is engine-wide and intended for weight updates), so the decode loop keeps running and vLLM coalesces the undelivered deltas in its own per-request collector. The only way to give the GPU slot back to another user is `abort(request_id)`, which is why a client that stays saturated past a grace period should be dropped rather than buffered indefinitely.

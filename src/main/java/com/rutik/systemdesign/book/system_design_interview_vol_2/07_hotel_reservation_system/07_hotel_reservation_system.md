@@ -472,7 +472,7 @@ flowchart LR
     GW --> HS(["Hotel Service"])
     GW --> RS(["Rate Service"])
     GW --> RES(["Reservation Service"])
-    GW --> PS(["Payment Service"])
+    GW --> PS(["Payment<br/>Service"])
     GW --> HMS(["Hotel Mgmt Service"])
     RES -->|"gRPC"| PS
     HS --> CACHE@{ icon: "logos:redis", form: "square", label: "Redis<br/>cache", pos: "b", h: 44 }
@@ -1009,7 +1009,7 @@ quadrantChart
     y-axis Complex to Operate --> Simple to Operate
     quadrant-1 Robust under load
     quadrant-2 Default here
-    quadrant-3 Fragile under load
+    quadrant-3 Cost without need
     quadrant-4 Heavyweight but safe
     Optimistic locking: [0.25, 0.72]
     Database constraint: [0.30, 0.85]

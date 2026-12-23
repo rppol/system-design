@@ -280,8 +280,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph app["Harness / app"]
-        P1(Claude Code<br/>Codex / OpenCode)
-        P2(Open WebUI / Cline<br/>LM Studio Bionic)
+        P1(Claude Code, Codex,<br/>OpenCode)
+        P2(Open WebUI, Cline,<br/>LM Studio Bionic)
     end
     subgraph api["API surface"]
         A1(OpenAI chat<br/>and Responses)
@@ -290,12 +290,12 @@ flowchart LR
     subgraph wrap["Wrapper"]
         W1(Ollama)
         W2(LM Studio)
-        W3(Jan / KoboldCpp<br/>Foundry Local)
+        W3(Jan, KoboldCpp,<br/>Foundry Local)
     end
     subgraph eng["Engine"]
-        E1(llama.cpp / ggml<br/>GGUF)
-        E2(MLX<br/>safetensors)
-        E3(ExecuTorch / LiteRT-LM<br/>ONNX Runtime)
+        E1(llama.cpp / ggml<br/>GGUF, llama-server<br/>needs no wrapper)
+        E2(MLX<br/>safetensors,<br/>unified memory only)
+        E3(ExecuTorch, LiteRT-LM,<br/>ONNX Runtime<br/>phone and browser)
     end
     subgraph hw["Hardware"]
         H1(Unified memory<br/>M5 / Strix Halo / Spark)
@@ -303,24 +303,7 @@ flowchart LR
         H3(Phone NPU / GPU<br/>browser WebGPU)
     end
 
-    P1 --> A2
-    P1 --> A1
-    P2 --> A1
-    A1 --> W1
-    A1 --> W2
-    A2 --> W1
-    A2 --> W2
-    A1 --> E1
-    W1 --> E1
-    W1 --> E2
-    W2 --> E1
-    W2 --> E2
-    W3 --> E1
-    W3 --> E3
-    E1 --> H1
-    E1 --> H2
-    E2 --> H1
-    E3 --> H3
+    app --> api --> wrap --> eng --> hw
 
     class P1,P2 io
     class A1,A2 req
@@ -330,8 +313,8 @@ flowchart LR
 ```
 
 Read it right to left to see where performance comes from (hardware and engine) and left to right to
-see where portability comes from (the API layer). The edge from the OpenAI API straight to llama.cpp
-is llama-server, which speaks both protocols without a wrapper.
+see where portability comes from (the API layer). The wrapper layer is optional for llama.cpp, because
+llama-server speaks both protocols itself.
 
 ### The bandwidth ladder
 

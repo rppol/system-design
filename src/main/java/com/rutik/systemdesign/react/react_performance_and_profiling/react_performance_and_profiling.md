@@ -92,7 +92,7 @@ Scope boundaries: [Fiber and Reconciliation](../fiber_and_reconciliation/fiber_a
 flowchart LR
     classDef qC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef manyC fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef slowC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef slowC fill:#2c313a,stroke:#d19a66,color:#abb2bf
     classDef commitC fill:#2c313a,stroke:#c678dd,color:#abb2bf
 
     Q1{"how many commits<br/>for one interaction?"}:::qC -->|"over 10"| A1(["too many renders<br/>colocate state, memo"]):::manyC
@@ -124,7 +124,7 @@ flowchart LR
     classDef inC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef gateC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef skipC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef renderC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef renderC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
     P(["parent re-renders"]):::inC --> G1{"child consumes<br/>a changed context?"}:::gateC
     G1 -->|"yes"| R1(["child renders<br/>memo is bypassed"]):::renderC
@@ -147,8 +147,8 @@ flowchart LR
     classDef paintC fill:#2c313a,stroke:#98c379,color:#abb2bf
 
     U(["click at 0 ms"]):::userC --> D(["input delay<br/>main thread busy"]):::delayC
-    D --> H(["handler runs<br/>setState"]):::reactC
-    H --> R(["React render<br/>and commit"]):::reactC
+    D --> H(["handler runs<br/>setState"]):::userC
+    H --> R(["React render<br/>and commit"]):::userC
     R --> P(["browser layout<br/>and paint"]):::paintC
     P --> E(["INP measured<br/>at this edge"]):::userC
 ```

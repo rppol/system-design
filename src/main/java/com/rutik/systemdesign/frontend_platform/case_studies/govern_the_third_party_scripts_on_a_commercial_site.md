@@ -230,8 +230,8 @@ flowchart LR
     subgraph PAGE["Browser page"]
         cmp("Consent<br/>banner")
         loader("Tag loader<br/>only creator of<br/>3P scripts")
-        tags("Tags: eager,<br/>idle, facade,<br/>worker")
-        rum("RUM beacon<br/>LoAF per vendor")
+        tags("Tags<br/>eager, idle,<br/>facade, worker")
+        rum("RUM beacon<br/>vendor LoAF")
     end
 
     subgraph OPS["Observability"]

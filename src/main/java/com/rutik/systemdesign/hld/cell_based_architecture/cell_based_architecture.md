@@ -218,7 +218,7 @@ flowchart LR
     class client req
     class router mathOp
     class cell1,cell2 train
-    class cell3 lossN
+    class cell3 mathOp
     class celln base
 ```
 

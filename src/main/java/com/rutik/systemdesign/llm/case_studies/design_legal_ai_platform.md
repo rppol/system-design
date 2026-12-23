@@ -187,7 +187,7 @@ flowchart TD
         uspg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>primary", pos: "b", h: 44 }
         USLN["LexisNexis<br/>API endpoint"]
         uss3@{ icon: "logos:aws-s3", form: "square", label: "S3<br/>firm docs, encrypted", pos: "b", h: 44 }
-        uskafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>audit logs", pos: "b", h: 44 }
+        uskafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>audit logs, US", pos: "b", h: 44 }
     end
 
     subgraph EU["eu-west-1 (EU firms, GDPR)"]
@@ -198,7 +198,7 @@ flowchart TD
         eupg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>replica", pos: "b", h: 44 }
         EULN["LexisNexis<br/>EU endpoint"]
         eus3@{ icon: "logos:aws-s3", form: "square", label: "S3<br/>eu-west-1, EU only", pos: "b", h: 44 }
-        eukafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>audit logs EU", pos: "b", h: 44 }
+        eukafka@{ icon: "logos:kafka", form: "square", label: "Kafka<br/>audit logs, EU", pos: "b", h: 44 }
     end
 
     r53 --> US

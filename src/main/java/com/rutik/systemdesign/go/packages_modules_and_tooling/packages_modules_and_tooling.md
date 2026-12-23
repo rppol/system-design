@@ -181,14 +181,15 @@ flowchart TD
     cand1 --> pick(["maximum of<br/>the minimums"])
     cand2 --> pick
     pick --> sel(["selected<br/>C v1.7.0"])
-    latest(["registry also has<br/>C v1.9.1"]) -.->|"never chosen<br/>without go get -u"| sel
+    latest(["registry also has<br/>C v1.9.1"]) -.->|"without<br/>go get -u"| skip(["never chosen"])
 
     class root io
     class a,b req
     class cand1,cand2 base
     class pick mathOp
     class sel train
-    class latest lossN
+    class latest base
+    class skip base
 ```
 
 *C v1.9.1 exists and is compatible with both constraints. Maven's nearest-wins would
@@ -210,8 +211,7 @@ flowchart LR
     gm(["go.mod<br/>build list"]) --> cache{"In GOMODCACHE?"}
     cache -->|"hit"| use(["Compile"])
     cache -->|"miss"| proxy(["GOPROXY<br/>proxy.golang.org"])
-    proxy --> zip(["module zip<br/>plus its go.mod"])
-    zip --> hash(["SHA-256 over<br/>the file tree"])
+    proxy --> hash(["module zip<br/>plus its go.mod,<br/>SHA-256 over<br/>the file tree"])
     hash --> sums{"Matches go.sum?"}
     sums -->|"yes"| use
     sums -->|"absent"| sumdb(["GOSUMDB<br/>sum.golang.org<br/>transparency log"])
@@ -221,7 +221,7 @@ flowchart LR
     class gm io
     class cache,sums mathOp
     class proxy,sumdb frozen
-    class zip,hash req
+    class hash req
     class use train
     class stop lossN
 ```
@@ -238,7 +238,7 @@ flowchart LR
     classDef frozen  fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
-    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef lossN   fill:#abb2bf,stroke:#5c6370,color:#1a1a1a
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 

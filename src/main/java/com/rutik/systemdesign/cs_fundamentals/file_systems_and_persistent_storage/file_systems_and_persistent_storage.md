@@ -134,11 +134,11 @@ flowchart LR
     app -.->|"O_DIRECT skips"| blk
 
     class app io
-    class pc,dc lossN
+    class pc,dc base
     class fs,blk base
     class media train
 ```
-*Red boxes lose their contents on power failure. A buffered `write()` stops at the page cache; only `fsync()` (or `O_DIRECT` plus a flush) drives data through both volatile layers to stable media.*
+*The page cache and the device write cache lose their contents on power failure. A buffered `write()` stops at the page cache; only `fsync()` (or `O_DIRECT` plus a flush) drives data through both volatile layers to stable media.*
 
 **Stated plainly.** "There are two volatile caches between your program and the platter, and `fsync` is the call that empties both." `O_DIRECT` removes the first cache, not the second: a direct write can still sit in the drive's DRAM cache until a FLUSH or a Force Unit Access (FUA) write.
 
@@ -235,7 +235,8 @@ flowchart LR
 
     class host io
     class map,act base
-    class stale,copy lossN
+    class stale lossN
+    class copy base
     class gc mathOp
     class victim req
     class erase,done train

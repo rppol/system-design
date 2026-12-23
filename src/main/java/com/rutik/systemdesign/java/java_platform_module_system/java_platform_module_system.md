@@ -220,7 +220,7 @@ package.
 flowchart LR
     Src(["source + module-info.java\napp + own modules"]) --> Compile["javac --module-path jmods\ncompile against the module graph"]
     Compile --> Deps["jdeps --print-module-deps\ndiscover required JDK modules"]
-    Deps --> Link["jlink --add-modules ...\n--bind-services --strip-debug\n--compress=2"]
+    Deps --> Link["jlink --add-modules ...\n--bind-services --strip-debug\n--compress=zip-6"]
     Link --> Image["custom runtime image\nbin/java + only the needed modules"]
     Image --> Run(["java -m app/Main\nno full JDK on the host"])
 ```
@@ -338,11 +338,11 @@ for (DiscountStrategy strategy : loader) {
 jlink --module-path "$JAVA_HOME/jmods:mods" \
       --add-modules com.acme.orders.app \
       --bind-services \
-      --strip-debug --no-header-files --no-man-pages --compress=2 \
+      --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
       --output image/orders-runtime
 ```
 
-`jlink` starts from the modules named in `--add-modules`, walks their `requires` edges (exactly like the JVM's own module resolution), and copies only those modules — plus a minimal launcher (`bin/java`) and support files — into an output directory that is a complete, runnable JVM by itself. A full JDK ships on the order of 95 platform modules and commonly weighs several hundred megabytes; an image built for an app that only touches `java.base`, `java.logging`, and a handful of others frequently lands under 100MB — the exact reduction depends entirely on how many modules the app's `requires` graph actually reaches. `--bind-services` additionally includes any module that only appears via a `provides`/`uses` edge (ordinary resolution follows `requires` only, so service-provider-only modules are otherwise silently dropped — see the Broken/Fix and case study below). `--strip-debug`, `--no-header-files`, and `--no-man-pages` trim further; `--compress=2` compresses the image's resources (the accepted values for this flag have changed across JDK releases — check `jlink --help` for the exact syntax on your version).
+`jlink` starts from the modules named in `--add-modules`, walks their `requires` edges (exactly like the JVM's own module resolution), and copies only those modules — plus a minimal launcher (`bin/java`) and support files — into an output directory that is a complete, runnable JVM by itself. A full JDK ships on the order of 95 platform modules and commonly weighs several hundred megabytes; an image built for an app that only touches `java.base`, `java.logging`, and a handful of others frequently lands under 100MB — the exact reduction depends entirely on how many modules the app's `requires` graph actually reaches. `--bind-services` additionally includes any module that only appears via a `provides`/`uses` edge (ordinary resolution follows `requires` only, so service-provider-only modules are otherwise silently dropped — see the Broken/Fix and case study below). `--strip-debug`, `--no-header-files`, and `--no-man-pages` trim further; `--compress=zip-6` compresses the image's resources; the levels run from `zip-0` (no compression) to `zip-9` (smallest image).
 
 ### `jdeps` — Static Dependency Analysis
 
@@ -646,12 +646,14 @@ Both `java.base` and `java.desktop` export a package containing a type named `Li
 
 ```mermaid
 flowchart TD
-    Spi["com.acme.reportgen.spi\nexports the RendererPlugin interface"] --> App["com.acme.reportgen.app\nuses RendererPlugin"]
-    Spi --> Csv["com.acme.reportgen.plugin.csv\nprovides ... with CsvRendererPlugin"]
-    Spi --> Json["com.acme.reportgen.plugin.json\nprovides ... with JsonRendererPlugin"]
-    Spi --> Pdf["com.acme.reportgen.plugin.pdf\nprovides ... with PdfRendererPlugin"]
-    Pdf -->|"requires"| PdfLib["pdftoolkit\nautomatic module -- no module-info yet"]
-    App -->|"requires"| Spi
+    App["reportgen.app\nuses RendererPlugin"] -->|"requires"| Spi["reportgen.spi\nexports RendererPlugin"]
+    subgraph PL["plugins: each one provides a renderer"]
+        Csv["plugin.csv"]
+        Json["plugin.json"]
+        Pdf["plugin.pdf"]
+    end
+    PL -->|"each requires"| Spi
+    Pdf -->|"requires"| PdfLib["pdftoolkit\nautomatic module,\nno module-info"]
 ```
 
 #### The plugin contract and its three provider modules
@@ -710,7 +712,7 @@ jdeps --print-module-deps --ignore-missing-deps target/reportgen-app.jar
 # FIRST ATTEMPT -- BROKEN: default resolution follows `requires` edges only.
 jlink --module-path "$JAVA_HOME/jmods:mods" \
       --add-modules com.acme.reportgen.app \
-      --strip-debug --no-header-files --no-man-pages --compress=2 \
+      --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
       --output image/reportgen-runtime
 # Boots fine, but renderers.get("pdf") -> null: ServiceLoader found 0 providers.
 # Unit tests never caught this because they ran on the full JDK, where every
@@ -723,7 +725,7 @@ jlink --module-path "$JAVA_HOME/jmods:mods" \
 jlink --module-path "$JAVA_HOME/jmods:mods" \
       --add-modules com.acme.reportgen.app \
       --bind-services \
-      --strip-debug --no-header-files --no-man-pages --compress=2 \
+      --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
       --output image/reportgen-runtime
 # renderers now contains csv, json, and pdf -- all three provider modules included.
 ```
@@ -738,7 +740,7 @@ COPY . .
 RUN javac --module-path mods -d out $(find . -name '*.java') \
  && jlink --module-path "$JAVA_HOME/jmods:mods" \
           --add-modules com.acme.reportgen.app --bind-services \
-          --strip-debug --no-header-files --no-man-pages --compress=2 \
+          --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
           --output /image
 
 # ---- runtime stage: no JDK at all, just the jlink image ----

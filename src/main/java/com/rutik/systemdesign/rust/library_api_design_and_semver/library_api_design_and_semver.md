@@ -163,7 +163,7 @@ flowchart LR
 
     pr([PR changes a pub item]) --> rm{"Item removed,<br/>renamed or<br/>signature changed?"}
     rm -->|yes| major(["Major bump"])
-    rm -->|no| bounds{"Bound tightened,<br/>trait item without<br/>default, auto trait lost?"}
+    rm -->|no| bounds{"Tighter bound,<br/>new required<br/>trait item,<br/>auto trait lost?"}
     bounds -->|yes| major
     bounds -->|no| grow{"Field or variant<br/>added?"}
     grow -->|"type is non_exhaustive<br/>or has private fields"| minor(["Minor bump"])
@@ -217,12 +217,12 @@ flowchart LR
     a --> u1("url 1.x")
     b --> u2("url 2.x")
     a -.->|"returns url 1 Url"| app
-    app -.->|"passes it to B: E0308"| b
+    app -.->|"gives it to B"| err(["compile error<br/>E0308"])
 
     class app io
     class a,b req
-    class u1 frozen
-    class u2 lossN
+    class u1,u2 frozen
+    class err lossN
 ```
 
 Cargo builds both majors. The types `url1::Url` and `url2::Url` are distinct, so passing a

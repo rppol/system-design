@@ -122,7 +122,7 @@ flowchart LR
     class IMG,OUT io
     class DET base
     class LOC mathOp
-    class CLS lossN
+    class CLS mathOp
 ```
 
 Caption: every detection output carries a box (a regression result) and a label (a classification
@@ -313,7 +313,7 @@ flowchart LR
     ROI --> RH["Regression head<br/>box offsets"]
     CH --> LC["Classification loss<br/>cross-entropy"]
     RH --> LR["Regression loss<br/>smooth L1"]
-    LC --> TOT((" + "))
+    LC --> TOT(("sum"))
     LR --> TOT
     TOT --> LOSS(["Total loss"])
 
@@ -321,7 +321,8 @@ flowchart LR
     class BONE base
     class RPN,ROI mathOp
     class CH,RH train
-    class LC,LR lossN
+    class LR mathOp
+    class LC mathOp
     class TOT mathOp
 ```
 
@@ -728,7 +729,7 @@ flowchart LR
     class DETECT,RETRAIN base
     class NMS,BLUR train
     class STORE frozen
-    class HARD lossN
+    class HARD io
 ```
 
 Caption: the online path is a one-way batch pipeline that ends in a store of already-blurred images
@@ -793,7 +794,7 @@ flowchart LR
     THR --> PR["TP / FP<br/>-> precision, recall"]
     PR --> AP(["AP<br/>area under PR curve<br/>(one class)"])
     AP --> MAP(["mAP<br/>mean AP<br/>across classes"])
-    MAP --> COCO(["mAP@0.5:0.95<br/>avg over 10 IoU thresholds"])
+    MAP --> COCO(["COCO mAP<br/>mAP over 10<br/>thresholds,<br/>0.5 to 0.95"])
 
     class IOU,AP,MAP,COCO io
     class THR mathOp
@@ -820,8 +821,7 @@ flowchart TD
     Q -->|"No<br/>(offline batch, Street View)"| TWO(["Two-stage<br/>Faster R-CNN<br/>accurate, slower"])
 
     class Q mathOp
-    class ONE lossN
-    class TWO train
+    class ONE,TWO io
 ```
 
 Caption: the architecture choice reduces to one question — is there a latency budget? Street View's

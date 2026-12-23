@@ -6,9 +6,9 @@
 > layered on **PostgreSQL 16**'s prerequisite of logical decoding on a standby. **Debezium
 > 3.7.0.Final** (2026-09-29) exposes it as `slot.failover`, added **`[3.0.5.Final]`**
 > (2024-12-18). On the lakehouse side: **Apache Iceberg 1.12.0** (the parent module's pin)
-> ships the **Iceberg Kafka Connect Sink** in the same release train; **Apache Flink CDC
-> 3.7.0** (announced 2026-10-10) moves its Paimon pipeline sink to Paimon 2.0.0 and adds Hive
-> sync to its Hudi pipeline sink, on top of the AWS Glue and BigQuery catalog support that
+> ships the **Iceberg Kafka Connect Sink**, which only appends, and the **Iceberg Flink sink**,
+> which can upsert, in the same release train; **Apache Flink CDC 3.7.0** (announced
+> 2026-10-10) moves its Paimon pipeline sink to Paimon 2.0.0 and adds Hive sync to its Hudi pipeline sink, on top of the AWS Glue and BigQuery catalog support that
 > 3.6.0 added to the Iceberg pipeline connector; **Apache Paimon** is at **2.1.0**
 > (2026-10-12), the second release of the 2.x line that began with 2.0.0 (2026-08-07);
 > **Apache Hudi** has shipped a Debezium Avro source for Deltastreamer since **0.10.0**.
@@ -109,8 +109,8 @@ compare-and-swap in full).
 
 5. **Deletion vectors changed the read cost of CDC-driven deletes; they did not remove the
    write-time problem.** A streaming upsert knows a row's *key* when it arrives, not its file
-   and byte offset — so the write path still reaches for an equality delete, and the deletion
-   vector is what compaction produces from it later (§6.6).
+   and row position. The write path therefore writes an equality delete, and a separate
+   conversion task produces the deletion vector from it later (§6.6).
 
 6. **Small files are a rate mismatch, not a bug.** Every CDC-to-lakehouse sink commits on a
    timer or a record-count threshold that has nothing to do with your table's natural write
@@ -133,16 +133,16 @@ compare-and-swap in full).
 
 | Architecture | Shape | Ordering unit | Where merge happens |
 |---|---|---|---|
-| **Kafka Connect + Iceberg Kafka Connect Sink** | Debezium source connector, Kafka topics, a separate sink connector task per partition | Per Kafka partition (per primary key, if keyed correctly) | In the sink task, per commit |
-| **Debezium Server + a direct Iceberg/Delta/Hudi consumer** | No Kafka; Debezium Server's embedded engine calls a consumer that writes table files itself | Per source table, single-threaded per pipeline | In the consumer process, per flush |
-| **Embedded in a stream processor (Flink CDC, e.g.)** | Source connector runs inside a Flink job; the job's own sink writes Iceberg/Paimon/Hudi | Per Flink operator partition, same key-affinity discipline as Kafka | In the Flink sink function, per checkpoint |
+| **Kafka Connect + Iceberg Kafka Connect Sink** | Debezium source connector, Kafka topics, a separate sink connector task per partition | Per Kafka partition (per primary key, if keyed correctly) | Not in the sink, which only appends. A downstream `MERGE` or view reduces the events |
+| **Debezium Server + a direct Iceberg/Delta/Hudi consumer** | No Kafka; Debezium Server's embedded engine calls a consumer that writes table files itself | Per source table, single-threaded per pipeline | In the consumer process, per flush, when its upsert mode is on (the Iceberg consumer appends by default) |
+| **Stream processor (Flink)** | A Flink job reads the Debezium topics from Kafka, or runs the source connector itself (Flink CDC); the job's own sink writes Iceberg/Paimon/Hudi | Per Flink operator partition, same key-affinity discipline as Kafka | In the Flink sink function, per checkpoint |
 | **Batch-merge from a durable log** | CDC lands in Kafka/object storage as raw events; a separate scheduled job (Spark `MERGE INTO`) applies them | Whatever the batch job's own ordering key is | In the batch job, per run |
 
 ### 4.3 CDC-merge semantics — the two write shapes
 
 | Shape | What the sink writes | Read cost | Write cost |
 |---|---|---|---|
-| **Upsert (row-level merge)** | One equality- or position-delete plus one new row, per changed key, on every flush | Low once compacted — a bounded merge against a small delete set | Higher per event; every update touches the delete side of the table |
+| **Upsert (row-level merge)** | One equality delete plus one new row, per changed key, on every flush | Low once compacted — a bounded merge against a small delete set | Higher per event; every update touches the delete side of the table |
 | **Append-only + downstream `MERGE`** | Every event as a new row, `op` and `source.ts_ms` preserved as columns | High until the downstream `MERGE` runs — readers see raw event history, not current state | Lower per event; the merge cost is paid once, in bulk, on a schedule |
 
 Upsert is the default choice when the table is queried directly by something that expects
@@ -150,6 +150,18 @@ current state (a BI tool, an operational dashboard). Append-only is the default 
 table is itself the source for a scheduled transformation layer (dbt, a Spark batch job) that
 was going to do a `MERGE` anyway — writing the merge target directly with upsert mode just
 means doing that work twice, once per event and once per batch.
+
+The shape also decides the component. For Iceberg:
+
+| Component | Shapes it can write |
+|---|---|
+| **Iceberg Kafka Connect Sink** (1.12.0) | Append only. It silently ignores `iceberg.tables.upsert-mode-enabled` and `iceberg.tables.cdc-field`, two keys of the project it was donated from |
+| **Iceberg Flink sink** and **Dynamic Iceberg Sink** | Append, or upsert keyed on the equality fields |
+| **Debezium Server Iceberg consumer** (community) | Append by default. `debezium.sink.iceberg.upsert=true` upserts by primary key, and a table without a primary key falls back to append |
+
+A connector config that sets `iceberg.tables.upsert-mode-enabled=true` starts, commits, and
+writes every update as one more row. To check a sink, update one source row twice and count the
+rows for that key.
 
 ---
 
@@ -160,25 +172,27 @@ means doing that work twice, once per event and once per batch.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant DBZ as Debezium (slot.failover=true)
+    participant DBZ as Debezium
     participant P as Primary (PG 17+)
-    participant S as Standby (sync_replication_slots=on)
+    participant S as Standby
 
-    P->>P: pg_create_logical_replication_slot(..., failover => true)
+    Note over DBZ,S: slot.failover=true on Debezium<br/>sync_replication_slots=on on the standby
+    P->>P: Create the logical slot<br/>with failover => true
     DBZ->>P: Stream changes, advance confirmed_flush_lsn
     P-->>S: Slot state propagated asynchronously
     Note over S: sync worker pings primary,<br/>slot appears with failover=true, synced=true
-    P->>P: synchronized_standby_slots holds<br/>logical WAL until S confirms
+    P->>P: Hold logical WAL<br/>until the standby confirms
+    Note over DBZ,S: synchronized_standby_slots sets this wait
     Note over P,S: PLANNED or UNPLANNED promotion
     S->>S: Promoted to primary
-    Note over S: Slot already exists at the<br/>same confirmed_flush_lsn
+    Note over S: Slot already exists<br/>at the same LSN
     DBZ->>S: Reconnect, resume streaming
     Note over DBZ,S: No re-snapshot. The gap this closes<br/>is exactly the parent module's fifth case.
 ```
 
-*The step that fails silently is the one between rows 3 and 5: if `synchronized_standby_slots` on
+*The step that fails silently is the one between steps 3 and 5: if `synchronized_standby_slots` on
 the primary never named the standby's physical slot, the logical slot could advance past what
-the standby has durably received, and the "seamless" resumption in row 8 resumes from a position
+the standby has durably received, and the "seamless" resumption in step 6 resumes from a position
 the new primary cannot actually serve.*
 
 ### 5.2 Collapsing the parent's recovery grid (ASCII — extends debezium_change_data_capture.md §6.12)
@@ -234,23 +248,25 @@ flowchart LR
 
     db@{ icon: "logos:postgresql", form: "square", label: "Source DB", pos: "b", h: 44 }
 
-    subgraph KC["Kafka Connect path"]
+    subgraph KC["Kafka path"]
       direction LR
       dbz1(["Debezium source"])
       kafka@{ icon: "logos:kafka-icon", form: "square", label: "Kafka", pos: "b", h: 44 }
-      sink1(["Iceberg Kafka<br/>Connect Sink"])
+      sink1(["Flink job<br/>upserts by key"])
+      sink3(["Iceberg Kafka<br/>Connect Sink<br/>appends only"])
     end
 
     subgraph DS["Debezium Server path"]
       direction LR
       dbz2(["Debezium Server<br/>embedded engine"])
-      sink2(["Direct Iceberg<br/>consumer"])
+      sink2(["Direct Iceberg<br/>consumer<br/>appends or upserts"])
     end
 
     tbl(["Iceberg table<br/>upsert or append"])
     small(["Small-file pileup<br/>if commit interval<br/>too aggressive"])
 
     db --> dbz1 --> kafka --> sink1 --> tbl
+    kafka --> sink3 --> tbl
     db --> dbz2 --> sink2 --> tbl
     tbl -.->|"unmanaged commit cadence"| small
 
@@ -258,15 +274,16 @@ flowchart LR
     class dbz1 train
     class kafka io
     class sink1 req
+    class sink3 req
     class dbz2 train
     class sink2 req
     class tbl base
     class small bad
 ```
 
-*Both paths reach the same table shape and the same small-file failure mode, because the
-failure mode lives in the commit-interval/target-file-size relationship (§6.7), not in which
-runtime hosts the connector.*
+*The sink decides whether the table shows current state or raw events. All three sinks share the
+small-file failure mode, because it comes from the relationship between commit interval and target
+file size (§6.7), whichever runtime hosts the connector.*
 
 ---
 
@@ -429,18 +446,23 @@ where the TCP connection lands, not about whether the LSN means anything after p
 
 Iceberg v3 deletion vectors are read-path economics: a Puffin-encoded bitmap keyed by row
 position, checked with a single bit test instead of a per-row join
-([`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §12 has the full mechanism). **A CDC
-sink cannot write one directly**, because a deletion vector needs the deleted row's file and
-byte position, and a streaming upsert only ever has the row's **key** at write time — it does
-not know, and should not have to compute, which file and offset currently holds that key. So the
-write path for a CDC upsert reaches for an **equality delete** — "delete every row where
-`id = 4711`" — which costs the writer almost nothing and pushes the cost onto every subsequent
-read until compaction resolves it.
+([`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §12 has the full mechanism). **An upsert
+sink cannot write one directly for a row that an earlier commit wrote**, because a deletion
+vector needs the deleted row's file and row position, and a streaming upsert has only the row's
+**key** at write time. It does not know which file and position hold that key. The Flink sink in
+upsert mode therefore writes an **equality delete** ("delete every row where `id = 4711`"). This
+costs the writer almost nothing and moves the cost to every read until maintenance resolves it.
+The Kafka Connect sink writes no deletes at all, so none of this applies to its tables.
 
-`rewrite_data_files`, run on the same schedule as any other compaction job, is what converts the
-accumulated equality deletes into deletion vectors (or fully materializes them into the base
-data files), restoring the fast read path. The practical consequence: a table under continuous
-CDC upsert that has **never been compacted** degrades in query latency over time even though
+Two maintenance jobs resolve the backlog, and they do different work:
+
+- **`ConvertEqualityDeletes`**, a Flink table-maintenance task, finds the position of each deleted
+  row through a primary-key index and replaces the equality deletes with deletion vectors. It
+  needs format-version 3 and the same equality fields as the writer.
+- **`rewrite_data_files`** applies the deletes to the data files that it rewrites and merges small
+  files into large ones.
+
+The practical consequence: a table under continuous CDC upsert that has **never been maintained** degrades in query latency over time even though
 every individual write succeeded — nothing is broken, the delete backlog is simply uncollected,
 and it is the same failure shape as §5.5 of the parent module's slot-lag problem wearing a
 different name: an accumulating cost nothing pages you about until a query is slow enough that
@@ -448,10 +470,13 @@ someone asks why.
 
 ### 6.7 The commit-interval / small-files tradeoff, with real numbers
 
-The Iceberg Kafka Connect Sink's `iceberg.control.commit.interval-ms` (default **300000**, five
-minutes, in the connector's own defaults) governs how often the sink flushes buffered records
-into a new Iceberg snapshot. Every commit produces at least one new data file per active
-topic-partition that had writes in that window, whether the batch was ten rows or ten thousand.
+Each sink has one setting for how often it turns buffered records into a new Iceberg snapshot.
+In the Iceberg Kafka Connect Sink it is `iceberg.control.commit.interval-ms` (default **300000**,
+five minutes). The Flink sink commits once per checkpoint, so there it is
+`execution.checkpointing.interval`. Every commit produces at least one new data file per writer
+that had rows in that window, whether the batch was ten rows or ten thousand. An upsert commit
+adds equality-delete files on top. The arithmetic below assumes one writer per Kafka partition
+and counts data files only.
 
 ```
 commit interval = 5 s, 24 partitions, continuous low-rate writes on most partitions
@@ -476,37 +501,56 @@ Parent §6.13 establishes the guarantee inside Kafka: per-key yes, per-table onl
 partition, across tables never. Nothing about landing in a lakehouse improves on that — it can
 only preserve or lose what Kafka already delivered.
 
-- **Per key**: preserved, because the Iceberg Kafka Connect Sink task consuming a given Kafka
-  partition processes its records in the order it received them, and a keyed topic guarantees
-  same-key events land on the same partition. An upsert sink applying events in partition order
-  for a given key therefore converges to the correct final state.
+- **Per key**: preserved up to the sink, because a keyed topic puts same-key events on one Kafka
+  partition and a consumer reads that partition in order. What the table does with that order
+  depends on the sink. The Flink upsert sink sends all records with the same equality fields to
+  one writer, applies them in order, and converges to the correct final state. The Kafka Connect
+  sink appends every event, so the order survives only as columns: the downstream `MERGE` must
+  pick the last event per key, for example by the `_cdc.offset` that `DebeziumTransform` adds.
 - **Across keys within one flush**: not meaningfully ordered in the output file — a single
   commit's data file can contain rows from many keys in whatever order the sink batched them,
   which is fine for an upsert table (final state per key is still correct) and would be wrong
-  for anything relying on physical row order as a proxy for time.
+  for anything relying on physical row order as a proxy for time, such as a `MERGE` over an
+  append table that takes "the last row in the file".
 - **Across tables**: unsolved here exactly as it is unsolved in Kafka. A lakehouse sink writing
   `orders` and `order_items` as two independent tables gives you no cross-table transactional
   read — a reader can observe the child row before the parent commits its own table's snapshot.
   Multi-table atomicity at the lakehouse layer is a WAP-branch-and-fast-forward exercise
   ([`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §12), not something a streaming sink
-  gives you for free.
+  gives you for free. The Debezium Server Iceberg consumer has an opt-in for it,
+  `debezium.sink.iceberg.multi-table-transaction=true`, which works only with a REST catalog.
 
 ### 6.9 The tombstone/`before`-image interaction with a lakehouse sink
 
 Parent §6.15 documents `ExtractNewRecordState` flattening the envelope down to just the `after`
-image, with five tombstone-handling modes. A lakehouse sink that operates in upsert mode
-**needs the operation code and, for a delete, the row's key** — it does not strictly need the
-full `before` image the way an audit consumer does, because an equality delete only needs the
-key, not the old values. The trap is the opposite direction from the audit case: a pipeline that
-flattens **too aggressively** — dropping the envelope's `op` field along with everything else,
-or converting a delete into a Kafka tombstone (`tombstones.on.delete=true`, the parent's default)
-before the sink ever sees it — leaves the sink with no signal that a row was deleted at all, and
-a delete silently becomes a row that is simply never updated again rather than one that is
-removed. **Keep `op` in the flattened record** (`ExtractNewRecordState`'s
-`add.fields: op,source.ts_ms` is the mechanism) whenever the destination is a merge-mode
-lakehouse sink, and confirm the sink is configured to consume the delete signal from a
-value-carrying tombstone rather than a value-less Kafka tombstone if you have not disabled
-`tombstones.on.delete`.
+image, with five modes for a delete. A lakehouse sink needs two things from a delete event: a
+signal that it is a delete, and the row's key. It does not need the full old row the way an audit
+consumer does. How each sink gets those two things differs.
+
+**Flink, upsert mode.** Do not flatten. The job reads the full envelope, maps `op` to a row kind,
+and the sink turns a delete into an equality delete. Flink's `debezium-json` format does this
+mapping, and it skips the value-less Kafka tombstone that follows each delete
+(`tombstones.on.delete=true`, the parent's default). Two rules apply to the equality fields:
+
+- On a partitioned table they must include the source columns of the partition fields. A table
+  partitioned by `day(created_at)` needs `created_at` in the key, so partition on columns that
+  never change.
+- The delete event must carry all of them. PostgreSQL logs only the primary key of the old row by
+  default, so `before.created_at` is missing on a delete until the table is set to
+  `REPLICA IDENTITY FULL` (parent §6.5). Flink's `debezium-json` format needs `FULL` as well,
+  because it fails on an update whose `before` is null.
+
+**Iceberg Kafka Connect Sink, append.** Use the `DebeziumTransform` SMT that ships with it. A
+delete becomes one more row with its `_cdc.op` value, and the downstream `MERGE` acts on that
+value. The trap is `ExtractNewRecordState` with its defaults: it turns a delete into a null value,
+the sink skips every record with a null value, and the delete vanishes without an error. If you
+must flatten with that SMT, set `delete.tombstone.handling.mode=rewrite` and
+`add.fields=op,source.ts_ms`.
+
+**Debezium Server Iceberg consumer.** Its upsert mode needs flattened events, with
+`delete.tombstone.handling.mode=rewrite` and `op` in `add.fields`. By default
+(`debezium.sink.iceberg.upsert-keep-deletes=true`) a deleted row stays in the table with
+`__deleted` set to `true`. Set the property to `false` to remove the row.
 
 ---
 
@@ -529,8 +573,8 @@ value-carrying tombstone rather than a value-less Kafka tombstone if you have no
   remains valid across every automatic primary reassignment Orchestrator performs, with
   `gtid.source.excludes` maintained as topology membership changes.
 
-- **A retailer streaming order events from PostgreSQL into an Iceberg lakehouse via the Iceberg
-  Kafka Connect Sink** runs upsert mode with hourly `rewrite_data_files`, following the same
+- **A retailer streaming order events from PostgreSQL through Kafka into an Iceberg lakehouse** runs
+  a Flink job in upsert mode with hourly `rewrite_data_files`, following the same
   shape as [`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §14's case study — this page's
   §14 below extends that shape across a multi-region source rather than repeating it.
 
@@ -552,7 +596,8 @@ value-carrying tombstone rather than a value-less Kafka tombstone if you have no
 |---|---|---|
 | Freshness for direct queries | Immediate, at flush interval | Only as fresh as the last `MERGE` run |
 | Write amplification | One delete + one insert per changed row, continuously | One insert per event; merge cost paid in bulk |
-| Compaction dependency | Hard requirement — equality deletes accumulate without it (§6.6) | Softer — unmerged rows are still correct raw history, just not current state |
+| Maintenance dependency | Hard requirement: equality deletes accumulate without it (§6.6) | Softer: small files still need compaction, but there are no delete files |
+| Iceberg writer | Flink sink in upsert mode, or Debezium Server with `debezium.sink.iceberg.upsert=true` | Iceberg Kafka Connect Sink, or either of the others in append mode |
 | Best fit | A table queried directly by BI/operational tooling | A table that is itself an input to a transformation layer already scheduled to run |
 
 ### 8.3 Kafka Connect sink vs Debezium Server direct-to-lakehouse
@@ -561,8 +606,9 @@ value-carrying tombstone rather than a value-less Kafka tombstone if you have no
 |---|---|---|
 | Infrastructure | Requires a Kafka cluster and a Connect cluster | No Kafka; one Quarkus process per pipeline |
 | Fan-out | Free — any other consumer can read the same topics | None; the lakehouse table is the only destination |
+| Write mode | Append only | Append by default; upsert by primary key with `debezium.sink.iceberg.upsert=true` |
 | Operational surface | Two systems (Connect + whatever else reads the topics) | One process, but you own its supervision and offset durability (parent §4.1) |
-| Right choice when | Kafka already exists, or more than one consumer needs the change stream | The lakehouse is the only destination and a broker would exist solely to relay to it |
+| Right choice when | Kafka already exists, or more than one consumer needs the change stream, and the table is a raw landing table. For a current-state table fed from Kafka, use a Flink job | The lakehouse is the only destination and a broker would exist solely to relay to it |
 
 ---
 
@@ -586,7 +632,11 @@ answer when the actual need is replay, not a query surface.
 **Do not default to upsert mode when** nothing queries the lakehouse table directly; append-only
 into a table a scheduled job merges is cheaper to operate and easier to reason about when the
 merge step already has to run for other reasons (deduplication against a second source, business
-logic beyond a straight upsert).
+logic beyond a straight upsert). This is the case the Iceberg Kafka Connect Sink fits.
+
+**Do not choose the Iceberg Kafka Connect Sink when** readers expect current state from the table
+it writes. It has no upsert mode, so run a Flink job for that table, or put a `MERGE` between the
+sink's table and the readers.
 
 ---
 
@@ -666,8 +716,9 @@ independent of the other.
 
 | Tool | What it does |
 |---|---|
-| Iceberg Kafka Connect Sink | First-party Kafka Connect sink writing topics into Iceberg tables with upsert support. |
-| Debezium Server Iceberg | Community Debezium Server consumer writing CDC events directly into Iceberg with no Kafka. |
+| Iceberg Kafka Connect Sink | First-party Kafka Connect sink that appends topic records to Iceberg tables, with no upsert mode. |
+| Apache Flink | Runs the Iceberg Flink sink and the Dynamic Iceberg Sink, which upsert with equality deletes. |
+| Debezium Server Iceberg | Community Debezium Server consumer writing CDC events directly into Iceberg with no Kafka, append by default and upsert by option. |
 | Flink CDC | Embeds source connectors in a Flink job with pipeline sinks for Iceberg, Paimon and Hudi. |
 | Apache Paimon | Lakehouse table format with native CDC ingestion actions and changelog producers. |
 | Apache Hudi | Table format with a Deltastreamer/Hudi Streamer Debezium Avro source since 0.10.0. |
@@ -721,29 +772,29 @@ RDS for PostgreSQL uses the identical failover-slot mechanism as community Postg
 **Short:** Not confirmed — Aurora's shared-storage replica architecture differs from a traditional standby, and AWS's own docs do not explicitly state failover-slot support for it.
 Aurora PostgreSQL readers attach to a shared cluster storage volume rather than replaying a shipped WAL stream the way a conventional physical standby does, so the "physical standby confirms receipt" model that `synchronized_standby_slots` depends on does not map onto an Aurora Replica in an obviously equivalent way. AWS's Aurora User Guide confirms logical replication and multiple slots work on the Aurora writer and that Aurora PostgreSQL 17.4 is generally available, but does not explicitly document PostgreSQL 17 failover-slot behavior for Aurora Replicas the way the RDS for PostgreSQL documentation does for standbys. The correct action if this matters to you is verifying directly against the current Aurora PostgreSQL release notes and replication documentation before depending on it, not assuming RDS for PostgreSQL's documented behavior carries over.
 
-**Q: A CDC pipeline into an upsert-mode Iceberg table has been running for months with compaction disabled — what breaks, and why doesn't it show up as an error?**
-**Short:** Query latency degrades continuously, because uncompacted equality deletes keep accumulating and every read has to join against all of them.
-A streaming upsert writes an equality delete (a "delete every row matching this key" instruction) rather than a deletion vector, because at write time the sink knows the changed row's key but not its file and byte position — deletion vectors need that position, and only compaction can compute it after the fact. `rewrite_data_files` is what converts the growing pile of equality deletes into deletion vectors or fully materialized files, restoring the fast bitmap-based read path; skip it and every scan must evaluate an ever-larger set of equality conditions against every candidate row. Nothing fails loudly because every individual write still succeeds and every individual read still returns correct results — the only symptom is that queries get slower over months, which is easy to attribute to data growth instead of an uncollected delete backlog. Schedule compaction on a cadence matched to your commit rate from day one, not after the first latency complaint.
+**Q: A Flink job has been upserting CDC events into an Iceberg table for months with no table maintenance. What breaks, and why does it not show up as an error?**
+**Short:** Query latency degrades continuously, because unresolved equality deletes keep accumulating and every read has to join against them.
+A streaming upsert writes an equality delete (a "delete every row matching this key" instruction) rather than a deletion vector, because at write time the sink knows the changed row's key but not its file and row position, and a deletion vector needs that position. Two jobs resolve the backlog. On a format-version 3 table, the Flink `ConvertEqualityDeletes` task looks up the positions and replaces the equality deletes with deletion vectors, which gives reads a bitmap test. `rewrite_data_files` applies the deletes to the data files it rewrites and merges the small files. Without them, every scan must evaluate an ever-larger set of equality conditions against every candidate row. Nothing fails loudly because every individual write still succeeds and every individual read still returns correct results — the only symptom is that queries get slower over months, which is easy to attribute to data growth instead of an uncollected delete backlog. Schedule both on a cadence matched to your commit rate from day one, not after the first latency complaint.
 
 **Q: When would you choose append-only-plus-downstream-MERGE over direct upsert for a CDC-fed Iceberg table?**
 **Short:** When the table already feeds a scheduled transformation job, so paying the merge cost once in bulk beats paying it per event.
-Upsert mode pays a delete-plus-insert cost on every changed row, continuously, which is the right trade when something queries the table directly and needs current state at low latency. If the table is itself an input to a dbt model or a scheduled Spark job that was always going to run a `MERGE` — deduplicating against another source, applying business logic beyond a straight key match — writing upsert at the CDC layer does that merge work twice: once per streaming event, and again in the batch job. Append-only lets every event land as a plain insert, preserving the full raw change history (including `op` and `source.ts_ms` as ordinary columns) for the batch job to reduce however it needs to, at the cost of the destination table not reflecting current state between batch runs. The failure mode to watch for is a table that started as append-only "for later reduction" but never got a schedule attached to reduce it — at that point it is neither current nor bounded in growth.
+Upsert mode pays a delete-plus-insert cost on every changed row, continuously, which is the right trade when something queries the table directly and needs current state at low latency. If the table is itself an input to a dbt model or a scheduled Spark job that was always going to run a `MERGE` — deduplicating against another source, applying business logic beyond a straight key match — writing upsert at the CDC layer does that merge work twice: once per streaming event, and again in the batch job. Append-only lets every event land as a plain insert, preserving the full raw change history (including `op` and `source.ts_ms` as ordinary columns) for the batch job to reduce however it needs to, at the cost of the destination table not reflecting current state between batch runs. The choice also picks the component: the Iceberg Kafka Connect Sink only appends, so it fits this shape, and direct upsert from Kafka needs a Flink job. The failure mode to watch for is a table that started as append-only "for later reduction" but never got a schedule attached to reduce it — at that point it is neither current nor bounded in growth.
 
-**Q: You flattened Debezium's envelope with `ExtractNewRecordState` for a lakehouse sink and deletes stopped propagating — what's the likely misconfiguration?**
-**Short:** The `op` field was dropped during flattening, or deletes are arriving as value-less Kafka tombstones the sink cannot read.
-An upsert-mode lakehouse sink needs to know a record represents a delete, which normally comes from the envelope's `op` field — if `ExtractNewRecordState` is configured without `add.fields: op,...`, the flattened record carries only column values with no signal that this row should be removed rather than upserted. The second, subtler cause is `tombstones.on.delete=true` (the parent connector's default): a delete becomes a value-less Kafka tombstone after flattening, which many table-format sinks cannot interpret as "delete this key" because there is no value to read a key or an `op` field from. The fix is keeping `op` (and typically `source.ts_ms`) in the flattened record's added fields, and confirming the specific sink you're using is built to consume delete signal from a value-carrying record rather than requiring a bare Kafka tombstone.
+**Q: You flattened Debezium's envelope with `ExtractNewRecordState` in front of the Iceberg Kafka Connect Sink, and deletes stopped reaching the lakehouse. What is the likely misconfiguration?**
+**Short:** The SMT's default mode turns each delete into a null-value tombstone, and the sink skips records with a null value without an error.
+`ExtractNewRecordState` has `delete.tombstone.handling.mode=tombstone` by default, so a DELETE leaves the SMT with a key and no value. The Iceberg Kafka Connect Sink ignores such records, so the raw table never learns that the row was removed, and the downstream `MERGE` keeps it forever. The fix is the sink's own `DebeziumTransform` SMT, which keeps the delete as a row and records the operation in `_cdc.op`. If you must keep `ExtractNewRecordState`, set the mode to `rewrite` and put `op` and `source.ts_ms` in `add.fields`, so the delete arrives as a row with a value and a marker. The sink never removes the row itself, because it only appends: the `MERGE` has to act on the marker. If the table must drop deleted rows directly, read the unflattened topic with a Flink job in upsert mode, and test a delete end to end before launch.
 
 **Q: What ordering guarantee does a CDC-to-lakehouse pipeline actually give you across two related tables, like `orders` and `order_items`?**
 **Short:** None — cross-table ordering is exactly as absent at the lakehouse layer as it is inside Kafka, because the sink can only preserve what it received.
-Debezium emits changes to different tables on different topics, with nothing coordinating their consumption order, and a lakehouse sink consuming those topics independently commits each table's snapshot on its own schedule — a reader can see a new `order_items` row before the `orders` row it references has landed in its own table's latest snapshot. Per-key ordering within one table is preserved, because a keyed topic guarantees same-key events land on one partition and the sink processes that partition in order, converging an upsert table to the correct final state per key. Cross-table atomicity is not something a streaming sink provides for free; it requires either application-level tolerance for eventual consistency between the two tables, or a batch mechanism — a Write-Audit-Publish branch committed and fast-forwarded once both tables are consistent — run outside the continuous streaming path.
+Debezium emits changes to different tables on different topics, with nothing coordinating their consumption order, and a lakehouse sink consuming those topics independently commits each table's snapshot on its own schedule — a reader can see a new `order_items` row before the `orders` row it references has landed in its own table's latest snapshot. Per-key ordering within one table is preserved, because a keyed topic guarantees same-key events land on one partition and the sink processes that partition in order. A Flink upsert sink therefore converges to the correct final state per key, and an append table keeps enough order columns for a `MERGE` to do the same. Cross-table atomicity is not something a streaming sink provides for free; it requires either application-level tolerance for eventual consistency between the two tables, or a batch mechanism — a Write-Audit-Publish branch committed and fast-forwarded once both tables are consistent — run outside the continuous streaming path.
 
 **Q: Your Iceberg Kafka Connect Sink is committing every five seconds and query planning has slowed dramatically over a few weeks — what's the fix, and what's the wrong fix?**
 **Short:** Raise the commit interval to match the actual freshness requirement and raise compaction frequency to match the resulting commit rate — don't just compact more aggressively.
 A five-second commit interval against a table with many active partitions produces a new data file per active partition per interval regardless of how much data actually changed, so weeks of continuous operation can produce file counts in the hundreds of thousands where a few thousand would suffice, and manifest-list scanning at query time slows in direct proportion. The tempting wrong fix is scheduling `rewrite_data_files` more often without touching the commit interval, which controls the symptom's growth rate but does nothing about its cause and multiplies compaction compute cost for no benefit. The right fix is matching the commit interval to the actual freshness SLA a downstream consumer needs — often 20 seconds to a few minutes is more than sufficient where 5 seconds was set only because it was the most aggressive value available — and then sizing compaction cadence to the resulting, much smaller, file-creation rate.
 
 **Q: How does the Debezium Server Iceberg consumer differ from the Iceberg Kafka Connect Sink, and when would you pick one over the other?**
-**Short:** One runs inside Debezium Server with no Kafka at all; the other is a Kafka Connect sink consuming topics a separate Debezium source connector produced.
-Debezium Server Iceberg is a community consumer that plugs directly into Debezium Server's embedded engine, writing CDC events straight into Iceberg tables with no broker in between — the right shape when the lakehouse is the pipeline's only destination and a Kafka cluster would exist solely to relay between two processes you already control end to end. The Iceberg Kafka Connect Sink instead consumes from Kafka topics a separate Debezium source connector on Kafka Connect populated, which costs you an additional distributed system but buys durable fan-out — any other consumer can read the same topics independently, and Connect's replicated offset topic is a stronger offset-durability story than Debezium Server's file-based default (parent §4.1). Choose based on whether anything besides the lakehouse ever needs the same change stream.
+**Short:** The first runs in Debezium Server with no Kafka and can upsert by primary key; the second reads Kafka topics that a separate Debezium source connector produced and only appends.
+Debezium Server Iceberg is a community consumer that plugs directly into Debezium Server's embedded engine, writing CDC events straight into Iceberg tables with no broker in between — the right shape when the lakehouse is the pipeline's only destination and a Kafka cluster would exist solely to relay between two processes you already control end to end. The Iceberg Kafka Connect Sink instead consumes from Kafka topics a separate Debezium source connector on Kafka Connect populated, which costs you an additional distributed system but buys durable fan-out — any other consumer can read the same topics independently, and Connect's replicated offset topic is a stronger offset-durability story than Debezium Server's file-based default (parent §4.1). The write modes differ too. The Debezium Server consumer appends by default and upserts by primary key with `debezium.sink.iceberg.upsert=true`, while the Kafka Connect sink has no upsert mode. Choose first on whether anything besides the lakehouse ever needs the same change stream. If it does and the table must show current state, keep Kafka and write the table with a Flink job.
 
 **Q: A team enabled `iceberg.tables.evolve-schema-enabled` on their CDC sink and an `ALTER TABLE` on the source silently produced a table the sink could no longer write to — what likely happened?**
 **Short:** The source-side change was almost certainly a type narrowing or a column drop, which Iceberg's schema evolution accepts as metadata-only in one direction but not the other.
@@ -779,8 +830,9 @@ The feature is scoped precisely to one connector family's one specific failure m
 
 ### Operating a lakehouse CDC sink
 - Match commit interval to the actual freshness SLA, and size compaction cadence to the file-creation rate that interval produces — never tune either in isolation from the other.
-- Schedule `rewrite_data_files` from day one for any table under continuous CDC upsert; equality-delete backlog degrades read latency silently, with no error to alert on.
-- Keep the envelope's `op` field through any flattening SMT feeding a merge-mode sink, and confirm the sink reads delete signal from a value-carrying record rather than a bare Kafka tombstone.
+- Schedule `rewrite_data_files` from day one for any table under continuous CDC upsert, and run `ConvertEqualityDeletes` when the table is on format-version 3. An equality-delete backlog degrades read latency silently, with no error to alert on.
+- Keep the delete signal all the way to the table. Feed a Flink upsert job the full envelope, feed the Iceberg Kafka Connect Sink through `DebeziumTransform`, and never let a delete reach that sink as a null-value tombstone.
+- Do not set `iceberg.tables.upsert-mode-enabled` on the Iceberg Kafka Connect Sink. The sink ignores it and appends. Use the Flink sink for a table that must show current state.
 - Route any one-time large write (a backfill, an ad hoc rewrite) against a table with an active CDC writer through a branch-and-fast-forward, never directly against `main`.
 - Choose upsert vs append-only based on who reads the table directly, not on which mode "sounds more real-time" — append-only feeding a scheduled `MERGE` is often cheaper for a table nothing queries live.
 
@@ -806,10 +858,18 @@ the same links.
 Each region's PostgreSQL primary runs with `slot.failover=true` on its Debezium connector,
 `synchronized_standby_slots` naming the local standby's physical slot, and `sync_replication_slots`
 enabled on both the local and cross-region standby. The three regional connectors write to
-three sets of Kafka topics on a shared Kafka cluster, all consumed by one **Iceberg Kafka Connect
-Sink** deployment writing into a single partitioned-by-region Iceberg table set
-(`bucket(8, region)`, `day(created_at)`), so a regional failover changes which upstream instance
+three sets of Kafka topics on a shared Kafka cluster, all consumed by one **Flink job** that writes
+a single partitioned-by-region Iceberg table set (`bucket(8, region)`, `day(created_at)`) through
+the **Dynamic Iceberg Sink** in upsert mode. A regional failover changes which upstream instance
 is producing events but never changes which lakehouse table receives them.
+
+The fraud dashboard reads these tables directly and expects one row per order. That ruled out the
+Iceberg Kafka Connect Sink, which only appends. The job adds `region` to each record from its topic
+name, and the equality fields of the orders table are `region`, `id` and `created_at`: `region`
+because two regions can issue the same `id`, and `created_at` because the source columns of the
+partition fields must be part of the key. The captured tables run with `REPLICA IDENTITY FULL`, so
+that a delete event carries `created_at` (§6.9). The tables are on format-version 3, and a
+`ConvertEqualityDeletes` task per table turns the equality deletes into deletion vectors.
 
 ```mermaid
 flowchart LR
@@ -824,7 +884,7 @@ flowchart LR
     p3(["ap-southeast-1<br/>primary + failover slot"])
     dbz(["3 regional<br/>Debezium connectors"])
     kafka@{ icon: "logos:kafka-icon", form: "square", label: "Shared Kafka", pos: "b", h: 44 }
-    sink(["Iceberg Kafka<br/>Connect Sink"])
+    sink(["Flink job<br/>Dynamic Iceberg Sink"])
     tbl(["Global orders table<br/>bucket(8,region)"])
     comp(["Hourly compaction<br/>per-region scoped"])
 
@@ -862,18 +922,18 @@ region and added a runbook rule afterward: no `DROP REPLICATION SLOT` without ch
 `pg_replication_slots.active` and `failover` first, and confirming with the platform team, not
 just the on-call database operator.
 
-### The lakehouse side: three writers, one commit-contention lesson, and a smaller one this time
+### The lakehouse side: one streaming writer and the commit-contention rule
 
-With three regional connectors sharing one sink deployment and one target table set, the team
-had learned the specific lesson [`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §14's
-case study paid for in a commit-contention incident, and pre-empted it: the Iceberg Kafka Connect
-Sink's own commits are already the only writer against `main` in steady state, so the risk was
-scoped to ad hoc analyst rewrites, which the team gated behind the same branch-and-fast-forward
-rule from day one rather than discovering it after an outage.
+The three regional connectors share one Flink job, so each table has one streaming writer. The
+only other regular writers against `main` are the conversion task and the hourly compaction. The
+team had read the commit-contention incident in
+[`apache_iceberg`](../apache_iceberg/apache_iceberg.md) §14, where an ad hoc rewrite made the
+sink lose its commits. It put every ad hoc analyst rewrite behind the same
+branch-and-fast-forward rule from day one.
 
-`iceberg.control.commit.interval-ms` was set to **60000** (one minute) — looser than the earlier
-case study's 20 seconds, because the fraud dashboard's actual requirement here was 10-minute
-freshness, not 5. Compaction runs **hourly per region**
+The Flink checkpoint interval, which is also the commit interval, was set to **60 seconds**. That
+is looser than the earlier case study's 20 seconds, because the fraud dashboard's actual
+requirement here was 10-minute freshness, not 5. Compaction runs **hourly per region**
 (`where => "region = 'us-east-1' AND created_at >= current_timestamp() - INTERVAL 2 HOURS"`),
 scoped by region specifically so a slow compaction run against one region's backlog never delays
 another region's schedule.
@@ -887,7 +947,7 @@ another region's schedule.
 | Planned promotions handled with zero re-snapshot | 4, over the first two quarters |
 | Unplanned failovers handled with zero re-snapshot | 1 |
 | Slot losses to deliberate/operator action (unprotected by design) | 1, 2 TB re-snapshot |
-| `iceberg.control.commit.interval-ms` | 60,000 (1 minute) |
+| Flink `execution.checkpointing.interval` (one Iceberg commit per checkpoint) | 60 s |
 | Compaction cadence | Hourly, per-region scoped |
 | Fraud dashboard freshness requirement | 10 minutes |
 | Fraud dashboard measured freshness, p50 | ~2 minutes |

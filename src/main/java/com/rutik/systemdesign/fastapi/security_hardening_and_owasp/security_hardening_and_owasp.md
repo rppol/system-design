@@ -127,19 +127,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Client([Client]) -->|"HTTPS<br/>TLS 1.2+"| LB(Load Balancer<br/>/ CDN)
-    LB -->|"strip headers<br/>enforce HTTPS"| SecHead(Security Headers<br/>Middleware)
+    Client([Client<br/>HTTPS, TLS 1.2+]) --> LB(Load Balancer / CDN<br/>strips headers, enforces HTTPS)
+    LB --> SecHead(Security Headers<br/>Middleware)
     SecHead --> ReqSize(Request Size Limit<br/>1 MB cap)
     ReqSize --> RateLimit(Rate Limit<br/>IP + account bucket)
     RateLimit --> CORS(CORS Middleware<br/>allow_origins list)
     CORS --> JWT(OAuth2 / JWT<br/>verify sig, expiry, issuer)
 
-    subgraph RH["Route Handler"]
-        direction LR
-        Fetch(Fetch resource<br/>from DB) --> Own{"Ownership check<br/>BOLA fix"}
-        Own --> Role{"Role / scope check<br/>BFLA fix"}
-        Role --> Validate(Validate external<br/>API response)
-    end
+    Fetch(Route handler<br/>fetch resource from DB) --> Own{"Ownership check<br/>BOLA fix"}
+    Own --> Role{"Role / scope check<br/>BFLA fix"}
+    Role --> Validate(Validate external<br/>API response)
 
     JWT --> Fetch
     Validate --> Resp(Response Schema<br/>exclude_unset)
@@ -150,11 +147,11 @@ flowchart LR
     class SecHead,ReqSize,RateLimit,CORS req
     class JWT mathOp
     class Fetch base
-    class Own,Role lossN
+    class Own,Role mathOp
     class Validate train
     class Resp train
 ```
-*Every request passes through five middleware layers before reaching the route handler; the ownership and role checks (red) run only inside the handler, after the object is fetched, because middleware has no access to `owner_id`.*
+*Every request passes through five middleware layers before reaching the route handler; the ownership and role checks (orange) run only inside the handler, after the object is fetched, because middleware has no access to `owner_id`.*
 
 **SSRF prevention flow**
 
@@ -173,7 +170,7 @@ flowchart LR
     Parser -->|pass| Allow{Domain allowlist<br/>check}
     Allow -->|reject| BadDomain(Domain not in<br/>allowlist)
     Allow -->|pass| HttpxClient(httpx.AsyncClient<br/>timeout=5s, no redirects)
-    HttpxClient --> Model(Pydantic response<br/>model, extra=forbid)
+    HttpxClient --> Model(Pydantic response model<br/>extra=forbid)
 
     class User io
     class Parser,Allow mathOp
@@ -1051,23 +1048,24 @@ flowchart LR
         Fetch --> BOLA{"BOLA check<br/>owner_id == user.id?"}
         BOLA --> BFLA{"BFLA check<br/>role in (owner, billing)?"}
         BFLA --> Resp(Return InvoicePublic<br/>response_model)
-        Resp --> ExcHandler(Global exception<br/>handler)
     end
 
     CF --> SecHead
-    ExcHandler -->|"RFC 9457<br/>problem+json"| ClientOut([Client])
+    Resp -->|"2xx"| ClientOut([Client])
+    App -.->|"any exception"| ExcHandler(Global exception handler<br/>RFC 9457 problem+json)
+    ExcHandler --> ClientOut
     Fetch -.-> PG
     RateLim -.-> Redis
 
     class Internet,ClientOut io
     class CF frozen
     class SecHead,ReqSize,RateLim,CORS,Route req
-    class JWT,Handler mathOp
+    class JWT,Handler,BOLA,BFLA mathOp
     class Fetch base
-    class BOLA,BFLA,ExcHandler lossN
+    class ExcHandler req
     class Resp train
 ```
-*The BOLA and BFLA checks and the global exception handler (red) are the three controls that keep a tenant-isolation failure from becoming a data breach or a leaked stack trace.*
+*The BOLA and BFLA checks (orange) and the global exception handler (red) are the three controls that keep a tenant-isolation failure from becoming a data breach or a leaked stack trace.*
 
 #### Implementation
 

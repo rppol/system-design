@@ -82,7 +82,7 @@ sequenceDiagram
     K->>D: ListAndWatch, server stream
     D-->>K: 8 device IDs, all Healthy
     K->>A: patch Node capacity nvidia.com/gpu 8
-    S->>A: Pod wants nvidia.com/gpu 1, node fits
+    S->>A: Pod wants 1 GPU,<br/>node fits
     A-->>K: Pod bound to this node
     K->>D: Allocate device GPU-3f2a
     D-->>K: CDI name, env NVIDIA_VISIBLE_DEVICES, mounts

@@ -146,7 +146,7 @@ flowchart TD
     class s3 io
     class s4 train
     class s5 mathOp
-    class s6 lossN
+    class s6 mathOp
 ```
 
 The six steps form a funnel: each box is constrained by the ones above it, and the dotted edge closes the loop — monitoring feeds drift and fresh labels back into features and retraining.

@@ -108,7 +108,7 @@ flowchart TD
     class reg,smem,l2 train
     class hbm base
     class cpu req
-    class nvme lossN
+    class nvme mathOp
 ```
 
 Every optimization aims to keep data in the fast tiers: shared-memory SRAM moves
@@ -144,12 +144,12 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph STD["Standard backprop"]
-        direction TB
+        direction LR
         s_fwd["Forward:\nstore every activation"] --> s_mem["Peak memory\nO(L x B x S x H)"]
         s_mem --> s_bwd["Backward:\nno recompute"]
     end
     subgraph CKPT["Gradient checkpointing"]
-        direction TB
+        direction LR
         c_fwd["Forward:\nstore sqrt(L) checkpoints"] --> c_mem["Peak memory\nO(sqrt(L) x B x S x H)"]
         c_mem --> c_bwd["Backward:\nrecompute segments\n+33% compute"]
     end

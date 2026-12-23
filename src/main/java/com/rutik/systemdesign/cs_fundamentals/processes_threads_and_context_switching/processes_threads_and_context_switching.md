@@ -99,7 +99,7 @@ flowchart LR
     os2 --> CPU2((CPU core))
 
     class u1,u2,u3 req
-    class u4 lossN
+    class u4 req
     class SCHED mathOp
     class os1,os2 train
     class CPU1,CPU2 base

@@ -150,7 +150,7 @@ flowchart LR
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     r(["outside code reads<br/>a hidden field"]) --> kind("which declaration<br/>was used?")
     kind --> chk("private modifier:<br/>checker says error 2341") --> esc(["cast or bracket access<br/>reads the value fine"])
-    kind --> eng("hash-name field: the engine<br/>checks the brand") --> thr(["TypeError, no cast<br/>can reach it"])
+    kind --> eng("hash-name field:<br/>the engine checks<br/>the brand") --> thr(["TypeError, no cast<br/>can reach it"])
     class r src
     class kind,chk,eng step
     class thr ok
@@ -189,14 +189,14 @@ stateDiagram-v2
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     [*] --> Acquire
-    Acquire: using a, then using b,<br/>each pushed on the scope stack
+    Acquire: using a, then using b,<br/>each on the scope stack
     Acquire --> Body: the block runs
     Body --> Normal: falls off the end,<br/>returns, or breaks
     Body --> Threw: an exception escapes
     Normal --> Dispose
     Threw --> Dispose
-    Dispose: pop in reverse, call<br/>Symbol.dispose on b then a
-    Dispose --> Suppressed: a dispose also threw:<br/>SuppressedError carries both
+    Dispose: pop in reverse,<br/>call Symbol.dispose<br/>on b then a
+    Dispose --> Suppressed: a dispose also threw,<br/>SuppressedError<br/>carries both
     Dispose --> [*]
     Suppressed --> [*]
     class Acquire,Body,Normal,Dispose step
@@ -217,8 +217,8 @@ flowchart LR
     f(["node app.ts"]) --> strip("Node strips type<br/>annotations in place")
     strip --> scan("did the file use<br/>emitting syntax?")
     scan --> clean("no") --> run(["runs, byte offsets<br/>preserved for stack traces"])
-    scan --> dirty("yes: enum, param property,<br/>namespace with values") --> fail(["ERR_UNSUPPORTED<br/>TYPESCRIPT_SYNTAX"])
-    fail --> gate(["erasableSyntaxOnly turns<br/>this into error 1294 at build"])
+    scan --> dirty("yes: enum, param property,<br/>namespace with values") --> fail(["ERR_UNSUPPORTED_<br/>TYPESCRIPT_SYNTAX"])
+    fail --> gate(["erasableSyntaxOnly<br/>error 1294 at build instead"])
     class f src
     class strip,scan,clean,dirty step
     class run,gate ok
@@ -681,7 +681,6 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     q(["I am about to<br/>write a class"]) --> st("does it hold mutable<br/>state with invariants?")
     st --> no1("no") --> one("more than<br/>one method?")
     one --> n2("no") --> fn(["write a function"])
@@ -693,8 +692,7 @@ flowchart LR
     hide --> h2("no") --> plain(["a plain class<br/>is correct"])
     class q src
     class st,one,res,hide,no1,y1,n2,y2,y3,n3,h1,h2 step
-    class disp,hash,plain ok
-    class fn,mod bad
+    class fn,mod,disp,hash,plain ok
 ```
 
 **Reach for `#private` when** the value is a secret or brand, or must not appear in serialised

@@ -128,9 +128,9 @@ flowchart LR
     doc --> y2("yes") --> typed(["checked like .ts,<br/>same error codes"])
     doc --> n2("Closure form,<br/>enum, class tag") --> err(["parse error or<br/>untyped, see 6.8"])
     class f src
-    class chk,doc,no,yes,y2,n2 step
+    class chk,doc,no,yes,y2,n2,inf step
     class typed ok
-    class inf,err bad
+    class err bad
 ```
 
 The bottom branch is new in 7.0. On 6.0 those forms were read as types.
@@ -144,7 +144,7 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef acc  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     js(["src/retry.js<br/>with JSDoc"]) --> run("Node, browser, Bun:<br/>runs the file as is")
-    js --> tsc("tsc with allowJs,<br/>declaration, emitDeclarationOnly")
+    js --> tsc("tsc<br/>allowJs, declaration,<br/>emitDeclarationOnly")
     tsc --> dts(["dist/retry.d.ts"])
     dts --> cons(["TypeScript consumer<br/>gets full types"])
     run --> rt(["no build step,<br/>no source map"])

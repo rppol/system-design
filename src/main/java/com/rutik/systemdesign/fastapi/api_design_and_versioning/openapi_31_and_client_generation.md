@@ -176,9 +176,9 @@ comparison only tells you the generator is deterministic.*
 ```mermaid
 flowchart LR
     REQ(["Request<br/>for v2023-10"]) --> RT(Cadwyn<br/>router)
-    RT --> M3(VersionChange<br/>2024-06)
-    M3 --> M2(VersionChange<br/>2024-01)
-    M2 --> M1(VersionChange<br/>2023-10)
+    RT --> M3(2024-06<br/>VersionChange)
+    M3 --> M2(2024-01<br/>VersionChange)
+    M2 --> M1(2023-10<br/>VersionChange)
     M1 --> IMPL(Latest<br/>implementation)
     IMPL --> B1(Response<br/>migrated back)
     B1 --> RESP(["v2023-10<br/>response"])

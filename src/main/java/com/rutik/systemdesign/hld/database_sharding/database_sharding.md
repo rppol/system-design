@@ -27,10 +27,7 @@ flowchart LR
         S4(["Shard 4<br/>75-99M users<br/>2.5TB · 12.5k QPS"])
     end
 
-    Single -->|"split ×4"| S1
-    Single --> S2
-    Single --> S3
-    Single --> S4
+    Single --> After
 
     class Single lossN
     class S1,S2,S3,S4 train
@@ -90,7 +87,7 @@ flowchart LR
 
     class A train
     class B mathOp
-    class C lossN
+    class C mathOp
     class D frozen
 ```
 *Single-DB headroom runs out around 100M users — the point most systems are forced into sharding.*
@@ -586,8 +583,8 @@ quadrantChart
     quadrant-3 Weakest overall fit
     quadrant-4 Point-lookup optimized
     Range-based: [0.3, 0.85]
-    Hash-based: [0.85, 0.15]
-    Directory-based: [0.6, 0.25]
+    Hash-based: [0.85, 0.12]
+    Directory-based: [0.62, 0.36]
     Geographic-based: [0.35, 0.4]
 ```
 *Hash-based sharding trades range-query support for near-perfect distribution; range-based sharding makes the opposite trade; directory-based sits in the middle with the most operational flexibility; geographic sharding optimizes for compliance and locality rather than either axis.*
@@ -609,23 +606,20 @@ flowchart LR
     app(["Application"])
     router(["Shard router<br/>Vitess VTGate / Citus coordinator"])
     map[["Shard map<br/>key range to shard"]]
-    s1(["Shard 1<br/>users 0-999"])
-    s2(["Shard 2<br/>users 1000-1999"])
-    s3(["Shard 3<br/>users 2000-2999"])
-    r1(["Replica"])
+    s1(["Shard 1<br/>users 0-999<br/>+ async replica"])
+    s2(["Shard 2<br/>users 1000-1999<br/>+ async replica"])
+    s3(["Shard 3<br/>users 2000-2999<br/>+ async replica"])
 
     app -->|"query with shard key"| router
     router -->|"lookup"| map
     router --> s1
     router --> s2
     router --> s3
-    s2 -.->|"async replication"| r1
 
     class app app
     class router route
     class map meta
     class s1,s2,s3 shard
-    class r1 rep
 ```
 
 The shard key is the only thing that lets the router avoid fanning out. A query that does not
@@ -805,7 +799,8 @@ flowchart LR
     class U io
     class H,M4,M5 mathOp
     class S3old base
-    class S4new lossN
+    classDef fresh fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+    class S4new fresh
 ```
 *The same hash (7839) reduced modulo 4 vs modulo 5 sends user 1234 to a completely different shard — this is why adding just one shard remaps roughly 80% of all keys under simple modulo hashing.*
 
@@ -830,21 +825,17 @@ Production resharding must be done online, without service interruption:
 stateDiagram-v2
     [*] --> DualWrite
 
-    state "Dual-write" as DualWrite
+    state "Dual-write<br/>old shard<br/>serves reads" as DualWrite
     state "Backfill" as Backfill
-    state "Verify" as Verify
-    state "Cutover" as Cutover
+    state "Verify<br/>shadow-read,<br/>compare results" as Verify
+    state "Cutover<br/>watch for errors<br/>before old writes stop" as Cutover
     state "Cleanup" as Cleanup
 
-    DualWrite --> Backfill: writes go to both shards
-    Backfill --> Verify: historical data migrated
-    Verify --> Cutover: checksums match
-    Cutover --> Cleanup: reads switched, writes stopped
-    Cleanup --> [*]: old shard data deleted
-
-    note right of DualWrite: old shard still authoritative for reads
-    note right of Verify: shadow-read + compare results
-    note right of Cutover: monitor for errors before stopping old writes
+    DualWrite --> Backfill: writes go to<br/>both shards
+    Backfill --> Verify: history<br/>migrated
+    Verify --> Cutover: checksums<br/>match
+    Cutover --> Cleanup: reads switched,<br/>writes stopped
+    Cleanup --> [*]: old data<br/>deleted
 ```
 *Zero-downtime resharding moves through five gated phases — dual-write, backfill, verify, cutover, cleanup — each phase only starts once the previous one's data-consistency guarantee holds.*
 
@@ -970,18 +961,18 @@ flowchart LR
     Write --> Decide{"Follower count?"}
     Decide -->|"small account"| Push["Push model:<br/>fan-out on write"]
     Decide -->|"celebrity: 1M followers"| Pull["Pull model:<br/>fan-out on read"]
-    Push --> PushCost(["250K writes/shard<br/>(1M followers ÷ 4 shards)"])
-    Pull --> PullCost(["O(1) write,<br/>compute feed on read"])
+    Push --> PushCost(["a few hundred writes<br/>split over 4 shards"])
+    Pull --> PullCost(["1 write<br/>feed built on read,<br/>push would cost<br/>250K writes/shard"])
 
     class Post io
     class Write train
     class Decide mathOp
     class Push train
     class Pull frozen
-    class PushCost lossN
+    class PushCost base
     class PullCost base
 ```
-*A tweet write fans out to every follower's timeline; at 1M followers across 4 shards that's 250K writes per shard (write amplification). The fix is hybrid fan-out: push (fan-out-on-write) for small accounts, pull (fan-out-on-read) for celebrities.*
+*Under the push model a tweet write fans out to every follower's timeline: a few hundred writes for a small account, but 250K writes per shard for 1M followers across 4 shards (write amplification). The fix is hybrid fan-out: push (fan-out-on-write) for small accounts, pull (fan-out-on-read) for celebrities.*
 
 **Put simply.** "Under the push model, the cost of a post is not one write — it is one write per follower, and the shard count only divides that bill, it does not shrink it."
 
@@ -1256,7 +1247,7 @@ A: Logical shards decouple capacity changes from data movement, since you can re
 **Q: A tweet from a user with 1M followers, sharded across 4 shards, produces how much write amplification with fan-out-on-write, and how do you avoid it?**
 **Short:** Fan-out-on-write to a celebrity's million followers multiplies one post into hundreds of thousands of shard writes.
 
-A: Fan-out-on-write turns one write into roughly 250,000 writes per shard — 1M followers divided across 4 shards, all triggered by a single post. The "Write Amplification" section's diagram shows this concretely: a normal user's post is one write to one shard, but a celebrity's post fans out to every follower's feed table, so the write cost scales with follower count, not with the number of posts. The fix is the hybrid model used throughout this module and its case studies: fan-out-on-write (push) for small accounts where follower count is manageable, and fan-out-on-read (pull) for celebrity accounts, where the feed is assembled from the celebrity's own shard at read time instead of pre-computed into millions of follower feeds. Decide the push/pull boundary by a follower-count threshold, and monitor it, since an account can cross that threshold as it grows.
+A: Fan-out-on-write turns one write into roughly 250,000 writes per shard — 1M followers divided across 4 shards, all triggered by a single post. The "Write Amplification" section's diagram shows this concretely: a small account's post costs a few hundred feed writes split over 4 shards, but a celebrity's post fans out to a million follower feeds, so the write cost scales with follower count, not with the number of posts. The fix is the hybrid model used throughout this module and its case studies: fan-out-on-write (push) for small accounts where follower count is manageable, and fan-out-on-read (pull) for celebrity accounts, where the feed is assembled from the celebrity's own shard at read time instead of pre-computed into millions of follower feeds. Decide the push/pull boundary by a follower-count threshold, and monitor it, since an account can cross that threshold as it grows.
 
 **Q: What's the fundamental tradeoff of directory-based sharding compared to hash- or range-based sharding?**
 **Short:** Directory-based sharding trades a lookup on every request for the flexibility to place any entity on any shard.

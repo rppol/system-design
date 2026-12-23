@@ -205,11 +205,11 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     reqIn(["GET /admin/items"]) --> handler["route handler<br/>list_admin_items"]
-    handler --> superuser("get_current_active_superuser<br/>Depends")
-    handler --> paginator("Paginator<br/>skip, limit from query params")
-    superuser --> curUser("get_current_user<br/>Depends")
+    handler --> superuser("Active superuser<br/>Depends")
+    handler --> paginator("Paginator<br/>skip, limit")
+    superuser --> curUser("Current user<br/>Depends")
     curUser --> dbDep("get_db<br/>SessionLocal · yield db")
-    curUser --> oauth("oauth2_scheme<br/>Authorization: Bearer token")
+    curUser --> oauth("oauth2_scheme<br/>Bearer token")
 
     class reqIn req
     class handler io
@@ -226,6 +226,7 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> RequestArrives
+    state "Request Arrives" as RequestArrives
     RequestArrives --> SetupPhase: dependency resolution begins
     state "Setup Phase" as SetupPhase
     SetupPhase --> HandlerExecutes: db created and yielded
@@ -1443,11 +1444,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    reqIn(["GET /admin/users"]) --> superuser("get_current_active_superuser<br/>router-level dep")
+    reqIn(["GET /admin/users"]) --> superuser("Active superuser<br/>router-level dep")
     reqIn --> dbDep("get_db<br/>cached session")
-    reqIn --> paginator("Paginator<br/>skip, limit from query params")
-    superuser --> activeUser("get_current_active_user")
-    activeUser --> curUser("get_current_user")
+    reqIn --> paginator("Paginator<br/>skip, limit")
+    superuser --> activeUser("Active user")
+    activeUser --> curUser("Current user")
     curUser --> oauth("oauth2_scheme")
     curUser --> dbDep
     curUser --> settingsDep("get_settings<br/>lru_cache")

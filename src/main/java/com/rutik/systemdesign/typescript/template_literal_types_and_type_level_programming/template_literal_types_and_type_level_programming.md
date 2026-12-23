@@ -178,11 +178,11 @@ flowchart LR
     q --> pat("string, number<br/>or bigint") --> shape(["a pattern type,<br/>matched by shape"])
     q --> open("an unresolved<br/>type parameter") --> defer(["deferred until<br/>instantiation"])
     cross --> big{{"more than<br/>100,000 members?"}}
-    big --> yes(["ts 2590"])
+    big -->|"yes"| yes(["ts 2590"])
     class t src
     class q,lit,uni,pat,open,big step
-    class one,shape,defer ok
-    class cross,yes bad
+    class one,cross,shape,defer ok
+    class yes bad
 ```
 
 Only the union branch can explode. A pattern type such as `` `${number}px` `` stays one type no
@@ -198,10 +198,10 @@ flowchart LR
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     s0(["input path in"]) --> m1("match anything<br/>then a colon")
     m1 --> f1(["no colon left<br/>so return empty"])
-    m1 --> r1("rest is<br/>id slash posts slash colon postId")
+    m1 --> r1("rest is<br/>id/posts/:postId")
     r1 --> m2("match name<br/>then a slash")
     m2 --> n1(["name is id"])
-    m2 --> t1("tail is<br/>posts slash colon postId")
+    m2 --> t1("tail is<br/>posts/:postId")
     n1 --> acc(["intersect Record of id<br/>with the recursive result"])
     t1 --> rec(["recurse on the tail"])
     rec --> acc
@@ -533,7 +533,7 @@ flowchart LR
     classDef src  fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef alt  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     q(["you want to encode this<br/>constraint in the type"]) --> b1("does it catch a bug<br/>a cheap test cannot?")
     b1 --> n1(["no, so write<br/>the test instead"])
     b1 --> y1("yes") --> b2("does the value exist<br/>at compile time?")
@@ -546,7 +546,7 @@ flowchart LR
     class q src
     class b1,b2,b3,b4,y1,y2,y3 step
     class y4 ok
-    class n1,n2,n3,n4 bad
+    class n1,n2,n3,n4 alt
 ```
 
 **Reach for it when** the string is a literal in the source (a route, an event name, a CSS value, a

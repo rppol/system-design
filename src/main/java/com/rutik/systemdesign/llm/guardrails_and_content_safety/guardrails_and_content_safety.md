@@ -443,7 +443,8 @@ flowchart TD
     class IN,OUT io
     class IG,OG mathOp
     class LLM base
-    class BLK,SAFE lossN
+    class BLK lossN
+    class SAFE mathOp
 ```
 
 ### Parallel Guardrail Architecture (Low Latency)

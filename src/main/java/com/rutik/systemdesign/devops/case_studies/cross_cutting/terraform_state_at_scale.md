@@ -90,8 +90,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    desired(["main.tf<br/>DESIRED<br/>type = m5.large"]) <--> tfstate(["terraform.tfstate<br/>RECORDED<br/>type = m5.large"])
-    tfstate <--> cloud(["AWS<br/>ACTUAL<br/>m5.LARGE"])
+    desired(["main.tf<br/>DESIRED<br/>type = m5.xlarge"]) <--> tfstate(["terraform.tfstate<br/>RECORDED<br/>type = m5.large"])
+    tfstate <--> cloud(["AWS<br/>ACTUAL<br/>type = m5.large"])
     desired --> diffOp{"plan = three-way diff"}
     tfstate --> diffOp
     cloud --> diffOp
@@ -101,7 +101,7 @@ flowchart LR
     class tfstate base
     class cloud frozen
     class diffOp mathOp
-    class result lossN
+    class result mathOp
 ```
 
 Terraform never trusts the cloud directly — every `plan` recomputes this three-way diff between desired config, recorded state, and actual cloud reality, then reports the delta.

@@ -116,19 +116,20 @@ flowchart LR
 
     NIC(["NIC / kernel\nUDP multicast"]) --> DECODE["producer thread\ndecode wire tick"]
 
-    subgraph RING["off-heap MemorySegment ring buffer -- Arena.ofShared()"]
+    subgraph RING["off-heap ring buffer (MemorySegment)"]
         SLOTS[("65,536 x 32-byte slots\nfixed record layout")]
         WSEQ["writeSeq\n(padded, own cache line)"]
         RSEQ["readSeq\n(padded, own cache line)"]
     end
 
-    DECODE --> WRITE["write record fields\ninto slot i and MASK"]
+    DECODE --> WRITE["write record fields\ninto slot (i & MASK)"]
     WRITE --> SLOTS
     WRITE --> PUBLISH["volatile store: writeSeq = i\n(release)"]
     PUBLISH --> WSEQ
 
     WSEQ --> READ["consumer thread\nvolatile load: writeSeq\n(acquire)"]
-    READ --> CONSUME["read slot i fields\n-- happens-before guaranteed"]
+    READ --> CONSUME["read slot i fields\nhappens-before guaranteed"]
+    SLOTS --> CONSUME
     CONSUME --> RSEQ
     CONSUME --> STRAT(["strategy / risk engine"])
 
@@ -142,7 +143,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant Producer as producer thread
-    participant Ring as MemorySegment ring
+    participant Ring as off-heap<br/>ring buffer
     participant WSeq as writeSeq (volatile)
     participant Consumer as consumer thread
 

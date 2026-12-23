@@ -657,13 +657,13 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph PB["Protocol Buffers: tag-identified"]
-        PBW(["writer schema<br/>tag 1,2,3"]) --> PBE["encode: NO field<br/>names, just tags"]
+        PBW(["writer schema<br/>tag 1,2,3"]) --> PBE["encode: NO<br/>field names<br/>just tags"]
         PBE --> PBR(["any compatible<br/>reader schema"])
         PBR --> PBOK["decodes by<br/>TAG NUMBER"]
     end
 
     subgraph AV["Avro: name-resolved"]
-        AVW(["writer's schema<br/>(exact, no tags)"]) --> AVE["encode: values ONLY,<br/>schema order"]
+        AVW(["writer's schema<br/>(exact, no tags)"]) --> AVE["encode: values<br/>ONLY<br/>schema order"]
         AVE --> AVR(["reader's schema<br/>(may differ)"]) 
         AVR --> AVOK["resolved by<br/>FIELD NAME"]
     end

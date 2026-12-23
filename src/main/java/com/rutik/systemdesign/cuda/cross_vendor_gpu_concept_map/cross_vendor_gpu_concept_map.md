@@ -299,7 +299,7 @@ flowchart LR
     X --> x3("simdgroup_matrix<br/>8x8")
     X --> x4("cooperative matrix<br/>queried shapes")
 
-    class B,M,X idea
+    class B,M,X amd
     class b1,m1,x1 nv
     class b2,m2,x2 amd
     class b3,m3,x3 apl

@@ -157,7 +157,7 @@ flowchart LR
     class eventOrder,catalog io
     class msFund frozen
     class ratelimit,saas,media mathOp
-    class perfplat,gdpr lossN
+    class perfplat,gdpr mathOp
 ```
 
 Arrows point from the case study that originates a pattern to the one that reuses it — `design_booking_system` → `design_payment_processor` → `design_event_driven_order_system` → `design_search_backed_catalog_api` is the longest chain: the catalogue reuses the outbox and the ordered, idempotent consumer to keep a search index in step with Postgres. `design_webhook_delivery_service` feeds two later designs: `design_media_upload_api` emits `file.ready` / `file.quarantined` webhooks, and `design_gdpr_erasure_pipeline` propagates erasure to processors through signed, deadline-bound callbacks. `design_gdpr_erasure_pipeline` also narrows `design_multi_tenant_saas_backend`'s tenant offboarding to a single data subject. Everything else is standalone: `design_feed_service`, `design_microservices_migration`, `design_llm_serving_api`, `design_rate_limiter_service` and `design_continuous_performance_platform` share no patterns with the others and can each be read on their own. `design_continuous_performance_platform` is the odd one out in a second way as well: it is not a product design at all but an internal platform, and it reads best alongside the section's Performance Engineering modules rather than alongside the other case studies.

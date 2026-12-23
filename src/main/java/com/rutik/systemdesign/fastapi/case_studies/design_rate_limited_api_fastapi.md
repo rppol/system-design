@@ -143,7 +143,7 @@ flowchart LR
         Lua --> Down{Redis unavailable?}
         Down -->|"yes"| FailOpen(Fail-open<br/>log warning + continue)
         Down -->|"no"| Limit{count over limit?}
-        Limit -->|"yes"| Raise(raise RateLimitExceeded)
+        Limit -->|"yes"| Raise(Raise<br/>RateLimitExceeded)
         Limit -->|"no"| SetState(set request.state)
         FailOpen -.->|"bypass"| Handler(Route Handler)
         SetState --> Handler
@@ -158,7 +158,8 @@ flowchart LR
     class Client io
     class LB,RL,Lua,Down,Limit mathOp
     class Router req
-    class FailOpen,Raise,ExcHandler,Resp429 lossN
+    class FailOpen,Raise,Resp429 lossN
+    class ExcHandler mathOp
     class SetState,Handler,Resp200 train
 ```
 

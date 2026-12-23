@@ -173,12 +173,12 @@ hidden tax.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> HostResident: cudaMallocManaged<br/>+ host write
-    HostResident --> PageFault: kernel touches<br/>unmigrated page
-    PageFault --> Migrating: driver copies page<br/>(4KB-2MB)
-    Migrating --> DeviceResident: page lands,<br/>warp resumes
-    DeviceResident --> PageFault: host touches<br/>page again
-    HostResident --> DeviceResident: cudaMemPrefetchAsync<br/>(scheduled, no fault)
+    [*] --> HostResident: host write
+    HostResident --> PageFault: kernel touch
+    PageFault --> Migrating: driver copy<br/>(4KB-2MB)
+    Migrating --> DeviceResident: page lands
+    DeviceResident --> PageFault: host touch
+    HostResident --> DeviceResident: prefetch call<br/>(scheduled, no fault)
     DeviceResident --> [*]
 ```
 
@@ -330,7 +330,7 @@ flowchart TD
     subgraph pageable["Pageable path — cudaMemcpy(pageablePtr, ...)"]
         direction TB
         PBUF["Pageable host buffer\n(malloc'd, may be swapped)"]
-        STAGE["Driver-managed pinned\nstaging (bounce) buffer"]
+        STAGE["Pinned staging buffer\n(driver-managed bounce buffer)"]
         CPUCOPY["CPU memcpy\npageable -> staging"]
         PBUF --> CPUCOPY --> STAGE
     end
@@ -778,8 +778,8 @@ quadrantChart
     title Achieved bandwidth vs. setup cost
     x-axis Low setup cost --> High setup cost
     y-axis Low achieved bandwidth --> High achieved bandwidth
-    quadrant-1 "Ideal: fast and cheap"
-    quadrant-2 Costly but fast
+    quadrant-1 Costly but fast
+    quadrant-2 "Ideal: fast and cheap"
     quadrant-3 "Avoid: slow and cheap"
     quadrant-4 Costly and slow
     Pageable cudaMemcpy: [0.10, 0.30]
@@ -810,19 +810,16 @@ flowchart LR
     classDef gpu     fill:#c678dd,stroke:#9b59b6,color:#fff
 
     START(["New host<->device<br/>buffer"]) --> Q1{"Transferred<br/>more than once?"}
-    Q1 -- "No, one-off" --> PAGEABLE["Pageable<br/>cudaMemcpy"]
-    Q1 -- "Yes, repeated" --> Q2{"Access pattern<br/>known ahead of time?"}
-    Q2 -- "No, irregular" --> UNIFIED["Unified Memory<br/>+ prefetch/advise"]
-    Q2 -- "Yes, predictable" --> Q3{"Reused across<br/>many launches?"}
-    Q3 -- "No, touched once" --> ZEROCOPY["Zero-copy<br/>mapped memory"]
-    Q3 -- "Yes, reused often" --> PINNED["Pinned +<br/>cudaMemcpyAsync"]
+    Q1 -- "No" --> PAGEABLE["Pageable<br/>cudaMemcpy"]
+    Q1 -- "Yes" --> Q2{"Access pattern<br/>known ahead of time?"}
+    Q2 -- "No" --> UNIFIED["Unified Memory<br/>+ prefetch/advise"]
+    Q2 -- "Yes" --> Q3{"Reused across<br/>many launches?"}
+    Q3 -- "No" --> ZEROCOPY["Zero-copy<br/>mapped memory"]
+    Q3 -- "Yes" --> PINNED["Pinned +<br/>cudaMemcpyAsync"]
 
     class START io
     class Q1,Q2,Q3 driver
-    class PAGEABLE slow
-    class UNIFIED gpu
-    class ZEROCOPY dma
-    class PINNED fast
+    class PAGEABLE,UNIFIED,ZEROCOPY,PINNED dma
 ```
 
 The three questions in this tree are exactly the three from Section 2's "key

@@ -130,7 +130,7 @@ flowchart LR
     AB -->|"decide the first<br/>message delivered"| CO(["consensus"])
     CO -->|"agree on the<br/>n-th message"| AB
 
-    class BE lossN
+    class BE mathOp
     class RB base
     class AB train
     class CO mathOp

@@ -113,7 +113,7 @@ flowchart LR
 
     App(["App workers<br/>5,000 hosts"])
     Near("Near cache<br/>in-process, 1-5 s TTL")
-    Router("Cache router<br/>client lib or sidecar proxy")
+    Router("Cache router<br/>client lib or sidecar proxy<br/>get, set, delete")
     Cfg("Topology service<br/>slot map, pools, versions")
 
     subgraph Pool["Cache pool: 85 shards"]
@@ -131,9 +131,7 @@ flowchart LR
 
     App --> Near
     Near -->|"miss"| Router
-    Router -->|"get, set, delete"| P1
-    Router --> P2
-    Router --> Pn
+    Router --> Pool
     P1 -.->|"async repl"| R1
     P2 -.->|"async repl"| R2
     Pn -.->|"async repl"| Rn
@@ -148,7 +146,7 @@ flowchart LR
     class Cfg frozen
     class P1,P2,Pn base
     class R1,R2,Rn train
-    class DB lossN
+    class DB base
     class CDC,Warm mathOp
 ```
 

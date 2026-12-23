@@ -127,15 +127,15 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    IFACE["Interface: UserService\nfindById(long id): User"] --> NEWPROXY
-    NEWPROXY["Proxy.newProxyInstance(classLoader,\nUserService.class, LoggingInvocationHandler)"] --> PROXY
-    PROXY(["proxy object implementing UserService"]) --> ENTRY
+    IFACE["UserService\ninterface"] --> NEWPROXY
+    NEWPROXY["create the proxy\nnewProxyInstance()"] --> PROXY
+    PROXY(["proxy object\nimplements UserService"]) --> ENTRY
 
-    ENTRY["every method call routes through invoke()\n(how Spring AOP works at the bytecode level)"] --> LOG1
+    ENTRY["every method call\ngoes to invoke()"] --> LOG1
 
-    subgraph IH["InvocationHandler.invoke(proxy, method, args)"]
-        LOG1["log before call"] --> DELEGATE["result = realUserService.findById(args[0])"]
-        DELEGATE --> LOG2["log after call"]
+    subgraph IH["LoggingInvocationHandler.invoke()"]
+        LOG1["log before"] --> DELEGATE["real service call\nfindById()"]
+        DELEGATE --> LOG2["log after"]
         LOG2 --> RETURN["return result"]
     end
 
@@ -748,10 +748,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     OE(["OrderEvent (E)\nOrderPlaced, OrderCancelled"]) --> PUB
-    PUB["publish(List&lt;? extends E&gt;)\nPECS producer: reads from the list"] --> BUS
-    BUS["EventBus&lt;E extends Event&gt;\nMap&lt;Class&lt;?&gt;, CopyOnWriteList&lt;Consumer&gt;&gt;"] --> SUB
-    SUB["subscribe(Consumer&lt;? super E&gt;)\nPECS consumer: writes into the consumer"]
-    SUB --> CE(["Consumer&lt;Event&gt; (super)\naccepts OrderEvent: OK"])
+    PUB["publish()\nList&lt;? extends E&gt;\nreads: PECS producer"] --> BUS
+    BUS["EventBus&lt;E&gt;\nE extends Event\none CopyOnWriteList\nof consumers per class"] --> SUB
+    SUB["subscribe()\nConsumer&lt;? super E&gt;\nwrites: PECS consumer"]
+    SUB --> CE(["Consumer&lt;Event&gt;\naccepts OrderEvent: OK"])
     SUB --> CO(["Consumer&lt;Object&gt;\naccepts OrderEvent: OK"])
 
     class OE io

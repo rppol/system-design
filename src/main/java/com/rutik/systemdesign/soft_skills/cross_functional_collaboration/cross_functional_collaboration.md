@@ -94,11 +94,7 @@ a decision that's already been made.
 ```mermaid
 flowchart LR
     classDef info   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
-    classDef warn   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef calm   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
-    classDef bad    fill:#e06c75,stroke:#c0392b,color:#fff
 
     pm(Product) --> pm_m(Outcomes +<br/>roadmap delivery)
     ds(Design) --> ds_m(User outcomes<br/>+ craft)
@@ -110,14 +106,7 @@ flowchart LR
     se(Security) --> se_m(Reduced<br/>exposure)
 
     class pm,ds,da,sa,cs,lg,fi,se accent
-    class pm_m good
-    class ds_m good
-    class da_m info
-    class sa_m warn
-    class cs_m warn
-    class lg_m bad
-    class fi_m info
-    class se_m bad
+    class pm_m,ds_m,da_m,sa_m,cs_m,lg_m,fi_m,se_m info
 ```
 
 *Eight functions, eight different scoreboards. None of these metrics is wrong, and none of
@@ -155,8 +144,8 @@ quadrantChart
     quadrant-2 Build the relationship now
     quadrant-3 Self-serve artifact is enough
     quadrant-4 Consult at the gate
-    "Legal / privacy": [0.92, 0.95]
-    "Security": [0.85, 0.9]
+    "Legal / privacy": [0.92, 0.92]
+    "Security": [0.88, 0.78]
     "Design": [0.8, 0.55]
     "Finance": [0.55, 0.6]
     "Data science": [0.5, 0.5]

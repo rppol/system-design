@@ -685,7 +685,7 @@ flowchart TD
         HNP["HierarchicalNodeParser<br/>chunk_sizes=[2048, 512, 128]"]
         EXT["TitleExtractor + KeywordExtractor<br/>doc type, parties, date -> metadata"]
         oaiEmbed@{ icon: "logos:openai-icon", form: "square", label: "OpenAI Embedding", pos: "b", h: 44 }
-        PC[("Pinecone<br/>metadata: matter_id, doc_type,<br/>date, parties")]
+        PC[("Pinecone<br/>matter_id, doc_type,<br/>date, parties")]
         DS[("SimpleDocumentStore<br/>parent nodes for auto-merging")]
         PDFS --> LP --> HNP --> EXT --> oaiEmbed
         oaiEmbed --> PC

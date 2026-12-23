@@ -261,8 +261,8 @@ flowchart LR
 
     S1(["1 · Project<br/>scoping"]) --> S2(["2 · Data<br/>engineering"])
     S2 --> S3(["3 · Model<br/>development"])
-    S3 --> S4(["4 · Deployment"])
-    S4 --> S5(["5 · Monitoring &<br/>continual learning"])
+    S3 --> S4(["4 · Model<br/>deployment"])
+    S4 --> S5(["5 · Monitoring<br/>& continual<br/>learning"])
     S5 --> S6(["6 · Business<br/>analysis"])
 
     S3 -.->|"need more/<br/>better data"| S2
@@ -277,7 +277,7 @@ flowchart LR
     class S3 train
     class S4 req
     class S5 mathOp
-    class S6 lossN
+    class S6 mathOp
 ```
 
 Caption: solid arrows are the happy-path forward flow; the dotted back-edges are the reality — evaluation
@@ -644,7 +644,7 @@ flowchart TD
     R4 -.->|"bridge"| CL(["Ch 9 · continual<br/>learning"])
 
     class SYS base
-    class R1 lossN
+    class R1 mathOp
     class R2 io
     class R3 train
     class R4 req

@@ -93,7 +93,7 @@ flowchart LR
   p6 --> cs(["6 Case Studies<br/>plus 2 cross-cutting"])
   class p1 base
   class p2 io
-  class p3 lossN
+  class p3 mathOp
   class p4 train
   class p5 frozen
   class p6 mathOp

@@ -265,7 +265,7 @@ flowchart LR
     class cdn base
     class cq,ch mathOp
     class api req
-    class mdb,mcache lossN
+    class mdb,mcache mathOp
 ```
 
 Caption: the two flows share nothing except the metadata store — the heavy video bytes travel a→transcode→CDN while the lightweight metadata form is written in parallel, so the user can title a video before the file has finished uploading.
@@ -497,7 +497,7 @@ flowchart LR
     class pre train
     class sched mathOp
     class tq,wq,runq req
-    class tsch lossN
+    class tsch mathOp
     class workers base
     class temp frozen
 ```
@@ -607,7 +607,7 @@ CDN bandwidth is the \$150K/day line item, so the whole cost strategy rests on o
 xychart-beta
     title "Video popularity is long-tailed — serve the head from CDN"
     x-axis ["Top 1%", "Next 9%", "Next 40%", "Tail 50%"]
-    y-axis "Share of total views" 0 --> 100
+    y-axis "Share of total views (%)" 0 --> 100
     bar [80, 15, 4, 1]
 ```
 

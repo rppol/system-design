@@ -171,11 +171,11 @@ stateDiagram-v2
     none --> scheduled: deps met + slot free
     scheduled --> queued: executor accepts
     queued --> running: worker picks up
-    running --> success: exit 0
-    running --> failed: exit != 0, retries exhausted
     running --> up_for_retry: exit != 0, retries left
     running --> up_for_reschedule: sensor reschedule mode
     running --> deferred: TaskDeferred raised
+    running --> success: exit 0
+    running --> failed: exit != 0, retries exhausted
     up_for_retry --> scheduled: retry_delay elapsed
     up_for_reschedule --> scheduled: poke_interval elapsed
     deferred --> scheduled: triggerer fires event

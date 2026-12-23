@@ -166,6 +166,8 @@ through Rapid Dispute Resolution gets no response step at all.
 
 ```mermaid
 stateDiagram-v2
+    classDef good fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef fail fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> Opened
     Opened --> Accepted: merchant accepts
     Opened --> Responded: evidence sent
@@ -178,6 +180,8 @@ stateDiagram-v2
     Accepted --> [*]
     Won --> [*]
     Lost --> [*]
+    class Won good
+    class Lost fail
 ```
 
 Funds leave at Opened, may come back with a Dispute Response, and leave again at Lost. Each of
@@ -197,20 +201,20 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    d([Dispute arrives]) --> cat{Category}
-    cat -->|11 authorization| proc{Process<br/>was right?}
+    d([Dispute<br/>arrives]) --> cat{Category}
+    cat -->|10, 12, 13| ev{Evidence fits<br/>the condition?}
+    cat -->|11| proc{Process<br/>was right?}
     proc -->|no| acc([Accept and<br/>fix process])
     proc -->|yes| ev
-    cat -->|10, 12, 13| ev{Evidence fits<br/>the condition?}
     ev -->|no| acc
-    ev -->|yes| val{p_win x A over<br/>response cost?}
+    ev -->|yes| val{p_win x A<br/>over cost?}
     val -->|no| acc
-    val -->|yes| fight([Respond with<br/>condition evidence])
-    fight -.-> lab(Outcome feeds<br/>p_win per condition)
+    val -->|yes| fight([Respond with<br/>evidence])
+    fight -.-> lab(Outcome feeds<br/>p_win)
 
     class d io
     class cat,proc,ev,val mathOp
-    class acc lossN
+    class acc mathOp
     class fight train
     class lab frozen
 ```

@@ -200,13 +200,11 @@ flowchart TD
     baas --> recon(Daily per-bank,<br/>per-user recon)
     lic --> recon
 
-    class start,done io
+    class start,done,recon io
     class q1,q2,q3,q4,q5,q6 mathOp
-    class psp,psp2,pfaas req
-    class direct,payfac train
+    class psp,psp2,pfaas,direct,payfac req
     class baas frozen
     class lic base
-    class recon lossN
 ```
 
 Both funds paths end at the same control. The partner-bank path does not remove it, it makes it
@@ -223,8 +221,8 @@ quadrantChart
     quadrant-2 "Buy"
     quadrant-3 "Buy or simple build"
     quadrant-4 "Build"
-    "Tax rates": [0.12, 0.92]
-    "Sanctions lists": [0.18, 0.85]
+    "Tax rates": [0.12, 0.82]
+    "Sanctions lists": [0.18, 0.74]
     "KYC decisioning": [0.68, 0.72]
     "Fraud rules": [0.75, 0.6]
     "Card vault": [0.2, 0.55]

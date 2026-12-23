@@ -166,7 +166,7 @@ flowchart TD
     UpdateLedger --> SendAgent["Send instruction to assigned agent"]
     SendAgent --> AgentExec["Agent executes\n(browser / file / code / shell)"]
     AgentExec --> Observe["Receive observation\n(stdout, screenshot text, file contents)"]
-    Observe --> UpdateFacts["Update progress_ledger.last_observation\nUpdate task_ledger.facts (if new fact)"]
+    Observe --> UpdateFacts["Update ledgers\nprogress_ledger.last_observation\ntask_ledger.facts (if new fact)"]
     UpdateFacts --> ReadLedgers
 
     classDef io     fill:#282c34,stroke:#61afef,color:#abb2bf
@@ -188,9 +188,9 @@ flowchart TD
 %%{init: {'flowchart': {'curve': 'basis'}, 'theme': 'dark'}}%%
 flowchart TD
     Bus["SingleThreadedAgentRuntime\n(event bus)"] --> AA & CA & UPA
-    AA["AssistantAgent\n@message_handler(TextMessage)\nPublishes TextMessage to bus"]
-    CA["CoderAgent\n@message_handler(CodeRequest)\nPublishes CodeResult to bus"]
-    UPA["UserProxyAgent\n@message_handler(TextMessage)\nReads stdin / approves tool calls"]
+    AA["AssistantAgent\n@message_handler\n(TextMessage)\nPublishes TextMessage to bus"]
+    CA["CoderAgent\n@message_handler\n(CodeRequest)\nPublishes CodeResult to bus"]
+    UPA["UserProxyAgent\n@message_handler\n(TextMessage)\nReads stdin / approves tool calls"]
     AA -- TextMessage --> Bus
     CA -- CodeResult --> Bus
     UPA -- TextMessage --> Bus

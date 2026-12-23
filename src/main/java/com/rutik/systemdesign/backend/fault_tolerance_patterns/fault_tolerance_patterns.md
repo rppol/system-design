@@ -134,7 +134,7 @@ flowchart LR
     CR([Client Request]) --> RT("Retry<br/>maxAttempts=3<br/>full jitter backoff")
     RT --> CB{"Circuit<br/>Breaker"}
     CB -->|"CLOSED: pass through"| TG("Timeout Guard<br/>connect=2s, read=5s")
-    CB -.->|"OPEN: reject immediately"| FB("Fallback<br/>stale cache / default value")
+    CB -.->|"OPEN: reject immediately"| FB("Fallback<br/>stale cache<br/>or default")
     TG --> SUC{"Call<br/>succeeded?"}
     SUC -->|"yes"| RESP([Response to Client])
     SUC -.->|"no"| FB
@@ -142,7 +142,7 @@ flowchart LR
     class CR io
     class RT,CB,TG,SUC mathOp
     class RESP train
-    class FB lossN
+    class FB mathOp
 ```
 *Retry wraps the circuit breaker, which wraps the timeout guard — matching the decoration order in §6 — so an OPEN breaker and a timed-out call both funnel into the same fallback path.*
 
@@ -164,7 +164,7 @@ flowchart LR
     PB --> SB(["Service B<br/>healthy"])
 
     class REQ req
-    class PA lossN
+    class PA frozen
     class PB train
     class SA,SB frozen
 ```
@@ -989,7 +989,7 @@ flowchart TD
 
     class CLIENT io
     class API mathOp
-    class INV,PAY,SHIP lossN
+    class INV,PAY,SHIP mathOp
     class PRC,FRD train
 ```
 *Bulkhead A (10 threads) isolates the no-fallback critical path — inventory, payment, shipping — from Bulkhead B (5 threads); a slow fraud-detection model reload can never block checkout. This split is what turns a total outage during downstream degradation into a partial one confined to the failed dependency (see Results below).*

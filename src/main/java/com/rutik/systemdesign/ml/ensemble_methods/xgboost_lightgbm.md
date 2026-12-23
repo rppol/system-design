@@ -373,12 +373,12 @@ flowchart LR
 
     fv(["Feature f values\nv1..vN for N samples"]) --> sketch["Quantile sketch\nweighted by Hessian h"]
     sketch --> cand(["Candidate splits\nq1..qk, k~255, k much smaller than N"])
-    cand --> gain["For each q: GL,HL = sum over f_i less than q\nGain = GL^2/(HL+λ) + GR^2/(HR+λ) − G^2/(H+λ) − γ"]
+    cand --> gain["Gain for each q\nGL, HL = sum over f_i less than q\nGain = GL^2/(HL+λ) + GR^2/(HR+λ) − G^2/(H+λ) − γ"]
     gain --> best(["q* = argmax Gain\nover all splits and features"])
 
     class fv,cand,best io
     class sketch mathOp
-    class gain lossN
+    class gain io
 ```
 
 Caption: instead of testing every one of N raw values, XGBoost proposes ~255 Hessian-weighted quantile candidates per feature, then scores each with the regularised gain formula — turning O(N) split search into O(k).

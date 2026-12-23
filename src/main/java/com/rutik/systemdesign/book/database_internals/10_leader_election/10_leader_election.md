@@ -543,9 +543,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     B(["bully<br/>O(n²) msgs<br/>low latency"]) -->|"publish successors<br/>instead of broadcasting"| N(["next-in-line<br/>O(k+n) msgs"])
-    B -->|"shrink the<br/>election set"| C(["candidate / ordinary<br/>O(c²+n) msgs"])
-    B -->|"circulate instead<br/>of broadcast"| R(["ring<br/>2n msgs<br/>2n hops latency"])
-    B -->|"stop requiring<br/>ONE global leader"| I(["invitation<br/>groups that merge"])
+    B -->|"shrink the<br/>election set"| C(["candidate,<br/>ordinary<br/>O(c²+n) msgs"])
+    B -->|"circulate instead<br/>of broadcast"| R(["ring<br/>2n msgs,<br/>2n hops"])
+    B -->|"stop requiring<br/>ONE global leader"| I(["invitation<br/>groups<br/>that merge"])
     N --> S(["all four: eventual<br/>uniqueness only"])
     C --> S
     R --> S

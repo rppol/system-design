@@ -139,11 +139,11 @@ Caption: correctness starts with the cheapest signal (did the command buffer fai
 sequenceDiagram
     participant Sh as Shell
     participant App as Python or Swift
-    participant CM as MTLCaptureManager
+    participant CM as Capture manager
     participant Q as Command queue
     participant X as Xcode Metal debugger
     Sh->>App: run with MTL_CAPTURE_ENABLED=1
-    App->>CM: startCapture(with descriptor), destination gpuTraceDocument
+    App->>CM: startCapture(with descriptor)<br/>to gpuTraceDocument
     App->>Q: make command buffers, encode, commit
     Note over CM,Q: only buffers created after start and committed before stop are recorded
     App->>CM: stopCapture()
@@ -158,15 +158,22 @@ Caption: `mx.metal.start_capture(path)` / `stop_capture()` and `torch.mps.profil
 ```mermaid
 stateDiagram-v2
     direction LR
+    classDef mid fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef ok fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef bad fill:#e06c75,stroke:#c0392b,color:#fff
     [*] --> notEnqueued
     notEnqueued --> enqueued : enqueue
     enqueued --> committed : commit
     notEnqueued --> committed : commit
-    committed --> scheduled : resources ready
-    scheduled --> completed : GPU finished
-    scheduled --> error : fault, timeout, OOM
+    committed --> scheduled : ready
+    scheduled --> completed : done
+    scheduled --> error : fault
     completed --> [*]
     error --> [*]
+
+    class notEnqueued,enqueued,committed,scheduled mid
+    class completed ok
+    class error bad
 ```
 
 Caption: `MTLCommandBufferStatus` has six states; only after reaching `completed` or `error` are `gpuStartTime`, `gpuEndTime`, `error` and `logs` meaningful, which is why every check belongs in a completion handler or after `waitUntilCompleted()`.

@@ -60,7 +60,7 @@ flowchart LR
 
     class Inner req
     class Middle mathOp
-    class Outer lossN
+    class Outer mathOp
 ```
 
 Most errors resolve at the middle ring's typed dispatch; only a handler-less exception type or a
@@ -374,13 +374,14 @@ flowchart TD
     Req([HTTP Request]) --> MW("ASGI middleware stack<br/>logging, auth")
     MW --> Route("FastAPI routing<br/>path match, param extract")
     Route --> Validate{"Pydantic<br/>validation"}
-    Validate -->|"fails"| VErr("RequestValidationError<br/>422")
+    Validate -->|"fails"| VErr("Validation error<br/>RequestValidationError<br/>to 422")
     Validate -->|"passes"| Deps{"Dependency<br/>resolution"}
-    Deps -->|"fails"| DErr("HTTPException or<br/>domain exception")
+    Deps -->|"fails"| DErr("Dependency error<br/>HTTPException or<br/>domain exception")
     Deps -->|"passes"| Handler("Route handler")
+    Handler -->|"returns"| Out([HTTP Response])
     Handler -->|"raises"| DomainErr("Domain exception<br/>propagates up stack")
 
-    subgraph Registry["Exception handler registry (reverse-registration order)"]
+    subgraph Registry["Exception handler registry (lookup by exception MRO)"]
         direction TB
         R1("UserNotFoundError<br/>to 404")
         R2("QuotaExceededError<br/>to 429")
@@ -393,12 +394,12 @@ flowchart TD
     DErr --> Registry
     DomainErr --> Registry
     Registry --> Resp("JSONResponse /<br/>ProblemDetail")
-    Resp --> Out([HTTP Response])
+    Resp --> Out
 
     class Req,Out,Resp io
     class MW base
     class Route,Validate,Deps,R1,R2,R3,R4,R5 mathOp
-    class Handler train
+    class Handler frozen
     class VErr,DErr,DomainErr lossN
 ```
 
@@ -418,28 +419,18 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph Repo["Repository Layer"]
-        direction TB
-        R1(["find() returns None"])
-        R2(["DB constraint error"])
-        R3(["Network timeout"])
+    subgraph NF["Missing row"]
+        direction LR
+        R1(["Repository layer<br/>find() returns None"]) --> S1("Service layer<br/>UserNotFoundError") --> A1(["API layer<br/>404 JSON"])
     end
-    subgraph Svc["Service Layer"]
-        direction TB
-        S1("raise UserNotFoundError")
-        S2("raise DuplicateEmailError")
-        S3("raise ExternalServiceError")
+    subgraph DU["Duplicate email"]
+        direction LR
+        R2(["Repository layer<br/>DB constraint error"]) --> S2("Service layer<br/>DuplicateEmailError") --> A2(["API layer<br/>409 JSON"])
     end
-    subgraph Api["API Layer"]
-        direction TB
-        A1(["exception_handler<br/>to 404 JSON"])
-        A2(["exception_handler<br/>to 409 JSON"])
-        A3(["exception_handler<br/>to 502 JSON"])
+    subgraph EX["External service down"]
+        direction LR
+        R3(["Repository layer<br/>network timeout"]) --> S3("Service layer<br/>ExternalServiceError") --> A3(["API layer<br/>502 JSON"])
     end
-
-    R1 --> S1 --> A1
-    R2 --> S2 --> A2
-    R3 --> S3 --> A3
 
     class R1,R2,R3 lossN
     class S1,S2,S3 mathOp
@@ -552,8 +543,8 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Raise(["UserNotFoundError<br/>raised"]) --> Own{"Handler registered<br/>for UserNotFoundError?"}
-    Own -->|"yes"| RunOwn("Run UserNotFoundError<br/>handler")
+    Raise(["UserNotFoundError<br/>raised"]) --> Own{"Own handler<br/>registered?"}
+    Own -->|"yes"| RunOwn("Run its own<br/>handler")
     Own -->|"no, walk MRO up"| Parent{"Handler registered<br/>for AppError?"}
     Parent -->|"yes"| RunParent("Run AppError<br/>handler")
     Parent -->|"no, walk MRO up"| Backstop("Run Exception<br/>backstop handler")
@@ -561,7 +552,7 @@ flowchart LR
     class Raise io
     class Own,Parent mathOp
     class RunOwn,RunParent train
-    class Backstop lossN
+    class Backstop mathOp
 ```
 
 Starlette walks the MRO, not registration order — `UserNotFoundError(AppError)` checks for its

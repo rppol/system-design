@@ -195,7 +195,7 @@ flowchart LR
     classDef req    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a,font-weight:bold
     classDef base   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef lossN  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef idle   fill:#5c6370,stroke:#7f848e,color:#fff
     classDef mathOp fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
 
     subgraph SR["Single-region"]
@@ -224,7 +224,7 @@ flowchart LR
 
     class u1,u2,u3a,u3b,u4a,u4b req
     class r1,r2 base
-    class r3 lossN
+    class r3 idle
     class r4,r5 train
     class r6,r7 mathOp
 ```
@@ -241,10 +241,10 @@ sequenceDiagram
     participant B as Region B - standby
 
     Note over A,B: t=0, Region A fails silently
-    DNS->>A: health check #1, fails
+    DNS->>A: health check #35;1, fails
     Note over DNS: t=0-30s, 30s check interval
-    DNS->>A: health check #2, fails
-    DNS->>A: health check #3, fails
+    DNS->>A: health check #35;2, fails
+    DNS->>A: health check #35;3, fails
     Note over DNS: 3 consecutive failures at t=90s, marks A unhealthy
     DNS->>B: promote B to primary
     Note over B: t=90-150s, promotion, catch up replication lag
@@ -290,15 +290,15 @@ quadrantChart
     title RPO vs relative cost, by strategy
     x-axis "Low RPO (little loss)" --> "High RPO (more loss)"
     y-axis "Low cost" --> "High cost"
-    quadrant-1 "Expensive insurance"
-    quadrant-2 "Sweet spot"
-    quadrant-3 "Cheapest, riskiest"
-    quadrant-4 "Overpaying for laxity"
+    quadrant-1 "Overpaying for laxity"
+    quadrant-2 "Expensive insurance"
+    quadrant-3 "Sweet spot"
+    quadrant-4 "Cheapest, riskiest"
     "Single-region + backup": [0.9, 0.08]
     "Cold standby": [0.75, 0.2]
     "Warm standby": [0.35, 0.45]
     "Read-local write-global": [0.55, 0.5]
-    "Active-active async": [0.3, 0.75]
+    "Active-active async": [0.27, 0.78]
     "Active-active sync": [0.05, 0.9]
     "Geo-partitioned": [0.4, 0.65]
 ```

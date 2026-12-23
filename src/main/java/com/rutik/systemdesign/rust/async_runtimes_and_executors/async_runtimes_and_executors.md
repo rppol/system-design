@@ -105,7 +105,7 @@ flowchart LR
     class worker train
     class reg mathOp
     class reactor,timer frozen
-    class bpool lossN
+    class bpool io
 ```
 
 The executor and the reactor meet only at the waker. The dotted edge is the exception path: a blocking call moved to a separate pool so the worker can return to the run queue.

@@ -570,7 +570,7 @@ flowchart LR
 
     SF(["PSP settlement<br/>file (nightly)"]) --> RJ(["Reconciliation<br/>job"])
     LG(["Internal<br/>ledger"]) --> RJ
-    RJ -->|"match"| OK(["Balanced ✓<br/>no action"])
+    RJ -->|"match"| OK(["Balanced<br/>no action"])
     RJ -->|"mismatch"| MQ(["Mismatch<br/>queue"])
     MQ --> C1(["Class 1<br/>auto-adjust"])
     MQ --> C2(["Class 2<br/>finance patch"])
@@ -928,7 +928,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    AL(["At-least-once<br/>retry until it happens<br/>(risk: duplicates)"]) --> SUM((" + "))
+    AL(["At-least-once<br/>retry until it happens<br/>(risk: duplicates)"]) --> SUM(("both together"))
     AM(["At-most-once<br/>idempotency key dedupe<br/>(risk: never happens)"]) --> SUM
     SUM --> EO(["Exactly-once<br/>happens once, no more"])
 

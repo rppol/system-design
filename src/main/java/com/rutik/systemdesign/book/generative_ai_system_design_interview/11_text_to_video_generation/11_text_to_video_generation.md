@@ -460,7 +460,7 @@ flowchart LR
     class BASE,TSR,SSR train
     class DEC frozen
     class PREV,ENC,OBJ,CDN io
-    class CKPT lossN
+    class CKPT io
 ```
 
 Caption: the cascade is visible as three separate model stages, and checkpointing between them
@@ -667,7 +667,7 @@ quadrantChart
     quadrant-4 "Chaotic - moves but morphs"
     "Independent per-frame": [0.62, 0.12]
     "Motion-collapsed model": [0.08, 0.95]
-    "Overtrained on static clips": [0.14, 0.82]
+    "Overtrained on static clips": [0.14, 0.76]
     "Good video model": [0.68, 0.85]
 ```
 
@@ -681,7 +681,7 @@ is exactly the wrong reward.
 xychart-beta
     title "Relative cost per generated output"
     x-axis "output type" ["one 512px image", "one 720p image", "16-frame clip", "96-frame clip", "96-frame 720p clip"]
-    y-axis "relative GPU cost, log-ish" 0 --> 100
+    y-axis "relative GPU cost, one 512px image = 1" 0 --> 100
     bar [1, 4, 18, 55, 95]
 ```
 

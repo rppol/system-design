@@ -151,8 +151,7 @@ flowchart LR
     R -->|"in C call or lock"| N(["py-spy dump --native<br/>gdb py-bt"])
 
     class S,H mathOp
-    class C lossN
-    class W,P train
+    class C,W,P train
     class R io
     class N frozen
 ```
@@ -165,16 +164,18 @@ the stuck thread is in Python code, because it needs the interpreter to reach a 
 ```mermaid
 sequenceDiagram
     participant D as Debugger process
-    participant K as OS (ptrace / task_for_pid)
+    participant K as OS
     participant T as Target interpreter
-    D->>K: open target memory (needs permission)
+    D->>K: open target memory
+    Note over D,T: ptrace or task_for_pid, needs permission
     D->>T: find PyRuntime via _Py_DebugOffsets
     D->>T: write script path to debugger_script_path
-    D->>T: set debugger_pending_call = 1
+    D->>T: debugger_pending_call = 1
     D->>T: set bit 5 in eval_breaker
     Note over D: sys.remote_exec returns at once
     T->>T: next safe point in main thread
-    T->>T: run script (audit event cpython.remote_debugger_script)
+    T->>T: run script
+    Note over D,T: audit event cpython.remote_debugger_script
 ```
 
 *The debugger never runs code itself. It flips a flag that the interpreter already checks

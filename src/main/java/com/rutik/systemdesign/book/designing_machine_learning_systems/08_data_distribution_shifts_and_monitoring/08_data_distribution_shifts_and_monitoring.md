@@ -567,7 +567,7 @@ flowchart LR
     class Q mathOp
     class ACC train
     class SS,TS,DR base
-    class ALERT lossN
+    class ALERT base
 ```
 
 Caption: accuracy is the truest detector but needs labels; when labels lag or are absent, drop to statistics — summary stats as a cheap screen, then two-sample tests, reducing dimensionality (or testing the low-dim prediction distribution) because KS is univariate and false-alarm-prone at scale.

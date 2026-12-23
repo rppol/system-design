@@ -136,11 +136,12 @@ flowchart TD
     job --> completionListener["JobCompletionListener\n(metrics, alerts)"]
 
     masterStep --> workerStep0["workerStep-0"]
-    masterStep --> workerStep1["workerStep-1"]
-    masterStep -.-> workerStepDots["..."]
+    masterStep --> workerStep1["workerStep-1\nto workerStep-6"]
     masterStep --> workerStep7["workerStep-7"]
 
     workerStep0 --> reader["FlatFileItemReader per partition\n(StepScope — one reader per partition, own file path)"]
+    workerStep1 --> reader
+    workerStep7 --> reader
     reader --> processor["CustomerItemProcessor\nvalidateRequired / parseDate/Revenue / enrich from countryNameCache / deriveCustomerTier"]
     processor --> writer["CustomerItemWriter\nJdbcTemplate.batchUpdate(UPSERT_SQL, 1000 rows)"]
     writer --> db@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL<br/>customers table", pos: "b", h: 44 }
@@ -150,7 +151,7 @@ flowchart TD
 
     class trigger req
     class scheduler,launcher,job,masterStep,completionListener base
-    class workerStep0,workerStep1,workerStepDots,workerStep7 train
+    class workerStep0,workerStep1,workerStep7 train
     class reader,writer io
     class processor mathOp
     class jobRepo frozen

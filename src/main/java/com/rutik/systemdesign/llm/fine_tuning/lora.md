@@ -99,7 +99,7 @@ flowchart LR
         x1([x]) --> W["W\nfrozen — no gradient"]
         x1 --> A["A · r×k\ntrainable"]
         A --> B["B · d×r\ntrainable"]
-        B -->|"× alpha/r"| plus((" + "))
+        B -->|"× alpha/r"| plus((" "))
         W --> plus
         plus --> h1([h])
     end
@@ -135,7 +135,7 @@ flowchart LR
     x([x]) --> Wx["W·x\nfrozen"]
     x --> A["A matrix\ntrainable"]
     A --> B["B matrix\ntrainable"]
-    Wx --> plus((" + "))
+    Wx --> plus((" "))
     B --> plus
     plus --> h([h])
     h --> loss([Loss])
@@ -145,9 +145,9 @@ flowchart LR
 
     class x,h io
     class Wx frozen
-    class A,B train
+    class A,B base
     class plus mathOp
-    class loss lossN
+    class loss io
 ```
 
 Solid arrows are the forward pass; dotted arrows are the backward pass (gradient
@@ -172,7 +172,7 @@ flowchart LR
     r2["request  tag: chat"]
     r3["request  tag: legal"]
     r4["request  tag: ..."]
-    base["Base Model\n14 GB · frozen\nloaded once on GPU"]
+    base["Base Model\n14 GB · frozen\nloaded once on GPU\nroutes by adapter_id"]
     a1["sql_adapter\n~34 MB\nB, A only"]
     a2["chat_adapter\n~34 MB\nB, A only"]
     a3["legal_adapter\n~34 MB\nB, A only"]
@@ -181,7 +181,7 @@ flowchart LR
     r2 --> base
     r3 --> base
     r4 --> base
-    base -->|"route by adapter_id"| a1
+    base --> a1
     base --> a2
     base --> a3
     base --> a4
@@ -851,10 +851,10 @@ flowchart TD
         sh --> oa["billing / tech-docs / returns adapters"]
     end
     subgraph ev["  Evaluation  "]
-        e1["JSON format adherence  91%  ←  61%"]
-        e2["Terminology accuracy   88%  ←  72%"]
-        e3["Response ≤200 words    94%  ←  78%"]
-        e4["System prompt tokens   120  ←  800"]
+        e1["JSON format adherence\n61% → 91%"]
+        e2["Terminology accuracy\n72% → 88%"]
+        e3["Response ≤200 words\n78% → 94%"]
+        e4["System prompt tokens\n800 → 120"]
     end
     dp --> ft
     ft --> sv

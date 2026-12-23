@@ -353,7 +353,7 @@ flowchart LR
     class VIS train
     class PROJ req
     class ROOM base
-    class NEED lossN
+    class NEED mathOp
     class TITLE train
     class PART4 frozen
 ```

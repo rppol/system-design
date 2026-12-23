@@ -156,9 +156,7 @@ flowchart LR
 
     class sol io
     class hd,hc mathOp
-    class mem req
-    class comp train
-    class lat lossN
+    class mem,comp,lat req
 ```
 
 Both SOL bars reading low is the easy-to-miss third branch — the fix there is occupancy and
@@ -215,17 +213,25 @@ flowchart TD
     classify -->|"kernels never\noverlap streams"| serial["Fix: add streams /\nasync copies for\nreal concurrency"]
     classify -->|"one kernel dominates\nthe timeline"| kernelslow["Nsight Compute:\nprofile that kernel alone"]
 
+    subgraph SYS["Fix the timeline"]
+        transfer
+        launch
+        serial
+    end
+
     kernelslow --> solcheck{"SOL bars: memory-bound\nor compute-bound?"}
     solcheck -->|"DRAM bar near\nroof, SM bar low"| memfix["Fix: coalescing, shared-\nmemory reuse, fewer\nbytes moved"]
     solcheck -->|"SM bar near\nroof, DRAM low"| compfix["Fix: fewer instructions,\nTensor Cores, less\ndivergence"]
     solcheck -->|"both bars low"| gate["Check occupancy +\nwarp-stall reasons\n(latency-hiding gap)"]
 
-    transfer --> remeasure["Re-measure:\nnsys + ncu"]
-    launch --> remeasure
-    serial --> remeasure
-    memfix --> remeasure
-    compfix --> remeasure
-    gate --> remeasure
+    subgraph KER["Fix the kernel"]
+        memfix
+        compfix
+        gate
+    end
+
+    SYS --> remeasure["Re-measure:\nnsys + ncu"]
+    KER --> remeasure
 
     remeasure --> target{"At target latency /\nnear the roofline ridge?"}
     target -->|"no — diagnose again"| classify
@@ -493,15 +499,18 @@ stateDiagram-v2
     classDef stall  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
     [*] --> Eligible
-    Eligible --> Selected : scheduler picks it
-    Selected --> NotSelected : another warp issues
+    Eligible --> NotSelected : another warp issues
     NotSelected --> Eligible : still ready
-    Selected --> LongScoreboard : waiting on global load
-    Selected --> Barrier : waiting at __syncthreads
-    Selected --> ShortScoreboard : waiting on shared mem
-    LongScoreboard --> Eligible : memory returns
-    Barrier --> Eligible : all warps arrive
-    ShortScoreboard --> Eligible : latency hidden
+    Eligible --> Selected : scheduler picks it
+    Selected --> LongScoreboard : global load
+    Selected --> ShortScoreboard : shared mem
+    Selected --> Barrier : __syncthreads
+    state "Stalled until the wait ends" as Stalled {
+        LongScoreboard
+        ShortScoreboard
+        Barrier
+    }
+    Stalled --> Eligible : memory returns, all warps arrive
 
     class Eligible ready
     class Selected active
@@ -1090,10 +1099,10 @@ flowchart TD
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    A(["p99 decode latency\n+40% since last release"]) --> B["nsys: decode_step range\nlonger, GPU near 100% busy\n-> one kernel dominates"]
-    B --> C["ncu on attention_gemv_kernel:\nSOL Memory 94% -> 66%,\nSOL Compute 14% -> 41%"]
+    A(["p99 decode latency\n+40% since last release"]) --> B["nsys: decode_step range longer\nGPU near 100% busy,\none kernel dominates"]
+    B --> C["ncu on attention_gemv_kernel\nSOL Memory 94% -> 66%,\nSOL Compute 14% -> 41%"]
     C --> D{"Diff review:\nextra expf/logf added\nfor 'safety'"}
-    D --> E["Fix: same bytes, longer\nkernel -- remove the unneeded\ntranscendental ops to restore\nthe 94% memory roof"]
+    D --> E["Fix: remove the unneeded\ntranscendental ops\n(restores the 94% memory roof)"]
     E --> F["Re-measure: SOL Compute\nback to ~15%, p99 latency\nback to baseline"]
 
     class A lossN

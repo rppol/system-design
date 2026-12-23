@@ -220,7 +220,7 @@ flowchart LR
     class LagCtl req
     class Replica base
     class Verify frozen
-    class Monitor lossN
+    class Monitor mathOp
 ```
 
 The application never talks to the backfill worker or the lag controller directly — it
@@ -375,18 +375,17 @@ pauses on WAL-queue depth and Patroni's apdex signal rather than a fixed sleep.
 stateDiagram-v2
     classDef expand fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef migrate fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
-    classDef contract fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef contract fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef cleanup fill:#c678dd,stroke:#9b59b6,color:#fff
 
     [*] --> Expand
     Expand --> Migrate: backfill starts
-    Migrate --> Contract: backfill done<br/>checksum verified
+    Migrate --> Contract: backfill verified
     Contract --> Cleanup: app deployed reading<br/>id as bigint
-    Cleanup --> [*]
 
     Expand --> [*]: rollback, drop column<br/>+ trigger, instant
     Migrate --> [*]: rollback, drop index<br/>+ constraint, instant
-    Contract --> Migrate: rollback, rename back<br/>ONLY before app deploy
+    Contract --> Migrate: rollback, only<br/>before app deploy
     Cleanup --> [*]: no rollback,<br/>point of no return
 
     class Expand expand

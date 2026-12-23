@@ -215,9 +215,9 @@ The kernel is three programs sharing one CTA, connected by two asynchronous pipe
 ```mermaid
 flowchart LR
     subgraph HOST["Host — @cute.jit"]
-        MK(["make_tiled_tma_atom_A/B"])
+        MK(["make_tiled_tma_atom_A<br/>and _B"])
         MMA(["make_trivial_tiled_mma<br/>CtaGroup.TWO"])
-        LAUNCH(["kernel launch<br/>grid, block=192, cluster"])
+        LAUNCH(["launch<br/>grid, block=192, cluster"])
     end
     subgraph CTA["Device CTA — 6 warps, 192 threads"]
         TMAW(["TMA warp<br/>id 5"])
@@ -225,17 +225,15 @@ flowchart LR
         EPIW(["Epilogue warps<br/>id 0-3"])
     end
     SMEM[("SMEM<br/>sA / sB<br/>6 stages")]
-    TMEM[("TMEM<br/>128x128 FP32<br/>accumulator")]
+    TMEM[("TMEM<br/>128x128<br/>FP32 sums")]
     GMEM[("HBM<br/>A, B, C")]
 
     MK --> LAUNCH
     MMA --> LAUNCH
-    LAUNCH --> TMAW
-    LAUNCH --> MMAW
-    LAUNCH --> EPIW
-    GMEM -->|"cp.async.bulk.tensor"| SMEM
+    LAUNCH --> CTA
+    GMEM -->|"TMA load"| SMEM
     TMAW -->|"issues"| SMEM
-    SMEM -->|"tcgen05.mma reads"| MMAW
+    SMEM -->|"tcgen05.mma"| MMAW
     MMAW -->|"writes"| TMEM
     TMEM -->|"tcgen05.ld"| EPIW
     EPIW -->|"TMA store"| GMEM

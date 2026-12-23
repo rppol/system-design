@@ -151,9 +151,9 @@ classDiagram
     Component <|.. Composite
     Component <|.. DecoratorA
     Component <|.. DecoratorB
-    Composite "1" o-- "*" Component : children
-    DecoratorA --> Component : wraps
-    DecoratorB --> Component : wraps
+    Composite o-- Component : children 0..*
+    DecoratorA o-- Component : wraps
+    DecoratorB o-- Component : wraps
 ```
 
 *Leaf and Composite both realize `Component`, so a caller never needs to know which one it holds; Composite aggregates any number of `Component` children while `DecoratorA`/`DecoratorB` each wrap a single `Component` instance — the shared interface is what lets trees and wrappers nest inside each other freely.*

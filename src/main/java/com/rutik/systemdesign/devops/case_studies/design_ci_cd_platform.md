@@ -378,14 +378,14 @@ func (s *Scheduler) nextRunnable(ctx context.Context, tenant string) (Job, bool)
 
 ```mermaid
 stateDiagram-v2
+    state "Registered<br/>clean rootfs" as Registered
     [*] --> Assigned
     Assigned --> Booting: boot microVM
-    Booting --> Registered: register
-    Registered --> Pulling: pull job
-    Pulling --> Running: run steps
-    Running --> Reporting: report status
+    Booting --> Registered
+    Registered --> Pulling
+    Pulling --> Running
+    Running --> Reporting
     Reporting --> [*]: DESTROY
-    note right of Registered: clean rootfs, no prior tenant state ever
 ```
 
 Every runner passes through this lifecycle exactly once, from job assignment to self-destruction, so no tenant's state ever survives into the next job.

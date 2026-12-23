@@ -127,19 +127,19 @@ flowchart LR
     classDef step fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef bad fill:#e06c75,stroke:#c0392b,color:#fff
     r(["Request<br/>GET /checkout"]) --> u{"Locale in<br/>URL path?"}
-    u -->|"yes"| m(["Match against<br/>supported list"])
+    u -->|"yes"| m(["Match with<br/>supported list"])
     u -->|"no"| c{"Saved<br/>preference?"}
     c -->|"yes"| m
-    c -->|"no"| h(["Accept-Language<br/>one tag in Chrome 139+"])
+    c -->|"no"| h(["Accept-Language<br/>one tag,<br/>Chrome 139+"])
     h --> m
     m --> f(["Fallback chain<br/>pt-BR, pt, en"])
     f --> red(["Redirect to<br/>/pt-BR/checkout"])
-    ip(["IP geolocation"]) -.->|"region defaults only"| f
+    ip(["IP geolocation"]) -.->|"region<br/>defaults only"| f
     class r io
     class u,c q
     class m,f,h step
     class red good
-    class ip bad
+    class ip step
 ```
 
 The redirect puts the locale in the URL, which makes the page shareable, cacheable per locale
@@ -228,8 +228,8 @@ sentence keeps its order.
 sequenceDiagram
     participant App
     participant Date as Date (local)
-    participant T as Temporal.ZonedDateTime
-    App->>T: from 2026-03-08 02:30 in America/New_York
+    participant T as Temporal
+    App->>T: ZonedDateTime from 2026-03-08 02:30 in America/New_York
     T-->>App: 03:30-04:00, the 02:00 to 03:00 hour does not exist
     App->>T: 01:30-05:00 add 1 day
     T-->>App: 2026-03-09 01:30-04:00, same wall time

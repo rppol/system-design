@@ -141,7 +141,7 @@ sequenceDiagram
     participant S as Screen reader
     U->>I: types two letters
     I->>L: filter down to 12 options
-    I->>I: aria-expanded true, aria-controls points at the list
+    I->>I: aria-expanded true,<br/>aria-controls points at the list
     L-->>S: polite region reads 12 results available
     U->>I: ArrowDown
     I->>I: aria-activedescendant becomes opt-1

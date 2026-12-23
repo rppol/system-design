@@ -135,7 +135,7 @@ flowchart LR
     class BPP req
     class BQP train
     class NP,PH,S2 mathOp
-    class PPP,PSPACE lossN
+    class PPP,PSPACE mathOp
 ```
 
 *Every arrow shown is a **proven** containment. What is deliberately absent is any arrow between BQP and NP in either direction — that relationship is open, and drawing it is the most common way this diagram is got wrong.*

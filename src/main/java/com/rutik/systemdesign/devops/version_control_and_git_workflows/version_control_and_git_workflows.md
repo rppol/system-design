@@ -338,13 +338,12 @@ stateDiagram-v2
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    state "Purged, not rotated" as PurgedOnly
+    state "Purged, not rotated<br/>secret still valid" as PurgedOnly
 
     [*] --> Committed
     Committed --> Pushed: git push
     Pushed --> Compromised: leaked into remote history
     Compromised --> PurgedOnly: git filter-repo
-    PurgedOnly --> Compromised: still valid if not rotated
     Compromised --> Rotated: rotate immediately
     Rotated --> Safe: old secret now invalid
     Safe --> [*]
@@ -352,12 +351,12 @@ stateDiagram-v2
     class Committed base
     class Pushed req
     class Compromised lossN
-    class PurgedOnly frozen
+    class PurgedOnly lossN
     class Rotated mathOp
     class Safe train
 ```
 
-Purging history alone loops right back to `Compromised` — the secret is still valid until it's rotated, which is why rotation, not scrubbing, is the mandatory first step.
+Purging history alone is a dead end: the secret stays valid until it is rotated, so rotation, not scrubbing, is the mandatory first step.
 
 **Pitfall 3 — Long-lived feature branches.** A branch open for 6 weeks diverges so far that the merge is a multi-day conflict-resolution slog and integration bugs surface late. FIX: short-lived branches (<2 days), merge to trunk continuously, hide incomplete work behind feature flags.
 

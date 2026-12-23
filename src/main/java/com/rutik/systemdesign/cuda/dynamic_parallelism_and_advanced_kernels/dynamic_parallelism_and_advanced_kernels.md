@@ -170,7 +170,7 @@ flowchart LR
     class P,C1,C2 gpu
     class D0,D1 io
     class R0,R1 fast
-    class Cap slow
+    class Cap gpu
 ```
 
 Nesting is capped at 24 levels in hardware, and every grid still in flight
@@ -372,14 +372,14 @@ flowchart LR
     classDef gpu     fill:#c678dd,stroke:#9b59b6,color:#fff
 
     subgraph flat["Flat grid -- launch cost paid once"]
-        direction TB
+        direction LR
         H1["Host launches ONE grid\nsized for the worst case"]
-        F1["Every thread processes\none cell, most doing no-op work"]
+        F1["Every thread processes one cell\nmost do no-op work"]
         H1 --> F1
     end
 
     subgraph cdp["Dynamic parallelism -- launch cost paid per child"]
-        direction TB
+        direction LR
         H2["Host launches coarse\nparent grid (one launch)"]
         P2["Parent thread evaluates\nerror estimate per cell"]
         C2["Child grid launched ONLY\nfor cells needing refinement"]
@@ -387,7 +387,7 @@ flowchart LR
     end
 
     subgraph persist["Persistent kernel -- launch cost paid once, work pulled"]
-        direction TB
+        direction LR
         H3["Host launches ONE grid sized\nto resident-block capacity"]
         Q3["Resident blocks loop,\npulling from a shared work queue"]
         H3 --> Q3
@@ -874,9 +874,7 @@ flowchart LR
     Q4 -->|"no"| Flat2(["Default: flat grid,<br/>re-profile later"])
 
     class Q1,Q2,Q3,Q4 io
-    class Graphs,Flat,Persist fast
-    class CDP gpu
-    class Flat2 slow
+    class Graphs,Flat,CDP,Persist,Flat2 gpu
 ```
 
 This is the same decision procedure the prose below walks through, collapsed
@@ -1314,7 +1312,7 @@ flowchart LR
 
     class H driver
     class P io
-    class C slow
+    class C driver
     class NOOP fast
 ```
 

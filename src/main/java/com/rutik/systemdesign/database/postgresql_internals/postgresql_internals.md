@@ -132,10 +132,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     DT(dead tuples<br/>accumulating) --> CMP{"tuples over<br/>threshold?"}
-    THR(threshold<br/>50 + 0.2 × rows) --> CMP
-    CMP -->|"no · still under<br/>2,000,050 on 10M rows"| WAIT(bloat keeps growing<br/>no autovacuum yet)
-    CMP -->|"yes · 2,000,050+<br/>dead tuples"| FIRE(autovacuum worker<br/>fires on table)
-    WAIT -.-> DT
+    THR(threshold<br/>50 + 0.2 × rows<br/>2,000,050 on 10M rows) --> CMP
+    CMP -->|"no"| WAIT(bloat keeps growing<br/>no autovacuum yet)
+    CMP -->|"yes"| FIRE(autovacuum worker<br/>fires on table)
+    WAIT -.->|"next check"| CMP
 
     class DT req
     class THR base
@@ -222,8 +222,8 @@ stateDiagram-v2
 
     [*] --> Healthy
     Healthy --> Aging: transactions<br/>consume XIDs
-    Aging --> Healthy: autovacuum freeze<br/>age under 200M default
-    Aging --> Alert: datfrozenxid age<br/>passes 1 billion
+    Aging --> Healthy: autovacuum<br/>freeze, age<br/>under 200M
+    Aging --> Alert: datfrozenxid<br/>age passes<br/>1 billion
     Alert --> Emergency: age passes<br/>1.8 billion
     Emergency --> ReadOnly: under 3M XIDs left<br/>new XIDs refused
     ReadOnly --> Healthy: VACUUM FREEZE<br/>on all tables
@@ -286,9 +286,9 @@ flowchart LR
     PL --> EX([Executor<br/>runs plan, returns rows])
 
     subgraph PLANOPT["Cost-based plan selection"]
-        STAT(Statistics<br/>pg_statistic histograms)
-        COST(Cost model<br/>seq/random/cpu costs)
-        NODES(Plan nodes<br/>SeqScan · IndexScan · HashJoin)
+        STAT(Statistics<br/>pg_statistic)
+        COST(Cost model<br/>I/O and CPU)
+        NODES(Plan nodes<br/>SeqScan,<br/>HashJoin)
     end
 
     PL -.-> STAT

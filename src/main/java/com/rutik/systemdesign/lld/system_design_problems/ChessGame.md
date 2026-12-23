@@ -47,12 +47,15 @@ classDiagram
         +getValidMoves(Position, Board) List~Position~
     }
 
-    class King
-    class Queen
-    class Rook
-    class Bishop
-    class Knight
-    class Pawn
+    class PieceClasses["Piece classes"] {
+        <<6 classes>>
+        King
+        Queen
+        Rook
+        Bishop
+        Knight
+        Pawn
+    }
 
     class MoveCommand {
         <<interface>>
@@ -105,12 +108,7 @@ classDiagram
     class GameClock
 
     Board *-- Piece : contains
-    Piece <|-- King
-    Piece <|-- Queen
-    Piece <|-- Rook
-    Piece <|-- Bishop
-    Piece <|-- Knight
-    Piece <|-- Pawn
+    Piece <|-- PieceClasses : extend
     MoveCommand <|.. ChessMoveCommand : implements
     ChessMoveCommand --> Move : wraps
     ChessMoveCommand --> Board : mutates

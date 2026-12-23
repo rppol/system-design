@@ -189,7 +189,7 @@ flowchart LR
 
     class sig,page io
     class sev mathOp
-    class kill lossN
+    class kill io
     class freeze frozen
     class replay req
     class fix train

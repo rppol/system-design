@@ -649,7 +649,7 @@ flowchart TD
     da --> ni
 
     class rev info
-    class cogs bad
+    class cogs warn
     class gp good
     class opex warn
     class ebitda good
@@ -690,13 +690,13 @@ quadrantChart
     x-axis "Low cost" --> "High cost"
     y-axis "Commodity" --> "Core differentiator"
     quadrant-1 "Build: differentiator worth the spend"
-    quadrant-2 "Question the spend either way"
+    quadrant-2 "Build: differentiating and cheap"
     quadrant-3 "Buy: cheap and not differentiating"
-    quadrant-4 "Buy now, revisit if it becomes core"
+    quadrant-4 "Buy, and question the spend"
     "Auth / SSO": [0.35, 0.2]
     "Internal admin tooling": [0.25, 0.15]
     "Core recommendation engine": [0.7, 0.9]
-    "Payment processing": [0.55, 0.15]
+    "Payment processing": [0.58, 0.3]
     "Proprietary ranking model": [0.75, 0.85]
     "CI/CD pipeline": [0.3, 0.3]
 ```

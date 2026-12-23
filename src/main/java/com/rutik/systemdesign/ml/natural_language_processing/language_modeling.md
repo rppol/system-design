@@ -251,8 +251,8 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    q{"trigram (w-2, w-1, w) seen?"} -->|yes| t3["P_KN(w | w-2, w-1)\ndiscounted count"]
-    q -->|no| q2{"bigram (w-1, w) seen?"}
+    q{"trigram (w-2, w-1, w) seen?"} -->|yes| t3["P_KN(w | w-2, w-1)\ndiscounted count"]
+    q -->|no| q2{"bigram (w-1, w) seen?"}
     q2 -->|yes| t2["mix: alpha(w-2,w-1) * P_KN(w | w-1)"]
     q2 -->|no| t1["mix: alpha(w-1) * P_KN(w)"]
     t1 --> uni["continuation floor P_cont(w)\nnever exactly zero"]

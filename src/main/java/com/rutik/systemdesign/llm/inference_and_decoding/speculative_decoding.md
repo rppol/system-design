@@ -77,8 +77,8 @@ flowchart TD
     class Prefix,Net io
     class Draft proc
     class Target llm
-    class Verdict decide
-    class Accept,Resample proc
+    class Verdict,Resample decide
+    class Accept proc
 ```
 
 The target model's verification pass is prefill-shaped (all K positions in parallel), so it costs ~the same as generating 1 token autoregressively — the speedup comes from accepting multiple draft tokens per pass.

@@ -159,11 +159,11 @@ quadrantChart
     quadrant-2 Rising judgment work
     quadrant-3 Stable craft
     quadrant-4 Commodity, low leverage
-    "Writing an unambiguous spec": [0.2, 0.9]
-    "Deciding which problem is worth solving": [0.15, 0.95]
+    "Writing an unambiguous spec": [0.22, 0.84]
+    "Deciding which problem is worth solving": [0.15, 0.96]
     "Boilerplate CRUD implementation": [0.9, 0.15]
-    "Reviewing a plausible-looking diff critically": [0.35, 0.85]
-    "Owning the consequence of shipped output": [0.1, 0.9]
+    "Reviewing a plausible-looking diff critically": [0.37, 0.76]
+    "Owning the consequence of shipped output": [0.08, 0.84]
     "Writing unit test scaffolding": [0.85, 0.3]
 ```
 

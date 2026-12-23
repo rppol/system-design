@@ -153,29 +153,26 @@ flowchart LR
 
     subgraph WriteSide["Command Side"]
         direction LR
-        Cmd(Command)
-        CmdH(Command Handler<br/>validates, loads aggregate)
-        Agg(Aggregate<br/>emits events, version N)
+        CmdH(Command Handler<br/>validates,<br/>loads aggregate)
+        Agg(Aggregate<br/>emits events,<br/>version N)
     end
 
     subgraph ReadSide["Query Side"]
         direction LR
-        Qry(Query)
-        QryH(Query Handler<br/>reads read model)
-        RM(Read Model<br/>Postgres / Redis / ES)
+        QryH(Query Handler<br/>reads the<br/>read model)
+        RM(Read Model<br/>Postgres,<br/>Redis or ES)
     end
 
-    Store(Event Store<br/>append-only, global seq.)
-    Proj(Projector<br/>subscribes to stream)
+    Store(Event Store<br/>append-only,<br/>global seq.)
+    Proj(Projector<br/>updates the<br/>read model)
 
-    Client --> Cmd
-    Client --> Qry
-    Cmd --> CmdH --> Agg --> Store
-    Qry --> QryH --> RM
-    Store -.->|"stream"| Proj -.->|"updates"| RM
+    Client --> CmdH
+    Client --> QryH
+    CmdH --> Agg --> Store
+    QryH --> RM
+    Store -.-> Proj -.-> RM
 
     class Client io
-    class Cmd,Qry req
     class CmdH,QryH,Proj mathOp
     class Agg train
     class Store,RM base
@@ -183,7 +180,7 @@ flowchart LR
 
 ### Snapshot Lifecycle
 
-Replaying from zero costs 52 event applications (red, the expensive path); loading the snapshot at v50 and replaying only v51 and v52 (green, the fast path) reaches the same current state in 2.
+Replaying from zero costs 52 event applications (the expensive path); loading the snapshot at v50 and replaying only v51 and v52 (the fast path) reaches the same current state in 2.
 
 ```mermaid
 flowchart LR
@@ -206,7 +203,7 @@ flowchart LR
 
     class Events req
     class Snap frozen
-    class NoSnap lossN
+    class NoSnap mathOp
     class WithSnap train
     class State base
 ```
@@ -237,8 +234,8 @@ flowchart LR
     CRUD(Traditional CRUD)
     CQRSOnly(CQRS alone)
     ESOnly(Event Sourcing alone)
-    ESCQRS(Full ES + CQRS)
-    ESCQRSSaga(Full ES + CQRS + Saga)
+    ESCQRS(ES + CQRS)
+    ESCQRSSaga(ES + CQRS<br/>+ Saga)
 
     Q1 -->|No| Q2
     Q2 -->|No| CRUD
@@ -254,7 +251,7 @@ flowchart LR
     class CQRSOnly req
     class ESOnly frozen
     class ESCQRS train
-    class ESCQRSSaga lossN
+    class ESCQRSSaga train
 ```
 
 ---
@@ -712,13 +709,13 @@ flowchart LR
 
     Events(Event Stream)
 
-    CustStatus(Customer Order Status<br/>Redis / PostgreSQL<br/>p99 under 5ms)
-    Fulfillment("Warehouse Fulfillment<br/>p99 under 50ms")
-    Revenue("Finance Revenue<br/>30s lag OK")
+    CustStatus(Order Status<br/>OrderPlaced,<br/>OrderShipped,<br/>OrderDelivered,<br/>OrderCancelled)
+    Fulfillment("Warehouse<br/>InventoryReserved,<br/>PaymentConfirmed")
+    Revenue("Finance<br/>OrderPlaced,<br/>PaymentConfirmed,<br/>PaymentRefunded")
 
-    Events -->|"OrderPlaced, OrderShipped,<br/>OrderDelivered, OrderCancelled"| CustStatus
-    Events -->|"InventoryReserved,<br/>PaymentConfirmed"| Fulfillment
-    Events -->|"OrderPlaced, PaymentConfirmed,<br/>PaymentRefunded"| Revenue
+    Events -->|"Redis or PostgreSQL<br/>p99 under 5ms"| CustStatus
+    Events -->|"p99 under 50ms"| Fulfillment
+    Events -->|"30s lag OK"| Revenue
 
     class Events req
     class CustStatus train
@@ -734,7 +731,7 @@ stateDiagram-v2
     state "Reserve Inventory<br/>timeout 60s" as S2
     state "Schedule Shipment<br/>timeout 1hr SLA" as S3
     state "Refund Payment<br/>compensation" as Comp1
-    state "Release Inventory<br/>+ Refund Payment<br/>compensation" as Comp2
+    state "Release and Refund<br/>compensation" as Comp2
     state "Order Cancelled" as Cancelled
     state "Saga Complete" as Success
 
@@ -743,9 +740,9 @@ stateDiagram-v2
     S1 --> Cancelled: PaymentFailed
     S2 --> S3: InventoryReserved
     S2 --> Comp1: InventoryFailed
-    Comp1 --> Cancelled: PaymentRefunded
+    Comp1 --> Cancelled: refunded
     S3 --> Success: OrderShipped
-    S3 --> Comp2: ShipmentFailed
+    S3 --> Comp2: shipment fails
     Comp2 --> Cancelled: compensated
     Success --> [*]
     Cancelled --> [*]

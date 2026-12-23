@@ -150,22 +150,22 @@ flowchart LR
 
     ent(["json.Marshal(v)"]) --> jm{"implements<br/>json.Marshaler?"}
     jm -->|yes| mj("call MarshalJSON<br/>then compact and<br/>validate the result")
-    jm -->|no| tm{"implements<br/>encoding.TextMarshaler?"}
+    jm -->|no| tm{"implements encoding's<br/>TextMarshaler?"}
     tm -->|yes| mt("call MarshalText<br/>wrap the bytes<br/>in quotes")
     tm -->|no| kind{"reflect.Kind<br/>of the value"}
-    kind -->|struct| plan("look up the cached<br/>field plan for this<br/>reflect.Type")
-    kind -->|"map, slice, array"| elem("recurse per element<br/>map keys sorted<br/>lexically")
-    kind -->|"chan, func, complex"| oops("UnsupportedTypeError")
+    kind -->|struct| plan("look up the field plan<br/>cached by reflect.Type")
+    kind -->|"map, slice, array"| elem("recurse per element<br/>map keys sorted")
+    kind -->|"chan, func, complex"| oops("error<br/>unsupported type")
     kind -->|scalar| lit("write the literal")
     plan --> miss{"plan cached?"}
     miss -->|no| build("walk exported fields<br/>parse tags, resolve<br/>embedded promotion")
-    miss -->|yes| run("execute the plan,<br/>skipping omitted<br/>fields")
+    miss -->|yes| run("execute the plan<br/>skip omitted fields")
     build --> run
 
     class ent entry
     class jm,tm,kind,miss iface
-    class plan,build,run cache
-    class mj,mt,elem,lit work
+    class plan,build,run,elem,lit cache
+    class mj,mt work
     class oops bad
 ```
 
@@ -230,22 +230,21 @@ flowchart LR
     classDef src   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef heavy fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef light fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef out   fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
 
     body(["request body<br/>2 GB of JSON"]) --> pathA("io.ReadAll<br/>into one byte slice")
     body --> pathB("json.NewDecoder<br/>over the reader")
     pathA --> buf("2 GB resident<br/>plus GC pressure<br/>from one huge object")
     buf --> um("json.Unmarshal<br/>builds the whole<br/>Go value too")
     um --> oom(["peak RSS above 4 GB<br/>one request OOM-kills<br/>the pod"])
-    pathB --> tokrd("read the opening<br/>array token, then<br/>Decode one element<br/>at a time")
-    tokrd --> proc("handle element,<br/>let it become<br/>garbage")
-    proc --> okd(["peak RSS bounded by<br/>the largest single<br/>element plus a<br/>512-byte read buffer"])
+    pathB --> tokrd("read token by token<br/>open the array, then<br/>Decode one element<br/>at a time")
+    tokrd --> proc("handle element<br/>let it become<br/>garbage")
+    proc --> okd(["peak RSS bounded<br/>by the largest element<br/>plus a 512-byte<br/>read buffer"])
 
     class body src
     class pathA,buf,um heavy
     class pathB,tokrd,proc light
     class oom heavy
-    class okd out
+    class okd light
 ```
 
 ---

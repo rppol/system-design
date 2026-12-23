@@ -97,8 +97,8 @@ flowchart LR
     classDef unC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef outC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
-    K(["one keystroke"]):::inC --> C(["controlled: setState<br/>on the form object"]):::ctlC
-    K --> U(["uncontrolled: the DOM<br/>node holds it"]):::unC
+    K(["one keystroke"]):::inC --> C(["controlled:<br/>setState on the<br/>form object"]):::ctlC
+    K --> U(["uncontrolled:<br/>the DOM node<br/>holds it"]):::unC
     C --> C1(["41 components<br/>re-render"]):::ctlC
     C1 --> C2(["11-14 ms commit<br/>at 6x CPU throttle"]):::ctlC
     U --> U1(["0 components<br/>re-render"]):::unC
@@ -143,12 +143,14 @@ flowchart LR
     classDef cliC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef srvC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
+    classDef errC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+
     Z(["one Zod object<br/>in shared code"]):::srcC --> S(["Standard Schema v1<br/>tilde-standard interface"]):::ifC
     Z --> T(["z.infer gives<br/>the payload type"]):::srcC
     S --> R(["form resolver,<br/>no adapter needed"]):::cliC
     S --> V(["server parse inside<br/>the Server Function"]):::srvC
-    R --> F(["field errors<br/>by path"]):::cliC
-    V --> E(["422 with the same<br/>error paths"]):::srvC
+    R --> F(["field errors<br/>by path"]):::errC
+    V --> E(["422 with the same<br/>error paths"]):::errC
     E --> F
 ```
 
@@ -183,7 +185,7 @@ sequenceDiagram
     autonumber
     participant T as Typing
     participant N as Network
-    participant U as UI
+    participant U as Form UI
     T->>N: check jane, 400 ms debounce fires
     T->>N: check janet, next debounce fires
     N-->>U: janet is free, 140 ms
@@ -204,7 +206,7 @@ flowchart LR
     classDef srvC fill:#2c313a,stroke:#c678dd,color:#abb2bf
 
     A(["which step<br/>the user is on"]):::urlC --> AU(["URL query param,<br/>survives back and reload"]):::urlC
-    B(["answers so far"]):::memC --> BM(["React state only,<br/>lost on reload"]):::memC
+    B(["answers so far"]):::srvC --> BM(["React state only,<br/>lost on reload"]):::memC
     B --> BS(["sessionStorage draft,<br/>survives reload"]):::stoC
     B --> BD(["server draft row,<br/>survives device change"]):::srvC
     C(["validated whole form"]):::srvC --> CS(["server parse<br/>on final submit"]):::srvC

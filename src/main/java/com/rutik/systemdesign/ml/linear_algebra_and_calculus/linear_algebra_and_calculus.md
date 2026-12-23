@@ -430,13 +430,13 @@ flowchart LR
     z3 --> L(["Loss L"])
 
     L -.->|"∂L/∂z_3"| z3
-    z3 -.->|"W_3^T · ∂L/∂z_3"| a2
+    z3 -.->|"W_3^T·∂L/∂z_3"| a2
     a2 -.->|"⊙ (z_2 > 0)"| z2
     z2 -.->|"∂L/∂a_1"| a1
 
     class a1 io
     class z2,z3,a2 mathOp
-    class L lossN
+    class L mathOp
 ```
 
 Solid arrows are the forward pass; dotted arrows are the backward pass carrying gradients

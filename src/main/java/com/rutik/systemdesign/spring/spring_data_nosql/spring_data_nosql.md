@@ -16,13 +16,13 @@ through `RedisTemplate` and `@RedisHash` repositories), plus the reactive varian
 
 ```mermaid
 flowchart TD
-    A["Your Code (Service layer)"] --> B["Spring Data repository proxy\n(from Repository / CrudRepository)"]
+    A["Your Code (Service layer)"] --> B["Spring Data repository proxy\nfrom Repository\nor CrudRepository"]
     B --> C1["Spring Data JPA\nJpaRepository"]
     B --> C2["Spring Data MongoDB\nMongoRepository"]
     B --> C3["Spring Data Redis\nCrudRepository + KeyValue"]
-    C1 --> D1["Hibernate -> JDBC -> RDBMS"]
-    C2 --> D2["MongoTemplate -> Mongo Java Driver -> MongoDB"]
-    C3 --> D3["RedisKeyValueAdapter -> RedisTemplate -> Lettuce -> Redis"]
+    C1 --> D1["RDBMS\nthrough Hibernate, JDBC"]
+    C2 --> D2["MongoDB\nthrough MongoTemplate,\nMongo Java driver"]
+    C3 --> D3["Redis\nthrough RedisTemplate,\nLettuce"]
 ```
 
 Key terms:
@@ -100,14 +100,13 @@ flowchart LR
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef rx    fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    A(["Repository&lt;T, ID&gt;<br/>marker, no methods"]) --> B("CrudRepository&lt;T, ID&gt;<br/>save, findById, delete, count")
-    A --> C("PagingAndSortingRepository&lt;T, ID&gt;<br/>findAll(Pageable), findAll(Sort)")
-    B --> D("MongoRepository&lt;T, ID&gt;<br/>+ insert(), + QueryByExampleExecutor")
-    C --> D
-    B --> E("Redis: CrudRepository directly<br/>no store-specific interface")
-    A --> F("ReactiveCrudRepository&lt;T, ID&gt;<br/>Mono/Flux-returning")
-    F --> G("ReactiveMongoRepository<br/>native reactive Mongo driver")
-    F --> H("R2dbcRepository<br/>Spring Data R2DBC, relational")
+    A(["Repository&lt;T, ID&gt;<br/>marker, no methods"]) --> B("CrudRepository<br/>save, findById,<br/>delete, count")
+    A --> C("PagingAndSortingRepository<br/>findAll(Pageable),<br/>findAll(Sort)")
+    B --> D("MongoRepository<br/>adds paging, insert(),<br/>QueryByExampleExecutor")
+    B --> E("Redis<br/>CrudRepository directly,<br/>no store-specific interface")
+    A --> F("ReactiveCrudRepository<br/>returns Mono or Flux")
+    F --> G("ReactiveMongoRepository<br/>reactive Mongo driver")
+    F --> H("R2dbcRepository<br/>relational, R2DBC")
 
     class A base
     class B,C io
@@ -157,13 +156,13 @@ so `MongoRepository` reaches both branches (through their `ListCrudRepository` a
 
 ```mermaid
 flowchart TD
-    A["ApplicationContext startup"] --> B["MongoRepositoryFactoryBean.afterPropertiesSet()"]
-    B --> C["Query lookup strategy, per method"]
-    C --> C1["1. Declared @Query / @Aggregation on the method"]
-    C --> C2["2. Derived from method name via PartTree"]
-    C1 --> D["Proxy backed by MongoTemplate"]
+    A["Startup\nApplicationContext"] --> B["Create the repository\nMongoRepositoryFactoryBean\n.afterPropertiesSet()"]
+    B --> C["Query lookup\nfor each method"]
+    C --> C1["1. Declared query\n@Query or @Aggregation\non the method"]
+    C --> C2["2. Derived query\nPartTree reads\nthe method name"]
+    C1 --> D["Proxy\nbacked by MongoTemplate"]
     C2 --> D
-    D --> E["OrderRepository bean ready in context"]
+    D --> E["Bean ready\nOrderRepository"]
 ```
 
 ### Redis Repository Call Flow: save() and findByX()
@@ -1233,17 +1232,17 @@ flowchart TD
     Gateway --> CartSvc["CartService"]
     Gateway --> TrendSvc["LeaderboardService"]
 
-    ProductSvc --> ProductRepo["MongoRepository / MongoTemplate\n(indexed, paged, aggregation)"]
+    ProductSvc --> ProductRepo["Product data\nMongoRepository,\nMongoTemplate"]
     ProductRepo --> Mongo
 
-    SessionSvc --> SessionRepo["@RedisHash Session\n(TTL, @Indexed userId)"]
-    CartSvc --> CartOps["RedisTemplate.opsForHash\n(cart line items)"]
-    TrendSvc --> ZSetOps["RedisTemplate.opsForZSet\n(trending leaderboard)"]
+    SessionSvc --> SessionRepo["@RedisHash Session\nTTL, @Indexed userId"]
+    CartSvc --> CartOps["opsForHash\ncart line items"]
+    TrendSvc --> ZSetOps["opsForZSet\ntrending leaderboard"]
     SessionRepo --> Redis
     CartOps --> Redis
     ZSetOps --> Redis
 
-    ProductSvc -->|"view event"| Stream["opsForStream + consumer group\n(recently-viewed fan-out)"]
+    ProductSvc -->|"view event"| Stream["opsForStream\nconsumer group,\nrecently viewed"]
     Stream --> Redis
 
     Mongo@{ icon: "logos:mongodb", form: "square", label: "MongoDB 7.0<br/>replica set", pos: "b", h: 44 }

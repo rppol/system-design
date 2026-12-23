@@ -129,11 +129,14 @@ classDiagram
         +ejectCard(ATMContext)
     }
 
-    class IdleState
-    class CardInsertedState
-    class PINVerifiedState
-    class TransactionState
-    class OutOfCashState
+    class StateClasses["State classes"] {
+        <<5 classes>>
+        IdleState
+        CardInsertedState
+        PINVerifiedState
+        TransactionState
+        OutOfCashState
+    }
 
     class ATMContext {
         -state ATMStateHandler
@@ -162,11 +165,7 @@ classDiagram
     Transaction <|.. BalanceInquiryTransaction
     Transaction <|.. TransferTransaction
 
-    ATMStateHandler <|.. IdleState
-    ATMStateHandler <|.. CardInsertedState
-    ATMStateHandler <|.. PINVerifiedState
-    ATMStateHandler <|.. TransactionState
-    ATMStateHandler <|.. OutOfCashState
+    ATMStateHandler <|.. StateClasses : implement
 
     ATMStateHandler ..> Transaction : processes
     ATMContext o-- ATMStateHandler : delegates to

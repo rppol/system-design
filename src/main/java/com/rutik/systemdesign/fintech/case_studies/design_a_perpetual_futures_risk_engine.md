@@ -148,8 +148,7 @@ flowchart LR
     class seq frozen
     class risk mathOp
     class match req
-    class led,mdo train
-    class ins lossN
+    class led,mdo,ins train
     class idx,snap base
 ```
 

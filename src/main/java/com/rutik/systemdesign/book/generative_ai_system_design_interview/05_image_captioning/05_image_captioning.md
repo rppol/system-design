@@ -360,7 +360,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     IMG(["image<br/>224x224x3"]) --> ENC(("CLIP / ViT<br/>encoder<br/>FROZEN"))
-    ENC --> FEATS["196 patch<br/>features, 768-d"]
+    ENC --> FEATS["196 patch features<br/>768-d"]
     FEATS --> PROJ(("projection<br/>TRAINED"))
     PROJ --> XATT(("cross-attention<br/>in decoder"))
     PREV(["tokens so far"]) --> SELF(("masked<br/>self-attention"))
@@ -374,7 +374,7 @@ flowchart LR
     class PROJ train
     class XATT,SELF mathOp
     class LM req
-    class TOK lossN
+    class TOK mathOp
 ```
 
 Caption: the frozen encoder supplies image features once per request, and cross-attention
@@ -565,7 +565,7 @@ flowchart LR
     class UP,CAT,API io
     class CACHE mathOp
     class PRE,GPU,WORK train
-    class SAFE lossN
+    class SAFE mathOp
     class RESP,IDX req
     class Q base
 ```
@@ -732,10 +732,10 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CAND(["candidate caption"]) --> N(("n-gram overlap<br/>BLEU, ROUGE"))
-    CAND --> C(("TF-IDF n-gram<br/>cosine, CIDEr"))
-    CAND --> S(("scene-graph F1<br/>SPICE"))
-    CAND --> CL(("image-text cosine<br/>CLIPScore"))
+    CAND(["candidate caption"]) --> N(("BLEU, ROUGE<br/>n-gram overlap"))
+    CAND --> C(("CIDEr<br/>TF-IDF n-gram cosine"))
+    CAND --> S(("SPICE<br/>scene-graph F1"))
+    CAND --> CL(("CLIPScore<br/>image-text cosine"))
     N --> N2(["punishes valid<br/>paraphrase"])
     C --> C2(["rewards informative<br/>content words"])
     S --> S2(["compares meaning,<br/>ignores fluency"])

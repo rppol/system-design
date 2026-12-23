@@ -201,16 +201,16 @@ flowchart LR
 
     Py(["Python caller<br/>holds the GIL"]) --> Parse("Argument parsing<br/>PyObject to C types")
     Parse --> Acquire("Extract buffer<br/>no copy")
-    Acquire --> Release("Py_BEGIN_ALLOW_THREADS<br/>py.detach in PyO3")
+    Acquire --> Release("Release the GIL<br/>Py_BEGIN_ALLOW_THREADS,<br/>py.detach in PyO3")
     Release --> Work(["Pure native work<br/>NO PyObject access"])
-    Work --> Reacquire("Py_END_ALLOW_THREADS<br/>GIL reacquired")
+    Work --> Reacquire("Reacquire the GIL<br/>Py_END_ALLOW_THREADS")
     Reacquire --> Build("Build return value<br/>new reference")
     Build --> Back(["Back to Python"])
 
     class Py,Back io
     class Parse,Build mathOp
     class Acquire base
-    class Release,Reacquire lossN
+    class Release,Reacquire mathOp
     class Work train
 ```
 

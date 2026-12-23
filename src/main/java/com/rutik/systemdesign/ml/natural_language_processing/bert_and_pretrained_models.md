@@ -335,7 +335,7 @@ flowchart TD
     class inp,hcls,hmask,nspOut,mlmOut io
     class enc base
     class nsp,mlm train
-    class nspLoss,mlmLoss lossN
+    class nspLoss,mlmLoss io
 ```
 
 Both objectives train jointly from a single forward pass: MLM predicts the masked tokens from bidirectional context, while NSP classifies coherence from h_CLS. RoBERTa later deleted the NSP branch entirely, keeping only the MLM loss — and scored higher.

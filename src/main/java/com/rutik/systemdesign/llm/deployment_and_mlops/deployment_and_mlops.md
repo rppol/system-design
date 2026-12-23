@@ -226,7 +226,7 @@ flowchart TD
     SHADOW["Shadow Mode (optional)\nnew model runs in parallel, results NOT served\ncompare offline vs. production"]
     CAN["Production Canary (1–5% traffic)\n24–48h monitoring: P99 latency · quality score · error rate · safety"]
     ROLLBACK["Auto rollback\n(P99 > 2×, quality −5%, error > 1%, safety violation)"]
-    RAMP["Gradual Ramp  5% → 25% → 50% → 100%\n12–24h observation per gate"]
+    RAMP["Gradual Ramp\n5 → 25 → 50 → 100%\n12-24h per gate"]
     FULL["Full Rollout\nold model warm 24h for instant rollback"]
 
     DEV --> STG --> SHADOW --> CAN
@@ -260,11 +260,9 @@ flowchart TD
     LB --> BLUE & GREEN
     GREEN --> EVAL --> SWITCH --> KEEP
 
-    class LB io
-    class BLUE base
-    class GREEN mathOp
+    class LB,BLUE io
     class EVAL req
-    class SWITCH,KEEP train
+    class GREEN,SWITCH,KEEP train
 ```
 
 ---

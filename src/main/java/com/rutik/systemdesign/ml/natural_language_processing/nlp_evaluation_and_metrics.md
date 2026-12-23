@@ -419,7 +419,7 @@ Traditional overlap metrics correlate ~0.5–0.7 with human judgment; embedding-
 ```mermaid
 xychart-beta
     title "Reliability diagram: perfect vs overconfident model"
-    x-axis [0.1, 0.3, 0.5, 0.7, 0.9]
+    x-axis "Predicted confidence" [0.1, 0.3, 0.5, 0.7, 0.9]
     y-axis "Empirical accuracy" 0 --> 1
     line "perfect calibration" [0.1, 0.3, 0.5, 0.7, 0.9]
     line "overconfident model" [0.08, 0.22, 0.38, 0.55, 0.72]

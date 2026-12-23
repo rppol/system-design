@@ -128,7 +128,7 @@ flowchart LR
     P2(["re-render of a<br/>mounted fiber"]):::phC --> U(["HooksDispatcherOnUpdate<br/>advance one node"]):::upC
     M --> C(["body returns<br/>render is over"]):::phC
     U --> C
-    C --> X(["ContextOnlyDispatcher<br/>installed again"]):::errC
+    C --> X(["ContextOnlyDispatcher<br/>installed again"]):::phC
     X -->|"useState from a<br/>click handler"| E(["Invalid hook call<br/>thrown immediately"]):::errC
 ```
 
@@ -148,7 +148,7 @@ flowchart LR
     P --> W(["render walks the ring<br/>oldest to newest"]):::sC
     W --> K{"is the update's lane<br/>in this render?"}:::dC
     K -->|"yes"| A(["fold into<br/>the running state"]):::sC
-    K -->|"no"| S(["skip it, and clone<br/>every later update too"]):::kC
+    K -->|"no"| S(["skip it, and clone<br/>every later update too"]):::dC
     S --> B(["baseQueue plus baseState<br/>replayed next render"]):::bC
 ```
 
@@ -184,7 +184,7 @@ flowchart TD
 
     Q1{"declared inside the<br/>component body?"}:::qC -->|"no"| K1(["module scope, a ref, or a<br/>setter, not reactive"]):::okC
     Q1 -->|"yes"| Q2{"object, array or<br/>inline function?"}:::qC
-    Q2 -->|"no"| K2(["list it, primitives<br/>compare by value"]):::okC
+    Q2 -->|"no"| K2(["list it<br/>primitives compare<br/>by value"]):::okC
     Q2 -->|"yes"| Q3{"read only when<br/>something happens?"}:::qC
     Q3 -->|"yes"| K3(["move the read into<br/>useEffectEvent"]):::midC
     Q3 -->|"no"| K4(["hoist it, or depend on<br/>its primitive fields"]):::midC
@@ -200,7 +200,7 @@ flowchart LR
     classDef hkC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef cmpC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef stC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef xC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef xC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
     H(["useToggle<br/>an ordinary function"]):::hkC --> A(["Sidebar calls it"]):::cmpC
     H --> B(["Dialog calls it"]):::cmpC

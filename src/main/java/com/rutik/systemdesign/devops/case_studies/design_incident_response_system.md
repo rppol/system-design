@@ -95,7 +95,7 @@ flowchart LR
 
     class A req
     class B,C mathOp
-    class D lossN
+    class D mathOp
     class E io
 ```
 

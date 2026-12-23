@@ -101,7 +101,7 @@ Boot 4.1 (Spring gRPC 1.1) runs every `GrpcExceptionHandler` bean, in `@Order`, 
 
 ```mermaid
 sequenceDiagram
-    actor App as Caller code
+    participant App as Caller code
     participant CI as ClientInterceptor
     participant Net as HTTP/2 (Netty)
     participant SI as ServerInterceptor
@@ -142,11 +142,7 @@ flowchart LR
     SVC --> RESP([Response or Status])
 
     class REQ,RESP io
-    class T base
-    class A lossN
-    class Z frozen
-    class L req
-    class M mathOp
+    class T,A,Z,L,M base
     class SVC train
 ```
 
@@ -164,15 +160,15 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    IAE["IllegalArgumentException"] --> INV["INVALID_ARGUMENT (3)"]
-    VE["Bean-validation failure"] --> INV
-    NF["EntityNotFoundException"] --> NFC["NOT_FOUND (5)"]
-    AD["AccessDeniedException"] --> PD["PERMISSION_DENIED (7)"]
-    AUTH["AuthenticationException"] --> UAU["UNAUTHENTICATED (16)"]
-    DUP["Duplicate key"] --> AEX["ALREADY_EXISTS (6)"]
-    TO["Slow hop / overrun"] --> DE["DEADLINE_EXCEEDED (4)"]
-    DOWN["Peer unreachable"] --> UNAV["UNAVAILABLE (14)"]
-    OTH["Uncaught exception"] --> INT["UNKNOWN (2)"]
+    IAE["Bad argument<br/>IllegalArgumentException"] --> INV["INVALID_ARGUMENT<br/>code 3"]
+    VE["Bean validation fails"] --> INV
+    NF["No such entity<br/>EntityNotFoundException"] --> NFC["NOT_FOUND<br/>code 5"]
+    AD["No permission<br/>AccessDeniedException"] --> PD["PERMISSION_DENIED<br/>code 7"]
+    AUTH["No valid login<br/>AuthenticationException"] --> UAU["UNAUTHENTICATED<br/>code 16"]
+    DUP["Duplicate key"] --> AEX["ALREADY_EXISTS<br/>code 6"]
+    TO["Slow hop / overrun"] --> DE["DEADLINE_EXCEEDED<br/>code 4"]
+    DOWN["Peer unreachable"] --> UNAV["UNAVAILABLE<br/>code 14"]
+    OTH["Uncaught exception"] --> INT["UNKNOWN<br/>code 2"]
 
     class IAE,VE,NF,AD,AUTH,DUP,TO,DOWN,OTH lossN
     class INV,NFC,PD,UAU,AEX,DE,UNAV,INT base

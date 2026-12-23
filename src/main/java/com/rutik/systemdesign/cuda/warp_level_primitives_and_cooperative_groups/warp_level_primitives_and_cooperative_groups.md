@@ -147,7 +147,7 @@ flowchart LR
 
     subgraph AGG["Warp-aggregated: 1 atomic per warp"]
         T2(["32 threads<br/>want to increment"]) --> BALLOT["__ballot_sync<br/>active mask"]
-        BALLOT --> LEAD["leader =<br/>__ffs(mask)-1"]
+        BALLOT --> LEAD["leader lane<br/>__ffs(mask)-1"]
         LEAD --> ONE["1 atomicAdd<br/>(leader only)"]
     end
 
@@ -186,9 +186,9 @@ flowchart LR
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    GRID(["cg::this_grid()<br/>whole kernel launch"]) --> BLOCK["cg::this_thread_block()<br/>1 CTA"]
+    GRID(["cg::this_grid()<br/>whole grid"]) --> BLOCK["cg::this_thread_block()<br/>1 CTA"]
     BLOCK --> TILE["cg::tiled_partition&lt;32&gt;<br/>1 warp"]
-    TILE --> THREAD(["single thread<br/>(one lane)"])
+    TILE --> THREAD(["1 thread<br/>1 lane"])
 
     class GRID req
     class BLOCK train
@@ -839,10 +839,10 @@ flowchart LR
     START{"combine values<br/>across threads?"} --> Q1{"only within<br/>one warp?"}
     Q1 -- "yes" --> Q2{"every lane needs<br/>the result?"}
     Q2 -- "yes" --> XOR["__shfl_xor_sync<br/>butterfly all-reduce"]
-    Q2 -- "no, one lane" --> DOWN["__shfl_down_sync<br/>reduce to lane 0"]
-    Q1 -- "no, whole block" --> BLK["shared mem +<br/>__syncthreads,<br/>finish with shuffle"]
-    START -- "many lanes hit<br/>same counter" --> AGG["warp-aggregated<br/>atomics"]
-    START -- "iterative, needs<br/>grid-wide barrier" --> GSYNC["cg::this_grid().sync()<br/>(cooperative launch)"]
+    Q2 -- "no" --> DOWN["__shfl_down_sync<br/>reduce to lane 0"]
+    Q1 -- "no" --> BLK["shared mem +<br/>__syncthreads,<br/>finish with shuffle"]
+    START -- "same<br/>counter" --> AGG["warp-aggregated<br/>atomics"]
+    START -- "grid-wide<br/>barrier" --> GSYNC["grid.sync()<br/>(cooperative launch)"]
 
     class START,Q1,Q2 req
     class XOR,DOWN mathOp
@@ -1137,7 +1137,7 @@ flowchart LR
     class IN io
     class BUCKET,BALLOT,LEAD,COUNT mathOp
     class ONEATOMIC train
-    class OUT lossN
+    class OUT io
 ```
 
 **BROKEN — one atomic per thread:**

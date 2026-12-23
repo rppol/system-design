@@ -142,10 +142,10 @@ flowchart TD
         CH --> I3["Instance 3-5:\nevict L1 (less than 5ms)"]
     end
 
-    class CR,RET io
+    class CR io
     class SVC,MGR base
     class L1Q,L2Q mathOp
-    class PROM1,PROM2,POP train
+    class PROM1,PROM2,POP,RET train
     class CP,EV,PUB base
     class I1,I2,I3 req
 ```

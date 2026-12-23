@@ -141,7 +141,7 @@ flowchart LR
         cp4(["memory.max = 512M"])
     end
 
-    NP -->|"minus namespaces<br/>+ cgroups"| CP
+    NP -->|"apply namespaces<br/>+ cgroups"| CP
 
     class np1,np2,np3,np4 base
     class cp1,cp2,cp3,cp4 frozen

@@ -99,8 +99,8 @@ flowchart TD
 %%{init: {'flowchart': {'curve': 'basis'}, 'theme': 'dark'}}%%
 flowchart TD
     Input(["Input: 'What is RAG?'"]) --> Retriever & Passthrough
-    Retriever["retriever.invoke\nReturns: List[Document]"]
-    Passthrough["RunnablePassthrough\nReturns: 'What is RAG?'"]
+    Retriever["Retriever\nretriever.invoke\n→ List[Document]"]
+    Passthrough["Passthrough\nRunnablePassthrough\n→ 'What is RAG?'"]
     Retriever & Passthrough --> Merge["{context: docs, question: str}"]
     Merge --> Prompt["prompt template"] --> Model["model"] --> Parser["parser"] --> Answer([Answer])
 

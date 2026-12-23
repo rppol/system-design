@@ -202,7 +202,7 @@ quadrantChart
     "Filter (corr / MI)": [0.15, 0.15]
     "Embedded (L1 / tree)": [0.35, 0.6]
     "Permutation importance": [0.55, 0.72]
-    "Wrapper (RFE / RFECV)": [0.9, 0.85]
+    "Wrapper (RFE)": [0.9, 0.85]
 ```
 
 Filter methods are cheap but rank features one at a time, missing interactions (bottom-left); wrapper methods like RFECV retrain the model on every subset, so they capture interactions but cost O(n_features × cv_folds) fits (top-right). The practical recipe is to move up-left: use embedded L1 or tree importance for a fast first cut, then RFECV to fine-tune the surviving subset.

@@ -300,14 +300,13 @@ exactly this 2 TB example).*
 ```mermaid
 flowchart LR
     lost(["ray.get on a lost object"]) --> own{"Owner alive?"}
-    own -->|"no"| oerr(["OwnerDiedError<br/>no recovery"])
+    own -->|"no"| oerr(["No recovery<br/>OwnerDiedError"])
     own -->|"yes"| copy{"Copy on another node?"}
     copy -->|"yes"| ok1(["Fetched from the copy"])
-    copy -->|"no"| made{"Created by a task?"}
-    made -->|"ray.put"| perr(["ObjectLostError<br/>not recoverable"])
-    made -->|"task"| retry{"Retries left?"}
-    retry -->|"yes"| rerun(["Re-execute task<br/>recursively for arguments"])
-    retry -->|"no"| rerr(["ObjectReconstructionFailedError"])
+    copy -->|"no"| made{"How was<br/>it created?"}
+    made -->|"ray.put"| perr(["Not recoverable<br/>ObjectLostError"])
+    made -->|"task,<br/>retries left"| rerun(["Re-execute task<br/>recursively for arguments"])
+    made -->|"task,<br/>no retries left"| rerr(["Retries used up<br/>ObjectReconstructionFailedError"])
 
     classDef start fill:#3d4451,stroke:#61afef,color:#e6e6e6
     classDef decide fill:#3d4451,stroke:#e5c07b,color:#e6e6e6
@@ -315,7 +314,7 @@ flowchart LR
     classDef bad fill:#3d4451,stroke:#e06c75,color:#e6e6e6
 
     class lost start
-    class own,copy,made,retry decide
+    class own,copy,made decide
     class ok1,rerun good
     class oerr,perr,rerr bad
 ```
@@ -357,12 +356,15 @@ rewriting the cluster's `replicas` and `workersToDelete` fields, and the operato
 flowchart LR
     cli(["Client"]) --> prx(["HTTP or gRPC proxy actor<br/>head node by default"])
     prx --> rtr(["Router<br/>power of two choices"])
-    rtr --> r1(["Replica 1"])
-    rtr --> r2(["Replica 2"])
-    rtr --> r3(["Replica N"])
-    ctl(["Serve Controller<br/>autoscaler lives here"]) -.->|"create, replace"| r1
-    ctl -.-> r2
-    ctl -.-> r3
+    subgraph reps["Replicas"]
+        r1(["Replica 1"])
+        r2(["Replica 2"])
+        r3(["Replica N"])
+    end
+    rtr --> r1
+    rtr --> r2
+    rtr --> r3
+    ctl(["Serve Controller<br/>autoscaler lives here"]) -.->|"create, replace"| reps
     ctl -->|"checkpoint"| gcs(["GCS"])
 
     classDef client fill:#3d4451,stroke:#61afef,color:#e6e6e6

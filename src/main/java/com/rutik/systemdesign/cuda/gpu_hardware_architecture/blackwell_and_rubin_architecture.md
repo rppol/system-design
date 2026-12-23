@@ -159,7 +159,7 @@ flowchart LR
     B --> CC121["cc 12.1<br/>GB10 (DGX Spark)<br/>compact superchip"]
 
     class B arch
-    class CC100,CC103 dc
+    class CC100,CC103 cons
     class CC110 edge
     class CC120,CC121 cons
 ```
@@ -185,7 +185,7 @@ flowchart LR
     T4 -->|"Blackwell: 10.0/10.3/11.0/12.x<br/>Rubin: 10.7 (sm_107)"| T4R(["changes every<br/>generation"])
 
     class T1,T2,T3,T4 stable
-    class T2R,T3R,T4R change
+    class T2R,T3R,T4R prelim
     class T1R prelim
 ```
 

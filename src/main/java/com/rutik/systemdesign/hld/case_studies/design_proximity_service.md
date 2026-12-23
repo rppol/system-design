@@ -451,7 +451,7 @@ flowchart TD
     class Start io
     class Query req
     class TooFew,TooMany mathOp
-    class Widen,Narrow lossN
+    class Widen,Narrow mathOp
     class Proceed train
 ```
 

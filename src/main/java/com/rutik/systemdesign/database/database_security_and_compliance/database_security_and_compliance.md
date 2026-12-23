@@ -54,16 +54,16 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    client(["Client request"]) --> net{"Network<br/>VPC isolation"}
-    net --> authn{"Authentication<br/>scram-sha-256 / cert"}
+    client(["Client<br/>request"]) --> net{"Network<br/>VPC isolation"}
+    net --> authn{"Authentication<br/>scram-sha-256<br/>or cert"}
     authn --> authz{"Authorization<br/>GRANT / RLS"}
     authz --> enc["Encryption<br/>TLS + AES-256"]
     enc --> audit["Audit logging<br/>pgAudit"]
     audit --> secrets["Secrets mgmt<br/>Vault rotation"]
-    secrets --> mask(["Data masking<br/>PII pseudonymized"])
-    denied(["Denied,<br/>logged"])
-    authn -.->|"fail closed"| denied
-    authz -.->|"fail closed"| denied
+    secrets --> mask(["Data masking<br/>PII replaced"])
+    denied(["Denied, logged<br/>fail closed"])
+    authn -.-> denied
+    authz -.-> denied
 
     class client io
     class net,authn,authz mathOp

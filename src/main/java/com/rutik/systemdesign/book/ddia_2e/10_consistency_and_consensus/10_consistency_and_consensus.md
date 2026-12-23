@@ -981,8 +981,8 @@ flowchart LR
     Q{"what do you<br/>need to guarantee?"}
     Q -->|"an ORDER over<br/>whole transactions"| S("serializability<br/>multi-object<br/>isolation")
     Q -->|"RECENCY on<br/>one object"| L("linearizability<br/>single-object<br/>guarantee")
-    S --> SG["✓ no write skew<br/>✗ stale reads<br/>ARE allowed"]
-    L --> LG["✓ no stale reads<br/>✗ write skew is<br/>NOT prevented"]
+    S --> SG["✓ no write skew<br/>✗ stale reads ARE allowed"]
+    L --> LG["✓ no stale reads<br/>✗ write skew is NOT prevented"]
     S --> B(("both = strict<br/>serializability<br/>strong-1SR"))
     L --> B
 
@@ -1055,12 +1055,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A(["auto-increment<br/>on one node"]) --> AP["✓ linearizable<br/>✗ SPOF, slow<br/>cross-region,<br/>bottleneck"]
+    A(["auto-increment<br/>on one node"]) --> AP["✓ linearizable<br/>✗ SPOF, slow cross-region, bottleneck"]
     B(["sharded IDs /<br/>preallocated blocks"]) --> BP["✓ scales<br/>✗ ordering lost"]
-    C(["random UUIDv4"]) --> CP["✓ zero coordination<br/>✗ 128 bits,<br/>random order"]
-    D(["wall clock + unique bits<br/>UUIDv7, Snowflake, ULID"]) --> DP["✓ roughly ordered<br/>✗ clock skew, so<br/>unlikely linearizable"]
-    E(["Lamport / hybrid<br/>logical clock"]) --> EP["✓ consistent with<br/>CAUSALITY<br/>✗ not linearizable"]
-    F(["timestamp oracle<br/>or Spanner clock"]) --> FP["✓ LINEARIZABLE<br/>✗ one region, or<br/>special hardware"]
+    C(["random UUIDv4"]) --> CP["✓ zero coordination<br/>✗ 128 bits, random order"]
+    D(["wall clock + unique bits<br/>UUIDv7, Snowflake, ULID"]) --> DP["✓ roughly ordered<br/>✗ clock skew, so unlikely linearizable"]
+    E(["Lamport / hybrid<br/>logical clock"]) --> EP["✓ consistent with CAUSALITY<br/>✗ not linearizable"]
+    F(["timestamp oracle<br/>or Spanner clock"]) --> FP["✓ LINEARIZABLE<br/>✗ one region, or special hardware"]
 
     class A,B,C,D,E,F io
     class AP,FP train

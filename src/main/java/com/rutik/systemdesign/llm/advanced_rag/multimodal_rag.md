@@ -727,15 +727,15 @@ flowchart TD
 
     subgraph ing["Indexing Pipeline"]
         MAN(["Technical manuals\n4,500 PDFs · avg 180 pages"])
-        PHO(["Equipment failure photos\n120K images · tagged by model/component"])
+        PHO(["Failure photos\n120K images\ntagged by part"])
         VID(["Video tutorials\n800 videos → keyframes + transcripts"])
         DP["Document Parser: Unstructured.io hi_res\n300 DPI render · detectron2 layout analysis"]
         TXT["Text blocks\nsection-aware chunking · 800 tokens\nrespect section boundaries"]
         TAB["Tables\nmarkdown conversion\npreserve headers, units, torque spec values"]
         FIG["Figures / Diagrams\nelement classifier — CLIP zero-shot:\nexploded-view, wiring schematic, flowchart,\nphotograph, data chart"]
-        VLM["Vision LLM Description\nGPT-4o detail=high for schematics\nGPT-4o detail=low for simple photos"]
+        VLM["Vision LLM Description\nGPT-4o detail:\nhigh for schematics,\nlow for photos"]
         CE["CLIP ViT-L/14 Image Embedding\n768-dim vectors"]
-        TEMB["Text Embed\ntext-embedding-3-large"]
+        TEMB["Text Embed\nOpenAI 3-large"]
         PC["Pinecone: Text Index"]
         WV["Weaviate: Image Vector DB\nmulti2vec"]
         S3@{ icon: "logos:aws-s3", form: "square", label: "S3 Blob Storage", pos: "b", h: 44 }
@@ -771,7 +771,6 @@ flowchart TD
     PC --> DR
     WV --> DR
     S3 -.-> FRL
-    S3 -.-> CTX
 
     class MAN,PHO,VID,ANS io
     class DP,TEMB,EMD,DR,MR,FRL,CTX mathOp

@@ -408,12 +408,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     CLIENT(["Client"]) --> COORD("Coordinating node<br/>receives, routes")
-    COORD -->|"partial query"| P1("Primary 1<br/>shard 0")
-    COORD -->|"partial query"| P2("Primary 2<br/>shard 1")
-    COORD -->|"partial query"| P3("Primary 3<br/>shard 2")
-    P1 -.->|"HA copy"| R1("Replica 1<br/>shard 0")
-    P2 -.->|"HA copy"| R2("Replica 2<br/>shard 1")
-    P3 -.->|"HA copy"| R3("Replica 3<br/>shard 2")
+    COORD -->|"partial query"| P1("Shard 0<br/>Primary 1<br/>or Replica 1")
+    COORD -->|"partial query"| P2("Shard 1<br/>Primary 2<br/>or Replica 2")
+    COORD -->|"partial query"| P3("Shard 2<br/>Primary 3<br/>or Replica 3")
     P1 --> MERGE(("merge<br/>+ rank"))
     P2 --> MERGE
     P3 --> MERGE
@@ -422,7 +419,6 @@ flowchart LR
     class CLIENT io
     class COORD mathOp
     class P1,P2,P3 train
-    class R1,R2,R3 frozen
     class MERGE mathOp
     class RESULT io
 ```
@@ -495,7 +491,7 @@ GET /products/_search { "from": 9900, "size": 100 }
 → Coordinator merges N×10000, returns rows 9900-10000
 → For 5 shards: 50,000 documents loaded to find 100
 
-At page 1000 (offset 100000) on 5 shards: 500,000 documents in memory → OOM risk
+At page 1000 (offset 99900) on 5 shards: 500,000 documents in memory → OOM risk
 
 Fix 1: Search After (cursor-based, like keyset pagination):
 GET /products/_search {
@@ -517,7 +513,7 @@ GET /products/_search { "pit": { "id": "..." }, "search_after": [...] }
 ```mermaid
 xychart-beta
     title "Deep Pagination: Documents Loaded Into Coordinator Memory (5 shards)"
-    x-axis ["Page 100 (offset 9,900)", "Page 1,000 (offset 100,000)"]
+    x-axis ["Page 100 (offset 9,900)", "Page 1,000 (offset 99,900)"]
     y-axis "Documents loaded" 0 --> 500000
     bar [50000, 500000]
 ```
@@ -613,7 +609,7 @@ flowchart LR
     class V1 frozen
     class V2 train
     class SWAP mathOp
-    class DEL lossN
+    class DEL mathOp
 ```
 
 The application only ever queries the `products` alias; a single `_aliases` call adds it to `products_v2` and removes it from `products_v1` atomically, so there is no instant where the alias resolves to nothing — that indirection is what makes the reindex invisible to callers.

@@ -541,7 +541,7 @@ flowchart LR
     FB --> DS(["Ch 8 dataset"])
 
     class U,R io
-    class GIN,GOUT lossN
+    class GIN,GOUT mathOp
     class CTX,GW base
     class RT,CA mathOp
     class M frozen
@@ -570,7 +570,7 @@ flowchart TD
 
     class S0 io
     class S1 base
-    class S2 lossN
+    class S2 mathOp
     class S3 mathOp
     class S4 train
     class S5 frozen

@@ -169,8 +169,7 @@ flowchart TD
 
     class U io
     class GW req
-    class GR,WM mathOp
-    class SAFE,PS lossN
+    class GR,WM,SAFE,PS mathOp
     class LC train
     class MF,DP base
 ```

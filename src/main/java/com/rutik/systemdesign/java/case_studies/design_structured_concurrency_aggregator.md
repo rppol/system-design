@@ -117,33 +117,22 @@ flowchart LR
     REQ(["HTTP request\narrives"]) --> BIND["ScopedValue.where(CTX, ctx)\nbind principal + trace ID"]
     BIND --> SCOPE["open StructuredTaskScope\nwith withTimeout(deadline)"]
 
-    subgraph FANOUT["forked subtasks -- each inherits CTX automatically"]
-        F1["fork: pricing"]
-        F2["fork: inventory"]
-        F3["fork: reviews"]
-        F4["fork: shipping estimate"]
-        F5["fork: recommendations replica A"]
-        F6["fork: recommendations replica B"]
+    subgraph FANOUT["forked subtasks, each inherits CTX"]
+        F1["pricing"]
+        F2["inventory"]
+        F3["reviews"]
+        F4["shipping"]
+        F5["replica A"]
+        F6["replica B"]
     end
 
-    SCOPE --> F1
-    SCOPE --> F2
-    SCOPE --> F3
-    SCOPE --> F4
-    SCOPE --> F5
-    SCOPE --> F6
-
-    F1 --> JOIN["scope.join()"]
-    F2 --> JOIN
-    F3 --> JOIN
-    F4 --> JOIN
-    F5 --> JOIN
-    F6 --> JOIN
+    SCOPE --> FANOUT
+    FANOUT --> JOIN["scope.join()"]
 
     JOIN --> D{"any required\nsubtask failed,\nor deadline hit?"}
     D -->|"yes"| CANCEL["scope cancels every\nremaining subtask\n(interrupt propagates)"]
     CANCEL --> FAIL["join() throws FailedException\nor TimeoutException\n-- no subtask leaks"]
-    D -->|"no"| MERGE["merge results\n(replica A or B, whichever won)"]
+    D -->|"no"| MERGE["merge results\n(recommendations from\nreplica A or B)"]
     MERGE --> RESP(["HTTP response"])
 
     class REQ io
@@ -157,12 +146,13 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant Caller as caller (virtual thread)
-    participant Scope as StructuredTaskScope
-    participant A as subtask: replica A
-    participant B as subtask: replica B
+    participant Caller as caller
+    participant Scope as task<br/>scope
+    participant A as replica<br/>A
+    participant B as replica<br/>B
 
-    Caller->>Scope: open(Joiner.anySuccessfulResultOrThrow())
+    Note over Caller,Scope: the caller is a virtual thread
+    Caller->>Scope: open with joiner<br/>anySuccessfulResultOrThrow()
     Scope->>A: fork
     Scope->>B: fork
     A-->>Scope: still running at 40ms

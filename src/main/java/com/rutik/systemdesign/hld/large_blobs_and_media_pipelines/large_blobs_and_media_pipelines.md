@@ -937,7 +937,7 @@ The API's load is 420 small requests per second at peak, a handful of instances.
 flowchart LR
     classDef client fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
     classDef api fill:#c678dd,stroke:#9b59b6,color:#fff,font-weight:bold
-    classDef store fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef store fill:#e5c07b,stroke:#f39c12,color:#1a1a1a,font-weight:bold
     classDef work fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef serve fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
 
@@ -946,7 +946,7 @@ flowchart LR
     api -->|"presigned URL<br/>or part URLs"| app
     app -->|"bytes direct"| raw[("Raw bucket<br/>raw/asset_id")]
     raw -->|"ObjectCreated"| q(["Event queue"])
-    q --> fin(["Finalizer<br/>HEAD + conditional update"])
+    q --> fin(["Finalizer<br/>HEAD check,<br/>conditional update"])
     fin --> db
     fin --> jobs(["Processing jobs<br/>scan, probe, renditions"])
     jobs --> der[("Derived bucket<br/>deterministic keys")]

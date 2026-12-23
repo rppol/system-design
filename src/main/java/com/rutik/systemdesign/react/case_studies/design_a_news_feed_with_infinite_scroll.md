@@ -315,7 +315,7 @@ flowchart LR
     class est,spacer guess
     class win,over,mount live
     class meas mem
-    class unmount gone
+    class unmount guess
 ```
 
 ```tsx

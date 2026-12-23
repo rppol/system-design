@@ -203,7 +203,8 @@ flowchart TD
     class start io
     class idemCheck,checkAvail,acquireLock,releaseLock mathOp
     class cached,reserve,confirmed train
-    class conflict,released lossN
+    class conflict lossN
+    class released mathOp
     class holdTimer req
 ```
 
@@ -247,7 +248,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start(["New booking request"]) --> contention{"Contention level?"}
-    contention -->|"low<br/>half-empty flight"| optimistic("Optimistic lock<br/>@Version, retry on<br/>OptimisticLockException")
+    contention -->|"low<br/>half-empty flight"| optimistic("Optimistic lock<br/>@Version column,<br/>retry on conflict")
     contention -->|"high<br/>concert release"| pessimistic("Pessimistic lock<br/>SELECT ... FOR UPDATE")
     optimistic --> multiNode{"Multiple JVM<br/>instances?"}
     pessimistic --> multiNode

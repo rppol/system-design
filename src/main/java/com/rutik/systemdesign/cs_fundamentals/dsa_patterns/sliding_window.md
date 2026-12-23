@@ -307,7 +307,7 @@ flowchart LR
     class add1,add2 req
     class check1,check2 mathOp
     class rec1,rec2 train
-    class shrink1,shrink2 lossN
+    class shrink1,shrink2 mathOp
 ```
 
 *Minimizing (e.g., "smallest subarray with sum ≥ target") records best on every shrink step while the window stays valid. Maximizing (e.g., "longest substring without repeating characters") records best only after an expand leaves the window valid — shrinking there is repair work to restore validity, not a place to record.*

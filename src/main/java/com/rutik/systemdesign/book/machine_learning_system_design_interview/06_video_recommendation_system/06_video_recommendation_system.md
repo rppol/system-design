@@ -459,7 +459,7 @@ flowchart LR
     class UE,VE base
     class DOT mathOp
     class S req
-    class L lossN
+    class L io
 ```
 
 Caption: each tower maps its side's *features* into a shared embedding space, so the affinity is a dot
@@ -847,8 +847,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     OBS(["Loss over<br/>OBSERVED only"]) -->|"unobserved unpenalized"| BIG["Model makes<br/>every dot product big"]
-    BIG --> DEG(["Predicts: every user<br/>loves every video ✗"])
-    WMF(["Weighted MF:<br/>add unobserved as<br/>weak negatives"]) -->|"pull toward 0, weight w0"| GOOD(["Useful embeddings ✓"])
+    BIG --> DEG(["Predicts: every user<br/>loves every video"])
+    WMF(["Weighted MF:<br/>add unobserved as<br/>weak negatives"]) -->|"pull toward 0, weight w0"| GOOD(["Useful embeddings"])
 
     class OBS lossN
     class BIG mathOp

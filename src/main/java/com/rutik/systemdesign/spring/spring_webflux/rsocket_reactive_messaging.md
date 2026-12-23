@@ -130,11 +130,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    RRin(["send Mono"])  -->|"REQUEST_RESPONSE"| RRout(["receive Mono"])
-    RSin(["send Mono"])  -->|"REQUEST_STREAM"| RSout(["receive Flux"])
-    FFin(["send Mono"])  -->|"REQUEST_FNF"| FFout(["no reply"])
-    CHin(["send Flux"])  -->|"REQUEST_CHANNEL"| CHout(["receive Flux"])
-    MPin(["metadata"])   -->|"METADATA_PUSH"| MPout(["no reply"])
+    RRin(["REQUEST_RESPONSE<br/>send Mono"]) --> RRout(["receive Mono"])
+    RSin(["REQUEST_STREAM<br/>send Mono"]) --> RSout(["receive Flux"])
+    FFin(["REQUEST_FNF<br/>send Mono"]) --> FFout(["no reply"])
+    CHin(["REQUEST_CHANNEL<br/>send Flux"]) --> CHout(["receive Flux"])
+    MPin(["METADATA_PUSH<br/>send metadata"]) --> MPout(["no reply"])
 
     class RRin,RSin,FFin,CHin,MPin req
     class RRout,RSout,CHout base
@@ -148,9 +148,9 @@ cardinality; fire-and-forget and metadata push have no response frame at all.
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (RSocketRequester)
+    participant C as Client
     participant N as Network (one connection)
-    participant S as Server (@MessageMapping)
+    participant S as Server method
 
     C->>N: SETUP (keepalive, data MIME, metadata MIME)
     N->>S: SETUP accepted
@@ -184,12 +184,12 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Frame(["Inbound frame\nTCP or WebSocket"]) --> Handler["RSocketMessageHandler"]
-    Handler --> Extract["MetadataExtractor\nread routing metadata"]
+    Frame(["Inbound frame\nTCP or WebSocket"]) --> Handler["Message handler\ntakes the frame"]
+    Handler --> Extract["Read metadata\nthe route is in it"]
     Extract --> Match["Route matcher\nmatch route to method"]
-    Match --> Method["@MessageMapping method\nreturns Mono or Flux"]
-    Method --> Codec["RSocketStrategies\nencode payload"]
-    Codec --> Out(["Outbound PAYLOAD frames\nback-pressured by REQUEST_N"])
+    Match --> Method["Your method\nreturns Mono\nor Flux"]
+    Method --> Codec["Encode it\nRSocketStrategies"]
+    Codec --> Out(["Send PAYLOAD\nas fast as\nREQUEST_N asks"])
 
     class Frame,Out io
     class Handler,Match req
@@ -198,7 +198,8 @@ flowchart TD
     class Codec base
 ```
 
-Inbound frames are routed by metadata (not by URL) to an `@MessageMapping` method;
+`RSocketMessageHandler` takes each inbound frame, and a `MetadataExtractor` reads its route.
+Frames are routed by metadata (not by URL) to an `@MessageMapping` method;
 the returned publisher is encoded by `RSocketStrategies` and streamed back subject
 to the requester's demand.
 

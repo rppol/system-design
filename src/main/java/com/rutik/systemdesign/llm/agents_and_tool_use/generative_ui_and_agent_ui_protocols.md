@@ -160,7 +160,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph AGENT["Agent side"]
-        LLM(["LLM + domain tools"])
+        LLM(["LLM<br/>with domain tools"])
         SDK("A2UI agent SDK<br/>compile + validate")
         MCPS("MCP server<br/>tools + ui:// resources")
     end
@@ -178,12 +178,11 @@ flowchart LR
     LLM --> MCPS
     SDK -->|"updateComponents"| AGUI
     MCPS -->|"tool result"| AGUI
-    AGUI --> CLI
+    AGUI <-->|"events out,<br/>RunAgentInput + resume in"| CLI
     CLI --> REN
     CLI --> BR
     BR --> IFR
     REN -->|"action"| CLI
-    CLI -->|"RunAgentInput + resume"| AGUI
 
     class LLM io
     class SDK mathOp
@@ -193,7 +192,7 @@ flowchart LR
     class CLI train
     class REN train
     class BR frozen
-    class IFR lossN
+    class IFR frozen
 ```
 
 The red node is the only place arbitrary code runs; everything else is data. Catalog validation sits at the SDK, the sandbox sits at the iframe.
@@ -249,7 +248,7 @@ flowchart LR
     class Q1 base
     class Q2 base
     class Q3 base
-    class MCPA lossN
+    class MCPA base
     class STAT train
     class A2 mathOp
     class FW io

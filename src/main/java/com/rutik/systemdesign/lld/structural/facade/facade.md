@@ -245,11 +245,11 @@ classDiagram
     class EndpointResolver
     class CredentialsProviderChain
 
-    S3Client --> HttpTransport
-    S3Client --> Sigv4Signer
-    S3Client --> RetryPolicy
-    S3Client --> Crc32Checksum
-    S3Client --> ErrorParser
+    S3Client --> RetryPolicy : retries
+    S3Client --> HttpTransport : sends
+    S3Client --> Sigv4Signer : signs
+    S3Client --> Crc32Checksum : checks
+    S3Client --> ErrorParser : parses errors
     HttpTransport --> EndpointResolver
     HttpTransport --> CredentialsProviderChain
     Sigv4Signer --> CredentialsProviderChain

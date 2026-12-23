@@ -22,6 +22,7 @@ test("hueOf keeps the hue of the fill, or of the stroke on a dark fill", async (
 test("plain turns a parsed label into text with line breaks", async () => {
   assert.equal(await kit("plain", "a<br/>b \\n c"), "a\nb\nc");
   assert.equal(await kit("plain", "say ﬂ°quot¶ßhiﬂ°quot¶ß ﬂ°°35¶ß1 &amp; List&lt;T&gt;"), 'say "hi" #1 & List<T>');
+  assert.equal(await kit("plain", "func f&ﬂ°°40¶ß&ﬂ°°41¶ß"), "func f()");
   assert.equal(await kit("plain", "p99 < 3ms and <b>bold</b>"), "p99 < 3ms and bold");
 });
 
@@ -117,4 +118,10 @@ test("logos of different proportions cover the same area and are never black", a
     assert.ok(Math.max(w, h) <= 34 && w * h > 28 * 28 * 0.6 && w * h < 28 * 28 * 1.01, `${name} ${w}x${h}`);
     assert.doesNotMatch(svg, /#000000|currentColor/);
   }
+});
+
+test("a number stays with its unit, and a bracket with its word", async () => {
+  assert.deepEqual([...await kit("wrap", "wait at most 180 ms", 13, 78)].map((l) => l.trim()), ["wait at most", "180 ms"]);
+  assert.deepEqual(await kit("wrap", "5. @PostConstruct runs", 13, 130), ["5. @PostConstruct", "runs"]);
+  assert.ok((await kit("wrap", "event v2 (currency=USD)", 13, 70)).every((l) => l !== "(" && !l.endsWith(" (")));
 });

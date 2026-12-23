@@ -165,7 +165,8 @@ flowchart LR
     class pool,route hot
     class ring,shards store
     class flush,kfk sink
-    class adm,shed guard
+    class shed guard
+    class adm store
     class mets obs
 ```
 

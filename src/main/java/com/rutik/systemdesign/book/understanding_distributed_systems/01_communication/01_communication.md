@@ -733,9 +733,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     App(["App / browser<br/>stub resolver"]) -->|"resolve<br/>example.com"| RR(["Recursive<br/>resolver<br/>(cache first)"])
-    RR -->|"who serves .com?"| Root(["Root<br/>name server"])
-    Root -->|"ask the .com<br/>TLD servers"| TLD(["TLD server<br/>(.com)"])
-    TLD -->|"ask example.com's<br/>authoritative"| Auth(["Authoritative<br/>name server"])
+    RR -->|"who serves<br/>.com?"| Root(["Root<br/>name server"])
+    Root -->|"ask the<br/>.com TLD"| TLD(["TLD server<br/>(.com)"])
+    TLD -->|"ask its<br/>authoritative"| Auth(["Authoritative<br/>name server"])
     Auth -->|"A record<br/>93.184.216.34"| RR
     RR -->|"cache by TTL<br/>+ return IP"| App
 
@@ -1099,13 +1099,13 @@ sequenceDiagram
     S->>DB: seen key abc-123?
     DB-->>S: no — first time
     S->>S: charge card, create payment
-    S->>DB: store abc-123 → response(201, payment#42)
-    S-->>C: 201 Created (payment#42)
+    S->>DB: store abc-123 → response(201, payment#35;42)
+    S-->>C: 201 Created (payment#35;42)
     Note over C,S: response lost — client times out and retries
     C->>S: POST /payments  Idempotency-Key: abc-123 (retry)
     S->>DB: seen key abc-123?
     DB-->>S: yes — return stored response
-    S-->>C: 201 Created (payment#42)  — no second charge
+    S-->>C: 201 Created (payment#35;42)  — no second charge
 ```
 
 Caption: the client attaches a unique **idempotency key** per logical operation; the server records
@@ -1228,8 +1228,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     U(["Client<br/>GET /orders/42"]) -->|"1. resolve name<br/>(Ch 4 DNS)"| D(["DNS → IP<br/>93.184.216.34"])
-    D -->|"2. connect<br/>(Ch 2 TCP)"| T(["TCP 3-way<br/>handshake · 1 RTT"])
-    T -->|"3. secure<br/>(Ch 3 TLS)"| L(["TLS 1.3<br/>handshake · 1 RTT"])
+    D -->|"2. connect<br/>(Ch 2 TCP)"| T(["TCP handshake<br/>3-way · 1 RTT"])
+    T -->|"3. secure<br/>(Ch 3 TLS)"| L(["TLS 1.3 handshake<br/>1 RTT"])
     L -->|"4. request<br/>(Ch 5 HTTP)"| H(["HTTP request<br/>over the stream"])
     H -->|"reliable ordered bytes"| Svc(["Service<br/>200 OK + JSON"])
 

@@ -425,13 +425,13 @@ flowchart LR
     L --> F["Features<br/>proxies e.g. ZIP code"]
     F --> O["Objective<br/>majority-slice bias"]
     O --> E["Evaluation<br/>slice-based audit"]
-    E -.->|"audit feeds back<br/>to every stage"| D
+    E -.->|"audit findings<br/>start a new round"| D
 
     class D io
     class L req
     class F base
     class O mathOp
-    class E lossN
+    class E mathOp
 ```
 
 Caption: bias is not a single defect in the data — it can enter at data, labeling, features,
@@ -559,7 +559,7 @@ flowchart LR
     class C,MC,SF io
     class SME,E2E req
     class BIAS,TR,PROC base
-    class HUMAN lossN
+    class HUMAN io
 ```
 
 Caption: the chapter's three concerns — the user in front of the system, the team behind it, and
@@ -576,9 +576,9 @@ quadrantChart
     quadrant-3 Useless
     quadrant-4 Good backup
     Main large model: [0.25, 0.85]
-    Simpler backup model: [0.78, 0.55]
-    Cached prediction: [0.9, 0.45]
-    Heuristic default: [0.95, 0.25]
+    Simpler backup model: [0.68, 0.42]
+    Cached prediction: [0.9, 0.36]
+    Heuristic default: [0.95, 0.18]
 ```
 
 Caption: the main model is accurate but tail-slow (upper left); a good backup lives lower-right —

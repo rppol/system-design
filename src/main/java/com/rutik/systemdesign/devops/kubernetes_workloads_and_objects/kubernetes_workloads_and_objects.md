@@ -206,11 +206,11 @@ flowchart LR
 
     v1(["v1: a, b, c<br/>3 ready"]) -->|"surge +1"| surge["add pod d<br/>wait for readiness"]
     surge -->|"d Ready"| remove["remove pod c"]
-    remove -.->|"repeat for b, c"| v2(["v2: d, e, f<br/>3 ready, zero downtime"])
+    remove -.->|"repeat for a, b"| v2(["v2: d, e, f<br/>3 ready, zero downtime"])
 
     class v1,v2 train
     class surge mathOp
-    class remove lossN
+    class remove mathOp
 ```
 
 ---
@@ -812,7 +812,7 @@ sequenceDiagram
     Note over Old: shuts down,<br/>no graceful drain
     Cli->>Old: in-flight request
     Old-->>Cli: t0+ dropped, connection reset
-    New-->>Svc: t1 readiness probe passes
+    New-->>Svc: t1 app loaded, requests succeed
     Note over Cli,Svc: about 30s of 5xx<br/>served to clients
 ```
 

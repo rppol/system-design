@@ -321,7 +321,8 @@ flowchart LR
 
     class IMP,POS,NEG io
     class WAIT mathOp
-    class CORR lossN
+    classDef done fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    class CORR done
 ```
 
 Caption: the impression is logged before its label exists; wait too long and the data is stale,
@@ -535,7 +536,7 @@ flowchart LR
     F(["Sparse + dense<br/>features"]) --> EMB["Shared<br/>embeddings"]
     EMB --> FM["FM branch<br/>pairwise crosses"]
     EMB --> DEEP["Deep branch<br/>high-order"]
-    FM --> ADD(("+"))
+    FM --> ADD(("sum"))
     DEEP --> ADD
     ADD --> SIG["sigmoid"] --> P(["pCTR"])
 
@@ -544,7 +545,7 @@ flowchart LR
     class FM train
     class DEEP frozen
     class ADD mathOp
-    class SIG lossN
+    class SIG io
 ```
 
 Caption: DeepFM's FM branch and deep branch read one shared embedding table and are summed before
@@ -758,12 +759,12 @@ flowchart LR
     classDef req      fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    U(["Ad request<br/>user + context"]) --> RET["Ad retrieval<br/>targeting filters"]
+    U(["Ad request<br/>user + context"]) --> RET["Ad retrieval<br/>targeting<br/>filters"]
     RET --> CAND(["Candidate ads<br/>hundreds"])
-    CAND --> FS["Feature store<br/>batch + streaming"]
-    FS --> MODEL["CTR model<br/>DCN / DeepFM"]
+    CAND --> FS["Feature store<br/>batch +<br/>streaming"]
+    FS --> MODEL["CTR model<br/>DCN /<br/>DeepFM"]
     MODEL --> PC(["pCTR<br/>recalibrated"])
-    PC --> AUC["Auction<br/>rank by bid x pCTR"]
+    PC --> AUC["Auction<br/>rank by<br/>bid x pCTR"]
     BID(["Advertiser bids<br/>+ budget pacing"]) --> AUC
     AUC --> SERVE(["Winning ads<br/>served"])
 
@@ -863,13 +864,13 @@ flowchart LR
     RAW(["Raw impressions<br/>~1% CTR, 1000:1"]) --> DS["Downsample negs<br/>keep fraction w"]
     DS --> TRAIN["Train model<br/>on ~10:1 data"]
     TRAIN --> P(["Biased p<br/>too high"])
-    P --> RECAL["Recalibrate<br/>q = p / (p + (1-p)/w)"]
+    P --> RECAL["Recalibrate<br/>q =<br/>p / (p + (1-p)/w)"]
     RECAL --> Q(["Calibrated q<br/>for the auction"])
 
     class RAW,P,Q io
     class DS mathOp
     class TRAIN train
-    class RECAL lossN
+    class RECAL train
 ```
 
 Caption: downsampling negatives is what makes 1e11 rows/day trainable and rebalances the classes,

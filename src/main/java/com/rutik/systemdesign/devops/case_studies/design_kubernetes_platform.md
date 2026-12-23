@@ -186,9 +186,7 @@ flowchart TD
     usw2 --- mesh
     euw1 --- mesh
     rest --- mesh
-    use1 -- "remote_write" --> obs
-    usw2 -- "remote_write" --> obs
-    euw1 -- "remote_write" --> obs
+    FLEET -- "remote_write" --> obs
 
     class eng,backstage io
     class capi,policy,mesh mathOp
@@ -255,7 +253,7 @@ flowchart LR
         capicore("CAPI core")
         xplane2("Crossplane")
         capa("CAPA · AWS provider<br/>AWSManagedControlPlane")
-        pool("AWSManagedMachinePool<br/>Karpenter NodePool")
+        pool("Karpenter NodePool<br/>AWSManagedMachinePool")
         capicore --> capa
         xplane2 --> pool
     end
@@ -876,7 +874,7 @@ flowchart LR
     apilim --> minop
     minop --> result
 
-    class policy lossN
+    class policy mathOp
     class etcdlim,apilim frozen
     class minop mathOp
     class result io

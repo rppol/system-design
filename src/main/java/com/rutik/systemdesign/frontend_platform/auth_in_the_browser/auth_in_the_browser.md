@@ -155,7 +155,7 @@ the outcome you are avoiding.
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant A as SPA at app.example
+    participant A as SPA
     participant I as Issuer
     participant R as API
     A->>A: verifier equals 32 random bytes, challenge equals SHA-256
@@ -217,7 +217,7 @@ app was trying to keep them in.
 
 ```mermaid
 flowchart LR
-    s(["Server issues<br/>random challenge"]) --> n(["navigator.credentials<br/>get"]) --> auth(["Authenticator verifies<br/>user, biometric or PIN"])
+    s(["Server issues<br/>random challenge"]) --> n(["Browser calls<br/>credentials.get()"]) --> auth(["Authenticator verifies<br/>user, biometric or PIN"])
     auth --> sig(["Signs challenge plus<br/>origin plus rpId"]) --> v(["Server verifies signature<br/>against stored public key"])
     ph(["Phishing site<br/>evil.example"]) --> mismatch(["Origin in assertion<br/>does not match rpId"]) --> rej(["Rejected before<br/>the user can be fooled"])
     classDef srv  fill:#2c313a,stroke:#c678dd,color:#abb2bf

@@ -153,7 +153,7 @@ flowchart TD
     class C req
     class D io
     class E frozen
-    class F lossN
+    class F mathOp
 ```
 
 Each rung down this ladder drops a guarantee to buy back latency: linearizability forces a coordination round-trip on every read (etcd, ZooKeeper, Spanner), while eventual consistency (DNS, Cassandra at CL=ONE, DynamoDB's default reads) gives no ordering promise at all in exchange for never blocking.

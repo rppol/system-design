@@ -486,7 +486,7 @@ flowchart LR
     C --> D("Listener reacts independently;<br/>no compile-time reference back")
     D --> G(["Dependency graph is acyclic"])
     B -->|"Yes - needs a value back"| E("Extract an interface owned<br/>by the upstream module")
-    E --> F("Downstream class implements it;<br/>inject the interface, not the concrete class")
+    E --> F("Downstream class implements it<br/>inject the interface,<br/>not the concrete class")
     F --> G
 
     class A lossN

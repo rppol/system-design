@@ -151,7 +151,7 @@ flowchart LR
     subgraph N2[Node 2 - replica 2]
         A2[GPU 0..7<br/>1/8 shard each]
     end
-    A0 -. AllGather + ReduceScatter<br/>per layer, NVLink .- A0
+    A0 -. AllGather + ReduceScatter<br/>per layer, NVLink .-> A0
     A0 <== gradient AllReduce<br/>once per step, InfiniBand ==> A1
     A1 <== gradient AllReduce ==> A2
 

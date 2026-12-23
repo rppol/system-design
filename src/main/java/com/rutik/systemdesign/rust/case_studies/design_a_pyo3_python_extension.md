@@ -198,7 +198,7 @@ flowchart LR
     class core train
     class bench,fuzz base
     class cli frozen
-    class pool lossN
+    class pool req
 ```
 
 *The core crate holds every algorithm and has no Python dependency, so benches, fuzzers and Rust

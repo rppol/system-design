@@ -239,9 +239,9 @@ flowchart LR
 
     subgraph SU["Startup on the Game Server JVM, one-time cost"]
         direction LR
-        A("Archer<br/>sprite 20ms + AI 10ms + DB 10ms")
-        W2("Warrior<br/>sprite 30ms + AI 12ms + DB 8ms")
-        D("Dragon<br/>sprite 80ms + AI 15ms + DB 25ms")
+        A("Archer<br/>sprite 20ms<br/>+ AI 10ms<br/>+ DB 10ms")
+        W2("Warrior<br/>sprite 30ms<br/>+ AI 12ms<br/>+ DB 8ms")
+        D("Dragon<br/>sprite 80ms<br/>+ AI 15ms<br/>+ DB 25ms")
         REG("EntityRegistry<br/>name to prototype map<br/>never mutated")
         A --> REG
         W2 --> REG
@@ -250,7 +250,7 @@ flowchart LR
 
     subgraph RT["Wave: 500 archer spawns per sec"]
         direction LR
-        GC(["getClone('archer')<br/>deep copy, under 1 microsecond"])
+        GC(["Clone the archer<br/>getClone('archer')<br/>deep copy, under<br/>1 microsecond"])
         CU("setPosition / setHealth<br/>per-instance customize")
         WM(["worldMap.add(clone)<br/>independent of every other clone"])
         GC --> CU --> WM

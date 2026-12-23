@@ -126,7 +126,7 @@ flowchart LR
     class auto,act mathOp
     class queue base
     class human io
-    class appeal lossN
+    class appeal mathOp
 ```
 
 Content flows through progressively more expensive stages; a routing decision keyed on model confidence *and* policy severity sends high-confidence cases to auto-action and uncertain/high-stakes cases to a prioritized human queue, whose decisions (and appeal reversals) flow back as training labels.
@@ -137,7 +137,7 @@ The same funnel in daily volumes (millions of items, illustrative split consiste
 sankey-beta
 Uploads,Stage 0 hash match,2
 Uploads,Stage 1 cheap filters,4998
-Stage 1 cheap filters,Allowed at Stage 1,4898
+Stage 1 cheap filters,Allowed,4898
 Stage 1 cheap filters,Stage 2 models,100
 Stage 2 models,Allowed at Stage 2,75
 Stage 2 models,Auto-action,15
@@ -168,7 +168,7 @@ flowchart LR
     class dec io
     class lake,base base
     class al,tr train
-    class red lossN
+    class red base
     class dep mathOp
 ```
 

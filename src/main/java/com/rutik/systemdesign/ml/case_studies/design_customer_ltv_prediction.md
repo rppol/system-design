@@ -742,7 +742,8 @@ flowchart LR
 
     class A,C,E step
     class B,D gate
-    class X,R stop
+    class X stop
+    class R step
     class F ok
 ```
 

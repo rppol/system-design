@@ -78,26 +78,24 @@ The only two rows that meaningfully improve interactivity are the two about Java
 
 ```mermaid
 flowchart LR
-    classDef bldC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef reqC fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef mixC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef cliC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef outC fill:#2c313a,stroke:#c678dd,color:#abb2bf
 
     Q{"when is the HTML<br/>produced?"}:::mixC
-    Q -->|"in the browser"| CSR(["CSR<br/>empty shell plus JS"]):::cliC
-    Q -->|"at build time"| SSG(["SSG<br/>prebuilt file on a CDN"]):::bldC
-    Q -->|"per request"| SSR(["SSR<br/>rendered on every hit"]):::reqC
-    Q -->|"built, then refreshed"| ISR(["ISR<br/>stale served, rebuilt behind"]):::mixC
-    Q -->|"both, in one response"| PPR(["PPR<br/>cached shell, streamed holes"]):::outC
-    CSR --> H(["all five still pay the same<br/>client hydration tax"]):::outC
+    Q -->|"in browser"| CSR(["CSR<br/>empty shell<br/>plus JS"]):::cliC
+    Q -->|"at build"| SSG(["SSG<br/>prebuilt file<br/>on a CDN"]):::cliC
+    Q -->|"per request"| SSR(["SSR<br/>rendered on<br/>every hit"]):::cliC
+    Q -->|"build, then<br/>refresh"| ISR(["ISR<br/>stale served,<br/>rebuilt behind"]):::cliC
+    Q -->|"both, one<br/>response"| PPR(["PPR<br/>cached shell,<br/>streamed holes"]):::cliC
+    CSR --> H(["all five wait for the same<br/>client JavaScript"]):::outC
     SSG --> H
     SSR --> H
     ISR --> H
     PPR --> H
 ```
 
-The convergence at the right is the point of the diagram. The five paths differ entirely in how the first pixel arrives and not at all in what happens after it.
+The five paths differ in how the first pixel arrives, and all five need the same client bundle before the page answers a tap. SSG, SSR, ISR and PPR then hydrate the HTML they sent. CSR has no HTML to hydrate, so `createRoot` builds the DOM from an empty element.
 
 ### One SSR request, from byte to interactive
 

@@ -150,7 +150,7 @@ flowchart LR
     M --> C --> W
     M --> T --> W
     M <--> S <--> W
-    class M main
+    class M move
     class C copy
     class T,S move
     class W wrk
@@ -164,10 +164,10 @@ xychart-beta
     x-axis ["1 MB", "16 MB", "64 MB"]
     y-axis "milliseconds" 0 --> 10
     bar "clone" [0.43, 3.19, 7.95]
-    line "transfer" [0.02, 0.03, 0.04]
+    bar "transfer" [0.02, 0.03, 0.04]
 ```
 
-Bars are a clone of an `ArrayBuffer`, the line is a transfer of the same buffer. Values are
+The first bar is a clone of an `ArrayBuffer`, the second is a transfer of the same buffer. Values are
 medians of 9 runs of `structuredClone`, which uses the same V8 serializer as Chromium's
 `postMessage`. An object graph costs far more than raw bytes: an array of 100,000 six-field
 objects (7.9 MB as JSON) took **50-82 ms** to clone across repeat runs, and the same rows held

@@ -301,7 +301,7 @@ flowchart LR
     Route("Route to tenant 42's<br/>own shard / partition")
     NoFilter(["Every candidate already<br/>qualifies -- no filter left"])
     Shared("Search one shared index<br/>with a tenant_id filter")
-    Strategy(["Pick a §4.4 strategy:<br/>post / pre / in-filter"])
+    Strategy(["Pick a filter strategy:<br/>post / pre / in-filter"])
 
     Q --> Known
     Known -->|"yes, and tenant is<br/>worth a partition"| Route --> NoFilter

@@ -329,7 +329,7 @@ flowchart LR
     class crdt merge
     class seq,hlc cheap
     class vc mid
-    class tt,cons costly
+    class tt,cons q
 ```
 
 *Every branch further to the right costs more coordination. Most real requirements stop at
@@ -999,7 +999,7 @@ flowchart LR
     wms --> pick(["Pick gate<br/>re-checks version"])
 
     class buyer,fraud,support src
-    class home,row auth
+    class home,row src
     class outbox,part logc
     class wms,pick cons
 ```

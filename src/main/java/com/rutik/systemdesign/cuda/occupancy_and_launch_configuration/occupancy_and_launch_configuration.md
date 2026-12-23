@@ -405,16 +405,14 @@ flowchart TD
     classDef stall  fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef ready  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    W0["Warp 0: issues global load"] --> S0["Stalls ~400-800 cycles\nwaiting on HBM"]
-    S0 --> SCHED{"Warp scheduler:\nany other warp ready?"}
-    SCHED -->|"yes, Warp 1 ready"| W1["Warp 1: issues its own instruction\n(SM stays busy)"]
-    SCHED -->|"no other warp resident"| IDLE["SM idles — stall is NOT hidden\n(low occupancy penalty)"]
-    W1 --> W1B["Warp 1 continues,\nmay itself stall later"]
-    S0 -->|"data arrives"| RDY["Warp 0 becomes ready again"]
-    RDY --> SCHED
+    W0["Warp 0: issues\nglobal load"] --> S0["Warp 0 stalls\n~400-800 cycles on HBM"]
+    S0 -->|"during the stall"| SCHED{"Warp scheduler:\nother warp ready?"}
+    SCHED -->|"yes: Warp 1"| W1["Warp 1 issues,\nmay itself stall later\n(SM stays busy)"]
+    SCHED -->|"no other warp resident"| IDLE["SM idles, stall is NOT hidden\n(low occupancy penalty)"]
+    S0 -->|"data arrives"| RDY["Warp 0 is ready again,\nback to the scheduler"]
 
     class W0 warpA
-    class W1,W1B warpB
+    class W1 warpB
     class SCHED sched
     class S0 stall
     class IDLE stall

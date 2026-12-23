@@ -132,7 +132,7 @@ flowchart LR
     class R info
     class Q1 warn
     class S1,S2 good
-    class S3 bad
+    class S3 info
     class W accent
 ```
 
@@ -164,8 +164,8 @@ kill outright rather than quietly absorb.*
 ```mermaid
 xychart-beta
     title "Effective Throughput vs Interrupt Rate"
-    x-axis [0pct, 10pct, 20pct, 30pct, 40pct, 50pct]
-    y-axis "Effective throughput" 0 --> 100
+    x-axis "Interrupt rate" ["0%", "10%", "20%", "30%", "40%", "50%"]
+    y-axis "Effective throughput, % of uninterrupted" 0 --> 100
     bar [100, 84, 60, 44, 32, 24]
 ```
 

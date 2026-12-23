@@ -543,7 +543,7 @@ flowchart LR
 
     class U,NOTIFY io
     class API req
-    class PRE,SAFE lossN
+    class PRE,SAFE mathOp
     class Q base
     class W,DEC train
     class WM frozen
@@ -703,7 +703,7 @@ flowchart LR
     class X0,X0B io
     class XT base
     class UN train
-    class LOSS lossN
+    class LOSS io
 ```
 
 Caption: the forward process is fixed arithmetic with nothing to learn, which is what makes the
@@ -757,7 +757,7 @@ quadrantChart
     "Diffusion": [0.85, 0.88]
     "GAN": [0.82, 0.32]
     "VAE": [0.35, 0.78]
-    "Undertrained model": [0.25, 0.55]
+    "Undertrained model": [0.25, 0.3]
 ```
 
 Caption: the vertical axis is why this chapter left GANs behind — on a narrow domain like Ch

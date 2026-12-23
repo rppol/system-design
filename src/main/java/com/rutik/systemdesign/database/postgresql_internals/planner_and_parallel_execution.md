@@ -306,12 +306,12 @@ already checked out by other backends.*
 xychart-beta
     title "Row estimate vs. actual, before and after CREATE STATISTICS"
     x-axis ["est. before", "actual before", "est. after", "actual after"]
-    y-axis "Rows (log-scale intuition; raw counts shown)" 0 --> 55000
+    y-axis "Rows" 0 --> 55000
     bar [48, 50000, 49823, 50000]
 ```
-*The independence assumption behind single-column statistics puts the "before" estimate two
-orders of magnitude below reality; the joint MCV entry extended statistics builds closes the
-gap to within 4%. §6 derives both numbers.*
+*The independence assumption behind single-column statistics puts the "before" estimate about
+1,000 times below reality; the joint MCV entry extended statistics builds closes the
+gap to 0.35%. §6 derives both numbers.*
 
 ---
 

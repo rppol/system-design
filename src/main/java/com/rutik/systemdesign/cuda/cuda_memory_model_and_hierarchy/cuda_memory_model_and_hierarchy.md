@@ -401,8 +401,8 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     START(["Unqualified local variable\nin device code"]) --> Q1{"Explicit qualifier\npresent?"}
-    Q1 -->|"__shared__"| SHARED["SHARED MEMORY\non-chip, block scope\n~20-30 cycles"]
-    Q1 -->|"__constant__ (file scope)"| CONST["CONSTANT MEMORY\n64 KB cache, broadcast read\n~1-30 cycles on hit"]
+    Q1 -->|"shared"| SHARED["SHARED MEMORY\n__shared__, block scope\n~20-30 cycles"]
+    Q1 -->|"constant"| CONST["CONSTANT MEMORY\n__constant__, file scope\n64 KB cache, broadcast read\n~1-30 cycles on hit"]
     Q1 -->|"none"| Q2{"Compile-time provable\nsize AND index?"}
     Q2 -->|"yes, small"| REG["REGISTERS\n~1 cycle, thread-private"]
     Q2 -->|"no: runtime index\nor oversized"| LOCAL["LOCAL MEMORY\nphysically global DRAM\n~400-800 cycles"]

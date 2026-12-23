@@ -427,8 +427,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Cat(["Catalog<br/>ONE atomic pointer"]) -->|"CAS on commit"| Meta("v9.metadata.json<br/>schema, partition specs,<br/>snapshot list")
-    Meta -->|"current snapshot"| Snap("snap-<id>.avro<br/>manifest list")
-    Meta -.->|"older snapshots<br/>= time travel"| Snap0("snap-<older>.avro")
+    Meta -->|"current"| Snap("snap-&lt;id&gt;.avro<br/>manifest list")
+    Meta -.->|"older"| Snap0("snap-&lt;older&gt;.avro<br/>time travel")
 
     Snap --> M1("manifest m0.avro<br/>partition range<br/>+ row counts")
     Snap --> M2("manifest m1.avro")
@@ -444,7 +444,7 @@ flowchart LR
     class Snap0 frozen
     class M1,M2 req
     class D1,D2,D3 base
-    class DV lossN
+    class DV base
 ```
 
 *Four levels, and pruning happens at every one: the snapshot names manifests, each manifest

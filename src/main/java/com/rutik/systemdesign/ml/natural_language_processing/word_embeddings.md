@@ -513,7 +513,7 @@ flowchart LR
     class vc,vp,vn train
     class dp,dn mathOp
     class sp,sn mathOp
-    class loss lossN
+    class loss mathOp
 ```
 
 *Instead of normalizing over 1M words, each step does k+1 binary decisions: raise the true neighbor's dot product, lower k random words'.*

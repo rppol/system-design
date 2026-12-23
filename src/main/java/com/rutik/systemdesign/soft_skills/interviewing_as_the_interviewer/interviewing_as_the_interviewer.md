@@ -131,9 +131,9 @@ flowchart LR
 
     design(Question design<br/>discriminates strong vs weak) --> rubric(Rubric written<br/>BEFORE the loop)
     rubric --> ask(Ask, then probe<br/>3+ layers deep)
-    ask --> notes(Notes: verbatim quotes,<br/>observed not concluded)
-    notes --> indep(Independent written<br/>score, pre-debrief)
-    indep --> debrief(Debrief:<br/>evidence, ascending seniority)
+    ask --> notes(Notes<br/>verbatim quotes,<br/>observed not concluded)
+    notes --> indep(Independent<br/>written score<br/>pre-debrief)
+    indep --> debrief(Debrief<br/>evidence, ascending seniority)
     debrief --> decision{Hire decision}
     decision --> yes(Offer)
     decision --> no(No hire)
@@ -143,7 +143,7 @@ flowchart LR
     class ask calm
     class notes accent
     class indep good
-    class debrief bad
+    class debrief info
     class decision good
     class yes good
     class no bad

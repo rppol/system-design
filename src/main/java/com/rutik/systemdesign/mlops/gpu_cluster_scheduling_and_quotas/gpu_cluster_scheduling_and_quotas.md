@@ -207,8 +207,7 @@ flowchart LR
     class job,run io
     class lq,cq req
     class quota,pre mathOp
-    class wait lossN
-    class tas base
+    class wait,tas base
 ```
 
 Kueue holds the job suspended until the whole gang's quota fits, preempting borrowers if the
@@ -236,9 +235,7 @@ flowchart LR
 
     class org base
     class prod,res frozen
-    class inf lossN
-    class eval,ft,nb req
-    class pt train
+    class inf,eval,pt,ft,nb req
 ```
 
 Serving keeps 128 of its 384 GPUs that are never lent; it lends at most 256 overnight.

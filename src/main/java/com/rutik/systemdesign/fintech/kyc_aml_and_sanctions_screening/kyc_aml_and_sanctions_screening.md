@@ -187,7 +187,7 @@ flowchart LR
     eng --> tier{Tier<br/>threshold}
     tier -->|below| clr([Auto-clear])
     tier -->|above| hold(Hold and<br/>review queue)
-    hold -->|false positive| clr
+    hold -->|false positive| rel([Clear])
     hold -->|confirmed| blk([Block or reject<br/>and report])
     eng -.-> ev(Evidence log<br/>list version, score)
     hold -.-> ev
@@ -197,7 +197,7 @@ flowchart LR
     class delta,eng mathOp
     class cust base
     class tier mathOp
-    class clr train
+    class clr,rel train
     class hold req
     class blk lossN
     class ev frozen
@@ -253,7 +253,7 @@ stateDiagram-v2
     Watch --> Case: activity continues
     Closed --> [*]
     note right of SAR
-        bank SAR due 30 days after initial detection
+        bank SAR due 30 days after initial detection,
         up to 60 days if no suspect is identified
     end note
 ```

@@ -370,7 +370,7 @@ flowchart LR
     SYNC1{"__syncthreads()\nbarrier 1"}
     COMP["Every thread reuses\nthe tile many times"]
     SYNC2{"__syncthreads()\nbarrier 2\n(before next tile overwrites it)"}
-    OUT["Accumulate partial\nresult in registers"]
+    OUT["Accumulate partial result\nin registers"]
 
     GLB --> SH --> SYNC1 --> COMP --> SYNC2 --> OUT
     OUT -.->|"next tile iteration"| SH

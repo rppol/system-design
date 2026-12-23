@@ -158,7 +158,7 @@ flowchart LR
 
     class CU src
     class EX,HC tool
-    class FIX manual
+    class FIX tool
     class BLD,T64,T32 test
     class TUNE perf
 ```
@@ -181,9 +181,9 @@ flowchart LR
     CO1(["code object<br/>.hsaco gfx942"])
     CO2(["code object<br/>.hsaco gfx950"])
     BUN(["clang-offload-bundler<br/>__hip_fatbin section"])
-    EXE(["executable"])
+    EXE(["binary"])
     REG(["load time<br/>__hipRegisterFatBinary"])
-    PICK(["launch<br/>pick ISA matching device"])
+    PICK(["launch<br/>matching ISA"])
 
     SRC --> HOST --> EXE
     SRC --> D1 --> CO1 --> BUN

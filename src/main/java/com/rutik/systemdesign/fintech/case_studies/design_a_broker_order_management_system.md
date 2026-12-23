@@ -130,22 +130,21 @@ flowchart LR
     sor --> fixX(FIX and OUCH<br/>exchanges)
     fixW -->|execution reports| oms
     fixX -->|execution reports| oms
+    oms --> audit(Order event log<br/>17a-4 store)
     oms --> led(Positions and<br/>cash ledger)
-    led --> frac(Fractional<br/>inventory)
     dc([Drop copies]) --> recon(Fill reconciliation)
     oms --> recon
     clr([Clearing firm<br/>trade file]) --> recon
     led --> clrOut(Allocation file<br/>to clearing firm)
-    oms --> audit(Order event log<br/>17a-4 store)
-    audit --> bestx(Best-ex review<br/>and 606 reports)
+    led --> frac(Fractional<br/>inventory)
     audit --> cat(CAT reporter)
+    audit --> bestx(Best-ex review<br/>and 606 reports)
 
     class app,md,dc,clr io
-    class gw,sor req
+    class gw,sor,recon req
     class bp,oms mathOp
     class fixW,fixX frozen
     class led,frac,clrOut train
-    class recon lossN
     class audit,bestx,cat base
 ```
 

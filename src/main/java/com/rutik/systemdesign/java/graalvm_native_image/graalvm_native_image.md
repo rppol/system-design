@@ -170,7 +170,7 @@ flowchart LR
     codegen --> link["link with Substrate VM\n(GC, threads, isolates)"]
     link --> exe([native executable])
 
-    reflect["Class.forName(runtimeString)"] -.->|"analyzer can't\nresolve the value"| dropped(["? class DROPPED\nfrom the image"])
+    reflect["Class.forName()\nname is known only\nat run time"] -.->|"analyzer can't\nresolve the value"| dropped(["class DROPPED\nfrom the image"])
     hints -.->|"fix: hint re-includes it"| dropped
 ```
 

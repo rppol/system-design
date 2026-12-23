@@ -293,9 +293,7 @@ flowchart TD
     B -->|"t2"| D
     C -->|"t2"| D
 
-    class INJ req
-    class A lossN
-    class B,C,D frozen
+    class INJ,A,B,C,D lossN
 ```
 
 The agent network is fully connected (each node can message any other), so by t3 the entire
@@ -343,7 +341,7 @@ flowchart TD
     classDef warn   fill:#1e2127,stroke:#e06c75,color:#abb2bf
 
     class Untrusted io
-    class QLLM warn
+    class QLLM io
     class Controller proc
     class PLLM llm
 ```

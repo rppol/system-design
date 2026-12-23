@@ -120,7 +120,7 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     site(["call site"]) --> gather("collect candidates<br/>from each argument")
-    gather --> widen("rank by priority, then widen<br/>literals unless the constraint admits them")
+    gather --> widen("rank, then<br/>widen literals<br/>unless the constraint<br/>admits them")
     widen --> check("check against<br/>the constraint")
     check --> fixed(["parameter fixed,<br/>callbacks typed next"])
     check --> err(["error 2345 or<br/>error 2344"])
@@ -204,7 +204,7 @@ flowchart LR
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     p(["where does T<br/>appear?"]) --> out("output only:<br/>a getter, a return") --> co(["covariant:<br/>Dog fits Animal"])
-    p --> inp("input only: a<br/>function property param") --> contra(["contravariant:<br/>Animal fits Dog"])
+    p --> inp("input only:<br/>a function<br/>property param") --> contra(["contravariant:<br/>Animal fits Dog"])
     p --> both("both input<br/>and output") --> inv(["invariant:<br/>exact match only"])
     p --> meth("a method<br/>parameter") --> bi(["bivariant:<br/>either direction"])
     class p src
@@ -232,7 +232,8 @@ flowchart LR
     class q src
     class n,one,onlyret,two step
     class keep ok
-    class del,cast bad
+    class cast bad
+    class del step
 ```
 
 ---

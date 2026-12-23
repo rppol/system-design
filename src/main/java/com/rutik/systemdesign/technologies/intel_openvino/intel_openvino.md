@@ -241,11 +241,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    SRC["PyTorch / ONNX<br/>TF / Paddle"] --> CONV["ovc /<br/>convert_model"]
+    SRC["PyTorch, ONNX,<br/>TF, Paddle"] --> CONV["ovc /<br/>convert_model"]
     NNCF["NNCF<br/>INT8 / INT4"] -.-> CONV
     CONV --> IR[(".xml topology<br/>.bin weights")]
     IR --> CORE["ov::Core<br/>compile_model"]
-    CORE --> VD{"AUTO / HETERO<br/>BATCH router"}
+    CORE --> VD{"AUTO / HETERO<br/>/ BATCH<br/>router"}
     VD --> CPU["CPU<br/>plugin"]
     VD --> GPU["GPU<br/>plugin"]
     VD --> NPU["NPU<br/>plugin"]
@@ -273,8 +273,8 @@ and consumed in-process or through OVMS.
 sequenceDiagram
     participant App
     participant AUTO
-    participant CPU as CPU plugin
-    participant GPU as GPU plugin
+    participant CPU
+    participant GPU
     App->>AUTO: compile_model("AUTO")
     AUTO->>CPU: compile (fast, ~100s of ms)
     AUTO->>GPU: compile in background (seconds)
@@ -330,7 +330,7 @@ flowchart LR
     Q -->|no| P["quantize<br/>INT8 PTQ"]
     P --> A{"accuracy drop<br/>> budget?"}
     A -->|no| DONE([Deploy IR])
-    A -->|yes| AA["quantize_with_<br/>accuracy_control"]
+    A -->|yes| AA["PTQ with accuracy limit<br/>quantize_with_accuracy_control"]
     AA --> B{"still failing?"}
     B -->|no| DONE
     B -->|yes| QAT["QAT<br/>in framework"]

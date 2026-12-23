@@ -424,7 +424,7 @@ topics automatically from cluster density rather than requiring `K` up front.
 xychart-beta
     title "Topic coherence c_v vs number of topics K"
     x-axis "Number of topics K" [5, 10, 20, 40, 60, 100, 150]
-    y-axis "Coherence c_v" 0.30 --> 0.65
+    y-axis "Coherence c_v" 0.40 --> 0.65
     line [0.42, 0.51, 0.58, 0.61, 0.55, 0.48, 0.43]
 ```
 

@@ -203,9 +203,9 @@ flowchart TD
 
     data(["DataLoader batch · x, y"]) --> zg["1 · optimizer.zero_grad()\nclear old gradients"]
     zg --> fwd["2 · forward: y_hat = model(x)"]
-    fwd --> loss["3 · loss = criterion(y_hat, y)"]
+    fwd --> loss["3 · criterion()\nloss of y_hat against y"]
     loss --> bwd["4 · loss.backward()\ncompute gradients"]
-    bwd --> clip["5 · clip_grad_norm_(max_norm=1.0)"]
+    bwd --> clip["5 · clip_grad_norm_\n(max_norm=1.0)"]
     clip --> ostep["6 · optimizer.step()\nupdate parameters"]
     ostep --> sstep["7 · scheduler.step()\nadvance LR"]
     sstep -->|"next batch"| data
@@ -217,7 +217,7 @@ flowchart TD
     class data,stop io
     class zg,clip,sstep mathOp
     class fwd,ostep train
-    class loss,bwd lossN
+    class loss,bwd mathOp
     class val frozen
     class es req
 ```

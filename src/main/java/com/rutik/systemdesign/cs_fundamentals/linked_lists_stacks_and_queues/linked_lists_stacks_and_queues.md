@@ -717,15 +717,14 @@ flowchart LR
         Head("head sentinel<br/>MRU end") --> N1("node key A") --> N2("node key B") --> Tail("tail sentinel<br/>LRU end")
     end
 
-    HM -->|"O(1) jump"| N1
-    N1 -.->|"move to front<br/>on every access"| Head
+    HM -->|"O(1) jump, then<br/>move to front"| N1
     Tail -->|"evict when<br/>over capacity"| Drop(["evicted"])
 
     class Client io
     class HM base
     class Head,N1,N2 train
     class Tail frozen
-    class Drop lossN
+    class Drop io
 ```
 
 The hash map turns a key into an O(1) pointer straight into the linked list; list order *is* recency order, so the node nearest `head` is most-recently-used and the node nearest `tail` is next to evict. Every `get`/`put` re-links its node to the front via `_remove` + `_insert_front` (below).

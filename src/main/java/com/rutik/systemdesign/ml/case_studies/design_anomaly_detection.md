@@ -110,7 +110,7 @@ flowchart TD
     class SRC,PD io
     class S1,S2 mathOp
     class S3,S4,S5 train
-    class CORR lossN
+    class CORR mathOp
 ```
 
 100K metrics/sec land in Kafka, fan out to three Flink jobs (normalize, feature-extract, STL deseasonalize), then five detectors score in parallel; the correlation layer collapses co-occurring anomalies into incidents before paging.

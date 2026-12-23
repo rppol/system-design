@@ -184,15 +184,15 @@ flowchart TD
             ALBa(["ALB node<br/>public subnet"])
             Appa("EC2 / EKS pods<br/>private subnet")
             DBa@{ icon: "logos:aws-rds", form: "square", label: "RDS primary", pos: "b", h: 44 }
-            ALBa -->|"443 from internet"| Appa
-            Appa -->|"app port from ALB SG"| DBa
+            ALBa -->|"app port from ALB SG"| Appa
+            Appa -->|"5432 from app SG"| DBa
         end
         subgraph AZb["AZ-b"]
             ALBb(["ALB node<br/>public subnet"])
             Appb("EC2 / EKS pods<br/>private subnet")
             DBb@{ icon: "logos:aws-rds", form: "square", label: "RDS standby", pos: "b", h: 44 }
-            ALBb -->|"443 from internet"| Appb
-            Appb -->|"app port from ALB SG"| DBb
+            ALBb -->|"app port from ALB SG"| Appb
+            Appb -->|"5432 from app SG"| DBb
         end
         NAT("NAT Gateway<br/>per AZ")
         IGW(["Internet Gateway<br/>egress only"])
@@ -213,8 +213,8 @@ flowchart TD
 
     S3d@{ icon: "logos:aws-s3", form: "square", label: "S3", pos: "b", h: 44 }
 
-    R53 --> ALBa
-    R53 --> ALBb
+    R53 -->|"443 from internet"| ALBa
+    R53 -->|"443 from internet"| ALBb
     VPC -.->|"Gateway VPC Endpoint<br/>no NAT cost"| S3d
     VPC -.-> WA
 
@@ -222,7 +222,7 @@ flowchart TD
     class ALBa,ALBb req
     class Appa,Appb train
     class P1,P2,P3,P4,P5,P6 frozen
-    class NAT lossN
+    class NAT mathOp
 ```
 
 The ALB is the only internet-facing tier in each AZ; app and database tiers stay private behind security groups scoped to the tier above them, and RDS replicates synchronously to the standby for an automatic failover in roughly 60-120 seconds. S3 traffic reaches the bucket through a Gateway VPC Endpoint, bypassing the NAT Gateway — and its ~$0.045/GB processing charge — entirely, while the six Well-Architected pillars remain the recurring review lens applied over the whole topology.

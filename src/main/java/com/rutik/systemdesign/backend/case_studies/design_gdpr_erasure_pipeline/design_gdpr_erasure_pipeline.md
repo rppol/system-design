@@ -178,7 +178,7 @@ flowchart LR
     class MAP,KMS,EVD store
     class HOLD,H3 warn
     class H1,H2 proc
-    class SUP bad
+    class SUP store
 ```
 
 The orchestrator does not know how to delete anything. It knows which handlers the data map says exist, in what order they must run, which ones a legal hold suspends, and what a valid receipt looks like. Each store team owns its handler, because only that team knows what "erased" means for its store.

@@ -156,7 +156,7 @@ flowchart TD
     class ML frozen
     class FE,MS train
     class HPO mathOp
-    class EV lossN
+    class EV mathOp
     class ENS base
 ```
 
@@ -184,7 +184,7 @@ flowchart LR
     class SS,BEST io
     class SAMP train
     class EST mathOp
-    class REW lossN
+    class REW train
     class UPD frozen
 ```
 

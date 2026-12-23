@@ -349,12 +349,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A(["POST /orders/<br/>save_order()"]) -->|"pool.enqueue_job()"| B("arq:queue<br/>job_id, fn, args")
-    B -->|"poll<br/>BRPOPLPUSH"| C("ARQ Worker<br/>asyncio loop")
-    C -->|"send_email()<br/>generate_report()"| D{"Task<br/>result?"}
-    D -.->|"failure"| E("Re-enqueue")
-    E -.-> B
-    D -->|"exhausted<br/>retries"| F("arq:failed_jobs")
+    A(["POST /orders/<br/>save_order()"]) -->|"enqueue_job()"| B("arq:queue<br/>sorted set of job IDs")
+    B -->|"poll<br/>ZRANGEBYSCORE"| C("ARQ Worker<br/>asyncio loop")
+    C -->|"runs task"| D{"Outcome?"}
+    D -.->|"raise Retry"| B
+    D -->|"success"| E("Result<br/>kept 1 h")
+    D -->|"max_tries<br/>exceeded"| F("Failed result<br/>kept 1 h")
 
     class A io
     class B base
@@ -364,7 +364,7 @@ flowchart LR
     class F lossN
 ```
 
-FastAPI enqueues the job payload into Redis and returns immediately; the ARQ worker polls with a blocking `BRPOPLPUSH`, re-enqueues on failure, and only lands in `arq:failed_jobs` once retries are exhausted.
+FastAPI enqueues the job payload into Redis and returns immediately. The ARQ worker polls the sorted set `arq:queue` for due job IDs. A task that raises `Retry` stays in the queue with a later run time. After `max_tries`, ARQ stores a failed result in `arq:result:{job_id}`, by default for one hour.
 
 ### 5.3 Celery Architecture
 
@@ -378,7 +378,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    A(["task.apply_async()"]) --> B{"Broker<br/>Redis / RabbitMQ"}
+    A(["Producer<br/>task.apply_async()"]) --> B{"Broker<br/>Redis / RabbitMQ"}
 
     subgraph QS["Priority Queues"]
         direction LR
@@ -454,11 +454,12 @@ The atomic `SET NX EX` check makes the second request with the same `X-Idempoten
 
 ### 6.1 ARQ Internals
 
-ARQ stores jobs as JSON hashes in Redis under `arq:job:{job_id}`. The worker polls using
-`BRPOPLPUSH arq:queue arq:in_progress 1` — a blocking pop that atomically moves the job
-ID into an in-progress list. On completion the job ID is removed from `arq:in_progress`.
-On crash (worker dies without completing), a health check coroutine re-queues IDs that
-have been in `arq:in_progress` longer than `job_timeout`.
+ARQ serializes each job (pickle by default) into the Redis key `arq:job:{job_id}`. The job ID
+goes into the sorted set `arq:queue`, and its score is the run time. The worker reads due IDs
+with `ZRANGEBYSCORE` every `poll_delay` (0.5 s by default). To claim a job, it sets the key
+`arq:in-progress:{job_id}`, which expires 10 s after the longest job timeout. The ID stays in
+`arq:queue` until the job finishes. If a worker crashes, the claim key expires and another
+worker runs the job again, so tasks must be idempotent.
 
 ```python
 # arq worker definition
@@ -1058,11 +1059,13 @@ async def generate_thumbnail(ctx: dict, image_path: str) -> None:
 
 ### Pitfall 5: Missing DLQ monitoring causes silent job graveyard
 
-Tasks that exhaust retries drop into `arq:failed_jobs` (ARQ) or a Celery DLQ queue.
+ARQ has no built-in DLQ. It keeps a failed result for one hour by default, then the failure is
+gone. On the last try, push the job to your own Redis list, for example `arq:dlq`. In Celery,
+route the task to a dedicated DLQ queue.
 Without alerting, a DLQ accumulates thousands of failed jobs over weeks. The first signal
 is a customer complaint, not a dashboard alert.
 
-Set up DLQ size alerting: `LLEN arq:failed_jobs > 0` → PagerDuty page, not just a
+Set up DLQ size alerting: `LLEN arq:dlq > 0` → PagerDuty page, not just a
 Slack notification.
 
 ---

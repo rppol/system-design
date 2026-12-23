@@ -588,7 +588,7 @@ flowchart TD
     end
 
     class DC,FE io
-    class DV,MON lossN
+    class DV,MON mathOp
     class MC train
     class SI,RES base
     class CFG,PROC frozen

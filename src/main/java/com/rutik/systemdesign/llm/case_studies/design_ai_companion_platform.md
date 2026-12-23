@@ -201,33 +201,35 @@ Step 2: vLLM Automatic Prefix Caching lookup
 ```mermaid
 stateDiagram-v2
     [*] --> INITIALIZING : user opens app
-    INITIALIZING : JWT auth, rate-limit check
+    INITIALIZING : INITIALIZING<br/>JWT auth, rate-limit check
     INITIALIZING --> SAFETY_PRECHECK : first message
     INITIALIZING --> MEMORY_RESTORE : returning user
-    SAFETY_PRECHECK : jailbreak gate
-    MEMORY_RESTORE : Redis load ~15ms, S3 fallback ~40ms
+    SAFETY_PRECHECK : SAFETY_PRECHECK<br/>jailbreak gate
+    MEMORY_RESTORE : MEMORY_RESTORE<br/>Redis load ~15ms, S3 fallback ~40ms
     SAFETY_PRECHECK --> PROMPT_ASSEMBLY
     MEMORY_RESTORE --> PROMPT_ASSEMBLY
-    PROMPT_ASSEMBLY : prefix + suffix build, prefix_hash prefix-cache lookup
+    PROMPT_ASSEMBLY : PROMPT_ASSEMBLY<br/>prefix + suffix build, prefix_hash prefix-cache lookup
     PROMPT_ASSEMBLY --> GENERATING : cache hit
     PROMPT_ASSEMBLY --> ENCODING_GEN : cache miss
-    GENERATING : suffix only, TTFT ~140ms
-    ENCODING_GEN : full prompt encode, TTFT ~280ms
+    GENERATING : GENERATING<br/>suffix only, TTFT ~140ms
+    ENCODING_GEN : ENCODING_GEN<br/>full prompt encode, TTFT ~280ms
     GENERATING --> SAFETY_POSTCHECK
     ENCODING_GEN --> SAFETY_POSTCHECK
-    SAFETY_POSTCHECK : Llama Guard 4, crisis detection, COPPA gate
+    SAFETY_POSTCHECK : SAFETY_POSTCHECK<br/>Llama Guard 4, crisis detection, COPPA gate
     SAFETY_POSTCHECK --> STREAM : ALLOW
     SAFETY_POSTCHECK --> REFUSAL : BLOCK / CRISIS
-    STREAM : SSE out
-    REFUSAL : refusal response or crisis handoff
+    STREAM : STREAM<br/>SSE out
+    REFUSAL : REFUSAL<br/>refusal response or crisis handoff
     STREAM --> MEMORY_PERSIST
-    MEMORY_PERSIST : async append message, non-blocking
+    MEMORY_PERSIST : MEMORY_PERSIST<br/>async append message, non-blocking
     MEMORY_PERSIST --> IDLE : await next user message
     IDLE --> SAFETY_PRECHECK : next user message
     IDLE --> SESSION_END : user closes app
     SESSION_END --> SESSION_ARCHIVE
-    SESSION_ARCHIVE : compress full session (background job), update episodic memory
+    SESSION_ARCHIVE : SESSION_ARCHIVE<br/>compress full session (background job), update episodic memory
     SESSION_ARCHIVE --> [*]
+    classDef danger fill:#e06c75,stroke:#c0392b,color:#fff
+    class REFUSAL danger
 ```
 
 The two latency-critical forks are visible as branch points: MEMORY_RESTORE vs SAFETY_PRECHECK on entry (returning vs first message), and GENERATING (~140ms TTFT, prefix cache hit) vs ENCODING_GEN (~280ms, cache miss) after prompt assembly. Everything after STREAM is off the hot path — memory persistence and session archival are asynchronous.

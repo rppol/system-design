@@ -104,23 +104,24 @@ flowchart LR
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    a(Page fires<br/>14:02) --> b(IC declares<br/>SEV1, 14:06)
+    a(Page fires<br/>14:02) --> b(IC declares SEV1<br/>14:06)
     b --> c(Investigate,<br/>narrate every move)
-    c --> d(Marcus goes quiet,<br/>risky restart, 14:33)
-    d --> e(IC intercepts,<br/>redirects, 14:35)
+    c --> d(Marcus goes quiet,<br/>risky restart<br/>14:33)
+    d --> e(IC intercepts,<br/>redirects<br/>14:35)
     e --> f(Flag reverted<br/>14:52)
-    f --> g(Mitigated,<br/>not resolved, 15:08)
-    g --> h(Handover at<br/>hour three, 17:02)
-    h --> i(Root cause fixed,<br/>resolved, 17:40)
+    f --> g(Mitigated,<br/>not resolved<br/>15:08)
+    g --> h(Handover at<br/>hour three<br/>17:02)
+    h --> i(Root cause fixed,<br/>resolved<br/>17:40)
 
-    class a,d bad
+    class d bad
+    class a info
     class c,e warn
     class b,f info
     class g accent
     class h,i good
 ```
 
-*Caption: the gap between "mitigated" (g) and "resolved" (i) is almost two and a half
+*Caption: the gap between "mitigated" (g) and "resolved" (i) is just over two and a half
 hours — the customer-visible pain ends at g, but the incident, and the incident channel,
 do not close until the actual cause is fixed and verified, which is the distinction Priya
 makes explicit in the transcript below.*

@@ -130,13 +130,8 @@ flowchart LR
 
     class start info
     class revCheck,peopleCheck,decisionCheck,contextCheck warn
-    class doc good
-    class chat calm
-    class callNode accent
-    class meeting bad
+    class doc,chat,callNode,meeting calm
 
-    classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef bad    fill:#e06c75,stroke:#c0392b,color:#fff
     classDef info   fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef warn   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff

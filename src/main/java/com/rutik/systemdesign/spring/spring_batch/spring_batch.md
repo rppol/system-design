@@ -107,24 +107,32 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    launch["JobOperator.start(job, params)"] --> repo["JobRepository: find or create JobInstance"]
-    repo --> jobExec["JobExecution STARTED\n-> BATCH_JOB_EXECUTION table"]
-    jobExec --> stepExec["Step-1: StepExecution STARTED\n-> BATCH_STEP_EXECUTION"]
-    stepExec --> openStream["Open ItemStream\nrestore ExecutionContext from DB"]
-    openStream --> chunkLoop
+    subgraph begin ["Start"]
+        direction LR
+        launch["JobOperator.start(job, params)"] --> repo["JobRepository\nfind or create JobInstance"]
+    repo --> jobExec["JobExecution STARTED\nBATCH_JOB_EXECUTION table"]
+    jobExec --> stepExec["Step-1 STARTED\nBATCH_STEP_EXECUTION table"]
+    stepExec --> openStream["Open ItemStream\nrestore ExecutionContext\nfrom DB"]
+    end
+
+    begin --> chunkLoop
 
     subgraph chunkLoop ["Chunk loop (repeats per commit-interval)"]
         direction LR
         read["read items\nItemReader"] --> process["process each item\nItemProcessor"]
         process --> write["write batch\nItemWriter"]
         write --> commit["commit transaction"]
-        commit --> update["ItemStream.update(ctx)\nsave to BATCH_STEP_EXECUTION_CONTEXT"]
+        commit --> update["ItemStream.update()\nsave the context to the DB"]
     end
 
-    chunkLoop --> closeStream["Close ItemStream"]
-    closeStream --> stepDone["StepExecution COMPLETED\n-> BATCH_STEP_EXECUTION"]
+    chunkLoop --> finish
+
+    subgraph finish ["Finish"]
+        direction LR
+        closeStream["Close ItemStream"] --> stepDone["Step-1 COMPLETED\nBATCH_STEP_EXECUTION table"]
     stepDone --> step2["Step-2, Step-3 ...\nsequential by default"]
-    step2 --> jobDone["JobExecution COMPLETED\n-> BATCH_JOB_EXECUTION"]
+    step2 --> jobDone["JobExecution COMPLETED\nBATCH_JOB_EXECUTION table"]
+    end
 
     class launch,repo base
     class jobExec,stepExec,stepDone,jobDone io
@@ -145,14 +153,14 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     manager["PartitionStep (manager)"] --> partitioner["Partitioner.partition(gridSize)"]
-    partitioner --> ctx0["partition0: ExecutionContext start=0 end=999"]
-    partitioner --> ctx1["partition1: ExecutionContext start=1000 end=1999"]
-    partitioner --> ctxN["partitionN: ..."]
+    partitioner --> ctx0["partition0\nExecutionContext\nstart=0 end=999"]
+    partitioner --> ctx1["partition1\nExecutionContext\nstart=1000 end=1999"]
+    partitioner --> ctxN["partitionN"]
 
     manager --> handler["TaskExecutorPartitionHandler\nlocal, N threads"]
-    handler --> w0["StepExecution partition0\nworker Step runs with its ExecutionContext"]
-    handler --> w1["StepExecution partition1\nworker Step runs in parallel"]
-    handler --> wN["StepExecution partitionN ..."]
+    handler --> w0["StepExecution partition0\nworker Step runs with\nits ExecutionContext"]
+    handler --> w1["StepExecution partition1\nworker Step runs\nin parallel"]
+    handler --> wN["StepExecution partitionN"]
 
     w0 --> done["All partition StepExecutions complete\n-> PartitionStep completes"]
     w1 --> done
@@ -792,22 +800,21 @@ flowchart LR
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    scan(["Scan BATCH_JOB_EXECUTION<br/>before the window"]) --> comp{"STATUS?"}
+    scan(["Scan old executions<br/>before the window"]) --> comp{"STATUS?"}
     comp -->|COMPLETED| safe(["Migrates cleanly<br/>no action"])
     comp -->|STARTED, no JVM alive| stuck(["JobOperator.recover()<br/>marks it FAILED"])
     comp -->|FAILED| decide{"Is the remaining<br/>work still needed?"}
     stuck --> decide
     decide -->|yes| rerun(["restart() to COMPLETED<br/>on Batch 5"])
     decide -->|no| aband(["abandon() on Batch 5<br/>never restartable again"])
-    rerun --> gate(["Zero non-COMPLETED,<br/>non-ABANDONED instances<br/>= cutover gate"])
+    rerun --> gate(["Cutover gate<br/>all COMPLETED<br/>or ABANDONED"])
     aband --> gate
     safe --> gate
     gate --> migrate(["Run schema migration<br/>then deploy Batch 6"])
 
     class scan,comp,decide io
     class safe,gate train
-    class stuck,rerun mathOp
-    class aband lossN
+    class stuck,rerun,aband mathOp
     class migrate base
 ```
 

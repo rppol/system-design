@@ -143,7 +143,7 @@ flowchart LR
 
     app("your code<br/>spans, events") --> reg("Registry")
     deps("tokio, hyper, tonic<br/>tracing callsites") --> reg
-    logc("reqwest, rustls<br/>log records") -->|"tracing-log"| reg
+    logc("reqwest, rustls<br/>log records<br/>via tracing-log") --> reg
     reg --> envf("EnvFilter<br/>info, h2=warn")
     envf --> fmtl("fmt JSON layer")
     envf --> otl("OpenTelemetryLayer")
@@ -198,6 +198,7 @@ flowchart LR
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef skip    fill:#5c6370,stroke:#7f848e,color:#fff
 
     endspan("span ends<br/>on a worker") --> samp{"sampler<br/>ParentBased"}
     samp -->|"Drop"| gone("not recorded")
@@ -209,7 +210,8 @@ flowchart LR
 
     class endspan req
     class samp mathOp
-    class gone,drop,exit lossN
+    class gone skip
+    class drop,exit lossN
     class q frozen
     class thr base
     class exp io

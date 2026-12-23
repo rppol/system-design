@@ -93,7 +93,7 @@ flowchart TD
     class A io
     class B mathOp
     class C mathOp
-    class D lossN
+    class D mathOp
     class E req
     class F train
 ```

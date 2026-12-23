@@ -174,30 +174,21 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    subgraph Mesh["Without Mediator — quadratic connections"]
+    subgraph Mesh["Without Mediator: quadratic connections"]
         direction TB
-        MA("A") --- MB("B")
-        MA --- MC("C")
-        MA --- MD("D")
-        MB --- MC
-        MB --- MD
-        MC --- MD
+        MM("Each component linked<br/>to every other one<br/>6 components, 15 links")
     end
 
-    subgraph Hub["With Mediator — linear connections"]
+    subgraph Hub["With Mediator: linear connections"]
         direction TB
-        HA("A") --- HM("Mediator")
-        HB("B") --- HM
-        HC("C") --- HM
-        HD("D") --- HM
+        HM("Each component linked<br/>to the Mediator only<br/>6 components, 6 links")
     end
 
-    class MA,MB,MC,MD lossN
-    class HA,HB,HC,HD train
-    class HM base
+    class MM lossN
+    class HM train
 ```
 
-Four participants need six direct connections without a mediator, growing quadratically as more join; with a mediator the same four need only four connections to the hub — the N-squared-to-N reduction the table row describes.
+Six participants need 15 direct connections without a mediator, growing quadratically as more join; with a mediator the same six need only six connections to the hub — the N-squared-to-N reduction the table row describes.
 
 ---
 

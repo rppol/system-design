@@ -147,9 +147,7 @@ flowchart TD
 
     class start io
     class net,check,split,async,store mathOp
-    class move,tune req
-    class roll,shard,clear train
-    class tb base
+    class move,tune,roll,shard,clear,tb req
 ```
 
 Most accounts leave the chart at the second or third question. The store question comes last

@@ -329,10 +329,10 @@ classDiagram
     }
     AuthenticationService --> SessionStore : tracks
     AuthenticationService --> UserRepository : reads
-    UserRegistrationService --> EmailService : sends mail
-    UserRegistrationService --> UserRepository : saves
-    SubscriptionService --> PaymentGateway : charges
     SubscriptionService --> UserRepository : reads
+    SubscriptionService --> PaymentGateway : charges
+    UserRegistrationService --> UserRepository : saves
+    UserRegistrationService --> EmailService : sends mail
 ```
 
 Each service now:

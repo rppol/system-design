@@ -401,7 +401,7 @@ flowchart LR
     class edges,done io
     class next,find,check mathOp
     class union train
-    class skip lossN
+    class skip mathOp
 ```
 
 Kruskal processes edges in weight order and uses Union-Find purely as a cycle oracle: `find(u) == find(v)` means u and v are already connected, so adding this edge would close a cycle and it is skipped; otherwise `union` merges the two components and the edge joins the MST. The loop stops once V-1 edges have been added, exactly as `kruskal_mst` in §6 implements it.

@@ -209,9 +209,13 @@ stateDiagram-v2
     GRAY --> CycleFound: edge hits a<br/>GRAY ancestor
     BLACK --> [*]
 
-    class WHITE frozen
-    class GRAY mathOp
-    class BLACK train
+    classDef white fill:#ffffff,stroke:#ffffff,color:#1a1a1a
+    classDef gray fill:#808080,stroke:#b0b0b0,color:#fff
+    classDef black fill:#000000,stroke:#b0b0b0,color:#fff
+
+    class WHITE white
+    class GRAY gray
+    class BLACK black
     class CycleFound lossN
 ```
 

@@ -105,7 +105,7 @@ flowchart TD
     SR --> RRF{"Hybrid merge — RRF ~1ms\nscore = Σ 1/(rank+k)\nmerged top-200"}
     KR --> RRF
 
-    RRF --> CE["Cross-encoder re-ranker ~62ms\nMiniLM-L6 joint query+doc\nreranks top-100"]
+    RRF --> CE["Cross-encoder re-ranker\nMiniLM-L6 joint query+doc ~62ms\nreranks top-100"]
     CE --> RES(["Results\ntop-K with snippets"])
 
     subgraph OFF["Offline indexing pipeline"]
@@ -118,7 +118,7 @@ flowchart TD
     class Q,EMB,RES,ND io
     class QE,DE train
     class PP,SR,KR,RRF mathOp
-    class CE lossN
+    class CE mathOp
     class IDX base
 ```
 

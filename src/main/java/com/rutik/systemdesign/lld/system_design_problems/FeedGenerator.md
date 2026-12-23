@@ -267,15 +267,15 @@ sequenceDiagram
     participant K as FdFeedCache
     C->>S: rankedPage(viewer, no cursor)
     S->>S: candidates, rank, filter
-    S->>K: put(viewer#1, ordered ids)
-    S-->>C: p7 p6 p5, cursor viewer#1@3
+    S->>K: put(viewer#35;1, ordered ids)
+    S-->>C: p7 p6 p5, cursor viewer#35;1@3
     Note over S: a VIRAL post is published
-    C->>S: rankedPage(viewer, viewer#1@3)
-    S->>K: get(viewer#1)
+    C->>S: rankedPage(viewer, viewer#35;1@3)
+    S->>K: get(viewer#35;1)
     K-->>S: same ordered ids
     S-->>C: p4 p3 p2, no repeats
     C->>S: rankedPage(viewer, no cursor) on pull-to-refresh
-    S->>K: put(viewer#2, new ordered ids)
+    S->>K: put(viewer#35;2, new ordered ids)
     S-->>C: VIRAL p7 p6
 ```
 

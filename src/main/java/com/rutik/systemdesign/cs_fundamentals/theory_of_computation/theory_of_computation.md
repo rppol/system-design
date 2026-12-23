@@ -104,7 +104,7 @@ flowchart TD
 
     class CL base
     class TS mathOp
-    class VC,HP,TSP lossN
+    class VC,HP,TSP frozen
     class IS,CQ frozen
 ```
 
@@ -577,7 +577,7 @@ flowchart LR
         easy2 --> result2("Only shows X is<br/>at most as hard as Y")
     end
 
-    class hard1,result2 lossN
+    class hard1,result2 mathOp
     class newprob1,newprob2 mathOp
     class result1 train
     class easy2 base

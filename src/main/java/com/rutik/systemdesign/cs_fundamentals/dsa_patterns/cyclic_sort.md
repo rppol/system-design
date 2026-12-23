@@ -52,7 +52,7 @@ flowchart LR
     class visit,next io
     class cmp,swap mathOp
     class placed train
-    class dup lossN
+    class dup mathOp
 ```
 
 *A swap only ever fires when it seats a value in its true home for good — a match (home reached, or a duplicate caught) always advances `i`, while a mismatch retries the same `i` (dotted edge). Because every swap permanently places one more element, the total number of swaps across the whole run is bounded by `n` — the traces below make this concrete with actual numbers.*
@@ -340,10 +340,10 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start(["array of size n"]) --> bound{"values bounded<br/>by range 1..n?"}
-    bound -->|"no, arbitrary range"| kth{"need kth smallest<br/>or largest?"}
+    bound -->|"no"| kth{"need kth smallest<br/>or largest?"}
     kth -->|"yes"| topk(["Top K Elements"])
     kth -->|"no"| hash1(["Hashing Patterns<br/>O(n) space"])
-    bound -->|"yes, candidate"| mutate{"array may be<br/>mutated in place?"}
+    bound -->|"yes"| mutate{"array may be<br/>mutated in place?"}
     mutate -->|"no"| duponly{"need only the<br/>single duplicate?"}
     duponly -->|"yes"| fastslow(["Fast and Slow Pointers<br/>no mutation needed"])
     duponly -->|"no"| hash2(["Hashing Patterns<br/>O(n) space"])

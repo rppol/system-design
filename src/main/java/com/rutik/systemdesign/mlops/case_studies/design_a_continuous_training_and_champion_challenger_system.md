@@ -223,10 +223,9 @@ flowchart LR
     class auth,act,cb,ifr io
     class risk,shadow req
     class flog,dlog,lstore,sstore,snap,audit base
-    class trig,pipe train
+    class trig,pipe,appr,promo train
     class reg frozen
     class gatej mathOp
-    class appr,promo lossN
 ```
 
 **Request and data flow.**
@@ -644,7 +643,7 @@ sequenceDiagram
     G->>P: pass, challenger v57, expected champion v55
     P->>A: policy eu 2026.10.31-1 for signature
     A-->>P: fraud-risk lead and model-risk signed
-    P->>DB: pg_advisory_xact_lock(region eu)
+    P->>DB: pg_advisory_xact_lock<br/>(region eu)
     P->>R: get alias champion
     R-->>P: v55
     Note over P,R: abort if the alias is not v55

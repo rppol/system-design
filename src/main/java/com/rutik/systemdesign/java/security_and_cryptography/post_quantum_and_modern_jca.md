@@ -99,7 +99,7 @@ The dangerous row is `doPrivileged`: it does not throw, it does not warn, it sim
 
 JDK 27 (JDK-8347938) changed which private-key form `KeyPairGenerator` and `KeyFactory` write into PKCS#8: the default moved from `expandedKey` to `seed`, using the CHOICE formats of RFC 9935 (ML-KEM) and RFC 9881 (ML-DSA). The security properties `jdk.mlkem.pkcs8.encoding` and `jdk.mldsa.pkcs8.encoding` take `seed`, `expandedKey`, or `both`, and a system property of the same name overrides them. The July 2026 updates 25.0.4 and 26.0.2 carry the same change. JDK 27 decodes all three forms. JDK 24, JDK 25 before 25.0.4, and JDK 26 before 26.0.2 write `expandedKey` and do not accept a seed-form key by default. The seed is the smaller and more canonical form: the expanded key is recomputed from it at load time.
 
-A hybrid `X25519MLKEM768` client key share concatenates the X25519 public key and the ML-KEM-768 public key: 32 + 1184 = 1216 bytes, against 32 bytes for classical-only — roughly **38x**. That single number is what drives the MTU and middlebox concerns in §8 and §10; nothing about CPU cost changes at all.
+A hybrid `X25519MLKEM768` client key share concatenates the ML-KEM-768 public key and the X25519 public key: 1184 + 32 = 1216 bytes, against 32 bytes for classical-only — roughly **38x**. That single number is what drives the MTU and middlebox concerns in §8 and §10; nothing about CPU cost changes at all.
 
 ### 4.5 PEM Encodings (JEP 470/524/538) — why it matters here even though it's still preview
 
@@ -126,21 +126,21 @@ sequenceDiagram
     participant C as Client
     participant S as Server
 
-    Note over C: Generate X25519 keypair,<br/>generate ML-KEM-768 keypair
-    C->>S: ClientHello,<br/>key_share = X25519 pub || ML-KEM-768 pub
+    Note over C: Generate ML-KEM-768 keypair,<br/>generate X25519 keypair
+    C->>S: ClientHello,<br/>key_share = ML-KEM-768 pub || X25519 pub
     Note over S: Select group X25519MLKEM768,<br/>encapsulate against ML-KEM-768 pub,<br/>run X25519 with client's EC pub
-    Note over S: Concatenate secrets,<br/>X25519 shared secret || ML-KEM shared secret
-    S->>C: ServerHello,<br/>key_share = X25519 pub || ML-KEM ciphertext
+    Note over S: Concatenate secrets,<br/>ML-KEM shared secret || X25519 shared secret
+    S->>C: ServerHello,<br/>key_share = ML-KEM ciphertext || X25519 pub
     Note over C: Run X25519 with server's EC pub,<br/>decapsulate ML-KEM ciphertext
     Note over C: Concatenate secrets,<br/>same combined value as server
     Note over C,S: Combined secret feeds HKDF-Extract,<br/>as the TLS 1.3 shared secret input
     Note over C,S: Key schedule derives handshake<br/>and application traffic keys as usual
-    C->>S: Finished
     S->>C: Finished
+    C->>S: Finished
     Note over C,S: Session is broken only if BOTH<br/>X25519 AND ML-KEM-768 are broken
 ```
 
-The concatenation step is the whole security argument for hybrid mode: TLS 1.3's key schedule treats the combined `X25519_secret || ML-KEM_secret` as one opaque input to HKDF-Extract, so an attacker needs to break *both* components to recover anything — a classical break alone, or a PQ-implementation bug alone, is not enough.
+The concatenation step is the whole security argument for hybrid mode: TLS 1.3's key schedule treats the combined `ML-KEM_secret || X25519_secret` as one opaque input to HKDF-Extract, so an attacker needs to break *both* components to recover anything — a classical break alone, or a PQ-implementation bug alone, is not enough.
 
 ### 5.2 Classical vs post-quantum artifact sizes
 
@@ -188,7 +188,7 @@ quadrantChart
     quadrant-3 "Low priority"
     quadrant-4 "Migrate soon"
     "7-year retained records": [0.85, 0.8]
-    "Public TLS gateway traffic": [0.55, 0.75]
+    "Public TLS gateway traffic": [0.55, 0.62]
     "Internal mTLS, short session": [0.2, 0.3]
     "Live video call": [0.05, 0.1]
     "Archived backups": [0.9, 0.4]
@@ -643,8 +643,8 @@ If the data protected by a given handshake is worthless to an attacker who decry
 Because ML-KEM produces no signing operation (§4.2, §10), a CA issuing a certificate for an ML-KEM public key must sign that certificate with a separate, conventional signing key — typically ECDSA today, with ML-DSA-signed certificates becoming available as CA tooling adopts it. This is a normal and expected asymmetry, not a workaround: the certificate's *subject* key (ML-KEM, used for key exchange) and its *issuer* signature (EC or ML-DSA, used for authenticity) always serve different purposes even in classical PKI, where an RSA key-transport certificate is likewise signed by the CA's own signing key rather than by itself.
 
 **Q: Why is a hybrid key share roughly 38x larger than a classical-only one, and where does that number come from?**
-**Short:** A hybrid share concatenates a 32-byte X25519 key and a 1184-byte ML-KEM-768 key, versus 32 bytes alone.
-`X25519MLKEM768`'s client key share is the X25519 public key (32 bytes) concatenated with the ML-KEM-768 public key (1184 bytes), totaling roughly 1216 bytes, against 32 bytes for a classical-only X25519 share — 1216 / 32 is approximately 38. That number, not any change in CPU cost, is what pushes a `ClientHello` past a single TCP segment on some paths and is the root cause behind the middlebox-compatibility pitfall in §8 and §10.
+**Short:** A hybrid share is a 1184-byte ML-KEM-768 key followed by a 32-byte X25519 key, versus 32 bytes for X25519 alone.
+`X25519MLKEM768`'s client key share is the ML-KEM-768 public key (1184 bytes) followed by the X25519 public key (32 bytes), totaling roughly 1216 bytes, against 32 bytes for a classical-only X25519 share — 1216 / 32 is approximately 38. That number, not any change in CPU cost, is what pushes a `ClientHello` past a single TCP segment on some paths and is the root cause behind the middlebox-compatibility pitfall in §8 and §10.
 
 **Q: Why does encapsulating with `KEM.newEncapsulator(peerPublicKey)` not need the sender's own key pair at all?**
 **Short:** A KEM's encapsulation is inherently one-sided — only the recipient's public key is needed to produce a shared secret and its ciphertext.

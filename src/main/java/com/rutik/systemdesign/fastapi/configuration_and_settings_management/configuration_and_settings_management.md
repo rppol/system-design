@@ -246,10 +246,10 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    ROOT(["Base .env<br/>committed<br/>database_url, log_level"])
-    TEST(".env.test overlay<br/>committed<br/>database_url, redis_url")
-    DEV(".env.development<br/>gitignored<br/>jwt_secret")
-    PROD(["Environment variables<br/>production, platform-injected<br/>APP_DATABASE_URL, APP_JWT_SECRET"])
+    ROOT(["Base<br/>.env, committed<br/>database_url, log_level"])
+    TEST("Test overlay<br/>.env.test, committed<br/>database_url, redis_url")
+    DEV("Development<br/>.env.development<br/>gitignored<br/>jwt_secret")
+    PROD(["Production<br/>environment variables<br/>database_url, jwt_secret"])
 
     ROOT --> TEST
     ROOT --> DEV
@@ -844,11 +844,11 @@ flowchart TD
     START("Process start<br/>Settings constructor validates all fields<br/>fail-fast, before HTTP traffic")
     CACHE(("@lru_cache<br/>single Settings instance"))
 
-    subgraph INIT["Startup initialisers"]
+    subgraph INIT["Startup initialisers read settings"]
         direction LR
-        DB(["DB pool init<br/>settings.database_url"])
-        REDIS@{ icon: "logos:redis", form: "square", label: "Redis pool init", pos: "b", h: 44 }
-        JWT(["JWT middleware<br/>settings.jwt_secret"])
+        DB(["DB pool init<br/>database_url"])
+        REDIS@{ icon: "logos:redis", form: "square", label: "Redis pool init<br/>redis_url", pos: "b", h: 44 }
+        JWT(["JWT middleware<br/>jwt_secret"])
     end
 
     HANDLERS(["FastAPI request handlers<br/>Depends on get_settings<br/>same Settings object injected"])

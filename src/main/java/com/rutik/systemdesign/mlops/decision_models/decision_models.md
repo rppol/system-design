@@ -194,21 +194,21 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    qs(["Question set<br/>v14"]) --> art("Decision artifact<br/>model id, temp,<br/>thresholds, actions")
+    qs(["Question set<br/>v14"]) --> art("Decision artifact<br/>model id, temp,<br/>thresholds,<br/>actions")
     snap(["Model snapshot<br/>jev-1.13.0"]) --> art
-    labels(["Labeled set<br/>hash 9f3c"]) --> cal("Calibration +<br/>threshold fit")
+    labels(["Labeled set<br/>hash 9f3c"]) --> cal("Calibration<br/>threshold fit")
     cal --> art
-    art --> gate("Eval gate<br/>per-class P/R,<br/>ECE, label_mass")
+    art --> gate("Eval gate<br/>P/R, ECE,<br/>label_mass")
     gate --> bundle(["Release bundle"])
     bundle --> serve("Gateway +<br/>engine")
-    serve --> mon("Monitor<br/>drift, abstain rate")
+    serve --> mon("Monitor<br/>drift,<br/>abstain rate")
     mon -.-> labels
 
     class qs,labels io
     class snap frozen
     class cal train
+    class gate mathOp
     class art base
-    class gate lossN
     class bundle req
     class serve mathOp
     class mon req
