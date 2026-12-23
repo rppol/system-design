@@ -24,8 +24,11 @@ import re
 GAME_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(GAME_DIR)  # .../systemdesign/
 
-# Sections to skip entirely (the game app, and career, which has no Q&A; book IS extracted).
-SKIP_SECTIONS = {"game", "career"}
+# Sections to skip entirely (the game app itself; book IS extracted).
+SKIP_SECTIONS = {"game"}
+
+# Reading-only sections. They are in Study, and never in the quiz.
+NO_QA_SECTIONS = {"career"}
 
 # Path components that exclude a page from the bank (e.g. case studies).
 SKIP_PATH_PARTS = {"case_studies"}

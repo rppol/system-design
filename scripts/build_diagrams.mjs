@@ -199,7 +199,7 @@ async function drawInPage({ src, key, pictures }, widths, directed) {
 }
 
 function writeSizes(blocks, load) {
-  const sections = {};
+  const sections = { career: {} };   // its pages have no diagram, and the reader still asks for the file
   for (const b of blocks) {
     const views = load(b).asset.views.map((v) => [v.w, v.h, v.t, v.dir, ...(v.cost ? [v.cost] : [])]);
     for (const s of b.sections) (sections[s] ??= {})[b.key] = views;

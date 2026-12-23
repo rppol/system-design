@@ -25,7 +25,7 @@ A comprehensive system design study repository. All content is Markdown — no r
 | **CS Fundamentals** | Language-agnostic CS spine — 31 modules, 6 case studies + DSA pattern playbooks sub-section (26-pattern recognition engine, interview execution playbook, AI-assisted round playbook, Blind 75/NeetCode 150 study plans — complete; wired as its own Study topic (`cs_fundamentals/dsa_patterns`) in the game) | [cs_fundamentals/CLAUDE.md](src/main/java/com/rutik/systemdesign/cs_fundamentals/CLAUDE.md) |
 | **Technologies** | Per-technology deep dives (Apache Airflow, Temporal, Ray, NVIDIA Triton Inference Server, Intel OpenVINO, Envoy Proxy, HashiCorp Vault, Keycloak, Debezium, Apache Iceberg, Apache Flink, Apache Spark, Trino, Cilium) — 14 modules | [technologies/CLAUDE.md](src/main/java/com/rutik/systemdesign/technologies/CLAUDE.md) |
 | **Soft Skills** | Behavioural interviewing, leadership, influence, communication, and four professional **vocabularies** (precise-technical, business/finance, leadership/org, hedging and disagreement) — 27 modules, 8 case studies. Template-adapted: §4 "Types / Levels / Modes", §5 "Models & Frameworks Diagrammed", §11 **"Frameworks, Books & Further Reading"** (the §11 retitle is load-bearing — see below) | [soft_skills/CLAUDE.md](src/main/java/com/rutik/systemdesign/soft_skills/CLAUDE.md) |
-| **Career** | Career path from no code to staff or principal engineer. A step is one level change in one track, with proofs, pass lines, and tasks. The section is outside the question bank and does not use the 14-section template. `game/build_career.py` reads it into `index["career"]` | [career/CLAUDE.md](src/main/java/com/rutik/systemdesign/career/CLAUDE.md) |
+| **Career** | Career paths from a first project to principal, one page for each: what each level expects, the steps to it, the evidence of it, and sources. 13 path modules, plus staff and principal, interviews, and a start - 19 modules, 1 sub-file. A reading-only Study section with no Q&A, so the 14-section template does not apply | [career/CLAUDE.md](src/main/java/com/rutik/systemdesign/career/CLAUDE.md) |
 | **TypeScript** | TypeScript as a language: the type system, the runtime boundary, the TS 7 native compiler, typed backend services - 19 modules, 6 case studies. Targets **TypeScript 7.1** (2026-12-17). JS language semantics and toolchain deliberately live in `frontend_platform/` | [typescript/CLAUDE.md](src/main/java/com/rutik/systemdesign/typescript/CLAUDE.md) |
 | **Frontend Platform** | The browser, the network seen from the client, the Node and edge runtimes, the build pipeline, and the quality gates (Core Web Vitals, WCAG 2.2 AA, service workers) - 25 modules, 5 case studies. The client half of concerns the repo already covered server-side | [frontend_platform/CLAUDE.md](src/main/java/com/rutik/systemdesign/frontend_platform/CLAUDE.md) |
 | **React** | React 19.2: the component and render model, fiber and concurrency, view transitions, the React Compiler, Server Components, and the meta-framework landscape (Next.js 16, React Router v8, TanStack Start, Astro 7). 22 modules, 8 front-end system-design case studies | [react/CLAUDE.md](src/main/java/com/rutik/systemdesign/react/CLAUDE.md) |
@@ -60,7 +60,7 @@ src/main/java/com/rutik/systemdesign/
 ├── react/            ← React 19 + meta-frameworks guide + CLAUDE.md
 ├── technologies/     ← Per-technology deep dives + CLAUDE.md
 ├── soft_skills/      ← Behaviour, leadership, vocabulary, communication + CLAUDE.md
-├── career/           ← Career path: steps, proofs and tasks + CLAUDE.md
+├── career/           ← Career paths: what each level expects + CLAUDE.md
 ├── book/             ← Book summaries (chapter-by-chapter) + CLAUDE.md
 └── game/             ← Browser learning game (app, not study content) + README.md
 ```
@@ -80,7 +80,6 @@ anywhere below a section root.
 | `<section>/case_studies/case_studies.md` | one per section with case studies | The case-study INDEX (5-section learning path + tier markers). |
 | `<section>/case_studies/<name>/<name>.md` | directory-shaped case study | Flat case studies stay `<name>.md`. |
 | `book/<book>/<NN_chapter>/<NN_chapter>.md` | book chapter | Same rule; the per-book index is `book/<book>/<book>.md` and only `book/README.md` is a README. |
-| `career/<folder>/<page>.md` | every career page | Free-named, because `extract.py` does not read it. The README block of the section lists each page. See `career/CLAUDE.md`. |
 | `technologies/tech_bank/*.md` | one taxonomy + 19 tier shards | The technology KNOWLEDGE BANK — authored **data**, not a module. Source of the generated `game/tech_index.json`. Excluded from both `extract.py` walks by exact path; carries records, never the 14-section template. See `technologies/CLAUDE.md`. |
 
 So: **one `README.md` per section (the index), one `CLAUDE.md` per section (agent rules),
@@ -567,8 +566,8 @@ silently dropped from the game or renders wrong. These rules are derived from
 
 ### What gets scanned
 
-- `extract.py` walks **every section** except `game` and `career` (`SKIP_SECTIONS` in
-  `game/build_common.py`). A **new module dir +
+- `extract.py` walks **every section** except `game` (`SKIP_SECTIONS` in
+  `game/build_common.py`). `career` has no Q&A (`NO_QA_SECTIONS`). A **new module dir +
   its `<module>.md` page** and any **new deep-dive sub-file** (`<module>/<name>.md`)
   are picked up automatically — sub-files are grouped under their parent directory's
   module (so `ml/foo/foo.md` and `ml/foo/bar.md` share the `ml/foo` topic). A page

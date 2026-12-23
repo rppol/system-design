@@ -46,6 +46,7 @@ from build_common import (
     SHORT_MAX,
     SHORT_MIN,
     SKIP_PATH_PARTS,
+    NO_QA_SECTIONS,
     SKIP_SECTIONS,
     STUDY_ORDER_RE,
     STUDY_PATHS_RE,
@@ -55,7 +56,6 @@ from build_common import (
 # the QUESTION bank and nothing else. in_tech_bank is imported because the Q&A walk below
 # must skip the bank directory by exact path; the other two are called once each in main().
 from build_tech import build_tech_bank, build_tech_index, in_tech_bank
-from build_career import build_career
 
 OUT_DIR = os.path.join(GAME_DIR, "questions")  # per-section files + index.json
 
@@ -747,7 +747,7 @@ def check_wiring(questions, strict):
             if mod not in wired:
                 errors.append(f"STUDY_ORDER gap: {mod} has {counts[mod]} questions but no entry (falls to the 9999 sort -- dead-last in Study)")
         for slug in sorted(wired):
-            if counts.get(slug, 0) == 0:
+            if counts.get(slug, 0) == 0 and slug.split("/")[0] not in NO_QA_SECTIONS:
                 warns.append(f"STUDY_ORDER dead entry: {slug} extracted 0 questions (Q&A format broken?)")
         # Tier membership is DERIVED from the `<!-- study-paths -->` blocks, not read from a
         # literal in app.js. Ordering is imposed by STUDY_ORDER during derivation, so the
@@ -1185,7 +1185,6 @@ def main():
             json.dump(qlist, fh, ensure_ascii=False, separators=(",", ":"))
     print(f"Wrote {len(case_questions)} case-study questions -> {cs_out}/<section>.json")
 
-    career, career_errs, career_warns = build_career()
     index = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "total": len(questions),
@@ -1197,7 +1196,6 @@ def main():
         # additive: per-section ordered case studies (reader path + display name) for
         # the read-only Case Studies track; NOT in the bank/file_tree/moduleCounts.
         "caseStudies": case_studies_map,
-        "career": career,
     }
     with open(os.path.join(OUT_DIR, "index.json"), "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False, indent=2)
@@ -1230,17 +1228,6 @@ def main():
         print(f"WARNING: could not derive tier paths: {exc}", file=sys.stderr)
 
     strict = "--strict" in sys.argv[1:]
-
-    print(f"Wrote career path -> {OUT_DIR}/index.json  ({len(career['tracks'])} tracks, "
-          f"{len(career['steps'])} steps, {len(career['proofs'])} proofs)")
-    for w in career_warns:
-        print(f"  career WARNING: {w}", file=sys.stderr)
-    if career_errs:
-        print(f"ERROR: {len(career_errs)} career page error(s)", file=sys.stderr)
-        for e in career_errs:
-            print(f"  {e}", file=sys.stderr)
-        if strict:
-            sys.exit(1)
 
     # The technology KNOWLEDGE BANK, parsed from technologies/tech_bank/*.md into
     # game/tech_index.json. Built BEFORE the derived index so the authored short line and

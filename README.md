@@ -1592,7 +1592,7 @@ Each chapter covers the book's sections in depth with Mermaid/ASCII diagrams, a 
 
 ### By role
 
-To go from your level to the next one, start with the [career path](src/main/java/com/rutik/systemdesign/career/README.md). It gives you one task at a time, from no code to staff engineer. The table below gives reading orders.
+The [career paths](src/main/java/com/rutik/systemdesign/career/README.md) show what each engineering level expects, from a first project to principal, and what to do to reach it. The table below gives reading orders.
 
 | You are... | Start here |
 |------------|-----------|

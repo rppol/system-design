@@ -47,9 +47,9 @@ The problem is consistency, not content. The repo already holds more study mater
 
 ---
 
-## Career Path
+## Career Paths
 
-The `career/` section answers a different question from the quiz: what to do next to reach the next engineering level. It holds step pages with proofs, pass lines, and tasks, and the build puts them into `questions/index.json` under `career`. It has no quiz questions, because hiring facts expire. It never promises an interview, an offer, or a promotion, and it gives no readiness percentage, XP, or streaks.
+The `career/` section answers a different question from the quiz: what each engineering level expects, and what a person does to reach it. One page is one path, from a first project to principal, with a source next to each claim. It is a normal Study section without quiz questions, because hiring facts expire. It never promises an interview, an offer, or a promotion, and it gives no readiness percentage, XP, or streaks.
 
 ---
 
