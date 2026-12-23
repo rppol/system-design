@@ -584,3 +584,368 @@ Numbers from §4.5. Show one slot in close-up and use the page's eight-slot exam
 - "Both numbers were accurate and neither was relevant: the monolith ran on 24 long-lived instances that restarted twice a month, so startup cost roughly 96 seconds of downtime per month across the fleet, and the 3.2 GB was mostly the ledger's in-memory index, which Go would also have to hold." The page's inputs give `24 × 2 × 4 = 192` instance-seconds per month. Fleet downtime depends on how the restarts overlap.
 - `100,000 x 8 MB default = 782 GiB` uses the same binary units as the adjacent rows. `100,000 × 8 MiB = 781.25 GiB`, which rounds to 781 GiB.
 - "One body per GC shape; `int` and `int64` share, all pointers share one" conflicts with the linked generics page, which gives `int` and `int64` separate stencils.
+
+## goroutines_and_the_scheduler/goroutines_and_the_scheduler.md
+**Clips**
+
+- **global-work-breaks-the-ping-pong** (A)
+  - Heading: 6.3 The 1-in-61 global-queue check
+  - Idea: A periodic check pulls a goroutine from the global queue while two local goroutines keep handing each other the next turn.
+  - Rests on: "Without this, a pair of goroutines that keep waking each other into `runnext` would hold a P forever and anything sitting in the global queue — including goroutines pushed there by `runqputslow` — would never run."
+  - Steps: 1. Fill the local queue. 2. Move half its entries and the incoming goroutine to the global queue. 3. Show two local goroutines taking turns through `runnext` while the spilled batch waits. 4. At the periodic check, move the head of the global queue onto the P. 5. Run it, then resume the local handoffs.
+  - Numbers: The local queue holds 256. The spill moves 128 + 1 = 129. The check uses 61 and takes one, per §6.2 and §6.3.
+  - Nearest: `short-job-passes-the-long-one`. Here a periodic check interrupts repeated local handoffs to serve a separate queue.
+
+- **signal-inserts-a-call-into-the-loop** (A)
+  - Heading: 3. Core Principles
+  - Idea: A signal inserts a scheduler call into a tight loop so a waiting goroutine can run on the only P.
+  - Rests on: "The signal handler checks that the goroutine is at an *asynchronously preemptible* point and, if so, injects a call to `asyncPreempt`, which spills registers and re-enters the scheduler."
+  - Steps: 1. Run the same tight loop on both sides. 2. Move `main` from its timer to the run queue on both sides. 3. Send `SIGURG` to the newer runtime's thread. 4. At a safe instruction, insert the call and move the registers into a stack frame. 5. Give that P to `main` while the old loop keeps its P.
+  - Numbers: One P in the §6.6 example. Go 1.13 and 1.14 are the versions it compares.
+  - Nearest: `attach-waits-for-the-next-bytecode`. Here the signal inserts a call into a loop that makes no calls of its own.
+
+- **stack-moves-and-its-pointers-follow** (A)
+  - Heading: 6.8 Stacks that grow by copying
+  - Idea: A goroutine's stack moves as it grows and shrinks, with its internal pointers redirected before the old space is freed.
+  - Rests on: "Stacks also shrink: during a GC cycle, a goroutine using less than **one quarter** of its stack has it halved, so a goroutine that once needed 1 MB does not hold it forever."
+  - Steps: 1. Show a pointer from one frame to a slot in another. 2. Bring in a frame that will not fit. 3. Copy the live frames to a larger stack. 4. Move the pointer to the copied slot and free the old stack. 5. Pop frames until less than a quarter is live. 6. At GC, move the live frames and redirect the pointer again.
+  - Numbers: The page doubles 2 KB to 4 KB to 8 KB. An illustrative 1 KB live on the 8 KB stack is below the 2 KB threshold, so it halves to 4 KB.
+  - Nearest: `full-array-doubles`. Here pointers inside live frames follow the copied slots, and GC can move the stack again when it shrinks.
+
+**Page faults**
+
+- "`sysmon`, a threadless monitor loop, retakes a P from a thread stuck in a syscall for more than 20 microseconds and preempts a goroutine that has been running for more than 10 milliseconds." §6.5 says `sysmon` runs on a dedicated thread.
+- "Because the licence count is fixed and small, the runtime can afford to give each licence its own **lock-free 256-entry run queue** — the fast path of `go f()` is a bounds check and a store, with no atomic and no lock at all." §6.1 says that path does an atomic swap of `runnext`.
+- "61 is prime specifically so that it does not resonate with any periodic pattern in the workload." A workload with a 61-tick period still lines up with every check.
+- "A pthread reserves 512x what a goroutine allocates." The page's full goroutine cost gives 1,048,576 ÷ 2,448 ≈ 428. The 512 ratio uses stack bytes alone.
+- "1 goroutine runs at a time, quota is consumed evenly across the period". At full demand, one goroutine can spend 50 ms of CPU time in the first 50 ms, then wait out the remaining 50 ms.
+- "Upgrading to Go 1.27 fixed it with no code: the runtime read `cpu.max` and set `GOMAXPROCS=4`." The next sentence says the inherited environment variable still required a startup code change.
+
+## grpc_and_protobuf_in_go/grpc_and_protobuf_in_go.md
+**Clips**
+
+- **unknown-field-rides-through-the-proxy** (A)
+  - Heading: The generated message struct
+  - Idea: An older proxy carries an unknown field through to a reader that can decode it.
+  - Rests on: "`unknownFields` holds fields this binary's schema does not know about, so a proxy can round-trip a message written by a newer producer without dropping data."
+  - Steps: 1. Send two field tiles from the new writer. 2. Move the known tile into the old proxy's decoded message. 3. Set the unknown tile aside as raw bytes. 4. Put both tiles back on the wire. 5. Move both into decoded fields at the new reader.
+  - Numbers: Use `id` at tag 1 and `display_name` at tag 3 from the schema. The proxy's older schema is illustrative.
+  - Nearest: `old-reader-steps-over-the-new-field`. Here the skipped bytes leave the proxy intact and become a decoded field downstream.
+
+- **one-stream-lane-closes-before-the-other** (A)
+  - Heading: Bidirectional stream lifecycle
+  - Idea: The client closes its send lane while the server keeps sending queued replies on the same RPC.
+  - Rests on: "The asymmetry is the thing to memorise: `io.EOF` from the server's `Recv` means *the client finished sending*; `io.EOF` from the client's `Recv` means *the whole RPC completed successfully*."
+  - Steps: 1. Send requests and replies in opposite directions. 2. Send a half-close behind the last request. 3. Stop the server reader at EOF. 4. Move the pending replies from the server queue to the client. 5. Send the final status, then show EOF at the client.
+  - Numbers: The `Sync` example has one reader, one writer, and 64 queue slots. Show two pending replies for illustration.
+  - Nearest: `answer-waits-until-the-upload-ends`. Here replies already flow during the upload, and the same reply lane stays open after the upload closes.
+
+**Page faults**
+
+- "Opaque messages are built with a generated builder (`LogEntry_builder{...}.Build()`) rather than a struct literal." The page also says everything shown works at all three API levels. Its `User` literal and direct `DisplayName` and `Contact` access require exported fields.
+- "`status.FromError` returns `ok == false` for an error that never crossed a gRPC boundary, which is how you tell \"the server said no\" from \"our own code failed before we asked\"." The same section creates `st.Err()` locally. `FromError` recognizes that status error without a wire crossing.
+- "Ten clients, ten connections, twenty pods: ten pods idle." Ten pods is the minimum idle count. The later example has eight callers land on one pod.
+- The keepalive example claims "roughly 12 reconnects per minute per client" from a 5-second setting. The same paragraph gives a 10-second minimum, which allows at most six cycles per minute from that timer alone.
+
+## http_clients_and_resilience/http_clients_and_resilience.md
+**Clips**
+
+- **closing-the-body-starts-a-drain** (A)
+  - Heading: 6.2 The response body: close everywhere, let the Transport drain
+  - Idea: After the caller closes an unread HTTP/1 body, the transport either drains the remaining bytes and returns the connection to the pool or drops it.
+  - Rests on: "Since Go `[1.27]` the `Transport` **drains an unread HTTP/1 body asynchronously on Close, for up to 50 ms or 256 KB**, and skips the drain when the response carries `Connection: close`."
+  - Steps: 1. Send two responses with unread bytes behind their headers. 2. Let both callers close and leave. 3. Drain the fast tail into discard and return its connection to the pool. 4. Let the other tail stall past the drain limit and drop its connection. 5. Route the next request through the saved connection on one side and through a fresh dial on the other.
+  - Numbers: The page gives 50 ms and 256 KB. The two response tails are illustrative.
+  - Nearest: `reader-stops-after-the-first-packet`. Here a background reader clears the leftover bytes and frees the connection for another request.
+
+- **a-late-fin-splits-the-replay-path** (A)
+  - Heading: 6.4 What Go's client retries, and what it will not
+  - Idea: A server close crosses a request on a reused connection, and only the client with a replayable body can send it again.
+  - Rests on: "That single retry exists to paper over an unavoidable race: the server may have closed an idle connection microseconds before you wrote a request onto it, and the FIN had not arrived yet."
+  - Steps: 1. Park a connection in each client pool. 2. Send a FIN from each server. 3. Move a buffered upload and a pipe upload toward their servers before the FINs arrive. 4. Drop both failed connections. 5. Replay the buffered body on a new connection while the pipe upload returns an error.
+  - Numbers: Pitfall 5 gives a 60-second server idle timeout and a 90-second client idle timeout, leaving a 30-second gap between the two timers.
+  - Nearest: `first-byte-ends-the-safe-retry`. Here the failure is the same on both sides, and the ability to rebuild the request body decides which one replays.
+
+**Page faults**
+
+- "Construct a `Client` per request and you construct a `Transport` per request, and a per-request pool is not a pool." §6.1 says a nil `Transport` uses the shared `http.DefaultTransport`.
+- "If you dispatch 80 rides an hour to the same destination, 78 of those cabs are built from scratch and scrapped on return." One cab can serve all 80 rides if it returns before each departure. The cap applies to idle cabs.
+- §5 lists `closed: ~1,998` and `new dials/s: ~1,950` for the same steady state. With the implied waves of 80 every 40 ms, 78 closes and 78 dials per wave both give 1,950 per second.
+- "`Client.Timeout` is per `Do` call, so wrapping three retries around a client with a 3-second timeout produces a 9-second worst case plus backoff, not a 3-second one." The first attempt plus three retries gives 4 × 3 = 12 seconds plus backoff. The §6.3 example makes three attempts total.
+- §6.3 says `ctx.Err()` "stops you from starting a fourth attempt against a dead clock." The loop condition `attempt < 3` already bars a fourth attempt.
+- "Count it as a failure, but hand the response back so the caller can read it." `breakerRT` returns a response with an error. The checkout caller reads and closes the body only when `Do` returns a nil error.
+- The checkout case calls 2.7 CPU-seconds per second "most of two cores on a 4-core pod." Its 1,800 handshakes/s are fleet-wide. At 1.5 ms each, that is 2.7 cores across 30 pods, or 0.09 cores per pod on average.
+- The checkout case uses roughly 720 leaked descriptors per second to reach 65,536 in about 90 seconds per pod. At the stated average of 60 orders/s per pod, a 40% leak rate gives 24 descriptors/s and about 45.5 minutes from zero. The same fleet-to-pod mix-up affects the port estimate. At 60 connections/s per pod, 60 seconds of `TIME_WAIT` gives about 3,600 per pod.
+
+## idiomatic_api_and_package_design/idiomatic_api_and_package_design.md
+none
+
+**Page faults**
+
+- "`package postgres`" is introduced with "It has never heard of package order." Its `Save` and `ByID` signatures use `order.Order` and `order.ID`, so it needs to import `order`.
+- "It also means adding a method to `*Uploader` is a non-breaking change, whereas adding one to an exported `Uploader` interface breaks every external implementor." §6.6 gives a counterexample to the first claim. The added method can make a selector ambiguous in a type that embeds `*Uploader`.
+- "It is not implementable outside it: the unexported method reserves the right to add methods later." An external struct can embed the exported `Handler` interface and get the unexported method by promotion.
+- "The driver type never escapes." The case study wraps the default error with `%w`, so a caller can still recover the driver's error type with `errors.As`.
+
+## interfaces_methods_and_embedding/interfaces_methods_and_embedding.md
+**Clips**
+
+- **a-nil-error-sends-the-charge-back** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: Boxing a nil error pointer adds a type tag that sends a successful charge back through the retry loop.
+  - Rests on: "The retry layer read `if err != nil { retry() }`, which was true on every success, so every successful charge was retried up to the layer's limit of 3 attempts."
+  - Steps: 1. Send a charge to the gateway. 2. Return an empty pointer to the interface box and slide its type tag into the first slot. 3. Send the box through the nil check, which sends the charge back to the gateway. 4. Repeat until three authorizations reach the ledger. 5. Replay with `validate`'s fix applied to `charge`: return a box with both slots empty and send the charge straight out of the loop.
+  - Numbers: Two interface words from §5. Three attempts from the pitfall, so one original charge plus two duplicates.
+  - Nearest: `two-slices-meet-behind-any`. That clip sends two values to an equality check. Here a type tag alone sends successful work back through a retry loop.
+- **two-promoted-methods-block-shutdown** (A)
+  - Heading: 10. Common Pitfalls
+  - Idea: A second `Close` method at the same embedding depth removes the route from `Server` to either closer.
+  - Rests on: "A minor dependency bump added `Close() error` to `Metrics`, which already existed on `Tracer`."
+  - Steps: 1. Send a shutdown call through `Server` to `Tracer.Close`. 2. Slide the new `Metrics.Close` into the same depth row. 3. Trace both paths up to the same `Server.Close` slot and remove both paths when they meet. 4. Send the next shutdown call to the `io.Closer` check. 5. Route it past cleanup and leave the open handles in place.
+  - Numbers: One promoted `Close` before the update, two candidates at the same depth after it, and zero promoted `Close` methods after the tie.
+  - Nearest: `one-preamble-produces-two-definitions`. That collision stops the build at link time. This collision leaves the service running and bypasses cleanup.
+
+**Page faults**
+
+- "That is why adding a method to a type can never break a distant package" conflicts with Pitfall 4. Adding `Metrics.Close` removed `Server`'s promoted `Close` and changed the shutdown path.
+- "satisfied by types whose `==` cannot panic" conflicts with §6.8. `any` satisfies `comparable` as a type argument, and the page shows that comparing two `any` values holding slices can panic.
+- "The direct loop compiles to two multiplies and an add with no call." `t += r.Area()` does one multiply and one add per iteration.
+- "the body is never inlined" conflicts with the next item, which says profile-guided optimization can restore inlining with a type check.
+- "nil `*Base` panics on call" conflicts with the receiver table. A pointer-receiver method can accept and handle a nil receiver.
+- "**The first design (all four problems).**" The code labels three problems, and the case study lists three failures.
+
+## json_and_serialization/json_and_serialization.md
+**Clips**
+
+- **two-order-ids-land-on-one-float** (A)
+  - Heading: A webhook ingest service that corrupted 214,000 order IDs
+  - Idea: Two distinct order IDs converge on one `float64` value, and Kafka carries that shared ID to an order lookup.
+  - Rests on: "Order ID 1,700,000,000,000,000,123 decoded into `any` as a `float64`, which snapped it to the nearest representable value 256 apart."
+  - Steps: 1. Send two order cards with distinct IDs into the webhook handler. 2. Slide both cards onto the same tick on a `float64` ruler. 3. Send both out through Kafka with the ID from that tick. 4. Route both cards to the same order. 5. Replay the cards through the raw-payload path and let the typed consumer send them to separate orders.
+  - Numbers: The case study gives `1,700,000,000,000,000,123` and a spacing of 256. The adjacent ticks are `1,700,000,000,000,000,000` and `1,700,000,000,000,000,256`, at distances 123 and 133. Use the lower tick as the second order's ID.
+  - Nearest: `small-adds-stop-moving-the-sum`. That clip rounds away an addition. Here rounding merges two order IDs and sends two records to one order.
+
+**Page faults**
+
+- "no distinction between a missing key and a null one" conflicts with the page's examples. The missing-key rule leaves a field untouched, while a slice field sent as `null` is present in the object.
+- "Integers above 2^53 = 9,007,199,254,740,992 lose exactness." The page's own table shows that `9,007,199,254,740,994` is exact.
+- "214,000 records over six weeks carried an ID that was off by up to 256" uses the gap between floats as the rounding error. At the stated spacing of 256, nearest rounding can move an ID by at most 128.
+- "Protobuf's 40 bytes come from replacing every key name with a one-byte field tag and every number with a varint." The `98.5` score accounts for nine bytes as a double, one tag byte plus eight fixed-width bytes. The other fields total 31 bytes.
+- "A local alias has the same memory layout and field set but no methods" conflicts with the example. `type alias Money` defines a distinct type. `type alias = Money` would retain `Money`'s methods.
+- "Every one of the three incidents came from the same root cause: the service decoded data it had no reason to read." The `null` ack came from `s.recentErrors`, a nil slice independent of the decoded request.
+- "**The batch endpoint, streamed.**" The code checks whether `Token()` returned an error but never checks which token it read. It also sends a success ack without consuming the closing `]`, unlike the streaming example in §6.
+
+## net_http_server/net_http_server.md
+**Clips**
+
+- **the-handler-spends-the-write-budget** (A)
+  - Heading: Where each of the four timeouts bites
+  - Idea: The write deadline starts when the headers arrive, so handler work can use nearly all the time available to send the response.
+  - Rests on: "It is armed before your handler runs, so a handler that spends 29 seconds computing has 1 second to send its bytes."
+  - Steps: 1. Move the last request header into the server and start the clock. 2. Move the request through the handler while 29 seconds elapse. 3. Feed the response bytes onto a slow link with one second left. 4. Close the write gate at the deadline and leave the unsent bytes behind.
+  - Numbers: The page gives a 30-second deadline and 29 seconds of handler work. `30 - 29 = 1` second for the response.
+  - Nearest: `thirty-second-call-inside-a-sixty-second-box`. This clip follows one deadline across handler work and onto the response link.
+- **the-first-body-write-sends-the-status** (A)
+  - Heading: 6.5 Writing the response, and the two ordering rules
+  - Idea: The first body write commits an implicit `200`, so a later `500` never reaches the client.
+  - Rests on: "The second `WriteHeader` is ignored and the server logs `http: superfluous response.WriteHeader call from ...`."
+  - Steps: 1. Bring the handler's error message to the response writer. 2. Send a `200` header ahead of the message. 3. Bring the handler's `500` to the writer and drop it at the closed header slot. 4. Replay with `http.Error` and send the `500` ahead of the same message.
+  - Numbers: `200` and `500` come from the broken and fixed examples.
+  - Nearest: `client-has-200-before-the-commit`. Here the body write creates the `200` and locks out the status the handler already knows it wants to send.
+- **flush-walks-through-the-writer-wrapper** (A)
+  - Heading: 6.6 `ResponseController`: streaming without abandoning timeouts
+  - Idea: `ResponseController` follows `Unwrap` through a logging writer and reaches the writer that can flush the event.
+  - Rests on: "`ResponseController` finds the underlying writer through any wrapper exposing `Unwrap() http.ResponseWriter`."
+  - Steps: 1. Wrap the server's writer in a logging writer. 2. Send an event through both writers into the output buffer. 3. Stop a direct `Flusher` check at the logging writer and leave the event waiting. 4. Send the controller through `Unwrap` to the server's writer. 5. Flush the event from the buffer to the client.
+  - Numbers: One wrapper and one underlying writer from the logging example. Show one event.
+  - Nearest: `final-method-runs-on-the-empty-proxy`. Here a controller walks through the wrapper to run the operation on the underlying writer.
+
+**Page faults**
+
+- "now unambiguous for everything else" is false for the proposed `ServeMux` fix. The exact route leaves both wildcard match sets intact. They still overlap at `/users/me/posts`, and the last registration still panics.
+- "`Timeout` middleware skipped for the SSE route" conflicts with the fixed code. `Chain(mux, ..., Timeout(3*time.Second), Auth)` wraps the entire mux, including the SSE route. The code shows no bypass.
+- "SSE opts out per connection, below" conflicts with `SetWriteDeadline(time.Now().Add(30 * time.Second))`. The handler sets another finite deadline when it gets an event.
+- "client hung up, or the server is shutting down" overstates what closes `r.Context().Done()`. §6.7 says `Shutdown` lets active requests finish. The code does not tie those request contexts to the signal context.
+- "Pitfall 1 — the zero-value `Server` that ran out of file descriptors" conflicts with "The pod's file-descriptor limit of 65,536 was not reached". The incident reports an OOM kill.
+- "TLS handshake rate went from 36/second to 1,600/second" does not follow from the stated reconnect rate. `24,000 / 30 = 800` per second, or `48,000` per minute, as Pitfall 2 reports. The case study gives no source for the extra handshakes.
+
+## observability_and_opentelemetry/observability_and_opentelemetry.md
+**Clips**
+
+- **derived-logger-drops-the-wrapper** (A)
+  - Heading: Context-carried attributes: the trace id in every line
+  - Idea: A logger derived with `With` slips past the handler that adds trace IDs.
+  - Rests on: "Every `log.With(...)` after that logs without a trace id."
+  - Steps: 1. Send a log record and its context into the wrapper. 2. Move the trace ID from the context onto the record. 3. Send a `With` call through the wrapper to the inner handler. 4. Move the returned inner handler into the derived logger. 5. Send its next record straight to JSON, leaving the trace ID behind. 6. Replay with `WithAttrs` wrapping the returned handler, so the ID reaches JSON.
+  - Numbers: Two overrides in the example. About 70% of log lines lacked `trace_id` in the incident.
+  - Nearest: `flush-walks-through-the-writer-wrapper` follows a wrapper chain for one call. Here a call returns a new logger that loses the wrapper for later calls.
+
+- **new-label-sets-merge-into-overflow** (A)
+  - Heading: Dashboards went flat at 2000 series and nobody got paged
+  - Idea: At the SDK cap, new label sets lose their identities in a shared series while the total keeps counting them.
+  - Rests on: "Totals still add up, so the request-rate panel looks normal, but per-customer panels stop showing new customers and a per-route SLO query can miss a route that started failing after the cap was hit."
+  - Steps: 1. Send two customers' requests to separate counters. 2. Fill the remaining slots. 3. Route requests from a new customer and route into the same overflow counter. 4. Send another request from an existing customer to its own counter. 5. Move counts from all counters into the total. 6. Follow the new route's query to an empty result.
+  - Numbers: The page gives a cap of 2,000. Show two named slots and one overflow slot as a small model.
+  - Nearest: `one-label-multiplies-the-series` grows a series for each label set. Here the series stop growing, but the events keep flowing into one shared count.
+
+- **old-buckets-merge-to-make-room** (A)
+  - Heading: Metrics
+  - Idea: An exponential histogram merges adjacent buckets to make room for a wider range.
+  - Rests on: "The exponential form adapts its scale to the observed range and produces at most `MaxSize` buckets."
+  - Steps: 1. Drop short requests into buckets on two tracks. 2. Send 40-second requests down both tracks. 3. On the fixed track, drop them all past the 10-second boundary into `+Inf`. 4. On the exponential track, slide adjacent bucket counts together as the scale drops. 5. Drop the long requests into buckets on the widened track.
+  - Numbers: The incident gives 10 seconds and 40 seconds. The example sets `MaxSize: 160` and `MaxScale: 20`.
+  - Nearest: `one-outlier-coarsens-every-step` widens a grid. Here counts already stored in separate buckets move together to fit new measurements.
+
+**Page faults**
+
+- "The series count is the product of every label's cardinality." That gives the potential combinations if every combination occurs. The same page shows the SDK merging combinations after a cap.
+- "11 buckets + _sum + _count            = 13 series per label combination" uses the 11 finite boundaries in the code. A classic histogram also has a `+Inf` bucket, so there are 14 series per combination. The page's inputs give 16,800 series before `user_id`, 3.36 billion after it, and 6.72 TB at 2 KB per series.
+- "The day the 2001st combination appears, the SDK folds every new combination into a single series tagged `otel.metric.overflow=true`." The page also says the SDK collects at most 2,000 attribute sets. Keeping 2,000 named sets plus one overflow set gives 2,001.
+- "tail sampling in the collector keeping 100% of errors and 100% of traces above 1 second." The same sentence puts a 5% head sampler before the collector. The collector can keep only the errors and slow traces it receives.
+- "give the flush a **fresh** context with its own 25-second budget" disagrees with the code. `srv.Shutdown(drain)` and `shutdown(drain)` share one deadline. If the server takes 20 seconds, the flush gets at most 5.
+
+## packages_modules_and_tooling/packages_modules_and_tooling.md
+**Clips**
+
+- **same-replace-sends-two-builds-apart** (A)
+  - Heading: Pitfall 2 — a `replace` directive shipped to consumers
+  - Idea: A committed `replace` sends the SDK's own build to a local checkout while a consumer's build uses the published module.
+  - Rests on: "Consumers were unaffected — a dependency's `replace` is ignored — so nobody noticed for four months."
+  - Steps: 1. Send an SDK CI build and a consumer build toward the same `go.mod`. 2. Turn the SDK build at `replace` toward `../payments`. 3. Send the consumer build past that directive to the published dependency. 4. Put a changed field on the published path and watch the consumer build stop there. 5. Move the local path into `go.work` and send both CI and consumer builds to the published copy.
+  - Numbers: The case study uses `v1.44.0` and reports six weeks of SDK CI builds against the local copy.
+  - Nearest: `second-build-pulls-another-library` shows two builds fetching different dependencies. Here the same directive routes one build and is skipped by the other because the SDK has a different role in each build.
+
+**Page faults**
+
+- "Nothing upgrades unless you type `go get`." The MVS example shows how adding a requirement can raise a transitive version. A new requirement for `C v1.7.0` raises the previous selection of `C v1.4.0`.
+- "a committed local path breaks every consumer" conflicts with “a dependency's `replace` is ignored.” The local path can affect the SDK's own CI, where the SDK is the main module.
+- "`go list -deps ./client` dropped from 140 external modules to 6." That command lists packages. The pipeline counts package paths, so it does not establish either module count.
+- "It only stops the go command from asking a public log about a path that would leak an internal repository name." The example also shows `GOPRIVATE` supplying the default for `GONOPROXY`, which bypasses the proxy for matching paths.
+
+## profiling_and_tracing/execution_tracer_and_flight_recorder.md
+**Clips**
+
+- **the-trigger-copies-time-before-it** (A)
+  - Heading: 4.5 The flight recorder `[1.25]`
+  - Idea: The slow request ends and triggers a snapshot that carries its earlier stall out of the rolling trace.
+  - Rests on: "Old events fall off the back; `WriteTo` snapshots whatever is currently in the window into a file `go tool trace` can open."
+  - Steps: 1. Feed event blocks into the recorder as the request runs. 2. Leave a long gap between the request's block and wake events. 3. When the request finishes, start an on-demand trace on one track and copy the recorder's window to a file on the other. 4. Feed later events into both tracks until the live recorder drops the stall. 5. Open both files and follow the block and wake events in the saved recorder window.
+  - Numbers: The recorder example asks for 3 seconds of history and sets `MaxBytes` to 32 MiB. The case study triggers at 150 ms.
+  - Nearest: `full-trace-buffer-evicts-before-it-decides` loses a trace while waiting for a decision. Here a trigger copies the preceding runtime history into a file that survives later eviction.
+
+**Page faults**
+
+- "only 3 samples land here, all inside the 2.4 ms of real work" conflicts with the diagram's 100 Hz sampler. Its ticks are 10 ms apart, so at most one lands in that single 2.4 ms running slice.
+- "off-CPU  40.7 ms   (94.4% of latency )   <- the answer, invisible to pprof" counts all 4.1 ms of GC assist as off-CPU. The time spent doing mark work during an assist runs on the CPU. The row does not say how much of the assist was waiting.
+- "The last `MinAge` seconds" conflicts with section 6.7, which says “the real window is shorter than `MinAge` asked for” when the byte cap wins.
+- "Every blocking syscall detaches its P and forces the runtime to create a fresh OS thread" conflicts with the event table's “whether the P was handed off.” A handoff can also use an existing thread.
+- "The stalls lasted under 200 ms" conflicts with the case study's captured stall, which includes a 584 ms blocking syscall.
+
+## profiling_and_tracing/profiling_and_tracing.md
+**Clips**
+
+- **the-delivery-log-keeps-what-gc-frees** (A)
+  - Heading: 4.2 The four heap views, and why picking the wrong one wastes a week
+  - Idea: Short-lived objects fill the allocation history while a smaller stream of retained objects fills the live heap.
+  - Rests on: "`inuse_*` is a photograph of the warehouse right now."
+  - Steps: 1. Send a large stream of decoder objects and a smaller stream of session objects into the heap. 2. Copy each arrival into its site's allocation history. 3. Sweep the decoder objects out of the heap and leave the sessions in the map. 4. Repeat until the decoder dominates the history and sessions dominate the live heap. 5. Slow the decoder stream and show the session pile still growing.
+  - Numbers: The incident gives 62% of cumulative allocation to JSON decoding and 94% of live bytes to the session map. Cutting allocation rate by 40% still left RSS at 6 GB after 36 hours.
+  - Nearest: `old-objects-keep-coming-back-to-mark` follows old objects through GC. Here each allocation enters two records, and only the live record loses the objects GC frees.
+
+- **new-goroutine-gets-the-tag-at-birth** (A)
+  - Heading: 4.4 pprof labels — attribution instead of aggregation
+  - Idea: A new goroutine inherits its creator's pprof labels, while an existing worker needs the job to carry those labels.
+  - Rests on: "Work handed to a long-lived worker loses its attribution unless the job carries the label set and the worker re-applies it with `pprof.SetGoroutineLabels`."
+  - Steps: 1. Clip a tenant tag onto a request goroutine. 2. Start a child and copy the tag onto it as it leaves. 3. Pass another job through a channel to an existing worker, leaving the tag behind. 4. Collect samples from both workers and send only the child's samples to the tenant view. 5. Replay with the job carrying the tag through the channel. 6. Have the worker apply the tag before it runs, so its samples reach the tenant view too.
+  - Numbers: One new goroutine and one existing worker illustrate the two paths on the page.
+  - Nearest: `queued-task-loses-its-user` shows a queue losing identity. Here the parallel branch shows exactly when pprof copies the tag, and the profile shows where the two workers' samples land.
+
+**Page faults**
+
+- "4.1 The seven profiles the runtime exposes" heads a table with eight rows, including `goroutineleak` and `threadcreate`.
+- "`profile` burns 30 seconds of CPU on demand." The 30 seconds are wall time. The page's own example records 94.31 CPU-seconds in 30 wall-seconds.
+- "40,883 goroutines parked at one line of `fanout.go` is a leak with an address." The plain profile shows where they are blocked. Section 6.7 says it cannot tell whether they can still wake.
+- "Rate 1 stack-walks every one of them." Rate 1 records every blocking event. The reported 400k channel operations per second can include operations that never block.
+- "339 of them never made it above 1% of the profile" conflicts with the tenant breakdown. Two other tenants have 5.72% and 4.43%.
+
+## reflection_and_unsafe/reflection_and_unsafe.md
+**Clips**
+
+- **the-write-stops-at-the-copy** (A)
+  - Heading: 6.4 Settability, addressability, and `Elem()`
+  - Idea: Passing a value makes a copy that rejects the write, while passing its address lets reflection reach and change the original.
+  - Rests on: “It holds a copy.”
+  - Steps: 1. Copy `3.4` from `x` into a separate box. 2. Send `7.1` toward the box and show the write bounce off. 3. Copy the arrow to `x` into a second box. 4. Follow that arrow out of the box to `x`. 5. Slide `7.1` into `x` and push `3.4` out.
+  - Numbers: `3.4` and `7.1` come from the `SetFloat` example.
+  - Nearest: `copy-keeps-the-number-and-shares-the-list`. Here the write to a reflected copy visibly stops, then dereferencing a copied pointer opens a path to the original.
+
+**Page faults**
+
+- “Every unsafe bug is a `uintptr` that outlived the thing it pointed at.” Pitfall 4 corrupts map keys with `unsafe.String` and a reused buffer. It uses no `uintptr`.
+- “a `uintptr` may exist only inside the expression that consumes it” conflicts with pattern 2, which allows an opaque token. The page's `addrOf` example returns one.
+- “every method on it panics.” The page calls `IsValid()` on the zero `reflect.Value` to detect a missing field.
+- “Everything expensive happens once per type, for the life of the process” overstates what `planFor` does. Two callers can both miss `Load` and build the plan before either reaches `LoadOrStore`.
+- “The field marshalled under a name with a leading space, which every JSON client treated as an unknown key and dropped.” The example puts the space after the comma. The name stays `request_id`, and the option ` omitempty` is ignored.
+
+## sync_primitives_and_memory_model/sync_primitives_and_memory_model.md
+**Clips**
+
+- **the-lock-stops-letting-newcomers-cut-in** (A)
+  - Heading: 4.2 `sync.Mutex` — two modes, one word
+  - Idea: A newcomer can beat a woken waiter in normal mode, but starvation mode passes ownership straight to the front of the queue.
+  - Rests on: “The mode clears when a waiter acquires and finds either that it waited under 1 ms or that it was the last one in the queue.”
+  - Steps: 1. Move one goroutine into the lock and park another at the front of the queue. 2. Release the lock and wake the waiter. 3. Let a running newcomer grab the lock before the waiter reaches it. 4. Show the waiter return to the front after more than 1 ms. 5. On the next unlock, pass the key straight to that waiter and send new arrivals to the back. 6. Hand the key to the last waiter and reopen the direct path.
+  - Numbers: The page gives a 1 ms threshold, equal to `1e6` ns.
+  - Nearest: `lock-losers-wait-in-line`. This queue changes how the key moves. A newcomer can grab it in one mode, and only the front waiter gets the handoff in the other.
+
+- **the-next-collection-drops-the-spare-buffers** (A)
+  - Heading: 6.6 `sync.Pool` mechanics
+  - Idea: The first GC moves unused buffers to a spare cache where callers can still get them, and the next GC drops the leftovers.
+  - Rests on: “At the start of every GC cycle, the current contents move to a **victim cache** and the victim cache from the previous cycle is dropped.”
+  - Steps: 1. Return two buffers to the pool. 2. Sweep both from the active pool into the victim cache. 3. Send one buffer from that cache to a caller. 4. On the next sweep, drop the untouched buffer. 5. Send a later caller through the empty pool to `New`.
+  - Numbers: Two buffers illustrate the paths. Two GC cycles come from the page.
+  - Nearest: `used-pages-get-a-second-chance`. Here the first sweep moves buffers into a second cache that can still supply a caller before the next sweep empties it.
+
+**Page faults**
+
+- “Sharding cut contention by a further factor of about 47.” The shown arithmetic gives `12,000 / 256 ≈ 47` tenants per shard, including the tenant itself. That is a 256-fold drop in average group size. The page gives no measurement of a 47-fold drop in contention.
+- “Replacing the labelled counter with an `atomic.Uint64` per shard, drained every second by one background goroutine, kept per-tenant throttle metrics without paying for the label lookup on the hot path.” The shown increment records no tenant. Even a counter per shard cannot tell which tenants contributed.
+- “It runs by default under `go test`, which means this bug is caught by *any* test in the package” conflicts with the testing page's list of default vet checks. That list excludes `copylocks`.
+
+## sync_primitives_and_memory_model/the_go_memory_model.md
+**Clips**
+
+- **one-buffer-slot-lets-the-reader-leave-early** (A)
+  - Heading: 6.4 Reading a happens-before argument out loud
+  - Idea: An unbuffered send waits for the worker to write its result and receive, while one buffer slot lets the sender read the result box while it is still empty.
+  - Rests on: “Therefore `print(a)` is guaranteed to print `hello, world`.”
+  - Steps: 1. Send the main goroutine to the channel with `0` and park it there. 2. Move `hello, world` from the worker into the shared box. 3. Move the worker to the receive end and pass `0` across. 4. Let the sender continue to the shared box and pick up the result. 5. Replay with one empty slot. 6. Drop `0` into that slot and let the sender reach the empty result box before the worker moves.
+  - Numbers: Capacity `0` and `1`, and the sent value `0`, come from §6.4.
+  - Nearest: `send-and-wait-or-keep-sending`. This shows what the wait publishes back to the sender: a separate result the receiver wrote before taking the signal.
+
+**Page faults**
+
+- “The map assignment is a multiword write” conflicts with §4.2, which says “A map value is a pointer, but the map's internal structure is not.” Assigning `f.m` copies the map value. It does not copy the internal state.
+- “The only things safe to read without synchronisation are package-level variables initialised in `init` or a package-level `var` declaration, because package initialisation is an edge to `main.main`.” The page also lists the `go` edge. A write before `go` can safely publish a local value to the goroutine it starts.
+- “The second `Load` returning the same value establishes that no new writer entered between the two loads, so the values read in step 3 came from the generation step 4 ordered.” The code reads `s.ns` and `s.route` before the final check. On an iteration it discards, those reads can already have raced with a writer. It can also accept an unwritten slot because its initial sequence `0` is even.
+- “Both statements are true and neither is the question the memory model asks.” The preceding claim that each producer owns a distinct slot fails at wraparound. Positions `i` and `i+4096` select the same slot, so two overlapping writers can make the sequence even while both are still writing.
+
+## testing_benchmarking_and_fuzzing/testing_benchmarking_and_fuzzing.md
+**Clips**
+
+- **the-database-closes-before-the-subtests-start** (A)
+  - Heading: 4.3 Parallelism, cleanup, and helpers
+  - Idea: Parallel subtests wait for the parent function to return, so the parent's `defer` closes their database before they resume, while `t.Cleanup` closes it after they finish.
+  - Rests on: “`t.Cleanup(func() { db.Close() })` runs after every subtest completes, parallel or not.”
+  - Steps: 1. Open the database and send each subtest from the parent to the `t.Parallel()` gate. 2. As the parent returns, close the database and open the gate. 3. Let the subtests reach the closed database and bounce off. 4. Replay with cleanup waiting at the end of the subtest lanes. 5. Open the gate and let the subtests query the open database. 6. Close the database after the last subtest exits.
+  - Numbers: Pitfall 2 gives 140 subtests. Show three as stand-ins.
+  - Nearest: `freed-while-the-method-still-runs`. Here the children have yet to start their queries. The same parent return closes the database and releases the children.
+
+**Page faults**
+
+- “A team added `t.Parallel()` to 140 subtests and every one began failing with "sql: database is closed", but only in CI, because locally `-parallel` was 1 on their configured runner.” As §6.3 explains, a limit of 1 caps concurrency after the parent returns. The parent's `defer` still runs first.
+- “The tolerance means it cannot assert the actual backoff SCHEDULE, so a bug that made the delays 1s/1s/1s instead of 1s/2s/4s would still pass.” `1 + 1 + 1 = 3` seconds. The test accepts 6.5 to 7.5 seconds.
+- “this single test was 1.1% of the suite's entire flake rate.” One failure in 30 runs is 3.33% of runs. The suite's stated rate is 3.1%. A 1.1% share of that rate would be 0.0341% of runs.
+- “Two production incidents in one quarter were later traced to races that a single clean `-race` run would have caught.” A run that reports either race is a failing run. §6.6 also says a run can miss races on paths it never takes.
+- “Fuzzing without a property to check finds only panics.” §4.7 also lists hangs, which need no property check.
+- “5 (2 backoff, 3 fuzzing)” leaves out the nine test-order bugs reported in Step 4. The case study describes `2 + 9 + 3 = 14` bugs, and one of the first two was a rate-limiter refill bug.

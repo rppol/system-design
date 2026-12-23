@@ -577,3 +577,376 @@ B. `store-selector-filters-updates` sends one change to subscribed selectors and
 
 - "Only `index.ts` is importable from outside." The workspace package example also exposes `./client`, which resolves to `./src/index.client.ts`.
 - "The bundle report traced 310 KB of the 540 to one `\"use client\"` on `app/(dashboard)/layout.tsx`, added eleven months earlier to silence a `createContext is not a function` error, and 90 KB more to `features/checkout/index.ts` re-exporting a client-only stepper, which made the whole barrel client code for the server route importing a type from it." The shown `export type { CartLine } from "./types";` is erased. A type-only import creates no runtime edge that can pull in the stepper.
+
+## react_fundamentals_and_the_render_model/react_fundamentals_and_the_render_model.md
+**Clips**
+
+- **the-scroll-reaches-the-old-last-row** (A)
+  - Heading: 6.7 Automatic batching and `flushSync`
+  - Idea: A scroll command reaches the old last row if it runs before React inserts the new row.
+  - Rests on: "Use it for scroll-into-view after an insert, for measuring a just-rendered node, and for printing."
+  - Steps: 1. Send a new row to React's queue. 2. Send the scroll command to the DOM, where it finds the old last row. 3. Insert the new row below the scroll target. 4. Replay with `flushSync`, moving the new row into the DOM first. 5. Send the scroll command to the new last row.
+  - Numbers: One insert and one scroll per run, from `addRow`.
+  - Nearest: `the-tooltip-moves-before-the-frame-leaves`. The scroll command picks a different DOM node when the insert moves ahead of it.
+
+- **the-index-builds-again-and-goes-in-the-bin** (A)
+  - Heading: 14. Case Study
+  - Idea: An eager initializer rebuilds the tax index on each render and throws away every copy after the first.
+  - Rests on: "`buildTaxIndex(taxRules)` is an ordinary call evaluated before `useState` ever runs, so it executed on every render and its output was thrown away after the first."
+  - Steps: 1. Feed the tax rules into the builder. 2. Put the first finished index into state. 3. Send another render through the builder and drop its finished index into the bin. 4. Replay with the builder passed to `useState` as a function. 5. Let the next render take the saved index straight from state.
+  - Numbers: The case study reports 340 calls per session before the fix and 1 after.
+  - Nearest: `each-snapshot-read-restarts-the-render`. Here renders trigger repeat work and discard its output. In the snapshot clip, the fresh output triggers the repeat renders.
+
+**Page faults**
+
+- "Mount time: **412 ms to 34 ms**." The fix still builds the same index once at mount. The page puts that call at 380 ms, so it cannot fit inside a 34 ms mount under the same conditions.
+- "Rows walked per delete dropped from 40 re-labelled fibers to 1 deletion." Deleting one row still leaves 39 siblings to match. One deletion counts DOM changes, while 40 counts fibers visited.
+- "With a module-level counter the client starts at 0 again while the server ended at 11, so every `htmlFor` mismatches and React logs a client hydration warning and re-renders the subtree from scratch." Both passes produce 0 through 11 if they start at 0 and render the inputs in the same order.
+- "Three setters in one handler cost one render and one commit, not three." The `save` example puts its three setters on different sides of two `await`s. If both waits let React flush, the handler can produce three commits.
+
+## react_performance_and_profiling/react_performance_and_profiling.md
+**Clips**
+
+- **find-stops-at-the-rendered-rows** (A)
+  - Heading: 6.6 List virtualization
+  - Idea: Browser Find misses an off-screen ticket because the virtual list has yet to put that row in the DOM.
+  - Rests on: "Ctrl-F cannot match text that is not in the DOM."
+  - Steps: 1. Slide a window over the ticket list and send only its rows to the DOM. 2. Send Browser Find through those rows and watch it pass the missing ticket's position. 3. Send the same query through the list's own search and pull the matching record from the full list. 4. Move the window to that record and mount its row.
+  - Numbers: The example renders 22 of 8,000 rows. It uses item 4,100 as an off-screen target.
+  - Nearest: `virtual-grid-loses-focus`. This clip follows a search that cannot reach a row that has yet to mount.
+
+- **the-child-download-waits-for-the-parent** (A)
+  - Heading: 6.7 Code splitting
+  - Idea: A nested lazy import makes the browser wait for a parent module to reveal the next download.
+  - Rests on: "The child's `import()` cannot begin until the parent chunk has arrived and rendered."
+  - Steps: 1. Send the first request on navigation. 2. Open the returned module and send the child request it reveals. 3. Open the child to release the third request. 4. Replay with the imports hoisted and send all three requests together. 5. Fit the returned chunks into the same page.
+  - Numbers: Section 10 gives three downloads totaling 180 KB on a 290 ms link. Serial loading takes 910 ms and parallel loading takes 340 ms.
+  - Nearest: `hover-sends-queries-before-the-click`. Here the navigation starts both runs. Moving the import calls removes the wait between downloads.
+
+**Page faults**
+
+- "Same total jank, same user complaint, completely different fix." The given totals are 47 × 3 ms = 141 ms and 1 × 280 ms = 280 ms.
+- "Memoization only addresses the first." Section 7 says one `useMemo` fixed the 288 ms `<RouteMap>` computation, an example of the second cost.
+- "`<Activity>` `[19.2]` keeps a hidden subtree's state without paying its render cost." Section 6.5 says hidden updates still render at the lowest priority.
+- "any click in it records an INP of at least that." A click 470 ms into a 480 ms hydration task has 10 ms of that task left to wait. The task length alone gives no 480 ms lower bound.
+
+## refs_and_focus_management/refs_and_focus_management.md
+**Clips**
+
+- **the-portal-click-looks-outside** (A)
+  - Heading: 6.7 Portals, and the event path that surprises everyone
+  - Idea: A click inside a portaled menu belongs to the React parent but falls outside the DOM container checked for dismissal.
+  - Rests on: "`containerRef.current.contains(e.target)` is `false` for a click inside your own portal, so the overlay closes on its own content."
+  - Steps: 1. Move the menu beyond its clipping container and keep its link to the React parent. 2. Send a click into a menu option. 3. Trace the React path back to the parent and the DOM path past the old container. 4. Let the outside check dismiss the menu. 5. Replay with the portal node included in the check and let the option receive the selection.
+  - Numbers: One portal and two ancestry paths, from section 6.7.
+  - Nearest: `event-climbs-and-prints-twice`. Here two trees give the same click different ancestors, and one path leads to a false dismissal.
+
+- **the-dialog-returns-focus-to-its-opener** (A)
+  - Heading: 6.8 Focus management
+  - Idea: A dialog holds keyboard focus while open and uses a saved opener to return focus to the row on close.
+  - Rests on: "It does not restore focus reliably across every browser and framework combination, so store and restore it yourself."
+  - Steps: 1. Move focus from a row button into the dialog. 2. Tab through the dialog and wrap back to its first control. 3. Close it and let focus fall to `body`, then Tab into the top navigation. 4. Replay and save the row button before opening. 5. On close, send focus to that button and Tab to the next control.
+  - Numbers: The case study reports a drop from 31 Tab presses to 1 on the median row.
+  - Nearest: `focus-jumps-from-submit-to-summary-to-field`. Here focus loops through a temporary layer and returns to the control that opened it.
+
+- **each-write-makes-the-next-read-wait** (A)
+  - Heading: 4.3 Measuring strategies, cheapest correct answer first
+  - Idea: Mixing size reads and layout writes makes the browser rebuild layout between rows.
+  - Rests on: "The anti-pattern that makes all of these matter is **layout thrashing**: reading a geometry property, writing a style, then reading again inside one loop."
+  - Steps: 1. Send the first size read to layout and bring back the measurement. 2. Apply a style write that invalidates layout. 3. Hold the next read while the browser rebuilds layout, then repeat down the rows. 4. Replay with all the reads first so they share one layout. 5. Send the writes as a batch.
+  - Numbers: The production profile in section 4.3 gives 40 rows, 96 ms for interleaved reads and writes, and 3 ms for batching.
+  - Nearest: `the-tooltip-moves-before-the-frame-leaves`. Here writes force repeated layout work, and moving the reads together removes those repeats.
+
+**Page faults**
+
+- "Render runs before the DOM node exists, so on the first render `ref.current` is `null` for every ref." Section 6.1 initializes `useRef(0)`, whose first `current` is `0`.
+- "A concise arrow as a ref callback." Section 10 rejects `ref={(node) => (myRef.current = node)}`, while section 6.4 calls the same assignment form fine.
+- "Storing `document.activeElement` before `showModal()` and calling `.focus()` in `onClose` was 2 lines and removed 13 minutes of keypresses from a daily task." The stated traversal cost is 60 × 14 seconds = 840 seconds, or 14 minutes. A 13-minute saving would leave about a minute of keypresses, which the example does not account for.
+
+## rendering_strategies_hydration_and_seo/rendering_strategies_hydration_and_seo.md
+**Clips**
+
+- **the-click-moves-its-boundary-to-the-front** (A)
+  - Heading: 6.4 Selective and progressive client hydration
+  - Idea: A click on server-rendered Filters moves that boundary ahead of Reviews and reaches its handler after hydration.
+  - Rests on: "*Selective* client hydration: if the user clicks inside a subtree that is not yet hydrated, React records the event, **prioritises that boundary ahead of the queue**, hydrates it, and replays the event into the freshly attached handler."
+  - Steps: 1. Paint Filters and Reviews from the server HTML. 2. Queue Reviews ahead of Filters for hydration. 3. Park a click on the unhydrated filter. 4. Move Filters ahead of Reviews and attach its handler. 5. Replay the parked click into that handler.
+  - Numbers: The snippet shows three Suspense boundaries. The clip follows two of them and one click.
+  - Nearest: `suspense-widgets-arrive-separately`. Here both widgets are already visible when a click changes which one gets its handler first.
+
+- **one-mismatch-replaces-the-list** (A)
+  - Heading: 6.3 Client hydration mismatches
+  - Idea: One text mismatch can make React replace the whole list inside the nearest Suspense boundary.
+  - Rests on: "It logs the error, then **discards the server HTML for the nearest Suspense boundary and re-renders that whole subtree on the client**."
+  - Steps: 1. Paint the server's list inside its boundary. 2. Bring in the client's expected rows and match them to the painted nodes. 3. Stop at the first timestamp that differs. 4. Lift out the whole list and leave the surrounding page in place. 5. Insert the list built by the client.
+  - Numbers: Section 7 reports 40 rows in the replaced list and a CLS rise from 0.02 to 0.24.
+  - Nearest: `one-store-two-reads-one-frame`. Here React removes DOM that the user has already seen.
+
+- **the-next-link-opens-the-rest-of-the-feed** (A)
+  - Heading: Pagination and infinite scroll.
+  - Idea: A real next-page link gives a crawler a path through the feed while the browser can use that same link to append rows.
+  - Rests on: "Content past page one is invisible unless real URLs exist behind the interaction."
+  - Steps: 1. Send the first page to a browser and a crawler. 2. Scroll the browser past the sentinel so more rows join its list. 3. Let the crawler reach the end of the first page with no link to follow. 4. Replay with a next-page anchor and let the crawler follow it to the next document. 5. Intercept the same link in the browser and append those rows in place.
+  - Numbers: The jobs-board example reports 43 of 61,000 listings indexed before the change and 48,000 after paginated URLs and a sitemap shipped.
+  - Nearest: `one-photo-url-opens-two-ways`. Here the link lets a crawler discover more documents while the browser joins their records into one list.
+
+**Page faults**
+
+- "**CSR's TTFB is the best in the table and its LCP is the worst**". CSR is 40-80 ms. SSG, ISR hits, and PPR are 20-50 ms.
+- "**every row's "Interactive" column is within 1.4 s of every other**". The full span is 4.6 s for CSR minus 2.2 s for SSG or ISR, which gives 2.4 s.
+- "INP at 2.0 s -> the tap is queued behind script execution, reported over 1,000 ms". The timeline's sequential times add up to 290 + 640 + 480 + 18 = 1,428 ms. It leaves 1,672 ms unexplained before the claimed 3.1 s finish. By the given durations, script execution has ended by 2.0 s.
+- "Suppressed at a wrapper it hides real structural mismatches beneath it." The same section says suppression applies to that element's own text and attributes. It does not reach descendants.
+- "Four boundaries, four independent client hydration units." The snippet shows three Suspense boundaries. `ProductHeader` sits outside them.
+- "A crawler that does not execute JavaScript sees exactly your first byte." Section 6.8 sends crawlers complete HTML through `onAllReady`.
+- "`didError` reflects only the errors that happened before the shell flushed." The shown `onError` also sets `didError` after the flush. The status already sent is what stays fixed.
+- "A date formatted during server rendering cost 208 KB of duplicated work on every page load". The case study attributes the 208 KB difference to Server Component conversion. The bundle fell from 386 KB to 178 KB. No byte count is given for the mismatch recovery.
+
+## server_components_and_server_functions/server_components_and_server_functions.md
+**Clips**
+
+- **server-output-fills-a-client-slot** (A)
+  - Heading: 6.5 Composition patterns
+  - Idea: The server builds the order list and sends the finished element into a browser-controlled collapsible panel.
+  - Rests on: “It can, however, *render* one that was handed to it as a prop.”
+  - Steps: 1. Orders move from the database to `OrderList`. 2. `OrderList` builds the rows on the server. 3. The rows cross to the panel's `children` slot while the list code stays on the server. 4. The browser loads the panel code. 5. A click opens the panel and moves the rows into view.
+  - Numbers: The example requests up to 25 orders with `take: 25`.
+  - Nearest: `the-drawer-reuses-the-chart`. Here, finished content crosses the network into a wrapper whose code ships separately.
+
+- **one-form-two-return-paths** (A)
+  - Heading: 6.6 Server Functions, `useActionState`, `useFormStatus`, `useOptimistic`
+  - Idea: Both versions of a form reach the same Server Function, then one response patches the form while the other replaces the document.
+  - Rests on: “`useActionState`'s third argument, a `permalink`, tells React which URL the no-JS path should land on.”
+  - Steps: 1. The same form arrives in two browsers. 2. One browser's script is still downloading. 3. Both submit, sending the action reference and fields to the same function. 4. The running React app slots the response into the form and keeps the surrounding page in place. 5. The other browser replaces the document with the response at the permalink.
+  - Numbers: Section 6.6 gives a 1.2 to 2.5 s gap between first paint and interactivity.
+  - Nearest: `checkout-return-and-webhook`. Here, both requests leave from the form, and the difference is how each browser applies the response.
+
+- **the-captured-row-makes-a-round-trip** (A)
+  - Heading: 7. Real-World Examples
+  - Idea: A Server Function carries its captured row to the browser and back, then a replay shows how carrying the ID lets the server read the row locally.
+  - Rests on: “The bound arguments carried `costBasis` and `supplierId` into the browser on every render of the page.”
+  - Steps: 1. A product row moves from the database to the server renderer. 2. The renderer packs the row beside the action reference. 3. The packet crosses to the browser and waits behind the button. 4. A click sends it back to the function. 5. Replay with only the ID crossing both ways. 6. The function uses the returned ID to read the row from the database.
+  - Numbers: The pricing example gives 41 KB of bound arguments per card before the change and 60 bytes after it.
+  - Nearest: `payload-copies-itself-into-every-message`. Here, the initial page sends the data out so a later call can carry it back.
+
+**Page faults**
+
+- “The bundle was four times too large because one file was on the wrong side of a module boundary, and the security hole existed because a function's visibility in the UI was mistaken for its reachability on the network.” The reported sizes give 612 ÷ 108 ≈ 5.67.
+- “It works, and it converts the entire subtree to client code with no warning.” Section 6.5 shows why the component tree is too broad a claim. `Providers` receives `children` from the server layout without importing them.
+
+## server_state_and_data_fetching/server_state_and_data_fetching.md
+**Clips**
+
+- **the-cache-keeps-data-after-it-goes-stale** (A)
+  - Heading: 6.2 `staleTime` and `gcTime` are different clocks
+  - Idea: A cached row can lose its fresh status, wait on the shelf after its last viewer leaves, and still reach the screen before a new response.
+  - Rests on: “`gcTime` answers *how long is this data kept after nobody is looking*.”
+  - Steps: 1. A response fills the cache and sends a row to the screen. 2. The last viewer leaves and starts the eviction clock. 3. The freshness clock expires while the row stays on the shelf. 4. On one replay, the viewer returns before eviction, gets the old row, and sends a refresh in the background. 5. On another, the row drops out before the viewer returns, so the screen waits for the next response.
+  - Numbers: The example uses 30 s from the fetch for freshness and 5 min from the last observer leaving for eviction.
+  - Nearest: `the-hidden-tab-keeps-its-draft`. Here, separate clocks govern when a shared response can be reused and when it leaves memory.
+
+- **six-views-follow-one-entity** (A)
+  - Heading: 6.5 Normalized caching and fragment colocation
+  - Idea: The cache pulls copies of the same entity out of separate responses and gives each view a link to one record.
+  - Rests on: “A normalized cache splits every response into entities keyed by type and id, stores each once, and rebuilds responses from the graph.”
+  - Steps: 1. Six responses carry the same user into six view slots. 2. Pull each user card out of its response. 3. Stack the matching cards into one `User:42` record and route each slot to it. 4. A rename response lands on that record. 5. The updated name travels down the links to all six views.
+  - Numbers: Six views and the `User:42` example come from §4.2.
+  - Nearest: `equal-strings-end-up-sharing-one-array`. Here, a write to the shared record reaches all the views that read it.
+
+- **a-saved-copy-returns-after-a-failed-like** (A)
+  - Heading: 6.3 Mutations, invalidation and optimistic rollback
+  - Idea: A like stops an old refresh, parks a copy of the cache entry, and restores that copy if the write fails.
+  - Rests on: “Without `cancelQueries`, a refetch that started before the click lands after the optimistic write and overwrites it with the old value.”
+  - Steps: 1. Start a refresh and hold its reply on the wire. 2. Click Like, send the write, and put a heart on screen. 3. In the broken run, the old reply lands and sweeps the heart away. 4. Replay with cancellation stopping that reply and a copy of the old entry going into a reserve slot before the heart appears. 5. The write fails and the saved copy returns to the screen. 6. A final refresh asks the server for its value.
+  - Numbers: The example adds 1 like. The page gives 8 ms for the optimistic display and 240 ms for the round trip.
+  - Nearest: `old-answer-lands-last`. Here, an old read crosses a write, and a saved copy restores the screen when the write fails.
+
+**Page faults**
+
+- “The trap is that suspending components nested inside each other serialize, which is §6.7.” Section 6.7 covers codegen. Section 6.8 covers waterfalls.
+- “An inactive entry is still in memory, so navigating back renders instantly from cache while a refetch runs behind it.” The same section says a fresh entry serves the cached value with zero requests. The stated refetch applies to a stale entry.
+- The case study labels `setQueryData` as “detail, no refetch”, then invalidates `["orders"]`. The detail key is `["orders", "detail", id]`, so the prefix also refetches that detail when it is mounted.
+
+## styling_and_design_systems/styling_and_design_systems.md
+**Clips**
+
+- **the-rule-misses-the-head** (A)
+  - Heading: 6.1 The collision, precisely
+  - Idea: A rule found during a late render misses the head that has already left, while a compiled stylesheet can start loading with the first chunk.
+  - Rests on: “A streamed response flushes in chunks and the `head` goes out first.”
+  - Steps: 1. The server sends the head and first HTML chunk to the browser. 2. A later component produces a style rule. 3. The rule reaches the server's flush point after the head has gone. 4. Replay with the build putting that rule into a CSS file. 5. The first chunk carries the link, and the browser starts fetching the CSS while the rest of the HTML travels.
+  - Numbers: The overview uses chunk 7 for the late rule. Section 6.1 puts the compiled CSS link in chunk 1.
+  - Nearest: `suspense-widgets-arrive-separately`. Here, the first departure closes a place where a later rule could have gone.
+
+- **the-theme-choice-stops-the-parser** (A)
+  - Heading: 6.5 Theming, and the flash that React cannot fix
+  - Idea: The head script holds the parser before the body until the saved theme reaches the document.
+  - Rests on: “`document.documentElement.dataset.theme` has to be set before the browser's first paint.”
+  - Steps: 1. In the first run, the body moves through the parser and a white page reaches the screen. 2. The React bundle arrives and the saved dark choice moves from storage to the document. 3. The screen repaints dark. 4. Replay with the head script holding the parser at the body entrance. 5. The dark choice reaches the document and the parser releases the body into its first paint.
+  - Numbers: Section 6.5 gives roughly 120 ms for first paint and 430 ms for hydration. The gap is about 310 ms. The inline script is about 380 bytes.
+  - Nearest: `the-tooltip-moves-before-the-frame-leaves`. Here, the parser waits for a stored preference before it reaches the body.
+
+- **the-merge-drops-the-default-colour** (A)
+  - Heading: 6.6 Composition: merge order, variants, and slots
+  - Idea: Two background classes can reach the element in one order and paint in another, so merging drops the default before the browser sees it.
+  - Rests on: “`tailwind-merge` fixes it by understanding which utilities conflict and removing the loser from the string entirely:”
+  - Steps: 1. Send default blue and padding classes from `Badge`, then red from the caller. 2. Join all three on the element. 3. Apply the matching stylesheet rules in source order, with blue painting over red. 4. Replay through `twMerge`, which sends blue out of the class list and leaves padding in place. 5. Red reaches the element as its sole background class.
+  - Numbers: The production example uses `bg-blue-100` and `bg-red-600`. The change removed 14 `!important` declarations.
+  - Nearest: `property-override-changes-nothing`. Here, both classes reach the element, and the fix removes the conflicting class before the cascade.
+
+**Page faults**
+
+- “Marking a styled leaf `"use client"` works, but every ancestor that renders it stays a client component too, and the provider that supplies the theme has to sit above all of them.” The Server Components page shows a server `RootLayout` rendering a client `Providers`. The directive follows imports from the client file.
+- “If a class name is computed at render time, it cannot exist in a Server Component and cannot be in the HTML on first paint.” The case study's Server Component calls `badge({ tone })` during render. The emitted rules are static, and the component selects the class at render time.
+- “Flipping one attribute restyles the entire document with **zero React re-renders**, because custom properties are resolved by the browser's style engine and inherit down the tree.” The shown toggle also calls `set(next)`, which triggers a render in the component that uses the hook.
+
+## suspense_and_error_boundaries/suspense_and_error_boundaries.md
+**Clips**
+
+- **the-fallback-breaks-the-next-boundary** (A)
+  - Heading: 6.6 Error boundaries
+  - Idea: A widget's error stops at its boundary, then an error from the fallback itself travels higher and replaces more of the screen.
+  - Rests on: “A `fallback` that throws, or a `render` that throws, propagates to the *next* boundary up.”
+  - Steps: 1. Show a dashboard with nested error boundaries. 2. A widget's error climbs to its own boundary. 3. The boundary slides in a fallback while the other cards stay live. 4. The fallback reads failed data and sends a second error past its own boundary. 5. The outer boundary swaps out the route.
+  - Numbers: The case study uses eight widgets and reports seven others live when a failure stays in one card.
+  - Nearest: `one-mismatch-replaces-the-list`. Here, a second failure in the replacement makes the affected area grow.
+
+- **retry-hits-the-same-rejected-entry** (A)
+  - Heading: 6.7 Combining the two, and resetting
+  - Idea: Resetting the boundary sends the child back to the same cached error until the retry also removes the rejected entry.
+  - Rests on: “Clearing `failed` state re-renders the children, which read the same cache entry, which is still rejected — so the error boundary trips again instantly and the retry button looks broken.”
+  - Steps: 1. A request fails and leaves a rejected entry in the cache. 2. The error moves to the boundary and the retry card appears. 3. A click resets the boundary and sends the child back to the cache. 4. The same error returns and the card stays in place. 5. Replay with the rejected entry removed during reset. 6. The child's read now sends a fresh request, and a good response fills the card.
+  - Numbers: The case study reports retry success rising from 0% to 71% after eviction.
+  - Nearest: `retries-fail-on-the-same-documents`. Here, the first retry never reaches the server because the cache returns the old failure.
+
+- **the-client-takes-over-the-stuck-widget** (A)
+  - Heading: 6.5 Streaming SSR
+  - Idea: When the server's render timer runs out, the browser takes over the unfinished boundary while keeping the shell in place.
+  - Rests on: “Ten seconds is a common ceiling; the aborted boundaries stream their fallbacks and the client finishes the work, converting an infinite server hang into a normal client-side load.”
+  - Steps: 1. The server sends the shell with an empty widget slot filled by a skeleton. 2. Other widgets arrive and move into place. 3. One widget stalls on the server until the timer fires. 4. The browser receives the handoff and starts work for that slot. 5. The browser fills the slot while the rest of the page stays in place.
+  - Numbers: The example calls `abort` at 10,000 ms. Section 6.5 gives 90 ms as an example shell time.
+  - Nearest: `suspense-widgets-arrive-separately`. Here, the unfinished widget changes where it renders.
+
+**Page faults**
+
+- “Error boundary inside, `Suspense` outside” is called a permanent spinner in §§6.7 and 10. Section 3 gives the matching rule. A rejected read throws an error, which the nearest error boundary catches in either order when it wraps the throwing child.
+- “Each level cannot even ask for its data until the level above committed.” In §6.3, `Panel` can start its request during the render that resumes after `getUser` resolves. The shared boundary can still be waiting to commit.
+- “Only `orgP` truly depends on the user, and even that overlaps with `feedP`.” At 180 ms per request, `feedP` runs from 0 to 180 ms and `orgP` runs from 180 to 360 ms. The feed overlaps the user request.
+- “One swap, zero layout shift.” Section 6.4 gives a 180 px skeleton replaced by a 264 px card. One swap can move the content below it by 84 px.
+- “So 375 ms of the 1,900 ms was serialization and the rest was the cohort query gating a single route-level boundary.” The remainder is 1,525 ms. The stated cohort wait of 1,400 ms leaves 125 ms unexplained.
+
+## testing_and_frontend_ci/testing_and_frontend_ci.md
+**Clips**
+
+- **click-only-skips-the-menu** (A)
+  - Heading: 6.2 `userEvent` over `fireEvent`
+  - Idea: A click-only test skips the press event that opens the menu.
+  - Rests on: "`fireEvent.click(el)` dispatches one `click` event."
+  - Steps: 1. Send a lone `click` to the closed menu trigger. 2. Let it pass the `pointerdown` handler while the menu stays shut. 3. Replay with the pointer pressing the trigger. 4. Send `pointerdown` to the handler and slide the menu open. 5. Move focus to the trigger, then release the pointer and deliver `click`.
+  - Numbers: 1 event for `fireEvent.click`. Section 3 lists 6 events from press through click. Section 6.2 adds 3 pointer arrival events.
+  - Nearest: `the-click-moves-its-boundary-to-the-front`. This clip shows a test skipping the event that opens a menu.
+
+- **the-response-arrives-after-the-test** (A)
+  - Heading: 6.3 `act()` and what the warning is really telling you
+  - Idea: An immediate assertion can end the test while the response that updates the DOM is still in flight.
+  - Rests on: "It means a `setState` happened outside the window React had been told to batch and flush, so the DOM you are about to assert on may be from before that update."
+  - Steps: 1. Send the order request out of the test. 2. Send the immediate query to the empty total slot. 3. End the test as the query fails. 4. Let the response arrive and fill the slot after the test ends. 5. Replay with `findByText` waiting at the slot. 6. Fill the slot and let the assertion pass before the test ends.
+  - Numbers: `$412.00` is the example total. Section 6.1 gives the default query timeout as 1,000 ms.
+  - Nearest: `read-before-load-returns-the-old-page`. This clip shows the test ending before the update and the awaited query holding it open.
+
+- **the-hook-stub-hides-the-second-post** (A)
+  - Heading: 14. Case Study
+  - Idea: A hook stub cuts the retry policy out of the test, while a network stub lets the retry reach the request counter.
+  - Rests on: "And the mocked hook hid a retry policy that resubmitted an approval on a 502, producing duplicate approvals in production."
+  - Steps: 1. Send an approval click to the hook stub. 2. Return a canned result without sending a request. 3. Replay with the real hook and send a POST to the network stub. 4. Return a 502 through the client to the retry policy. 5. Send a second POST to the counter and fail the one-call check.
+  - Numbers: The case uses a 502 and expects 1 POST. A single retry brings the count to 2.
+  - Nearest: `charged-then-timed-out-same-key`. This clip shows where a test stub can hide the repeat request.
+
+**Page faults**
+
+- "`queryBy*` inside `waitFor` never retries, because `null` is not a throw." In the page's example, `queryByText` returns `null` and `toBeInTheDocument()` throws. `waitFor` retries the callback.
+- "`expect(screen.queryByRole("dialog")).not.toBeInTheDocument()` right after a close click passes before the dialog has closed *and* after, so it can never fail." If the dialog is still present, the negated assertion fails.
+- "It installs a fake clock advance so that internal delays between the dispatched events do not depend on real time." Section 10 shows that fake timers need an explicit `advanceTimers` option.
+- "Suite size: 2,300 tests to 640, plus 18 E2E specs." The case lists 1,700 deletions, 380 snapshot removals, and 22 replacements. That leaves 242 tests. Rewrites preserve the count, so 398 more tests are unaccounted for.
+
+## the_react_compiler/the_react_compiler.md
+**Clips**
+
+- **table-mode-bypasses-the-projection** (A)
+  - Heading: 2. Intuition
+  - Idea: A cache check inside the chart branch lets new points reach the table without a projection.
+  - Rests on: "A `useMemo` must run unconditionally at the top of the function; a compiled cache check sits inside the `if`."
+  - Steps: 1. Send fresh points into the manual version with table mode selected. 2. Run the projection, then send the raw points to the table and discard the unused result for that render. 3. Replay in the compiled version and send the points straight to the table. 4. Switch to chart mode and run the projection into the cache. 5. Render the chart again with the same points and pull the result from the cache.
+  - Numbers: Section 6.5 gives 18 ms for a projection and 0 ms of projection work on the compiled table path.
+  - Nearest: `the-index-builds-again-and-goes-in-the-bin`. This clip shows a branch bypassing both the cache check and the computation.
+
+- **the-map-escapes-before-the-cache** (A)
+  - Heading: 6.4 Mutability and aliasing analysis — the part that does the work
+  - Idea: The compiler can cache a summary once its local writes end, but a helper that keeps its map can leave a path for later writes.
+  - Rests on: "A value can be cached only from the point its mutation range closes."
+  - Steps: 1. Feed rows into a loop that fills the total and the owner map. 2. Let the last row leave and put the finished summary in the cache. 3. Replay with the loop handing the helper a reference to the same map. 4. Show a later write following that reference back into the map. 5. Send the build past the cache step for that scope.
+  - Numbers: The `Report` example fills 2 summary fields in 1 loop and groups the local work into 1 scope keyed on `rows`.
+  - Nearest: `caller-edits-the-cached-object`. This clip shows the compiler detecting the path for a later edit before it emits a cache.
+
+**Page faults**
+
+- "Dependencies and results share one flat array, which is why 4 memoized values cost 6 slots rather than 4 closures." The shown `_c(6)` uses only slots `0` through `4`, with 3 dependency entries and 2 results.
+- "Every render projected all 9 datasets because the projections sat in unconditional `useMemo` calls." The calls run on every render. Their projections can reuse cached results when their dependencies stay the same. The stated cause omits the dependency changes.
+
+## typing_react_components/typing_react_components.md
+**Clips**
+
+- **the-class-stops-at-the-wire** (A)
+  - Heading: 6.8 The Server Function boundary
+  - Idea: A plain object and a class instance can pass the same type check, then take different paths at serialization.
+  - Rests on: "The type system checks them structurally; React serializes them by value; the two rules do not agree, and only the second one runs in production."
+  - Steps: 1. Assemble two objects with matching draft fields and attach a prototype to one. 2. Pass both through the checker. 3. Send the plain object through the serializer to the Server Function. 4. Stop the class instance at the client serializer. 5. Copy its fields into a plain object and send that object through.
+  - Numbers: Use the 3 fields from `saveDraft`: `id`, `body`, and `savedAt`. The page lists `Date` as a supported field value.
+  - Nearest: `the-captured-row-makes-a-round-trip`. This clip shows matching fields passing one check while the object prototype blocks the next.
+
+**Page faults**
+
+- "The polymorphic primitive that doubled editor latency." The example goes from 90 ms to 780 ms, about 8.7 times the original latency.
+- "Destructuring props kills union narrowing." In the shown `ActionProps` union, TypeScript can narrow the destructured `href` and `onClick` from `variant` when the bindings are never reassigned.
+- "Serialization froze both at their values at call time, so every saved draft recorded the timestamp of the page load." A getter that calls `Date.now()` at serialization returns the call time. Separate saves do not all get the page-load time.
+- "`ComponentProps<typeof Comp>`" is said to break if the props type is unexported in §4.2. Section 6.2 gives the same utility as the way to get an unexported props type.
+
+## view_transitions_and_animation/view_transitions_and_animation.md
+**Clips**
+
+- **the-picture-leaves-after-the-node** (A)
+  - Heading: Two ways to keep an exiting element on screen
+  - Idea: A presence exit keeps a focusable node alive, while a snapshot exit lets its picture move after React removes the node.
+  - Rests on: "The bottom path deletes on time, so the React tree, focus and accessibility tree are already correct while the picture fades."
+  - Steps: 1. Close a panel with a focusable control. 2. Keep its node mounted during the presence exit and move Tab focus into the sliding panel. 3. Remove the node at the end. 4. Replay by capturing the panel before React removes it. 5. Slide the picture away while Tab goes to the next live control.
+  - Numbers: Use 300 ms for both paths in the comparison. Section 6.1 gives 300 ms for the presence exit example.
+  - Nearest: `the-dialog-returns-focus-to-its-opener`. This clip shows two exits that look alike while their on-screen controls differ in whether they can take focus.
+
+- **the-skeleton-breaks-the-photo-pair** (A)
+  - Heading: 6.5 Shared elements
+  - Idea: A fallback commit can remove the thumbnail before its matching hero exists, so the two snapshots never form a pair.
+  - Rests on: "If the destination suspends and shows a fallback first, the old side is gone before the new side mounts."
+  - Steps: 1. Open a thumbnail while the hero is still loading. 2. Remove the grid and put the skeleton in the hero slot. 3. Bring in the hero after the thumbnail snapshot has gone. 4. Replay with the hero ready. 5. Pair the snapshots by name and grow the thumbnail into the hero.
+  - Numbers: 2 commits on the fallback path and 1 when the hero is ready. The case study reports about 75% to 98% morph success after prefetch.
+  - Nearest: `suspense-widgets-arrive-separately`. This clip shows a late reveal losing a specific old snapshot it needed to morph.
+
+- **the-running-sort-skips-an-order** (A)
+  - Heading: 6.6 Animating a list under concurrent rendering
+  - Idea: A running view transition finishes before the next one starts, so two queued sorts can produce one visible move.
+  - Rests on: "If A to B is running and updates to C and then D arrive, the next animation goes from B to D, and C never appears."
+  - Steps: 1. Start moving cards from order A to B. 2. Send sort C into the queue while the cards move. 3. Send sort D into the same queue. 4. Land the cards in B. 5. Move them from B to D and leave C off screen.
+  - Numbers: The page supplies 4 orders, 2 animations, and 1 skipped order.
+  - Nearest: `chat-burst-waits-for-one-frame`. This clip shows an animation already in motion reaching its target before the next batch can move the cards.
+
+- **the-overlay-catches-the-second-tap** (A)
+  - Heading: 6.11 Routers, `popstate`, and the overlay
+  - Idea: A transition overlay can swallow a tap above an unnamed control that is already live.
+  - Rests on: "While a view transition runs, the `::view-transition` pseudo-element covers the page and captures pointer events, so a click during a 400 ms slide is lost."
+  - Steps: 1. Start a route slide and place the snapshot overlay above the live page. 2. Send a tap toward an unnamed control. 3. Stop the tap at the overlay while the control stays idle. 4. Replay with `pointer-events: none` on the overlay. 5. Let the tap reach the control while the picture still moves.
+  - Numbers: The page uses a 400 ms slide. Place the tap halfway through it at 200 ms.
+  - Nearest: `the-portal-click-looks-outside`. This clip shows the overlay stopping the click before it reaches the live control.
+
+**Page faults**
+
+- "A wrapper `div` around each item stops per-item motion." With the wrapper inside the keyed boundary, the wrapper itself is the measured DOM node and can move on reorder. Section 6.3's outer-wrapper rule concerns enter and exit.
+- "Store each element's rect after every commit, and on the next commit compare." The sample effect only runs when `ids` or `reduce` changes. If callers recreate the ref callbacks on render, the old callbacks also delete the saved rects before the comparison.
+- "They get the browser's default cross-fade, which moves no content, verified in Playwright with `page.emulateMedia({ reducedMotion: 'reduce' })`." The shown `share="auto"` still pairs the snapshots. Section 6.5 says the browser interpolates the pair's size and position. The snippet leaves that motion enabled.
