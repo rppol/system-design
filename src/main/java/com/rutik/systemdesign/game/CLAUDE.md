@@ -123,8 +123,9 @@ The `game/` directory is an application, not study content — see
   `career` is in `SKIP_SECTIONS`, so it has no bank, no `STUDY_ORDER` entry and no quiz.
   A format error fails `--strict`. A source older than 180 days only prints a warning. The
   format is in `career/CLAUDE.md`. After a parser change, run `python3 test_career.py`.
-- **The Career screens are `#/career` (next task), `/path`, `/proof/<id>` and `/start[/<level>]`**,
-  all in `renderCareer()`. `sd_career` stores the track, the start level, the done tasks and the
+- **The Career screens are `#/career` (next task), `/path`, `/track/<id>`, `/proof/<id>` and
+  `/start[/<level>]`**, all in `renderCareer()`. Study lists every track (`careerSection()`), and
+  `/track/<id>` shows a track that the user did not choose, without progress (`careerBrowse()`). `sd_career` stores the track, the start level, the done tasks and the
   passed proofs. `careerNext()` works out the rest on each paint, so do not store it. A career page
   gives no XP and no read mark, and Study's "Continue with" never points at one (`isCareer()`).
 - **`tech_index.json` is GENERATED and gitignored, like every other bank artifact.**
