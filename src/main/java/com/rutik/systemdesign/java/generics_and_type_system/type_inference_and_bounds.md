@@ -95,7 +95,7 @@ flowchart LR
     RES --> GLB
     RES --> FAIL
     LUB(["lower bounds exist:<br/>take lub"]) --> SUB
-    GLB(["none: fall back<br/>to the bound"]) --> SUB
+    GLB(["none:<br/>fall back to<br/>the bound"]) --> SUB
     FAIL(["contradiction:<br/>incompatible bounds"])
     SUB["substitute and<br/>emit erased descriptor"]
 

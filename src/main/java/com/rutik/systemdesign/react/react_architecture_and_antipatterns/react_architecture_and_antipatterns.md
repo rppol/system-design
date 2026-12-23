@@ -178,7 +178,7 @@ Every branch is a fact about the organization or the trust boundary. None of the
 
 ```mermaid
 flowchart LR
-    classDef oldC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef oldC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef newC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef prxC fill:#2c313a,stroke:#c678dd,color:#abb2bf
 

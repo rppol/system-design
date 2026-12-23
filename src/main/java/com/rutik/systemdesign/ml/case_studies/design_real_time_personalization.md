@@ -97,7 +97,7 @@ flowchart TD
     end
     retr["Retrieval — Two-Tower ANN · sub-3ms\nfuse(user, session, context)\nFAISS HNSW top-500 of 500k items"]
     score["Scoring — Interaction Model · sub-20ms\nLightGBM ranks 500 by P(engagement)"]
-    rules["Business Rules + Diversity · sub-5ms\nfilter · MMR max 2 per brand · epsilon=0.05 explore · sponsored"]
+    rules["Business Rules + Diversity\nsub-5ms\nfilter · MMR max 2 per brand · epsilon=0.05 explore · sponsored"]
     resp(["Response — top-20 ranked items"])
 
     req --> hist

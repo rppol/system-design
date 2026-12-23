@@ -576,24 +576,21 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     subgraph REC["Reconciliation (continuous)"]
-        r1["1. row-count diff"]
-        r2["2. chunked checksum"]
-        r3["3. sampled deep compare"]
-        r4["4. shadow-read diff"]
+        r1["1. row<br/>counts"]
+        r2["2. chunk<br/>checksum"]
+        r3["3. sampled<br/>compare"]
+        r4["4. shadow<br/>reads"]
     end
 
     gate{"parity = 100%?"}
-    r1 --> gate
-    r2 --> gate
-    r3 --> gate
-    r4 --> gate
+    REC --> gate
 
     gate -->|"gate fail OR err-spike<br/>OR manual trigger"| rb["Rollback<br/>armed, under 10 min"]
 
     subgraph RB["Rollback"]
-        rb1["1. weight target to 0"]
-        rb2["2. source authoritative"]
-        rb3["3. reverse-CDC catches<br/>target deltas back"]
+        rb1["1. weight target to 0"]
+        rb2["2. source authoritative"]
+        rb3["3. reverse CDC<br/>returns target deltas"]
         rb1 --> rb2 --> rb3
     end
     rb --> rb1

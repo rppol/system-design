@@ -184,7 +184,7 @@ flowchart LR
     un --> edge{"what stops it?"}
     edge -->|"a catch"| caught(["catch_unwind gives Err<br/>caller continues"])
     edge -->|"thread top"| th(["thread ends<br/>join returns Err"])
-    edge -->|"extern C frame"| ffi(["abort since 1.81"])
+    edge -->|"extern C frame"| ffi(["abort<br/>since 1.81"])
     edge -->|"Drop panics again"| dbl(["abort<br/>panic during cleanup"])
     class p lossN
     class hook base

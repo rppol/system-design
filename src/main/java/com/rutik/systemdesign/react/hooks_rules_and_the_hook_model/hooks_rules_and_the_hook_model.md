@@ -128,7 +128,7 @@ flowchart LR
     P2(["re-render of a<br/>mounted fiber"]):::phC --> U(["HooksDispatcherOnUpdate<br/>advance one node"]):::upC
     M --> C(["body returns<br/>render is over"]):::phC
     U --> C
-    C --> X(["ContextOnlyDispatcher<br/>installed again"]):::errC
+    C --> X(["ContextOnlyDispatcher<br/>installed again"]):::phC
     X -->|"useState from a<br/>click handler"| E(["Invalid hook call<br/>thrown immediately"]):::errC
 ```
 
@@ -184,7 +184,7 @@ flowchart TD
 
     Q1{"declared inside the<br/>component body?"}:::qC -->|"no"| K1(["module scope, a ref, or a<br/>setter, not reactive"]):::okC
     Q1 -->|"yes"| Q2{"object, array or<br/>inline function?"}:::qC
-    Q2 -->|"no"| K2(["list it, primitives<br/>compare by value"]):::okC
+    Q2 -->|"no"| K2(["list it<br/>primitives compare<br/>by value"]):::okC
     Q2 -->|"yes"| Q3{"read only when<br/>something happens?"}:::qC
     Q3 -->|"yes"| K3(["move the read into<br/>useEffectEvent"]):::midC
     Q3 -->|"no"| K4(["hoist it, or depend on<br/>its primitive fields"]):::midC

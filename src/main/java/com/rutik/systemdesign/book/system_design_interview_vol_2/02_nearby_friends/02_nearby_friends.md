@@ -228,7 +228,7 @@ flowchart LR
         S1(["Static business<br/>locations"]) --> IDX(["Geo-index<br/>built once"]) --> Q1(["Pull query<br/>who is near me"])
     end
     subgraph CH2["Ch 2 — Nearby Friends"]
-        M1(["Mutable user<br/>locations · 334K/s"]) --> BUS(["Per-user channel<br/>publish on move"]) --> P1(["Push to that<br/>user's friends"])
+        M1(["Mutable user<br/>locations<br/>334K/s"]) --> BUS(["Per-user channel<br/>publish on move"]) --> P1(["Push to that<br/>user's friends"])
     end
 
     class S1,M1 io

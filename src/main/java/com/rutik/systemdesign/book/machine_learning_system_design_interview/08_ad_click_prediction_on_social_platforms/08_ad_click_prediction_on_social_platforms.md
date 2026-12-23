@@ -536,7 +536,7 @@ flowchart LR
     F(["Sparse + dense<br/>features"]) --> EMB["Shared<br/>embeddings"]
     EMB --> FM["FM branch<br/>pairwise crosses"]
     EMB --> DEEP["Deep branch<br/>high-order"]
-    FM --> ADD(("+"))
+    FM --> ADD(("sum"))
     DEEP --> ADD
     ADD --> SIG["sigmoid"] --> P(["pCTR"])
 
@@ -864,7 +864,7 @@ flowchart LR
     RAW(["Raw impressions<br/>~1% CTR, 1000:1"]) --> DS["Downsample negs<br/>keep fraction w"]
     DS --> TRAIN["Train model<br/>on ~10:1 data"]
     TRAIN --> P(["Biased p<br/>too high"])
-    P --> RECAL["Recalibrate<br/>q = p / (p + (1-p)/w)"]
+    P --> RECAL["Recalibrate<br/>q =<br/>p / (p + (1-p)/w)"]
     RECAL --> Q(["Calibrated q<br/>for the auction"])
 
     class RAW,P,Q io

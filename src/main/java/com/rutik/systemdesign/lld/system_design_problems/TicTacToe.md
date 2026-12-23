@@ -212,7 +212,7 @@ flowchart TD
 
     start(["playTurn()"]) --> checkState{"state == IN_PROGRESS?"}
     checkState -->|no| errState["throw IllegalStateException<br/>('Game already over')"]
-    checkState -->|yes| getMove["player = players.get(idx)<br/>move = player.getMove(board)"]
+    checkState -->|yes| getMove["Ask the player for a move<br/>player = players.get(idx)<br/>move = player.getMove(board)"]
     getMove --> checkBounds{"row, col in bounds?"}
     checkBounds -->|no| errBounds["throw IllegalArgumentException<br/>('Out of bounds')"]
     checkBounds -->|yes| checkEmpty{"cell == EMPTY?"}

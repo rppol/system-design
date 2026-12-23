@@ -462,14 +462,13 @@ flowchart LR
     classDef modern fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef legacy fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef out    fill:#56b6c2,stroke:#0097a7,color:#1a1a1a,font-weight:bold
-    classDef warn   fill:#e06c75,stroke:#c0392b,color:#fff
 
     class problem,base entry
     class hist,rich,few,ft gate
     class tsfm,glob modern
     class clas,gbdt legacy
     class ship,hyb out
-    class cold warn
+    class cold entry
 ```
 
 The hybrid terminal state is where large catalogues actually land: a TSFM serving the cold-start tail

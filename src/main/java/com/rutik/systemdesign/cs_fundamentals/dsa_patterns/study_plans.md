@@ -126,7 +126,7 @@ flowchart LR
     P1("Phase 1 · ~1 week<br/>Arrays, Hashing, Two<br/>Pointers & Prefix Sum<br/>hashing_patterns,<br/>two_pointers, prefix_sum")
     P2("Phase 2 · ~1 week<br/>Sliding Window &<br/>Monotonic Stack<br/>sliding_window,<br/>monotonic_stack")
     P3("Phase 3 · ~1 week<br/>Binary Search, Linked<br/>Lists & Cyclic Sort<br/>modified_binary_search,<br/>fast_and_slow_pointers,<br/>in_place_linked_list_reversal,<br/>cyclic_sort")
-    P4("Phase 4 · ~1.5 weeks<br/>Trees, Heaps, K-Way<br/>Merge & Tries<br/>tree_bfs, tree_dfs,<br/>top_k_elements, two_heaps,<br/>k_way_merge, trie_patterns")
+    P4("Phase 4 · ~1.5&nbsp;weeks<br/>Trees, Heaps, K-Way<br/>Merge & Tries<br/>tree_bfs, tree_dfs,<br/>top_k_elements, two_heaps,<br/>k_way_merge, trie_patterns")
     P5("Phase 5 · ~1.5 weeks<br/>Backtracking & Graphs<br/>backtracking, graph_traversal,<br/>topological_sort, union_find,<br/>shortest_path")
     P6("Phase 6 · ~2 weeks<br/>DP, Greedy & Intervals<br/>dynamic_programming,<br/>greedy, merge_intervals")
     P7("Phase 7 · ~3-4 days<br/>Bit Manipulation &<br/>Math/Simulation<br/>bit_manipulation,<br/>Appendix — Math & Simulation")

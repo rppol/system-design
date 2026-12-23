@@ -141,19 +141,19 @@ flowchart TD
     classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef warn   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    g(["Goal: extract notifications<br/>out of the monolith"]) --> m1(Milestone 1:<br/>walking skeleton -<br/>one event end to end)
+    g(["Goal:<br/>extract notifications<br/>out of the monolith"]) --> m1(Milestone 1:<br/>walking skeleton -<br/>one event end to end)
     g --> m2(Milestone 2:<br/>all event types flow<br/>through the new path)
     g --> m3(Milestone 3:<br/>old path deleted)
 
-    m1 --> t1(Piece: new service<br/>skeleton + queue)
-    m1 --> t2(Piece: one producer<br/>emits to new queue)
-    m1 --> t3(Piece: one consumer<br/>sends one email type)
+    m1 --> t1(Piece:<br/>new service<br/>skeleton + queue)
+    m1 --> t2(Piece:<br/>one producer<br/>emits to new queue)
+    m1 --> t3(Piece:<br/>one consumer<br/>sends one email type)
 
-    m2 --> t4(Piece: remaining<br/>7 event types wired)
-    m2 --> t5(Piece: dedup + retry<br/>logic)
+    m2 --> t4(Piece:<br/>remaining 7<br/>event types wired)
+    m2 --> t5(Piece:<br/>dedup +<br/>retry logic)
 
-    m3 --> t6(Piece: dual-write<br/>window closed)
-    m3 --> t7(Piece: old code path<br/>deleted, docs updated)
+    m3 --> t6(Piece:<br/>dual-write<br/>window closed)
+    m3 --> t7(Piece:<br/>old code path<br/>deleted, docs updated)
 
     class g accent
     class m1,m2,m3 info

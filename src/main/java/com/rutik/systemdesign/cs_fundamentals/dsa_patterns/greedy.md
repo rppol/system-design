@@ -464,7 +464,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Start(["G = greedy solution<br/>O = optimal solution"]) --> Q{"Same first<br/>choice?"}
+    Start(["Two solutions<br/>G = greedy<br/>O = optimal"]) --> Q{"Same first<br/>choice?"}
     Q -->|"yes"| Recurse("Recurse on the<br/>remaining sub-problem")
     Q -->|"no"| Swap("Swap O's first choice<br/>for G's to build O'")
     Swap --> Check{"Is O' no worse<br/>than O?"}

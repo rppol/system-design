@@ -85,7 +85,7 @@ flowchart LR
     end
 
     class S1,S4 io
-    class S2,S3 lossN
+    class S2,S3 base
     class N1,N5 io
     class N2,N3,N4 train
 ```

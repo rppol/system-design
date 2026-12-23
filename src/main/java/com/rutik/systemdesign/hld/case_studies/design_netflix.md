@@ -286,7 +286,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Studio([Studio Delivery]) --> Raw@{ icon: "logos:aws-s3", form: "square", label: "S3 Raw<br/>Content Bucket", pos: "b", h: 44 }
-    Raw --> Valid(Validation Service<br/>integrity · format · metadata)
+    Raw --> Valid(Validation Service<br/>integrity, format, metadata)
     Valid --> Sched(Job Scheduler<br/>splits into parallel jobs)
     Sched -->|"100s of jobs<br/>in parallel"| Farm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>borrowed EC2 + FFmpeg", pos: "b", h: 44 }
     Farm --> QVal(Quality Validation<br/>PSNR · VMAF scores)

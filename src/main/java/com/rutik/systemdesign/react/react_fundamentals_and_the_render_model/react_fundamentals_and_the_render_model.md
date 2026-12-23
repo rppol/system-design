@@ -117,7 +117,7 @@ flowchart LR
     classDef cmpC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef outC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef runC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef oldC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef oldC fill:#2c313a,stroke:#d19a66,color:#abb2bf
 
     J(["JSX source"]):::inC --> B(["Babel, SWC or tsc<br/>jsx set to react-jsx"]):::cmpC
     B --> A(["_jsx and _jsxs calls"]):::outC

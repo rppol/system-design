@@ -181,8 +181,8 @@ flowchart LR
     big -->|"yes"| yes(["ts 2590"])
     class t src
     class q,lit,uni,pat,open,big step
-    class one,shape,defer ok
-    class cross,yes bad
+    class one,cross,shape,defer ok
+    class yes bad
 ```
 
 Only the union branch can explode. A pattern type such as `` `${number}px` `` stays one type no

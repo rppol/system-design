@@ -198,7 +198,7 @@ flowchart LR
     Q1 -- yes --> PQ(["PriorityQueue + lock<br/>O(log n), simplest"])
     Q1 -- no --> Q2{"Delays span a<br/>bounded horizon?"}
     Q2 -- yes --> Wheel(["Hashed timer wheel<br/>O(1), Netty / Kafka"])
-    Q2 -- no --> DQ(["java.util.concurrent<br/>DelayQueue, O(log n)"])
+    Q2 -- no --> DQ(["java.util.concurrent<br/>DelayQueue<br/>O(log n)"])
 
     class Start io
     class Q1,Q2 mathOp

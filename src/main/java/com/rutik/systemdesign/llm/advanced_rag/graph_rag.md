@@ -755,7 +755,7 @@ flowchart TD
         RTR -->|"Global\n(thematic / cross-document)"| GP["Global Path\nRetrieve community summaries at L1/L2 level\nMap: partial answers per community (parallel)\nReduce: LLM synthesis"]
         RTR -->|"Multi-hop\n(entity chain traversal)"| MHP["Multi-hop Path\nEntity ID in query\nGraph traversal (2-3 hops) to find\nconnected entities + relationships\nAssemble path context"]
         RTR -->|"Local\n(specific entity / project)"| LPP["Local Path\nSubgraph extraction from Neo4j\n+ vector search for specific passages\nDirect LLM generation"]
-        GP --> FANS(["Final Answer with entity references,\nsource doc IDs, and relationship provenance"])
+        GP --> FANS(["Final Answer\nentity references, source doc IDs,\nrelationship provenance"])
         MHP --> FANS
         LPP --> FANS
     end

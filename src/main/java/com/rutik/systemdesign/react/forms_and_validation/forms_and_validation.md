@@ -97,8 +97,8 @@ flowchart LR
     classDef unC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef outC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
-    K(["one keystroke"]):::inC --> C(["controlled: setState<br/>on the form object"]):::ctlC
-    K --> U(["uncontrolled: the DOM<br/>node holds it"]):::unC
+    K(["one keystroke"]):::inC --> C(["controlled:<br/>setState on the<br/>form object"]):::ctlC
+    K --> U(["uncontrolled:<br/>the DOM node<br/>holds it"]):::unC
     C --> C1(["41 components<br/>re-render"]):::ctlC
     C1 --> C2(["11-14 ms commit<br/>at 6x CPU throttle"]):::ctlC
     U --> U1(["0 components<br/>re-render"]):::unC

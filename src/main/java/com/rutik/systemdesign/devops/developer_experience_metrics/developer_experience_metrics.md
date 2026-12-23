@@ -678,8 +678,8 @@ flowchart LR
     subgraph BAD["Before: definitions nobody wrote down"]
         direction LR
         B1("Leaderboard<br/>deploy frequency") --> B2(["700 no-op<br/>redeploys"])
-        B3("CFR = all incidents<br/>/ all deploys") --> B4(["2.0% reported<br/>7.0% real"])
-        B5("Lead time<br/>from merge") --> B6(["6 h reported<br/>31 h real"])
+        B3("CFR = all incidents<br/>/ all deploys") --> B4(["2.0% reported,<br/>7.0% real"])
+        B5("Lead time<br/>from merge") --> B6(["6 h reported,<br/>31 h real"])
     end
     subgraph GOOD["After: defined, linked, per service"]
         direction LR

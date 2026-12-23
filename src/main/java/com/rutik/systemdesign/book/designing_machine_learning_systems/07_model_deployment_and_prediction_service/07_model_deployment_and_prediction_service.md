@@ -210,12 +210,10 @@ flowchart LR
         BREQ([User request]) -->|"lookup, no<br/>inference"| BS
     end
     subgraph O1["Mode 2 · Online + batch features"]
-        direction LR
         FS([Feature store<br/>precomputed]) --> M1["Model<br/>at request time"]
         REQ1([User request]) --> M1 --> R1([Fresh prediction])
     end
     subgraph O2["Mode 3 · Online + streaming and batch features"]
-        direction LR
         SF([Streaming features<br/>in-session]) --> M2["Model<br/>at request time"]
         BF2([Batch features]) --> M2
         REQ2([User request]) --> M2 --> R2([Freshest prediction])

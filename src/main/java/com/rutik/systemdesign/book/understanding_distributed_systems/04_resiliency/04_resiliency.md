@@ -1303,7 +1303,7 @@ flowchart LR
     R -->|"4xx client error"| FAIL(["Fail — do NOT retry"])
     R -->|"transient 5xx / 429 / timeout"| B{"Budget left &<br/>attempts left?"}
     B -->|"no"| FAIL
-    B -->|"yes"| J(["backoff = min(cap, base·2^attempt)<br/>sleep = random(0, backoff)"])
+    B -->|"yes"| J(["Back off, then retry<br/>backoff = min(cap, base·2^attempt)<br/>sleep = random(0, backoff)"])
     J --> S
 
     class S,OK io

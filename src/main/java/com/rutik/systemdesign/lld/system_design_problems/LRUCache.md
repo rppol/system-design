@@ -237,20 +237,19 @@ flowchart LR
     D --> E("moveToFront(node)")
     B -->|"no"| F{"size == capacity?"}
     F -->|"yes"| G("evictLRU():<br/>remove tail.prev,<br/>map.remove(key),<br/>notify listener")
-    F -->|"no"| H("create new Node(key, value)")
+    F -->|"no"| H("node = new Node(key, value);<br/>addToFront(node);<br/>map.put(key, node);<br/>size++")
     G --> H
-    H --> I("addToFront(node);<br/>map.put(key, node);<br/>size++")
     E --> Z(["done"])
-    I --> Z
+    H --> Z
 
     class A,Z io
     class B,F mathOp
     class C,D,E train
     class G mathOp
-    class H,I base
+    class H base
 ```
 
-The **update** branch (green) never touches capacity or eviction; the **insert** branch forks again on `size == capacity`, evicting the LRU tail (red) only when the cache is actually full before constructing and registering the new node (gold).
+The **update** branch never touches capacity or eviction; the **insert** branch forks again on `size == capacity`, evicting the LRU tail only when the cache is actually full before constructing and registering the new node (gold).
 
 ---
 

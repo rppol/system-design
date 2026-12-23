@@ -594,7 +594,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     start(["New DB-backed<br/>service"]) --> pool["Always use an<br/>app-level pool<br/>(HikariCP)"]
-    pool --> trigger{"instances × pool size<br/>over max_connections,<br/>K8s storm, or<br/>short-lived conns?"}
+    pool --> trigger{"instances × pool<br/>over max_connections,<br/>K8s storm or<br/>short-lived conns?"}
     trigger -->|"no"| direct(["App pool alone<br/>is enough"])
     trigger -->|"yes"| addpgb["Add PgBouncer"]
     addpgb --> feat{"uses SQL PREPARE,<br/>advisory locks, or<br/>temp tables?"}

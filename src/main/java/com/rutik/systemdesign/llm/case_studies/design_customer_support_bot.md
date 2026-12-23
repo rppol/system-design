@@ -529,8 +529,7 @@ flowchart TD
 
     class U,CONT io
     class IC,PC,SD,AC mathOp
-    class E4 lossN
-    class E1,E2,E3 mathOp
+    class E1,E2,E3,E4 mathOp
 ```
 
 Each gate is evaluated in order — intent confidence, policy, sentiment, then attempt count — and any single trigger exits to escalation; only messages passing all four checks stay with the bot.

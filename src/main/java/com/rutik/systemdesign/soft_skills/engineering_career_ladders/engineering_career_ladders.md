@@ -41,7 +41,7 @@ This module covers the IC side of the ladder — how it is built, how the same t
 - **Calibration committee** — a cross-manager group that reads promotion packets against a shared leveling guide, specifically to catch one manager's individual bias.
 - **Leveling guide** — the internal document of real, anonymized past-promotion examples a calibration committee checks a new packet against.
 - **Packet** — the assembled evidence (narrative, metrics, design docs, testimony) submitted for a promotion decision.
-- **Terminal level** — the level most engineers in a given ladder are expected to reach and stay at; not a failure state (§10).
+- **Terminal level**: the level from which the company applies no pressure to move up. It is not always the level where most engineers stay: at Google the two levels differ (§4.2). It is not a failure state (§10).
 - **Fork point** — the level at which the IC and management tracks diverge into separately calibrated ladders.
 - **Bar** — informal shorthand for the evidence threshold a given level requires; "raising the bar" means tightening what evidence a level demands.
 - **Downleveling** — being placed at a lower level than a candidate's previous title, based on the evidence gathered rather than the prior title (§7, §12).
@@ -82,14 +82,30 @@ These are the primary sources that shaped how the industry writes ladders. Sever
 
 ### 4.2 The big-tech numbered grids
 
-| Company | IC ladder | Senior | Staff-equivalent | Principal-equivalent | Terminal level (where most ICs settle) |
-|---|---|---|---|---|---|
-| **Google** | L3–L8+ | L5 — Senior Software Engineer, impact reaching adjacent teams | L6 — Staff Software Engineer, leads a large project or product area | L8 — Principal Engineer, defines direction for a division; L9+ (Distinguished, Fellow) beyond that | L5 |
-| **Meta** | E3–E8+ | E5 — Senior Software Engineer | E6 — Staff Software Engineer, E7 — Senior Staff | E8 — Principal Engineer, industry-shaping impact, extremely rare | E5 (up-or-out pressure runs E3→E4→E5; promotion past E5 is optional, not required) |
-| **Amazon** | L4–L8+ | L6 — Senior SDE (also called SDE III) | — (Amazon's ladder moves Senior SDE directly to Principal; there is no separate "Staff" title) | L7 — Principal Engineer, fewer than roughly 2,000 people hold this title company-wide | L6 |
-| **Microsoft** | Numeric bands, not letters — commonly reported as 59 through 70+ | 63–64 — Senior Software Engineer | 65–67 — Principal Software Engineer | 68–69 — Partner; 70+ — Distinguished Engineer / Technical Fellow | 63 (widely reported as a stable long-term band; Microsoft does not publish an official level-to-title map, so all of this row is community-reported via levels.fyi rather than confirmed by Microsoft) |
-| **Apple** | ICT2–ICT6 | ICT4 — senior engineer, designs and builds large components, technical lead for a feature, mentors ICT2/ICT3 | ICT5 — leads the technology for a whole area across several teams (maps loosely to Staff/Principal elsewhere) | ICT6 — defines technical direction for a large part of Apple's products, typically 15+ years' experience | ICT4 (commonly reported as Apple's terminal level for the majority of ICs) |
-| **Netflix** | E3–E7 (see §7 for how this replaced a flat model) | E5 — Senior Software Engineer | E6 — Staff Software Engineer | E7 — Principal Software Engineer | E5 |
+This table gives the level numbers for each tier, from new graduate to principal.
+
+| Tier | Years | Google | Meta | Amazon | Microsoft | Apple |
+|---|---|---|---|---|---|---|
+| New graduate | 0 to 2 | L3 | E3 | L4 (SDE I) | 59, 60 | ICT2 |
+| Mid | 2 to 4 | L4 | E4 | L5 (SDE II) | 61, 62 | ICT3 |
+| Senior | 4 to 7 | L5 | E5 | L6 (SDE III) | 63, 64 | ICT4 |
+| Staff | 7 to 10 or more | L6 | E6 | No level | 65, 66 | ICT5 |
+| Principal | 10 or more | L7, L8 | E7, E8 | L7, L8 | 67, 68 | ICT6 |
+
+Sources, opened in December 2026: [Levels.fyi](https://www.levels.fyi/blog/big-tech-engineering-levels-compared.html) for the years and for Google, Meta, Amazon, and Microsoft (data site, page of November 12, 2026). It does not list Meta E8, which comes from [Design Gurus](https://www.designgurus.io/blog/meta-software-engineer-levels) (guide). Apple comes from [Design Gurus](https://www.designgurus.io/blog/apple-ict-levels) (guide), which gives longer ranges of years: 2 to 5 for ICT3, 5 to 10 for ICT4, 10 or more for ICT5, and 15 or more for ICT6.
+
+A tier is not a title. Google L7 and Meta E7 have the title Senior Staff. Microsoft gives the title Principal to levels 65 to 67, but Levels.fyi puts 65 and 66 in the Staff tier.
+
+The next table gives the titles, and two facts that people often mix: the level where the pressure to move up stops, and the level where most engineers stay. The Hello Interview page is from November 2023.
+
+| Company | IC ladder | Senior | Staff-equivalent | Principal-equivalent | No pressure to move up from | Where most ICs stay |
+|---|---|---|---|---|---|---|
+| **Google** | L3–L8+ | L5 — Senior Software Engineer, impact reaching adjacent teams | L6 — Staff Software Engineer, leads a large project or product area | L8 — Principal Engineer, defines direction for a division; L9+ (Distinguished, Fellow) beyond that | L4 ([Hello Interview](https://www.hellointerview.com/blog/understanding-job-levels-at-faang-companies) and [Design Gurus](https://www.designgurus.io/blog/google-software-engineer-levels), guides, 2026-12) | L5 ([Design Gurus](https://www.designgurus.io/blog/google-software-engineer-levels), guide, 2026-12) |
+| **Meta** | E3–E8+ | E5 — Senior Software Engineer | E6 — Staff Software Engineer, E7 — Senior Staff | E8 — Principal Engineer, industry-shaping impact, extremely rare | E5 ([Hello Interview](https://www.hellointerview.com/blog/understanding-job-levels-at-faang-companies) and [Design Gurus](https://www.designgurus.io/blog/meta-software-engineer-levels), guides, 2026-12) | E5. About 15% of engineers are above it ([Design Gurus](https://www.designgurus.io/blog/meta-software-engineer-levels), guide, 2026-12) |
+| **Amazon** | L4–L8+ | L6 — Senior SDE (also called SDE III) | — (Amazon's ladder moves Senior SDE directly to Principal; there is no separate "Staff" title) | L7 — Principal Engineer, fewer than roughly 2,000 people hold this title company-wide | L5, SDE II ([Hello Interview](https://www.hellointerview.com/blog/understanding-job-levels-at-faang-companies) and [Design Gurus](https://www.designgurus.io/blog/amazon-sde-levels), guides, 2026-12) | L5 ([Design Gurus](https://www.designgurus.io/blog/amazon-sde-levels), guide, 2026-12) |
+| **Microsoft** | Numeric bands, not letters — commonly reported as 59 through 70+ | 63–64 — Senior Software Engineer | 65–67 — Principal Software Engineer | 68–69 — Partner; 70+ — Distinguished Engineer / Technical Fellow | 63 ([Hello Interview](https://www.hellointerview.com/blog/understanding-job-levels-at-faang-companies) and [Design Gurus](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guides, 2026-12). Microsoft publishes no level map, so this row has no official source | 63 ([Design Gurus](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12) |
+| **Apple** | ICT2–ICT6 | ICT4 — senior engineer, designs and builds large components, technical lead for a feature, mentors ICT2/ICT3 | ICT5 — leads the technology for a whole area across several teams (maps loosely to Staff/Principal elsewhere) | ICT6 — defines technical direction for a large part of Apple's products, typically 15+ years' experience | ICT4 ([Hello Interview](https://www.hellointerview.com/blog/understanding-job-levels-at-faang-companies) and [Design Gurus](https://www.designgurus.io/blog/apple-ict-levels), guides, 2026-12) | ICT4 for many engineers. No source gives a majority ([Design Gurus](https://www.designgurus.io/blog/apple-ict-levels), guide, 2026-12) |
+| **Netflix** | E3–E7 (see §7 for how this replaced a flat model) | E5 — Senior Software Engineer | E6 — Staff Software Engineer | E7 — Principal Software Engineer | None named ([Hello Interview](https://www.hellointerview.com/blog/understanding-job-levels-at-faang-companies), guide, 2026-12) | No source found (2026-12) |
 
 None of these numbers are interchangeable across rows in a strict sense — see §4.3. Levels beyond the table (L9+ at Google, E9+ at Meta, Distinguished/Fellow titles broadly) exist at every company but are rare enough that public, verified scope statements for them are scarce; this module does not fabricate them.
 
@@ -451,7 +467,7 @@ A useful proxy question for "is it time yet": can the two most senior engineerin
 
 **Mistaking "harder Senior work" for Staff readiness.** An engineer who takes on a bigger, more technically difficult version of the same kind of ticket they've always done is demonstrating depth, not the ambiguity-and-multiplier shift that most ladders actually gate Staff on. The technical difficulty axis tops out well before the scope/ambiguity axis does — see [Scope, Impact & Ownership](../scope_impact_and_ownership/scope_impact_and_ownership.md) §3 for the worked example of the same task expressed at four different scopes.
 
-**Terminal-level anxiety.** Senior is the terminal, majority-outcome level at nearly every company in §4.2 — Meta's own up-or-out pressure explicitly stops applying after E5, and Apple's ICT4 and Microsoft's 63 band are both widely reported as stable long-term bands, not way-stations. Treating "I've been Senior for six years" as a personal failure, when the ladder's own design assumes most people land there permanently, produces a specific, avoidable kind of career anxiety that a five-minute look at the actual level-distribution numbers would resolve.
+**Terminal-level anxiety.** An engineer says "I've been Senior for six years" and reads it as a personal failure. The table in §4.2 shows the opposite. The pressure to move up stops at Senior at Meta, Microsoft, and Apple, and one level lower at Google (L4) and Amazon (L5). Above that level a promotion is optional. Look up the level where the pressure stops at your company before you treat a long stay as a problem.
 
 **Chasing a title inflation, then discovering the scope didn't come with it.** A "Principal Engineer" title handed out at a 40-person startup, with no calibration committee and no comparable body of past promotions to check it against, can be worth less on the open market than the candidate expects, because the next interviewer will ask for the scope statement, not the label — and find nothing behind it.
 
@@ -503,8 +519,8 @@ No, and this is the single most common comparison error covered in this module. 
 No — this is covered in depth in [Scope, Impact & Ownership](../scope_impact_and_ownership/scope_impact_and_ownership.md), but the short version: Staff is gated on the ambiguity and autonomy axes (being handed a goal or direction instead of a problem, and a meaningful share of your value coming from other people's output changing because of you), not on technical difficulty. An engineer solving a very hard, very well-specified problem is demonstrating depth, which tops out well before the scope shift Staff actually requires.
 
 **Q: Should you feel behind if you've been at Senior for years without moving to Staff?**
-**Short:** No — Senior is the terminal level at most companies, and staying there is the normal, healthy outcome.
-No — Senior is the terminal, majority-outcome level at nearly every ladder in this module. Meta's own promotion pressure explicitly stops being mandatory after E5; Apple's ICT4 and Microsoft's 63 band are both widely reported as stable long-term homes, not way-stations people are expected to leave. Staff is a different job with a limited number of seats for it, not a default next stop, and treating years at Senior as a personal failure ignores that the ladder's own design assumes most people land there permanently.
+**Short:** No. Large companies stop the pressure to move up at Mid or Senior, so a long stay at Senior is a normal outcome.
+No. Large companies stop the pressure to move up at Mid or Senior, so a long stay at Senior is a normal outcome. Guides put that point at Senior for Meta (E5), Microsoft (63), and Apple (ICT4), and at Mid for Google (L4) and Amazon (L5). The level where most engineers stay is a separate fact: at Google most move on to L5, and at Amazon most hold L5. Staff is a different job with a limited number of seats. Ask for your company's level where the pressure stops, and compare your years with that level.
 
 **Q: A promotion packet got rejected — should the fix be to list more accomplishments next cycle?**
 **Short:** No — a rejected packet usually means one missing axis (scope, ambiguity, or autonomy), not too few bullets.

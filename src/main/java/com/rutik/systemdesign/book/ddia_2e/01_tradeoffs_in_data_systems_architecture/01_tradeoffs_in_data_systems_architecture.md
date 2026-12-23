@@ -269,7 +269,7 @@ flowchart LR
 
     A(["bespoke software,<br/>written + run in-house"]) --> B(["self-hosted OSS,<br/>your own hardware<br/>(on-premises)"])
     B --> C(["self-hosted OSS,<br/>on a cloud VM<br/>(IaaS)"])
-    C --> D(["managed cloud service /<br/>SaaS, vendor-operated"])
+    C --> D(["managed cloud<br/>service / SaaS<br/>vendor-operated"])
 
     class A frozen
     class B,C base
@@ -648,7 +648,7 @@ flowchart TB
     end
 
     subgraph CN["Cloud-native: storage and compute disaggregated"]
-        C1[("object store,<br/>e.g. S3<br/>(durable, no CPU)")]
+        C1[("object store<br/>e.g. S3<br/>(durable, no CPU)")]
         C2["compute instance<br/>(ephemeral local disk<br/>= cache only)"]
         C1 -->|"network<br/>transfer"| C2
     end

@@ -94,7 +94,7 @@ flowchart LR
     classDef accent fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef good   fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    a(Keynote commits<br/>Nov 2, full scope) --> b(Press release<br/>goes live)
+    a(Keynote commits<br/>Nov&nbsp;2, full scope) --> b(Press release<br/>goes live)
     b --> c(Sam learns from<br/>a Slack link)
     c --> d(Three-option memo<br/>built with Dave)
     d --> e(30 minutes<br/>booked with Renata)

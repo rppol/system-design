@@ -618,7 +618,7 @@ flowchart LR
     class PgDump req
     class WalG train
     class Stream frozen
-    class Snap lossN
+    class Snap base
 ```
 
 Backup-method selection as a decision chain: small databases or selective-restore needs point to logical pg_dump; production systems needing sub-hour RPO and disk-failure survival point to WAL-based PITR; and streaming replication or a lone snapshot are HA/DR tools, not backups, since a replicated DROP TABLE or a region failure takes them down too.

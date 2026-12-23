@@ -218,7 +218,7 @@ flowchart LR
     FIT -->|"no"| SIZE{"Fit in 128 GB?"}
     SIZE -->|"yes"| PHASE{"Long prompts<br/>dominate?"}
     PHASE -->|"yes, prefill"| SPARK(DGX Spark or<br/>RTX Spark: CUDA)
-    PHASE -->|"no, decode"| MAX(M5 Max 614 GB/s<br/>Strix Halo on x86)
+    PHASE -->|"no, decode"| MAX(M5 Max 614 GB/s or<br/>Strix Halo on x86)
     SIZE -->|"no"| BIG{"Fit in 512 GB?"}
     BIG -->|"yes"| ULTRA(Mac Studio<br/>M5 Ultra)
     BIG -->|"no"| CLUSTER(2-4 boxes,<br/>tensor parallel)

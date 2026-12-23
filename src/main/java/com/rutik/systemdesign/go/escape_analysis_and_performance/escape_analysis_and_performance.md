@@ -157,7 +157,6 @@ flowchart LR
     classDef pass  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef key   fill:#c678dd,stroke:#9b59b6,color:#ffffff
     classDef good  fill:#98c379,stroke:#27ae60,color:#1a1a1a
-    classDef bad   fill:#e06c75,stroke:#c0392b,color:#ffffff
 
     SRC(["Go source"]) --> TC(["type check"])
     TC --> INL(["inliner<br/>budget 80 nodes"])
@@ -168,10 +167,9 @@ flowchart LR
     SSA --> GEN(["machine code"])
 
     class SRC src
-    class TC,SSA,GEN pass
+    class TC,SSA,GEN,HP pass
     class INL,EA key
     class STK good
-    class HP bad
 ```
 
 Read left to right and the reason inlining matters falls out: by the time escape analysis runs, an

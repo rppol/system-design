@@ -586,8 +586,8 @@ isn't more bluntness alone (that risks sliding to the bottom-right, Obnoxious Ag
 flowchart LR
     clear(("Clear")) -->|"sense, categorize,<br/>respond"| clearR["Apply known<br/>best practice"]
     complicated(("Complicated")) -->|"sense, analyze,<br/>respond"| compR["Bring in expert<br/>analysis, then act"]
-    complex(("Complex")) -->|"probe, sense,<br/>respond"| complexR["Run small,<br/>safe-to-fail<br/>experiments"]
-    chaotic(("Chaotic")) -->|"act, sense,<br/>respond"| chaoticR["Stabilize first,<br/>analyze after"]
+    complex(("Complex")) -->|"probe, sense,<br/>respond"| complexR["Run small, safe-to-fail<br/>experiments"]
+    chaotic(("Chaotic")) -->|"act, sense,<br/>respond"| chaoticR["Stabilize the system first,<br/>analyze after"]
     confused(("Confused /<br/>Disorder<br/>(centre)")) -.->|"which domain<br/>are we even in?"| confusedR["Break it into parts,<br/>place each in a domain"]
 
     class clear good

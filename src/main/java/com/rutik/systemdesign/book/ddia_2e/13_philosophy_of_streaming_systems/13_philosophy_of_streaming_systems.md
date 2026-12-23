@@ -1264,12 +1264,12 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    C(["consistency<br/>-- one word,<br/>two requirements"]) --> T("TIMELINESS<br/>users see an<br/>up-to-date state")
+    C(["consistency<br/>one word,<br/>two requirements"]) --> T("TIMELINESS<br/>users see an<br/>up-to-date state")
     C --> I("INTEGRITY<br/>no corruption,<br/>no lost or false data")
     T --> TV("violated by<br/>replication lag")
     I --> IV("violated by<br/>a missing index entry,<br/>a double charge")
-    TV --> TF(("eventual<br/>consistency<br/>-- wait and retry"))
-    IV --> IFX(("perpetual<br/>inconsistency<br/>-- must repair"))
+    TV --> TF(("eventual<br/>consistency<br/>wait and retry"))
+    IV --> IFX(("perpetual<br/>inconsistency<br/>must repair"))
 
     class C io
     class T req
@@ -1295,8 +1295,8 @@ flowchart LR
     U(["user submits<br/>a form twice"]) --> L1("Ethernet checksum<br/>catches packet<br/>corruption")
     L1 --> L2("TCP sequence numbers<br/>drop duplicate packets")
     L2 --> L3("stream processor<br/>exactly-once semantics")
-    L3 --> GAP(("STILL DUPLICATED<br/>-- the retry is a<br/>separate request"))
-    U -.->|"client-generated<br/>request ID<br/>carried end to end"| FIX("UNIQUE constraint<br/>on request_id<br/>-> the second<br/>INSERT aborts")
+    L3 --> GAP(("STILL DUPLICATED<br/>the retry is a<br/>separate request"))
+    U -.->|"client-generated<br/>request ID<br/>carried end to end"| FIX("UNIQUE constraint<br/>on request_id<br/>the second<br/>INSERT aborts")
 
     class U io
     class L1,L2,L3 base

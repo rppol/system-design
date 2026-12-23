@@ -297,7 +297,7 @@ flowchart LR
     IN(["Interactions<br/>register · bookmark · invite"]) --> FE
     LOC(["Location<br/>data"]) --> FE
     IN -->|"register = 1<br/>impression only = 0"| LAB(["Labels"])
-    FE --> DS(["Training rows<br/>user,event → registered?"])
+    FE --> DS(["Training rows<br/>(user, event) → registered?"])
     LAB --> DS
 
     class U,EV,FR,IN,LOC io
@@ -336,7 +336,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    P(["user,event<br/>pair"]) --> L(["Location<br/>distance · walk score<br/>same city"])
+    P(["(user, event)<br/>pair"]) --> L(["Location<br/>distance · walk score<br/>same city"])
     P --> T(["Time<br/>remaining time<br/>travel time · fit"])
     P --> S(["Social<br/>friends registered<br/>invites · host affinity"])
     P --> U(["User<br/>age · gender"])

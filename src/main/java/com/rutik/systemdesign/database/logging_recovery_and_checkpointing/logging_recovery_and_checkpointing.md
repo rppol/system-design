@@ -254,7 +254,7 @@ flowchart LR
 
     class BW,LW io
     class BR,LR train
-    class BU lossN
+    class BU mathOp
     class LM base
     class Ready frozen
 ```

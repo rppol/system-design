@@ -617,6 +617,40 @@ main:has(.today-grid) { max-width: none; padding-inline: 0; padding-top: 0; }
 }
 /* [/UI:section] */
 
+/* [UI:career] */
+.career { max-width: 44rem; }
+.career .h1, .career .lede { max-width: 38rem; }
+.ca-where { margin: 0 0 0.75rem; color: var(--muted); }
+.ca-note { max-width: 38rem; margin: 0.75rem 0 0; color: var(--muted); }
+.career > .pill { margin-top: 2rem; }
+.ca-acts { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin: 0.75rem 0 0 -0.75rem; }
+.ca-back { margin: 1rem 0 0 -0.75rem; }
+.ca-options { margin-top: 1.5rem; }
+.h2 + .ca-options { margin-top: 0; }
+.ca-option { display: block; width: 100%; min-height: 3.25rem; padding: 0.75rem 0; text-align: left; font-size: 1.25rem; font-weight: 500; line-height: 1.35; word-spacing: inherit; }
+.ca-pass { margin: 0; padding-left: 1.25rem; }
+.ca-pass li { margin: 0 0 0.75rem; font-size: 1.125rem; line-height: 1.5; }
+.ca-got { margin: 1.5rem 0 0; font-weight: 550; }
+.ca-task { display: flex; gap: 0.875rem; padding: 0.75rem 0; cursor: pointer; }
+.ca-task input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0.125rem 0 0; accent-color: var(--accent-text); }
+.ca-task b { display: block; font-weight: 550; }
+.ca-task small { display: block; margin-top: 0.125rem; color: var(--muted); font-size: 1rem; line-height: 1.5; }
+.career .line { --art: 1.375rem; --gap: 1rem; margin-top: 2.5rem; }
+.career summary { list-style: none; cursor: pointer; }
+.career summary::-webkit-details-marker { display: none; }
+.career summary small { margin-left: 0.5rem; font-size: 1rem; font-weight: 400; letter-spacing: 0; }
+.career .stop details { min-width: 0; }
+.career .stop .ca-acts { margin-top: 0; padding-bottom: 1.25rem; }
+.career .stop .quiet { white-space: normal; text-align: left; }
+.ca-proofs { list-style: none; margin: 0; padding: 0; }
+.ca-proof { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; width: 100%; min-height: 2.75rem; padding: 0.5rem 0; text-align: left; word-spacing: inherit; }
+.ca-proof small { color: var(--muted); font-size: 1rem; }
+@media (hover: hover) and (pointer: fine) {
+  .ca-option:hover, .ca-proof:hover span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
+}
+@media (max-width: 46.99rem) { .career > .pill { width: 100%; } .ca-option { font-size: 1.125rem; } }
+/* [/UI:career] */
+
 /* [UI:tech] */
 /* Browsers reset word-spacing on controls. */
 :where(.tx-search, .tx-pick select, .tx-link, :is(.tx-shelves, .tx-roles, .tx-bar, .tx-pages, .tr-one) button, .pal-input) { word-spacing: inherit; }

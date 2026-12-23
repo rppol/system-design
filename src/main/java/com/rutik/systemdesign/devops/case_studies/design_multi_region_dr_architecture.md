@@ -572,11 +572,11 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    S1(Secrets<br/>DB creds, API keys) --> M1(Secrets Manager<br/>multi-region) --> F1(App can't<br/>auth to DB)
-    S2(KMS encryption keys) --> M2(Multi-Region<br/>KMS keys) --> F2(Can't decrypt<br/>ledger / S3)
-    S3(Feature flags /<br/>runtime cfg) --> M3(SSM Param Store<br/>replicated) --> F3(Wrong behavior<br/>on cutover)
-    S4(Container images) --> M4(ECR cross-region<br/>replication) --> F4(ASG can't pull,<br/>no warmup)
-    S5(TLS certificates) --> M5(ACM per-region<br/>regional!) --> F5(ALB has no cert,<br/>525s)
+    S1(Secrets<br/>DB creds, API keys) --> M1(Secrets Manager<br/>multi-region) -->|"if missing"| F1(App can't<br/>auth to DB)
+    S2(KMS encryption keys) --> M2(Multi-Region<br/>KMS keys) -->|"if missing"| F2(Can't decrypt<br/>ledger / S3)
+    S3(Feature flags /<br/>runtime cfg) --> M3(SSM Param Store<br/>replicated) -->|"if missing"| F3(Wrong behavior<br/>on cutover)
+    S4(Container images) --> M4(ECR cross-region<br/>replication) -->|"if missing"| F4(ASG can't pull,<br/>no warmup)
+    S5(TLS certificates) --> M5(ACM per-region<br/>regional!) -->|"if missing"| F5(ALB has no cert,<br/>525s)
 
     class S1,S2,S3,S4,S5 io
     class M1,M2,M3,M4,M5 base

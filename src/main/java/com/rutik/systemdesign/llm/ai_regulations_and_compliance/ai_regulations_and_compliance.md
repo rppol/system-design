@@ -1331,7 +1331,7 @@ flowchart TD
     AUDIT[("Decision logged to<br/>immutable audit store")]
     QUEUE(["SHORTLIST QUEUE<br/>human recruiter review"])
     VIEW(["Recruiter views<br/>AI score,<br/>top 5 SHAP factors,<br/>candidate profile"])
-    ACTION(["Recruiter can<br/>approve,<br/>reject (override reason logged),<br/>request info, or escalate"])
+    ACTION(["Recruiter actions<br/>approve,<br/>reject (override reason logged),<br/>request info, escalate"])
     APPROVED(["Human APPROVED<br/>interview invitation sent"])
     REJECTED(["Human REJECTED<br/>rejection email sent<br/>(never without human confirmation)"])
 

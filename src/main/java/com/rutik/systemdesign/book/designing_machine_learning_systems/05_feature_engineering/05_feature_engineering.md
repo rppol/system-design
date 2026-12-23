@@ -895,7 +895,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     GEN(["Generate<br/>candidate<br/>features"]) --> IMP{"Important?<br/>(SHAP / gain)"}
-    IMP -->|"low"| DROP(["Prune —<br/>cost + noise"])
+    IMP -->|"low"| DROP(["Prune<br/>cost + noise"])
     IMP -->|"high"| COV{"Generalizes?<br/>coverage +<br/>train/serve match"}
     COV -->|"drifts"| DROP
     COV -->|"stable"| KEEP(["Keep +<br/>monitor drift"])

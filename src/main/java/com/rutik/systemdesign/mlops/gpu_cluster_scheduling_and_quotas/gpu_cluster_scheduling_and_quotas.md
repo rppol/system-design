@@ -207,8 +207,7 @@ flowchart LR
     class job,run io
     class lq,cq req
     class quota,pre mathOp
-    class wait lossN
-    class tas base
+    class wait,tas base
 ```
 
 Kueue holds the job suspended until the whole gang's quota fits, preempting borrowers if the

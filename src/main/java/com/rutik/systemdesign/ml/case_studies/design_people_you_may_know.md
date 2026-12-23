@@ -103,7 +103,7 @@ flowchart LR
         fof("FoF<br/>Adamic-Adar, capped")
         ppr("PPR walks<br/>circle of trust")
         emb("GraphSAGE<br/>ANN neighbors")
-        attr("Shared school<br/>employer, city")
+        attr("Shared attributes<br/>school, employer, city")
     end
     merge("Merge + dedup<br/>top 500 per user")
     kv("Candidate store<br/>4.2 TB KV")

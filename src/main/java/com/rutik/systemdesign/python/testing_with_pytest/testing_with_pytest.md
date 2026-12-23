@@ -129,7 +129,7 @@ flowchart LR
     subgraph Call["Call Phase"]
         direction TB
         r1["Run test<br/>function body"]
-        r2["Capture stdout<br/>stderr / logs"]
+        r2["Capture stdout,<br/>stderr, logs"]
         r1 --> r2
     end
 

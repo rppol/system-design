@@ -204,7 +204,7 @@ flowchart LR
     classDef note fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     p(["where does T<br/>appear?"]) --> out("output only:<br/>a getter, a return") --> co(["covariant:<br/>Dog fits Animal"])
-    p --> inp("input only: a<br/>function property param") --> contra(["contravariant:<br/>Animal fits Dog"])
+    p --> inp("input only:<br/>a function<br/>property param") --> contra(["contravariant:<br/>Animal fits Dog"])
     p --> both("both input<br/>and output") --> inv(["invariant:<br/>exact match only"])
     p --> meth("a method<br/>parameter") --> bi(["bivariant:<br/>either direction"])
     class p src

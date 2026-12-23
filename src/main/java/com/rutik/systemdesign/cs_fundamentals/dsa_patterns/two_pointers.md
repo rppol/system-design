@@ -48,7 +48,7 @@ flowchart LR
 
     class Cue req
     class D1,D2,D3 mathOp
-    class S1,S2,S3 train
+    class S1,S2,S3 io
     class Hash,Slide,Fast frozen
 ```
 

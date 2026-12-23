@@ -92,8 +92,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     prompt(["Vague prompt<br/>'design X'"]) --> watch{"What is the<br/>interviewer<br/>scoring?"}
-    watch -->|"green signals"| good(["Collaboration · handling ambiguity<br/>scoping · tradeoff reasoning"])
-    watch -->|"red flags"| bad(["Over-engineering<br/>narrow-mindedness · stubbornness"])
+    watch -->|"green signals"| good(["collaboration,<br/>handling ambiguity,<br/>scoping,<br/>tradeoff reasoning"])
+    watch -->|"red flags"| bad(["over-engineering,<br/>narrow-mindedness,<br/>stubbornness"])
     good --> pass(["Strong hire signal"])
     bad --> fail(["Weak signal<br/>even if code is right"])
 

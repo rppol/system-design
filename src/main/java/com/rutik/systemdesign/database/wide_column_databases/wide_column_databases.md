@@ -58,7 +58,7 @@ flowchart LR
     class rep frozen
     class n1,n2,n3,n4,n5,n6 base
     class exch,know req
-    class fail lossN
+    class fail mathOp
 ```
 Vnodes (`num_tokens: 16` per node in the shipped cassandra.yaml since 4.0) scatter each physical node's ownership across many small token ranges so a partition key's murmur3 hash always lands on some node's range, which owns the key plus its RF-1 replicas; gossip lets every node learn the whole cluster's health every second with no coordinator to elect or fail over.
 
@@ -188,7 +188,7 @@ flowchart LR
     coord --> r1("Replica 1")
     coord --> r2("Replica 2")
     coord --> r3("Replica 3")
-    r1 --> steps("1 Commit log WAL<br/>2 Memtable write<br/>3 ACK at CL")
+    r1 --> steps("Write steps<br/>1 commit log WAL<br/>2 memtable write<br/>3 ACK at CL")
     r2 --> steps
     r3 --> steps
     steps --> flush{"Memtable space<br/>over cleanup threshold?"}
@@ -224,11 +224,11 @@ flowchart LR
     bloom -->|"maybe"| pkcache{"Partition key<br/>cache hit?"}
     pkcache -->|"yes"| offset("Direct SSTable offset")
     pkcache -->|"no"| index("SSTable index:<br/>binary search")
-    offset --> read("Read rows ·<br/>filter by clustering key")
+    offset --> read("Read rows<br/>filter by clustering key")
     index --> read
     read --> merge("Merge SSTables:<br/>latest wins by timestamp")
     skip --> merge
-    merge --> back("Coordinator merges<br/>replicas · checks CL")
+    merge --> back("Coordinator merges<br/>replicas, checks CL")
     immediate --> back
     back --> repair{"Replicas<br/>disagree?"}
     repair -->|"yes"| rr("Read repair:<br/>patch stale replica")

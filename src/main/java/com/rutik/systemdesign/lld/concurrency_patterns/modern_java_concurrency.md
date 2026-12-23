@@ -93,13 +93,13 @@ flowchart TD
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
-    Req(["handleRequest()"]) --> Outer["outer scope<br/>open(allSuccessfulOrThrow())"]
-    Outer --> User["fork: fetchUser(id)"]
-    Outer --> Pricing["fork: priceOrder(cart)"]
-    Pricing --> Inner["nested scope<br/>open(anySuccessfulOrThrow())"]
-    Inner --> Cdn1["fork: pricingServiceA()"]
-    Inner --> Cdn2["fork: pricingServiceB()"]
-    Outer --> Join(["outer.join() —<br/>waits for User AND Pricing"])
+    Req(["handleRequest()"]) --> Outer["outer scope<br/>allSuccessfulOrThrow()"]
+    Outer --> User["fork:<br/>fetchUser(id)"]
+    Outer --> Pricing["fork:<br/>priceOrder(cart)"]
+    Pricing --> Inner["nested scope<br/>anySuccessfulOrThrow()"]
+    Inner --> Cdn1["fork:<br/>pricingServiceA()"]
+    Inner --> Cdn2["fork:<br/>pricingServiceB()"]
+    Outer --> Join(["outer.join()<br/>waits for User<br/>AND Pricing"])
 
     class Req train
     class Outer,Inner,Join io

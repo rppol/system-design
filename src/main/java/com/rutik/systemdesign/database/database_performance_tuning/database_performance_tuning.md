@@ -122,9 +122,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Client([Client]) --> Parser(Parser) --> Rewriter(Rewriter) --> Planner("Planner<br/>CBO") --> Executor(Executor) --> Storage(Storage)
-    Planner -.-> Stats("pg_stat_statements<br/>EXPLAIN ANALYZE")
+    Planner -.-> Stats("pg_stat_statements,<br/>EXPLAIN ANALYZE")
     Storage --> Buf("Buffer Pool<br/>shared_buffers")
-    Buf -->|miss| OSCache(OS Page Cache)
+    Buf -->|miss| OSCache(OS Page<br/>Cache)
     OSCache -->|miss| Disk[("Disk<br/>SSD / HDD")]
 
     class Client io

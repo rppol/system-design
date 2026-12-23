@@ -939,7 +939,7 @@ flowchart TD
     TSDB --> QS["Query service<br/>+ cache"]
     QS --> ALERT["Alerting"]
     QS --> GRAF@{ icon: "logos:grafana", form: "square", label: "Grafana", pos: "b", h: 44 }
-    ALERT --> NOTIFY(["Email · PagerDuty<br/>· webhooks"])
+    ALERT --> NOTIFY(["Email<br/>PagerDuty<br/>webhooks"])
 
     class SRC,NOTIFY io
     class SD frozen

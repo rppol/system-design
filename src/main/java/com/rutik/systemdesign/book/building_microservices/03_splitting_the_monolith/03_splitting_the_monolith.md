@@ -667,7 +667,7 @@ flowchart LR
     PICK --> SEQ{"code first or<br/>data first?"}
     SEQ -->|"want feedback"| CF(["extract code,<br/>shared DB"])
     SEQ -->|"want risk retired"| DF(["split schema,<br/>then code"])
-    CF --> DATA(["split the data<br/>- do not skip"])
+    CF --> DATA(["split the data<br/>do not skip"])
     DF --> DATA
     DATA --> PROVE(["strangler fig<br/>+ parallel run"])
     PROVE --> DEL(["delete old impl<br/>and the toggle"])

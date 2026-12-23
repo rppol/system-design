@@ -313,7 +313,7 @@ flowchart LR
     ROI --> RH["Regression head<br/>box offsets"]
     CH --> LC["Classification loss<br/>cross-entropy"]
     RH --> LR["Regression loss<br/>smooth L1"]
-    LC --> TOT((" + "))
+    LC --> TOT(("sum"))
     LR --> TOT
     TOT --> LOSS(["Total loss"])
 

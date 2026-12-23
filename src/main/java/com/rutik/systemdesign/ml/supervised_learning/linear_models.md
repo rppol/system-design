@@ -290,7 +290,7 @@ flowchart LR
     x(["x = feature vector"]) --> z["z = wᵀx + b\nlogit / log-odds"]
     z --> p["p = σ(z) = 1 / (1 + e^−z)\nprobability in 0..1"]
     p --> loss["L = −(y·log p + (1−y)·log(1−p))\ncross-entropy"]
-    loss -.->|"∂L/∂w = (p − y)·x"| upd["w ← w − lr · (p − y)·x"]
+    loss -.->|"∂L/∂w = (p − y)·x"| upd["w ← w − lr·(p − y)·x"]
     upd -.-> z
 
     class x io
