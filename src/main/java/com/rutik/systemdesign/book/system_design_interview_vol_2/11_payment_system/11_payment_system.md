@@ -570,7 +570,7 @@ flowchart LR
 
     SF(["PSP settlement<br/>file (nightly)"]) --> RJ(["Reconciliation<br/>job"])
     LG(["Internal<br/>ledger"]) --> RJ
-    RJ -->|"match"| OK(["Balanced ✓<br/>no action"])
+    RJ -->|"match"| OK(["Balanced<br/>no action"])
     RJ -->|"mismatch"| MQ(["Mismatch<br/>queue"])
     MQ --> C1(["Class 1<br/>auto-adjust"])
     MQ --> C2(["Class 2<br/>finance patch"])

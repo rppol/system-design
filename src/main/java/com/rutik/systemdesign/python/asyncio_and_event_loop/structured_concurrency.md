@@ -715,9 +715,8 @@ flowchart TD
     Q4 -->|"yes"| LEAF4(["asyncio.gather()<br/>can return exceptions"])
     Q4 -->|"no"| LEAF5(["asyncio.TaskGroup"])
 
-    class START io
+    class START,LEAF1 io
     class Q1,Q2,Q3,Q4 mathOp
-    class LEAF1 lossN
     class LEAF2 frozen
     class LEAF3 req
     class LEAF4 base

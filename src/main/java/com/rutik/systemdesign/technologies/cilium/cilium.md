@@ -74,7 +74,7 @@ none elsewhere; treat this primer as the floor, not a substitute for one):
   a fully parsed packet to make routing, NAT and policy decisions on — this is where most of
   Cilium's per-packet logic lives. **Socket-level** hooks (`connect()`/`sendmsg()` interception
   via `cgroup/connect4`, `cgroup/sendmsg4`) let Cilium redirect a Service connection to a
-  backend *before* a packet is even built, for same-node traffic. **kprobes/tracepoints**
+  backend *before* a packet is even built, for in-cluster traffic. **kprobes/tracepoints**
   attach to kernel functions and syscalls — Tetragon's domain (§6.11), not the networking
   datapath.
 - **The verifier.** Before any BPF program is loaded into the kernel, the verifier statically
@@ -317,19 +317,22 @@ flowchart LR
     classDef pod fill:#3d4451,stroke:#61afef,color:#e6e6e6
 
     src(["Source pod"]):::pod
-    xdp{{"XDP<br/>driver hook"}}:::hook
-    tc{{"tc ingress/egress<br/>routing + policy + NAT"}}:::hook
-    sock{{"Socket hook<br/>same-node LB redirect"}}:::hook
-    dst(["Destination pod<br/>or backend"]):::pod
+    sock{{"Socket hook<br/>Service to backend"}}:::hook
+    tc{{"tc, source node<br/>policy + NAT + routing"}}:::hook
+    xdp{{"XDP, arrival NIC<br/>earliest drop point"}}:::hook
+    tcin{{"tc, destination node<br/>policy + delivery"}}:::hook
+    dst(["Destination pod"]):::pod
 
     src --> sock
     sock --> tc
     tc --> xdp
-    xdp --> dst
+    xdp --> tcin
+    tcin --> dst
 ```
-*Same-node Service traffic can be redirected at the socket hook before a packet is even
-built; cross-node traffic is decided at tc (policy, NAT, routing-mode encapsulation) with
-XDP as the earliest possible drop point for hostile or clearly-invalid packets (§6.12).*
+*The path of a packet between two nodes. For in-cluster Service traffic, the socket hook picks
+the backend before a packet is built. The tc program on the source node then applies policy, NAT
+and routing-mode encapsulation. XDP runs where a packet arrives at a network device, before tc on
+that node, so it is the earliest drop point for hostile or clearly invalid packets (§6.12).*
 
 ```mermaid
 flowchart LR
@@ -398,7 +401,7 @@ support it.
 
 ### 6.2 Packet path: pod-to-Service (ClusterIP)
 
-With `kubeProxyReplacement: true`, a same-node client's `connect()` to a ClusterIP is
+With `kubeProxyReplacement: true`, an in-cluster client's `connect()` to a ClusterIP is
 intercepted at the `cgroup/connect4` socket hook *before* any packet exists: the eBPF program
 looks up the Service's backend list in a BPF map, picks one (round-robin or Maglev — see
 §6.12), and rewrites the destination address in the socket itself, so every packet the

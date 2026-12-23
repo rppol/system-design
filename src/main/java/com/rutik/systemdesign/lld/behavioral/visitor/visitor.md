@@ -436,7 +436,7 @@ flowchart LR
     q1{"How many unrelated<br/>operations, now + planned?"}
     q2{"Does the element hierarchy<br/>gain new types often?"}
     plain("Add a method directly<br/>on the elements")
-    modern("Sealed interfaces + switch<br/>pattern matching, Java 21+")
+    modern("Sealed interfaces + switch<br/>pattern matching<br/>Java 21+")
     visitorPick(["Use Visitor:<br/>one ConcreteVisitor per operation"])
 
     start --> q1

@@ -188,7 +188,7 @@ flowchart LR
 
     SIEM(["SIEM · Splunk · Loki"])
     DR(["DR secondary<br/>warm standby, other region"])
-    TARGETDB(["Postgres / MySQL<br/>MongoDB / Redis"])
+    TARGETDB(["Postgres / MySQL /<br/>MongoDB / Redis"])
 
     subgraph ESOSYNC["In-cluster sync path"]
         CSSTORE(["ClusterSecretStore"])

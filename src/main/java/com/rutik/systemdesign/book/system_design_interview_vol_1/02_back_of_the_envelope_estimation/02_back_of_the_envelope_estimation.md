@@ -604,7 +604,7 @@ flowchart LR
 
     class mau,dau io
     class tw mathOp
-    class qps lossN
+    class qps mathOp
     class day base
     class pb train
 ```

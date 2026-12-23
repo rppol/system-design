@@ -150,10 +150,9 @@ flowchart LR
 
     apigw@{ icon: "logos:aws-api-gateway", form: "square", label: "API Gateway", pos: "b", h: 44 }
 
-    class req io
+    class req,cold io
     class decide,handler mathOp
     class warm train
-    class cold lossN
 ```
 
 *Both branches converge on the same handler; a cold start pays for micro-VM creation, code download, runtime start, and init before it can run — the ~100ms-1s tax a warm environment (~1-5ms overhead) skips entirely.*

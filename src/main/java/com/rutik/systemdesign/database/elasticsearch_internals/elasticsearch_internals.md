@@ -452,7 +452,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    CL(["HTTP 9200<br/>Transport 9300"]) --> NET("Netty<br/>http_worker threads")
+    CL(["HTTP 9200,<br/>Transport 9300"]) --> NET("Netty<br/>http_worker threads")
     NET --> COORD("Coordination<br/>route by shard")
     COORD --> WP("write pool<br/>size = CPUs<br/>queue 10000")
     COORD --> SP("search pool<br/>size = 1.5xCPU + 1<br/>queue 1000")

@@ -146,7 +146,7 @@ flowchart LR
     sd["Service discovery<br/>k8s / EC2 + relabel"] --> prom
     prom -->|"PromQL"| dash(["Dashboards<br/>Grafana / API"])
     prom -->|"firing alerts"| am["Alertmanager<br/>dedupe / group / route"]
-    am --> recv(["PagerDuty<br/>Slack / email"])
+    am --> recv(["PagerDuty / Slack<br/>/ email"])
 
     class t1,t2,t3,dash,recv io
     class sd,am mathOp

@@ -814,8 +814,7 @@ flowchart LR
 
     class scan,comp,decide io
     class safe,gate train
-    class stuck,rerun mathOp
-    class aband lossN
+    class stuck,rerun,aband mathOp
     class migrate base
 ```
 

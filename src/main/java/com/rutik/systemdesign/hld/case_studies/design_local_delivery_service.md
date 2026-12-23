@@ -122,7 +122,7 @@ flowchart LR
     pick --> wms("WMS and<br/>picker scanners")
     wms --> inv
     ord --> disp("Dispatch<br/>courier assignment")
-    disp --> track("Tracking<br/>live location")
+    disp --> track("Tracking<br/>location")
     inv --> evt(("Inventory<br/>events"))
     evt --> snap
     ops1("Zone controller<br/>supply and load") --> zt

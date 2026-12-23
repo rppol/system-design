@@ -928,7 +928,7 @@ flowchart LR
     end
 
     PS -.->|"realistic model<br/>for most systems"| CR
-    CR --> REAL(("most useful<br/>default: partially<br/>synchronous +<br/>crash-recovery"))
+    CR --> REAL(("most useful<br/>default<br/>partially synchronous<br/>+ crash-recovery"))
 
     class SY,CS base
     class PS,CR train

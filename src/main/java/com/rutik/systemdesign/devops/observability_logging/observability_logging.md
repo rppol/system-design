@@ -110,7 +110,7 @@ flowchart LR
 
     A(["Pods<br/>stdout / stderr"]) --> B("Node log files<br/>/var/log/containers/*.log")
     B --> C("Fluent Bit / Vector<br/>DaemonSet: tail + enrich")
-    C --> D("Parse JSON, enrich<br/>redact PII, sample")
+    C --> D("Parse JSON, enrich,<br/>redact PII, sample")
     D --> E
     E@{ icon: "logos:elasticsearch", form: "square", label: "Elasticsearch /<br/>OpenSearch + Kibana", pos: "b", h: 44 }
     D --> F[("Loki<br/>label index + S3 chunks + Grafana")]

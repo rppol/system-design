@@ -118,9 +118,9 @@ flowchart LR
 
     d(["Diagnosis<br/>what is going on,<br/>why it is hard"])
     g("Guiding policy<br/>the approach,<br/>what it rules out")
-    a1("Action: one broker<br/>for new async work")
-    a2("Action: exception<br/>review, 2-week SLA")
-    a3("Action: funded<br/>migration of top 3")
+    a1("Action:<br/>one broker for<br/>new async work")
+    a2("Action:<br/>exception review,<br/>2-week SLA")
+    a3("Action:<br/>funded migration<br/>of top 3")
 
     d --> g
     g --> a1

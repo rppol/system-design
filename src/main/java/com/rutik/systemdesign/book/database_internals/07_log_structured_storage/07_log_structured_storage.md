@@ -992,7 +992,7 @@ flowchart TB
     class APP io
     class L1 mathOp
     class L2 frozen
-    class L3 lossN
+    class L3 base
     class NAND train
 ```
 

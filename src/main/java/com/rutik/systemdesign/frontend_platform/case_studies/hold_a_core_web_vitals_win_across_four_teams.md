@@ -53,7 +53,7 @@ flowchart LR
 
     class pr,prod io
     class lhci,ratchet mathOp
-    class tags lossN
+    class tags io
     class tagsAlert mathOp
     class rum req
     class review train

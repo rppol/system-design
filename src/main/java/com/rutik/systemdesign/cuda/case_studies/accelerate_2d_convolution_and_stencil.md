@@ -199,11 +199,11 @@ flowchart LR
     classDef best   fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
 
     IN[("Input image / plane\nHBM, ~3 TB/s peak")]
-    N["1. Naive global-memory conv\n25 reads/output (5x5)\n~640 GB/s eff. (21%)"]
-    C["2. + constant-memory\nfilter coefficients\n~780 GB/s eff. (26%)"]
-    T["3. + shared-memory tile\n+ halo (B=16,r=2)\n~2,150 GB/s eff. (72%)"]
-    S["4. + separable decomposition\nfused single-kernel\n~2,600 GB/s eff. (87%)"]
-    R["5. + register tiling\n+ __ldg read-only cache\n~2,780 GB/s eff. (93%)"]
+    N["1. Naive global-memory conv\n25 reads/output (5x5)\n~640 GB/s eff. (21%)"]
+    C["2. + constant memory\nfilter coefficients\n~780 GB/s eff. (26%)"]
+    T["3. + shared memory tile\n+ halo (B=16,r=2)\n~2,150 GB/s eff. (72%)"]
+    S["4. + separable decomposition\nfused single-kernel\n~2,600 GB/s eff. (87%)"]
+    R["5. + register tiling\n+ __ldg read-only cache\n~2,780 GB/s eff. (93%)"]
     OUT[("Output image / plane\nHBM")]
 
     IN --> N --> C --> T --> S --> R --> OUT

@@ -479,7 +479,7 @@ flowchart LR
 
     subgraph Nav["Navigation service"]
         Geo(["Geocoding<br/>service"]) --> Planner(["Route<br/>planner"])
-        Planner --> SP(["Shortest-path<br/>svc · A*/Dijkstra"])
+        Planner --> SP(["Shortest-path<br/>svc<br/>A*/Dijkstra"])
         Planner --> ETA(["ETA service<br/>ML + traffic"])
         Planner --> Rank(["Ranker<br/>apply filters"])
         SP --> RTiles(["Routing tiles<br/>object store"])

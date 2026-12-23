@@ -447,7 +447,7 @@ flowchart LR
     classDef lib     fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef store   fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
     classDef yours   fill:#c678dd,stroke:#9b59b6,color:#fff
-    classDef gap     fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef gap     fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
 
     emb(Embedding model)
     arr(NumPy array<br/>float32, C-contiguous)

@@ -366,8 +366,7 @@ flowchart TD
     class F5,F6 req
     class F7,F8,F9 mathOp
     class F10,F11,F12,F13 train
-    class F14 lossN
-    class F15 base
+    class F14,F15 base
 ```
 
 *Every filter only knows about forwarding to the next link (or short-circuiting by writing a response directly) — the strict order from 1 to 15 shown here is a security invariant, not an implementation detail (see the reordering anti-pattern below).*

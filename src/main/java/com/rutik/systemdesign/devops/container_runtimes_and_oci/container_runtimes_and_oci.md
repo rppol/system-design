@@ -100,7 +100,7 @@ flowchart LR
 
     kubelet(["kubelet"]) -->|"CRI gRPC over<br/>containerd.sock"| containerd("containerd")
     containerd -->|"image pull<br/>OCI distribution"| snap{"snapshotter<br/>overlayfs"}
-    snap -->|"unpack layers to<br/>OCI bundle"| shim("containerd-shim<br/>-runc-v2")
+    snap -->|"unpack layers to<br/>OCI bundle"| shim("containerd-shim-runc-v2")
     shim -->|"clone() CLONE_NEW*<br/>+ cgroup writes"| runc{"runc"}
     runc --> app(["app process<br/>PID 1 in ns"])
     runc -.->|"swap for<br/>stronger isolation"| runsc(["runsc (gVisor)"])

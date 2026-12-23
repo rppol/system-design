@@ -150,7 +150,7 @@ flowchart LR
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     r(["outside code reads<br/>a hidden field"]) --> kind("which declaration<br/>was used?")
     kind --> chk("private modifier:<br/>checker says error 2341") --> esc(["cast or bracket access<br/>reads the value fine"])
-    kind --> eng("hash-name field: the engine<br/>checks the brand") --> thr(["TypeError, no cast<br/>can reach it"])
+    kind --> eng("hash-name field:<br/>the engine checks<br/>the brand") --> thr(["TypeError, no cast<br/>can reach it"])
     class r src
     class kind,chk,eng step
     class thr ok

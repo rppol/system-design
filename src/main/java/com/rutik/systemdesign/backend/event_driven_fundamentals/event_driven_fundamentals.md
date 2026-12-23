@@ -239,7 +239,7 @@ flowchart LR
     class L2,C1 io
     class L3,A1 base
     class L4,P1 frozen
-    class L5 mathOp
+    class L5 lossN
 ```
 
 The legend follows Brandolini's official EventStorming palette (orange domain event, blue command, big yellow aggregate, lilac policy, wide pink external system), and those colors carry straight into the timeline: the orange UserRegistered domain event triggers the blue SendWelcomeEmail command under a lilac policy rule, landing on the yellow Email aggregate.

@@ -201,7 +201,7 @@ flowchart LR
     H --> M(["Hopper cluster<br/>TMA multicast<br/>one load, N CTAs"])
     M --> B(["Blackwell sm_100a<br/>tcgen05 + TMEM<br/>one thread MMA"])
 
-    class V lossN
+    class V mathOp
     class A req
     class H io
     class M base

@@ -158,9 +158,9 @@ flowchart LR
     P(["Position:<br/>we need it by the 15th"]) --> I1(Interest:<br/>conference demo date)
     P --> I2(Interest:<br/>contract penalty clause)
     P --> I3(Interest:<br/>competitor launch date)
-    I1 --> F1{{Flexible: which<br/>features are demoed}}
-    I2 --> F2{{Flexible: almost<br/>nothing, it's contractual}}
-    I3 --> F3{{Flexible: press date,<br/>not code-complete date}}
+    I1 --> F1{{Flexible:<br/>which features<br/>are demoed}}
+    I2 --> F2{{Flexible:<br/>almost nothing,<br/>it's contractual}}
+    I3 --> F3{{Flexible:<br/>press date, not<br/>code-complete date}}
 
     class P bad
     class I1,I2,I3 info

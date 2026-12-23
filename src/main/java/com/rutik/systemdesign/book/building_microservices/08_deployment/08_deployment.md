@@ -548,7 +548,7 @@ flowchart LR
     class KEEP base
     class FAAS,PAAS mathOp
     class USEFAAS,USEPAAS,CONT train
-    class SELF lossN
+    class SELF base
 ```
 
 *Caption: the ladder is walked top-down, not bottom-up. Every downward step is a deliberate

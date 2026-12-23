@@ -186,9 +186,7 @@ flowchart TD
     usw2 --- mesh
     euw1 --- mesh
     rest --- mesh
-    use1 -- "remote_write" --> obs
-    usw2 -- "remote_write" --> obs
-    euw1 -- "remote_write" --> obs
+    FLEET -- "remote_write" --> obs
 
     class eng,backstage io
     class capi,policy,mesh mathOp

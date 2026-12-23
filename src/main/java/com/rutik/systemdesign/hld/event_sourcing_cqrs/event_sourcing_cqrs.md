@@ -180,7 +180,7 @@ flowchart LR
 
 ### Snapshot Lifecycle
 
-Replaying from zero costs 52 event applications (red, the expensive path); loading the snapshot at v50 and replaying only v51 and v52 (green, the fast path) reaches the same current state in 2.
+Replaying from zero costs 52 event applications (the expensive path); loading the snapshot at v50 and replaying only v51 and v52 (the fast path) reaches the same current state in 2.
 
 ```mermaid
 flowchart LR
@@ -203,7 +203,7 @@ flowchart LR
 
     class Events req
     class Snap frozen
-    class NoSnap lossN
+    class NoSnap mathOp
     class WithSnap train
     class State base
 ```

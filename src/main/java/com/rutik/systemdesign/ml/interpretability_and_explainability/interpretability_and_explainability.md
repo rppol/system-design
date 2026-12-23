@@ -166,20 +166,19 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    img(["input image"]) --> conv["frozen CNN\n(forward)"]
-    conv --> maps["last conv feature maps\nA_k  (C×H×W)"]
-    maps --> logit["class score y_c\n(target class)"]
-    logit -.->|"backprop"| grads["gradients\ndy_c / dA_k"]
+    img(["input image"]) --> conv["CNN\n(frozen)"]
+    conv --> maps["feature maps\nA_k, last conv"]
+    maps --> weighted
+    maps --> logit["class score\ny_c"]
+    logit -.->|"grad"| grads["gradients\ndy_c / dA_k"]
     grads --> gap["average pool\nalpha_k = mean grad"]
-    maps --> weighted(("Σ alpha_k · A_k"))
-    gap --> weighted
-    weighted --> relu["ReLU\n(keep positive evidence)"]
-    relu --> up["class-activation map\nupsampled, overlaid\non the image"]
+    gap --> weighted["ReLU\nof Σ alpha_k · A_k"]
+    weighted --> up["activation map\nupsampled, overlaid\non the image"]
 
     class img io
     class conv,maps frozen
     class logit mathOp
-    class grads,gap,relu mathOp
+    class grads,gap mathOp
     class weighted mathOp
     class up req
 ```
@@ -213,7 +212,7 @@ flowchart TD
     q(["need to explain a model"]) --> t{"model type?"}
     t -->|"tree / GBDT"| tree["TreeSHAP\n(exact, fast)"]
     t -->|"CNN image"| cnn["Grad-CAM\n+ pixel IG"]
-    t -->|"other deep net"| deep["Integrated\nGradients (captum)"]
+    t -->|"other deep net"| deep["Integrated Gradients\n(captum)"]
     t -->|"true black box\nor tiny budget"| bb{"how many\ninstances?"}
     bb -->|"few, need rules"| anch["Anchors / LIME"]
     bb -->|"need exact credit"| kern["KernelSHAP\n(sample)"]

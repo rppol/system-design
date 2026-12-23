@@ -961,18 +961,18 @@ flowchart LR
     Write --> Decide{"Follower count?"}
     Decide -->|"small account"| Push["Push model:<br/>fan-out on write"]
     Decide -->|"celebrity: 1M followers"| Pull["Pull model:<br/>fan-out on read"]
-    Push --> PushCost(["250K writes/shard<br/>(1M followers ÷ 4 shards)"])
-    Pull --> PullCost(["O(1) write,<br/>compute feed on read"])
+    Push --> PushCost(["a few hundred writes<br/>split over 4 shards"])
+    Pull --> PullCost(["1 write<br/>feed built on read,<br/>push would cost<br/>250K writes/shard"])
 
     class Post io
     class Write train
     class Decide mathOp
     class Push train
     class Pull frozen
-    class PushCost lossN
+    class PushCost base
     class PullCost base
 ```
-*A tweet write fans out to every follower's timeline; at 1M followers across 4 shards that's 250K writes per shard (write amplification). The fix is hybrid fan-out: push (fan-out-on-write) for small accounts, pull (fan-out-on-read) for celebrities.*
+*Under the push model a tweet write fans out to every follower's timeline: a few hundred writes for a small account, but 250K writes per shard for 1M followers across 4 shards (write amplification). The fix is hybrid fan-out: push (fan-out-on-write) for small accounts, pull (fan-out-on-read) for celebrities.*
 
 **Put simply.** "Under the push model, the cost of a post is not one write — it is one write per follower, and the shard count only divides that bill, it does not shrink it."
 
@@ -1247,7 +1247,7 @@ A: Logical shards decouple capacity changes from data movement, since you can re
 **Q: A tweet from a user with 1M followers, sharded across 4 shards, produces how much write amplification with fan-out-on-write, and how do you avoid it?**
 **Short:** Fan-out-on-write to a celebrity's million followers multiplies one post into hundreds of thousands of shard writes.
 
-A: Fan-out-on-write turns one write into roughly 250,000 writes per shard — 1M followers divided across 4 shards, all triggered by a single post. The "Write Amplification" section's diagram shows this concretely: a normal user's post is one write to one shard, but a celebrity's post fans out to every follower's feed table, so the write cost scales with follower count, not with the number of posts. The fix is the hybrid model used throughout this module and its case studies: fan-out-on-write (push) for small accounts where follower count is manageable, and fan-out-on-read (pull) for celebrity accounts, where the feed is assembled from the celebrity's own shard at read time instead of pre-computed into millions of follower feeds. Decide the push/pull boundary by a follower-count threshold, and monitor it, since an account can cross that threshold as it grows.
+A: Fan-out-on-write turns one write into roughly 250,000 writes per shard — 1M followers divided across 4 shards, all triggered by a single post. The "Write Amplification" section's diagram shows this concretely: a small account's post costs a few hundred feed writes split over 4 shards, but a celebrity's post fans out to a million follower feeds, so the write cost scales with follower count, not with the number of posts. The fix is the hybrid model used throughout this module and its case studies: fan-out-on-write (push) for small accounts where follower count is manageable, and fan-out-on-read (pull) for celebrity accounts, where the feed is assembled from the celebrity's own shard at read time instead of pre-computed into millions of follower feeds. Decide the push/pull boundary by a follower-count threshold, and monitor it, since an account can cross that threshold as it grows.
 
 **Q: What's the fundamental tradeoff of directory-based sharding compared to hash- or range-based sharding?**
 **Short:** Directory-based sharding trades a lookup on every request for the flexibility to place any entity on any shard.

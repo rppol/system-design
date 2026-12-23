@@ -843,16 +843,15 @@ flowchart LR
 
     issue(["Collective issued<br/>blocking = 0"]) --> poll{"Watchdog polls<br/>stream + async error"}
     poll -->|"done"| ok(["Next step"])
-    poll -->|"error or<br/>deadline passed"| diag(["ncclras: missing ranks,<br/>op-count mismatch"])
+    poll --> fail(["Error or<br/>deadline passed"]) --> diag(["ncclras: missing ranks,<br/>op-count mismatch"])
     diag --> shrink(["ncclCommShrink<br/>NCCL_SHRINK_ABORT"])
     diag --> abort(["ncclCommAbort,<br/>re-init without rank"])
     shrink --> ok
     abort --> ok
 
     class issue io
-    class poll mathOp
-    class diag lossN
-    class shrink,abort lossN
+    class poll,diag,shrink,abort mathOp
+    class fail lossN
     class ok train
 ```
 

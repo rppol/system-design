@@ -182,7 +182,7 @@ flowchart TD
     router -->|"Canary"| canV2["v2 candidate\nserves 5%"]
 
     router -->|"Shadow"| shV1["v1 live\nserves 100%"]
-    router -->|"Shadow"| shV2["v2 shadow\nlogged, not served"]
+    router -->|"Shadow"| shV2["v2 shadow\nlogged, reply dropped"]
 
     router -->|"Blue-Green"| blue["Blue v1\nactive"]
     router -->|"Blue-Green"| green["Green v2\nidle, warmed"]
@@ -197,7 +197,7 @@ flowchart TD
 
     class traffic io
     class router,decide mathOp
-    class canV1,shV1,blue base
+    class canV1,shV1,blue io
     class canV2,shV2,green train
     class metrics req
 ```

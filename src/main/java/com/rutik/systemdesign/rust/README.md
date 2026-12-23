@@ -87,7 +87,7 @@ flowchart LR
   p5 --> p6(["Phase 6<br/>Platforms and<br/>Judgment<br/>5 modules"])
   p6 --> cs(["7 Case Studies<br/>plus 2 cross-cutting"])
   class p1 base
-  class p2 lossN
+  class p2 req
   class p3 frozen
   class p4 mathOp
   class p5 train

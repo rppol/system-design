@@ -137,12 +137,12 @@ flowchart LR
     x(["input x"]) --> L1["Linear 1\nz = W·x + b"]
     L1 --> BN1["BatchNorm\nnormalize + gamma, beta"]
     BN1 --> A1["GELU\na = f(z)"]
-    A1 --> D1["Dropout p=0.5"]
+    A1 --> D1["Dropout\np=0.5"]
     D1 --> L2["Linear 2"]
     L2 --> BN2["BatchNorm"]
     BN2 --> A2["GELU"]
     A2 --> D2["Dropout"]
-    D2 --> LO["Linear · output head"]
+    D2 --> LO["Linear\noutput head"]
     LO --> y(["logits ŷ"])
 
     class x,y io

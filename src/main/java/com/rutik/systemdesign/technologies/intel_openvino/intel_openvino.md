@@ -245,7 +245,7 @@ flowchart LR
     NNCF["NNCF<br/>INT8 / INT4"] -.-> CONV
     CONV --> IR[(".xml topology<br/>.bin weights")]
     IR --> CORE["ov::Core<br/>compile_model"]
-    CORE --> VD{"AUTO / HETERO<br/>BATCH router"}
+    CORE --> VD{"AUTO / HETERO<br/>/ BATCH<br/>router"}
     VD --> CPU["CPU<br/>plugin"]
     VD --> GPU["GPU<br/>plugin"]
     VD --> NPU["NPU<br/>plugin"]

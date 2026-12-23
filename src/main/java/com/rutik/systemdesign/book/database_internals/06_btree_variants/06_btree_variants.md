@@ -135,8 +135,7 @@ flowchart TD
 
     class OLDR,A1,L1 base
     class B1,L2,L3 train
-    class NEWR,A2 io
-    class L1N base
+    class NEWR,A2,L1N io
 ```
 
 *Caption: one leaf edit forces a new copy of every node on its path to the root — three new pages

@@ -201,7 +201,7 @@ flowchart TD
     QK["S_ij = Q_i Kⱼᵀ · scale\n(Tensor Core GEMM)"]
     RM["m_ij = rowmax(S_ij)\nm_new = max(m_i, m_ij)"]
     RESC["alpha = exp(m_i - m_new)\nrescale O_i and l_i"]
-    PV["P_ij = exp(S_ij - m_new)\nO_i += P_ij · Vⱼ (Tensor Core GEMM)"]
+    PV["P_ij = exp(S_ij - m_new),\nO_i += P_ij · Vⱼ\n(Tensor Core GEMM)"]
     LOOP{"more K/V tiles\nremaining?"}
     NORM["O_i = O_i / l_i\n(final softmax normalization)"]
     OH[("O tile\nHBM")]

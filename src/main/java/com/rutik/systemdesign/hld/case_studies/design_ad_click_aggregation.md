@@ -432,7 +432,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    start(["New aggregate<br/>consumer"]) --> decide{"Must this number be<br/>audit-grade exact,<br/>e.g. billing"}
+    start(["New aggregate<br/>consumer"]) --> decide{"Must this number be<br/>audit-grade exact?<br/>e.g. billing"}
     decide -->|"yes"| lambda("Lambda<br/>add an independent<br/>exact batch path")
     decide -->|"no"| kappa("Kappa<br/>stream path alone,<br/>replay to correct")
     lambda --> lambdaOut(["Billing view<br/>reproducible from<br/>raw data"])

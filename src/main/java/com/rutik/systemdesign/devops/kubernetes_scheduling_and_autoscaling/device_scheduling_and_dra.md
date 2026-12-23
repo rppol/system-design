@@ -113,7 +113,7 @@ flowchart LR
 
     subgraph Publish["Driver publishes inventory"]
         DRV(["DRA driver<br/>DaemonSet"])
-        RS(["ResourceSlice<br/>devices + attributes"])
+        RS(["ResourceSlice<br/>device list"])
     end
     subgraph Declare["Admin and user declare"]
         DC(["DeviceClass<br/>CEL selector"])
@@ -125,10 +125,9 @@ flowchart LR
         SCH(["Scheduler<br/>DRA plugin"])
         ALLOC(["status.allocation<br/>+ reservedFor"])
     end
-    subgraph Prepare["Kubelet prepares"]
-        KUB(["kubelet"])
-        NPR(["NodePrepareResources"])
-        CTR(["Container sees<br/>the device"])
+    subgraph Prepare["NodePrepareResources"]
+        NPR(["kubelet<br/>calls DRA driver"])
+        CTR(["Container<br/>starts"])
     end
 
     DRV --> RS
@@ -138,15 +137,14 @@ flowchart LR
     POD --> GEN
     GEN --> SCH
     SCH --> ALLOC
-    ALLOC --> KUB
-    KUB --> NPR
+    ALLOC --> NPR
     NPR --> CTR
 
     class DRV,RS io
     class DC,RCT,POD base
     class GEN,SCH req
     class ALLOC mathOp
-    class KUB,NPR,CTR train
+    class NPR,CTR train
 ```
 
 *The scheduler is the only component that sees both sides, and it sees them as data — attributes on one side, a CEL expression on the other. No vendor code runs inside it.*

@@ -227,7 +227,7 @@ flowchart LR
     LEDG(["Double-entry ledger<br/>append-only"])
     PSP(["External PSP<br/>Stripe-shaped"])
     RECON(["Reconciliation<br/>3-way daily match"])
-    OBS(["Metrics · traces<br/>audit log"])
+    OBS(["Metrics, traces,<br/>audit log"])
 
     CLI --> API
     API --> IDEM
@@ -254,7 +254,7 @@ flowchart LR
     class OBS train
 ```
 
-Solid arrows are the synchronous accept path; dotted arrows are the asynchronous correctness machinery. The two red nodes — ledger and reconciliation — are the ones that determine whether the business is solvent; everything else determines whether it is fast.
+Solid arrows are the synchronous accept path; dotted arrows are the asynchronous correctness machinery. The ledger and reconciliation nodes determine whether the business is solvent; everything else determines whether it is fast.
 
 ### Saga Command/Event Flow
 

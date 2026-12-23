@@ -197,8 +197,8 @@ flowchart LR
 
     subgraph SEQ["Sequential Async Chain"]
         direction LR
-        S1(["fetchOrder(id)"]) -->|"supplyAsync<br/>ioExecutor"| S2["enrichOrder()"]
-        S2 -->|"thenApplyAsync<br/>ioExecutor"| S3["computeTotal()"]
+        S1(["fetchOrder(id)"]) -->|"supplyAsync<br/>ioExecutor"| S2["enrich()"]
+        S2 -->|"thenApplyAsync<br/>ioExecutor"| S3["total()"]
         S3 -->|"thenApplyAsync<br/>cpuExecutor"| S4{"exceptionally"}
         S4 -->|"success"| S5(["orderFuture"])
         S4 -.->|"failure"| S6(["handleError()"])

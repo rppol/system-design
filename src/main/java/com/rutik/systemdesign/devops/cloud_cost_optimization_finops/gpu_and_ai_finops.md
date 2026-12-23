@@ -152,8 +152,7 @@ flowchart LR
     A --> B --> C --> D --> E
 
     class A io
-    class B lossN
-    class C base
+    class B,C base
     class D train
     class E mathOp
 ```

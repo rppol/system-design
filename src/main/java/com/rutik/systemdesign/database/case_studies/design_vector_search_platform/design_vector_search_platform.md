@@ -226,7 +226,7 @@ flowchart LR
     VStore2 --> RRF("RRF fusion<br/>1/(60+rank)")
     ES2 --> RRF
     RRF --> Rescore("Rescore<br/>full-precision")
-    Rescore --> Rerank(["Cross-encoder<br/>rerank -> top 8"])
+    Rescore --> Rerank(["Cross-encoder<br/>rerank<br/>top 8"])
     end
 
     class Upload,Q,Rerank io

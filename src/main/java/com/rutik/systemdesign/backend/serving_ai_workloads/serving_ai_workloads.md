@@ -462,12 +462,12 @@ flowchart LR
     classDef bad     fill:#5c3a3a,stroke:#e06c75,color:#dcdfe4
 
     start(["New endpoint"]) --> q1{"p99 measured<br/>in seconds?"}
-    q1 -->|"no, sub-100ms"| skip(["Plain REST controller,<br/>no admission queue needed"])
+    q1 -->|"no, sub-100ms"| skip(["Plain REST controller<br/>no admission queue needed"])
     q1 -->|"yes"| q2{"Work is<br/>GPU-bound?"}
     q2 -->|"no"| skip2(["Standard async<br/>job queue pattern<br/>not this module"])
     q2 -->|"yes"| q3{"Client can consume<br/>partial output?"}
-    q3 -->|"no, needs one atomic result"| buffer(["Buffer full response<br/>server-side, return once,<br/>still admission-controlled"])
-    q3 -->|"yes"| full(["Full pattern: admission +<br/>streaming + cancellation + budget"])
+    q3 -->|"no, needs one atomic result"| buffer(["Buffer full response<br/>server-side, return once,<br/>admission-controlled"])
+    q3 -->|"yes"| full(["Full pattern<br/>admission + streaming<br/>+ cancellation + budget"])
 
     class start client
     class q1,q2,q3 check

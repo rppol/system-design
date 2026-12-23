@@ -124,7 +124,7 @@ flowchart LR
     B --> C{cache hit?}
     C -->|"hit"| D([served locally<br/>fast, no rate limit])
     C -->|"miss"| E(remote proxy)
-    E --> F([Docker Hub / npm<br/>Maven Central])
+    E --> F([Docker Hub, npm,<br/>Maven Central])
     F -.->|"caches result<br/>for next time"| B
 
     class A io

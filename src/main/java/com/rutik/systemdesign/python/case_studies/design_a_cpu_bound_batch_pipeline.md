@@ -201,7 +201,7 @@ flowchart LR
         I2(["pickle args<br/>+ result<br/>no new OS process"])
     end
     subgraph FREET["Free-threaded python3.14t"]
-        F1(["shared heap,<br/>no pickling"])
+        F1(["shared heap<br/>no pickling"])
         F2(["true parallel<br/>hash, ~5-10%<br/>single-thread tax"])
     end
 
@@ -213,8 +213,7 @@ flowchart LR
     class TASK io
     class T1,F1 train
     class T2,F2 mathOp
-    class P1,I1 base
-    class P2,I2 lossN
+    class P1,I1,P2,I2 base
 ```
 
 *Four ways to run the same `process_image` task. Threads and the free-threaded build

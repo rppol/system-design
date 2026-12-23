@@ -562,7 +562,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     PAST(["historical data<br/>reflecting past<br/>discrimination"]) --> MODEL("model infers<br/>the RULES,<br/>not just applies them")
-    MODEL --> PROXY("protected trait<br/>never used<br/>-- postcode is")
+    MODEL --> PROXY("protected trait<br/>never used<br/>but postcode is")
     PROXY --> OUT("decision:<br/>no")
     OUT --> NEW(["new data:<br/>this group was<br/>declined again"])
     NEW --> PAST

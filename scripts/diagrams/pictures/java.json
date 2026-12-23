@@ -75,7 +75,7 @@
 "9ue146mi87-r2": {"SRC":"file-code","JAVAC":"hammer|1","CLASS":"binary|1","LOAD":"download-simple|1","VERIFY":"shield-check|1","ERR":"x-circle|9","INTERP":"play-circle|1","JIT":"lightning|1","NATIVE":"cpu"},
 "9uf4ib2dyk-r2": {"S":"waves","F":"funnel","M":"function","SO":"list-numbers","L":"scissors","Coll":"tray","F2":"funnel","FF":"magnifying-glass","Stop":"stop-circle"},
 "advz60lro6-r2": {"A1":"git-branch","J1":"git-merge","B1":"git-branch","O1":"x-circle|1","A2":"git-branch","J2":"git-merge","B2":"git-branch","O2":"check-circle|1","A3":"git-branch","J3":"git-merge","B3":"git-branch","O3":"sliders"},
-"ajwl0nyoii-r2": {"dto":"brackets-curly","ann":"tag","m2":"package|1","m3":"package|1","a2":"puzzle-piece","a3":"puzzle-piece"},
+"ajwl0nyoii-r2": {"dto":"brackets-curly","ann":"tag|1","m2":"package|1","m3":"package|1","a2":"puzzle-piece","a3":"puzzle-piece"},
 "bptl1amha1-r2": {"OP":"user-gear","TAKE":"eye|1","DEBOUNCE":"timer|1","RELOAD":"arrows-clockwise","SWAP":"swap","KEEP":"push-pin"},
 "brdys2mwsb-r2": {"IN":"webhooks-logo","SIZE":"ruler","PEEK":"eye","STREAMLOOP":"repeat|1","ROUTE":"signpost","BIND":"link","BINDMANY":"link","PERSIST":"database","OUT":"check-circle"},
 "c8b4nvojvh-r2": {"S1":"waves|1","S2":"function|1","S3":"swap|1","S4":"function|1","P1":"waves|1","P2":"swap|1","P3":"function|1","P4":"function|1","SX":"swap|1"},
@@ -86,6 +86,7 @@
 "nosv100ykb-r2": {"s1":"scene:buckets","oom":"warning","s2":"scene:chain","lock":"lock-key","s3":"scene:shards","fast":"speedometer"},
 "p27al3ujgy-r2": {"Client":"code","Builder":"hammer","Payment":"money","Gateway":"bank","Factory":"factory","Card":"credit-card"},
 "pqk9jfj82h-r2": {"S":"selection","F1":"user","F2":"shopping-cart","F3":"sliders-horizontal","J":"git-merge","D":"warning","CANCEL":"stop-circle|1","RETHROW":"x-circle|1","RESULT":"check-circle"},
+"q1srpjbx51-r2": {"ARG":"brackets-curly|1","RED":"funnel|2","TGT":"target|1","DEC":"tag|1","BS":"list-checks|2","RES":"equals|1","LUB":"arrows-merge|1","GLB":"parachute|1","FAIL":"x-circle|1","SUB":"swap|9"},
 "qlqks5oq2p-r2": {"REQ":"scene:request","BIND":"identification-card","SCOPE":"selection","F1":"tag","F2":"package","F3":"star","F4":"truck","F5":"lightbulb","F6":"lightbulb","JOIN":"arrows-merge","D":"timer","CANCEL":"stop-circle|2","FAIL":"x-circle|2","MERGE":"git-merge|1","RESP":"scene:response"},
 "qwkqrtr6nc-r2": {"R":"scene:request","IP":"gauge|1","RL":"scene:cache"},
 "rgl1bi0d54-r2": {"T1":"package","T2":"credit-card","T3":"truck","C2":"money","C1":"package"},
@@ -95,6 +96,5 @@
 "tfxvkjb8dg-r2": {"IR":"scene:request","MK":"scene:buckets","TB":"scene:tokenbucket"},
 "tokcd2byw4-r2": {"submit":"paper-plane-right","d1":"scales","coreW":"scene:worker|1","d2":"scene:slots","d3":"scales","nonCoreW":"scene:worker|1","reject":"prohibit|1","queue":"scene:queue|1","workers":"scene:threads|1"},
 "x6ss2wavjq-r2": {"Src":"scene:array","Spl":"scissors","Pool":"scene:threads","W1":"scene:worker","W2":"scene:worker","W3":"scene:worker","W4":"scene:worker","Comb":"arrows-merge"},
-"zry67s5756-r2": {"In":"text-t","Compile":"hammer|1","Pos":"scene:pointer|1","Try":"equals","Consume":"bookmark|1","Done":"flag","Ok":"check-circle","Back":"arrow-counter-clockwise|1","More":"signpost","Fail":"x-circle"},
-"zu0nc16owo-r2": {"ARG":"brackets-curly|1","RED":"funnel|2","TGT":"target|1","DEC":"tag|1","BS":"list-checks|2","RES":"equals|1","LUB":"arrows-merge|1","GLB":"parachute|9","FAIL":"x-circle|1","SUB":"swap|9"}
+"zry67s5756-r2": {"In":"text-t","Compile":"hammer|1","Pos":"scene:pointer|1","Try":"equals","Consume":"bookmark|1","Done":"flag","Ok":"check-circle","Back":"arrow-counter-clockwise|1","More":"signpost","Fail":"x-circle"}
 }
