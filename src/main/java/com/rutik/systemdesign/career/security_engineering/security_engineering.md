@@ -4,19 +4,21 @@ A security engineer finds how a system can be attacked, and helps its team to re
 
 Attack only a system that you own, or a training target that permits it. For any other system, get written permission first. Without it, a test can be a crime.
 
-- The expectations come from the security engineer guide of Dropbox (IC2 to IC6). It has no level for new graduates, so the first level uses its software engineer guide. The match with the level names here is the author's. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps the names of other companies.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Defined tasks with guidance, tested code, and basic attacks and defenses | A service that was attacked and repaired, with a test for each attack |
-| Mid | Small security problems owned, from risk to working control | A threat model of a real launch, with two changes in production |
-| Senior | Open security problems solved with other teams | One kind of flaw removed from all services, and an incident led |
-| Staff | A plan over years that lowers risk for several teams | Two other teams that changed their work because of a written direction |
-| Principal | The hardest security problems of a whole company | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Defined tasks with guidance, tested code, and basic attacks and defenses | A service that was attacked and repaired, with a test for each attack |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Reviews, threat models, and controls, done alone for a product | A threat model of a real launch, with two changes in production |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Open security problems solved with other teams | One kind of flaw removed from all services, and an incident led |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | The security of a whole platform, or the strategy of one security field | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | The hardest security problems of a whole company | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -26,9 +28,14 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Security Engineer II, by convention, says [one guide](https://www.techinterview.org/post/3233477866/google-security-engineer-interview/)), Amazon L4 (Security Engineer I), and Microsoft 59 to 60 (Security Engineer). All three companies have their own security engineer titles.
+
 ### Expected of a new graduate
 
-- Defined tasks are finished on time, with guidance. Code is clear and tested ([Dropbox IC1, software](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Amazon Security Engineer post for graduates of 2027 asks for knowledge of one security field, such as networks, access control, or cryptography, and for code or scripts in one language. The person builds controls and defenses with experienced colleagues ([Amazon](https://www.amazon.jobs/en/jobs/10557132/security-engineer-2027-us)).
+- No first level post for this work was found at Google or Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - Interviews test code. Candidates at Google describe security questions with easy and medium code, in reports mostly from 2019 to 2022 ([techinterview.org](https://www.techinterview.org/post/3233477866/google-security-engineer-interview/)).
 - Few posts are for juniors. In a 2026 study of the G7 countries, 0.7% of security posts had a junior title ([Help Net Security](https://www.helpnetsecurity.com/2026/08/24/cybersecurity-job-ads-ai-skills-research/)). A software post with security work inside the company is a second way in (author's advice).
 
@@ -62,18 +69,23 @@ The builds and drills take about 120 hours. With practice and mocks, plan 300 to
 
 ### Sources for new graduate
 
-- [Dropbox IC1 software engineer](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, security engineer 2027](https://www.amazon.jobs/en/jobs/10557132/security-engineer-2027-us) (official posts of one company each, 2026-12)
 - [Google security engineer, techinterview.org](https://www.techinterview.org/post/3233477866/google-security-engineer-interview/) (guide, 2026-12)
 - [Security posts in the G7, Help Net Security](https://www.helpnetsecurity.com/2026/08/24/cybersecurity-job-ads-ai-skills-research/) (data, 2026-12)
 - [Notes of a Google security engineer](https://github.com/gracenolan/Notes) (one report, 2026-12)
 
 ## New graduate to mid
 
+Mid is Google L4 (Security Engineer), Amazon L5 (Security Engineer II), and Microsoft 61 to 62 (Security Engineer II).
+
 ### Expected of a mid engineer
 
-- The person works on small, defined security problems and owns the solution, also when the way to it is open. The work lowers small risks to applications ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_security_engineer.html)).
-- The person tests systems with code review and attacks, applies basic principles such as least privilege, writes and runs security code, and helps in incidents (Dropbox IC2).
-- The person knows the tools and goals of attackers, and how common defenses work and fail (Dropbox IC2).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google Security Engineer post asks for two years each of security engineering, of reviews or threat models, and of code. The person designs, builds, and checks controls ([Google](https://www.google.com/about/careers/applications/jobs/results/94461557894718150-security-engineer-enterprise-security)).
+- One Amazon Security Engineer II post asks for a degree and one year of experience with threat models, code review, penetration tests, and one language ([Amazon](https://www.amazon.jobs/en/jobs/10628373/security-engineer-ii-amz10593754)).
+- One Microsoft Security Engineer II post at stage IC3 reviews code and deployments, shows the real effect of a flaw in a safe way, and is the security contact for product teams ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557007527)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - Interviews: Amazon has one or two phone screens, then five interviews of 60 minutes, on code review, scripts, threat models, security tests, web flaws, cryptography, and fundamentals. Its page gives no level.
 
 ### Steps to mid
@@ -101,17 +113,21 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2 security engineer](https://dropbox.github.io/dbx-career-framework/ic2_security_engineer.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, security engineer](https://www.google.com/about/careers/applications/jobs/results/94461557894718150-security-engineer-enterprise-security), [Amazon, Security Engineer II](https://www.amazon.jobs/en/jobs/10628373/security-engineer-ii-amz10593754), [Microsoft, Security Engineer II](https://apply.careers.microsoft.com/careers/job/1970393557007527) (official posts of one company each, 2026-12)
 - [Amazon security engineer](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/security-engineer) (official, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Security Engineer), Amazon L6 (Senior Security Engineer), and Microsoft 63 to 64 (Senior Security Engineer).
+
 ### Expected of a senior engineer
 
-- The person solves unclear security problems in large components, chooses among several solutions, and works across teams ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_security_engineer.html)).
-- The person has deep knowledge of at least one security field, does risk analyses that others can use for a decision, and leads others in incidents (Dropbox IC3).
-- Short measures lower the risk while the long fix is built (Dropbox IC3).
-- At the upper end, the person leads work of several teams, owns complex incidents, and turns trends in incidents into strategy ([Dropbox IC4](https://dropbox.github.io/dbx-career-framework/ic4_security_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google Senior Security Engineer post asks for five years each of security engineering, of reviews or threat models, and of code. The person leads reviews of designs and launches, and builds lasting patterns for access rights ([Google](https://www.google.com/about/careers/applications/jobs/results/99718000864568006-senior-security-engineer-google-cloud-business-platform)).
+- One Amazon Senior Security Engineer post asks for five years of finding risks and planning their repair, and for work as a mentor or technical lead. The person leads whole reviews of complex services ([Amazon](https://www.amazon.jobs/en/jobs/10485499/senior-security-engineer-proactive-security)).
+- One Microsoft post at stage IC4 attacks production systems with permission, finds out if a service can detect and stop an attack, and builds tools that make this work faster ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557076226)).
 
 ### Steps to senior
 
@@ -140,16 +156,19 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- Dropbox [IC3](https://dropbox.github.io/dbx-career-framework/ic3_security_engineer.html) and [IC4](https://dropbox.github.io/dbx-career-framework/ic4_security_engineer.html) security engineer, and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior security engineer](https://www.google.com/about/careers/applications/jobs/results/99718000864568006-senior-security-engineer-google-cloud-business-platform), [Amazon, senior security engineer](https://www.amazon.jobs/en/jobs/10485499/senior-security-engineer-proactive-security), [Microsoft, senior security engineer](https://apply.careers.microsoft.com/careers/job/1970393557076226) (official posts of one company each, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff security engineer sets a plan over years that lowers risk for several teams, works where no strategy exists yet, and owns the response to the most sensitive incidents ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_security_engineer.html), level guide, 2026-12).
+Staff is Google L6 (Staff Security Engineer) and Microsoft 65 to 66 (Principal Security Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for a staff security engineer asks for eight years, and leads the security of a whole platform ([Google](https://www.google.com/about/careers/applications/jobs/results/109200273162805958-staff-security-engineer)). One Microsoft post at stage IC5 sets the direction and strategy for threat detection across Teams and related services ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557078681)). Both are official posts, 2026-12.
 
 Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-staff) for the full list of expectations, steps, and evidence.
 
 ## Staff to principal
 
-A principal security engineer leads the most difficult security work across organizations, prepares for threats before they come, and connects business goals to security spending ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_security_engineer.html), level guide, 2026-12).
+Principal is Google L7 to L8 (Senior Staff Security Engineer and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Security Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for a senior staff security engineer asks for ten years of security and of technical leadership ([Google](https://www.google.com/about/careers/applications/jobs/results/136794369398055622-senior-staff-security-engineer-security-engineering-cloud-ciso)). One Amazon post for a principal security engineer sets the review method for applications in the whole company, and decides on the architecture of its most critical ones ([Amazon](https://www.amazon.jobs/en/jobs/3200807/principal-security-engineer-sdo-appsec-emea)). Both are official posts, 2026-12.
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

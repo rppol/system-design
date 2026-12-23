@@ -2,20 +2,21 @@
 
 A backend engineer builds services and the data behind them. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it.
 
-- Level names differ by company. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps them to the numbers of Google, Meta, Amazon, Microsoft, and Apple.
-- The expectations come from published level guides, mostly those of Dropbox and GitLab. This page reads Dropbox IC1, IC2, IC3, IC5, and IC6 as new graduate, mid, senior, staff, and principal. That match is the author's.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Defined tasks with guidance, in clear and tested code | A public service with users, and a coding round passed in practice |
-| Mid | Defined projects from design to launch, with little help | One launched feature with a design, users, and a number from before and after |
-| Senior | Solutions for open problems, and projects that others build | A project that two or more engineers built from one design, and a finished incident review |
-| Staff | Direction for several teams over years | Two other teams that changed their work because of a written direction |
-| Principal | Goals of a whole organization | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Defined tasks with guidance, in clear and tested code | A public service with users, and a coding round passed in practice |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Defined projects from design to launch, with little help | One launched feature with a design, users, and a number from before and after |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Solutions for open problems, and projects that others build | A project that two or more engineers built from one design, and a finished incident review |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | Direction for several teams over years | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -25,12 +26,15 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer II), Amazon L4 (SDE I), and Microsoft 59 to 60 (Software Engineer).
+
 ### Expected of a new graduate
 
-- Defined tasks are finished on time, with guidance from a manager or a lead. Questions come early ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html)).
-- Code is clear and tested. Bugs are in edge cases, and the main path works (Dropbox IC1).
-- Code that somebody else wrote is readable to this person, also in a large codebase (Dropbox IC1).
-- One Stripe post asks for programming in courses or side projects, an internship or a project with several people, and clear writing. It also asks for AI tools, with a careful check of their output ([Stripe](https://stripe.com/jobs/search?gh_jid=8128744)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google post for early careers asks for a degree or equal experience, one year of data structures or algorithms, and one year of software in C++ and Python. The person develops features next to senior engineers ([Google](https://www.google.com/about/careers/applications/jobs/results/111182182432547526-software-engineer-compilers-runtimes-and-toolchains-early-career)).
+- One Amazon post for graduates of 2027 asks for one programming language, data structures, algorithms, or object-oriented design, and AI tools. The person splits problems into parts, reviews code, writes documentation, checks AI code with care, and helps on call ([Amazon](https://www.amazon.jobs/en/jobs/10593520/software-development-engineer-2027)).
+- One Microsoft post with the title Software Engineer says that it suits an engineer early in the career. The person analyzes data and repairs problems with support from experienced engineers, and writes and tests code ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393556978214)). It prints no level, so the match is the author's.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - The interviews are mostly code. Guides report no design round at Google, and at Meta a coding screen, two coding rounds, and one behavioral round. [Rounds by company](../rounds_by_company/rounds_by_company.md) has the lists.
 - Openings are few. Large technology companies hire about 65% fewer new graduates than in 2019, and early startups about 76% fewer ([SignalFire](https://www.signalfire.com/blog/signalfire-state-of-talent-report-2026)).
 
@@ -67,20 +71,22 @@ The builds take about 115 hours. With practice and mocks, plan 300 to 600.
 
 ### Sources for new graduate
 
-- [Dropbox IC1 software engineer](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html) (level guide, 2026-12)
-- [Stripe new graduate post](https://stripe.com/jobs/search?gh_jid=8128744) (official post, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, early career](https://www.google.com/about/careers/applications/jobs/results/111182182432547526-software-engineer-compilers-runtimes-and-toolchains-early-career), [Amazon, SDE 2027](https://www.amazon.jobs/en/jobs/10593520/software-development-engineer-2027), and [Microsoft, software engineer](https://apply.careers.microsoft.com/careers/job/1970393556978214) (official posts of one company each, 2026-12)
 - [SignalFire State of Talent](https://www.signalfire.com/blog/signalfire-state-of-talent-report-2026) (data, 2026-12)
 - [Google new graduate](https://simplify.jobs/blog/google-new-grad-swe-interview-guide) and [Meta new graduate](https://simplify.jobs/blog/meta-new-grad-swe-interview), Simplify (guide, 2026-12)
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III), Amazon L5 (SDE II), and Microsoft 61 to 62 (Software Engineer II).
+
 ### Expected of a mid engineer
 
-- Defined projects go from design to implementation and rollout. The person finds the right solution for a defined problem alone, with high-level guidance from the manager ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html)).
-- Existing designs in the area are understood, and changed where needed. Other people's code gets debugged (Dropbox IC2).
-- Problems in service are noticed from key metrics, and repaired inside the person's own area (Dropbox IC2).
-- Small features ship with minimal guidance, and technical problems are of moderate scope. The engineer reviews code and joins the on-call rotation ([GitLab backend](https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/)).
-- Dropbox gives 1.5 to 2 years as the typical time before this level ([promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html)). A guide gives 18 months to two years at Amazon, where a long stay below it counts against a person ([Design Gurus](https://www.designgurus.io/blog/amazon-sde-levels)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L4 post asks for two years of software development. The person designs, tests, and launches features, adds monitoring, rolls out behind experiments, reviews designs, and joins the on-call rotation ([Google](https://www.google.com/about/careers/applications/jobs/results/135368132091880134-software-engineer-iii-infrastructure)).
+- One Amazon SDE II post asks for five years of software development and three of design. Others ask for three and two ([Amazon](https://www.amazon.jobs/en/jobs/10565065/software-development-engineer-ii-books-purchase-payments-experience)). The person designs the client and server side of applications, writes APIs, and documents them ([Amazon](https://www.amazon.jobs/en/jobs/10560180/software-development-engineer-ii)).
+- One Microsoft post at stage IC3, which is Software Engineer II, gives own parts of a platform to the person, with their reliability, alerts, and on-call duty ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557114415)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - Interviews add design. Guides report one design round at Meta, and at Amazon one design round and sometimes a class design round.
 
 ### Steps to mid
@@ -113,20 +119,21 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html), [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
-- [GitLab backend engineer](https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, Software Engineer III](https://www.google.com/about/careers/applications/jobs/results/135368132091880134-software-engineer-iii-infrastructure), [Amazon, SDE II](https://www.amazon.jobs/en/jobs/10560180/software-development-engineer-ii), and [Microsoft, software engineer IC3](https://apply.careers.microsoft.com/careers/job/1970393557114415) (official posts of one company each, 2026-12)
 - [Meta E4](https://www.hellointerview.com/guides/meta/e4) and [Amazon L5](https://www.hellointerview.com/guides/amazon/l5), Hello Interview (guide, 2026-12)
-- [Amazon levels, Design Gurus](https://www.designgurus.io/blog/amazon-sde-levels) (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer), Amazon L6 (SDE III, in posts Sr. SDE), and Microsoft 63 to 64 (Senior Software Engineer).
+
 ### Expected of a senior engineer
 
-- Open problems get a solution. The person defines milestones, delivers projects for the quarterly goals of the team, and may be the technical lead of a project ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html)).
-- Problems that belong to other teams are found and raised early. Less experienced members get help with their craft (Dropbox IC3).
-- Problems are of high scope and complexity. The person diagnoses and prevents performance problems at scale, and improves the standards of the team ([GitLab senior backend](https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/)).
-- At the upper end, larger projects cross team limits, and each launch has monitoring, known failure areas, and success metrics ([Dropbox IC4](https://dropbox.github.io/dbx-career-framework/ic4_software_engineer.html)). Dropbox expects all engineers to reach IC4 over time, and many stay there.
-- Dropbox gives 2 to 3 years as the typical time from IC2 to IC3.
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L5 post asks for five years, and for the design and operation of large distributed systems. The person leads the performance work of an engine ([Google](https://www.google.com/about/careers/applications/jobs/results/82406396443665094-senior-software-engineer)).
+- One Amazon Sr. SDE post asks for five years of software and five years of leading design or architecture, and for work as a mentor or technical lead ([Amazon](https://www.amazon.jobs/en/jobs/10610935/sr-software-development-engineer-ace)).
+- One Microsoft post at stage IC4, Senior, asks for four years. The person drives the architecture of distributed systems, leads work from concept to live operation, agrees on strategy with partner teams, and mentors ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557139882)).
 - Interviews test design and leadership. At Google, the behavioral round decides the senior level most, says one guide ([Hello Interview](https://www.hellointerview.com/guides/google/l5)).
 
 ### Steps to senior
@@ -160,14 +167,14 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- [Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html), [IC4](https://dropbox.github.io/dbx-career-framework/ic4_software_engineer.html), [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
-- [GitLab senior backend engineer](https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior software engineer](https://www.google.com/about/careers/applications/jobs/results/82406396443665094-senior-software-engineer), [Amazon, Sr. SDE](https://www.amazon.jobs/en/jobs/10610935/sr-software-development-engineer-ace), and [Microsoft, senior software engineer](https://apply.careers.microsoft.com/careers/job/1970393557139882) (official posts of one company each, 2026-12)
 - [Google L5, Hello Interview](https://www.hellointerview.com/guides/google/l5) (guide, 2026-12)
-- [Google levels](https://www.designgurus.io/blog/google-software-engineer-levels) and [Amazon levels](https://www.designgurus.io/blog/amazon-sde-levels), Design Gurus (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff engineer sets the technical direction of several teams for years, and delivers it by building or by leading ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html), level guide, 2026-12). The main steps: name a problem that costs two or more teams, check that leaders want it solved, write the direction, and move two teams to it with numbers from before and after.
+Staff is Google L6 (Staff Software Engineer) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L6 asks for eight years, sets priorities that support the goals of the organization, and aligns strategy and decisions across teams ([Google](https://www.google.com/about/careers/applications/jobs/results/115283448750318278-staff-software-engineer-google-search), official post, 2026-12). The main steps: name a problem that costs two or more teams, check that leaders want it solved, write the direction, and move two teams to it with numbers from before and after.
 
 A good design exercise for this path: one show has 50,000 seats, a million buyers come in the first minute, and other shows must keep selling. Compare with [the ticket sale design](../../hld/case_studies/design_flash_sale_ticketing.md).
 
@@ -175,6 +182,7 @@ Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-s
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company, and makes technical choices that have no single right answer and affect many teams ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html), level guide, 2026-12). The company must also need such a role, so ask that first (author's advice).
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Software Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Amazon post for a principal asks for ten years of software and of leading design, and for a technical strategy of several years ([Amazon](https://www.amazon.jobs/en/jobs/10602681/principal-software-engineer-aws-distributed-sql)). One Google post for a principal asks for 15 years ([Google](https://www.google.com/about/careers/applications/jobs/results/105802161341768390-principal-engineer-google-compute-engine-specialized-instances)). Both are official posts, 2026-12. The company must also need such a role, so ask that first (author's advice).
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

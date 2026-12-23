@@ -2,7 +2,9 @@
 
 An MLOps or ML platform engineer runs the models that other people train, and builds the platform for it. The person knows which version answers, can bring an old one back, and notices when the answers go wrong. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it. The path is close to [SRE and DevOps](../sre_and_devops/sre_and_devops.md).
 
-- No published level guide for this title was found. The general expectations come from the reliability engineer guide of Dropbox (IC1, IC2, IC3, IC5, IC6). The expectations of the field come from job posts, each one the text of a single company in December 2026. Reddit has the same role at two levels. The match with the level names here is the author's.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - A recruiter finds four different jobs behind this title, so read the duties in the post ([KORE1](https://www.kore1.com/mlops-interview-questions-2026/), guide from a recruiter that earns a fee, 2026-12).
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates. No step needs a GPU.
 
@@ -10,12 +12,12 @@ An MLOps or ML platform engineer runs the models that other people train, and bu
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Defined tasks in serving and testing models | A model service where each answer names its version, and an old version returns in a minute |
-| Mid | Well-scoped platform features, from design to monitoring | One feature that a model team uses, and wrong answers found while all health checks were green |
-| Senior | Platform projects from design to improvement in production | A release path that two or more model teams use alone |
-| Staff | The architecture of the ML platform for complex projects | Two other teams that changed their work because of a written direction |
-| Principal | Platform capabilities that many teams adopt | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Defined tasks in serving and testing models | A model service where each answer names its version, and an old version returns in a minute |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Well-scoped platform features, from design to monitoring | One feature that a model team uses, and wrong answers found while all health checks were green |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Platform projects from design to improvement in production | A release path that two or more model teams use alone |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | The architecture of the ML platform for complex projects | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Platform capabilities that many teams adopt | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -25,9 +27,14 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer, ML Infrastructure), Amazon L4 (SDE I), and Microsoft 59 to 60 (Software Engineer). The three companies post this work under software engineer titles, so those levels are shown.
+
 ### Expected of a new graduate
 
-- The person knows the basics of operating systems or networks, debugs simple problems, and automates simple tasks ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_reliability_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google post for early careers in 2027 asks for a PhD. The person learns the systems for training and serving models from end to end, and finds and builds improvements of their efficiency ([Google](https://www.google.com/about/careers/applications/jobs/results/139786798740972230-software-engineer-ml-infrastructure-phd-early-career-2027)).
+- No first level post for this work was found at Amazon or Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - One SambaNova post for new graduates asks for a bachelor's degree, strong Python, basic systems design, PyTorch, and a serving framework such as vLLM. The person builds inference features and endpoints, writes tests for accuracy, and debugs latency and reliability ([SambaNova](https://sambanova.ai/sambanova-available-positions/?gh_jid=6224938004)).
 - The lowest level in the guide of the recruiter has three years of experience. So prepare for an SRE or backend interview too, and look for a team with models in production.
 
@@ -57,16 +64,23 @@ The build takes about 32 hours, on top of the server and the coding practice of 
 
 ### Sources for new graduate
 
-- [Dropbox IC1 reliability engineer](https://dropbox.github.io/dbx-career-framework/ic1_reliability_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, ML infrastructure, early career 2027](https://www.google.com/about/careers/applications/jobs/results/139786798740972230-software-engineer-ml-infrastructure-phd-early-career-2027) (official posts of one company each, 2026-12)
 - [SambaNova, ML infrastructure engineer, new graduate](https://sambanova.ai/sambanova-available-positions/?gh_jid=6224938004) (official post of one company, 2026-12)
 - [MLOps interviews, KORE1](https://www.kore1.com/mlops-interview-questions-2026/) (guide from a recruiter that earns a fee, 2026-12)
 - [Entry level posts, Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III, AI/ML infrastructure), Amazon L5 (SDE II or Machine Learning Engineer II), and Microsoft 61 to 62 (Software Engineer II).
+
 ### Expected of a mid engineer
 
-- The person debugs system problems, finds bottlenecks, and reduces toil with automation ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_reliability_engineer.html)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L4 post for cloud infrastructure asks for two years of Python or C++, and one of machine learning from end to end ([Google](https://www.google.com/about/careers/applications/jobs/results/93546764220408518-software-engineer-iii-aiml-google-cloud-compute-infrastructure)).
+- One Amazon Machine Learning Engineer II post asks for three years of software and two of design. The person owns the larger part of the software that serves models ([Amazon](https://www.amazon.jobs/en/jobs/10587705/machine-learning-engineer-ii-aws-inference-optimization)).
+- One Microsoft post at stage IC3 designs and builds distributed systems that run AI workloads in containers for many regions ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557041124)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - One Reddit post asks for three to four years. The person owns well-scoped platform features from design to monitoring, with guidance on scope, and learns the needs of ML engineers ([Reddit](https://job-boards.greenhouse.io/reddit/jobs/8486997)).
 - Interviews: the recruiter suggests three talks. One is on which model runs and how it is replaced, one on a real fault, and one on an own system.
 
@@ -93,15 +107,22 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2 reliability engineer](https://dropbox.github.io/dbx-career-framework/ic2_reliability_engineer.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, Software Engineer III, AI/ML infrastructure](https://www.google.com/about/careers/applications/jobs/results/93546764220408518-software-engineer-iii-aiml-google-cloud-compute-infrastructure), [Amazon, Machine Learning Engineer II, inference](https://www.amazon.jobs/en/jobs/10587705/machine-learning-engineer-ii-aws-inference-optimization), [Microsoft, Software Engineer II, AI containers](https://apply.careers.microsoft.com/careers/job/1970393557041124) (official posts of one company each, 2026-12)
 - [Reddit, ML platform engineer](https://job-boards.greenhouse.io/reddit/jobs/8486997) (official post of one company, 2026-12)
 - [MLOps interviews, KORE1](https://www.kore1.com/mlops-interview-questions-2026/) (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer), Amazon L6 (Sr. SDE or Senior Machine Learning Engineer), and Microsoft 63 to 64 (Senior Software Engineer).
+
 ### Expected of a senior engineer
 
-- The person improves the reliability and efficiency of an important system with its owners, and decides which risk to fix first ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_reliability_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L5 post asks for five years of software and three of machine learning from end to end. The person finds performance problems in training and serving, and builds tools for other engineers ([Google](https://www.google.com/about/careers/applications/jobs/results/88663248965903046-senior-software-engineer-cloud-aiml-infrastructure)).
+- One Amazon Senior Machine Learning Engineer post asks for five years of software and of leading design. The person makes the serving of models faster, turns the needs of scientists into solutions that are ready for production, and mentors ([Amazon](https://www.amazon.jobs/en/jobs/10591841/senior-machine-learning-engineer-sagemaker-inference)).
+- One Microsoft senior post leads the architecture of the same container platform for AI workloads ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557130770)).
 - The senior version of the Reddit post asks for five or more years. The person owns projects from technical design through launch and monitoring to further improvement ([Reddit](https://job-boards.greenhouse.io/reddit/jobs/8486996)). The words "well-scoped" and "with guidance" are gone.
 
 ### Steps to senior
@@ -131,17 +152,20 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- [Dropbox IC3 reliability engineer](https://dropbox.github.io/dbx-career-framework/ic3_reliability_engineer.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior engineer, cloud AI/ML infrastructure](https://www.google.com/about/careers/applications/jobs/results/88663248965903046-senior-software-engineer-cloud-aiml-infrastructure), [Amazon, senior machine learning engineer, inference](https://www.amazon.jobs/en/jobs/10591841/senior-machine-learning-engineer-sagemaker-inference), [Microsoft, senior engineer, AI containers](https://apply.careers.microsoft.com/careers/job/1970393557130770) (official posts of one company each, 2026-12)
 - [Reddit, senior ML platform engineer](https://job-boards.greenhouse.io/reddit/jobs/8486996) (official post of one company, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff reliability engineer defines the main reliability targets of an area and drives its strategy ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_reliability_engineer.html), level guide, 2026-12). One Stripe post for a staff engineer on its ML platform asks for ten or more years. The person owns the architecture of large projects, sets direction where the needs are unclear, and leads work of several teams ([Stripe](https://stripe.com/jobs/search?gh_jid=7939868), official post of one company, 2026-12).
+Staff is Google L6 (Staff Software Engineer) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L6 asks for eight years of software, and five of leading ML design and its optimization from end to end ([Google](https://www.google.com/about/careers/applications/jobs/results/80478094640456390-staff-software-engineer-aiml-google-cloud)). One Stripe post for a staff engineer on its ML platform owns the architecture of large projects, and leads work of several teams ([Stripe](https://stripe.com/jobs/search?gh_jid=7939868)). Both are official posts, 2026-12.
 
 Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-staff) for the full list of expectations, steps, and evidence.
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_reliability_engineer.html), level guide, 2026-12). One Roblox post for a principal engineer on its ML platform asks for capabilities that many teams adopt, a full and shared GPU fleet, success metrics that improve each quarter, and help for senior engineers ([Roblox](https://careers.roblox.com/jobs/7872401?gh_jid=7872401), official post of one company, 2026-12).
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Software Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Roblox post for a principal engineer on its ML platform asks for capabilities that many teams adopt, and for a full and shared GPU fleet ([Roblox](https://careers.roblox.com/jobs/7872401?gh_jid=7872401), official post, 2026-12).
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

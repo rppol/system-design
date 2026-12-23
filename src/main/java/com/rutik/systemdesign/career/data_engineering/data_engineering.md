@@ -2,19 +2,21 @@
 
 A data engineer brings data from many sources into tables that people trust. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it. The path is close to [Backend](../backend/backend.md).
 
-- The expectations come from two published level guides: the data engineer guide of Dropbox (IC1, IC2, IC3, IC4, IC5), and the data engineer guide of the UK government. The match with the level names here is the author's. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps the names of other companies.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Defined tasks with guidance, in tested code and data models | A pipeline that ran for 30 days, and that two people used |
-| Mid | Data projects from design to rollout, and data models for simple problems | One data product launched, with users and a number from before and after |
-| Senior | Solutions for open data problems, and pipelines that others build | A project that two or more engineers built, and a wrong number traced and repaired |
-| Staff | The data strategy of several teams | Two other teams that changed their work because of a written direction |
-| Principal | Goals of a whole organization | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Defined tasks with guidance, in tested code and data models | A pipeline that ran for 30 days, and that two people used |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Pipelines and data models built and run alone | One data product launched, with users and a number from before and after |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Solutions for open data problems, and pipelines that others build | A project that two or more engineers built, and a wrong number traced and repaired |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | The architecture and the shared definitions of the data of a whole product | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -24,9 +26,14 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Data Engineer), Amazon L4 (Data Engineer I), and Microsoft 59 to 60 (Software Engineer). Google and Amazon have their own data engineer titles. Microsoft posts most of this work under software engineer titles.
+
 ### Expected of a new graduate
 
-- Defined tasks are finished with guidance. Code and data models are clear and tested, and the person can read pipelines and models that others wrote ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_data_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Amazon Data Engineer I post asks for experience with data models, warehouses, and pipelines, one query language, and one scripting language. The person builds pipelines from many sources, improves models and workflows, and writes code that is secure, testable, and easy to maintain ([Amazon](https://www.amazon.jobs/en/jobs/10616803/data-engineer-i)).
+- No first level post for this work was found at Google or Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - Interviews: at Amazon, one interview and then three or four more, on SQL, data models, moving data, one programming language, and the Leadership Principles. At Google, one or two screens with SQL and code, then four or five interviews, in one guide. The guide names no level.
 - In US posts of spring 2026, 21.8% of the data analyst posts and 14.3% of the software engineer posts were for entry level, and much less for data engineers ([Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/)).
 
@@ -59,16 +66,23 @@ The builds and drills take about 85 hours. With practice and mocks, plan 300 to 
 
 ### Sources for new graduate
 
-- [Dropbox IC1 data engineer](https://dropbox.github.io/dbx-career-framework/ic1_data_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, Data Engineer I](https://www.amazon.jobs/en/jobs/10616803/data-engineer-i) (official posts of one company each, 2026-12)
 - [Amazon, data roles for students](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/university/data) (official, 2026-12)
 - [Google data engineer](https://www.aced.io/guides/google-data-engineer-interview) and [Meta data engineer](https://www.aced.io/guides/meta-data-engineer-interview), Aced, and [Meta, Prepfully](https://prepfully.com/interview-guides/facebook-data-engineer.md) (guide, 2026-12)
 - [Entry level posts, Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
 
 ## New graduate to mid
 
+Mid is Google L4 (Data Engineer, or Software Engineer III), Amazon L5 (Data Engineer II), and Microsoft 61 to 62 (Software Engineer II).
+
 ### Expected of a mid engineer
 
-- Data projects go from design to rollout with high-level guidance. The person splits a simple business problem into parts of a data model, and takes the limits of the platform and the shape of the data into account ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_data_engineer.html)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google Data Engineer post without a level asks for Python, one year of data warehouses, and one of AI agents. The person develops, tests, and maintains large pipelines alone, and helps with their design ([Google](https://www.google.com/about/careers/applications/jobs/results/96475915810153158-data-engineer)).
+- One Amazon Data Engineer II post asks for three years of data engineering, with one year each of loading processes, data models, and SQL at large scale ([Amazon](https://www.amazon.jobs/en/jobs/10621166/data-engineer-ii)).
+- One post of GitHub, a Microsoft company, at stage IC3 owns the health of data systems, writes proposals and prototypes, reviews code, and joins the on-call rotation ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557109153)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - A data engineer connects systems with data flows, documents the mapping from source to target, makes manual flows repeatable, and builds data that others can analyze ([UK government](https://ddat-capability-framework.service.gov.uk/role/data-engineer/)).
 - Interviews: at Meta, a screen with 25 minutes of SQL and 25 of Python, then three or four interviews on product questions, a data model, SQL, and Python, and one on behavior. The guide names no level.
 
@@ -99,16 +113,22 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2 data engineer](https://dropbox.github.io/dbx-career-framework/ic2_data_engineer.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, data engineer](https://www.google.com/about/careers/applications/jobs/results/96475915810153158-data-engineer), [Amazon, Data Engineer II](https://www.amazon.jobs/en/jobs/10621166/data-engineer-ii), [Microsoft, GitHub data platform](https://apply.careers.microsoft.com/careers/job/1970393557109153) (official posts of one company each, 2026-12)
 - [UK government, data engineer](https://ddat-capability-framework.service.gov.uk/role/data-engineer/) (level guide, page of May 2026, 2026-12)
 - [Meta data engineer, Prepfully](https://prepfully.com/interview-guides/facebook-data-engineer.md) (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Data Engineer), Amazon L6 (Senior Data Engineer), and Microsoft 63 to 64 (Senior Software Engineer).
+
 ### Expected of a senior engineer
 
-- Open problems get a data solution, delivered in milestones. The parts are testable, and problems with data of other teams are raised early ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_data_engineer.html)).
-- At the upper end, complex pipelines go live and old ones end safely, with monitoring and known failure areas, and other teams adopt the data models ([Dropbox IC4](https://dropbox.github.io/dbx-career-framework/ic4_data_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google Senior Data Engineer post asks for five years of data processing and five of warehouse programs. The person shapes unclear requests with other teams, starts from the business problem, and writes short design documents and data definitions ([Google](https://www.google.com/about/careers/applications/jobs/results/106950154560381638-senior-data-engineer-merchant-shopping)).
+- One Amazon Senior Data Engineer post asks for five years of data engineering and for mentoring. The person owns the data architecture of the team, sets rules for pipelines, reviews them, and builds patterns that several teams adopt ([Amazon](https://www.amazon.jobs/en/jobs/10620332/senior-data-engineer-aws-analytics-engineering)).
+- One Microsoft post at stage IC4 designs pipelines and data stores for speed, scale, fresh data, and cost, and takes reports from the request to production ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557075386)).
 - A senior data engineer reuses existing flows, leads the build of streaming systems, and makes processes faster ([UK government](https://ddat-capability-framework.service.gov.uk/role/data-engineer/)).
 
 ### Steps to senior
@@ -137,17 +157,20 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- Dropbox [IC3](https://dropbox.github.io/dbx-career-framework/ic3_data_engineer.html) and [IC4](https://dropbox.github.io/dbx-career-framework/ic4_data_engineer.html) data engineer, and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior data engineer](https://www.google.com/about/careers/applications/jobs/results/106950154560381638-senior-data-engineer-merchant-shopping), [Amazon, senior data engineer](https://www.amazon.jobs/en/jobs/10620332/senior-data-engineer-aws-analytics-engineering), [Microsoft, senior software engineer, data platform](https://apply.careers.microsoft.com/careers/job/1970393557075386) (official posts of one company each, 2026-12)
 - [UK government, data engineer](https://ddat-capability-framework.service.gov.uk/role/data-engineer/) (level guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff data engineer sets the technical and data strategy of several teams for years, and designs data models that are hard to misuse and that many systems depend on ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_data_engineer.html), level guide, 2026-12). In the UK government guide, a lead shares data flows between teams and sets standards ([UK government](https://ddat-capability-framework.service.gov.uk/role/data-engineer/), level guide, 2026-12).
+Staff is Google L6 (Staff Software Engineer, Data Engineering) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L6 asks for eight years of software and five of data pipelines or warehouses. The person defines the architecture and goals of the data warehouse of Search with data scientists ([Google](https://www.google.com/about/careers/applications/jobs/results/127589984973529798-staff-software-engineer-data-engineering-search)). One Microsoft post with the title Senior Data Engineer, at the higher stage IC5, owns the shared schemas and metric definitions for user experience data across its security products ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557078554)). Both are official posts, 2026-12.
 
 Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-staff) for the full list of expectations, steps, and evidence.
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company, and makes technical choices that have no single right answer and affect many teams ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html), level guide for software engineers, 2026-12). The Dropbox guide for data engineers ends at staff.
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Software Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L7 leads work on its managed Spark service ([Google](https://www.google.com/about/careers/applications/jobs/results/112887315486909126-senior-staff-software-engineer-managed-spark-agentic-data-cloud), official post, 2026-12).
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

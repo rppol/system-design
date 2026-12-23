@@ -5254,6 +5254,7 @@ function mdInline(t) {
       const [path, frag] = url.split("#");                       // relative repo link -> open in reader
       return `<a class="md-link" data-rel="${esc(path)}"${frag ? ` data-frag="${esc(frag)}"` : ""} href="#">${txt}</a>`;
     })
+    .replace(/&lt;br ?\/?&gt;/g, "<br>")
     .replace(/\0(\d+)\0/g, (m, i) => `<code>${code[i]}</code>`);
 }
 

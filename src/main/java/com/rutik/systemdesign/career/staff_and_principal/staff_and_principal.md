@@ -2,7 +2,9 @@
 
 The two levels above senior are the same for every path. Only the design prompts differ. This page shows what companies expect at each level, what to do to reach it, and what shows that a person works at it.
 
-Titles differ. Amazon has no staff level, and Principal (L7) comes directly after senior. At Google, L7 is Senior Staff and L8 is Principal. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the full table.
+The levels are those of Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+
+Titles do not match. Google has Staff (L6), Senior Staff (L7), and Principal (L8). Amazon has no staff title, and Principal (L7) comes directly after senior. Microsoft gives the title Principal to levels 65 to 67, and Partner to 68 and 69.
 
 The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
@@ -10,20 +12,21 @@ The steps and the evidence are the author's advice, unless a source stands next 
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| Senior | Solutions for open problems, and projects that others build | A project that two or more engineers built from one design |
-| Staff | Direction for several teams over years, with judgment for the whole organization | Two other teams that changed their work, each with a number from before and after |
-| Principal | Goals of a whole organization, and choices with no single right answer | Leaders of several teams who plan from one document, and one number for the organization |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Solutions for open problems, and projects that others build | A project that two or more engineers built from one design |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | Direction for several teams over years, with judgment for the whole organization | Two other teams that changed their work, each with a number from before and after |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization, and choices with no single right answer | Leaders of several teams who plan from one document, and one number for the organization |
 
 ## Senior to staff
 
+Staff is Google L6 (Staff Software Engineer) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (Sr. SDE, the senior level) to L7 (Principal).
+
 ### Expected of a staff engineer
 
-- The person sets the technical strategy of several teams for several years, and delivers it by building or by leading ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html)).
-- The person defines what to do and how, for open problems with hard priorities. The roadmaps of other teams change because of this (Dropbox IC5).
-- Decisions favor the wider engineering organization over the own team (Dropbox IC5).
-- Systems stay healthy without the expert who built them. Build or buy decisions are correct (Dropbox IC5).
-- At GitLab, a staff engineer solves the most complex problems of the team, and improves standards and other engineers across it. GitLab prefers to hire at senior and to let the team raise people to staff ([GitLab backend](https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/)).
-- One Affirm post asks for the technical strategy of a team for a year, work across teams, and ownership of operations. It asks for eight or more years ([Affirm](https://job-boards.greenhouse.io/affirm/jobs/7800317003)).
+- The scope moves from one team to several. Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)). At Amazon, the step to L6 already asks for influence outside the own team, and for documents that changed how other teams work ([Amazon](https://www.designgurus.io/blog/amazon-sde-levels)).
+- One Google L6 post asks for eight years of code and three of design and architecture. The person sets priorities that support the goals of the organization, finds the problems with high value, prevents unclear ones early, and aligns strategy and decisions across teams ([Google](https://www.google.com/about/careers/applications/jobs/results/115283448750318278-staff-software-engineer-google-search)).
+- One Microsoft post at stage IC5 leads the architecture of complex systems, drives solutions across several teams, weighs the trade-offs, brings partner organizations to agree, and builds patterns that teams adopt ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557026001)).
+- Amazon has no post for this level. One Sr. SDE post (L6, senior) already names work of this kind: the person influences data strategy and investment decisions together with principal engineers, and writes recommendations that reach leaders across AWS Fintech ([Amazon](https://www.amazon.jobs/en/jobs/10494586/senior-software-development-engineer-aws-fintech)).
+- Supporting source, because the three companies publish no level guide: at Dropbox, a staff engineer sets a strategy over several years, decides for the wider organization over the own team, and leaves systems healthy without the expert who built them ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html)).
 - Interviews: Google has two design rounds of 60 minutes, one or two coding rounds, and one leadership round. Design and leadership have the most weight ([Google L6](https://www.hellointerview.com/guides/google/l6)). Meta has two design rounds, and a talk about a past project for some teams ([Meta E6](https://www.hellointerview.com/guides/meta/e6)).
 
 ### Steps to staff
@@ -61,31 +64,34 @@ Design prompts by path:
 
 ### Reasons people stay at senior
 
-- Senior is a career level. Dropbox expects engineers to reach IC4 over time, and says that many stay there ([promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html)).
+- Senior is a career level. Most long-term engineers at Google settle at L5, and at Microsoft most stay at 63. The step from 64 to 65 is the hardest common promotion at Microsoft, says one guide (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
 - The project does not matter to the company. One engineer who was promoted twice says that the shipped projects must be ones that the company cares about ([Goedecke](https://seangoedecke.com/staff-engineer-promotions)).
 - No sponsor speaks for the person. The sponsor is almost always the direct manager ([StaffEng](https://staffeng.com/guides/find-your-sponsor/)).
 - The company does not offer the way up. In one small survey, two thirds of staff engineers got the title in their own company, and one third changed company ([StaffEng](https://staffeng.com/guides/getting-the-title-where-you-are/)). The engineer above says that it is almost always easier to be hired into the role.
 
 ### Sources for staff
 
-- [Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html) and [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), [GitLab staff backend engineer](https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/) (level guide, 2026-12)
-- [Affirm staff engineer, ledger](https://job-boards.greenhouse.io/affirm/jobs/7800317003) (official post, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, staff software engineer](https://www.google.com/about/careers/applications/jobs/results/115283448750318278-staff-software-engineer-google-search), [Microsoft, principal software engineer IC5](https://apply.careers.microsoft.com/careers/job/1970393557026001), [Amazon, Sr. SDE](https://www.amazon.jobs/en/jobs/10494586/senior-software-development-engineer-aws-fintech) (official posts of one company each, 2026-12)
 - [Google L6](https://www.hellointerview.com/guides/google/l6) and [Meta E6](https://www.hellointerview.com/guides/meta/e6), Hello Interview (guide, 2026-12)
 - [Getting the title](https://staffeng.com/guides/getting-the-title-where-you-are/) (data from a small survey, 2026-12)
 - [Find your sponsor](https://staffeng.com/guides/find-your-sponsor/) and [promotion packets](https://staffeng.com/guides/promo-packets/), StaffEng (guide, 2026-12)
 - [Promoted to staff twice](https://seangoedecke.com/staff-engineer-promotions) (one report, 2026-12)
+- [Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html) (level guide, 2026-12)
 
 ## Staff to principal
+
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal, then Partner).
 
 The public evidence for this level is thinner than for the levels below. Ladders and job posts say what is expected. For the interviews there is one report from Amazon, one talk with a person who had the job, and guides.
 
 ### Expected of a principal engineer
 
-- The person owns goals of the organization or the company that several teams share for several years ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html)).
-- The person makes technical choices that have no one clearly correct answer and that affect the whole organization, and brings people behind them with clear reasons (Dropbox IC6).
-- The person works with directors on the long-term strategy, and presents it to executives (Dropbox IC6).
-- Some designs need research first, because past experience does not cover them (Dropbox IC6).
-- One Roblox post for a principal engineer asks for platform capabilities that many teams adopt, success metrics that improve each quarter, and help for senior engineers ([Roblox](https://careers.roblox.com/jobs/7872401?gh_jid=7872401)).
+- The scope is an organization or a division. Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L7 post asks for eight years of software and five of design. The person leads projects with high impact, coaches a team in several places, and makes goals clear across teams ([Google](https://www.google.com/about/careers/applications/jobs/results/117710134263587526-senior-staff-software-engineer-google-cloud)). Two Google posts for a principal ask for 15 years. One defines the roadmap of a product line ([Google](https://www.google.com/about/careers/applications/jobs/results/105802161341768390-principal-engineer-google-compute-engine-specialized-instances)). The other defines the architecture for the evaluation of agents, and spends 70 to 80% of the time on code, prototypes, and designs ([Google](https://www.google.com/about/careers/applications/jobs/results/122416307097215686-principal-engineer-agent-harness-and-capabilities-geminiapp-deepmind)).
+- One Amazon post for a principal asks for ten years of software and ten of leading design. The person sets a technical strategy of several years, and leads complex projects across organizations ([Amazon](https://www.amazon.jobs/en/jobs/10602681/principal-software-engineer-aws-distributed-sql)).
+- One Microsoft post at stage IC6 leads and grows a team, and owns the cost, the availability, and the operation of a platform that serves millions of customers ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557114433)).
+- Supporting source, because the three companies publish no level guide: at Dropbox, a principal engineer makes choices with no single right answer, works with directors on the long-term strategy, and presents it to executives ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html)).
 - Google L7 (Senior Staff, one level below Principal): one guide says that engineers have 12 or more years, and that most were promoted inside Google ([Design Gurus](https://www.designgurus.io/answers/detail/what-is-a-level-7-engineer-at-google)).
 - Interviews: one Amazon report of 2022 lists two coding rounds, two design rounds, a walk through the resume, and talks with the recruiter and the hiring manager ([Blind](https://www.teamblind.com/post/amazon-pe-loop-7-rounds-xfrokgps)). At Google L7 there is often one coding round or none, says the guide above.
 
@@ -117,8 +123,10 @@ No source supports a number of hours for this level.
 
 ### Sources for principal
 
-- [Dropbox IC6 principal software engineer](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html) (level guide, 2026-12)
-- [Roblox principal engineer, ML platform](https://careers.roblox.com/jobs/7872401?gh_jid=7872401) (official post, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior staff engineer](https://www.google.com/about/careers/applications/jobs/results/117710134263587526-senior-staff-software-engineer-google-cloud), [Google, principal engineer, compute](https://www.google.com/about/careers/applications/jobs/results/105802161341768390-principal-engineer-google-compute-engine-specialized-instances), [Google, principal engineer, agents](https://www.google.com/about/careers/applications/jobs/results/122416307097215686-principal-engineer-agent-harness-and-capabilities-geminiapp-deepmind), [Amazon, principal engineer](https://www.amazon.jobs/en/jobs/10602681/principal-software-engineer-aws-distributed-sql), [Microsoft, principal engineer IC6](https://apply.careers.microsoft.com/careers/job/1970393557114433) (official posts of one company each, 2026-12)
 - [Google L7, Design Gurus](https://www.designgurus.io/answers/detail/what-is-a-level-7-engineer-at-google) (guide, 2026-12)
 - [Amazon principal loop](https://www.teamblind.com/post/amazon-pe-loop-7-rounds-xfrokgps) (one report of 2022, 2026-12)
 - [What is a principal engineer at Amazon](https://newsletter.pragmaticengineer.com/p/what-is-a-principal-engineer-at-amazon) (one report, page of July 2025, 2026-12)
+- [Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html) (level guide, 2026-12)
+

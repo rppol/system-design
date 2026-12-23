@@ -6,10 +6,11 @@ The section is a normal Study section without questions (`NO_QA_SECTIONS` in `ga
 
 ## Path page
 
-1. `# NAME`, one paragraph on the work, and a list: where the expectations come from, how the levels match, and that the rest is the author's advice.
-2. `## Levels`: one table with the columns Level, What is expected, Main evidence. The rows are First project, New graduate, Mid, Senior, Staff, Principal.
+1. `# NAME`, one paragraph on the work, and a list: that the levels are those of Google, Amazon, and Microsoft without an official conversion, where the expectations come from, and that the rest is the author's advice.
+2. `## Levels`: one table with the columns Level, What is expected, Main evidence. The rows are First project, New graduate, Mid, Senior, Staff, Principal. The first cell also holds the levels, one company on each line, with `<br>` and a no-break space.
 3. One `##` for each step up, with these exact names, because links and old addresses use them: `No code to first project`, `First project to new graduate`, `New graduate to mid`, `Mid to senior`, `Senior to staff`, `Staff to principal`.
-4. The three middle steps have these `###` parts in this order:
+4. The first sentence below each step names the level with the titles of the role: `Mid is Google L4 (Software Engineer III), Amazon L5 (SDE II), and Microsoft 61 to 62 (Software Engineer II).`
+5. The three middle steps have these `###` parts in this order:
 
 | Part | Content |
 |---|---|
@@ -23,6 +24,18 @@ The first step and the two last steps are short. They link to `first_program_and
 
 A heading must be unique on its page, because the contents list and links use its slug. Do not write `interview q` in a heading: `extract.py` would read questions below it.
 
+## Levels
+
+| Level | Google | Amazon | Microsoft |
+|---|---|---|---|
+| New graduate | L3 | L4 | 59, 60 (IC2) |
+| Mid | L4 | L5 | 61, 62 (IC3) |
+| Senior | L5 | L6 | 63, 64 (IC4) |
+| Staff | L6 | No staff title | 65, 66 (IC5) |
+| Principal | L7, L8 | L7, L8 | 67 to 69 (IC6 for the upper part) |
+
+The sources are in the level grid of `soft_skills/engineering_career_ladders`. Change that page first, then this table, `choosing_a_path/`, `rounds_by_company/`, and each path page. The IC numbers are the career stages that Microsoft prints in its job posts.
+
 ## Text
 
 - State what is expected. Do not write "you passed", "next task", or a condition on the reader.
@@ -35,6 +48,7 @@ A heading must be unique on its page, because the contents list and links use it
 
 - Each claim on a level, a round, a duration, or a company has a link next to it or in the `Sources for ...` part. Without a source, delete it or mark it `(author's advice)`.
 - Types: `level guide`, `official`, `official post of one company`, `data`, `guide`, `one report`, `several reports`. Then the month in which the page was last opened.
+- Google, Amazon, and Microsoft stand first in each `Expected of a ...` part. Posts and guides of others follow where they say more, or where these three publish nothing. When no post of the three was found for a level, say so in one line. Mark a match of a title or a stage to a level as the author's when no source gives it.
 - A job post is the text of one company. Name the company in the sentence, and never turn it into a rule.
 - Posts close. Open each source again in June and December. Replace a dead post with a similar one, or delete the claim.
 

@@ -6,18 +6,30 @@ Each path page has the same parts: what a level expects, the steps to it, the ev
 
 ## The levels in every path
 
+| Level | Google | Amazon | Microsoft |
+|---|---|---|---|
+| **New graduate** | L3<br>Software Engineer II | L4<br>SDE I | 59, 60<br>Software Engineer |
+| **Mid** | L4<br>Software Engineer III | L5<br>SDE II | 61, 62<br>Software Engineer II |
+| **Senior** | L5<br>Senior Software Engineer | L6<br>SDE III or Sr. SDE | 63, 64<br>Senior Software Engineer |
+| **Staff** | L6<br>Staff Software Engineer | No staff title. L7 is next | 65, 66<br>Principal Software Engineer |
+| **Principal** | L7, L8<br>Senior Staff, Principal Engineer | L7, L8<br>Principal, Senior Principal | 67 to 69<br>Principal, then Partner |
+
+The companies publish no official conversion. The match comes from [Levels.fyi](https://www.levels.fyi/blog/big-tech-engineering-levels-compared.html), from the guides of Design Gurus for [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), and from the titles in job posts. Sources differ at the top: Levels.fyi puts Amazon L7 beside Google L7, and Design Gurus beside L6 to L7. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) adds Meta and Apple.
+
+Other roles have other titles at the same steps, such as Systems Development Engineer II at Amazon or Senior Data Engineer. Each path page names them.
+
 | Level | What is expected | Typical time at this level |
 |---|---|---|
-| First project | Small programs without help, and a site that one other person uses | about 540 to 990 hours of study (author's estimate) |
-| New graduate | Defined tasks, with guidance from the team | 1.5 to 2 years |
-| Mid | Defined projects from design to launch, alone | 2 to 3 years |
-| Senior | Solutions for open problems, and projects that others build | 2 to 4 years, then many people stay at a senior level with a wider scope |
-| Staff | Direction for several teams over years | No figure found |
-| Principal | Goals of a whole organization | No figure found |
+| **First project** | Small programs without help, and a site that one other person uses | About 540 to 990 hours of study (author's estimate) |
+| **New graduate** | Defined tasks, with close guidance | 1.5 to 2 years |
+| **Mid** | Features from design to launch, alone | Commonly 2 to 3 years at Google, 2 or more at Amazon, and 2 to 4 at Microsoft. Google L4 and Amazon L5 have no limit, so many stay longer |
+| **Senior** | Systems or large projects, often as the technical lead | 3 to 5 years or more at Google. Many people stay here |
+| **Staff** | Large projects or a product area, across several teams | No figure found |
+| **Principal** | The technical direction of an organization or a division | No figure found |
 
-The expectations and the years come from [Dropbox](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), which calls these levels IC1 (L1) to IC6. The match with the names here is the author's: IC1 new graduate, IC2 mid, IC3 and IC4 senior, IC5 staff, IC6 principal. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the level numbers of five large companies.
+The expectations and the years come from the same guides of Design Gurus.
 
-Two rules hold at each step up. Dropbox writes that a promotion follows results at the next level over a longer time, and that no list of boxes leads to it ([promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html)). And the work itself takes months or years, so interview practice cannot replace it.
+Two rules hold at each step up. The first comes from Dropbox, because no page of the three companies on promotion was found: a promotion follows results at the next level over a longer time, and no list of boxes leads to it ([promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html)). The second is the author's: the work itself takes months or years, so interview practice cannot replace it.
 
 ## Main paths
 
@@ -88,7 +100,8 @@ From no code to a new graduate interview is 840 to 1,590 hours. That is 1.6 to 3
 
 ## Sources for choosing a path
 
-- Dropbox [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels: [Levels.fyi](https://www.levels.fyi/blog/big-tech-engineering-levels-compared.html) (data, page of November 12, 2026, 2026-12), and [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
 - [Entry level posts, Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/), [SignalFire](https://www.signalfire.com/blog/signalfire-state-of-talent-report-2026), and [Pragmatic Engineer, job market](https://newsletter.pragmaticengineer.com/p/the-job-market-in-2026-part-2) (data, 2026-12)
 - Rounds: [Meta frontend](https://prepfully.com/interview-guides/meta-frontend-engineer.md), [Google SRE](https://prepfully.com/interview-guides/google-site-reliability-engineer.md), [AI](https://www.techinterview.org/post/3233476824/ai-engineer-interview-rag-agents-evals/), [Meta ML](https://prepfully.com/interview-guides/meta-machine-learning-engineer.md), [NVIDIA](https://simplify.jobs/blog/nvidia-new-grad-engineer-job), [Meta data](https://prepfully.com/interview-guides/facebook-data-engineer.md), [trading](https://www.aced.io/blog/quant-developer-interview-guide), [Stripe](https://prepfully.com/interview-guides/stripe-software-engineer.md) and its [design round](https://www.aced.io/blog/stripe-system-design-interview), [MLOps](https://www.kore1.com/mlops-interview-questions-2026/), [Google Android](https://prepfully.com/interview-guides/google-android-engineer.md), [embedded](https://onjob.io/mock-interview/embedded-systems-engineer), [OpenAI](https://www.aced.io/guides/openai-forward-deployed-engineer-interview) (guide, 2026-12)
 - [Amazon security engineer](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/security-engineer) (official, 2026-12)

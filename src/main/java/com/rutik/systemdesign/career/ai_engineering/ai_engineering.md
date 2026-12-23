@@ -2,20 +2,21 @@
 
 An AI engineer builds products around a language model, and proves with numbers how often they are right. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it. For training models from data, read [Machine learning](../machine_learning/machine_learning.md).
 
-- No published level guide for this title was found. The general expectations come from the software engineer guide of Dropbox (IC1, IC2, IC3, IC5, IC6). The AI expectations come from job posts, each one the text of a single company in December 2026. Scale AI is the most useful, because it has posts for three levels. The match with the level names here is the author's.
-- Level names differ by company. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps them.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Defined tasks with guidance, and basic skill in models, retrieval, and evaluation | An assistant and an agent, each with a measured rate of right results |
-| Mid | AI components built, tested, and shipped inside a given design | An evaluation that runs before each release, and one user number from before and after |
-| Senior | The AI behavior of a production system, from design to repair | A system that others built from one design, and one kind of failure cut by half |
-| Staff | Standards and reusable parts that many teams adopt | Two other teams that changed their work because of a written direction |
-| Principal | Goals of a whole organization | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Defined tasks with guidance, and basic skill in models, retrieval, and evaluation | An assistant and an agent, each with a measured rate of right results |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | AI components built, tested, and shipped inside a given design | An evaluation that runs before each release, and one user number from before and after |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | The AI behavior of a production system, from design to repair | A system that others built from one design, and one kind of failure cut by half |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | Standards and reusable parts that many teams adopt | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -25,9 +26,14 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer II), Amazon L4 (SDE I), and Microsoft 59 to 60 (Software Engineer). The three companies post this work mostly under software engineer titles, so the software engineer levels are shown.
+
 ### Expected of a new graduate
 
-- Defined tasks are finished on time, with guidance. Code is clear and tested ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Amazon post for graduates of 2027 asks for AI tools in study or work, one programming language, and basic algorithms. The person checks AI code and judges when to trust it ([Amazon](https://www.amazon.jobs/en/jobs/10593520/software-development-engineer-2027)). It is a general software post.
+- The first level post for AI and ML that was found at Google asks for a PhD or equal practical experience ([Google](https://www.google.com/about/careers/applications/jobs/results/123087196289671878-software-engineer-aimachine-learning-phd-early-career-2027-start)). None for this work was found at Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - One Databricks post for new graduates asks for a master's degree or a PhD, programming in Python, basic knowledge of machine learning or statistics, and projects that used it. The person learns to evaluate AI systems and to find their limits ([Databricks](https://databricks.com/company/careers/open-positions/job?gh_jid=8975456002)).
 - One Asymptote Capital post for 0 to 2 years asks a graduate to design, build, and deploy agents ([Asymptote](https://app.joinhandshake.com/jobs/12157369/share_preview)).
 - One guide describes four or five rounds: a phone screen, a take-home or live code, a design, and a talk with a pretended customer. Only one round looks like classic algorithms ([techinterview.org](https://www.techinterview.org/post/3233476824/ai-engineer-interview-rag-agents-evals/)).
@@ -68,7 +74,8 @@ The marks are the author's estimates.
 
 ### Sources for new graduate
 
-- [Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, SDE 2027](https://www.amazon.jobs/en/jobs/10593520/software-development-engineer-2027), [Google, AI and ML, early career 2027](https://www.google.com/about/careers/applications/jobs/results/123087196289671878-software-engineer-aimachine-learning-phd-early-career-2027-start) (official posts of one company each, 2026-12)
 - [Databricks, new graduates 2027](https://databricks.com/company/careers/open-positions/job?gh_jid=8975456002) and [Asymptote, AI agent engineer](https://app.joinhandshake.com/jobs/12157369/share_preview) (official posts of one company each, 2026-12)
 - [Entry level posts, Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
 - AI engineer interviews: [techinterview.org](https://www.techinterview.org/post/3233476824/ai-engineer-interview-rag-agents-evals/) and [Aced](https://www.aced.io/blog/ai-engineer-interview-questions) (guide, 2026-12)
@@ -76,9 +83,15 @@ The marks are the author's estimates.
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III, AI/ML), Amazon L5 (SDE II), and Microsoft 61 to 62 (Software Engineer II).
+
 ### Expected of a mid engineer
 
-- Defined projects go from design to rollout with high-level guidance ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L4 post for AI and ML asks for two years of software and one of machine learning from end to end, with deployment, evaluation, and debugging ([Google](https://www.google.com/about/careers/applications/jobs/results/119824976160137926-software-engineer-iii-aiml-core)).
+- One Amazon SDE II post for business agents asks for three years of software and two of design. The person builds a product for customers from the start, and helps to set the technical direction of the team ([Amazon](https://www.amazon.jobs/en/jobs/10581610/software-dev-engineer-ii-aws-supply-chain-business-agents)).
+- One Microsoft post for Software Engineer II, at stage IC3 or IC4, builds services that run and watch agents. The person improves tools in small steps, and debugs services and models with support from senior colleagues ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393556863227)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - An Applied AI Engineer at Scale AI owns defined AI components inside a given design: agent tools, model integrations, and the services below them. The person runs and extends evaluations, flags regressions, and debugs the components in production ([Scale AI](https://job-boards.greenhouse.io/scaleai/jobs/4751059005)).
 - The same post asks for production software in Python, one AI feature in a product, and an understanding of how evaluation results are read.
 - One Anthropic post for work with customers asks for four or more years in technical roles, so it sits between mid and senior. It also asks for production work with language models, and evaluation ([Anthropic](https://job-boards.greenhouse.io/anthropic/jobs/5057647008)).
@@ -115,16 +128,23 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, Software Engineer III, AI/ML](https://www.google.com/about/careers/applications/jobs/results/119824976160137926-software-engineer-iii-aiml-core), [Amazon, SDE II, business agents](https://www.amazon.jobs/en/jobs/10581610/software-dev-engineer-ii-aws-supply-chain-business-agents), [Microsoft, Software Engineer II, agents](https://apply.careers.microsoft.com/careers/job/1970393556863227) (official posts of one company each, 2026-12)
 - [Scale AI, Applied AI Engineer](https://job-boards.greenhouse.io/scaleai/jobs/4751059005) and [Anthropic, Applied AI Engineer](https://job-boards.greenhouse.io/anthropic/jobs/5057647008) (official posts of one company each, 2026-12)
 - [Cityflo brief, 4 to 6 hours](https://careers.cityflo.com/takehomes/ai-engineer/BRIEF.md) and [Apoco brief](https://github.com/ApocoHQ/python-ai-code-challenge) (official, 2026-12)
 - [OpenAI forward deployed engineer, Aced](https://www.aced.io/guides/openai-forward-deployed-engineer-interview) (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer), Amazon L6 (SDE III, in posts Sr. SDE), and Microsoft 63 to 64 (Senior Software Engineer).
+
 ### Expected of a senior engineer
 
-- Open problems get a solution, and projects for the goals of the team get delivered in milestones ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L5 post for applied AI asks for five years of software, three of machine learning from end to end, generative AI in cloud systems, and the design of AI software ([Google](https://www.google.com/about/careers/applications/jobs/results/124595550954627782-senior-software-engineer-google-cloud-ai-blackbelt-applied-ai-engineering)).
+- One Amazon Senior SDE post for agents asks for seven years of the whole development cycle and four of leading design. The person turns requirements into deliverables, builds quick prototypes with other leaders, and mentors ([Amazon](https://www.amazon.jobs/en/jobs/10468610/senior-software-development-engineer-aws-agentic-ai)).
+- One Microsoft post for a senior, at stage IC4 or IC5, builds and grows services for secure agents, tools, and evaluation, and debugs the interplay of models, data, and infrastructure ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393556863221)).
 - A Senior Applied AI Engineer at Scale AI owns the AI layer of a production system. The person designs evaluations for new risks, leads the search for the cause of regressions, turns repeated work into tools that others adopt, and mentors ([Scale AI](https://job-boards.greenhouse.io/scaleai/jobs/4751081005)).
 - A senior at GitLab first finds out if AI is the right answer, and measures success with business numbers ([GitLab](https://job-boards.greenhouse.io/gitlab/jobs/8556658002)).
 - Interviews: one guide lists a take-home in the typical loop. It names no level.
@@ -161,13 +181,14 @@ A senior engineer from another path still needs one AI system in production. The
 
 ### Sources for senior
 
-- [Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior software engineer, applied AI](https://www.google.com/about/careers/applications/jobs/results/124595550954627782-senior-software-engineer-google-cloud-ai-blackbelt-applied-ai-engineering), [Amazon, senior SDE, agents](https://www.amazon.jobs/en/jobs/10468610/senior-software-development-engineer-aws-agentic-ai), [Microsoft, senior software engineer, agents](https://apply.careers.microsoft.com/careers/job/1970393556863221) (official posts of one company each, 2026-12)
 - [Scale AI, Senior Applied AI Engineer](https://job-boards.greenhouse.io/scaleai/jobs/4751081005) and [GitLab, Senior Applied AI Engineer](https://job-boards.greenhouse.io/gitlab/jobs/8556658002) (official posts of one company each, 2026-12)
 - [AI engineer interviews, techinterview.org](https://www.techinterview.org/post/3233476824/ai-engineer-interview-rag-agents-evals/) (guide, 2026-12)
 
 ## Senior to staff
 
-A staff engineer sets the technical direction of several teams for years ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html), level guide, 2026-12). At Scale AI, a Staff Applied AI Engineer defines standards that teams adopt, builds or checks the parts with the highest risk, leads the worst incidents, and builds agents and evaluation methods that others reuse ([Scale AI](https://job-boards.greenhouse.io/scaleai/jobs/4720050005), official post of one company, 2026-12).
+Staff is Google L6 (Staff Software Engineer) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L6 in generative AI asks for eight years of software and two of such models, and leads projects with high impact ([Google](https://www.google.com/about/careers/applications/jobs/results/124492734806270662-staff-software-engineer-generative-ai-google-cloud-ai)). At Scale AI, a Staff Applied AI Engineer defines standards that teams adopt, and builds agents and evaluation methods that others reuse ([Scale AI](https://job-boards.greenhouse.io/scaleai/jobs/4720050005)). Both are official posts, 2026-12.
 
 A good design exercise for this path: twenty teams each build an agent. Give them one platform, with a hard spending limit for each team. Compare with [the agent platform](../../llm/case_studies/design_agent_platform.md).
 
@@ -175,6 +196,7 @@ Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-s
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company, and makes technical choices that have no single right answer and affect many teams ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html), level guide, 2026-12). No source for a principal AI engineer was found.
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Software Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L7 asks for seven years of leading the strategy of technical projects and ML design ([Google](https://www.google.com/about/careers/applications/jobs/results/122834489809216198-senior-staff-software-engineer-aiml-genai-workspace)). One Google post for a principal in the Gemini app asks for 15 years, defines the architecture for the evaluation of agents, and still spends 70 to 80% of the time on code, prototypes, and designs ([Google](https://www.google.com/about/careers/applications/jobs/results/122416307097215686-principal-engineer-agent-harness-and-capabilities-geminiapp-deepmind)). One Microsoft post for a principal, at stage IC5 or IC6, drives the technical direction of the agent platform ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393556863220)). All are official posts, 2026-12.
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

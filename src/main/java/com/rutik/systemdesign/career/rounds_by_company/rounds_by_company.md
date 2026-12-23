@@ -2,7 +2,7 @@
 
 The interview rounds and the AI rules of each company group, by level. The lists are for general software posts, and they change by team.
 
-1. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) gives the level numbers of each company.
+1. The level numbers stand in brackets. Those of Google, Amazon, and Microsoft match the table in [Choosing a path](../choosing_a_path/choosing_a_path.md#the-levels-in-every-path), and those of Meta the [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md). No company publishes an official conversion.
 2. Ask the recruiter in writing: which rounds, which level, and is AI allowed in each round?
 3. Agree on the level first. Guides describe offers one level lower at Google, Meta, and Microsoft.
 4. Do the extra practice in the last month.
@@ -10,39 +10,39 @@ The interview rounds and the AI rules of each company group, by level. The lists
 ## Google
 
 - Every level: an online work style test first.
-- New graduate: four to six interviews, most on code and one on teamwork and leadership. Guides report no design round.
-- Mid: the same. One guide reports a design round for some teams since about September 2026, so prepare one.
-- Senior: five to seven interviews: three or more on code, one on design, one on leadership, and sometimes one on the candidate's own field.
-- Staff: phone screens, then two design rounds, one or two coding rounds, one leadership round, and often one on the candidate's own field.
+- New graduate (L3): four to six interviews, most on code and one on teamwork and leadership. Guides report no design round.
+- Mid (L4): the same. One guide reports a design round for some teams since about September 2026, so prepare one.
+- Senior (L5): five to seven interviews: three or more on code, one on design, one on leadership, and sometimes one on the candidate's own field.
+- Staff (L6): phone screens, then two design rounds, one or two coding rounds, one leadership round, and often one on the candidate's own field.
 - AI: Google permits no AI tools in interviews. A pilot for junior and mid levels in some US teams gives Gemini in one round, to read and fix code.
 - After the rounds: a committee that never met the candidate decides, and it can lower the level. The team search can take months.
 - Extra practice: bugs in unknown code, a step in [Backend](../backend/backend.md#first-project-to-new-graduate).
 
 ## Amazon
 
-- New graduate: an online test with 70 minutes of code, a work style part, and for full-time jobs a work simulation. One guide then lists a phone screen and four interviews, one on class design.
-- Mid (SDE II): an online test with two problems in 90 minutes and 20 minutes of design scenarios. Then four interviews of 55 minutes, with at least one design question.
-- Senior (SDE III): a 60-minute phone screen, then five interviews with at least one design question.
-- Staff: no such level. [Principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) (L7) is next.
+- New graduate (L4, SDE I): an online test with 70 minutes of code, a work style part, and for full-time jobs a work simulation. One guide then lists a phone screen and four interviews, one on class design.
+- Mid (L5, SDE II): an online test with two problems in 90 minutes and 20 minutes of design scenarios. Then four interviews of 55 minutes, with at least one design question.
+- Senior (L6, SDE III): a 60-minute phone screen, then five interviews with at least one design question.
+- Staff: no such title. [Principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) (L7) is next.
 - AI: a 2025 press report quotes a ban, unless the interview permits AI. In 2026, Amazon described technical tests with an AI assistant.
 - What differs: each interviewer asks two or three questions about the Leadership Principles.
 - Extra practice: stories that cover all 16 principles. Read [the principles](../../soft_skills/behavioral_interview_systems/behavioral_interview_systems.md) and [the Amazon loop](../../soft_skills/case_studies/the_amazon_loop.md).
 
 ## Meta
 
-- New graduate: a coding screen, two coding rounds with two problems each, and one behavioral round.
-- Mid: a coding screen, one coding round, one coding round with AI, one design round, and one behavioral round.
-- Senior: the same. Design and behavior decide the level.
-- Staff: a coding screen, two design rounds, one or two coding rounds, one behavioral round, and sometimes a talk about a past project.
+- New graduate (E3): a coding screen, two coding rounds with two problems each, and one behavioral round.
+- Mid (E4): a coding screen, one coding round, one coding round with AI, one design round, and one behavioral round.
+- Senior (E5): the same. Design and behavior decide the level.
+- Staff (E6): a coding screen, two design rounds, one or two coding rounds, one behavioral round, and sometimes a talk about a past project.
 - AI: many rounds have an assistant in the editor, design rounds too, and Meta expects its use. Other AI tools are not allowed. Its frontend guides rule out AI.
 - Extra practice: two medium problems in 35 minutes, and one round with AI on. Read the [AI round playbook](../../cs_fundamentals/dsa_patterns/ai_assisted_round_playbook.md).
 
 ## Microsoft, Apple, Netflix, and NVIDIA
 
-- New graduate: mostly code. Some Microsoft teams add class design. NVIDIA often starts with a timed test in C or C++.
-- Mid: Microsoft has two coding rounds. Some Apple ICT3 loops have a design round.
-- Senior: design is standard at Apple from ICT4 and has more weight at Microsoft from level 63. Netflix and NVIDIA take the design problem from the work of the team.
-- Staff: Apple often has more than one design round.
+- New graduate (Microsoft 59 to 60): mostly code. Some Microsoft teams add class design. NVIDIA often starts with a timed test in C or C++.
+- Mid (Microsoft 61 to 62): Microsoft has two coding rounds. Some Apple ICT3 loops have a design round.
+- Senior (Microsoft 63 to 64): design is standard at Apple from ICT4 and has more weight at Microsoft from level 63. Netflix and NVIDIA take the design problem from the work of the team.
+- Staff (Microsoft 65 to 66, with the title Principal): Apple often has more than one design round.
 - AI: at Apple, assume no. Some Microsoft and Netflix rounds use it.
 - Extra practice: explain one project for 20 minutes to a person who asks "why".
 

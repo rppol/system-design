@@ -86,13 +86,15 @@ This table gives the level numbers for each tier, from new graduate to principal
 
 | Tier | Years | Google | Meta | Amazon | Microsoft | Apple |
 |---|---|---|---|---|---|---|
-| New graduate | 0 to 2 | L3 | E3 | L4 (SDE I) | 59, 60 | ICT2 |
-| Mid | 2 to 4 | L4 | E4 | L5 (SDE II) | 61, 62 | ICT3 |
-| Senior | 4 to 7 | L5 | E5 | L6 (SDE III) | 63, 64 | ICT4 |
-| Staff | 7 to 10 or more | L6 | E6 | No level | 65, 66 | ICT5 |
-| Principal | 10 or more | L7, L8 | E7, E8 | L7, L8 | 67, 68 | ICT6 |
+| New graduate | 0 to 2 | L3 | E3 | L4 (SDE I) | 59, 60 (IC2) | ICT2 |
+| Mid | 2 to 4 | L4 | E4 | L5 (SDE II) | 61, 62 (IC3) | ICT3 |
+| Senior | 4 to 7 | L5 | E5 | L6 (SDE III) | 63, 64 (IC4) | ICT4 |
+| Staff | 7 to 10 or more | L6 | E6 | No staff title. L6 goes to L7 | 65, 66 (IC5) | ICT5 |
+| Principal | 10 or more | L7, L8 | E7, E8 | L7, L8 | 67 to 69 (IC6 for the upper part) | ICT6 |
 
 Sources, opened in December 2026: [Levels.fyi](https://www.levels.fyi/blog/big-tech-engineering-levels-compared.html) for the years and for Google, Meta, Amazon, and Microsoft (data site, page of November 12, 2026). It does not list Meta E8, which comes from [Design Gurus](https://www.designgurus.io/blog/meta-software-engineer-levels) (guide). Apple comes from [Design Gurus](https://www.designgurus.io/blog/apple-ict-levels) (guide), which gives longer ranges of years: 2 to 5 for ICT3, 5 to 10 for ICT4, 10 or more for ICT5, and 15 or more for ICT6.
+
+No company publishes an official conversion. The IC numbers of Microsoft are the career stages in its own job posts, opened in December 2026: IC2 in a [first level post](https://apply.careers.microsoft.com/careers/job/1970393557007828), IC3 in posts for [Software Engineer II](https://apply.careers.microsoft.com/careers/job/1970393557022343), IC4 for [Senior](https://apply.careers.microsoft.com/careers/job/1970393557139882), and IC5 or IC6 for [Principal](https://apply.careers.microsoft.com/careers/job/1970393557055971). Some posts print no stage, and none prints the numbers 59 to 69, so that match is the author's. [Design Gurus](https://www.designgurus.io/blog/amazon-sde-levels) (guide) puts Amazon L7 beside Google L6 to L7, because Amazon has no staff title. Levels.fyi and Design Gurus both put Amazon L6 beside Google L5, so L6 is a senior level. [Its Microsoft page](https://www.designgurus.io/blog/microsoft-software-engineer-levels) gives Principal to levels 65 to 67 and Partner to 68 and 69.
 
 A tier is not a title. Google L7 and Meta E7 have the title Senior Staff. Microsoft gives the title Principal to levels 65 to 67, but Levels.fyi puts 65 and 66 in the Staff tier.
 

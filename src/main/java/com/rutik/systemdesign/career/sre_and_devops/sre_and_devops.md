@@ -2,20 +2,22 @@
 
 These engineers keep systems up, make releases safe, and build the tools that other engineers use. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it.
 
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - Three names share this path. SRE interviews weigh reliability targets and incidents, DevOps interviews weigh pipelines and infrastructure tools, and platform interviews weigh internal tools for engineers ([Design Gurus](https://www.designgurus.io/blog/devops-vs-sre-vs-platform-engineer-interview), guide that sells a course, 2026-12). Companies mix the names, so read the duties in the post.
-- The expectations come from three published level guides: the reliability engineer guide of Dropbox (IC1, IC2, IC3, IC5, IC6), the site reliability engineer guide of GitLab, and the DevOps engineer guide of the UK government. The match with the level names here is the author's. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps the names of other companies.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Simple automation, basic Linux and networks, and work from runbooks | A server that one command builds again, and faults found aloud |
-| Mid | Repairs of system problems, and toil removed with automation | An accepted target for one service, and a runbook that another person used |
-| Senior | The reliability of at least one important system improved, with its owners | One reliability problem of two or more teams removed, and an outage led |
-| Staff | Reliability targets and strategy for a whole area | Two other teams that changed their work because of a written direction |
-| Principal | The reliability of a whole company | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Simple automation, basic Linux and networks, and work from runbooks | A server that one command builds again, and faults found aloud |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Repairs of system problems, and toil removed with automation | An accepted target for one service, and a runbook that another person used |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | The reliability of at least one important system improved, with its owners | One reliability problem of two or more teams removed, and an outage led |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | Reliability targets and strategy for a whole area | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | The technical direction of an organization or a division | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -25,11 +27,16 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer, SRE), Amazon L4 (Systems Development Engineer I), and Microsoft 59 to 60 (Site Reliability Engineer). In December 2026, few Amazon posts had the title SRE in the author's search. Its Systems Development Engineer is the closest role, and has the same steps in its titles.
+
 ### Expected of a new graduate
 
-- The person knows the basics of operating systems, networks, or hardware, debugs simple system problems, and automates simple tasks. Code is clear and tested ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_reliability_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Microsoft post at stage IC2 describes the first level. The person learns how large systems and their layers depend on each other, tests basic changes, uses existing tools to repair problems with guidance from other engineers, and joins on-call rotations ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557007828)).
+- One Amazon Systems Development Engineer post asks for one year of automation work, one modern language, and Linux. The person builds health checks, diagnosis, and repair features that lower manual work ([Amazon](https://www.amazon.jobs/en/jobs/10617389/systems-development-engineer)).
+- No first level post for this work was found at Google in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - An associate has basic knowledge of tools such as Ansible, Terraform, Kubernetes, and Prometheus, and of Linux and networks. The person follows runbooks and improves them ([GitLab associate SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/)).
-- A junior DevOps engineer helps to build under supervision ([UK government](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/)).
 - Interviews: Google has practical code and scripts, Linux or networks, troubleshooting, and a design with machine counts, in one guide. Its second SRE track is close to software engineering. Meta often starts with a short quiz about Linux. It plans no design round for graduates, but some report an open design question.
 - Openings are few. Platform engineer posts had the lowest entry share of all roles in a count of 20,867 US posts, with 2.9% ([Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/)).
 
@@ -62,18 +69,23 @@ The builds and drills take about 95 hours. With practice and mocks, plan 300 to 
 
 ### Sources for new graduate
 
-- [Dropbox IC1 reliability engineer](https://dropbox.github.io/dbx-career-framework/ic1_reliability_engineer.html), [GitLab SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/), and [UK government DevOps engineer](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Microsoft, site reliability engineer IC2](https://apply.careers.microsoft.com/careers/job/1970393557007828), [Amazon, systems development engineer](https://www.amazon.jobs/en/jobs/10617389/systems-development-engineer) (official posts of one company each, 2026-12)
+- [GitLab SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/) (level guide, 2026-12), for the list of tools
 - [Google](https://prepfully.com/interview-guides/google-site-reliability-engineer.md) and [Meta](https://prepfully.com/interview-guides/meta-production-engineer.md) rounds, Prepfully (guide, 2026-12)
 - [Entry level posts, Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III, SRE), Amazon L5 (Systems Development Engineer II), and Microsoft 61 to 62 (Site Reliability Engineer II).
+
 ### Expected of a mid engineer
 
-- The person debugs system problems, finds bottlenecks, and reduces toil with automation. The person begins to see how systems fail, and works with teams to lower the risk ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_reliability_engineer.html)).
-- An SRE knows four technical areas in general and one in depth, responds to emergencies on call, plans and runs changes, and finds root causes ([GitLab SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/)).
-- A DevOps engineer builds complex work without extra support, and removes what blocks delivery ([UK government](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/)).
-- Dropbox gives 1.5 to 2 years as the typical time before this level ([promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L4 post for SRE asks for two years of software development. The person writes and reviews system code, and finds the source of problems and their effect on service operation ([Google](https://www.google.com/about/careers/applications/jobs/results/135467478980403910-software-engineer-iii-site-reliability-engineering-compute-infrastructure)).
+- One Amazon Systems Development Engineer II post asks for three years of software and two of design, with networks, storage, and operating systems. The person finds the root cause of problems across products ([Amazon](https://www.amazon.jobs/en/jobs/10575903/systems-development-engineer-ii-fo-support)).
+- One Microsoft post at stage IC3 asks for two years. The person keeps services available, investigates complex failures on call, automates repeated work, forecasts capacity, and writes runbooks ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557078045)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - Interviews: Meta adds a design round, and asks for a safe update of many servers. One recruiter says that every SRE interview tests incident management ([KORE1](https://www.kore1.com/sre-interview-questions/)).
 
 ### Steps to mid
@@ -100,24 +112,27 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 ### Reasons people stay at new graduate
 
 - They never led an outage (author's advice).
-- They repair by hand, and the same problem returns. Dropbox expects automation in place of toil at this level.
+- They repair by hand, and the same problem returns. The Microsoft post above names automation of repeated work at this level.
 - Promotions follow work at the next level over a longer time ([Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html)).
 
 ### Sources for mid
 
-- [Dropbox IC2 reliability engineer](https://dropbox.github.io/dbx-career-framework/ic2_reliability_engineer.html), [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
-- [GitLab SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/) and [UK government DevOps engineer](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, Software Engineer III, SRE](https://www.google.com/about/careers/applications/jobs/results/135467478980403910-software-engineer-iii-site-reliability-engineering-compute-infrastructure), [Amazon, systems development engineer II](https://www.amazon.jobs/en/jobs/10575903/systems-development-engineer-ii-fo-support), [Microsoft, site reliability engineer II](https://apply.careers.microsoft.com/careers/job/1970393557078045) (official posts of one company each, 2026-12)
 - [Google](https://prepfully.com/interview-guides/google-site-reliability-engineer.md) and [Meta](https://prepfully.com/interview-guides/meta-production-engineer.md) rounds, Prepfully (guide, 2026-12)
 - [SRE interviews, KORE1](https://www.kore1.com/sre-interview-questions/) (guide from a recruiter that earns a fee, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer, SRE), Amazon L6 (Sr. Systems Development Engineer), and Microsoft 63 to 64 (Senior Site Reliability Engineer).
+
 ### Expected of a senior engineer
 
-- The person improves the reliability and efficiency of at least one important system with the team that owns it, finds its largest risks, and decides what to fix first ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_reliability_engineer.html)).
-- At the upper end, the person helps to define the reliability targets of the team, and finds patterns in incidents ([Dropbox IC4](https://dropbox.github.io/dbx-career-framework/ic4_reliability_engineer.html)).
-- A senior SRE knows most technical areas, two of them in depth. The person leads projects with large gains in reliability or cost, plans capacity, and runs blameless reviews ([GitLab senior SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/)).
-- A senior DevOps engineer makes deployments repeatable, scalable, and highly available, and coaches others ([UK government](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L5 post for SRE asks for five years of software, three of large distributed systems, and two of leading projects. The person improves services in their whole life, from design advice and launch reviews to operation ([Google](https://www.google.com/about/careers/applications/jobs/results/82241001548063430-senior-software-engineer-site-reliability-engineering-technical-infrastructure)).
+- One Amazon Sr. Systems Development Engineer post asks for four years of software and systems work, and for leading the design and deployment of complex solutions in production ([Amazon](https://www.amazon.jobs/en/jobs/10613624/senior-systems-development-engineer-aws-resilience)).
+- One Microsoft post at stage IC4 defines indicators and targets, leads or supports the response to incidents, writes reviews with lasting repairs, and uses the numbers to choose the next work ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557078044)).
 - Interviews: Google calls its design round NALSD. Its book says that sound reasoning matters more than the final number ([Google SRE workbook](https://sre.google/workbook/non-abstract-design/)).
 
 ### Steps to senior
@@ -152,13 +167,14 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- Dropbox [IC3](https://dropbox.github.io/dbx-career-framework/ic3_reliability_engineer.html) and [IC4](https://dropbox.github.io/dbx-career-framework/ic4_reliability_engineer.html) reliability engineer, and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
-- [GitLab SRE](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/) and [UK government DevOps engineer](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior software engineer, SRE](https://www.google.com/about/careers/applications/jobs/results/82241001548063430-senior-software-engineer-site-reliability-engineering-technical-infrastructure), [Amazon, senior systems development engineer](https://www.amazon.jobs/en/jobs/10613624/senior-systems-development-engineer-aws-resilience), [Microsoft, senior site reliability engineer](https://apply.careers.microsoft.com/careers/job/1970393557078044) (official posts of one company each, 2026-12)
 - [NALSD](https://sre.google/workbook/non-abstract-design/) and [drills](https://sre.google/sre-book/accelerating-sre-on-call/), Google (official, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff reliability engineer owns the definition of the main reliability targets in an area, finds patterns in incidents across the company, and drives the reliability strategy of important systems ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_reliability_engineer.html), level guide, 2026-12). At GitLab, a staff SRE proposes and drives changes of the architecture that affect the whole company ([GitLab](https://handbook.gitlab.com/job-description-library/engineering/infrastructure/site-reliability-engineer/), level guide, 2026-12).
+Staff is Google L6 (Staff Site Reliability Engineer) and Microsoft 65 to 66 (Principal Site Reliability Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for a staff SRE asks for eight years, and sets the technical strategy and roadmap of several quarters for one area ([Google](https://www.google.com/about/careers/applications/jobs/results/80431549006127814-staff-site-reliability-engineer-compute-runtimes-site-reliability-engineering)). One Microsoft post at stage IC5 defines the reliability strategy and the targets, leads the most complex incidents, and influences design in other organizations ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557043442)). Both are official posts, 2026-12.
 
 A good design exercise for this path: a payment service runs in one region. If that region fails, payments return in five minutes, and nobody pays twice. Compare with [two regions](../../devops/case_studies/design_multi_region_dr_architecture.md).
 
@@ -166,6 +182,7 @@ Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-s
 
 ## Staff to principal
 
-A principal reliability engineer delivers a goal of the whole company in reliability, sets the strategy with directors, and defines the systems that the company needs for it ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_reliability_engineer.html), level guide, 2026-12). In the UK government guide, a principal DevOps engineer champions new technology and makes security, stability, and capacity part of each service ([UK government](https://ddat-capability-framework.service.gov.uk/role/development-operations-devops-engineer/), level guide, 2026-12).
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Site Reliability Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). No post for a principal SRE above these levels was found at the three companies.
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

@@ -2,20 +2,21 @@
 
 A frontend engineer builds what the user sees and touches, and makes it fast, clear, and usable for everyone. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it.
 
-- Level names differ by company. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps them.
-- The expectations come from two published level guides. One is the software engineer guide of Dropbox (IC1, IC2, IC3, IC5, IC6). The other is the frontend developer guide of the UK government (junior, developer, senior, lead). The match with the level names here is the author's.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Defined tasks with guidance, in clean code that follows web standards | A public app that works on phones, by keyboard, and with a screen reader |
-| Mid | Components and features from design to launch, with little help | One launched feature with its design and a number from real users |
-| Senior | Direction inside the team, data on page speed, and work that others use | A page that stayed faster for 60 days, or a shared part that two teams use |
-| Staff | Direction and quality across several teams | Two other teams that changed their work because of a written direction |
-| Principal | Goals of a whole organization | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Defined tasks with guidance, in clean code that follows web standards | A public app that works on phones, by keyboard, and with a screen reader |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Components and features from design to launch, with little help | One launched feature with its design and a number from real users |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Direction inside the team, data on page speed, and work that others use | A page that stayed faster for 60 days, or a shared part that two teams use |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | Direction and quality across several teams | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -25,9 +26,14 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer II), Amazon L4 (Front-End Engineer I), and Microsoft 59 to 60 (Software Engineer). Google and Microsoft post this work under software engineer titles.
+
 ### Expected of a new graduate
 
-- Defined tasks are finished on time, with guidance from the manager or a lead. Code is clear and tested, and bugs are only in edge cases ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Amazon post for graduates of 2027 asks for HTML, CSS, or JavaScript, one object-oriented language, and basic computer science. The person turns feature specifications into code that others can maintain, works with partners on the user experience, and helps to operate the software of the team ([Amazon](https://www.amazon.jobs/en/jobs/10610793/front-end-engineer-2027-us)).
+- No first level post for this work was found at Google or Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - A junior works with guidance, writes clean code that follows web standards, builds interfaces that meet accessibility standards, and can explain why speed matters ([UK government, junior frontend developer](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/)).
 - Interviews use the plain web platform:
   - Amazon: one interview, then three or four more of 45 to 60 minutes, on data structures, algorithms, and JavaScript, CSS, and HTML. Its page names no design round.
@@ -69,7 +75,8 @@ The builds and drills take about 130 hours. With practice and mocks, plan 300 to
 
 ### Sources for new graduate
 
-- [Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, front-end engineer 2027](https://www.amazon.jobs/en/jobs/10610793/front-end-engineer-2027-us) (official posts of one company each, 2026-12)
 - [UK government, frontend developer](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/) (level guide, page of August 2026, 2026-12)
 - [Amazon frontend, students](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/university/front-end-engineer) (official, 2026-12)
 - [Meta](https://frontendatlas.com/companies/meta/preview) and [Google](https://frontendatlas.com/companies/google/preview), FrontendAtlas (guide, part needs an account, 2026-12)
@@ -77,11 +84,15 @@ The builds and drills take about 130 hours. With practice and mocks, plan 300 to
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III), Amazon L5 (Front-End Engineer II), and Microsoft 61 to 62 (Software Engineer II).
+
 ### Expected of a mid engineer
 
-- Defined projects go from design to rollout with high-level guidance. The person finds the solution for a defined problem alone, and debugs the code of others ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html)).
-- A frontend developer builds components of a product with designers and other disciplines, writes well-tested code, helps to find and fix speed problems, speaks up for accessibility, and coaches juniors ([UK government, frontend developer](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/)).
-- Dropbox gives 1.5 to 2 years as the typical time before this level ([promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L4 post for full-stack work asks for two years of software and two of full stack. The person builds features from end to end, with the interface and the backend ([Google](https://www.google.com/about/careers/applications/jobs/results/113520634184508102-software-engineer-iii-full-stack)).
+- One Amazon Front-End Engineer II post asks for two years of frontend work. The person takes React projects from concept to operation, with accessible solutions for many browsers and devices ([Amazon](https://www.amazon.jobs/en/jobs/10590151/front-end-engineer-ii-amazon-leo)).
+- One Microsoft post at stage IC3 leads the delivery of the frontend in TypeScript and React: responsive, accessible, and fast. The person also contributes to APIs, and repairs problems of speed and reliability ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557114471)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - Interviews add page architecture:
   - Meta (E4): two coding rounds in plain JavaScript, one on page architecture, and one on behavior. The editor does not run the code.
   - Amazon: four interviews of 55 minutes, with at least one design question on frontend systems. The page gives no level.
@@ -119,19 +130,24 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html), [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
-- [UK government, frontend developer](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, Software Engineer III](https://www.google.com/about/careers/applications/jobs/results/113520634184508102-software-engineer-iii-full-stack), [Amazon, Front-End Engineer II](https://www.amazon.jobs/en/jobs/10590151/front-end-engineer-ii-amazon-leo), [Microsoft, Software Engineer 2, frontend](https://apply.careers.microsoft.com/careers/job/1970393557114471) (official posts of one company each, 2026-12)
 - [Meta frontend](https://prepfully.com/interview-guides/meta-frontend-engineer.md), [Meta page architecture](https://prepfully.com/interview-guides/meta-frontend-engineer-uie-architecture-design-interview.md), and [Uber frontend](https://prepfully.com/interview-guides/uber-front-end-engineer.md), Prepfully (guide, 2026-12)
 - [Amazon frontend](https://atoz.amazon/en-us/jobs/hiring-process/interview-prep/front-end-engineer) (official, 2026-12)
 - [Google](https://frontendatlas.com/companies/google/preview) and [Meta](https://frontendatlas.com/companies/meta/preview), FrontendAtlas (guide, part needs an account, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer), Amazon L6 (Sr. Front-End Engineer), and Microsoft 63 to 64 (Senior Software Engineer).
+
 ### Expected of a senior engineer
 
-- Open problems get a solution. The person defines milestones, delivers projects for the goals of the team, may be the technical lead, and helps others with their craft ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L5 post for full-stack work asks for five years of JavaScript or TypeScript, and joins or leads design reviews that choose the technology ([Google](https://www.google.com/about/careers/applications/jobs/results/142731402549306054-senior-software-engineer-full-stack)).
+- One Amazon Sr. Front End Engineer post asks for four years of frontend software and five of frontend prototypes. The person leads the architecture of systems across several features, keeps them accessible, fast, and secure, and proposes improvements of the user experience ([Amazon](https://www.amazon.jobs/en/jobs/10628283/sr-front-end-engineer-amazon-leo-e-commerce)).
+- One Microsoft post at stage IC4 leads the design and delivery of large services, gives technical direction, repairs problems in the whole stack with the frontend, and mentors ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557130673)).
 - A senior frontend developer helps to set direction, understands the whole system, plans and leads related work, and teaches others. The person collects data on page speed, resolves problems from it, and advises on tools ([UK government, senior frontend developer](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/)).
-- At the upper end, modules and libraries are adopted by other teams ([Dropbox IC4](https://dropbox.github.io/dbx-career-framework/ic4_software_engineer.html)).
 - Interviews go deeper into design and past work:
   - Meta (E5): the same rounds as E4. The design round suggests the level.
   - Google (L5): reports of 2019 to 2022 add a design round about frontend and APIs. One had no frontend in it.
@@ -173,16 +189,18 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- [Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html), [IC4](https://dropbox.github.io/dbx-career-framework/ic4_software_engineer.html), and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior full-stack engineer](https://www.google.com/about/careers/applications/jobs/results/142731402549306054-senior-software-engineer-full-stack), [Amazon, Sr. Front End Engineer](https://www.amazon.jobs/en/jobs/10628283/sr-front-end-engineer-amazon-leo-e-commerce), [Microsoft, senior software engineer](https://apply.careers.microsoft.com/careers/job/1970393557130673) (official posts of one company each, 2026-12)
 - [UK government, frontend developer](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/) (level guide, 2026-12)
 - [Meta frontend](https://prepfully.com/interview-guides/meta-frontend-engineer.md) and [Uber frontend](https://prepfully.com/interview-guides/uber-front-end-engineer.md), Prepfully (guide, 2026-12)
 - [Google](https://frontendatlas.com/companies/google/preview) and [Airbnb](https://frontendatlas.com/companies/airbnb/preview), FrontendAtlas (guide, part needs an account, 2026-12)
 - [Google L5 loop](https://www.teamblind.com/post/google-front-end-engineer-onsite-interview-twvsfdn8) (one report of 2022, 2026-12)
 - [Airbnb, techinterview.org](https://www.techinterview.org/post/3233476842/airbnb-interview-guide/) (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff engineer sets the technical direction of several teams for years ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html), level guide, 2026-12). A lead frontend developer sets direction and assures quality across teams, and leads several or very complex services ([UK government](https://ddat-capability-framework.service.gov.uk/role/frontend-developer/), level guide, 2026-12).
+Staff is Google L6 (Staff Software Engineer) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L6 in frontend infrastructure asks for eight years. The person leads projects with high impact, and aligns teams on goals and dates ([Google](https://www.google.com/about/careers/applications/jobs/results/136102448019186374-staff-software-engineer-front-end-infrastructure-geo)). One Microsoft post at stage IC5 for the Edge browser defines the technical strategy together with partner teams ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557139860)). Both are official posts, 2026-12.
 
 A good design exercise for this path: six teams share one web app and one release, and they block each other. Let each team release alone, or defend one build. Compare with [micro-frontends](../../react/case_studies/design_a_micro_frontend_platform.md).
 
@@ -190,6 +208,7 @@ Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-s
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company, and makes technical choices that have no single right answer and affect many teams ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html), level guide, 2026-12).
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Software Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). No post for a principal with only frontend work was found at the three companies.
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

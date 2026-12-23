@@ -2,19 +2,21 @@
 
 A machine learning engineer trains a model, ships it, and watches it. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it. For products around a language model of another company, read [AI engineering](../ai_engineering/ai_engineering.md).
 
-- The expectations come from two published level guides: the machine learning engineer guide of Dropbox (IC1, IC2, IC3, IC4, IC5), and the machine learning engineer guide of the UK government (senior and lead). The match with the level names here is the author's. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps the names of other companies.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | Basic machine learning, applied with the tools of the team | A forecast that runs each day and beats a simple rule |
-| Mid | High-quality models from standard parts, and all stages from data to monitoring | One model launched to users, with a number with it and without it |
-| Senior | Business problems turned into models, metrics, and experiments | A model project that others built, and a failed model repaired |
-| Staff | The quality of all models of a team, and valid experiments | Two other teams that changed their work because of a written direction |
-| Principal | Goals of a whole organization | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | Basic machine learning, applied with the tools of the team | A forecast that runs each day and beats a simple rule |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Models taken from data to deployment, with experiments | One model launched to users, with a number with it and without it |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Business problems turned into models, metrics, and experiments | A model project that others built, and a failed model repaired |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | The direction of the models of a team, and the benchmarks of their quality | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -24,10 +26,16 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer, AI/ML), Amazon L4 (Applied Scientist I or SDE I), and Microsoft 59 to 60 (Software Engineer). Amazon and Microsoft have two titles for this work. In the posts below, an applied scientist invents or adapts models and also launches them, and a machine learning engineer works more on bringing them into production (author's reading).
+
 ### Expected of a new graduate
 
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Amazon Applied Scientist I post asks for a master's degree, one programming language, and SQL. The person turns customer problems into science problems, builds and launches models, and writes production code with software engineers ([Amazon](https://www.amazon.jobs/en/jobs/10626301/applied-scientist-i-amazon-lists)).
+- No first level post for this work was found at Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - The person learns the basics of machine learning and how they apply to business problems, adapts existing guides for new uses, and analyzes data with simple methods. The code is clear and tested ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_machine_learning_engineer.html)).
-- Few new graduates get this title. In two US counts of 2026, 11% and about 5% of the posts were for juniors. One Google post for early careers asks for a PhD.
+- Few new graduates get this title. In two US counts of 2026, 11% and about 5% of the posts were for juniors. One Google post for early careers asks for a PhD or equal practical experience.
 - Interviews: mostly code, with a round on models. One guide lists a round at Stripe where a script with a fault gets repaired, and a round at Microsoft with basic models in code. One Amazon candidate reports k-means.
 
 ### Steps to new graduate
@@ -63,6 +71,8 @@ The builds and drills take about 115 hours. With backend work, practice, and moc
 
 ### Sources for new graduate
 
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, Applied Scientist I](https://www.amazon.jobs/en/jobs/10626301/applied-scientist-i-amazon-lists) (official posts of one company each, 2026-12)
 - [Dropbox IC1 machine learning engineer](https://dropbox.github.io/dbx-career-framework/ic1_machine_learning_engineer.html) (level guide, 2026-12)
 - Junior posts: [Axial Search](https://axialsearch.com/insights/ml-engineering-jobs) and [Skillenai](https://www.cpapracticeadvisor.com/2026/08/06/top-tech-entry-jobs-are-data-analysts-and-software-engineers/188151/) (data, 2026-12)
 - [Google post for PhD graduates](https://www.google.com/about/careers/applications/jobs/results/123087196289671878-software-engineer-aimachine-learning-phd-early-career-2027-start) (official post, 2026-12)
@@ -70,13 +80,16 @@ The builds and drills take about 115 hours. With backend work, practice, and moc
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III, AI/ML), Amazon L5 (Applied Scientist II or Machine Learning Engineer II), and Microsoft 61 to 62 (Applied Scientist II or Software Engineer II).
+
 ### Expected of a mid engineer
 
-- The person builds high-quality models from standard parts, knows the methods of the area, and understands each stage: task, data, features, model, tests, release, and monitoring ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_machine_learning_engineer.html)).
-- Projects go from design to rollout with high-level guidance (Dropbox IC2).
-- Two Google posts ask for two years of software and one of machine learning, from data to deployment.
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- Two Google L4 posts ask for two years of software and one of machine learning, from data to deployment. In one, the person builds models, and runs and launches experiments ([Google](https://www.google.com/about/careers/applications/jobs/results/89341510201287366-software-engineer-iii-aiml-genai)).
+- One Amazon Applied Scientist II post asks for three years of building models for business use, and for the design of experiments ([Amazon](https://www.amazon.jobs/en/jobs/10588628/applied-scientist-ii)). One Machine Learning Engineer II post asks for three years of software, two of design, and one of machine learning. The person takes models from experiment to production ([Amazon](https://www.amazon.jobs/en/jobs/10633235/machine-learning-engineer-ii-amazon-freight)).
+- One Microsoft Applied Scientist II post asks the person to run experiments, define metrics, build model pipelines, and work with engineers and designers on the product ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557045191)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - Interviews: at Meta, guides list two coding rounds, one with an AI assistant, usually one ML design, and one round on behavior. One Google L4 candidate had a talk about ML and past projects, with only some design.
-- Dropbox gives 1.5 to 2 years as the typical time before this level ([promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html)).
 
 ### Steps to mid
 
@@ -109,17 +122,22 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2 machine learning engineer](https://dropbox.github.io/dbx-career-framework/ic2_machine_learning_engineer.html) and [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, Applied Scientist II](https://www.amazon.jobs/en/jobs/10588628/applied-scientist-ii), [Amazon, Machine Learning Engineer II](https://www.amazon.jobs/en/jobs/10633235/machine-learning-engineer-ii-amazon-freight), [Microsoft, Applied Scientist II](https://apply.careers.microsoft.com/careers/job/1970393557045191) (official posts of one company each, 2026-12)
 - Google posts: [generative AI](https://www.google.com/about/careers/applications/jobs/results/89341510201287366-software-engineer-iii-aiml-genai) and [maps data](https://www.google.com/about/careers/applications/jobs/results/91805137802011334-software-engineer-aimachine-learning-geo-data-quality) (official posts, 2026-12)
 - Meta: [Prepfully](https://prepfully.com/interview-guides/meta-machine-learning-engineer.md) and [Aced](https://www.aced.io/guides/meta-machine-learning-engineer-interview) (guide, 2026-12)
 - [Google candidate, September 2026](https://www.aced.io/guides/google-machine-learning-engineer-interview/experiences) (one report, 2026-12)
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer, AI/ML), Amazon L6 (Senior Applied Scientist or Senior Machine Learning Engineer), and Microsoft 63 to 64 (Senior Applied Scientist or Senior Machine Learning Engineer).
+
 ### Expected of a senior engineer
 
-- The person turns a business problem into a clear task such as ranking or classification, designs each stage, tracks offline and online metrics, and changes the plan after experiments ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_machine_learning_engineer.html)).
-- At the upper end, the person defines the experiment strategy and new metrics that change the roadmap of the team ([Dropbox IC4](https://dropbox.github.io/dbx-career-framework/ic4_machine_learning_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L5 post asks for five years of Python or C++, three of machine learning from end to end, and one of design. The person builds solutions in one field of machine learning and shows expertise in it ([Google](https://www.google.com/about/careers/applications/jobs/results/120221569950589638-senior-software-engineer-aiml-ai-and-infrastructure)).
+- One Amazon Senior Applied Scientist post asks for a PhD and five years of research, or a master's degree and ten. The person solves large and unclear problems, and delivers science into production ([Amazon](https://www.amazon.jobs/en/jobs/10588542/senior-applied-scientist)).
+- One Microsoft post at stage IC4 leads the applied science strategy of product areas, from the opportunity to the launch. The person defines success, and the evaluation before and after release ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557070459)).
 - A senior machine learning engineer decides which model fits a product, puts models into production, connects them to other systems, and checks that live models stay safe and keep working ([UK government](https://ddat-capability-framework.service.gov.uk/role/machine-learning-engineer/)).
 - Interviews: at Meta, E5 has one or two ML design rounds, in two guides. The round has a lot of weight for the level, says one of them. At Microsoft, that round has the most weight, says a guide.
 
@@ -155,13 +173,14 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- Dropbox [IC3](https://dropbox.github.io/dbx-career-framework/ic3_machine_learning_engineer.html) and [IC4](https://dropbox.github.io/dbx-career-framework/ic4_machine_learning_engineer.html) machine learning engineer (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, senior software engineer, AI/ML](https://www.google.com/about/careers/applications/jobs/results/120221569950589638-senior-software-engineer-aiml-ai-and-infrastructure), [Amazon, Senior Applied Scientist](https://www.amazon.jobs/en/jobs/10588542/senior-applied-scientist), [Microsoft, senior machine learning engineer](https://apply.careers.microsoft.com/careers/job/1970393557070459) (official posts of one company each, 2026-12)
 - [UK government, machine learning engineer](https://ddat-capability-framework.service.gov.uk/role/machine-learning-engineer/) (level guide, page of August 2026, 2026-12)
 - [Meta](https://prepfully.com/interview-guides/meta-machine-learning-engineer.md) and [Microsoft](https://prepfully.com/interview-guides/microsoft-machine-learning-engineer.md), Prepfully, and [Meta, Aced](https://www.aced.io/guides/meta-machine-learning-engineer-interview) (guide, 2026-12)
 
 ## Senior to staff
 
-A staff machine learning engineer owns the strategy for the quality of all models of the team, including privacy, bias, and security, and makes sure that experiments and metrics are valid. The person also proposes new business goals that machine learning makes possible ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_machine_learning_engineer.html), level guide, 2026-12). In the UK government guide, a lead defines ways of working across the whole life of a model, and assures the models in use ([UK government](https://ddat-capability-framework.service.gov.uk/role/machine-learning-engineer/), level guide, 2026-12).
+Staff is Google L6 (Staff Software Engineer, Machine Learning) and Microsoft 65 to 66 (Principal Applied Scientist or Principal Machine Learning Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L6 asks for eight years of software, five of ML design from end to end, and technical leadership of a team ([Google](https://www.google.com/about/careers/applications/jobs/results/104937753002549958-staff-software-engineer-machine-learning-geo)). One Microsoft post for a principal at stage IC5 builds the data sets and benchmarks that measure model quality, and builds trust with partner teams ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557139554)). Both are official posts, 2026-12.
 
 A good design exercise for this path: 500 engineers run 1,000 models, and a new model needs six weeks to go live. Make it one week. Compare with [the ML platform](../../ml/case_studies/design_ml_platform.md).
 
@@ -169,6 +188,7 @@ Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-s
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company, and makes technical choices that have no single right answer and affect many teams ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html), level guide for software engineers, 2026-12). The Dropbox guide for machine learning ends at staff.
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Applied Scientist or Principal Machine Learning Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L7 leads the architecture of search from end to end, with models that improve its quality ([Google](https://www.google.com/about/careers/applications/jobs/results/142219330778473158-senior-staff-software-engineer-workspace-search-quality), official post, 2026-12).
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+

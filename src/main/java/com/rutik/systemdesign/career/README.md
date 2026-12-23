@@ -1,6 +1,6 @@
 # Career paths
 
-What each engineering level expects, what to do to reach it, and what shows that a person works at it. One page is one path, from a first project to principal.
+What each engineering level expects, what to do to reach it, and what shows that a person works at it. One page is one path, from a first project to principal, in the levels of Google, Amazon, and Microsoft.
 
 The pages state expectations. They do not ask where the reader is, and they keep no record of progress. Nobody can promise an interview, an offer, or a promotion.
 

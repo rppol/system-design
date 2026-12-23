@@ -2,20 +2,21 @@
 
 A GPU engineer makes code fast on hardware with thousands of threads, and proves the gain with measurements. This page shows the whole path, from a first project to principal: what each level expects, what to do to reach it, and what shows that a person works at it.
 
-- No published level guide for this title was found. The general expectations come from the software engineer guide of Dropbox (IC1, IC2, IC3, IC5, IC6). The GPU expectations come from job posts, each one the text of a single company in December 2026. The match with the level names here is the author's.
-- Level names differ by company. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) maps them. No reliable map of NVIDIA levels was found, so ask the recruiter.
+- Levels come from Google, Amazon, and Microsoft. The companies publish no official conversion, so the match comes from guides and from the titles in their job posts. The [level grid](../../soft_skills/engineering_career_ladders/engineering_career_ladders.md) has the sources and two more companies.
+- Google and Amazon posts print a title and no level number, and most Microsoft posts print a career stage such as IC3. The match of a stage to a number is the author's. For a role with its own title, the numbers here follow the same step of the software engineer titles.
+- Each expectation names its source. A job post is the text of one team in one company. Posts and guides of others stand beside the three companies where they say more, or where the three publish nothing.
 - The steps and the evidence are the author's advice, unless a source stands next to them. All study times on this page are the author's estimates.
 
 ## Levels
 
 | Level | What is expected | Main evidence |
 |---|---|---|
-| First project | Small programs without help, and a site with a database | A site that one other person uses |
-| New graduate | C++ or Python, numerical computing, and first GPU code with profiles | One GPU program that beats a fair CPU version |
-| Mid | Slow parts found and made faster alone, with correct results | One production job that is faster, with a check of its answers |
-| Senior | Kernels on the critical path of a product, and designs for many GPUs | A speed project that two or more engineers built from one plan |
-| Staff | Direction for several teams over years | Two other teams that changed their work because of a written direction |
-| Principal | Goals of a whole organization | Leaders who plan from a document that this person wrote |
+| **First project** | Small programs without help, and a site with a database | A site that one other person uses |
+| **New graduate**<br>Google L3<br>Amazon L4<br>Microsoft 59, 60 | C++ or Python, numerical computing, and first GPU code with profiles | One GPU program that beats a fair CPU version |
+| **Mid**<br>Google L4<br>Amazon L5<br>Microsoft 61, 62 | Slow parts found and made faster alone, with correct results | One production job that is faster, with a check of its answers |
+| **Senior**<br>Google L5<br>Amazon L6<br>Microsoft 63, 64 | Kernels on the critical path of a product, and designs for many GPUs | A speed project that two or more engineers built from one plan |
+| **Staff**<br>Google L6<br>Amazon: no title<br>Microsoft 65, 66 | Direction for several teams over years | Two other teams that changed their work because of a written direction |
+| **Principal**<br>Google L7, L8<br>Amazon L7, L8<br>Microsoft 67 to 69 | Goals of a whole organization | Leaders who plan from a document that this person wrote |
 
 ## No code to first project
 
@@ -25,9 +26,13 @@ Read [First program and first project](../first_program_and_project/first_progra
 
 ## First project to new graduate
 
+A new graduate is Google L3 (Software Engineer II), Amazon L4 (SDE I), and Microsoft 59 to 60 (Software Engineer). The three companies post GPU and accelerator work under software titles, so the software engineer levels are shown. No reliable map of NVIDIA levels was found, so ask the recruiter there.
+
 ### Expected of a new graduate
 
-- Defined tasks are finished on time, with guidance. Code is clear and tested ([Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html)).
+- The scope is a defined task. Google L3 writes clean code and fixes bugs, with close mentorship. Amazon SDE I writes code for defined tasks, and is on call within the first year. Microsoft 59 works on tasks that somebody else scoped, and 60 begins to finish work without close supervision (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- No GPU post for new graduates was found at Google, Amazon, or Microsoft in December 2026.
+- Time before the next level: about 1.5 to 2 years at Google and at Amazon, and about two years at Microsoft from 59 to 61. A much longer stay can count against a person at Google and Amazon (Design Gurus).
 - One SambaNova post for new graduates asks for a bachelor's degree, strong Python or C++, algorithms and numerical computing, a framework such as PyTorch, and GPU code in CUDA or Triton. The person profiles models, finds bottlenecks, and tracks speed across releases ([SambaNova](https://sambanova.ai/sambanova-available-positions/?gh_jid=6224936004)).
 - The market is thin. NVIDIA calls its internship the main source of new graduates. No story of a complete beginner in a GPU job was found, so prepare for [Backend](../backend/backend.md) at the same time.
 - Interviews at NVIDIA depend on the team. Guides describe code in C or C++, threads, and questions about each line of the resume.
@@ -72,18 +77,23 @@ One measured example from the author: for 16,384 bodies, all cores of an Apple M
 
 ### Sources for new graduate
 
-- [Dropbox IC1](https://dropbox.github.io/dbx-career-framework/ic1_software_engineer.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
 - [SambaNova, AI performance engineer, new graduate](https://sambanova.ai/sambanova-available-positions/?gh_jid=6224936004) (official post of one company, 2026-12)
 - NVIDIA: [new graduate, Simplify](https://simplify.jobs/blog/nvidia-new-grad-engineer-job) and [software engineer, Aced](https://www.aced.io/guides/nvidia-software-engineer-interview) (guide, 2026-12)
 - [Compiler Explorer for CUDA](https://developer.nvidia.com/blog/compiler-explorer-the-kernel-playground-for-cuda-developers) and [Colab limits](https://research.google.com/colaboratory/faq.html) (official, 2026-12)
 
 ## New graduate to mid
 
+Mid is Google L4 (Software Engineer III), Amazon L5 (SDE II), and Microsoft 61 to 62 (Software Engineer II). The Amazon title ML Compiler Engineer shows no step, and its match to L5 is the author's, from the three years of experience in the post.
+
 ### Expected of a mid engineer
 
-- Defined projects go from design to rollout with high-level guidance, and the person debugs the code of others ([Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html)).
+- The scope is a feature. At all three companies, this level owns one from design to launch without close supervision, and helps newer engineers. At Microsoft, 62 covers several related features (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Google L4 post for its GPU compiler asks for two years of C++, one year of machine learning from end to end, and experience with compilers ([Google](https://www.google.com/about/careers/applications/jobs/results/73859623051764422-software-engineer-iii-xla-gpu-aiml)).
+- One Amazon post for the kernel interface of its own AI chip asks for three years of software and two of design ([Amazon](https://www.amazon.jobs/en/jobs/10582059/ml-compiler-engineer-neuron-kernel-interface)).
+- One Microsoft post at stage IC3 analyzes AI and GPU code and the operating system, finds bottlenecks, and builds and tests the improvements ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393557022343)).
+- Time before the next level: commonly two to three years at Google, two or more at Amazon, and two to four at Microsoft from 61 to 63. Google L4 and Amazon L5 have no limit, so many people stay longer (Design Gurus).
 - One Together AI post without a level asks for a strong background in CUDA or Triton, and for profiling and optimization tools. The person makes GPU code faster and helps to put it into existing systems ([Together AI](https://job-boards.greenhouse.io/togetherai/jobs/4188119007)).
-- Dropbox gives 1.5 to 2 years as the typical time before this level ([promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html)).
 - Interviews: no guide for a mid GPU loop was found. One NVIDIA guide without a level adds CUDA questions to a coding problem, and one for new graduates names a matrix multiply in blocks.
 
 ### Steps to mid
@@ -116,18 +126,24 @@ The work takes months, and practice cannot replace it. Interview practice takes 
 
 ### Sources for mid
 
-- [Dropbox IC2](https://dropbox.github.io/dbx-career-framework/ic2_software_engineer.html), [promotion guidelines](https://dropbox.github.io/dbx-career-framework/promotion_guidelines.html), and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Google, Software Engineer III, GPU compiler](https://www.google.com/about/careers/applications/jobs/results/73859623051764422-software-engineer-iii-xla-gpu-aiml), [Amazon, ML compiler engineer](https://www.amazon.jobs/en/jobs/10582059/ml-compiler-engineer-neuron-kernel-interface), [Microsoft, Software Engineer II, optimization](https://apply.careers.microsoft.com/careers/job/1970393557022343) (official posts of one company each, 2026-12)
 - [Together AI, GPU programming](https://job-boards.greenhouse.io/togetherai/jobs/4188119007) (official post of one company, 2026-12)
 - NVIDIA: [Aced](https://www.aced.io/guides/nvidia-software-engineer-interview) and [Simplify](https://simplify.jobs/blog/nvidia-new-grad-engineer-job) (guide, 2026-12)
 - [Rights for GPU counters](https://developer.nvidia.com/ERR_NVGPUCTRPERM) (official, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Mid to senior
 
+Senior is Google L5 (Senior Software Engineer), Amazon L6 (Sr. SDE, or Senior ML Kernel Performance Engineer), and Microsoft 63 to 64 (Senior Software Engineer).
+
 ### Expected of a senior engineer
 
-- Open problems get a solution, and projects for the goals of the team get delivered in milestones ([Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html)).
+- The scope is a system or a large project. Google L5 leads major projects, and is often the technical lead of a team. Amazon SDE III leads large projects, and needs influence outside the own team and documents that changed how others work. Microsoft 63 owns a system from end to end, and 64 often owns work of more than one team (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels)).
+- One Amazon post for a senior asks for five years of software, five of leading design, and work as a mentor or technical lead. The person writes fast kernels for its AI chips, finds bottlenecks with profiles, and works with customers ([Amazon](https://www.amazon.jobs/en/jobs/10526701/senior-ml-kernel-performance-engineer)).
+- One Microsoft post covers two levels. The senior (IC4) writes and optimizes GPU kernels for language models and ships them. The principal (IC5) leads optimization across kernels, compilers, and serving, and turns results into parts that others reuse ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393556998542)).
+- One Google L5 post for GPU and display asks for five years of software and three of embedded systems ([Google](https://www.google.com/about/careers/applications/jobs/results/126577145785787078-senior-platform-ai-software-engineer-graphics-gpu-and-display)).
 - One CoreWeave post for a senior asks for five or more years. The person writes and optimizes CUDA kernels for language models, proves the gain with benchmarks from kernel to product, leads design reviews, and mentors ([CoreWeave](https://coreweave.com/careers/job?4697100006&board=coreweave&gh_jid=4697100006)).
-- One SambaNova post for a senior asks for three or more years, and for speed work across compiler, runtime, and hardware ([SambaNova](https://sambanova.ai/sambanova-available-positions/?gh_jid=5719052004)).
 - One NVIDIA post of 2026, now closed, asked for six years and a master's degree, a PhD, or equal experience ([NVIDIA](https://jobs.anitab.org/companies/nvidia/jobs/87705160-senior-inference-engineer-gpu-kernel-optimization)).
 - Interviews: in one guide, the NVIDIA design problem comes from the work of the team.
 
@@ -161,13 +177,15 @@ The work takes quarters, and practice cannot replace it. Interview practice take
 
 ### Sources for senior
 
-- [Dropbox IC3](https://dropbox.github.io/dbx-career-framework/ic3_software_engineer.html) and [promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12)
-- [CoreWeave, senior engineer for GPU kernels](https://coreweave.com/careers/job?4697100006&board=coreweave&gh_jid=4697100006), [SambaNova, senior AI performance engineer](https://sambanova.ai/sambanova-available-positions/?gh_jid=5719052004), and [NVIDIA, senior inference engineer](https://jobs.anitab.org/companies/nvidia/jobs/87705160-senior-inference-engineer-gpu-kernel-optimization), now closed (official posts of one company each, 2026-12)
+- Levels of [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), and [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), Design Gurus (guide, 2026-12)
+- [Amazon, senior ML kernel performance engineer](https://www.amazon.jobs/en/jobs/10526701/senior-ml-kernel-performance-engineer), [Microsoft, senior or principal engineer, GPU performance](https://apply.careers.microsoft.com/careers/job/1970393556998542), [Google, senior engineer, GPU and display](https://www.google.com/about/careers/applications/jobs/results/126577145785787078-senior-platform-ai-software-engineer-graphics-gpu-and-display) (official posts of one company each, 2026-12)
+- [CoreWeave, senior engineer for GPU kernels](https://coreweave.com/careers/job?4697100006&board=coreweave&gh_jid=4697100006) and [NVIDIA, senior inference engineer](https://jobs.anitab.org/companies/nvidia/jobs/87705160-senior-inference-engineer-gpu-kernel-optimization), now closed (official posts of one company each, 2026-12)
 - [NVIDIA software engineer, Aced](https://www.aced.io/guides/nvidia-software-engineer-interview) (guide, 2026-12)
+- [Dropbox promotion principles](https://dropbox.github.io/dbx-career-framework/promotion_principles.html) (level guide, 2026-12). No such page of the three companies was found
 
 ## Senior to staff
 
-A staff engineer sets the technical direction of several teams for years ([Dropbox IC5](https://dropbox.github.io/dbx-career-framework/ic5_staff_software_engineer.html), level guide, 2026-12). No source for a staff GPU engineer was found.
+Staff is Google L6 (Staff Software Engineer) and Microsoft 65 to 66 (Principal Software Engineer). Amazon has no staff title, and goes from L6 (senior) to L7 (Principal). Google L6 leads a large project or a whole product area, and reviews designs across teams. Microsoft 65 works across an organization, and settles technical disputes between teams (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). The Microsoft post above shows this level for GPU work: optimization across the whole stack, and help for senior engineers ([Microsoft](https://apply.careers.microsoft.com/careers/job/1970393556998542), official post, 2026-12).
 
 A good design exercise for this path: twelve teams share one cluster for training and for serving. Decide who waits, and what happens when a GPU fails. Compare with [the GPU cluster](../../devops/case_studies/design_gpu_training_and_inference_cluster.md).
 
@@ -175,6 +193,7 @@ Read [Senior to staff](../staff_and_principal/staff_and_principal.md#senior-to-s
 
 ## Staff to principal
 
-A principal engineer owns goals of the whole organization or company ([Dropbox IC6](https://dropbox.github.io/dbx-career-framework/ic6_principal_software_engineer.html), level guide, 2026-12). One Roblox post for a principal GPU engineer asks for ten or more years. The person leads the GPU strategy, designs how teams get GPU capacity, drives the reliability of the fleet, and sets the standards for other teams ([Roblox](https://careers.roblox.com/jobs/7978492?gh_jid=7978492), official post of one company, 2026-12).
+Principal is Google L7 to L8 (Senior Staff and Principal Engineer), Amazon L7 to L8 (Principal and Senior Principal), and Microsoft 67 to 69 (upper Principal Software Engineer, then Partner). Google L7 drives the technology strategy of a major part of the company, and L8 the direction of whole divisions. Amazon L7 sets the direction of an organization or a product area. Microsoft 67 affects a whole division, and Partner sets direction for major parts of the company (Design Gurus: [Google](https://www.designgurus.io/blog/google-software-engineer-levels), [Amazon](https://www.designgurus.io/blog/amazon-sde-levels), [Microsoft](https://www.designgurus.io/blog/microsoft-software-engineer-levels), guide, 2026-12). One Google post for L7 in GPU performance asks for seven years of leading technical strategy, and for CUDA or Triton. The person analyzes GPU designs for internal teams, and solves bottlenecks in the whole fleet ([Google](https://www.google.com/about/careers/applications/jobs/results/128831548349653702-senior-staff-software-engineer-ml-performance-gpu), official post, 2026-12).
 
 Read [Staff to principal](../staff_and_principal/staff_and_principal.md#staff-to-principal) for the full list.
+
