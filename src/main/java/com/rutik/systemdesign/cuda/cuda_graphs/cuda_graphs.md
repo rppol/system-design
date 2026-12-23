@@ -374,8 +374,8 @@ stateDiagram-v2
     classDef frozen fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef train  fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
-    [*] --> Recording: begin capture
-    Recording --> Captured: end capture
+    [*] --> Recording: begin<br/>capture
+    Recording --> Captured: end<br/>capture
     Captured --> Executable: cudaGraphInstantiate
     Executable --> Launched: cudaGraphLaunch
     Launched --> Executable: replay done

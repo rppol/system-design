@@ -442,7 +442,7 @@ flowchart LR
 
     class Long io
     class Key mathOp
-    class BF,DB lossN
+    class BF,DB mathOp
     class Perturb frozen
     class Save train
 ```
@@ -638,7 +638,8 @@ flowchart LR
     class User,Redirect io
     class LB req
     class Web train
-    class Cache,DB lossN
+    class DB lossN
+    class Cache mathOp
     class Fill base
     class Resp mathOp
 ```

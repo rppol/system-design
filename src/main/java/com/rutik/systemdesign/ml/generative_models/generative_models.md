@@ -259,7 +259,7 @@ flowchart LR
     G --> fake(["x_fake"])
     real(["x_real"]) --> D["Discriminator D"]
     fake --> D
-    D --> dec{"D(x): real vs fake"}
+    D --> dec{"D(x)\nreal vs fake"}
     dec --> lg["L_G = -E(log D(G(z)))"]
     dec --> ld["L_D = -E(log D(x)) - E(log(1 - D(G(z))))"]
     lg -.->|"gradient"| G

@@ -44,7 +44,7 @@ flowchart LR
     class v,e io
     class t,r req
     class q mathOp
-    class pii lossN
+    class pii base
     class card base
 ```
 
@@ -172,7 +172,7 @@ flowchart LR
     be --> col
 
     class sdk io
-    class scrub1 lossN
+    class scrub1 io
     class ing,norm,api req
     class col,tail mathOp
     class traces,errs,metrics,wh base

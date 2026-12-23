@@ -202,7 +202,7 @@ flowchart LR
     class wt,env,agent train
     class local,ci,arev req
     class pr,mq,trunk base
-    class human lossN
+    class human mathOp
     class deploy frozen
     class gc,docs,events base
 ```

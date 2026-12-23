@@ -163,10 +163,10 @@ flowchart LR
     q1 -->|"no"| q2("LLM op AITER<br/>already ships?")
     q2 -->|"yes"| aiter("AITER op<br/>MHA, MLA, fused MoE")
     q2 -->|"no"| tri("Write it in Triton<br/>autotune for wave64")
-    tri --> q3("Profiler shows MFMA<br/>or layout bound?")
+    tri --> q3("MFMA or layout<br/>bound in profile?")
     q3 -->|"no"| ship(["Ship the kernel"])
     q3 -->|"layouts or LDS"| gluon("Gluon")
-    q3 -->|"needs CK pipelines"| ck("Composable Kernel<br/>CK Tile")
+    q3 -->|"CK pipelines"| ck("Composable Kernel<br/>CK Tile")
     lt --> ship
     aiter --> ship
     gluon --> ship

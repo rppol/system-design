@@ -71,7 +71,7 @@ flowchart LR
     class M mathOp
     class P base
     class I train
-    class R lossN
+    class R mathOp
     class E req
 ```
 

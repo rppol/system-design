@@ -226,7 +226,7 @@ flowchart LR
     class Resolver mathOp
     class Enter train
     class Handler req
-    class Exit lossN
+    class Exit train
 ```
 
 Every request opens the DB session through `__aenter__`, runs the handler against it, and always tears down through `__aexit__` (red — commit on success or rollback on exception, the path that must never be skipped).

@@ -184,7 +184,8 @@ flowchart LR
 
     class k start
     class w,b,s,o ask
-    class fw,fb,fs,fo fix
+    class fw,fb,fo fix
+    class fs ask
     class done ok
 ```
 

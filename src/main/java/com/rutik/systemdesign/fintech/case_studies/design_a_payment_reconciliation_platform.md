@@ -186,7 +186,7 @@ flowchart LR
     class pspFiles,pspHooks,bankStmt,ledgerCdc io
     class raw,canon base
     class norm,matcher mathOp
-    class breaks lossN
+    class breaks mathOp
     class cases req
     class suspense,ledgerApi frozen
     class reports train

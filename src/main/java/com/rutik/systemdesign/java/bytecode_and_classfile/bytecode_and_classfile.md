@@ -231,7 +231,7 @@ flowchart TD
     BSM --> CS["CallSite\nholds MethodHandle target"]
     CS --> TGT["Target MethodHandle\nhidden lambda class"]
     TGT --> RESULT([invocation result])
-    IDY -.->|"all later calls: direct, cached"| TGT
+    IDY -.->|"later calls"| TGT
 
     class RESULT io
     class CP frozen

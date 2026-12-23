@@ -192,14 +192,14 @@ animation plays to completion and nothing interrupts it, CSS is smaller and chea
 
 ```mermaid
 flowchart LR
-    classDef old fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef old fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef work fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef new fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef tree fill:#2c313a,stroke:#c678dd,color:#abb2bf
     A(["1. old DOM<br/>rendering frozen"]) --> B(["2. snapshot every<br/>view-transition-name"])
     B --> C(["3. your callback runs<br/>DOM is updated"])
     C --> D(["4. snapshot the<br/>new state"])
-    D --> E(["5. pseudo-element tree<br/>built over the page"])
+    D --> E(["5. tree of<br/>pseudo-elements<br/>over the page"])
     E --> F(["6. default cross-fade<br/>plus a morph per name"])
     F --> G(["7. tree torn down<br/>live DOM revealed"])
     class A old
@@ -517,7 +517,8 @@ flowchart LR
     R -->|"no repaint"| L(["layer borders<br/>check promotion"])
     class F q
     class S,E c
-    class D,R b
+    class D b
+    class R a
     class P,L a
 ```
 

@@ -234,7 +234,7 @@ sequenceDiagram
     W->>M: store b = 2 (compiler or CPU moved it first)
     R->>M: read b, observes 2
     R->>M: read a, observes 0
-    W->>M: store a = 1 (arrives second)
+    W->>M: store a = 1<br/>(arrives second)
     Note over R: g printed 2 then 0<br/>an order no interleaving of the source could produce
 ```
 

@@ -261,8 +261,8 @@ flowchart LR
 
     S1(["1 · Project<br/>scoping"]) --> S2(["2 · Data<br/>engineering"])
     S2 --> S3(["3 · Model<br/>development"])
-    S3 --> S4(["4 · Deployment"])
-    S4 --> S5(["5 · Monitoring &<br/>continual learning"])
+    S3 --> S4(["4 · Model<br/>deployment"])
+    S4 --> S5(["5 · Monitoring<br/>& continual<br/>learning"])
     S5 --> S6(["6 · Business<br/>analysis"])
 
     S3 -.->|"need more/<br/>better data"| S2

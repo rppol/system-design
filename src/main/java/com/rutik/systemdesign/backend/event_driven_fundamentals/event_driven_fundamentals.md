@@ -780,7 +780,7 @@ flowchart TD
     class OSVC,ISO mathOp
     class NSV,ASV req
     class INV,PAY train
-    class SSM lossN
+    class SSM mathOp
 ```
 
 The order event fans out to three independent consumers; only the inventory-payment branch funnels back into a saga state machine that can trigger compensation, while notification and analytics stay fire-and-forget.

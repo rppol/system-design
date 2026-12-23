@@ -125,7 +125,7 @@ flowchart LR
     class req io
     class rt req
     class rank train
-    class priv lossN
+    class priv mathOp
     class out io
 ```
 

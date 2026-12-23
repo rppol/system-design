@@ -212,7 +212,7 @@ flowchart TD
 
     q(["need to explain a model"]) --> t{"model type?"}
     t -->|"tree / GBDT"| tree["TreeSHAP\n(exact, fast)"]
-    t -->|"CNN image"| cnn["Grad-CAM\n+ IG for pixels"]
+    t -->|"CNN image"| cnn["Grad-CAM\n+ pixel IG"]
     t -->|"other deep net"| deep["Integrated\nGradients (captum)"]
     t -->|"true black box\nor tiny budget"| bb{"how many\ninstances?"}
     bb -->|"few, need rules"| anch["Anchors / LIME"]

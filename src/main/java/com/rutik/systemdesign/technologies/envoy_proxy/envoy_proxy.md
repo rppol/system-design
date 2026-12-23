@@ -516,6 +516,12 @@ The honest reading is **not** "ambient replaces sidecars". It is that ambient ma
 
 ```mermaid
 stateDiagram-v2
+    classDef up    fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef out   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef part  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
+    classDef leave fill:#61afef,stroke:#2e86c1,color:#1a1a1a
+    classDef panic fill:#d19a66,stroke:#e67e22,color:#1a1a1a
+
     [*] --> Healthy: EDS delivers the endpoint
     state "Unhealthy (HC)" as UnhealthyAC
     state "Panic routed" as PanicRouted
@@ -531,6 +537,12 @@ stateDiagram-v2
     UnhealthyAC --> PanicRouted: panic mode ignores health entirely
     Ejected --> PanicRouted: panic mode ignores ejection too
     PanicRouted --> Healthy: healthy fraction recovered above threshold
+
+    class Healthy up
+    class UnhealthyAC,Ejected out
+    class Degraded part
+    class Draining leave
+    class PanicRouted panic
 ```
 
 `Degraded` means "usable, but only if nothing better exists" — Envoy routes to degraded hosts only when the healthy set cannot serve. "Panic routed" is the state that surprises people at 3am: once fewer than `healthy_panic_threshold` (**default 50%**) of the cluster is healthy, Envoy sends traffic to **every** host including the ejected and the failing ones, because a partial chance of success beats a guaranteed 503 from an empty pool.

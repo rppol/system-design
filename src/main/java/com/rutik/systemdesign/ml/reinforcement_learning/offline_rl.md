@@ -121,8 +121,8 @@ flowchart LR
         logs(["Logged interactions<br/>s, a, r, propensity P_b(a|s)"]) --> dataset["Static dataset D<br/>frozen, no new collection"]
         dataset --> constrain["Constrained training<br/>CQL / IQL / TD3+BC"]
         constrain --> gate{"OPE gate<br/>DR estimate clears bar?"}
-        gate -->|"pass"| canary["Canary + A/B test"]
-        gate -->|"fail, retrain"| constrain
+        gate -->|"yes"| canary["Canary + A/B test"]
+        gate -->|"no, retrain"| constrain
     end
 
     class pol train

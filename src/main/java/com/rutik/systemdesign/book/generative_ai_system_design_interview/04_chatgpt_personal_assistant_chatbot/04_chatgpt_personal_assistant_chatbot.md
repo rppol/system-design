@@ -791,7 +791,7 @@ flowchart LR
 
     class U,CLIENT io
     class RL,ASM req
-    class INMOD,OUTMOD lossN
+    class INMOD,OUTMOD mathOp
     class REF1,REF2 frozen
     class KVC base
     class INF train

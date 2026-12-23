@@ -178,7 +178,7 @@ flowchart LR
     F --> H(New branch is the only<br/>path for every later run)
 
     class A note
-    class B bad
+    class B note
     class C,D proc
     class E,F store
     class G,H note
@@ -202,7 +202,7 @@ flowchart LR
     E --> F(Pay the determinism tax<br/>and the operational weight)
     B --> G(High throughput,<br/>no per-item history to keep)
 
-    class A,C,D bad
+    class A,C,D store
     class B,G ext
     class E,F proc
 ```

@@ -380,13 +380,12 @@ stateDiagram-v2
 
     [*] --> Expand
     Expand --> Migrate: backfill starts
-    Migrate --> Contract: backfill done<br/>checksum verified
+    Migrate --> Contract: backfill verified
     Contract --> Cleanup: app deployed reading<br/>id as bigint
-    Cleanup --> [*]
 
     Expand --> [*]: rollback, drop column<br/>+ trigger, instant
     Migrate --> [*]: rollback, drop index<br/>+ constraint, instant
-    Contract --> Migrate: rollback, rename back<br/>ONLY before app deploy
+    Contract --> Migrate: rollback, only<br/>before app deploy
     Cleanup --> [*]: no rollback,<br/>point of no return
 
     class Expand expand

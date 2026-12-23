@@ -251,7 +251,7 @@ flowchart TD
     class gae mathOp
     class ratio mathOp
     class clip mathOp
-    class obj lossN
+    class obj mathOp
     class sync train
 ```
 

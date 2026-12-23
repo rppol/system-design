@@ -222,18 +222,18 @@ it buys an extra DNS lookup, TLS handshake, cold congestion window and split HPA
 flowchart LR
     ev(["visibilitychange<br/>to hidden"]) --> how{"How is it sent?"}
     how -->|"plain fetch"| kill(["Document torn down<br/>request cancelled"])
-    how -->|"sendBeacon"| queue(["Queued by the browser<br/>survives unload"])
-    how -->|"fetch keepalive"| queue
-    queue --> cap{"Body under<br/>64 KiB?"}
-    cap -->|"no: rejected"| kill
-    cap -->|yes| sent(["Delivered after<br/>the page is gone"])
+    how -->|"sendBeacon"| cap{"Body under<br/>64 KiB?"}
+    how -->|"fetch keepalive"| cap
+    cap -->|"no"| rej(["Refused at once<br/>nothing is sent"])
+    cap -->|"yes"| queue(["Queued by the browser<br/>survives unload"])
+    queue --> sent(["Delivered after<br/>the page is gone"])
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef bad   fill:#2c313a,stroke:#e06c75,color:#abb2bf
     classDef good  fill:#2c313a,stroke:#98c379,color:#abb2bf
     class ev start
     class how,cap dec
-    class kill bad
+    class kill,rej bad
     class queue,sent good
 ```
 

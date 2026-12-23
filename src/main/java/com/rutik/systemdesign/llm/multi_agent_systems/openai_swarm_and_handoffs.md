@@ -254,7 +254,7 @@ flowchart LR
     OutputG --> Delivered(["Delivered to caller"])
 
     class UserMsg,Delivered io
-    class InputG,OutputG lossN
+    class InputG,OutputG mathOp
     class LLM base
 ```
 

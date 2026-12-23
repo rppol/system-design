@@ -160,23 +160,22 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    entry(["one sys.path entry,<br/>e.g. '/app/deps.zip'"]) --> cache{"already in<br/>sys.path_importer_cache?"}
-    cache -->|"yes"| reuse(["reuse cached<br/>PathEntryFinder"])
-    cache -->|"no"| walk["try each callable<br/>in sys.path_hooks, in order"]
-    walk --> zip["zipimporter<br/>(tried first)"]
-    zip -->|"entry is a zip/whl"| zipHit(["zip-backed finder"])
-    zip -->|"raises ImportError"| ff["FileFinder.path_hook<br/>(filesystem-oriented)"]
-    ff --> store[("cache the result in<br/>sys.path_importer_cache")]
+    entry(["one sys.path entry<br/>'/app/deps.zip'"]) --> cache{"finder in the<br/>importer cache?"}
+    cache -->|"yes"| reuse(["use the<br/>cached finder"])
+    cache -->|"no"| zip["zipimporter<br/>first path hook"]
+    zip -->|"entry is a zip/whl"| store[("store finder<br/>in the cache")]
+    zip -->|"raises ImportError"| ff["FileFinder<br/>next path hook"]
+    ff --> store
     store --> reuse
 
     class entry io
-    class cache,walk mathOp
+    class cache mathOp
     class zip,ff req
     class store base
-    class reuse,zipHit train
+    class reuse train
 ```
 
-`sys.path_hooks` is tried in order and the winner is cached per entry, so a large `sys.path` pays this lookup once per entry rather than once per import — the same discovery cost `PathFinder` amortizes at the module level with `sys.modules`.
+The importer cache is `sys.path_importer_cache`. `PathFinder` tries the callables in `sys.path_hooks` in order and caches the finder that the first match returns, `zipimporter` or `FileFinder`, so a large `sys.path` pays this lookup once per entry rather than once per import — the same discovery cost `PathFinder` amortizes at the module level with `sys.modules`.
 
 ---
 
@@ -783,7 +782,7 @@ worker threads.
 | `importlib.resources` (stdlib) | `files()`, reads non-code data bundled inside an installed package | Works uniformly whether the package sits on disk or inside a zip/wheel |
 | `pkgutil` (stdlib) | `iter_modules()`, `walk_packages()` | Enumerates submodules of a namespace or regular package without importing them all |
 | `sys` (stdlib) | `sys.modules`, `sys.meta_path`, `sys.path`, `sys.path_hooks`, `sys.path_importer_cache` | The actual mutable state every finder and loader reads and writes; §6.8 |
-| `importlib.invalidate_caches` | Clears `sys.path_importer_cache` and per-finder caches | Call after creating packages on disk at runtime so they become importable immediately |
+| `importlib.invalidate_caches` | Tells each finder to drop its cached directory listing | Call after creating packages on disk at runtime so they become importable immediately |
 | `zipimport` (stdlib) | Imports modules straight out of `.zip`/`.whl` archives on `sys.path` | Registered first in `sys.path_hooks`; §6.8 |
 | `importlib.util.LazyLoader` (stdlib, 3.5+) | Wraps a loader so a module executes on first attribute access | The pre-3.15 hand-rolled equivalent of PEP 810 `lazy import`; §6.7 |
 | `-X importtime` (CLI flag) | Per-module self/cumulative import time to stderr, in microseconds | `python -X importtime script.py 2> log`; §6.5 |
@@ -914,7 +913,7 @@ file types in site-packages; `python -S` disables both.
 
 11. **Prefer `importlib.import_module(name)` over `__import__(name)` when a module name is only known at runtime as a string.** `import_module` returns the leaf module directly; `__import__` returns the top-level package and requires an extra attribute walk to reach a dotted submodule (§6.9).
 
-12. **Call `importlib.invalidate_caches()` after generating Python packages on disk at runtime.** `sys.path_importer_cache` (§6.8) can otherwise leave a freshly-created package invisible to `import` until something else happens to invalidate it.
+12. **Call `importlib.invalidate_caches()` after generating Python packages on disk at runtime.** The cached directory listing of a finder can otherwise leave a freshly-created package invisible to `import` until something else happens to invalidate it.
 
 ---
 

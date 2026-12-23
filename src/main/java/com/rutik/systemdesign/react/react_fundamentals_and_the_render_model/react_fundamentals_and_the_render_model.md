@@ -131,7 +131,7 @@ The dashed branch is what every pre-2020 tutorial shows. On the automatic runtim
 
 ```mermaid
 flowchart LR
-    classDef causeC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef causeC fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     classDef schedC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef runC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef skipC fill:#2c313a,stroke:#98c379,color:#abb2bf

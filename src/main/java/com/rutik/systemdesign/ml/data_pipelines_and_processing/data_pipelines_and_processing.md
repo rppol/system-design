@@ -204,7 +204,7 @@ flowchart LR
     class read,out io
     class filt train
     class shuffle mathOp
-    class agg lossN
+    class agg mathOp
 ```
 
 Spark splits a job into stages at every shuffle boundary: narrow transformations stay inside a partition (Stage 1, cheap), while the wide `groupBy`/`join` forces a network exchange (Stage 2) — the shuffle is where skew, spill, and OOM originate, so tuning `spark.sql.shuffle.partitions` targets exactly this edge.

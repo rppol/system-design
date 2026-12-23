@@ -688,7 +688,7 @@ flowchart LR
     class sensors io
     class norm,ssm,head train
     class state mathOp
-    class alert lossN
+    class alert req
     class page,ok io
 ```
 

@@ -565,7 +565,7 @@ flowchart LR
     class UP,CAT,API io
     class CACHE mathOp
     class PRE,GPU,WORK train
-    class SAFE lossN
+    class SAFE mathOp
     class RESP,IDX req
     class Q base
 ```

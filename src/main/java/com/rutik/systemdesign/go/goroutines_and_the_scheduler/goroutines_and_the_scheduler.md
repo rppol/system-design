@@ -262,7 +262,7 @@ flowchart LR
     NP --> ST(["steal half from a<br/>random victim P<br/>4 rounds"])
     ST --> Z{"found anything?"}
     Z -->|"yes"| RUN
-    Z -->|"no"| PARK(["release P<br/>park the M"])
+    Z -->|"no"| PARK(["release P,<br/>park the M"])
     GQ --> RUN
 
     class S entry

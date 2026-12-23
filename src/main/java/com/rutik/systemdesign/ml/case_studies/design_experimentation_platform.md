@@ -164,7 +164,7 @@ flowchart LR
     class assign,render mathOp
     class expose,outcome io
     class stream,metrics mathOp
-    class stats lossN
+    class stats mathOp
     class alert lossN
     class lake base
 ```

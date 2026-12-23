@@ -147,16 +147,16 @@ stateDiagram-v2
     classDef wait  fill:#c678dd,stroke:#9b59b6,color:#fff
 
     [*] --> Absent
-    Absent --> Opening : first query needs one<br/>and the open count is<br/>below MaxOpenConns
+    Absent --> Opening : first query, open<br/>count is below<br/>MaxOpenConns
     Absent --> Queued : open count is at<br/>MaxOpenConns
-    Queued --> Idle : another goroutine<br/>released one
-    Queued --> Failed : context deadline<br/>fires while queued
-    Opening --> InUse : dial, TLS, auth<br/>then hand to the caller
-    InUse --> Idle : rows closed, tx ended,<br/>or Exec returned
+    Queued --> Idle : one is<br/>released
+    Queued --> Failed : context<br/>deadline
+    Opening --> InUse : dial,<br/>TLS,<br/>auth
+    InUse --> Idle : rows closed<br/>or tx ended
     Idle --> InUse : next query takes it
-    Idle --> Retired : over ConnMaxLifetime,<br/>ConnMaxIdleTime,<br/>or MaxIdleConns
+    Idle --> Retired : over<br/>ConnMaxLifetime<br/>ConnMaxIdleTime<br/>or MaxIdleConns
     InUse --> Leaked : rows never closed
-    Leaked --> [*] : only at process exit
+    Leaked --> [*] : at process<br/>exit
     Retired --> [*]
     Failed --> [*]
 

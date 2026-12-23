@@ -922,11 +922,9 @@ flowchart LR
     Start{"Need shared mixin<br/>implementation?"} -->|"yes"| ABC(["Use ABC"])
     Start -->|"no"| Q2{"Need runtime<br/>TypeError enforcement?"}
     Q2 -->|"yes"| ABC
-    Q2 -->|"no"| Q3{"Must downstream avoid<br/>inheriting your class?"}
-    Q3 -->|"yes"| Proto(["Use Protocol"])
-    Q3 -->|"no (default)"| Proto
+    Q2 -->|"no"| Proto(["Use Protocol<br/>(default)"])
 
-    class Start,Q2,Q3 mathOp
+    class Start,Q2 mathOp
     class ABC frozen
     class Proto train
 ```

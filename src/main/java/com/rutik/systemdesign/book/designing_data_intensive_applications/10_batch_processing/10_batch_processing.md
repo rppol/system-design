@@ -654,7 +654,7 @@ flowchart LR
     end
 
     class dsA,dsB,joinR,small,big,joinM io
-    class shufR lossN
+    class shufR mathOp
     class redR,mapM mathOp
     class hashM base
 ```

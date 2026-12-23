@@ -170,7 +170,7 @@ flowchart LR
     classDef renderC fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef insC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef layC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
-    classDef paintC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef paintC fill:#2c313a,stroke:#56b6c2,color:#abb2bf
     classDef effC fill:#2c313a,stroke:#98c379,color:#abb2bf
 
     R(["render phase<br/>build the tree"]):::renderC --> I(["useInsertionEffect<br/>inject CSS rules"]):::insC

@@ -570,7 +570,7 @@ flowchart LR
     class PARSE,CHUNK,EMB,QEMB,REW train
     class VDB base
     class HYB,RRF,RR mathOp
-    class ACL,SC lossN
+    class ACL,SC mathOp
     class ASM,LLM frozen
     class ANS req
 ```

@@ -202,8 +202,8 @@ flowchart TD
         M2["Connection manager<br/>ws_C"]
     end
 
-    M1 -->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
-    M2 -->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
+    M1 <-->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
+    M2 <-->|"SUBSCRIBE / PUBLISH<br/>channel: room:1"| R
 
     R@{ icon: "logos:redis", form: "square", label: "Redis Pub/Sub", pos: "b", h: 44 }
 

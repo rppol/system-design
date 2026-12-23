@@ -193,11 +193,11 @@ flowchart LR
 
     start(["starting<br/>container just started"]) -->|"first pass<br/>any time"| healthy(["healthy"])
     start -->|"failure inside<br/>start-period: not counted"| start
-    healthy -->|"retries consecutive<br/>failures (3)"| unhealthy(["unhealthy"])
-    unhealthy -->|"one pass"| healthy
-    healthy --> compose(["Compose<br/>service_healthy"])
     healthy -.->|"not read"| k8s(["Kubernetes kubelet<br/>uses Pod probes only"])
     healthy -.->|"not read unless<br/>in task definition"| ecs(["Amazon ECS<br/>task definition only"])
+    healthy --> compose(["Compose<br/>service_healthy"])
+    healthy -->|"retries consecutive<br/>failures (3)"| unhealthy(["unhealthy"])
+    unhealthy -->|"one pass"| healthy
 
     class start base
     class healthy train

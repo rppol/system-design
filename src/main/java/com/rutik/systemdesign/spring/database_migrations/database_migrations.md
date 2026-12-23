@@ -897,13 +897,25 @@ A payments platform needs to standardize `orders.customer_phone` to E.164 format
 
 ```mermaid
 flowchart TD
-    A["Pull request:\nnew Flyway migration"] --> B["CI: Testcontainers gate\nmigrate() + validate() on postgres:16"]
-    B -->|green| C["Merge to main"]
-    B -->|red| Z["Blocked -- fix migration"]
+    classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
+    classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
+    classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
+    classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
+
+    A["Pull request:\nnew Flyway migration"] --> B{"CI: Testcontainers gate\nmigrate() + validate() on postgres:16"}
+    B -->|pass| C["Merge to main"]
+    B -->|fail| Z["Blocked:\nfix migration"]
     C --> D["Release pipeline"]
     D --> E["Kubernetes Job:\nrun pending migrations once"]
-    E --> F["Rolling deployment:\n12 app pods, maxUnavailable=25%"]
+    E --> F["Rolling deployment:\n12 app pods, 25% unavailable at most"]
     F --> G["Traffic continues throughout\n(expand-contract keeps old+new compatible)"]
+
+    class A io
+    class B mathOp
+    class C,G train
+    class D,E,F req
+    class Z lossN
 ```
 
 ### Implementation

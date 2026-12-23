@@ -122,7 +122,7 @@ flowchart LR
     class IMG,OUT io
     class DET base
     class LOC mathOp
-    class CLS lossN
+    class CLS mathOp
 ```
 
 Caption: every detection output carries a box (a regression result) and a label (a classification
@@ -321,7 +321,8 @@ flowchart LR
     class BONE base
     class RPN,ROI mathOp
     class CH,RH train
-    class LC,LR lossN
+    class LR lossN
+    class LC mathOp
     class TOT mathOp
 ```
 

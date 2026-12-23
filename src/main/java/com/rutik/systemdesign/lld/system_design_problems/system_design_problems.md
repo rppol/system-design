@@ -591,7 +591,9 @@ classDiagram
         <<Simple Factory>>
         +create(VehicleType, plate) Vehicle
     }
-    class Vehicle
+    class Vehicle {
+        <<abstract>>
+    }
     class EconomyVehicle
     class PremiumVehicle
     class XLVehicle
@@ -632,9 +634,9 @@ classDiagram
     Vehicle <|-- EconomyVehicle
     Vehicle <|-- PremiumVehicle
     Vehicle <|-- XLVehicle
-    Ride --> RideState
     Ride --> FareStrategy
     Ride "1" --> "*" RideObserver : notifies
+    Ride --> RideState : is in
     FareStrategy <|.. StandardFareStrategy
     StandardFareStrategy <|-- SurgePricingFareStrategy
     StandardFareStrategy <|-- PremiumFareStrategy

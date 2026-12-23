@@ -642,7 +642,7 @@ flowchart LR
     end
 
     class P1,P4,Q1,Q4 io
-    class P2 lossN
+    class P2 mathOp
     class P3 train
     class Q2,Q3 mathOp
 ```

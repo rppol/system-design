@@ -144,7 +144,8 @@ flowchart TD
     class t1,fb train
     class t2 frozen
     class t3,arev,scan base
-    class act,exec lossN
+    class act lossN
+    class exec mathOp
 ```
 
 The three-tier cascade fans out at each confidence gate: Tier 1 clears 80% of the 100M posts/day in < 10ms, Tier 2 reasons over the 15% borderline slice, and only 5% reaches human review. The dotted edges are the feedback loops — human decisions and appeals outcomes retrain Tier 1 weekly, which is what lets the classifier absorb more volume over time.

@@ -417,8 +417,8 @@ customElements.define("toggle-switch", ToggleSwitch);   // name MUST contain a h
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Undefined: parsed before define
-    Undefined --> Constructed: define() upgrades it
+    [*] --> Undefined: parsed
+    Undefined --> Constructed: define()
     Constructed --> Connected: connectedCallback
     Connected --> Connected: attributeChangedCallback
     Connected --> Disconnected: disconnectedCallback
@@ -426,6 +426,8 @@ stateDiagram-v2
     Connected --> Adopted: adoptedCallback
     Adopted --> Connected
 ```
+
+An element that is parsed before `define()` runs stays undefined until `define()` upgrades it.
 
 Four rules that are not obvious. **The name needs a hyphen** — the platform will never ship a
 hyphenated tag, which is the forward-compatibility guarantee. **`connectedCallback` can run many

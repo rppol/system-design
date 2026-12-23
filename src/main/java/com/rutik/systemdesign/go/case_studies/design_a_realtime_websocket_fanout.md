@@ -177,7 +177,7 @@ flowchart LR
     class sh,topics hub
     class sq,wp queue
     class pubapi,enc pub
-    class evict guard
+    class evict queue
     class hb,mets obs
 ```
 

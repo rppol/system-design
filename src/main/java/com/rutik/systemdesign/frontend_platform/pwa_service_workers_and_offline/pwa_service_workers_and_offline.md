@@ -181,12 +181,12 @@ data, which is why this outranks every other pitfall here.
 
 ```mermaid
 flowchart LR
-    edit(["User edits<br/>a record"]) --> local(["Write to IndexedDB<br/>UI updates now"])
-    local --> ob(["Append op to<br/>outbox store"])
-    ob --> on{"Network<br/>reachable?"}
-    on -->|no| park(["Park, badge<br/>shows N pending"])
+    edit(["User edits<br/>a record"]) --> local(["Write IndexedDB<br/>update the UI"])
+    local --> ob(["Append op<br/>to outbox"])
+    ob --> on{"Online?"}
+    on -->|no| park(["Park op, badge<br/>N pending"])
     park --> on
-    on -->|yes| send(["POST op with<br/>Idempotency-Key"])
+    on -->|yes| send(["POST with<br/>Idempotency-Key"])
     send --> ok{"2xx?"}
     ok -->|yes| del(["Delete op<br/>from outbox"])
     ok -->|"409 conflict"| merge(["Resolution<br/>path"])

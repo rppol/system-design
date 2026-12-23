@@ -196,7 +196,7 @@ stateDiagram-v2
 ```mermaid
 flowchart LR
     classDef renderC fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef commitC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef commitC fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef passiveC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef gateC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
 

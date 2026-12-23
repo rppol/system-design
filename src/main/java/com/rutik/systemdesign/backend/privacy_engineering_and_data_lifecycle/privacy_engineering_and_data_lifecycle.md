@@ -155,16 +155,16 @@ flowchart LR
     classDef store fill:#4a3d52,stroke:#c678dd,color:#dcdfe4
     classDef bad   fill:#5c3a3a,stroke:#e06c75,color:#dcdfe4
 
+    erase(["Erase subject"]) -.->|"ciphertext now<br/>undecryptable"| ev
+    erase -->|"DELETE wrapped DEK"| dek
     kek(["KMS key-encryption key<br/>one per region"]) -->|"wraps"| dek[("Subject key table<br/>subject_id to wrapped DEK")]
     dek -->|"unwrap, then AES-GCM"| ev[("Event store<br/>ciphertext fields")]
     dek --> kafka[("Kafka topics<br/>ciphertext fields")]
     dek --> bk[("Backups<br/>ciphertext fields")]
-    erase(["Erase subject"]) -->|"DELETE wrapped DEK"| dek
-    erase -.->|"ciphertext now<br/>undecryptable"| ev
 
     class kek io
     class dek,ev,kafka,bk store
-    class erase bad
+    class erase io
 ```
 
 Data is encrypted under a per-subject data-encryption key (DEK). The DEK is stored only in wrapped form, encrypted by a key-encryption key (KEK) in a KMS. Deleting the subject's wrapped DEK makes every ciphertext copy, in every backup and topic, unreadable. The subject key table itself must have short-lived backups, or the DEK survives in them.

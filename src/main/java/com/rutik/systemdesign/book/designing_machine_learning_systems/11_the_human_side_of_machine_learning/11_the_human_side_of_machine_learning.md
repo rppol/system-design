@@ -431,7 +431,7 @@ flowchart LR
     class L req
     class F base
     class O mathOp
-    class E lossN
+    class E mathOp
 ```
 
 Caption: bias is not a single defect in the data — it can enter at data, labeling, features,

@@ -251,10 +251,10 @@ flowchart LR
     ATTR --> LEAK
     EXT --> LEAK
 
-    class D,ADV,LEAK io
+    class D,ADV io
     class M frozen
-    class MI,INV,ATTR mathOp
-    class EXT lossN
+    class MI,INV,ATTR,EXT mathOp
+    class LEAK lossN
 ```
 
 The four attacks share one root cause — the model's behavior depends measurably on individual training records. Differential privacy attacks that root by bounding exactly that dependence.

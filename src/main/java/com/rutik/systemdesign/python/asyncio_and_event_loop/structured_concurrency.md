@@ -325,7 +325,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     A(["parent.cancel()"]) --> B["task.__step() raises<br/>CancelledError at current<br/>await point"]
-    B --> C["task is in TaskGroup:<br/>TaskGroup catches<br/>CancelledError"]
+    B --> C["its TaskGroup catches<br/>CancelledError"]
     C --> D["cancels all<br/>sibling tasks"]
     D --> E["waits for siblings"]
     E --> F["re-raises CancelledError"]

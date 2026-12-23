@@ -1137,7 +1137,7 @@ flowchart LR
     class IN io
     class BUCKET,BALLOT,LEAD,COUNT mathOp
     class ONEATOMIC train
-    class OUT lossN
+    class OUT io
 ```
 
 **BROKEN — one atomic per thread:**

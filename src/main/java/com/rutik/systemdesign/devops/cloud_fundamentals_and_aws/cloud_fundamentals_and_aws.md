@@ -222,7 +222,7 @@ flowchart TD
     class ALBa,ALBb req
     class Appa,Appb train
     class P1,P2,P3,P4,P5,P6 frozen
-    class NAT lossN
+    class NAT mathOp
 ```
 
 The ALB is the only internet-facing tier in each AZ; app and database tiers stay private behind security groups scoped to the tier above them, and RDS replicates synchronously to the standby for an automatic failover in roughly 60-120 seconds. S3 traffic reaches the bucket through a Gateway VPC Endpoint, bypassing the NAT Gateway — and its ~$0.045/GB processing charge — entirely, while the six Well-Architected pillars remain the recurring review lens applied over the whole topology.

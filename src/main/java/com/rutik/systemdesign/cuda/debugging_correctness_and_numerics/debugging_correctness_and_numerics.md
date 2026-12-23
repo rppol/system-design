@@ -140,7 +140,7 @@ flowchart LR
     class SYM io
     class Q1,Q2,Q3 mathOp
     class MC,RC,IC req
-    class SC lossN
+    class SC mathOp
     class GDB train
 ```
 

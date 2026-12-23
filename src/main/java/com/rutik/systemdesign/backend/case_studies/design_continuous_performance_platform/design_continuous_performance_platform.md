@@ -197,7 +197,8 @@ flowchart LR
     class gw,norm,bapi,dbg ingest
     class pstore,bstore store
     class cp,triage detect
-    class bisect,diff act
+    class diff act
+    class bisect detect
     class qapi,ux ui
 ```
 

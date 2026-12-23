@@ -126,7 +126,6 @@ Example `ProblemDetail` body produced on the violation path (`H` → `K` → `L`
 
 ```mermaid
 flowchart TD
-    classDef req   fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef train fill:#98c379,stroke:#27ae60,color:#1a1a1a
     classDef lossN fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
 
@@ -136,7 +135,7 @@ flowchart TD
     D -->|"not handled"| E("4. Default resolver<br/>MVC exceptions<br/>to 4xx or 5xx")
     E -->|"not handled"| F("5. Servlet container /error<br/>BasicErrorController, 500")
 
-    class A req
+    class A lossN
     class B train
     class C train
     class D train

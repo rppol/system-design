@@ -136,7 +136,7 @@ flowchart LR
     class ScanA,ScanB parallel
     class Risk gate
     class CK ckpt
-    class Req,Human human
+    class Req,Human exec
 ```
 
 Typed edges (`PlanResult`, not a raw dict) mean a node can only be wired to an edge whose type it declares it accepts; the checkpoint after the fan-in means a crash or a long human-review wait does not force `plan_executor` and both scans to re-run. Read the `Risk` gate as a routing decision, not an executor — it decides which edge fires, the same role a LangGraph conditional edge plays, but here the branch targets and their payload types are fixed when the graph is built rather than resolved by a routing function at run time.

@@ -210,7 +210,7 @@ flowchart LR
 
     prev([Previous window<br/>count = 80]) --> weight["x 0.25<br/>1 - elapsed_fraction"]
     frac(["elapsed_fraction = 0.75<br/>75% through window"]) -.-> weight
-    weight --> sum((" + "))
+    weight --> sum(("add"))
     curr([Current window<br/>count = 30]) --> sum
     sum --> est["estimated_count<br/>20 + 30 = 50"]
     est --> cmp{"50 under limit of 100?"}

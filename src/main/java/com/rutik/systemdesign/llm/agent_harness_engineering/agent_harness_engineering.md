@@ -147,7 +147,7 @@ flowchart LR
     S1 -- "pass" --> S2{"Inferential sensors<br/>review agent, QA agent"}:::sensor
     S2 -- "findings" --> A
     S2 -- "approved" --> M(["PR merged"]):::ok
-    M --> GC["Garbage-collection agents<br/>drift scans, doc gardening"]:::gc
+    M --> GC["Garbage-collection agents<br/>drift scans, doc gardening"]:::sensor
     GC --> A
     A -. "same failure twice" .-> P["Human promotes the rule<br/>doc, then lint, then test"]:::human
     P --> G

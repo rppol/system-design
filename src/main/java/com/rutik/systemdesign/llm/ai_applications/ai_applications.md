@@ -364,7 +364,7 @@ flowchart TD
 
     class Encounter,EHR io
     class Transcribe,Draft mathOp
-    class PHI lossN
+    class PHI mathOp
     class ClinLLM base
     class Physician req
 ```

@@ -507,7 +507,7 @@ stateDiagram-v2
 
     [*] --> Invalid
 
-    Invalid --> Exclusive: local read, no other copy
+    Invalid --> Exclusive: local read, sole copy
     Invalid --> Shared: local read, other core has copy
     Invalid --> Modified: local write
 

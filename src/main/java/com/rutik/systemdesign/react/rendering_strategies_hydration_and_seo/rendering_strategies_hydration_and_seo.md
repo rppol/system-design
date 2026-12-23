@@ -88,14 +88,14 @@ flowchart LR
     Q -->|"per request"| SSR(["SSR<br/>rendered on<br/>every hit"]):::cliC
     Q -->|"build, then<br/>refresh"| ISR(["ISR<br/>stale served,<br/>rebuilt behind"]):::cliC
     Q -->|"both, one<br/>response"| PPR(["PPR<br/>cached shell,<br/>streamed holes"]):::cliC
-    CSR --> H(["all five still pay the same<br/>client hydration tax"]):::outC
+    CSR --> H(["all five wait for the same<br/>client JavaScript"]):::outC
     SSG --> H
     SSR --> H
     ISR --> H
     PPR --> H
 ```
 
-The convergence at the right is the point of the diagram. The five paths differ entirely in how the first pixel arrives and not at all in what happens after it.
+The five paths differ in how the first pixel arrives, and all five need the same client bundle before the page answers a tap. SSG, SSR, ISR and PPR then hydrate the HTML they sent. CSR has no HTML to hydrate, so `createRoot` builds the DOM from an empty element.
 
 ### One SSR request, from byte to interactive
 

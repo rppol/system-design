@@ -800,14 +800,14 @@ flowchart LR
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    scan(["Scan BATCH_JOB_EXECUTION<br/>before the window"]) --> comp{"STATUS?"}
+    scan(["Scan old executions<br/>before the window"]) --> comp{"STATUS?"}
     comp -->|COMPLETED| safe(["Migrates cleanly<br/>no action"])
     comp -->|STARTED, no JVM alive| stuck(["JobOperator.recover()<br/>marks it FAILED"])
     comp -->|FAILED| decide{"Is the remaining<br/>work still needed?"}
     stuck --> decide
     decide -->|yes| rerun(["restart() to COMPLETED<br/>on Batch 5"])
     decide -->|no| aband(["abandon() on Batch 5<br/>never restartable again"])
-    rerun --> gate(["Zero non-COMPLETED,<br/>non-ABANDONED instances<br/>= cutover gate"])
+    rerun --> gate(["Cutover gate<br/>all COMPLETED<br/>or ABANDONED"])
     aband --> gate
     safe --> gate
     gate --> migrate(["Run schema migration<br/>then deploy Batch 6"])

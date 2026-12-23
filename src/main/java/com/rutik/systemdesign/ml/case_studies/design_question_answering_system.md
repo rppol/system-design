@@ -777,9 +777,11 @@ flowchart LR
     GATE -->|"yes"| BLOCK(["Block deployment"])
     GATE -->|"no"| SHIP(["Ship"])
 
-    class G,BLOCK,SHIP io
+    class G io
+    class BLOCK lossN
+    class SHIP train
     class EM,F1,RC,NA,MH mathOp
-    class GATE lossN
+    class GATE base
 ```
 
 Reference: [../cross_cutting/experimentation_and_online_evaluation.md](cross_cutting/experimentation_and_online_evaluation.md) for A/B experiment design on answer quality.

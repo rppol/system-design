@@ -200,7 +200,7 @@ flowchart LR
     classDef hkC fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef cmpC fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef stC fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef xC fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef xC fill:#2c313a,stroke:#61afef,color:#abb2bf
 
     H(["useToggle<br/>an ordinary function"]):::hkC --> A(["Sidebar calls it"]):::cmpC
     H --> B(["Dialog calls it"]):::cmpC

@@ -139,7 +139,7 @@ flowchart LR
     class artifact,seed base
     class gen,sut req
     class obs train
-    class gate lossN
+    class gate mathOp
     class report frozen
 ```
 

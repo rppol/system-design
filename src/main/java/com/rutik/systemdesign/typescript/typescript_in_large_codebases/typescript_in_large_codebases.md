@@ -170,8 +170,8 @@ flowchart LR
     imp(["import from<br/>ui/src/internal/theme"]) --> l1("ESLint<br/>no-restricted-imports")
     l1 --> caught1(["error in the editor,<br/>0 ms of CI"])
     l1 --> dodged("silenced by one<br/>eslint-disable") --> l2("exports map<br/>in the package")
-    l2 --> caught2(["ts2307: unresolvable<br/>at build and at runtime"])
-    l2 --> gen("generated code,<br/>no package boundary") --> l3("Nx tag constraint")
+    l2 --> caught2(["ts2307, unresolvable<br/>at build and runtime"])
+    l2 --> gen("generated code, no<br/>package boundary") --> l3("Nx tag constraint")
     l3 --> caught3(["build fails, naming<br/>the rule violated"])
     class imp src
     class l1,l2,l3,dodged,gen step

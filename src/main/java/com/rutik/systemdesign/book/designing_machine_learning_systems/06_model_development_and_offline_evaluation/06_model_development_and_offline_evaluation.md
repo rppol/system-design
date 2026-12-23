@@ -812,7 +812,7 @@ flowchart LR
     class B base
     class P,I,DE mathOp
     class C,CF frozen
-    class S lossN
+    class S mathOp
     class SHIP train
 ```
 

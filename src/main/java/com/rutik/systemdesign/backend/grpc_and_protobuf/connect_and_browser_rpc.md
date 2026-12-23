@@ -92,7 +92,7 @@ flowchart LR
     Envoy -->|"real gRPC<br/>HTTP/2 trailers"| Server(["gRPC server"])
 
     class Browser src
-    class Envoy bad
+    class Envoy proc
     class Server ext
 ```
 

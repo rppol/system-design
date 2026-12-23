@@ -228,12 +228,10 @@ must define one) — §6.10 and §14 use these to isolate interactive analysts f
 ```mermaid
 flowchart LR
     client(["BI Tool / CLI / JDBC"]) --> coord(["Coordinator<br/>parse - plan - schedule"])
-    coord --> w1(["Worker 1"])
-    coord --> w2(["Worker 2"])
-    coord --> w3(["Worker N"])
-    w1 --> connIce(["Iceberg Connector"])
-    w2 --> connHive(["Hive Connector"])
-    w3 --> connPg(["PostgreSQL Connector"])
+    coord --> workers(["Workers 1 to N<br/>each loads every catalog"])
+    workers --> connIce(["Iceberg Connector"])
+    workers --> connHive(["Hive Connector"])
+    workers --> connPg(["PostgreSQL Connector"])
     connIce --> obj(["Object Storage"])
     connHive --> hms(["Hive Metastore"])
     connPg --> pg(["PostgreSQL"])
@@ -246,13 +244,13 @@ flowchart LR
 
     class client client
     class coord coord
-    class w1,w2,w3 worker
+    class workers worker
     class connIce,connHive,connPg conn
     class obj,hms,pg store
 ```
 
-*One coordinator plans and schedules every query; workers never talk to each other's connectors
-directly — each worker's connector instance talks only to its own backing system.*
+*One coordinator plans and schedules every query. Every worker loads every configured catalog, so
+any worker can read a split from any of the three sources.*
 
 ```mermaid
 sequenceDiagram
@@ -281,7 +279,7 @@ flowchart TD
     q(["Query"]) --> s0(["Stage 0<br/>Output"])
     s0 --> s1(["Stage 1<br/>Aggregation"])
     s1 --> s2(["Stage 2<br/>Table Scan A"])
-    s1 --> s3(["Stage 2<br/>Table Scan B"])
+    s1 --> s3(["Stage 3<br/>Table Scan B"])
     s2 --> t1(["Task on Worker 1"])
     s2 --> t2(["Task on Worker 2"])
     t1 --> d1(["Driver<br/>pipeline of operators"])
@@ -306,7 +304,7 @@ more drivers, and each driver is a single-threaded pipeline of operators consumi
 ```mermaid
 flowchart LR
     w1(["Worker A<br/>task fails"]) -.->|spooled data| em(["Exchange Manager<br/>S3 / GCS / HDFS"])
-    w2(["Worker B<br/>retries task"]) -->|reads spooled input| em
+    em -->|spooled input| w2(["Worker B<br/>retries task"])
     co(["Coordinator"]) -->|reschedule failed task| w2
 
     classDef worker fill:#3d4451,stroke:#98c379,color:#e6e6e6

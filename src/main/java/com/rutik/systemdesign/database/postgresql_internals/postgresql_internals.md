@@ -132,9 +132,9 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     DT(dead tuples<br/>accumulating) --> CMP{"tuples over<br/>threshold?"}
-    THR(threshold<br/>50 + 0.2 × rows) --> CMP
-    CMP -->|"no · still under<br/>2,000,050 on 10M rows"| WAIT(bloat keeps growing<br/>no autovacuum yet)
-    CMP -->|"yes · 2,000,050+<br/>dead tuples"| FIRE(autovacuum worker<br/>fires on table)
+    THR(threshold<br/>50 + 0.2 × rows<br/>2,000,050 on 10M rows) --> CMP
+    CMP -->|"no"| WAIT(bloat keeps growing<br/>no autovacuum yet)
+    CMP -->|"yes"| FIRE(autovacuum worker<br/>fires on table)
     WAIT -.->|"next check"| CMP
 
     class DT req

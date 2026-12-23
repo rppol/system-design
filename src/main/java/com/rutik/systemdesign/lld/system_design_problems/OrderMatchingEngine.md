@@ -221,7 +221,7 @@ flowchart LR
     Match --> Q3{"remainingQty<br/>== 0?"}
     Q3 -- yes --> Filled(["FILLED"])
     Q3 -- no --> Q4{"LIMIT and GTC?"}
-    Q4 -- yes --> Rest(["rest on book<br/>PARTIALLY_FILLED or NEW"])
+    Q4 -- yes --> Rest(["rest on book<br/>PARTIALLY_FILLED<br/>or NEW"])
     Q4 -- no --> Kill(["leftover discarded<br/>MARKET/IOC never rest"])
 
     class In io

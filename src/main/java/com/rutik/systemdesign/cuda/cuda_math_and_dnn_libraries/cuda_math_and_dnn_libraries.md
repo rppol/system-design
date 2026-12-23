@@ -827,7 +827,7 @@ flowchart LR
     class LIB base
     class CUTLASS_N req
     class CUSTOM train
-    class CHECK lossN
+    class CHECK mathOp
 ```
 
 The decision collapses to two questions in sequence: does a fixed-API library already solve this op, and — only if not — is the real motivation to eliminate an HBM round-trip between two or more ops, which is the one case a custom kernel can actually win.
@@ -1127,7 +1127,7 @@ flowchart LR
         B2 --> B3["GELU: separate elementwise kernel"]
         B3 --> B4["Read + write full tensor, HBM"]
         B4 --> B5(["Linear 2: cublasSgemm"])
-        B5 --> B6["Both GEMMs near-peak individually,\nbut 2 extra HBM round-trips between them"]
+        B5 --> B6["2 extra HBM round-trips\neach GEMM is\nnear peak alone"]
     end
 
     subgraph fixed["FIXED -- fuse the epilogue"]

@@ -1285,11 +1285,11 @@ flowchart TD
 
     ORCH["Report Orchestrator Agent\n(A2A client + task coordinator)"]
     subgraph AGENTS["Specialist agents"]
-        MKT["Market Data\nAgent"] -->|"MCP"| MKTDB[["Market DB\nTool"]]
-        POS["Positions\nAgent"] -->|"MCP"| POSDB[["Positions DB\nTool"]]
-        CRD["Credit Exposure\nAgent"] -->|"MCP"| CRDDB[["Credit DB\nTool"]]
-        CPT["Counterparty Risk\nAgent"] -->|"MCP"| CPTDB[["Counterparty DB\nTool"]]
-        REG["Regulatory Limits\nAgent"] -->|"MCP"| REGDB[["Regulatory Rules\nTool"]]
+        MKT["Market Data Agent"] -->|"MCP"| MKTDB[["Market DB\nTool"]]
+        POS["Positions Agent"] -->|"MCP"| POSDB[["Positions DB\nTool"]]
+        CRD["Credit Exposure Agent"] -->|"MCP"| CRDDB[["Credit DB\nTool"]]
+        CPT["Counterparty Risk Agent"] -->|"MCP"| CPTDB[["Counterparty DB\nTool"]]
+        REG["Regulatory Limits Agent"] -->|"MCP"| REGDB[["Regulatory Rules\nTool"]]
     end
     AGG["Report Aggregator\n(receives all A2A results, formats report)"]
 

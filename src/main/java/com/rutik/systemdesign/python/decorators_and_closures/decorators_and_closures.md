@@ -185,8 +185,8 @@ flowchart LR
     cacheStore[("cache dict<br/>maxsize=128")]
     hitCount["hits++"]
     missCount["misses++"]
-    compute["result = func args"]
-    storeNode["cache key = result"]
+    compute["result =<br/>func(*args, **kwargs)"]
+    storeNode["cache[key] = result"]
     returnNode(["return value"])
 
     callNode --> keyNode --> decision

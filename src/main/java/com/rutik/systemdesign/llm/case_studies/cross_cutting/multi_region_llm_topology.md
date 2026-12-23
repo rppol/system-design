@@ -91,32 +91,26 @@ flowchart TD
     US([US User]) --> LB
     AP([APAC User]) --> LB
 
+    subgraph regions["Regions"]
     subgraph reu["eu-west-1"]
         E1@{ icon: "logos:envoy", form: "square", label: "Envoy Proxy", pos: "b", h: 44 }
-        E1 --> P1["pod0, pod1\nGPU · KV cache"]
+        E1 --> P1["pod0, pod1\nGPU · KV cache"] --> R1
         R1@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     end
     subgraph rus["us-east-1"]
         E2@{ icon: "logos:envoy", form: "square", label: "Envoy Proxy", pos: "b", h: 44 }
-        E2 --> P2["pod0, pod1\nGPU · KV cache"]
+        E2 --> P2["pod0, pod1\nGPU · KV cache"] --> R2
         R2@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     end
     subgraph rap["ap-northeast-1"]
         E3@{ icon: "logos:envoy", form: "square", label: "Envoy Proxy", pos: "b", h: 44 }
-        E3 --> P3["pod0, pod1\nGPU · KV cache"]
+        E3 --> P3["pod0, pod1\nGPU · KV cache"] --> R3
         R3@{ icon: "logos:redis", form: "square", label: "Redis", pos: "b", h: 44 }
     end
+    end
 
-    P1 --> R1
-    P2 --> R2
-    P3 --> R3
-    LB --> E1
-    LB --> E2
-    LB --> E3
-    REP["Cross-region replication\nasync, lag 100-300 ms"]
-    R1 <-.-> REP
-    R2 <-.-> REP
-    R3 <-.-> REP
+    LB --> regions
+    regions <-.-> REP["Redis replication\ncross-region, async,\nlag 100-300 ms"]
 
     class EU,US,AP req
     class LB,REP mathOp

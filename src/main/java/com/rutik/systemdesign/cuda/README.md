@@ -153,7 +153,7 @@ flowchart TB
     class P5 mathOp
     class P6 lossN
     class P7 req
-    class P8 lossN
+    class P8 mathOp
     class P9 base
     class P10 req
     class P11 io

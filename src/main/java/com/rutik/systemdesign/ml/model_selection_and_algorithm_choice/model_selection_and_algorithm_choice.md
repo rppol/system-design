@@ -179,7 +179,7 @@ flowchart TD
     class sl mathOp
     class cv train
     class cal mathOp
-    class ab lossN
+    class ab mathOp
 ```
 
 Selection is a funnel: framing feeds three parallel audits (constraint, data,

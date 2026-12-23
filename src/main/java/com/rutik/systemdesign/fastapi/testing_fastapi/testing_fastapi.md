@@ -623,7 +623,7 @@ quadrantChart
     quadrant-3 Reserve for a few E2E tests
     quadrant-4 Fast but narrow isolation
     TestClient with overrides: [0.95, 0.95]
-    AsyncClient with rollback: [0.72, 0.65]
+    AsyncClient with rollback: [0.72, 0.74]
     Separate test DB: [0.45, 0.85]
     Full process E2E: [0.1, 0.1]
     respx mock transport: [0.9, 0.45]

@@ -101,7 +101,7 @@ flowchart TD
     class trigger,model io
     class dv,fc,dvgate mathOp
     class mt train
-    class gate lossN
+    class gate mathOp
     class halt1,halt2 frozen
     class reg base
 ```
@@ -133,7 +133,7 @@ flowchart TD
 
     class cand,promote io
     class g1,g2,g3,g4 mathOp
-    class allpass lossN
+    class allpass mathOp
     class reject frozen
 ```
 

@@ -516,7 +516,7 @@ flowchart LR
     class CKPT base
     class A io
     class R train
-    class U lossN
+    class U mathOp
     class CLR mathOp
     class DONE frozen
 ```

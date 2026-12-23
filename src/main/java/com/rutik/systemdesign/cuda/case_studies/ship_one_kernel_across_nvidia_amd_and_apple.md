@@ -169,7 +169,7 @@ flowchart LR
     class REF base
     class TRI,CPP,MSL,GLSL mathOp
     class NV,AMD,APL train
-    class CI lossN
+    class CI io
 ```
 
 The contract (purple) is the only artifact every backend depends on. Four implementations (orange) cover three vendors with overlap on purpose: Triton and the C++ kernel both run on NVIDIA and AMD, because the Python stack and the C++ engine are separate products. The CI (red) compares every implementation on every device it targets against the same FP32 reference. No implementation is ever checked against another implementation — only against the reference — so a bug shared by two backends cannot hide behind their agreement.

@@ -216,7 +216,7 @@ flowchart LR
     class gw,lineage base
     class traces,checks,judge,outcome,probes req
     class det,attr mathOp
-    class ks lossN
+    class ks mathOp
     class rq train
     class comms frozen
 ```

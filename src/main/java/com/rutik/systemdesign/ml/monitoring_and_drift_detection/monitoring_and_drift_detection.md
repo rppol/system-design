@@ -152,7 +152,7 @@ flowchart LR
     ref([Reference data\ntraining window]) --> bin["k buckets from\nreference quantiles"]
     prod([Production window\ncurrent]) --> bin
     bin --> pct["expected % vs\nactual % per bucket"]
-    pct --> formula["PSI = Σ\n(a − e) · ln(a / e)"]
+    pct --> formula["PSI = Σ\n(a − e) · ln(a / e)"]
     formula --> out([PSI score])
 
     class ref,prod,out io

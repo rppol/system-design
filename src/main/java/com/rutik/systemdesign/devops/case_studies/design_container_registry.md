@@ -221,7 +221,7 @@ flowchart LR
     class DB,CACHE1,CACHE2 base
     class TRIVY train
     class SIGN,REKOR,MORE frozen
-    class ADM1,ADM2 lossN
+    class ADM1,ADM2 mathOp
 ```
 
 Push, scan, sign, and replication all happen inside the origin region; each downstream region runs only a thin pull-through cache and its own admission controller, so a pull crosses a region boundary just once per image — the 98% cache-hit path — instead of on every request.

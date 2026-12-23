@@ -876,7 +876,7 @@ flowchart LR
     apilim --> minop
     minop --> result
 
-    class policy lossN
+    class policy mathOp
     class etcdlim,apilim frozen
     class minop mathOp
     class result io

@@ -126,7 +126,7 @@ flowchart LR
     class auto,act mathOp
     class queue base
     class human io
-    class appeal lossN
+    class appeal mathOp
 ```
 
 Content flows through progressively more expensive stages; a routing decision keyed on model confidence *and* policy severity sends high-confidence cases to auto-action and uncertain/high-stakes cases to a prioritized human queue, whose decisions (and appeal reversals) flow back as training labels.

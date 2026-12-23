@@ -156,10 +156,10 @@ flowchart LR
     gdino --> sam("SAM<br/>box to mask")
     sam --> review("Confidence filter<br/>+ spot check")
     review --> dataset[("Pseudo-labeled<br/>dataset")]
-    dataset --> distill("Train small<br/>closed-set model<br/>RT-DETR or YOLO")
-    distill --> edge(["Serve at high FPS<br/>on the edge"])
     dataset -.->|"low-confidence slice"| human(["Human<br/>labeling"])
     human -.-> dataset
+    dataset --> distill("Train small<br/>closed-set model<br/>RT-DETR or YOLO")
+    distill --> edge(["Serve at high FPS<br/>on the edge"])
 
     class unlabeled,classes,edge io
     class gdino,sam frozen

@@ -497,7 +497,7 @@ flowchart LR
     class pre train
     class sched mathOp
     class tq,wq,runq req
-    class tsch lossN
+    class tsch mathOp
     class workers base
     class temp frozen
 ```

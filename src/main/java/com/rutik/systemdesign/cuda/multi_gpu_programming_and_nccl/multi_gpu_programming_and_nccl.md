@@ -851,7 +851,7 @@ flowchart LR
 
     class issue io
     class poll mathOp
-    class diag req
+    class diag lossN
     class shrink,abort lossN
     class ok train
 ```

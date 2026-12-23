@@ -97,9 +97,9 @@ flowchart LR
     classDef rt      fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef off     fill:#c678dd,stroke:#9b59b6,color:#fff
 
-    LIM(["container memory limit<br/>cgroup memory.max<br/>700 MiB"]):::gomem
+    LIM(["container memory limit<br/>cgroup memory.max<br/>700 MiB (734 MB)"]):::gomem
 
-    subgraph GOMEM["GOMEMLIMIT accounts for these: 630 MiB"]
+    subgraph GOMEM["GOMEMLIMIT accounts for these: 630 MiB (661 MB)"]
         direction LR
         LIVE(["live heap<br/>reachable objects<br/>221 MB"]):::heapc
         GARB(["garbage + GC headroom<br/>allocated since last cycle<br/>up to 221 MB at GOGC=100"]):::slack

@@ -316,10 +316,10 @@ flowchart LR
     Q1 -->|"yes, and no hard<br/>technical blocker"| TEAM(["stay there<br/>migration cost dominates"])
     Q1 -->|"greenfield or<br/>real blocker"| Q2{"what shape<br/>is the workload?"}
 
-    Q2 -->|"network service<br/>CLI, infra agent"| GOPICK(["Go"])
+    Q2 -->|"network service,<br/>CLI, infra agent"| GOPICK(["Go"])
     JVPICK@{ icon: "logos:java", form: "square", label: "JVM", pos: "b", h: 44 }
-    Q2 -->|"large domain model<br/>data platform, long-lived"| JVPICK
-    Q2 -->|"data science, ML<br/>notebooks, glue"| PYPICK(["Python"])
+    Q2 -->|"large domain model,<br/>data platform, long-lived"| JVPICK
+    Q2 -->|"data science, ML,<br/>notebooks, glue"| PYPICK(["Python"])
     Q2 -->|"CPU-bound numerics<br/>or GUI"| OTHER(["none of the three<br/>consider Rust or C++"])
 
     class Q0,Q1,Q2 q

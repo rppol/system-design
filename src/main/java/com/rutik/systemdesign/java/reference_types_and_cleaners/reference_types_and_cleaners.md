@@ -232,10 +232,10 @@ dead.clear();                                        // defensive: lets the Refe
 flowchart TD
     A["object becomes unreachable\n(no strong/soft/weak path remains)"] --> B["GC clears the PhantomReference\nenqueues it on Cleaner's ReferenceQueue"]
     B --> C["Cleaner daemon thread wakes\nqueue.remove() blocks until an entry arrives"]
-    C --> D["run the registered Runnable\n(must NOT reference the cleaned object)"]
+    C --> D["run the\nregistered Runnable\n(must NOT reference the cleaned object)"]
     D --> E["Cleanable marked clean\nnative handle / fd / buffer freed"]
     F["caller calls cleanable.clean()\n(e.g. try-with-resources close())"] --> D
-    F -.->|"idempotent - the action still runs at most once"| E
+    F -.->|"runs at most once"| E
 ```
 
 The one rule that makes or breaks a `Cleaner` registration: **the `Runnable` must never hold a reference back to the object being cleaned.** A non-static inner class or a lambda that captures `this` implicitly carries a reference to its enclosing instance; if that instance is the object registered with the `Cleaner`, the action itself becomes a strong path back to it, the object can never become phantom-reachable, and the cleanup silently never fires automatically — a leak with no exception and no log line to notice it by. This is precisely why the JDK's own `Cleaner` javadoc example is built around a `static class State implements Runnable` holding only the raw resource, never the enclosing object.

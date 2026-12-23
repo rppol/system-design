@@ -479,7 +479,7 @@ flowchart LR
     class D mathOp
     class FAKE base
     class REAL req
-    class SCORE lossN
+    class SCORE mathOp
 ```
 
 Caption: the adversarial loop — D learns to separate real from generated, G learns to defeat

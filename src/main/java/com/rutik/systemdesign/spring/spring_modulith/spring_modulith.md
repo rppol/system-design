@@ -208,17 +208,18 @@ flowchart LR
     subgraph Dag["WITH events - DAG, verify() passes"]
         O2["Order"] -->|"publishes"| E1(["OrderPlaced"])
         I2["Inventory"] -.->|"listens"| E1
-        I2 -->|"publishes"| E2(["StockReserved"])
-        O2 -.->|"listens"| E2
+        I2 -->|"calls (notify on restock)"| O2
     end
 
     class O1,I1 lossN
     class O2,I2 train
-    class E1,E2 io
+    class E1 io
 ```
 
-Both modules depend only on *event types*, not on each other's beans, so the module
-dependency graph stays a DAG and `verify()` passes.
+`OrderPlaced` is a public type of `order`, so `inventory` depends on `order`, and `order` no
+longer depends on `inventory`. The module dependency graph is a DAG and `verify()` passes.
+One event in each direction does not remove the cycle: `verify()` counts a reference to an
+event type as a dependency, so two modules that listen to each other's events still fail.
 
 ### Module structure: API package public, sub-packages internal
 

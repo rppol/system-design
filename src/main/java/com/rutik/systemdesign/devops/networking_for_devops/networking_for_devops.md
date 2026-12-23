@@ -37,7 +37,7 @@ flowchart LR
 
     class client io
     class dns,lb,nat,cni,tls mathOp
-    class fw lossN
+    class fw mathOp
     class subnet,node base
     class pod,app train
 ```

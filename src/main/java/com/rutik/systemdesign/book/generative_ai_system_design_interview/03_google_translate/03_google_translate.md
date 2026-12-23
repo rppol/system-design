@@ -686,7 +686,7 @@ flowchart LR
 
     class SRC,OUT io
     class LID,SEG,PH,TOK req
-    class CACHE,ROUTE lossN
+    class CACHE,ROUTE mathOp
     class M1,M2 train
     class DEC mathOp
     class POST base

@@ -313,7 +313,8 @@ flowchart LR
     class URL,LB,NS,TW,WA,WC s1
     class SAC,DC,NF,YT,GD,LIVE,EM,UB,PROX,NFR,TIN,GM,PAY,DW,HR,FLASH,JOBS s2
     class DID,TOPK,MM,OJ,IG,VC,GDOC,NOTES,AUC,LDS s3
-    class KV,MQ,ADCLK,RTB,SE s4
+    class KV,ADCLK,RTB,SE s4
+    class MQ s3
     class SNOW ext
 ```
 

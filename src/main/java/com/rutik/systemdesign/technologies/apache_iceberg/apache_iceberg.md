@@ -643,13 +643,13 @@ PyIceberg is a full catalog and table client with no JVM dependency — it can r
 
 This is the seam between the CDC world ([`Debezium`](../debezium_change_data_capture/debezium_change_data_capture.md)) and the lakehouse world, and it deserves its own subsection because the failure modes are specific to combining the two.
 
-**The path.** A Debezium PostgreSQL or MySQL connector produces row-level change events onto Kafka topics. The **Apache Iceberg Kafka Connect sink connector** (`iceberg-kafka-connect`, a first-party part of the Iceberg project) consumes those topics and writes into Iceberg tables, with a `DebeziumTransform` SMT that promotes the Debezium envelope's `before`/`after` fields to the top level and adds `_cdc.op`, `_cdc.ts`, `_cdc.offset`, `_cdc.source` and `_cdc.key` metadata columns the sink uses to decide insert, update or delete per record. The sink supports automatic table creation, schema evolution as the source schema changes, and — via Kafka Connect's own commit coordinator writing to a control topic — exactly-once delivery into the Iceberg commit itself, distinct from and stronger than the exactly-once caveats in Debezium's own page (which stop at the Kafka boundary).
+**The path.** A Debezium PostgreSQL or MySQL connector produces row-level change events onto Kafka topics. The **Apache Iceberg Kafka Connect sink connector** (`iceberg-kafka-connect`, a first-party part of the Iceberg project) consumes those topics and writes into Iceberg tables, with a `DebeziumTransform` SMT that promotes the Debezium envelope's `before`/`after` fields to the top level and adds `_cdc.op`, `_cdc.ts`, `_cdc.offset`, `_cdc.source` and `_cdc.key` metadata columns. **The sink only appends.** As of 1.12.0 it writes each change event as a new row, and it silently ignores `iceberg.tables.upsert-mode-enabled` and `iceberg.tables.cdc-field`, two keys of the project it was donated from. Row-level upsert from Kafka needs a Flink job that writes with the Iceberg Flink sink in upsert mode. The Kafka Connect sink supports automatic table creation, schema evolution as the source schema changes, and — via Kafka Connect's own commit coordinator writing to a control topic — exactly-once delivery into the Iceberg commit itself, distinct from and stronger than the exactly-once caveats in Debezium's own page (which stop at the Kafka boundary).
 
-**Why streaming CDC produces the small-files problem faster than anything else.** A batch ETL job writing to Iceberg controls its own file sizes — it can buffer a target amount of data before flushing. A CDC sink is driven by Kafka Connect's poll-and-commit loop, typically flushing every few seconds to keep end-to-end latency low, which means every flush interval that produces even a handful of changed rows becomes its own small data file (and, on v2, its own small delete file). A table absorbing 500 changes/second at a 30-second flush interval produces roughly 2,880 new files a day from that one connector alone, most of them a few hundred kilobytes — the exact failure mode §10.1 quantifies.
+**Why streaming CDC produces the small-files problem faster than anything else.** A batch ETL job writing to Iceberg controls its own file sizes — it can buffer a target amount of data before flushing. A CDC sink is driven by its commit interval in Kafka Connect or its checkpoint interval in Flink, typically flushing every few seconds to keep end-to-end latency low, which means every flush interval that produces even a handful of changed rows becomes its own small data file (and, when the sink upserts, its own small delete file). A table absorbing 500 changes/second at a 30-second flush interval produces roughly 2,880 new files a day from that one connector alone, most of them a few hundred kilobytes — the exact failure mode §10.1 quantifies.
 
-**Upsert versus append-only-plus-dedupe.** The sink's upsert mode uses merge-on-read (equality deletes on v2, or a deletion vector merge on v3) keyed on the source table's primary key, which keeps the Iceberg table's row count matching the source's in near-real time but pays the read-side join/lookup cost from §6.8 until compaction runs. The alternative — append every event as a new row, keep the Debezium `op` and `source.ts_ms` columns, and let a downstream query or materialized view compute "latest row per key" — avoids delete files entirely and is dramatically cheaper on the write and compaction side, at the cost of pushing the dedupe cost to every consumer of the raw table. **Upsert is the right choice for a table users query directly; append-plus-dedupe is the right choice for a raw landing table feeding a transform layer**, which is the same shape the "capture business tables versus capture an outbox" tradeoff takes on the Debezium side.
+**Upsert versus append-only-plus-dedupe.** The Flink sink's upsert mode uses merge-on-read. Each checkpoint writes equality deletes keyed on the source table's primary key, and on a v3 table the `ConvertEqualityDeletes` maintenance task turns them into deletion vectors. This keeps the Iceberg table's row count matching the source's in near-real time but pays the read-side join/lookup cost from §6.8 until compaction runs. The alternative — append every event as a new row, keep the Debezium `op` and `source.ts_ms` columns, and let a downstream query or materialized view compute "latest row per key" — avoids delete files entirely and is dramatically cheaper on the write and compaction side, at the cost of pushing the dedupe cost to every consumer of the raw table. **Upsert is the right choice for a table users query directly; append-plus-dedupe is the right choice for a raw landing table feeding a transform layer**, which is the same shape the "capture business tables versus capture an outbox" tradeoff takes on the Debezium side.
 
-**Ordering and exactly-once.** Iceberg's commit is per-table, not per-key, so within one Kafka Connect commit interval the sink can safely batch many keys' changes into one Iceberg snapshot — but **ordering across a Kafka partition rebalance is only as good as Debezium's own guarantee** (per-key order on one partition; see the Debezium page's ordering Q&A), and the Iceberg sink does not add or repair ordering the source stream did not already have. Exactly-once into the Iceberg table itself is real (control-topic-coordinated commit), which removes one layer of duplicate risk Debezium's own page treats as unsolved — but a redelivered *upstream* Debezium event still needs the equality-delete/deletion-vector merge to be idempotent per key, which it is by construction (a merge on the same key twice converges to the same state), so the practical advice is unchanged from Debezium's own: **build for idempotency, and let the sink's exactly-once commit be a bonus, not the only line of defense.**
+**Ordering and exactly-once.** Iceberg's commit is per-table, not per-key, so within one commit interval the sink can safely batch many keys' changes into one Iceberg snapshot — but **ordering across a Kafka partition rebalance is only as good as Debezium's own guarantee** (per-key order on one partition; see the Debezium page's ordering Q&A), and the Iceberg sink does not add or repair ordering the source stream did not already have. Exactly-once into the Iceberg table itself is real (a control-topic-coordinated commit in Kafka Connect, a checkpoint-coordinated commit in Flink), which removes one layer of duplicate risk Debezium's own page treats as unsolved — but a redelivered *upstream* Debezium event still needs a write that is idempotent per key. An upsert is (the same key written twice converges to the same state), and an append-only table removes the duplicate in its dedupe step, so the practical advice is unchanged from Debezium's own: **build for idempotency, and let the sink's exactly-once commit be a bonus, not the only line of defense.**
 
 **Compaction cadence a CDC table needs.** A CDC-fed table needs `rewrite_data_files` running materially more often than a batch-ingested one — hourly or even more frequent for a high-churn table, scoped with `where` to only the partitions that received traffic in the window, rather than a nightly full-table pass that lets small files and delete files accumulate for 24 hours first. §14 works through the concrete numbers for exactly this shape of pipeline.
 
@@ -879,7 +879,7 @@ The practical effect on the §8.8 decision: XTable makes the format choice **les
 | Situation | Choose | Why |
 |---|---|---|
 | Multi-engine analytical lakehouse | **Iceberg, REST catalog** | The interoperability the format exists to provide |
-| CDC-fed table feeding BI/warehouse queries | **Iceberg, v3 deletion vectors, upsert sink, hourly compaction** | Merge-on-read plus a compaction cadence matched to churn |
+| CDC-fed table feeding BI/warehouse queries | **Iceberg, v3 deletion vectors, Flink upsert sink, hourly compaction** | Merge-on-read plus a compaction cadence matched to churn |
 | One team, one engine, moderate data | **The engine's native table format** | Fewer moving parts than adopting a table format for no interoperability gain |
 | OLTP transactional workload | **A database** | Iceberg's concurrency model is not built for it |
 | Raw CDC landing zone feeding a transform layer | **Append-only Iceberg table, dedupe downstream** | Avoids delete-file churn on a table nobody queries directly |
@@ -896,7 +896,7 @@ The practical effect on the §8.8 decision: XTable makes the format choice **les
 
 **Symptom.** A dashboard querying a CDC-fed `orders` table goes from sub-second to 40+ seconds over three weeks, with no code change and no data-volume anomaly in the source database.
 
-**Cause.** The Iceberg Kafka Connect sink was flushing every 15 seconds at roughly 300 changed rows per flush, producing on the order of 5,700 tiny data files a day and a matching number of small equality-delete files (the table was still on v2). No compaction job was ever scheduled — the team had run `rewrite_data_files` once, manually, during initial setup, and treated it as done. Every query was now opening thousands of sub-megabyte files and joining each one against its own delete file.
+**Cause.** The Flink upsert sink was committing every 15 seconds at roughly 300 changed rows per commit, producing on the order of 5,700 tiny data files a day and a matching number of small equality-delete files (the table was still on v2). No compaction job was ever scheduled — the team had run `rewrite_data_files` once, manually, during initial setup, and treated it as done. Every query was now opening thousands of sub-megabyte files and joining each one against its own delete file.
 
 **Fix.** An hourly `rewrite_data_files` scoped with `where` to the partitions touched in the last two hours, plus `rewrite_position_delete_files` on the same cadence. Query latency returned to sub-second within one compaction cycle. The structural fix was recognizing that a streaming sink's default flush behavior *guarantees* small files — compaction on a CDC table is not an optimization to schedule "when you get to it," it is a required, ongoing part of the pipeline from day one.
 
@@ -1124,7 +1124,7 @@ Iceberg's table format alone lets any engine read files another engine wrote, bu
 
 **Q: What does the `EventRouter`-equivalent problem look like on the Iceberg side of a CDC pipeline — i.e., what's the analog of the outbox decision?**
 **Short:** Upsert versus append-only-plus-dedupe — upsert for tables users query directly, append-only for a raw landing table feeding a transform layer.
-An upsert sink (equality deletes on v2, a deletion-vector merge on v3) keeps the Iceberg table's row count matching the source table's in near real time, which is right for a table BI tools or analysts query directly, at the cost of paying delete-file read overhead until compaction runs. An append-only sink writes every change event as a new row and defers deduplication — computing "latest row per key" — to a downstream transform or materialized view, which avoids delete-file churn on the raw table entirely at the cost of pushing dedupe work to every consumer. The rule mirrors Debezium's own outbox-versus-direct-capture tradeoff: pick upsert for a consumer-facing table, append-only for a landing zone nobody queries raw.
+An upsert sink (Flink's, which writes equality deletes that a v3 table can convert to deletion vectors) keeps the Iceberg table's row count matching the source table's in near real time, which is right for a table BI tools or analysts query directly, at the cost of paying delete-file read overhead until compaction runs. An append-only sink (the Iceberg Kafka Connect sink) writes every change event as a new row and defers deduplication — computing "latest row per key" — to a downstream transform or materialized view, which avoids delete-file churn on the raw table entirely at the cost of pushing dedupe work to every consumer. The rule mirrors Debezium's own outbox-versus-direct-capture tradeoff: pick upsert for a consumer-facing table, append-only for a landing zone nobody queries raw.
 
 **Q: A CDC-fed Iceberg table's small-file count keeps growing even though compaction ran last night — why?**
 **Short:** Nightly compaction can't keep up with a streaming sink flushing every few seconds; the compaction cadence has to match the ingestion cadence, not run once a day.
@@ -1329,24 +1329,24 @@ A mid-size e-commerce platform runs its order-management system on **PostgreSQL 
 
 ### The design
 
-**Debezium's PostgreSQL connector** (§4 of [`Debezium`](../debezium_change_data_capture/debezium_change_data_capture.md)) captures `orders` and `order_items` directly — not through an outbox, because these are already the tables analytics needs, not an inter-service integration contract — publishing to two Kafka topics. The **Apache Iceberg Kafka Connect sink connector** consumes both topics with the `DebeziumTransform` SMT, writing into two Iceberg tables on **format-version 3**, using **upsert mode** (deletion-vector merge on the primary key) because both tables are queried directly by the BI layer and the fraud dashboard.
+**Debezium's PostgreSQL connector** (§4 of [`Debezium`](../debezium_change_data_capture/debezium_change_data_capture.md)) captures `orders` and `order_items` directly — not through an outbox, because these are already the tables analytics needs, not an inter-service integration contract — publishing to two Kafka topics. One **Flink job** consumes both topics and writes two Iceberg tables on **format-version 3** through the Dynamic Iceberg Sink, in **upsert mode**, because both tables are queried directly by the BI layer and the fraud dashboard. The Iceberg Kafka Connect sink was ruled out for these tables because it only appends. A `ConvertEqualityDeletes` maintenance task per table turns the equality deletes of each commit into deletion vectors.
 
-```json
-{
-  "name": "orders-iceberg-sink",
-  "config": {
-    "connector.class": "org.apache.iceberg.connect.IcebergSinkConnector",
-    "topics": "shop.public.orders,shop.public.order_items",
-    "iceberg.catalog.type": "rest",
-    "iceberg.catalog.uri": "https://catalog.internal/iceberg",
-    "iceberg.tables": "analytics.orders,analytics.order_items",
-    "iceberg.tables.upsert-mode-enabled": "true",
-    "iceberg.tables.auto-create-enabled": "true",
-    "iceberg.tables.evolve-schema-enabled": "true",
-    "transforms": "debezium",
-    "transforms.debezium.type": "org.apache.iceberg.connect.transforms.DebeziumTransform"
-  }
-}
+```java
+env.enableCheckpointing(20_000);   // one Iceberg commit per checkpoint
+
+DynamicIcebergSink.forInput(changeEvents)   // Debezium events from both topics
+    .generator((event, out) -> {
+        // table, schema, partition spec and row (with its row kind) from the event
+        DynamicRecord record = toDynamicRecord(event);
+        record.setUpsertMode(true);
+        // the source columns of the partition fields must be part of the key
+        record.setEqualityFields(Set.of("id", "created_at", "merchant_id"));
+        out.collect(record);
+    })
+    .catalogLoader(CatalogLoader.rest("rest", new Configuration(),
+        Map.of("uri", "https://catalog.internal/iceberg")))
+    .immediateTableUpdate(true)   // creates tables and adds columns while the job runs
+    .append();
 ```
 
 The tables are created with `write.target-file-size-bytes: 268435456` (256MB, deliberately below the 512MB default, chosen because compaction runs hourly and a smaller target keeps each compaction pass's rewrite volume manageable) and `write.distribution-mode: hash` partitioned by `day(created_at)`, `bucket(8, merchant_id)`.
@@ -1363,13 +1363,13 @@ flowchart LR
     pg@{ icon: "logos:postgresql", form: "square", label: "PostgreSQL 17", pos: "b", h: 44 }
     dbz(["Debezium<br/>connector"])
     kafka@{ icon: "logos:kafka-icon", form: "square", label: "Kafka topics", pos: "b", h: 44 }
-    sink(["Iceberg Kafka<br/>Connect sink"])
+    sink(["Flink job<br/>Dynamic Iceberg Sink"])
     cat(["REST catalog<br/>Polaris"])
     tbl(["orders, order_items<br/>namespace analytics<br/>format-version 3"])
     trino(["Trino<br/>BI + fraud dashboard"])
     comp(["Table maintenance<br/>hourly rewrite_data_files<br/>daily expire_snapshots"])
 
-    pg --> dbz --> kafka --> sink -->|"upsert, deletion vectors"| tbl
+    pg --> dbz --> kafka --> sink -->|"upsert by key"| tbl
     sink -->|"commit"| cat
     cat -->|"points at"| tbl
     tbl --> trino
@@ -1389,25 +1389,25 @@ flowchart LR
 
 ### Sizing the pipeline
 
-The initial rollout badly underestimated the Kafka Connect sink's own resource needs, treating it as a thin pass-through rather than a compute-bearing write path in its own right — a mistake worth naming because it is an easy one to repeat.
+The initial rollout badly underestimated the Flink sink job's own resource needs, treating it as a thin pass-through rather than a compute-bearing write path in its own right — a mistake worth naming because it is an easy one to repeat.
 
 | Component | Initial sizing | Sizing after tuning | What changed |
 |---|---|---|---|
-| Kafka Connect workers | 2 x 4 vCPU, 8GB heap | 4 x 8 vCPU, 16GB heap | Parquet encoding and the deletion-vector merge on every upsert are genuinely CPU-bound, not I/O-bound as the team first assumed |
-| Kafka partitions per topic | 6 | 24 | Sink task parallelism is capped by partition count; under-partitioning left most of the added worker capacity idle |
-| `iceberg.control.commit.interval-ms` | 5,000 | 20,000 | The shorter interval maximized freshness but multiplied small-file count for no freshness benefit the fraud dashboard actually needed |
+| Flink TaskManagers | 2 x 4 vCPU, 8GB heap | 4 x 8 vCPU, 16GB heap | Parquet encoding and the conversion of equality deletes to deletion vectors are genuinely CPU-bound, not I/O-bound as the team first assumed |
+| Kafka partitions per topic | 6 | 24 | Kafka source parallelism is capped by partition count; under-partitioning left most of the added TaskManager capacity idle |
+| `execution.checkpointing.interval` | 5 s | 20 s | The shorter interval maximized freshness but multiplied small-file count for no freshness benefit the fraud dashboard actually needed |
 | REST catalog (Polaris) replicas | 1 | 3, behind a load balancer | A single instance was an availability single point of failure discovered during the commit-contention incident's postmortem, not before |
 | Compaction compute | Ad hoc, on the same shared Spark cluster as analyst queries | Dedicated Spark pool, scheduled | Compaction competing with analyst queries for cluster resources was intermittently starving both |
 
-The `commit.interval-ms` change is the one worth dwelling on: the team's first instinct was "faster commits mean fresher data," but the fraud dashboard's actual requirement was sub-five-minute freshness, and 5-second commits bought freshness nobody asked for at the direct cost of a 4x increase in files-per-hour for compaction to absorb. Matching the commit interval to the actual freshness requirement, not to "as fast as technically possible," is what made the hourly compaction schedule (rather than something more aggressive) sufficient.
+The checkpoint interval change is the one worth dwelling on: the team's first instinct was "faster commits mean fresher data," but the fraud dashboard's actual requirement was sub-five-minute freshness, and 5-second commits bought freshness nobody asked for at the direct cost of a 4x increase in files-per-hour for compaction to absorb. Matching the commit interval to the actual freshness requirement, not to "as fast as technically possible," is what made the hourly compaction schedule (rather than something more aggressive) sufficient.
 
 ### Why upsert, and why format-version 3 from day one
 
-Direct upsert into a table BI tools query means every change is visible to analysts within the sink's flush interval, with no downstream deduplication step to build and maintain. The team chose v3 at launch rather than starting on v2 and upgrading later specifically because of §8.5's one-way-door problem — the estate had exactly one reader (a single Trino cluster the platform team also controlled), so auditing every reader for v3 support was a one-time, low-risk check rather than an ongoing coordination burden, and starting on v3's deletion vectors avoided ever paying the v2 positional-delete join cost at all.
+Direct upsert into a table BI tools query means every change is visible to analysts within the sink's flush interval, with no downstream deduplication step to build and maintain. The team chose v3 at launch rather than starting on v2 and upgrading later specifically because of §8.5's one-way-door problem — the estate had exactly one reader (a single Trino cluster the platform team also controlled), so auditing every reader for v3 support was a one-time, low-risk check rather than an ongoing coordination burden, and starting on v3 meant the equality deletes of every commit could be converted to deletion vectors, which a v2 table cannot store.
 
 ### The small-file problem, on schedule this time
 
-The Kafka Connect sink flushes every 20 seconds. At peak, roughly 1,800 writes/second across both tables translates to roughly 36,000 changed rows per flush interval at the busiest hour, producing one new data file (and, before compaction, one deletion-vector update) per topic-partition per flush. Unmanaged, this shape produces thousands of small files a day — the exact failure mode of §10.1 — so the team scheduled `rewrite_data_files` **hourly**, scoped with `where => "created_at >= current_timestamp() - INTERVAL 2 HOURS"` to bound each run's cost to recent activity rather than a full-table scan, alongside a **daily** `expire_snapshots(older_than => now() - INTERVAL 5 DAYS, retain_last => 24)` and a **weekly** `remove_orphan_files(older_than => now() - INTERVAL 3 DAYS, dry_run => true)` reviewed before the real pass runs.
+The Flink sink commits on every checkpoint, 20 seconds apart. At peak, roughly 1,800 writes/second across both tables translates to roughly 36,000 changed rows per checkpoint at the busiest hour, producing at least one new data file and one equality-delete file per active writer and table partition per commit. Unmanaged, this shape produces thousands of small files a day — the exact failure mode of §10.1 — so the team scheduled `rewrite_data_files` **hourly**, scoped with `where => "created_at >= current_timestamp() - INTERVAL 2 HOURS"` to bound each run's cost to recent activity rather than a full-table scan, alongside a **daily** `expire_snapshots(older_than => now() - INTERVAL 5 DAYS, retain_last => 24)` and a **weekly** `remove_orphan_files(older_than => now() - INTERVAL 3 DAYS, dry_run => true)` reviewed before the real pass runs.
 
 ```sql
 CALL rest.system.rewrite_data_files(
@@ -1435,7 +1435,7 @@ Because the branch shared no contention with `main`, the live CDC sink's commits
 
 Four months in, the order-management team added a `fulfillment_center_id` column to the `orders` table in PostgreSQL to support a new multi-warehouse rollout. Under the old nightly-batch ETL, a source schema change like this had historically meant a coordinated ticket to the data platform team, a manual mapping update, and a multi-day lag before the new column appeared anywhere downstream.
 
-Under the CDC pipeline, none of that coordination was necessary. Debezium picked up the `ALTER TABLE` from the WAL automatically, the new column arrived on the next change event, and the Iceberg sink's `iceberg.tables.evolve-schema-enabled: true` setting applied the equivalent `ALTER TABLE analytics.orders ADD COLUMN fulfillment_center_id bigint` against the Iceberg table on its own, as a metadata-only operation (§6.6) — existing rows simply read back with the column `null`, no rewrite of the 640 million already-backfilled rows required. The new column was queryable in Trino within the same flush interval as any other change, with **zero platform-team involvement**.
+Under the CDC pipeline, none of that coordination was necessary. Debezium picked up the `ALTER TABLE` from the WAL automatically, the new column arrived on the next change event, and the Dynamic Iceberg Sink, which compares each record's schema with the table's, applied the equivalent `ALTER TABLE analytics.orders ADD COLUMN fulfillment_center_id bigint` against the Iceberg table on its own, as a metadata-only operation (§6.6) — existing rows simply read back with the column `null`, no rewrite of the 640 million already-backfilled rows required. The new column was queryable in Trino within the same flush interval as any other change, with **zero platform-team involvement**.
 
 ```sql
 -- What the sink did automatically, expressed as the equivalent DDL:
@@ -1444,11 +1444,11 @@ ALTER TABLE analytics.orders ADD COLUMN fulfillment_center_id bigint;
 -- New rows from this point carry the value; last-column-id advances by one.
 ```
 
-The one process change this prompted: the platform team added a Slack notification on `evolve-schema-enabled` events, not to gate them, but because an *unexpected* schema change is a useful signal that a source-side migration is underway even when nobody filed a ticket for it — visibility without reintroducing the coordination overhead the pipeline was built to remove.
+The one process change this prompted: the platform team added a Slack notification on every schema change the sink makes, not to gate them, but because an *unexpected* schema change is a useful signal that a source-side migration is underway even when nobody filed a ticket for it — visibility without reintroducing the coordination overhead the pipeline was built to remove.
 
 ### The commit-contention incident
 
-Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite — reformatting `order_items` with a new sort order to speed up a specific dashboard query — directly against `main`, running concurrently with the hourly compaction job and the continuous CDC sink. Within twenty minutes, the CDC sink's commit success rate dropped from effectively 100% to under 40%, and Kafka Connect's task began logging `CommitFailedException` after exhausting its retry budget.
+Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite — reformatting `order_items` with a new sort order to speed up a specific dashboard query — directly against `main`, running concurrently with the hourly compaction job and the continuous CDC sink. Within twenty minutes, the CDC sink's commit success rate dropped from effectively 100% to under 40%, and the Flink job began logging `CommitFailedException` after exhausting its retry budget.
 
 **Cause.** Three writers — the CDC sink (frequent, small commits), the scheduled compaction (hourly, moderate-size commits), and the ad hoc rewrite (one very large, slow commit) — were all racing for the same `main` pointer at once. The rewrite's single commit took several minutes to build; every commit the CDC sink or the compaction job attempted during that window lost the compare-and-swap race and had to retry, and enough of those retries stacked up that some genuinely exhausted `commit.retry.num-retries` before the rewrite finally landed.
 
@@ -1459,8 +1459,8 @@ Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite �
 | Quantity | Value | Derivation |
 |---|---|---|
 | Peak combined CDC write rate | ~1,800 rows/s | Measured across `orders` + `order_items` |
-| Sink flush interval | 20 s | Kafka Connect `iceberg.control.commit.interval-ms` |
-| New files per peak flush (pre-compaction) | ~40–60 | One per active topic-partition per flush |
+| Sink commit interval | 20 s | Flink `execution.checkpointing.interval` |
+| New files per peak commit (pre-compaction) | ~40-60 | Data and equality-delete files, per active writer and table partition |
 | Compaction cadence | Hourly, `where`-scoped | Bounds each run to ~2 hours of recent activity |
 | `write.target-file-size-bytes` | 256 MB | Chosen below the 512 MB default for faster per-run compaction |
 | Historical backfill volume | 640M rows, `orders` | Loaded via a branch, zero contention with live CDC |
@@ -1474,7 +1474,7 @@ Six weeks post-launch, a data engineer kicked off an ad hoc analytical rewrite �
 | Cost line | Nightly batch era | CDC-on-Iceberg era | Note |
 |---|---|---|---|
 | Nightly ETL cluster | Fixed nine-hour reserved compute window, seven nights a week | Retired entirely | The single largest line-item removed |
-| Streaming infrastructure (Kafka, Connect, sink) | None | New, continuous | Traded a large batch window for a smaller but continuous footprint |
+| Streaming infrastructure (Kafka, Connect, Flink) | None | New, continuous | Traded a large batch window for a smaller but continuous footprint |
 | Storage — raw retained history | One warehouse copy | Iceberg files plus 5 days of superseded snapshots | `expire_snapshots`' 5-day window keeps the overhead bounded and predictable |
 | Compaction compute | N/A | Dedicated hourly Spark pool | A new, deliberately isolated line-item after the incident in §10.3's shape forced separating it from the shared analyst cluster |
 | Manual export tooling for finance's same-day GMV request | Ad hoc analyst time, weekly | Eliminated — a standing dashboard query | Not a line item that appeared on any budget before, but a real recurring cost in analyst hours |
@@ -1488,7 +1488,7 @@ The mandate explicitly ruled out adding headcount, so every design choice was al
 | Responsibility | Owner | Why |
 |---|---|---|
 | PostgreSQL replication slot health, WAL retention | Order-management team (existing DBA on-call) | Already owned the source database; adding a slot didn't change who was paged for it |
-| Debezium connector and Kafka Connect cluster | Data platform team | New infrastructure, three-person team's core responsibility |
+| Debezium connector, Kafka Connect cluster and Flink job | Data platform team | New infrastructure, three-person team's core responsibility |
 | REST catalog (Polaris) | Data platform team, self-hosted on Kubernetes | Chosen over a fully managed offering specifically because the team wanted direct visibility into commit latency during the rollout; revisited a year later once the pipeline was stable |
 | Compaction, snapshot expiry, orphan cleanup | Data platform team, fully automated as scheduled jobs | No human toil after initial setup — the explicit design goal given no added headcount |
 | Query access and dashboards | Analytics and fraud teams, self-serve via Trino | No change from before — this was the entire point of choosing direct capture over an outbox pattern |
@@ -1499,7 +1499,7 @@ The choice to self-host Polaris rather than adopt a fully managed REST catalog o
 
 Success with `orders` and `order_items` prompted the fraud team to ask for the same treatment for a `payment_events` table on a **separate** PostgreSQL instance run by the payments team — a database with a much higher write rate (roughly **6,500 writes/second at peak**, driven by a payment-retry mechanism that writes several rows per logical transaction) and a stricter compliance requirement: every payment event needed to be individually auditable, including every retry, which ruled out upsert mode outright.
 
-**The design decision that changed.** Where `orders` used upsert because analysts query current state directly, `payment_events` was built **append-only**, keeping every Debezium `op` and `source.ts_ms` value as ordinary columns and pushing "current status per payment" to a downstream materialized view rather than baking deduplication into the base table (§6.17's "capture business tables versus outbox"-style tradeoff, applied here to upsert-versus-append rather than outbox-versus-direct-capture). This was a deliberate divergence from the first pipeline's pattern, not an oversight — the compliance requirement to retain every individual event made upsert's row-count-matches-source property actively wrong for this table.
+**The design decision that changed.** Where `orders` used upsert because analysts query current state directly, `payment_events` was built **append-only** with the Iceberg Kafka Connect sink, keeping every Debezium `op` and `source.ts_ms` value as ordinary columns and pushing "current status per payment" to a downstream materialized view rather than baking deduplication into the base table (§6.17's "capture business tables versus outbox"-style tradeoff, applied here to upsert-versus-append rather than outbox-versus-direct-capture). This was a deliberate divergence from the first pipeline's pattern, not an oversight — the compliance requirement to retain every individual event made upsert's row-count-matches-source property actively wrong for this table.
 
 ```json
 {
@@ -1509,7 +1509,6 @@ Success with `orders` and `order_items` prompted the fraud team to ask for the s
     "topics": "payments.public.payment_events",
     "iceberg.catalog.uri": "https://catalog.internal/iceberg",
     "iceberg.tables": "analytics.payment_events_raw",
-    "iceberg.tables.upsert-mode-enabled": "false",
     "iceberg.tables.auto-create-enabled": "true",
     "transforms": "debezium",
     "transforms.debezium.type": "org.apache.iceberg.connect.transforms.DebeziumTransform"

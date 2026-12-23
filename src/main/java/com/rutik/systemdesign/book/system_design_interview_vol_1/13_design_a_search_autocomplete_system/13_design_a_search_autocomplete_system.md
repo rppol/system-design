@@ -661,7 +661,7 @@ flowchart LR
     API --> U([User])
 
     class TC base
-    class FL lossN
+    class FL mathOp
     class API train
     class U io
 ```

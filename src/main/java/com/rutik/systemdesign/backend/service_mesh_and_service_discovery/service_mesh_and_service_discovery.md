@@ -252,7 +252,9 @@ becomes an amplifier.
 
 ```mermaid
 stateDiagram-v2
+    classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     [*] --> Healthy
+    class Ejected lossN
     Healthy --> Healthy: re-evaluated<br/>every 30s interval
     Healthy --> Ejected: 5 consecutive<br/>gateway 5xx errors
     Ejected --> Healthy: baseEjectionTime<br/>30s elapses, re-admitted

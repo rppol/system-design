@@ -752,9 +752,9 @@ flowchart LR
     D -->|yes| E(["A/B 10% of traffic<br/>reroute and handle time"])
     E --> F(["Full rollout"])
 
-    class A,C,E step
+    class A,C,E,R step
     class B,D gate
-    class X,R stop
+    class X stop
     class F ok
 ```
 

@@ -420,8 +420,9 @@ flowchart LR
     t1(["Tap 1, confirm<br/>with key K"])
     t2(["Tap 2 at plus 80 ms<br/>with key K"])
     retry(["Retry after timeout<br/>outcome unknown,<br/>with key K"])
-    srv(["Server sees K<br/>already recorded"])
-    replay(["Returns the stored<br/>response, charges nothing"])
+    srv{"Is key K<br/>already recorded?"}
+    charge(["Charges once<br/>stores the response"])
+    replay(["Returns the stored response<br/>charges nothing"])
     newcard(["Customer edits<br/>the card"])
     rotate(["New attempt<br/>new key K2"])
 
@@ -429,7 +430,8 @@ flowchart LR
     mint --> t1 --> srv
     mint --> t2 --> srv
     mint --> retry --> srv
-    srv --> replay
+    srv -->|"no"| charge
+    srv -->|"yes"| replay
     newcard --> rotate
 
     classDef start fill:#2c313a,stroke:#61afef,color:#abb2bf
@@ -438,7 +440,7 @@ flowchart LR
     classDef srvc  fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     class review,t1,t2,retry start
     class mint,rotate key
-    class replay safe
+    class charge,replay safe
     class srv,newcard srvc
 ```
 

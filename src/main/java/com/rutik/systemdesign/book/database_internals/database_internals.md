@@ -57,7 +57,7 @@ flowchart TD
     class C5 lossN
     class C7 train
     class C8 io
-    class C9 lossN
+    class C9 mathOp
     class C10 mathOp
     class C11 frozen
     class C12 req

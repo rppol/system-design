@@ -128,9 +128,9 @@ flowchart LR
     doc --> y2("yes") --> typed(["checked like .ts,<br/>same error codes"])
     doc --> n2("Closure form,<br/>enum, class tag") --> err(["parse error or<br/>untyped, see 6.8"])
     class f src
-    class chk,doc,no,yes,y2,n2 step
+    class chk,doc,no,yes,y2,n2,inf step
     class typed ok
-    class inf,err bad
+    class err bad
 ```
 
 The bottom branch is new in 7.0. On 6.0 those forms were read as types.

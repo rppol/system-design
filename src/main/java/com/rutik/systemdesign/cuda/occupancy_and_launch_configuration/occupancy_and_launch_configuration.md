@@ -407,7 +407,7 @@ flowchart TD
 
     W0["Warp 0: issues\nglobal load"] --> S0["Warp 0 stalls\n~400-800 cycles on HBM"]
     S0 -->|"during the stall"| SCHED{"Warp scheduler:\nother warp ready?"}
-    SCHED -->|"yes, Warp 1 ready"| W1["Warp 1 issues,\nmay itself stall later\n(SM stays busy)"]
+    SCHED -->|"yes: Warp 1"| W1["Warp 1 issues,\nmay itself stall later\n(SM stays busy)"]
     SCHED -->|"no other warp resident"| IDLE["SM idles, stall is NOT hidden\n(low occupancy penalty)"]
     S0 -->|"data arrives"| RDY["Warp 0 is ready again,\nback to the scheduler"]
 

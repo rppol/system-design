@@ -363,8 +363,8 @@ flowchart LR
         b3(["Backend 3"]):::be
     end
 
-    c -->|"consistent<br/>hash pick"| n
-    n --> pool
+    c --> n
+    n -->|"consistent<br/>hash pick"| pool
     pool -.->|"reply bypasses<br/>the LB node"| c
 ```
 *DSR: the LB node picks a backend via Maglev consistent hashing and forwards the request,

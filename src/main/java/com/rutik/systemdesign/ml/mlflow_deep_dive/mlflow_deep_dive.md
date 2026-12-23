@@ -175,7 +175,7 @@ back a presigned URL rather than streaming the bytes itself.
 
 The direct mode is the historical default in most self-hosted deployments and the source of
 the single most common MLflow incident: a client that has the tracking URI and database
-reachability but no `AWS_*` credentials will log parameters and metrics perfectly, then fail
+reachability but no `s3:PutObject` permission on the bucket will log parameters and metrics perfectly, then fail
 on the first `log_artifact` or `log_model`. Half a run gets recorded. See §10, war story 1.
 
 ### Registry strategies
@@ -259,7 +259,7 @@ flowchart LR
     track --> db
     reg --> db
     models --> blob
-    reg -->|"models:/name@champion"| server
+    reg -->|"alias URI"| server
     blob -->|"pull artifacts"| server
 
     class trainer,server io
@@ -269,7 +269,7 @@ flowchart LR
 ```
 
 Nothing crosses from the right-hand column back into compute. The registry hands a serving
-runtime a URI; the serving runtime does the work. Note that the two stores are reached
+runtime a URI such as `models:/name@champion`; the serving runtime does the work. Note that the two stores are reached
 independently — which is the whole content of the next diagram.
 
 **Proxied versus direct artifacts, and the 403 that only hits half a run**
@@ -286,23 +286,21 @@ flowchart LR
 
     client(["CI runner<br/>has tracking URI"]) -->|"log_param<br/>REST"| srv["Tracking server"]
     srv --> db[["PostgreSQL"]]
-    client -->|"log_artifact<br/>DIRECT mode"| bucket[["S3 bucket"]]
     client -->|"log_artifact<br/>PROXIED mode"| srv
-    srv -->|"mlflow-artifacts:/"| bucket
-    bucket --> deny{"has AWS creds?"}
-    deny -->|"no, direct mode"| fail["403 AccessDenied<br/>params already written"]
-    deny -->|"yes, or proxied"| ok(["artifact stored"])
+    client -->|"log_artifact<br/>DIRECT mode"| perm{"Runner role has<br/>s3:PutObject?"}
+    srv -->|"mlflow-artifacts:/"| bucket[["S3 bucket"]]
+    perm -->|"yes"| bucket
+    perm -->|"no"| fail["403 AccessDenied<br/>params already written"]
 
     class client io
     class srv mathOp
     class db,bucket base
-    class deny req
+    class perm req
     class fail lossN
-    class ok train
 ```
 
 In direct mode the client writes metadata over HTTP to the server and bytes over S3 to the
-bucket, so a credential gap splits a single logging call in half: the run exists, the params
+bucket, so a missing bucket permission splits the logging in half: the run exists, the params
 are there, and the model is missing. In proxied mode (`--serve-artifacts`, the default) only
 the server needs bucket credentials.
 
@@ -493,7 +491,8 @@ artifact URI, then write there. What "there" means is the whole difference.
   environment and writes to S3 itself. The tracking server never sees the bytes.
 
 **The exact failure.** In direct mode, a client with database reachability (via the server)
-but no bucket credentials produces this:
+and an AWS role without `s3:PutObject` on the bucket gets this. (A client with no AWS
+credentials at all fails before the request, with `NoCredentialsError`.)
 
 ```python
 mlflow.set_tracking_uri("https://mlflow.acme.internal")
@@ -505,8 +504,8 @@ with mlflow.start_run():
                                           #   the PutObject operation: Access Denied
 ```
 
-The run is created, the params and metrics are committed, and the run is left in `RUNNING`
-because the exception escaped before the context manager set `FINISHED`. Nothing about the
+The run is created, the params and metrics are committed, and the run ends as `FAILED`
+because the context manager sets that status when an exception leaves the block. Nothing about the
 error message mentions MLflow. Diagnose it with:
 
 ```bash
@@ -1444,9 +1443,9 @@ interview: MLflow's charting is deliberately basic, and pretending otherwise is 
 
 **Pitfall 1 — The artifact 403 that only appears in CI.** A team's nightly training worked on
 laptops and failed in GitHub Actions. Every run appeared in the UI with complete params and
-metrics, and no model. The runner had `MLFLOW_TRACKING_URI` but no AWS credentials, and the
+metrics, and no model. The runner had `MLFLOW_TRACKING_URI` and an AWS role with no access to the bucket, and the
 experiment's artifact root was a direct `s3://` path, so `log_param` went over HTTPS to the
-server and `log_artifact` went straight to S3 as an anonymous caller. Six weeks of nightly runs
+server and `log_artifact` went straight to S3, which rejected the role. Six weeks of nightly runs
 had no models. **Fix:** move the experiment to proxied artifacts (`--serve-artifacts` plus
 `--artifacts-destination`) so only the server holds bucket credentials, or grant the CI role
 `s3:PutObject` on the prefix. **Detect it** by asserting on the artifact list at the end of
@@ -1579,8 +1578,8 @@ The broken script worked for years on MLflow 2 and failed closed after the upgra
 Neither. MLflow is a recording and packaging layer: Tracking writes what happened to a database and a bucket, Models describes what came out in a loader-agnostic directory, and the Registry says which version is live. There is no scheduler, no resource manager and no GPU awareness anywhere in it. The one exception people cite is `mlflow models serve`, which does run a model — in a single Python process with no batching scheduler and no concurrency control, which is why it is a smoke test rather than a serving tier. The practical consequence is that an MLflow outage stops you logging, not training, and that MLflow sits happily under Airflow, Ray, Kubeflow or a plain Kubernetes Job without competing with any of them.
 
 **Q: A CI job logs params and metrics successfully but fails on `log_artifact` with a 403. What is wrong?**
-**Short:** The experiment uses direct artifact access, so metadata goes to the server over HTTPS while artifacts go straight to the bucket, and the client has no bucket credentials.
-MLflow uses two stores reached by different credentials. Params and metrics travel over REST to the tracking server, which writes them to the database using the server's credentials. Artifacts, in direct mode, are written by the *client* straight to S3 or GCS using ambient cloud credentials the client must hold. A CI runner with `MLFLOW_TRACKING_URI` and no `AWS_*` role therefore succeeds at half the run and 403s on the first artifact, leaving the run in `RUNNING` because the exception escaped the context manager. Check the mode with `mlflow.get_experiment_by_name(...).artifact_location`: an `mlflow-artifacts:/` root is proxied and needs nothing from the client, an `s3://` root is direct. Fix by switching the experiment to proxied artifacts or granting the runner `s3:PutObject` on the prefix.
+**Short:** The experiment uses direct artifact access, so metadata goes to the server over HTTPS while artifacts go straight to the bucket, and the client has no write permission on the bucket.
+MLflow uses two stores reached by different credentials. Params and metrics travel over REST to the tracking server, which writes them to the database using the server's credentials. Artifacts, in direct mode, are written by the *client* straight to S3 or GCS using ambient cloud credentials the client must hold. A CI runner with `MLFLOW_TRACKING_URI` and a role without `s3:PutObject` therefore succeeds at half the run and gets a 403 on the first artifact. The `start_run` context manager then marks the run `FAILED`. Check the mode with `mlflow.get_experiment_by_name(...).artifact_location`: an `mlflow-artifacts:/` root is proxied and needs nothing from the client, an `s3://` root is direct. Fix by switching the experiment to proxied artifacts or granting the runner `s3:PutObject` on the prefix.
 
 **Q: What does `mlflow.pytorch.autolog()` log from a hand-written PyTorch training loop?**
 **Short:** Nothing at all, because that autologger patches only PyTorch Lightning's Trainer.fit and fails silently with an empty run and no warning.

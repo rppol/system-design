@@ -174,14 +174,15 @@ flowchart LR
 
     subgraph CA["Cache-Aside"]
         direction LR
-        A1(["App"]) -->|"miss"| C1("Cache")
-        A1 -->|"load + populate"| D1[("DB")]
+        A1(["App"]) -->|"1 read, miss"| C1("Cache")
+        A1 -->|"2 load"| D1[("DB")]
+        A1 -->|"3 populate"| C1
     end
 
     subgraph WT["Write-Through"]
         direction LR
-        A2(["App"]) -->|"write"| C2("Cache")
-        C2 -->|"write"| D2[("DB")]
+        A2(["App"]) -->|"1 write"| D2[("DB")]
+        A2 -->|"2 write"| C2("Cache")
     end
 
     subgraph WB["Write-Behind"]

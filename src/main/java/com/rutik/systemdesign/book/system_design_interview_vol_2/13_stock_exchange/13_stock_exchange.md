@@ -344,7 +344,7 @@ flowchart LR
     class CL,BR io
     class CG,OM req
     class RM,WL base
-    class SEQ lossN
+    class SEQ mathOp
     class ME train
     class MDP,RPT frozen
 ```
@@ -672,7 +672,7 @@ flowchart LR
     BUS -.->|"poll (off path)"| MDP(["Market Data<br/>Publisher"])
 
     class GW,OM io
-    class BUS lossN
+    class BUS mathOp
     class ME train
     class MDP frozen
 ```
@@ -782,7 +782,7 @@ flowchart LR
     SEQ -.->|"async, cross-DC"| DR(["DR site<br/>remote replica"])
     P -.->|"promote on failure"| B1
 
-    class SEQ lossN
+    class SEQ mathOp
     class P train
     class B1,B2 req
     class DR frozen

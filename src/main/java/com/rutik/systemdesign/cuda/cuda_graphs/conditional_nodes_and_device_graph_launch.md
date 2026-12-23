@@ -66,18 +66,18 @@ flowchart LR
     classDef live    fill:#98c379,stroke:#27ae60,color:#1a1a1a,font-weight:bold
     classDef host    fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold
 
-    G(["cudaGraph_t<br/>captured/built"])
-    INST["cudaGraphInstantiate(...,<br/>cudaGraphInstantiateFlagDeviceLaunch)"]
+    G(["cudaGraph_t"])
+    INST["cudaGraphInstantiate<br/>DeviceLaunch flag"]
     EXEC["cudaGraphExec_t<br/>device-launchable"]
     UP{"Uploaded to device?"}
     UPX["cudaGraphUpload<br/>(explicit)"]
-    UPI["Implicit upload on<br/>first HOST launch"]
-    LIVE(["Resident on device --<br/>callable from a kernel"])
-    DEV["Kernel calls<br/>cudaGraphLaunch(exec, mode)"]
+    UPI["Implicit upload<br/>first host launch"]
+    LIVE(["On device"])
+    DEV["cudaGraphLaunch<br/>in a kernel"]
 
     G --> INST --> EXEC --> UP
     UP -->|"no"| UPX --> LIVE
-    UP -->|"no, via host path"| UPI --> LIVE
+    UP -->|"no"| UPI --> LIVE
     UP -->|"yes"| LIVE
     LIVE --> DEV
 

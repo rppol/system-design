@@ -230,7 +230,7 @@ flowchart LR
     shut --> sel{"the worker's<br/>select statement"}
     sel -- "Done is ready" --> quit("return ctx.Err<br/>release the<br/>connection")
     sel -- "an item arrived" --> doWork("process one item<br/>then loop")
-    sel -- "nothing ready" --> dflt("do a slice of CPU<br/>work and re-enter")
+    sel -- "default case" --> dflt("do a slice of CPU<br/>work and re-enter")
     doWork --> sel
     dflt --> sel
 

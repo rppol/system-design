@@ -260,7 +260,7 @@ flowchart LR
     PRW --> Prom([Prometheus / Mimir])
 
     class OTLPin io
-    class ML lossN
+    class ML mathOp
     class K8s,Redact mathOp
     class Tail frozen
     class Conn train

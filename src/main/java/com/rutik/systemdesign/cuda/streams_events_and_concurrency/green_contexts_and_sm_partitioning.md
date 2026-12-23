@@ -68,8 +68,7 @@ flowchart LR
 
     class q warn
     class gc,mps,mig proc
-    class gcr,mpsr mem
-    class migr bad
+    class gcr,mpsr,migr mem
 ```
 
 | Mechanism | Granted by | Isolates | Scope | Provisioned by |

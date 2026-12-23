@@ -543,7 +543,7 @@ flowchart LR
 
     class U,NOTIFY io
     class API req
-    class PRE,SAFE lossN
+    class PRE,SAFE mathOp
     class Q base
     class W,DEC train
     class WM frozen

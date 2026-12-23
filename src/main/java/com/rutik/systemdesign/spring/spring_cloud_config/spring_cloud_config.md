@@ -134,19 +134,21 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    p1["1. Config Server (remote)\nspring.config.import=configserver:"]
-    p2["2. Environment variables (OS / container)"]
-    p3["3. Command-line arguments (--key=value)"]
-    p4["4. application-{profile}.yml (local, inside JAR)"]
-    p5["5. application.yml (local, inside JAR)"]
-    p6["6. @PropertySource annotations"]
-    p7["7. Default values in @Value with a fallback"]
+    p1["1. Command line\n--key=value"]
+    p2["2. JVM properties\n-Dkey=value"]
+    p3["3. Env variables\nOS or container"]
+    p4["4. Config Server\nfiles for the profile"]
+    p5["5. JAR\nfile for the profile"]
+    p6["6. Config Server\nfiles without a profile"]
+    p7["7. JAR\nfile without a profile"]
+    p8["8. Annotation\n@PropertySource"]
+    p9["9. Default values\n@Value with a fallback"]
 
-    p1 --> p2 --> p3 --> p4 --> p5 --> p6 --> p7
+    p1 --> p2 --> p3 --> p4 --> p5 --> p6 --> p7 --> p8 --> p9
 
-    class p1 req
-    class p2,p3,p4,p5,p6 base
-    class p7 frozen
+    class p4,p6 req
+    class p1,p2,p3,p5,p7,p8 base
+    class p9 frozen
 ```
 
 ### Spring Cloud Bus Broadcast Refresh
@@ -709,8 +711,8 @@ Spring Cloud Bus connects all service instances to a shared message broker topic
 The Config Server supports symmetric (AES) and asymmetric (RSA) encryption. Configure `encrypt.key` for symmetric or a JKS keystore for asymmetric. Call `POST /encrypt` with the plaintext value; the server returns the ciphertext. Store it in the config repo as `'{cipher}<ciphertext>'`. When a Config Client requests properties, the server (or client, depending on configuration) decrypts `{cipher}` prefixed values before delivery. The private key never leaves the Config Server. For production, RSA asymmetric encryption is preferred: the public key can be distributed to Config Clients for client-side decryption.
 
 **Q: What is the priority order of configuration sources in a Spring Cloud Config client?**
-**Short:** With spring.config.import, Config Server properties override local application files but lose to env vars, system properties and command-line args.
-From highest to lowest with `spring.config.import=configserver:`: (1) command-line args, (2) JVM system properties, (3) OS environment variables, (4) Config Server remote properties, (5) `application-{profile}.yml` local to the JAR, (6) `application.yml` local to the JAR, (7) `@PropertySource` annotations, (8) default values. Remote properties are imported config data, and imported data overrides the file that imports it, which is how the server enforces environment-specific values over packaged files. Config data never outranks the environment, so a stray `SPRING_DATASOURCE_URL` on a pod beats the server. The legacy bootstrap context behaved differently: remote sources won over everything local unless the server set `spring.cloud.config.allow-override=true`.
+**Short:** Env vars, system properties and command-line args beat the Config Server; server files beat JAR files, but a JAR profile file beats server files without a profile.
+From highest to lowest with `spring.config.import=configserver:` in the packaged `application.yml`: (1) command-line args, (2) JVM system properties, (3) OS environment variables, (4) Config Server files for the active profile, such as `order-service-prod.yml`, (5) `application-{profile}.yml` local to the JAR, (6) Config Server files without a profile, such as `order-service.yml`, (7) `application.yml` local to the JAR, (8) `@PropertySource` annotations, (9) default values. Remote properties are imported config data, and imported data overrides the file that imports it, which is how the server enforces environment-specific values over packaged files. Profile files rank above files without a profile, so a key in the packaged `application-prod.yml` beats the same key in the server's `order-service.yml`. Config data never outranks the environment, so a stray `SPRING_DATASOURCE_URL` on a pod beats the server. The legacy bootstrap context behaved differently: remote sources won over everything local unless the server set `spring.cloud.config.allow-override=true`.
 
 **Q: How does Vault integration work with Config Server for dynamic secrets?**
 **Short:** The Config Server's Vault backend serves KV secrets; dynamic, leased credentials come from Spring Cloud Vault in each client, which renews the lease.

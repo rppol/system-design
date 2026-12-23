@@ -116,18 +116,18 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    req1(["Incoming Request"]) --> pred
+    req1(["Request"]) --> pred
 
     subgraph SCG["Spring Cloud Gateway"]
         pred{"Route Predicate<br/>Matching"} --> auth("AuthFilter")
         auth --> rl("RateLimiterFilter")
         rl --> log("LoggingFilter")
-        log --> up("HTTP call to upstream<br/>lb://USER-SERVICE")
+        log --> up("Upstream call<br/>lb://USER-SERVICE")
         up --> hdr("AddResponseHeader")
         hdr --> metrics("MetricsFilter")
     end
 
-    metrics --> resp(["Response to client"])
+    metrics --> resp(["Response"])
 
     class req1,resp io
     class pred,auth,rl,log,hdr,metrics mathOp
@@ -148,14 +148,14 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    c(["GET /products/123/detail"]) --> agg("Gateway<br/>AGG")
+    c(["GET<br/>/products/123/detail"]) --> agg("Gateway<br/>AGG")
 
     agg --> cat("Catalog Service<br/>name, images")
     agg --> price("Pricing Service<br/>price, discounts")
     agg --> inv("Inventory Service<br/>stock count")
     agg --> rev("Review Service<br/>rating, count")
 
-    cat --> merge((" + "))
+    cat --> merge(("merge"))
     price --> merge
     inv --> merge
     rev --> merge
@@ -194,7 +194,7 @@ flowchart LR
 
     GWT --> mesh{"Service Mesh /<br/>Internal LB"}
 
-    subgraph SVC["Downstream Services"]
+    subgraph SVC["Services"]
         sa("SvcA")
         sb("SvcB")
         sc("SvcC")

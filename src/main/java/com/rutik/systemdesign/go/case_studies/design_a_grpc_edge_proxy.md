@@ -223,7 +223,7 @@ flowchart LR
     pump -.-> obs
 
     class cli,lis,tlsn ingress
-    class chain guard
+    class chain ctrl
     class h2,unk,route,pump hot
     class snap,xds ctrl
     class cc,ups,hc up

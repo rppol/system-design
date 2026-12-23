@@ -372,14 +372,14 @@ flowchart LR
     classDef gpu     fill:#c678dd,stroke:#9b59b6,color:#fff
 
     subgraph flat["Flat grid -- launch cost paid once"]
-        direction TB
+        direction LR
         H1["Host launches ONE grid\nsized for the worst case"]
         F1["Every thread processes one cell\nmost do no-op work"]
         H1 --> F1
     end
 
     subgraph cdp["Dynamic parallelism -- launch cost paid per child"]
-        direction TB
+        direction LR
         H2["Host launches coarse\nparent grid (one launch)"]
         P2["Parent thread evaluates\nerror estimate per cell"]
         C2["Child grid launched ONLY\nfor cells needing refinement"]
@@ -387,7 +387,7 @@ flowchart LR
     end
 
     subgraph persist["Persistent kernel -- launch cost paid once, work pulled"]
-        direction TB
+        direction LR
         H3["Host launches ONE grid sized\nto resident-block capacity"]
         Q3["Resident blocks loop,\npulling from a shared work queue"]
         H3 --> Q3

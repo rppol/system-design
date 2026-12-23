@@ -178,7 +178,7 @@ flowchart LR
     q --> pat("string, number<br/>or bigint") --> shape(["a pattern type,<br/>matched by shape"])
     q --> open("an unresolved<br/>type parameter") --> defer(["deferred until<br/>instantiation"])
     cross --> big{{"more than<br/>100,000 members?"}}
-    big --> yes(["ts 2590"])
+    big -->|"yes"| yes(["ts 2590"])
     class t src
     class q,lit,uni,pat,open,big step
     class one,shape,defer ok

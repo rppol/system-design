@@ -163,7 +163,7 @@ flowchart LR
     class tenant,api io
     class reg base
     class policy frozen
-    class ledger lossN
+    class ledger mathOp
     class runtime train
     class sandbox mathOp
     class trace req

@@ -494,7 +494,7 @@ flowchart LR
     class PAR mathOp
     class S7,S9 io
     class D1,D2,D3 train
-    class NEWD lossN
+    class NEWD mathOp
     class BASE base
 ```
 

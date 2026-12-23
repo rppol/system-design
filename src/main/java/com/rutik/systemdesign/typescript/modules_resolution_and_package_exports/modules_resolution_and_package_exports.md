@@ -180,7 +180,7 @@ flowchart LR
     classDef ok   fill:#2c313a,stroke:#98c379,color:#abb2bf
     classDef bad  fill:#2c313a,stroke:#e06c75,color:#abb2bf
     ask(["a consumer asks<br/>for my-pkg"]) --> sub("match the subpath<br/>key, dot or ./sub")
-    sub --> miss(["no key matches:<br/>ERR_PACKAGE_PATH_<br/>NOT_EXPORTED"])
+    sub --> miss(["no key matches:<br/>ERR_PACKAGE_PATH_NOT_EXPORTED"])
     sub --> keys("walk the condition keys<br/>top to bottom")
     keys --> t("types, then import,<br/>then require, then default")
     t --> hit(["first match wins,<br/>the rest are skipped"])

@@ -151,7 +151,7 @@ flowchart LR
 
     subgraph P["Compile pipeline"]
         direction LR
-        SRC(["@triton.jit<br/>source"]) --> TIR["Triton IR"] --> LLVM["LLVM IR"] --> PTX["PTX"] --> SASS(["SASS"])
+        SRC(["@triton.jit<br/>source"]) --> TIR["Triton IR"] --> TTGIR["Triton<br/>GPU IR"] --> LLVM["LLVM IR"] --> PTX["PTX"] --> SASS(["SASS"])
     end
 
     A["Compiler does it<br/>Coalescing<br/>Shared-memory staging<br/>Instruction scheduling"]
@@ -161,7 +161,7 @@ flowchart LR
     P -.->|"without Triton"| M
 
     class SRC,SASS io
-    class TIR,LLVM,PTX frozen
+    class TIR,TTGIR,LLVM,PTX frozen
     class A train
     class M req
 ```

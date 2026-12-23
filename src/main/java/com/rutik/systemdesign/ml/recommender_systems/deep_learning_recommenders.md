@@ -325,7 +325,7 @@ flowchart LR
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    hist(["Lifelong history<br/>10^4 to 10^5 behaviours"]) --> gsu["GSU<br/>SIM or TWIN search"]
+    hist(["Lifelong history<br/>10^4 to 10^5 behaviours"]) --> gsu["GSU search<br/>SIM or TWIN"]
     cand(["Candidate item"]) --> gsu
     gsu --> topk(["top-k relevant behaviours"])
     topk --> esu["ESU<br/>multi-head target attention"]

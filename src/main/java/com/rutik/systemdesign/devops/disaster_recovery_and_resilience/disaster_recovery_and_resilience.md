@@ -184,9 +184,7 @@ sequenceDiagram
     Note over R53: t=0-30s - probes fail
     Note over R53: t~90s - 3 consecutive failures
     R53-->>A: fail over DNS to DR record
-    activate A
     Note over A: promote replica to writer<br/>(~30-60s)
-    deactivate A
     R53-->>ASG: route live traffic to DR region
     Note over ASG: t~120s - scale 2 to 20 nodes<br/>(warm pool / pre-baked AMIs)
     Note over R53,ASG: t~180s - full capacity restored<br/>RTO ~3 min, RPO ~ replica lag (seconds)

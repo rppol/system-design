@@ -230,8 +230,8 @@ flowchart TD
 
     src(["Generic function<br/>referenced"]) --> q1{"Appears in a<br/>call with args?"}
     q1 -->|"yes"| ta(["Type unification<br/>on each argument"])
-    q1 -->|"no"| q2{"Assigned or converted<br/>to a func type?"}
-    q2 -->|"yes, since<br/>Go 1.27"| fti(["Function type<br/>inference from<br/>the target type"])
+    q1 -->|"no"| q2{"Assigned (1.21) or<br/>converted (1.27)<br/>to a func type?"}
+    q2 -->|"yes"| fti(["Function type<br/>inference from<br/>the target type"])
     q2 -->|"no"| manual(["You must write<br/>the type argument"])
     ta --> cti(["Constraint type<br/>inference fills<br/>the remainder"])
     cti -->|"all found"| done(["All parameters<br/>resolved"])

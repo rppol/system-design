@@ -296,7 +296,7 @@ flowchart LR
     class turn io
     class budget,check mathOp
     class local train
-    class redact lossN
+    class redact mathOp
     class cloud frozen
     class done req
     class logR base

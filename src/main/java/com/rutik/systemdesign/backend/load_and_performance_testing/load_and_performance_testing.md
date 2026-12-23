@@ -60,7 +60,7 @@ flowchart LR
     class k6 mathOp
     class vus io
     class scen,chk req
-    class thr lossN
+    class thr mathOp
     class met base
 ```
 

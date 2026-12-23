@@ -135,7 +135,7 @@ flowchart TD
     LR --> LCH["LocaleContextHolder\nThreadLocal Locale\n+ TimeZone"]
     LCH --> Ctrl["Controller / service\ncalls getLocale()"]
     Ctrl --> MS["MessageSource\ngetMessage(code,\nargs, locale)"]
-    MS --> Bundle["messages_fr.properties\nuser.greeting=Bonjour {0}"]
+    MS --> Bundle["French bundle\nmessages_fr\nuser.greeting=\nBonjour {0}"]
     Bundle --> Out(["localized string\n'Bonjour Marie'"])
 
     class Req,Out io

@@ -179,7 +179,7 @@ before the *next timer callback in the same phase*, never at the end of the loop
 flowchart LR
     classDef js fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef kern fill:#2c313a,stroke:#61afef,color:#abb2bf
-    classDef pool fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef pool fill:#2c313a,stroke:#d19a66,color:#abb2bf
     classDef out fill:#2c313a,stroke:#98c379,color:#abb2bf
     JS(["your callback<br/>on the one thread"])
     K(["epoll / kqueue<br/>readiness, no threads<br/>10k sockets, cost zero"])

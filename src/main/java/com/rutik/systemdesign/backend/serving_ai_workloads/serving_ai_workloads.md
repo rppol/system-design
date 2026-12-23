@@ -464,7 +464,7 @@ flowchart LR
     start(["New endpoint"]) --> q1{"p99 measured<br/>in seconds?"}
     q1 -->|"no, sub-100ms"| skip(["Plain REST controller,<br/>no admission queue needed"])
     q1 -->|"yes"| q2{"Work is<br/>GPU-bound?"}
-    q2 -->|"no"| skip2(["Standard async job queue<br/>pattern, not this module"])
+    q2 -->|"no"| skip2(["Standard async<br/>job queue pattern<br/>not this module"])
     q2 -->|"yes"| q3{"Client can consume<br/>partial output?"}
     q3 -->|"no, needs one atomic result"| buffer(["Buffer full response<br/>server-side, return once,<br/>still admission-controlled"])
     q3 -->|"yes"| full(["Full pattern: admission +<br/>streaming + cancellation + budget"])

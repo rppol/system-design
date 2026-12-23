@@ -503,12 +503,12 @@ stateDiagram-v2
     NotSelected --> Eligible : still ready
     Eligible --> Selected : scheduler picks it
     Selected --> LongScoreboard : global load
-    Selected --> Barrier : __syncthreads
     Selected --> ShortScoreboard : shared mem
+    Selected --> Barrier : __syncthreads
     state "Stalled until the wait ends" as Stalled {
         LongScoreboard
-        Barrier
         ShortScoreboard
+        Barrier
     }
     Stalled --> Eligible : memory returns, all warps arrive
 
@@ -1099,8 +1099,8 @@ flowchart TD
     classDef lossN   fill:#e06c75,stroke:#c0392b,color:#fff,font-weight:bold
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    A(["p99 decode latency\n+40% since last release"]) --> B["nsys: decode_step range\nlonger, GPU near 100% busy\n-> one kernel dominates"]
-    B --> C["ncu on attention_gemv_kernel:\nSOL Memory 94% -> 66%,\nSOL Compute 14% -> 41%"]
+    A(["p99 decode latency\n+40% since last release"]) --> B["nsys: decode_step range longer\nGPU near 100% busy,\none kernel dominates"]
+    B --> C["ncu on attention_gemv_kernel\nSOL Memory 94% -> 66%,\nSOL Compute 14% -> 41%"]
     C --> D{"Diff review:\nextra expf/logf added\nfor 'safety'"}
     D --> E["Fix: remove the unneeded\ntranscendental ops\n(restores the 94% memory roof)"]
     E --> F["Re-measure: SOL Compute\nback to ~15%, p99 latency\nback to baseline"]

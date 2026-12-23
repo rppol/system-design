@@ -259,7 +259,7 @@ flowchart LR
     HARD -.->|"disqualified"| OUT(("dropped"))
 
     class ALL io
-    class HARD lossN
+    class HARD mathOp
     class PUB base
     class OWN mathOp
     class PROD train
@@ -428,7 +428,7 @@ flowchart LR
 
     class Q,R io
     class RW,RET,GEN mathOp
-    class GUARD lossN
+    class GUARD mathOp
     class M1,M2,M3,M4 base
     class M5 train
 ```

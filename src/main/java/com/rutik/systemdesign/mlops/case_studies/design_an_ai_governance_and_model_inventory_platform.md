@@ -203,7 +203,7 @@ flowchart LR
 
     subgraph Sources["Signals"]
         k8s("Kubernetes<br/>60 clusters")
-        reg("MLflow and<br/>Kubeflow Hub")
+        reg("Registries<br/>MLflow<br/>Kubeflow Hub")
         rp("Release pipeline<br/>bundle events")
         gw("AI gateway<br/>virtual keys")
         egr("Egress, repos,<br/>expense")
@@ -232,7 +232,7 @@ flowchart LR
 
     k8s & gw & egr & reg --> rec
     rec --> inv
-    inv <--> tier
+    tier <--> inv
     rp & inv --> rtr
     rtr --> sch --> apr
     apr & inv --> pdp

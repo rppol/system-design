@@ -108,7 +108,7 @@ flowchart TD
     class txt,out,tags io
     class pre,win,tok,span,dedup mathOp
     class enc train
-    class conf lossN
+    class conf mathOp
     class ui req
     class store base
     class retrain frozen
@@ -766,7 +766,7 @@ flowchart TD
 
     class gold io
     class f1,brk,dom,cal mathOp
-    class gate lossN
+    class gate base
     class block lossN
     class ship train
 ```

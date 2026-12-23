@@ -156,7 +156,7 @@ flowchart LR
 
     classDef inp   fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef net   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
-    classDef hot   fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef hot   fill:#2c313a,stroke:#d19a66,color:#abb2bf
     classDef work  fill:#2c313a,stroke:#c678dd,color:#abb2bf
     classDef out   fill:#2c313a,stroke:#98c379,color:#abb2bf
     class comp,opt,stop inp
@@ -410,13 +410,13 @@ flowchart LR
     classDef src   fill:#2c313a,stroke:#61afef,color:#abb2bf
     classDef dec   fill:#2c313a,stroke:#e5c07b,color:#abb2bf
     classDef safe  fill:#2c313a,stroke:#98c379,color:#abb2bf
-    classDef risk  fill:#2c313a,stroke:#e06c75,color:#abb2bf
+    classDef live  fill:#2c313a,stroke:#d19a66,color:#abb2bf
     classDef sink  fill:#2c313a,stroke:#c678dd,color:#abb2bf
     class buf,scan src
     class fence dec
     class hold,blank,split dec
     class settled,parse safe
-    class tail,plain risk
+    class tail,plain live
     class dom sink
 ```
 

@@ -221,7 +221,7 @@ flowchart LR
     classDef alt   fill:#c678dd,stroke:#9b59b6,color:#fff
     classDef base  fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Merge(["Commit merged<br/>to main"]) --> Runner(["Pinned bare-metal<br/>runner, queued"])
+    Merge(["Commit merged<br/>to main"]) --> Runner(["Pinned bare-metal<br/>runner<br/>queued"])
     Runner --> Reps(["k interleaved reps<br/>vs stored baseline"])
     Reps --> Store[("Result time series<br/>commit, metric, samples")]
     Store --> Detect(["E-Divisive over<br/>the whole series"])

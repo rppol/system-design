@@ -176,7 +176,6 @@ flowchart LR
     end
 
     qt(["Query Tier<br/>Grafana LogQL /<br/>OpenSearch Dashboards"])
-    rh("cold rehydrate<br/>Athena,<br/>S3 Select")
 
     src -->|"stdout/files/<br/>syslog/json"| fb
     src --> vec
@@ -189,12 +188,12 @@ flowchart LR
     ok --> s3c
     loki --> qt
     osrch --> qt
-    s3c --> rh --> qt
+    s3c -->|"cold rehydrate:<br/>Athena, S3 Select"| qt
 
     class src io
     class fb,vec req
     class dbuf,loki,osrch base
-    class parse,norm,pii,enrich,route,rh mathOp
+    class parse,norm,pii,enrich,route mathOp
     class ok train
     class dlq lossN
     class qt io

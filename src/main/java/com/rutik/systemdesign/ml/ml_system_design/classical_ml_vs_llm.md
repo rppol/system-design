@@ -128,9 +128,8 @@ flowchart TD
 
     class start io
     class struct,labels,vol,reg mathOp
-    class gbdt,bert train
+    class gbdt,bert,distill train
     class llm frozen
-    class distill lossN
 ```
 
 The decision walk: structure and regulation push toward classical ML; missing labels push toward the LLM; rising volume on an LLM path pushes toward distillation.

@@ -1677,7 +1677,7 @@ flowchart LR
 
     class O mathOp
     class S1,S2,S3 train
-    class F lossN
+    class F mathOp
     class C1,C2 base
 ```
 
