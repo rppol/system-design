@@ -57,7 +57,7 @@
 "rolling-update": {"source":"686c93af2020","facts":{"verdict":"right","by":"facts-03"},"picture":"5aa36f792dca","view":{"verdict":"right","by":"view-02"}},
 "row-chunk-loses-its-column-header": {"source":"965b259ba215","facts":{"verdict":"right","by":"facts-4"},"picture":"091234b02030","view":{"verdict":"right","by":"view-4"}},
 "second-query-needs-first-answer": {"source":"7fc1934d2a05","facts":{"verdict":"right","by":"facts-1"},"picture":"786097114aa1","view":{"verdict":"right","by":"view-1"}},
-"shared-questions-cancel-out": {"source":"13d28728fedb","facts":{"verdict":"right","by":"facts-6"},"picture":"1c2d26a0c627","view":{"verdict":"right","by":"view-6"}},
+"shared-questions-cancel-out": {"source":"47c86640d183","facts":{"verdict":"right","by":"facts-6"},"picture":"875aa25b0e5f","view":{"verdict":"right","by":"view-6"}},
 "skill-loads-in-three-levels": {"source":"454e0ec58886","facts":{"verdict":"right","by":"facts-3"},"picture":"537f72e2a698","view":{"verdict":"right","by":"view-3"}},
 "slow-subscriber-holds-the-payment": {"source":"6d596e3298c2","facts":{"verdict":"right","by":"facts-3"},"picture":"6df2e54a61f2","view":{"verdict":"right","by":"view-3"}},
 "snapshot-shares-the-live-list": {"source":"291d6365bef1","facts":{"verdict":"right","by":"facts-2"},"picture":"b2cf3734fe85","view":{"verdict":"right","by":"view-2"}},

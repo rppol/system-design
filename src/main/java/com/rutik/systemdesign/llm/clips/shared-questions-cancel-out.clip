@@ -2,8 +2,8 @@
 writer llm-03
 page llm/evaluation_and_benchmarks/evaluation_and_benchmarks.md
 stage 1 5.6 60
-A bar 0.96,1.1 blue w=220 0 "model A" "71%"
-B bar 0.96,2.1 purple w=220 0 "model B" "67%"
+A bar 1,1.1 blue w=220 0 "model A" "71%"
+B bar 1,2.1 purple w=220 0 "model B" "67%"
 ta text 0.52,0.7 left ""
 tb text 0.52,1.8 left ""
 a1 cells 0.7806,1.2 blue hidden "_" side=186 tall=30
