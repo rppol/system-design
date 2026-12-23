@@ -23,6 +23,7 @@ w7 value 1.4167,4 orange hidden "v43"
 k5 value 1.1389,4 blue hidden "v42"
 k6 value 1.2778,4 blue hidden "v42"
 k7 value 1.4167,4 blue hidden "v42"
+dp value 1.0,3.05 blue hidden "deploy: v42"
 g1 text 0.7917,5.85 "4 x 10 pods"
 g2 text 1.2778,5.85 ""
 b1 bar 1.02,6.9 blue w=130 hidden 0 "old pods" "clicks as before"
@@ -79,8 +80,19 @@ expect 2 d1+d2
 
 > Go back. Better: the deploy reads the alias once and pins v42 for every pod.
 quote the deploy job resolves @champion once and commits the digest
-hide d1+d2+w5+w6+w7
-then show k5 from v1
-show k6 from v1
-show k7 from v1
+hide d1+d2+w5+w6+w7+p5+p6+p7
+set g2 ""
+move al 0.8,1
+then show dp from al
+expect 4 w1+w2+w3+w4 blue "v42"
+
+> The alias moves to v43 again. New pods still load v42, the pinned version.
+quote Deployment records the second kind.
+quote Good for deploy records, audits and rollback.
+move al 1.2,1
+then show p5+p6+p7
+set g2 "3 x 10 new pods"
+then show k5 from dp
+show k6 from dp
+show k7 from dp
 expect 7 w1+w2+w3+w4+k5+k6+k7 blue "v42"

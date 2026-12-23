@@ -5,24 +5,24 @@ stage 6 3.7 84
 t gauge 1.1,1 purple h=36 beside "trigger" "asks for pods"
 q cells 5.15,1 grey "_" side=92 tall=34 "queue"
 p1 pod 1,2.35 blue h=36 "" "ready"
-b1 bar 1,2.95 teal w=44 40/70
+b1 bar 1,2.95 teal w=44 40/72
 p2 pod 2,2.35 blue h=36 "" "ready"
-b2 bar 2,2.95 teal w=44 40/70
+b2 bar 2,2.95 teal w=44 40/72
 p3 pod 3,2.35 blue h=36 "" "ready"
-b3 bar 3,2.95 teal w=44 40/70
+b3 bar 3,2.95 teal w=44 40/72
 p4 pod 4,2.35 blue h=36 "" "ready"
-b4 bar 4,2.95 teal w=44 40/70
+b4 bar 4,2.95 teal w=44 40/72
 p5 pod 5,2.35 blue h=36 "" "ready"
-b5 bar 5,2.95 teal w=44 40/70
+b5 bar 5,2.95 teal w=44 40/72
 p6 pod 6,2.35 blue h=36 "" "ready"
-b6 bar 6,2.95 teal w=44 40/70
+b6 bar 6,2.95 teal w=44 40/72
 d1 dot 4.7,1 orange hidden
 d2 dot 5.15,1 orange hidden
 d3 dot 5.6,1 orange hidden
-n text 3.5,3.55 "each pod runs 40 requests and has room for 70"
+n text 3.5,3.55 "each pod runs 40 requests and has room for 72"
 
 > Six pods run 240 requests. All pods have room, so no request waits.
-example 40 70 240 requests and room for this clip
+example 40 72 240 requests and room for this clip
 quote zero at steady state, so not a sizing trigger alone
 math 6 * 40 = 240
 send q p1+p2+p3+p4+p5+p6
@@ -37,32 +37,31 @@ then set t "asks for 0"
 quote The HPA then shrinks to `minReplicas` at a rate set only by the scale-down policy
 set n ""
 hide p6+b6
-fill b1+b2+b3+b4+b5 48/70
+fill b1+b2+b3+b4+b5 48/72
 then
 then hide p5+b5
-fill b1+b2+b3+b4 60/70
-set n "each pod runs 60 requests and has room for 70"
+fill b1+b2+b3+b4 60/72
+set n "each pod runs 60 requests and has room for 72"
 math 240 / 4 = 60
 expect 4 p1+p2+p3+p4+p5+p6 blue
 
-> With three pods there is no room. 30 requests wait, and their users wait too.
+> With three pods there is no room. 24 requests wait, and their users wait too.
 quote a queue forms, the fleet grows, and the cycle repeats
-math 240 - 3 * 70 = 30
+math 240 - 3 * 72 = 24
 hide p4+b4
 fill b1+b2+b3 1
 paint b1+b2+b3 red
-set n "each pod runs 70 requests, and it is full"
+set n "each pod runs 72 requests, and it is full"
 then show d1+d2+d3 from p4
 expect 3 b1+b2+b3 red
 expect 3 p1+p2+p3+p4+p5+p6 blue
 
-> It wants a pod for every 4 that wait, so it asks for 8. They load for minutes.
+> It wants a pod for every 4 that wait, so it asks for 6. They load for minutes.
 quote `ceil(sum(waiting) / 4)`
 quote Cold start: 2.5 minutes into a free slot on a running node, 8 minutes when a node must launch.
-math 30 / 4 = 7.5
-example 7.5 rounds up to eight pods
-send q t "30 wait"
-then set t "asks for 8"
+math 24 / 4 = 6
+send q t "24 wait"
+then set t "asks for 6"
 then set p4+p5+p6 "loads"
 show p4+p5+p6
 
@@ -75,7 +74,7 @@ move d3 6,2.35
 then hide d1+d2+d3
 show b4+b5+b6
 paint b1+b2+b3 teal
-fill b1+b2+b3+b4+b5+b6 40/70
+fill b1+b2+b3+b4+b5+b6 40/72
 set n "one fleet swung between 4 and 11 pods all afternoon"
 then send q t "0 wait"
 then set t "asks for 0"
@@ -89,8 +88,8 @@ set n ""
 send p1 t "240 run"
 then set t "asks for 4"
 then hide p6+b6
-fill b1+b2+b3+b4+b5 48/70
+fill b1+b2+b3+b4+b5 48/72
 then hide p5+b5
-fill b1+b2+b3+b4 60/70
+fill b1+b2+b3+b4 60/72
 then set n "it still asks for 4, so the fleet stays"
 expect 4 p1+p2+p3+p4+p5+p6 blue

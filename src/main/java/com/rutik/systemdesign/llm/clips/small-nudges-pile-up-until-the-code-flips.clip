@@ -11,17 +11,19 @@ bLabel text 1,2.38 "Boundary: 0.8867"
 A dot 1.2,1.72 purple "0.910"
 U text 0.6,2.84 "Code 10"
 V text 1.4,2.84 "Code 11"
-Q dot 1.4,2.61 blue
-S text 1,3.42 "Forward pass uses 0.9333"
+Q dot 1.4,2.61 blue hidden
+S text 1,3.42 ""
 
 > The forward pass rounds the master weight to an integer code, here 11.
 quote Master weight (FP32, what the optimizer owns): w = 0.9100
 quote round(9.750) + 1 = 11
 quote (11 - 1) × 0.09333 = 0.93333
 quote crosses a step boundary at 0.8867, at which point the simulated code changes to 10.
-expect 1 Q blue
 link L R plain
 link b bEnd plain
+then show Q from A
+then set S "Forward pass uses 0.9333"
+expect 1 Q blue
 
 > A small update changes the master weight. The forward pass still uses code 11.
 quote w = 0.9100 - lr × grad -> 0.9060
@@ -31,36 +33,12 @@ move A 1.166,1.72
 then set A "0.906"
 expect 1 Q blue
 
-> More updates move the master weight towards the boundary.
-quote The weight drifts smoothly in FP32 until it crosses a step boundary
-math 0.906 - 0.004 * 2 = 0.898
-math 0.898 - 0.004 * 2 = 0.890
-set A ""
-move A 1.097,1.72
-then set A "0.898"
-then
-set A ""
-move A 1.028,1.72
-then set A "0.890"
-
-> Once the weight crosses the boundary, the next forward pass uses code 10.
-quote at which point the simulated code changes to 10.
-math 0.890 - 0.004 = 0.886
-math (10 - 1) * 1.4 / 15 = 0.840
-set A+S ""
-move A 0.994,1.72
-then set A "0.886"
-move Q 0.6,2.61
-then set S "Forward pass uses 0.840"
-expect 1 Q blue
-
-> Start again with only rounded weights. Each small update rounds away.
+> Without a master weight, rounding discards the small update.
 quote rounding back to the same code after each update would discard the update
 math 0.9333 - 0.004 = 0.9293
 set A+S ""
 set H "Without a master weight"
 move A 1.4,1.72
-move Q 1.4,2.61
 then set A "0.9333"
 then
 set A ""
@@ -72,11 +50,36 @@ move A 1.4,1.72
 then set A "0.9333"
 set S "The small update is lost"
 
-> Go back to the master weight. Small updates add up until the code changes.
-quote The simulated code changes once the accumulated updates cross a rounding boundary.
+> Restore the master weight. More updates move it toward the boundary.
+quote The weight drifts smoothly in FP32 until it crosses a step boundary
+math 0.906 - 0.004 * 2 = 0.898
+math 0.898 - 0.004 * 2 = 0.890
 set A+S ""
 set H "Floating-point master weight"
+move A 1.166,1.72
+then set A "0.906"
+set S "Forward pass uses 0.9333"
+then
+set A ""
+move A 1.097,1.72
+then set A "0.898"
+then
+set A ""
+move A 1.028,1.72
+then set A "0.890"
+
+> The weight crosses the boundary. The next forward pass uses code 10.
+quote at which point the simulated code changes to 10.
+math 0.890 - 0.004 = 0.886
+math 0.886 - 0.004 = 0.882
+math (10 - 1) * 1.4 / 15 = 0.840
+set A+S ""
 move A 0.994,1.72
 then set A "0.886"
 move Q 0.6,2.61
 then set S "Forward pass uses 0.840"
+then
+set A ""
+move A 0.96,1.72
+then set A "0.882"
+expect 1 Q blue

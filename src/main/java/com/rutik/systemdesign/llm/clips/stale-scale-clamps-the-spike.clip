@@ -5,14 +5,15 @@ stage 1 3.55 76
 H text 1,0.9 "Past maximum: 100"
 S text 1,1.48 "Scale from past maximum"
 U text 0.58,2.4 ""
-V text 1.42,2.4 ""
+V text 1.39,2.4 ""
 L text 1.14,2.71 "FP8 limit: 448"
 M text 1.14,2.4 ""
 K text 1.14,1.95 ""
 T text 1,3.5 "Current maximum: 100"
 A dot 1.084,2.4 purple
-inbox text 1.4,0.9 ""
-outbox text 1.4,3.5 ""
+B dot 1.084,2.4 purple hidden
+inbox text 1.45,0.9 ""
+outbox text 1.45,3.5 ""
 
 > Delayed scaling uses past maxima to set the scale for this step.
 quote predicts this step's scale from a rolling window of past amax values
@@ -31,19 +32,24 @@ move A 1.1092,2.4
 quote A sudden increase in magnitude can make values exceed the format's range
 set H "Past maximum: 105"
 set T "Current maximum: 160"
+set S ""
 move A 1.348,2.4
+then set S "The spike exceeds the limit"
 
-> The cast clamps the value to the limit. This can change the training loss.
+> Conversion to FP8 clamps the value at the limit.
 quote A saturating cast clamps those values to the format's limit.
+set S ""
 move A 1.14,2.4
 then paint A red
 set S "Clamped at the limit"
 
-> The cast records the spike. The next scale can fit a maximum that large.
+> The cast records the spike. The next scale fits a peak of the same size.
 quote The current amax enters the history after the cast
 set S ""
 send outbox inbox purple
 then set H "Past maximum: 160"
-then move A 1.084,2.4
-then paint A purple
+hide A
+set T ""
+then show B from U
+then set T "Next maximum: 160"
 set S "Next scale fits the larger maximum"

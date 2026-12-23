@@ -54,6 +54,7 @@ quote the bad version for the next 10 minutes
 quote About 9,000 bad responses went out.
 then fill b2 0/10
 fill b3 3/10
+fill b1 6/10
 set t "7 min"
 then send G2 R
 then set m2[0] "v8"
@@ -63,6 +64,8 @@ link m2 ok green
 fill b2 1
 then send m3 bad red
 then fill b3 0/10
+fill b1 3/10
+fill b2 7/10
 set t "10 min"
 then send G3 R
 then set m3[0] "v8"

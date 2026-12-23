@@ -1069,7 +1069,7 @@ PagedAttention: fixed-size blocks (e.g., 16 tokens each)
 Benefits:
   - Near-zero fragmentation (< 4% wasted vs. 60-80% in naive)
   - Block sharing: same prefix → same blocks (copy-on-write for parallel sampling)
-  - Preemption: swap individual blocks to CPU, not whole sequence
+  - Preemption: free all blocks of one request, recompute them when it runs again
 ```
 
 <!-- clip kv-reservation-sits-empty-until-pages-come-on-demand -->

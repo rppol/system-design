@@ -555,6 +555,8 @@ public class FraudObserver {
 }
 ```
 
+<!-- clip handler-reads-a-newer-status -->
+
 ---
 
 ### Performance and Correctness Numbers

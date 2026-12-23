@@ -261,6 +261,8 @@ classDiagram
 
 Effective Java (Item 18) shows why overriding methods of a class you did not write is fragile. `HashSet.addAll()` is inherited from `AbstractCollection`, which calls `add()` once per element, so a subclass that counts in both methods counts twice:
 
+<!-- clip three-adds-counted-as-six -->
+
 ```java
 // BROKEN: depends on the fact that HashSet.addAll() calls add()
 public class InstrumentedHashSet<E> extends HashSet<E> {

@@ -1,0 +1,64 @@
+# A cart per request: why two users share one cart
+writer lld-03
+page lld/creational/creational.md
+stage 3 4.15 80
+K package 2,0.95 purple h=40 "Spring" "makes the objects"
+C gear 0.95,2.6 gold hidden h=40 "controller" ""
+cart cells 2.5,2.35 grey hidden "_ _" side=58 tall=38 "cart"
+two cells 2.5,3.35 grey hidden "_ _" side=58 tall=38 below "cart of request B"
+A user 0.95,4.25 blue h=36 "user A"
+B user 2,4.25 orange h=36 "user B"
+b value 0.95,3.9 blue hidden "book"
+p value 2,3.9 orange hidden "lamp"
+
+> Spring builds the controller one time, at the start. All requests use it.
+quote Spring injects a `@Scope("prototype")` dependency once, when the singleton is built
+show C from K
+
+> The cart is set to "new each time". But Spring is asked only once: now.
+quote dependency once, when the singleton is built, so every request shares that one instance
+show cart from K
+then link C cart
+
+> User A adds a book. The controller puts it in the cart that it holds.
+quote A per-request `ShoppingCart` injected into a singleton controller
+show b from A
+then move b C
+then move b cart[0]
+
+> User B adds a lamp in another request. It lands in the same cart.
+quote so every request shares that one instance
+show p from B
+then move p C
+then move p cart[1]
+
+> User B opens the cart and sees the book of user A too.
+quote leaks items between users
+send C B "book, lamp" red
+then paint cart[0] red
+paint b red
+
+> Go back. One fix: the controller asks Spring for a cart in each request.
+quote inject `ObjectProvider<ShoppingCart>` and call `getObject()` per use
+hide b+p+cart
+unlink C cart
+paint cart[0] grey
+paint b blue
+move b A
+move p B
+then link C K "new cart?"
+
+> Request A asks, gets a new cart and puts the book in it.
+quote call `getObject()` per use
+set cart "cart of request A"
+send C K
+then show cart from K
+then show b
+then move b cart[0]
+
+> Request B asks again and gets a cart of its own. Nothing is shared.
+quote Fix: inject `ObjectProvider<ShoppingCart>` and call `getObject()` per use
+send C K
+then show two from K
+then show p
+then move p two[0]

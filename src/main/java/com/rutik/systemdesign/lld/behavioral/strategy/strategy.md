@@ -435,6 +435,8 @@ public class StripeStrategy implements PaymentStrategy {
 }
 ```
 
+<!-- clip shared-strategy-field-overwritten -->
+
 ---
 
 ### Anti-Pattern 3: Strategy Selection at the Wrong Layer (Controller)

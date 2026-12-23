@@ -1,0 +1,97 @@
+# Bloom filter: two threads set two bits, and one bit is lost
+writer lld-02
+page lld/concurrency_patterns/ConcurrencyProblemsToolkit.md
+stage 1 5.6 50
+w cells 1,1.65 grey "0 0 0 0 0 0 0 0" side=36 tall=34 "one word of the filter: 8 of its 64 bits"
+p mark w[2] orange hidden "item of A"
+q mark w[5] purple hidden "item of B"
+a cells 1,3.75 grey hidden "0 0 0 0 0 0 0 0" side=36 tall=34 ""
+b cells 1,5.15 grey hidden "0 0 0 0 0 0 0 0" side=36 tall=34 ""
+u user 0.833,4.9 h=40 hidden "user"
+example 0 1 8 the values of a bit, and the part of the word that fits here
+
+> A Bloom filter marks an item with bits. Two threads add items in one word.
+quote bits live inside 64-bit words, and two threads setting different bits in the same word race
+show p from a[2]
+then show q from b[5]
+
+> Each thread copies the word. Then it sets its own bit in its own copy.
+quote both read word w, each ORs in its own bit
+show a+b from w
+then set a "copy of thread A"
+set b "copy of thread B"
+set a[2] "1"
+paint a[2] orange
+set b[5] "1"
+paint b[5] purple
+
+> A writes its copy back over the word. Now the word has the bit of A.
+quote both read word w, each ORs in its own bit, both write
+set a ""
+then move a w
+then set w[2] "1"
+paint w[2] orange
+then hide a
+expect 1 w orange "1"
+
+> B writes its older copy back. It has a 0 in the place of A, so that bit is lost.
+quote both write, and one bit is lost
+set b ""
+then move b w
+then set w[2] "0"
+paint w[2] red
+set w[5] "1"
+paint w[5] purple
+then hide b
+expect 1 w red "0"
+
+> A user looks for the item of A. Its bit is 0, so the filter says absent: wrong.
+quote A lost bit is a **false negative**, which a Bloom filter must never produce.
+hide p+q
+then show u
+then send u w[2] "item of A?"
+then send w[2] u "absent" red
+
+> Go back. This time, a write counts only if the word is still the same.
+quote `compareAndSet(expected, update)` writes only if the current value equals `expected`
+set w[2]+w[5] "0"
+paint w[2]+w[5] grey
+hide u
+show p+q
+move a 1,3.75
+move b 1,5.15
+set a "copy of thread A"
+set b "copy of thread B"
+then show a+b
+then set a ""
+then move a w
+then set w[2] "1"
+paint w[2] orange
+then hide a
+
+> The word has changed since B made its copy. So the write of B is refused.
+quote lost the race to a different bit in the same word: re-read and retry
+move b 1,3.75
+then paint b[2] red
+then move b 1,5.15
+expect 1 w orange "1"
+
+> B copies the word again, sets its bit, and writes. Now both bits are there.
+quote lost the race to a different bit in the same word: re-read and retry
+hide b
+then set b[2] "1"
+paint b[2] orange
+set b[5] "0"
+paint b[5] grey
+set b ""
+then show b from w
+then set b "copy of thread B"
+set b[5] "1"
+paint b[5] purple
+set b ""
+then move b w
+then set w[5] "1"
+paint w[5] purple
+then hide b
+expect 1 w orange "1"
+expect 1 w purple "1"

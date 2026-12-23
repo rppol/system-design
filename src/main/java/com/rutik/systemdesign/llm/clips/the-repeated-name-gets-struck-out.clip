@@ -1,54 +1,36 @@
 # GPT-2 small and repeated names
 writer llm-05
 page llm/mechanistic_interpretability/mechanistic_interpretability.md
-stage 4 3 84
+stage 4 2.7 84
 lineA text 2.5,0.74 "When Mary and John went to the store,"
 lineB text 2.5,1.02 "John gave a drink to ___"
 tokens cells 2.5,1.66 grey hidden "Mary John John END" side=58 tall=34
-repeat dot 2.16,2.04 gold hidden ""
-answer value 1.47,2.08 blue hidden "Mary"
-signal text 2.5,2.55 ""
-gap bar 2.75,3.13 green hidden w=130 0 "Mary's lead" ""
+first text 2.16,2.24 ""
+second text 2.84,2.24 ""
+end text 3.53,2.24 ""
+answer value 1.47,2.24 blue hidden "Mary"
+signal text 2.5,2.70 ""
 
 > GPT-2 small reads the sentence and must predict the missing name.
 quote IOI Circuit (GPT-2 Small, Wang et al. 2022)
 quote Correct: ' Mary' (the name that appears ONCE)
 show tokens
 paint tokens[0] blue
+expect 1 tokens blue "Mary"
 
 > Attention heads find that the second John matches the earlier John.
 quote detect: 'John2 is a repeat of
-show repeat
-then move repeat 2.84,2.04
+send second first gold
 
 > A signal goes to the last position. It tells later heads to favor John less.
 quote 'suppress attention to the DUPLICATED name'
-move repeat 3.53,2.04
+send second end gold
 then dim tokens[1]+tokens[2]
 set signal "Less attention to John"
 
-> The name movers give Mary the higher score at the last position.
+> Name mover heads favor Mary. The model puts Mary in the blank.
 quote at END position, pay less attention to 'John'
 quote and favor 'Mary'
-hide repeat
 show answer
-set signal ""
-then move answer 3.53,2.08
-then show gap
-fill gap 5.9/7
-then set gap "+5.9"
-set signal "Name movers raise Mary's score"
-
-> Negative name movers lower the lead. Other parts add a smaller gain.
-quote The negative name movers hand back -0.9 -0.4 = -1.3
-quote The other heads and MLPs add a smaller positive contribution.
-quote +5.5   = final gap in this example
-math 5.9 - 1.3 = 4.6
-math 4.6 + 0.3 + 0.6 = 5.5
-fill gap 4.6/7
-then set gap "+4.6"
-set signal "Negative name movers lower the score"
-then
-then fill gap 5.5/7
-then set gap "+5.5"
-set signal "Mary leads in this example"
+then move answer 3.53,2.24
+then set lineB "John gave a drink to Mary"

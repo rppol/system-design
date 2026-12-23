@@ -79,6 +79,12 @@ set bn "33%"
 > An update changes the chat template. Now the model writes "Yes" and "No".
 quote A chat-template update changed how a self-hosted model wrote its answers
 quote moved from the lowercase `yes` and `no` tokens to `Yes` and `No`
+set by ""
+set bn ""
+set m ""
+fill by 0
+fill bn 0
+fill m 0
 then move d11 0.9806,3.10
 move d10 1.0278,3.10
 move d9 1.0750,3.10
@@ -102,7 +108,7 @@ fill bn 1/2
 then set by "50%"
 set bn "50%"
 
-> Only label_mass, the part it reads, falls: 0.9 to 0.3. So put an alarm on it.
+> label_mass, the part it reads, shows it: 0.3, not 0.9. So put an alarm on it.
 quote mean `label_mass` on a `yes_no` question fell from 0.9 to 0.3 and the renormalized scores became noisy
 quote Fix: monitor `label_mass` per question
 math 6 / 20 = 0.3

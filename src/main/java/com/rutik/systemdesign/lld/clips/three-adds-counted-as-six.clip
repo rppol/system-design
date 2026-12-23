@@ -1,0 +1,84 @@
+# Inheritance: three items, but the counter says six
+writer lld-03
+page lld/design_principles/Composition_over_Inheritance.md
+stage 36 34.5 10
+C cells 18.5,13 blue "_" side=344 tall=92 "our class extends HashSet, a set in Java"
+P cells 18.5,27 purple "_" side=344 tall=92 below "the parent class: HashSet"
+ca text 8.2,9.8 "addAll"
+cb text 18.8,9.8 "add"
+n cells 30.5,13.6 gold "0" side=52 tall=40 "counter"
+pa text 8.2,23.8 "addAll"
+pb text 25.8,23.8 "add"
+t cells 25.8,28 grey "_ _ _" side=42 tall=40 ""
+a value 4.4,3 teal hidden "a"
+b value 8.2,3 teal hidden "b"
+c value 12,3 teal hidden "c"
+
+> Our class counts the items that come in. Here come three: a, b and c.
+quote a subclass that counts in both methods counts twice
+show a+b+c
+expect 3 a+b+c teal
+
+> They enter through addAll. It adds 3 to the counter.
+quote addCount += c.size();
+quote s.addAll(List.of("a", "b", "c")); s.getAddCount() returns 6, not 3
+move a 4.4,13.6
+move b 8.2,13.6
+move c 12,13.6
+then set n[0] "3"
+expect 3 a+b+c teal
+
+> Then our class gives them to the addAll of its parent, which has the set.
+quote return super.addAll(c);          // calls this.add() for each element
+move a 4.4,28
+move b 8.2,28
+move c 12,28
+
+> The parent calls add for each item. That call goes to our class: one more.
+quote which calls `add()` once per element
+math 3 + 1 = 4
+move a 18.8,13.6
+then set n[0] "4"
+then move a t[0]
+
+> The same for b and c. The set has three items, but the counter says 6.
+quote s.getAddCount() returns 6, not 3
+math 4 + 1 = 5
+move b 18.8,13.6
+then set n[0] "5"
+then move b t[1]
+then move c 18.8,13.6
+then set n[0] "6"
+paint n[0] red
+then move c t[2]
+expect 1 n red "6"
+
+> Go back. One fix: our class extends nothing. It holds a set as a part.
+quote wrap any Set; the inner set's addAll() calls the inner add(), not ours
+move a 4.4,3
+move b 8.2,3
+move c 12,3
+set n[0] "0"
+paint n[0] gold
+set C "our class holds a set"
+set P "the inner set"
+example 0 5 the counter starts at nothing
+
+> The items come again. The counter goes to 3, and the inner set gets them.
+quote addCount += c.size(); return inner.addAll(c);
+move a 4.4,13.6
+move b 8.2,13.6
+move c 12,13.6
+then set n[0] "3"
+then move a 4.4,28
+move b 8.2,28
+move c 12,28
+expect 1 n gold "3"
+
+> The inner set calls its own add. Our class sees nothing, so 3 stays right.
+quote the inner set's addAll() calls the inner add(), not ours
+move a t[0]
+then move b t[1]
+then move c t[2]
+then paint n[0] green
+expect 1 n green "3"

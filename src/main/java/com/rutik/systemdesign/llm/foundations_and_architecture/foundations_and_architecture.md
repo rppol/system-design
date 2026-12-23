@@ -1297,13 +1297,13 @@ A: Sum the embedding table, the per-block attention and MLP matrices times the l
   │  GPU 0 (80 GB)                           │
   │  Model shard (FP8 = 1 B/param, so 70 GB  │
   │  total; TP=4): 70GB/4 = 17.5 GB          │
-  │  KV cache (paged, 16-tok blocks):        │
+  │  KV cache (paged, 64-tok blocks):        │
   │    Remaining: ~62 GB                     │
   │    Each block: 80 layers × 2 × 8 KV heads│
-  │    × 128 head dim × 16 tokens × 1 byte   │
-  │    = 80×2×8×128×16 = 2.62 MB/block       │
-  │    Blocks available: 62,000 MB / 2.62 MB │
-  │    = ~23,700 blocks = 379,000 KV tokens  │
+  │    × 128 head dim × 64 tokens × 1 byte   │
+  │    = 80×2×8×128×64 = 10.49 MB/block      │
+  │    Blocks available: 62,000 MB / 10.49 MB│
+  │    = ~5,910 blocks = 378,000 KV tokens   │
   └──────────────────────────────────────────┘
 
   Attention Bottleneck Analysis:
@@ -1458,7 +1458,7 @@ class KVCacheConfig:
     num_layers: int = 80
     num_kv_heads: int = 8
     head_dim: int = 128
-    block_size_tokens: int = 16          # PagedAttention block granularity
+    block_size_tokens: int = 64          # PagedAttention block granularity
     dtype_bytes: int = 1                 # FP8 KV cache
     gpu_count_per_pod: int = 4
     gpu_vram_gb: float = 80.0
@@ -1507,9 +1507,9 @@ class KVCacheConfig:
 
 
 # Example output for 70B on 4×H100 with FP8 KV:
-# kv_bytes_per_block_MB: 2.5 MB      (80×2×8×128×16×1 = 2,621,440 B)
+# kv_bytes_per_block_MB: 10.0 MB     (80×2×8×128×64×1 = 10,485,760 B)
 # available_kv_GB: 230 GB            ((4×80 - 70) × 0.92)
-# total_blocks: 94,208 blocks
+# total_blocks: 23,552 blocks
 # max_concurrent_tokens: 1,507,328 tokens
 # max_concurrent_seqs_at_1k_avg: 1,507 sequences per pod
 ```
@@ -1584,9 +1584,9 @@ def _process_batch(batch: list) -> list:
 
 ```python
 # BROKEN: Accept all request lengths without limit.
-# A 8192-token prompt for one request uses 8192/16=512 KV blocks.
-# At ~23,700 blocks per GPU, one long request takes 2.2% of total KV cache.
-# 50 concurrent long requests = 25,600 blocks — KV cache exhausted, others preempted.
+# A 8192-token prompt for one request uses 8192/64=128 KV blocks.
+# At ~5,910 blocks per GPU, one long request takes 2.2% of total KV cache.
+# 50 concurrent long requests = 6,400 blocks — KV cache exhausted, others preempted.
 
 # FIX: Tiered queue with per-tier max_model_len limits.
 # Long requests (> 4096 tokens) go to dedicated low-concurrency pods.
@@ -1616,12 +1616,12 @@ def route_by_prompt_length(prompt_tokens: int) -> str:
 
 ```python
 # BROKEN: KV cache stored in BF16 (2 bytes per element).
-# 70B model, 4×H100: KV bytes/block = 80×2×8×128×16×2 = 5.24 MB/block.
-# Available blocks: 230 GB / 5.24 MB = 47,104 blocks → 753,664 max tokens.
+# 70B model, 4×H100: KV bytes/block = 80×2×8×128×64×2 = 20.97 MB/block.
+# Available blocks: 230 GB / 20.97 MB = 11,776 blocks → 753,664 max tokens.
 # Max concurrent 1k-token sequences: 753.
 
 # FIX: Use FP8 KV cache (1 byte per element).
-# KV bytes/block: 2.62 MB; blocks: 94,208; max tokens: 1.5M; sequences: 1,507.
+# KV bytes/block: 10.49 MB; blocks: 23,552; max tokens: 1.5M; sequences: 1,507.
 # 2× the concurrent capacity at same GPU count, same model quality.
 # vLLM: --kv_cache_dtype fp8; requires H100 (FP8 tensor core support).
 ```

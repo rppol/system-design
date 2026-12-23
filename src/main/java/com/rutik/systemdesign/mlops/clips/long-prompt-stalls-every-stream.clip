@@ -106,7 +106,7 @@ then show y5
 set gb "70 ms gap"
 hide pt
 
-> Or let other GPUs read it. The GPUs that write never stop: about 32 ms a step.
+> Or let other GPUs read it. The GPUs that write never stop: about 33 ms a step.
 quote Disaggregated, decode pool never runs prefill
 quote Disaggregation removes prefill from the decode GPUs entirely.
 quote 32 32 33 32 32 33 32 32 33 32

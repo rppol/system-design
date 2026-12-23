@@ -301,9 +301,9 @@ is a proportional cut to your concurrency.
 
 | Block size | Pros | Cons |
 |---|---|---|
-| Small (8) | Less internal fragmentation, finer sharing | More block table overhead, worse memory locality |
-| Large (32) | Better locality, less bookkeeping | More wasted memory for short sequences |
-| Default (16) | Balanced for most workloads | |
+| Small (16) | Less internal fragmentation, finer sharing | More block table overhead, worse memory locality |
+| Large (128) | Better locality, less bookkeeping | More wasted memory for short sequences |
+| Default (64) | Balanced for most workloads | |
 
 ---
 
@@ -750,7 +750,7 @@ TTFT at all.
 
 | | vLLM APC | SGLang RadixAttention |
 |---|---|---|
-| Granularity | Block-level by default (16 tokens) — now configurable, see below | Token-level |
+| Granularity | Block-level by default (64 tokens) — now configurable, see below | Token-level |
 | Sharing | Across requests | Across requests + within programs |
 | Eviction | LRU | LRU with reference counting |
 | API | Transparent | Transparent |
@@ -759,9 +759,9 @@ TTFT at all.
 (v0.27.1) is "the finest token boundary a prefix-cache hit can land on" and "can be set finer than
 the physical KV cache block sizes ... as long as every KV cache group's `block_size` is divisible
 by it". It controls matching only, not how often states are stored. Left at its default of `None`
-it resolves to the scheduler block size for an ordinary single-group model — so 16 tokens — and to
+it resolves to the scheduler block size for an ordinary single-group model (64 tokens by default) and to
 the GCD of the group block sizes on a hybrid model (`get_kv_cache_config` in
-`vllm/v1/core/kv_cache_utils.py`). The practical read: vLLM's 16-token granularity is now a tuning
+`vllm/v1/core/kv_cache_utils.py`). The practical read: vLLM's 64-token granularity is now a tuning
 knob you can push toward SGLang's token-level behaviour at the cost of more hashing, rather than a
 fixed architectural difference between the two engines.
 
@@ -2565,7 +2565,7 @@ absolutes from your own instance rate and your own measured throughput.
 **Interview Q&As:**
 
 **Q: Why does PagedAttention improve GPU memory utilization compared to static KV cache allocation?**
-Static allocation reserves the maximum sequence length upfront for every request, so most of the reservation is never used. The PagedAttention paper measured this directly: in the systems it compared against, "only 20.4% - 38.2% of the KV cache memory is used to store the actual token states" — that is 62-80% wasted to internal and external fragmentation. PagedAttention allocates fixed-size blocks (16 tokens each) on demand, so memory is consumed only as tokens are generated, and the block table indirection lets non-contiguous physical blocks appear logically contiguous to the attention kernel. The remaining waste is bounded by `block_size - 1` tokens per sequence — at most 15 tokens, typically 2-3% — and external fragmentation goes to zero, because every allocation is the same size.
+Static allocation reserves the maximum sequence length upfront for every request, so most of the reservation is never used. The PagedAttention paper measured this directly: in the systems it compared against, "only 20.4% - 38.2% of the KV cache memory is used to store the actual token states" — that is 62-80% wasted to internal and external fragmentation. PagedAttention allocates fixed-size blocks (64 tokens each by default) on demand, so memory is consumed only as tokens are generated, and the block table indirection lets non-contiguous physical blocks appear logically contiguous to the attention kernel. The remaining waste is bounded by `block_size - 1` tokens per sequence — at most 63 tokens at the default block size — and external fragmentation goes to zero, because every allocation is the same size.
 
 **Q: What is the trade-off between chunk size in chunked prefill and TTFT vs decode latency?**
 Larger chunks process more prefill tokens per step, reducing TTFT for long prompts but stalling ongoing decode steps for that entire step duration. Smaller chunks keep decode latency low but increase TTFT for long prompts, since the prefill now spans more scheduler steps. The knob is `--max-num-batched-tokens`, whose default is 2048 — note it is a budget for prefill *and* decode tokens in the same step, so raising it trades TPOT for TTFT and lowering it does the reverse. There is no universal sweet spot: derive it from your prompt-length distribution and your TTFT-vs-TPOT SLO, then verify with the `vllm:inter_token_latency_seconds` and `vllm:time_to_first_token_seconds` histograms.

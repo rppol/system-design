@@ -43,7 +43,7 @@ show b+cb
 show sp
 then paint cb[0] green
 
-> Turn 3 draws v15. The start of the text differs, so all behind it is new.
+> Turn 3 draws v15. Its prompt differs, so the prompt and all behind it are new.
 quote a system change invalidates system and messages
 quote rewrites the 29,000-token prefix
 move t3 sp
@@ -76,8 +76,9 @@ then set w "58,000 tokens"
 set fa "written again"
 expect 10 ca red
 
-> With a trial of 10%, 18 of 100 turns change the version. Each one can cost this.
+> At a 10% trial, 18 of 100 turns change version. Each can cost 29,000 tokens.
 quote with probability 2 x 0.1 x 0.9 = 0.18
+quote a switch rewrites the 29,000-token prefix
 math 100 * 0.18 = 18
 show s
 then fill s 18/100

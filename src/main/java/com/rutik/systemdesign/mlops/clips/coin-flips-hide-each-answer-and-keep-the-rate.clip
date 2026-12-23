@@ -1,0 +1,130 @@
+# Private answers: how can random coins give a true rate?
+writer mlops-04
+page mlops/edge_and_on_device_deployment/edge_and_on_device_deployment.md
+stage 1 5.78 50
+h text 1.0000,0.78 "what people did: 6 of 20 rejected, 0.30"
+A cells 0.7639,3.26 grey "_" side=150 tall=58 "reports the truth"
+B cells 1.2361,3.26 grey "_" side=150 tall=58 "reports a coin"
+S cells 1.0000,5.02 grey "_" side=320 tall=58 "what the server gets"
+r text 1.0000,5.94 "" 
+d0 dot 0.7861,1.74 orange
+d1 dot 0.9083,1.74 orange
+d2 dot 0.9694,1.74 orange
+d3 dot 1.1528,1.74 orange
+d4 dot 1.2139,1.30 orange
+d5 dot 0.9694,1.30 orange
+d6 dot 0.7250,1.74 blue
+d7 dot 1.2750,1.74 blue
+d8 dot 1.2750,1.30 blue
+d9 dot 1.2139,1.74 blue
+d10 dot 0.8472,1.30 blue
+d11 dot 1.1528,1.30 blue
+d12 dot 1.0917,1.74 blue
+d13 dot 0.8472,1.74 blue
+d14 dot 0.9083,1.30 blue
+d15 dot 1.0306,1.74 blue
+d16 dot 1.0917,1.30 blue
+d17 dot 0.7250,1.30 blue
+d18 dot 1.0306,1.30 blue
+d19 dot 0.7861,1.30 blue
+
+> 20 people got a summary. 6 rejected it: orange. But that fact is private.
+quote Randomized response for a sensitive bit such as "user rejected the summary".
+quote the estimated true rate is `(0.40 - 0.25) / 0.5 = 0.30`
+example 20 people drawn for this clip
+math 20 * 0.30 = 6
+expect 6 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 orange
+
+> Each phone tosses a coin in secret. On heads, it will report the truth.
+quote Each device reports the true bit with probability `p` and a fair coin otherwise.
+move d12 0.6417,3.04
+move d10 0.7028,3.04
+move d9 0.7639,3.04
+move d11 0.8250,3.04
+move d2 0.8861,3.04
+then move d8 0.6417,3.48
+move d0 0.7028,3.48
+move d6 0.7639,3.48
+move d7 0.8250,3.48
+move d1 0.8861,3.48
+expect 3 d0+d1+d2+d6+d7+d8+d9+d10+d11+d12 orange
+
+> On tails, it forgets the truth, tosses again and reports what the coin says.
+quote Each device reports the true bit with probability `p` and a fair coin otherwise.
+move d4 1.1139,3.04
+move d16 1.1750,3.04
+move d17 1.2361,3.04
+move d13 1.2972,3.04
+move d5 1.3583,3.04
+then move d18 1.1139,3.48
+move d3 1.1750,3.48
+move d15 1.2361,3.48
+move d19 1.2972,3.48
+move d14 1.3583,3.48
+then paint d3+d4+d5+d13+d14+d15+d16+d17+d18+d19 grey
+then
+then paint d3+d13+d14+d15+d16 orange
+paint d4+d5+d17+d18+d19 blue
+expect 5 d3+d4+d5+d13+d14+d15+d16+d17+d18+d19 orange
+
+> The server gets 8 orange reports of 20. Each one can be a truth or just a coin.
+quote an observed rate of 0.40
+math 3 + 5 = 8
+math 8 / 20 = 0.40
+move d0 0.6361,4.80
+move d3 0.6972,4.80
+move d13 0.7583,4.80
+move d1 0.8194,4.80
+move d14 0.6361,5.24
+move d15 0.6972,5.24
+move d2 0.7583,5.24
+move d16 0.8194,5.24
+move d6 1.0361,4.80
+move d4 1.0972,4.80
+move d7 1.1583,4.80
+move d17 1.2194,4.80
+move d8 1.2806,4.80
+move d5 1.3417,4.80
+move d9 1.0361,5.24
+move d10 1.0972,5.24
+move d18 1.1583,5.24
+move d11 1.2194,5.24
+move d19 1.2806,5.24
+move d12 1.3417,5.24
+then set r "8 of 20 are orange: 0.40"
+expect 8 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 orange
+
+> About 10 reports are coins, and coins make about 5 orange. Take them away.
+quote `lambda = p x pi + (1 - p) / 2`
+math 20 * 0.5 = 10
+math 10 / 2 = 5
+set r "" 
+move d3 1.1139,3.04
+move d13 1.1750,3.04
+move d14 1.2361,3.04
+move d15 1.2972,3.04
+move d16 1.3583,3.04
+then move d4 1.1139,3.48
+move d5 1.1750,3.48
+move d17 1.2361,3.48
+move d18 1.2972,3.48
+move d19 1.3583,3.48
+then dim d3+d13+d14+d15+d16+d4+d5+d17+d18+d19
+
+> 10 are left, 3 orange: 0.30, the true rate. No report gives a person away.
+quote the estimated true rate is `(0.40 - 0.25) / 0.5 = 0.30`
+math 8 - 5 = 3
+math 20 - 10 = 10
+math 3 / 10 = 0.30
+move d0 0.7000,5.02
+move d1 0.7667,5.02
+move d2 0.8333,5.02
+move d6 0.9000,5.02
+move d7 0.9667,5.02
+move d8 1.0333,5.02
+move d9 1.1000,5.02
+move d10 1.1667,5.02
+move d11 1.2333,5.02
+move d12 1.3000,5.02
+then set r "3 of 10 are orange: 0.30. More people, less error"
+expect 3 d0+d1+d2+d6+d7+d8+d9+d10+d11+d12 orange

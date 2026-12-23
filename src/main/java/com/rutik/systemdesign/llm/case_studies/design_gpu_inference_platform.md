@@ -504,7 +504,7 @@ Speculative pre-warming: the autoscaler predicts traffic spikes using a 7-day tr
 
 ### 4.4 Token-Throughput Autoscaler
 
-RPS-based autoscaling is wrong for LLM inference. A 7B model at batch size 64 with 2,000-token outputs generates 64 × 2,000 = 128,000 tokens per request batch — the same GPU is "serving one request" (RPS=1) and "saturated" simultaneously. KV-cache utilization — the fraction of PagedAttention KV pages occupied, exposed by vLLM as `vllm:gpu_cache_usage_perc` — is the correct signal. This design abbreviates it **MBU** throughout; note that in the published literature MBU conventionally means *Model Bandwidth Utilization* (achieved memory bandwidth / peak), which is the sense used for the throughput figures in Section 2. They are different quantities and are not interchangeable.
+RPS-based autoscaling is wrong for LLM inference. A 7B model at batch size 64 with 2,000-token outputs generates 64 × 2,000 = 128,000 tokens per request batch — the same GPU is "serving one request" (RPS=1) and "saturated" simultaneously. KV-cache utilization — the fraction of PagedAttention KV pages occupied, exposed by vLLM as `vllm:kv_cache_usage_perc` — is the correct signal. This design abbreviates it **MBU** throughout; note that in the published literature MBU conventionally means *Model Bandwidth Utilization* (achieved memory bandwidth / peak), which is the sense used for the throughput figures in Section 2. They are different quantities and are not interchangeable.
 
 ```yaml
 # autoscaler-config.yaml
@@ -725,7 +725,7 @@ ClickHouse query for tenant daily usage:
 | Decision | Chosen Approach | Alternative Considered | Rationale |
 |----------|----------------|----------------------|-----------|
 | Shared vs. per-tenant vLLM | Shared engine (namespace isolation) for < 10M tokens/day/tenant | Per-tenant engine | Per-tenant = 500 pods = $300K+/month GPU waste; shared = 17 pods at same throughput |
-| KV cache management | PagedAttention (vLLM) — non-contiguous 16-token pages | Naive contiguous KV cache | Naive: the PagedAttention paper (SOSP 2023) measured prior systems putting only 20.4-38.2% of reserved KV memory to actual token state — 60-80% wasted to internal fragmentation and over-reservation; PagedAttention drives that under 4%, enabling 2-4x more concurrent requests per GPU |
+| KV cache management | PagedAttention (vLLM) — non-contiguous 64-token pages | Naive contiguous KV cache | Naive: the PagedAttention paper (SOSP 2023) measured prior systems putting only 20.4-38.2% of reserved KV memory to actual token state — 60-80% wasted to internal fragmentation and over-reservation; PagedAttention drives that under 4%, enabling 2-4x more concurrent requests per GPU |
 | LoRA serving | S-LoRA multiplexing (1 base model + hot adapter set in HBM) | Separate model copy per adapter | 1,000 adapters x 70 GB = 70 TB HBM required with duplication; S-LoRA uses 80 GB + 90 GB NVMe for same coverage |
 | Spot instance blending | 70% spot H100, 30% on-demand; checkpointed streaming for preemption | 100% on-demand | H100 spot at $2.50/hr vs ~$3.50/hr on-demand (2026 neocloud market median is $2.30-$3.10/hr; AWS p5 is ~$3.90/GPU-hr); 3-8% preemption rate manageable with stateless retry; 140 spot GPUs x $1.00/hr x 8,760 hr saves ~$1.2M/year at 200-GPU fleet size |
 | Autoscaling metric | MBU (model buffer utilization = KV-cache occupancy %) | RPS | RPS is not correlated with GPU saturation for variable-length LLM workloads; MBU directly measures the bottleneck resource |
@@ -855,7 +855,7 @@ DCGM (NVIDIA Data Center GPU Manager) exports per-GPU metrics to Prometheus at 5
 - `dcgm_fb_used` — HBM used in MB
 - `dcgm_nvlink_bandwidth_total` — inter-GPU NVLink bandwidth (health indicator for TP pods)
 
-MBU as used here is read directly from `vllm:gpu_cache_usage_perc` (exposed by vLLM's `/metrics` Prometheus endpoint) — it is KV-cache occupancy, not memory-bandwidth utilization.
+MBU as used here is read directly from `vllm:kv_cache_usage_perc` (exposed by vLLM's `/metrics` Prometheus endpoint) — it is KV-cache occupancy, not memory-bandwidth utilization.
 
 ### Incident Playbook
 
@@ -865,7 +865,7 @@ Symptoms: pod exits with `CUDA out of memory`; active streams return 500 with `{
 
 Diagnosis:
 1. Check `dcgm_fb_used` on the crashed pod — was it at 100% before crash?
-2. Check `vllm_gpu_cache_usage_perc` — was KV cache at 100%? (PagedAttention should prevent this; if it occurred, a very long request evaded pre-admission check)
+2. Check `vllm:kv_cache_usage_perc` — was KV cache at 100%? (PagedAttention should prevent this; if it occurred, a very long request evaded pre-admission check)
 3. Check `vllm_requests_max_tokens` histogram — was there a spike in requests with `max_tokens > 4096`?
 
 Mitigation (immediate, < 5 minutes):

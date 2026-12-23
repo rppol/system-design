@@ -109,6 +109,8 @@ new ThreadPoolExecutor(
 
 **Growth order**: Core threads first → queue up → extra threads up to max → saturate → reject
 
+<!-- clip queue-fills-before-the-pool-grows -->
+
 ### 4.3 Synchronizers
 
 | Synchronizer | Use Case |

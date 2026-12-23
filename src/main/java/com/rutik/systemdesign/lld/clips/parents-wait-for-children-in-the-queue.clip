@@ -1,0 +1,53 @@
+# Thread pool deadlock: parents wait for tasks in the queue
+writer lld-02
+page lld/concurrency_patterns/ThreadPool.md
+stage 3 5.6 50
+q cells 2.7,1.7 grey "_ _" side=60 tall=44 "queue of the pool"
+w cells 1.3,4.2 blue "_|_" side=92 tall=44 below "pool with 2 workers"
+p cells 2.7,4.2 green hidden "_|_" side=92 tall=44 below "second pool"
+a1 value 0.85,1.7 purple "A1"
+a2 value 1.35,1.7 purple "A2"
+b1 value q[0] gold hidden "B1"
+b2 value q[1] gold hidden "B2"
+
+> A pool has 2 workers. Tasks A1 and A2 take both.
+quote Pool has 2 threads. Task A submits Task B and waits for it.
+move a1 w[0]
+then move a2 w[1]
+
+> Each task A needs a result from a task B. It puts B into the same pool.
+quote submits Task B to the same pool and then calls `b.get()` to block waiting for it
+show b1 from w[0]
+then show b2 from w[1]
+
+> Then each A waits for its B with get(). While it waits, it keeps its worker.
+quote b.get(); // blocks thread A
+then dim a1+a2
+then set w "both workers wait"
+
+> B1 looks for a free worker. None is there, and none comes free: a deadlock.
+quote the pool has no thread left to run it, so Task A waits forever
+move b1 2.05,3.72
+then paint w[0]+w[1] red
+then move b1 q[0]
+expect 0 a1+a2
+expect 2 w red
+
+> Start again. One fix: the B tasks go to a second pool with its own workers.
+quote Use a separate pool for dependent tasks
+hide b1+b2+q
+show a1+a2
+paint w[0]+w[1] blue
+set w "pool with 2 workers"
+then move b1 p[0]
+move b2 p[1]
+show p
+then show b1 from w[0]
+then show b2 from w[1]
+
+> The B tasks run at once. Each A gets its result and can finish.
+quote run dependent tasks on a separate pool from the one they were submitted from
+send p[0] w[0] "result" green
+then send p[1] w[1] "result" green
+then paint a1+a2 green
+expect 2 a1+a2 green

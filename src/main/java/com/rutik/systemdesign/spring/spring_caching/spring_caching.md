@@ -904,6 +904,9 @@ public ProductView findById(long id) { return repo.findById(id)...; }
 ```
 
 **Pitfall 2 — Self-invocation bypasses the caching proxy.**
+
+<!-- clip self-call-skips-the-proxy -->
+
 ```java
 // BROKEN: getAll() calls this.findById() internally; the call goes straight to the target,
 // skipping the proxy, so @Cacheable never fires for those lookups

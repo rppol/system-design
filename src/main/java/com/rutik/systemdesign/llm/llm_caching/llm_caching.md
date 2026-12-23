@@ -352,7 +352,7 @@ The "from the very beginning" clause is the entire reason Pitfall 4 exists. A pr
 | Symbol | What it actually is |
 |--------|---------------------|
 | `L` | Tokens that match from position 0 until the first difference |
-| `B` | Cache granularity. 16 tokens per block in vLLM (`DEFAULT_BLOCK_SIZE = 16` in `vllm/config/cache.py`); `--block-size` is unset by default and some backends pick 32/64/128 |
+| `B` | Cache granularity. 64 tokens per block in vLLM (`DEFAULT_BLOCK_SIZE = 64` in `vllm/config/cache.py`); `--block-size` overrides it, and ROCm paged attention uses 16 |
 | `M` | Provider floor below which nothing is cached. 1,024 on OpenAI; **per-model** on Anthropic (512 to 4,096, see the §4.3 table); 2,048-4,096 on Gemini |
 | `floor(L/B) x B` | L rounded down to a whole number of blocks. The partial trailing block is recomputed |
 | `cached` | What you get billed at `p_read`. Reported as `cache_read_input_tokens` |
@@ -365,32 +365,32 @@ on Claude Sonnet 5, whose minimum cacheable prefix is `M` = 1,024, under three s
 ```
   Scenario 1: prefix byte-identical (the happy path)
 
-      L = 7,000       floor(7000 / 16) x 16 = 437 x 16 = 6,992 tokens
-      6,992 >= M (1,024)                              -> cache applies
-      remaining 14,200 - 6,992 = 7,208 tokens         -> full price
+      L = 7,000       floor(7000 / 64) x 64 = 109 x 64 = 6,976 tokens
+      6,976 >= M (1,024)                              -> cache applies
+      remaining 14,200 - 6,976 = 7,224 tokens         -> full price
 
-      billed = 6,992 x $0.20/1M + 7,208 x $2.00/1M
-             = $0.001398        + $0.014416          = $0.01581
+      billed = 6,976 x $0.20/1M + 7,224 x $2.00/1M
+             = $0.001395        + $0.014448          = $0.01584
 
   Scenario 2: a timestamp lands at token 500 of the system prompt (Pitfall 4)
 
-      L = 499         floor(499 / 16) x 16 = 31 x 16 = 496 tokens
-      496 < M (1,024)                                 -> NOTHING is cached
+      L = 499         floor(499 / 64) x 64 = 7 x 64 = 448 tokens
+      448 < M (1,024)                                 -> NOTHING is cached
       all 14,200 tokens                               -> full price
 
       billed = 14,200 x $2.00/1M                      = $0.02840
-                                                        ^ 1.80x scenario 1
+                                                        ^ 1.79x scenario 1
 
   Scenario 3: the timestamp moves to the user turn, at token 14,050 (the fix)
 
-      L = 7,000       -> identical to scenario 1      = $0.01581
+      L = 7,000       -> identical to scenario 1      = $0.01584
 ```
 
 **Why the `floor(L / B) x B` term exists.** KV tensors are stored per block, not per token — a
-partial block has no addressable home, so the engine recomputes it. This costs you 8 tokens in
-scenario 1 (7,000 - 6,992), which is noise. It matters only when your prefix is *just* over the
+partial block has no addressable home, so the engine recomputes it. This costs you 24 tokens in
+scenario 1 (7,000 - 6,976), which is noise. It matters only when your prefix is *just* over the
 minimum: a 1,030-token prefix floors to 1,024 and squeaks through, while a 1,020-token prefix
-floors to 1,008, falls under `M`, and caches nothing at all. If you are near the floor, pad the
+floors to 960, falls under `M`, and caches nothing at all. If you are near the floor, pad the
 stable prefix rather than trimming it.
 
 ---
@@ -926,7 +926,7 @@ traffic has gaps.
 
 **Q: How does SGLang's RadixAttention differ from vLLM's automatic prefix caching?**
 **Short:** vLLM's APC matches fixed-size aligned token blocks, while RadixAttention organizes prefixes in a radix tree for token-granular, branching prefix sharing.
-vLLM's APC hashes fixed-size token blocks (16-32 tokens) and reuses KV tensors for exact
+vLLM's APC hashes fixed-size token blocks (64 tokens by default) and reuses KV tensors for exact
 block-aligned prefix matches. RadixAttention instead organizes cached prefixes in a radix tree
 over token sequences, so requests can share any common prefix at token granularity, and the tree
 makes multi-branch sharing (one system prompt, many few-shot variants, many user turns) explicit

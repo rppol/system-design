@@ -5,7 +5,7 @@ stage 4 2.6 78
 A robot 1,1.2 blue h=32 "agent"
 S server 2,1.2 blue h=32 "server"
 F server 3,1.2 purple h=32 "facilitator"
-C database 4,1.2 green h=32 "token contract"
+C database 3.9,1.2 green h=32 "token contract"
 L cells 2.5,2.22 grey "_ _" side=112 tall=34 "settled transfers"
 N text 2.5,2.87 ""
 
@@ -34,7 +34,7 @@ quote Same nonce, so at worst the duplicate settlement reverts on-chain
 send A S "nonce 1" purple
 then send S F "settle" purple
 then send F C "submit" purple
-then send C F "used nonce" red
+then send C F "used" red
 then send F S "rejected" red
 then set N "Same signature: one transfer"
 expect 1 L green "nonce 1"

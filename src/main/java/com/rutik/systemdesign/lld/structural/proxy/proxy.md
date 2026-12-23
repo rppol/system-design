@@ -382,6 +382,9 @@ public class ReportService {
 ### Anti-patterns
 
 **1. Self-invocation bypassing the proxy**
+
+<!-- clip self-call-skips-the-proxy -->
+
 ```java
 // BROKEN — common bug; @Cacheable silently does nothing
 @Service public class PriceService {
@@ -454,11 +457,11 @@ session.setAttribute("cartItems", cart.getItems());   // List<CartItem> — seri
 - What actually costs ~1µs on a `@Transactional` call is the *advice*, not the dispatch: transaction-status thread-local lookup, `TransactionInterceptor` bookkeeping, and commit/rollback plumbing. Still negligible vs. the 5-20ms DB query inside the method.
 - CGLIB bytecode generation: ~5ms per proxied class at startup; ~750ms total for a ~150-bean Spring service. Mitigated by AOT (Spring Boot's AOT processing + GraalVM native image moves this to build time).
 - Hibernate lazy loading via proxy: zero DB I/O on `entity.getAssoc()`; one query on first field access. Saves N queries when N associations aren't traversed.
-- Self-invocation bug found in production: a `@Cacheable` method called `this.helper()` instead of the proxied path; cache hit ratio was 0%, p99 latency was 800ms instead of the expected 12ms. Fix dropped p99 to 14ms.
+- Self-invocation bug found in production: a method called the `@Cacheable` helper as `this.helper()` instead of through the proxy; cache hit ratio was 0%, p99 latency was 800ms instead of the expected 12ms. Fix dropped p99 to 14ms.
 
 ### Migration Story
 
-A monolith was being decomposed into services. The legacy `BillingFacade` had `@Transactional` on 30 methods, but a refactor moved internal helpers into the same class — and many of them called each other via `this.helper()`. After the refactor, transaction boundaries quietly broke: helpers ran outside a transaction even though they appeared annotated. Production alerts fired when a downstream DB constraint violation surfaced (an update that should have rolled back the parent transaction did not). The team fixed it in three phases: (1) emergency hotfix using `AopContext.currentProxy()` on the 6 hottest paths; (2) longer-term split of `BillingFacade` into `BillingOrchestrator` and `BillingOperations` so cross-bean calls always traverse proxies; (3) added a custom ArchUnit rule banning `this.` calls to `@Transactional`/`@Cacheable` methods within the same class. Zero recurrences in the 18 months since.
+A monolith was being decomposed into services. The legacy `BillingFacade` had `@Transactional` on 30 methods, but a refactor moved internal helpers into the same class — and many of them called each other via `this.helper()`. After the refactor, transaction boundaries quietly broke: a helper called from a method with no transaction of its own ran outside a transaction even though it was annotated. Production alerts fired when a downstream DB constraint violation surfaced (the failed update rolled back nothing, because each earlier statement had already committed on its own). The team fixed it in three phases: (1) emergency hotfix using `AopContext.currentProxy()` on the 6 hottest paths; (2) longer-term split of `BillingFacade` into `BillingOrchestrator` and `BillingOperations` so cross-bean calls always traverse proxies; (3) added a custom ArchUnit rule banning `this.` calls to `@Transactional`/`@Cacheable` methods within the same class. Zero recurrences in the 18 months since.
 
 ---
 

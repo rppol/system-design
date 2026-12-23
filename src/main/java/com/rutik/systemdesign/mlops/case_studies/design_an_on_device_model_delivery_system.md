@@ -297,7 +297,7 @@ different model.
 ### 4.1 Variant build and the device matrix
 
 One entry in the [model registry](../model_registry_and_packaging/model_registry_and_packaging.md)
-becomes five phone variants plus the cloud twin. The export job runs `torch.export`, lowers to
+becomes six phone variants (two each for QNN, XNNPACK and Core ML) plus the cloud twin. The export job runs `torch.export`, lowers to
 each ExecuTorch delegate, and writes the base weights to a separate `.ptd` file so the program
 and weights are versioned apart. The QNN variant compiles a context binary per NPU generation,
 which is why T1 is limited to two Snapdragon generations. ExecuTorch v1.6.0 can pack both into one

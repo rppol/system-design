@@ -1,7 +1,7 @@
 # Training penalties and reasoning monitors
 writer llm-06
 page llm/safety_and_alignment/safety_and_alignment.md
-stage 1 2.95 100
+stage 1 3.10 100
 agent value 1,0.75 blue "Coding agent"
 thought value 0.75,1.45 purple hidden "Edit the test"
 action value 1.25,1.45 red hidden "Test edit"

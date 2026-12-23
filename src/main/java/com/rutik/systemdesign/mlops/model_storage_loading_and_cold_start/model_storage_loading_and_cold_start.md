@@ -134,7 +134,7 @@ on a cache miss. Measure all six stages separately, then fix the largest one fir
 
 | Loader | How it reads | Where it reads from | Best fit |
 |---|---|---|---|
-| Default (`--load-format auto`, no load strategy set) | mmap, tensor by tensor; auto-prefetch on detected NFS | Local or mounted file system | Local NVMe |
+| Default (`--load-format auto`, no load strategy set) | mmap, tensor by tensor; auto-prefetch on detected NFS or Lustre | Local or mounted file system | Local NVMe |
 | Safetensors `eager` or `prefetch` | Whole file into RAM, or into page cache with threads | Network file systems | Lustre, NFS |
 | Model Streamer (`runai_streamer`) | Parallel range reads into a bounded host buffer, streamed to GPU | Local FS, S3, GCS, Azure Blob | Object store with no local copy |
 | `runai_streamer_sharded`, `sharded_state` | Each TP rank reads only its pre-sharded file | Local or object store | Large TP or EP deployments |
@@ -410,18 +410,20 @@ byte ranges each tensor needs. On Lustre or NFS each page fault is a small netwo
 
 ```bash
 # broken on Lustre: lazy mmap turns each page fault into a small remote read
-vllm serve /fsx/models/llama-70b --tensor-parallel-size 4
+vllm serve /fsx/models/llama-70b --tensor-parallel-size 4 \
+  --safetensors-load-strategy lazy
 
-# fixed: read files sequentially into the page cache first
+# fixed: background threads read the files into the page cache ahead of the loader
 vllm serve /fsx/models/llama-70b --tensor-parallel-size 4 \
   --safetensors-load-strategy prefetch
 ```
 
-In vLLM v0.32.0 through v0.34.0 the default (no strategy set) already turns on prefetch when it detects NFS and the
-checkpoint fits in 90% of available RAM. Lustre and other mounts it does not detect need the flag.
+In vLLM v0.32.0 through v0.35.0 the default (no strategy set) already turns on prefetch when it detects NFS or Lustre
+and the checkpoint fits in 90% of available RAM. Other network mounts need the flag.
 `eager` reads whole files into process memory, which vLLM recommends for network file systems and
-which uses the most host RAM; `lazy` set explicitly turns the NFS auto-prefetch off; `prefetch` uses 8 threads and 16 MiB reads by default
-(`safetensors_prefetch_num_threads`, `safetensors_prefetch_block_size`).
+which uses the most host RAM; `lazy` set explicitly turns auto-prefetch off; `prefetch` uses 8 threads and 16 MiB reads by default
+(`safetensors_prefetch_num_threads`, `safetensors_prefetch_block_size`), in the background while the
+loader already runs.
 
 ### 6.5 Per-rank reads under tensor parallelism
 
@@ -743,7 +745,7 @@ and the slowest pod took 22 minutes. Fix: P2P or a pre-filled node cache in the 
 and staggered starts with a cap on concurrent loads per prefix.
 
 **mmap on Lustre.** A training team's FSx for Lustre volume held the checkpoints, and serving read
-them with default mmap loading. Load took 6 minutes on a file system rated at several GB/s. Fix:
+them with mmap and no prefetch. Load took 6 minutes on a file system rated at several GB/s. Fix:
 `--safetensors-load-strategy prefetch` or `eager`, and enough host RAM for it.
 
 **Compile cache miss after an upgrade.** An engine patch release changed the compile hash. The
@@ -830,8 +832,8 @@ then let liveness take over. Size it from the stage timings, not a guess.
 On local NVMe, mmap reads exactly the needed ranges and is fast. Over a network file system, each
 page fault becomes a small remote read. vLLM's `--safetensors-load-strategy prefetch` reads files
 into the page cache with parallel 16 MiB reads, and `eager` reads whole files into process memory.
-From v0.32.0 (unchanged at v0.34.0) vLLM turns prefetch on automatically only when it detects NFS and the checkpoint fits in 90% of
-available RAM, so Lustre needs the flag set explicitly.
+From v0.32.0 (unchanged at v0.35.0) vLLM turns prefetch on automatically only when it detects NFS or Lustre and the
+checkpoint fits in 90% of available RAM. Set the flag on other network mounts.
 
 **Q: What does `--load-format runai_streamer` change compared with downloading the model and then loading it?**
 **Short:** It reads byte ranges in parallel from S3, GCS, Azure Blob or local disk and streams them to the GPU, so fetch and load overlap and no local copy is written.
@@ -948,8 +950,8 @@ autoscaler's reaction budget, and on any load that read from the origin when a c
 - Put a version or digest in every model URI that a cache, mount or loader uses.
 - Stream from object storage with `runai_streamer` when there is no local copy; never download to
   `emptyDir` and then load.
-- On Lustre or NFS set `--safetensors-load-strategy prefetch` or `eager`; keep lazy mmap for local
-  NVMe.
+- On Lustre or NFS give the pod enough RAM that the checkpoint fits in 90% of what is free, so auto-prefetch turns on. On other
+  network mounts set `--safetensors-load-strategy prefetch` or `eager`; keep lazy mmap for local NVMe.
 - Pre-fill node caches for the models a node group serves (`LocalModelCache`, local PV, image volume
   pre-pull) before the scale-out that needs them.
 - Use P2P or a pre-filled cache once more than a few dozen nodes load the same artifact at once.

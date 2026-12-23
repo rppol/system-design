@@ -293,6 +293,9 @@ The flowchart in §5 asks the same questions in a fixed order. The table above a
 ## 10. Common Pitfalls
 
 - **Prototype-scoped bean injected into a singleton.** Spring injects a `@Scope("prototype")` dependency once, when the singleton is built, so every request shares that one instance. A per-request `ShoppingCart` injected into a singleton controller leaks items between users. Fix: inject `ObjectProvider<ShoppingCart>` and call `getObject()` per use, or use a `@Lookup` method.
+
+<!-- clip fresh-bean-handed-over-only-once -->
+
 - **Static singleton across class loaders.** A `static` instance is one per class loader, not one per JVM. In a servlet container that redeploys a web app, the old class loader stays reachable through the static field (and through any thread or `ThreadLocal` it started), and each redeploy leaks a copy of every loaded class until Metaspace runs out. Fix: let the container own the instance and release it on shutdown.
 - **Builder that skips validation in `build()`.** Lombok `@Builder` does not enforce required fields, so a missing `customerId` becomes a `NullPointerException` far from the code that forgot it. Fix: check invariants in `build()` or in the target's constructor (a record's compact constructor is the usual place), or use a generator such as Immutables that rejects missing mandatory attributes.
 - **Factory that switches on a type string.** `if ("pdf".equals(type)) ... else if ("csv" ...)` turns every new product into an edit of the factory and its tests. Fix: register creators in a `Map<String, Supplier<Exporter>>`, populated from Spring beans or `ServiceLoader`, so a new product is a new class plus one registration.
@@ -448,7 +451,7 @@ public final class PaymentClients {
 
 Three defects come out of this shape:
 
-1. **Telescoping constructor.** Nine parameters, five of them `int` or `boolean`. A swap of `connectTimeoutMs` and `readTimeoutMs` compiles and ships.
+1. **Telescoping constructor.** Nine parameters, six of them `int` or `boolean`. A swap of `connectTimeoutMs` and `readTimeoutMs` compiles and ships.
 2. **Hard-coded switch.** A fifth provider edits this class and its tests. Every service that imports `PaymentClients` is rebuilt.
 3. **Static singleton with the wrong scope.** The static field holds one client, so a request for `"adyen"` after `"stripe"` returns the Stripe client. A test cannot replace the client without reflection.
 

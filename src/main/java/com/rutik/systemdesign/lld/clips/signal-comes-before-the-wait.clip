@@ -1,0 +1,52 @@
+# A signal before the wait is lost. A flag keeps the news
+writer lld-02
+page lld/concurrency_patterns/ConcurrencyProblemsToolkit.md
+stage 3 5.7 50
+f cells 2,1.75 grey hidden "false" side=66 tall=38 "flag: open"
+r cells 1.5,4.4 grey "_" side=170 tall=76 below "wait room"
+n cells 2.93,4.4 grey "_" side=100 tall=76 below "next work of B"
+s value 0.92,2.65 gold hidden "signal"
+a value 0.92,1.75 blue "thread A"
+b value 3.07,1.75 orange "thread B"
+
+> B must wait until A is ready. A is ready early: it calls notifyAll() now.
+quote If ready() runs before waitReady() starts waiting, the signal is lost.
+show s from a
+then move s r
+
+> The signal wakes all who wait in the room. Nobody is there, so it is lost.
+quote a `signal()` with no waiter is lost
+then hide s
+
+> Now B comes and calls wait(). No other signal comes, so B sleeps for ever.
+quote the waiter later calls `await()` and sleeps forever
+move b 1.5,4.4
+then dim b
+then paint r[0] red
+expect 1 r red
+expect 0 b
+
+> Start again, with a flag. A first sets the flag to true. Then it signals.
+quote synchronized void ready() { open = true; notifyAll(); }
+paint r[0] grey
+show b+f
+move b 3.07,1.75
+move s 0.92,2.65
+then send a f
+then set f[0] "true"
+paint f[0] green
+then show s from a
+then move s r
+
+> This signal is lost too. But the flag stays true, so the news is kept.
+quote the event must be recorded in state that the late waiter checks first
+then hide s
+expect 1 f green "true"
+
+> B comes and looks at the flag first. It is true, so B goes on and does not wait.
+quote while (!open) wait();
+send b f
+then send f b "true" green
+then move b 2.93,4.4
+paint n[0] green
+expect 1 b

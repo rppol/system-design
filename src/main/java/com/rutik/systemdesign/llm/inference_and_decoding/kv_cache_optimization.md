@@ -867,7 +867,7 @@ They can conflict. Prefix caching ([llm_caching](../llm_caching/llm_caching.md))
 **Short:** Eviction changes what context the target model attends to during verification, shifting its probabilities from a smaller compressed context versus a full one.
 Speculative decoding's verification step ([speculative_decoding.md](speculative_decoding.md)) requires the target model to run a forward pass over the K draft tokens, attending to the *full* existing KV cache for that sequence — if eviction has discarded tokens the target model would otherwise attend to, the target's verification probabilities `p(x)` are computed over a *different* (compressed) context than they would be without eviction, which is a separate source of distribution change from the rejection-sampling mechanics themselves. In practice this is usually a second-order effect (both draft and target see the same compressed cache, so their *relative* agreement is less affected than their *absolute* distributions), but it's worth flagging in a system combining both techniques: eviction changes "what the model knows," which can shift the optimal draft model or acceptance-rate expectations independent of any sampler-config concerns.
 
-**Q14: Your production service's P99 latency spikes correlate with `gpu_cache_usage_perc` approaching 100%. Walk through the levers you'd consider, in order.**
+**Q14: Your production service's P99 latency spikes correlate with `kv_cache_usage_perc` approaching 100%. Walk through the levers you'd consider, in order.**
 **Short:** The lever order for KV pressure is check fragmentation versus genuine content pressure, then KV quantization, then right-sizing max context, then eviction last.
 First, distinguish fragmentation from genuine content pressure: if PagedAttention is already enabled and usage is still near 100% with low fragmentation, the cache genuinely needs to hold that much content — eviction/quantization territory, not a paging fix. Second, check the *easiest* lever: KV quantization (FP8/INT8) is often closest to "free" — 2× reduction, <0.5% quality impact, no architecture change, often a single config flag. Third, check whether the workload's actual context-length distribution justifies the configured `max_model_len` — over-provisioning `max_seq_len` per request wastes allocation even with paging. Fourth, if the above don't suffice (typically only at 64K+ contexts with high concurrency), introduce eviction (SnapKV for document-style workloads, H2O for long agentic loops) — but validate against task-specific recall evals first (Q11). Architectural changes (GQA if not already present, MLA, cross-layer sharing) are not "levers" in this context — they require a different model.
 
@@ -875,9 +875,9 @@ First, distinguish fragmentation from genuine content pressure: if PagedAttentio
 **Short:** A low-concurrency single-tenant deployment that already fits the raw KV memory should skip eviction, since it adds complexity and quality risk with no real constraint.
 If the deployment serves few enough concurrent requests that the raw memory fits (Section 6.2's formula) — e.g., a single-tenant deployment on 8×H100 serving one 100K-context request at a time — eviction adds engineering complexity, per-step overhead (for dynamic methods), and quality risk (Q11) for a memory problem that doesn't exist. Eviction is a response to a *constraint* (insufficient memory for the desired concurrency × context-length product), not a default best practice; Section 9's "compute the formula first" guidance applies here directly — many teams reach for eviction reflexively when a quantization flag or simply fewer concurrent slots would solve the actual problem with zero quality risk.
 
-**Q16: What's the relationship between the KV cache eviction techniques in this file and request-level preemption (vLLM's swap/recompute)?**
+**Q16: What's the relationship between the KV cache eviction techniques in this file and request-level preemption (vLLM's recompute)?**
 **Short:** Preemption evicts an entire request's cache at the scheduler level under memory pressure, while H2O-style eviction picks which tokens within one sequence to keep.
-They operate on different axes and are often confused. Preemption (covered in the parent [README §4.12](inference_and_decoding.md)) is a *scheduling* decision: when the aggregate KV cache across all active requests exceeds GPU memory, vLLM evicts an entire *request's* cache (swapping it to CPU or dropping it for recompute) to make room for higher-priority requests — the unit of eviction is "a whole sequence." H2O/SnapKV/StreamingLLM/Scissorhands operate *within* a single sequence's cache, deciding which *tokens* of that one sequence's history to keep. Both can be active in the same deployment simultaneously: within-sequence eviction reduces how much memory each individual request needs (raising the number of requests that fit before preemption triggers at all), while preemption is the backstop for when even compressed per-request caches collectively exceed capacity.
+They operate on different axes and are often confused. Preemption (covered in the parent [README §4.12](inference_and_decoding.md)) is a *scheduling* decision: when the aggregate KV cache across all active requests exceeds GPU memory, vLLM evicts an entire *request's* cache (dropping it and recomputing it on resume) to make room for the other running requests — the unit of eviction is "a whole sequence." H2O/SnapKV/StreamingLLM/Scissorhands operate *within* a single sequence's cache, deciding which *tokens* of that one sequence's history to keep. Both can be active in the same deployment simultaneously: within-sequence eviction reduces how much memory each individual request needs (raising the number of requests that fit before preemption triggers at all), while preemption is the backstop for when even compressed per-request caches collectively exceed capacity.
 
 **Q17: Design a back-of-envelope check: your team wants to support 50 concurrent users at 64K context on Llama-3-70B with 4×H100 80GB. Is this feasible, and what would you change if not?**
 **Short:** 50 users at 64K context on Llama-3-70B needs over 1TB of KV cache alone, more than 5x available headroom, requiring FP8 weights, FP8 KV, and eviction to fit.
@@ -917,7 +917,7 @@ Max concurrent @ 128K: 180 / 41 = 4 requests
 
 Result: only 4 of the required 8 concurrent analysts can be served at
 full 128K context. The 5th request triggers vLLM preemption (request-
-level swap/recompute), and the analyst sees a multi-second stall.
+level recompute), and the analyst sees a multi-second stall.
 ```
 
 **What it means.** "Four GPUs, a 128K context window on the model card, and the arithmetic says half the team gets served — the product requirement was written against a capability number, not a capacity number."
@@ -931,7 +931,7 @@ This is Section 6.2's formula with the numbers a real deployment produces, and t
 | Headroom 180 GB | `320 - 140`. All that remains for cache |
 | 320 KB/token | Section 6.1's per-token cost — GQA's 8 KV heads, **not** 64 query heads |
 | 41 GB per request | One analyst's 128K document held in cache |
-| Preemption | vLLM swapping a whole request's cache out when the 5th arrives — the stall the analyst sees |
+| Preemption | vLLM dropping a whole request's cache when the 5th arrives, then recomputing it — the stall the analyst sees |
 
 **Walk one example.** The v1 numbers, taken to the concurrency floor:
 

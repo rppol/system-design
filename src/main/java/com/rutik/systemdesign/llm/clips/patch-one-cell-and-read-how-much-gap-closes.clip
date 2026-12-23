@@ -27,6 +27,7 @@ set cleanScore "Paris leads by 6.0"
 
 > Run the changed prompt. In the Colosseum run, Rome leads.
 quote corrupted_diff = -4.0
+math 0 - (-4.0) = 4.0
 show changed+run
 then move run changed[1]
 then hide run
@@ -43,7 +44,7 @@ expect 1 changed blue
 
 > The patched run favors Paris. The patch closes 73% of the score gap.
 quote patched_diff = +3.3
-quote this patch closes 73% of the gap
+quote 0.73        <- this patch closes 73% of the gap
 quote full gap available to close = 6.0 - (-4.0) = 10.0
 show rerun
 then move rerun changed[2]

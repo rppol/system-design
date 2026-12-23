@@ -58,15 +58,16 @@ then move r2 T[0]
 move r7 T[1]
 move r9 T[2]
 
-> With 40 customers, one fleet fell to a fifth of its speed. Users waited 9 s.
+> With 40 customers, one fleet ran at a fifth of its speed. 5% waited 9 s or more.
 quote throughput fell to about a fifth of the base model's and TTFT p95 went from 600 ms to 9 s
+math 100 - 95 = 5
 hide r2+r7+r9
 move C 1.0694,5.4
 then move D S[0]
 then move r3 T[0]
 move r6 T[1]
 move r11 T[2]
-then set n "wait for the first word: 9 s, not 600 ms"
+then set n "slowest 5%, wait for the first word: 9 s, not 600 ms"
 
 > Start again with 16 slots. All four adapters fit on the GPU at the same time.
 quote --max-loras 16

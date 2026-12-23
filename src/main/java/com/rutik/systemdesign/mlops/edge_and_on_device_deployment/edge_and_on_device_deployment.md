@@ -567,6 +567,8 @@ Quality on device needs a signal without content. Two common mechanisms:
   more privacy and a wider confidence interval, so the cohort must be larger for the same
   precision.
 
+<!-- clip coin-flips-hide-each-answer-and-keep-the-rate -->
+
 The theory, including the epsilon accounting behind these choices, is in
 [Privacy-Preserving ML](../../ml/privacy_preserving_ml/privacy_preserving_ml.md). The drift and
 quality dashboards these counters feed are in

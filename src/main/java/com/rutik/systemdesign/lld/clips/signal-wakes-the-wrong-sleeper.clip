@@ -1,0 +1,71 @@
+# One wait room: notify() wakes a thread that cannot help
+writer lld-02
+page lld/concurrency_patterns/ConcurrencyProblemsToolkit.md
+stage 3 5.9 50
+q cells 2,1.75 grey "_" side=76 tall=42 "queue: one place"
+r cells 2,4.75 grey "_" side=330 tall=70 below "one room for all sleepers"
+rp cells 1.225,4.75 blue hidden "_" side=162 tall=70 below "notFull: producers"
+rc cells 2.775,4.75 orange hidden "_" side=162 tall=70 below "notEmpty: consumers"
+i value 0.8,2.75 gold hidden "item"
+a value 0.8,1.75 blue "P1"
+b value 1.65,3 blue "P2"
+c value 2.35,3 orange "C"
+
+> Producer P2 found the queue full, consumer C found it empty. So both sleep.
+quote Producers wait for "not full" and consumers wait for "not empty".
+move b 1.4,4.75
+move c 2.8,4.75
+then dim b+c
+
+> The queue is empty again. Producer P1 puts an item in, and now it is full.
+quote A producer that just inserted can wake another producer
+show i from a
+then move i q[0]
+then paint q[0] gold
+
+> P1 calls notify() to wake one sleeper. Java can pick any: here it picks P2.
+quote `signal()` picks an arbitrary waiter.
+send a b "notify"
+then show b
+then move b 2,2.95
+
+> P2 needs a free place. The queue is full, so P2 sleeps again. Nobody wakes C.
+quote which finds the queue still full and waits again, and the consumer never wakes
+paint b red
+then move b 1.4,4.75
+then dim b
+paint b blue
+
+> P1 has one more item, but no place for it. It sleeps too. Now all wait for ever.
+quote both sides parked forever
+move a 0.9,4.75
+then dim a
+then paint r[0] red
+expect 0 a+b+c
+
+> Start again with two rooms: one for producers, and one for consumers.
+quote Two conditions, so `signal()` is safe.
+hide r+i
+paint q[0] grey
+then show rp+rc
+show a
+then move a 0.8,1.75
+move i 0.8,2.75
+
+> P1 puts its item in and signals notEmpty. Only consumers sleep there: C wakes.
+quote notEmpty.signal();                                // wake ONE consumer, not everyone
+show i from a
+then move i q[0]
+then paint q[0] gold
+then send a c "signal"
+then show c
+
+> C takes the item and signals notFull. Now P2 wakes, and it finds a free place.
+quote each signals the other condition after changing the count
+move c 3.2,1.75
+then move i 3.2,2.75
+paint q[0] grey
+then send c b "signal"
+then show b
+then move b 1.75,2.9
+expect 3 a+b+c

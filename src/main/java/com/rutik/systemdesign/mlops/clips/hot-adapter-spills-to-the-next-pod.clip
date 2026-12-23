@@ -66,7 +66,7 @@ then show b6 from in
 then paint P2 red
 expect 6 b1+b2+b3+b4+b5+b6
 
-> Go back. Now each pod has a limit a bit above the mean load: 4 in this drawing.
+> Go back. Now each pod has a limit on its load: 4 requests in this drawing.
 quote take the first pod whose in-flight count is under c times the pool mean
 example 4 the limit of the drawing
 hide b5+b6
@@ -95,7 +95,7 @@ show e1 from in
 then show k4 from D
 then show e2 from in
 
-> In a simulation few requests read the disk. The top pod has 1.10x the mean load.
+> Simulated: with the limit, few requests read the disk. Top pod: 1.10x the mean.
 quote random cpu-cache miss 38.6% busiest pod 1.05x mean
 quote bounded c=1.1 cpu-cache miss 3.6% busiest pod 1.10x mean
 show r1+r2

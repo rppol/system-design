@@ -1,0 +1,48 @@
+# TTL cache: remove(key) can throw away a fresh entry
+writer lld-02
+page lld/concurrency_patterns/ConcurrencyProblemsToolkit.md
+stage 3 6.1 50
+k cells 2,1.95 grey "_" side=108 tall=46 "the key in the cache"
+a value 0.97,4 blue "reader A"
+b value 3.03,4 orange "writer B"
+t trash 2,5.4 grey h=40 "removed"
+x value 2,1.95 grey "e1: old"
+n value 0.97,4.9 grey hidden "e1: old"
+y value 3.03,3.1 green hidden "e2: fresh"
+
+> Reader A gets entry e1. Its time to live is over, so A wants to remove it.
+quote reader A sees an expired entry
+send a k "get"
+then show n from k
+
+> Before A does that, writer B puts a fresh entry, e2, under the same key.
+quote writer B puts a fresh entry
+show y from b
+then move x t
+then hide x
+then move y k[0]
+expect 1 y green
+
+> A calls remove(key). This removes what is there now, and that is the fresh e2.
+quote A calls `remove(key)` and deletes B's fresh value
+send a k "remove(key)" red
+then move y t
+then hide y
+then paint k[0] red
+expect 0 y
+
+> Go back to the moment when e2 is in. Now A also says which entry it means.
+quote `remove(key, e)`, not `remove(key)`.
+paint k[0] grey
+move y 2,1.95
+then show y
+then send a k "remove(key, e1)"
+then move n 1.02,1.95
+expect 1 y green
+
+> The cache compares: e1 is not e2. So it removes nothing, and e2 stays.
+quote The two-argument remove deletes only if the mapping is still the expired entry.
+send k a "no match"
+then move n 0.97,4.9
+then paint k[0] green
+expect 1 y green

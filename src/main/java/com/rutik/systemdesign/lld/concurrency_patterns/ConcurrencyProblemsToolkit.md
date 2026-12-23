@@ -249,6 +249,8 @@ class Gate {
 }
 ```
 
+<!-- clip signal-comes-before-the-wait -->
+
 **Livelock.** Two threads each hold one resource, see a conflict, release, and retry, in lockstep, forever. Unlike deadlock, both threads are RUNNABLE and burn CPU, so a thread dump shows no BLOCKED threads. The fix is asymmetry: a global lock order, or randomized back-off so the retries drift apart.
 
 ```java
@@ -307,6 +309,8 @@ Design points interviewers probe:
 - **Timed `offer(item, timeout, unit)`** with `awaitNanos`, which returns the remaining time so the loop does not restart the full timeout after each spurious wakeup.
 - **One lock or two?** `ArrayBlockingQueue` uses one lock for both ends. `LinkedBlockingQueue` uses separate `putLock` and `takeLock` with an atomic count, so a producer and a consumer can run at the same moment. Two locks only work when the two ends touch different memory, which a linked list allows and a shared array index makes harder.
 
+<!-- clip signal-wakes-the-wrong-sleeper -->
+
 ### 6.3 Thread-safe cache with TTL
 
 Three decisions: how to store, how to expire, how to load.
@@ -341,6 +345,8 @@ V getOrLoad(K key, Function<K, V> loader) {
 - **Single-flight load.** `compute` runs the loader at most once per key at a time; other callers for the same key wait. That prevents a cache stampede inside one process. The cost: the loader runs while holding the bin lock, so a slow loader blocks unrelated keys that hash to the same bin.
 - **`System.nanoTime()` and subtraction.** `nanoTime` is monotonic but may be negative and may overflow, so compare `now - deadline >= 0`, never `now >= deadline`. `currentTimeMillis` jumps when NTP adjusts the wall clock.
 - **Production answer.** Caffeine does all of this, with expiration performed during periodic maintenance on writes and occasionally on reads, and an optional `Scheduler` for prompt expiration. Build the toy in the interview; ship Caffeine.
+
+<!-- clip remove-deletes-the-fresh-value -->
 
 ### 6.4 Concurrent hash map
 
@@ -396,6 +402,8 @@ private void setBit(long bit) {
     }
 }
 ```
+
+<!-- clip two-bits-one-word-one-lost -->
 
 - **Reads need no lock.** `mightContain` reads words with `AtomicLongArray.get`, which has volatile semantics. A read racing with a write may see the bit unset and return "absent" for an item whose `put` has not completed yet. That is linearizable: the `put` had not finished.
 - **k hashes from two.** Kirsch and Mitzenmacher showed that `h1 + i * h2` for i = 1..k performs as well as k independent hashes, so one 64-bit hash split into two halves is enough.

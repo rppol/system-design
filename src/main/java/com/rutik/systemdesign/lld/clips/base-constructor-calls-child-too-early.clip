@@ -1,0 +1,67 @@
+# A parent constructor calls a step of the child: too early
+writer lld-02
+page lld/behavioral/template_method/template_method.md
+stage 2 6.5 50
+a terminal-window 1.95,2 h=40 "program"
+p cells 1,2.08 purple "constructor|run()" side=136 tall=34 "parent class"
+c cells 1,4.7 blue "constructor|step()" side=136 tall=34 below "child class"
+f cells 2,4.32 grey hidden "null" side=110 tall=34 "title, a field of the child"
+o cells 2,5.85 grey "_" side=110 tall=34 below "printed report"
+d dot 1.29,1.7 gold hidden ""
+
+> A child class has its own step() and its own field. The field is still empty.
+quote so the override may see `null`/zero-valued fields it expects to be set
+show f from c[1]
+expect 1 f grey "null"
+
+> The dot is the running code. Java runs the constructor of the parent first.
+quote Java initializes subclass fields AFTER calling the superclass constructor.
+show d from a
+
+> This constructor calls step(). The child has its own step(), so that one runs.
+quote If the base class constructor calls a method that a subclass overrides
+move d 1.29,5.08
+
+> step() wants to print the title. But nobody has set it, so it prints null.
+quote the overridden version runs *before* the subclass's own constructor has finished initializing its fields
+send c[1] f[0]
+then paint f[0] red
+then send f[0] c[1] "null" red
+then send c[1] o[0] red
+then set o[0] "null"
+paint o[0] red
+
+> Only now the constructor of the child sets the title. Too late for the report.
+quote the overridden version runs *before* the subclass's own constructor has finished initializing its fields
+move d 1.29,1.7
+then move d 1.29,4.32
+then send c[0] f[0]
+then set f[0] "Sales"
+paint f[0] blue
+expect 1 o red "null"
+
+> Go back. One fix: no step in a constructor. Both constructors only set fields.
+quote The fix is to never invoke abstract/overridable methods from a constructor
+hide d
+set f[0] "null"
+paint f[0] grey
+set o[0] ""
+paint o[0] grey
+then move d 1.29,1.7
+then show d from a
+then move d 1.29,4.32
+then send c[0] f[0]
+then set f[0] "Sales"
+paint f[0] blue
+
+> The object is ready. Now the program calls run(), and step() finds the title.
+quote called after construction is complete
+hide d
+then move d 1.29,2.46
+then show d from a
+then move d 1.29,5.08
+then send f[0] c[1] "Sales" green
+then send c[1] o[0] green
+then set o[0] "Sales"
+paint o[0] green
+expect 1 o green "Sales"

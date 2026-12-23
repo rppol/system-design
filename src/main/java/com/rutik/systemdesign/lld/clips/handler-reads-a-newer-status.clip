@@ -1,0 +1,64 @@
+# Observer: why a late handler reads the wrong state
+writer lld-02
+page lld/behavioral/observer/observer.md
+stage 3 7.1 50
+P credit-card 0.95,1.35 blue h=40 "payment" "SETTLED"
+C user 2.9,1.35 h=40 "customer"
+q cells 2.9,4 grey "_|_|_" side=96 tall=36 below "events wait here"
+O magnifying-glass 0.95,5.08 purple h=40 "fraud observer"
+r cells 0.95,6.6 grey "_" side=100 tall=32 below "fraud record"
+w value 2.9,4.8 grey "other"
+e value 1.75,1.1 blue hidden "event"
+s value 1.75,1.1 blue hidden "SETTLED"
+
+> A payment is SETTLED. It fires an event for fraud, but puts no data in it.
+quote pull model: observer captures a reference to the subject,
+show e from P
+then move e q[1]
+
+> The event waits for its handler. Now the customer gets the money back.
+quote Between the event fire and the handler execution (async gap), the subject
+quote status may have changed: SETTLED -> REFUNDED.
+send C P "refund"
+then set P "REFUNDED"
+paint P orange
+
+> The handler runs at last. The event is empty, so it asks the payment.
+quote then calls subject.getStatus() in the handler.
+move w 1.75,4.8
+then hide w
+move e q[2]
+then move e 1.75,4.8
+then send O P "status?"
+then send P O "REFUNDED" red
+
+> It writes REFUNDED. But the event was about SETTLED, so the record is wrong.
+quote The fraud observer records the wrong state.
+hide e
+send O r[0] red
+then set r[0] "REFUNDED"
+paint r[0] red
+expect 1 r red "REFUNDED"
+
+> Go back. This time the event carries the state of its moment: SETTLED.
+quote carry all required state inside the event object
+set r[0] ""
+paint r[0] grey
+set P "SETTLED"
+paint P blue
+then show s from P
+then move s q[2]
+
+> The refund comes again. It changes the payment, but not the event.
+quote state AT THE MOMENT OF PUBLISHING
+send C P "refund"
+then set P "REFUNDED"
+paint P orange
+
+> The handler reads the event and asks nobody. The record is right.
+quote event.status() is the status when the event was published
+move s 1.75,4.8
+then send O r[0] green
+then set r[0] "SETTLED"
+paint r[0] green
+expect 1 r green "SETTLED"

@@ -388,15 +388,15 @@ That 2.9× is the *scheduling* half of the story and is exactly the "utilization
 ```
 KV cache is managed like OS virtual memory
 Physical GPU memory divided into "blocks" (pages)
-  Each block: 16 contiguous tokens × KV tensors for all layers
-  Block size tunable (default: 16 tokens)
+  Each block: 64 contiguous tokens × KV tensors for all layers
+  Block size tunable (vLLM default: 64 tokens)
 
 Logical blocks assigned on demand as sequence grows
 Non-contiguous physical memory → contiguous logical view
 Benefits:
   - Near-zero KV cache fragmentation
   - Share KV cache across parallel sampling (same prefix → same blocks)
-  - Enable preemption: swap out KV cache to CPU when GPU full
+  - Enable preemption: free all blocks of one request when the GPU is full, recompute them later
 ```
 
 ### 4.5 Speculative Decoding
@@ -595,7 +595,7 @@ RadixAttention is especially effective for **tree-structured programs** (e.g., L
 
 ### 4.10 KV Cache Eviction Strategies
 
-When the KV cache fills GPU memory, older or less-important entries must be evicted. **LRU** (evict the request used longest ago, vLLM's default for preemption) is simple but request-grained — it can evict an entire long, expensive-to-recompute prefix. Within a single request's cache, attention-aware methods exploit the fact that a small fraction of tokens ("heavy hitters") and the first few tokens ("attention sinks") receive most of the attention mass:
+When the KV cache fills GPU memory, older or less-important entries must be evicted. **LRU** (evict the request used longest ago) is simple but request-grained — it can evict an entire long, expensive-to-recompute prefix. Within a single request's cache, attention-aware methods exploit the fact that a small fraction of tokens ("heavy hitters") and the first few tokens ("attention sinks") receive most of the attention mass:
 
 Representative shapes at one configuration (LLaMA 3 70B, 128K context, full KV cache ~40
 GB/request). **The `memory kept`, `quality loss` and `overhead` cells are a cross-paper
@@ -707,16 +707,15 @@ Result: 15-25% throughput improvement on heterogeneous workloads
 
 **Preemption (vLLM):**
 ```
-When GPU KV cache is full, a new high-priority request cannot start.
-Options:
-  1. Swap: move lowest-priority request's KV blocks to CPU RAM (high latency to resume)
-  2. Recompute: drop preempted request's KV blocks; recompute prefill when resumed
-                (fast resume start, but wastes the prefill compute already done)
-  3. Queue: reject new request if KV cache full (simplest, but poor user experience)
+When GPU KV cache is full, a running request that needs one more block cannot continue.
+vLLM then preempts by recompute only:
+  1. Pick a running request: the newest under FCFS (default),
+     the lowest priority under --scheduling-policy priority
+  2. Free all its KV blocks and put it back in the waiting queue
+  3. Recompute its prefill when it resumes (a prefix-cache hit skips a part of this work)
 
-vLLM V1 default: RECOMPUTE (recomputation has lower overhead in the V1 architecture);
-        SWAP is the alternative and wins mainly on very long sequences, where
-        re-running prefill costs more than a PCIe round trip.
+The scheduler has no swap path to CPU RAM. KV offloading through a connector
+(OffloadingConnector) does copy blocks to CPU, but it extends the prefix cache.
 ```
 
 **Production systems combine all strategies:**
@@ -1429,7 +1428,7 @@ A: Top-k keeps exactly k tokens regardless of probability gaps — poor when the
 
 **Q: Explain PagedAttention. What problem does it solve that continuous batching alone does not?**
 **Short:** Continuous batching fixes GPU idle time between requests, while PagedAttention fixes KV cache fragmentation by managing it in fixed-size pages like OS virtual memory.
-A: Continuous batching solves GPU utilization — requests fill slots as others complete, eliminating idle time between requests. PagedAttention solves KV cache memory fragmentation within the GPU. Without paging, each sequence pre-allocates a contiguous memory block for max_seq_len tokens — a sequence using 1,024 of 4,096 allocated tokens wastes 75%. At high concurrency, this fragmentation can waste 60-80% of KV cache memory, limiting the number of concurrent users. PagedAttention manages KV cache like OS virtual memory: fixed-size physical blocks (default 16 tokens), allocated on demand, non-contiguous in physical memory, shared across sequences with the same prefix via copy-on-write. The vLLM launch blog reports the resulting waste as "under 4%". The combined effect of continuous batching plus PagedAttention is the up-to-24× throughput figure that same blog reports against HuggingFace Transformers; the SOSP'23 paper's own headline is 2-4× against FasterTransformer and Orca.
+A: Continuous batching solves GPU utilization — requests fill slots as others complete, eliminating idle time between requests. PagedAttention solves KV cache memory fragmentation within the GPU. Without paging, each sequence pre-allocates a contiguous memory block for max_seq_len tokens — a sequence using 1,024 of 4,096 allocated tokens wastes 75%. At high concurrency, this fragmentation can waste 60-80% of KV cache memory, limiting the number of concurrent users. PagedAttention manages KV cache like OS virtual memory: fixed-size physical blocks (default 64 tokens), allocated on demand, non-contiguous in physical memory, shared across sequences with the same prefix via copy-on-write. The vLLM launch blog reports the resulting waste as "under 4%". The combined effect of continuous batching plus PagedAttention is the up-to-24× throughput figure that same blog reports against HuggingFace Transformers; the SOSP'23 paper's own headline is 2-4× against FasterTransformer and Orca.
 
 **Q: How does speculative decoding maintain output distribution equivalence with the target model?**
 **Short:** Speculative decoding accepts each draft token with probability min(1, p_target/p_draft) and samples a correction otherwise, provably matching the target's exact output distribution.
@@ -1441,11 +1440,11 @@ A: A small draft model quickly generates K tokens. The large target model verifi
 
 **Q: What is prompt caching (Anthropic-style) and how does it differ from vLLM's prefix caching?**
 **Short:** Anthropic prompt caching requires explicit cache-breakpoint annotation billing cached tokens at 0.1x price, while vLLM's prefix caching is automatic via a radix tree.
-A: Anthropic prompt caching: the user explicitly marks cache breakpoints in the API request using `cache_control: {type: "ephemeral"}`. The server stores KV tensors for the marked prefix and reuses them for subsequent requests within a 5-minute TTL (or 1 hour with `ttl: "1h"`), refreshed at no cost on every hit. Benefit: cache reads bill at 0.1× base input price — a 90% cost reduction on cached tokens; Anthropic reports improved time-to-first-token on long cached prefixes but publishes no latency percentage. vLLM prefix caching and SGLang RadixAttention: automatic and fine-grained — the inference engine maintains a radix tree of KV blocks indexed by token sequences; any matching prefix automatically reuses cached blocks without user annotation. vLLM's approach is transparent to users and works at block granularity (16 tokens per block); Anthropic's requires explicit API integration. Use Anthropic-style caching for shared system prompts in production APIs. Use RadixAttention for inference engines serving structured workloads like multi-turn chat with common prefixes or RAG with shared document context.
+A: Anthropic prompt caching: the user explicitly marks cache breakpoints in the API request using `cache_control: {type: "ephemeral"}`. The server stores KV tensors for the marked prefix and reuses them for subsequent requests within a 5-minute TTL (or 1 hour with `ttl: "1h"`), refreshed at no cost on every hit. Benefit: cache reads bill at 0.1× base input price — a 90% cost reduction on cached tokens; Anthropic reports improved time-to-first-token on long cached prefixes but publishes no latency percentage. vLLM prefix caching and SGLang RadixAttention: automatic and fine-grained — the inference engine maintains a radix tree of KV blocks indexed by token sequences; any matching prefix automatically reuses cached blocks without user annotation. vLLM's approach is transparent to users and works at block granularity (64 tokens per block by default); Anthropic's requires explicit API integration. Use Anthropic-style caching for shared system prompts in production APIs. Use RadixAttention for inference engines serving structured workloads like multi-turn chat with common prefixes or RAG with shared document context.
 
 **Q: A production LLM service is experiencing high P99 latency but median latency is fine. What are the likely causes?**
 **Short:** High P99 with fine median points to long prefill blocking short requests, KV cache pressure causing preemption, or HBM bandwidth saturation at high batch sizes.
-A: P99 latency outliers typically come from three sources: (1) Long prefill blocking short requests — one 32K-token request monopolizes the GPU for seconds while short requests queue behind it. Diagnose: plot TTFT distribution against input length; outlier TTFT values correlate with long inputs. Fix: chunked prefill, request timeout limits. (2) KV cache pressure causing preemption — when GPU KV cache fills, vLLM preempts low-priority requests (swaps to CPU), then resumes — causing latency spikes. Diagnose: monitor vLLM's `gpu_cache_usage_perc` metric; P99 spikes correlate with cache usage approaching 100%. Fix: reduce max concurrent requests or add KV cache quantization. (3) HBM bandwidth saturation at high batch sizes — too many concurrent decode requests causes memory bandwidth contention. Fix: reduce batch size ceiling and accept lower throughput.
+A: P99 latency outliers typically come from three sources: (1) Long prefill blocking short requests — one 32K-token request monopolizes the GPU for seconds while short requests queue behind it. Diagnose: plot TTFT distribution against input length; outlier TTFT values correlate with long inputs. Fix: chunked prefill, request timeout limits. (2) KV cache pressure causing preemption — when GPU KV cache fills, vLLM preempts a running request, frees all its blocks and recomputes them when it resumes, which causes latency spikes. Diagnose: monitor vLLM's `kv_cache_usage_perc` metric; P99 spikes correlate with cache usage approaching 100%. Fix: reduce max concurrent requests or add KV cache quantization. (3) HBM bandwidth saturation at high batch sizes — too many concurrent decode requests causes memory bandwidth contention. Fix: reduce batch size ceiling and accept lower throughput.
 
 **Q: What is the KV cache memory formula for LLaMA 3 70B at 100 concurrent users with 8K context?**
 **Short:** LLaMA 3 70B needs about 320KB of KV cache per token, so 100 users at 8K context alone require roughly 256GB, more than the model weights.

@@ -457,8 +457,9 @@ def resolve_prompt(conv) -> PromptUnit:
 Storing the version on the conversation means increasing the rollout percentage only affects new
 conversations, and a rollback (alias move) also only affects new conversations unless the
 rollback is flagged as forced. For a harmful version, the on-call sets a kill flag that ignores
-`conv.prompt_version` and serves the champion to every turn. Set the rollout percentage to 0 in the
-same step: `canary` still points at v15, so the candidate bucket would go on getting it.
+`conv.prompt_version` and serves the champion to every turn. If an alias rollback moves only
+`production`, also set the rollout percentage to 0: `canary` still points at v15, so with the kill
+flag off, new conversations in the candidate bucket would get it.
 
 <!-- clip sticky-chats-never-see-the-kill-switch -->
 

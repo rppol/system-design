@@ -73,6 +73,8 @@ flowchart LR
 
 Each submitted task walks this cascade in order — core thread, then queue, then a fresh thread up to `maximumPoolSize`, then rejection — which is exactly the four knobs (`corePoolSize`, `workQueue`, `maximumPoolSize`, `rejectionHandler`) from the constructor above.
 
+<!-- clip queue-fills-before-the-pool-grows -->
+
 ---
 
 ## Thread Pool Sizing
@@ -246,6 +248,8 @@ Future<?> b = pool.submit(taskB);
 b.get(); // blocks thread A — if all threads blocked, Task B can't run
 ```
 Solution: Use a separate pool for dependent tasks, or ForkJoinPool with `join()`.
+
+<!-- clip parents-wait-for-children-in-the-queue -->
 
 ### 2. ThreadLocal in Thread Pools
 ```java

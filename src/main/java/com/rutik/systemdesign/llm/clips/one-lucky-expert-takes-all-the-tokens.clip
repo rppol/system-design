@@ -5,88 +5,88 @@ stage 8 3.7 84
 head text 4.5,0.68 "Sample tokens"
 experts cells 4.5,3.15 grey "E1 E2 E3 E4 E5 E6 E7 E8" side=39 tall=26
 loss text 4.5,3.65 ""
-t1 dot 1.47,1.06 blue
-t2 dot 2.33,1.06 blue
-t3 dot 3.20,1.06 blue
-t4 dot 4.07,1.06 blue
-t5 dot 4.93,1.06 blue
-t6 dot 5.80,1.06 blue
-t7 dot 6.67,1.06 blue
-t8 dot 7.53,1.06 blue
+t1 dot 1.16,1.06 blue
+t2 dot 2.11,1.06 blue
+t3 dot 3.07,1.06 blue
+t4 dot 4.02,1.06 blue
+t5 dot 4.98,1.06 blue
+t6 dot 5.93,1.06 blue
+t7 dot 6.89,1.06 blue
+t8 dot 7.84,1.06 blue
 
 > The router sends each token to an expert, a part of the model.
 quote Use 8 experts, one expert per token
-move t1 1.47,2.83
-move t2 2.33,2.83
-move t3 3.20,2.83
-move t4 4.07,2.83
-move t5 4.93,2.83
-move t6 5.80,2.83
-move t7 6.67,2.83
-move t8 7.53,2.83
+move t1 1.16,2.83
+move t2 2.11,2.83
+move t3 3.07,2.83
+move t4 4.02,2.83
+move t5 4.98,2.83
+move t6 5.93,2.83
+move t7 6.89,2.83
+move t8 7.84,2.83
 
 > The next batch gives E2 more tokens to learn from.
 quote Suppose E2 wins slightly more tokens than average
 hide t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.47,1.06
-move t2 2.33,1.06
-move t3 3.20,1.06
-move t4 4.07,1.06
-move t5 4.93,1.06
-move t6 5.80,1.06
-move t7 6.67,1.06
-move t8 7.53,1.06
+then move t1 1.16,1.06
+move t2 2.11,1.06
+move t3 3.07,1.06
+move t4 4.02,1.06
+move t5 4.98,1.06
+move t6 5.93,1.06
+move t7 6.89,1.06
+move t8 7.84,1.06
 then show t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.47,2.83
-move t2 2.33,2.83
-move t3 3.20,2.83
-move t4 4.07,2.83
-move t5 4.93,2.83
-move t6 5.80,2.83
-move t7 6.67,2.83
-move t8 2.33,2.59
+then move t1 1.16,2.83
+move t2 2.11,2.83
+move t3 3.07,2.83
+move t4 4.02,2.83
+move t5 4.98,2.83
+move t6 5.93,2.83
+move t7 6.89,2.83
+move t8 2.11,2.59
 
 > The router favors E2. Some experts get no tokens.
 quote E2 can win even more tokens and leave other experts with little work
 hide t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.47,1.06
-move t2 2.33,1.06
-move t3 3.20,1.06
-move t4 4.07,1.06
-move t5 4.93,1.06
-move t6 5.80,1.06
-move t7 6.67,1.06
-move t8 7.53,1.06
+then move t1 1.16,1.06
+move t2 2.11,1.06
+move t3 3.07,1.06
+move t4 4.02,1.06
+move t5 4.98,1.06
+move t6 5.93,1.06
+move t7 6.89,1.06
+move t8 7.84,1.06
 then show t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 2.33,1.87
-move t2 2.33,2.83
-move t3 3.20,2.83
-move t4 2.33,2.11
-move t5 2.33,2.35
-move t6 5.80,2.83
-move t7 6.67,2.83
-move t8 2.33,2.59
+then move t1 2.11,1.87
+move t2 2.11,2.83
+move t3 3.07,2.83
+move t4 2.11,2.11
+move t5 2.11,2.35
+move t6 5.93,2.83
+move t7 6.89,2.83
+move t8 2.11,2.59
 then set loss "Higher balance loss"
 
 > Compare an even batch. The lower balance loss rewards spreading the work.
 quote It gives the router a training signal that favors more even use.
 set loss ""
 hide t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.47,1.06
-move t2 2.33,1.06
-move t3 3.20,1.06
-move t4 4.07,1.06
-move t5 4.93,1.06
-move t6 5.80,1.06
-move t7 6.67,1.06
-move t8 7.53,1.06
+then move t1 1.16,1.06
+move t2 2.11,1.06
+move t3 3.07,1.06
+move t4 4.02,1.06
+move t5 4.98,1.06
+move t6 5.93,1.06
+move t7 6.89,1.06
+move t8 7.84,1.06
 then show t1+t2+t3+t4+t5+t6+t7+t8
-then move t1 1.47,2.83
-move t2 2.33,2.83
-move t3 3.20,2.83
-move t4 4.07,2.83
-move t5 4.93,2.83
-move t6 5.80,2.83
-move t7 6.67,2.83
-move t8 7.53,2.83
+then move t1 1.16,2.83
+move t2 2.11,2.83
+move t3 3.07,2.83
+move t4 4.02,2.83
+move t5 4.98,2.83
+move t6 5.93,2.83
+move t7 6.89,2.83
+move t8 7.84,2.83
 then set loss "Lower balance loss"

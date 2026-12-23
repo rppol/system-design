@@ -45,7 +45,7 @@ The corpus snapshot is a dataset and follows the same versioning rules as [datas
 - **Every vector belongs to exactly one embedding space.** A vector is meaningless without the model id, revision, dimension count, and normalization that produced it. Store all four in the index manifest and refuse writes that do not match.
 - **The query encoder is part of the index version.** An index built with model B must be queried with model B. The retriever resolves both from one manifest so they cannot drift apart.
 - **Keep a vector store of record outside the index.** Write every embedding to object storage keyed by `(chunk_hash, model_id)`. Index parameter changes then cost a rebuild from stored vectors, not a re-embed.
-- **Deletes are not free.** Graph indexes mark deleted nodes as tombstones. Tombstones cost search work, reduce result counts, and keep erased data on disk until compaction.
+- **Deletes are not free.** Graph indexes mark deleted nodes as tombstones. Tombstones cost search work or graph paths, reduce result counts in pgvector, and keep erased data on disk until compaction.
 - **Rollback is restore plus replay.** Restoring a snapshot without replaying deletes made since the snapshot reintroduces deleted, and possibly legally erased, documents.
 - **Promotion is an alias flip, never an in-place rebuild.** In-place rebuilds have no rollback path and serve a half-built index during the rebuild.
 - **Gate on two recalls.** ANN fidelity (index vs exact kNN on the same vectors) and retrieval quality (labeled relevance) are separate gates with separate thresholds.
@@ -177,12 +177,12 @@ seg-02    ############              ########                                40% 
 seg-03    ####################                                               0%
 seg-04    ########                  ############                            60%  <- vacuum
 
-ef_search = 40 (pgvector default) candidates visited near the query in seg-04:
+pgvector v0.8.7, ef_search = 40 (default), 60% of the rows near the query deleted, no VACUUM yet:
           ################          ########################
           16 live results           24 slots spent on tombstones
 ```
 
-Qdrant's default optimizer vacuums a segment once more than 20% of its vectors are deleted and it holds at least 1,000 vectors, so seg-02 and seg-04 qualify and seg-01 does not. pgvector cleans HNSW tombstones in `VACUUM`, which the project's README says can take a while for HNSW and recommends `REINDEX INDEX CONCURRENTLY` first. A segment at 60% tombstones spends most of its candidate list on deleted nodes.
+Qdrant's default optimizer vacuums a segment once more than 20% of its vectors are deleted and it holds at least 1,000 vectors, so seg-02 and seg-04 qualify and seg-01 does not. pgvector cleans HNSW tombstones in `VACUUM`, which the project's README says can take a while for HNSW and recommends `REINDEX INDEX CONCURRENTLY` first. Until that `VACUUM`, a pgvector scan spends candidate slots on dead rows. Qdrant skips deleted points before it scores them, so there a high share costs graph paths and not slots.
 
 ### Dual-index cutover timeline
 
@@ -328,10 +328,10 @@ A typical edit touches one paragraph of a 20-chunk document. With content-addres
 
 ### 6.3 Tombstones, compaction and HNSW degradation
 
-HNSW search walks a proximity graph. Removing a node outright breaks the paths that went through it, so engines mark deleted nodes as tombstones: the node stays in the graph for traversal, and results are filtered before return. Three effects follow:
+HNSW search walks a proximity graph. Removing a node outright breaks the paths that went through it, so engines mark deleted nodes as tombstones and leave them in the graph until cleanup. The effects depend on the engine:
 
-1. **Fewer results.** The candidate list (`ef_search`) holds tombstones that are then discarded. pgvector's README gives the filter version of the same arithmetic: a condition matching 10% of rows with the default `hnsw.ef_search` of 40 returns about 4 rows. Tombstones and selective filters compound.
-2. **More work per query.** Each tombstone visited costs a distance computation that cannot contribute a result.
+1. **Fewer results (pgvector).** The candidate list (`ef_search`) holds dead rows that are then discarded, unless `hnsw.iterative_scan` is on (off by default before 1.0) and scans further. Hnswlib and Lucene walk through deleted nodes but do not count them in the list. Qdrant skips them, which can cut paths. pgvector's README gives the filter version of the same arithmetic: a condition matching 10% of rows with the default `hnsw.ef_search` of 40 returns about 4 rows. Tombstones and selective filters compound.
+2. **More work per query.** Except in Qdrant, each tombstone visited costs a distance computation that cannot contribute a result.
 3. **Lower recall after repair.** Engines that physically remove nodes and repair neighbor lists produce a graph whose structure no longer matches what a fresh build would produce. Nodes whose neighbors were all deleted can become hard or impossible to reach.
 
 Update-heavy workloads make it worse, because most engines implement an update as delete plus insert. A nightly job that re-upserts every document, changed or not, turns the whole index over every night.
@@ -709,10 +709,10 @@ Recall against exact kNN only checks that the approximate index returns the true
 
 A parser or chunker change produces different chunk text, so every chunk is new and must be embedded. An embedding-model change makes every stored vector incompatible. Index parameters such as HNSW `m`, `ef_construction` or quantization need a rebuild, but only from stored vectors, provided a vector store of record exists. Query-time settings (`ef_search`, k, filters, hybrid weights, RRF constants) and the reranker change nothing in the index. Without a vector store of record, index-parameter changes also cost a full re-embed, which is the main argument for keeping one.
 
-**Q: Why do filtered queries on an HNSW index return fewer results than k after many deletes?**
-**Short:** Tombstones occupy slots in the ef_search candidate list and are discarded after search, so fewer live results remain.
+**Q: Why do filtered queries on a pgvector HNSW index return fewer results than k after many deletes?**
+**Short:** Without iterative scans, dead rows occupy slots in the ef_search candidate list and are discarded after the scan, so fewer live results remain.
 
-Graph indexes keep deleted nodes as tombstones so traversal paths stay intact, and drop them from the final results. The candidate list (`ef_search`, 40 by default in pgvector) fills with a mix of live nodes, tombstones and rows that fail the filter. pgvector's README gives the filter case: a filter matching 10% of rows with `ef_search` 40 returns about 4 rows. Add 30% tombstones and the number falls further. Remedies: compaction when the tombstone share crosses a threshold, iterative or filter-aware scans (`hnsw.iterative_scan` in pgvector 0.8.0 and later), and a higher `ef_search` for filtered tenants.
+pgvector keeps deleted rows in the graph until `VACUUM` and drops them after the index scan. The candidate list (`ef_search`, 40 by default) fills with a mix of live nodes, tombstones and rows that fail the filter. pgvector's README gives the filter case: a filter matching 10% of rows with `ef_search` 40 returns about 4 rows. Add 30% tombstones and the number falls further. Remedies: compaction when the tombstone share crosses a threshold, iterative scans (`hnsw.iterative_scan` since 0.8.0, on by default since 1.0), and a higher `ef_search` for filtered tenants.
 
 **Q: A document was edited and the assistant still quotes the old text. Where is the bug?**
 **Short:** The upsert wrote the new chunks but never deleted chunk ids the shorter new version no longer produces.

@@ -226,6 +226,8 @@ Consumer A never swallows the pill — it re-`put()`s it before exiting, so Cons
 **Short:** notify() wakes one arbitrary waiter and notifyAll() wakes every one, so notify() is only safe when all waiting threads block on the identical condition.
 `notify()` wakes one random waiting thread. `notifyAll()` wakes all. Use `notifyAll()` when multiple threads are waiting on different conditions; `notify()` is only safe when all threads wait on the same condition.
 
+<!-- clip signal-wakes-the-wrong-sleeper -->
+
 **Q: What is a spurious wakeup? How do you handle it?**
 **Short:** A spurious wakeup is a thread returning from wait() without being notified, which is why the condition must be rechecked in a while loop rather than an if.
 A thread waking from `wait()` without being notified. Handle by always rechecking the condition in a `while` loop.

@@ -22,7 +22,8 @@ a3 curve p blue hidden "6,39 7,82 8,106 9,150 10,176 11,203"
 a4 curve p blue hidden "11,203 12,161 13,135 14,103 15,64 16,49"
 a5 curve p blue hidden "16,49 17,30 18,52 19,66 20,97 21,142 22,250 23,359 24,446"
 b1 curve p2 blue hidden "0,0 5,0"
-b2 curve p2 blue hidden "5,0 15,0"
+b2 curve p2 blue hidden "5,0 11,0"
+b4 curve p2 blue hidden "11,0 15,0"
 b3 curve p2 blue hidden "15,0 24,0"
 c1 curve p2 purple hidden "15,0 16,5.2"
 c2 curve p2 purple hidden "16,5.2 17,18.4"
@@ -62,14 +63,18 @@ fill fb 8/16
 set fb "8%"
 then follow d a4
 
-> Then a new model really fails more. The sum needs 8 hours to reach 400.
+> A worse new model takes over step by step. The sum needs 8 hours to reach 400.
+quote RAMP = [0.10, 0.10, 0.30, 0.30, 0.60, 0.60, 1.0]
 quote A replay of the 2026-08-11 change then paged 8 hours after the ramp began.
 quote daytime failures 8.0% -> 15.4%
 set ct "new model"
+set fb ""
+name fb "new model"
+paint fb purple
 then fill fb 15.4/16
-follow d a5
 then set fb "15.4%"
-paint be red
+follow d a5
+then paint be red
 
 > Start again. One fix: more scans, more expected failures. The sum stays at 0.
 quote The expected failure rate is computed for each hour from that hour's slice mix, so a mix shift is not a regression.
@@ -78,6 +83,8 @@ set l2 ""
 set ct ""
 set nt ""
 paint be grey
+name fb "failed"
+paint fb orange
 fill fb 8/16
 set fb "8%"
 then show p2+lj+e
@@ -90,14 +97,17 @@ fill eb 11.75/16
 set fb "11.75%"
 set eb "11.75%"
 then follow e b2
+then paint mx[4]+mx[5]+mx[6]+mx[7]+mx[8] grey
+fill fb 8/16
+fill eb 8/16
+set fb "8%"
+set eb "8%"
+then follow e b4
 
 > The new model gets its own sum: 5.2, then 18.4. The alarm comes after 2 hours.
 quote the sum is 5.2 after the first batch and 18.4 after the second, past 12
 quote a page about 2 hours after the change started
-paint mx[4]+mx[5]+mx[6]+mx[7]+mx[8] grey
 quote daytime failures 8.0% -> 15.4%
-fill eb 8/16
-set eb "8%"
 set ct "new model"
 set fb ""
 name fb "new model"

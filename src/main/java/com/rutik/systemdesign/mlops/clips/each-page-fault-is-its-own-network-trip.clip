@@ -15,14 +15,22 @@ p5 cells 1.0528,2.5 blue hidden "_" side=34 tall=22
 p6 cells 1.1583,2.5 blue hidden "_" side=34 tall=22
 p7 cells 1.2639,2.5 blue hidden "_" side=34 tall=22
 p8 cells 1.3694,2.5 blue hidden "_" side=34 tall=22
-r1 cells 0.7889,2.5 green hidden "_ _ _ _" side=34 tall=22
-r2 cells 1.2111,2.5 green hidden "_ _ _ _" side=34 tall=22
-r3 cells 0.7889,3.0417 green hidden "_ _ _ _" side=34 tall=22
-r4 cells 1.2111,3.0417 green hidden "_ _ _ _" side=34 tall=22
-r5 cells 0.7889,3.5833 green hidden "_ _ _ _" side=34 tall=22
-r6 cells 1.2111,3.5833 green hidden "_ _ _ _" side=34 tall=22
-r7 cells 0.7889,4.125 green hidden "_ _ _ _" side=34 tall=22
-r8 cells 1.2111,4.125 green hidden "_ _ _ _" side=34 tall=22
+r1 cells 0.6834,2.5 green hidden "_ _" side=34 tall=22
+s1 cells 0.8944,2.5 green hidden "_ _" side=34 tall=22
+r2 cells 1.1055,2.5 green hidden "_ _" side=34 tall=22
+s2 cells 1.3166,2.5 green hidden "_ _" side=34 tall=22
+r3 cells 0.6834,3.0417 green hidden "_ _" side=34 tall=22
+s3 cells 0.8944,3.0417 green hidden "_ _" side=34 tall=22
+r4 cells 1.1055,3.0417 green hidden "_ _" side=34 tall=22
+s4 cells 1.3166,3.0417 green hidden "_ _" side=34 tall=22
+r5 cells 0.6834,3.5833 green hidden "_ _" side=34 tall=22
+s5 cells 0.8944,3.5833 green hidden "_ _" side=34 tall=22
+r6 cells 1.1055,3.5833 green hidden "_ _" side=34 tall=22
+s6 cells 1.3166,3.5833 green hidden "_ _" side=34 tall=22
+r7 cells 0.6834,4.125 green hidden "_ _" side=34 tall=22
+s7 cells 0.8944,4.125 green hidden "_ _" side=34 tall=22
+r8 cells 1.1055,4.125 green hidden "_ _" side=34 tall=22
+s8 cells 1.3166,4.125 green hidden "_ _" side=34 tall=22
 q1 dot 0.6306,2.5 orange hidden
 q2 dot 0.7361,2.5 orange hidden
 q3 dot 0.8417,2.5 orange hidden
@@ -96,7 +104,7 @@ expect 8 p1+p2+p3+p4+p5+p6+p7+p8
 
 > Start again with prefetch: 8 threads bring large blocks, all at the same time.
 quote `prefetch` uses 8 threads and 16 MiB reads by default
-quote read files sequentially into the page cache first
+quote background threads read the files into the page cache ahead of the loader
 hide p1+p2+p3+p4+p5+p6+p7+p8
 set n ""
 then show r1 from st
@@ -108,13 +116,25 @@ show r6 from st
 show r7 from st
 show r8 from st
 then set n "8 large reads"
-expect 32 r1+r2+r3+r4+r5+r6+r7+r8 green
+expect 16 r1+r2+r3+r4+r5+r6+r7+r8 green
 
-> Each piece is in RAM before the loader wants it. The price: RAM for all of it.
+> The threads run ahead, so most pieces are in RAM when the loader asks for them.
+quote in the background while the loader already runs
 quote reads files into the page cache with parallel 16 MiB reads
 quote enough host RAM for it
+math 2 * 8 = 16
 show h1 from l
+show s1 from st
+show s2 from st
+show s3 from st
+show s4 from st
+show s5 from st
+show s6 from st
+show s7 from st
+show s8 from st
 then show h2 from l
+set n "16 large reads"
 then show h3 from l
 then show h4 from l
-expect 32 r1+r2+r3+r4+r5+r6+r7+r8 green
+then set cl "the price: RAM for all pieces"
+expect 32 r1+r2+r3+r4+r5+r6+r7+r8+s1+s2+s3+s4+s5+s6+s7+s8 green

@@ -1,0 +1,58 @@
+# Strategy with a field: two threads write in one place
+writer lld-02
+page lld/behavioral/strategy/strategy.md
+stage 3 6.75 50
+A gear 0.95,1.35 blue h=40 "thread A" ""
+B gear 3.05,1.35 orange h=40 "thread B" ""
+box cells 2,3.95 grey "_" side=204 tall=92 below "one StripeStrategy for all threads"
+f cells 2,3.8 grey "_" side=90 tall=34 below "lastCurrency"
+S bank 2,6.4 purple h=40 "Stripe"
+u value 0.95,2.5 blue hidden "USD"
+v value 3.05,2.5 orange hidden "EUR"
+x text 0.95,6.74 ""
+
+> One strategy object serves all threads. It keeps the currency in a field.
+quote Shared singleton across all payment threads; race condition corrupts routing decisions.
+show u from A
+then show v from B
+
+> Thread A handles a payment in USD. It writes USD into the field.
+quote lastCurrency = req.currency();   // Thread A writes "USD"
+send A f[0] "write"
+then set f[0] "USD"
+paint f[0] blue
+
+> Before A reads the field, thread B writes EUR into the same place.
+quote Thread B writes "EUR" here before Thread A reads below
+send B f[0] "write" orange
+then set f[0] "EUR"
+paint f[0] orange
+
+> Now A reads the field to check its currency. It gets EUR, the value of B.
+quote if (!"USD".equals(lastCurrency)) throw new IllegalStateException("wrong currency");
+send f[0] A "EUR" red
+then paint A red
+
+> The check wants USD. So A throws an error, and a good payment fails.
+quote throw new IllegalStateException("wrong currency");
+set A "wrong currency"
+paint u red
+then move u 0.95,6.08
+then set x "failed"
+
+> Go back. One fix: no field. The currency stays in the request of each thread.
+quote strategies must be stateless. All state lives in the request object or local variables.
+set A ""
+paint A blue
+paint u blue
+set x ""
+hide f
+then move u 1.55,3.95
+move v 2.45,3.95
+
+> Both payments pass at the same time, and neither can change the other.
+quote All state is in req (method-local)
+move u 1.3,6.08
+move v 2.7,6.08
+then paint u+v green
+expect 2 u+v green

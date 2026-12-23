@@ -7,6 +7,7 @@ first value 2.91,1.09 purple "Server A"
 second value 2.91,2.39 purple "Server B"
 user value 1,2.98 grey "User"
 state value 1,0.82 gold hidden "requestState"
+answer value 1.7,2.39 grey hidden "octocat"
 status text 2,3.28 ""
 
 > The client asks a server to open a pull request.
@@ -28,6 +29,7 @@ send client user "GitHub name?" blue
 > The user gives the client the name octocat.
 quote "github_login": { "action": "accept", "content": { "name": "octocat" } }
 send user client "octocat" grey
+then show answer
 
 > A new call carries the answer and state. Another server can take it.
 quote the echoed requestState as top-level params fields.
@@ -36,10 +38,12 @@ quote A different server instance can handle the retry if it can read and verify
 set status ""
 send client second "tools/call, id 2" blue
 move state 2.91,1.93
+move answer 2.91,2.91
 then set status "Retry carried the answer and state"
 
 > The second server reads the state and completes the call.
 quote "resultType": "complete",
 quote Opened PR #482 as octocat.
 send second client "complete, id 2" green
-then set status "Opened PR #482 as octocat"
+then hide state+answer
+set status "Opened PR #482 as octocat"

@@ -114,7 +114,9 @@ show c23 from c33
 show c34 from c44
 expect 16 c11+c12+c13+c14+c21+c22+c23+c24+c31+c32+c33+c34+c41+c42+c43+c44
 
-> The real 64 nodes: direct, 33 TB leave the origin. With peers it is 1 TB.
+> 64 real nodes need half the model each: 33 TB from the origin, 1 TB with peers.
+quote Per-node bytes: 8 ranks x 64.4 GB = 515 GB
+quote This halves every transfer in the design
 quote Bytes delivered for 64 nodes: 64 x 515 GB = 32,960 GB
 quote 32,960 GB / 50 GB/s = 659 s (11 min)
 quote planning factor 0.5 (from drills) -> 51.5 s

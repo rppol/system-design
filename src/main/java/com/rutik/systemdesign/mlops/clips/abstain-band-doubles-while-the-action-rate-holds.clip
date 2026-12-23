@@ -145,7 +145,7 @@ show p2 from b5
 then set pt "for a person to check, twice as much, each box is 1%"
 expect 21 p+p2 gold
 
-> One fix: an alarm for each part of the picture. This one rings.
+> One fix: a second alarm, for the part that is not sure. This one rings.
 quote Fix: monitor the full histogram and abstain share per slice
 show e2
 move q 1.2278,3.46

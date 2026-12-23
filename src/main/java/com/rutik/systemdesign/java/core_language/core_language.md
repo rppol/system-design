@@ -633,6 +633,8 @@ An abstract class can have instance state (fields), constructors, and any mix of
 
 Inheritance exposes implementation details — subclasses break when superclasses change internal behavior. Bloch's own example is `InstrumentedHashSet extends HashSet`, which overrides `add()` and `addAll()` to count insertions: because `HashSet.addAll()` is itself implemented by calling `add()`, adding three elements through `addAll` counts six. The subclass is broken by an *unspecified* internal detail of the superclass, and a future JDK could change that detail either way — that is the fragile base class problem. Composition avoids it: a wrapper (`InstrumentedSet implements Set`, forwarding to a held `Set`) delegates only through the published API, so superclass internals cannot leak into it.
 
+<!-- clip three-adds-counted-as-six -->
+
 **Q4: Explain static dispatch vs dynamic dispatch with a concrete example.**
 **Short:** Overload resolution is fixed at compile time by declared type, while override resolution happens at runtime by actual type.
 

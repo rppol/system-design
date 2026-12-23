@@ -1,0 +1,70 @@
+# Thread pool: the queue fills up before the pool grows
+writer lld-02
+page lld/concurrency_patterns/ThreadPool.md
+stage 3 5.4 50
+q cells 2,2.95 grey "_ _ _" side=44 tall=42 "queue: 3 places"
+z cells 2,2.95 grey hidden "_ _ _ _ _ _ ..." side=44 tall=42 "queue without a limit"
+c cells 1.33,4.65 blue "_ _" side=60 tall=42 below "2 core threads"
+e cells 2.67,4.65 purple hidden "_ _" side=60 tall=42 below "2 extra threads"
+r text 3.13,3.55 ""
+k1 value 0.717,1.2 gold "1"
+k2 value 1.083,1.2 gold "2"
+k3 value 1.45,1.2 gold "3"
+k4 value 1.817,1.2 gold "4"
+k5 value 2.183,1.2 gold "5"
+k6 value 2.55,1.2 gold "6"
+k7 value 2.917,1.2 gold "7"
+k8 value 3.283,1.2 gold "8"
+example 1..8 eight tasks, and a pool with smaller sizes than the 2, 8 and 100 of the page
+
+> Here a pool has 2 core threads. Tasks 1 and 2 take them.
+quote First, if a core thread is available (fewer than `corePoolSize` are running), the task is assigned straight to a core thread.
+move k1 c[0]
+then move k2 c[1]
+
+> Both are busy. Tasks 3, 4 and 5 get no new thread. They wait in the queue.
+quote If not, the task goes into the work queue if there is space.
+move k3 q[0]
+then move k4 q[1]
+then move k5 q[2]
+
+> Only now, with a full queue, does the pool grow. Tasks 6 and 7 start 2 threads.
+quote If the queue is full and the pool is still below `maximumPoolSize`, a new non-core thread is created to run the task.
+show e
+then move k6 e[0]
+then move k7 e[1]
+expect 2 e purple
+
+> This pool may have 4 threads at most, and the queue is full. Task 8 is rejected.
+quote Only if the queue is full and the pool is already at `maximumPoolSize` does the task hit the rejection handler
+move k8 3.13,2.95
+then paint k8 red
+set r "rejected"
+
+> Start again, with a queue that has no limit. Tasks 1 and 2 take the threads.
+quote An unbounded queue (like the default `LinkedBlockingQueue` behind `newFixedThreadPool()`) has no capacity limit
+hide e+q
+set r ""
+paint k8 gold
+move k1 0.717,1.2
+move k2 1.083,1.2
+move k3 1.45,1.2
+move k4 1.817,1.2
+move k5 2.183,1.2
+move k6 2.55,1.2
+move k7 2.917,1.2
+move k8 3.283,1.2
+then show z
+then move k1 c[0]
+then move k2 c[1]
+
+> All others go into the queue. It is never full, so the pool stays at 2 threads.
+quote the pool stays pinned at `corePoolSize` no matter how much load arrives
+move k3 z[0]
+then move k4 z[1]
+then move k5 z[2]
+then move k6 z[3]
+then move k7 z[4]
+then move k8 z[5]
+expect 2 c blue
+expect 0 e

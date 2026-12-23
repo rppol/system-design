@@ -1,0 +1,88 @@
+# Spring proxy: why a call to "this" misses the cache
+writer lld-03
+page lld/structural/proxy/proxy.md
+stage 36 32.5 10
+who text 31.8,2.2 "caller"
+P cells 18.5,14.8 purple "_" side=344 tall=190 "Spring proxy"
+P1 cells 9.7,14.8 purple hidden "_" side=168 tall=190 "proxy"
+P2 cells 27.3,14.8 purple hidden "_" side=168 tall=190 "proxy"
+O cells 18.5,18.3 blue "_" side=316 tall=96 "the object: PriceService"
+O1 cells 9.7,18.3 blue hidden "_" side=148 tall=96 "PriceCalculator"
+O2 cells 27.3,18.3 blue hidden "_" side=148 tall=96 "PriceLookup"
+k cells 27.3,9.3 gold "_" side=100 tall=36 "cache of the proxy"
+f cells 9.7,19.5 grey "_" side=110 tall=38 "totalFor"
+u cells 27.3,19.5 grey "_" side=110 tall=38 "unitPrice"
+D database 25.5,30.1 grey h=34 beside "slow lookup"
+s value 25.5,26.4 gold hidden "price"
+q value 26.3,2.2 blue hidden "price?"
+t value 26.3,2.2 orange hidden "total?"
+r value 27.3,9.3 green hidden "price"
+w value 9.7,19.5 green hidden "total"
+
+> Spring puts a proxy around the object. A call from outside meets it first.
+quote inside `totalFor()`, `this` refers to the raw target object
+quote the proxy runs its interceptor chain (transaction, cache, validation) before invoking the real
+show q from who
+
+> The cache is empty, so the slow lookup runs. The proxy keeps the price.
+quote public BigDecimal unitPrice(String sku) { return slowLookup(sku); }
+move q k[0]
+then move q u[0]
+then move q 25.5,26.4
+then hide q
+show s
+then move s u[0]
+then move s k[0]
+
+> The same call again stops at the proxy. The cache has the answer.
+quote cross-bean calls always go through proxies
+move q 26.3,2.2
+then show q
+then move q 27.3,9.3
+then hide q
+then show r from k
+then move r 26.3,2.2
+
+> Now a call for the total of an order. The proxy lets it in to totalFor.
+quote public BigDecimal totalFor(Order o) {
+hide r
+then show t from who
+then move t f[0]
+
+> totalFor calls this.unitPrice. That call starts inside, so no proxy sees it.
+quote `this.unitPrice(sku)` is a plain Java method call that never reaches the `CacheInterceptor`
+move q f[0]
+move r 25.5,26.4
+then hide t
+show q
+paint q red
+then move q u[0]
+then move q 25.5,26.4
+
+> The slow lookup runs again, and for each new total. The cache does not help.
+quote cache stats show 0 hits forever; latency unchanged after adding @Cacheable
+hide q
+paint r red
+then show r
+then move r u[0]
+then move r f[0]
+
+> Go back. One fix: unitPrice moves to a second object with its own proxy.
+quote split into two beans; cross-bean calls always go through proxies
+hide r+P+O
+move q f[0]
+paint q blue
+move r k[0]
+paint r green
+then show P1+P2+O1+O2
+
+> Now the call goes from one object to the other, and it meets the cache.
+quote cross-bean calls always go through proxies
+show q
+then move q 27.3,9.3
+then hide q
+then show r
+then move r f[0]
+then hide r
+show w
+then move w 21.8,2.2

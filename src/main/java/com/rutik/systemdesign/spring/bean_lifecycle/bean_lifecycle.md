@@ -190,6 +190,8 @@ public class DatabaseConnectionPool
 
 ### Scope Gotcha — Prototype in Singleton
 
+<!-- clip fresh-bean-handed-over-only-once -->
+
 ```java
 // BROKEN: prototype bean injected into singleton — only injected ONCE
 @Component
