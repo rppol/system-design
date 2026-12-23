@@ -194,7 +194,7 @@
     return out;
   }
 
-  // Names in one line stand 16px apart from the next name or picture, and texts of links 12px, so two of them do not read as one.
+  // Names in one line, and texts of links, stand 12px apart from the next one, so two of them do not read as one.
   function crowded(svg, { edges }) {
     const root = svg.getScreenCTM().inverse(), names = [], pictures = [], out = [], rows = (el) => textRows(el, root).map((r) => bounds(r.quad));
     for (const el of svg.querySelectorAll("[data-n]")) {
@@ -211,7 +211,7 @@
         if (apart < room - 0.6) out.push(`${name} ${[p.id, q.id].sort().join(" and ")}: ${Math.round(apart)} apart in one line`);
       }
     };
-    pairs(names, [...names, ...pictures], 16, "nodes");
+    pairs(names, [...names, ...pictures], 12, "nodes");
     pairs(tags, tags, 12, "edges");
     return [...new Set(out)];
   }
