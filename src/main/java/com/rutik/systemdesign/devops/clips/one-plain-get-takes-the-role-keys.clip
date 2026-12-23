@@ -57,7 +57,7 @@ set P "no token"
 expect 1 H red
 
 > Your own app asks directly. It gets a token, shows it, and gets the keys.
-quote The legitimate caller makes two calls
+quote then a `GET` for the role name and one for the credentials, both with the token
 hide H
 send B M "PUT"
 then send M B "token" green
