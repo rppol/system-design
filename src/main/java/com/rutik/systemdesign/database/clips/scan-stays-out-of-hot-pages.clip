@@ -1,0 +1,220 @@
+# InnoDB buffer pool: why does a big scan not push out the hot pages?
+writer database-03
+page database/mysql_innodb_internals/mysql_innodb_internals.md
+stage 36 24.2 10
+example 1..8 the pages of a scan and the places of a very small buffer pool
+Q person 25.1,2.2 blue hidden h=28 beside "query" ""
+HP cells 11.9,9 grey "_ _ _ _ _" side=36 tall=32
+OP cells 29.1,9 grey "_ _ _" side=36 tall=32
+hl text 2.1,6.4 left "head of a plain list"
+ol text 27.3,6.4 left ""
+D database 14.5,18.4 blue h=32 beside "disk" "a big table"
+t1 text 33.1,16.2 "out"
+n text 18.5,23 "orange = hot pages, purple = pages of the scan"
+pA cells 3.9,9 orange "A" side=36 tall=32
+pB cells 7.9,9 orange "B" side=36 tall=32
+pC cells 11.9,9 orange "C" side=36 tall=32
+pD cells 15.9,9 orange "D" side=36 tall=32
+pE cells 19.9,9 orange "E" side=36 tall=32
+pF cells 25.1,9 blue "F" side=36 tall=32
+pG cells 29.1,9 blue "G" side=36 tall=32
+pH cells 33.1,9 blue "H" side=36 tall=32
+pI cells 25.1,13.6 blue hidden "I" side=36 tall=32
+s1 cells 3.9,13.6 purple hidden "1" side=36 tall=32
+s2 cells 3.9,13.6 purple hidden "2" side=36 tall=32
+s3 cells 3.9,13.6 purple hidden "3" side=36 tall=32
+s4 cells 3.9,13.6 purple hidden "4" side=36 tall=32
+s5 cells 3.9,13.6 purple hidden "5" side=36 tall=32
+s6 cells 3.9,13.6 purple hidden "6" side=36 tall=32
+s7 cells 3.9,13.6 purple hidden "7" side=36 tall=32
+s8 cells 3.9,13.6 purple hidden "8" side=36 tall=32
+
+> A plain list in memory takes each new page at the head. A big scan comes.
+quote rather than at the MRU head
+show s1 from D
+then move s1 3.9,9
+move pA 7.9,9
+move pB 11.9,9
+move pC 15.9,9
+move pD 19.9,9
+move pE 25.1,9
+move pF 29.1,9
+move pG 33.1,9
+move pH 33.1,13.6
+then hide pH
+then show s2 from D
+then move s2 3.9,9
+move s1 7.9,9
+move pA 11.9,9
+move pB 15.9,9
+move pC 19.9,9
+move pD 25.1,9
+move pE 29.1,9
+move pF 33.1,9
+move pG 33.1,13.6
+then hide pG
+then show s3 from D
+then move s3 3.9,9
+move s2 7.9,9
+move s1 11.9,9
+move pA 15.9,9
+move pB 19.9,9
+move pC 25.1,9
+move pD 29.1,9
+move pE 33.1,9
+move pF 33.1,13.6
+then hide pF
+
+> Each scan page pushes an older one out. After 8 pages no hot page is left.
+quote so it never reaches the 15GB of genuinely hot pages
+show s4 from D
+then move s4 3.9,9
+move s3 7.9,9
+move s2 11.9,9
+move s1 15.9,9
+move pA 19.9,9
+move pB 25.1,9
+move pC 29.1,9
+move pD 33.1,9
+move pE 33.1,13.6
+then hide pE
+then show s5 from D
+then move s5 3.9,9
+move s4 7.9,9
+move s3 11.9,9
+move s2 15.9,9
+move s1 19.9,9
+move pA 25.1,9
+move pB 29.1,9
+move pC 33.1,9
+move pD 33.1,13.6
+then hide pD
+then show s6 from D
+then move s6 3.9,9
+move s5 7.9,9
+move s4 11.9,9
+move s3 15.9,9
+move s2 19.9,9
+move s1 25.1,9
+move pA 29.1,9
+move pB 33.1,9
+move pC 33.1,13.6
+then hide pC
+then show s7 from D
+then move s7 3.9,9
+move s6 7.9,9
+move s5 11.9,9
+move s4 15.9,9
+move s3 19.9,9
+move s2 25.1,9
+move s1 29.1,9
+move pA 33.1,9
+move pB 33.1,13.6
+then hide pB
+then show s8 from D
+then move s8 3.9,9
+move s7 7.9,9
+move s6 11.9,9
+move s5 15.9,9
+move s4 19.9,9
+move s3 25.1,9
+move s2 29.1,9
+move s1 33.1,9
+move pA 33.1,13.6
+then hide pA
+then set n "now each hot page must come from the disk again"
+expect 0 pI+pA+pB+pC+pD+pE orange
+
+> Start again with InnoDB. New page I goes in where the old part starts.
+quote New pages enter mid-list (3/8 from the tail) rather than at the MRU head
+hide s1+s2+s3+s4+s5+s6+s7+s8
+set n ""
+then move s1 25.1,13.6
+move s2 25.1,13.6
+move s3 25.1,13.6
+move s4 25.1,13.6
+move s5 25.1,13.6
+move s6 25.1,13.6
+move s7 25.1,13.6
+move s8 25.1,13.6
+move pA 3.9,9
+move pB 7.9,9
+move pC 11.9,9
+move pD 15.9,9
+move pE 19.9,9
+move pF 25.1,9
+move pG 29.1,9
+move pH 33.1,9
+then show pA+pB+pC+pD+pE+pF+pG+pH
+set hl "hot part: 5/8 of the pool"
+set ol "old part: 3/8"
+then show pI from D
+then move pI 25.1,9
+move pF 29.1,9
+move pG 33.1,9
+move pH 33.1,13.6
+then hide pH
+
+> A query reads I again after more than 1 second.
+quote only pages re-touched after innodb_old_blocks_time (default 1s) get promoted to the young sublist
+show Q
+then send Q pI "again"
+
+> So I moves to the head of the hot part, and E falls back into the old part.
+quote only pages re-touched after innodb_old_blocks_time (default 1s) get promoted to the young sublist
+hide Q
+move pI 25.1,13.6
+then move pI 3.9,13.6
+paint pI[0] orange
+then move pI 3.9,9
+move pA 7.9,9
+move pB 11.9,9
+move pC 15.9,9
+move pD 19.9,9
+move pE 25.1,9
+then paint pE[0] blue
+
+> The same scan comes. Its pages go in at the start of the old part.
+quote Every freshly-read page lands at its head
+show s1 from D
+then move s1 25.1,9
+move pE 29.1,9
+move pF 33.1,9
+move pG 33.1,13.6
+then hide pG
+then show s2 from D
+then move s2 25.1,9
+move s1 29.1,9
+move pE 33.1,9
+move pF 33.1,13.6
+then hide pF
+then show s3 from D
+then move s3 25.1,9
+move s2 29.1,9
+move s1 33.1,9
+move pE 33.1,13.6
+then hide pE
+
+> It uses each page for less than 1 second. So none of them moves up.
+quote none survive innodb_old_blocks_time
+quote none promoted; they evict only each other
+show s4 from D
+then move s4 25.1,9
+move s3 29.1,9
+move s2 33.1,9
+move s1 33.1,13.6
+then hide s1
+then show s5 from D
+then move s5 25.1,9
+move s4 29.1,9
+move s3 33.1,9
+move s2 33.1,13.6
+then hide s2
+then show s6 from D
+then move s6 25.1,9
+move s5 29.1,9
+move s4 33.1,9
+move s3 33.1,13.6
+then hide s3
+then set n "the scan pushed out only pages of the old part"
+expect 5 pI+pA+pB+pC+pD orange

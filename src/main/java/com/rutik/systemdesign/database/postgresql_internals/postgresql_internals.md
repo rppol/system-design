@@ -189,6 +189,8 @@ PostgreSQL transaction IDs (XIDs) are 32-bit unsigned integers whose comparison 
 
 **Read it like this.** "A 32-bit counter gives you about 2.1 billion transactions of runway; freeze the old rows before that runway ends, or the server stops accepting writes to protect itself." XID comparison is modular, so only half the 32-bit space is usable — the other half is what "in the past" means.
 
+<!-- clip transaction-ids-go-round -->
+
 | Symbol | What it is |
 |--------|------------|
 | `2^31` | `2,147,483,648` — usable XID space, half of `2^32` because comparisons are modular |
@@ -596,6 +598,8 @@ reverted before release. `ALTER TABLE ... MERGE PARTITIONS` / `SPLIT PARTITIONS`
 
 **Pitfall 1: Replication slot left behind → disk fill**
 A developer created a logical replication slot for testing, then forgot to drop it when stopping the subscriber. The slot caused WAL to accumulate indefinitely. Three days later, the primary's data volume filled, PostgreSQL shut down. Fix: monitor `pg_replication_slots WHERE active = false` and alert when `pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)` > 10GB.
+
+<!-- clip replication-slot-fills-disk -->
 
 **Pitfall 2: Autovacuum disabled on large table**
 A team disabled autovacuum on their largest table (1 billion rows) to reduce I/O. After 6 months, the table had 800M dead tuples. A `VACUUM FULL` (needed to reclaim space) required 24 hours with an ACCESS EXCLUSIVE lock — production downtime. Fix: never disable autovacuum on production tables. Instead, tune its cost settings to be less aggressive but never stop it. On PG19, `REPACK (CONCURRENTLY)` does the same rewrite and holds ACCESS EXCLUSIVE only for the final file swap.

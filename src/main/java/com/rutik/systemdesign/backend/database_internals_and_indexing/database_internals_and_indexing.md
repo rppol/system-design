@@ -213,6 +213,8 @@ flowchart LR
 
 The write path only needs the WAL buffer to return success; the fsync that makes a commit durable happens separately, on COMMIT. Checkpoints and crash recovery run on their own cadence — recovery always replays forward from the last checkpoint LSN, and a hot standby just performs that same replay continuously instead of waiting for a crash.
 
+<!-- clip log-first-crash-replay -->
+
 ### MVCC Row Versioning
 
 ```

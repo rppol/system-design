@@ -10,17 +10,17 @@ pb arc R:50..230 blue hidden
 fb arc R:230..410 orange hidden
 pc arc R:70..250 blue hidden
 fc arc R:250..430 orange hidden
-pd arc R:58..238 blue hidden
-fd arc R:238..418 orange hidden
 pe arc R:257..437 blue hidden
 fe arc R:77..257 orange hidden
-Q value 18.5,13 blue "query"
+Q value 33,5 blue "query"
 W dot R:60 green hidden "row"
-B dot R:280 grey hidden "border"
+B dot R:280 grey hidden
 N dot R:20 gold "now"
+g1 text 18.5,12.2 hidden "grey dot:"
+g2 text 18.5,13.9 hidden "the border"
 l1 text 0.7,1.8 left ""
 l2 text 36,1.8 right ""
-V value 31,18.5 purple hidden "VACUUM"
+V value 32,14.5 purple hidden "VACUUM"
 a text 18.5,24.8 "about 4.3 billion numbers, then the ring starts again"
 b text 18.5,26.6 ""
 math 2 * 2147483648 = 4294967296
@@ -40,7 +40,7 @@ trace pa
 set l1 "blue: the past"
 then trace fa
 set l2 "orange: the future"
-then show B
+then show B+g1+g2
 
 > The row is in the past, so a query sees it.
 quote the other half is what "in the past" means
@@ -59,7 +59,7 @@ then move N R:210
 move B R:30
 then move N R:230
 move B R:50
-then show pb+fb
+then trace pb+fb
 set a "the row is about 2 billion numbers old"
 then send Q W "sees" green
 
@@ -68,7 +68,7 @@ quote to avoid wraparound data loss in database
 hide pb+fb
 then move N R:250
 move B R:70
-then show pc+fc
+then trace pc+fc
 paint W red
 set a "the row looks like one from the future"
 then send Q W red lost
@@ -77,25 +77,26 @@ then send Q W red lost
 quote at fewer than 3 million remaining it refuses to assign new XIDs
 hide pc+fc
 paint W green
-then move N R:238
-move B R:58
-then show pd+fd
+then move N R:230
+move B R:50
+then trace pb+fb
 paint N red
-set a "read-only until VACUUM has run"
+set a "3 million before the border (not to scale): read-only"
 
 > Go further back. At 200 million, VACUUM freezes the row: it is past for ever.
 quote Autovacuum's freeze pass (autovacuum_freeze_max_age = 200M XIDs by default)
-hide pd+fd+N+B
+hide pb+fb+N+B
 set a ""
 then move N R:77
 move B R:257
 paint N gold
-then show N+B+pe+fe
+then show N+B
+trace pe+fe
 set a "the row is 200 million numbers old"
 then show V
-then send V W "freeze" purple
+then send V W purple
 then paint W purple
-set W "frozen"
+set a "200 million numbers old, purple = frozen"
 
 > Now moves on past the old limit, and every query still sees the row.
 quote Autovacuum's freeze pass (autovacuum_freeze_max_age = 200M XIDs by default) exists to keep tables frozen long before that point.
@@ -113,6 +114,6 @@ then move N R:225
 move B R:45
 then move N R:250
 move B R:70
-then show pc+fc
+then trace pc+fc
 set a "a frozen row has no age, so the border does not matter"
 then send Q W "sees" green

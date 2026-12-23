@@ -1,0 +1,85 @@
+# Write-ahead log: why is a commit safe before the page is on disk?
+writer database-03
+page database/logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md
+stage 36 26.6 10
+example 1 2 50 70 80 100 the two apps and the values of A and B in this small example
+S server 14.5,2.6 blue h=30 beside "database" ""
+A person 3.5,8.6 blue h=32 beside
+a1 text 3.5,11.2 "app 1"
+B person 33.5,8.6 blue h=32 beside
+b1 text 33.5,11.2 "app 2"
+M cells 18.5,8.6 blue "_ _" side=76 tall=30 "pages in memory"
+l1 text 0.7,14.6 left "log"
+l2 text 0.7,16.2 left "on disk"
+p1 text 0.7,20.8 left "pages"
+p2 text 0.7,22.4 left "on disk"
+L cells 18.5,15.4 grey "_ _ _" side=76 tall=30
+P cells 18.5,21.6 blue "_ _" side=76 tall=30
+ra cells L[0] gold hidden "_" side=76 tall=30
+rc cells L[1] green hidden "_" side=76 tall=30
+rb cells L[2] gold hidden "_" side=76 tall=30
+q cells P[0] gold hidden "_" side=76 tall=30
+m mark L[0] gold hidden ""
+n text 18.5,25.6 ""
+set M[0] "A = 100"
+set M[1] "B = 50"
+set P[0] "A = 100"
+set P[1] "B = 50"
+set ra[0] "A = 70"
+set rc[0] "A commits"
+set rb[0] "B = 80"
+set q[0] "A = 70"
+
+> App 1 sets A to 70. The database first changes only the page in memory.
+quote Data pages are a cache of the log that can be behind it
+send A M[0] "A = 70"
+then set M[0] "A = 70"
+paint M[0] gold
+
+> App 1 commits. So the change and the commit go to the end of the log on disk.
+quote the engine flushes the log through the transaction's COMMIT record and only then acknowledges the commit
+send A M[0] "commit"
+then show ra from M[0]
+then show rc from M[0]
+expect 2 ra+rc
+
+> Only now app 1 gets the answer. The page on disk still says 100.
+quote A commit is durable when its commit log record is on stable storage, not when its data pages are.
+send M[0] A "done" green
+then paint P[0] orange
+expect 1 P orange "A = 100"
+
+> App 2 sets B to 80. This change is in the log too, but app 2 has not committed.
+quote Uncommitted changes may already be on disk
+send B M[1] "B = 80"
+then set M[1] "B = 80"
+paint M[1] gold
+then show rb from M[1]
+
+> The database crashes, and its memory is lost. The log and the old pages remain.
+quote if the server crashes, redo rebuilds them from the log
+fail S
+set S "crashed"
+set M[0] ""
+set M[1] ""
+paint M[0..1] grey
+expect 3 ra+rb+rc
+
+> After the restart it reads the log. A has a commit, so its change is done again.
+quote Re-apply the effects of a committed transaction
+heal S
+set S "reads the log"
+show m
+then move m L[1]
+then show q from ra
+then hide q
+set P[0] "A = 70"
+paint P[0] green
+
+> B has no commit in the log. So its change does not count, and B is still 50.
+quote Remove the effects of an incomplete or aborted transaction
+move m L[2]
+then paint rb[0] red
+then paint P[1] green
+then set n "safe = the commit is in the log, the page can follow"
+expect 2 P green

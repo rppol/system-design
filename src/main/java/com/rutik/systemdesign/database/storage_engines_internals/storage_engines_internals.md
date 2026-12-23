@@ -66,6 +66,8 @@ pie showData
 
 InnoDB's buffer pool LRU list is split 5/8 young to 3/8 old (62.5% / 37.5%) specifically so a single large sequential scan cannot evict the frequently-accessed working set.
 
+<!-- clip scan-stays-out-of-hot-pages -->
+
 Concrete numbers:
 - PostgreSQL `shared_buffers` default = 128 MB; recommend 25% of RAM
 - InnoDB `innodb_buffer_pool_size` recommend 70-80% of RAM
@@ -502,6 +504,8 @@ timeline
 ```
 
 **Result:** the database ends up consistent as of T4 — Transaction A's changes are redone because its commit record reached the WAL, while Transaction B's are rolled back because it never committed.
+
+<!-- clip log-first-crash-replay -->
 
 ### Double-Write Buffer (InnoDB)
 

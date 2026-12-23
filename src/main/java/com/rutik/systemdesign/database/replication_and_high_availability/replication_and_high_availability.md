@@ -693,6 +693,8 @@ Note how little the threshold changes the *outage* time and how much it changes 
 
 Setting `max_slot_wal_keep_size = 10GB` removes the countdown entirely: past that point PostgreSQL invalidates the slot and resumes recycling WAL. You lose the replica (it must be rebuilt from a base backup) instead of losing the primary — which is always the correct trade.
 
+<!-- clip replication-slot-fills-disk -->
+
 **Split-brain after network partition**: Primary and replica lose connectivity. HAProxy's health checks detect the primary as down and starts routing writes to the promoted replica. The old primary's health check reconnects and it also starts accepting writes. Data diverges on both. Fix: use Patroni with proper fencing; never run HA without a quorum-based DCS.
 
 **Read-your-writes violation**: User updates their profile, then reads it back. The read is routed to an async replica with 500ms lag. The user sees the old profile. Fix: route write-following reads to the primary, or use a stale-read tolerance window with replica lag checks.

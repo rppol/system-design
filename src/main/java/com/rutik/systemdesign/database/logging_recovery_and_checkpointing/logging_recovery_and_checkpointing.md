@@ -29,6 +29,8 @@ This module also covers where real engines depart from textbook ARIES: PostgreSQ
 
 **Key insight.** A commit is durable when its **commit log record** is on stable storage, not when its data pages are. That is what lets an engine acknowledge a commit with one sequential log write instead of dozens of random page writes, and it is why the log flush — and therefore group commit — sits on the critical path of every write transaction.
 
+<!-- clip log-first-crash-replay -->
+
 ---
 
 ## 3. Core Principles

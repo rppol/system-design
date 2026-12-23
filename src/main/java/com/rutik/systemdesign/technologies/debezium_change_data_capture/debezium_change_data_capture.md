@@ -1554,6 +1554,8 @@ The split is worth internalising because it predicts the triage path. A "where d
 
 **Fix.** Set **`max_slot_wal_keep_size`** (PostgreSQL 13+, default `-1` meaning unlimited). Past that ceiling PostgreSQL invalidates the slot rather than filling the disk, converting a database outage into a pipeline re-snapshot. That is always the better trade. Then decide the ceiling deliberately: it must be smaller than your free space and larger than the longest outage you intend to survive without re-snapshotting.
 
+<!-- clip replication-slot-fills-disk -->
+
 **The alert.** `pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)` per slot, paging at a value you can still recover from — and `wal_status != 'reserved'` as a categorical warning that needs no threshold tuning.
 
 ### 10.2 The slot never advanced, and everything looked healthy

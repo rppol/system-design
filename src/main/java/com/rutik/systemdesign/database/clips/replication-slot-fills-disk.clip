@@ -1,0 +1,146 @@
+# Replication slot: how does a lost reader fill the disk?
+writer database-03
+page database/postgresql_internals/postgresql_internals.md
+stage 36 24.4 10
+example 1..12 the files and the two readers of this small example
+example 2 5 8 one box stands for 2 GB, so 10GB are 5 boxes and this disk holds 8
+math 2 * 5 = 10
+P server 18.5,2.4 blue h=30 beside "primary" "PostgreSQL"
+W cells 18.5,9.4 grey "_ _ _ _ _ _ _ _" side=34 tall=30
+f1 cells W[0] blue hidden "1" side=34 tall=30
+f2 cells W[1] blue hidden "2" side=34 tall=30
+f3 cells W[2] blue hidden "3" side=34 tall=30
+f4 cells W[3] blue hidden "4" side=34 tall=30
+f5 cells W[4] blue hidden "5" side=34 tall=30
+f6 cells W[5] blue hidden "6" side=34 tall=30
+f7 cells W[6] blue hidden "7" side=34 tall=30
+f8 cells W[7] blue hidden "8" side=34 tall=30
+f9 cells W[0] blue hidden "9" side=34 tall=30
+f10 cells W[1] blue hidden "10" side=34 tall=30
+f11 cells W[2] blue hidden "11" side=34 tall=30
+f12 cells 18.5,6 red hidden "12" side=34 tall=26
+r1 cells 6.90,13 gold "_" side=56 tall=24
+r2 cells 6.90,16 gold "_" side=56 tall=24
+s1 server 2.3,13 green h=20 beside
+s2 server 2.3,16 green h=20 beside
+set r1[0] "slot 1"
+set r2[0] "slot 2"
+n1 text 18.5,19.2 "disk of the primary: one box = a piece of WAL, 2 GB"
+n2 text 18.5,21.2 "green = a reader, yellow = its slot: what it needs next"
+n3 text 18.5,23.4 ""
+
+> PostgreSQL writes each change to a log, the WAL. Two other servers read it.
+quote A replication slot tracks how far a WAL consumer (replica or logical subscriber) has consumed the WAL stream
+show f1 from P
+then
+move r1 10.70,13
+move s1 6.10,13
+move r2 10.70,16
+move s2 6.10,16
+then show f2 from P
+then
+move r1 14.50,13
+move s1 9.90,13
+move r2 14.50,16
+move s2 9.90,16
+then show f3 from P
+then
+move r1 18.30,13
+move s1 13.70,13
+move r2 18.30,16
+move s2 13.70,16
+expect 3 f1+f2+f3 blue
+
+> A slot marks what its reader needs next. What both have read is removed.
+quote keeps WAL from being removed until its consumer catches up
+hide f1+f2+f3
+then show f4 from P
+expect 1 f1+f2+f3+f4
+
+> Reader 2 goes away and never comes back. But its slot stays at piece 4.
+quote A developer created a logical replication slot for testing, then forgot to drop it when stopping the subscriber.
+move r1 22.10,13
+move s1 17.50,13
+then fail s2
+then move s2 13.70,22
+then hide s2
+paint r2[0] red
+
+> New WAL comes, and reader 1 reads it. But nothing from slot 2 on may go.
+quote The slot caused WAL to accumulate indefinitely.
+show f5 from P
+then
+move r1 25.90,13
+move s1 21.30,13
+then show f6 from P
+then
+move r1 29.70,13
+move s1 25.10,13
+then show f7 from P
+then
+move r1 33.50,13
+move s1 28.90,13
+then show f8 from P
+then
+move r1 6.90,13
+move s1 2.30,13
+then show f9 from P
+then
+move r1 10.70,13
+move s1 6.10,13
+then show f10 from P
+then
+move r1 14.50,13
+move s1 9.90,13
+expect 7 f4+f5+f6+f7+f8+f9+f10 blue
+
+> The disk is full. Piece 12 has no place, and the primary shuts down.
+quote the primary's data volume filled, PostgreSQL shut down
+quote 400GB accumulated in pg_wal, filling the disk, crashing the primary
+quote went offline for 48 hours
+show f11 from P
+then
+move r1 18.30,13
+move s1 13.70,13
+then show f12 from P
+then fail P
+set P "stopped"
+set n3 "a real case: 48 hours offline, 400GB of WAL"
+expect 8 f4+f5+f6+f7+f8+f9+f10+f11 blue
+
+> Go back. Now max_slot_wal_keep_size = 10GB, so a slot can hold 5 pieces.
+quote Set max_slot_wal_keep_size = '10GB' (default -1, unlimited)
+move r1 6.90,13
+move s1 2.30,13
+hide f12+f9+f10+f11
+heal P
+set P "PostgreSQL"
+set n3 "slot 2 holds 5 pieces = 10GB"
+expect 5 f4+f5+f6+f7+f8 blue
+
+> Piece 9 is over the limit. So slot 2 breaks, and the old pieces can go.
+quote to limit WAL retention per slot
+show f9 from P
+then
+move r1 10.70,13
+move s1 6.10,13
+then set n3 "6 pieces: too many"
+then paint r2[0] grey
+set r2[0] "broken"
+then dim r2
+then hide f4+f5+f6+f7+f8+f9
+set n3 "slot 2 holds nothing now"
+
+> The primary goes on. If reader 2 returns, it needs a full new copy.
+quote to prevent disk fill from lagging slots
+set n3 "10GB limit: the primary lives, reader 2 is cut off"
+then show f10 from P
+then
+move r1 14.50,13
+move s1 9.90,13
+then hide f10
+then show f11 from P
+then
+move r1 18.30,13
+move s1 13.70,13
+expect 1 f4+f5+f6+f7+f8+f9+f10+f11 blue
