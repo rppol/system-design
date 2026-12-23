@@ -43,7 +43,7 @@ Python version: 3.12/3.13. FastAPI version: 0.140+. Pydantic version: v2.
 
 **No trust in caller-supplied IDs without verification.** Any ID arriving in a path parameter, query string, or request body is attacker-controlled. Fetch the object and verify ownership. Never filter by `owner_id` from the request body; always derive it from the authenticated principal.
 
-**Minimize the response surface.** Return only what the caller is authorized to see. Use Pydantic response models with `exclude_unset=True` to prevent accidentally leaking database fields that the schema has not explicitly exposed.
+**Minimize the response surface.** Return only what the caller is authorized to see. Use a Pydantic response model that lists every field you want to send: a field that is not declared on it never leaves the server. (`exclude_unset=True` is no protection. It only drops fields that nobody set.)
 
 **Secrets are not configuration.** Secrets (database passwords, API keys, signing keys) must never appear in source code, logs, or error responses. Use `SecretStr` for Pydantic settings fields and inject via environment variables.
 
@@ -57,7 +57,7 @@ Python version: 3.12/3.13. FastAPI version: 0.140+. Pydantic version: v2.
 
 Every route that fetches a resource by ID must verify that the authenticated user owns it or has an explicit grant. This check cannot be done in middleware — it requires the object from the database.
 
-Fix: after `session.get()`, compare `resource.owner_id == current_user.id`. Raise `403` (not `404`) on mismatch to avoid leaking existence. Use `404` only when the object genuinely does not exist for any user.
+Fix: after `session.get()`, compare `resource.owner_id == current_user.id`. On a mismatch raise the same `404` as for an object that does not exist, so the answer does not tell the caller which IDs exist. Use `403` when the caller may know the object, for example a tenant member who can read an invoice but not delete it.
 
 **API2: Broken Authentication**
 
@@ -73,7 +73,7 @@ Fix: declare explicit Pydantic `UpdateSchema` with only the fields users may mod
 
 No rate limiting, no request body size cap, no pagination depth limit. A single client floods the API or causes out-of-memory by sending a 500 MB JSON body.
 
-Fix: `SlowAPI` or a Redis-backed token bucket for rate limiting; `app.add_middleware(RequestBodyLimitMiddleware, max_body_size=1_048_576)` (1 MiB, Starlette 1.6.0+); `LIMIT` capped at 100 in query parameters; `max_depth` enforcement on recursive queries.
+Fix: `SlowAPI` or a Redis-backed token bucket for rate limiting; `FastAPI(max_body_size=1_048_576)` (1 MiB, FastAPI 0.164.0+) or Starlette's `RequestBodyLimitMiddleware`; `LIMIT` capped at 100 in query parameters; `max_depth` enforcement on recursive queries.
 
 **API5: Broken Function Level Authorization**
 
@@ -103,7 +103,7 @@ Fix: explicit `allow_origins` list; `debug=False` in production; custom exceptio
 
 Old API versions (`/v1/`) remain accessible after `/v2/` ships. Shadow endpoints created for testing are never removed. Deprecated endpoints lack sunset headers.
 
-Fix: explicit `APIRouter` versioning with a deprecation schedule; `Deprecated: true` header and `Sunset` header on routes scheduled for removal; CI check that counts public routes and alerts on unexpected additions.
+Fix: explicit `APIRouter` versioning with a deprecation schedule; `Deprecation` header (RFC 9745) and `Sunset` header (RFC 8594) on routes scheduled for removal; CI check that counts public routes and alerts on unexpected additions.
 
 **API10: Unsafe Consumption of APIs**
 
@@ -129,17 +129,17 @@ flowchart LR
 
     Client([Client<br/>HTTPS, TLS 1.2+]) --> LB(Load Balancer / CDN<br/>strips headers, enforces HTTPS)
     LB --> SecHead(Security Headers<br/>Middleware)
-    SecHead --> ReqSize(Request Size Limit<br/>1 MB cap)
-    ReqSize --> RateLimit(Rate Limit<br/>IP + account bucket)
-    RateLimit --> CORS(CORS Middleware<br/>allow_origins list)
-    CORS --> JWT(OAuth2 / JWT<br/>verify sig, expiry, issuer)
+    SecHead --> CORS(CORS Middleware<br/>allow_origins list)
+    CORS --> ReqSize(Request Size Limit<br/>1 MiB cap)
+    ReqSize --> RateLimit(Rate Limit<br/>per IP and account)
+    RateLimit --> JWT(OAuth2 / JWT<br/>verify sig, expiry, issuer)
 
     Fetch(Route handler<br/>fetch resource from DB) --> Own{"Ownership check<br/>BOLA fix"}
     Own --> Role{"Role / scope check<br/>BFLA fix"}
     Role --> Validate(Validate external<br/>API response)
 
     JWT --> Fetch
-    Validate --> Resp(Response Schema<br/>exclude_unset)
+    Validate --> Resp(Response Schema<br/>declared fields only)
     Resp --> ClientOut([Client<br/>JSON / problem+json])
 
     class Client,ClientOut io
@@ -151,7 +151,7 @@ flowchart LR
     class Validate train
     class Resp train
 ```
-*Every request passes through five middleware layers before reaching the route handler; the ownership and role checks (orange) run only inside the handler, after the object is fetched, because middleware has no access to `owner_id`.*
+*Security headers and CORS sit outside the size and rate limits, so a `413` or a `429` still carries their headers. The ownership check runs only after the object is fetched, because middleware has no access to `owner_id`.*
 
 **SSRF prevention flow**
 
@@ -207,10 +207,8 @@ async def get_invoice(
     session: AsyncSession = Depends(get_session),
 ):
     invoice = await session.get(Invoice, invoice_id)
-    if not invoice:
-        raise HTTPException(status_code=404)
-    if invoice.owner_id != current_user.id and not current_user.is_admin:
-        raise HTTPException(status_code=403)  # 403, not 404 — don't leak existence
+    if not invoice or (invoice.owner_id != current_user.id and not current_user.is_admin):
+        raise HTTPException(status_code=404)  # the same answer for "not yours" and "not there"
     return invoice
 ```
 
@@ -270,8 +268,7 @@ async def delete_user(user_id: int, session: AsyncSession = Depends(get_session)
 
 ### Request Size Limit Middleware
 
-Starlette 1.6.0+ ships this as `RequestBodyLimitMiddleware`. `FastAPI()` and `APIRoute` do
-not expose a `max_body_size` parameter, so add the middleware:
+Starlette 1.6.0+ ships this as `RequestBodyLimitMiddleware`:
 
 ```python
 from fastapi import FastAPI
@@ -289,9 +286,15 @@ gets `413 Content Too Large`. On Starlette's own `Starlette`, `Router`, `Mount` 
 classes the same `max_body_size` parameter exists, and a nested limit can raise or lower the
 app-wide one (a 25 MiB upload mount under a 1 MiB API, for example).
 
-### Decoding the 1 MB cap
+FastAPI 0.164.0+ has the same limit as a parameter: `FastAPI(max_body_size=...)`, and also on
+`APIRouter`, `include_router()` and the route decorators. FastAPI puts the app-wide one outside your
+middleware. So the `413` for a declared `Content-Length` over the cap has no CORS and no security
+headers, and a browser client cannot read it (measured on 0.168.1). Use the middleware, added before
+`CORSMiddleware`, when a browser has to see the `413`.
 
-**Stated plainly.** "Stop reading the body the moment it passes one megabyte and answer `413`."
+### Decoding the 1 MiB cap
+
+**Stated plainly.** "Stop reading the body the moment it passes 1 MiB and answer `413`."
 The cap is not about bandwidth: it is a bound on how much RAM one request can force the process
 to hold at once.
 
@@ -351,8 +354,12 @@ the response, but the server has already run the handler:
 *Missing `Content-Type` was the one simple-request shape that older FastAPI still parsed as
 JSON; `text/plain` bodies were already left unparsed.*
 
+<!-- clip body-with-no-type-skips-the-preflight -->
+
 The risk is specific: an unauthenticated service that treats network reachability as its only
-access control, such as a local agent runner, a dev dashboard, or an internal admin tool. An
+access control, such as a local agent runner, a dev dashboard, or an internal admin tool. Chrome 142+
+asks the user before a public page may reach a local address (Local Network Access), so there the
+attack also needs a click on Allow. A server should not count on that prompt. An
 internet-facing API with real authentication is not exposed this way, because the attacker's
 cross-origin request carries no token.
 
@@ -403,7 +410,6 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; frame-ancestors 'none'"
         )
-        response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), camera=()"
         return response
@@ -440,7 +446,7 @@ def _is_private_ip(hostname: str) -> bool:
 
 
 def validate_webhook_url(url: str) -> str:
-    """Raise ValueError if url is not in the domain allowlist or resolves to private IP."""
+    """Raise ValueError unless url is https and its host is on the allowlist."""
     parsed = urlparse(url)
     if parsed.scheme not in ("https",):
         raise ValueError("Only HTTPS URLs are permitted")
@@ -460,6 +466,38 @@ async def fetch_webhook_target(url: str) -> dict:
         response.raise_for_status()
         return response.json()
 ```
+
+This check reads the text of the URL and asks no DNS server. The allowlist is what makes it safe,
+because you trust whoever controls the DNS of those domains. A service that must accept any host has
+to resolve the name itself, test every address with `is_public()` below, and
+connect to exactly the address it tested. If it looks the name up a second time to connect, the name
+can point to an internal address by then (DNS rebinding).
+
+<!-- clip name-moves-after-the-check -->
+
+```python
+def is_public(addr: str) -> bool:
+    ip = ipaddress.ip_address(addr)
+    # is_global alone lets multicast, NAT64 (64:ff9b::/96) and fec0::/10 pass
+    special = ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False)
+    return ip.is_global and not special
+
+
+@pytest.mark.parametrize("addr", [
+    "127.0.0.1", "10.0.0.1", "169.254.169.254", "::ffff:169.254.169.254",
+    "224.0.0.1", "ff0e::1",       # multicast
+    "64:ff9b::a9fe:a9fe",         # NAT64 form of 169.254.169.254
+    "fec0::1",                    # old site-local range
+])
+def test_inner_addresses_are_refused(addr):
+    assert not is_public(addr)
+
+
+def test_public_addresses_pass():
+    assert is_public("8.8.8.8") and is_public("2606:4700::1111")
+```
+
+On Azure also refuse `168.63.129.16`: it is a public address, but it leads to the platform service of the VM.
 
 ### SQL Injection Prevention
 
@@ -591,44 +629,45 @@ flowchart LR
 ```
 *Three workers each capping at `5/minute` in-process still let 15 requests per minute through in total; routing every worker's `INCR`/`EXPIRE` through one Redis instance enforces a single global `5/minute` limit.*
 
-### Reading `5/minute` as token-bucket arithmetic
+### Reading `5/minute` as a fixed window
 
-**In plain terms.** "Give every IP a bucket holding 5 tokens that refills at a steady drip; a
-request spends one token, and an empty bucket means `429`." The two halves of the string do
-different jobs: the `5` sets the burst you tolerate, the `/minute` sets the rate you allow forever.
+**In plain terms.** "Count the requests of every IP, start the count again after 60 seconds, and
+answer `429` once the count is over 5." SlowAPI uses the `fixed-window` strategy of the `limits`
+library unless you pass another one.
 
 | Symbol | What it is |
 |--------|------------|
-| capacity | Bucket size, `5` — the largest burst a fresh caller can fire at once |
-| `r` | Refill rate, `5 tokens / 60 s = 0.0833 tokens/s`, i.e. one token every 12 s |
-| cost | Tokens one request spends, `1` |
-| tokens | Current bucket contents; the request passes only while `tokens >= 1` |
-| `key_func` | What the bucket is keyed on — `get_remote_address` gives one bucket per IP |
+| limit | `5`, the requests that pass in one window |
+| window | 60 s, and it starts with the first request that finds no counter |
+| count | `INCR` on each request; the request passes while the count is 5 or less |
+| `EXPIRE` | Removes the counter after 60 s, so the next request starts a new window |
+| `key_func` | What the counter is keyed on: `get_remote_address` gives one counter per IP |
 
 **Walk one example.** A scripted registration attack against `@limiter.limit("5/minute")`:
 
 ```
-  t = 0 s   bucket full                    tokens = 5
-            5 requests fired back to back  tokens = 5 - 5 = 0   all 5 accepted (the burst)
-            6th request, same instant      tokens = 0           rejected with 429
+  t =  0 s  1st request opens the window   count = 1   accepted
+  t = 59 s  4 requests back to back        count = 5   accepted
+            the next request               count = 6   rejected with 429
+  t = 60 s  the counter expires
+            5 requests back to back        count = 5   accepted
 
-  refill r = 5 / 60 s = 0.0833 tokens/s   ->   1 token every 12 s
-
-  t = 12 s  tokens = 1    1 request accepted
-  t = 24 s  tokens = 1    1 request accepted
-  t = 60 s  5 tokens have accrued since t = 0
-
-  burst rate     :   5 requests in the first instant
+  worst burst    :   9 requests within about 1 s, across the edge of two windows
   sustained rate : 300 requests/hour  (5 x 60), however the attacker paces them
 ```
 
-**Why the worker count is not a detail.** The sustained rate above is per bucket, and an in-process
-bucket exists once per worker. Multiply it out and the limit you configured is not the limit you get:
+`Limiter(..., strategy="moving-window")` closes that edge: it counts the last 60 seconds at every
+moment, and pays for it with one stored timestamp per request.
+
+<!-- clip minute-edge-lets-double-through -->
+
+**Why the worker count is not a detail.** The sustained rate above is per counter, and an in-process
+counter exists once per worker. Multiply it out and the limit you configured is not the limit you get:
 
 ```
-  in-process : 3 workers x 5 tokens/min = 15 requests/min = 900 requests/hour
-  shared     : 1 Redis bucket, 5 tokens/min              = 300 requests/hour
-                                                            ^^^ a 3x gap, silently
+  in-process : 3 workers x 5 requests/min = 15 requests/min = 900 requests/hour
+  shared     : 1 Redis counter, 5 requests/min              = 300 requests/hour
+                                                              ^^^ a 3x gap, silently
 
   the gap scales with the worker count -- 8 Uvicorn workers = 8x your intended limit
 ```
@@ -637,13 +676,19 @@ Nothing in the `@limiter.limit("5/minute")` decorator hints at this; the multipl
 topology, not the code. That is why `storage_uri=<redis>` is not an optimization but the thing that
 makes the number mean what it says.
 
+**Do not rely on `SlowAPIMiddleware` for a default limit on FastAPI 0.137+.** The middleware looks up
+the handler in `app.routes`, and an included router is a node there and no route. It finds no handler
+and lets the request pass without a count: with `default_limits=["2/minute"]` four calls to an
+included route all return 200 (measured with SlowAPI 0.1.10 on FastAPI 0.168.1). The
+`@limiter.limit(...)` decorator works on included routes.
+
 ---
 
 ## 7. Real-World Examples
 
-**GitLab (2021) — BOLA via path traversal.** CVE-2021-22205: an unauthenticated endpoint processed ExifTool data from uploaded images. The authentication check existed but applied only after parsing, and ownership was not verified before executing ExifTool. Arbitrary code execution was achieved via a crafted image. Impact: full server takeover on self-hosted instances. Fix: input validation before processing, not after.
+**GitLab (2021): remote code execution through an image parser.** CVE-2021-22205: GitLab did not validate image files before it passed them to a file parser, ExifTool. A crafted image ran commands on the server, and no login was needed. Impact: full server takeover on self-hosted instances. Fix: check the file type before parsing, and keep parsers of user files behind the login and in a sandbox.
 
-**Peloton API (2021) — BOLA on user data endpoint.** The `/api/user/{user_id}/me` endpoint returned private profile data for any user ID. Authentication was required, but ownership was not checked. Any Peloton account holder could enumerate all 4 million user profiles. Fix: `user_id` in the path must equal the authenticated user's ID or require admin scope.
+**Peloton API (2021): broken authentication, then BOLA.** Several endpoints returned user data to callers with no login, also for accounts in private mode. The first fix required an account, but any account could still read the data of every other user (Pen Test Partners). Fix: check that the caller may see the requested user, and respect the private setting on the server.
 
 **Parler (2021) — No rate limiting on media endpoints.** Media attachments were served with sequential numeric IDs and no rate limiting. A researcher archived 99.9% of all public posts before the CDN was taken offline. Fix: non-sequential IDs (UUIDs) and download rate limits per IP.
 
@@ -659,7 +704,7 @@ makes the number mean what it says.
 |---|---|---|---|
 | Ownership check in every route | Eliminates BOLA | One extra DB comparison per request (~0.1 ms) | High — must be manually applied to every route |
 | `response_model` on every route | Eliminates BOPLA | Pydantic serialization ~0.5 ms for 20-field model | Medium — must define a separate public schema |
-| Request size limit (1 MB) | Prevents DoS via large body | Negligible | Low — global middleware, set once |
+| Request size limit (1 MiB) | Prevents DoS via large body | Negligible | Low — global middleware, set once |
 | Rate limiting (Redis) | Prevents brute force and DoS | Redis RTT ~0.5 ms per request | Medium — Redis dependency |
 | HTTPS-only SSRF check | Prevents IMDSv1 SSRF | Negligible | Low — utility function |
 | `extra="forbid"` on all Pydantic models | Eliminates mass assignment | Negligible | Low — one config line per model |
@@ -676,7 +721,7 @@ makes the number mean what it says.
 
 **When to relax CORS to `allow_origins=["*"]`:** only for fully public read-only APIs that carry no user session, no authentication, and no state-changing endpoints (e.g., a public CDN metadata API). Even then, `allow_methods=["GET"]` and `allow_headers=[]` should still be explicit.
 
-**When `403` vs `404` for missing or unauthorized objects:** return `403` when the object exists but the caller is not authorized. Return `404` only when the object does not exist for any caller. This prevents existence leakage through the distinction.
+**When `403` vs `404` for missing or unauthorized objects:** return `404` in both cases when the caller has no right to know that the object exists. RFC 9110 allows a `404` in place of a `403` for this purpose. Return `403` when the caller may see the object but not do this operation, or when the check does not depend on one object, such as a missing role.
 
 **When to use UUIDs vs integer IDs for public resource identifiers:** use UUIDs (v7 for sortability) for resources exposed in API paths. Integer IDs are trivially enumerable. UUIDs do not eliminate BOLA but significantly raise the bar for automated enumeration.
 
@@ -720,27 +765,27 @@ from enumeration, never from a missing authorization check.
 
 ## 10. Common Pitfalls
 
-### Pitfall 1: 404 instead of 403 on unauthorized access (BOLA leakage)
+### Pitfall 1: 403 for another user's object tells the attacker that it exists
 
 ```python
-# BROKEN: returning 404 for unauthorized resources leaks existence
-async def get_document(doc_id: int, current_user: User, session: AsyncSession):
-    doc = await session.get(Document, doc_id)
-    if not doc or doc.owner_id != current_user.id:
-        raise HTTPException(status_code=404)  # attacker knows: if 404, it exists but isn't theirs
-    return doc
-
-# FIX: distinguish "not found" from "not authorized"
+# BROKEN: two different answers for "not there" and "not yours"
 async def get_document(doc_id: int, current_user: User, session: AsyncSession):
     doc = await session.get(Document, doc_id)
     if not doc:
         raise HTTPException(status_code=404)
     if doc.owner_id != current_user.id and not current_user.is_admin:
-        raise HTTPException(status_code=403)  # clear signal: you know it exists, you can't have it
+        raise HTTPException(status_code=403)  # attacker knows: this ID exists
+    return doc
+
+# FIX: one answer for both
+async def get_document(doc_id: int, current_user: User, session: AsyncSession):
+    doc = await session.get(Document, doc_id)
+    if not doc or (doc.owner_id != current_user.id and not current_user.is_admin):
+        raise HTTPException(status_code=404)
     return doc
 ```
 
-The broken pattern allows an attacker to iterate IDs: a `404` means "not mine", a `200` means "mine". They enumerate every resource in the database by observing which IDs return `200`.
+The broken pattern does not leak the document, but it lets an attacker walk through the IDs: a `403` means "exists", a `404` means "does not exist". That gives the number of customers or invoices, and a list of IDs to try on another endpoint with a weaker check. Log the refused reads on the server, because the client can no longer tell the two cases apart.
 
 **BOLA-safe response decision**
 
@@ -757,17 +802,19 @@ flowchart TD
     Req([Request for<br/>resource by ID]) --> Fetch(Fetch object<br/>from database)
     Fetch --> Exists{Object exists?}
     Exists -->|no| R404([404 Not Found])
-    Exists -->|yes| Owns{"owner_id ==<br/>current_user.id?"}
-    Owns -->|no| R403([403 Forbidden])
-    Owns -->|yes| R200([200 OK<br/>return resource])
+    Exists -->|yes| Owns{"May the caller<br/>read it?"}
+    Owns -->|no| R404
+    Owns -->|yes| Act{"May the caller do<br/>this operation?"}
+    Act -->|no| R403([403 Forbidden])
+    Act -->|yes| R200([200 OK<br/>return resource])
 
     class Req io
     class Fetch base
-    class Exists,Owns mathOp
+    class Exists,Owns,Act mathOp
     class R404,R403 lossN
     class R200 train
 ```
-*`404` fires only when the object does not exist at all; once it exists, the response is `403` or `200`, never `404` — so an attacker watching status codes cannot tell "not mine" from "does not exist."*
+*A missing object and an object of another user give the same `404`, so an attacker who watches status codes cannot tell them apart. `403` is left for a caller who can read the object but may not do this operation.*
 
 ### Pitfall 2: CORS wildcard in production
 
@@ -777,8 +824,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],       # allows any website to send requests with session cookies
-    allow_credentials=True,    # credential + wildcard = browsers block, but it signals intent
+    allow_origins=["*"],       # with credentials on, Starlette sends back the caller's origin
+    allow_credentials=True,    # so any website can read answers made with the user's cookies
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -795,7 +842,7 @@ app.add_middleware(
 )
 ```
 
-**Note:** browsers block `allow_origins=["*"]` combined with `allow_credentials=True` at the browser level. The real danger is non-browser clients (scripts, curl) that respect the permissive header and make server-side requests.
+**Note:** a browser refuses the literal header `Access-Control-Allow-Origin: *` on a request with credentials. Starlette does not send it in this case. It puts the origin of the caller in the header, the browser accepts that, and the page of the attacker can read the answer. Cookies with `SameSite=Lax` or `Strict` stay at home on cross-site requests and soften this. curl and other scripts ignore CORS, so CORS never protects against them.
 
 ### Pitfall 3: Logging secret values via pydantic settings
 
@@ -872,10 +919,10 @@ async def sync_from_upstream(order_id: str):
 
 BOLA (Broken Object Level Authorization) occurs when an API allows a user to access any resource by ID without verifying ownership. It is the most common vulnerability because authentication (checking identity) is often correctly implemented while authorization (checking ownership of the specific object) is forgotten at the route level. Middleware cannot perform this check because it runs before the object is fetched. Every route that fetches a resource by user-controlled ID must explicitly verify `resource.owner_id == current_user.id`.
 
-**Q2: Why should you return HTTP 403 (not 404) when an authenticated user requests a resource they don't own?**
-**Short:** Return 403 for an existing unauthorized resource and 404 for a nonexistent one, to avoid leaking existence.
+**Q2: Should you return HTTP 403 or 404 when an authenticated user requests a resource they don't own?**
+**Short:** Return the same 404 as for a missing object, because a 403 tells the caller that the ID exists.
 
-Returning 404 leaks the existence of the resource: an attacker who receives a different error code for "exists but not mine" versus "does not exist" can enumerate all resource IDs in the system. The correct pattern is: return 404 when the object does not exist for any caller; return 403 when it exists but the caller is unauthorized. This is the principle of not leaking more information than necessary.
+A different status for "exists but not yours" and "does not exist" lets an attacker walk through the IDs and learn which ones exist. With one `404` for both cases there is nothing to compare. RFC 9110 allows this: a server that wants to hide a forbidden resource may answer 404 in place of 403. Keep the two cases apart in the server log, so that support and alerting still see them. Use 403 when the caller may already know the object, for example a member who can read an invoice but may not delete it, or when a role is missing for the whole endpoint.
 
 **Q3: Why does FastAPI 0.132+ return 422 for a JSON body sent without a `Content-Type` header, and which attack does that block?**
 **Short:** strict_content_type (default True) parses JSON only with a JSON Content-Type, blocking preflight-free cross-origin POSTs to unauthenticated APIs.
@@ -898,7 +945,7 @@ BOPLA (Broken Object Property Level Authorization) occurs when a user can read o
 **Q5: How do you prevent SSRF in a FastAPI service that accepts webhook URLs from users?**
 **Short:** Validate webhook URLs against an allowlist and reject private IP ranges before fetching them.
 
-Validate the URL before fetching: (1) allow only HTTPS scheme, (2) check the hostname against a domain allowlist, (3) resolve the hostname and reject private IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`). Use `httpx.AsyncClient(timeout=5.0, follow_redirects=False)` to avoid redirect-based SSRF bypasses. The most dangerous case is `169.254.169.254` (AWS IMDSv1) which returns cloud instance credentials.
+Validate the URL before fetching: (1) allow only HTTPS scheme, (2) check the hostname against a domain allowlist, (3) when you cannot have an allowlist, resolve the hostname once, refuse every address that is not public (private, loopback, link-local, multicast, and NAT64 addresses), and connect to the address you checked. Use `httpx.AsyncClient(timeout=5.0, follow_redirects=False)` to avoid redirect-based SSRF bypasses. The most dangerous case is `169.254.169.254` (AWS IMDSv1) which returns cloud instance credentials.
 
 **Q6: What is the security risk of `pickle.loads()` on user-supplied data, and what is the safe alternative?**
 **Short:** pickle.loads() on untrusted data can execute arbitrary code; use JSON or Pydantic validation instead.
@@ -908,7 +955,7 @@ Validate the URL before fetching: (1) allow only HTTPS scheme, (2) check the hos
 **Q7: How should you configure CORS in a production FastAPI application?**
 **Short:** Set allow_origins to an explicit trusted list in production, never a wildcard combined with credentials.
 
-Set `allow_origins` to an explicit list of permitted origins from configuration (e.g., `["https://app.example.com"]`), never `["*"]`. Set `allow_methods` and `allow_headers` explicitly. The combination of `allow_origins=["*"]` and `allow_credentials=True` is rejected by browsers but signals a configuration error. Credentials (cookies, Authorization header) should only cross origins when the origin is explicitly trusted.
+Set `allow_origins` to an explicit list of permitted origins from configuration (e.g., `["https://app.example.com"]`), never `["*"]`. Set `allow_methods` and `allow_headers` explicitly. The combination of `allow_origins=["*"]` and `allow_credentials=True` does not fail in Starlette: it sends back the origin of each caller, so any website can read answers made with the user's cookies. Credentials (cookies, Authorization header) should only cross origins when the origin is explicitly trusted.
 
 **Q8: How does `SecretStr` from Pydantic protect secrets, and what is the safe way to access the underlying value?**
 **Short:** SecretStr masks its value in repr and logs, requiring get_secret_value() to access the real secret.
@@ -943,7 +990,7 @@ Pass `docs_url=None, redoc_url=None` to the `FastAPI()` constructor. This disabl
 **Q14: What is improper inventory management (OWASP API9) and how do versioned APIRouters address it?**
 **Short:** Versioned APIRouters with deprecation headers prevent forgotten old API versions from staying reachable.
 
-Improper inventory management means old, forgotten, or shadow API endpoints remain accessible after newer versions ship. Attackers probe `/v1/`, `/v0/`, `/internal/`, `/debug/` paths. The FastAPI fix is explicit `APIRouter` versioning with a deprecation lifecycle: add a `Deprecated: true` header and `Sunset: <date>` header to v1 routes when v2 ships, and remove them on the sunset date. CI can count public routes via `app.routes` and alert on unexpected additions.
+Improper inventory management means old, forgotten, or shadow API endpoints remain accessible after newer versions ship. Attackers probe `/v1/`, `/v0/`, `/internal/`, `/debug/` paths. The FastAPI fix is explicit `APIRouter` versioning with a deprecation lifecycle: add a `Deprecation: @<unix time>` header (RFC 9745) and a `Sunset: <date>` header (RFC 8594) to v1 routes when v2 ships, and remove the routes on the sunset date. CI can count public routes via `fastapi.routing.iter_route_contexts(app.routes)` and alert on unexpected additions. Since FastAPI 0.137 `app.routes` itself shows an included router as one node, so its length misses new routes.
 
 **Q15: What is the difference between Broken Function Level Authorization (BFLA) and BOLA?**
 **Short:** BFLA checks whether a role can perform an operation at all, while BOLA checks ownership of a specific object.
@@ -981,9 +1028,9 @@ over `request.stream()` in the handler.
 **Q18: Why does using UUIDv7 instead of sequential integer IDs in API paths raise the bar against enumeration attacks?**
 **Short:** UUIDv7 IDs are unpredictable enough to block enumeration attacks that sequential integer IDs invite.
 
-A sequential integer ID lets an attacker increment `/invoices/1001` to `/invoices/1002` and
-iterate the entire dataset even when authorization checks exist, turning one successful bypass
-into a scriptable full-table walk. UUIDv7 values are 128 bits and time-ordered but not
+A sequential integer ID lets an attacker increment `/invoices/1001` to `/invoices/1002`. A working
+ownership check stops each of these reads. When one endpoint misses the check, the counting turns
+that single hole into a scriptable full-table walk. UUIDv7 values are 128 bits and time-ordered but not
 sequentially predictable across resources, so guessing a neighboring valid ID is computationally
 infeasible even though the timestamp component is visible. This does not replace an ownership
 check — it removes the cheap enumeration path an attacker would otherwise pair with a missed
@@ -997,16 +1044,16 @@ authorization bug.
 - Define separate Pydantic schemas for create, update, and response. Never return ORM model objects directly.
 - Use `model_config = ConfigDict(extra="forbid")` on all user-facing and third-party-facing Pydantic models to reject unexpected fields.
 - Store all secrets as `SecretStr` in Pydantic settings. Access `.get_secret_value()` only at the callsite that needs it.
-- Enforce request body size limits (1 MB default) and pagination depth limits (100 items maximum) via global middleware.
+- Enforce request body size limits (1 MiB default) and pagination depth limits (100 items maximum) via global middleware.
 - Run `bandit -r app/ -ll` in CI. Zero high-severity findings are a hard gate. Medium findings require review.
 - Run `pip-audit` in CI. CRITICAL and HIGH CVEs block deploy. Subscribe to the PyPA advisory feed.
 - Add `detect-secrets` as a pre-commit hook with a baseline file checked into the repository.
 - Set `allow_origins` in CORS to an explicit list from environment configuration. Never hardcode `["*"]` in production.
-- Disable `/docs` and `/redoc` in production (`docs_url=None, redoc_url=None`). Expose OpenAPI spec only behind VPN or auth if internal developer access is needed.
+- Disable `/docs` and `/redoc` in production (`docs_url=None, redoc_url=None`), and `/openapi.json` with `openapi_url=None`. Expose the OpenAPI spec only behind VPN or auth if internal developer access is needed.
 - Add `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security`, and `Content-Security-Policy` headers via a security headers middleware.
 - Validate every third-party API response through a strict Pydantic model (`extra="forbid"`) before inserting to the database or returning to the caller.
 - Use UUIDs (v7 for sortability) rather than sequential integers for resource IDs in API paths to raise the bar for enumeration attacks.
-- Return `403` (not `404`) when an authenticated user requests a resource they do not own.
+- Return the same `404` for an object that does not exist and for one that the caller may not see.
 - Keep `strict_content_type=True` (the default since FastAPI 0.132). Scope `strict_content_type=False` to one `APIRouter` for a client that cannot send `Content-Type`, and give that router its own authentication such as an HMAC signature.
 
 ---
@@ -1038,20 +1085,22 @@ flowchart LR
 
     subgraph App["FastAPI Application"]
         direction LR
-        SecHead(Security Headers<br/>Middleware) --> ReqSize(Request Size Limit<br/>1 MB)
-        ReqSize --> RateLim(Rate Limit<br/>SlowAPI / Redis)
-        RateLim --> CORS(CORS Middleware<br/>explicit list)
-        CORS --> Route(["/v2/invoices/:id<br/>GET/PATCH/DELETE"])
-        Route --> JWT(JWT dependency)
+        SecHead(Security Headers<br/>Middleware) --> CORS(CORS Middleware<br/>explicit list)
+        CORS --> ReqSize(Request Size Limit<br/>1 MiB)
+        ReqSize --> Route(["/v2/invoices/:id<br/>GET/PATCH/DELETE"])
+        Route --> RateLim(Rate Limit<br/>limits / Redis)
+        RateLim --> JWT(JWT dependency)
         JWT --> Handler(Route handler)
         Handler --> Fetch(Fetch Invoice<br/>from PostgreSQL)
-        Fetch --> BOLA{"BOLA check<br/>owner_id == user.id?"}
-        BOLA --> BFLA{"BFLA check<br/>role in (owner, billing)?"}
-        BFLA --> Resp(Return InvoicePublic<br/>response_model)
+        Fetch --> BOLA{"BOLA check<br/>tenant and owner match?"}
+        BOLA -->|"GET, PATCH"| Resp(Return InvoicePublic<br/>response_model)
+        BOLA -->|"DELETE"| BFLA{"BFLA check<br/>role in (admin, billing)?"}
+        BFLA --> Gone(Delete invoice<br/>204, no body)
     end
 
     CF --> SecHead
     Resp -->|"2xx"| ClientOut([Client])
+    Gone -->|"204"| ClientOut
     App -.->|"any exception"| ExcHandler(Global exception handler<br/>RFC 9457 problem+json)
     ExcHandler --> ClientOut
     Fetch -.-> PG
@@ -1063,9 +1112,9 @@ flowchart LR
     class JWT,Handler,BOLA,BFLA mathOp
     class Fetch base
     class ExcHandler req
-    class Resp train
+    class Resp,Gone train
 ```
-*The BOLA and BFLA checks (orange) and the global exception handler (red) are the three controls that keep a tenant-isolation failure from becoming a data breach or a leaked stack trace.*
+*The BOLA and BFLA checks and the global exception handler are the three controls that keep a tenant-isolation failure from becoming a data breach or a leaked stack trace.*
 
 #### Implementation
 
@@ -1129,19 +1178,43 @@ async def assert_invoice_owner(
     session: AsyncSession = Depends(get_session),
 ) -> Invoice:
     invoice = await session.get(Invoice, invoice_id)
-    if not invoice:
-        raise HTTPException(status_code=404)
-    if invoice.tenant_id != current_user.tenant_id:
-        raise HTTPException(status_code=403)   # tenant isolation
-    if invoice.owner_id != current_user.id and current_user.role not in ("admin", "billing"):
-        raise HTTPException(status_code=403)   # user isolation within tenant
+    visible = (
+        invoice is not None
+        and invoice.tenant_id == current_user.tenant_id          # tenant isolation
+        and (invoice.owner_id == current_user.id                 # user isolation within tenant
+             or current_user.role in ("admin", "billing"))
+    )
+    if not visible:
+        raise HTTPException(status_code=404)   # same answer as for an unknown ID
     return invoice
+
+
+# rate_limit.py: one counter per IP for all workers and pods
+from fastapi import HTTPException, Request
+from limits import parse
+from limits.aio.strategies import FixedWindowRateLimiter
+from limits.storage import storage_from_string
+from app.config import settings
+
+_limiter = FixedWindowRateLimiter(
+    storage_from_string(f"async+{settings.rate_limit_redis_url}", implementation="redispy")
+)
+_PER_MINUTE = parse("100/minute")
+
+
+async def rate_limit(request: Request) -> None:
+    # Behind a proxy, set uvicorn --forwarded-allow-ips to the addresses of the proxies. Never use
+    # "*": uvicorn then trusts the X-Forwarded-For that the client wrote, and each fake IP is a new counter
+    if not await _limiter.hit(_PER_MINUTE, request.client.host):
+        raise HTTPException(status_code=429, headers={"Retry-After": "60"})
 
 
 # routes.py
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/v2/invoices", tags=["invoices"])
+router = APIRouter(
+    prefix="/v2/invoices", tags=["invoices"], dependencies=[Depends(rate_limit)]
+)
 
 
 @router.get("/{invoice_id}", response_model=InvoicePublic)
@@ -1178,24 +1251,21 @@ async def delete_invoice(
 # main.py — middleware stack
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from app.middleware import SecurityHeadersMiddleware
 from app.config import settings
+from app.routes import router
 
 app = FastAPI(
     title="Invoice API",
     docs_url=None,       # disable Swagger UI in production
     redoc_url=None,
+    openapi_url=None,    # without this, /openapi.json stays open to everyone
 )
 
-# Security headers
-app.add_middleware(SecurityHeadersMiddleware)
-
-# Request size limit: 1 MB
+# The last one added is the outermost, so a 413 still gets CORS and security headers.
+# Request size limit: 1 MiB
 app.add_middleware(RequestBodyLimitMiddleware, max_body_size=1_048_576)
 
 # CORS: explicit origins only
@@ -1207,13 +1277,14 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# Rate limiting
-limiter = Limiter(key_func=get_remote_address, storage_uri=settings.rate_limit_redis_url)
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# Security headers: outermost
+app.add_middleware(SecurityHeadersMiddleware)
+
+app.include_router(router)
 
 
-# Global exception handler: RFC 9457, no stack traces
+# Global exception handler: RFC 9457, no stack traces.
+# It runs outside all middleware, so this 500 has no CORS or security headers.
 @app.exception_handler(Exception)
 async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
@@ -1232,13 +1303,13 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
 
 | Issue | BROKEN | FIX |
 |---|---|---|
-| BOLA | Return invoice without ownership check | `assert_invoice_owner` dependency |
+| BOLA | Return invoice without ownership check | `assert_invoice_owner` dependency, one 404 for all refusals |
 | BOPLA (response) | Return full ORM object | `response_model=InvoicePublic` |
 | BOPLA (update) | Accept any field in PATCH body | `InvoiceUpdate` with `extra="forbid"` |
 | BFLA | DELETE protected only by auth | `require_role("admin","billing")` |
 | Security misconfiguration | `allow_origins=["*"]`, stack traces | Explicit origins, RFC 9457 handler |
 | Secret exposure | DB URL in source code | `SecretStr` via env vars |
-| Request DoS | No body size limit | `RequestBodyLimitMiddleware` 1 MiB |
+| Request DoS | No body size limit, no rate limit | `RequestBodyLimitMiddleware` 1 MiB, `rate_limit` dependency on Redis |
 
 #### Discussion Questions
 

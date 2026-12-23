@@ -1,0 +1,111 @@
+# The login check knows the user. Why does the middleware log "none"?
+writer fastapi-03
+page fastapi/middleware_and_lifecycle/middleware_and_lifecycle.md
+stage 3.6 36 10
+example 1 2 the numbers of the two tasks, and a user with the name ana
+W cells 2.3,12.6 grey hidden "_" side=348 tall=190
+wt text 2.3,4.6 hidden "task 1: middleware and app"
+A cells 1.38,12.6 grey "_" side=166 tall=190
+at text 1.38,4.6 "task 1"
+B cells 3.22,12.6 grey hidden "_" side=166 tall=190
+bt text 3.22,4.6 hidden "task 2"
+K cells 1.38,7.4 gold "none" side=84 tall=26 below "user_id"
+C cells 3.22,7.4 gold hidden "none" side=84 tall=26 below "user_id, a copy"
+M shield 1.38,14.8 blue h=30 "middleware"
+H server 3.22,14.8 purple hidden h=30 "app, login check"
+i dot 0.68,14 blue hidden
+q dot 1.66,14 blue hidden
+v value 3.22,13.4 green hidden "ana"
+ok value 2.9,20 blue hidden "answer"
+n value 1.38,7.4 gold hidden "none"
+n2 value 1.38,20 gold hidden "none"
+a value 1.38,7.4 green hidden "ana"
+a2 value 1.38,20 green hidden "ana"
+L file 1.38,27 grey h=30 "audit log" "user: ?"
+k text 2.3,32.4 "gold: a variable of one task. green: the user is known"
+r1 text 2.3,34.6 ""
+
+> A request comes in. Task 1 has a variable for the user, and it is empty: "none".
+quote user_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("user_id", default=None)
+show i
+then move i 1.1,14
+expect 1 K gold "none"
+
+> BaseHTTPMiddleware runs the app in a new task. That task gets a copy.
+quote call_next() runs the app in a separate anyio task with a copied context
+hide i
+show B+bt+H
+then show C from K
+then show q
+then move q 2.94,14
+expect 1 C gold "none"
+
+> The login check finds out the name. It writes the name into the copy.
+quote every audit line logs user_id=None although the auth dependency set it
+hide q
+show v
+then move v 3.22,7.4
+then hide v
+set C[0] "ana"
+paint C[0] green
+expect 1 C green "ana"
+
+> The answer goes back, and task 2 ends. Its copy goes with it.
+quote .set() in the endpoint or a dependency never propagates back to dispatch()
+show ok
+then move ok 1.7,20
+then hide ok
+dim B+bt+H+C
+expect 1 K gold "none"
+
+> The middleware reads its own variable for the log. It still says "none".
+quote logger.info("request done", extra={"user_id": user_id.get()})
+show n
+then move n 1.38,11.9
+then hide n
+show n2
+then move n2 1.38,23.9
+then hide n2
+set L "user: none"
+paint L red
+set r1 "two tasks: the log gets no user"
+expect 1 K gold "none"
+
+> Start again with pure ASGI: the middleware calls the app in its own task.
+quote pure ASGI middleware awaits the app in the same task
+hide B+bt+C+A+at
+paint L grey
+set L "user: ?"
+set r1 ""
+move q 1.66,14
+move v 3.22,13.4
+move ok 2.9,20
+then show W+wt
+show H
+move K 2.3,7.4
+then show q
+then move q 2.94,14
+expect 1 K gold "none"
+
+> There is one variable now. The login check writes it, the middleware reads it.
+quote ContextVar changes are visible after it returns
+hide q
+move a 2.3,7.4
+show v
+then move v 2.3,7.4
+then hide v
+set K[0] "ana"
+paint K[0] green
+then show ok
+then move ok 1.7,20
+then hide ok
+show a
+then move a 1.38,11.9
+then hide a
+show a2
+then move a2 1.38,23.9
+then hide a2
+set L "user: ana"
+paint L green
+set r1 "two tasks: no user. one task: the user is in the log"
+expect 1 K green "ana"

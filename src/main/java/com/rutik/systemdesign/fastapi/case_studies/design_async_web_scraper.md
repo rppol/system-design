@@ -9,10 +9,10 @@ A web crawler is a warehouse loading dock, not a phone call. A phone call is wha
 ## 1. Requirements Clarification
 
 **Functional requirements:**
-- Accept a crawl job via API: a set of seed URLs, a target domain allowlist, and a depth or page-count budget.
+- Accept a crawl job via API from a logged-in user: a set of seed URLs and a depth or page-count budget. The domains that may be crawled are a list in the server configuration.
 - Fetch pages, respecting each site's `robots.txt` (including `Crawl-delay`), and extract structured product data (title, price, description, image URLs).
 - Discover and follow same-site links up to the job's budget; do not wander to arbitrary external domains unless explicitly allowed.
-- Deduplicate URLs so a page already scraped within a rolling window is not re-fetched.
+- Deduplicate URLs so that one job fetches a page once. A later job may fetch it again, to refresh the price.
 - Persist extracted records to a durable store, upserting on re-crawl.
 - Expose job status (queued / running / done / stopped, pages fetched, errors) and let an operator stop a running job.
 - Stream results as they land, rather than forcing a client to wait for the whole job and then download one giant array.
@@ -50,7 +50,7 @@ Little's Law: `concurrency (L) = throughput (λ) × latency (W)`. Take the full 
 - Base case: `L = 2.78 × 1 s ≈ 3` requests need to be in flight at any instant to sustain throughput.
 - 10x case: `L = 27.8 × 1 s ≈ 28` requests in flight.
 
-That is the theoretical *minimum*. The design provisions 50 workers for the base case and 200 for the 10x case — 15-20x the Little's Law minimum — because the minimum assumes perfectly smooth latency, and real crawls do not get that: a worker blocked on a 2 s politeness sleep for a slow domain, a worker retrying a 5xx with backoff, and a worker waiting on a cold robots.txt fetch are all "in flight" but not making forward progress. The excess capacity is insurance against variance, not against undersizing the average case.
+That is the theoretical *minimum*. The design provisions 50 workers for the base case and 200 for the 10x case (17x and 7x the Little's Law minimum), because the minimum assumes perfectly smooth latency, and real crawls do not get that: a worker blocked on a 2 s politeness sleep for a slow domain, a worker retrying a 5xx with backoff, and a worker waiting on a cold robots.txt fetch are all "in flight" but not making forward progress. The excess capacity is insurance against variance, not against undersizing the average case.
 
 **Bandwidth.**
 Average page size 200 KB. Base case: 2.78 pages/s × 200 KB = 556 KB/s ≈ **4.4 Mbps sustained**, or 10,000 × 200 KB = **2 GB/hour** of raw HTML fetched. At the 10x scale: 44 Mbps sustained, 20 GB/hour.
@@ -135,8 +135,8 @@ stateDiagram-v2
 1. FastAPI receives a crawl job request with seed URLs.
 2. The job manager enqueues seed URLs into the bounded `asyncio.Queue` frontier.
 3. N consumer workers pull URLs from the queue concurrently.
-4. Each worker checks Redis for deduplication, consults the cached `robots.txt`, acquires a per-domain politeness slot, fetches, parses off the event loop, and writes the product record to PostgreSQL.
-5. Newly discovered product URLs are canonicalized and pushed back onto the frontier if not already seen.
+4. Each worker consults the cached `robots.txt`, acquires a per-domain politeness slot, fetches, parses off the event loop, and writes the product record to PostgreSQL.
+5. Newly discovered product URLs on an approved domain are canonicalized and pushed back onto the frontier if the Redis dedup set does not hold them yet.
 6. Progress metrics live in memory and are exposed via FastAPI — polled with `GET` or streamed with JSON Lines / SSE (§4).
 
 The component names in that list — job manager, frontier, rate limiter, robots checker, session, retry, parser, dedup, writer — map directly onto the code in §4 and the technology table in §7; the two diagrams above already show how they connect, so a third, lower-level box-and-arrow diagram of the same pipeline would repeat rather than add information.
@@ -174,6 +174,7 @@ For 100,000 URLs, `asyncio.gather` builds 100,000 coroutine objects and, as each
 # written to PostgreSQL as each page completes, not after the last one.
 async def scrape_all_fixed(
     urls: list[str],
+    job_id: str,
     session: aiohttp.ClientSession,
     num_workers: int = 50,
 ) -> None:
@@ -187,7 +188,7 @@ async def scrape_all_fixed(
             try:
                 async with session.get(url) as resp:
                     html = await resp.text()
-                await write_product(db_pool, parse_product(html, url))  # streamed to DB immediately
+                await write_product(db_pool, job_id, parse_product(html, url))  # streamed to DB immediately
             finally:
                 queue.task_done()
 
@@ -196,6 +197,8 @@ async def scrape_all_fixed(
 ```
 
 With 50 workers, at most 50 responses are ever in memory at once — 50 × 200 KB ≈ 10 MB, regardless of whether the URL list has 100 entries or 100,000. This is exactly the queue-and-worker-pool shape used throughout the rest of this design (§4.4-§4.6); the point of walking through the broken version here is that it is the natural first draft, not an implausible strawman, and the fix is a change in *shape* (pull from a bounded queue) rather than a tuning knob.
+
+<!-- clip gather-keeps-every-page-until-the-last -->
 
 ### 4.2 Domain rate limiting: why a global semaphore is the wrong primitive
 
@@ -212,6 +215,8 @@ async def fetch(url: str) -> str:
 ```
 
 A single global semaphore treats "10 requests in flight" as one shared budget across every domain, which means one slow-responding domain (a 2 s average latency site) can occupy most of the ten slots while a fast domain (200 ms average) sits queued behind it, even though the fast domain's own rate limit has plenty of headroom. This is a starvation bug, not a throughput bug — the fast domain is not being rate-limited *by its own rules*, it is being rate-limited by an unrelated domain's slowness.
+
+<!-- clip slow-service-takes-all-threads -->
 
 **Fixed version — per-domain semaphore, held for the whole request:**
 
@@ -232,9 +237,11 @@ class DomainRateLimiter:
         return urlparse(url).netloc
 
     @asynccontextmanager
-    async def slot(self, url: str):
+    async def slot(self, url: str, crawl_delay: float | None = None):
         """Hold a domain slot for the WHOLE fetch, not just the pacing sleep."""
         domain = self._domain(url)
+        # A stated Crawl-delay can only slow us down. 10 s is the most that we honor.
+        interval = max(self._min_interval, min(crawl_delay or 0.0, 10.0))
         if domain not in self._sems:
             self._sems[domain] = asyncio.Semaphore(self._max_rps)
             self._locks[domain] = asyncio.Lock()
@@ -243,7 +250,7 @@ class DomainRateLimiter:
             # coroutine inside the semaphore reads the same _last_request,
             # computes the same wait, and they all fire in the same instant.
             async with self._locks[domain]:
-                wait = self._min_interval - (time.monotonic() - self._last_request.get(domain, 0.0))
+                wait = interval - (time.monotonic() - self._last_request.get(domain, 0.0))
                 if wait > 0:
                     await asyncio.sleep(wait)
                 self._last_request[domain] = time.monotonic()
@@ -253,6 +260,8 @@ class DomainRateLimiter:
 Two separate controls, and they are separate on purpose. The `asyncio.Semaphore(5)` caps how many requests are *open at once* against one host; the `_min_interval` sleep caps how *often* a new one starts, at one per 200 ms.
 
 The reason `slot()` is a context manager rather than an `acquire()` call is the whole point. If the semaphore is released as soon as the pacing sleep finishes — which is what an `async with sem:` block that returns before the fetch does — it caps nothing at all, because the fetch it is supposed to be limiting has not started yet. Concurrency then settles at `fetch_latency / _min_interval`: at this system's own upper-bound fetch latency of 2 s and 200 ms pacing, that is **10** simultaneous connections to a host advertised as capped at 5. Hold the slot across the fetch and the cap is real.
+
+<!-- clip slot-freed-before-the-fetch-starts -->
 
 ### 4.3 URL canonicalization and crawler-trap defense
 
@@ -272,7 +281,16 @@ def canonicalize(url: str) -> str:
     )
     path = parts.path.rstrip("/") or "/"
     return urlunsplit((parts.scheme, parts.netloc.lower(), path, urlencode(kept), ""))
+
+
+ALLOWED_DOMAINS = frozenset({"shop.example.com", "store.example.org"})   # server configuration
+
+def allowed(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme in ("http", "https") and parts.netloc.lower() in ALLOWED_DOMAINS
 ```
+
+`allowed` runs on each seed, each discovered link and each redirect of a page. The list is not a field of the request: a caller who may name any host can make the crawler read internal addresses, such as the cloud metadata service on `169.254.169.254` (SSRF). An approved site can still point its DNS name at a private address, so block private ranges in the network's egress rules too.
 
 Canonicalization alone does not stop a crawler trap — a calendar's "next month" link, or an infinite-redirect loop, generates *genuinely distinct* canonical URLs forever. The defense is a hard budget enforced by the frontier itself, independent of how well-behaved any single page is:
 
@@ -290,12 +308,13 @@ class CrawlBudget:
         return True
 ```
 
-Every link discovered during parsing carries its depth (seed URLs are depth 0); the worker calls `budget.admit(depth)` before enqueueing, and a domain that keeps generating new URLs simply stops being followed once the job's budget is spent — it never gets the chance to consume the whole frontier the way it does without a cap (quantified in §9).
+Every link discovered during parsing carries its depth (seed URLs are depth 0). `enqueue` (§4.7) checks the depth and the dedup set first and then calls `budget.admit(depth)`, so a URL that was already seen does not use up the page budget, and a domain that keeps generating new URLs simply stops being followed once the job's budget is spent — it never gets the chance to consume the whole frontier the way it does without a cap (quantified in §9).
 
 ### 4.4 Retry strategy
 
 Not all failures deserve a retry:
-- **4xx (except 429)**: client error — bad URL, access denied. Do not retry.
+- **3xx**: follow the redirect only when the new host is an approved domain (§4.3). The robots.txt reader follows redirects itself, so the egress rules must cover it.
+- **4xx (except 429)**: client error (bad URL, access denied). Do not retry.
 - **429 Too Many Requests**: back off using the `Retry-After` header value.
 - **5xx**: server error — retry with exponential backoff.
 - **Connection errors / timeouts**: network transient — retry with backoff.
@@ -348,6 +367,7 @@ flowchart LR
 
 ```python
 import random
+from urllib.parse import urljoin
 
 async def fetch_with_retry(
     session: aiohttp.ClientSession,
@@ -356,7 +376,14 @@ async def fetch_with_retry(
 ) -> str | None:
     for attempt in range(max_attempts):
         try:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+            async with session.get(
+                url, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False
+            ) as resp:
+                if 300 <= resp.status < 400:      # follow it here, so that the new host is checked
+                    url = urljoin(url, resp.headers.get("Location", ""))
+                    if not allowed(url):
+                        return None
+                    continue
                 if resp.status == 429:
                     retry_after = int(resp.headers.get("Retry-After", "60"))
                     await asyncio.sleep(retry_after)
@@ -476,22 +503,33 @@ flowchart LR
 
 ### 4.6 Frontier checkpointing
 
-The base design's `asyncio.Queue` lives entirely in process memory — a restart, deploy, or crash loses every URL still queued, and a multi-hour crawl has no way to resume from where it left off. Checkpointing persists the frontier's contents (not the whole process state) to Redis on an interval, and a job that starts up checks for a checkpoint before falling back to its seed URLs:
+The base design's `asyncio.Queue` lives entirely in process memory — a restart, deploy, or crash loses every URL still queued, and a multi-hour crawl has no way to resume from where it left off. Checkpointing persists the frontier's contents (the queued URLs, the ones in work, and the dedup set, all of the same moment) to Redis on an interval, and a job that starts up checks for a checkpoint before falling back to its seed URLs:
 
 ```python
 import json
 
-async def checkpoint_frontier(redis_client: Redis, job_id: str, queue: asyncio.Queue[str]) -> None:
-    """Snapshot pending URLs without draining the live queue workers are reading from."""
-    pending = list(queue._queue)  # asyncio.Queue's internal deque, read-only snapshot
-    await redis_client.set(f"checkpoint:{job_id}", json.dumps(pending), ex=86400)
+async def checkpoint_frontier(
+    redis_client: Redis, job_state: JobState, queue: asyncio.Queue[tuple[str, int]]
+) -> None:
+    """Snapshot the open URLs without draining the queue that workers read from."""
+    seen_key = f"seen:{job_state.job_id}"
+    # The lock keeps enqueue() out: a link in the saved set but not in pending would be lost.
+    async with job_state.lock:
+        pending = list(queue._queue) + list(job_state.in_flight.items())  # internal deque, read-only
+        async with redis_client.pipeline(transaction=True) as pipe:
+            pipe.set(f"checkpoint:{job_state.job_id}", json.dumps(pending), ex=86400)
+            pipe.copy(seen_key, f"{seen_key}:saved", replace=True)
+            await pipe.execute()
 
-async def restore_frontier(redis_client: Redis, job_id: str) -> list[str] | None:
+async def restore_frontier(redis_client: Redis, job_id: str) -> list[tuple[str, int]] | None:
     raw = await redis_client.get(f"checkpoint:{job_id}")
-    return json.loads(raw) if raw else None
+    if raw is None:
+        return None
+    await redis_client.copy(f"seen:{job_id}:saved", f"seen:{job_id}", replace=True)
+    return [(url, depth) for url, depth in json.loads(raw)]
 ```
 
-A background task calls `checkpoint_frontier` every 30-60 seconds while a job runs; `run_job` (§4.7) calls `restore_frontier` before falling back to `job_state.seed_urls`. This bounds data loss on an unclean restart to one checkpoint interval instead of the whole job — the difference between losing 60 seconds of progress and losing the 3.5 hours quantified in §9.
+A background task calls `checkpoint_frontier` every 30-60 seconds while a job runs; `run_job` (§4.7) calls `restore_frontier` before falling back to `job_state.seed_urls`. After an unclean restart the job goes on from the last checkpoint: pages finished since then are fetched again, and the upsert makes that safe. The cost is one checkpoint interval instead of the whole job, the difference between losing 60 seconds of progress and losing the 3.5 hours quantified in §9.
 
 ### 4.7 Worker and job runner
 
@@ -500,9 +538,26 @@ A background task calls `checkpoint_frontier` every 30-60 seconds while a job ru
 # Worker
 # ---------------------------------------------------------------------------
 
+async def enqueue(
+    link: str,
+    depth: int,
+    queue: asyncio.Queue[tuple[str, int]],
+    redis_client: Redis,
+    job_state: JobState,
+) -> None:
+    """Add a link once, if the budget allows it. Never waits: see the backpressure answer in 11."""
+    if not allowed(link) or depth > job_state.budget.max_depth or queue.full():     # see 4.3
+        return
+    link = canonicalize(link)
+    async with job_state.lock:                  # dedup set and queue change together, see 4.6
+        is_new = await redis_client.sadd(f"seen:{job_state.job_id}", link)
+        if is_new and not queue.full() and job_state.budget.admit(depth):
+            queue.put_nowait((link, depth))
+
+
 async def worker(
     worker_id: int,
-    queue: asyncio.Queue[str],
+    queue: asyncio.Queue[tuple[str, int]],
     session: aiohttp.ClientSession,
     rate_limiter: DomainRateLimiter,
     robots: RobotsCache,
@@ -511,22 +566,17 @@ async def worker(
     job_state: JobState,
 ) -> None:
     while True:
-        url = await queue.get()
+        url, depth = await queue.get()
+        job_state.in_flight[url] = depth      # part of the checkpoint until it is done
         try:
-            # Dedup check (canonicalize first -- see 4.3)
-            key = f"scraped:{job_state.job_id}"
-            added = await redis_client.sadd(key, canonicalize(url))
-            if not added:
-                continue
-            await redis_client.expire(key, 86400)
-
             # robots.txt check
             if not await robots.is_allowed(url):
                 continue
 
             # Rate-limited fetch — the slot is held for the whole request, so
             # the per-domain concurrency cap actually caps something.
-            async with rate_limiter.slot(url):
+            delay = await robots.crawl_delay(url)
+            async with rate_limiter.slot(url, delay):
                 html = await fetch_with_retry(session, url)
             if html is None:
                 job_state.errors += 1
@@ -537,18 +587,18 @@ async def worker(
             product = await loop.run_in_executor(None, parse_product, html, url)
             new_links = await loop.run_in_executor(None, extract_product_links, html, url)
 
-            # Enqueue discovered links, budget-checked (see 4.3)
+            # Enqueue discovered links, one level deeper than this page
             for link in new_links:
-                if queue.qsize() < 100_000 and job_state.budget.admit(depth=1):
-                    await queue.put(link)
+                await enqueue(link, depth + 1, queue, redis_client, job_state)
 
             # Persist
-            await write_product(db_pool, product)
+            await write_product(db_pool, job_state.job_id, product)
             job_state.fetched += 1
 
         except Exception:
             job_state.errors += 1
         finally:
+            job_state.in_flight.pop(url, None)
             queue.task_done()
 
 
@@ -565,10 +615,18 @@ async def run_job(
     db_pool: asyncpg.Pool,
     num_workers: int = 50,
 ) -> None:
-    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=200_000)
+    queue: asyncio.Queue[tuple[str, int]] = asyncio.Queue(maxsize=200_000)
+    seen_key = f"seen:{job_state.job_id}"
     restored = await restore_frontier(redis_client, job_state.job_id)
-    for url in (restored or job_state.seed_urls):
-        await queue.put(url)
+    if restored is not None:
+        job_state.budget.pages_seen = await redis_client.scard(seen_key)
+        for item in restored:
+            queue.put_nowait(item)
+    else:
+        await redis_client.delete(seen_key)     # left by a crash before the first checkpoint
+        for url in job_state.seed_urls:
+            await enqueue(url, 0, queue, redis_client, job_state)
+    await redis_client.expire(seen_key, 86400)
 
     job_state.status = "running"
     tasks = [
@@ -578,7 +636,7 @@ async def run_job(
         for i in range(num_workers)
     ]
     checkpointer = asyncio.create_task(
-        _periodic_checkpoint(redis_client, job_state.job_id, queue, interval=60.0)
+        _periodic_checkpoint(redis_client, job_state, queue, interval=60.0)
     )
 
     # try/finally, not a bare cancel after join(). DELETE /jobs/{id} cancels
@@ -587,6 +645,10 @@ async def run_job(
     # ignoring the stop request. Cancellation must propagate.
     try:
         await queue.join()
+        checkpointer.cancel()
+        await asyncio.gather(checkpointer, return_exceptions=True)
+        # A finished job leaves no state, so the same job_id can crawl the site again.
+        await redis_client.delete(f"checkpoint:{job_state.job_id}", seen_key, f"{seen_key}:saved")
         job_state.status = "done"
     finally:
         checkpointer.cancel()
@@ -596,11 +658,11 @@ async def run_job(
 
 
 async def _periodic_checkpoint(
-    redis_client: Redis, job_id: str, queue: asyncio.Queue[str], interval: float
+    redis_client: Redis, job_state: JobState, queue: asyncio.Queue[tuple[str, int]], interval: float
 ) -> None:
     while True:
         await asyncio.sleep(interval)
-        await checkpoint_frontier(redis_client, job_id, queue)
+        await checkpoint_frontier(redis_client, job_state, queue)
 ```
 
 ### 4.8 FastAPI control plane: submit, poll, and stream results
@@ -621,10 +683,12 @@ from dataclasses import dataclass, field
 
 import aiohttp
 import asyncpg
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from redis.asyncio import Redis
+
+from auth import get_current_user
 
 
 @dataclass
@@ -648,6 +712,8 @@ class JobState:
     status: str = "pending"         # pending | running | stopped | done
     fetched: int = 0
     errors: int = 0
+    in_flight: dict[str, int] = field(default_factory=dict)   # url -> depth
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # see 4.6
     task: asyncio.Task | None = None
 
 
@@ -676,13 +742,13 @@ async def lifespan(app: FastAPI):
     await _redis.aclose()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, dependencies=[Depends(get_current_user)])   # login on every route
 
 
 class JobRequest(BaseModel):
     job_id: str
     seed_urls: list[str]
-    workers: int = 50
+    workers: int = Field(default=50, ge=1, le=200)
     max_pages: int = 10_000
     max_depth: int = 5
 
@@ -703,8 +769,11 @@ class ProductOut(BaseModel):
 
 @app.post("/jobs", status_code=202)
 async def submit_job(req: JobRequest) -> JobStatus:
-    if req.job_id in _jobs:
-        raise HTTPException(status_code=409, detail="Job ID already exists")
+    old = _jobs.get(req.job_id)
+    if old is not None and old.task is not None and not old.task.done():
+        raise HTTPException(status_code=409, detail="A job with this ID is running")
+    if not all(allowed(url) for url in req.seed_urls):      # see 4.3
+        raise HTTPException(status_code=422, detail="Seed URL is not on an approved domain")
     budget = CrawlBudget(max_pages=req.max_pages, max_depth=req.max_depth)
     state = JobState(job_id=req.job_id, seed_urls=req.seed_urls, budget=budget)
     _jobs[req.job_id] = state
@@ -740,32 +809,33 @@ async def stream_results(job_id: str) -> AsyncIterator[ProductOut]:
     AsyncIterable[Model] from a path operation emits application/jsonl --
     a consumer processes each record as it arrives instead of buffering
     a giant JSON array until the whole crawl (or query) finishes."""
-    async with _db_pool.acquire() as conn:
+    async with _db_pool.acquire() as conn, conn.transaction():   # an asyncpg cursor needs one
         async for row in conn.cursor(
             "SELECT url, title, price, domain FROM products WHERE job_id = $1", job_id
         ):
             yield ProductOut(**dict(row))
 
 
-@app.get("/jobs/{job_id}/progress")
-async def stream_progress(job_id: str) -> EventSourceResponse:
-    """Native SSE [FastAPI 0.135+] -- no third-party sse-starlette needed.
-    A dashboard subscribes once and gets a fetched/errors tick every second
-    instead of polling GET /jobs/{id} in a loop."""
+def job_or_404(job_id: str) -> JobState:
     state = _jobs.get(job_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    return state
 
-    async def events() -> AsyncIterator[ServerSentEvent]:
-        while state.status == "running":
-            yield ServerSentEvent(
-                data=f'{{"fetched": {state.fetched}, "errors": {state.errors}}}',
-                event="progress",
-            )
-            await asyncio.sleep(1.0)
-        yield ServerSentEvent(data=f'{{"status": "{state.status}"}}', event="done")
 
-    return EventSourceResponse(events())
+@app.get("/jobs/{job_id}/progress", response_class=EventSourceResponse)
+async def stream_progress(state: JobState = Depends(job_or_404)) -> AsyncIterator[ServerSentEvent]:
+    """Native SSE [FastAPI 0.135+] -- no third-party sse-starlette needed.
+    A dashboard subscribes once and gets a fetched/errors tick every second
+    instead of polling GET /jobs/{id} in a loop. The route itself is the
+    generator: FastAPI formats the events only then. The 404 comes from a
+    dependency, because inside the generator the 200 has started."""
+    while state.status in ("pending", "running"):
+        yield ServerSentEvent(
+            data={"fetched": state.fetched, "errors": state.errors}, event="progress"
+        )
+        await asyncio.sleep(1.0)
+    yield ServerSentEvent(data={"status": state.status}, event="done")
 ```
 
 **Testing the control plane.** Since `httpx.AsyncClient(app=app)` was removed in httpx 0.28.0, exercise the FastAPI app in tests through an explicit ASGI transport rather than a remote connection:
@@ -774,9 +844,10 @@ async def stream_progress(job_id: str) -> EventSourceResponse:
 import httpx
 
 async def test_submit_job() -> None:
+    app.dependency_overrides[get_current_user] = lambda: User(id=1)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        resp = await client.post("/jobs", json={"job_id": "j1", "seed_urls": ["https://example.com"]})
+        resp = await client.post("/jobs", json={"job_id": "j1", "seed_urls": ["https://shop.example.com"]})
         assert resp.status_code == 202
 ```
 
@@ -818,17 +889,18 @@ def extract_product_links(html: str, base_url: str) -> list[str]:
     return links
 
 
-async def write_product(pool: asyncpg.Pool, product: ProductRecord) -> None:
+async def write_product(pool: asyncpg.Pool, job_id: str, product: ProductRecord) -> None:
     async with pool.acquire() as conn:
         await conn.execute(
             """
-            INSERT INTO products (url, domain, title, price, description, scraped_at)
-            VALUES ($1, $2, $3, $4, $5, NOW())
+            INSERT INTO products (job_id, url, domain, title, price, description, scraped_at)
+            VALUES ($1, $2, $3, $4, $5, $6, NOW())
             ON CONFLICT (url) DO UPDATE
-                SET price = EXCLUDED.price,
+                SET job_id = EXCLUDED.job_id,      -- a row belongs to the last job that saw the page
+                    price = EXCLUDED.price,
                     scraped_at = EXCLUDED.scraped_at
             """,
-            product.url, product.domain, product.title, product.price, product.description,
+            job_id, product.url, product.domain, product.title, product.price, product.description,
         )
 ```
 
@@ -837,6 +909,7 @@ async def write_product(pool: asyncpg.Pool, product: ProductRecord) -> None:
 ```sql
 CREATE TABLE products (
     id          BIGSERIAL PRIMARY KEY,
+    job_id      TEXT        NOT NULL,
     url         TEXT        NOT NULL UNIQUE,
     domain      TEXT        NOT NULL,
     title       TEXT,
@@ -845,6 +918,7 @@ CREATE TABLE products (
     scraped_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX idx_products_job_id ON products (job_id);
 CREATE INDEX idx_products_domain ON products (domain);
 CREATE INDEX idx_products_scraped_at ON products (scraped_at);
 ```
@@ -901,7 +975,7 @@ Before FastAPI shipped native `AsyncIterable[Model]` → `application/jsonl` sup
 
 ### 5.6 Push vs pull crawl architecture
 
-**Pull (current design):** Workers pull URLs from a central `asyncio.Queue`. Simple, low latency, natural backpressure. Works well for a single-machine deployment.
+**Pull (current design):** Workers pull URLs from a central `asyncio.Queue`. Simple, low latency, one place that decides which new links are taken. Works well for a single-machine deployment.
 
 **Push (distributed):** A central URL scheduler pushes batches of URLs to worker queues (Kafka topics or Redis streams). Enables horizontal scale-out to multiple machines but adds coordination complexity (partition assignment, offset tracking, rebalancing).
 
@@ -952,7 +1026,7 @@ The design decisions above are not academic — they mirror what the industry's 
 
 **Deployment shape.** Run the FastAPI control plane as a normal ASGI deployment (Uvicorn workers behind a reverse proxy) exactly as any other FastAPI service — see [Production Deployment and Scaling](../production_deployment_and_scaling/production_deployment_and_scaling.md) for the general pattern. The worker fleet lives inside the *same* process as background `asyncio.Task`s in this design's single-machine form (§5.6); at the distributed scale in §10, worker fleets run as their own deployment, consuming from a shared Redis-backed or Kafka-backed frontier instead of an in-process queue.
 
-**Starting a crawl.** `POST /jobs` with seed URLs, a page budget, and a depth cap (§4.3) — never start a job without both budget fields set; an unbounded job is the crawler-trap failure mode in §9 waiting to happen.
+**Starting a crawl.** `POST /jobs` with seed URLs on approved domains, a page budget, and a depth cap (§4.3). Never start a job without both budget fields set; an unbounded job is the crawler-trap failure mode in §9 waiting to happen.
 
 **Monitoring a running crawl.** `GET /jobs/{id}` for a point-in-time snapshot, `GET /jobs/{id}/progress` (SSE) for a live dashboard tick, `GET /jobs/{id}/results` (JSON Lines) to consume completed records incrementally rather than waiting for the job to finish. In production, back these with real metrics rather than the in-memory `JobState` counters alone: expose a Prometheus `/metrics` endpoint via `prometheus-fastapi-instrumentator` with `scraped_total`, `errors_total`, `queue_depth`, and `active_workers` gauges.
 
@@ -969,7 +1043,7 @@ The design decisions above are not academic — they mirror what the industry's 
 
 **Getting blocked mid-crawl.** If a domain starts returning `403`/`429` at a rate that outlasts normal backoff, mark the domain "blocked" in the rate limiter (stop dequeueing its URLs entirely) rather than letting workers keep retrying into a growing ban — §9 quantifies what happens when this isn't automated. Recovery is manual: confirm the crawl rate genuinely regressed to the site's published limit (§6), and only re-enable the domain after the ban window the site's own `429` response or support contact indicates has elapsed.
 
-**Configuration.** Per-domain rate limits, worker counts, and budgets are runtime configuration, not code — load them via `pydantic-settings` (see [Configuration and Settings Management](../configuration_and_settings_management/configuration_and_settings_management.md)) so a domain's politeness rate can be tightened after an incident without a redeploy.
+**Configuration.** The approved domains, per-domain rate limits, worker counts, and budgets are runtime configuration, not code — load them via `pydantic-settings` (see [Configuration and Settings Management](../configuration_and_settings_management/configuration_and_settings_management.md)) so a domain's politeness rate can be tightened after an incident without a redeploy.
 
 **Graceful shutdown.** On `SIGTERM`, the `lifespan` context manager's teardown path should checkpoint every running job's frontier before closing the `aiohttp.ClientSession` and `asyncpg.Pool` — a deploy should look like a very short blocked-domain pause to any job in flight, not a lost crawl.
 
@@ -981,9 +1055,9 @@ The design decisions above are not academic — they mirror what the industry's 
 
 **Ignoring `Crawl-delay` and getting the IP blocked.** A misconfigured job crawled one domain at roughly 20 requests/second against that domain's stated 1 request/second `Crawl-delay`. The target's WAF blocked the scraper's egress IP within **4 minutes**. The ban lasted **24 hours**, and because the frontier had no mechanism to mark a domain as blocked (§8), workers kept dequeueing and failing against it for the rest of the run — roughly **40,000 wasted request attempts** against a domain that was never going to answer any of them, crowding out capacity that could have gone to the other domains in the job.
 
-**A calendar page as a crawler trap.** One target site's event calendar had a "next month" link with no terminal date. Without a depth or page-count cap, the frontier grew from **5,000 seed URLs to 2.3 million within 20 minutes**, and by the time an operator noticed, that single domain had consumed **94% of the 200,000-item queue's capacity** — every other domain in the job effectively starved, because the bounded queue (correctly) stopped accepting new URLs once full, and the ones already queued were almost entirely calendar pages. The fix is the `CrawlBudget.admit()` depth/page cap in §4.3, applied per job and enforced at enqueue time, not discovered after the fact.
+**A calendar page as a crawler trap.** One target site's event calendar had a "next month" link with no terminal date. Without a depth or page-count cap, the number of discovered URLs grew from **5,000 seed URLs to 2.3 million within 20 minutes**. The queue holds 200,000, so most of them were refused, and by the time an operator noticed, that single domain had consumed **94% of the queue's capacity**. Every other domain in the job effectively starved, because the bounded queue (correctly) stopped accepting new URLs once full, and the ones already queued were almost entirely calendar pages. The fix is the `CrawlBudget.admit()` depth/page cap in §4.3, applied per job and enforced at enqueue time, not discovered after the fact.
 
-**Duplicate content without canonicalization.** Session-id query parameters (`?sid=...`) turned each real product page into effectively unlimited URL variants. Without stripping known tracking/session parameters before the dedup check (§4.3), the Redis dedup set grew to **40 million entries for what was actually 800,000 unique pages** — a 50x inflation that cost roughly **4 GB of avoidable Redis memory** and caused the same underlying page to be fetched, parsed, and upserted hundreds of times over the course of the crawl, for zero additional data.
+**Duplicate content without canonicalization.** Session-id query parameters (`?sid=...`) turned each real product page into effectively unlimited URL variants. Without stripping known tracking/session parameters before the dedup check (§4.3), the Redis dedup set grew to **40 million entries for what was actually 800,000 unique pages** — a 50x inflation that cost roughly **4 GB of avoidable Redis memory** and caused the same underlying page to be fetched, parsed, and upserted 50 times on average over the course of the crawl, for zero additional data.
 
 **Retrying 429s without honoring `Retry-After`.** An earlier version of the retry logic used a flat exponential backoff for every failure class, including `429`, instead of reading the `Retry-After` header (§4.4). One target's rate-limiting middleware treated the non-compliant retry pattern as abusive and escalated a **60-second** advertised cooldown into a **6-hour** IP-level block once its abuse-detection system flagged the domain's requests. Workers that correctly waited out the advertised `Retry-After` value on the same site lost roughly **2 minutes** in aggregate for the same rate-limit event.
 
@@ -991,7 +1065,7 @@ The design decisions above are not academic — they mirror what the industry's 
 
 ## 10. Capacity Planning
 
-**Worker counts.** From §2's Little's Law arithmetic: the base case (2.78 pages/s) needs only ~3 requests in flight at steady state, and the 10x case (27.8 pages/s) needs ~28. This design provisions 50 workers for the base case and 200 for the 10x case — a 15-20x margin over the theoretical minimum, sized for variance (slow domains, retries, cold robots.txt fetches) rather than the average.
+**Worker counts.** From §2's Little's Law arithmetic: the base case (2.78 pages/s) needs only ~3 requests in flight at steady state, and the 10x case (27.8 pages/s) needs ~28. This design provisions 50 workers for the base case and 200 for the 10x case, a margin of 17x and 7x over the theoretical minimum, sized for variance (slow domains, retries, cold robots.txt fetches) rather than the average.
 
 **Per-host concurrency budget — the real ceiling.** Politeness caps each domain at 5 req/s (§4.2). With `D` domains in the seed set, the system-wide ceiling is `D × 5 req/s`, independent of worker count:
 
@@ -1003,12 +1077,14 @@ The design decisions above are not academic — they mirror what the industry's 
 
 Raising `num_workers` past this ceiling buys nothing: idle coroutines parked on the same per-domain semaphore. The only levers that raise the ceiling itself are widening the domain set, negotiating a higher rate directly with a site, or sharding the same domain's crawl across multiple processes (each with its own rate-limiter state, so two processes each honoring 5 req/s against one domain enforce 10 req/s in aggregate — a deliberate, not accidental, way to raise a single domain's effective rate when the site has agreed to it).
 
-**Egress bandwidth cost.** From §2: 2 GB/hour raw HTML at the base rate, 20 GB/hour at the 10x rate.
+**Inbound traffic cost.** From §2: 2 GB/hour raw HTML at the base rate, 20 GB/hour at the 10x rate. Fetched pages come in, and AWS charges nothing for traffic from the internet. The charge appears when the workers sit in a private subnet, because a NAT gateway bills each GB that it processes in either direction ($0.045 in us-east-1).
 
-| Scale | GB/month fetched | At $0.09/GB egress | Monthly egress cost |
+| Scale | GB/month fetched | NAT gateway at $0.045/GB | Monthly processing cost |
 |---|---|---|---|
-| Base (10k pages/hr) | 2 GB × 24 × 30 = 1,440 GB | × $0.09 | ≈ $130/month |
-| 10x (100k pages/hr) | 20 GB × 24 × 30 = 14,400 GB | × $0.09 | ≈ $1,296/month |
+| Base (10k pages/hr) | 2 GB × 24 × 30 = 1,440 GB | × $0.045 | ≈ $65/month |
+| 10x (100k pages/hr) | 20 GB × 24 × 30 = 14,400 GB | × $0.045 | ≈ $648/month |
+
+Workers in a public subnet with their own public IP avoid this charge.
 
 **Storage cost.** From §2: structured records alone are ~14.4 GB/month (negligible cost). Retaining raw HTML for reprocessing is the number that matters:
 
@@ -1019,7 +1095,7 @@ Raising `num_workers` past this ceiling buys nothing: idle coroutines parked on 
 
 A 30-90 day TTL on raw HTML (keep it only long enough to re-tune extraction logic, then delete it and keep the structured record) keeps this cost bounded rather than growing linearly forever.
 
-**Proxy/IP pool sizing.** Some target sites rate-limit or block by source IP independent of `robots.txt` compliance — a legitimate, politeness-respecting crawler can still exceed a per-IP threshold a site enforces (e.g., 100 req/hour/IP) if the job's target rate for that domain exceeds it. Pool size for one such domain is `target_requests_per_hour / per_IP_limit`: a domain needing 500 req/hour against a 100 req/hour/IP ceiling needs a **5-IP rotation** for that domain alone. Across a job with, say, 10 domains enforcing similar per-IP ceilings, a **50-100 IP rotating pool** covers the job with headroom — sized per-domain, not as one flat number, since domains with generous per-IP limits need none of the pool at all.
+**Per-IP limits of a site.** Some sites limit requests by source IP, for example 100 req/hour/IP, whatever their `robots.txt` says. For a polite crawler (§1, §6) that number is the site's limit for the whole crawler, not for one machine: set the domain's rate to 100 req/hour and plan with it. A domain that needs 500 req/hour then takes five times as long. If that is too slow, ask the site for a higher rate, a feed, or an API. Rotating source IPs to stay under the limit defeats the rule and is a common reason for a permanent block.
 
 ---
 
@@ -1035,7 +1111,7 @@ Two mechanisms in combination: a per-domain `asyncio.Semaphore(5)` caps concurre
 Because it shares one concurrency budget across every domain, so one slow-responding domain (2 s average latency) can occupy most of the open slots while a fast domain (200 ms average) queues behind it, even though the fast domain's own rate limit has headroom to spare. It is a starvation bug, not merely a suboptimal-throughput bug: the fast domain is being limited by an unrelated domain's behavior, not by its own contract. The fix is one semaphore and one pacing lock per domain (§4.2), keyed by `urlparse(url).netloc`.
 
 **Q: How does the URL frontier handle backpressure when pages are discovered faster than they are processed?**
-The `asyncio.Queue(maxsize=200_000)` provides bounded capacity. When the queue is full, `queue.put()` blocks the producer coroutine, creating natural backpressure. Workers calling `queue.task_done()` signal completion, allowing blocked puts to resume. If 200,000 URLs is insufficient for a deep crawl, the frontier can be backed by Redis lists (`LPUSH`/`BRPOP`) which provide persistent, unbounded storage at the cost of Redis round-trips per URL.
+By refusing new links, not by waiting. The usual answer is that `await queue.put()` on a full `asyncio.Queue` blocks the producer. Here the workers are both producers and consumers: if all of them wait in `put()`, nobody calls `get()`, and the crawl stands still for ever. So `enqueue()` (§4.7) checks `queue.full()` and uses `put_nowait()`: a link that does not fit is dropped, and the page budget keeps this rare. If 200,000 URLs is insufficient for a deep crawl, the frontier can be backed by Redis lists (`LPUSH`/`BRPOP`) which provide persistent, unbounded storage at the cost of Redis round-trips per URL.
 
 **Q: What stops a crawler trap like an infinite calendar from consuming the whole run?**
 A hard page-count and depth budget enforced at enqueue time (`CrawlBudget.admit()`, §4.3), independent of how well-formed any individual page's links look. Canonicalization alone does not solve this — a "next month" link produces genuinely distinct canonical URLs forever, so the defense has to be a ceiling on total pages and link depth, not a smarter dedup check. Without one, a single trapped domain consumed 94% of a 200,000-item queue in 20 minutes in this design's own incident history (§9), starving every other domain in the job.
@@ -1056,7 +1132,7 @@ The `RobotsCache` stores a `(parser, timestamp)` tuple per domain and re-fetches
 A check-then-insert sequence has a TOCTOU race: two workers could both check, both find the URL absent, and both attempt to insert, causing a constraint violation. `ON CONFLICT DO UPDATE` (an UPSERT) is atomic at the database level — the second writer's insert becomes an update. It also handles the case where a re-crawl run wants to refresh prices without needing explicit logic to distinguish new vs existing rows.
 
 **Q: How would you add politeness delays that respect the `Crawl-Delay` directive in robots.txt?**
-`RobotFileParser` exposes `crawl_delay(useragent)`, which returns the `Crawl-Delay` value in seconds if the site set one and `None` otherwise. The `DomainRateLimiter` can be extended to read it when initialising a domain's slot: if `robots.crawl_delay("AsyncScraper/1.0")` returns 2, set `_min_interval = 2.0` for that domain rather than the default `1/max_rps`, and take `max()` of the two so a site's stated delay can only ever slow you down. Semrush's own crawler caps the delay it will honor at 10 seconds (§6) for the same reason this design bounds worker resources generally — an unbounded honored delay lets one site's `robots.txt` stall a worker indefinitely. `request_rate(useragent)` is the related accessor for the `Request-Rate` directive.
+`RobotFileParser` exposes `crawl_delay(useragent)`, which returns the `Crawl-Delay` value in seconds if the site set one and `None` otherwise. The worker (§4.7) passes it to `rate_limiter.slot(url, delay)`, and the limiter takes `max()` of it and the default `1/max_rps`, so a stated delay of 2 gives one request every 2 s, and a site's delay can only ever slow you down. The limiter honors at most 10 seconds, as Semrush's own crawler does (§6), for the same reason this design bounds worker resources generally — an unbounded honored delay lets one site's `robots.txt` stall a worker indefinitely. `request_rate(useragent)` is the related accessor for the `Request-Rate` directive.
 
 **Q: How do you monitor crawl health in production?**
 The `JobState` dataclass tracks `fetched` and `errors` counts exposed via `GET /jobs/{job_id}` and streamed live via SSE (§4.8). For production monitoring: (1) expose a Prometheus `/metrics` endpoint with `scraped_total`, `errors_total`, `queue_depth`, and `active_workers` gauges using `prometheus-fastapi-instrumentator`; (2) alert if `errors/fetched > 10%` over a 5-minute window (§8); (3) track p95 fetch latency per domain to catch a slow-down before the error rate itself moves, since a rising latency on one domain is often the leading indicator of an impending block.

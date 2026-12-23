@@ -1,0 +1,301 @@
+# The model hangs in the middle of an answer. Which clock sees it?
+writer fastapi-02
+page fastapi/case_studies/design_ml_inference_api_fastapi.md
+stage 3.6 29.2 10
+example 0 15 20 30 45 55 60 65 75 90 105 120 135 150 3 8 10 a slow model that sends one of 10 pieces every 15 s
+M server 0.95,4.4 purple h=36 "model" "sends"
+A server 2.3,4.4 blue h=36 "app" ""
+R browser 3.65,4.4 blue h=36 "reader" "waits"
+P cells 2.3,19.6 grey "_ _ _ _ _ _ _ _ _ _" side=28 tall=16 "the answer: 10 pieces"
+C cells 2.3,12 grey "_" side=344 tall=38 below "the clock of the app"
+tb bar 2.3,12 gold w=170 0 "total" "of 120 s"
+gb bar 2.3,12 gold hidden w=170 0 "gap" "of 20 s"
+t text 2.3,22 ""
+k text 2.3,24 "blue: a piece that arrived. red: error"
+r1 text 2.3,26.4 ""
+r2 text 2.3,28.4 ""
+d0 dot 1.3,2.8 blue hidden
+d1 dot 1.3,2.8 blue hidden
+d2 dot 1.3,2.8 blue hidden
+d3 dot 1.3,2.8 blue hidden
+d4 dot 1.3,2.8 blue hidden
+link M A
+link A R
+
+> A slow model sends a piece every 15 s. The app lets an answer take 120 s.
+quote A team shipped generation with one 120-second
+show d1
+then fill tb 1/8
+move d1 2.05,2.8
+show d2
+then fill tb 2/8
+move d2 2.05,2.8
+move d1 3.3,2.8
+show d3
+then fill tb 3/8
+set tb "45 of 120 s"
+move d3 2.05,2.8
+move d2 3.3,2.8
+hide d1
+paint P[0] blue
+then move d3 3.3,2.8
+hide d2
+paint P[1] blue
+then hide d3
+paint P[2] blue
+move d2 1.3,2.8
+move d1 1.3,2.8
+then move d3 1.3,2.8
+expect 3 P blue
+
+> The model hangs. This clock sees only the total: the reader waits 75 s more.
+quote neither the total timeout (almost two minutes left) nor any TCP signal fired.
+math 120 - 45 = 75
+paint M red
+set M "hangs"
+set tb "of 120 s"
+then fill tb 4/8
+then fill tb 5/8
+then fill tb 6/8
+then fill tb 7/8
+then fill tb 8/8
+set tb "120 of 120 s"
+then send C A "time is up"
+then send A R "error" red
+then paint R red
+set R "error"
+set r1 "total clock: a hang is seen after 75 s"
+
+> Start again. The model is healthy, and the same clock cuts its answer after 8.
+quote A total-request timeout must be sized for the legitimate worst case
+math 120 / 15 = 8
+paint M purple
+set M "sends"
+fill tb 0
+set tb "of 120 s"
+paint P[0..2] grey
+paint R blue
+set R "waits"
+then show d1
+then fill tb 1/8
+move d1 2.05,2.8
+show d2
+then fill tb 2/8
+move d2 2.05,2.8
+move d1 3.3,2.8
+show d3
+then fill tb 3/8
+move d3 2.05,2.8
+move d2 3.3,2.8
+hide d1
+paint P[0] blue
+show d4
+then fill tb 4/8
+move d4 2.05,2.8
+move d3 3.3,2.8
+hide d2
+paint P[1] blue
+move d1 1.3,2.8
+show d0
+then fill tb 5/8
+move d0 2.05,2.8
+move d4 3.3,2.8
+hide d3
+paint P[2] blue
+move d2 1.3,2.8
+show d1
+then fill tb 6/8
+move d1 2.05,2.8
+move d0 3.3,2.8
+hide d4
+paint P[3] blue
+move d3 1.3,2.8
+show d2
+then fill tb 7/8
+move d2 2.05,2.8
+move d1 3.3,2.8
+hide d0
+paint P[4] blue
+move d4 1.3,2.8
+show d3
+then fill tb 8/8
+move d3 2.05,2.8
+move d2 3.3,2.8
+hide d1
+paint P[5] blue
+move d0 1.3,2.8
+then move d3 3.3,2.8
+hide d2
+paint P[6] blue
+then hide d3
+paint P[7] blue
+move d2 1.3,2.8
+move d1 1.3,2.8
+then move d3 1.3,2.8
+set tb "120 of 120 s"
+then send C A "time is up"
+then send A R "error" red
+then paint R red
+set R "error"
+set r2 "total clock: a healthy answer is cut at 8 of 10"
+expect 8 P blue
+
+> Start again with a clock for the gap. Each piece sets it back to 0.
+quote The idle-gap timeout resets on every token
+hide tb
+paint P[0..7] grey
+paint R blue
+set R "waits"
+set r1 ""
+set r2 ""
+set t "time: 0 s"
+then show gb
+then show d1
+then fill gb 3/4
+set t "time: 15 s"
+move d1 2.05,2.8
+then fill gb 0
+move d1 3.3,2.8
+show d2
+then fill gb 3/4
+set t "time: 30 s"
+move d2 2.05,2.8
+hide d1
+paint P[0] blue
+then fill gb 0
+move d2 3.3,2.8
+move d1 1.3,2.8
+show d3
+then fill gb 3/4
+set t "time: 45 s"
+move d3 2.05,2.8
+hide d2
+paint P[1] blue
+then fill gb 0
+move d3 3.3,2.8
+move d2 1.3,2.8
+then hide d3
+paint P[2] blue
+then move d3 1.3,2.8
+expect 3 P blue
+
+> The model hangs. No piece sets the clock back, so it ends the wait after 20 s.
+quote IDLE_GAP_TIMEOUT_S = 20.0
+math 45 + 20 = 65
+paint M red
+set M "hangs"
+then fill gb 1/2
+set t "time: 55 s"
+then fill gb 1
+set t "time: 65 s"
+then send C A "time is up"
+then send A R "error" red
+then paint R red
+set R "error"
+set r1 "hang: seen after 20 s, before: after 75 s"
+
+> Now the healthy answer again. No gap is over 15 s, so all 10 pieces arrive.
+quote slow-but-steady completion never
+math 10 * 15 = 150
+paint M purple
+set M "sends"
+fill gb 0
+paint P[0..2] grey
+paint R blue
+set R "waits"
+set t "time: 0 s"
+then show d1
+then fill gb 3/4
+set t "time: 15 s"
+move d1 2.05,2.8
+then fill gb 0
+move d1 3.3,2.8
+show d2
+then fill gb 3/4
+set t "time: 30 s"
+move d2 2.05,2.8
+hide d1
+paint P[0] blue
+then fill gb 0
+move d2 3.3,2.8
+move d1 1.3,2.8
+show d3
+then fill gb 3/4
+set t "time: 45 s"
+move d3 2.05,2.8
+hide d2
+paint P[1] blue
+then fill gb 0
+move d3 3.3,2.8
+move d2 1.3,2.8
+show d4
+then fill gb 3/4
+set t "time: 60 s"
+move d4 2.05,2.8
+hide d3
+paint P[2] blue
+then fill gb 0
+move d4 3.3,2.8
+move d3 1.3,2.8
+show d0
+then fill gb 3/4
+set t "time: 75 s"
+move d0 2.05,2.8
+hide d4
+paint P[3] blue
+then fill gb 0
+move d0 3.3,2.8
+move d4 1.3,2.8
+show d1
+then fill gb 3/4
+set t "time: 90 s"
+move d1 2.05,2.8
+hide d0
+paint P[4] blue
+then fill gb 0
+move d1 3.3,2.8
+move d0 1.3,2.8
+show d2
+then fill gb 3/4
+set t "time: 105 s"
+move d2 2.05,2.8
+hide d1
+paint P[5] blue
+then fill gb 0
+move d2 3.3,2.8
+move d1 1.3,2.8
+show d3
+then fill gb 3/4
+set t "time: 120 s"
+move d3 2.05,2.8
+hide d2
+paint P[6] blue
+then fill gb 0
+move d3 3.3,2.8
+move d2 1.3,2.8
+show d4
+then fill gb 3/4
+set t "time: 135 s"
+move d4 2.05,2.8
+hide d3
+paint P[7] blue
+then fill gb 0
+move d4 3.3,2.8
+move d3 1.3,2.8
+show d0
+then fill gb 3/4
+set t "time: 150 s"
+move d0 2.05,2.8
+hide d4
+paint P[8] blue
+then fill gb 0
+move d0 3.3,2.8
+move d4 1.3,2.8
+then hide d0
+paint P[9] blue
+then move d0 1.3,2.8
+then paint R green
+set R "complete"
+set M "done"
+set r2 "healthy: 10 of 10, before: cut at 8"
+expect 10 P blue

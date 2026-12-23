@@ -1,0 +1,91 @@
+# The browser blocks the evil page. Why does its command run on your computer?
+writer fastapi-03
+page fastapi/security_hardening_and_owasp/security_hardening_and_owasp.md
+stage 3.6 35 10
+example 0 1 the count of the commands that ran
+P detective 0.98,4 orange h=30 "evil page" ""
+B browser 2.3,4 blue h=30 "your browser" ""
+T terminal 3.6,4 purple h=30 "local tool" "FastAPI 0.131"
+G cells 2.3,14.2 grey "_" side=14 tall=104 below "the browser's gate"
+R cells 3.4,23 grey "0" side=44 tall=26 below "commands run"
+c value 0.98,12.6 orange hidden "cmd: JSON"
+n value 0.98,12.6 orange hidden "cmd: no type"
+a value 2.75,17 blue hidden "allowed?"
+no value 3.5,17 red hidden "no"
+ok value 3.4,17 grey hidden "done"
+e value 3.4,17 red hidden "422"
+k text 2.3,28.2 "orange: from the evil page. green: let in. red: refused"
+u text 2.3,30.2 "Chrome 142+ asks you first. Here you said Allow."
+r1 text 2.3,32.2 ""
+r2 text 2.3,34.2 ""
+
+> An evil page sends a command as JSON to a tool that runs on your computer.
+quote attacker page https://evil.example
+quote FastAPI tool on localhost, no auth
+quote Chrome 142+ asks the user before a public page may reach a local address
+show c
+then move c 1.72,12.6
+expect 1 c orange
+
+> For JSON the browser first asks the tool. The tool does not allow this page: no.
+quote A browser sends a cross-origin POST without a CORS preflight when the request is "simple"
+show a
+then move a 3.4,17
+then hide a
+show no
+then move no 2.62,17
+then paint G[0] red
+then paint c red
+set r1 "with a type: the browser stops it"
+
+> Now the page sends the same body and leaves out its type, the word "JSON".
+quote sends no Content-Type
+hide c
+hide no
+paint G[0] grey
+then show n
+then move n 1.66,12.6
+expect 1 n orange
+
+> A simple request: no type, so the browser does not ask the tool. It sends it.
+quote so it needs no preflight
+paint G[0] green
+move n 3.36,12.6
+expect 1 n orange
+
+> Up to FastAPI 0.131 the tool still reads it as JSON. So the command runs.
+quote <= 0.131 : body parsed as JSON -> Pydantic model validates -> handler runs
+move n 3.4,20.2
+then hide n
+set R[0] "1"
+paint R[0] orange
+set r2 "no type: 0.131 runs it"
+
+> The browser hides the answer from the page. That is too late: the command ran.
+quote The browser blocks the attacker from reading
+quote the response, but the server has already run the handler
+show ok
+then move ok 2.68,17
+paint G[0] red
+then paint ok red
+set P "sees: nothing"
+expect 1 ok red
+
+> Start again with 0.132. The tool wants a JSON type: it says 422, nothing runs.
+quote >= 0.132 : body left as bytes -> 422 model_attributes_type -> handler never runs
+hide ok
+set P ""
+set T "FastAPI 0.132"
+set R[0] "0"
+paint R[0] grey
+paint G[0] green
+set r2 ""
+move n 0.98,12.6
+then show n
+then move n 3.36,12.6
+then paint n red
+show e
+then move e 2.68,17
+paint G[0] red
+set r2 "no type: 0.131 runs it, 0.132 refuses it"
+expect 1 n red

@@ -343,6 +343,8 @@ When writeback of a dirty page fails (a dying disk, a thin-provisioned volume ou
 
 PostgreSQL's checkpointer used to log the error and retry the checkpoint on its next cycle; the retry "succeeded", the WAL was later recycled, and the only copy of those changes was lost. A PostgreSQL 12 commit changed the behaviour to **PANIC on `fsync` failure**, back-patched to 11, 10, 9.6, 9.5 and 9.4. InnoDB and WiredTiger made similar changes. The USENIX ATC 2020 paper "Can Applications Recover from fsync Failures?" studies the general problem.
 
+<!-- clip fsync-retry-lies -->
+
 ### Simulating crash consistency
 
 A toy journal, crashed at every possible I/O step, always recovers to all-old or all-new:

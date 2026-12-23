@@ -61,16 +61,17 @@ flowchart TD
     SEQ --> CAU("Causal<br/>causes precede effects")
     CAU --> FIFO("FIFO / session<br/>ordered within a session")
     FIFO --> MONO("Monotonic reads<br/>never go backward")
-    MONO --> RYW("Read-your-writes<br/>see your own writes")
-    RYW --> EVT("Eventual<br/>converges eventually")
+    FIFO --> RYW("Read-your-writes<br/>see your own writes")
+    MONO --> EVT("Eventual<br/>converges eventually")
+    RYW --> EVT
 
-    class LIN req
+    class LIN lossN
     class SEQ,CAU mathOp
-    class FIFO,MONO,RYW req
+    class FIFO,MONO,RYW base
     class EVT train
 ```
 
-Strongest (red, top) to weakest (green, bottom) — color tracks the coordination cost from the Section 4 table, where red is the highest cost and green is the lowest.
+Monotonic reads and read-your-writes stand side by side, because a system can give one without the other. Strongest (red, top) to weakest (green, bottom) — the color follows the Cost column of the Section 4 table.
 
 **Raft Consensus — Leader Election and Log Replication**
 
@@ -217,7 +218,7 @@ Read the `N=4` and `N=6` rows again. Adding a node to an odd cluster buys nothin
 
 **Safety**:
 - A leader never overwrites its log; it only appends
-- A committed entry will always be present in the logs of future leaders (log matching property)
+- A committed entry will always be present in the logs of future leaders (Leader Completeness property)
 - Only nodes with up-to-date logs can become leaders (election restriction)
 
 ```java
@@ -275,6 +276,8 @@ Paxos rounds:  classic = 2 RTT (prepare + accept)
   SLOWER of the two, 95.0 ms  ->  commit = 95.5 ms, a 38x jump.
 ```
 
+<!-- clip raft-commit-at-second-answer -->
+
 The lesson placement engineers act on: keep `quorum` nodes close together and the rest wherever durability demands. A 5-node group with 3 nodes in one region commits at regional speed while the two distant replicas still hold full copies for disaster recovery — but note the flip side the example shows. The moment the two nearby followers are down, the far replicas *become* the quorum and latency jumps 38x. That cliff is not a bug; it is the system correctly choosing consistency over latency, and it is what a PC/EC system in Section 12's PACELC answer feels like in production.
 
 ### Raft Membership Changes: Joint Consensus and Single-Server Steps
@@ -292,6 +295,8 @@ Changing the voter set is the one place a correct Raft implementation can still 
 
   {A, B} and {C, D, E} share no node -> two leaders, same term, divergent logs
 ```
+
+<!-- clip raft-old-and-new-majority -->
 
 Raft closes the window in one of two ways:
 
@@ -401,6 +406,8 @@ receive a message stamped (l.m, c.m):
 
 Compare `(l, c)` lexicographically. Two properties come out of this and they are the whole reason HLC exists: `a -> b` implies `hlc(a) < hlc(b)` (so causality is never inverted, unlike a bare wall clock), and `l` stays within the clock-drift bound of physical time (so a timestamp is still meaningful as a *date* and can be handed to a user or used to pick a snapshot, unlike a Lamport counter). It also costs `O(1)` space per node, not the `O(N)` of a vector clock.
 
+<!-- clip hybrid-clock-keeps-order -->
+
 What HLC does **not** give you is Spanner's external consistency. HLC bounds the error, it does not wait it out: CockroachDB assumes a maximum clock offset (`--max-offset`, default `500ms`) and gives every read an *uncertainty interval* of that width. A value timestamped inside that interval cannot be classified as past or future, so the reading transaction restarts at a higher timestamp. A node that finds its clock more than 80% of the maximum offset away from a majority of its peers shuts itself down rather than risk a stale read — the same failure the Section 10 Cassandra pitfall describes, handled by fencing the node instead of accepting the write. Spanner instead measures the uncertainty with TrueTime and *commit-waits* it out, which is why it gets strict serializability and HLC systems get serializability with restarts. See [`newsql_and_distributed_sql/`](../newsql_and_distributed_sql/newsql_and_distributed_sql.md) for the TrueTime mechanism.
 
 ### Paxos vs Raft
@@ -504,6 +511,8 @@ flowchart LR
 ```
 
 nodetool repair manually triggers this Merkle-tree comparison; comparing root hashes lets Cassandra skip identical subtrees and transfer only the diverged leaf data, far cheaper than re-syncing an entire token range.
+
+<!-- clip merkle-tree-finds-the-difference -->
 
 ---
 
@@ -617,7 +626,9 @@ The paper's own figures for the inequality: `broadcastTime` 0.5-20ms on a typica
 
 Row 2 versus row 4 is the reason etcd widened the range beyond the paper's suggestion: the paper's 150ms window assumes a fast local network, and on a 20ms cloud network it still splits the vote in half of all elections. Randomization does not have to make collisions impossible — each retry redraws, so a 0.533 split rate still elects a leader in 2.14 elections on average. It only has to make the collision probability strictly less than 1, which a zero-width range fails to do.
 
-**Monotonic reads violated by load balancer round-robin**: A user submits a form. The POST goes to replica 1. The redirect reads from replica 2 (next request in round-robin). Replica 2 has not received the update yet. User sees stale data. Fix: sticky sessions (route all requests from one session to one replica) or read from primary for write-following reads.
+**Monotonic reads violated by load balancer round-robin**: A user opens a page. The first read goes to replica 1, which shows a new comment. The user reloads, and round-robin sends the second read to replica 2, which has not received the comment yet. The comment is gone. Fix: sticky sessions (route all reads from one session to one replica).
+
+<!-- clip monotonic-reads -->
 
 ---
 
@@ -682,7 +693,7 @@ Read-your-writes guarantees that a client always sees the effects of its own pri
 **Q: What is the CAP theorem and what does "you can only choose 2 of 3" mean in practice?**
 **Short:** Since network partitions are unavoidable, CAP really forces a choice between consistency and availability once a partition occurs.
 
-CAP says a distributed system can provide at most two of Consistency, Availability and Partition tolerance — and since partitions are not optional in a real network, the real choice is C or A during a partition. Consistency here means every read returns the most recent write, Availability means every request receives a non-error response, and Partition tolerance means the system keeps operating when the network splits. "Choose 2 of 3" is therefore a misleading slogan: nobody gets to drop P, so systems are really either CP or AP. CP systems reject or block writes on the minority side when a partition is detected (etcd, ZooKeeper, CockroachDB); AP systems accept writes on both sides and reconcile later (Cassandra, DynamoDB, CouchDB). A "CA" system in the CAP sense is only a single-node database, where there is no network to partition. In practice: pick your consistency model based on which failure mode is more tolerable for your business.
+CAP says a distributed system can provide at most two of Consistency, Availability and Partition tolerance — and since partitions are not optional in a real network, the real choice is C or A during a partition. Consistency here means every read returns the most recent write, Availability means every request receives a non-error response, and Partition tolerance means the system keeps operating when the network splits. "Choose 2 of 3" is therefore a misleading slogan: nobody gets to drop P, so systems are really either CP or AP. CP systems reject or block writes on the minority side when a partition is detected (etcd, ZooKeeper, CockroachDB); AP systems accept writes on both sides and reconcile later (Cassandra, CouchDB, and DynamoDB global tables in their default MREC mode; inside one Region a DynamoDB partition has one leader that takes all writes). A "CA" system in the CAP sense is only a single-node database, where there is no network to partition. In practice: pick your consistency model based on which failure mode is more tolerable for your business.
 
 **Q: How does eventual consistency work in Cassandra and what are its failure modes?**
 **Short:** Cassandra's tunable consistency lets CL=ONE risk stale or lost data, while CL=QUORUM guarantees survival of a single node failure.
@@ -740,7 +751,7 @@ The leader of a partition's replication group serves writes and strongly consist
 
 - **Default to the weakest consistency model** that the business operation can tolerate — weaker models are faster and more available.
 - **Use linearizable reads for distributed locks and leader election** — stale reads can grant two clients the same lock.
-- **Implement monotonic reads** for user-facing applications by using sticky sessions or primary reads for write-following reads.
+- **Implement monotonic reads** for user-facing applications with sticky sessions, and read-your-writes with primary reads after a write.
 - **Never assume wall-clock ordering** in distributed systems — use logical clocks (Lamport, vector, HLC) where ordering matters.
 - **Test with network partitions** — Jepsen tests, Toxiproxy, or similar tools; consistency violations often only appear under partition scenarios.
 - **Run Raft/Paxos clusters with odd node counts** — 3, 5, or 7 nodes to ensure a clear quorum majority exists during any single partition.

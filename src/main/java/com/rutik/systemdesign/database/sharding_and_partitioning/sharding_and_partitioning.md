@@ -136,7 +136,7 @@ CREATE TABLE orders_2024_q2 PARTITION OF orders
 Query with partition pruning:
   SELECT * FROM orders WHERE created_at >= '2024-02-01' AND created_at < '2024-03-01';
   → Planner accesses only orders_2024_q1 (one partition, not all)
-  → "Partitions: orders_2024_q1" in EXPLAIN output
+  → EXPLAIN shows a scan of orders_2024_q1 only
 ```
 
 ---
@@ -181,6 +181,8 @@ mod-N hashing      :  fraction moved = N / (N+1)        (everything except the l
 
 The 9% vs 91% pair for a 10-node cluster is the number quoted in Section 12 — it falls straight out of `1/(N+1)` and `N/(N+1)`.
 
+<!-- clip ring-one-server-leaves -->
+
 **The one case where mod-N is not terrible: exact doubling.** Go from `N` to `2N` and the arithmetic changes shape. Any key with `key % N = r` lands on either `r` or `r+N` under `% 2N`, so exactly half the keys stay put:
 
 ```
@@ -195,6 +197,8 @@ The 9% vs 91% pair for a 10-node cluster is the number quoted in Section 12 — 
 This is why Section 10's "4 to 8 shards moves 50% of data" is the *best* mod-N case, not the typical one, and why teams that must live with mod-N always resize by doubling.
 
 **Virtual nodes (vnodes)**: Without virtual nodes, 3 physical nodes have 3 points on the ring, causing uneven distribution. Virtual nodes assign each physical node ~150 random positions on the ring. Each physical node still owns ~1/N of the ring, but spread over 150 arcs instead of one. Distribution is now statistically uniform. Adding a physical node by giving it M virtual nodes from each existing node moves ~M/total_vnodes fraction of data from each existing node.
+
+<!-- clip many-points-share-the-load -->
 
 ```
 Cassandra defaults: num_tokens = 16 virtual nodes per physical node
@@ -343,7 +347,7 @@ Postgres has two ways to shard, and they put the routing logic in different plac
 
 A hotspot occurs when one shard receives disproportionately more reads/writes than others:
 
-**Sequential primary key hotspot**: All inserts go to the shard containing the max key value. Fix: UUID, ULID, or hash-sharded sequences.
+**Sequential primary key hotspot**: All inserts go to the shard containing the max key value. Fix: hash the shard key, use hash-sharded sequences, or use random UUIDs (v4). ULIDs, UUIDv7 and Snowflake IDs grow with time, so with range shards they keep the hotspot.
 
 **Celebrity/firehose hotspot**: User ID 1 (celebrity with 100M followers) generates 1000x more write traffic than average users. A single shard hosts all of user 1's data and gets overwhelmed.
 
@@ -392,12 +396,14 @@ effective capacity = N_shards x per_shard_limit / skew_factor
 Compare the same cluster after switching to a hashed shard key:
 
 ```
-  shard QPS : 12,000  11,000  10,000  11,000     mean = 11,000
-  skew factor = 12,000 / 11,000 = 1.09           CV = 707 / 11,000 = 0.064
-  effective capacity = 120,000 / 1.09 = 110,000 QPS   -> 92% of what was bought
+  shard QPS : 24,000  22,000  21,000  23,000     total = 90,000, mean = 22,500
+  skew factor = 24,000 / 22,500 = 1.07           CV = 1,118 / 22,500 = 0.050
+  effective capacity = 120,000 / 1.07 = 112,000 QPS   -> 93% of what was bought
 ```
 
 Note what did *not* change between the two tables: the number of shards. Doubling from 4 to 8 shards under the sequential key would have left the hot shard exactly as hot, because the newest IDs still all live in one place. Skew is a key-choice problem, and no amount of hardware fixes it — this is the whole reason Section 13 puts "choose the shard key that matches your access pattern" first.
+
+<!-- clip newest-ids-hit-one-shard -->
 
 ```mermaid
 flowchart LR
@@ -425,6 +431,8 @@ flowchart LR
 ```
 
 Three independent fixes for a celebrity-tenant hotspot: shard writes across random sub-shard suffixes, pin the hot tenant to a dedicated shard through directory routing, or switch from push (fan-out at write) to pull (fan-in at read) for accounts over the 10K-follower threshold.
+
+<!-- clip one-key-fills-one-shard -->
 
 ### PostgreSQL Declarative Partitioning
 
@@ -572,13 +580,13 @@ None of the three sharding triggers — sustained durable writes over 50K TPS, a
 
 **Re-sharding from 4 to 8 shards at scale**: Team initially shards into 4 databases. After growth, they need 8. Moving 50% of data (each shard splits) takes weeks and requires complex dual-write logic. Fix: use the Vitess `Reshard` workflow for online re-sharding, or use consistent hashing with virtual nodes so shard count is logical and remapping is data-movement-minimal.
 
-**Partition bloat from too many tiny partitions**: Team creates daily partitions for a table with 10M rows/day. After 3 years: 1095 partitions. PostgreSQL's planner overhead for partition pruning with 1000+ partitions becomes significant (~10ms plan time). Fix: use monthly partitions and sub-partition if needed; or use range partitions with rolling windows and detach/drop old partitions automatically.
+**Partition bloat from too many tiny partitions**: Team creates daily partitions for a table with 10M rows/day. After 3 years: 1095 partitions. A query on one day still plans fast, because pruning leaves one partition. A query without `created_at` keeps all 1,095 in its plan, and planning alone takes about 10 ms. Fix: use monthly partitions and sub-partition if needed; or use range partitions with rolling windows and detach/drop old partitions automatically.
 
-**Stated plainly.** "Partition granularity is a straight trade: finer partitions prune more rows per query, but the planner pays a cost on every single query, proportional to how many partitions exist." The trap is that the pruning win is capped by your retention window while the planner cost grows without bound, so a scheme that was free in month one becomes a tax in year three.
+**Stated plainly.** "Partition granularity is a straight trade: finer partitions prune more rows per query, but a query that cannot prune pays for every partition that stays in its plan." The PostgreSQL documentation says that the planner handles up to a few thousand partitions fairly well when typical queries prune all but a few, and that planning takes longer and uses more memory when more partitions remain after pruning.
 
 ```
-partition count   = retention_period / partition_width
-planner overhead ~= partition_count x per_partition_planning_cost
+partition count    = retention_period / partition_width
+planner overhead  ~= partitions_left_after_pruning x per_partition_planning_cost
 rows per partition = daily_rows x partition_width_in_days
 ```
 
@@ -586,8 +594,9 @@ rows per partition = daily_rows x partition_width_in_days
 |--------|------------|
 | `retention_period` | How far back the table keeps data before partitions are detached and dropped |
 | `partition_width` | Time span each partition covers — the knob (daily, weekly, monthly) |
-| `partition_count` | How many child tables the planner must consider on every query |
-| `per_partition_planning_cost` | Roughly-constant planner work per partition; total plan time scales linearly with count |
+| `partition_count` | How many child tables exist |
+| `partitions_left_after_pruning` | Child tables that stay in the plan: one for a one-day query, all of them for a query without the partition key |
+| `per_partition_planning_cost` | Planner work for each partition that stays, treated as constant here |
 | `daily_rows` | Ingest rate, `10M/day` here — fixed by the business, not a tuning knob |
 
 **Walk one example.** The same 3-year, 10M-rows/day table under two widths:
@@ -598,16 +607,19 @@ rows per partition = daily_rows x partition_width_in_days
   partition_count    365 x 3 = 1,095         12 x 3 = 36
   rows / partition   10M                     ~304M   (10M x 365/12)
   total rows         1,095 x 10M = 10.95B    same 10.95B
-  plan time          ~10 ms   (measured)     ~10 x 36/1095 = 0.33 ms
 
-  ratio: 1,095 / 36 = 30.4x more partitions, and ~30.4x the plan time
+  a query on one day (prunes)
+  partitions left    1                       1
+  plan time          short in both schemes
 
-  cost on a 5 ms query executed 2,000 times per second:
-    daily   : 10.00 ms plan + 5 ms exec = 15.00 ms  -> plan is 67% of the query
-    monthly :  0.33 ms plan + 5 ms exec =  5.33 ms  -> plan is  6% of the query
+  a query without created_at (cannot prune)
+  partitions left    1,095                   36
+  plan time          ~10 ms                  ~10 x 36/1095 = 0.33 ms
+
+  ratio: 1,095 / 36 = 30.4x more partitions in the plan, and ~30.4x the plan time
 ```
 
-Both schemes prune to the same handful of rows for a one-day query; only the planner bill differs. That 10ms is paid *before* the first row is read, on every query, forever — which is why the fix is monthly partitions with sub-partitioning where a genuinely finer grain is needed, not daily partitions everywhere.
+The 10 ms is paid *before* the first row is read, and only by queries that cannot prune. Each session also keeps the metadata of every partition that it touches in its own memory. So choose monthly partitions when some frequent queries do not carry the partition key, and daily ones only when nearly all of them do.
 
 **Indexes that silently stop propagating to new partitions**: `CREATE INDEX ON parent (col)` on a partitioned table creates a partitioned index that cascades to every existing partition *and* to every partition attached later — that is the behaviour you want, and it is the default. Two ways teams lose it: writing `CREATE INDEX ON ONLY parent (...)`, which creates an invalid parent-only index that new partitions do not inherit until each child index is attached with `ALTER INDEX ... ATTACH PARTITION`; and creating indexes directly on each child table instead, in which case nothing propagates and the partition created next Monday by the maintenance job has no index at all. Verify with `\d+ parent` that the index is listed as partitioned, and let `pg_partman` create partitions so template indexes are applied consistently.
 
@@ -670,7 +682,7 @@ With mod-N hashing (`hash(key) % N`), adding a new node changes N, causing almos
 **Q: How does PostgreSQL partition pruning work and what are its limitations?**
 **Short:** Partition pruning skips partitions excluded by a WHERE clause on the partition key, but needs that key present.
 
-The query planner compares the WHERE clause with each partition's bounds (constraint exclusion is the older mechanism, used only for inheritance-based partitioning). If a query's WHERE clause includes a condition on the partition key that can exclude certain partitions (e.g., `created_at >= '2024-01-01'` excludes all partitions with upper bounds before 2024), those partitions are not scanned. Limitations: (1) Partition pruning requires the partition key in the WHERE clause — queries without it access all partitions. (2) A key expressed only through a join or a subquery result cannot be pruned at plan time; PostgreSQL falls back to execution-time pruning, which does eliminate partitions for parameterized and `PARTITION BY HASH` lookups but reports the saving as "Subplans Removed" after the fact rather than producing a smaller plan. (3) With 1000+ partitions, planning overhead increases noticeably. (4) Planner overhead is proportional to partition count even for partitions the query will ultimately prune away.
+The query planner compares the WHERE clause with each partition's bounds (constraint exclusion is the older mechanism, used only for inheritance-based partitioning). If a query's WHERE clause includes a condition on the partition key that can exclude certain partitions (e.g., `created_at >= '2024-01-01'` excludes all partitions with upper bounds before 2024), those partitions are not scanned. Limitations: (1) Partition pruning requires the partition key in the WHERE clause — queries without it access all partitions. (2) A key expressed only through a join or a subquery result cannot be pruned at plan time; PostgreSQL falls back to execution-time pruning, which does eliminate partitions for parameterized and `PARTITION BY HASH` lookups but reports the saving as "Subplans Removed" after the fact rather than producing a smaller plan. (3) Planning time and memory grow with the number of partitions that remain after pruning. A few thousand partitions work well when typical queries prune all but a few, and badly when queries do not carry the key.
 
 **Q: How do you perform zero-downtime re-partitioning of a large table?**
 **Short:** Build the new partitioned table alongside the old one, backfill and sync changes, then swap names at cutover.
@@ -722,7 +734,7 @@ Partition-wise joins (off by default; enable with `enable_partitionwise_join = o
 ## 13. Best Practices
 
 - **Choose the shard key that matches your primary access pattern** — changing it later requires re-sharding all data.
-- **Use UUIDs, ULIDs, or Snowflake IDs** as primary keys from day one to avoid sequential ID hotspots.
+- **Use random UUIDs (v4) or a hashed shard key** to avoid sequential ID hotspots. ULIDs and Snowflake IDs are unique without coordination, but they grow with time, so hash them before you shard by them.
 - **Over-provision logical shards relative to physical nodes** — 1024 logical shards on 4 physical nodes allows adding physical nodes without re-sharding (just rebalance logical shard assignment).
 - **Co-locate related tables** by using the same shard key — tenant_id for orders, order_items, shipments all enables cross-table local joins.
 - **Test re-sharding procedures** in a staging environment before you need them in production under pressure.
@@ -786,7 +798,7 @@ Skew factor    = busiest node write rate / cluster mean
     skew factor  = 14,000 / 3,333 = 4.20      -> above the 3.0 alert threshold
 ```
 
-A 4.20 skew factor would be an incident on a hash-sharded cluster. Here it is the design working: the busiest node runs 14,000 TPS against a worker limit well above that, and the skew is *known*, *bounded*, and *addressable* — an enterprise tenant that outgrows its node gets a second node from the directory, with no rebalance of the other 59. Skew only hurts when it is accidental and unmovable.
+A 4.20 skew factor would be an incident on a hash-sharded cluster. Here it is the design working: the busiest node runs 14,000 TPS against a worker limit well above that, and the skew is *known*, *bounded*, and *addressable* — an enterprise tenant that outgrows its node moves to a larger one, with no rebalance of the other 59. It cannot use two nodes: all rows of one `tenant_id` are one shard. Skew only hurts when it is accidental and unmovable.
 
 The 40K to 200K result is the same arithmetic read backwards. Unsharded, all 70% of enterprise writes queued behind one primary at 40K TPS, so each enterprise tenant got `0.70 x 40,000 / 10 = 2,800 TPS` and waited 45ms at P99 for the privilege. After the split, each has a private 14,000 TPS node and no queue — hence `45ms -> 8ms`, a `45 / 8 = 5.6x` latency win alongside the `200 / 40 = 5x` throughput win. The cross-tenant report paid the other side of the trade: `8 / 5 = 1.6x` slower, because scatter-gather now waits on the slowest of 60 workers instead of scanning one local table.
 

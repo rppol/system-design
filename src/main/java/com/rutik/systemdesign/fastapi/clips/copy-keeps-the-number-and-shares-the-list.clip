@@ -1,0 +1,99 @@
+# Each request adds 1. Why does the counter stay at 1 while the list grows?
+writer fastapi-02
+page fastapi/fastapi_fundamentals_asgi/fastapi_fundamentals_asgi.md
+stage 3.6 27.2 10
+example 1 2 the numbers of the two requests
+D cells 1.35,7.2 purple "_" side=150 tall=84 "kept by the server"
+R cells 1.35,7.2 blue hidden "_" side=150 tall=84 "copy, request 1"
+x1 text 0.76,5.4 left "counter"
+x2 text 0.76,9.2 left "hits"
+y1 text 0.76,5.4 left hidden "counter"
+y2 text 0.76,9.2 left hidden "hits"
+c0 value 1.8,5.4 purple "0"
+c1 value 1.8,5.4 blue hidden "0"
+p0 dot 1.8,9.2 purple
+p1 dot 1.8,9.2 blue hidden
+T cells 2.3,18 grey "_ _ _" side=44 tall=26 below "the one list"
+u value 3.95,14.8 gold hidden "+1"
+n value 3.95,14.8 gold hidden "hit"
+k text 2.3,22 "arrow: where the list is. gold: what a request adds"
+r1 text 2.3,24.4 ""
+r2 text 2.3,26.6 ""
+link p0 T[0]
+
+> The server keeps one dict: a counter at 0, and an arrow to an empty list.
+quote a lifespan yielding `{"counter": 0, "hits": []}`
+send p0 T[0]
+expect 3 T grey
+
+> Request 1 gets a copy: a number of its own, and an arrow to the same list.
+quote each request gets `request.state` built from a **shallow copy** of it
+then show R+y1+y2+c1+p1
+then move R 3.25,7.2
+move y1 2.66,5.4
+move y2 2.66,9.2
+move c1 3.7,5.4
+move p1 3.7,9.2
+then link p1 T[2]
+expect 1 c0 purple "0"
+expect 1 c1 blue "0"
+
+> It adds 1 to the counter. That puts a new number into its copy, and only there.
+quote Rebinding a key changes only that request's copy
+then show u
+then move u 3.7,5.4
+then hide u
+set c1 "1"
+expect 1 c0 purple "0"
+expect 1 c1 blue "1"
+
+> It adds a hit to the list. The arrow leads to the one list that all share.
+quote mutating a shared object (a list, a pool, a client) is visible to every later request
+then show n
+then move n 3.7,9.2
+then move n 1.82,18
+then hide n
+set T[0] "r1"
+paint T[0] gold
+set r1 "after request 1: counter 1, hits 1"
+expect 1 T gold
+
+> Request 1 ends, and its copy goes. Request 2 gets a new copy of the same dict.
+quote so the next request starts from the original 0 again
+unlink p1 T[2]
+hide R+y1+y2+c1+p1
+then move R 1.35,7.2
+move y1 0.76,5.4
+move y2 0.76,9.2
+move c1 1.8,5.4
+move p1 1.8,9.2
+set c1 "0"
+move u 3.95,14.8
+move n 3.95,14.8
+set R "copy, request 2"
+then show R+y1+y2+c1+p1
+then move R 3.25,7.2
+move y1 2.66,5.4
+move y2 2.66,9.2
+move c1 3.7,5.4
+move p1 3.7,9.2
+then link p1 T[2]
+expect 1 c1 blue "0"
+expect 1 T gold
+
+> It does the same. Its counter says 1 again, but the list now has 2 hits.
+quote (measured: counters 1 and 1, list lengths 1 and 2 over two requests)
+then show u
+then move u 3.7,5.4
+then hide u
+set c1 "1"
+then show n
+then move n 3.7,9.2
+then move n 2.3,18
+then hide n
+set T[1] "r2"
+paint T[1] gold
+set r2 "after request 2: counter 1 again, hits 2"
+expect 1 c0 purple "0"
+expect 1 c1 blue "1"
+expect 2 T gold

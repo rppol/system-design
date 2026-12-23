@@ -1,0 +1,132 @@
+# lru_cache on an async function: why does only the first call work?
+writer fastapi-01
+page fastapi/caching_and_performance/caching_and_performance.md
+stage 3.6 33 10
+ln text 2.3,1.6 "call 1: await get_config(1)"
+C file-text 0.95,8 blue h=34 "your code" ""
+K cells 2.3,8 grey "_" side=112 tall=46
+kt text 2.3,4.4 "lru_cache"
+G gear 1.7,18.6 purple h=32 "async function" ""
+D database 3.72,8 teal h=34 "database" ""
+q dot 1.3,8 blue hidden
+c value 2.75,18.4 blue hidden "coroutine"
+w dot 3.0,8 gold hidden
+v value 3.2,8 green hidden "value"
+s value 3.2,8 green hidden "value"
+c2 value 2.3,8 grey hidden "coroutine"
+x value 1.05,13.6 red hidden "RuntimeError"
+q2 dot 2,10.9 blue hidden
+k text 2.3,24.6 "blue: not run yet. gold: runs. grey: used up"
+r1 text 2.3,27.2 ""
+r2 text 2.3,29.6 ""
+r3 text 2.3,31.6 ""
+example 1 2 the user and the two calls in this drawing
+
+> Call 1. An async function gives back no value, but a coroutine: work not begun.
+quote An `async def` function returns a coroutine object, not the result.
+show q
+then move q 1.62,8
+then hide q
+show q2
+then move q2 1.75,16.2
+then hide q2
+show c
+expect 1 c blue
+
+> lru_cache keeps what the function gives back. So it keeps the coroutine.
+quote `lru_cache` stores whatever the decorated callable returns.
+quote The first call caches the coroutine
+move c K[0]
+expect 1 c blue
+
+> await runs it: it asks the database, and the value comes. Now it is used up.
+quote Every call returns the same coroutine which is already exhausted after first await.
+paint c gold
+show w
+then move w 3.5,8
+then hide w
+then show v
+then move v 3.2,13.6
+then move v 0.95,13.6
+paint c grey
+then paint C green
+set C "call 1: ok"
+expect 1 c grey
+expect 1 v green
+
+> Call 2 has the same argument. The cache gives back the same coroutine.
+quote the second call returns the same exhausted coroutine object
+hide v
+paint C blue
+set C ""
+set ln "call 2: await get_config(1)"
+move q 1.3,8
+then show q
+then move q 1.62,8
+then hide q
+show c2
+then move c2 1.05,13.6
+expect 2 c+c2 grey
+
+> await wants to run it again. There is nothing left to run: RuntimeError.
+quote RuntimeError: cannot reuse already awaited coroutine
+paint c2 gold
+then hide c2
+show x
+then paint C red
+set C "call 2: fails"
+set r1 "coroutine in the cache: only call 1 works"
+expect 1 x red
+
+> Start again. Await first, then put the value into the cache.
+quote FIX: cache the awaited value
+hide c+x
+set ln "call 1: await get_config(1)"
+move q2 2,10.9
+paint C blue
+set C ""
+move c 2.75,18.4
+move q 1.3,8
+move v 3.2,8
+move w 3.36,18.4
+paint c blue
+set kt "cache for values"
+then show q
+then move q 1.62,8
+then hide q
+show q2
+then move q2 1.75,16.2
+then hide q2
+show c
+then paint c gold
+show w
+then move w 3.36,8
+then move w 3.5,8
+then hide w
+then show s
+then move s K[0]
+paint c grey
+then show v from s
+then move v 0.95,13.6
+then paint C green
+set C "call 1: ok"
+expect 2 s+v green
+
+> Call 2 takes the value from the cache. No coroutine is needed, so it works.
+quote if user_id in _cache:
+quote return _cache[user_id]
+hide v+c
+set ln "call 2: await get_config(1)"
+paint C blue
+set C ""
+move q 1.3,8
+move v K[0]
+then show q
+then move q 1.62,8
+then hide q
+show v
+then move v 0.95,13.6
+then paint C green
+set C "call 2: ok"
+set r2 "value in the cache: every call works"
+expect 2 s+v green

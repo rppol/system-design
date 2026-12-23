@@ -297,6 +297,8 @@ Data streamed:    only keys in token range [3k-4k)
 4,000 keys. Repair cost scales with the amount of difference times the tree depth, not with
 the total data size — which is why anti-entropy is affordable on terabyte replicas.*
 
+<!-- clip merkle-tree-finds-the-difference -->
+
 ### 5.4 Detection Is Not the Decision
 
 ```mermaid

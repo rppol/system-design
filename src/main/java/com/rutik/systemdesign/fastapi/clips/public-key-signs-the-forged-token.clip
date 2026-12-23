@@ -1,0 +1,107 @@
+# Everyone may see the public key. How can it sign a forged admin token?
+writer fastapi-01
+page fastapi/authentication_and_security/authentication_and_security.md
+stage 3.6 37 10
+k0 key 0.95,3.7 purple h=22 "private key"
+L server 0.95,9.4 grey h=32 "login server" ""
+k2 key 0.95,15.8 gold hidden h=22 "copied key"
+X user 0.95,21.6 grey h=32 "attacker" ""
+A server 3.72,4.6 grey h=32 "API" ""
+W cells 3.1,11.3 grey "RS256 HS256" side=60 tall=28 "allowed methods"
+K key 3.1,17 gold h=26 "public key"
+kc key 3.1,17 gold hidden h=22
+R value 1.9,9.2 blue hidden "RS256: user"
+F value 1.9,21.4 grey hidden "HS256: admin"
+s dot 1.25,2.4 purple hidden
+g dot 1.2,15.4 gold hidden
+v text 3.2,21.6 ""
+v2 text 3.2,23.6 ""
+k text 2.3,27.2 "blue: real token. orange: forged. green: let in. red: refused"
+kk text 2.3,29.2 "PyJWT 2.14+ also refuses a public key for HS256"
+r1 text 2.3,31.8 ""
+r2 text 2.3,34 ""
+
+> With RS256 the private key signs a token, and the public key can only check it.
+quote `RS256` (RSA-SHA256): asymmetric — private key signs, public key verifies.
+show R
+show s
+then move s 1.6,2.4
+then move s 1.6,7.9
+then hide s
+then move R 1.9,11.3
+then paint W[0] gold
+then paint W[0] grey
+move R 1.9,17
+then set v "made by its private key?"
+then set v2 "yes"
+then paint R green
+move R 1.9,4.4
+then move R 2.86,4.4
+then set A "user is in"
+expect 1 R green
+
+> The public key is no secret. An attacker copies it.
+quote The public key is public.
+hide R
+set A ""
+set v ""
+set v2 ""
+show kc
+then move kc 0.95,15.6
+then hide kc
+show k2
+expect 1 k2 gold
+
+> With HS256 one key signs and checks. The attacker signs with the copied key.
+quote symmetric — same secret signs and verifies
+quote An attacker signs a token with HMAC-SHA256 using the
+show F
+then show g
+then move g 1.6,15.4
+then move g 1.6,20.1
+then hide g
+paint F orange
+expect 1 F orange
+
+> The token names HS256, and the API allows that. It takes the only key it has.
+quote # BROKEN: one decode call accepts both families, keyed with the RSA public key
+quote With HS256 allowed, the verifier treats whatever key it was given as a shared HMAC secret
+move F 1.9,11.3
+then paint W[1] gold
+then paint W[1] grey
+move F 1.9,17
+then set v "signed with this key?"
+expect 1 F orange
+
+> It is the same key, so the check says yes. The forged admin gets in.
+quote so pin `PyJWT>=2.14`
+quote verifies as genuine, with any `sub` or `scopes` the attacker likes
+set v2 "yes"
+then paint F green
+move F 1.9,4.4
+then move F 2.86,4.4
+then set A "admin is in"
+set r1 "two methods allowed: the forged token gets in"
+expect 1 F green
+
+> Start again. The key is for RS256, so the API now allows RS256 and nothing else.
+quote an RSA key gets `algorithms=["RS256"]` and nothing else
+hide F
+set A ""
+set v ""
+set v2 ""
+then set W[1] ""
+dim W[1]
+move F 1.9,21.4
+paint F orange
+then show F
+expect 1 F orange
+
+> The forged token names HS256. It is not on the list, so no key is even tried.
+quote one algorithm family per key; the allowlist matches the key type
+move F 1.9,11.3
+then paint F red
+then move F 1.9,21.4
+set A "refused"
+set r2 "only RS256 allowed: the forged token is refused"
+expect 1 F red

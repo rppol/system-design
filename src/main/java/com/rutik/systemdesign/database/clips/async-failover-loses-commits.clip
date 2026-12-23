@@ -1,0 +1,107 @@
+# Async replication: why a write with an "ok" can still be lost
+writer database-04
+page database/replication_and_high_availability/replication_and_high_availability.md
+stage 36 33.2 10
+U user 4,5.8 blue h=28 "" ""
+ut text 6.6,4.4 left "app"
+P leader-db 11.5,14.4 gold h=30 "" ""
+pt text 11.5,17.4 "primary"
+R replica-db 4,24.2 blue h=30 "" ""
+rt text 6.6,22.8 left "replica"
+O cells 26,4.4 grey "1 2 3 4" side=34 tall=22
+A cells 26,13.4 grey "_ _ _ _" side=34 tall=22
+B cells 26,22.8 grey "_ _ _ _" side=34 tall=22
+s text 18.5,27 ""
+w text 18.5,29 ""
+g text 18.5,31.4 "green: got an ok, blue: stored, red: lost or dead"
+example 1 2 3 4 the four writes of the app
+
+> An app sends writes 1 and 2. The primary stores each one and says ok at once.
+quote synchronous_standby_names = ''   -- asynchronous (no replica acknowledgment)
+send O[0] A[0]
+then set A[0] "1"
+paint A[0] blue
+then send A[0] O[0] "ok" green
+then paint O[0] green
+then send O[1] A[1]
+then set A[1] "2"
+paint A[1] blue
+then send A[1] O[1] "ok" green
+then paint O[1] green
+
+> The copies go to the replica later. The app does not wait for them.
+quote Performance trumps RPO=0
+send A[0] B[0] "copy"
+then set B[0] "1"
+paint B[0] blue
+then send A[1] B[1] "copy"
+then set B[1] "2"
+paint B[1] blue
+expect 2 B blue
+
+> Writes 3 and 4 get their ok too. Their copies have not left yet.
+quote RPO = replication_lag at the moment the primary died
+send O[2] A[2]
+then set A[2] "3"
+paint A[2] blue
+then send A[2] O[2] "ok" green
+then paint O[2] green
+then send O[3] A[3]
+then set A[3] "4"
+paint A[3] blue
+then send A[3] O[3] "ok" green
+then paint O[3] green
+expect 4 O green
+
+> The primary dies now. Writes 3 and 4 are only on the dead machine.
+quote because those transactions had never left the dead machine
+fail P
+then dim A
+
+> The replica takes over. The app asks for write 3: gone. It had an ok for it.
+quote but if the master ledger burns before the carbon copies arrive, those transactions are lost
+paint R gold
+set rt "new primary"
+then send U R "3?"
+then send R U "none" red
+then paint O[2..3] red
+set s "lost: 2 writes that had an ok"
+expect 2 O red
+
+> Go back to write 3. Now the primary says ok only when the replica has it too.
+quote Wait for at least 1 replica to flush WAL before returning commit to client
+set s ""
+heal P
+paint P gold
+paint R blue
+set rt "replica"
+set A[2] ""
+set A[3] ""
+paint A[2..3] grey
+paint O[2..3] grey
+show A
+then send O[2] A[2]
+then set A[2] "3"
+paint A[2] blue
+then send A[2] B[2] "copy"
+then set B[2] "3"
+paint B[2] blue
+then send B[2] A[2] "ok" green
+then send A[2] O[2] "ok" green
+then paint O[2] green
+
+> The primary dies right after it got 4. No ok yet, so the app sends 4 again.
+quote synchronous_commit = on, one synchronous standby (LAN): +0.5–2ms per commit
+send O[3] A[3]
+then set A[3] "4"
+paint A[3] blue
+then fail P
+then dim A
+paint R gold
+set rt "new primary"
+then send U R "4"
+then set B[3] "4"
+paint B[3] blue
+set s "3 of 3 writes with an ok are safe"
+set w "the price: 0.5 to 2 ms more for each commit (LAN)"
+expect 3 O green

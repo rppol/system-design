@@ -1,0 +1,196 @@
+# The phone looks connected. Why does it get no more chat messages?
+writer fastapi-02
+page fastapi/case_studies/design_realtime_chat_fastapi.md
+stage 3.6 29.2 10
+example 0 16 32 48 64 80 96 112 one dot is a group of 16 messages
+F cells 2.3,4.8 grey "_" side=344 tall=42 "room list: who gets new messages"
+a value 1.15,4.8 blue "Ann"
+b value 2.3,4.8 blue "Ben"
+c value 3.45,4.8 blue "Cem"
+qa bar 1.15,9.2 gold w=84 0 "" ""
+qb bar 2.3,9.2 gold w=84 0 "" ""
+qc bar 3.45,9.2 gold w=84 0 "" ""
+ql text 1.72,12.2 "a queue each"
+qt text 3.36,12.2 right "0 of 64"
+A device-mobile 1.15,19 blue h=34 "Ann" "got 0"
+B device-mobile 2.3,19 blue h=34 "Ben" "got 0"
+C device-mobile 3.45,19 blue h=34 "Cem" "got 0"
+k text 2.3,24 "blue dot: 16 messages. gold: messages that wait"
+r1 text 2.3,26.2 ""
+r2 text 2.3,28.4 ""
+m1 dot 1.15,7.4 blue hidden
+m2 dot 2.3,7.4 blue hidden
+m3 dot 3.45,7.4 blue hidden
+u value 3.45,9.2 blue hidden "80"
+link qa A
+link qb B
+link qc C
+
+> A server keeps a list for each room. A new message goes to all who are on it.
+quote room_id -> {ws_id -> (WebSocket, asyncio.Queue)}
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,14.6
+then hide m1+m2+m3
+set A+B "got 16"
+set C "got 16"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+
+> Cem's phone sleeps and reads nothing. His messages wait in a queue of 64.
+quote QUEUE_MAX = 64
+paint C grey
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,9.2
+then hide m1+m2+m3
+set A+B "got 32"
+fill qc 16/64
+set qt "16 of 64"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,9.2
+then hide m1+m2+m3
+set A+B "got 48"
+fill qc 32/64
+set qt "32 of 64"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,9.2
+then hide m1+m2+m3
+set A+B "got 64"
+fill qc 48/64
+set qt "48 of 64"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,9.2
+then hide m1+m2+m3
+set A+B "got 80"
+fill qc 64/64
+set qt "64 of 64"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+expect 1 C grey "got 16"
+
+> The next ones find it full. The server takes Cem off the list and goes on.
+quote A socket that is only taken out of the room
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,8
+then paint m3 red
+hide m1+m2
+set A+B "got 96"
+then hide c+m3
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+
+> The phone wakes and reads the 64. The line is open, and a ping gets its pong.
+quote stays open and still answers pings
+paint C blue
+paint m3 blue
+move m3 3.45,9.2
+then show m3
+fill qc 48/64
+set qt "48 of 64"
+then move m3 3.45,14.6
+then hide m3
+set C "got 32"
+then move m3 3.45,9.2
+then show m3
+fill qc 32/64
+set qt "32 of 64"
+then move m3 3.45,14.6
+then hide m3
+set C "got 48"
+then move m3 3.45,9.2
+then show m3
+fill qc 16/64
+set qt "16 of 64"
+then move m3 3.45,14.6
+then hide m3
+set C "got 64"
+then move m3 3.45,9.2
+then show m3
+fill qc 0/64
+set qt "0 of 64"
+then move m3 3.45,14.6
+then hide m3
+set C "got 80"
+then move m3 3.45,9.2
+then move m3 3.45,7.4
+send qc C "ping"
+then send C qc "pong" green
+
+> But new messages go only to the list. Cem looks connected and gets nothing.
+quote so its client looks connected and gets no message
+then show m1+m2
+then move m1 1.15,14.6
+move m2 2.3,14.6
+then hide m1+m2
+set A+B "got 112"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+then paint C red
+set r1 "off the list, line open: Cem misses 32 and all new ones"
+math 112 - 80 = 32
+expect 1 C red "got 80"
+
+> Go back to the full queue. One fix: the server also closes the line.
+quote The close matters as much as the removal.
+set r1 ""
+paint C grey
+set C "got 16"
+set A+B "got 96"
+fill qc 1
+set qt "64 of 64"
+then send qc C "close" red
+then unlink qc C
+fill qc 0
+set qt "0 of 64"
+
+> The phone wakes, finds no line, connects again and names its last message.
+quote the client connects again and catches up from its last `seq`
+paint C blue
+then link qc C
+then show c
+then send C qc "last: 16"
+
+> The server sends the 80 that he missed. From now on Cem gets all new ones.
+quote Send missed messages before resuming live delivery
+math 96 - 16 = 80
+then show u
+then move u 3.45,14.2
+then hide u
+set C "got 96"
+then show m1+m2+m3
+then move m1 1.15,14.6
+move m2 2.3,14.6
+move m3 3.45,14.6
+then hide m1+m2+m3
+set A+B "got 112"
+set C "got 112"
+then move m1 1.15,7.4
+move m2 2.3,7.4
+move m3 3.45,7.4
+then paint C green
+set r1 "off the list and closed: Cem misses 0"
+set r2 "before, with the line open: he missed 32 and more"
+expect 1 C green "got 112"

@@ -1,0 +1,113 @@
+# Lease: how a cut-off primary stops before another one starts
+writer database-04
+page database/replication_and_high_availability/replication_and_high_availability.md
+stage 36 35.4 10
+E server 18.5,5.2 grey hidden h=28 "" ""
+et text 18.5,1.4 ""
+W bar 29.5,3.4 gold hidden w=100 1 "" ""
+wt text 29.5,1.4 ""
+wn text 29.5,5.4 ""
+G cells 13.2,14.5 red hidden "_" side=3 tall=230
+A database 5.5,15.6 gold h=32 "" ""
+B database 18.5,15.6 blue h=32 "" ""
+C database 31,15.6 blue h=32 "" ""
+an text 5.5,18.4 "A: primary"
+bn text 18.5,18.4 "B: replica"
+cn text 31,18.4 "C: replica"
+k key 2,13.6 gold hidden h=18 beside
+kb key 22,13.6 gold hidden h=18 beside
+u1 user 5.5,27.8 blue h=26 "" ""
+u2 user 18.5,27.8 blue h=26 "" ""
+t1 text 5.5,30 "app 1"
+t2 text 18.5,30 "app 2"
+gz text 10.9,14.7 ""
+aw text 5.5,20.4 ""
+bw text 18.5,20.4 ""
+s text 18.5,32.4 ""
+g text 18.5,34.4 "gold: takes writes, grey: stopped, red: cut or fault"
+example 1 2 the names of the two apps and their values of x
+example 0 10 20 seconds: Patroni renews every 10 s (loop_wait) and tries for 10 s more (retry_timeout)
+
+> A is the primary. The network cuts it off, and B believes that A is dead.
+quote Primary and replica lose connectivity.
+show G
+then send B gz "?" lost
+then set bn "B: is A dead?"
+
+> B becomes primary too. Both take writes, so the two copies differ: split-brain.
+quote both the old and new primary accept writes, and data diverges
+paint B gold
+set bn "B: primary"
+then send u1 aw "x = 1"
+send u2 bw "x = 2"
+then set an "A: x = 1"
+set bn "B: x = 2"
+paint A+B red
+expect 1 A red
+expect 1 B red
+
+> Start again. A lease in etcd says who may take writes. A holds it, for 30 s.
+quote Patroni's leader holds a DCS lease (TTL = 30s).
+hide G
+paint A gold
+paint B blue
+set an "A: primary"
+set bn "B: replica"
+then show E
+set et "etcd"
+then show k from E
+show W
+set wt "lease of A"
+set wn "30 s left"
+
+> A renews it every 10 s, long before it ends. So the lease stays with A.
+quote If the leader fails to renew, the lease expires and a new leader is elected.
+fill W 20/30
+set wn "20 s left"
+then send A E "renew" green
+then fill W 1
+set wn "30 s left"
+then fill W 20/30
+set wn "20 s left"
+then send A E "renew" green
+then fill W 1
+set wn "30 s left"
+
+> The network cuts A off again. It cannot renew, and the lease runs down.
+quote when its Patroni cannot renew the lease before the TTL ends
+show G
+then fill W 20/30
+set wn "20 s left"
+then send A E "renew" lost
+then fill W 10/30
+set wn "10 s left"
+
+> So A stops by itself while its lease still runs. It refuses the write of app 1.
+quote it demotes PostgreSQL to read-only
+hide k
+paint A grey
+set an "A: read-only"
+then send u1 aw "x = 1"
+then send aw u1 "no" red
+
+> The lease ends. B and C ask for it, and etcd gives it to one of them: B.
+quote the lease expires and a new election occurs
+fill W 0
+set wn "0 s left"
+then send B+C E "me?"
+then send E B "yes" green
+send E C "no" red
+then show kb from E
+fill W 1
+set wn "30 s left"
+set wt "lease of B"
+
+> Now B takes writes. A had stopped before that: never two primaries at once.
+quote Only the node holding the DCS leader lease may act as primary.
+paint B gold
+set bn "B: primary"
+then send u2 bw "x = 2"
+then set bn "B: x = 2"
+then send bw u2 "ok" green
+set s "first A stops, then the lease ends, then B starts"
+expect 1 B gold

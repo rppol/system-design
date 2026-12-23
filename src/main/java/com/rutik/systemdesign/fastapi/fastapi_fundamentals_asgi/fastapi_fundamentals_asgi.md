@@ -240,7 +240,7 @@ flowchart LR
     class trusted,gzip,cors mathOp
 ```
 
-*Outgoing response flows back through the same chain in reverse order — the middleware added last (innermost, closest to the router) is called first on the way out.*
+*Outgoing response flows back through the same chain in reverse order: the innermost middleware, closest to the router, is called first on the way out. `add_middleware` puts each new one outside the others, so the one added last (`TrustedHostMiddleware` here) is the outermost.*
 
 ### lifespan State Machine
 
@@ -274,7 +274,7 @@ stateDiagram-v2
     end note
 ```
 
-*Starlette stores the `dict` yielded between startup and shutdown in the ASGI lifespan `state`, and the server shallow-copies it into each request's `request.state` for the entire `Running` period (`app.state` is not populated); the shutdown half only runs on graceful termination (SIGTERM/SIGINT), not `SIGKILL` (see Pitfall 1).*
+*Starlette stores the `dict` yielded between startup and shutdown in the ASGI lifespan `state`, and the server shallow-copies it into each request's `request.state` for the entire `Running` period (`app.state` is not populated); the shutdown half only runs on graceful termination (SIGTERM/SIGINT), not `SIGKILL`.*
 
 ---
 
@@ -298,10 +298,11 @@ async def app(scope: Scope, receive: Receive, send: Send) -> None:
     """Minimal ASGI 3 application."""
     assert scope["type"] == "http"
 
-    # Drain the request body (required even if unused)
-    event = await receive()
-    while not event.get("more_body", False):
-        break
+    # Drain the request body: it can come in several events
+    more_body = True
+    while more_body:
+        event = await receive()
+        more_body = event.get("more_body", False)
 
     body = b"Hello, ASGI"
     await send(
@@ -415,6 +416,8 @@ Starlette 1.7.0 (a lifespan yielding `{"counter": 0, "hits": []}`, two requests 
 
 *Rebinding a key changes only that request's copy; mutating a shared object (a list, a pool, a
 client) is visible to every later request and to every concurrent one.*
+
+<!-- clip copy-keeps-the-number-and-shares-the-list -->
 
 So the lifespan dict is the place for shared, long-lived objects (pools, clients, models) and
 never for counters or per-request data. A mutable object stored there is shared across all
@@ -587,7 +590,7 @@ flowchart LR
     handler --> declared
     declared -->|"yes"| filter
     filter --> safe
-    declared -.->|"no (see Pitfall 3)"| leaked
+    declared -.->|"no (see Pitfall 2)"| leaked
 
     class handler io
     class declared mathOp
@@ -596,7 +599,7 @@ flowchart LR
     class leaked lossN
 ```
 
-*`response_model` runs every return value through `UserPublic.model_validate().model_dump()`, silently dropping any field the response model does not declare (Q8); skip the declaration entirely and the full internal model, `hashed_password` included, serializes as-is (Pitfall 3).*
+*`response_model` runs every return value through `UserPublic.model_validate().model_dump()`, silently dropping any field the response model does not declare (Q8); skip the declaration entirely and the full internal model, `hashed_password` included, serializes as-is (Pitfall 2).*
 
 ### 6.6 Response Classes
 
@@ -711,25 +714,28 @@ usage without improving concurrency for I/O-bound workloads unless CPU is the bo
 
 ### 6.9 Decoding the Worker-Count and Concurrency Formulas
 
-The `--workers 4` above is not arbitrary. Two formulas govern it — one for how many
-processes to run, one for how many requests each can hold at once.
+Two formulas govern these numbers: one for how many processes to run, one for how many
+requests each can hold at once.
 
 **Read it like this.** "Give the CPU roughly two workers per core so a worker waiting on
-the database never leaves a core idle, plus one spare to absorb scheduling jitter." The
-formula is a rule of thumb for *processes*, and it says nothing at all about how many
-requests one process can serve — that is the second formula's job.
+the database never leaves a core idle, plus one spare to absorb scheduling jitter." This is
+Gunicorn's general starting point. Its reasoning fits *sync* workers, which handle one request each. An async worker does not
+stand still during a database wait, so one worker per core is the upper end for it: that is the
+`--workers 4` above on a 4-core machine. Use the larger formula when most handlers are blocking
+`def` functions. Neither number says how many requests one process can serve — that is the second
+formula's job.
 
 | Symbol | What it is |
 |--------|------------|
 | `cores` | Physical or cgroup-visible CPU count the process may schedule on |
-| `2 x cores` | Two workers per core: while one blocks on I/O the other keeps the core busy |
+| `2 x cores` | Two sync workers per core: while one blocks on I/O the other keeps the core busy |
 | `+ 1` | Spare worker covering scheduler jitter and worker restarts |
 | `RSS per worker` | Resident memory of one forked process — app code, imports, pools, caches |
 
 **Walk one example.** A 4-core VM, 80 MB resident per worker, under two container limits:
 
 ```
-  Formula        workers = (2 x cores) + 1
+  Formula        workers = (2 x cores) + 1        (sync workers)
   4-core VM      (2 x 4) + 1 = 9 workers
 
   Memory         9 workers x 80 MB = 720 MB total RSS
@@ -949,12 +955,17 @@ interview question.
 
   Swap in asyncpg; the same 50 ms is now an await, not a freeze:
 
-    1 worker holding 1,000 concurrent awaits at 50 ms each
-                                  : 1000 / 0.050 = 20,000 req/s of loop capacity
+    1,000 awaits at once, 50 ms each : 1000 / 0.050 = 20,000 req/s of loop capacity
+    the pool in 6.3, 20 connections  :   20 / 0.050 =    400 req/s   <- the new ceiling
 
-  Same query, same 50 ms, same hardware: 180 req/s vs 20,000 req/s.
-  The 111x gap is entirely "did the 50 ms yield control or not".
+  One worker, same query, same 50 ms: 20 req/s blocking, 400 req/s awaiting.
+  The loop is no longer the limit. The number of database connections is.
 ```
+
+<!-- clip event-loop-freeze -->
+
+A driver call such as `cursor.execute()` cannot pause like the job in the clip, so it needs an async
+driver or a thread.
 
 Note what does *not* change: the query still takes 50 ms, and a single user still waits
 50 ms. Blocking costs you nothing at concurrency 1 — which is exactly why it survives
@@ -965,7 +976,7 @@ local testing and only surfaces as collapsing throughput under production load.
 import asyncpg
 from fastapi import FastAPI, Request, HTTPException
 
-app = FastAPI()      # lifespan sets up the pool as shown in Pitfall 1
+app = FastAPI()      # lifespan sets up the pool as shown in Section 6.3
 
 
 @app.get("/products/{product_id}")
@@ -1559,44 +1570,48 @@ uvicorn inventory_service:app \
     --timeout-graceful-shutdown 30
 ```
 
-### Testing with anyio's pytest plugin
+### Testing with `TestClient`
 
 ```python
 # test_inventory.py
-import pytest
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from httpx import AsyncClient, ASGITransport
+from unittest import mock
 
-from inventory_service import app, lifespan
+import pytest
+from fastapi.testclient import TestClient
+
+from inventory_service import app
 
 
 @asynccontextmanager
-async def test_lifespan(app) -> AsyncIterator[dict]:
-    """Override lifespan with an in-memory stub for tests."""
-    import unittest.mock as mock
-    fake_pool = mock.AsyncMock()
-    fake_pool.fetchrow.return_value = {"id": 1, "sku": "T-001", "quantity": 50}
-    fake_pool.fetchval.return_value = 1
-    fake_pool.get_size.return_value = 5
-    yield {"db": fake_pool}
+async def stub_lifespan(app) -> AsyncIterator[dict]:
+    """Takes the place of the real lifespan: no database."""
+    pool = mock.AsyncMock()
+    pool.fetchrow.return_value = {"id": 1, "sku": "T-001", "quantity": 50}
+    yield {"db": pool}
 
 
-@pytest.mark.anyio
-async def test_get_item_returns_public_fields() -> None:
-    app.router.lifespan_context = test_lifespan   # inject test lifespan
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        response = await client.get("/items/1")
+@pytest.fixture
+def client(monkeypatch) -> TestClient:
+    monkeypatch.setattr(app.router, "lifespan_context", stub_lifespan)
+    with TestClient(app) as client:      # the `with` block runs the lifespan
+        yield client
+
+
+def test_get_item_returns_public_fields(client: TestClient) -> None:
+    response = client.get("/items/1")
     assert response.status_code == 200
     data = response.json()
     assert "cost_price" not in data        # response_model filtering confirmed
     assert data["sku"] == "T-001"
 ```
 
+`httpx.ASGITransport` sends no lifespan events. With it `request.state.db` does not exist, and the
+route fails.
+
 The `lifespan` override pattern shows one of the main advantages over the old `on_startup`
-approach: tests can inject a stub resource pool without monkey-patching global state.
+approach: tests can inject a stub resource pool without a real database.
 
 ---
 

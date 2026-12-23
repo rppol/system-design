@@ -1,0 +1,108 @@
+# Two tests do the same thing. Why does only the second one fail?
+writer fastapi-03
+page fastapi/testing_fastapi/testing_fastapi.md
+stage 3.6 36 10
+example 1 2 the numbers of the loops of the two tests
+D database 2.3,3.6 grey h=30 "PostgreSQL" ""
+P cells 2.3,12.6 grey "_" side=108 tall=44 "pool, lives for the whole run"
+A cells 1.34,23.6 blue hidden "_" side=160 tall=104
+B cells 3.26,23.6 purple hidden "_" side=160 tall=104
+W cells 2.3,23.6 blue hidden "_" side=352 tall=104
+al text 1.34,19.9 hidden "loop 1"
+bl text 3.26,19.9 hidden "loop 2"
+wl text 2.3,19.9 hidden "one loop"
+an text 1.34,25.4 hidden "test_a"
+bn text 3.26,25.4 hidden "test_b"
+as text 1.34,27.4 ""
+bs text 3.26,27.4 ""
+c value 1.34,22.6 blue hidden "conn, loop 1"
+q dot 1.34,22.6 blue hidden
+z dot 3.26,22.6 purple hidden
+k text 2.3,31 "blue: loop 1 and what it opened. purple: loop 2"
+r1 text 2.3,33.2 ""
+r2 text 2.3,35.2 ""
+
+> Each async test gets its own event loop. The pool is empty when test_a asks.
+quote a test runs on a fresh function-scoped loop
+quote passes: the pool is empty, so it opens a
+show A+al+an
+then show q
+then move q 1.72,12.6
+expect 1 A blue
+
+> It opens a new connection to the database, on loop 1. test_a passes.
+quote the first test that touches the pool may pass when it happens to open a fresh connection on its own loop
+move q 1.4,9
+then move q 1.98,6.4
+then move q 1.4,9
+then move q 1.34,17.6
+then hide q
+show c
+then set as "passes"
+
+> test_a ends, and loop 1 is closed. The connection goes back into the pool.
+quote the loop of an earlier test is closed by then
+move c 1.34,16.4
+then move c 2.3,12.6
+then set al "loop 1, closed"
+dim A+al+an+as
+expect 1 c blue
+
+> test_b runs on loop 2. The pool gives it the connection that it has.
+quote the pool hands out that connection
+show B+bl+bn
+then show z
+then move z 2.88,12.6
+then hide z
+move c 3.26,16.4
+then move c 3.26,22.6
+expect 1 B purple
+
+> Only loop 1 can read the answers here, and loop 1 is closed. So test_b fails.
+quote An asyncpg connection reads its socket through the loop that opened it
+quote attached to a different loop
+move z 3.26,17.6
+then show z
+then move z 3.2,9
+then move z 2.62,6.4
+then paint z blue
+move z 1.98,6.4
+then move z 1.4,9
+then move z 1.34,17.6
+then paint z red
+paint B[0] red
+set bs "RuntimeError"
+set r1 "a loop for each test: test_b fails"
+
+> Start again with both loop settings on "session": one loop for all tests.
+quote both keys = "session"
+hide z
+hide c
+hide A+al+an+B+bl+bn
+set as ""
+set bs ""
+set r1 ""
+move q 1.34,22.6
+move c 1.34,22.6
+then show W+wl+an+bn+as
+expect 1 W blue
+
+> test_a opens the connection, test_b gets it from the pool. It is the same loop.
+quote one loop, works
+show q
+then move q 1.72,12.6
+then move q 1.4,9
+then move q 1.98,6.4
+then move q 1.4,9
+then move q 1.34,17.6
+then hide q
+show c
+then set as "passes"
+then move c 1.34,16.4
+then move c 2.3,12.6
+then move c 3.26,16.4
+then move c 3.26,22.6
+then set bs "passes"
+set r1 "a loop for each test: test_b fails"
+set r2 "one loop for all tests: both pass"
+expect 1 W blue

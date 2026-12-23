@@ -1,0 +1,205 @@
+# Flask runs async views too. Why does request 17 still have to wait?
+writer fastapi-03
+page fastapi/python_api_framework_landscape/python_api_framework_landscape.md
+stage 3.6 39 10
+example 0 1 3 4 17 the count of the requests, and the seconds on the clock
+math 16 + 1 = 17
+math 2 + 2 = 4
+U users 2.3,3 grey h=26 "users"
+T cells 2.3,10.5 grey "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=34 tall=34 below "16 worker threads"
+L cells 2.3,9.6 gold hidden "_" side=44 tall=36 "one thread with one event loop"
+W cells 2.3,17.3 grey hidden "_" side=334 tall=80 below "open requests"
+S server 2.3,27 purple h=28 "slow service" "answers after 2 s"
+c dot 0.97,8.6 purple hidden
+b bar 2.4,32 orange w=160 0 "clock" "0 s"
+k text 2.3,34.4 "blue: runs. orange: waits for the service"
+k2 text 2.3,36.2 "grey: waits for a thread. green: answered"
+r1 text 2.3,38.2 ""
+d1 dot 2.3,3 blue hidden
+d2 dot 2.3,3 blue hidden
+d3 dot 2.3,3 blue hidden
+d4 dot 2.3,3 blue hidden
+d5 dot 2.3,3 blue hidden
+d6 dot 2.3,3 blue hidden
+d7 dot 2.3,3 blue hidden
+d8 dot 2.3,3 blue hidden
+d9 dot 2.3,3 blue hidden
+d10 dot 2.3,3 blue hidden
+d11 dot 2.3,3 blue hidden
+d12 dot 2.3,3 blue hidden
+d13 dot 2.3,3 blue hidden
+d14 dot 2.3,3 blue hidden
+d15 dot 2.3,3 blue hidden
+d16 dot 2.3,3 blue hidden
+e value 2.3,3 grey hidden "17"
+
+> In Flask a request takes a worker thread. Its async view calls a slow service.
+quote runs each async view on a separate thread
+quote with its own event loop, while the worker thread waits for it
+show d1
+then move d1 0.97,8.6
+then show c
+move c 2.3,22.6
+paint d1 orange
+paint T[0,0] orange
+expect 1 d1 orange
+
+> The view awaits, but the thread stays with its request. 16 requests hold all 16.
+quote With 16 Gunicorn worker threads, you can
+quote serve 16 concurrent requests — the same as if the view were synchronous
+show d2
+then move d2 1.35,8.6
+then paint d2 orange
+paint T[0,1] orange
+then show d3+d4
+then move d3 1.73,8.6
+move d4 2.11,8.6
+then paint d3+d4 orange
+paint T[0,2]+T[0,3] orange
+then show d5+d6+d7+d8
+then move d5 2.49,8.6
+move d6 2.87,8.6
+move d7 3.25,8.6
+move d8 3.63,8.6
+then paint d5+d6+d7+d8 orange
+paint T[0,4]+T[0,5]+T[0,6]+T[0,7] orange
+then show d9+d10+d11+d12+d13+d14+d15+d16
+then move d9 0.97,12.4
+move d10 1.35,12.4
+move d11 1.73,12.4
+move d12 2.11,12.4
+move d13 2.49,12.4
+move d14 2.87,12.4
+move d15 3.25,12.4
+move d16 3.63,12.4
+then paint d9+d10+d11+d12+d13+d14+d15+d16 orange
+paint T[1,0]+T[1,1]+T[1,2]+T[1,3]+T[1,4]+T[1,5]+T[1,6]+T[1,7] orange
+expect 16 d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16 orange
+
+> Request 17 comes and finds no free thread. It waits at the door for 2 s.
+quote During those two seconds, that worker is unavailable.
+show e
+then move e 3.8,4.4
+then fill b 1/4
+count b 0..1 "# s"
+then fill b 2/4
+count b 1..2 "# s"
+expect 1 e grey
+
+> The first 16 answers come, and a thread is free. Now 17 needs its own 2 s.
+quote slow.example.com/data")   # 2 seconds
+hide c
+paint d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16 green
+paint T[0,0]+T[0,1]+T[0,2]+T[0,3]+T[0,4]+T[0,5]+T[0,6]+T[0,7]+T[1,0]+T[1,1]+T[1,2]+T[1,3]+T[1,4]+T[1,5]+T[1,6]+T[1,7] grey
+then move d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16 2.3,3
+then hide d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16
+move e 3.63,8.6
+paint e blue
+then paint e orange
+paint T[0,7] orange
+then fill b 3/4
+count b 2..3 "# s"
+then fill b 4/4
+count b 3..4 "# s"
+then paint e green
+paint T[0,7] grey
+set r1 "Flask: request 17 is done after 4 s"
+
+> Start again with FastAPI: one thread with one loop. Request 1 takes it.
+quote Here the `await` yields control back to a single event loop
+hide e
+hide T
+set r1 ""
+fill b 0
+set b "0 s"
+paint d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16 blue
+paint e blue
+move e 2.3,3
+then show L+W
+then show d1
+then move d1 2.3,9.6
+
+> At its await, request 1 leaves the loop. It waits below, and the loop is free.
+quote which picks up the next request
+paint d1 orange
+move d1 0.86,15.4
+expect 1 d1 orange
+
+> So the loop takes the next one at once, and the next, up to request 17.
+quote process holds thousands of in-flight requests
+show d2
+then move d2 2.3,9.6
+show d3
+then move d3 2.3,9.6
+paint d2 orange
+move d2 1.22,15.4
+show d4
+then move d4 2.3,9.6
+paint d3 orange
+move d3 1.58,15.4
+show d5
+then move d5 2.3,9.6
+paint d4 orange
+move d4 1.94,15.4
+show d6
+then move d6 2.3,9.6
+paint d5 orange
+move d5 2.30,15.4
+show d7
+then move d7 2.3,9.6
+paint d6 orange
+move d6 2.66,15.4
+show d8
+then move d8 2.3,9.6
+paint d7 orange
+move d7 3.02,15.4
+show d9
+then move d9 2.3,9.6
+paint d8 orange
+move d8 3.38,15.4
+show d10
+then move d10 2.3,9.6
+paint d9 orange
+move d9 3.74,15.4
+show d11
+then move d11 2.3,9.6
+paint d10 orange
+move d10 0.86,19.2
+show d12
+then move d12 2.3,9.6
+paint d11 orange
+move d11 1.22,19.2
+show d13
+then move d13 2.3,9.6
+paint d12 orange
+move d12 1.58,19.2
+show d14
+then move d14 2.3,9.6
+paint d13 orange
+move d13 1.94,19.2
+show d15
+then move d15 2.3,9.6
+paint d14 orange
+move d14 2.30,19.2
+show d16
+then move d16 2.3,9.6
+paint d15 orange
+move d15 2.66,19.2
+show e
+then move e 2.3,9.6
+paint d16 orange
+move d16 3.02,19.2
+then paint e orange
+move e 3.38,19.2
+expect 16 d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16 orange
+
+> All 17 wait together. After 2 s the answers come, for request 17 too.
+quote one thread holds an
+quote unbounded number of awaiting coroutines
+fill b 1/4
+count b 0..1 "# s"
+then fill b 2/4
+count b 1..2 "# s"
+then paint d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+e green
+set r1 "request 17 is done after 4 s in Flask, 2 s in FastAPI"
+expect 16 d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16 green

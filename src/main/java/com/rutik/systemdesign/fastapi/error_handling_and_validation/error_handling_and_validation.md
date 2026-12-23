@@ -56,15 +56,16 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Inner(["Inner ring<br/>Route / service<br/>raises exceptions"]) --> Middle("Middle ring<br/>Exception handlers<br/>typed dispatch")
-    Middle -.->|"unhandled"| Outer("Outer ring<br/>Middleware<br/>catches everything")
+    Middle -.->|"unhandled"| Outer("Outer ring<br/>Middleware, then<br/>the 500 catcher")
 
     class Inner req
     class Middle mathOp
     class Outer mathOp
 ```
 
-Most errors resolve at the middle ring's typed dispatch; only a handler-less exception type or a
-panic inside a handler ever reaches the outer ring's middleware backstop.
+Most errors resolve at the middle ring's typed dispatch. An exception type without a handler moves on
+to the outer ring. So does an error that your middleware raises itself: it starts outside the
+handlers, never passes them, and ends as a 500 (6.3).
 
 **Why it matters:** Poorly structured error responses are one of the top API usability complaints.
 Clients either parse status codes and guess at the body, or they treat every non-200 as fatal.
@@ -257,7 +258,8 @@ async def validation_error_handler(
 ) -> JSONResponse:
     details = [
         {
-            "field": ".".join(str(loc) for loc in err["loc"]),
+            "source": err["loc"][0],
+            "field": ".".join(str(loc) for loc in err["loc"][1:]),
             "message": err["msg"],
             "type": err["type"],
         }
@@ -371,13 +373,13 @@ flowchart TD
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Req([HTTP Request]) --> MW("ASGI middleware stack<br/>logging, auth")
+    Req([HTTP Request]) --> MW("ASGI middleware stack<br/>logging, request id")
     MW --> Route("FastAPI routing<br/>path match, param extract")
-    Route --> Validate{"Pydantic<br/>validation"}
-    Validate -->|"fails"| VErr("Validation error<br/>RequestValidationError<br/>to 422")
-    Validate -->|"passes"| Deps{"Dependency<br/>resolution"}
+    Route --> Deps{"Dependency<br/>resolution"}
     Deps -->|"fails"| DErr("Dependency error<br/>HTTPException or<br/>domain exception")
-    Deps -->|"passes"| Handler("Route handler")
+    Deps -->|"passes"| Validate{"Pydantic<br/>validation"}
+    Validate -->|"fails"| VErr("Validation error<br/>RequestValidationError<br/>to 422")
+    Validate -->|"passes"| Handler("Route handler")
     Handler -->|"returns"| Out([HTTP Response])
     Handler -->|"raises"| DomainErr("Domain exception<br/>propagates up stack")
 
@@ -387,7 +389,7 @@ flowchart TD
         R2("QuotaExceededError<br/>to 429")
         R3("AppError<br/>to 500")
         R4("HTTPException<br/>own status code")
-        R5("Exception<br/>to 500")
+        R5("Exception<br/>to 500, outermost layer")
     end
 
     VErr --> Registry
@@ -403,9 +405,10 @@ flowchart TD
     class VErr,DErr,DomainErr lossN
 ```
 
-Three independent failure sources — validation, dependency resolution, and the route handler
-itself — all funnel into the same exception handler registry, which is why one envelope shape
-can cover every error path shown here.
+Three independent failure sources (dependency resolution, validation, and the route handler itself)
+all funnel into the same exception handler registry, which is why one envelope shape can cover every
+error path shown here. Dependencies run first, so a request without a login and with a bad body gets
+the 401 and not the 422.
 
 ### 5.2 Layered error translation
 
@@ -598,9 +601,19 @@ async def unhandled_exception_middleware(request: Request, call_next):
         )
 ```
 
-Note: middleware added with `@app.middleware("http")` wraps at the Starlette router level, not
-the raw ASGI level. Exception handlers registered with `@app.exception_handler` are checked
-before this middleware sees the exception — so the middleware acts as the final backstop.
+The layers stand in this order, from the outside in: `ServerErrorMiddleware`, your middleware,
+`ExceptionMiddleware` with your handlers, the router. Three things follow:
+
+- A typed handler, such as the one for `UserNotFoundError`, answers before your middleware sees the
+  exception. The middleware gets a normal 404 response.
+- A handler for `Exception` (or for the status code 500) runs in `ServerErrorMiddleware`, the outermost layer. Your
+  middleware sees the exception first, and it does not see the 500 response, so a header that it adds
+  to each response is missing there.
+- An exception that your middleware raises itself never passes the typed handlers. An
+  `HTTPException(401)` raised in middleware ends as a 500. Return a `JSONResponse` from the middleware,
+  or do the check in a dependency, where the handlers apply.
+
+<!-- clip error-raised-in-middleware-misses-the-handlers -->
 
 ### 6.4 Pydantic v2 validation error structure
 
@@ -929,7 +942,8 @@ The constants are self-documenting, searchable, and prevent typos like `401` vs 
 |---------------|------|-------------|---------------------|
 | `fastapi.HTTPException` | Built-in HTTP error | `status_code`, `detail`, `headers` | Pre-registered handler |
 | `fastapi.exceptions.RequestValidationError` | Pydantic request failure | `errors()` with loc/msg/type/input | Pre-registered 422 handler |
-| `pydantic.ValidationError` | Model validation failure | Same structure, raised for response models | Starlette catches → 500 |
+| `pydantic.ValidationError` | Your code builds a model from bad data | Same structure | No handler → 500 |
+| `fastapi.exceptions.ResponseValidationError` | The return value does not fit the `response_model` | `errors()` of the response | No handler → 500 |
 | `starlette.status` / `fastapi.status` | Status code constants | `HTTP_404_NOT_FOUND`, etc.; `fastapi.status` IS `starlette.status` | Import and use directly |
 | `fastapi.responses.JSONResponse` | Shaped error responses | `status_code`, `content`, `media_type` | Used in exception handlers |
 | `pydantic.BaseModel` | Error response schemas | Typed error envelopes | Used as `response_model` |
@@ -1008,13 +1022,15 @@ domain exceptions in the service and register exception handlers on the `FastAPI
 them to HTTP responses at the boundary.
 
 **Q6: How do middleware and exception handlers interact in Starlette?**
-**Short:** Exception handlers sit inside the router and convert exceptions to responses before middleware ever sees them.
-Exception handlers are registered inside the router (inner ASGI app). Middleware wraps the router.
-If an exception handler converts an exception to a `JSONResponse`, the middleware sees a normal
-response and does not see the exception. If all exception handlers re-raise or no handler matches,
-`ServerErrorMiddleware` (the outermost Starlette layer, always present) catches it and returns a
-500. Adding a catch-all `@app.exception_handler(Exception)` overrides `ServerErrorMiddleware` for
-unhandled exceptions — which is why you must log inside it.
+**Short:** Handlers sit inside your middleware: they turn a route's exception into a response first, and they never see an exception that middleware raises.
+Exception handlers run in `ExceptionMiddleware`, which stands around the router and inside your
+middleware. If a handler converts an exception to a `JSONResponse`, the middleware sees a normal
+response and does not see the exception. If no handler matches, the exception goes out through your
+middleware to `ServerErrorMiddleware` (the outermost Starlette layer, always present), which returns a
+500. An exception raised in the middleware itself takes the same way out: it starts outside the
+handlers, so even an `HTTPException(401)` becomes a 500. A handler for `Exception` is a special case.
+Starlette gives it to `ServerErrorMiddleware`, so it runs outside your middleware, and you must log
+inside it.
 
 **Q7: What is the difference between `@field_validator` and `@model_validator` in Pydantic v2?**
 **Short:** field_validator checks one field in isolation, while model_validator(mode="after") runs on the full parsed model for cross-field rules.
@@ -1033,11 +1049,11 @@ appropriate for semantic errors that Pydantic cannot catch — for example, a di
 syntactically valid but has already been used.
 
 **Q9: How do you add a custom header to all error responses?**
-**Short:** Add a custom header to an error response by passing headers directly to JSONResponse inside the exception handler.
+**Short:** Pass headers to JSONResponse in the handler; for every error, use a middleware and also the handler for Exception, whose 500 bypasses it.
 In your exception handler, pass `headers` to `JSONResponse`:
 `JSONResponse(status_code=404, content={...}, headers={"X-Request-ID": request.state.request_id})`.
-For global headers across all errors, use middleware that intercepts the response and adds headers,
-or override each handler.
+For a header on every error, let a middleware add it, and also set it in the handler for `Exception`,
+because that response does not pass through your middleware (Section 6.3).
 
 **Q10: How do you document error responses in FastAPI's OpenAPI schema?**
 **Short:** Document error responses by declaring them in the responses argument of the path operation decorator, each with a Pydantic model.
@@ -1163,8 +1179,8 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     Req([Request]) --> RIM("RequestIDMiddleware<br/>generates UUID,<br/>stores in request.state")
-    RIM --> Auth("AuthMiddleware<br/>raises TenantNotFoundError /<br/>AuthenticationError")
-    Auth --> Routing("FastAPI routing + Pydantic<br/>raises RequestValidationError")
+    RIM --> Auth("Routing + auth dependency<br/>raises AuthenticationError /<br/>AuthorizationError")
+    Auth --> Routing("Pydantic validation<br/>raises RequestValidationError")
     Routing --> Handler("Route handler<br/>calls services;<br/>services raise domain exceptions")
     Handler --> Registry
 
@@ -1187,9 +1203,11 @@ flowchart TD
     class H1,H2,H3,H4,H5,H6,H7,H8 mathOp
 ```
 
-Every one of the eight registered exception types resolves to the same envelope shape with a
-request-scoped `instance` id, so the only thing that varies per error is the status code and
-(for quota errors) the `Retry-After` header.
+Every one of the eight exception types resolves to the same envelope shape with a request-scoped
+`instance` id, so the only thing that varies per error is the status code and (for quota errors) the
+`Retry-After` header. The code registers four handlers. The other four types are subclasses of
+`AppError` and reach its handler through the MRO. The auth check is a dependency and not a
+middleware, because an exception raised in middleware never reaches these handlers (6.3).
 
 #### Implementation
 
@@ -1300,7 +1318,13 @@ def _error_response(
     }
     if details:
         body["error"]["details"] = details
-    return JSONResponse(status_code=status_code, content=body, headers=headers or {})
+    # All members of RFC 9457 are optional, and `error` is an extension member.
+    return JSONResponse(
+        status_code=status_code,
+        content=body,
+        headers=headers or {},
+        media_type="application/problem+json",
+    )
 
 
 def register_exception_handlers(app: FastAPI) -> None:

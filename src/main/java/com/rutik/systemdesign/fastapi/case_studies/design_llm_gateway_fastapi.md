@@ -186,8 +186,9 @@ duration, not by rate.
       + HNSW index overhead ~1.5x              ~     3 GB   -> fits in Redis
 ```
 
-**Bandwidth** is negligible and worth stating so nobody sizes for it: 450 output tokens is roughly
-1.8 KB of text, about 2.5 KB with SSE framing, so 86.7 req/s peak is around 220 KB/s egress.
+**Bandwidth** is small and worth stating so nobody sizes for it: 450 output tokens is roughly 1.8 KB
+of text. Each token goes out as its own JSON event of about 200 bytes, so an answer is about 90 KB
+and 86.7 req/s peak is around 8 MB/s egress.
 
 ---
 
@@ -314,8 +315,10 @@ in Redis with a short TTL and invalidated explicitly on revocation:
 KEY_TTL_S = 60
 
 
-async def resolve_key(raw: str) -> VirtualKey:
-    key_id = hashlib.sha256(raw.encode()).hexdigest()
+async def resolve_key(
+    cred: HTTPAuthorizationCredentials = Depends(HTTPBearer()),
+) -> VirtualKey:
+    key_id = hashlib.sha256(cred.credentials.encode()).hexdigest()
     if cached := await redis.get(f"vk:{key_id}"):
         return VirtualKey.model_validate_json(cached)
     record = await db.fetch_virtual_key(key_id)
@@ -339,13 +342,13 @@ Here is the version that looks right and silently is not.
 ```python
 # BROKEN: checks the budget, then does the work, then records
 async def chat(req: ChatRequest, key: VirtualKey = Depends(resolve_key)):
-    spend = await redis.get(f"spend:{key.tenant_id}")
+    spend = await redis.get(spend_key(key))
     if int(spend or 0) >= key.max_budget_cents:
         raise HTTPException(429, "Budget exhausted")
 
     result = await call_provider(req)                       # 9 seconds
 
-    await redis.incrby(f"spend:{key.tenant_id}", result.cost_cents)
+    await redis.incrby(spend_key(key), result.cost_cents)
     return result
 ```
 
@@ -356,45 +359,71 @@ a tenant can have hundreds of requests in that window, every one of which read t
 under-budget value. The budget is not a limit, it is a suggestion, and it overshoots by however much
 traffic fits in one request duration.
 
-*It does not record anything unless the call returns.* An exception, a timeout, or the client closing
-the tab skips the `incrby` entirely — while the provider still bills for every token generated before
-that moment.
+*It does not record anything unless the call returns.* An exception or a timeout skips the `incrby`
+entirely, while the provider still bills for every token generated before that moment. In a streamed
+answer, a client that closes the tab does the same (Section 4.6).
 
 ```python
 # FIX: reserve atomically before, reconcile in a finally after
 RESERVE_LUA = """
 local spent = tonumber(redis.call('GET', KEYS[1]) or '0')
-local limit = tonumber(ARGV[1])
+local bonus = tonumber(redis.call('GET', KEYS[2]) or '0')
+local limit = tonumber(ARGV[1]) + bonus
 local want  = tonumber(ARGV[2])
 if spent + want > limit then
   return -1
 end
-return redis.call('INCRBY', KEYS[1], want)
+local total = redis.call('INCRBY', KEYS[1], want)
+redis.call('EXPIRE', KEYS[1], ARGV[3])
+return total
 """
 
 
+def spend_key(key: VirtualKey) -> str:
+    """One counter for each budget period, so each period starts at 0."""
+    period = int(time.time()) // (key.budget_period_days * 86_400)
+    return f"spend:{key.tenant_id}:{period}"
+
+
+@dataclass
 class Lease:
-    def __init__(self, tenant_id: str, reserved_cents: int):
-        self.tenant_id = tenant_id
-        self.reserved_cents = reserved_cents
-        self.actual_cents = 0
+    tenant_id: str
+    counter: str                     # the period that the reservation went into
+    reserved_cents: int
+    estimated_in: int
+    target: Target | None = None     # set when a provider accepts the call
+    out_tokens: int = 0
+    started: float = field(default_factory=time.monotonic)
 
     async def settle(self) -> None:
-        delta = self.actual_cents - self.reserved_cents
-        if delta:
-            await redis.incrby(f"spend:{self.tenant_id}", delta)
-        await ledger.record(self.tenant_id, self.actual_cents)
+        actual = 0
+        if self.target:
+            actual = price_cents(self.target, self.estimated_in, self.out_tokens)
+        if delta := actual - self.reserved_cents:
+            await redis.incrby(self.counter, delta)
+        await ledger.record(self.tenant_id, actual)
 
 
-async def acquire_lease(key: VirtualKey, req: ChatRequest) -> Lease:
+async def acquire_lease(
+    req: ChatRequest, key: VirtualKey = Depends(resolve_key),
+) -> AsyncIterator[Lease]:
+    if req.model not in key.allowed_models:      # first check: nothing is spent yet
+        raise HTTPException(403, "Model not allowed for this key")
     estimated_in = await estimate_input_tokens(req)
-    worst_case = price_cents(req.model, estimated_in, req.max_tokens)     # reserve the CEILING
-    ok = await redis.eval(RESERVE_LUA, 1, f"spend:{key.tenant_id}",
-                          key.max_budget_cents, worst_case)
+    worst_case = max(price_cents(t, estimated_in, req.max_tokens)
+                     for t in ROUTES[req.model])                          # reserve the CEILING
+    counter = spend_key(key)
+    ok = await redis.eval(RESERVE_LUA, 2, counter, f"budget_bonus:{key.tenant_id}",
+                          key.max_budget_cents, worst_case,
+                          key.budget_period_days * 86_400)
     if ok == -1:
         raise HTTPException(429, "Budget exhausted",
                             headers={"Retry-After": "60"})
-    return Lease(key.tenant_id, worst_case)
+    lease = Lease(key.tenant_id, counter, worst_case, estimated_in)
+    try:
+        yield lease
+    finally:
+        await lease.settle()         # every exit, also when no token was sent
 ```
 
 The Lua script makes check-and-increment a single atomic operation on the Redis server, which is what
@@ -408,6 +437,11 @@ their small prompts. The reservation is deliberately pessimistic, which is preci
 must return the difference. Without it, a workload of short answers under a large `max_tokens` would
 consume its whole budget on requests that barely used it, and the obvious fix — raising the budget —
 would remove the protection the moment a genuinely long-answer workload arrived.
+
+The sample counts whole cents. A mean request here costs one or two cents, so a ledger that must stay
+within 2% of the invoice counts in millionths of a dollar.
+
+<!-- clip burst-reads-an-empty-token-counter -->
 
 ### 4.3 Estimating, and the tokenizer trap
 
@@ -428,9 +462,10 @@ async def estimate_input_tokens(req: ChatRequest) -> int:
 ```
 
 Two operational facts shape this. Anthropic's token-counting endpoint is free to call but carries its
-own rate limits — documented at 2,000 / 4,000 / 8,000 RPM for the Start, Build and Scale tiers,
-separate from message-creation limits — so at our 5,200 peak RPM, calling it uncached would exhaust
-the counting quota before the generation quota. Hence the cache, keyed on model *and* prompt.
+own rate limits, documented at 5,000 / 10,000 / 20,000 RPM for the Start, Build and Scale tiers and
+separate from message-creation limits. At our 5,200 peak RPM, calling it uncached would pass the Start
+limit and use 26% of the Scale one, and it adds a round trip before every first token. Hence the
+cache, keyed on model *and* prompt.
 
 And the count changes when the model does: Anthropic's documentation notes its newest models produce
 roughly 30% more tokens than earlier ones for identical text, because the tokenizer changed. The
@@ -459,18 +494,22 @@ ROUTES: dict[str, list[Target]] = {
                 Target("provider_b", "large-alt", 300.0, 1500.0)],
 }
 
-FAILOVER_STATUS = {408, 429, 500, 502, 503, 504}
+FAILOVER_STATUS = {429, 500, 502, 503, 504}
 
 
-async def dispatch(logical: str, payload: dict, lease: Lease):
-    last: Exception | None = None
+async def dispatch(req: ChatRequest) -> tuple[Target, Upstream]:
+    """Returns as soon as a provider answers with a 2xx status. No token is read yet."""
+    logical, last = req.model, None
     for target in ROUTES[logical]:
         try:
-            return await CLIENTS[target.provider].stream(target.model, payload)
+            return target, await CLIENTS[target.provider].open(target.model, req)
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code not in FAILOVER_STATUS:
-                raise                      # a 400 fails identically everywhere
-            FAILOVER.labels(logical, target.provider, exc.response.status_code).inc()
+            status = exc.response.status_code
+            if status not in FAILOVER_STATUS:            # a 400 fails identically everywhere
+                # A 401 or 403 is about OUR provider key, so the caller sees a 502 for it.
+                raise HTTPException(status if status not in (401, 403) else 502,
+                                    "Provider refused the request") from exc
+            FAILOVER.labels(logical, target.provider, status).inc()
             last = exc
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             FAILOVER.labels(logical, target.provider, "connect").inc()
@@ -502,11 +541,12 @@ hard limit.
 CACHEABLE_TEMPERATURE = 0.3          # above this, output is intentionally varied
 
 
-def cache_key(req: ChatRequest) -> str:
-    """Every parameter that changes the output belongs in the key."""
+def cache_key(req: ChatRequest, tenant_id: str, messages: list | None = None) -> str:
+    """The tenant and every parameter that changes the output belong in the key."""
     material = {
+        "tenant": tenant_id,
         "model": req.model,
-        "messages": req.messages,
+        "messages": req.messages if messages is None else messages,
         "temperature": req.temperature,
         "top_p": req.top_p,
         "max_tokens": req.max_tokens,
@@ -516,15 +556,18 @@ def cache_key(req: ChatRequest) -> str:
     return hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
 
 
-async def lookup(req: ChatRequest) -> CachedResponse | None:
+async def lookup(req: ChatRequest, tenant_id: str) -> CachedResponse | None:
     if req.temperature > CACHEABLE_TEMPERATURE or req.tools:
         return None                       # never cache a tool call: see Section 9
-    if hit := await redis.get(f"exact:{cache_key(req)}"):
+    if hit := await redis.get(f"exact:{cache_key(req, tenant_id)}"):
         CACHE_HITS.labels("exact").inc()
         return CachedResponse.model_validate_json(hit)
     if req.allow_semantic:
         emb = await embed(req.messages[-1]["content"])
-        if near := await vector_index.search(emb, top_k=1, min_score=SEMANTIC_THRESHOLD):
+        # Only the last message may differ. Tenant, model, parameters and history must be equal.
+        scope = cache_key(req, tenant_id, req.messages[:-1])
+        if near := await vector_index.search(emb, top_k=1, min_score=SEMANTIC_THRESHOLD,
+                                             filter={"scope": scope}):
             CACHE_HITS.labels("semantic").inc()
             return near[0].payload
     CACHE_HITS.labels("miss").inc()
@@ -533,13 +576,20 @@ async def lookup(req: ChatRequest) -> CachedResponse | None:
 
 The exact tier is built first because it has no correctness risk, provided the key is complete. A key
 on the user's message alone will happily serve a `temperature=0` answer to a `temperature=1.2`
-request, which is a subtle correctness bug that looks like a caching win.
+request, which is a subtle correctness bug that looks like a caching win. A key without the tenant is
+worse: two tenants that send the same question share one answer, and that answer can hold data of the
+first tenant.
+
+<!-- clip two-companies-one-cache-key -->
 
 The semantic tier is opt-in per request (`allow_semantic`), because its failure mode is real: two
 prompts at 0.93 cosine similarity may be paraphrases, or may differ by a negation. It suits
 summarisation and classification and is wrong for anything where the exact wording carries intent. Its
 threshold is measured against real traffic, not copied — and re-measured whenever the embedding model
 changes, because the threshold is a property of the embedder, not of language.
+
+The code shows only the read side. A full answer is written under the same key and scope after its
+last chunk, and an answer that was cut short is never written.
 
 The third tier is the provider's own prompt cache, and it is free. It keys on a stable prompt
 *prefix*, so the gateway enforces prompt ordering — long stable system prompt and tool definitions
@@ -549,45 +599,48 @@ the story of what happened when someone did.
 ### 4.6 Streaming, cancellation, and reconciliation
 
 ```python
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, AsyncIterator
 
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 
-async def stream_chat(req: ChatRequest, lease: Lease,
-                      target: Target) -> AsyncIterable[ServerSentEvent]:
-    out_tokens = 0
-    start = time.monotonic()
-    first = True
-    try:
-        async with CLIENTS[target.provider].stream(target.model, req) as upstream:
-            async for chunk in upstream:
-                if first:
-                    TTFT.labels(target.provider, target.model).observe(
-                        time.monotonic() - start)
-                    first = False
-                out_tokens += chunk.token_count
-                yield ServerSentEvent(data=chunk.model_dump())
-        yield ServerSentEvent(raw_data="[DONE]")
-    finally:
-        # Runs on completion, on error, AND on the GeneratorExit Starlette
-        # throws in when the client disconnects. This is the whole ballgame.
-        lease.actual_cents = price_cents(target, lease.estimated_in, out_tokens)
-        await lease.settle()
+async def open_answer(
+    req: ChatRequest,
+    key: VirtualKey = Depends(resolve_key),
+    lease: Lease = Depends(acquire_lease),
+) -> AsyncIterator[AsyncIterable[Chunk]]:
+    """Runs before the 200 leaves, so the 503 of dispatch() still sets the status."""
+    if hit := await lookup(req, key.tenant_id):
+        yield hit.as_chunks()        # no provider, so the lease settles at 0
+        return
+    lease.target, upstream = await dispatch(req)
+    async with upstream:             # closes the connection on every exit
+        yield upstream
 
 
 @app.post("/v1/chat/completions", response_class=EventSourceResponse)
-async def chat_completions(req: ChatRequest,
-                           key: VirtualKey = Depends(resolve_key)):
-    lease = await acquire_lease(key, req)
-    target = pick_target(req.model, key)
-    return stream_chat(req, lease, target)
+async def chat_completions(
+    lease: Lease = Depends(acquire_lease),
+    answer: AsyncIterable[Chunk] = Depends(open_answer),
+) -> AsyncIterable[ServerSentEvent]:
+    async for chunk in answer:
+        if not lease.out_tokens:
+            source = f"{lease.target.provider}/{lease.target.model}" if lease.target else "cache"
+            TTFT.labels(source).observe(time.monotonic() - lease.started)
+        lease.out_tokens += chunk.token_count
+        yield ServerSentEvent(data=chunk.model_dump())
+    yield ServerSentEvent(raw_data="[DONE]")
+    # No accounting here: a line after the loop does not run when the client leaves.
 ```
 
-The upstream call lives **inside** the generator's own scope. That is what makes cancellation work:
-unwinding the generator exits `async with ... stream(...)`, which closes the connection, which is the
-signal the provider uses to abandon the generation. Move the upstream call into a `BackgroundTasks`
-job or a detached `asyncio.create_task` and a closed tab becomes a bill.
+The path function itself contains the `yield`. That is what makes FastAPI send its events as SSE: a
+function that only returns a generator under `EventSourceResponse` starts a 200 and then fails.
+
+When the client disconnects, FastAPI cancels the generator at its `await`. Then the dependencies close
+in reverse order: `open_answer` closes the upstream connection, which is the signal the provider uses
+to abandon the generation, and `acquire_lease` settles in its `finally`. This is the whole ballgame:
+completion, an error, and a closed tab all pass through that one `finally`. Move the upstream call into
+a `BackgroundTasks` job or a detached `asyncio.create_task` and a closed tab becomes a bill.
 
 `ServerSentEvent(raw_data="[DONE]")` emits the sentinel unencoded, which OpenAI-compatible clients
 expect. The gateway speaks one wire format outward regardless of which provider served the request —
@@ -830,8 +883,15 @@ try:
         total += chunk.token_count
         yield chunk
 finally:
-    await ledger.record(tenant, total)      # success, error, and GeneratorExit
+    with anyio.CancelScope(shield=True):    # without it, this await is cancelled too
+        await ledger.record(tenant, total)  # success, error, and disconnect
 ```
+
+The shield is part of the fix. Starlette cancels the task that runs the generator, and in a cancelled
+scope the next `await` raises again, so an unshielded `ledger.record` starts and writes nothing. The
+`finally` of a dependency, as in Section 4.6, runs after that scope has ended and needs no shield.
+
+<!-- clip closed-tab-jumps-over-the-ledger-line -->
 
 The perverse detail: **the better the gateway's TTFT got, the worse the under-count became**, because
 users got their answer sooner and left sooner. A latency improvement widened an accounting gap.
@@ -873,13 +933,13 @@ reported cached-token count so the next occurrence is visible on the day it ship
 
 ### The budget that let a tenant spend 40x their limit in nine minutes
 
-A tenant's retry loop, combined with the check-then-act budget in Section 4.2's BROKEN example. Each
-of the nine seconds of a request's duration admitted more traffic that had read the same
-under-budget value.
+A tenant's retry loop, combined with the check-then-act budget in Section 4.2's BROKEN example. The
+provider was slow, and the gateway's own timeout ended each call before it returned. A call that does
+not return is never recorded, so every retry read the same under-budget value.
 
-**Impact: a tenant with a $200 daily budget spent roughly $8,000 before the next check caught up** —
-40x, in nine minutes. The atomic Lua reserve removed the race; the `max_tokens` ceiling per request
-bounded the worst single call; and the alert on per-tenant OTPM crossing 15% of fleet capacity now
+**Impact: a tenant with a $10 daily budget spent roughly $400 before somebody stopped it**: 40x, in
+nine minutes. The `finally` now records a call that times out. The atomic Lua reserve removed the
+race; the `max_tokens` ceiling per request bounded the worst single call; and the alert on per-tenant OTPM crossing 15% of fleet capacity now
 fires in under a minute.
 
 ### The failover that made an incident worse
@@ -915,8 +975,12 @@ mean duration.
   concurrent streams per pod (safe)            =   300
   pods for peak = 780 / 300                    =   2.6  -> 3
   + rolling deploy and one-AZ loss headroom    =   5 pods
-  upstream connections = 5 pods x 64 max_conns =   320   (well inside provider limits)
+  upstream connections = 5 pods x 300          = 1,500   (HTTP/1.1: one for each open stream)
 ```
+
+Set `httpx.Limits(max_connections=300)` on the client. Its default of 100 would make two of three
+streams on a full pod wait for a connection, and fail with `httpx.PoolTimeout` after the 10 seconds of
+the timeout in Section 7.
 
 The pod count is set by **concurrency**, not by request rate — the standard mistake here is sizing
 from req/s as you would for a CRUD service, which under-provisions by roughly the mean request
@@ -992,13 +1056,13 @@ An API gateway routes, authenticates and limits by request, because for a conven
 The arithmetic in Section 2: 2.5M requests/day at 450 mean output tokens is 1.125 billion output tokens per day, which at a 3x business-hours peak is about 2.34M output tokens per minute — against a documented ceiling of 2M OTPM on the tier in question. Input was at 94% and requests at 52%. The reason it lands this way is structural rather than accidental: providers limit output several times more tightly than input because output is several times more expensive to produce, so any workload with a meaningful generation length hits the output ceiling first. The design consequence is that the cache became a capacity mechanism, not an optimisation, and multi-provider routing became a capacity requirement.
 
 **Q: Why reserve the worst case and settle afterwards, rather than just charging what was used?**
-Because you must admit the request before you know what it costs. Charging afterwards means the budget is checked against a value that is nine seconds stale, and at 86 requests per second a tenant can push hundreds of requests through that window — which is exactly how one tenant spent 40x their daily budget in nine minutes. Reserving input tokens plus the full `max_tokens` at the output price closes it, but the reservation is deliberately pessimistic, so it must be settled: without returning the over-reservation, a short-answer workload under a large `max_tokens` throttles itself to a fraction of its real budget, and the obvious fix of raising the budget removes the protection entirely.
+Because you must admit the request before you know what it costs. Charging afterwards means the budget is checked against a value that is nine seconds stale, and at 86 requests per second a tenant can push hundreds of requests through that window. A call that times out is not charged at all, which is how one tenant spent 40x their daily budget in nine minutes. Reserving input tokens plus the full `max_tokens` at the output price closes it, but the reservation is deliberately pessimistic, so it must be settled: without returning the over-reservation, a short-answer workload under a large `max_tokens` throttles itself to a fraction of its real budget, and the obvious fix of raising the budget removes the protection entirely.
 
 **Q: Why does the reservation have to be atomic, and how?**
 Because a read-then-increment is a check-then-act race, and its width is one full request duration. A Lua script evaluated on the Redis server performs the read, the limit comparison and the increment as a single indivisible operation, so no two concurrent requests can both observe the same under-budget value. This is the same technique as the token-bucket limiter in `design_rate_limited_api_fastapi.md`, applied to money. Doing it in application code with a `WATCH`/`MULTI` transaction also works but retries under contention, which is precisely when you least want extra round trips.
 
 **Q: What exactly happens when a user closes the tab mid-stream, and what breaks if you get it wrong?**
-Starlette throws `GeneratorExit` into the response generator. Because the upstream call sits inside that generator's own scope, unwinding exits the `async with client.stream(...)` block, closing the connection — which is the signal the provider uses to abandon the generation. Two things break if you get it wrong. If the upstream call is in a `BackgroundTasks` job or a detached task, it outlives the client and keeps billing. And if the reconciliation is after the loop rather than in a `finally`, the request is billed by the provider and recorded as zero by you. That second one cost 19% of spend here, and it got worse as TTFT improved, because faster answers meant users left sooner.
+The generator is cancelled: a `CancelledError` is raised at the `await` where it stands. Because the upstream connection belongs to the request's own scope, unwinding closes it, which is the signal the provider uses to abandon the generation. Three things break if you get it wrong. If the upstream call is in a `BackgroundTasks` job or a detached task, it outlives the client and keeps billing. If the reconciliation is after the loop rather than in a `finally`, the request is billed by the provider and recorded as zero by you. And an `await` in the generator's own `finally` is cancelled too, unless it is shielded or moved to the `finally` of a dependency. The second one cost 19% of spend here, and it got worse as TTFT improved, because faster answers meant users left sooner.
 
 **Q: When should you fail over to another provider, and when must you not?**
 Fail over on 429, on 5xx, and on connection failures — conditions where the request plausibly consumed nothing at the first target. Do not fail over on any other 4xx: a malformed request fails identically everywhere, so retrying it against three providers triples load during an incident, which is exactly how one team's 400-producing bug became a 20-minute fleet degradation here. And never fail over after the first byte has reached the client, because the caller then receives text spliced from two different models — worse than an error and undetectable downstream. The substitution itself belongs in a reviewed config table, since "provider B's model is an acceptable stand-in for provider A's" is a product decision with quality consequences.
@@ -1007,7 +1071,7 @@ Fail over on 429, on 5xx, and on connection failures — conditions where the re
 Because eligibility is a property of the call site, not of the gateway. Summarising a support ticket tolerates a near-neighbour's answer; extracting a number from an invoice does not — and no similarity threshold separates them, because the difference is in what the caller intends rather than in the text. Enabled globally at 0.90, this system returned the cached total for invoice 44718 in answer to a question about invoice 4471: one character apart, embedded almost identically, returned with a 200 and no error anywhere. Raising the threshold to 0.95 helped, but the structural fix was moving the decision to the caller.
 
 **Q: How do you estimate token counts, and what makes estimates go wrong?**
-Use the provider's counting endpoint or the model's own tokenizer, never characters divided by four — that heuristic is roughly right for English prose and badly wrong for code, JSON and non-Latin scripts. Two operational constraints follow. The counting endpoint has its own rate limits, documented separately from message creation, so at 5,200 peak RPM it must be cached or it becomes the bottleneck. And a token count is a property of the model: Anthropic documents its newest models producing about 30% more tokens for identical text because the tokenizer changed, so the cache key includes the model and the estimate-to-actual ratio is monitored, with an alert outside 0.9–1.15.
+Use the provider's counting endpoint or the model's own tokenizer, never characters divided by four — that heuristic is roughly right for English prose and badly wrong for code, JSON and non-Latin scripts. Two operational constraints follow. The counting endpoint has its own rate limits, documented separately from message creation, and each call adds a round trip before the first token, so the count is cached. And a token count is a property of the model: Anthropic documents its newest models producing about 30% more tokens for identical text because the tokenizer changed, so the cache key includes the model and the estimate-to-actual ratio is monitored, with an alert outside 0.9–1.15.
 
 **Q: Why not just run a queue in front of the providers instead of shedding with 429?**
 Because a caller who waits ninety seconds for capacity has already timed out and retried, so the queue is manufacturing load rather than absorbing it. Worse, it converts a clear, cheap, attributable failure — a 429 answered in a millisecond, which tells the caller something true and lets them back off — into a latency cliff that looks like an outage and hides the signal from every dashboard. Shedding also preserves the tenant isolation the design exists for: a queue is shared, so one tenant's burst delays everyone, whereas a per-tenant budget rejects the tenant that is over and leaves the other 399 untouched.

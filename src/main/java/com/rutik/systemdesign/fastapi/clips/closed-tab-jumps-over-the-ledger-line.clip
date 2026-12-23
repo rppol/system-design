@@ -1,0 +1,144 @@
+# The reader closes the tab. Why does the ledger miss the cost?
+writer fastapi-02
+page fastapi/case_studies/design_llm_gateway_fastapi.md
+stage 3.6 32.8 10
+example 1 2 30 60 90 0 the line numbers of the code, and three groups of 30 tokens
+G cells 2.3,9.8 grey "_" side=204 tall=128
+gn text 2.3,2.2 "gateway"
+R browser 0.86,6.9 blue h=34 "reader" "read: 0"
+P server 3.72,6.9 purple h=34 "provider" "bill: 0"
+l1 text 1.62,9 left "1  pass on, count: 0"
+S cells 2.3,13.4 gold hidden "_" side=192 tall=30
+l2 text 1.62,13.4 left "2  write the cost"
+e text 1.62,18.8 left "end"
+L database 2.3,22 purple h=34 "ledger" "0 tokens"
+c dot 1.48,9 blue
+x dot 0.86,5.3 red hidden
+t1 value 3.5,5.3 blue hidden "30"
+t2 value 3.5,5.3 blue hidden "30"
+t3 value 3.5,5.3 blue hidden "30"
+w value 3.05,13.4 blue hidden "90"
+k text 2.3,27.2 "blue dot: the code. red dot: the cancel. gold: the shield"
+r text 2.3,29.4 ""
+q text 2.3,31.6 ""
+
+> The provider bills each token. The gateway passes them on and counts them.
+quote total += chunk.token_count
+quote provider will bill you for all three
+show t1 from P
+set P "bill: 30"
+then move t1 2.3,5.3
+then set l1 "1  pass on, count: 30"
+move t1 1.2,5.3
+then hide t1
+set R "read: 30"
+show t2 from P
+set P "bill: 60"
+then move t2 2.3,5.3
+then set l1 "1  pass on, count: 60"
+move t2 1.2,5.3
+then hide t2
+set R "read: 60"
+show t3 from P
+set P "bill: 90"
+then move t3 2.3,5.3
+then set l1 "1  pass on, count: 90"
+move t3 1.2,5.3
+then hide t3
+set R "read: 90"
+
+> The reader has enough after 90 of 340 tokens and closes the tab.
+quote the median response was 340 tokens and the median *read* was under 90
+fail R
+set R "closed"
+then show x
+then move x 1.48,5.3
+then move x 1.48,7.8
+
+> The cancel ends the code at line 1. Line 2 never runs: the ledger stays at 0.
+quote Reconciliation was written after the `async for` loop rather than in a `finally`.
+quote skipped on disconnect
+hide x
+then move c 1.18,9
+then move c 1.18,18.8
+then move c 1.48,18.8
+then paint L red
+set r "line after the loop: bill 90, ledger 0"
+expect 1 L red "0 tokens"
+
+> Start again. Now line 2 is a finally block: it runs however the code ends.
+quote success, error, and disconnect
+heal R blue
+set R "read: 0"
+set P "bill: 0"
+paint L purple
+set l1 "1  pass on, count: 0"
+move x 0.86,5.3
+move c 1.48,9
+move t1+t2+t3 3.5,5.3
+then set l2 "2  finally: write cost"
+then show t1 from P
+set P "bill: 30"
+then move t1 2.3,5.3
+then set l1 "1  pass on, count: 30"
+move t1 1.2,5.3
+show t2 from P
+set P "bill: 60"
+then hide t1
+set R "read: 30"
+move t2 2.3,5.3
+then set l1 "1  pass on, count: 60"
+move t2 1.2,5.3
+show t3 from P
+set P "bill: 90"
+then hide t2
+set R "read: 60"
+move t3 2.3,5.3
+then set l1 "1  pass on, count: 90"
+move t3 1.2,5.3
+then hide t3
+set R "read: 90"
+
+> The tab closes. The code goes to line 2, but the cancel stops that write too.
+quote in a cancelled
+quote so an unshielded `ledger.record` starts and writes nothing
+fail R
+set R "closed"
+show x
+then move x 1.48,5.3
+then move x 1.48,7.8
+then move c 1.48,13.4
+then show w
+then move w 3.05,17
+move x 1.48,11.2
+then move x 3.33,11.2
+then move x 3.33,17
+then paint w red
+paint L red
+set r "finally alone: bill 90, ledger 0"
+expect 1 L red "0 tokens"
+
+> Go back. A shield keeps the cancel away from line 2 until the row is written.
+quote The shield is part of the fix.
+quote without it, this await is cancelled too
+hide w+x
+paint L purple
+set r ""
+then move x 1.48,5.3
+move c 1.48,9
+then paint w blue
+move w 3.05,13.4
+show S
+then show x
+then move x 1.48,7.8
+then move c 1.48,13.4
+then move x 1.48,10.7
+show w
+then move w 2.55,20.2
+then hide w
+set L "90 tokens"
+paint L green
+then move c 1.48,18.8
+set r "finally and a shield: bill 90, ledger 90"
+set q "before: bill 90, ledger 0"
+expect 1 L green "90 tokens"

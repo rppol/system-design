@@ -1,0 +1,268 @@
+# The limit is 100 requests. Why is request 51 refused?
+writer fastapi-02
+page fastapi/case_studies/design_rate_limited_api_fastapi.md
+stage 3.6 25.6 10
+example 0 1 2 25 50 75 125 one request, and then groups of 25 requests
+A browser 0.88,6.1 blue h=34 "client" "key 1"
+G cells 2.02,4.5 grey "_" side=66 tall=38
+gt text 2.02,1.7 "key check"
+T cells 2.96,4.5 grey "_" side=66 tall=38
+tt text 2.96,1.7 "tenant check"
+ro text 3.8,1.7 "route"
+ps text 4.06,7.6 right "passed: 0"
+b1 bar 2.1,11.4 blue w=140 0 "key 1" "0 of 100"
+b2 bar 2.1,14 blue w=140 0 "key 2" "0 of 100"
+bt bar 2.1,16.6 green hidden w=140 0 "tenant" "0 of 1,000"
+k text 2.3,19.6 "blue: requests. gold: what a check adds. red: refused"
+r1 text 2.3,21.8 ""
+r2 text 2.3,24 ""
+d dot 0.88,4.5 blue hidden
+q value 0.88,4.5 blue hidden "25"
+x value 0.88,4.5 blue hidden "51st"
+p dot 2.02,7.4 gold hidden
+s dot 2.96,7.4 gold hidden
+
+> An API key may send 100 requests a minute. Two checks stand before the route.
+quote key_limiter = RateLimiter(minute_limit=100, day_limit=1000)
+then show d
+then move d 2.02,4.5
+then show p
+then move p 1.41,11.4
+move d 2.96,4.5
+then hide p
+fill b1 1/100
+set b1 "1 of 100"
+show s
+then move s 1.43,11.4
+move d 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill b1 2/100
+set b1 "2 of 100"
+hide d
+set ps "passed: 1"
+then move d 0.88,4.5
+move s 2.96,7.4
+expect 1 b1 blue "2 of 100"
+
+> From 0: both checks add to the same counter. So 50 requests fill it to 100.
+quote then each request counts twice on one counter
+quote both limiters take their counter from X-Api-Key
+math 50 * 2 = 100
+fill b1 0
+set b1 "0 of 100"
+set ps "passed: 0"
+then
+then show q
+then move q 2.02,4.5
+then show p
+then move p 1.75,11.4
+move q 2.96,4.5
+then hide p
+fill b1 25/100
+set b1 "25 of 100"
+show s
+then move s 2.10,11.4
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill b1 50/100
+set b1 "50 of 100"
+hide q
+set ps "passed: 25"
+then move q 0.88,4.5
+move s 2.96,7.4
+then show q
+then move q 2.02,4.5
+then show p
+then move p 2.45,11.4
+move q 2.96,4.5
+then hide p
+fill b1 75/100
+set b1 "75 of 100"
+show s
+then move s 2.80,11.4
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill b1 100/100
+set b1 "100 of 100"
+hide q
+set ps "passed: 50"
+then move q 0.88,4.5
+move s 2.96,7.4
+
+> Request 51 comes. The key check finds a full counter and refuses it.
+quote so request 51 in a minute gets the 429
+show x
+then move x 2.02,4.5
+then send G b1 "full?"
+then send b1 G "yes"
+then paint x red
+then move x 1.35,4.5
+then set r1 "one counter for both checks: 50 of 100 pass"
+expect 1 x red
+
+> The tenant has a second key. It has a counter of its own. Nobody sees the sum.
+quote and the tenant has no counter at all
+hide x
+set A "key 2"
+then show q
+then move q 2.02,4.5
+then show p
+then move p 1.75,14
+move q 2.96,4.5
+then hide p
+fill b2 25/100
+set b2 "25 of 100"
+show s
+then move s 2.10,14
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill b2 50/100
+set b2 "50 of 100"
+hide q
+set ps "passed: 75"
+then move q 0.88,4.5
+move s 2.96,7.4
+
+> Start again. One fix: the tenant check adds to a counter of the tenant.
+quote each limiter counts its own subject.
+quote with its own counter
+fill b1 0
+set b1 "0 of 100"
+fill b2 0
+set b2 "0 of 100"
+set ps "passed: 0"
+set A "key 1"
+set r1 ""
+show bt
+then
+then show d
+then move d 2.02,4.5
+then show p
+then move p 1.41,11.4
+move d 2.96,4.5
+then hide p
+fill b1 1/100
+set b1 "1 of 100"
+show s
+then move s 1.40,16.6
+move d 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill bt 1/1000
+set bt "1 of 1,000"
+hide d
+set ps "passed: 1"
+then move d 0.88,4.5
+move s 2.96,7.4
+
+> From 0: all 100 requests of key 1 pass. The tenant counter adds up both keys.
+quote representing the aggregate budget across all of that tenant's keys
+math 100 + 25 = 125
+fill b1 0
+set b1 "0 of 100"
+fill bt 0
+set bt "0 of 1,000"
+set ps "passed: 0"
+then
+then show q
+then move q 2.02,4.5
+then show p
+then move p 1.75,11.4
+move q 2.96,4.5
+then hide p
+fill b1 25/100
+set b1 "25 of 100"
+show s
+then move s 1.43,16.6
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill bt 25/1000
+set bt "25 of 1,000"
+hide q
+set ps "passed: 25"
+then move q 0.88,4.5
+move s 2.96,7.4
+then show q
+then move q 2.02,4.5
+then show p
+then move p 2.10,11.4
+move q 2.96,4.5
+then hide p
+fill b1 50/100
+set b1 "50 of 100"
+show s
+then move s 1.47,16.6
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill bt 50/1000
+set bt "50 of 1,000"
+hide q
+set ps "passed: 50"
+then move q 0.88,4.5
+move s 2.96,7.4
+then show q
+then move q 2.02,4.5
+then show p
+then move p 2.45,11.4
+move q 2.96,4.5
+then hide p
+fill b1 75/100
+set b1 "75 of 100"
+show s
+then move s 1.50,16.6
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill bt 75/1000
+set bt "75 of 1,000"
+hide q
+set ps "passed: 75"
+then move q 0.88,4.5
+move s 2.96,7.4
+then show q
+then move q 2.02,4.5
+then show p
+then move p 2.80,11.4
+move q 2.96,4.5
+then hide p
+fill b1 100/100
+set b1 "100 of 100"
+show s
+then move s 1.54,16.6
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill bt 100/1000
+set bt "100 of 1,000"
+hide q
+set ps "passed: 100"
+then move q 0.88,4.5
+move s 2.96,7.4
+set A "key 2"
+then show q
+then move q 2.02,4.5
+then show p
+then move p 1.75,14
+move q 2.96,4.5
+then hide p
+fill b2 25/100
+set b2 "25 of 100"
+show s
+then move s 1.57,16.6
+move q 3.8,4.5
+move p 2.02,7.4
+then hide s
+fill bt 125/1000
+set bt "125 of 1,000"
+hide q
+set ps "passed: 125"
+then move q 0.88,4.5
+move s 2.96,7.4
+set r1 "own counters: key 1 gets 100 of 100, before: 50"
+set r2 "tenant: 125 counted, before: no counter"

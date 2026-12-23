@@ -1122,6 +1122,8 @@ about all of it.
 
 *Fix:* hash the key, or shard by an entity id whose values are spread across the keyspace (`user_id`, `tenant_id`). If the query pattern genuinely needs time ranges, compose the key — hash prefix plus time — so a scan is bounded but writes still spread.
 
+<!-- clip newest-ids-hit-one-shard -->
+
 ### 2. A Shard Key That Is Not Immutable
 
 Changing a row's shard key means deleting it from one shard and inserting it in another — a cross-shard transaction, plus every foreign reference that assumed the old location. Treat the shard key as part of the row's identity and pick something that cannot change (`user_id`, never `email` or `country`).

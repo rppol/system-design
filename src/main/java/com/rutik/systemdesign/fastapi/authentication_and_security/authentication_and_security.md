@@ -73,6 +73,8 @@ sequenceDiagram
 
 Used for Google/GitHub login, and the default choice for every new client including your own SPA. The user is redirected to the provider, authenticates there, and the provider redirects back with a `code`. Your server exchanges the code for tokens at the provider's token endpoint. Never exchange codes client-side. RFC 9700 requires authorization servers to support PKCE and to enforce `code_verifier` at the token endpoint, and requires exact string matching of redirect URIs (the one exception being the port of a `localhost` redirect for a native app).
 
+<!-- clip stolen-code-is-useless -->
+
 ### 4.3 API Key Authentication
 
 Static long-lived keys issued per client. Simpler than OAuth2, no token refresh needed. Appropriate for machine-to-machine (M2M) scenarios where the client is a trusted service. Keys should be hashed in storage (SHA-256 of the raw key) and rotatable.
@@ -103,6 +105,8 @@ types a secret, the browser writes the origin rather than the user, and a creden
 `example.com` is never offered to `examp1e.com`. A real-time phishing proxy cannot replay a
 code it never sees. The FastAPI side is two endpoint pairs (registration options/verify, login
 options/verify) around the `webauthn` library (py_webauthn, 3.0.1); see Section 6.11.
+
+<!-- clip fake-site-gets-no-signature -->
 
 ### 4.7 Sender-Constrained Tokens (DPoP, mTLS)
 
@@ -174,7 +178,7 @@ flowchart LR
     C -->|"fail"| D(["401 Unauthorized"])
     C -->|"ok"| E["create_access_token,<br/>create_refresh_token"]
     E --> F["store refresh hash<br/>in Redis, TTL 7 days"]
-    F --> G(["TokenResponse<br/>access_token, refresh_token,<br/>expires_in: 900"])
+    F --> G(["TokenResponse<br/>access_token, expires_in: 900<br/>refresh_token in a cookie"])
 
     class A,G io
     class B,C mathOp
@@ -198,19 +202,22 @@ sequenceDiagram
     A->>R: Lookup by hash
     alt not found or expired
         R-->>A: miss
-        A-->>C: 401 Token reuse detected
+        A-->>C: 401 Log in again
+    else already marked as used
+        R-->>A: user_id, family_id, used
         A->>R: Revoke entire token family
-    else found
-        R-->>A: user_id
-        A->>R: Delete old entry (one-time use)
+        A-->>C: 401 Token reuse detected
+    else first use
+        R-->>A: user_id, family_id
+        A->>R: Mark old entry as used (SET NX)
         A->>A: Issue new access_token (15 min)
         A->>A: Issue new refresh_token (7 days)
-        A->>R: Store new refresh hash
+        A->>R: Store new refresh hash, same family
         A-->>C: New access_token + refresh_token
     end
 ```
 
-*A hash that is not found — already deleted or never issued — is treated as theft: the endpoint revokes the whole token family instead of trusting the single presented token.*
+*An unknown or expired hash only gets a 401, because it names no family. A hash that is already marked as used is treated as theft: the endpoint revokes the whole token family.*
 
 ### Refresh Token Lifecycle
 
@@ -219,8 +226,8 @@ stateDiagram-v2
     [*] --> Active : issued, hash stored in Redis (TTL 7d)
     Active --> Rotated : used once via POST /auth/refresh
     Active --> Expired : TTL elapses unused
-    Active --> ReuseDetected : same raw token presented again
-    Rotated --> [*] : old hash deleted, new token becomes Active
+    Rotated --> ReuseDetected : same raw token presented again
+    Rotated --> [*] : old hash marked used, new token becomes Active
     Expired --> [*]
     ReuseDetected --> FamilyRevoked : theft assumed
     FamilyRevoked --> [*] : entire token family deleted
@@ -277,7 +284,7 @@ eyJzdWIiOiIxMjMiLCJleHAiOjE3MDAwMDAwMDAsImlhdCI6MTcwMDAwMDAwMCwic2NvcGVzIjpbIml0
 SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c  <- signature: HMAC-SHA256(header.payload, secret)
 ```
 
-The signature is verified on decode. If the payload or header is tampered with, the signature check fails and `jwt.decode()` raises `JWTError`.
+The signature is verified on decode. If the payload or header is tampered with, the signature check fails and `jwt.decode()` raises `jwt.InvalidSignatureError`.
 
 Standard claims:
 - `sub` (subject): unique identifier, typically user ID or email
@@ -393,7 +400,7 @@ cannot slow an attacker down without paying the identical tax on every legitimat
 
 Two consequences follow directly. First, `/auth/token` is a denial-of-service amplifier: 16 bogus
 login attempts per second saturate a 4-worker deployment with garbage passwords, which is the real
-reason Best Practice 12 rate-limits that one endpoint rather than trusting bcrypt to absorb it.
+reason Best Practice 13 rate-limits that one endpoint rather than trusting bcrypt to absorb it.
 Second, moving from cost 12 to cost 14 does not cost "a bit more latency" — it cuts your login
 throughput by 4x, from 16 logins/second to 4. Raise the cost factor and re-check the worker count
 in the same change.
@@ -413,6 +420,7 @@ def create_token(user_id: int) -> str:
 # Generate a proper secret once:  python -c "import secrets; print(secrets.token_hex(32))"
 # Store in environment variable: JWT_SECRET_KEY=<64-char hex>
 
+import uuid
 from datetime import datetime, timezone, timedelta
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr
@@ -425,13 +433,17 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env")
 
-def create_access_token(subject: str, settings: Settings) -> str:
+def create_access_token(
+    subject: str, settings: Settings, scopes: list[str] | None = None
+) -> str:
     now = datetime.now(tz=timezone.utc)
     expire = now + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {
         "sub": subject,
         "exp": expire,
         "iat": now,
+        "jti": str(uuid.uuid4()),        # logout blocks this ID (Section 6.9)
+        "scopes": scopes or [],          # checked in Section 6.7
     }
     return jwt.encode(
         payload,
@@ -450,7 +462,7 @@ argument about 15 minutes versus 7 days is really an argument about that one num
 | `exp` | Expiry, a Unix timestamp. Where the window closes and `jwt.decode()` starts raising |
 | `exp - iat` | Token lifetime in seconds — and the exposure window for a stolen copy |
 | `leeway` | Clock-skew tolerance the verifier allows, widening the effective window on both ends |
-| refresh TTL | The refresh token's own lifetime, `7 days`. The bound on how long a session can be renewed silently |
+| refresh TTL | The refresh token's own lifetime, `7 days`. Each rotation starts a new 7 days, so the limit on the whole session is the separate family TTL of Section 6.8 |
 
 **Walk one example.** The module's `15 min` access + `7 day` refresh pair, in seconds:
 
@@ -463,15 +475,16 @@ argument about 15 minutes versus 7 days is really an argument about that one num
 
 That `672x` is the number to say out loud. It is why the two tokens get different storage rules and
 different transport rules — an attacker who steals the access token owns 900 seconds; one who steals
-the refresh token owns 672 times that, unless rotation catches the reuse first.
+the refresh token owns 672 times that or more, unless rotation catches the reuse first.
 
 ```
   stolen access token  : usable for at most 900 s, then dead. No action required.
   stolen refresh token : usable for up to 604,800 s -- unless rotation detects the
                          second use and revokes the family (Section 6.8)
 
-  672 = also the number of access tokens one refresh token can mint across its 7 days
-        (604,800 / 900), i.e. 672 chances for rotation to notice a theft
+  With one-time use, one refresh token mints one access token. A client that refreshes
+  every 900 s rotates 672 times in 7 days (604,800 / 900), and after a theft the next
+  rotation by the other side is the one that shows the reuse.
 ```
 
 **Why clock skew has to be small.** Verifiers commonly allow ~30 s of `leeway` so a server whose
@@ -483,7 +496,7 @@ keep `leeway` under a few percent of `exp - iat`.
 ### 6.6 Full OAuth2 Password Flow Implementation
 
 ```python
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from functools import lru_cache
@@ -500,6 +513,7 @@ def get_settings() -> Settings:
 # Token endpoint
 @router.post("/token")
 async def login(
+    response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -511,11 +525,15 @@ async def login(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    access_token = create_access_token(str(user.id), settings)
-    refresh_token = await create_and_store_refresh_token(user.id, redis_client)
+    granted = [s for s in form_data.scopes if s in user.scopes]   # never more than the user has
+    access_token = create_access_token(str(user.id), settings, granted)
+    refresh_token = await create_and_store_refresh_token(user.id, granted, redis_client)
+    response.set_cookie(                      # not in the body: scripts cannot read it (Pitfall 3)
+        "refresh_token", refresh_token, httponly=True, secure=True, samesite="strict",
+        path="/auth", max_age=7 * 24 * 3600,
+    )
     return {
         "access_token": access_token,
-        "refresh_token": refresh_token,
         "token_type": "bearer",
         "expires_in": settings.access_token_expire_minutes * 60,
     }
@@ -570,6 +588,7 @@ from fastapi.security import SecurityScopes
 async def get_current_user(
     security_scopes: SecurityScopes,
     token: str = Depends(oauth2_scheme),
+    db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> User:
     if security_scopes.scopes:
@@ -601,7 +620,7 @@ async def get_current_user(
                 headers={"WWW-Authenticate": authenticate_value},
             )
     user = await get_user_by_id(db, int(subject))
-    if user is None:
+    if user is None or not user.is_active:
         raise credentials_exception
     return user
 
@@ -618,39 +637,75 @@ async def list_users(
 ### 6.8 Refresh Token Rotation with Redis
 
 ```python
-import secrets
 import hashlib
+import json
+import secrets
 from redis.asyncio import Redis
-from datetime import datetime, timezone, timedelta
+from sqlalchemy.ext.asyncio import AsyncSession
 
-REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 3600  # 7 days
+REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 3600   # 7 days, new for each token
+FAMILY_TTL_SECONDS = 30 * 24 * 3600         # 30 days from login, never extended
 
-async def create_and_store_refresh_token(user_id: int, redis: Redis) -> str:
+def sha256_hex(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+async def create_and_store_refresh_token(
+    user_id: int, scopes: list[str], redis: Redis, family: str | None = None
+) -> str:
+    if family is None:                              # login starts a new family
+        family = secrets.token_urlsafe(16)
+        await redis.setex(f"family:{family}", FAMILY_TTL_SECONDS, str(user_id))
     raw_token = secrets.token_urlsafe(32)           # 256 bits of entropy
-    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-    key = f"refresh:{token_hash}"
-    await redis.setex(key, REFRESH_TOKEN_TTL_SECONDS, str(user_id))
+    record = json.dumps({"user_id": user_id, "scopes": scopes, "family": family})
+    await redis.setex(f"refresh:{sha256_hex(raw_token)}", REFRESH_TOKEN_TTL_SECONDS, record)
     return raw_token                                 # return raw; store only hash
 
-async def rotate_refresh_token(
-    incoming_raw: str, redis: Redis, settings: Settings
-) -> tuple[str, str]:  # (new_access, new_refresh)
-    token_hash = hashlib.sha256(incoming_raw.encode()).hexdigest()
-    key = f"refresh:{token_hash}"
-    user_id_bytes: bytes | None = await redis.get(key)
-    if user_id_bytes is None:
-        # Token not found or already used — possible reuse attack
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or reused refresh token",
-        )
-    user_id = int(user_id_bytes.decode())
-    await redis.delete(key)                          # one-time use: delete immediately
+async def revoke_family(raw: str, redis: Redis) -> None:
+    record = await redis.get(f"refresh:{sha256_hex(raw)}")
+    if record is not None:
+        await redis.delete(f"family:{json.loads(record)['family']}")
 
-    new_access = create_access_token(str(user_id), settings)
-    new_refresh = await create_and_store_refresh_token(user_id, redis)
-    return new_access, new_refresh
+async def rotate_refresh_token(
+    incoming_raw: str, redis: Redis, db: AsyncSession, settings: Settings
+) -> tuple[str, str]:  # (new_access, new_refresh)
+    invalid = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or reused refresh token",
+    )
+    token_hash = sha256_hex(incoming_raw)
+    raw_record: bytes | None = await redis.get(f"refresh:{token_hash}")
+    if raw_record is None:                           # unknown or expired: no family to revoke
+        raise invalid
+    record = json.loads(raw_record)
+
+    # One atomic command marks the token as used, so of two requests only one gets True.
+    first_use = await redis.set(
+        f"used:{token_hash}", 1, nx=True, ex=REFRESH_TOKEN_TTL_SECONDS
+    )
+    if not first_use:                                # reuse: end the whole session
+        await redis.delete(f"family:{record['family']}")
+        raise invalid
+    if not await redis.exists(f"family:{record['family']}"):   # revoked, or 30 days are over
+        raise invalid
+
+    # Rights can change after the login, so read the user again at each refresh.
+    user = await get_user_by_id(db, record["user_id"])
+    if user is None or not user.is_active:
+        raise invalid
+    scopes = [s for s in record["scopes"] if s in user.scopes]
+
+    new_access = create_access_token(str(user.id), settings, scopes)
+    new_refresh = await create_and_store_refresh_token(user.id, scopes, redis, record["family"])
+    return new_access, new_refresh      # the route sets new_refresh in the same cookie as login
 ```
+
+A disabled user, or a scope that an admin took away, therefore stops working at the next refresh, after
+15 minutes at most. Without the second read, the rights of the login day would live on for 30 days.
+
+The used token stays in Redis until its own 7 days end. If it were deleted, a second use would look
+like an unknown token, and nothing would name the family to revoke. The price is that a client that
+sends the same token twice, from two tabs or after a lost answer, also ends its session, so let one tab
+do the refresh.
 
 **What this actually says.** "A token's strength is `log2(alphabet^length)` bits, and 256 of them
 means guessing is not an attack you need to defend against — theft is." The `32` in
@@ -690,7 +745,13 @@ CSPRNG output has no dictionary to attack, so the slow-hash reasoning of Section
 ### 6.9 Token Blacklisting for Logout
 
 ```python
+from typing import Annotated
+from fastapi import Cookie
+
+@router.post("/logout")                              # below /auth, so the login cookie is sent
 async def logout(
+    response: Response,
+    refresh_token: Annotated[str | None, Cookie()] = None,
     token: str = Depends(oauth2_scheme),
     redis: Redis = Depends(get_redis),
     settings: Settings = Depends(get_settings),
@@ -709,7 +770,10 @@ async def logout(
                 # Store JTI until natural expiry so it cannot be reused
                 await redis.setex(f"blacklist:{jti}", ttl, "1")
     except jwt.PyJWTError:
-        pass  # Already invalid — nothing to blacklist
+        pass  # already invalid, nothing to blacklist
+    if refresh_token:
+        await revoke_family(refresh_token, redis)    # no new access tokens (Section 6.8)
+    response.delete_cookie("refresh_token", path="/auth")
     return {"detail": "Successfully logged out"}
 
 # Add blacklist check inside get_current_user:
@@ -886,7 +950,7 @@ require the `nonce` claim.
 
 ## 7. Real-World Examples
 
-**GitHub REST API.** Uses static API keys (`ghp_...` personal access tokens) for M2M and CLI tooling. Fine-grained tokens (2022) added per-repo scopes. Key storage: SHA-256 hash in the database, never the raw bytes. Token format includes a checksum prefix so accidental exposure is detectable by secret scanning.
+**GitHub REST API.** Uses static API keys (`ghp_...` personal access tokens) for M2M and CLI tooling. Fine-grained tokens (2022) added per-repo scopes. Key storage: SHA-256 hash in the database, never the raw bytes. Each token has a fixed prefix (`ghp_`) and ends in a 6-character checksum, so secret scanning can find a leaked token and rule out random strings without a database lookup.
 
 **Stripe.** Live/test mode secret keys (`sk_live_...` / `sk_test_...`). Keys are not JWT — they are opaque random strings. Scoped to resources via restricted keys. Stripe's backend validates against a hash in their store. Rotation is handled by creating a new key before revoking the old one to avoid downtime.
 
@@ -961,13 +1025,12 @@ flowchart LR
 *This traversal distills the Use / Do-not-use guidance below into one path: third-party login always routes to authorization-code-plus-PKCE, server-rendered apps keep session cookies, and the deciding factor between JWT and the password flow is whether the deployment needs to scale horizontally without shared state.*
 
 **Use OAuth2 password flow when:**
-- Building a first-party SPA or mobile app that you fully control
-- Simplicity is a priority and you do not need third-party login
-- You need scope-based permissions on your own API
+- It is only the login endpoint of your own app: you own the form, the server and the user records (Section 4.1)
+- You need no third-party login, no federated login and no separate authorization server
 
 **Do NOT use OAuth2 password flow when:**
-- Integrating third-party applications — use authorization code flow with PKCE
-- You cannot protect the client secret (public clients must use PKCE)
+- Any other party is involved: a third-party client, or an authorization server that is not yours. RFC 9700 forbids the grant there, so use the authorization code flow with PKCE
+- You start a new SPA or mobile app and can use an authorization server: the code flow with PKCE is the default choice (Section 4.2)
 
 **Use JWT access tokens when:**
 - Building stateless microservices where shared session state is undesirable
@@ -1021,6 +1084,8 @@ claims = jwt.decode(token, PUBLIC_KEY_PEM, algorithms=["RS256", "HS256"])
 claims = jwt.decode(token, PUBLIC_KEY_PEM, algorithms=["RS256"])
 ```
 
+<!-- clip public-key-signs-the-forged-token -->
+
 PyJWT refuses PEM and SSH public keys as HMAC secrets, and 2.13.0 and 2.14.0 (2026-09-11) closed bypasses where the public key arrived as a JWK, a JWKS, DER, an encoded string, or a BOM-prefixed PEM (GHSA-xgmm-8j9v-c9wx, GHSA-r6x4-923q-g947 and others). Do not rely on that guard: the bug is the mixed allowlist, and the library check is the second line. Pin `PyJWT>=2.14`.
 
 ### Pitfall 2: Timing oracle in password comparison
@@ -1047,6 +1112,8 @@ def verify_password(plain: str, hashed: str) -> bool:
 Refresh tokens stored in `localStorage` are accessible to any JavaScript on the page, including injected XSS payloads. A single XSS vulnerability allows an attacker to steal the refresh token and maintain persistent access.
 
 Fix: store refresh tokens in `HttpOnly; Secure; SameSite=Strict` cookies. The browser sends them automatically, but JavaScript cannot read them. The trade-off is CSRF exposure — mitigate with the double-submit cookie pattern or CSRF tokens on mutation endpoints.
+
+<!-- clip foreign-page-uses-your-cookie -->
 
 ### Pitfall 4: Missing `exp` claim validation
 
@@ -1129,7 +1196,7 @@ Because the cost factor is an exponent that must be re-tuned as CPUs get faster,
 
 **Q5: Explain refresh token rotation and why it detects token theft.**
 **Short:** Refresh token rotation invalidates the old token on each use, so a stolen token's reuse creates a detectable mismatch.
-On each use of a refresh token, the server deletes the old token and issues a new one. If an attacker steals the refresh token and uses it first, the server invalidates it. When the legitimate client later presents the (now invalid) token, the mismatch signals a potential theft — the server should revoke the entire token family (all refresh tokens for that user). This is the "refresh token rotation with reuse detection" pattern. Without rotation, a stolen refresh token grants indefinite access.
+On each use of a refresh token, the server marks the old token as used and issues a new one. If an attacker steals the refresh token and uses it first, it is marked as used. When the legitimate client later presents the same token, the server sees a second use, which signals a theft, and revokes the entire token family (all refresh tokens of that login session). The used token must stay in the store: a deleted one looks like an unknown token and names no family. This is the "refresh token rotation with reuse detection" pattern. Without rotation, a stolen refresh token grants indefinite access.
 
 **Q6: What is the `alg: none` JWT attack and how does PyJWT 2.x prevent it?**
 **Short:** PyJWT 2.x blocks the alg:none attack by requiring an explicit algorithms allowlist and rejecting mismatched algorithms.
@@ -1157,7 +1224,7 @@ Use RS256 when multiple independent services need to verify tokens, or when toke
 
 **Q10: How would you implement explicit logout for a JWT-based API?**
 **Short:** Explicit JWT logout blacklists the token's jti in Redis with a TTL matching its remaining expiry.
-Add a `jti` (JWT ID) claim — a UUID — to every issued access token. On logout, compute the remaining TTL from the `exp` claim and store the `jti` in Redis with that TTL as the key expiry. On every authenticated request, check whether the `jti` exists in the Redis blacklist before completing auth. The Redis key auto-expires when the token would have expired naturally, so the blocklist does not grow unboundedly. Logout also revokes the refresh token by deleting it from the refresh token store.
+Add a `jti` (JWT ID) claim — a UUID — to every issued access token. On logout, compute the remaining TTL from the `exp` claim and store the `jti` in Redis with that TTL as the key expiry. On every authenticated request, check whether the `jti` exists in the Redis blacklist before completing auth. The Redis key auto-expires when the token would have expired naturally, so the blocklist does not grow unboundedly. Logout also revokes the refresh token family, or the client could get a new access token at once.
 
 **Q11: What is the difference between `OAuth2PasswordBearer` and `HTTPBearer`?**
 **Short:** OAuth2PasswordBearer renders an interactive login form in /docs, while HTTPBearer just extracts a raw bearer token.
@@ -1225,7 +1292,7 @@ Uvicorn's proxy headers so `request.url` matches the `htu` the client signed.
 
 **Q22: What is token family tracking and why does it matter for refresh tokens?**
 **Short:** Token family tracking revokes every refresh token from a login session at once when reuse of any one of them is detected.
-Token family tracking groups all refresh tokens issued in a single login session under a family ID. When a refresh token is presented that has already been used (indicating potential theft), the server invalidates the entire family — all refresh tokens from that login session. Without family tracking, an attacker who steals a refresh token can keep rotating it independently of the legitimate client. With family tracking, the first detected reuse triggers a full session revocation, forcing the legitimate user to log in again. Implement by storing a `family_id` with each refresh token in Redis and using a Lua script to atomically check-and-revoke.
+Token family tracking groups all refresh tokens issued in a single login session under a family ID. When a refresh token is presented that has already been used (indicating potential theft), the server invalidates the entire family — all refresh tokens from that login session. Without family tracking, an attacker who steals a refresh token can keep rotating it independently of the legitimate client. With family tracking, the first detected reuse triggers a full session revocation, forcing the legitimate user to log in again. Implement it by storing a `family_id` with each refresh token in Redis and marking a used token with `SET used:{hash} 1 NX`: Redis runs the command as one step, so of two requests only one is the first use.
 
 ---
 
@@ -1279,7 +1346,7 @@ sequenceDiagram
     Auth->>Auth: Issue access token (15 min)
     Auth->>Auth: Issue refresh token (7 days)
     Note over Auth: Store SHA-256 hash in Redis
-    Auth-->>B: access_token + refresh_token
+    Auth-->>B: access_token, refresh_token in a cookie
 
     B->>Res: GET /api/items<br/>Authorization: Bearer access_token
     Note over Res: get_current_user dependency<br/>1. Extract token from header<br/>2. jwt.decode RS256, JWKS<br/>3. Check jti blacklist in Redis<br/>4. Verify scope items:read<br/>5. Return TenantUser object
@@ -1290,7 +1357,7 @@ sequenceDiagram
     Res-->>W: 200 OK
 ```
 
-*Three independent trust paths converge on the same resource service: the browser presents a short-lived RS256 JWT verified via JWKS, while the worker presents a hashed API key checked against the database — each dependency enforces tenant isolation its own way.*
+*Two independent trust paths converge on the same resource service: the browser presents a short-lived RS256 JWT verified via JWKS, while the worker presents a hashed API key checked against the database — each dependency enforces tenant isolation its own way.*
 
 **Settings module.**
 
@@ -1387,9 +1454,21 @@ async def get_current_user(
             )
 
     user = await get_user_by_id(payload["sub"])
-    if user is None or str(user.tenant_id) != payload["tenant"]:
-        raise credentials_exception              # tenant mismatch = cross-tenant attack
+    if user is None or not user.is_active or str(user.tenant_id) != payload["tenant"]:
+        raise credentials_exception              # disabled, or moved to another tenant
     return user
+
+# The check above only ties the user to the token. The tenant of the requested object
+# must be compared too, so every query filters by the caller's tenant.
+@router.get("/api/items/{item_id}")
+async def read_item(
+    item_id: int,
+    user: TenantUser = Security(get_current_user, scopes=["items:read"]),
+) -> ItemOut:
+    item = await get_item(item_id, tenant_id=user.tenant_id)  # WHERE id = ... AND tenant_id = ...
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return item
 ```
 
 **Interview discussion questions:**

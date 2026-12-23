@@ -1,0 +1,219 @@
+# At most 5 requests at once, but the site counts 10. Where is the leak?
+writer fastapi-01
+page fastapi/case_studies/design_async_web_scraper.md
+stage 3.6 38 10
+qt text 3.66,3 "requests"
+S cells 1.9,9.2 grey "_ _ _ _ _" side=40 tall=34
+st text 3.6,9.2 "5 slots"
+O cells 1.9,18 grey "_ _ _ _ _|_ _ _ _ _" side=40 tall=34
+D server 3.6,17.6 teal h=34 "site" "open: 0"
+ot text 1.9,22.7 "open requests"
+tb bar 2.2,25 purple w=170 0 "time" "0 s"
+q1 dot 0.80,3 blue
+q2 dot 1.01,3 blue
+q3 dot 1.22,3 blue
+q4 dot 1.43,3 blue
+q5 dot 1.64,3 blue
+q6 dot 1.85,3 blue
+q7 dot 2.06,3 blue
+q8 dot 2.27,3 blue
+q9 dot 2.48,3 blue
+q10 dot 2.69,3 blue
+q11 dot 2.90,3 blue
+k text 2.3,27.9 "blue: a request. gold: a slot that is taken"
+k2 text 2.3,29.9 "orange: waits. red: over the limit of 5. green: answered"
+r1 text 2.3,32.5 ""
+r2 text 2.3,34.9 ""
+
+> A site allows 5 open requests. So a request must take one of 5 slots first.
+quote at one per 200 ms
+quote caps how many requests are *open at once* against one host
+example 0 1 2 3 4 5 6 7 8 9 the counts of open requests in this drawing
+move q1 S[0]
+then paint S[0] gold
+expect 1 S gold
+
+> It gives the slot back first and only then goes out. Its answer takes 2 s.
+quote If the semaphore is released as soon as the pacing sleep finishes
+quote the fetch it is supposed to be limiting has not started yet
+quote at this system's own upper-bound fetch latency of 2 s
+paint S[0] grey
+then move q1 O[0,0]
+then set D "open: 1"
+expect 5 S grey
+
+> A new one starts every 0.2 s. The slots are free again, so nothing stops them.
+quote at one per 200 ms
+quote it caps nothing at all
+math 200 / 1000 = 0.2
+example 0.2 0.4 0.6 0.8 1.0 1.2 1.4 1.6 1.8 2.0 the starts, one every 0.2 s
+move q2 S[1]
+then paint S[1] gold
+then paint S[1] grey
+move q2 O[0,1]
+fill tb 1/10
+set tb "0.2 s"
+then set D "open: 2"
+then move q3 S[2]
+then paint S[2] gold
+then paint S[2] grey
+move q3 O[0,2]
+fill tb 2/10
+set tb "0.4 s"
+then set D "open: 3"
+then move q4 S[3]
+then paint S[3] gold
+then paint S[3] grey
+move q4 O[0,3]
+fill tb 3/10
+set tb "0.6 s"
+then set D "open: 4"
+then move q5 S[4]
+then paint S[4] gold
+then paint S[4] grey
+move q5 O[0,4]
+fill tb 4/10
+set tb "0.8 s"
+then set D "open: 5"
+expect 5 q1+q2+q3+q4+q5 blue
+
+> After 1.8 s there are 10 open requests. The limit of 5 did not limit anything.
+quote that is **10** simultaneous connections to a host advertised as capped at 5
+move q6 S[0]
+then paint S[0] gold
+then paint S[0] grey
+move q6 O[1,0]
+fill tb 5/10
+set tb "1.0 s"
+then set D "open: 6"
+paint q6 red
+then move q7 S[1]
+then paint S[1] gold
+then paint S[1] grey
+move q7 O[1,1]
+fill tb 6/10
+set tb "1.2 s"
+then set D "open: 7"
+paint q7 red
+then move q8 S[2]
+then paint S[2] gold
+then paint S[2] grey
+move q8 O[1,2]
+fill tb 7/10
+set tb "1.4 s"
+then set D "open: 8"
+paint q8 red
+then move q9 S[3]
+then paint S[3] gold
+then paint S[3] grey
+move q9 O[1,3]
+fill tb 8/10
+set tb "1.6 s"
+then set D "open: 9"
+paint q9 red
+then move q10 S[4]
+then paint S[4] gold
+then paint S[4] grey
+move q10 O[1,4]
+fill tb 9/10
+set tb "1.8 s"
+then set D "open: 10"
+paint q10 red
+expect 5 q6+q7+q8+q9+q10 red
+
+> At 2 s the first answer is there. One goes, one comes: it stays at 10.
+quote Concurrency then settles at `fetch_latency / _min_interval`
+math 2 / 0.2 = 10
+fill tb 1
+set tb "2.0 s"
+then paint q1 green
+then move q1 0.62,16.1
+then move q1 0.62,3
+then hide q1
+set D "open: 9"
+then move q11 S[0]
+then paint S[0] gold
+then paint S[0] grey
+move q11 O[0,0]
+then set D "open: 10"
+set r1 "slot given back before the request: 10 open"
+
+> Start again. Now a request keeps its slot until the answer is back.
+quote Hold the slot across the fetch and the cap is real.
+hide q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+fill tb 0
+set tb "0 s"
+set D "open: 0"
+then move q1 0.80,3
+move q2 1.01,3
+move q3 1.22,3
+move q4 1.43,3
+move q5 1.64,3
+move q6 1.85,3
+move q7 2.06,3
+move q8 2.27,3
+move q9 2.48,3
+move q10 2.69,3
+move q11 2.90,3
+paint q1 blue
+paint q6 blue
+paint q7 blue
+paint q8 blue
+paint q9 blue
+paint q10 blue
+paint q11 blue
+then show q1+q2+q3+q4+q5+q6+q7+q8+q9+q10+q11
+then move q1 S[0]
+then paint S[0] gold
+move q1 O[0,0]
+then set D "open: 1"
+then move q2 S[1]
+then paint S[1] gold
+move q2 O[0,1]
+fill tb 1/10
+set tb "0.2 s"
+then set D "open: 2"
+then move q3 S[2]
+then paint S[2] gold
+move q3 O[0,2]
+fill tb 2/10
+set tb "0.4 s"
+then set D "open: 3"
+then move q4 S[3]
+then paint S[3] gold
+move q4 O[0,3]
+fill tb 3/10
+set tb "0.6 s"
+then set D "open: 4"
+then move q5 S[4]
+then paint S[4] gold
+move q5 O[0,4]
+fill tb 4/10
+set tb "0.8 s"
+then set D "open: 5"
+expect 5 S gold
+expect 5 q1+q2+q3+q4+q5 blue
+
+> Request 6 finds no free slot. It waits until the first answer is back, at 2 s.
+quote caps how many requests are *open at once* against one host
+quote Hold the slot across the fetch and the cap is real.
+move q6 1.02,5.9
+then paint q6 orange
+then fill tb 7/10
+set tb "1.4 s"
+then fill tb 1
+set tb "2.0 s"
+then paint q1 green
+then move q1 0.62,16.1
+then move q1 0.62,3
+then hide q1
+set D "open: 4"
+paint S[0] grey
+then move q6 S[0]
+then paint q6 blue
+paint S[0] gold
+move q6 O[0,0]
+then set D "open: 5"
+set r2 "slot kept until the answer: never more than 5 open"
+expect 5 q2+q3+q4+q5+q6 blue
+expect 5 S gold

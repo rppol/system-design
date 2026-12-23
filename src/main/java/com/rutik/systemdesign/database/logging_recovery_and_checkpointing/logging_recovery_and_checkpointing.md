@@ -182,6 +182,8 @@ sequenceDiagram
 
 The leader's single flush covers every commit record appended before it was issued. Commit latency is one flush plus queueing; commit throughput is roughly `commits per flush ÷ flush latency`, which is why a busy server often commits faster than a quiet one.
 
+<!-- clip group-commit-one-flush -->
+
 ### ARIES Restart: Three Passes Over the Log
 
 ```mermaid
@@ -230,6 +232,8 @@ Analysis reads forward from the checkpoint and builds two tables; redo uses the 
 ```
 
 Redo starts *before* the checkpoint because page `P5` was first dirtied at LSN 10 and the fuzzy checkpoint did not force it to disk. The checkpoint bounds analysis, not redo. This is the single most misunderstood detail of ARIES.
+
+<!-- clip aries-three-passes -->
 
 ### B-Tree and LSM Engines Recover Different Things
 
@@ -344,6 +348,8 @@ Redo re-applies the losers' updates too. That is "repeating history": after redo
 Final state: `A=10, B=7, C=1, D=0, E=3, F=7` — only `T2`'s committed change survives.
 
 **A second crash during undo.** Suppose the machine dies again right after CLR 120 reaches disk. The next restart's analysis sees CLRs 110 and 120 as the losers' last records. Redo replays them like any update (CLRs are redo-only). Undo reads CLR 110's `undoNextLSN = 70` and CLR 120's `undoNextLSN = 40`, so it resumes at LSN 70 and LSN 40 and never undoes 100 or 80 a second time. That is why ARIES logs the undo: repeated crashes during recovery do a bounded, non-growing amount of work.
+
+<!-- clip undo-survives-second-crash -->
 
 ### The Same Algorithm as Code
 
@@ -561,6 +567,8 @@ In WAL mode, SQLite appends committed pages to a separate `-wal` file and reader
 ### fsync Failure Is a Crash, Not a Retry
 
 PostgreSQL 11.2 (released 2019-02-14) changed the default response to a failed `fsync()` of a data file from retrying to raising a PANIC. The release notes give the reason: some popular operating systems discard kernel buffers they failed to write and report the failure once; a retried `fsync()` then succeeds even though the data is gone. The only safe recovery is to crash and replay from the WAL, which still holds every change since the last checkpoint. `data_sync_retry` (default `off`) controls this; the documentation says to enable it only after investigating how the OS handles buffered data after a write-back failure. The kernel side of this story lives in [File Systems and Persistent Storage](../../cs_fundamentals/file_systems_and_persistent_storage/file_systems_and_persistent_storage.md).
+
+<!-- clip fsync-retry-lies -->
 
 ---
 

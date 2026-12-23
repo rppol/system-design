@@ -76,6 +76,8 @@ sequenceDiagram
 
 Phase 1 collects a unanimous vote before Phase 2 commits; a coordinator crash between the two phases leaves both participants holding locks until the coordinator recovers — typically 30s–5min (see Section 6).
 
+<!-- clip coordinator-dies-after-votes -->
+
 **Saga Pattern (Orchestration)**
 
 ```mermaid
@@ -98,6 +100,8 @@ sequenceDiagram
 ```
 
 Each step and its compensating action must be idempotent.
+
+<!-- clip saga-undoes-backwards -->
 
 **Outbox Pattern**
 
@@ -122,6 +126,8 @@ flowchart LR
 ```
 
 The order row and its outbox event commit in the same local transaction, so the relay only ever ships events that truly happened — a broker outage just delays the publish, it never loses or fabricates one.
+
+<!-- clip outbox-one-transaction -->
 
 **TCC (Try-Confirm-Cancel)**
 
@@ -185,11 +191,12 @@ commit_latency  = 2 x RTT_slowest + prepare_fsync + commit_fsync
 lock_hold_time  = commit_latency          (normal case)
                 = coordinator_recovery    (crash case: 30s to 5min)
 
-P(all N vote yes) = p^N                   (p = per-participant availability)
-P(transaction blocked) = 1 - p^N
+P(all N vote yes)     = p^N            (p = per-participant availability)
+P(abort)              = 1 - p^N        (one missing "yes" is enough)
+P(blocked)            = P(the coordinator dies after the votes, before it sends the decision)
 ```
 
-**What the formula is telling you.** "Every participant is a serial multiplier on your failure rate and a parallel bound on your latency — you wait for the slowest one and you fail if any one of them fails." The `p^N` term is the part that surprises teams: adding a third database to a 2PC transaction does not add a third of the risk, it multiplies the survival probability again.
+**What the formula is telling you.** "Every participant is a serial multiplier on your failure rate and a parallel bound on your latency — you wait for the slowest one, and the whole transaction aborts if any one of them fails." The `p^N` term is the part that surprises teams: adding a third database to a 2PC transaction does not add a third of the risk, it multiplies the survival probability again.
 
 | Symbol | What it is |
 |--------|------------|
@@ -203,8 +210,8 @@ P(transaction blocked) = 1 - p^N
 **Walk one example.** Same per-participant availability, growing the participant list:
 
 ```
-  N participants   p = 0.999 each   P(all yes) = p^N   P(blocked) = 1 - p^N
-  --------------   --------------   ----------------   --------------------
+  N participants   p = 0.999 each   P(all yes) = p^N   P(abort) = 1 - p^N
+  --------------   --------------   ----------------   ------------------
         1              0.999            0.999000              0.1000%
         2              0.999            0.998001              0.1999%
         3              0.999            0.997003              0.2997%
@@ -212,7 +219,7 @@ P(transaction blocked) = 1 - p^N
        10              0.999            0.990045              0.9955%
 
   at the Section 14 volume of 5,000 orders/min = 300,000/hour:
-    N = 2  ->  0.001999 x 300,000 =   600 transactions/hour hit a blocked commit
+    N = 2  ->  0.001999 x 300,000 =   600 transactions/hour abort and need a retry
     N = 3  ->  0.002997 x 300,000 =   899 transactions/hour
     N = 5  ->  0.004990 x 300,000 = 1,497 transactions/hour
 
@@ -223,7 +230,7 @@ P(transaction blocked) = 1 - p^N
       2 x 50 + 0.5 + 0.5 = 101.0 ms    locks held 101.0 ms      (34x longer)
 ```
 
-**The number that actually causes the outage is none of the above.** Look at the crash row of `lock_hold_time`. Normally locks are held for 3ms; when the coordinator dies between phases they are held for the full recovery timeout, 30s to 5min. At 300,000 transactions/hour that is 5,000 transactions/minute arriving at rows that are locked for up to 5 minutes — the queue does not drain, it grows, and every service touching those rows stalls behind it. A 0.4990% blocking probability sounds survivable right up until you multiply it by a 300-second lock. That gap between the average case and the tail case is why Section 9 says to avoid 2PC across services you do not control.
+**The number that actually causes the outage is none of the above.** An abort releases the locks at once, so it costs one retry. Look at the crash row of `lock_hold_time` instead. Normally locks are held for 3ms; when the coordinator dies between phases they are held for the full recovery timeout, 30s to 5min. At 300,000 transactions/hour that is 5,000 transactions/minute arriving at rows that are locked for up to 5 minutes — the queue does not drain, it grows, and every service touching those rows stalls behind it. A coordinator crash is much rarer than an abort, but one crash holds every prepared row for up to 300 seconds. That gap between the average case and the tail case is why Section 9 says to avoid 2PC across services you do not control.
 
 ### XA Transactions in Java
 
@@ -551,15 +558,17 @@ sequenceDiagram
     B->>L: acquire lock (ttl)
     L-->>B: granted, token 34
 
+    B->>St: write (token 34)
+    St-->>B: accepted, highest token is now 34
+
     Note over A: A resumes, unaware<br/>lock was reassigned
     A->>St: write (token 33)
-    St-->>A: rejected — stale token
-
-    B->>St: write (token 34)
-    St-->>B: accepted — latest token
+    St-->>A: rejected, 33 is below 34
 ```
 
-The lock's TTL expires mid-pause, so both clients briefly believe they hold it; the storage layer — not the lock — resolves the split-brain by rejecting client A's stale token 33 and accepting client B's newer token 34.
+The lock's TTL expires mid-pause, so both clients briefly believe they hold it. The storage layer resolves this, not the lock: it accepts client B's token 34, and when client A wakes up, its token 33 is lower than one that the storage has seen, so the write is rejected.
+
+<!-- clip lock-pause-fencing-token -->
 
 ### How Real Distributed Databases Actually Commit — Percolator, Spanner, CockroachDB, Calvin
 
@@ -582,8 +591,8 @@ failure domain; the weakness it keeps is the TSO as a central dependency. TiDB's
 model is directly Percolator-derived.
 
 **Spanner (Google, 2012)** keeps 2PC but makes each participant a **Paxos group** rather than a
-single node. That is the whole trick: classic 2PC blocks when a participant dies holding locks,
-and a Paxos group does not die — it elects a new leader and continues. On top of that, Spanner
+single node. One of these groups is also the coordinator. That is the whole trick: classic 2PC blocks when
+one machine dies between the votes and the decision, and a Paxos group elects a new leader and continues. On top of that, Spanner
 uses **TrueTime commit-wait** for external consistency: after choosing commit timestamp `T`, the
 leader waits until `TT.now().earliest > T` (roughly 1–7 ms) so no later transaction can be
 assigned an earlier timestamp. So Spanner pays 2PC's round trips but not its blocking risk.
@@ -610,7 +619,7 @@ the best-known Calvin-derived system; Fauna shut down its hosted service in 2025
 | Design | Commit mechanism | What it removes | What it costs |
 |---|---|---|---|
 | Percolator | client-driven 2PC, primary-lock commit point | the coordinator as a failure domain | a central timestamp oracle; lazy lock cleanup |
-| Spanner | 2PC where every participant is a Paxos group | 2PC's blocking on participant failure | commit-wait latency bounded by clock uncertainty |
+| Spanner | 2PC where every participant is a Paxos group | 2PC's blocking when one machine dies | commit-wait latency bounded by clock uncertainty |
 | CockroachDB | Parallel Commits (`STAGING` + implicit commit) | one of 2PC's two consensus round trips | read restarts from clock uncertainty; recovery path |
 | Calvin | deterministic pre-ordering, no commit-time agreement | 2PC altogether | read/write set must be known before execution |
 
@@ -684,9 +693,9 @@ the best-known Calvin-derived system; Fauna shut down its hosted service in 2025
 ## 12. Interview Questions with Answers
 
 **Q: Why is 2PC considered an anti-pattern in microservices?**
-**Short:** 2PC holds locks across all participants during the prepare phase, so one unreachable participant blocks everyone until the coordinator recovers.
+**Short:** After the yes votes each participant holds its locks until it hears the decision, so a dead coordinator blocks all of them until it recovers.
 
-2PC requires all participants to hold locks during the prepare phase. In a microservices architecture, services have independent deployment cycles and can be unreachable for valid operational reasons (deployment, crash, network partition). If any participant or the coordinator is unreachable during phase 2, all participants block with locks held until the coordinator recovers. This makes 2PC incompatible with the independent failure domain requirement of microservices. Additionally, 2PC requires all participants to implement the XA interface, which constrains technology choices. Sagas with compensating transactions are the preferred alternative.
+2PC requires all participants to hold locks during the prepare phase. In a microservices architecture, services have independent deployment cycles and can be unreachable for valid operational reasons (deployment, crash, network partition). An unreachable participant in phase 1 aborts the whole transaction. A coordinator that dies after the votes is worse: all participants block with locks held until it recovers. This makes 2PC incompatible with the independent failure domain requirement of microservices. Additionally, 2PC requires all participants to implement the XA interface, which constrains technology choices. Sagas with compensating transactions are the preferred alternative.
 
 **Q: How does the Saga pattern handle partial failures?**
 **Short:** A saga compensates by running reverse-order compensating transactions for every step that already completed before the failure.
@@ -784,10 +793,10 @@ The outbox table accumulates unprocessed rows. Depending on the relay implementa
 
 Distributed locks (Redis, ZooKeeper, PostgreSQL advisory): a lock is acquired before entering a critical section, preventing concurrent access. The lock is held for the duration of the operation and released afterward. Suitable when the critical section has side effects that cannot be easily undone (external API call, messaging). Optimistic concurrency control (OCC): no lock is acquired; the operation proceeds and, at commit time, checks whether the data was modified by another transaction since the read began. If so, the transaction is retried. Suitable for low-contention scenarios where conflicts are rare — OCC has no lock overhead on the happy path but requires retry logic. Distributed locks are preferable for high-contention resources; OCC for low-contention with retriable operations.
 
-**Q: If 2PC blocks when a participant fails, how does Spanner use 2PC in production?**
-**Short:** Spanner makes each 2PC participant a Paxos group rather than a single node, so a participant failing means a leader election, not a stuck transaction.
+**Q: If 2PC blocks when a machine fails, how does Spanner use 2PC in production?**
+**Short:** Spanner makes the coordinator and each participant a Paxos group, so a dead machine means a leader election and not a stuck transaction.
 
-Spanner does not fix 2PC's blocking problem, it removes the condition that causes it. Textbook 2PC blocks because a participant that votes YES and then crashes leaves its locks held and its outcome unknown until it returns — the transaction cannot commit or abort without it. Spanner makes every participant a **Paxos group** spanning multiple replicas, so an individual machine failing does not remove a participant: the group elects a new leader from the surviving majority and continues with the prepared state intact. The 2PC round trips are still paid, they simply no longer carry the risk. Layered on top is **TrueTime commit-wait** for external consistency: after choosing commit timestamp `T`, the leader waits until `TT.now().earliest > T` (roughly 1–7 ms) before releasing locks, guaranteeing no later transaction gets an earlier timestamp. The general lesson transfers to application-level design too — 2PC's real problem is a single-node participant, so the question to ask about any 2PC deployment is "what happens when a participant dies mid-transaction," not "is 2PC allowed."
+Spanner does not fix 2PC's blocking problem, it removes the condition that causes it. Textbook 2PC blocks because the coordinator is one machine: when it crashes after the YES votes, every participant holds its locks and does not know the outcome until it returns. A participant that crashes after its YES keeps only its own rows locked. Spanner makes every participant a **Paxos group** spanning multiple replicas, and one of these groups is the coordinator. So one failed machine removes neither: the group elects a new leader from the surviving majority and continues with the prepared state intact. The 2PC round trips are still paid, they simply no longer carry the risk. Layered on top is **TrueTime commit-wait** for external consistency: after choosing commit timestamp `T`, the leader waits until `TT.now().earliest > T` (roughly 1–7 ms) before releasing locks, guaranteeing no later transaction gets an earlier timestamp. The general lesson transfers to application-level design too — 2PC's real problem is a role on a single node, so the question to ask about any 2PC deployment is "what happens when the coordinator dies mid-transaction," not "is 2PC allowed."
 
 **Q: What does CockroachDB's Parallel Commits protocol change about two-phase commit?**
 **Short:** Parallel Commits collapses 2PC's two sequential consensus round trips into one by committing implicitly once a STAGING record's listed writes have all replicated.
@@ -874,6 +883,15 @@ public void onPaymentFailed(PaymentFailedEvent event) {
     orderRepo.updateStatus(saga.getOrderId(), FAILED);
     saga.markFailed();
     // No compensation needed: payment never reserved
+}
+
+@KafkaListener(topics = "inventory-events")  // StockReservationFailed
+public void onStockFailed(StockFailedEvent event) {
+    SagaState saga = sagaRepo.find(event.sagaId());
+    // The payment is reserved already, so release it. The saga ID makes a retry harmless.
+    paymentService.release(new PaymentReleaseCmd(saga.getId()));
+    orderRepo.updateStatus(saga.getOrderId(), FAILED);
+    saga.markFailed();
 }
 ```
 

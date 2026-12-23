@@ -1,0 +1,165 @@
+# Merkle tree: how do two copies find the one part that differs?
+writer database-05
+page database/consistency_models_and_consensus/consistency_models_and_consensus.md
+stage 2 9.5 44
+ta text 1,0.75 "replica A"
+tb text 2,0.75 "replica B"
+A0 cells 1,1.45 blue hidden "xk" side=156 tall=22
+A1 cells 1,2.1 blue hidden "af mt" side=76 tall=22
+A2 cells 1,2.75 blue hidden "cb hd wp rn" side=36 tall=22
+Ac cells 1,3.4 blue hidden "it fj rl ti jr lf rt fl" side=17 tall=22
+A3 cells 1,4.05 blue "1 2 3 4 5 6 7 8" side=17 tall=22 below "8 ranges of rows"
+B0 cells 2,1.45 blue hidden "qe" side=156 tall=22
+B1 cells 2,2.1 blue hidden "af zu" side=76 tall=22
+B2 cells 2,2.75 blue hidden "cb hd jy rn" side=36 tall=22
+Bc cells 2,3.4 blue hidden "it fj rl ti jr tl rt fl" side=17 tall=22
+B3 cells 2,4.05 blue "1 2 3 4 5 6 7 8" side=17 tall=22 below "8 ranges of rows"
+P cells 1.32,6.25 blue hidden "xk" side=60 tall=26
+Q cells 1.68,6.25 blue hidden "qe" side=60 tall=26
+pt text 1.32,7 hidden "from A"
+qt text 1.68,7 hidden "from B"
+v text 1.5,7.6 ""
+n text 1.5,8.35 ""
+g text 1.5,9.15 "gold: new row, green: the same, red: not the same"
+W value 1.5,1.7 gold hidden "new row"
+X value 2.175,1.7 gold hidden "new row"
+R value 1.28,5.4 gold hidden "range 6"
+
+> Two replicas hold the same 8 ranges. A new row reaches A and gets lost to B.
+quote compares replica data hashes to detect divergence
+example 1 2 3 4 5 6 7 8 the numbers of the ranges in this drawing, range 6 differs
+show W
+then send W A3[5] gold
+then paint A3[5] gold
+then show X from W
+then send X B3[5] gold lost
+expect 1 A3 gold "6"
+expect 8 B3 blue
+
+> Each makes a hash, a short code, of each range, then of each pair, to the top.
+quote Node A builds<br/>Merkle tree
+quote Node B builds<br/>Merkle tree
+hide W+X
+then show Ac from A3
+show Bc from B3
+then show A2 from Ac
+show B2 from Bc
+then show A1 from A2
+show B1 from B2
+then show A0 from A1
+show B0 from B1
+expect 1 A0 blue "xk"
+expect 1 B0 blue "qe"
+
+> First they compare only the two at the top. Not the same: some range differs.
+quote compare<br/>root hashes
+show pt+qt
+show P from A0
+show Q from B0
+then paint P[0]+Q[0] red
+paint A0[0]+B0[0] red
+set n "compared: 1 pair"
+expect 2 P+Q red
+
+> One level down, the left half: the same. So ranges 1 to 4 need no look.
+quote lets Cassandra skip identical subtrees
+hide P+Q
+then set P[0] "af"
+set Q[0] "af"
+paint P[0]+Q[0] blue
+then show P from A1[0]
+show Q from B1[0]
+then paint P[0]+Q[0] green
+paint A1[0]+B1[0] green
+set n "compared: 2 pairs"
+math 1 + 1 = 2
+then dim A2[0..1]+Ac[0..3]
+dim B2[0..1]+Bc[0..3]
+expect 2 P+Q green "af"
+expect 4 Ac blue
+
+> The right half is not the same. So they go down, but only on this side.
+quote descend only<br/>differing subtrees
+hide P+Q
+then set P[0] "mt"
+set Q[0] "zu"
+paint P[0]+Q[0] blue
+then show P from A1[1]
+show Q from B1[1]
+then paint P[0]+Q[0] red
+paint A1[1]+B1[1] red
+set n "compared: 3 pairs"
+math 2 + 1 = 3
+expect 1 P red "mt"
+expect 1 Q red "zu"
+
+> Ranges 5 and 6: not the same. Ranges 7 and 8: the same, so skip them too.
+quote descend only<br/>differing subtrees
+quote lets Cassandra skip identical subtrees
+hide P+Q
+then set P[0] "wp"
+set Q[0] "jy"
+paint P[0]+Q[0] blue
+then show P from A2[2]
+show Q from B2[2]
+then paint P[0]+Q[0] red
+paint A2[2]+B2[2] red
+set n "compared: 4 pairs"
+math 3 + 1 = 4
+then hide P+Q
+then set P[0] "rn"
+set Q[0] "rn"
+paint P[0]+Q[0] blue
+then show P from A2[3]
+show Q from B2[3]
+then paint P[0]+Q[0] green
+paint A2[3]+B2[3] green
+set n "compared: 5 pairs"
+math 4 + 1 = 5
+then dim Ac[6..7]+Bc[6..7]
+expect 2 Ac blue
+
+> Range 5 is the same. Range 6 is not: here is the difference.
+quote compare<br/>root hashes
+hide P+Q
+then set P[0] "jr"
+set Q[0] "jr"
+paint P[0]+Q[0] blue
+then show P from Ac[4]
+show Q from Bc[4]
+then paint P[0]+Q[0] green
+paint Ac[4]+Bc[4] green
+set n "compared: 6 pairs"
+math 5 + 1 = 6
+then hide P+Q
+then set P[0] "lf"
+set Q[0] "tl"
+paint P[0]+Q[0] blue
+then show P from Ac[5]
+show Q from Bc[5]
+then paint P[0]+Q[0] red
+paint Ac[5]+Bc[5]+A3[5]+B3[5] red
+set n "compared: 7 pairs"
+math 6 + 1 = 7
+expect 1 A3 red "6"
+expect 1 B3 red "6"
+
+> Only range 6 goes to B. The hashes above it change, and the tops are equal.
+quote transfer only the<br/>differing leaf data
+hide P+Q+pt+qt
+then show R from A3[5]
+then move R 2.13,5.4
+then move R B3[5]
+then hide R
+paint A3[5]+B3[5] green
+then set Bc[5] "lf"
+paint Ac[5]+Bc[5] green
+then set B2[2] "wp"
+paint A2[2]+B2[2] green
+then set B1[1] "mt"
+paint A1[1]+B1[1] green
+then set B0[0] "xk"
+paint A0[0]+B0[0] green
+set v "sent: 1 of 8 ranges"
+expect 1 A0 green "xk"
+expect 1 B0 green "xk"

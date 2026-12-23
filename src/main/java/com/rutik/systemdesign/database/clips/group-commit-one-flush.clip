@@ -1,0 +1,108 @@
+# Group commit: why one flush to disk can save 40 commits
+writer database-04
+page database/logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md
+stage 36 38.6 10
+u1 user 3.9,3.4 blue h=26 beside "app 1" ""
+u2 user 12.5,3.4 blue h=26 beside "app 2" ""
+u3 user 21.1,3.4 blue h=26 beside "app 3" ""
+u4 user 29.7,3.4 blue h=26 beside "app 4" ""
+G cells 18.5,10.8 red hidden "_" side=320 tall=3
+K cells 18.5,23.6 blue "_" side=340 tall=56
+T cells 21,14.3 gold "_" side=200 tall=32
+c1 cells 3.9,7.8 orange hidden "1" side=26 tall=20
+c2 cells 12.5,7.8 orange hidden "2" side=26 tall=20
+c3 cells 21.1,7.8 orange hidden "3" side=26 tall=20
+c4 cells 29.7,7.8 orange hidden "4" side=26 tall=20
+Q cells 21,14.3 orange hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=13 tall=3
+D database 5.6,24.5 blue h=24 "" ""
+dt text 5.6,25.4 "log on disk"
+W bar 18,29 gold w=120 0 "time" "0 of 2 ms"
+b1 bar 18,31.8 grey hidden w=120 500/20000 "1 in a flush" "500 a second"
+b2 bar 18,34.2 green hidden w=120 1 "40 in a flush" "20,000 a second"
+g text 18.5,36.4 "gold: one flush to the disk, red: the disk is busy"
+k text 18.5,8.4 ""
+h text 18.5,38 "orange: not saved yet, green: saved"
+example 0 1 2 3 4 the start of the clock, the four commits and the four apps
+quote One committer per flush:     1 / 2 ms                  =    500 commits/s
+quote Group commit, 40 per flush:  40 / 2 ms                 = 20,000 commits/s
+
+> A commit counts only when it is on disk. Commit 1 leaves at once, alone.
+quote WAL flush latency (illustrative, cloud block volume):   2 ms
+show c1 from u1
+then move c1 21,14.3
+then show G
+move T 21,18.6
+move c1 21,18.6
+fill W 1/2
+then set W "1 of 2 ms"
+
+> Commits 2, 3 and 4 come in. The disk still works on the first one: they wait.
+quote a flush costs one device round trip regardless of how many records it carries
+show c2 from u2
+show c3 from u3
+show c4 from u4
+expect 1 c2 orange "2"
+
+> After 2 ms commit 1 is saved, and app 1 gets its ok. The disk is free.
+quote WAL flush latency (illustrative, cloud block volume):   2 ms
+move T 21,23.6
+move c1 21,23.6
+fill W 1
+then set W "2 of 2 ms"
+paint c1[0] green
+hide G
+then send D u1 "ok" green
+then paint u1 green
+
+> Now one flush takes all three that waited. It needs 2 ms again, not 6.
+quote three commits acknowledged for one device round trip
+math 3 * 2 = 6
+hide c1
+move T 21,14.3
+fill W 0
+set W "0 of 2 ms"
+then move c2 16,14.3
+move c3 21,14.3
+move c4 26,14.3
+then show G
+move T 21,18.6
+move c2 16,18.6
+move c3 21,18.6
+move c4 26,18.6
+fill W 1/2
+then set W "1 of 2 ms"
+then move T 21,23.6
+move c2 16,23.6
+move c3 21,23.6
+move c4 26,23.6
+fill W 1
+then set W "2 of 2 ms"
+paint c2[0]+c3[0]+c4[0] green
+hide G
+
+> One trip to the disk, and three apps get their ok.
+quote three commits acknowledged for one device round trip
+send D u2+u3+u4 "ok" green
+then paint u2+u3+u4 green
+
+> 40 commits in one flush need 2 ms too: 20,000 commits a second, not 500.
+quote the flush cost is paid per batch, not per transaction
+hide c2+c3+c4
+move T 21,14.3
+paint u1+u2+u3+u4 blue
+fill W 0
+set W "0 of 2 ms"
+set k "40 apps commit at once"
+then show Q from k
+then show G
+move T 21,18.6
+move Q 21,18.6
+fill W 1/2
+then set W "1 of 2 ms"
+then move T 21,23.6
+move Q 21,23.6
+fill W 1
+then set W "2 of 2 ms"
+paint Q[0..39] green
+hide G
+then show b1+b2

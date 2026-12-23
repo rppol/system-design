@@ -48,7 +48,7 @@ every request see either the fully-old or fully-new classifier with zero blendin
 | `POST /predict/batch-jsonl` | Machine-consumer batch classification — results streamed as JSON Lines as each completes |
 | `GET /v2/generate` | Streaming generation — tokens as SSE from a vLLM sidecar, for a human-facing UI |
 | Zero-downtime model update | Swap the active classifier with no restart and no blended response mid-swap |
-| Health / readiness probes | Distinguish "process alive" from "model loaded and admission capacity available" |
+| Health / readiness probes | Distinguish "process alive" from "model loaded" |
 | Semantic cache | Redis-backed, cosine similarity >= 0.95, to avoid redundant GPU inference on near-duplicates |
 
 ### Non-functional requirements
@@ -91,10 +91,11 @@ concurrency = throughput x avg_service_time
             = 3.0 requests in flight at peak, on average
 ```
 
-Round up for burstiness headroom and this is where §4's admission-control constant comes
-from: `GPU_SLOTS = 4`, not an arbitrary number. Push sustained load past ~265 req/s (the
-drain loop's own retirement rate, derived in §11) and queue depth grows without bound —
-the point admission control is designed to shed at, rather than let latency climb silently.
+Three is the average that must fit, and it is not yet the limit. A request holds its slot from
+the queue to the answer, so the limit also caps the batch. Room for one batch on the GPU and one
+that fills gives §4's admission-control constant: `GPU_SLOTS = 2 x 8 = 16`. Under load the next
+batch is full before the GPU is free, so a batch leaves every ~20 ms and the drain loop retires
+8 / 0.020 s = 400 req/s. Past that load the slots fill up, and admission control sheds the rest rather than let latency climb silently.
 
 **Payload bandwidth.** Request ≈ 200 bytes, response ≈ 150 bytes: `100 req/s x 350 bytes =
 35 KB/s = ~0.28 Mbps` — negligible next to GPU cost; bandwidth is never the bottleneck here.
@@ -138,7 +139,7 @@ flowchart LR
     Client(["Caller<br/>service"]) -->|"POST /predict<br/>or GET /v2/generate"| App
     App@{ icon: "logos:fastapi", form: "square", label: "FastAPI Gateway<br/>Uvicorn workers", pos: "b", h: 44 }
 
-    App -->|"admission check"| Gate{"CapacityLimiter<br/>GPU_SLOTS = 4"}
+    App -->|"admission check"| Gate{"CapacityLimiter<br/>one per model"}
     Gate -->|"shed: 503<br/>+ Retry-After"| Shed(["Overload<br/>response"])
     Gate -->|"admitted"| Route{"classify or<br/>generate?"}
 
@@ -166,8 +167,8 @@ flowchart LR
 ```
 
 A request is admitted or shed at the `CapacityLimiter` gate before it touches either model
-path — sized to the GPU fleet's real concurrency budget from §2, not an arbitrary request
-count. Admitted classification traffic short-circuits at the semantic cache or flows through
+path. Each path has its own limiter: in each worker 16 slots for the classifier and 10 streams
+for the sidecar (40 for a pod of 4 workers), both from §2. Admitted classification traffic short-circuits at the semantic cache or flows through
 the micro-batch queue; admitted generation traffic streams from the vLLM sidecar with an
 idle-gap timeout on receive and disconnect propagation on send. Model swaps (below) run
 out-of-band on an admin call and never block the request path.
@@ -217,11 +218,13 @@ class PredictResponse(BaseModel):
 
 class ClassificationRecord(BaseModel):
     text: str
-    label: str
-    confidence: float
+    label: str | None = None
+    confidence: float | None = None
+    error: str | None = None
 
 
 # inference_api/model.py
+import hashlib
 import torch
 
 class BertClassifier:
@@ -231,6 +234,8 @@ class BertClassifier:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         self._model = torch.jit.load(path, map_location=device)
         self._model.eval()
+        with open(path, "rb") as f:  # hash of the weights: a new file at the same path counts as new
+            self.model_id = hashlib.file_digest(f, "sha256").hexdigest()[:12]
         self._labels = ["negative", "neutral", "positive"]
 
     @torch.inference_mode()
@@ -251,19 +256,20 @@ class BertClassifier:
 
 A bare `asyncio.Semaphore` has no notion of "give up if the line is too long" — every
 waiter queues indefinitely, so under sustained overload the queue simply grows until memory
-or the client's own timeout gives out first. The fix sizes the limiter to the GPU fleet's
-real concurrency budget (`GPU_SLOTS = 4`, from the Little's-Law calculation in §2) and
-bounds only the *wait to get in*, with `asyncio.timeout()`, never the work itself:
+or the client's own timeout gives out first. The fix sizes the limiter to two full batches
+(`GPU_SLOTS = 16`, from §2) and bounds only the *wait to get in*, with `asyncio.timeout()`, never the work itself:
 
 ```python
 # inference_api/admission.py
 from __future__ import annotations
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 import anyio
 from fastapi import HTTPException
 
-GPU_SLOTS = 4  # concurrent GPU-bound calls the fleet can hold, from Little's Law
+GPU_SLOTS = 16  # two batches of 8: one on the GPU, one that fills
+MAX_STREAMS = 10  # per worker: 40 open streams on the sidecar / 4 workers
 
 class AdmissionControl:
     """Caps concurrent GPU work; sheds the rest instead of queuing it."""
@@ -272,12 +278,13 @@ class AdmissionControl:
         self._limiter = anyio.CapacityLimiter(total_slots)
         self._acquire_timeout = acquire_timeout_s
 
-    async def run[T](self, fn: Callable[[], Awaitable[T]]) -> T:
+    @asynccontextmanager
+    async def slot(self) -> AsyncIterator[None]:
         try:
             async with asyncio.timeout(self._acquire_timeout):
                 await self._limiter.acquire()
         except TimeoutError:
-            # Bounds the queue wait ONLY — a request already admitted keeps
+            # Bounds the queue wait ONLY: a request already admitted keeps
             # running even if it takes longer than acquire_timeout_s.
             raise HTTPException(
                 status_code=503,
@@ -285,16 +292,20 @@ class AdmissionControl:
                 headers={"Retry-After": "1"},
             )
         try:
-            return await fn()
+            yield
         finally:
             self._limiter.release()
+
+    async def run[T](self, fn: Callable[[], Awaitable[T]]) -> T:
+        async with self.slot():
+            return await fn()
 ```
 
 ```python
-# BROKEN — asyncio.Semaphore(4): every waiter queues forever, no way out
-# once the line is 500 deep; a 3x traffic spike does not fail fast, it makes
+# BROKEN — asyncio.Semaphore(16): every waiter queues forever, no way out
+# once the line is 500 deep; a 5x traffic spike does not fail fast, it makes
 # p99 balloon past any SLA before a single request actually errors.
-_sem = asyncio.Semaphore(4)
+_sem = asyncio.Semaphore(16)
 
 @app.post("/predict")
 async def predict_broken(payload: PredictRequest) -> PredictResponse:
@@ -314,7 +325,11 @@ async def predict(payload: PredictRequest) -> PredictResponse:
 
 GPUs are throughput devices — a single BERT-base forward pass uses under 5% of a T4's
 compute. A background task drains a queue every 10 ms or once 8 items accumulate, so
-concurrent single-item requests are coalesced into one batched forward pass:
+concurrent single-item requests are coalesced into one batched forward pass. Only requests that
+hold an admission slot can reach this queue. A limit of 4 would send every batch off half empty,
+after the full 10 ms wait, so the limit in §4.2 must cover two batches:
+
+<!-- clip five-request-cap-starves-the-batch -->
 
 ```python
 # inference_api/batcher.py
@@ -373,7 +388,8 @@ class MicroBatcher:
             try:
                 results = await loop.run_in_executor(None, model.predict_batch, texts)
                 for item, result in zip(batch, results):
-                    item.future.set_result(result)
+                    if not item.future.done():  # its caller left: do not fail the others
+                        item.future.set_result(result)
             except Exception as exc:  # noqa: BLE001
                 for item in batch:
                     if not item.future.done():
@@ -398,6 +414,7 @@ from sentence_transformers import SentenceTransformer
 class SemanticCache:
     """Redis-backed cache using sentence embeddings for near-duplicate detection."""
 
+    # Keys: sem_embed:{model_id}:{hash} and sem_cache:{model_id}:{hash}
     CACHE_KEY_PREFIX = "sem_cache:"
     EMBED_KEY_PREFIX = "sem_embed:"
 
@@ -421,7 +438,7 @@ class SemanticCache:
             None, lambda: self._embedder.encode(text, normalize_embeddings=True)
         )
 
-    async def get(self, query_emb: np.ndarray) -> tuple[str, float] | None:
+    async def get(self, model_id: str, query_emb: np.ndarray) -> tuple[str, float] | None:
         # SCAN not KEYS (no server-blocking keyspace walk); ONE MGET not
         # per-key GET (N round-trips = N x RTT). max_scan bounds transfer,
         # not just compute — see the 500-entry ceiling derived in §5.
@@ -429,7 +446,7 @@ class SemanticCache:
         cursor = 0
         while True:
             cursor, batch = await self._redis.scan(
-                cursor, match=f"{self.EMBED_KEY_PREFIX}*", count=500
+                cursor, match=f"{self.EMBED_KEY_PREFIX}{model_id}:*", count=500
             )
             keys.extend(batch)
             if cursor == 0 or len(keys) >= self._max_scan:
@@ -453,24 +470,15 @@ class SemanticCache:
         label, confidence = cached.decode().split("|")
         return label, float(confidence)
 
-    async def set(self, text: str, emb: np.ndarray, label: str, confidence: float) -> None:
-        key_id = hashlib.sha256(text.encode()).hexdigest()[:16]
+    async def set(
+        self, model_id: str, text: str, emb: np.ndarray, label: str, confidence: float
+    ) -> None:
+        # model_id is the model that made the label, so a swap never serves an old one.
+        key_id = f"{model_id}:{hashlib.sha256(text.encode()).hexdigest()[:16]}"
         await self._redis.set(
             f"{self.EMBED_KEY_PREFIX}{key_id}", emb.astype(np.float32).tobytes(), ex=self._ttl
         )
         await self._redis.set(f"{self.CACHE_KEY_PREFIX}{key_id}", f"{label}|{confidence}", ex=self._ttl)
-
-    async def invalidate_all(self) -> None:
-        # Called on model swap — cached labels were produced by the model
-        # being replaced. Same bounded SCAN shape as get(), applied to DELETE.
-        for prefix in (self.EMBED_KEY_PREFIX, self.CACHE_KEY_PREFIX):
-            cursor = 0
-            while True:
-                cursor, batch = await self._redis.scan(cursor, match=f"{prefix}*", count=500)
-                if batch:
-                    await self._redis.delete(*batch)
-                if cursor == 0:
-                    break
 ```
 
 ### 4.5 Streaming: cancellation propagation, the idle-gap timeout, and cost accounting
@@ -489,10 +497,10 @@ client vanished were already paid for and must still be billed and logged.
 from __future__ import annotations
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass, field
 import httpx
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 logger = logging.getLogger("inference_api.streaming")
@@ -546,58 +554,64 @@ async def _iter_with_idle_timeout(
 ```
 
 ```python
-# BROKEN — a closed client tab is only noticed once ASGI sees a write fail
-# on a half-open TCP connection (tens of seconds), during which the sidecar
-# keeps generating billed tokens nobody reads; no idle-gap check either.
-async def generate_broken(prompt: str, upstream: httpx.AsyncClient) -> AsyncIterator[str]:
+# BROKEN: a separate task reads the sidecar. A closed tab cancels the response
+# only, so this task reads on and the sidecar generates billed tokens for nobody.
+async def pump(prompt: str, upstream: httpx.AsyncClient, out: asyncio.Queue[str]) -> None:
     async with upstream.stream("POST", "/v1/completions", json={"prompt": prompt, "stream": True}) as resp:
         async for line in resp.aiter_lines():
-            yield line
+            await out.put(line)
 
-# FIX — disconnect closes the upstream stream, idle-gap timeout bounds
-# stalls, cost is flushed exactly once regardless of exit path
-@app.get("/v2/generate", response_class=EventSourceResponse)
-async def generate_stream(prompt: str, request: Request) -> AsyncIterator[ServerSentEvent]:
+# FIX: the sidecar call lives in the generator, so the cancel of a closed tab
+# closes it. The idle-gap timeout bounds stalls, and cost is flushed on every exit.
+stream_admission = AdmissionControl(MAX_STREAMS)
+
+async def stream_slot() -> AsyncIterator[None]:
+    async with stream_admission.slot():  # a 503 leaves before the 200 does
+        yield
+
+@app.get("/v2/generate", response_class=EventSourceResponse, dependencies=[Depends(stream_slot)])
+async def generate_stream(prompt: str, request: Request) -> AsyncIterable[ServerSentEvent]:
     upstream: httpx.AsyncClient = request.app.state.sidecar_client
     accumulator = TokenCostAccumulator(request_id=request.headers.get("x-request-id", "unknown"))
-
-    async def _events() -> AsyncIterator[ServerSentEvent]:
-        try:
-            async with upstream.stream(
-                "POST", "/v1/completions", json={"prompt": prompt, "stream": True}
-            ) as resp:
-                tokens = _iter_with_idle_timeout(resp.aiter_lines(), IDLE_GAP_TIMEOUT_S)
-                async for line in tokens:
-                    if await request.is_disconnected():
-                        break  # exiting `async with` closes the upstream
-                               # connection — vLLM treats that as cancellation
-                    accumulator.add_token()
-                    yield ServerSentEvent(data=line)
-        except TimeoutError:
-            yield ServerSentEvent(event="error", data="upstream idle timeout")
-        finally:
-            # Runs on completion, disconnect, AND the timeout branch above —
-            # the bill must not depend on which one happened.
-            await accumulator.flush()
-
-    return EventSourceResponse(_events())
+    try:
+        async with upstream.stream(
+            "POST", "/v1/completions", json={"prompt": prompt, "stream": True}
+        ) as resp:
+            if resp.status_code != 200:
+                yield ServerSentEvent(event="error", data="sidecar refused the request")
+                return
+            async for line in _iter_with_idle_timeout(resp.aiter_lines(), IDLE_GAP_TIMEOUT_S):
+                if not line.startswith("data: ") or line == "data: [DONE]":
+                    continue  # blank lines and the end mark are not tokens
+                accumulator.add_token()
+                yield ServerSentEvent(raw_data=line.removeprefix("data: "))
+    except (TimeoutError, httpx.ReadTimeout):
+        yield ServerSentEvent(event="error", data="upstream idle timeout")
+    finally:
+        # Runs on completion, disconnect, AND the timeout branch above:
+        # the bill must not depend on which one happened.
+        await accumulator.flush()
 ```
 
+<!-- clip idle-timer-restarts-at-each-token -->
+
 `EventSourceResponse`/`ServerSentEvent` are FastAPI's own SSE types (native since
-FastAPI 0.135.0) — they handle the 15-second keep-alive comment, `Cache-Control: no-cache`,
-`X-Accel-Buffering: no`, and `Last-Event-ID` resume automatically, so this design does not
-reach for a third-party SSE library.
+FastAPI 0.135.0). The path function must contain the `yield` itself: FastAPI encodes the events only
+then. It adds the 15-second keep-alive comment, `Cache-Control: no-cache`, and
+`X-Accel-Buffering: no`, so this design does not reach for a third-party SSE library.
 
 ### 4.6 Machine-consumer streaming: native JSON Lines
 
 Buffering a whole `/predict/batch-jsonl` batch into one JSON array makes the caller wait for
 the slowest item before processing the fastest. FastAPI (0.134.0+) streams
-`application/jsonl` automatically when a path operation returns `AsyncIterable[Model]` —
-FastAPI's own docs name an LLM service as the motivating case, exactly this endpoint's shape:
+`application/jsonl` automatically when a path operation uses `yield` and is annotated
+`AsyncIterable[Model]`. FastAPI's own docs name an LLM service as the motivating case, exactly this endpoint's shape:
 
 ```python
-from collections.abc import AsyncIterable, AsyncIterator
-from fastapi import Depends
+import asyncio
+from collections.abc import AsyncIterable
+from itertools import batched
+from fastapi import Depends, HTTPException
 from .batcher import MicroBatcher
 from .schemas import ClassificationRecord, PredictRequest
 
@@ -606,65 +620,116 @@ async def predict_batch_jsonl(
     payload: list[PredictRequest],
     batcher: MicroBatcher = Depends(get_batcher),
 ) -> AsyncIterable[ClassificationRecord]:
-    async def _generate() -> AsyncIterator[ClassificationRecord]:
-        for item in payload:
-            label, confidence = await admission.run(lambda t=item.text: batcher.infer(t))
-            yield ClassificationRecord(text=item.text, label=label, confidence=confidence)
-    return _generate()
+    for group in batched(payload, 8):  # 8 at once, so they fill one GPU batch
+        results = await asyncio.gather(
+            *(admission.run(lambda t=item.text: batcher.infer(t)) for item in group),
+            return_exceptions=True,
+        )
+        for item, result in zip(group, results):
+            if isinstance(result, HTTPException):  # the 200 has left, so the record says it
+                yield ClassificationRecord(text=item.text, error=result.detail)
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                yield ClassificationRecord(text=item.text, label=result[0], confidence=result[1])
 ```
 
-The caller processes record 1 while record 400 is still queued behind admission — no
-third-party NDJSON dependency, no manual `media_type` juggling.
+The caller processes the first 8 records while record 400 has not been sent to the GPU yet, with no
+third-party NDJSON dependency and no manual `media_type` juggling.
 
 ### 4.7 Zero-downtime model update and health probes
 
 ```python
+import os
+import secrets
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+import redis
 import torch
-from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+# A fixed list: loading a TorchScript file runs what is in it, so a request never names a path.
+MODELS = {"v1": "models/bert-v1.pt", "v2": "models/bert-v2.pt"}
+ACTIVE_KEY, SWAP_CHANNEL = "active-model", "model-swap"
+DRAIN_SECONDS = 30.0
+
+_tasks: set[asyncio.Task[None]] = set()  # strong refs: asyncio holds only weak ones
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+async def swap_model(app: FastAPI, name: str) -> None:
+    old_slot = app.state.active_slot
+    old_model = app.state.slots[old_slot]
+    new_slot = 1 - old_slot
+    app.state.slots[new_slot] = await load_model(MODELS[name])
+    app.state.active_slot = new_slot  # atomic: single attribute write
+    app.state.model_name = name
+
+    async def _drain_old() -> None:
+        await asyncio.sleep(DRAIN_SECONDS)
+        # A second swap in this window reloads the slot. Then it is not ours to empty.
+        if app.state.slots[old_slot] is old_model:
+            app.state.slots[old_slot] = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    _spawn(_drain_old())
+
+async def _wanted_model(app: FastAPI) -> str:
+    stored = await app.state.redis.get(ACTIVE_KEY)
+    return stored.decode() if stored else "v1"
+
+async def _follow_active_model(app: FastAPI) -> None:
+    """Runs in every worker. Pub/sub can lose a message, so the key decides, not the message."""
+    while True:
+        try:
+            async with app.state.redis.pubsub() as pubsub:
+                await pubsub.subscribe(SWAP_CHANNEL)
+                async for _ in pubsub.listen():  # the first event is the subscription itself
+                    name = await _wanted_model(app)
+                    if name != app.state.model_name:
+                        await swap_model(app, name)
+        except (redis.ConnectionError, redis.TimeoutError):
+            await asyncio.sleep(1)
+        except Exception:
+            logger.exception("model swap failed, the old model stays live")
+            await asyncio.sleep(30)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    model = await load_model("models/bert-classifier.pt")
+    # embedder, redis, cache, batcher, sidecar_client are wired up here. sidecar_client gets
+    # httpx.Timeout(5.0, read=IDLE_GAP_TIMEOUT_S + 5): it covers the wait for the headers, and
+    # the idle gap fires first between tokens.
+    app.state.model_name = await _wanted_model(app)  # a restarted worker loads the current model
+    model = await load_model(MODELS[app.state.model_name])
     app.state.slots: dict[int, BertClassifier | None] = {0: model, 1: None}
     app.state.active_slot = 0
-    # embedder, redis, cache, batcher, sidecar_client wired up the same way — omitted here
+    _spawn(_follow_active_model(app))
     yield
+    for task in list(_tasks):
+        task.cancel()
     app.state.slots.clear()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
 app = FastAPI(title="ML Inference API", lifespan=lifespan)
 
-class ModelUpdateRequest(BaseModel):
-    model_path: str
-    drain_seconds: float = 30.0
+def require_admin(cred: HTTPAuthorizationCredentials = Depends(HTTPBearer())) -> None:
+    if not secrets.compare_digest(cred.credentials.encode(), os.environ["ADMIN_TOKEN"].encode()):
+        raise HTTPException(status_code=403, detail="admin token required")
 
-_drain_tasks: set[asyncio.Task[None]] = set()  # strong refs — asyncio holds only weak ones
-
-@app.post("/admin/update-model", status_code=202)
-async def update_model(body: ModelUpdateRequest, request: Request) -> dict[str, str]:
-    current_slot = request.app.state.active_slot
-    new_slot = 1 - current_slot
-    new_model = await load_model(body.model_path)
-    request.app.state.slots[new_slot] = new_model
-    request.app.state.active_slot = new_slot  # atomic — single attribute write
-    # Every cached entry was produced by the OLD model; leaving it in place
-    # would serve stale predictions for a full TTL after the swap.
-    await request.app.state.cache.invalidate_all()
-
-    async def _drain_old(old_slot: int, delay: float) -> None:
-        await asyncio.sleep(delay)
-        request.app.state.slots[old_slot] = None
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-    task = asyncio.create_task(_drain_old(current_slot, body.drain_seconds))
-    _drain_tasks.add(task)
-    task.add_done_callback(_drain_tasks.discard)
-    return {"status": "swapped", "active_slot": str(new_slot)}
+@app.post("/admin/update-model/{name}", status_code=202, dependencies=[Depends(require_admin)])
+async def update_model(name: str, request: Request) -> dict[str, str]:
+    if name not in MODELS:
+        raise HTTPException(status_code=404, detail="unknown model")
+    await load_model(MODELS[name])  # a file that does not load never becomes the active model
+    await request.app.state.redis.set(ACTIVE_KEY, name)
+    await request.app.state.redis.publish(SWAP_CHANNEL, name)
+    return {"status": "requested"}
 
 @app.get("/health/live")
 async def liveness() -> dict[str, str]:
@@ -675,8 +740,14 @@ async def readiness(request: Request) -> dict[str, str]:
     model = request.app.state.slots.get(request.app.state.active_slot)
     if model is None:
         raise HTTPException(status_code=503, detail="model not loaded")
-    return {"status": "ready"}
+    return {"status": "ready", "model_id": model.model_id}
 ```
+
+An HTTP call reaches only one of the four workers, so the endpoint does not swap anything itself. It
+stores the wanted name in Redis and wakes the workers. Each worker then loads the model and flips its
+own slot. A worker that missed the message or started later reads the same key. The cache needs no
+clearing: its keys hold the `model_id` of the weights that made the label, so a new model finds only
+its own entries.
 
 ### 4.8 Testing the streaming endpoint
 
@@ -691,6 +762,11 @@ from inference_api.main import app
 
 @pytest.mark.asyncio
 async def test_generate_stream_returns_sse() -> None:
+    # ASGITransport sends no lifespan events, so the test sets the sidecar client.
+    app.state.sidecar_client = httpx.AsyncClient(
+        base_url="http://sidecar",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, text='data: {"text": "hi"}\n\n')),
+    )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         async with client.stream("GET", "/v2/generate", params={"prompt": "hi"}) as resp:
@@ -843,12 +919,12 @@ Source: [Baseten Blog](https://www.baseten.co/blog/how-the-baseten-delivery-netw
 | `lifespan` context manager | Load classifier, embedder, Redis client, batcher, sidecar HTTP client once at startup; clean up on shutdown |
 | `app.state` | Process-scoped mutable store for model slots, batcher, cache, sidecar client |
 | `anyio.CapacityLimiter` + `asyncio.timeout()` | Admission control sized to GPU concurrency budget; bounds the queue wait, sheds past it |
-| `asyncio.Queue` + `create_task` | Back-pressure-safe channel and fire-and-forget task for the drain loop and post-swap model drain |
+| `asyncio.Queue` + `create_task` | In-process queue and background task for the drain loop and post-swap model drain |
 | `loop.run_in_executor` | Offload blocking CPU/GPU calls (inference, sentence encoding) to a thread pool without blocking the event loop |
-| `fastapi.sse.EventSourceResponse` / `ServerSentEvent` | Native SSE (FastAPI 0.135.0+) — keep-alive, `Cache-Control`, `Last-Event-ID` handled automatically |
-| `AsyncIterable[Model]` return type | Native JSON Lines streaming (FastAPI 0.134.0+) for machine-consumer batch results |
+| `fastapi.sse.EventSourceResponse` / `ServerSentEvent` | Native SSE (FastAPI 0.135.0+) — keep-alive, `Cache-Control`, and `X-Accel-Buffering` handled automatically |
+| `yield` with an `AsyncIterable[Model]` annotation | Native JSON Lines streaming (FastAPI 0.134.0+) for machine-consumer batch results |
 | `httpx.AsyncClient` + `ASGITransport` | Streaming HTTP client to the vLLM sidecar; also the correct test-client shape post-0.28.0 |
-| `request.is_disconnected()` | Detect client disconnect mid-stream so it can close the upstream connection |
+| Redis pub/sub | Wake all workers after an admin call; the `active-model` key says which model they load |
 | `Depends()` | Inject `MicroBatcher`, `SemanticCache`, `AdmissionControl` into handlers without passing `app` explicitly |
 | `BaseModel` (Pydantic v2) | Validate/serialise payloads; ~2.7-2.9x faster than v1 on flat models, up to ~13x on nested container fields — model-shaped, not a universal multiplier |
 | `redis.asyncio.Redis` | Non-blocking client for semantic cache reads/writes |
@@ -912,7 +988,7 @@ retry on 503, so a rolling restart looks like a brief admission squeeze, not an 
 | Signal | Threshold | Response |
 |--------|-----------|----------|
 | `admission_shed_total` rate | > 1% for 5 min | Fleet undersized; scale replicas or raise `GPU_SLOTS` if headroom exists |
-| Micro-batch queue depth | > 2x `max_batch_size`, sustained | Drain loop falling behind arrival rate (§11) |
+| Micro-batch queue depth | > `max_batch_size`, sustained | Drain loop falling behind arrival rate (§2) |
 | TTFT p99 | > 800 ms for 5 min | Sidecar cold or overloaded; check admission-shed rate first |
 | Idle-gap timeout rate | > 0.1% of streams | Sidecar stalling mid-generation; page on-call, do not wait for total-latency alert (§9) |
 | Cost-accumulator daily total | > 1/30th of monthly ceiling by day N | Quota enforcement failing or a caller regression (§9) |
@@ -927,11 +1003,14 @@ single replica, drain it from the load balancer, inspect `/health/ready`, restar
 
 ### Runbook: model swap gone wrong
 
-If `/admin/update-model` returned 202 but `/health/ready` still reports the old
-`active_slot`, the new model failed to load — the old slot is still serving, so there is no
-outage yet; check the drain task's exception. If the new model loaded but predictions look
-wrong, swap back immediately with the previous `model_path` — the dual-slot pattern makes
-this a forward operation, exactly as safe as the original swap, not a rollback.
+The 202 means that the file loads and that the name is stored. The workers follow on their own.
+`/health/ready` shows the `model_id` of the one worker that answers, so ask it several times. An old
+`model_id` after the usual load time means that a worker could not load the new model, for example
+because the GPU memory was full. Its old slot is still serving, so there is no outage yet; look for
+"model swap failed" in the log. If the new model loaded but predictions look wrong, swap back
+immediately with the previous name. The dual-slot pattern makes this a forward operation, as safe as the original swap. A swap back inside the 30-second drain window
+is safe too, because the drain task empties a slot only when it still holds the model that it was
+started for.
 
 ---
 
@@ -940,8 +1019,8 @@ this a forward operation, exactly as safe as the original swap, not a rollback.
 **The idle-gap-timeout gap (quantified).** A team shipped generation with one 120-second
 total-request timeout, no per-token timeout, sized to cover the worst-case legitimate
 completion (~30 s). A sidecar's GPU driver wedged mid-generation after emitting 40 of an
-expected 300 tokens — the connection stayed alive, so neither the total timeout (90 s left)
-nor any TCP signal fired. Over the next 40 minutes, retrying clients piled onto the wedged
+expected 300 tokens — the connection stayed alive, so neither the total timeout (almost
+two minutes left) nor any TCP signal fired. Over the next 40 minutes, retrying clients piled onto the wedged
 replica: service-wide p99 went from 180 ms to 14 seconds as the balancer kept routing new
 streams to the same pod, and ~3% timed out client-side before the server's 120 s ever
 elapsed — no idle-gap timeout meant the server could not distinguish "slow" from "stalled."
@@ -949,8 +1028,8 @@ Fix: `_iter_with_idle_timeout` (§4.5).
 
 **Admission control sized to request count, not GPU concurrency.** An earlier version used
 `asyncio.Semaphore(50)` — a number that "felt safe," not one derived from GPU service time.
-At 3x normal traffic, 50 was nearly 17x the Little's-Law concurrency of 3, so the batcher's
-queue grew continuously instead of draining. `/predict` p99 went from 180 ms to 6.4 seconds
+At 4x normal traffic, slightly more requests came in than the ~400 req/s that the drain loop
+retires, so the line in front of the semaphore grew continuously instead of draining. `/predict` p99 went from 180 ms to 6.4 seconds
 over 20 minutes before anyone paged, because the semaphore reported "healthy" the whole
 time — nothing signalled overload until the lagging SLA dashboard caught up. The sized
 `CapacityLimiter` (§4.2) converts the same spike into an immediately visible 503 rate.
@@ -963,20 +1042,20 @@ mix, was exhausted nine days before month-end, forcing an emergency scale-down t
 TTFT for everyone. Fix: the token/cost-based quota in §5, a ceiling RPS cannot express.
 
 **Cache invalidation forgotten on a manual model rollback.** An on-call engineer swapped the
-classifier back to a known-good model directly via `app.state.slots` to save time —
-bypassing `/admin/update-model`, and with it `cache.invalidate_all()`. For the following
+classifier back to a known-good model directly via `app.state.slots` to save time. An earlier
+version cleared the cache inside `/admin/update-model`, and this swap went around it. For the following
 hour (until the TTL expired), ~40% of `/predict` traffic hit entries written by the bad
 model and returned its already-known-wrong predictions, even though the model was correctly
-rolled back. Fix: the admin endpoint is the *only* sanctioned swap path, since it is the
-only place invalidation and the slot flip are atomic together.
+rolled back. Fix: the cache key carries the `model_id` (§4.4), and that id is a hash of the weights, so
+no swap path can serve a label of another model.
 
 ---
 
 ## 10. Capacity Planning
 
-**Classification fleet.** Peak target from §2: 100 req/s, ~4 concurrent GPU slots needed.
+**Classification fleet.** Peak target from §2: 100 req/s, 3 requests in flight on average.
 One `g6.xlarge` (1x NVIDIA L4, 24 GB, 4 vCPU) comfortably holds two 400 MB model slots plus
-batch activation memory and serves the full 4-slot concurrency budget with room to spare —
+batch activation memory for each of its 4 workers, and one batcher alone retires ~400 req/s —
 size the fleet for availability and rolling-deploy headroom, not raw GPU saturation:
 
 ```
@@ -1006,20 +1085,21 @@ steady-state spend leaves ~$1,060/month (≈27%) of headroom for autoscaling —
 token/cost quota in §5 exists to protect from a handful of high-volume callers consuming it
 before the rest of the organization gets to use it.
 
-**Redis for the semantic cache.** At `max_scan = 500` entries x 1,536 bytes/embedding plus
-the cached pair, total resident cache size is under 1 MB even at full occupancy — a single
-small managed Redis instance is overprovisioned by two orders of magnitude; size it for
-availability (a failover replica), not memory.
+**Redis for the semantic cache.** `max_scan` caps what a lookup reads, and it does not cap what
+Redis holds. The 1-hour TTL does that: at 100 misses per second, 360,000 entries can be live. Each
+one is a 1,536-byte embedding plus the cached pair, about 1.7 KB, so plan for ~600 MB and take a
+2 GB instance with a failover replica. A lookup compares only 500 of those entries, so at that size
+most near-duplicates are missed. That is the point to move to Redis Vector Search (§5).
 
 ---
 
 ## 11. Interview Discussion Points
 
 **Q: Why is admission control sized with Little's Law instead of picking a "safe-sounding" concurrency number?**
-An undated number either wastes capacity (too low) or hides overload until it is already a
-latency collapse (too high) — see §9, where `Semaphore(50)` against a true concurrency
-budget of 3 let p99 balloon to 6.4 seconds while reporting zero rejections. `concurrency =
-throughput x avg_service_time` ties the limiter to measured batch timing, so raising
+A guessed number either starves the batch (too low) or hides overload until it is already a
+latency collapse (too high). In §9, `Semaphore(50)` with no limit on the wait let p99 balloon to
+6.4 seconds while reporting zero rejections. `concurrency = throughput x avg_service_time` gives the
+floor of 3, and two batches of 8 give the limit of 16. Both come from measured batch timing, so raising
 `GPU_SLOTS` becomes a deliberate decision tied to a hardware or batching change, not a guess.
 
 **Q: Why does the admission-control timeout wrap only the acquire, not the whole inference call?**
@@ -1029,12 +1109,13 @@ already acquired a slot is doing real, billable work — killing it on an arbitr
 total-timeout wastes GPU-seconds already spent and still returns nothing useful. Wrapping
 both in one timeout conflates "can't get in" with "taking a while once in."
 
-**Q: Why does a client disconnect need to explicitly close the upstream connection rather than just letting the coroutine get cancelled?**
-ASGI cancellation on write-failure is not instant — it depends on the server noticing a write
-to a dead connection, which on a half-open TCP connection can take tens of seconds, during
-which the broken version in §4.5 keeps pulling from the sidecar and billing tokens nobody
-reads. Checking `request.is_disconnected()` and exiting the `async with upstream.stream(...)`
-block closes the upstream connection immediately, which vLLM treats as cancellation.
+**Q: What makes a client disconnect stop the generation in the sidecar?**
+The sidecar call has to live inside the generator that produces the response. When Uvicorn sees the
+connection close, Starlette cancels that generator, the `async with upstream.stream(...)` block exits,
+and the closed connection tells vLLM to abort the request. The broken version in §4.5 reads the
+sidecar in a task of its own. The cancel does not reach that task, so it keeps pulling and billing
+tokens nobody reads. A client that vanishes without closing its connection is noticed only when TCP
+gives up on it.
 
 **Q: Why does the idle-gap timeout not just duplicate what a total-request timeout already covers?**
 They bound different things. A total-request timeout must be sized for the legitimate worst
@@ -1045,7 +1126,7 @@ total-only timeout failed to catch.
 
 **Q: Why is the cost accumulator flushed in a `finally` block rather than after the streaming loop completes normally?**
 "Completes normally" is only one of three exit paths — the loop can also exit via a client
-disconnect (`break`) or an idle-gap `TimeoutError`, and in both cases the sidecar already
+disconnect (`CancelledError`) or an idle-gap `TimeoutError`, and in both cases the sidecar already
 generated tokens already paid for. A happy-path-only flush would silently under-bill every
 disconnected or timed-out stream — a routine loss, not an edge case, since closing a tab
 mid-generation is expected UI behavior, not a rare failure.

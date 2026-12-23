@@ -926,6 +926,8 @@ longest supported generation. An *idle* timeout is the other case: it fires when
 comes, for example while a request waits for its first token, and there the heartbeat
 (§4.1) is the defense.
 
+<!-- clip idle-timer-restarts-at-each-token -->
+
 **A retry storm during a brief GPU-pool brownout amplified the outage.** A rolling deploy
 briefly dropped healthy-worker count by more than the autoscaler's cool-down could absorb;
 clients on a naive fixed-delay retry (no jitter) all retried at the same offset, arriving as

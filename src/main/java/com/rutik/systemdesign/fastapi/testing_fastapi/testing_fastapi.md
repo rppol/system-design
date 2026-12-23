@@ -4,7 +4,7 @@
 
 Testing a FastAPI application involves verifying HTTP behaviour, dependency injection wiring, database interactions, background tasks, WebSocket endpoints, and authentication flows — all within a controlled, reproducible environment. FastAPI's test story is built on three complementary layers:
 
-- **`TestClient`** — Starlette's synchronous WSGI-over-ASGI adapter; wraps `httpx.Client` internally; drives the app without a real server; the simplest option for most route tests
+- **`TestClient`** — Starlette's synchronous client; an `httpx.Client` that calls the ASGI app in the same process on an event loop of its own; no real server; the simplest option for most route tests
 - **`httpx.AsyncClient`** — for tests that must `await` the response or that call async fixtures; required when the test body itself is `async def`
 - **`pytest` + `pytest-asyncio`** — the test runner and async bridge; `asyncio_mode = "auto"` (or `anyio_mode`) eliminates per-test `@pytest.mark.asyncio` boilerplate
 - **`app.dependency_overrides`** — FastAPI's built-in mechanism for swapping any `Depends()` target with a test double at runtime, without patching module globals
@@ -38,7 +38,7 @@ Python version: 3.13/3.14. FastAPI version: 0.140+. Pydantic version: v2. SQLAlc
 
 **5. Keep fixtures composable.** Small, single-responsibility fixtures — `db_session`, `auth_headers`, `test_user` — compose into larger scenarios without copying setup code.
 
-**6. Run background tasks synchronously in tests.** `TestClient` executes `BackgroundTasks` callbacks synchronously before returning the response, so assertions about side-effects work immediately in sync tests. With `AsyncClient` you need to `await` the task explicitly or use `anyio.from_thread`.
+**6. Background tasks have run when a test client returns.** Starlette runs `BackgroundTasks` inside the call of the app, after the response is sent. `TestClient.get()` and `AsyncClient` over `ASGITransport` both wait for the app to finish, so assertions about side-effects work right after the request. A real client gets its response earlier. Work that a handler starts with `asyncio.create_task` is different: neither client waits for it.
 
 ---
 
@@ -46,16 +46,17 @@ Python version: 3.13/3.14. FastAPI version: 0.140+. Pydantic version: v2. SQLAlc
 
 ### 4.1 TestClient (sync)
 
-- Backed by `httpx.Client`; the ASGI app is called synchronously via `anyio.from_thread.run_sync`
+- Backed by `httpx.Client`; the ASGI app runs on a separate event loop in another thread, through an AnyIO blocking portal
+- An `asyncpg` connection opened by an async fixture belongs to the loop of the fixture, so a route that uses it under `TestClient` fails with "attached to a different loop"; use `AsyncClient` there (`aiosqlite` has no such tie)
 - Cannot be used in `async def` test functions without special handling
 - Handles lifespan correctly **only when used as a context manager** (see Section 10 for the classic trap)
-- Executes `BackgroundTasks` inline before `response` returns — useful for asserting side-effects without `await`
+- `BackgroundTasks` have finished when `client.post(...)` returns
 
 ### 4.2 AsyncClient (async)
 
-- Use when: the test itself is async, when testing streaming responses, or when fixtures are async generators
+- Use when: the test itself is async, or when fixtures are async generators. Not for checking that a response streams (see Section 6.4.3)
 - Requires `pytest-asyncio` (or `anyio`) and `asyncio_mode = "auto"` in `pytest.ini` / `pyproject.toml`
-- Does not execute `BackgroundTasks` synchronously — tasks run on the event loop; use `asyncio.sleep(0)` or explicit `await` to flush them
+- `BackgroundTasks` have finished when `await client.post(...)` returns, because `ASGITransport` waits for the app to complete
 - Constructed as `AsyncClient(transport=ASGITransport(app=app), base_url="http://test")` — `ASGITransport` is the only way in; there is no `app=` shortcut on the client
 - **Does NOT run `lifespan`.** `ASGITransport` speaks only the `http` scope, so startup/shutdown never fire and anything the app stashes in `lifespan` is missing. Wrap the app in `LifespanManager` from `asgi-lifespan` when a test needs it (see Section 6.4)
 
@@ -80,7 +81,7 @@ This is faster than truncating tables and avoids needing a test-specific migrati
 
 ### 4.4 Separate Test DB Strategy
 
-Alternatively: run tests against a separate PostgreSQL database (or SQLite `test.db`) that is created fresh per CI run. Slower but simpler for teams unfamiliar with savepoint mechanics. Suitable when the ORM uses `expire_on_commit=True` and the rollback strategy produces `DetachedInstanceError`.
+Alternatively: run tests against a separate PostgreSQL database (or SQLite `test.db`) that is created fresh per CI run. Slower but simpler for teams unfamiliar with savepoint mechanics. Suitable when the code under test opens its own connections, so the rows have to be committed to be seen.
 
 ### 4.5 Dependency Override Strategy
 
@@ -211,13 +212,15 @@ default is planned to become `function`), and a test runs on a fresh function-sc
 
 ```
   defaults (fixture key unset, test loop = function)
-    session loop  L0 : engine fixture -> asyncpg pool, connections bound to L0
-    test_a        L1 : await session.execute(...)  -> pool connection from L0
+    session loop  L0 : engine fixture runs create_all -> the pool keeps that connection, bound to L0
+    test_a        L1 : await session.execute(...)  -> the pool hands out the L0 connection
                        RuntimeError: ... got Future <Future pending> attached to a different loop
 
   both keys = "session"
     session loop  L0 : engine fixture, db_session fixture, test_a, test_b, ...   -> one loop, works
 ```
+
+When the fixture opens no connection, the first test passes and the second one fails (Pitfall 6).
 
 *Measured with pytest 9.1.1 and pytest-asyncio 1.4.0: a session fixture that records
 `asyncio.get_running_loop()` sees a different loop object from the test under the defaults, and
@@ -264,7 +267,7 @@ async def db_session(engine):
         await conn.begin()                         # outer transaction
         session = AsyncSession(
             bind=conn,
-            expire_on_commit=False,               # prevent DetachedInstanceError
+            expire_on_commit=False,               # prevent MissingGreenlet after a commit
         )
         await conn.begin_nested()                  # SAVEPOINT sp1
 
@@ -456,7 +459,7 @@ Breaking out of the `iter_lines()` loop therefore exercises the client-disconnec
 the code most likely to leak: the generator's `finally` should release whatever it acquired, and
 a test that always drains the stream to the end will never catch a leak there.
 
-Do not use `httpx.AsyncClient` over `ASGITransport` for this. httpx 0.28's `ASGITransport` waits
+Do not use `httpx.AsyncClient` over `ASGITransport` for this. httpx's `ASGITransport` (0.28 and 0.29) waits
 for the app to complete and collects the whole body before returning, so an endless SSE endpoint
 hangs the test and nothing is ever cancelled.
 
@@ -567,7 +570,7 @@ def test_create_order_enqueues_email(client):
     with patch("app.routes.orders.send_confirmation_email", new_callable=AsyncMock) as mock_email:
         response = client.post("/orders/", json={"item_id": 1})
         assert response.status_code == 201
-        # TestClient flushes BackgroundTasks synchronously before returning
+        # The task has run when post() returns
         mock_email.assert_called_once_with(response.json()["id"])
 ```
 
@@ -691,8 +694,8 @@ parallelism recovers. Reach for `-n N` only after the mix is already right.
 
 | Client | Sync/Async test | Lifespan | BackgroundTasks | WebSocket |
 |---|---|---|---|---|
-| `TestClient` | Sync | Context manager only | Runs synchronously | Yes |
-| `httpx.AsyncClient` | Async | `async with` | Does not run synchronously | No (use `websockets` lib) |
+| `TestClient` | Sync | Context manager only | Done when the call returns | Yes |
+| `httpx.AsyncClient` | Async | Never; wrap the app in `LifespanManager` | Done when the call returns | No (use `TestClient.websocket_connect`) |
 
 ---
 
@@ -701,15 +704,14 @@ parallelism recovers. Reach for `-n N` only after the mix is already right.
 ### Use TestClient when:
 
 - The test is `def` (not `async def`) and simplicity matters
-- You need to verify `BackgroundTasks` ran synchronously
 - Testing WebSocket endpoints
+- Testing that a response streams (`TestClient.stream()`, Starlette 1.9.0+, Section 6.4.3)
 - All external I/O is overridden via `dependency_overrides`
 
 ### Use AsyncClient when:
 
 - The test is `async def` and uses async fixtures (e.g., `db_session` as async generator)
-- Testing streaming responses (`StreamingResponse`, SSE)
-- Using `pytest-asyncio` with async database sessions
+- Using `pytest-asyncio` with async database sessions, above all with `asyncpg`
 
 ### Use the transaction rollback strategy when:
 
@@ -787,7 +789,7 @@ def test_a(client): ...  # override is active
 
 def test_b():           # no client fixture, but override is still in app.dependency_overrides
     c = TestClient(app)
-    response = c.get("/items/")   # unexpectedly hits test_a's db_session — DetachedInstanceError
+    response = c.get("/items/")   # hits test_a's db_session: ResourceClosedError, connection is closed
 ```
 
 ```python
@@ -800,7 +802,9 @@ def client(db_session):
     app.dependency_overrides.clear()   # runs even if test raises
 ```
 
-### BROKEN / FIX 3: expire_on_commit=True causes DetachedInstanceError
+### BROKEN / FIX 3: expire_on_commit=True causes MissingGreenlet
+
+<!-- clip commit-blanks-the-loaded-fields -->
 
 ```python
 # BROKEN: default expire_on_commit=True
@@ -809,7 +813,7 @@ session = AsyncSession(bind=conn)   # expire_on_commit defaults to True
 async def test_read_item(db_session, async_client):
     item = await create_item(db_session)
     await db_session.commit()       # expires all attributes on `item`
-    assert item.name == "Widget"    # DetachedInstanceError: Instance is not bound to a Session
+    assert item.name == "Widget"    # MissingGreenlet: a plain attribute read cannot await a SELECT
 ```
 
 ```python
@@ -820,25 +824,39 @@ session = AsyncSession(
 )
 ```
 
-### Pitfall 4: Asserting BackgroundTasks ran with AsyncClient
+### Pitfall 4: Asserting on work that the handler started with `asyncio.create_task`
 
 ```python
-# BROKEN: AsyncClient does not flush BackgroundTasks before response
+# BROKEN: the client waits for the app call, and this task is not part of it
+@router.post("/orders/")
+async def create_order(payload: OrderIn):
+    order = await save(payload)
+    asyncio.create_task(send_email(order.id))   # nobody awaits it
+    return order
+
 async def test_order_email(async_client):
     with patch("app.routes.orders.send_email", new_callable=AsyncMock) as m:
         await async_client.post("/orders/", json={"item_id": 1})
-        m.assert_called_once()   # FAILS — task may not have run yet
+        m.assert_awaited_once()   # FAILS: the task may not have run yet
 ```
 
 ```python
-# FIX: use TestClient (sync) for BackgroundTasks assertions, or flush manually
-def test_order_email(client):    # sync TestClient
+# FIX: BackgroundTasks run inside the app call, so both clients wait for them
+@router.post("/orders/")
+async def create_order(payload: OrderIn, bg: BackgroundTasks):
+    order = await save(payload)
+    bg.add_task(send_email, order.id)
+    return order
+
+async def test_order_email(async_client):
     with patch("app.routes.orders.send_email", new_callable=AsyncMock) as m:
-        client.post("/orders/", json={"item_id": 1})
-        m.assert_called_once()   # passes — TestClient runs tasks synchronously
+        await async_client.post("/orders/", json={"item_id": 1})
+        m.assert_awaited_once()   # passes, and it passes with TestClient too
 ```
 
 ### Pitfall 5: Using scope="session" for db_session
+
+<!-- clip row-left-behind-fails-the-next-test -->
 
 ```python
 # BROKEN: session-scoped db_session accumulates dirty state
@@ -861,17 +879,23 @@ async def db_session(engine): ...      # fresh session, rolled back per test
 
 ### Pitfall 6: Session-scoped async engine on a different event loop from the tests
 
+<!-- clip pooled-connection-comes-from-another-loop -->
+
 ```python
-# BROKEN (pytest-asyncio 1.x defaults): the engine and its asyncpg pool are built on the
-# session loop; every test runs on its own function loop and borrows those connections.
+# BROKEN (pytest-asyncio 1.x defaults): one engine for the whole run, but every test runs
+# on its own function loop. The pool hands a connection of one loop to the next loop.
 @pytest_asyncio.fixture(scope="session")
 async def engine():
     eng = create_async_engine("postgresql+asyncpg://test:test@localhost/test")
     yield eng
     await eng.dispose()
 
-async def test_create_user(engine):
-    async with engine.connect() as conn:          # connection bound to the session loop
+async def test_a(engine):                         # passes: the pool is empty, so it opens a
+    async with engine.connect() as conn:          # connection on the loop of test_a
+        await conn.execute(text("SELECT 1"))
+
+async def test_b(engine):                         # fails: the pool hands out that connection
+    async with engine.connect() as conn:
         await conn.execute(text("SELECT 1"))
 # RuntimeError: Task <Task pending ...> got Future <Future pending> attached to a different loop
 ```
@@ -885,7 +909,8 @@ asyncio_default_test_loop_scope = "session"
 
 The failure looks random: the first test that touches the pool may pass when it happens to
 open a fresh connection on its own loop, and a later test fails when it gets a pooled
-connection created on another loop. The per-fixture form is
+connection created on another loop. An `asyncpg` connection reads its socket through the loop
+that opened it, and the loop of an earlier test is closed by then. The per-fixture form is
 `@pytest_asyncio.fixture(scope="session", loop_scope="session")` plus
 `@pytest.mark.asyncio(loop_scope="session")` on the tests; the config keys avoid marking every
 test. The cost of one shared loop is that a task a test leaves running can leak into the next
@@ -917,9 +942,9 @@ not after each test, so a test that starts background tasks still needs to cance
 ## 12. Interview Questions with Answers
 
 **Q1: What is the difference between `TestClient` and `httpx.AsyncClient` for FastAPI tests?**
-**Short:** TestClient runs synchronously and flushes BackgroundTasks immediately, while AsyncClient must be awaited.
+**Short:** TestClient is for def tests and runs the app on its own event loop; AsyncClient is awaited, runs the app on the loop of the test, and never runs lifespan.
 
-`TestClient` is synchronous — it wraps the ASGI app via `anyio.from_thread.run_sync` and allows `def` test functions. `httpx.AsyncClient` is asynchronous — it must be `await`-ed and is used inside `async def` test functions with `pytest-asyncio`. `TestClient` flushes `BackgroundTasks` synchronously before returning; `AsyncClient` does not. Use `TestClient` for simplicity; use `AsyncClient` when fixtures or assertions require `await`.
+`TestClient` is synchronous: it runs the ASGI app on a separate event loop in another thread and allows `def` test functions. As a context manager it also runs `lifespan`. `httpx.AsyncClient` with `ASGITransport` is asynchronous: it must be `await`-ed inside an `async def` test, runs the app on the loop of that test, and never runs `lifespan`. Both return only after the app has finished, so `BackgroundTasks` have run in both cases. Use `TestClient` for simple route tests, WebSockets, and streaming checks. Use `AsyncClient` when the route shares an async resource with a fixture, such as an `asyncpg` session, because that resource works only on the loop that opened it.
 
 **Q2: Why must TestClient be used as a context manager when the app uses lifespan?**
 **Short:** Only entering TestClient as a context manager triggers the app's lifespan startup and shutdown hooks.
@@ -927,15 +952,15 @@ not after each test, so a test that starts background tasks still needs to cance
 FastAPI's lifespan function runs startup logic inside `__aenter__` and shutdown logic inside `__aexit__`. Constructing `TestClient(app)` directly does not call `__aenter__`, so startup never runs — any state set in `lifespan` (e.g., `app.state.db`) is missing. Using `with TestClient(app) as c:` triggers the lifespan on entry and shuts it down on exit, matching production behaviour exactly.
 
 **Q3: A session-scoped async engine fixture makes tests fail with "attached to a different loop" under pytest-asyncio 1.x. What is wrong and how do you fix it?**
-**Short:** The engine runs on the session loop while each test gets its own loop by default; set fixture and test loop_scope to "session" so they share one loop.
+**Short:** The pool outlives each test's loop and hands out connections of another loop; set the fixture and test loop scopes to "session" so all share one loop.
 
 pytest-asyncio separates a fixture's lifetime (`scope`) from the event loop it runs on
 (`loop_scope`). With `asyncio_default_fixture_loop_scope` unset, a `scope="session"` fixture runs
 on the session loop, but tests default to a function-scoped loop
 (`asyncio_default_test_loop_scope = "function"`). An asyncpg pool or SQLAlchemy async engine
-created in the fixture holds connections and futures bound to the session loop, so the first
-test that awaits one of them on its own loop raises `RuntimeError: ... got Future ... attached
-to a different loop`. The 1.0.0 release removed the `event_loop` fixture that older code
+outlives the loop of each test, and every connection in it belongs to the loop that opened it. So
+a test that gets a connection from the fixture or from an earlier test raises `RuntimeError: ...
+got Future ... attached to a different loop`. The 1.0.0 release removed the `event_loop` fixture that older code
 overrode to share a loop. The fix is configuration: `asyncio_default_fixture_loop_scope =
 "session"` and `asyncio_default_test_loop_scope = "session"` in `pyproject.toml`, or
 `loop_scope="session"` on the fixture and `@pytest.mark.asyncio(loop_scope="session")` on the
@@ -953,14 +978,14 @@ creating a pool per test.
 Each test acquires a database connection, begins an outer transaction, then begins a `SAVEPOINT` (`BEGIN NESTED`). The test body — including all ORM flushes and even explicit `commit()` calls on the test session — executes within this savepoint. After the test, the fixture rolls back the outer connection, discarding all changes. No rows persist to disk; the schema remains intact. This avoids table truncation or re-migration and keeps each test under 5 ms of overhead.
 
 **Q6: Why set `expire_on_commit=False` on the test AsyncSession?**
-**Short:** expire_on_commit=False keeps attributes readable after commit, avoiding DetachedInstanceError once the session closes.
+**Short:** expire_on_commit=False keeps attributes readable after a commit; otherwise a plain read needs a new SELECT, and an AsyncSession raises MissingGreenlet.
 
-By default, SQLAlchemy expires all ORM instance attributes after a `commit()`, forcing a new `SELECT` on next access. In tests, the session is rolled back after the test — the connection is gone — so any lazy-load attempt on an expired attribute raises `DetachedInstanceError`. Setting `expire_on_commit=False` keeps attribute values in memory, safe to access after commit within the test.
+By default, SQLAlchemy expires all ORM instance attributes after a `commit()`, forcing a new `SELECT` on next access. In async code a plain attribute read such as `item.name` cannot await that `SELECT`, so it raises `MissingGreenlet`. A read after the session is closed raises `DetachedInstanceError` in the same way. Setting `expire_on_commit=False` keeps attribute values in memory, safe to access after commit within the test. The alternative is `await session.refresh(item)` before the read.
 
 **Q7: How do you test an endpoint that sends an email as a BackgroundTask?**
-**Short:** Mock the email function and assert it was called, since TestClient runs BackgroundTasks synchronously.
+**Short:** Patch the email function and assert it was called right after the request, because the test client returns only after BackgroundTasks have run.
 
-Patch the email function with `unittest.mock.AsyncMock` (for async functions) or `MagicMock` (for sync), then call the endpoint via `TestClient`. Because `TestClient` executes `BackgroundTasks` synchronously before returning the response object, you can call `mock_email.assert_called_once_with(expected_args)` immediately after the response.
+Patch the email function with `unittest.mock.AsyncMock` (for async functions) or `MagicMock` (for sync), then call the endpoint via `TestClient`. Because Starlette runs `BackgroundTasks` inside the app call and `TestClient` waits for that call to end, you can call `mock_email.assert_called_once_with(expected_args)` immediately after the response. The same holds for `AsyncClient` over `ASGITransport`.
 
 **Q8: How would you test a WebSocket endpoint with TestClient?**
 **Short:** Use client.websocket_connect() as a context manager to send and receive messages over the test WebSocket.
@@ -1014,7 +1039,7 @@ Each worker process gets its own database connection and its own savepoint. Beca
 **Q15: What breaks when a `dependency_overrides` entry is set in a fixture but never cleared in teardown?**
 **Short:** An uncleared dependency_overrides entry silently leaks into later tests sharing the same FastAPI app instance.
 
-An uncleared override stays on the shared `FastAPI` app object after the test that set it finishes, so any later test that builds a fresh `TestClient` from the same `app` instance unknowingly inherits it. A second test with no `client` fixture at all can end up hitting the first test's already-closed `db_session`, producing a confusing `DetachedInstanceError` that has nothing to do with the second test's own code. Always pair `app.dependency_overrides[dep] = ...` with `app.dependency_overrides.clear()` in a `yield`-based fixture's teardown so cleanup runs even when the test raises.
+An uncleared override stays on the shared `FastAPI` app object after the test that set it finishes, so any later test that builds a fresh `TestClient` from the same `app` instance unknowingly inherits it. A second test with no `client` fixture at all can end up hitting the first test's already-closed `db_session`, producing a confusing `ResourceClosedError: This Connection is closed` that has nothing to do with the second test's own code. Always pair `app.dependency_overrides[dep] = ...` with `app.dependency_overrides.clear()` in a `yield`-based fixture's teardown so cleanup runs even when the test raises.
 
 **Q16: Why does the SQLite in-memory engine fixture pass `poolclass=StaticPool` instead of using the default connection pool?**
 **Short:** StaticPool forces every checkout to reuse one connection, keeping an in-memory SQLite schema visible across sessions.
@@ -1062,11 +1087,11 @@ reads to the end will never catch a leak there.
 
 1. **Always use `TestClient` as a context manager.** `with TestClient(app) as c: yield c` — never construct and return directly.
 2. **Clear `dependency_overrides` in fixture teardown**, not in the test body — teardown runs even when the test raises.
-3. **Set `expire_on_commit=False`** on every test `AsyncSession` to prevent `DetachedInstanceError`.
+3. **Set `expire_on_commit=False`** on every test `AsyncSession` to prevent `MissingGreenlet` on a read after a commit.
 4. **Use `db.flush()` instead of `db.commit()`** in factory helpers to assign PKs without breaking the rollback boundary.
 5. **Keep fixture scope minimal**: `engine` at `session`, everything else at `function`. Match the event loop to the widest async fixture: `loop_scope="session"` on the engine and `asyncio_default_test_loop_scope = "session"` for the tests.
 6. **Use `respx` for outbound HTTP** rather than patching `httpx.Client` globals — it is transport-level and survives refactors.
-7. **Do not use `AsyncClient` for BackgroundTask assertions** — use `TestClient` or explicitly `await` the task.
+7. **Prefer `BackgroundTasks` to a bare `asyncio.create_task` in handlers.** Both test clients wait for the first and neither waits for the second.
 8. **Parametrize validation tests**: use `@pytest.mark.parametrize` to cover multiple invalid payloads in one test function.
 9. **Assert on `response.json()` keys and types**, not just status codes — this verifies serialization contracts.
 10. **Configure `asyncio_mode = "auto"`** in `pyproject.toml` to remove boilerplate; avoid mixing `@pytest.mark.asyncio` with auto mode.
@@ -1081,7 +1106,7 @@ reads to the end will never catch a leak there.
 
 The application has:
 - `POST /items/` — creates an item, owned by the authenticated user
-- `GET /items/{item_id}` — returns item if the caller owns it, else 403
+- `GET /items/{item_id}` — returns item if the caller owns it, else 404, the same as for an unknown ID
 - A `lifespan` that opens a Redis connection for rate limiting
 
 #### Architecture
@@ -1227,13 +1252,13 @@ def test_get_item_owned_by_user_returns_200(client, fake_user, db_session):
     assert response.status_code == 200
     assert response.json()["name"] == "Widget"
 
-def test_get_item_owned_by_other_returns_403(client, db_session):
+def test_get_item_owned_by_other_returns_404(client, db_session):
     import asyncio
     other = asyncio.get_event_loop().run_until_complete(
         create_item(db_session, name="Other", owner_id=999)
     )
     response = client.get(f"/items/{other.id}")
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 @pytest.mark.parametrize("payload,expected_detail", [
     ({"name": "", "price": 9.99}, "name"),
@@ -1280,7 +1305,7 @@ async def test_item_not_found_returns_404(async_client):
 def client(db_session, fake_user):
     app.dependency_overrides[get_db] = lambda: (yield db_session)
     app.dependency_overrides[get_current_user] = lambda: fake_user
-    with TestClient(app) as c:   # lifespan runs: redis.from_url("redis://localhost") — ConnectionRefusedError in CI
+    with TestClient(app) as c:   # lifespan runs `await redis.ping()`: ConnectionError in CI (from_url alone opens nothing)
         yield c
     app.dependency_overrides.clear()
 ```
@@ -1303,6 +1328,6 @@ def client(db_session, fake_user):
 
 1. Why is the `db_session` fixture function-scoped rather than module-scoped, even though the engine is session-scoped?
 2. The `create_item` factory calls `db.flush()` instead of `db.commit()`. What would break if it called `db.commit()` instead?
-3. For `test_get_item_owned_by_other_returns_403`, the test inserts a row with `owner_id=999` that is not the authenticated user. How does this test remain isolated from other tests given the rollback strategy?
+3. For `test_get_item_owned_by_other_returns_404`, the test inserts a row with `owner_id=999` that is not the authenticated user. How does this test remain isolated from other tests given the rollback strategy?
 4. How would you extend the test suite to verify the rate-limiting middleware rejects requests after 100 calls per minute, using the mocked Redis?
 5. If a new developer adds `expire_on_commit=True` to the `AsyncSession` in `conftest.py`, which test would fail first, and with what error?

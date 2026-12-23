@@ -1,0 +1,255 @@
+# The price is 12 now. Why do some shoppers still see 10?
+writer fastapi-01
+page fastapi/caching_and_performance/caching_and_performance.md
+stage 3.6 35 10
+n1 text 1.37,1.9 "worker 1"
+n2 text 2.07,1.9 "worker 2"
+n3 text 2.77,1.9 "worker 3"
+n4 text 3.47,1.9 "worker 4"
+la text 0.55,4.8 left "answer"
+lc text 0.55,7.3 left "copy"
+W cells 2.42,9.6 grey "_ _ _ _" side=66 tall=40
+p1 value W[0] orange "10"
+p2 value W[1] orange "10"
+p3 value W[2] orange "10"
+p4 value W[3] orange "10"
+c1 bar 1.37,12.6 gold w=56 1
+c2 bar 2.07,12.6 gold w=56 1
+c3 bar 2.77,12.6 gold w=56 1
+c4 bar 3.47,12.6 gold w=56 1
+a1 value W[0] orange hidden "10"
+a2 value W[1] orange hidden "10"
+a3 value W[2] orange hidden "10"
+a4 value W[3] orange hidden "10"
+g1 value 1.92,16.4 green hidden "12"
+g2 value 1.92,16.4 green hidden "12"
+g3 value 1.92,16.4 green hidden "12"
+g4 value 1.92,16.4 green hidden "12"
+b1 value W[0] green hidden "12"
+b2 value W[1] green hidden "12"
+b3 value W[2] green hidden "12"
+b4 value W[3] green hidden "12"
+d1 value 1.92,14.9 blue hidden "news"
+d2 value 1.92,14.9 blue hidden "news"
+d3 value 1.92,14.9 blue hidden "news"
+d4 value 1.92,14.9 blue hidden "news"
+O user 0.82,19.4 purple h=32 "shop" ""
+R logos:redis 1.92,19.4 h=32 "Redis" ""
+D database 3.1,19.4 teal h=32 "database" ""
+r value 2.4,19 orange "10"
+rg value 2.4,19 green hidden "12"
+v value 3.6,19 orange "10"
+w value 0.82,15.6 green hidden "12"
+e dot 0.95,9.6 red hidden
+m value 3.1,16.4 green hidden "12"
+x dot 1.37,9.6 red hidden
+n value 0.82,10.4 blue hidden "news"
+t text 2.3,24.3 "yellow bar: a copy lives for 10 s"
+k text 2.3,26.3 "orange: old price. green: new price. red dot: drop it"
+k2 text 2.3,28.2 "news: the price has changed"
+r1 text 2.3,30.6 ""
+r2 text 2.3,33 ""
+
+> Four workers. Each keeps the price in its own memory and answers with it.
+quote 4 worker processes
+quote Each worker process has an independent memory space.
+example 0 1 2 3 4 5 10 12 the prices, the workers and the seconds in this drawing
+show a1+a2+a3+a4
+then move a1 1.37,4.8
+move a2 2.07,4.8
+move a3 2.77,4.8
+move a4 3.47,4.8
+expect 4 a1+a2+a3+a4 orange
+
+> The shop sets the price to 12. Worker 1 saves it and drops its copy.
+quote you can invalidate the cache entry in the process that handled the write
+hide a1+a2+a3+a4
+then show w
+then move w 0.82,10.4
+then move w W[0]
+then move w 0.82,10.4
+then move w 0.82,14.8
+then move w 3.6,14.8
+then move w 3.6,19
+hide v
+then hide p1
+fill c1 0
+expect 3 p2+p3+p4 orange
+expect 1 w green
+
+> It also drops the copy in Redis. But it cannot reach into workers 2 to 4.
+quote Remove from L2 (other workers' L1 expires naturally
+quote the other three processes still hold the stale entry until their TTL expires
+then show e
+then move e 0.82,9.6
+then move e 0.82,14.8
+then move e 2.4,14.8
+then move e 2.4,16.6
+then hide e
+hide r
+then show x
+then move x 1.62,9.6
+then move x 1.37,9.6
+then hide x
+expect 3 p2+p3+p4 orange
+
+> Worker 1 reads 12 and answers 12. The other three still answer 10.
+quote the other three processes still hold the stale entry until their TTL expires
+move g1 3.1,16.4
+then show g1
+then move g1 3.1,14.8
+then move g1 2.4,14.8
+then show rg
+move g1 1.37,14.8
+then move g1 W[0]
+fill c1 1
+move a2 W[1]
+move a3 W[2]
+move a4 W[3]
+then show b1+a2+a3+a4
+then move b1 1.37,4.8
+move a2 2.07,4.8
+move a3 2.77,4.8
+move a4 3.47,4.8
+then set r1 "no message: old price for up to 10 s"
+expect 3 a2+a3+a4 orange
+expect 1 b1 green
+
+> Each copy ends after 10 s at most. Then every worker reads the new price.
+quote workers' L1 expires naturally in ≤10s
+hide b1+a2+a3+a4
+fill c1 1/2
+fill c2 1/2
+fill c3 1/2
+fill c4 1/2
+count t 10..5 "yellow bar: # s left"
+then fill c1 1/50
+fill c2 1/50
+fill c3 1/50
+fill c4 1/50
+count t 5..0 "yellow bar: # s left"
+then hide g1+p2+p3+p4
+fill c1 0
+fill c2 0
+fill c3 0
+fill c4 0
+set t ""
+move g1 1.92,16.4
+move g2 1.92,16.4
+move g3 1.92,16.4
+move g4 1.92,16.4
+then show g1+g2+g3+g4
+then move g1 1.92,14.8
+move g2 1.92,14.8
+move g3 1.92,14.8
+move g4 1.92,14.8
+then move g1 1.37,14.8
+move g2 2.07,14.8
+move g3 2.77,14.8
+move g4 3.47,14.8
+then move g1 W[0]
+move g2 W[1]
+move g3 W[2]
+move g4 W[3]
+fill c1 1
+fill c2 1
+fill c3 1
+fill c4 1
+move b1 W[0]
+move b2 W[1]
+move b3 W[2]
+move b4 W[3]
+then show b1+b2+b3+b4
+then move b1 1.37,4.8
+move b2 2.07,4.8
+move b3 2.77,4.8
+move b4 3.47,4.8
+set t "yellow bar: a copy lives for 10 s"
+expect 4 b1+b2+b3+b4 green
+
+> Start again. The write is the same, but worker 1 also sends Redis a message.
+quote use Redis Pub/Sub
+hide g1+g2+g3+g4+b1+b2+b3+b4+rg+w
+show p1+p2+p3+p4+r+v
+move w 0.82,15.6
+move e 0.95,9.6
+then show w
+then move w 0.82,10.4
+then move w W[0]
+then move w 0.82,10.4
+then move w 0.82,14.8
+then move w 3.6,14.8
+then move w 3.6,19
+hide v
+then hide p1
+fill c1 0
+then show e
+then move e 0.82,9.6
+then move e 0.82,14.8
+then move e 2.4,14.8
+then move e 2.4,16.6
+then hide e
+hide r
+then show n
+then move n 0.82,14.9
+then move n 1.92,14.9
+expect 3 p2+p3+p4 orange
+
+> Redis passes the message to all four workers. Each one drops its copy at once.
+quote workers subscribe to an `invalidation` channel and delete the L1 entry when they receive a message
+hide n
+show d1+d2+d3+d4
+then move d1 1.37,14.8
+move d2 2.07,14.8
+move d3 2.77,14.8
+move d4 3.47,14.8
+then move d1 W[0]
+move d2 W[1]
+move d3 W[2]
+move d4 W[3]
+then hide d1+d2+d3+d4
+hide p2+p3+p4
+fill c2 0
+fill c3 0
+fill c4 0
+expect 0 p2+p3+p4 orange
+
+> The next answers all come with the new price. Nobody waits for the 10 s.
+quote workers subscribe to an `invalidation` channel and delete the L1 entry when they receive a message
+show m
+then move m 3.1,14.8
+then move m 2.4,14.8
+then hide m
+show rg
+move g1 1.92,16.4
+move g2 1.92,16.4
+move g3 1.92,16.4
+move g4 1.92,16.4
+then show g1+g2+g3+g4
+then move g1 1.92,14.8
+move g2 1.92,14.8
+move g3 1.92,14.8
+move g4 1.92,14.8
+then move g1 1.37,14.8
+move g2 2.07,14.8
+move g3 2.77,14.8
+move g4 3.47,14.8
+then move g1 W[0]
+move g2 W[1]
+move g3 W[2]
+move g4 W[3]
+fill c1 1
+fill c2 1
+fill c3 1
+fill c4 1
+move b1 W[0]
+move b2 W[1]
+move b3 W[2]
+move b4 W[3]
+then show b1+b2+b3+b4
+then move b1 1.37,4.8
+move b2 2.07,4.8
+move b3 2.77,4.8
+move b4 3.47,4.8
+then set r2 "with a message: new price at once"
+expect 4 b1+b2+b3+b4 green

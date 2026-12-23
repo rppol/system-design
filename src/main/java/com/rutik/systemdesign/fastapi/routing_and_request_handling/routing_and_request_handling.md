@@ -261,7 +261,8 @@ flowchart TD
 ### 5.3 BackgroundTasks Flow
 
 The response is sent to the client as soon as the handler returns; the queued task only runs
-afterwards, in the same event loop, so it never blocks or delays the 202 Accepted reply.
+afterwards, so it never blocks or delays the 202 Accepted reply. An `async def` task runs on the
+event loop, and a `def` task runs in a thread of the pool.
 
 ```mermaid
 sequenceDiagram
@@ -598,9 +599,9 @@ app = FastAPI()
 
 
 def send_welcome_email(email: str, username: str) -> None:
-    # Blocking SMTP call — safe here because it runs AFTER the response is sent.
-    # BackgroundTasks uses starlette.background.BackgroundTask which runs in
-    # the same event loop iteration after the response is sent, NOT in a thread pool.
+    # Blocking SMTP call: safe here because Starlette runs a plain def task in
+    # the thread pool, after the response is sent. An async def task would run on
+    # the event loop, and a blocking call in it would stall every request.
     # For true CPU-bound or long-running tasks, use Celery/ARQ instead.
     smtp_client.send(to=email, subject=f"Welcome {username}", body="...")
 
@@ -713,6 +714,8 @@ router plus the include-time options (prefix, tags, dependencies, `strict_conten
 *The same app before and after 0.137: the copy is a snapshot taken at include time, while the
 reference sees every route the sub-router gets later.*
 
+<!-- clip late-route-reaches-the-reference-not-the-copy -->
+
 Each `APIRouter` keeps a version counter that goes up when a route is added. An
 `_IncludedRouter` caches the effective routes (prefix and options applied) and rebuilds the
 cache when the counter has changed, so the per-request cost stays a lookup and a late route
@@ -756,8 +759,9 @@ internal cost-tracking fields from leaking to clients.
 
 Stripe-style APIs require raw body access to verify HMAC-SHA256 signatures before parsing JSON.
 FastAPI's `Request.body()` returns the raw bytes, but there is a caveat: Starlette caches the
-body on the `Request` object after the first call to `await request.body()`, so a Pydantic
-body argument and a raw `request.body()` call in the same handler do not conflict. In practice,
+body on the `Request` object after the first read, and FastAPI reads a JSON body through that
+same object, so a Pydantic body argument and a raw `await request.body()` call in the same handler
+do not conflict. But validation then runs before the signature check. In practice,
 webhook handlers use `Request` directly and skip the Pydantic body declaration.
 
 ### 7.3 Cursor-Paginated List Endpoints (Notion, Linear)
@@ -786,7 +790,7 @@ FastAPI does not load the entire file into memory, which matters for 4 GB model 
 | `response_model=` | Auto-serialise + filter | Extra Pydantic pass (~0.05 ms) | Public APIs with sensitive fields |
 | Return `dict` (no model) | Zero overhead | No filtering; no schema | Internal/debug endpoints |
 | `StreamingResponse` | Low memory for large payloads | No `response_model` support | CSV export, large files |
-| `BackgroundTasks` | Simple; no extra infrastructure | Shares event loop; not durable | Lightweight fire-and-forget |
+| `BackgroundTasks` | Simple; no extra infrastructure | Shares the event loop and the thread pool; not durable | Lightweight fire-and-forget |
 | Celery/ARQ for background | Durable; retryable | Requires broker (Redis/RabbitMQ) | Long-running jobs |
 | `Request` body access | Full control; HMAC verify | Bypasses Pydantic validation | Webhook signature check |
 | `Annotated` constraints | Clean type signatures | Slightly more verbose | All production endpoints |
@@ -816,8 +820,8 @@ FastAPI does not load the entire file into memory, which matters for 4 GB model 
   lazy-loaded relationships and internal fields.
 - Do not put business logic directly in route handlers — keep handlers thin. The handler's job
   is to extract, validate, delegate to a service, and format the response.
-- Do not use `Request` body access and a Pydantic body parameter together on the same handler
-  unless you are certain the order of access is correct (body() first, then model parse manually).
+- Do not declare a Pydantic body parameter on a handler that verifies a signature. Both reads work
+  (§7.2), but the unverified body is parsed first. Verify the raw bytes, then parse them yourself.
 - Do not define parameterised routes before specific routes sharing the same prefix — FastAPI
   matches in declaration order and the parameterised route will shadow the specific one.
 
@@ -909,6 +913,8 @@ backlog after t seconds = arrival_rate x t     (nothing drains while blocked)
 queue that retires exactly one request every two seconds — everything else just piles up."
 The event loop is cooperative: it can only switch tasks at an `await`, and `time.sleep` never
 offers one, so concurrency drops from thousands to literally one.
+
+<!-- clip event-loop-freeze -->
 
 | Symbol | What it is |
 |--------|------------|
@@ -1042,7 +1048,7 @@ and not in `ctx.original_route.dependencies`.
 | Litestar | Decorator + type hints | Attrs / Pydantic | OpenAPI 3.1 | Yes | msgspec-first serialization; its own benchmarks page declines a fastest-framework claim; smaller community |
 | Starlette | Decorator (manual) | None built-in | None | Yes | FastAPI is built on this; use directly for ultra-low overhead |
 | aiohttp | `@routes.get` | None built-in | None | Yes | Older async framework; no automatic docs |
-| Falcon | `responder` class | None | None | Yes (full ASGI since 4.0; also WSGI) | Extremely low overhead; used by PayPal at scale |
+| Falcon | `responder` class | None | None | Yes (ASGI since 3.0; also WSGI) | Extremely low overhead; used by PayPal at scale |
 
 ---
 
@@ -1090,8 +1096,8 @@ The number people usually reach for here, `min(32, os.cpu_count() + 4)`, is the 
 `concurrent.futures.ThreadPoolExecutor` and is **not** the path a `def` handler takes — quoting
 it is the most common wrong answer to this question. Raise the real limit with
 `anyio.to_thread.current_default_thread_limiter().total_tokens = N` at startup, and remember
-that a sync route holding a token for 500 ms caps the endpoint at 80 requests/second no matter
-how many workers you run.
+that a sync route holding a token for 500 ms caps the endpoint at 40 / 0.5 = 80 requests/second
+per worker process. Four workers have four pools, so together they reach 320.
 
 **Q5: How does `BackgroundTasks` differ from `asyncio.create_task`?**
 **Short:** BackgroundTasks runs after the response is sent, while create_task starts immediately on the event loop.
@@ -1159,8 +1165,8 @@ should not know about. The route still functions — it just does not appear in 
 
 Declare the parameter as `list[str]` with a `Query` annotation:
 `tags: Annotated[list[str], Query()] = []`. FastAPI collects all values for the `tags` key
-from the query string and coerces them into a list. Without `Query()`, FastAPI would not know
-to collect multiple values and would only capture the first occurrence.
+from the query string and coerces them into a list. Without `Query()`, FastAPI reads a `list`
+parameter from the JSON body, so the query values are ignored and the handler gets the default.
 
 **Q12: How do you handle file uploads in FastAPI?**
 **Short:** UploadFile combined with File() spools large uploads to disk while keeping small ones in memory.
@@ -1246,7 +1252,8 @@ FastAPI 0.95+.
 
 **Put specific routes before parameterised routes.**
 Always verify route ordering when two routes share a prefix. A unit test that calls `GET /users/me`
-and asserts it does not return a 404 will catch ordering bugs at development time.
+and asserts the body of the current user will catch ordering bugs at development time. A check of the
+status alone can miss one, because the parameterised route also answers 200 when its type is `str`.
 
 **Keep handlers thin.**
 A handler should: extract parameters, call a service function, return the result. Business logic,
@@ -1336,7 +1343,7 @@ app.include_router(v2_orders.router)
 from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.auth import get_current_user
 from app.services import order_service
 from app.tasks import send_confirmation_email
@@ -1344,7 +1351,7 @@ from app.tasks import send_confirmation_email
 
 class OrderIn(BaseModel):
     product_id: int
-    quantity: Annotated[int, Path(ge=1)] = 1  # type: ignore — used as Query below
+    quantity: Annotated[int, Field(ge=1)] = 1
     notes: str | None = None
 
 
@@ -1442,13 +1449,13 @@ async def get_order(order_id: Annotated[int, Path(ge=1)]) -> OrderOut: ...
    routes? (Answer: use handler-level `Depends(rate_limiter)` on the POST handler, rather than
    router-level.)
 
-2. The `export_orders_csv` endpoint currently has no authentication because it is inside a router
-   that has `dependencies=[Depends(get_current_user)]`. What would happen if you moved
+2. The `export_orders_csv` endpoint declares no authentication of its own. Its router has
+   `dependencies=[Depends(get_current_user)]`, and that protects it. What would happen if you moved
    `export_orders_csv` to a separate router without copying the dependency? (Answer: the endpoint
    would be publicly accessible — any caller could stream all orders. This is a real production
    security bug pattern.)
 
-3. `BackgroundTasks` calls `send_confirmation_email` synchronously (it is a regular `def`). If
+3. `send_confirmation_email` is a regular `def`, so `BackgroundTasks` runs it in a thread. If
    `send_confirmation_email` takes 500 ms due to SMTP latency, does it block the next request?
    (Answer: no. Starlette's `BackgroundTask` runs a sync callable through `run_in_threadpool`
    after the response is sent, so the event loop stays free. It does hold one of the 40 anyio

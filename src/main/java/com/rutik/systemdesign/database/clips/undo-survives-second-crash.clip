@@ -1,0 +1,130 @@
+# ARIES undo: why a second crash never takes a change back twice
+writer database-04
+page database/logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md
+stage 36 35 10
+S server 33.2,3.4 blue h=26 "" ""
+lt text 0.5,2 left "the log on disk"
+L cells 13.7,9.3 blue "10 40 70 80 100|T1 T1 T3 T1 T3|A:20 C:2 D:9 E:4 F:8" side=44 tall=18
+N cells 28.1,10.4 purple hidden "110|T3|→70|F:7" side=44 tall=18
+M cells 32.9,10.4 purple hidden "120|T1|→40|E:3" side=44 tall=18
+m dot 23.3,4.6 gold hidden
+A cells 4.1,22.4 orange "A:20" side=44 tall=24
+C cells 8.9,22.4 orange "C:2" side=44 tall=24
+D cells 13.7,22.4 orange "D:9" side=44 tall=24
+E cells 18.5,22.4 orange "E:4" side=44 tall=24
+F cells 23.3,22.4 orange "F:8" side=44 tall=24
+pt text 26.3,22.4 left "values in"
+pu text 26.3,24.2 left "memory"
+K cells 13.7,27.4 grey "0 0 0 0 0" side=44 tall=18
+kt text 26.3,27.4 left "times undone"
+g text 18.5,30.6 "orange: a change that never committed, blue: undone"
+h text 18.5,32.5 "purple: a note of an undo step, gold dot: read here"
+s text 18.5,34.4 ""
+e0 text 18.8,20.9 ""
+f0 text 23.6,20.9 ""
+quote 10   -    T1   UPDATE             P5    A: 10->20
+quote 40   10   T1   UPDATE             P8    C: 1->2
+quote 70   -    T3   UPDATE             P5    D: 0->9
+quote 80   40   T1   UPDATE             P3    E: 3->4
+quote 100   70   T3   UPDATE             P1    F: 7->8
+
+> The database restarts after a crash. T1 and T3 never committed: undo 5 changes.
+quote Losers: `T1` and `T3`.
+math 3 + 2 = 5
+show m from S
+expect 5 K grey "0"
+
+> It begins with the newest, 100. A note says: F is 7 again, for T3 go on at 70.
+quote 1   T3 @ 100      P1: F 8->7               110  undoNext=70              T3 @ 70
+show N from L[2,4]
+then send N[3] f0 purple
+then set F[0] "F:7"
+paint F[0] blue
+set K[4] "1"
+
+> Then 80. Its note says: E is 3 again, for T1 go on at 40.
+quote 2   T1 @ 80       P3: E 4->3               120  undoNext=40              T1 @ 40
+move m 18.5,4.6
+then show M from L[2,3]
+then send M[3] e0 purple
+then set E[0] "E:3"
+paint E[0] blue
+set K[3] "1"
+
+> A second crash. The values in memory are lost, but the log has both notes.
+quote Suppose the machine dies again right after CLR 120 reaches disk.
+hide m
+fail S
+then set A[0] ""
+set C[0] ""
+set D[0] ""
+set E[0] ""
+set F[0] ""
+paint A[0]+C[0]+D[0]+E[0]+F[0] grey
+
+> The next restart repeats the log from 10 on, and both notes too.
+quote Redo replays them like any update
+quote Redo starts at `min(recLSN) = 10`.
+quote skip (already on disk)
+heal S
+then move m 4.1,4.6
+then show m
+then set A[0] "A:20"
+paint A[0] orange
+set s "A:20 and C:2 are on the disk already: skip"
+then
+then move m 8.9,4.6
+then set C[0] "C:2"
+paint C[0] orange
+then
+then set s ""
+move m 13.7,4.6
+then send L[2,2] D[0] orange
+then set D[0] "D:9"
+paint D[0] orange
+move m 18.5,4.6
+then send L[2,3] E[0] orange
+then set E[0] "E:4"
+paint E[0] orange
+move m 23.3,4.6
+then send L[2,4] F[0] orange
+then set F[0] "F:8"
+paint F[0] orange
+move m 28.1,4.6
+then send N[3] f0 purple
+then set F[0] "F:7"
+paint F[0] blue
+move m 32.9,4.6
+then send M[3] e0 purple
+then set E[0] "E:3"
+paint E[0] blue
+
+> Undo reads the notes: go on at 40 and at 70. It jumps over 100 and 80.
+quote so it resumes at LSN 70 and LSN 40 and never undoes 100 or 80 a second time
+paint M[2] gold
+then move m 28.1,4.6
+paint N[2] gold
+then move m 13.7,4.6
+then send L[2,2] D[0]
+then set D[0] "D:0"
+paint D[0] blue
+set K[2] "1"
+
+> Then 40 and 10. Each change was undone once, in spite of the second crash.
+quote 4   T1 @ 40       P8: C 2->1
+quote 5   T1 @ 10       P5: A 20->10
+quote 130  undoNext=none
+move m 8.9,4.6
+then send L[2,1] C[0]
+then set C[0] "C:1"
+paint C[0] blue
+set K[1] "1"
+then move m 4.1,4.6
+then send L[2,0] A[0]
+then set A[0] "A:10"
+paint A[0] blue
+set K[0] "1"
+set kt "once each"
+set s "undoing 70, 40 and 10 adds notes too (not drawn)"
+then paint K[0..4] green
+expect 5 K green "1"

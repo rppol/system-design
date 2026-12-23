@@ -1,0 +1,128 @@
+# Row numbers that grow: why does one shard get all the new rows?
+writer database-05
+page database/sharding_and_partitioning/sharding_and_partitioning.md
+stage 3 9.4 34
+N app-window 0.75,5.2 blue h=34 "app" ""
+H hash 0.75,3.1 purple h=30 hidden
+ht text 0.75,2 hidden "hash"
+h1 text 1.72,1 "shard: rows"
+h2 text 2.75,1 "writes per second"
+S cells 1.72,3.791 grey "_|_|_|_" side=92 tall=23
+U cells 1.72,6.967 grey hidden "_|_|_|_" side=92 tall=23
+t0 text 1.31,2.6 ""
+t1 text 1.31,3.394 ""
+t2 text 1.31,4.188 ""
+t3 text 1.31,4.982 ""
+b0 bar 2.72,2.6 blue w=76 3/90 "" "3,000"
+b1 bar 2.72,3.394 blue w=76 3/90 "" "3,000"
+b2 bar 2.72,4.188 blue w=76 3/90 "" "3,000"
+b3 bar 2.72,4.982 blue w=76 0 "" "0"
+e text 2.62,6.967 hidden "no new rows here"
+lt text 2.61,1.8 hidden "limit: 30,000"
+lb text 2.61,5.65 ""
+z text 2,7 ""
+set S[0] "0: 0 to 29"
+set S[1] "1: 30 to 59"
+set S[2] "2: 60 to 89"
+set S[3] "3: 90 to 119"
+set U[0] "4: 120 to 149"
+set U[1] "5: 150 to 179"
+set U[2] "6: 180 to 209"
+set U[3] "7: 210 to 239"
+example 0 1 2 3 4 5 6 7 29 30 59 60 89 90 119 the small row numbers and shard names of this drawing
+example 120 149 150 179 180 209 210 239 the ranges of the four added shards in this drawing
+
+> Each shard holds a range of row numbers. A new row gets the next number: 91.
+quote Key range → shard
+quote shard 0    3,000
+example 91 92 93 94 95 numbers of new rows in this drawing
+set N "row 91"
+link N t3 orange
+then send N t3
+then paint S[3] orange
+expect 1 S orange "3: 90 to 119"
+
+> 92, 93 and all later rows go there too, to the last range: 81,000 a second.
+quote shard 3   81,000     <- holds the live ID range
+example 27,000 54,000 one and two thirds of the 81,000
+set N "92, 93, ..."
+then send N t3
+then fill b3 27/90
+set b3 "27,000"
+then send N t3
+then fill b3 54/90
+set b3 "54,000"
+then send N t3
+then fill b3 81/90
+set b3 "81,000"
+expect 1 S orange
+
+> One shard can take 30,000. This one gets far more, the others hardly any.
+quote per_shard_limit = 30,000 QPS
+quote shard 3 is already at 81,000 > 30,000 and is throttling the whole cluster
+show lt
+then link lt lb plain red
+then paint b3 red
+paint S[3] red
+expect 1 S red
+
+> Add four shards. The next numbers, 94 and 95, still go to shard 3.
+quote Doubling from 4 to 8 shards under the sequential key would have left the hot shard exactly as hot
+show U
+then show e
+then set N "94, 95, ..."
+then send N t3
+expect 1 S red
+expect 4 U grey
+
+> Start again with four shards. A hash mixes the number and picks the shard.
+quote Compare the same cluster after switching to a hashed shard key
+hide U+e
+unlink N t3
+paint S[3] grey
+paint b0+b1+b2+b3 green
+fill b0+b1+b2+b3 0
+set b0+b1+b2+b3 ""
+set S[0] "0: any row"
+set S[1] "1: any row"
+set S[2] "2: any row"
+set S[3] "3: any row"
+set N "row 91"
+then show H+ht
+then link N H purple
+then send N H
+then set ht "hash: 2"
+then send H t2 purple
+then set S[2] "2: row 91"
+expect 1 S grey "2: row 91"
+
+> The next numbers go to other shards. So the new rows spread over all four.
+quote Hash sharding | Hash(key) % N → shard
+set N "92, 93, 94"
+then send N H
+then set ht "0, 3, 1"
+then send H t0 purple
+then set S[0] "0: row 92"
+then send H t3 purple
+then set S[3] "3: row 93"
+then send H t1 purple
+then set S[1] "1: row 94"
+expect 4 S grey
+
+> Now all rows run. The busiest shard takes 24,000 and not 81,000.
+quote shard QPS : 24,000  22,000  21,000  23,000
+quote shard 3   81,000
+set N "all rows"
+set ht "hash"
+then send N H
+then send H t0+t1+t2+t3 purple
+then fill b0 24/90
+fill b1 22/90
+fill b2 21/90
+fill b3 23/90
+set b0 "24,000"
+set b1 "22,000"
+set b2 "21,000"
+set b3 "23,000"
+set z "with ranges: 81,000 on one shard"
+expect 4 b0+b1+b2+b3 green

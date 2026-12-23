@@ -1,0 +1,137 @@
+# Crash recovery: why ARIES goes over the log three times
+writer database-04
+page database/logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md
+stage 36 32.6 10
+S server 33.2,3.4 blue h=30 "" ""
+ot text 0.5,2.2 left ""
+o1 value 15,2.2 blue hidden "T1"
+o2 value 19,2.2 blue hidden "T2"
+o3 value 23,2.2 blue hidden "T3"
+rt text 0.5,4.9 left ""
+r1 value 27.5,4.9 gold hidden "10"
+lt text 0.5,7.6 left "the log: one column for each record"
+L cells 18.5,13.4 blue "10 20 30 40 50 60 70 80 100|T1 T2 save T1 save T2 T3 T1 T3|A:20 B:7 start C:2 end ✓ D:9 E:4 F:8" side=34 tall=20
+m dot 10.9,9.3 gold hidden
+A cells 3.3,22.8 blue "A:20" side=34 tall=26
+B cells 7.1,22.8 blue "B:5" side=34 tall=26
+C cells 14.7,22.8 blue "C:2" side=34 tall=26
+D cells 26.1,22.8 blue "D:0" side=34 tall=26
+E cells 29.9,22.8 blue "E:3" side=34 tall=26
+F cells 33.7,22.8 blue "F:7" side=34 tall=26
+pt text 0.5,25.4 left "the values in the data pages"
+s text 18.5,27.8 ""
+g text 18.5,29.9 "✓ commit, green: committed, orange: never committed"
+h text 18.5,31.7 "gold dot: the record that is read"
+
+> The machine crashed. The data pages have some changes of the log, but not all.
+quote 10   -    T1   UPDATE             P5    A: 10->20   P5 flushed later, pageLSN 10 on disk
+quote 20   -    T2   UPDATE             P3    B: 5->7
+quote 40   10   T1   UPDATE             P8    C: 1->2     P8 flushed later, pageLSN 40 on disk
+quote 60   20   T2   COMMIT                               log flushed through 60, client acked
+quote 70   -    T3   UPDATE             P5    D: 0->9
+quote 80   40   T1   UPDATE             P3    E: 3->4
+quote 100   70   T3   UPDATE             P1    F: 7->8
+fail S
+set s "missing in the pages: B:7, D:9, E:4 and F:8"
+
+> Pass 1 reads on from the last save (checkpoint) at 30. It says: T1, T2 are open.
+quote 30   -    -    CHECKPOINT-BEGIN                     MasterRecord points here
+quote 50   -    -    CHECKPOINT-END                       ATT {T1:10, T2:20}  DPT {P5:10, P3:20}
+heal S
+set s ""
+then show m
+set ot "open so far:"
+set rt "oldest change that may be missing:"
+then move m 14.7,9.3
+then move m 18.5,9.3
+then show o1+o2 from L[2,4]
+then show r1 from L[2,4]
+
+> T2 commits at 60, so it leaves the list. T3 comes in, and it never commits.
+quote Losers: `T1` and `T3`.
+move m 22.3,9.3
+then paint o2 green
+paint L[1,1]+L[1,5] green
+then hide o2
+then move m 26.1,9.3
+then show o3 from L[1,6]
+then move m 29.9,9.3
+then move m 33.7,9.3
+then paint L[1,0]+L[1,3]+L[1,7]+L[1,6]+L[1,8]+o1+o3 orange
+set ot "open at the crash:"
+
+> Pass 2 starts at 10, before the save. It skips A and C, the pages have them.
+quote Redo starts at `min(recLSN) = 10`.
+quote skip (already on disk)
+hide m
+then move m 3.3,9.3
+then show m from r1
+then paint A[0] orange
+set s "A:20 is there: skip"
+then move m 7.1,9.3
+set s ""
+then send L[2,1] B[0] "B:7" green
+then set B[0] "B:7"
+paint B[0] green
+then move m 14.7,9.3
+then paint C[0] orange
+set s "C:2 is there: skip"
+
+> It repeats all that is missing, the changes of T1 and T3 too.
+quote Redo re-applies the losers' updates too.
+set s ""
+move m 26.1,9.3
+then send L[2,6] D[0] "D:9" orange
+then set D[0] "D:9"
+paint D[0] orange
+then move m 29.9,9.3
+then send L[2,7] E[0] "E:4" orange
+then set E[0] "E:4"
+paint E[0] orange
+then move m 33.7,9.3
+then send L[2,8] F[0] orange
+then set F[0] "F:8"
+paint F[0] orange
+then set s "now the pages have every change of the log"
+
+> Pass 3 goes back and undoes each change of T3 and T1: 100, 80, 70, 40, 10.
+quote always pick the largest `lastLSN` among losers
+quote 3   T3 @ 70       P5: D 9->0
+quote 4   T1 @ 40       P8: C 2->1
+quote 5   T1 @ 10       P5: A 20->10
+set s "each record keeps the old value too"
+send L[2,8] F[0]
+then set F[0] "F:7"
+paint F[0] blue
+dim L[1,8]+L[2,8]
+then move m 29.9,9.3
+then send L[2,7] E[0] "E:3"
+then set E[0] "E:3"
+paint E[0] blue
+dim L[1,7]+L[2,7]
+then move m 26.1,9.3
+then send L[2,6] D[0] "D:0"
+then set D[0] "D:0"
+paint D[0] blue
+dim L[1,6]+L[2,6]
+then hide o3
+then move m 14.7,9.3
+then send L[2,3] C[0] "C:1"
+then set C[0] "C:1"
+paint C[0] blue
+dim L[1,3]+L[2,3]
+then move m 3.3,9.3
+then send L[2,0] A[0] "A:10"
+then set A[0] "A:10"
+paint A[0] blue
+dim L[1,0]+L[2,0]
+then hide o1
+
+> Only the 7 in B is left. It is the change of T2, which had committed.
+quote Final state: `A=10, B=7, C=1, D=0, E=3, F=7`
+hide m
+hide r1
+set ot ""
+set rt ""
+set s "pass 1 learns, pass 2 fills the gaps, pass 3 takes back"
+expect 1 B green "B:7"

@@ -1,0 +1,106 @@
+# You save a user, then read its email. Why does async SQLAlchemy fail?
+writer fastapi-01
+page fastapi/async_database_sqlalchemy/async_database_sqlalchemy.md
+stage 3.6 33 10
+ln text 2.3,1.3 "runs: await session.commit()"
+A file-text 1.05,12 blue h=34 "your code" ""
+O cells 2.15,12 grey "_|_" side=100 tall=42 "user object"
+t trash 2.15,20 grey h=26 "thrown away"
+g cells 2.97,11 gold "_" side=12 tall=142
+gt text 3.02,19.2 "door: shut"
+D database 3.72,12 teal h=36 "database" ""
+i value O[0] purple "id: 7"
+e value O[1] purple "email: a@b"
+c value 1.05,4.3 gold hidden "commit"
+q dot 1.3,14.1 blue hidden
+q2 dot 2.62,14.1 blue hidden
+v value O[1] green hidden "a@b"
+k text 2.3,24.4 "purple: loaded value. green: read. red: an error"
+k2 text 2.3,26.4 "a line can reach the database only with await"
+r1 text 2.3,29.2 ""
+r2 text 2.3,31.4 ""
+example 7 the id of the user in this drawing
+
+> In async code, only a line with await gets to the database. The commit has one.
+quote Every database round-trip must be an `await` expression.
+show c
+then move c 2.6,4.3
+then paint g[0] green
+set gt "door: open"
+then move c 3.72,4.3
+then hide c
+set D "row saved"
+then paint g[0] gold
+set gt "door: shut"
+expect 2 i+e purple
+
+> The row can change later. So SQLAlchemy now throws the loaded values away.
+quote SQLAlchemy expires all loaded attributes after `commit()`
+quote After commit, SQLAlchemy expires all attributes by default, the primary key too.
+set D ""
+move e 2.15,19.8
+then hide e
+set O[1] "email: ?"
+then move i 2.15,19.8
+then hide i
+set O[0] "id: ?"
+expect 2 O grey
+
+> The next line reads the email. The field is empty, so it must ask the database.
+quote accessing an expired attribute transparently issues a new `SELECT` to refresh the value
+set ln "runs: return user.email"
+show q
+then move q 1.72,14.1
+then hide q
+show q2
+
+> But this line has no await. The door stays shut, and the read ends in an error.
+quote this implicit reload has no `await` and raises `MissingGreenlet`
+move q2 2.86,14.1
+then paint q2 red
+then move q2 2.62,14.1
+then hide q2
+paint q red
+show q
+then move q 1.2,14.1
+then hide q
+paint A red
+set A "MissingGreenlet"
+set r1 "values thrown away: the read fails"
+expect 2 O grey
+
+> Start again with expire_on_commit=False. The commit goes out as before.
+quote With `expire_on_commit=False`, attributes retain their in-memory values post-commit
+set ln "runs: await session.commit()"
+paint A blue
+set A ""
+set O[0..1] ""
+move i O[0]
+move e O[1]
+move c 1.05,4.3
+then show i+e
+then show c
+then move c 2.6,4.3
+then paint g[0] green
+set gt "door: open"
+then move c 3.72,4.3
+then hide c
+set D "row saved"
+then paint g[0] gold
+set gt "door: shut"
+expect 2 i+e purple
+
+> Now the values stay. The read finds the email in the object: no trip, no error.
+quote attributes retain their in-memory values post-commit and no implicit reload is attempted
+set D ""
+set ln "runs: return user.email"
+move q 1.3,14.1
+paint q blue
+then show q
+then move q 1.75,14.1
+then hide q
+then show v
+then move v 1.05,6.9
+then paint A green
+set r2 "expire_on_commit=False: the read works"
+expect 2 i+e purple

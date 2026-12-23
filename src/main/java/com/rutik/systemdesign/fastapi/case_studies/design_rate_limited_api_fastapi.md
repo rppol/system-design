@@ -20,11 +20,11 @@ unreachable (fail open vs fail closed) — and, for the newest APIs, a redefinit
 ## 1. Requirements Clarification
 
 **Functional requirements:**
-- Limit each API key to 100 requests per minute (sliding window) and 1000 requests per day.
+- Limit each API key to 100 requests per minute (fixed window, see §5) and 1000 requests per day.
 - Enforce limits across all pods in a horizontally scaled deployment — no in-process state.
 - Return HTTP 429 with a `Retry-After` header and an RFC 9457 Problem Details error body on limit breach.
 - Fail open: if Redis is unavailable, allow traffic rather than blocking the entire API.
-- Expose the limiter as a `Depends()`-injected service so individual routes can override their own limits.
+- Expose the limiter as a `Depends()`-injected service so individual routes can set their own limits.
 - Support multi-dimensional keys: per-API-key (primary), per-IP (abuse fallback for
   unauthenticated routes), and per-tenant (an enterprise customer's *aggregate* usage
   across all of that tenant's API keys must also be capped).
@@ -76,7 +76,7 @@ A single Redis node handling simple `EVAL` calls on commodity hardware comfortab
 this (Redis's own benchmark guidance puts a single node in the low hundreds of thousands of
 simple ops/s without pipelining) — but 68,000 ops/s is the number to actually run through
 `redis-benchmark` against production-shaped hardware before trusting it, not a number to
-take on faith. §10 works the collapsed-key version that gets this back down to 2 checks/req.
+take on faith. §10 works the collapsed-key version that gets this down to 3 checks/req.
 
 **Key count and memory:**
 ```
@@ -88,7 +88,7 @@ Tenant keys:          5,000 (fewer tenants than keys; each tenant aggregates sev
 Total live keys ~= 305,000
 
 Bytes per key (Redis string, INCR counter):
-  key name   ~40 bytes  ("rate::sk-abc123def456::minute::1735689600")
+  key name   ~40 bytes  ("rate::key::k_7f3a91::minute::1735689600")
   Redis overhead per key (dict entry + robj header) ~= 56 bytes
   value (int-encoded, shared integer pool for small ints) ~= 0 marginal bytes
   --------------------------------------------------------
@@ -168,12 +168,12 @@ Each of the two windows gets its own Redis key so the minute and day counters ex
 ```
 Redis key layout                                                  TTL
 -----------------                                                 ---
-rate::{api_key}::minute::{window_start_unix_second}               120 s   (2x window)
-rate::{api_key}::day::{utc_date_string}                            172800 s (48h, 2x window)
+rate::key::{key_id}::minute::{window_start_unix_second}           120 s   (2x window)
+rate::key::{key_id}::day::{utc_date_string}                       172800 s (48h, 2x window)
 rate::tenant::{tenant_id}::minute::{window_start_unix_second}     120 s   (aggregate ceiling)
 rate::ip::{ip}::minute::{window_start_unix_second}                120 s   (unauth fallback)
 
-Example: rate::sk-abc123::minute::1717516260
+Example: rate::key::k_7f3a91::minute::1717516260
 ```
 
 **Where the limiter belongs.** The diagram above puts the check inside the FastAPI pod,
@@ -227,14 +227,17 @@ app_state = AppState()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Create the Redis connection pool once at startup; close it on shutdown."""
-    pool = aioredis.ConnectionPool.from_url(
+    # A plain ConnectionPool raises at once when all 50 connections are busy, and the
+    # limiter would then fail open under load. This one waits for a free connection.
+    pool = aioredis.BlockingConnectionPool.from_url(
         "redis://localhost:6379",
         max_connections=50,
+        timeout=0.5,
         decode_responses=True,
         socket_connect_timeout=1.0,
         socket_timeout=0.5,
     )
-    app_state.redis = aioredis.Redis(connection_pool=pool)
+    app_state.redis = aioredis.Redis.from_pool(pool)  # aclose() then closes the pool too
     logger.info("Redis connection pool created (max_connections=50)")
     yield
     await app_state.redis.aclose()
@@ -257,10 +260,11 @@ class ProblemDetail(BaseModel):
 
 
 class RateLimitExceeded(Exception):
-    def __init__(self, retry_after: int, detail: str, path: str) -> None:
+    def __init__(self, retry_after: int, detail: str, path: str, policy: str) -> None:
         self.retry_after = retry_after
         self.detail = detail
         self.path = path
+        self.policy = policy  # the limit that was hit, such as '"minute";q=100;w=60'
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -278,12 +282,12 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONRe
             "Retry-After": str(exc.retry_after),
             # IETF draft form, sent alongside the legacy X-RateLimit-* headers
             # so both an old and a new client library can parse the response.
-            "RateLimit-Policy": '"minute";q=100;w=60',
+            "RateLimit-Policy": exc.policy,
         },
     )
 ```
 
-### 4.4 Lua script for atomic sliding-window check-and-increment
+### 4.4 Lua script for atomic fixed-window check-and-increment
 
 ```python
 # rate_limit.lua, embedded as a string constant.
@@ -292,20 +296,24 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONRe
 # ARGV[2] = the per-window request limit
 # ARGV[3] = the cost of this request (default 1; bulk-export routes pass more)
 # Returns: [current_count, limit_exceeded_flag]
-#   limit_exceeded_flag = 1 if the NEW count exceeds the limit, 0 otherwise.
+#   limit_exceeded_flag = 1 if this request does not fit. Then it adds nothing.
 RATE_LIMIT_LUA = """
-local current = redis.call('INCRBY', KEYS[1], ARGV[3])
-if tonumber(redis.call('TTL', KEYS[1])) < 0 then
-    redis.call('EXPIRE', KEYS[1], ARGV[1])
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+local cost = tonumber(ARGV[3])
+if used + cost > tonumber(ARGV[2]) then
+    return {used, 1}
 end
-if current > tonumber(ARGV[2]) then
-    return {current, 1}
+local current = redis.call('INCRBY', KEYS[1], cost)
+if redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
 end
 return {current, 0}
 """
 ```
 
-Two changes from a first-pass version worth calling out: `INCRBY` (not `INCR`) so a
+Three changes from a first-pass version worth calling out. The compare comes before the increment, so
+a refused request adds nothing: at 90 of 100, a refused call of cost 20 leaves room for ten calls of
+cost 1. The other two are `INCRBY` (not `INCR`) so a
 cost-weighted request can add more than 1 in a single call, and checking `TTL` rather than
 `current == 1` to decide whether to set the expiry. `current == 1` looks equivalent but
 breaks the moment `INCRBY` can add more than 1 in the very first call on a key — a
@@ -318,29 +326,31 @@ breaks the moment `INCRBY` can add more than 1 in the very first call on a key �
 `redis_client.eval(...)` sends the full Lua source on every call — at 17,000 req/s that is
 17,000 copies of the same script re-parsed by Redis every second for zero benefit, since the
 script never changes. `EVALSHA` sends only its SHA1 hash; Redis runs the cached compiled
-form. Load once, then fall back to a full `EVAL` only on a cache miss — typically only right
-after a Redis restart, since `SCRIPT LOAD` results do not survive one:
+form. The hash can be computed in the client, so the only fallback is a full `EVAL` on a cache miss,
+typically right after a Redis restart, since the script cache does not survive one:
 
 ```python
-class LuaScriptCache:
-    """Loads the rate-limit script once and calls it by SHA thereafter."""
+import hashlib
 
-    def __init__(self, redis_client: aioredis.Redis, script_source: str) -> None:
-        self._redis = redis_client
-        self._script_source = script_source
-        self._sha: str | None = None
+from redis.exceptions import NoScriptError
 
-    async def eval(self, keys: list[str], args: list[int]) -> list[int]:
-        if self._sha is None:
-            self._sha = await self._redis.script_load(self._script_source)
+
+class LuaScript:
+    """Calls a script by its SHA1. Sends the source only when Redis does not have it."""
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.sha = hashlib.sha1(source.encode()).hexdigest()
+
+    async def run(self, client: aioredis.Redis, keys: list[str], args: list[int]) -> list[int]:
         try:
-            return await self._redis.evalsha(self._sha, len(keys), *keys, *args)
-        except aioredis.ResponseError as exc:
-            # NOSCRIPT: Redis restarted and lost its script cache. Reload once and retry.
-            if "NOSCRIPT" not in str(exc):
-                raise
-            self._sha = await self._redis.script_load(self._script_source)
-            return await self._redis.evalsha(self._sha, len(keys), *keys, *args)
+            return await client.evalsha(self.sha, len(keys), *keys, *args)
+        except NoScriptError:
+            # EVAL runs the script and also puts it into the cache.
+            return await client.eval(self.source, len(keys), *keys, *args)
+
+
+rate_limit_script = LuaScript(RATE_LIMIT_LUA)
 ```
 
 `EVALSHA` also beats a client-side `MULTI`/`EXEC` transaction for this job, not just
@@ -369,7 +379,7 @@ async def _check_limit_broken(redis_client: aioredis.Redis, key: str, limit: int
 
 
 # FIX: single Lua script — Redis executes it as one atomic operation.
-# INCR, conditional EXPIRE, and limit check happen in one server-side transaction,
+# Limit check, INCRBY, and conditional EXPIRE happen in one server-side transaction,
 # so no other client's command can interleave between the read and the write.
 
 async def _check_limit_lua(
@@ -380,14 +390,7 @@ async def _check_limit_lua(
     cost: int = 1,
 ) -> tuple[int, bool]:
     """Returns (current_count, is_exceeded)."""
-    result: list[int] = await redis_client.eval(  # type: ignore[assignment]
-        RATE_LIMIT_LUA,
-        1,         # number of KEYS
-        key,       # KEYS[1]
-        ttl,       # ARGV[1]
-        limit,     # ARGV[2]
-        cost,      # ARGV[3]
-    )
+    result = await rate_limit_script.run(redis_client, [key], [ttl, limit, cost])
     current, exceeded = int(result[0]), bool(result[1])
     return current, exceeded
 ```
@@ -418,22 +421,47 @@ async def demo() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(demo())  # broken run: 105-140 admitted; Lua run: exactly 100, every time
+    asyncio.run(demo())  # broken run: up to all 200 admitted; Lua run: exactly 100, every time
 ```
 
 ### 4.7 `RateLimiter` dependency class
 
 ```python
-def _minute_key(api_key: str) -> str:
+from collections.abc import Callable
+from typing import NamedTuple
+
+
+class ApiKey(NamedTuple):
+    id: str       # public id of the key, safe in Redis and in logs
+    tenant: str
+
+
+API_KEYS: dict[str, ApiKey] = {}  # SHA-256 of the key -> its record, filled at startup
+
+
+def caller(request: Request) -> ApiKey:
+    """Checks the key before anything is counted. An unknown key gets no counter."""
+    raw = request.headers.get("X-Api-Key", "")
+    key = API_KEYS.get(hashlib.sha256(raw.encode()).hexdigest())
+    if key is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="A valid X-Api-Key is required.")
+    return key
+
+
+def api_key_of(request: Request) -> str:
+    return f"key::{caller(request).id}"
+
+
+def _minute_key(subject: str) -> str:
     window_start = int(time.time()) // 60 * 60   # floor to 60-second boundary
-    return f"rate::{api_key}::minute::{window_start}"
+    return f"rate::{subject}::minute::{window_start}"
 
 
-def _day_key(api_key: str) -> str:
+def _day_key(subject: str) -> str:
     # UTC, not local time: the Retry-After below counts down to UTC midnight,
     # so the bucket must roll at UTC midnight too.
     from datetime import datetime, timezone
-    return f"rate::{api_key}::day::{datetime.now(tz=timezone.utc).date().isoformat()}"
+    return f"rate::{subject}::day::{datetime.now(tz=timezone.utc).date().isoformat()}"
 
 
 class RateLimiter:
@@ -441,8 +469,8 @@ class RateLimiter:
     FastAPI dependency that enforces per-minute and per-day request limits.
 
     Usage: @router.get("/items", dependencies=[Depends(RateLimiter())])
-    Per-route override: RateLimiter(minute_limit=10, day_limit=100)
     Cost-weighted route: RateLimiter(minute_limit=100, day_limit=1000, cost=20)
+    `subject` names the counter. Two limiters with the same subject share one counter.
     """
 
     def __init__(
@@ -450,18 +478,15 @@ class RateLimiter:
         minute_limit: int = 100,
         day_limit: int = 1000,
         cost: int = 1,
+        subject: Callable[[Request], str] = api_key_of,
     ) -> None:
         self.minute_limit = minute_limit
         self.day_limit = day_limit
         self.cost = cost
+        self.subject = subject
 
     async def __call__(self, request: Request) -> None:
-        api_key: str | None = request.headers.get("X-Api-Key")
-        if not api_key:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="X-Api-Key header is required.",
-            )
+        subject = self.subject(request)
 
         # Seed the counters BEFORE touching Redis. The fail-open branch at the
         # bottom returns without setting them, and any route that reads
@@ -476,7 +501,7 @@ class RateLimiter:
 
         try:
             # Check minute window
-            m_key = _minute_key(api_key)
+            m_key = _minute_key(subject)
             m_count, m_exceeded = await _check_limit_lua(
                 redis_client, m_key, self.minute_limit, ttl=120, cost=self.cost
             )
@@ -489,10 +514,11 @@ class RateLimiter:
                     detail=f"Minute limit of {self.minute_limit} requests exceeded. "
                            f"Retry in {retry_after} seconds.",
                     path=request.url.path,
+                    policy=f'"minute";q={self.minute_limit};w=60',
                 )
 
             # Check day window
-            d_key = _day_key(api_key)
+            d_key = _day_key(subject)
             d_count, d_exceeded = await _check_limit_lua(
                 redis_client, d_key, self.day_limit, ttl=172800, cost=self.cost
             )
@@ -512,6 +538,7 @@ class RateLimiter:
                     detail=f"Daily limit of {self.day_limit} requests exceeded. "
                            f"Retry in {retry_after} seconds.",
                     path=request.url.path,
+                    policy=f'"day";q={self.day_limit};w=86400',
                 )
 
             # Attach counts to request.state for optional X-RateLimit-* response headers
@@ -532,32 +559,42 @@ class RateLimiter:
 ### 4.8 Multi-dimensional keys: precedence between per-key, per-IP, and per-tenant
 
 Stacking limiters as independent `Depends()` calls means *any one* triggering a 429 blocks
-the request — the precedence is "most restrictive wins," and each check runs regardless of
-whether an earlier one passed. A per-IP variant (keyed on `request.client.host`, which only
+the request. The precedence is "most restrictive wins," and the checks run in order: the first
+refusal ends the request, so later limiters do not count it. A per-IP variant (keyed on `request.client.host`, which only
 reflects the real client behind a proxy configured per the §11 Q&A) stacks the same way; the
 tenant-and-key pair below is the shape that matters most in a multi-tenant SaaS:
 
 ```python
-tenant_limiter = RateLimiter(minute_limit=1000, day_limit=20000)   # aggregate tenant ceiling
-key_limiter = RateLimiter(minute_limit=100, day_limit=1000)         # per-API-key ceiling
+# BROKEN: both limiters take their counter from X-Api-Key. Each request adds 2 to
+# one counter, so request 51 in a minute gets the 429, and no counter for the
+# tenant exists.
+key_limiter = RateLimiter(minute_limit=100, day_limit=1000)
+tenant_limiter = RateLimiter(minute_limit=1000, day_limit=20000)
 
 
-async def tenant_rate_limit(request: Request) -> None:
-    tenant_id = request.headers.get("X-Tenant-Id")
-    if not tenant_id:
-        return  # single-tenant caller; nothing to aggregate
-    request_with_tenant_key = request
-    request_with_tenant_key.state._tenant_override_key = f"rate::tenant::{tenant_id}"
-    await tenant_limiter(request)
+# FIX: each limiter counts its own subject.
+def tenant_of(request: Request) -> str:
+    # The owner of the key, from our own records. A header such as X-Tenant-Id is the
+    # caller's own claim, and a new value would open a new budget.
+    return f"tenant::{caller(request).tenant}"
+
+
+key_limiter = RateLimiter(minute_limit=100, day_limit=1000)
+tenant_limiter = RateLimiter(minute_limit=1000, day_limit=20000, subject=tenant_of)
 
 
 @app.get(
     "/api/v1/items",
-    dependencies=[Depends(tenant_rate_limit), Depends(key_limiter)],
+    dependencies=[Depends(key_limiter), Depends(tenant_limiter)],
 )
 async def list_items(request: Request) -> dict[str, object]:
     return {"items": ["a", "b", "c"]}
 ```
+
+No text of the caller goes into a Redis key. With the raw header there, each made-up key would open a
+new budget, and `X-Api-Key: tenant::acme` would add to the counter of the tenant `acme`.
+
+<!-- clip tenant-check-counts-the-same-key-twice -->
 
 ### 4.9 Token-based quotas for LLM-backed endpoints
 
@@ -630,8 +667,8 @@ class TokenBudgetLimiter:
 ```
 
 The estimate-then-reconcile pattern exists because a streamed completion's true token cost
-is unknowable at request time: estimate high enough that legitimate traffic never refunds
-into a negative balance, then true it up once generation finishes. The refill itself is
+is unknowable at request time: estimate high, so that the correction at the end gives tokens back and
+does not push the balance below zero. The refill itself is
 continuous, not a hard reset — the same shape Anthropic's own token bucket uses (§6):
 
 ```mermaid
@@ -642,6 +679,8 @@ xychart-beta
     line [60000, 60000, 20000, 35000, 0]
 ```
 
+<!-- clip tokens-fill-the-bucket -->
+
 Idle time refills the bucket linearly toward capacity; a burst spends tokens instantly, and
 the next burst is only as large as whatever has refilled since — exactly the "reward idle
 clients, cap sustained rate" behavior §5 decision 1 describes for token bucket generally.
@@ -650,27 +689,31 @@ clients, cap sustained rate" behavior §5 decision 1 describes for token bucket 
 
 ```python
 # tests/test_rate_limiter.py
+import hashlib
+
 import redis.asyncio as aioredis
 import pytest
 from httpx import AsyncClient, ASGITransport
 from unittest.mock import AsyncMock
 
-from main import app, app_state
+from main import API_KEYS, ApiKey, app, app_state
+
+API_KEYS[hashlib.sha256(b"test-key-123").hexdigest()] = ApiKey("k_1", "acme")
 
 
 @pytest.fixture
 def mock_redis_under_limit() -> AsyncMock:
     """Simulate Redis returning count=1 (under any reasonable limit)."""
     redis_mock = AsyncMock()
-    redis_mock.eval = AsyncMock(return_value=[1, 0])   # count=1, exceeded=False
+    redis_mock.evalsha = AsyncMock(return_value=[1, 0])   # count=1, exceeded=False
     return redis_mock
 
 
 @pytest.fixture
 def mock_redis_over_limit() -> AsyncMock:
-    """Simulate Redis returning count=101 (over the 100 req/min limit)."""
+    """Simulate Redis at 100 of 100: the request does not fit."""
     redis_mock = AsyncMock()
-    redis_mock.eval = AsyncMock(return_value=[101, 1])  # count=101, exceeded=True
+    redis_mock.evalsha = AsyncMock(return_value=[100, 1])  # count=100, exceeded=True
     return redis_mock
 
 
@@ -684,7 +727,7 @@ async def test_request_allowed_under_limit(mock_redis_under_limit: AsyncMock) ->
     app_state.redis = mock_redis_under_limit
     response = await _get_items()
     assert response.status_code == 200
-    assert response.json()["rate_limit"]["minute_used"] == 1
+    assert response.json() == {"items": ["a", "b", "c"]}
 
 
 @pytest.mark.asyncio
@@ -700,7 +743,7 @@ async def test_rate_limit_exceeded_returns_429(mock_redis_over_limit: AsyncMock)
 async def test_fail_open_on_redis_error() -> None:
     """If Redis raises, the request must still succeed (fail-open)."""
     broken_redis = AsyncMock()
-    broken_redis.eval = AsyncMock(side_effect=aioredis.RedisError("timeout"))
+    broken_redis.evalsha = AsyncMock(side_effect=aioredis.RedisError("timeout"))
     app_state.redis = broken_redis
     assert (await _get_items()).status_code == 200
 ```
@@ -739,13 +782,15 @@ xychart-beta
     bar [100, 100, 200]
 ```
 
+<!-- clip minute-edge-lets-double-through -->
+
 The sliding window log closes exactly this gap: no matter where the 60-second lookback
 window sits, it counts real timestamps via `ZCARD`, not bucket membership, so it can never
 be tricked by a boundary the way the fixed counter can.
 
 **2. `Depends()` injection vs middleware**
 
-Middleware runs for every request unconditionally. It cannot inspect the resolved route or its declared limits without duplicating the routing logic. `Depends()` injection lets each route specify its own `RateLimiter(limit=10, window=60)` instance; the FastAPI dependency system handles instantiation and caching. The trade-off is that a route that forgets to declare the dependency is unprotected. The recommended pattern is to set the default limiter as a global dependency on the `APIRouter` and allow per-route overrides.
+Middleware runs for every request unconditionally. It cannot inspect the resolved route or its declared limits without duplicating the routing logic. `Depends()` injection lets each route specify its own `RateLimiter(minute_limit=10, day_limit=100)` instance. The trade-off is that a route that forgets to declare the dependency is unprotected. The recommended pattern is to set the default limiter as a dependency on the `APIRouter`. A limiter on a route runs in addition to the one on the router and does not replace it, so it can only be stricter, and it needs its own `subject` (§4.8). Put a route that needs a looser limit on a router of its own.
 
 **3. Lua script for atomicity, and why `EVALSHA` beats `MULTI`/`EXEC`**
 
@@ -811,7 +856,7 @@ progressively smaller, more specific class of overload.
 rising to 15,000/hour for a GitHub App or OAuth App owned by a GitHub Enterprise Cloud
 organization. Every response carries `x-ratelimit-limit`, `x-ratelimit-remaining`,
 `x-ratelimit-used`, and `x-ratelimit-reset` (UTC epoch seconds) — the near-universal shape
-this design's own `X-RateLimit-*` headers (§8) are modeled on. Design lesson: publishing the
+this design's own `X-RateLimit-*` headers (§11) are modeled on. Design lesson: publishing the
 remaining-budget headers on *every* response, not just the 429, lets well-behaved clients
 self-throttle before hitting the wall, cheaper for the server than a 429-and-retry cycle.
 
@@ -862,11 +907,11 @@ this file owns only the FastAPI wiring around those algorithms.
 | Component | Role in this design |
 |-----------|---------------------|
 | `Depends()` | Injects `RateLimiter.__call__` into the route handler; supports per-route limit customization by constructing different `RateLimiter(...)` instances |
-| `lifespan` context manager | Creates the `redis.asyncio.ConnectionPool` once at startup and closes it cleanly at shutdown; avoids per-request connection overhead |
+| `lifespan` context manager | Creates the Redis connection pool once at startup and closes it cleanly at shutdown; avoids per-request connection overhead |
 | Custom exception handler (`@app.exception_handler`) | Converts `RateLimitExceeded` into a structured 429 JSON response with `Retry-After` header; decouples error shaping from business logic |
-| `HTTPException` | Used for the 401 missing-API-key case; FastAPI converts it to a JSON error automatically |
+| `HTTPException` | Used for the 401 when the API key is missing or unknown; FastAPI converts it to a JSON error automatically |
 | `Request.state` | Carries per-request metadata (current counts, limits) from the `RateLimiter` to the route handler and to any downstream middleware that wants to add `X-RateLimit-*` response headers |
-| `redis.asyncio.Redis` | Non-blocking async Redis client; `eval()`/`evalsha()` executes the Lua script; `ConnectionPool` is shared across all concurrent requests |
+| `redis.asyncio.Redis` | Non-blocking async Redis client; `evalsha()` executes the Lua script; one `BlockingConnectionPool` is shared across all concurrent requests |
 | `BaseModel` (Pydantic v2) | Defines the `ProblemDetail` response schema; `model_dump()` serializes it to a dict for `JSONResponse` |
 | `Annotated` type alias | `RateLimitDep = Annotated[None, Depends(RateLimiter())]` — clean, reusable dependency declaration that avoids repeating `Depends(RateLimiter())` on every route |
 | Redis Sentinel / Redis Cluster | Removes the single point of failure from a standalone Redis node; Sentinel handles automatic failover for a small deployment, Cluster shards keys for one that has outgrown a single node's ops/s ceiling |
@@ -900,7 +945,7 @@ alert fired and self-resolved within the expected window (typically under 30s), 
 intervene unless the rate stays elevated, which means the failover itself is stuck.
 
 **Runbook: one API key is throttled unexpectedly.** Query
-`rate::{api_key}::minute::{current_window}` via `redis-cli GET` against the configured
+`rate::key::{key_id}::minute::{current_window}` via `redis-cli GET` against the configured
 limit; check whether the key is shared across an unexpectedly large fleet of workers (a
 common cause — one API key baked into many instances instead of issued per-worker).
 
@@ -955,6 +1000,8 @@ coordination point entirely, since there is no single "the window just reset" mo
 cheaper partial fix on a fixed window is jittering `Retry-After` by a few random seconds so
 retries spread out instead of stacking.
 
+<!-- clip retry-storm-with-jitter -->
+
 **A limiter keyed on a spoofable header.** An early per-IP limiter read
 `request.client.host` behind a load balancer that did not set `--proxy-headers`, so every
 request appeared to originate from the LB's own IP — effectively rate-limiting one
@@ -967,10 +1014,10 @@ the trusted proxy's rewrite of `client.host` is honored.
 
 **Unbounded key growth with no TTL.** §4.4's `TTL < 0` check exists because an earlier
 version used `current == 1` to decide whether to set an expiry — correct only when every
-increment is exactly 1. The moment cost-based limiting (§4.9) shipped a route that could
+increment is exactly 1. The moment cost-based limiting (`cost=20`, §4.7) shipped a route that could
 `INCRBY` more than 1 on a fresh key, that condition silently stopped firing for those keys
-and `EXPIRE` never ran. Redis accumulated one permanent key per API-key-plus-route
-combination for every cost-weighted endpoint — not the ~29 MB steady state from §2, but
+and `EXPIRE` never ran. Every window has its own key, so Redis kept one permanent key for each API
+key and each minute that began with a cost-weighted call — not the ~29 MB steady state from §2, but
 unbounded growth. It surfaced as a slow multi-week climb in `used_memory`, evading the
 standing alert until `used_memory` finally crossed `maxmemory` and Redis rejected writes
 under `noeviction` — at which point every check raised `RedisError` and, via fail-open,
@@ -997,7 +1044,7 @@ Recommended instance: a managed Redis node with 1-2 GB of memory is generous hea
 for this workload — the constraint here is never memory, it is ops/s and connection count.
 ```
 
-**Connection pool sizing.** Each pod holds one `ConnectionPool` with `max_connections=50`
+**Connection pool sizing.** Each pod holds one `BlockingConnectionPool` with `max_connections=50`
 (§4.2). At 20 pods that is a ceiling of 1,000 concurrent connections — comfortably inside
 Redis's default `maxclients` of 10,000, but worth setting explicitly rather than relying on
 the default, since an unbounded connection leak is the same slow-burn failure shape as the
@@ -1017,14 +1064,13 @@ preemptively.
 `EVAL` calls per request (key + IP + tenant + day, worst case) adds up under the 2 ms P99
 budget. Collapsing the minute and day windows into a single Lua script call (both keys
 sharing a Redis Cluster hash tag, e.g. `rate::{acme-corp}::minute` and
-`rate::{acme-corp}::day`) cuts the sequential round-trip count from 4 to 2 for the common
-case where only the API-key and its own minute/day windows are checked:
+`rate::{acme-corp}::day`) saves one round trip: 4 become 3 in the worst case, and 2 become 1 in the
+common case where only the API key's own minute and day windows are checked:
 ```
-Before: 4 sequential EVAL calls x ~0.5 ms each  = ~2.0 ms added to the hot path
-After:  2 sequential EVAL calls x ~0.5 ms each  = ~1.0 ms added to the hot path
+Worst case:   4 calls x ~0.5 ms = ~2.0 ms   ->   3 calls = ~1.5 ms on the hot path
+Common case:  2 calls x ~0.5 ms = ~1.0 ms   ->   1 call  = ~0.5 ms on the hot path
 ```
-That 1 ms recovered is the difference between comfortably meeting the P99 budget from §1
-and running with almost no margin against it.
+In the worst case that 0.5 ms is the whole margin against the 2 ms P99 budget from §1.
 
 **Cost per month, worked.** Pricing shown here is illustrative order-of-magnitude reasoning
 for the arithmetic pattern, not a live vendor quote — always re-check current managed-Redis
@@ -1075,7 +1121,7 @@ Both hold a fixed capacity, but a token bucket *permits* bursts up to that capac
 A gateway or edge layer (Section 3) stops volumetric abuse before it reaches a pod at all, at a cost the origin never pays, and enforces a uniform published limit in a way that survives an application redeploy and works identically for every backend language behind it. FastAPI's `Depends()` earns its place only for limits that need application context the gateway does not have — a caller's subscription tier read from the database, a per-route cost weight, or (Section 4.9) an actual token count only known mid-response. Putting a flat, uniform per-IP limit inside FastAPI when the gateway already enforces it is paying the Redis round-trip cost twice for the same protection.
 
 **Q: How do you test a rate limiter reliably in pytest?**
-Inject a mock Redis into `app_state.redis` before each test. Use `AsyncMock` with `eval` returning a controlled `[count, exceeded]` tuple. This avoids spinning up a real Redis in CI. For integration tests, use `fakeredis` (an in-process Redis emulator with Lua support) or Testcontainers with a real Redis image. Never rely on `time.sleep` loops in tests — they are flaky; instead mock `time.time` or use `freezegun`.
+Inject a mock Redis into `app_state.redis` before each test. Use `AsyncMock` with `evalsha` returning a controlled `[count, exceeded]` tuple. This avoids spinning up a real Redis in CI. For integration tests, use `fakeredis` (an in-process Redis emulator with Lua support) or Testcontainers with a real Redis image. Never rely on `time.sleep` loops in tests — they are flaky; instead mock `time.time` or use `freezegun`.
 
 **Q: How would you add `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers to every successful response?**
 Add an ASGI middleware that runs after the `RateLimiter` dependency has populated `request.state`. The middleware calls `await call_next(request)` and then inspects `request.state.rate_limit_minute` and `request.state.rate_limit_minute_limit` to compute `remaining = limit - used`. Set the headers on the `Response` object before returning. The middleware runs globally so all routes get the headers without per-route wiring. GitHub's REST API (Section 6) is the reference implementation of exactly this pattern: `x-ratelimit-limit`, `x-ratelimit-remaining`, `x-ratelimit-used`, and `x-ratelimit-reset` on every response, not just the 429.
@@ -1090,10 +1136,10 @@ Because the resource that actually saturates the backend — model compute and g
 Do the arithmetic before answering, and note that this design issues **two** `eval` calls per request in the base case — one for the minute window, one for the day window — or up to four once per-IP and per-tenant checks are added. 50,000 req/s is therefore 100,000-200,000 Redis operations/s, not 50,000. Redis's own published benchmark guidance puts a single node in the low hundreds of thousands of simple ops/s on commodity hardware without pipelining, so that range is plausible but leaves shrinking headroom and must be measured on your own hardware with `redis-benchmark` before you commit to it. Cheap fixes first: collapse windows into fewer script calls (needs a hash tag so keys share a slot), or check the day window only on a sampled fraction of requests. Beyond that, shard by API key across a Redis Cluster so the same key always lands on the same shard, and keep every script single-key so it never spans slots.
 
 **Q: How would you handle a Redis Cluster where Lua scripts cannot span multiple keys?**
-Each rate-limit key (`rate::{api_key}::minute::...`) is a single key, not a multi-key operation, so there is no cross-slot problem. If you needed to atomically update two keys (e.g., minute key and day key in one script), you would have to use Redis hash tags — `{api_key}` — to force both keys onto the same slot. The current design runs two independent Lua scripts (one per window) and accepts that they are not atomically linked; the practical risk (one window passes, the other fails, leaving a partial increment) is acceptable because each window's counter is independently consistent.
+Each rate-limit key (`rate::key::{key_id}::minute::...`) is a single key, not a multi-key operation, so there is no cross-slot problem. If you needed to atomically update two keys (e.g., minute key and day key in one script), you would have to use Redis hash tags, `{key_id}` here, to force both keys onto the same slot. The current design runs two independent Lua scripts (one per window) and accepts that they are not atomically linked; the practical risk (one window passes, the other fails, leaving a partial increment) is acceptable because each window's counter is independently consistent.
 
 **Q: How would you enforce a per-tenant aggregate limit across many API keys without double-charging every request?**
-Run the tenant-level check as an additional, independent `Depends()` alongside the per-key check (Section 4.8), keyed on `X-Tenant-Id` rather than the API key, with its own higher ceiling representing the aggregate budget across all of that tenant's keys. Both checks run on every request and either can trigger a 429 — the "most restrictive wins" precedence means a single noisy key inside a tenant can still be individually throttled even while the tenant's aggregate budget has room, and a tenant that has exhausted its aggregate budget gets throttled even on a key that is individually well under its own per-key limit.
+Run the tenant-level check as an additional, independent `Depends()` alongside the per-key check (Section 4.8), keyed on the tenant that owns the API key, with its own counter and its own higher ceiling representing the aggregate budget across all of that tenant's keys. The checks run in order and either can trigger a 429 — the "most restrictive wins" precedence means a single noisy key inside a tenant can still be individually throttled even while the tenant's aggregate budget has room, and a tenant that has exhausted its aggregate budget gets throttled even on a key that is individually well under its own per-key limit. The trap is two limiters that build the same Redis key: then each request counts twice on one counter, and the tenant has no counter at all.
 
 **Q: How do you distinguish a genuine attacker from a legitimate customer whose usage pattern just changed?**
 A rate limiter alone cannot make this distinction — it enforces a policy, it does not classify intent. In practice this is why the operational playbook (Section 8) recommends shadow-mode rollout before enforcement and a 429-rate alert scoped per API key rather than only in aggregate: a sudden 429 spike on one key that previously never hit its limit is a signal to look at that customer's traffic pattern (did they ship a new integration that fan-outs more calls?) before assuming abuse, while a 429 spike spread across many previously-quiet keys simultaneously is a stronger signal of a shared attack pattern or a misconfigured shared limit.

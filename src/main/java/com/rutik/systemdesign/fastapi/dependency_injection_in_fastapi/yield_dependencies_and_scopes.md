@@ -34,7 +34,7 @@ Cross-reference: [Dependency Injection in FastAPI](dependency_injection_in_fasta
 
 **Why it matters.** Resources like database sessions, file handles, HTTP clients, and Redis connections must be released regardless of whether the handler succeeded, raised a validation error, or caused an unhandled 500. Without `yield` dependencies you either leak resources or write brittle try/finally blocks in every handler. With `yield`, the teardown contract is encoded once in the dependency.
 
-**Key insight.** Under the default `scope="request"`, teardown runs after the response is sent. This means client latency is unaffected by cleanup work. A slow `session.commit()` or `await client.aclose()` does not add to the observed response time — though it still consumes server resources. Design teardown accordingly: keep it fast; if cleanup is expensive, offload to a background task.
+**Key insight.** Under the default `scope="request"`, teardown runs after the response is sent. This means client latency is unaffected by cleanup work. A slow `session.commit()` or `await client.aclose()` does not add to the observed response time — though it still consumes server resources. It also means that a commit that fails there cannot change the response any more, so commit in the handler (6.2). Keep teardown fast; if cleanup is expensive, offload to a background task.
 
 ---
 
@@ -48,7 +48,7 @@ Cross-reference: [Dependency Injection in FastAPI](dependency_injection_in_fasta
 
 **4. Request-scoped by default.** Every `yield` dependency is instantiated once per request, regardless of how many route handlers or sub-dependencies reference the same callable. The cache key is the dependency function object (identity, not name). Two distinct function objects that do the same thing are cached independently.
 
-**5. LIFO teardown.** Nested `yield` dependencies tear down in reverse dependency order. If A depends on B, and B `yield`s first, B tears down before A. FastAPI builds a DAG at startup and executes teardown in leaf-first (reverse topological) order.
+**5. LIFO teardown.** Nested `yield` dependencies tear down in the reverse of their setup order. If A depends on B, B is set up first, and A tears down before B. So A can still use B in its own teardown.
 
 **6. Scope separation.** Request-scoped resources (DB session, per-request HTTP client, tenant context) belong in `Depends`. Application-scoped resources (connection pools, global HTTP clients, shared caches) belong in `lifespan`. Mixing them causes expensive re-initialization on every request. Within `Depends` there is a third choice, `scope="function"`, which keeps the resource request-local but closes it before the response is sent instead of after.
 
@@ -109,7 +109,7 @@ Three independent checks decide scope: cost-to-create routes to `lifespan` vs `y
 
 ### Nested Dependency Patterns
 
-**Linear chain** — A depends on B depends on C. Teardown order: C, B, A.
+**Linear chain** — A depends on B depends on C. Setup order: C, B, A. Teardown order: A, B, C.
 
 **Shared dependency** — Both A and B depend on C. FastAPI calls C once (cached) and tears it down once after both A and B are torn down.
 
@@ -315,15 +315,19 @@ async def create_user(
 ) -> UserOut:
     user = User(**payload.model_dump())
     session.add(user)
-    # commit happens in get_db teardown, not here
+    await session.commit()  # before the reply, so a failure can still change it; also fills user.id
     return UserOut.model_validate(user)
 ```
+
+Without that line the only commit is the one in the teardown of `get_db`. It runs after the `200` has left. When the database then refuses the row, for example for an email that exists already, the client keeps its `200` and the user is not there. The commit in `get_db` stays as a net for routes that change data and forget the line. `Depends(get_db, scope="function")` is the other fix: the teardown then runs before the reply, and the same failure becomes a `500`.
+
+<!-- clip client-has-200-before-the-commit-fails -->
 
 ### 6.3 BROKEN → FIX: App-Scoped Resource in a Request-Scoped Dependency
 
 ```python
 # BROKEN: creates a new connection pool on every request — pool creation takes ~500ms
-#         under load (100 req/s) this exhausts OS file descriptors and starves the event loop
+#         at 100 req/s, 50 pools are in the making at once: more than Postgres's 100 connections
 import asyncpg
 from fastapi import FastAPI, Request
 
@@ -495,20 +499,18 @@ class TenantDBSession:
     """Yield dependency that opens a session against the correct tenant shard."""
 
     def __init__(self, tenant_id: str) -> None:
-        self.tenant_id = tenant_id
+        # The engine holds the pool, so it lives as long as this object, not one request.
+        engine = create_async_engine(shard_router.get_url(tenant_id))
+        self.sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     async def __call__(self) -> AsyncGenerator[AsyncSession, None]:
-        shard_url = shard_router.get_url(self.tenant_id)
-        engine = create_async_engine(shard_url)
-        async with AsyncSession(engine) as session:
+        async with self.sessions() as session:
             try:
                 yield session
                 await session.commit()
             except Exception:
                 await session.rollback()
                 raise
-            finally:
-                await engine.dispose()
 
 # Usage: instance is callable, FastAPI detects __call__ as async generator
 tenant_session = TenantDBSession(tenant_id="acme")
@@ -552,8 +554,9 @@ async def get_db_with_error_translation() -> AsyncGenerator[AsyncSession, None]:
             await session.commit()
         except IntegrityError as exc:
             await session.rollback()
-            # Translate DB-specific error to HTTP-meaningful error
-            # Raising HTTPException here propagates correctly
+            # Translate DB-specific error to HTTP-meaningful error.
+            # A failed commit gets here before the reply only with scope="function":
+            #   Depends(get_db_with_error_translation, scope="function")
             raise HTTPException(
                 status_code=409,
                 detail=f"Constraint violation: {exc.orig}",
@@ -573,7 +576,7 @@ async def auditing_dep() -> AsyncGenerator[None, None]:
         yield
     except Exception as exc:
         error = exc
-        raise  # Must re-raise; swallowing converts 500 → 200
+        raise  # Must re-raise; swallowing hides the real error (Pitfall 4)
     finally:
         elapsed = time.monotonic() - start
         await audit_log.record(elapsed=elapsed, error=str(error) if error else None)
@@ -615,8 +618,8 @@ async def lifespan(app: FastAPI):
 import httpx
 
 async def get_http_client() -> AsyncGenerator[httpx.AsyncClient, None]:
-    # BROKEN approach would create a new client per request — recreates connection pool each time
-    # CORRECT: if reuse is needed, use app.state; for short-lived scoped clients, yield is fine
+    # One client per request: each request pays a new TCP and TLS handshake.
+    # Fine for a rare call. A route with traffic shares one client, as below.
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(connect=2.0, read=10.0, write=5.0, pool=2.0),
         limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
@@ -659,7 +662,8 @@ AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         yield session
-        # async_sessionmaker's context manager commits on clean exit, rolls back on exception
+        # The context manager only closes the session. Work without a commit is rolled back,
+        # so each handler that writes calls `await session.commit()`.
 ```
 
 FastAPI's own documentation uses this exact structure. `expire_on_commit=False` prevents lazy-loading errors after `commit()` when attributes are accessed in response serialization.
@@ -808,7 +812,7 @@ bottleneck — but that is an argument for writing them `async def`, not for add
 - The resource is expensive to create and safe to share — use `lifespan` instead
 - Teardown is irrelevant — plain `Depends` with a regular function is simpler
 - The resource's lifetime needs to span multiple requests (e.g., a stateful WebSocket session manager) — use app state
-- You need to run cleanup in a background task after the response — the background task runs after teardown; it cannot use the same resource instance
+- You need to run cleanup in a background task after the response — with the default scope the task runs before the teardown and holds the resource for its whole duration; let the task open its own
 - You are creating framework-global singletons — module-level variables or `lifespan` are clearer
 
 ---
@@ -817,9 +821,9 @@ bottleneck — but that is an argument for writing them `async def`, not for add
 
 ### Pitfall 1: Background tasks that borrow the request's session
 
-**Symptom**: Background task accesses a closed session; `DetachedInstanceError` or `ResourceClosedError`.
+**Symptom**: A background task uses a session that is closed: `InvalidRequestError: Instance ... is not persistent within this Session` from `refresh()`, or `DetachedInstanceError` from a relationship that was not loaded.
 
-**Cause**: Ordering. With the default `scope="request"` the sequence is response sent -> background tasks -> yield-dep teardown, so a task that captures the session *appears* to work: the session is still open. It is still wrong. The task now pins a pooled connection for its entire duration, outside the request's error handling, and the moment anyone adds `Depends(..., scope="function")` — which closes the dependency before the response is sent — every such task starts raising `DetachedInstanceError` at once.
+**Cause**: Ordering. With the default `scope="request"` the sequence is response sent -> background tasks -> yield-dep teardown, so a task that captures the session *appears* to work: the session is still open. It is still wrong. The task now pins a pooled connection for its entire duration, outside the request's error handling, and the moment anyone adds `Depends(..., scope="function")` — which closes the dependency before the response is sent — the task finds a closed session, and `session.refresh(record)` fails. `session.get()` is worse: the closed session takes a new connection from the pool without an error, and nobody gives it back.
 
 **Fix**: Pass only serializable IDs to background tasks, never live ORM objects or session references. The background task opens its own session via `async with AsyncSessionLocal() as session:`. Then the ordering stops mattering.
 
@@ -837,8 +841,8 @@ flowchart LR
     H --> R(["Response sent<br/>to client"])
     R --> BG["Background task<br/>runs after response"]
     BG -->|"scope=request default:<br/>teardown HERE"| TD["yield dep teardown<br/>session.close()"]
-    BG --> DEC{"Task touches a live<br/>ORM object?"}
-    DEC -->|"Yes"| FAIL(["Fails<br/>DetachedInstanceError or<br/>ResourceClosedError"])
+    BG --> DEC{"Task uses the<br/>request's session?"}
+    DEC -->|"Yes"| FAIL(["Fails after scope=function:<br/>InvalidRequestError"])
     DEC -->|"No - passes ID only"| OK(["Succeeds<br/>opens its own session"])
 
     class H train
@@ -850,15 +854,16 @@ flowchart LR
     class OK train
 ```
 
-By default teardown trails the background task, so a captured ORM object survives by accident while pinning a pooled connection; switch the dependency to `scope="function"` and teardown jumps ahead of the task, turning that accident into a `DetachedInstanceError`. Passing the ID makes the task correct under both orderings.
+By default teardown trails the background task, so a captured session works by accident while pinning a pooled connection; switch the dependency to `scope="function"` and teardown jumps ahead of the task, turning that accident into an `InvalidRequestError`. Passing the ID makes the task correct under both orderings.
+
+<!-- clip one-word-moves-the-close-before-the-task -->
 
 ```python
-# BROKEN: background task captures the request's session (and would not even import —
-#         `tasks` has no default, so it must come before the defaulted `session`)
+# BROKEN: background task captures the request's session
 @router.post("/process")
 async def process(tasks: BackgroundTasks, session: AsyncSession = Depends(get_db)):
     record = await session.get(Record, 1)
-    tasks.add_task(do_work, record)  # BROKEN: pins the session; detaches under scope="function"
+    tasks.add_task(do_work, session, record)  # BROKEN: pins the session; closed under scope="function"
 
 # FIX: pass the ID; background task opens its own session
 @router.post("/process")
@@ -898,7 +903,7 @@ FastAPI's `asynccontextmanager`-based wrapping does call `throw()` into the gene
 
 ### Pitfall 3: App-scoped resource in request-scoped dependency
 
-See Section 6.3 for the complete BROKEN → FIX example. Creating a connection pool inside `get_db()` creates and destroys a pool on every request. At 100 req/s this is 100 pool creations per second, each paying a fresh round of TCP/TLS/auth handshakes (illustrative ~500ms against a remote database) and opening 5–20 TCP sockets. Under load the app runs out of file descriptors (default 1024 on Linux) within seconds.
+See Section 6.3 for the complete BROKEN → FIX example. Creating a connection pool inside `get_db()` creates and destroys a pool on every request. At 100 req/s this is 100 pool creations per second, each paying a fresh round of TCP/TLS/auth handshakes (illustrative ~500ms against a remote database) and opening 5–20 TCP sockets. With 50 pools in the making at once, that is 250 or more connections, and Postgres refuses new ones at its default `max_connections` of 100.
 
 ### Pitfall 4: Swallowing exceptions in teardown
 
@@ -986,19 +991,19 @@ FastAPI wraps the generator in an `asynccontextmanager` equivalent and drives te
 
 **Q: What happens if you raise an exception inside the teardown of a yield dependency?**
 **Short:** Raising in teardown reshapes the response only on the error path; on the success path the response is already sent and it just errors.
-It depends on whether the response has already gone out. On the error path — teardown reached because the handler raised — raising a new exception (typically an `HTTPException`) replaces the original and shapes the response, which is the documented way to translate a driver error into a 409. On the success path, however, the response was already sent before request-scoped teardown ran, so there is nothing left to change: Starlette raises `RuntimeError: Caught handled exception, but response already started.` and the client keeps the 200 it already received. Keep success-path teardown non-raising; log instead.
+It depends on whether the response has already gone out. On the error path — teardown reached because the handler raised — raising a new exception (typically an `HTTPException`) replaces the original and shapes the response, which is the documented way to translate a driver error into a 409. On the success path, however, the response was already sent before request-scoped teardown ran, so there is nothing left to change. For an `HTTPException` Starlette raises `RuntimeError: Caught handled exception, but response already started.` and the client keeps the 200 it already received. So commit in the handler, or declare the dependency with `scope="function"`.
 
 **Q: Explain the caching behavior of yield dependencies. When is a dependency called more than once?**
 **Short:** FastAPI caches a dependency's result per request keyed by the callable, so multiple references share one instance.
 FastAPI caches the result of each dependency callable keyed by the function object within a single request. If three route parameters all declare `Depends(get_db)`, `get_db()` is called once; all three receive the same session. To force a new instance, pass `use_cache=False` to the second `Depends` call.
 
 **Q: What is the teardown order for nested yield dependencies?**
-**Short:** Nested yield dependencies tear down LIFO, innermost first and outermost last, reversing their setup order.
-LIFO — innermost first, outermost last. FastAPI builds a DAG at startup. At teardown, it tears down leaves before roots. If A depends on B which depends on C, teardown order is C → B → A.
+**Short:** The reverse of the setup order: if A depends on B and B on C, setup runs C, B, A and teardown runs A, B, C.
+LIFO, the reverse of the setup order. If A depends on B which depends on C, FastAPI sets up C, then B, then A, and tears down A, then B, then C. That order lets each dependency use the ones it depends on in its own teardown. A dependency that several others share is set up once and torn down after all of them.
 
 **Q: Why should connection pools live in `lifespan` rather than in a yield dependency?**
 **Short:** A pool created inside a yield dependency rebuilds itself on every request, adding hundreds of milliseconds of setup cost.
-Yield dependencies are request-scoped. Placing a pool in a yield dep recreates it on every request — `create_pool()` opens 5–20 TCP connections and does not return until the first `min_size` of them have completed TCP, TLS and authentication (illustrative ~500ms against a remote database; the real figure tracks network distance, not `min_size`). Under load this exhausts OS file descriptors and adds hundreds of milliseconds to request latency. `lifespan` creates the pool once at startup and shares it across all requests.
+Yield dependencies are request-scoped. Placing a pool in a yield dep recreates it on every request — `create_pool()` opens 5–20 TCP connections and does not return until the first `min_size` of them have completed TCP, TLS and authentication (illustrative ~500ms against a remote database; the real figure tracks network distance, not `min_size`). Under load this uses up the connections of the database (`max_connections` is 100 by default) and adds hundreds of milliseconds to request latency. `lifespan` creates the pool once at startup and shares it across all requests.
 
 **Q: How do you test a route that uses a yield dependency?**
 **Short:** Override the yield dependency in app.dependency_overrides with a matching generator, then clear the override afterward.
@@ -1079,7 +1084,7 @@ The request fails with a 500 at teardown, not at setup. FastAPI advances the gen
 
 **Separate resource creation from resource acquisition.** Create pools in `lifespan`. Acquire connections in yield deps. This two-level pattern gives you fast per-request checkout (~0.1ms) instead of a fresh round of connection handshakes per request (illustrative ~500ms remote).
 
-**Keep teardown fast.** Teardown runs synchronously in the request processing path (even though the response has been sent, the event loop is occupied). A 50ms `session.commit()` or expensive audit log write in teardown reduces the effective request throughput. Use background tasks for expensive post-response work.
+**Keep teardown fast.** The client has its response, but the request still holds its pooled connection until teardown ends. An awaited 50ms commit or audit write does not block the event loop, and it keeps that connection from other requests for 50ms more. A blocking call there does stop the loop. Use background tasks for expensive post-response work.
 
 **Name yield dep functions descriptively.** `get_db` is conventional and unambiguous. Avoid `dependency` or `session_dep` — the function name appears in error tracebacks and OpenAPI schema names.
 
@@ -1146,7 +1151,7 @@ from collections.abc import AsyncGenerator
 import asyncpg
 import httpx
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Request, Depends
+from fastapi import Depends, FastAPI, HTTPException, Request
 import logging
 
 logger = logging.getLogger(__name__)
@@ -1227,11 +1232,15 @@ async def get_order(
     return {"source": "db", "data": dict(row), "enrichment": enriched}
 ```
 
+`get_conn` takes a connection before the handler starts. This route would hold it on a cache hit too, and
+through the call to the downstream service. A route like this one is better with the pool itself:
+`async with request.app.state.pool.acquire() as conn:` around the query of step 2 only.
+
 **Outcome**:
-- Pool created once at startup: 5 persistent connections to Postgres
-- Under 800 req/s: max 20 concurrent DB connections, average checkout ~0.3ms
-- Redis pool: 20 connections shared across all workers
-- HTTP client: 20 keep-alive connections to downstream; no TCP handshake overhead per request
+- Pools created once at startup, one in each of the 3 workers: 3 x 5 = 15 persistent connections to Postgres
+- Under 800 req/s: at most 3 x 20 = 60 DB connections, average checkout ~0.3ms
+- Redis: at most 20 connections in each worker, 60 in all
+- HTTP client: 20 keep-alive connections to downstream in each worker; no TCP handshake overhead per request
 - Teardown cost per request: ~0.1ms (connection return to pool) vs a full round of connection handshakes (illustrative ~500ms) if the pool were built per request
 - On handler exception: asyncpg transaction auto-rolls back; connection returns to pool cleanly
 - On shutdown: all three resources close gracefully with zero leaked connections

@@ -1,0 +1,115 @@
+# The background task works. Which one word breaks it?
+writer fastapi-02
+page fastapi/dependency_injection_in_fastapi/yield_dependencies_and_scopes.md
+stage 3.6 27.4 10
+example 1 the id of the record on the page
+H cells 0.95,4.8 grey "handler" side=80 tall=30
+P cells 1.85,4.8 grey "reply" side=80 tall=30
+T cells 2.75,4.8 grey "task" side=80 tall=30
+X cells 3.65,4.8 purple "close" side=80 tall=30
+c dot 0.95,1.9 gold hidden
+r value 0.95,8.6 blue hidden "record 1"
+i value 0.95,8.6 blue hidden "id 1"
+w value 3.65,8.6 gold hidden "scope"
+S database 1.55,17.4 green h=36 "session" "open"
+O database 3.2,17.4 green hidden h=36 "own session" ""
+k text 2.3,22 "gold dot: what runs now. green: open. grey: closed"
+r1 text 2.3,24.2 ""
+r2 text 2.3,26.4 ""
+
+> A handler loads record 1. It gives the record and its session to a later task.
+quote record = await session.get(Record, 1)
+quote tasks.add_task(do_work, session, record)
+show c
+send H S "get 1"
+then send S H "record" green
+then show r
+then move r 2.75,8.6
+expect 1 r blue "record 1"
+
+> The reply leaves. Then the task asks the session for fresh data: still open.
+quote response sent -> background tasks -> yield-dep teardown
+move c 1.85,1.9
+then
+then move c 2.75,1.9
+then send r S "refresh"
+then send S r "ok" green
+then paint r green
+expect 1 S green "open"
+
+> The task ends, and the close comes last. So it works, but only by luck.
+quote so a captured session works by accident
+hide r
+move c 3.65,1.9
+then send X S "close"
+then paint S grey
+set S "closed"
+set r1 "close after the task: it works"
+expect 1 S grey "closed"
+
+> Now somebody adds scope="function". That word moves the close before the reply.
+quote and teardown jumps ahead of the task
+hide c
+set r1 ""
+paint S green
+set S "open"
+show w
+then move w 3.65,4.8
+then hide w
+then move X 1.85,8.6
+move P 2.75,4.8
+move T 3.65,4.8
+then move X 1.85,4.8
+expect 1 S green "open"
+
+> The same request again. The session closes, and only then does the reply leave.
+quote which closes the dependency before the response is sent
+move c 0.95,1.9
+move r 0.95,8.6
+paint r blue
+then show c
+send H S "get 1"
+then send S H "record" green
+then show r
+then move r 3.65,8.6
+then move c 1.85,1.9
+then send X S "close"
+then paint S grey
+set S "closed"
+then move c 2.75,1.9
+expect 1 S grey "closed"
+
+> The task asks the closed session for fresh data and fails.
+quote the task finds a closed session, and `session.refresh(record)` fails
+move c 3.65,1.9
+then send r S "refresh"
+then send S r "closed" red
+then paint r red
+set r1 "with the session of the request: it fails"
+expect 1 r red "record 1"
+
+> Start again. One fix: the task gets only the id and opens a session of its own.
+quote The background task opens its own session
+quote Passing the ID makes the task correct under both orderings.
+hide r+c
+set r1 "before, with the session of the request: it failed"
+move c 0.95,1.9
+paint S green
+set S "open"
+then show c
+then show i
+then move i 3.65,8.6
+then move c 1.85,1.9
+then send X S "close"
+then paint S grey
+set S "closed"
+then move c 2.75,1.9
+then move c 3.65,1.9
+then show O
+then send i O "get 1"
+then set O "open"
+then send O i "record" green
+then paint i green
+set r2 "with the id and its own session: it works in both orders"
+expect 1 O green "open"
+expect 1 i green "id 1"

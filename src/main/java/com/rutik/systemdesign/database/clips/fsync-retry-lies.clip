@@ -1,0 +1,88 @@
+# fsync: why the second try says "ok" and the data is gone
+writer database-04
+page database/logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md
+stage 36 28 10
+P server 5,5.6 blue h=30 "" ""
+pt text 5,1.5 "database"
+K cells 20.5,5.6 blue "B:50" side=80 tall=30 "page in the kernel's memory"
+kt text 25,5.6 left ""
+F cells 20.5,17 blue "B:50" side=80 tall=30 below "data file on disk"
+L cells 5,17 grey "_" side=62 tall=30 below "log on disk"
+r cells 5,17 orange hidden "B:80" side=54 tall=22
+T trash 12.6,17 grey h=24 "" ""
+s text 18.5,23.4 ""
+g text 18.5,25.8 "orange: not in the data file yet"
+h text 18.5,27.6 "green: saved, red: lost or failed"
+example 50 80 the old and the new value of B
+
+> A commit sets B to 80. That is in the log, and in a page in the kernel's memory.
+quote replay from the WAL, which still holds every change since the last checkpoint
+show r from P
+then send P K "80" orange
+then set K[0] "B:80"
+paint K[0] orange
+set kt "not saved"
+
+> The checkpoint asks the kernel to save the page (fsync). The disk fails: error.
+quote some popular operating systems discard kernel buffers they failed to write and report the failure once
+send P K "fsync"
+then send K F "80" red lost
+then send K P "error" red
+
+> The database asks again. The kernel now counts the page as saved, so it says ok.
+quote discard kernel buffers they failed to write and report the failure once
+quote a retried `fsync()` then succeeds even though the data is gone
+paint K[0] grey
+set kt "counts as saved"
+then send P K "fsync"
+then send K P "ok" green
+
+> So the database believes that B is saved. It throws the old log record away.
+quote the checkpoint advances past WAL that was the only remaining copy of those changes
+move r T
+then hide r
+
+> Later the kernel drops the page. A read then gets 50 from the disk: 80 is lost.
+quote silent data loss
+set K[0] ""
+set kt ""
+then send F K "50" red
+then set K[0] "B:50"
+paint K[0] red
+then send K P "50" red
+then paint F[0] red
+set s "the 80 is nowhere: not in the file, not in the log"
+
+> Go back. PostgreSQL 11.2 and later stop at the first error. The log stays.
+quote PostgreSQL 11.2 (released 2019-02-14) changed the default response to a failed `fsync()` of a data file from retrying to raising a PANIC
+set s ""
+paint F[0] blue
+set K[0] "B:80"
+paint K[0] orange
+set kt "not saved"
+move r L
+then show r
+then send P K "fsync"
+then send K F "80" red lost
+then send K P "error" red
+then fail P
+
+> It restarts and takes the 80 from the log. When this flush works, B is saved.
+quote The only safe recovery is to crash and replay from the WAL
+heal P
+paint K[0] grey
+set K[0] ""
+set kt ""
+then send r P "80" green
+then send P K "80" orange
+then set K[0] "B:80"
+paint K[0] orange
+set kt "not saved"
+then send P K "fsync"
+then send K F "80" green
+then set F[0] "B:80"
+paint F[0]+K[0]+r[0] green
+set kt "saved"
+then send K P "ok" green
+set s "do not ask again: restart from the log"
+expect 1 F green "B:80"

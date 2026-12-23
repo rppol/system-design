@@ -1,0 +1,95 @@
+# A route comes in after include_router(). Why did it answer 404 before 0.137?
+writer fastapi-03
+page fastapi/routing_and_request_handling/routing_and_request_handling.md
+stage 3.6 31 10
+example 3 200 a request for user 3 that is served answers with status 200
+C browser 0.98,5.6 blue h=32 "client" ""
+A cells 2.5,7.6 grey "_|_" side=150 tall=28 "list of the app"
+V cells 2.5,18.6 grey "/me|_" side=150 tall=28 below "router users"
+K code 3.75,19.4 purple h=28 "your code"
+g value 0.98,5.6 blue hidden "/v1/users/3"
+q dot 1.5,15.4 blue hidden
+m value 2.5,17 gold hidden "/me"
+u value 3.75,19.4 gold hidden "/{uid}"
+no value 1.5,11.6 red hidden "404"
+ok value 1.5,11.6 green hidden "200"
+k text 2.3,26.4 "gold: a route. orange: does not fit. green: fits"
+r1 text 2.3,28.8 ""
+
+> Up to FastAPI 0.136, include_router() copies each route of "users" to the app.
+quote FastAPI <= 0.136: app.routes is a flat list of copies
+quote Before it, app.include_router(users) rebuilt every APIRoute in users
+quote appended the copies to the app's flat route
+paint V[0] gold
+show m
+then move m 2.5,6.1
+then hide m
+set A[0] "/v1/users/me"
+paint A[0] gold
+expect 1 A gold "/v1/users/me"
+
+> Later your code adds a route to "users". The list of the app stays as it was.
+quote A route registered on users after that call existed only on users
+show u
+then move u 2.5,20.2
+then hide u
+set V[1] "/{uid}"
+paint V[1] gold
+expect 1 V gold "/{uid}"
+
+> A request asks for user 3. The app goes through its own list: nothing fits.
+quote (GET /v1/users/{uid} added later -> never copied -> 404)
+show g
+then move g 0.98,15.4
+then show q
+move q 1.6,6
+then paint A[0] orange
+then move q 1.6,9.2
+then hide q
+show no
+then move no 0.98,11.2
+set r1 "a copy: the late route answers 404"
+expect 1 A orange
+
+> Start again with 0.137. The app keeps a link to "users", and copies nothing.
+quote FastAPI >= 0.137: app.routes is a tree of references
+quote holds a reference to the original
+quote router plus the include-time options (prefix, tags, dependencies, strict_content_type)
+hide g
+hide no
+set r1 ""
+move g 0.98,5.6
+move q 1.5,15.4
+move u 3.75,19.4
+set V[1] ""
+paint V[1] grey
+paint A[0] grey
+set A[0] ""
+then link A V
+set A[0] "/v1/users: see users"
+paint A[0] blue
+
+> The late route comes again. It goes into the list that the app points to.
+quote the reference sees every route the sub-router gets later
+show u
+then move u 2.5,20.2
+then hide u
+set V[1] "/{uid}"
+paint V[1] gold
+expect 1 V gold "/{uid}"
+
+> The request follows the link into "users". The late route is there, and it fits.
+quote so a route added to users.router after app.include_router(users.router) is served
+show g
+then move g 0.98,15.4
+then show q
+move q 1.6,6
+then move q 1.6,17
+then paint V[0] orange
+then move q 1.6,20.2
+then paint V[1] green
+hide q
+show ok
+then move ok 0.98,11.2
+set r1 "a copy: 404. a link: the late route is served"
+expect 1 V green "/{uid}"

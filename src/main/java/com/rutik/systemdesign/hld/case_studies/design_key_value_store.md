@@ -614,6 +614,8 @@ flowchart TD
 
 Replica A's Merkle tree for vnode range `0x4000`-`0x8000` (§4.1): three of the four leaf-level hashes match Replica B's (green), so the comparison stops there in a single hash check per subtree; only the differing `H_RL` subtree (red) is recursed into, narrowing an `O(log n)` comparison down to the actual divergent key-value pairs that need streaming.
 
+<!-- clip merkle-tree-finds-the-difference -->
+
 Once the divergent leaf-level key ranges are identified, the replica with the out-of-date data **streams the missing/differing key-value pairs** from its peer. This typically runs as a scheduled background job (e.g., every few hours per vnode pair) — at the scale from §2 (64,000 to 128,000 vnode ranges), the per-range comparison cost is small, but the *aggregate* anti-entropy traffic across a 500-node cluster is a real capacity-planning input (§10) and the source of "repair storms" after extended outages (§8's runbook).
 
 **Read repair** is the complementary, request-driven mechanism: whenever a `get`'s fan-out (§4.2) returns `R` (or more) responses and they **disagree**, the coordinator — after reconciling via vector clocks or LWW (§4.3) — asynchronously sends the reconciled value to the replica(s) that returned the stale version. Read repair is cheap (it piggybacks on traffic that's already happening) but only covers keys that are read; Merkle-tree anti-entropy is the backstop for everything else. War Story 1 (§9) is what happens when read repair is the *only* mechanism and a large fraction of keys go unread for a long time after a partition.

@@ -204,6 +204,8 @@ the enqueue sends an email for an order that does not exist. The Outbox pattern 
 that with an outbox table and a relay. A Postgres-backed queue removes the relay: the job is a
 row in the same database, so the insert can join the business transaction.
 
+<!-- clip outbox-one-transaction -->
+
 | Library | Version | Shape | Worker wake-up |
 |---|---|---|---|
 | Procrastinate | 3.10.0 | Python task library, jobs in Postgres tables, async and sync tasks, Django integration | `LISTEN/NOTIFY`, plus polling |
@@ -296,7 +298,7 @@ as separate processes in both cases, or, for DBOS, inside the API process itself
 | Concern | BackgroundTasks | ARQ | TaskIQ | Celery | Dramatiq |
 |---|---|---|---|---|---|
 | Durability | None (in-process) | Redis | Redis/RabbitMQ/NATS/Kafka | Redis/RabbitMQ/SQS | Redis/RabbitMQ |
-| Async-native workers | Yes (same loop) | Yes | Yes | No (eventlet shim) | No |
+| Async-native workers | Yes (same loop) | Yes | Yes | No (eventlet shim) | Yes (`AsyncIO` middleware) |
 | Result backend | No | Redis | Pluggable | Redis/DB/RPC | Plugin |
 | Periodic scheduling | No | Built-in cron | `taskiq` scheduler | Celery Beat | APScheduler |
 | Task Canvas (chain/chord) | No | No | Pipelines | Yes | group/pipeline |
@@ -335,7 +337,9 @@ flowchart LR
     class E,F lossN
 ```
 
-The task list lives only in the handler's own process memory, so a worker crash between enqueue and execution drops the work with no trace — the reason `BackgroundTasks` is unsuitable for anything durable.
+The task list lives only in the handler's own process memory, so a worker crash between enqueue and execution drops the work with no trace. That is why `BackgroundTasks` is unsuitable for anything durable.
+
+<!-- clip response-leaves-then-the-tasks-die -->
 
 ### 5.2 ARQ Architecture
 
@@ -574,17 +578,18 @@ celery_app.conf.update(
 def send_invoice_email(self, order_id: int, recipient: str) -> None:
     try:
         with httpx.Client(timeout=10) as client:
-            client.post(
+            response = client.post(
                 "https://api.sendgrid.com/v3/mail/send",
                 headers={"Authorization": f"Bearer {SENDGRID_KEY}"},
                 json={"to": recipient, "subject": f"Invoice #{order_id}", ...},
             )
+            response.raise_for_status()   # without it a 429 or 503 counts as sent
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code in (429, 503):
             # exponential backoff with jitter: 2^n * 60s +/- 30s
             delay = (2 ** self.request.retries) * 60 + random.uniform(-30, 30)
             raise self.retry(exc=exc, countdown=int(delay))
-        raise  # non-retryable status — goes to DLQ
+        raise  # non-retryable status: the task fails (DLQ handler in 6.4)
     except httpx.RequestError as exc:
         raise self.retry(exc=exc, countdown=int((2 ** self.request.retries) * 30))
 ```
@@ -602,7 +607,7 @@ worker slot stays reserved for the whole chain, and the caller's SLA clock never
 | `2 ** self.request.retries` | The doubling factor: 1, 2, 4, 8, 16 |
 | base delay (`60` or `30`) | Seconds before the *first* retry; the entire schedule scales with it |
 | `random.uniform(-30, 30)` | Jitter, +/- 30 s. Decorrelates a batch of tasks that all failed at once |
-| `max_retries=5` | The attempt cap. Exhausting it ends the chain and drops the task into the DLQ |
+| `max_retries=5` | The attempt cap. Exhausting it ends the chain, and the task fails. Section 6.4 sends failed tasks to a DLQ |
 
 **Walk one example.** Push the `2 ** n * 60` schedule out to the configured `max_retries=5`:
 
@@ -630,28 +635,43 @@ the same millisecond, five times in a row. The downstream that just came back up
 again by its own recovery traffic. Jitter smears each wave across a 60-second window, so the
 recovering service sees a ramp instead of a wall.
 
+<!-- clip retry-storm-with-jitter -->
+
 ### 6.3 Idempotency Key with Redis `SET NX EX`
 
 ```python
 import hashlib
+from collections.abc import AsyncIterator
 from redis.asyncio import Redis
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 
 
 async def check_idempotency(
     idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
     redis: Redis = Depends(get_redis),
-) -> str | None:
+) -> AsyncIterator[str | None]:
     if idempotency_key is None:
-        return None
+        yield None
+        return
     # normalize: hash to fixed length to prevent Redis key injection
     safe_key = "idem:" + hashlib.sha256(idempotency_key.encode()).hexdigest()
     # SET NX EX — atomic: set only if not exists, expire in 24h
     acquired = await redis.set(safe_key, "1", nx=True, ex=86_400)
     if not acquired:
         raise HTTPException(status_code=202, detail="duplicate request deduplicated")
-    return idempotency_key
+    try:
+        yield idempotency_key
+    except Exception:
+        await redis.delete(safe_key)   # the enqueue failed: let the client try again
+        raise
 ```
+
+Use it as `Depends(check_idempotency, scope="function")`, so that the code after `yield` sees only errors
+of the handler, and not one of a background task that fails after the response.
+
+The key is set before the enqueue, so a failed enqueue must take it away again. Otherwise each retry
+of the client gets "deduplicated" for 24 hours, and no job exists. A process that dies between the two
+steps still leaves the key behind. The outbox (Q11) closes that gap.
 
 ### 6.4 Dead-Letter Queue Monitoring with Celery
 
@@ -661,18 +681,40 @@ task_routes = {
     "tasks.send_invoice_email": {"queue": "notifications"},
     "tasks.generate_report": {"queue": "reports"},
 }
-# Tasks that fail after max_retries go to DLQ queue automatically
-# when using task_reject_on_worker_lost=True + task_acks_late=True
-# Monitor DLQ:
-
-from celery.app.control import Inspect
-
-def check_dlq(app: Celery) -> list[dict]:
-    """Return tasks in the dead-letter queue."""
-    i = Inspect(app=app)
-    reserved = i.reserved() or {}
-    return [t for worker_tasks in reserved.values() for t in worker_tasks]
 ```
+
+```python
+# Celery has no built-in DLQ. on_failure runs once, after the last retry has failed.
+from celery import Celery, Task
+
+
+class DeadLetterTask(Task):
+    def on_failure(self, exc, task_id, args, kwargs, einfo):
+        self.app.send_task(
+            "tasks.dead_letter",
+            args=[self.name, task_id, args, kwargs, repr(exc)],
+            queue="dlq",                      # no worker listens on this queue
+        )
+
+
+@celery_app.task(base=DeadLetterTask, bind=True, max_retries=5)
+def send_invoice_email(self, order_id: int, recipient: str) -> None: ...
+
+
+def dlq_depth(app: Celery) -> int:
+    """Number of failed tasks that wait for a person."""
+    with app.connection_or_acquire() as conn:
+        try:
+            return conn.default_channel.queue_declare("dlq", passive=True).message_count
+        except conn.channel_errors:   # 404: on Redis the queue exists only while it holds a task
+            return 0
+```
+
+`on_failure` needs a worker that is alive. A task that kills its worker process each time is requeued by
+`task_reject_on_worker_lost` and never reaches this queue, so alert on restarts of the workers too.
+
+On RabbitMQ a dead-letter exchange can do the same in the broker: set `x-dead-letter-exchange` on the
+queue and raise `celery.exceptions.Reject(exc, requeue=False)`, which needs `task_acks_late=True`.
 
 ### 6.5 Celery Canvas — Chain and Chord
 
@@ -729,7 +771,7 @@ flowchart LR
         A4 -->|"no"| A6("Task<br/>completes")
     end
 
-    subgraph AL["Ack-Late (task_acks_late=True)"]
+    subgraph AL["Ack-Late (task_acks_late=True, task_reject_on_worker_lost=True)"]
         direction LR
         B1("Broker<br/>delivers") --> B2("Task executes<br/>not yet acked")
         B2 --> B3{"Worker<br/>SIGKILL?"}
@@ -745,7 +787,7 @@ flowchart LR
     class A6,B4,B5 train
 ```
 
-Ack-early removes the message from the broker before the handler runs, so a mid-task `SIGKILL` loses it forever; ack-late defers the ack until the handler succeeds, so the same crash just requeues the message — the exact mechanic behind `task_acks_late` (Pitfall 3, Q3).
+Ack-early removes the message from the broker before the handler runs, so a mid-task `SIGKILL` loses it forever; ack-late defers the ack until the handler succeeds, so the same crash just requeues the message. For a killed prefork child this also needs `task_reject_on_worker_lost=True`: without it Celery acks the message of the lost task (Pitfall 3, Q3).
 
 ---
 
@@ -830,8 +872,8 @@ existing Flower/Beat deployment, not for throughput.
 
 ### 8.5 Backpressure Arithmetic: What "No Durability" Costs Under Load
 
-The row above says `BackgroundTasks` has no durability. The reason it *also* cannot carry the
-Section 14 workload is a queueing identity, not an opinion:
+The row above says `BackgroundTasks` has no durability. The reason it *also* cannot carry
+CPU-heavy tasks at the Section 14 order rate is a queueing identity, not an opinion:
 
 ```
   depth(t) = (lambda - mu) x t
@@ -851,14 +893,17 @@ things that end the growth are a rate change or a process death.
 | `t` | Seconds spent in that state. Depth is linear in it — no curve, no plateau |
 | `depth(t)` | Tasks waiting. Multiply by bytes-per-task to get memory, by `1/mu` to get lag |
 
-**Walk one example.** Run the Section 14 traffic through `BackgroundTasks` instead of ARQ:
+**Walk one example.** Take the Section 14 order rate, and let each task hold the CPU for 200 ms, for
+example to render a PDF invoice. One process does one such task at a time. A task that only awaits a
+200 ms email call does not build this backlog: such tasks wait side by side on the event loop, and
+41.7 x 0.2 = 8.3 are in flight.
 
 ```
   arrivals
     50,000 orders/hour / 3600                  =  13.9 orders/s
     x 3 tasks per order                        =  41.7 jobs/s   <- lambda
 
-  service (BackgroundTasks: runs in the request coroutine, ~200 ms per SES call)
+  service (BackgroundTasks: 200 ms of CPU per task, on the web worker's own core)
     one Uvicorn worker: 1 / 0.2 s              =   5.0 jobs/s
     x 4 Uvicorn workers                        =  20.0 jobs/s   <- mu
 
@@ -871,15 +916,16 @@ things that end the growth are a rate change or a process death.
 Sixteen minutes into peak, the OOM killer sends `SIGKILL` and every one of the ~21,000 pending
 tasks vanishes at once — Pitfall 1, arrived at by arithmetic rather than anecdote.
 
-Now the same traffic against the durable queue, where `mu` is set by the worker fleet:
+The web workers are also busy all the time, so every request waits too. Now the same tasks go to a
+durable queue, where `mu` is set by the worker fleet:
 
 ```
-  mu = 50 concurrent coroutines / 0.2 s per job   = 250 jobs/s per ARQ worker
+  mu = 12 Celery prefork processes / 0.2 s per job  = 60 jobs/s
 
-  lambda - mu = 41.7 - 250 = -208 jobs/s   ->   negative: depth drains to 0 and stays there
+  lambda - mu = 41.7 - 60 = -18.3 jobs/s   ->   negative: depth drains to 0 and stays there
 
-  A 30-minute Redis-side stall parks 41.7 x 1800 = 75,000 jobs durably in the broker,
-  and one worker drains that backlog in 75,000 / 208 = 361 s = 6 minutes.
+  A 30-minute stop of all workers parks 41.7 x 1800 = 75,000 jobs in the broker,
+  and the 12 processes drain that backlog in 75,000 / 18.3 = 4,098 s = 68 minutes.
 ```
 
 The durable queue does not merely survive the crash — it changes the sign of `lambda - mu`,
@@ -1037,7 +1083,7 @@ async def generate_thumbnail(ctx: dict, image_path: str) -> None:
 ```
 
 ```python
-# FIX: offload to a thread pool so the event loop is not blocked
+# FIX: offload to a process pool so the event loop is not blocked
 import asyncio
 from concurrent.futures import ProcessPoolExecutor
 from PIL import Image
@@ -1137,9 +1183,9 @@ but the ack message is lost, reinforcing the need for idempotency.
 **Short:** A dead-letter queue holds messages that exhausted retries, keeping poison messages from blocking the main queue indefinitely.
 A dead-letter queue (DLQ) is a special queue that receives messages that have been
 rejected or have exhausted all retries. It prevents poison messages from blocking the main
-queue indefinitely and provides a recoverable holding area for investigation. Configure
-Celery DLQ via `task_reject_on_worker_lost` + a dedicated DLQ queue name; monitor its
-depth with an alert on `LLEN dlq:notifications > 10`. Without a DLQ, failed tasks either
+queue indefinitely and provides a recoverable holding area for investigation. Celery has
+no built-in DLQ: send the task to a `dlq` queue in `on_failure`, which runs after the last retry
+(Section 6.4), or use a RabbitMQ dead-letter exchange. Alert on its depth, with a Redis broker `LLEN dlq > 0`. Without a DLQ, failed tasks either
 retry forever (starving other work) or disappear silently.
 
 **Q5: How do you implement exponential backoff with jitter in Celery?**
@@ -1197,7 +1243,7 @@ task rates, success/failure counts, and lets you revoke tasks. Run as a separate
 `celery -A tasks flower --port=5555`. (2) **Prometheus metrics** via `celery-prometheus-
 exporter` — exposes queue lengths, task duration histograms, and worker state as metrics
 for alerting. (3) **DLQ depth alert** — monitor the DLQ Redis key length; alert if `LLEN
-dlq:notifications > 0` for more than 5 minutes, indicating tasks are failing persistently.
+dlq > 0` for more than 5 minutes, indicating tasks are failing persistently.
 
 **Q11: What is the Outbox Pattern and when is it needed with task queues?**
 **Short:** The Outbox Pattern writes the event in the same database transaction as the business row, guaranteeing delivery even after a crash.
@@ -1338,9 +1384,10 @@ the app.
    inside is the code you care about. Use `task.apply()` (sync) in tests to avoid spinning
    up a broker.
 
-9. **Use separate Redis databases (or a separate Redis instance) for the task broker and
-   the application cache.** Mixing them causes cache evictions to drop queued task messages,
-   which is a non-obvious and catastrophic failure mode.
+9. **Use a separate Redis instance for the task broker and the application cache.** A cache
+   that reaches `maxmemory` evicts keys, and those can be queued task messages. A separate
+   database number does not help: all databases of one instance share `maxmemory` and its policy.
+   Give the broker instance `maxmemory-policy noeviction`.
 
 10. **Log task start, success, and failure with structured fields including `job_id`,
     `task_name`, `queue_name`, `duration_ms`, and `retry_count`.** This makes debugging
@@ -1395,21 +1442,22 @@ Redis absorbs the write in about 2ms so the HTTP response returns in 8ms total; 
 import asyncio
 from typing import Any
 import httpx
+from arq import Retry
 from redis.asyncio import Redis
 
 
 async def send_order_confirmation(ctx: dict[str, Any], order_id: int) -> str:
     redis: Redis = ctx["redis"]
-    http: httpx.AsyncClient = ctx["http"]
 
-    # Idempotency guard — prevents duplicate emails on retry
+    # Idempotency guard. The key is set after the send: a key that is set first
+    # would make the retry of a failed send look like a duplicate, and no email leaves.
     idem_key = f"email_sent:{order_id}"
-    already_sent = await redis.set(idem_key, "1", nx=True, ex=86_400)
-    if not already_sent:
+    if await redis.exists(idem_key):
         return f"skipped duplicate: order {order_id}"
 
     order = await fetch_order(order_id)
-    await http.post(
+    await post_or_retry(
+        ctx,
         "https://api.ses.amazonaws.com/v2/email/outbound-emails",
         json={
             "From": "orders@shop.example.com",
@@ -1417,22 +1465,32 @@ async def send_order_confirmation(ctx: dict[str, Any], order_id: int) -> str:
             "Subject": f"Order #{order_id} confirmed",
             "Body": render_template("order_confirm.html", order=order),
         },
-        timeout=10,
     )
+    await redis.set(idem_key, "1", ex=86_400)
     return f"sent to {order['email']}"
 
 
+async def post_or_retry(ctx: dict[str, Any], url: str, json: dict) -> None:
+    try:
+        response = await ctx["http"].post(url, json=json)
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 503
+        if status != 429 and status < 500:
+            raise                               # a 400 stays a 400: the job fails at once
+        # ARQ runs a job again only after Retry (or a cancel), not after any other exception.
+        raise Retry(defer=2 ** ctx["job_try"]) from exc
+
+
 async def notify_warehouse(ctx: dict[str, Any], order_id: int) -> None:
-    http: httpx.AsyncClient = ctx["http"]
     idem_key = f"warehouse_notified:{order_id}"
     redis: Redis = ctx["redis"]
-    if not await redis.set(idem_key, "1", nx=True, ex=86_400):
+    if await redis.exists(idem_key):
         return
-    await http.post(
-        "https://warehouse.internal/api/orders",
-        json={"order_id": order_id},
-        timeout=5,
+    await post_or_retry(
+        ctx, "https://warehouse.internal/api/orders", json={"order_id": order_id}
     )
+    await redis.set(idem_key, "1", ex=86_400)
 
 
 async def credit_loyalty_points(ctx: dict[str, Any], order_id: int) -> None:
@@ -1467,8 +1525,8 @@ class WorkerSettings:
     max_jobs = 50           # 50 concurrent coroutines per worker process
     job_timeout = 60        # seconds
     keep_result = 3_600     # keep result in Redis for 1 hour
-    retry_jobs = True       # re-queue failed jobs
-    max_tries = 5           # 5 attempts before dead-letter
+    retry_jobs = True       # run a job again after Retry or a cancel
+    max_tries = 5           # then ARQ stores a failed result; a DLQ is your own code (Pitfall 5)
 ```
 
 ```python
@@ -1545,8 +1603,8 @@ async def create_order_fixed(
 - 3 tasks per order = 42 jobs/second
 - Each ARQ worker handles 50 concurrent coroutines, each task takes ~200ms (SES call)
 - Throughput per worker: 50 / 0.2s = 250 jobs/second
-- Required workers for 42 jobs/s: 1 worker with headroom (deploy with 2 for HA)
-- Redis memory: each ARQ job JSON blob ~500 bytes; 42 jobs/s with 3600s TTL = ~75MB
+- Required workers for 42 jobs/s: 1 worker with headroom (deploy 4 for CPU cores and fault isolation)
+- Redis memory: each ARQ job blob (pickle) ~500 bytes; 42 jobs/s with 3600s TTL = ~75MB
 
 Every line above is one identity applied twice. It is Little's Law:
 
@@ -1582,29 +1640,31 @@ fleet's only job is to have at least `L` execution slots available.
 ```
 
 Both routes land on 0.17, because they are the same equation rearranged — `L / max_jobs` and
-`lambda / (max_jobs / W)` are algebraically identical. Deploying 2 workers is not capacity
-headroom (6x is already in hand); it buys fault isolation, which is the point Discussion
+`lambda / (max_jobs / W)` are algebraically identical. Deploying 4 workers is not about
+capacity (one worker already has 6x headroom). It buys CPU cores and fault isolation, which is the point Discussion
 Question 3 makes.
 
 **Where the estimate breaks.** `W` is the whole lever. If SES degrades from 200 ms to 2 s,
 `L` jumps from 8.3 to 83 in-flight jobs — still inside one worker's 50 slots? No: 83 > 50, so a
-10x latency regression on an unchanged request rate silently turns a 1-worker deployment into a
+10x latency regression on an unchanged request rate silently turns a 1-worker requirement into a
 2-worker requirement. Alert on task *duration*, not just task rate.
 
 #### Discussion Questions
 
-1. Why does the implementation use `SET NX EX` for idempotency instead of a database
+1. Why does the implementation use a Redis key for idempotency instead of a database
    UNIQUE constraint for email sends?
    Database constraints work for idempotency but require a DB write on every task check.
-   `SET NX EX` in Redis is O(1) and ~0.3ms versus ~3ms for a DB roundtrip, 10x faster.
+   A Redis key costs ~0.3ms versus ~3ms for a DB roundtrip, 10x faster. The key is set after
+   the send, so a crash between the two can send a second email: that is at-least-once.
    However, for the `credit_loyalty_points` task, a DB UNIQUE constraint is preferable
    because the idempotency guarantee must survive a Redis flush — the DB is the system
    of record for financial data.
 
 2. What happens if the Redis broker goes down between the DB save and the enqueue call?
    The `asyncio.gather` for the three enqueue calls will raise a `ConnectionError`. The
-   HTTP route should catch this and return 503 so the client retries. Without the Outbox
-   Pattern, there is a window where the order is saved in the DB but no tasks are enqueued.
+   HTTP route should catch this and return 503 so the client retries. The retry must carry the
+   same `X-Idempotency-Key`, stored on the order row with a UNIQUE constraint, or it saves a
+   second order. Without the Outbox Pattern, there is a window where the order is saved in the DB but no tasks are enqueued.
    For a production system with strict guarantees, implement the Outbox Pattern: write an
    `outbox_events` row atomically with the order insert, and poll it separately.
 

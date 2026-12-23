@@ -1,0 +1,132 @@
+# Raft: why new members must not come in all at once
+writer database-04
+page database/consistency_models_and_consensus/consistency_models_and_consensus.md
+stage 36 32.8 10
+at text 7,1.4 "votes for A"
+P cells 7,4.6 grey "_ _" side=26 tall=24
+et text 28.6,1.4 ""
+Q cells 28.6,4.6 grey hidden "_ _ _" side=26 tall=24
+A server 4,14 blue h=28 "" ""
+nA text 4,17 "A"
+lA cells 4,19.6 orange "_" side=58 tall=22
+B server 11.2,14 blue h=28 "" ""
+nB text 11.2,17 "B"
+lB cells 11.2,19.6 orange "_" side=58 tall=22
+C server 18.5,14 blue h=28 "" ""
+nC text 18.5,17 "C"
+lC cells 18.5,19.6 orange "_" side=58 tall=22
+D server 25.8,14 blue hidden h=28 "" ""
+nD text 25.8,17 ""
+lD cells 25.8,19.6 blue hidden "_" side=58 tall=22
+E server 33,14 blue hidden h=28 "" ""
+nE text 33,17 ""
+lE cells 33,19.6 blue hidden "_" side=58 tall=22
+N file-text 18.5,27.6 blue hidden h=26 "" ""
+nt text 21,26.7 left ""
+vA cells 5.5,4.6 green hidden "A" side=20 tall=18
+vB cells 8.5,4.6 green hidden "B" side=20 tall=18
+w1 cells 25.6,4.6 green hidden "E" side=20 tall=18
+w2 cells 28.6,4.6 green hidden "D" side=20 tall=18
+w3 cells 31.6,4.6 green hidden "C" side=20 tall=18
+u1 cells 28.6,4.6 green hidden "D" side=20 tall=18
+u2 cells 31.6,4.6 green hidden "C" side=20 tall=18
+s text 18.5,30.2 ""
+g text 18.5,32.2 "gold: leader, green: vote, orange: old list, blue: new"
+set lA[0] "list of 3"
+set lB[0] "list of 3"
+set lC[0] "list of 3"
+
+> Servers A, B and C elect a leader. It needs a majority: 2 of the 3 on the list.
+quote C_old = {A, B, C}            majority = 2
+quote A votes A, B votes A          -> A wins 2 of 3
+show vA from A
+then show vB from B
+then paint A gold
+set at "votes for A: 2 of 3"
+
+> D and E join. The new list has 5 names, and it reaches C, D and E first.
+quote C_new = {A, B, C, D, E}      majority = 3
+quote A, B still on C_old
+hide vA+vB
+set at "votes for A"
+paint A blue
+show D+E+lD+lE
+set nD "D"
+set nE "E"
+then show N
+set nt "new list of 5"
+then send N lC
+send N lD
+send N lE
+then set lC[0] "list of 5"
+paint lC[0] blue
+set lD[0] "list of 5"
+set lE[0] "list of 5"
+
+> Before A and B get it, there is an election. For these two, 2 of 3 is enough.
+quote A votes A, B votes A          -> A wins 2 of 3
+quote there is a window where some nodes count majorities over the old set
+hide N
+set nt ""
+show vA from A
+then show vB from B
+then paint A gold
+set at "votes for A: 2 of 3"
+
+> C, D and E use the new list and vote for E: 3 of 5. Now there are two leaders.
+quote C, D, E vote E                -> E wins 3 of 5
+quote share no node -> two leaders, same term, divergent logs
+show Q
+set et "votes for E"
+then show w1 from E
+then show w2 from D
+then show w3 from C
+then paint E gold
+set et "votes for E: 3 of 5"
+then paint A+E red
+set s "two leaders in one term: no server is in both groups"
+expect 1 A red
+expect 1 E red
+
+> Start again. One fix: add one server at a time. D joins, so the new list has 4.
+quote Add or remove exactly one voter per step.
+math 3 + 1 = 4
+hide vA+vB+w1+w2+w3+Q
+hide E+lE
+set nE ""
+set et ""
+set at "votes for A"
+set s ""
+paint A blue
+set lD[0] ""
+set lC[0] "list of 3"
+paint lC[0] orange
+then show N
+set nt "new list of 4"
+then send N lC
+send N lD
+then set lC[0] "list of 4"
+paint lC[0] blue
+set lD[0] "list of 4"
+
+> A gets 2 of 3 as before and leads. D needs 3 of 4, and has its own vote and C.
+quote Any majority of `N` and any majority of `N+1` must overlap
+math 3 + 1 = 4
+hide N
+set nt ""
+show vA from A
+then show vB from B
+then paint A gold
+set at "votes for A: 2 of 3"
+then show Q
+set et "votes for D"
+then show u1 from D
+then show u2 from C
+then set et "votes for D: 2, needs 3"
+
+> D asks B for the third vote. But B votes only once in a term, so it says no.
+quote no joint phase is needed
+send Q[0] B "vote?"
+then send B Q[0] "no" red
+then paint B green
+set s "any 2 of 3 and any 3 of 4 share a server: one leader"

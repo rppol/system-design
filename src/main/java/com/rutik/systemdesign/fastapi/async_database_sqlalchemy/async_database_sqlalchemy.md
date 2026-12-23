@@ -48,7 +48,7 @@ Python version: 3.13/3.14. SQLAlchemy version: 2.1 (2.1.0 GA 2026-09-24; require
 
 **3. `expire_on_commit=False` is required.** By default, SQLAlchemy expires all loaded attributes after `commit()`. In sync code this triggers a lazy reload on next access. In async code that reload would require an `await` that Python cannot insert transparently, so the attribute raises `MissingGreenlet`. Disabling expiry means attributes stay valid post-commit, which is the correct behavior for request-response cycles where the session closes immediately after.
 
-**4. Connection pool belongs to the engine, not the session.** The `AsyncEngine` holds the pool. Sessions borrow connections from the pool only for the duration of an active transaction or query. Sessions should be short-lived (one request); engines should be long-lived (application lifetime).
+**4. Connection pool belongs to the engine, not the session.** The `AsyncEngine` holds the pool. A session borrows a connection at its first query and gives it back when the transaction ends. Sessions should be short-lived (one request); engines should be long-lived (application lifetime).
 
 **5. Eager loading by default in async.** Assume any relationship you will touch in a handler must be listed in the query's `options(...)`. Lazy loading is not available; `lazy="raise"` can be set on relationships to surface accidental lazy access at test time rather than in production.
 
@@ -132,24 +132,21 @@ sequenceDiagram
 
     C->>DI: FastAPI Request
     DI->>Dep: resolve yield dependency
-    Dep->>Eng: borrow connection
-    Eng->>DB: checkout connection
-    DB-->>Eng: connection granted
-    Eng-->>Dep: AsyncSession
-    Dep->>H: hand off session
+    Dep->>H: hand off AsyncSession, no connection yet
     H->>Dep: await session.execute(select(...))
+    Dep->>Eng: borrow connection
+    Eng-->>Dep: connection
     Dep->>DB: compiled SQL sent via asyncpg
     DB-->>Dep: rows returned
     Dep-->>H: result rows
-    H->>Dep: await session.commit()
+    H-->>DI: return value, serialized (Pydantic)
+    Note over Dep,Eng: code after yield, scope="function"
     Dep->>DB: COMMIT (or ROLLBACK on error)
-    H-->>C: Response serialized (Pydantic)
-    Note over Dep,Eng: finally block in yield dependency
-    Dep->>Eng: await session.close()
-    Eng->>Eng: connection returned to pool
+    Dep->>Eng: connection returned to pool
+    DI-->>C: response sent
 ```
 
-The `get_async_session()` yield dependency borrows a connection from the pool, hands the `AsyncSession` to the route handler, and — whether the handler succeeds or raises — commits or rolls back before its `finally` block returns the connection to the pool.
+The `get_async_session()` yield dependency hands an `AsyncSession` to the route handler. The session borrows a connection at the first query. When the handler is done, the dependency commits, or rolls back after an exception, and the connection goes back to the pool. With `scope="function"` all of this happens before the response is sent, so a failed commit becomes an error response (see §6.3).
 
 ### 5.2 N+1 query problem: before and after
 
@@ -162,6 +159,8 @@ xychart-beta
 ```
 
 The broken loop issues 1 query for the users plus 100 individual per-user `SELECT`s (101 total); `selectinload` replaces the 100 individual queries with a single batched `SELECT ... WHERE user_id IN (...)` (2 total).
+
+<!-- clip n-plus-one-round-trips -->
 
 **Put simply.** "The cost of N+1 is not the database's work, it is the network round-trips —
 you pay one full latency hop per row returned by the first query." That reframing is the
@@ -320,6 +319,8 @@ class Base(DeclarativeBase):
 fail — it queues, and only raises after waiting `pool_timeout` seconds." The queue is the
 part that gets missed, because it converts a capacity problem into a latency problem first.
 
+<!-- clip pool-serves-in-waves -->
+
 | Symbol | What it is |
 |--------|------------|
 | `pool_size=5` | Connections kept open permanently by this worker, reused across requests |
@@ -416,6 +417,8 @@ Usage in a route:
 
 ```python
 # routes/users.py
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -426,11 +429,14 @@ from models import User, Post
 
 router = APIRouter(prefix="/users", tags=["users"])
 
+# scope="function": the commit runs before the response is sent
+SessionDep = Annotated[AsyncSession, Depends(get_async_session, scope="function")]
+
 
 @router.get("/{user_id}/posts")
 async def list_user_posts(
     user_id: int,
-    session: AsyncSession = Depends(get_async_session),
+    session: SessionDep,
 ) -> list[dict]:
     result = await session.execute(
         select(User)
@@ -442,6 +448,8 @@ async def list_user_posts(
         raise HTTPException(status_code=404, detail="User not found")
     return [{"id": p.id, "title": p.title} for p in user.posts]
 ```
+
+`scope="function"` matters because this dependency commits in its exit code. With the default `scope="request"` that code runs after the response is sent, so the client can hold a 200 for a commit that then fails. The alternative is to call `await session.commit()` in the handler. See [yield dependencies and scopes](../dependency_injection_in_fastapi/yield_dependencies_and_scopes.md).
 
 ### 6.4 CRUD operations with 2.0 API
 
@@ -671,9 +679,9 @@ async def create_and_return_user(session: AsyncSession, email: str) -> dict:
     user = User(email=email, name="Alice")
     session.add(user)
     await session.commit()
-    # After commit, SQLAlchemy expires all attributes by default.
-    # Accessing user.email here triggers a lazy reload => MissingGreenlet
-    return {"id": user.id, "email": user.email}  # MissingGreenlet on user.email
+    # After commit, SQLAlchemy expires all attributes by default, the primary key too.
+    # The first read triggers a lazy reload => MissingGreenlet
+    return {"id": user.id, "email": user.email}  # MissingGreenlet on user.id
 
 
 # FIX: set expire_on_commit=False in the session factory
@@ -689,6 +697,8 @@ async def create_and_return_user(session: AsyncSession, email: str) -> dict:
     await session.commit()
     return {"id": user.id, "email": user.email}  # safe: no lazy reload attempted
 ```
+
+<!-- clip commit-blanks-the-loaded-fields -->
 
 ### Pitfall 3: Creating `AsyncEngine` inside a request handler
 
@@ -715,7 +725,7 @@ AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_co
 @router.get("/users/{user_id}")
 async def get_user(
     user_id: int,
-    session: AsyncSession = Depends(get_async_session),
+    session: AsyncSession = Depends(get_async_session, scope="function"),
 ):
     ...
 ```
@@ -729,7 +739,7 @@ async def get_all_users_with_post_count(session: AsyncSession) -> list[dict]:
     users = result.scalars().all()
     output = []
     for user in users:
-        # BROKEN: each iteration triggers a new SELECT (or MissingGreenlet)
+        # BROKEN: each iteration sends a new SELECT
         posts_result = await session.execute(
             select(Post).where(Post.author_id == user.id)
         )
@@ -785,8 +795,10 @@ change that breaks asyncpg silently until it breaks loudly. SQLAlchemy's asyncpg
 objects per DBAPI connection (default 100). Prepared statements live on a *server* connection.
 In transaction mode PgBouncer hands you a different server connection per transaction, so the
 statement your driver believes is prepared may not exist there — and asyncpg names its
-prepared statements in numeric order, so two clients will both ask for `__asyncpg_stmt_1__`
-on the same server connection.
+prepared statements in numeric order in each process, so two worker processes will both ask for
+`__asyncpg_stmt_1__` on the same server connection.
+
+<!-- clip prepared-name-lands-on-another-server-connection -->
 
 ```python
 # BROKEN: the default engine, pointed at PgBouncer in transaction mode
@@ -880,7 +892,7 @@ SQLAlchemy's lazy loader is implemented using greenlets — lightweight coroutin
 **Q2: What is the difference between `selectinload` and `joinedload`, and when do you choose each?**
 **Short:** Use joinedload for to-one relationships and selectinload for to-many relationships, to avoid cartesian-product row inflation.
 
-`selectinload` issues a second `SELECT ... WHERE id IN (...)` query after loading the parent objects. `joinedload` issues a single `LEFT OUTER JOIN` query. Use `joinedload` for many-to-one (or one-to-one) relationships where there is at most one related object per parent row — a join does not multiply rows. Use `selectinload` for one-to-many and many-to-many relationships where a join would produce a cartesian product, inflating result set size and wasting bandwidth. Practical rule: if loading 100 users each with 50 posts, a join returns 5,000 rows; selectinload returns 100 + 100 = 200 rows in two queries.
+`selectinload` issues a second `SELECT ... WHERE id IN (...)` query after loading the parent objects. `joinedload` issues a single `LEFT OUTER JOIN` query. Use `joinedload` for many-to-one (or one-to-one) relationships where there is at most one related object per parent row — a join does not multiply rows. Use `selectinload` for one-to-many and many-to-many relationships where a join would produce a cartesian product, inflating result set size and wasting bandwidth. Practical rule: for 100 users with 50 posts each, a join returns 5,000 rows, and each row repeats all columns of its user. `selectinload` returns 100 user rows and 5,000 post rows in two queries, so each user is sent once.
 
 **Q3: Why must `expire_on_commit=False` be set for async sessions?**
 **Short:** expire_on_commit=False stops post-commit attribute expiry, since async code cannot implicitly re-fetch a value without an await.
@@ -953,7 +965,7 @@ The same listener, incrementing a Prometheus counter instead of a list, gives co
 **Q11: Can you use `AsyncSession` inside a Celery task?**
 **Short:** AsyncSession only works in a Celery task via asyncio.run() per call, which is less efficient than sync SQLAlchemy or an async-native queue.
 
-Celery tasks are synchronous by default and run in a thread pool, not an asyncio event loop. Running async code in a Celery task requires `asyncio.run(my_async_function())` inside the task, which creates a new event loop per task call. This works but is inefficient. Better alternatives: (1) use sync SQLAlchemy in Celery tasks, (2) use `celery[gevent]` or `celery[eventlet]` for async workers, or (3) migrate background tasks to `ARQ` or `Dramatiq` which have native async support.
+Celery tasks are synchronous functions, and the default prefork pool runs them in worker processes, not in an asyncio event loop. Running async code in a Celery task requires `asyncio.run(my_async_function())` inside the task, which creates a new event loop per task call. This works but is inefficient. Better alternatives: (1) use sync SQLAlchemy in Celery tasks, or (2) migrate background tasks to `ARQ` or `Dramatiq` which have native async support.
 
 **Q12: What is the transaction isolation level for `AsyncSession` by default, and how do you change it?**
 **Short:** AsyncSession defaults to the driver's isolation level, READ COMMITTED for PostgreSQL over asyncpg, overridable per connection or engine.
@@ -1011,7 +1023,7 @@ async def client(async_session: AsyncSession):
 In SQLAlchemy 2.0, `AsyncSession` uses "autobegin" behavior: the first DML or `execute()` call automatically begins a transaction. There is no need to explicitly call `session.begin()` before the first query. However, you must explicitly call `await session.commit()` or `await session.rollback()` when done — there is no autocommit. If you discard the session without committing, the transaction is rolled back when the session is closed.
 
 **Q15: How do you handle database connection errors and retry logic with async SQLAlchemy?**
-**Short:** Retry OperationalError failures with tenacity, rolling back the failed transaction before each retry attempt.
+**Short:** Retry OperationalError with tenacity, and open a new session for each attempt so that no failed transaction is reused.
 
 SQLAlchemy raises `sqlalchemy.exc.OperationalError` (subclass of `DBAPIError`) for connection-level failures. Implement retry at the service layer using `tenacity`:
 
@@ -1025,12 +1037,13 @@ from sqlalchemy.exc import OperationalError
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=0.1, min=0.1, max=2),
 )
-async def resilient_query(session: AsyncSession, user_id: int) -> User | None:
-    result = await session.execute(select(User).where(User.id == user_id))
-    return result.scalar_one_or_none()
+async def resilient_query(user_id: int) -> User | None:
+    async with AsyncSessionLocal() as session:  # a new session for each attempt
+        result = await session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
 ```
 
-Note: do not retry within a failed transaction — roll back first, then retry. The `yield` dependency pattern handles this by rolling back on exception before the session is closed.
+Do not retry inside a failed transaction. Here each attempt opens its own session, and leaving the `async with` block rolls the failed one back. The `yield` dependency cannot do this for you: its rollback runs only after the last retry has failed. If the retry must use the request's session, call `await session.rollback()` before each new attempt, and repeat the whole transaction, not only the last query.
 
 **Q16: What is the `lazy="raise"` relationship strategy and when should you use it?**
 **Short:** lazy="raise" fails immediately on an un-eager-loaded relationship, forcing explicit query options instead of silent N+1 queries.
@@ -1044,7 +1057,7 @@ SQLAlchemy's asyncpg dialect calls `asyncpg.connection.prepare()` for every stat
 caches the objects per DBAPI connection. Prepared statements are server-connection state, and
 in transaction mode PgBouncer gives you a different server connection per transaction — so a
 statement the driver believes exists may not be there, and because asyncpg names them in
-numeric order two clients both ask for `__asyncpg_stmt_1__` on the same server connection. It
+numeric order in each process, two worker processes both ask for `__asyncpg_stmt_1__` on the same server connection. It
 never reproduces on a single-connection dev box; it appears the first time two requests
 overlap in production. Fix it on PgBouncer's side first: since 1.21.0 it tracks protocol-level
 prepared statements itself and rewrites them onto per-server-connection names, and since 1.24.0
@@ -1079,21 +1092,21 @@ hazards, so it is not a production data layer yet — see
 
 3. **Use `lazy="raise"` on all relationships in production models.** It surfaces accidental lazy loads during development and testing rather than in production under load.
 
-4. **Always use the 2.0-style `select()` API.** The legacy `session.query(User)` style is soft-deprecated and removed in future versions. Write `select(User)` from day one.
+4. **Always use the 2.0-style `select()` API.** `session.query(User)` is the legacy API: it stays on the synchronous `Session`, and `AsyncSession` does not have it. Write `select(User)` from day one.
 
 5. **Keep `AsyncEngine` and `async_sessionmaker` at module level.** Create them once at application startup, not inside request handlers or dependency functions. This is the only way the connection pool provides value.
 
 6. **Separate your repository layer from your route layer.** Routes call repository functions; repository functions accept a session parameter. This makes testing trivial: inject a test session into the repository function without HTTP overhead.
 
-7. **Scope transactions to the service layer, not the repository layer.** Individual repository methods should not commit; the service function that orchestrates multiple repository calls should own the transaction boundary. The FastAPI yield dependency commits only if no exception was raised by the route handler.
+7. **Scope transactions to the service layer, not the repository layer.** Individual repository methods should not commit; the service function that orchestrates multiple repository calls should own the transaction boundary. The FastAPI yield dependency commits only if no exception was raised by the route handler. Declare it with `scope="function"` so that the commit runs before the response.
 
 8. **Use `await session.flush()` to get auto-generated IDs before committing.** If you need to reference a just-inserted row's primary key within the same request (e.g., to insert a related row), flush first to trigger the `RETURNING id` round-trip.
 
-9. **Configure `pool_recycle` for long-running processes.** Set it shorter than the tightest idle timeout on the path — PostgreSQL's `idle_in_transaction_session_timeout`, MySQL's `wait_timeout`, and any firewall or load-balancer idle timeout. `pool_recycle=1800` (30 min) suits a database-only path; behind a cloud load balancer that drops idle connections at 60–350 seconds, drop it below that number instead, or rely on `pool_pre_ping=True` to catch the drop at checkout.
+9. **Configure `pool_recycle` for long-running processes.** Set it shorter than the tightest idle timeout on the path — PostgreSQL's `idle_session_timeout`, MySQL's `wait_timeout`, and any firewall or load-balancer idle timeout. `pool_recycle=1800` (30 min) suits a database-only path; behind a cloud load balancer that drops idle connections at 60–350 seconds, drop it below that number instead, or rely on `pool_pre_ping=True` to catch the drop at checkout.
 
 10. **Use `session.execute(insert(Model), list_of_dicts)` for bulk inserts.** For inserting 100+ rows, a single execute call with a list is orders of magnitude faster than looping `session.add()`, because the whole batch costs one round-trip instead of one per row (see §6.5). Measure the crossover on your own hardware rather than trusting a quoted figure.
 
-11. **Run Alembic autogenerate in CI.** After every model change, run `alembic revision --autogenerate -m "..."` and commit the resulting migration file. Add a CI check that verifies the generated migration is not empty (which would indicate a model change without a corresponding migration).
+11. **Run Alembic autogenerate in CI.** After every model change, run `alembic revision --autogenerate -m "..."` and commit the resulting migration file. Add `alembic check` to CI: it fails when autogenerate finds a change in the models that has no migration.
 
 12. **Do not share sessions across concurrent tasks.** `AsyncSession` is not safe for concurrent use. Each task that issues queries concurrently must have its own session.
 
@@ -1268,19 +1281,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from models import User, Document
 
 
-async def soft_delete_user(session: AsyncSession, user_id: int) -> None:
+async def soft_delete_user(
+    session: AsyncSession, tenant_id: int, user_id: int
+) -> bool:
     """
-    Soft-delete a user and all their documents in a single transaction.
+    Soft-delete a user of this tenant and all their documents in one transaction.
+    Returns False when the tenant has no such active user.
     The yield dependency commits on success, rolls back on error.
     """
     now = datetime.now(tz=timezone.utc)
 
-    # Mark user deleted
-    await session.execute(
+    # Mark user deleted, only inside the caller's tenant
+    result = await session.execute(
         update(User)
-        .where(User.id == user_id)
+        .where(User.id == user_id, User.tenant_id == tenant_id, User.is_active)
         .values(is_active=False, deleted_at=now)
     )
+    if result.rowcount == 0:
+        return False
 
     # Cascade soft-delete to documents
     await session.execute(
@@ -1288,39 +1306,41 @@ async def soft_delete_user(session: AsyncSession, user_id: int) -> None:
         .where(Document.owner_id == user_id)
         .values(is_deleted=True)
     )
-    # No commit here — the yield dependency commits after the route handler returns
+    # No commit here: the yield dependency commits after the route handler returns
+    return True
 ```
 
 ### Route handler
 
 ```python
 # routes/users.py
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+from auth import get_current_user
 from dependencies import get_async_session
+from models import User
 from services import user_service, document_service
 
-router = APIRouter(prefix="/tenants/{tenant_id}/users", tags=["users"])
+router = APIRouter(prefix="/users", tags=["users"])
+SessionDep = Annotated[AsyncSession, Depends(get_async_session, scope="function")]
+# The tenant comes from the verified token. A tenant ID in the URL could name any tenant.
+Caller = Annotated[User, Depends(get_current_user)]
 
 
 @router.get("")
-async def list_tenant_users(
-    tenant_id: int,
-    session: AsyncSession = Depends(get_async_session),
-):
+async def list_tenant_users(caller: Caller, session: SessionDep):
     from services.user_service import list_users_with_doc_count
-    return await list_users_with_doc_count(session, tenant_id)
+    return await list_users_with_doc_count(session, caller.tenant_id)
 
 
 @router.delete("/{user_id}")
-async def delete_user(
-    tenant_id: int,
-    user_id: int,
-    session: AsyncSession = Depends(get_async_session),
-):
-    await user_service.soft_delete_user(session, user_id)
+async def delete_user(user_id: int, caller: Caller, session: SessionDep):
+    if not await user_service.soft_delete_user(session, caller.tenant_id, user_id):
+        raise HTTPException(status_code=404, detail="User not found")
     return {"status": "deleted"}
-    # yield dependency commits the transaction after this return
+    # the yield dependency commits after this return and before the response is sent
 ```
 
 ### Connection pool sizing for this deployment

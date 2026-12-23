@@ -69,7 +69,7 @@ Every number below is derived, not asserted — the goal is to show the arithmet
 | Publish rate (inbound to Redis) | 100,000 × 0.05 | 5,000 publishes/sec |
 | Average pods holding a live subscriber for a given room | rooms average ~20 members spread roughly evenly across 10-14 pods | ≈10 pods/publish |
 | Pod-level delivery events/sec | 5,000 × 10 | 50,000 pod-deliveries/sec |
-| Egress client sends/sec (≈1 local connection reached per pod-delivery, on average) | 50,000 × 1 | ≈50,000 messages/sec fanned out to clients |
+| Egress client sends/sec (20 members on ≈10 pods, so ≈2 local connections per pod-delivery) | 50,000 × 2 | ≈100,000 messages/sec fanned out to clients |
 
 This is the number that has to clear Redis's `PUBLISH` ceiling (§10) — not the 5,000 publishes/sec, because `PUBLISH` cost is O(subscribers), so it is delivery volume, not call volume, that matters.
 
@@ -78,8 +78,8 @@ This is the number that has to clear Redis's `PUBLISH` ceiling (§10) — not th
 | Step | Arithmetic | Result |
 |------|-----------|--------|
 | Average message payload (JSON: content + room_id + user_id + ts + type) | measured | ≈300 bytes |
-| Aggregate egress bandwidth | 50,000 msg/s × 300 B | 15 MB/s ≈ 120 Mbps |
-| Per-pod egress bandwidth (14 pods) | 15 MB/s / 14 | ≈1.1 MB/s ≈ 9 Mbps/pod |
+| Aggregate egress bandwidth | 100,000 msg/s × 300 B | 30 MB/s ≈ 240 Mbps |
+| Per-pod egress bandwidth (14 pods) | 30 MB/s / 14 | ≈2.1 MB/s ≈ 17 Mbps/pod |
 
 Trivial for a modern NIC — bandwidth is never the bottleneck in chat; connection count and per-message CPU (JSON parse/serialize, asyncio task scheduling) are.
 
@@ -125,7 +125,7 @@ flowchart LR
     pod1 -->|"2. JWT auth on<br/>first message"| pod1
     pod1 -->|"3. subscribe to<br/>room channel"| redis
     pod1 -->|"4. publish inbound<br/>message"| redis
-    redis -.->|"fan-out<br/>(self, skip)"| pod1
+    redis -.->|"fan-out<br/>(self too)"| pod1
     redis -.->|"fan-out"| pod2
     pod1 -.->|"async write<br/>background task"| postgres
 
@@ -173,11 +173,11 @@ sequenceDiagram
     P1->>CA: 101 Switching Protocols
     CA->>P1: auth frame, JWT
     P1->>P1: verify JWT, check room membership
-    P1->>R: SUBSCRIBE room:general
+    P1->>R: SUBSCRIBE room:general, wait for the confirmation
     P1->>CA: auth_ok
     CA->>P1: message frame
     P1->>R: PUBLISH room:general, payload
-    R-->>P1: fan-out, self, skipped by app logic
+    R-->>P1: fan-out, self too, the sender's own copy is its receipt
     R-->>P2: fan-out
     P2->>CB: deliver to local connections
     Note over P1,P2: neither pod needed to know<br/>where the other client lives
@@ -252,18 +252,28 @@ class ConnectionManager:
 
     def __init__(self, redis_client: redis.Redis) -> None:
         self._redis = redis_client
+        # ONE pub/sub connection for all rooms of this pod. One per room would
+        # pass Redis's maxclients (10,000 by default) with a few thousand rooms.
+        self._pubsub = redis_client.pubsub()
         # room_id -> {ws_id -> (WebSocket, asyncio.Queue)}
         self._rooms: dict[str, dict[int, tuple[WebSocket, asyncio.Queue[str]]]] = {}
-        self._subscriber_tasks: dict[str, asyncio.Task[None]] = {}
+        self._confirmed: dict[str, asyncio.Event] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def register(self, room_id: str, ws: WebSocket) -> asyncio.Queue[str]:
+    async def start(self) -> None:
+        # A channel of its own keeps the subscription open when no room is.
+        await self._pubsub.subscribe("pod:control")
+        self._spawn(self._read_redis())
+
+    async def register(self, room_id: str, ws: WebSocket) -> asyncio.Queue[str]:
         """
         Register an ALREADY-accepted, ALREADY-authorised socket for fan-out.
-        Returns the per-connection send queue.
+        Returns the per-connection send queue once Redis confirmed the
+        subscription, so no message after auth_ok is missed.
 
         Deliberately does not call ws.accept(): the handshake must complete
         before the client can send its auth frame, but the socket must not
@@ -272,68 +282,70 @@ class ConnectionManager:
         socket into the room's broadcast set for the whole auth window.
         """
         q: asyncio.Queue[str] = asyncio.Queue(maxsize=QUEUE_MAX)
-        ws_id = id(ws)
-        self._rooms.setdefault(room_id, {})[ws_id] = (ws, q)
-
-        if room_id not in self._subscriber_tasks:
-            task = asyncio.create_task(
-                self._redis_subscriber(room_id),
-                name=f"redis-sub-{room_id}",
-            )
-            self._subscriber_tasks[room_id] = task
-
+        self._rooms.setdefault(room_id, {})[id(ws)] = (ws, q)
+        if room_id not in self._confirmed:
+            self._confirmed[room_id] = asyncio.Event()
+            try:
+                await self._pubsub.subscribe(f"room:{room_id}")
+            except redis.RedisError:
+                self._confirmed.pop(room_id, None)  # the next client tries again
+                raise
+        await asyncio.wait_for(self._confirmed[room_id].wait(), timeout=5)
         return q
 
-    def disconnect(self, room_id: str, ws: WebSocket) -> None:
-        room = self._rooms.get(room_id, {})
+    async def disconnect(self, room_id: str, ws: WebSocket) -> None:
+        room = self._rooms.get(room_id)
+        if room is None:
+            return
         room.pop(id(ws), None)
         if not room:
-            self._rooms.pop(room_id, None)
-            task = self._subscriber_tasks.pop(room_id, None)
-            if task:
-                task.cancel()
+            del self._rooms[room_id]
+            self._confirmed.pop(room_id, None)
+            await self._pubsub.unsubscribe(f"room:{room_id}")
 
     async def publish(self, room_id: str, payload: dict) -> None:
-        """Publish a message to Redis so ALL pods receive it."""
+        """Number the message, then publish it to Redis so ALL pods receive it."""
+        payload["seq"] = await self._redis.incr(f"seq:{room_id}")
         await self._redis.publish(f"room:{room_id}", json.dumps(payload))
+
+    def all_connections(self) -> list[WebSocket]:
+        return [ws for room in self._rooms.values() for ws, _ in room.values()]
 
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
 
-    async def _redis_subscriber(self, room_id: str) -> None:
-        """
-        Long-running coroutine: subscribes to Redis channel for this room
-        and enqueues received messages into all local WebSocket queues.
-        """
-        channel_name = f"room:{room_id}"
-        pubsub = self._redis.pubsub()
-        await pubsub.subscribe(channel_name)
-        logger.info("Subscribed to Redis channel %s", channel_name)
-        try:
-            async for raw in pubsub.listen():
-                if raw["type"] != "message":
-                    continue
-                text: str = raw["data"]
-                room = self._rooms.get(room_id, {})
-                dead: list[int] = []
-                for ws_id, (_, q) in room.items():
-                    try:
-                        q.put_nowait(text)
-                    except asyncio.QueueFull:
-                        logger.warning(
-                            "Queue full for ws_id=%s in room=%s, dropping message",
-                            ws_id,
-                            room_id,
-                        )
-                        dead.append(ws_id)
-                for ws_id in dead:
-                    room.pop(ws_id, None)
-        except asyncio.CancelledError:
-            raise  # never swallow cancellation
-        finally:
-            await pubsub.unsubscribe(channel_name)
-            await pubsub.aclose()
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _read_redis(self) -> None:
+        """Enqueues every message into the queues of the local sockets of its room."""
+        while True:
+            try:
+                async for raw in self._pubsub.listen():
+                    room_id = raw["channel"].removeprefix("room:")
+                    if raw["type"] == "subscribe" and room_id in self._confirmed:
+                        self._confirmed[room_id].set()
+                    elif raw["type"] == "message":
+                        self._deliver(room_id, raw["data"])
+            except (redis.ConnectionError, redis.TimeoutError):
+                # The next listen() connects again and subscribes to all rooms again.
+                logger.exception("Redis pub/sub lost, retrying")
+                await asyncio.sleep(1)
+
+    def _deliver(self, room_id: str, text: str) -> None:
+        room = self._rooms.get(room_id, {})
+        for ws_id, (ws, q) in list(room.items()):
+            try:
+                q.put_nowait(text)
+            except asyncio.QueueFull:
+                # Close it. A socket that only leaves the room stays open, answers
+                # pings, and gets nothing more, so its client never reconnects.
+                logger.warning("Queue full in room=%s, closing the socket", room_id)
+                room.pop(ws_id)
+                self._spawn(ws.close(code=4009, reason="too slow"))
 ```
 
 ### 4.3 WebSocket Endpoint with JWT Auth and Heartbeat
@@ -347,6 +359,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
+import redis.asyncio as redis
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
@@ -369,6 +382,7 @@ class ChatMessage(BaseModel):
     token: str | None = None
     content: str | None = None
     client_msg_id: str | None = None  # client-generated UUID for dedup, see 4.6
+    last_seq: int | None = None  # auth frame only: the last message the client has, see 4.7
 
 
 AUTH_TIMEOUT = 10.0  # seconds to send auth frame after connect
@@ -411,22 +425,26 @@ async def websocket_endpoint(
         await websocket.close(code=4003, reason="auth failed")
         return
 
-    # Only now does the socket enter the room's broadcast set.
-    send_queue = manager.register(room_id, websocket)
-    await websocket.send_text(json.dumps({"type": "auth_ok", "user_id": user_id}))
-    logger.info("User %s joined room %s", user_id, room_id)
-
-    # --- Phase 2: main loop ---
-    writer_task = asyncio.create_task(
-        _queue_writer(websocket, send_queue),
-        name=f"writer-{id(websocket)}",
-    )
-    ping_task = asyncio.create_task(
-        _heartbeat(websocket, pong_event, room_id),
-        name=f"ping-{id(websocket)}",
-    )
-
+    writer_task = ping_task = None
     try:
+        # Only now does the socket enter the room's broadcast set. From here on,
+        # every way out must pass the finally below, or a dead socket stays in the room.
+        send_queue = await manager.register(room_id, websocket)
+        await websocket.send_text(json.dumps({"type": "auth_ok", "user_id": user_id}))
+        # Live messages wait in send_queue until the missed ones are out.
+        await _replay_since(session_factory, room_id, first.last_seq, websocket)
+        logger.info("User %s joined room %s", user_id, room_id)
+
+        # --- Phase 2: main loop ---
+        writer_task = asyncio.create_task(
+            _queue_writer(websocket, send_queue),
+            name=f"writer-{id(websocket)}",
+        )
+        ping_task = asyncio.create_task(
+            _heartbeat(websocket, pong_event, room_id),
+            name=f"ping-{id(websocket)}",
+        )
+
         while True:
             raw = await websocket.receive_text()
             msg = ChatMessage.model_validate_json(raw)
@@ -448,17 +466,27 @@ async def websocket_endpoint(
                     "ts": datetime.now(timezone.utc).isoformat(),
                 }
                 # broadcast-first via Redis, persist asynchronously
-                await manager.publish(room_id, payload)
+                try:
+                    await manager.publish(room_id, payload)
+                except redis.RedisError:
+                    error = {"type": "error", "client_msg_id": msg.client_msg_id}
+                    await websocket.send_text(json.dumps(error))
+                    continue
                 task = asyncio.create_task(persist_message(payload, session_factory))
                 _persist_tasks.add(task)
                 task.add_done_callback(_persist_tasks.discard)
 
     except WebSocketDisconnect:
         logger.info("User %s disconnected from room %s", user_id, room_id)
+    except Exception:
+        # Redis or the database failed. The client connects again and catches up.
+        logger.exception("Closing socket of user %s", user_id)
+        await websocket.close(code=1011, reason="try again")
     finally:
-        writer_task.cancel()
-        ping_task.cancel()
-        manager.disconnect(room_id, websocket)
+        for task in (writer_task, ping_task):
+            if task:
+                task.cancel()
+        await manager.disconnect(room_id, websocket)
 
 
 async def _queue_writer(ws: WebSocket, q: asyncio.Queue[str]) -> None:
@@ -525,8 +553,8 @@ flowchart LR
         qfull -->|"no"| enqueue("put_nowait<br/>into queue")
         enqueue --> writer("writer coroutine<br/>drains queue")
         writer --> send(["ws.send_text<br/>to client"])
-        qfull -->|"yes"| drop("drop message")
-        drop --> evict("flag connection<br/>for eviction")
+        qfull -->|"yes"| drop("remove from<br/>the room")
+        drop --> evict("close ws<br/>code 4009")
     end
 
     subgraph HB["Heartbeat: ping / pong"]
@@ -552,11 +580,15 @@ flowchart LR
     class remove mathOp
 ```
 
-Two independent decision trees guard the connection: a full queue drops the message and marks the connection for eviction rather than blocking every other subscriber in the room, while a missed pong closes the socket within 30 seconds total (20 s interval + 10 s timeout), satisfying the zombie-cleanup requirement.
+Two independent decision trees guard the connection: a full queue closes that one socket rather than blocking every other subscriber in the room, while a missed pong closes the socket within 30 seconds total (20 s interval + 10 s timeout), satisfying the zombie-cleanup requirement.
+
+The close matters as much as the removal. A socket that is only taken out of the room stays open and still answers pings, so its client looks connected and gets no message. After the close with code 4009 the client connects again and catches up from its last `seq` (§4.7).
+
+<!-- clip evicted-socket-stays-open-and-deaf -->
 
 ### 4.5 What `await websocket.send_text()` Actually Does to a Slow Peer
 
-`send_text()` writes into the OS socket send buffer, not directly onto the wire. As long as the peer keeps reading, the kernel drains that buffer at network speed and the `await` returns almost instantly. The moment the peer stops reading — a suspended mobile app, a browser tab throttled in the background, a client stuck on a slow cellular link — the send buffer fills, and `send_text()` starts to actually block the coroutine that called it, waiting for buffer space that will not appear until the peer resumes or the connection is torn down. Without the bounded queue in §4.2, that blocked coroutine is the *shared* Redis subscriber for the whole room: one slow phone stalls delivery to every other member. The `asyncio.Queue(maxsize=64)` decouples "receiving from Redis" from "writing to this specific socket" — the slow socket's own dedicated writer coroutine blocks, and only that socket's queue backs up and eventually drops messages, exactly the isolation a shared broadcast loop cannot provide on its own.
+`send_text()` writes into the OS socket send buffer, not directly onto the wire. As long as the peer keeps reading, the kernel drains that buffer at network speed and the `await` returns almost instantly. The moment the peer stops reading — a suspended mobile app, a browser tab throttled in the background, a client stuck on a slow cellular link — the send buffer fills, and `send_text()` starts to actually block the coroutine that called it, waiting for buffer space that will not appear until the peer resumes or the connection is torn down. Without the bounded queue in §4.2, that blocked coroutine is the *shared* Redis subscriber for the whole room: one slow phone stalls delivery to every other member. The `asyncio.Queue(maxsize=64)` decouples "receiving from Redis" from "writing to this specific socket" — the slow socket's own dedicated writer coroutine blocks, and only that socket's queue fills up until the socket is closed, exactly the isolation a shared broadcast loop cannot provide on its own.
 
 ### 4.6 Ordering and At-Least-Once Delivery with Client-Side Dedup
 
@@ -568,37 +600,34 @@ Redis pub/sub gives no delivery guarantee and no ordering guarantee across publi
 ### 4.7 Reconnect and Catch-Up
 
 ```python
-# src/chat/router.py (excerpt — extends the auth frame handling in 4.3)
-class AuthFrame(BaseModel):
-    type: str = "auth"
-    token: str
-    room_id: str
-    last_message_id: int | None = None  # None on first-ever connect
-
-
+# src/chat/router.py (continued): called in 4.3 right after auth_ok
 async def _replay_since(
-    session_factory, room_id: str, last_message_id: int | None, websocket: WebSocket
+    session_factory, room_id: str, last_seq: int | None, websocket: WebSocket
 ) -> None:
     """Send missed messages before resuming live delivery, avoiding a gap."""
-    if last_message_id is None:
+    if last_seq is None:             # first-ever connect
         return
     async with session_factory() as session:
         rows = await session.execute(
             text(
-                "SELECT id, user_id, content, created_at FROM messages "
-                "WHERE room_id = :room_id AND id > :last_id ORDER BY id ASC LIMIT 500"
+                "SELECT seq, user_id, content, created_at FROM messages "
+                "WHERE room_id = :room_id AND seq > :last_seq ORDER BY seq ASC LIMIT 500"
             ),
-            {"room_id": room_id, "last_id": last_message_id},
+            {"room_id": room_id, "last_seq": last_seq},
         )
         for row in rows:
             await websocket.send_text(json.dumps({
                 "type": "replay",
-                "id": row.id,
+                "seq": row.seq,
                 "user_id": row.user_id,
                 "content": row.content,
                 "ts": row.created_at.isoformat(),
             }))
 ```
+
+`publish()` takes the `seq` of each message from a Redis counter of the room, so a live message carries its number before the database has the row. The client keeps the highest `seq` it has seen, sends it as `last_seq` in the auth frame, and discards a number it already has. A hole in the numbers means that a message was not saved yet when the replay ran, and the client then asks the REST history for it.
+
+<!-- clip missed-messages-after-reconnect -->
 
 The `LIMIT 500` is deliberate: a client offline for a week in a very active room should not receive an unbounded replay burst on the same connection that is also trying to establish live delivery. Past the limit, the client falls back to paginated REST history, which is a normal HTTP request/response and does not compete with the WebSocket's backpressure budget.
 
@@ -664,8 +693,7 @@ async def room_activity_feed(room_id: str) -> AsyncIterator[ServerSentEvent]:
     design — viewers cannot post through this endpoint, so WebSocket's
     full-duplex machinery (auth-frame handshake, receive loop, backpressure
     queue) is pure overhead here. FastAPI's SSE response handles the 15-second
-    keep-alive ping, Cache-Control: no-cache, X-Accel-Buffering: no, and
-    Last-Event-ID resume automatically.
+    keep-alive ping, Cache-Control: no-cache, and X-Accel-Buffering: no.
     """
     pubsub = redis_client.pubsub()
     await pubsub.subscribe(f"activity:{room_id}")
@@ -680,8 +708,8 @@ Chat itself still needs WebSocket, because the client must *send* — a message,
 | Dimension | WebSocket | SSE (native FastAPI) | Long-Polling |
 |-----------|-----------|-----|--------------|
 | Directionality | Full-duplex | Server-to-client only | Server-to-client (client re-connects each poll) |
-| Latency | ~1 ms (single TCP frame) | ~10 ms (HTTP headers per chunk) | 50-200 ms (new TCP + HTTP per poll) |
-| Reconnect/resume | Custom protocol (§4.7) | Built in — `Last-Event-ID` handled automatically | N/A, stateless by design |
+| Latency | ~1 ms (single TCP frame) | ~1 ms (the headers go out once, then one small chunk per event) | 50-200 ms (new TCP + HTTP per poll) |
+| Reconnect/resume | Custom protocol (§4.7) | The browser reconnects and sends `Last-Event-ID`; the server reads it and resumes | N/A, stateless by design |
 | Server connection cost | 1 fd + asyncio task | 1 fd + asyncio task | 1 fd per poll cycle |
 | Client send path | Same socket | None — needs a separate POST | Separate POST |
 | Best for | Chat, collaboration, games | Feeds, dashboards, notifications | Fallback or firewall-constrained environments |
@@ -712,7 +740,7 @@ sequenceDiagram
     CA->>P1: send message frame
     P1->>R: publish(room channel, payload)
     Note right of P1: asyncio.create_task,<br/>persist, not awaited
-    R-->>P1: fan-out, self, skip
+    R-->>P1: fan-out, self too
     R-->>P2: fan-out
     P1-->>P1: deliver to local<br/>room connections
     P2->>CB: deliver to local<br/>connections
@@ -736,7 +764,7 @@ The ordering is load-bearing and easy to get wrong, because the natural shape of
 
 ### 5.5 Backpressure and Stale Connection Detection
 
-**Choice: Per-connection `asyncio.Queue` with bounded capacity, drop-oldest-on-full, and periodic application-level ping.** Covered in full mechanical detail in §4.4-§4.5; the tradeoff summary is that a bounded queue trades a small, bounded amount of message loss for a slow consumer against protecting every other connection sharing that room's Redis subscriber, which is the only choice consistent with the P99 latency requirement for everyone else in the room.
+**Choice: Per-connection `asyncio.Queue` with bounded capacity, close-on-full, and periodic application-level ping.** Covered in full mechanical detail in §4.4-§4.5; the tradeoff summary is that a bounded queue trades a forced reconnect for a slow consumer against protecting every other connection sharing that room's Redis subscriber, which is the only choice consistent with the P99 latency requirement for everyone else in the room.
 
 ### 5.6 Redis Pub/Sub vs Kafka for Fan-Out
 
@@ -786,18 +814,18 @@ Every number below is quoted from a primary source — the company's own enginee
 |-----------|-------|
 | `fastapi.WebSocket` | Manages individual WS connection lifecycle (accept, receive, send, close) |
 | `fastapi.WebSocketDisconnect` | Exception raised when client closes the connection |
-| `fastapi.sse.EventSourceResponse` / `ServerSentEvent` | Native SSE for one-way streams (§5.1) — keep-alive, headers, and `Last-Event-ID` resume handled by FastAPI core, no third-party dependency |
+| `fastapi.sse.EventSourceResponse` / `ServerSentEvent` | Native SSE for one-way streams (§5.1): keep-alive and headers handled by FastAPI core, no third-party dependency |
 | `asyncio.create_task` + a task-reference set | Used three times: deferring the PostgreSQL write off the broadcast path, spawning the per-connection writer and heartbeat coroutines, and the replay-since query. `BackgroundTasks` is deliberately NOT used — it only drains after an HTTP response, so on a WebSocket route the task never runs. Every returned Task must stay referenced or it can be garbage-collected mid-flight |
 | `asyncio.Queue` | Per-connection bounded buffer that decouples slow consumers from the Redis subscriber |
 | `asyncio.wait_for` | Enforces auth timeout (10 s) and pong timeout (10 s) |
 | `redis.asyncio` | Async Redis client; `pubsub()` for subscription, `publish()`/`SETEX`/`EXPIRE` for fan-out and presence |
 | `sqlalchemy.ext.asyncio` | Async PostgreSQL session for non-blocking persistence and history replay |
-| `pydantic.BaseModel` | Validates inbound WebSocket JSON frames (`ChatMessage`, `AuthFrame`) |
-| `contextlib.asynccontextmanager` | Lifespan handler for startup/shutdown of Redis and DB connections, and for signaling graceful shutdown (§8) |
+| `pydantic.BaseModel` | Validates inbound WebSocket JSON frames (`ChatMessage`) |
+| `contextlib.asynccontextmanager` | Lifespan handler for startup/shutdown of Redis and DB connections, and for starting the Redis reader |
 | `PyJWT` | JWT decode and validation |
 | `httpx.AsyncClient` (test-only) | `AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")` for HTTP-side integration tests; the old `AsyncClient(app=app)` form raises `TypeError` since httpx 0.28.0 |
 | `TestClient.websocket_connect` | Context-manager based WebSocket test client for the chat endpoint itself |
-| Kubernetes `preStop` hook + `terminationGracePeriodSeconds` | Drives the graceful-drain sequence in §8 |
+| Kubernetes `preStop` hook + `terminationGracePeriodSeconds` | Starts the drain in §8 with `SIGUSR1` before `SIGTERM` |
 | Prometheus + `prometheus-fastapi-instrumentator` | Connection count, queue depth, close-code histogram, publish/delivery rate metrics (§8) |
 
 ---
@@ -809,11 +837,13 @@ Every number below is quoted from a primary source — the company's own enginee
 A pod that simply exits on `SIGTERM` drops every connection it holds simultaneously, and every one of those clients reconnects within the same few seconds — the thundering-herd war story in §9.1. The fix is a drain sequence that trades a slower deploy for a smooth reconnect curve:
 
 ```python
-# src/chat/main.py — lifespan with graceful drain
+# src/chat/main.py: lifespan and the drain
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
+import contextlib
+import signal
+import time
 from collections.abc import AsyncIterator
 
 import redis.asyncio as redis
@@ -823,29 +853,32 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from .connection_manager import ConnectionManager
 from .router import router
 
-DRAIN_GRACE_SECONDS = 25  # < terminationGracePeriodSeconds (30s) in the pod spec
+DRAIN_SECONDS = 20
 
 
-@asynccontextmanager
+async def drain(manager: ConnectionManager) -> None:
+    """Closes the sockets one after the other, spread over DRAIN_SECONDS."""
+    sockets, start = manager.all_connections(), time.monotonic()
+    for i, ws in enumerate(sockets, 1):
+        with contextlib.suppress(Exception):  # this one has gone already
+            await asyncio.wait_for(ws.close(code=1001, reason="server_restart"), timeout=1)
+        await asyncio.sleep(max(0, start + DRAIN_SECONDS * i / len(sockets) - time.monotonic()))
+
+
+@contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     redis_client = redis.from_url("redis://redis:6379", decode_responses=True)
     engine = create_async_engine("postgresql+asyncpg://user:pass@db/chat", pool_size=20)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-
     app.state.manager = ConnectionManager(redis_client)
-    app.state.session_factory = session_factory
-
-    yield  # --- application serves traffic ---
-
-    # SIGTERM arrives here (Uvicorn calls this on shutdown). Close every held
-    # connection with a proper 1001 and a jittered reconnect hint instead of
-    # just tearing down the process and letting the TCP RST do it.
-    close_tasks = [
-        ws.close(code=1001, reason="server_restart")
-        for room in app.state.manager.all_connections()
-        for ws in room
-    ]
-    await asyncio.gather(*close_tasks, return_exceptions=True)
+    await app.state.manager.start()
+    app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    # A signal and not a route: nobody outside the pod can send it.
+    tasks: set[asyncio.Task[None]] = set()
+    with contextlib.suppress(RuntimeError):  # TestClient runs the app in a thread
+        asyncio.get_running_loop().add_signal_handler(
+            signal.SIGUSR1, lambda: tasks.add(asyncio.create_task(drain(app.state.manager)))
+        )
+    yield
     await redis_client.aclose()
     await engine.dispose()
 
@@ -854,7 +887,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(router)
 ```
 
-The Kubernetes side of this: a `preStop` hook sleeps a few seconds so the pod stops receiving *new* connections (removed from the Service endpoints) before the app-level drain above starts closing *existing* ones, and `terminationGracePeriodSeconds` (30s) must exceed `DRAIN_GRACE_SECONDS` (25s) so Kubernetes never SIGKILLs the process mid-drain. On the client, the close code 1001 with reason `server_restart` — distinct from 4008's ping-timeout — drives an **exponential backoff with full jitter** before reconnecting (`sleep = random(0, min(cap, base * 2^attempt))`), which is what actually prevents the thundering herd: closing connections gracefully is necessary but not sufficient if every client reconnects on the same fixed delay.
+The drain cannot live after the `yield` of the lifespan. On `SIGTERM` Uvicorn first closes every open WebSocket with code 1012, all at once, and only then runs the lifespan shutdown code. So the Kubernetes `preStop` hook does the work before the signal: `sleep 3; kill -USR1 1; sleep 20`. In the first 3 seconds the pod is removed from the Service endpoints and stops receiving *new* connections. The signal then starts `drain()`, which closes the *existing* ones over 20 seconds. The drain is not an HTTP route, because the L4 load balancer of this design cannot block a path, and one POST from outside would disconnect the whole pod. `terminationGracePeriodSeconds` (30 s) counts from the start of the hook, so it must exceed the 23 seconds of the hook plus the exit of Uvicorn. On the client, the close code 1001 with reason `server_restart` — distinct from 4008's ping-timeout — drives an **exponential backoff with full jitter** before reconnecting (`sleep = random(0, min(cap, base * 2^attempt))`), which is what actually prevents the thundering herd: closing connections gracefully is necessary but not sufficient if every client reconnects on the same fixed delay.
 
 ### 8.2 Rollout Sequencing
 
@@ -867,7 +900,7 @@ The Kubernetes side of this: a `preStop` hook sleeps a few seconds so the pod st
 | Metric | Why it matters | Alert threshold (starting point) |
 |--------|-----------------|-----------------------------------|
 | `ws_connections_total` (per pod, gauge) | Detects an imbalanced load balancer or a pod silently leaking connections | Pod > 1.5x fleet average for 5 min |
-| `ws_close_code_total{code}` (counter, labeled) | Separates normal closes (1000/1001) from auth failures (4001/4003) and dead-peer evictions (4008) | 4008 rate > 5% of active connections/min |
+| `ws_close_code_total{code}` (counter, labeled) | Separates normal closes (1000/1001) from auth failures (4001/4003), dead-peer evictions (4008), and slow consumers (4009) | 4008 rate > 5% of active connections/min |
 | `queue_depth` (per-connection, histogram) | Direct signal of §4.5's slow-consumer backpressure kicking in | p99 queue depth > 48 (75% of `QUEUE_MAX`) |
 | `redis_publish_latency_seconds` | Redis is the single shared dependency every pod fans out through — its latency is everyone's latency | p99 > 10 ms |
 | `redis_pubsub_subscribers{channel}` | A room subscriber count wildly above expected room size signals a `disconnect()` leak (§9.2) | subscriber count not decaying after connections close |
@@ -876,7 +909,7 @@ The Kubernetes side of this: a `preStop` hook sleeps a few seconds so the pod st
 
 ### 8.4 Redis Failover Runbook
 
-Redis is the fan-out backbone; its failure characteristics need an explicit playbook rather than "it'll page someone." Run Redis Sentinel (or a managed equivalent with automatic failover) with `down-after-milliseconds` lowered from the 30,000 ms default — at stock settings, a master failure is not even *detected* for 30 seconds before an election starts, well past the P99 delivery budget for the entire outage window. On a detected Redis outage: existing WebSocket connections stay open (no TCP dependency on Redis), new messages fail to publish and must return an error frame to the sender rather than silently drop, and `_redis_subscriber` coroutines must retry their `SUBSCRIBE` with backoff on `redis.ConnectionError` rather than let the task die and leave a room permanently un-subscribed on that pod.
+Redis is the fan-out backbone; its failure characteristics need an explicit playbook rather than "it'll page someone." Run Redis Sentinel (or a managed equivalent with automatic failover) with `down-after-milliseconds` lowered from the 30,000 ms default — at stock settings, a master failure is not even *detected* for 30 seconds before an election starts, well past the P99 delivery budget for the entire outage window. On a detected Redis outage: existing WebSocket connections stay open (no TCP dependency on Redis), new messages fail to publish and must return an error frame to the sender rather than silently drop, and the `_read_redis` task must catch `redis.ConnectionError` and `redis.TimeoutError` and listen again rather than die and leave every room of the pod un-subscribed. redis-py subscribes to all channels again when it reconnects (§4.2). Redis replication is asynchronous, so after a failover a `seq` counter can fall back, and clients then discard new messages as numbers they already have. Set each `seq` counter to at least the highest `seq` in PostgreSQL before the pods publish again.
 
 ---
 
@@ -884,7 +917,9 @@ Redis is the fan-out backbone; its failure characteristics need an explicit play
 
 ### 9.1 The Thundering-Herd Reconnect Storm
 
-A rolling deploy without the §8.1 drain sequence closed all 180,000 connections across 14 pods within the same two-second window (SIGKILL after grace period expiry, no jittered close). Every client's reconnect logic used a fixed 2-second retry with no jitter, so the reconnect attempts landed in the same narrow window they were dropped in: the auth service, which validates the JWT and checks room membership on every reconnect, saw a spike to roughly 60,000 connects/second sustained for about 90 seconds, an order of magnitude above its provisioned steady-state rate, and its own database connection pool saturated, causing *unrelated* HTTP endpoints backed by the same auth service to start timing out. The fix was twofold: the graceful-drain-with-1001 sequence in §8.1, and moving every client to exponential backoff with full jitter, which spreads the same 180,000 reconnects over roughly a minute instead of two seconds.
+A rolling deploy without the §8.1 drain sequence closed all 100,000 connections across 14 pods within the same two-second window (Uvicorn closes every socket at once on `SIGTERM`). Every client's reconnect logic used a fixed 2-second retry with no jitter, so the reconnect attempts landed in the same narrow window they were dropped in: the auth service, which validates the JWT and checks room membership on every reconnect, saw a spike to roughly 50,000 connects/second sustained for about 90 seconds, an order of magnitude above its provisioned steady-state rate, and its own database connection pool saturated, causing *unrelated* HTTP endpoints backed by the same auth service to start timing out. The fix was twofold: the drain with 1001 in §8.1, and moving every client to exponential backoff with full jitter, which spreads the same 100,000 reconnects over roughly a minute instead of two seconds.
+
+<!-- clip retry-storm-with-jitter -->
 
 ### 9.2 The Slow Consumer That Backs Up the Whole Event Loop
 
@@ -902,6 +937,8 @@ A single `while True: await websocket.receive_text()` loop processes one frame a
 
 An early presence implementation set an online flag on connect and cleared it in the `finally` block on disconnect — correct for every clean disconnect path, and silently wrong for a pod that is SIGKILLed (OOM, node eviction, a crash in unrelated code) before `finally` ever runs. Every user who happened to be connected to that pod stayed "online" in the presence store indefinitely, because nothing else in the system was ever going to clear that flag. The incident that surfaced this: after a single node eviction affected roughly 4,000 users, support tickets reported message notifications being suppressed for those users for over 12 hours, because the client's own "don't notify — they're online and looking at the app" logic trusted the stale presence flag. The fix in §4.8 — a Redis key with a TTL slightly longer than the heartbeat interval, refreshed on every pong rather than set once and cleared on disconnect — makes presence self-healing: an unclean death simply stops the refreshes, and the key expires on its own within `PRESENCE_TTL` seconds with no disconnect-path code needing to run at all.
 
+<!-- clip dead-server-still-in-the-list -->
+
 ---
 
 ## 10. Capacity Planning
@@ -910,7 +947,7 @@ An early presence implementation set an online flag on connect and cleared it in
 
 | Layer | Instance class (illustrative, us-east-1 on-demand) | Sizing rationale |
 |-------|------------------------------------------------------|-------------------|
-| FastAPI pods | 4 vCPU / 4-6 GB RAM request each (Kubernetes) | §2's ≈750 MB connection memory at 10,000 conns/pod + ~1-2 GB app/runtime baseline + headroom |
+| FastAPI pods | 1.5 vCPU / 4-6 GB RAM request each (Kubernetes) | One event loop uses one core at most. §2's ≈750 MB connection memory at 10,000 conns/pod + ~1-2 GB app/runtime baseline + headroom |
 | Worker nodes | `m6i.2xlarge` (8 vCPU, 32 GB RAM) | Hosts ≈4 pods per node at the sizing above (leaving headroom for kubelet/daemonset overhead) → 40,000 connections/node |
 | Redis | `cache.m6g.large` (2 vCPU, 6.4 GB) primary + 1 replica (Sentinel/managed failover) | Sized for HA and failover speed, not raw throughput — §10.2 shows one node clears the fan-out load with room to spare |
 | PostgreSQL | `db.r6g.xlarge` (4 vCPU, 32 GB), read replica for history queries | Write path is off the critical path (§5.3); replica absorbs `_replay_since` (§4.7) reads |
@@ -922,13 +959,13 @@ An early presence implementation set an online flag on connect and cleared it in
 
 ### 10.3 Redis Pub/Sub Throughput Ceiling
 
-§2 computed ≈50,000 client-facing message deliveries/second at peak. `PUBLISH` cost in Redis is O(number of subscribers to that channel), so the number that matters is total delivery volume, not the 5,000 calls/second of `PUBLISH` itself. A single modern Redis node clears low-single-digit-million simple operations/second in `redis-benchmark` terms; 50,000 deliveries/second is comfortably inside that ceiling with headroom for a 5-10x traffic spike, but this is a rule of thumb, not a substitute for measurement — run `redis-benchmark -t publish -n 1000000` against production-shaped payload sizes and connection counts before trusting the number for a real capacity sign-off. The primary from-scratch Redis Sentinel/managed-failover choice is driven by availability (§8.4), not throughput headroom.
+§2 computed ≈50,000 pod deliveries/second at peak. `PUBLISH` cost in Redis is O(number of subscribers to that channel), so the number that matters is total delivery volume, not the 5,000 calls/second of `PUBLISH` itself. A single modern Redis node clears low-single-digit-million simple operations/second in `redis-benchmark` terms; 50,000 deliveries/second is comfortably inside that ceiling with headroom for a 5-10x traffic spike, but this is a rule of thumb, not a substitute for measurement — run `redis-benchmark -t publish -n 1000000` against production-shaped payload sizes and connection counts before trusting the number for a real capacity sign-off. The primary from-scratch Redis Sentinel/managed-failover choice is driven by availability (§8.4), not throughput headroom.
 
 ### 10.4 Load Balancer Connection Limits and Idle Timeouts
 
 - **Idle timeout**: an Application Load Balancer's default idle timeout (60 s) is shorter than this design's 20-second ping interval would suggest is needed, but the real constraint is the gap between two pings plus the pong wait — comfortably under 60 s — so the default works *if* the heartbeat is active. A Network Load Balancer is L4 and does not enforce an HTTP-semantic idle timeout at all, which is one more reason this design specifies NLB over ALB for the WebSocket path.
 - **Connections per target**: an NLB does not impose an artificial cap on concurrent flows the way some L7 balancers do, but very large single-target flow counts (tens of thousands from one client to one target through the same NLB node) can approach per-node flow-table limits — cross-zone load balancing and spreading pods across AZs, already required for the redundancy in §10.2, keeps any single NLB node's flow count well clear of that ceiling.
-- **Deregistration delay**: set low (well under the 25-second app-level drain in §8.1) so the LB stops sending new connections to a draining pod promptly, without adding its own extra minutes-long delay on top of the already-tuned drain sequence.
+- **Deregistration delay**: set low (well under the 20-second app-level drain in §8.1) so the LB stops sending new connections to a draining pod promptly, without adding its own extra minutes-long delay on top of the already-tuned drain sequence.
 
 ### 10.5 Monthly Cost, Arithmetic Shown
 
@@ -952,16 +989,16 @@ This covers steady-state 100,000-concurrent-connection capacity with the AZ and 
 Each pod maintains its own in-memory dict of WebSocket connections. A message received by pod 1 is only delivered to connections on pod 1. Users connected to pods 2 through N never see it. Redis pub/sub acts as a shared message bus — any pod publishes to a channel, and all pods receive the broadcast and forward it to their local connections, which is also why the load balancer needs no sticky sessions (§3).
 
 **Q: What happens if Redis goes down?**
-New messages cannot be published or delivered. Existing WebSocket connections remain open but messages are silently dropped. On reconnect after Redis recovery, clients should request message history via a REST endpoint backed by PostgreSQL. To reduce the blast radius, use Redis Sentinel or Redis Cluster — but know the real failover budget: Sentinel's `down-after-milliseconds` defaults to 30,000 ms, so with stock configuration a master failure is not even *detected* for 30 seconds before the election starts. Chat can tolerate that only if the client retries; to get single-digit-second failover you must lower `down-after-milliseconds` explicitly and accept the higher false-positive rate on a flaky network. The app should catch `redis.ConnectionError` and either enqueue messages locally for retry or immediately return an error frame to the sender.
+New messages cannot be published or delivered. Existing WebSocket connections remain open, and the sender gets an error frame for each message. On reconnect after Redis recovery, clients should request message history via a REST endpoint backed by PostgreSQL. To reduce the blast radius, use Redis Sentinel or Redis Cluster — but know the real failover budget: Sentinel's `down-after-milliseconds` defaults to 30,000 ms, so with stock configuration a master failure is not even *detected* for 30 seconds before the election starts. Chat can tolerate that only if the client retries; to get single-digit-second failover you must lower `down-after-milliseconds` explicitly and accept the higher false-positive rate on a flaky network. The app should catch `redis.ConnectionError` and either enqueue messages locally for retry or immediately return an error frame to the sender.
 
 **Q: How does the per-connection asyncio.Queue solve the slow consumer problem?**
-Without a queue, the Redis subscriber coroutine calls `await ws.send_text()` directly on each connection. A slow client causes this await to block, stalling delivery for all other connections in the room — the exact incident in §9.2. The queue decouples publishing from delivery: the subscriber does a non-blocking `put_nowait()` into each connection's queue. A separate writer coroutine per connection drains the queue. If the queue is full (`maxsize=64`), the message is dropped and the connection is eventually evicted — this is the correct backpressure response.
+Without a queue, the Redis subscriber coroutine calls `await ws.send_text()` directly on each connection. A slow client causes this await to block, stalling delivery for all other connections in the room — the exact incident in §9.2. The queue decouples publishing from delivery: the subscriber does a non-blocking `put_nowait()` into each connection's queue. A separate writer coroutine per connection drains the queue. If the queue is full (`maxsize=64`), the subscriber removes the socket from the room and closes it, and the client reconnects and catches up. Removal without a close is the trap: the socket stays open, answers pings, and gets nothing.
 
 **Q: Why is JWT passed in the first WebSocket message rather than as a query parameter?**
 Query parameters appear in URL form and are logged by every proxy, load balancer, and web server between client and backend — a token in a URL is a credential in a log file. They also appear in browser history. The WebSocket HTTP upgrade request does not support the `Authorization` header in browser clients. Sending the token as the first frame after the handshake keeps it inside the encrypted WebSocket channel and out of logs.
 
 **Q: How do you handle the case where a client reconnects after being disconnected?**
-On reconnect, the client re-authenticates and re-joins the room. It includes a `last_message_id` in the auth frame (§4.7). The server queries PostgreSQL for messages newer than that ID, capped at a bounded batch (500 rows) to avoid an unbounded replay burst, and sends them before resuming live delivery. This pattern is called "catch-up on reconnect" and prevents message gaps during brief disconnections; anything past the cap falls back to paginated REST history instead of competing with the live connection's backpressure budget.
+On reconnect, the client re-authenticates and re-joins the room. It includes the last `seq` it has seen in the auth frame (§4.7). The server queries PostgreSQL for messages with a higher `seq`, capped at a bounded batch (500 rows) to avoid an unbounded replay burst, and sends them before resuming live delivery. This pattern is called "catch-up on reconnect" and prevents message gaps during brief disconnections; anything past the cap falls back to paginated REST history instead of competing with the live connection's backpressure budget.
 
 **Q: What is the durability gap in the broadcast-first persistence design, and how do you close it?**
 Between `await manager.publish()` and the background task writing to PostgreSQL, a pod crash loses that message from durable history permanently — typically a window of 10-50 ms (§5.3, and Discord's own pre-migration write p99 in §6 shows this window can be far larger under real load). For general chat this is acceptable. To close the gap, use an outbox pattern: write the message to a `message_outbox` table in PostgreSQL atomically with the chat record (single transaction), then have a separate process tail the outbox and publish to Redis. On crash, the outbox tails from the last committed row.
@@ -976,7 +1013,7 @@ The TCP FIN/RST may not arrive if the client's network disappears (mobile, NAT t
 Model a DM as a room with exactly two participants. Generate a canonical DM room ID from the two user IDs (e.g., `dm:{min(uid_a,uid_b)}:{max(uid_a,uid_b)}`). The WebSocket endpoint, ConnectionManager, and Redis pub/sub channel all remain identical — only the room ID format changes. Access control (verifying the requesting user is one of the two participants) is enforced during the auth phase by checking the JWT `sub` against the room membership in PostgreSQL.
 
 **Q: Why does a rolling deploy need a jittered reconnect delay on the client, not just a graceful close on the server?**
-A graceful close (code 1001, §8.1) prevents the server from dropping every connection in the same instant, but if every client's reconnect logic uses the same fixed retry delay, the reconnects still land in the same narrow window they were closed in — §9.1's incident hit 60,000 connects/second against the auth service even with connections closed one pod-batch at a time, because the clients themselves synchronized. Exponential backoff with full jitter (`sleep = random(0, min(cap, base * 2^attempt))`) spreads the same reconnect volume over tens of seconds instead of a handful, which is what actually protects the downstream auth and database dependencies.
+A graceful close (code 1001, §8.1) prevents the server from dropping every connection in the same instant, but if every client's reconnect logic uses the same fixed retry delay, the reconnects still land in the same narrow window they were closed in — §9.1's incident hit 50,000 connects/second against the auth service because the clients retried in step every 2 seconds. Exponential backoff with full jitter (`sleep = random(0, min(cap, base * 2^attempt))`) spreads the same reconnect volume over tens of seconds instead of a handful, which is what actually protects the downstream auth and database dependencies.
 
 **Q: When would you choose SSE over WebSocket for part of this system, given they're both available natively in FastAPI?**
-Whenever a stream is genuinely one-way, server-to-client. This design's public room-activity dashboard (§5.1) is a clean fit: viewers never send anything through that endpoint, so WebSocket's full-duplex handshake, auth-frame protocol, and backpressure queue are pure unneeded complexity, while `fastapi.sse.EventSourceResponse` handles keep-alives, caching headers, and resume via `Last-Event-ID` with no extra code. Chat itself keeps WebSocket because the same channel a user receives on is the channel they send messages, typing events, and pongs through — SSE cannot carry that traffic without a second, separate connection for the send path.
+Whenever a stream is genuinely one-way, server-to-client. This design's public room-activity dashboard (§5.1) is a clean fit: viewers never send anything through that endpoint, so WebSocket's full-duplex handshake, auth-frame protocol, and backpressure queue are pure unneeded complexity, while `fastapi.sse.EventSourceResponse` handles keep-alives and caching headers with no extra code. Chat itself keeps WebSocket because the same channel a user receives on is the channel they send messages, typing events, and pongs through — SSE cannot carry that traffic without a second, separate connection for the send path.

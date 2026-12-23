@@ -1,0 +1,109 @@
+# Hybrid clock: why does a reply never stand above its comment?
+writer database-05
+page database/consistency_models_and_consensus/consistency_models_and_consensus.md
+stage 3 7.5 48
+kA clock 0.95,1.3 blue h=36 "node A" "clock: 10 ms"
+kB clock 3.05,1.3 purple h=36 "node B" "clock: 6 ms"
+hA cells 0.95,3.4 grey hidden "_ _" side=46 tall=24 below "time, counter"
+hB cells 3.05,3.4 grey hidden "_ _" side=46 tall=24 below "time, counter"
+T cells 2,5.7 grey "_|_|_" side=160 tall=26 below "the thread, smallest stamp on top"
+c1 cells 0.98,3.4 blue hidden "_" side=100 tall=22
+c2 cells 0.98,3.4 blue hidden "_" side=100 tall=22
+r1 cells 3.02,4.2 purple hidden "_" side=100 tall=22
+d1 cells 2,5.075 blue hidden "_" side=100 tall=22
+d2 cells 1.81,3.4 blue hidden "_" side=100 tall=22
+s1 cells 2,5.7 purple hidden "_" side=100 tall=22
+n1 cells 2,6.325 purple hidden "_" side=100 tall=22
+o text 2.95,4.4 ""
+w text 2.85,2.6 right ""
+z text 2,7.3 ""
+set c1[0] "comment 10"
+set c2[0] "comment 10"
+set r1[0] "reply 7"
+set d1[0] "comment 10,0"
+set d2[0] "comment 10,0"
+set s1[0] "reply 10,2"
+set n1[0] "reply 11,0"
+example 6 7 10 11 clock values of this drawing: node B is 4 ms behind, and the message needs 1 ms
+
+> A comment gets the time of node A, 10. The clock of node B is 4 ms behind.
+quote wall clocks carry meaning but violate causality under skew
+math 10 - 6 = 4
+show c1 from kA
+show c2 from kA
+then move c1 T[0]
+expect 1 c1 blue "comment 10"
+
+> The comment reaches node B, and a user replies. The clock there says only 7.
+quote wall clocks carry meaning but violate causality under skew
+move c2 3.02,3.4
+count kA 10..11 "clock: # ms"
+count kB 6..7 "clock: # ms"
+then show r1 from kB
+expect 1 r1 purple "reply 7"
+
+> 7 is smaller than 10. So the reply stands above the comment that it answers.
+quote exactly the LWW failure in Section 10
+quote wall clocks carry meaning but violate causality under skew
+hide c2
+move c1 T[1]
+then move r1 T[0]
+then paint r1[0] red
+set z "wrong order"
+expect 1 r1 red "reply 7"
+expect 1 c1 blue "comment 10"
+
+> Start again. A hybrid clock keeps two numbers: a time and a counter.
+quote An HLC timestamp is a pair `(l, c)`
+hide c1+r1
+set z ""
+set kA "clock: 10 ms"
+set kB "clock: 6 ms"
+then show hA+hB
+then send kA hA "10" blue
+then set hA[0] "10"
+set hA[1] "0"
+paint hA[0..1] blue
+then show d1 from hA
+expect 1 d1 blue "comment 10,0"
+
+> Node B takes the larger time: 10, not its own 7. Then it counts 1 up.
+quote l' = max(l.j, l.m, pt.j)
+quote : (l' == l.m)        ? c.m + 1
+math 0 + 1 = 1
+show d2 from hA
+count kA 10..11 "clock: # ms"
+count kB 6..7 "clock: # ms"
+then send d2 hB "10,0" blue
+send kB hB "7" purple
+set w "10 is more than 7"
+then set hB[0] "10"
+set hB[1] "1"
+paint hB[0..1] purple
+expect 1 hB purple "10"
+expect 1 hB purple "1"
+
+> The reply counts 1 up again: 10,2. It is larger than 10,0, so it stands below.
+quote Compare `(l, c)` lexicographically
+quote c.j = (l' == l.j) ? c.j + 1 : 0
+math 1 + 1 = 2
+set w ""
+set hB[1] "2"
+hide d2
+then show s1 from o
+expect 1 s1 purple "reply 10,2"
+
+> A later reply: its own clock says 11, more than 10. So time 11, counter 0.
+quote `l` stays within the clock-drift bound of physical time
+quote l' = max(l.j, pt.j)
+count kB 7..11 "clock: # ms"
+count kA 11..15 "clock: # ms"
+math 11 + 4 = 15
+then send kB hB "11" purple
+set w "11 is more than 10"
+then set hB[0] "11"
+set hB[1] "0"
+then show n1 from o
+then set z "with clocks only: reply 7 above comment 10"
+expect 2 s1+n1 purple
+expect 1 d1 blue "comment 10,0"

@@ -93,11 +93,11 @@ is "working" — traffic to the database dropped fivefold — and yet almost eve
 user waits is still a database millisecond. This is why Best Practice 10's "hit rate below 80%
 indicates a problem" threshold is a floor, not a target.
 
-**Second: every 10 points of hit rate is worth the same absolute time, until it isn't.** Going
-`0.5 -> 0.6` saves 1.97 ms. Going `0.8 -> 0.9` also saves 1.97 ms — identical, because the
-saving is just `0.1 x (t_miss - t_hit)`. But `0.90 -> 0.99`, nine times more work, saves only
-1.77 ms. The last few points of hit rate are where TTL extension and stampede protection stop
-paying for themselves, and it is worth knowing that before you spend a sprint on them.
+**Second: every point of hit rate saves the same absolute time, but the last points are harder to
+get.** Going `0.5 -> 0.6` saves 1.97 ms. Going `0.8 -> 0.9` also saves 1.97 ms, because the saving is
+just `0.1 x (t_miss - t_hit)`. Going `0.90 -> 0.99` saves 1.77 ms, the same 0.197 ms per point, but it
+must remove nine of every ten misses that are left. Compare that effort with the 1.77 ms before you
+spend a sprint on it.
 
 ---
 
@@ -328,6 +328,8 @@ sequenceDiagram
 re-check Redis once A releases it at T=3ms, so one popular key never fans out into N
 concurrent DB queries.*
 
+<!-- clip cache-stampede-one-refill -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -346,7 +348,7 @@ def get_pool() -> ConnectionPool:
     if _pool is None:
         _pool = ConnectionPool.from_url(
             "redis://localhost:6379/0",
-            max_connections=20,       # tune based on worker count × expected concurrency
+            max_connections=5,        # per worker process: expected concurrency × share in Redis
             decode_responses=True,    # return str, not bytes
             socket_connect_timeout=1, # fail fast on connection timeout
             socket_timeout=1,
@@ -361,9 +363,10 @@ def get_redis() -> redis.Redis:
 explicit `.decode("utf-8")`. `decode_responses=True` handles this automatically, eliminating
 a common source of `AttributeError` when comparing keys.
 
-**Pool sizing rule of thumb:** `max_connections = num_workers × max_concurrent_cache_ops`.
-For 4 Uvicorn workers each handling up to 100 concurrent requests with 5% making Redis calls
-simultaneously: `4 × 100 × 0.05 = 20` connections.
+**Pool sizing rule of thumb:** `max_connections` is a limit for one pool, and each worker process has
+its own pool, so `max_connections = max_concurrent_cache_ops_per_worker`. For a worker that handles up
+to 100 concurrent requests with 5% making Redis calls simultaneously: `100 × 0.05 = 5` connections. With
+4 Uvicorn workers the Redis server sees up to `4 × 5 = 20`.
 
 **The idea behind it.** "Count how many requests could be mid-Redis-call at the exact same
 instant, and buy that many sockets. Not how many requests you serve — how many are *in flight*
@@ -375,18 +378,19 @@ memorising.
 
 | Symbol | What it is |
 |--------|------------|
-| `W` | Uvicorn worker processes — each gets its **own** pool, so this multiplies |
+| `W` | Uvicorn worker processes. Each has its **own** pool, so this multiplies the total, not the setting |
 | `C` | Max concurrent requests a single worker holds open |
 | `f` | Fraction of those in-flight requests that are touching Redis *simultaneously* |
-| `W x C x f` | Peak simultaneous connections needed across the deployment |
+| `C x f` | Peak simultaneous connections of one worker: the value for `max_connections` |
+| `W x C x f` | Peak simultaneous connections that the Redis server sees |
 | headroom | The `+20%` cushion for bursts above the modelled peak |
 
 **Walk one example.** The two sizings this module quotes, side by side:
 
 ```
-  Section 6.1 case     4 workers x 100 concurrent x 0.05 =  20 connections
-  Q10 case             4 workers x 200 concurrent x 0.10 =  80 connections
-                       + 20% headroom -> 80 x 1.2         =  96  -> round to 100
+  Section 6.1 case     100 concurrent x 0.05  =  5 per worker    x 4 workers  =  20 at Redis
+  Q10 case             200 concurrent x 0.10  = 20 per worker
+                       + 20% headroom: 20 x 1.2 = 24 per worker    x 4 workers  =  96 at Redis
 ```
 
 `f` is the term people get wrong, because it is not "the fraction of endpoints that use Redis".
@@ -407,8 +411,8 @@ The failure modes are asymmetric, which is why the headroom is added on one side
                       as a Redis-side limit weeks later, far from the cause.
 ```
 
-Monitor `redis_connected_clients` against `max_connections` and treat sustained use above 80%
-as the signal to resize — `0.8 x 100 = 80` clients on the sizing above.
+Monitor `redis_connected_clients` against the total, `max_connections x workers`, and treat sustained
+use above 80% as the signal to resize: `0.8 x 96 = 77` clients on the sizing above.
 
 ### 6.2 Basic Cache-Aside Pattern
 
@@ -444,10 +448,13 @@ async def get_user(user_id: int) -> dict:
 ```python
 import asyncio
 import json
+import secrets
 import redis.asyncio as redis
 
 LOCK_TIMEOUT = 5      # seconds the lock is held maximum
 WAIT_INTERVAL = 0.05  # seconds to sleep while waiting for lock
+# Delete the lock only if it is still ours: after 5 s another caller may hold it.
+RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end"
 
 async def get_user_with_lock(user_id: int) -> dict:
     r = get_redis()
@@ -458,8 +465,9 @@ async def get_user_with_lock(user_id: int) -> dict:
     if cached is not None:
         return json.loads(cached)
 
-    # Attempt to acquire lock: SET lock_key 1 NX EX 5
-    acquired = await r.set(lock_key, "1", nx=True, ex=LOCK_TIMEOUT)
+    # Attempt to acquire lock: SET lock_key <token> NX EX 5
+    token = secrets.token_hex(16)
+    acquired = await r.set(lock_key, token, nx=True, ex=LOCK_TIMEOUT)
 
     if acquired:
         try:
@@ -467,7 +475,7 @@ async def get_user_with_lock(user_id: int) -> dict:
             await r.setex(key, 300, json.dumps(user))
             return user
         finally:
-            await r.delete(lock_key)
+            await r.eval(RELEASE, 1, lock_key, token)
     else:
         # Another worker is computing; wait and re-check
         for _ in range(int(LOCK_TIMEOUT / WAIT_INTERVAL)):
@@ -530,19 +538,20 @@ Two sizing consequences fall out of the numbers above:
                       before it sees the value A wrote at t = 18 ms (poll 1).
 ```
 
-### 6.4 In-Process TTL Cache (Thread/Async Safe)
+### 6.4 In-Process TTL Cache with a Lock per Key
 
 ```python
 import asyncio
+from collections import defaultdict
 from cachetools import TTLCache
 
 _user_cache: TTLCache[int, dict] = TTLCache(maxsize=1024, ttl=60)
-_cache_lock = asyncio.Lock()
+_key_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)   # one per key, see Pitfall 3
 
 async def get_user_config(user_id: int) -> dict:
     if user_id in _user_cache:
         return _user_cache[user_id]
-    async with _cache_lock:
+    async with _key_locks[user_id]:
         # Double-check: another coroutine may have populated while we waited
         if user_id in _user_cache:
             return _user_cache[user_id]
@@ -552,7 +561,9 @@ async def get_user_config(user_id: int) -> dict:
 ```
 
 `asyncio.Lock` is correct here because FastAPI runs on a single-threaded event loop.
-`threading.Lock` would block the event loop; `asyncio.Lock` yields control while waiting.
+`threading.Lock` would block the event loop; `asyncio.Lock` yields control while waiting. The cache
+itself is not thread-safe: from a `def` route, which runs in a thread pool, guard it with a
+`threading.Lock`.
 
 ### 6.5 Redis Pipeline for Batch Operations
 
@@ -638,13 +649,16 @@ async def get_product(product_id: int, request: Request, response: Response) -> 
     body = json.dumps(product, sort_keys=True)
     etag = f'"{hashlib.md5(body.encode()).hexdigest()}"'
 
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=60"}
     if request.headers.get("if-none-match") == etag:
-        return Response(status_code=304)
+        return Response(status_code=304, headers=headers)
 
-    response.headers["Cache-Control"] = "public, max-age=60"
-    response.headers["ETag"] = etag
+    response.headers.update(headers)
     return product
 ```
+
+The 304 carries the same `ETag` and `Cache-Control` as the 200 (RFC 9110, section 15.4.5), so the
+browser can start a new 60 seconds for its copy.
 
 ### 6.8 Serialization Performance — Rust Encoders
 
@@ -731,18 +745,17 @@ which bill you are actually paying before choosing.
 from pydantic import BaseModel
 from fastapi import FastAPI
 
-class UserProfile(BaseModel):
-    id: int
-    name: str
-    email: str
+class UserUpdate(BaseModel):          # every field is optional, or a partial body is a 422
+    name: str | None = None
+    email: str | None = None
     bio: str | None = None
     avatar_url: str | None = None
     preferences: dict | None = None
 
 @app.patch("/users/{user_id}")
-async def update_user(user_id: int, update: UserProfile) -> dict:
+async def update_user(user_id: int, update: UserUpdate) -> dict:
     # Without exclude_unset, all None fields are serialized:
-    # {"id": 1, "name": "Alice", "email": "a@b.com", "bio": null, "avatar_url": null, ...}
+    # {"name": "Alice", "email": null, "bio": null, "avatar_url": null, "preferences": null}
 
     # With exclude_unset, only fields the client sent are included:
     return update.model_dump(exclude_unset=True)
@@ -943,17 +956,18 @@ config = await get_user_config(1)   # RuntimeError: cannot reuse already awaited
 ```
 
 ```python
-# FIX: use an async-aware TTLCache with asyncio.Lock for double-checked locking.
+# FIX: cache the awaited value, with one asyncio.Lock per key for double-checked locking.
+from collections import defaultdict
 from cachetools import TTLCache
 import asyncio
 
 _cache: TTLCache[int, dict] = TTLCache(maxsize=128, ttl=300)
-_lock = asyncio.Lock()
+_key_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 async def get_user_config(user_id: int) -> dict:
     if user_id in _cache:
         return _cache[user_id]
-    async with _lock:
+    async with _key_locks[user_id]:
         if user_id in _cache:  # double-check after acquiring lock
             return _cache[user_id]
         result = await db.fetch_user_config(user_id)
@@ -963,7 +977,9 @@ async def get_user_config(user_id: int) -> dict:
 
 **Why double-check?** Between the first miss check and acquiring the lock, another coroutine
 may have already populated the cache. Without the second check, every coroutine that was
-waiting for the lock re-fetches from the DB — exactly the stampede we tried to avoid.
+waiting for the lock re-fetches from the DB, which is the stampede we tried to avoid.
+
+<!-- clip cached-coroutine-works-only-once -->
 
 ---
 
@@ -971,7 +987,7 @@ waiting for the lock re-fetches from the DB — exactly the stampede we tried to
 
 ```python
 # BROKEN: Redis client returns bytes by default.
-# Key comparisons and JSON parsing fail silently or with confusing TypeErrors.
+# json.loads accepts bytes, but comparisons with str are False without any error.
 import redis.asyncio as redis
 
 r = redis.Redis(host="localhost")
@@ -981,10 +997,10 @@ async def get_user(user_id: int) -> dict | None:
     val = await r.get(key)
     # val is b'{"name": "Alice"}' (bytes), not '{"name": "Alice"}' (str)
     if val:
-        return json.loads(val)  # works but requires explicit decode for key ops
+        return json.loads(val)  # works, which hides the problem
     ...
     # Setting: if key == b"user:1" and you compare key == "user:1" → False
-    # Bug: pattern matching, key listing, Lua scripts all break with bytes keys
+    # Bug: every `key == "..."` or `key.startswith("...")` on keys from SCAN needs a decode
 ```
 
 ```python
@@ -1197,11 +1213,12 @@ as the remaining TTL shrinks, spreading recomputation across many requests, whil
 spike this module's stampede scenario protects against.*
 
 **Q10: How do you size a Redis connection pool for a FastAPI application?**
-**Short:** Size a Redis pool as workers times max simultaneous Redis ops per worker, then add roughly 20% headroom.
-The formula is: `max_connections ≥ num_workers × max_simultaneous_redis_ops_per_worker`.
-For 4 Uvicorn workers each handling 200 concurrent requests, where 10% of requests touch
-Redis: `4 × 200 × 0.1 = 80` minimum connections. Add 20% headroom: pool of 100. Monitor
-`redis_connected_clients` in Prometheus; if it regularly exceeds 80% of `max_connections`,
+**Short:** Size each worker's pool for its peak of simultaneous Redis operations plus about 20%; the Redis server sees that number times the workers.
+`max_connections` belongs to one pool, and each worker process has its own pool. So
+`max_connections ≥ max_simultaneous_redis_ops_per_worker`. For a worker with 200 concurrent
+requests, where 10% are in Redis at the same moment: `200 × 0.1 = 20` connections. Add 20%
+headroom: a pool of 24. With 4 Uvicorn workers Redis sees up to 96 clients. Monitor
+`redis_connected_clients` in Prometheus; if it regularly exceeds 80% of that total,
 scale the pool or add Redis replicas for read traffic. Setting `max_connections` too low causes
 `redis.exceptions.ConnectionError: too many connections`.
 
@@ -1220,8 +1237,8 @@ handler-level `model_dump` for PATCH endpoints that merge partial updates before
 **Q12: How do you implement cache invalidation on write without a dedicated invalidation
 service?**
 **Short:** Delete the cache key right after a successful write, or bump the key's version prefix to mass-invalidate without a slow SCAN.
-In the same DB transaction (or immediately after a successful write), issue `await r.delete(key)`.
-This removes the stale cache entry; the next read will miss and repopulate. For complex
+Commit the DB write first, then issue `await r.delete(key)`. A delete before the commit is too early:
+a reader can miss, read the old row, and put the old value back. The delete removes the stale cache entry; the next read will miss and repopulate. For complex
 invalidation (e.g., "invalidate all keys for user 42"), use a Redis key tag scheme: prefix all
 related keys with `user:42:*` and run `SCAN` with `MATCH user:42:*` + `DEL`. Alternatively,
 bump the version component in the key (`v1:` → `v2:`) at deploy time to mass-invalidate
@@ -1257,7 +1274,7 @@ A pipeline batches multiple Redis commands into a single network round trip inst
 
 **Q17: In the multi-tier case study, why is the in-process L1 TTL set to 10 seconds while the Redis L2 TTL is 300 seconds?**
 **Short:** L1's TTL is shorter than L2's because L1's per-worker invalidation is the weaker guarantee of the two cache layers.
-The two TTLs serve different failure domains, and L1's is short because its invalidation is the weaker of the two. L1 is per-worker-process memory, so a short TTL bounds how long any single worker can serve stale data after an `invalidate_product()` call that only clears that one worker's L1 and the shared Redis key — the other workers' L1 entries simply expire naturally within the 10-second window. L2 (Redis) is shared across all workers and is explicitly invalidated on every write via `r.delete(redis_key)`, so its 300-second TTL only matters as a safety net for writes that bypass the invalidation path, not as the primary consistency mechanism. Making L1 TTL shorter than L2 TTL is a deliberate design rule: the layer with the weakest invalidation guarantee gets the shortest expiry. In the measured results, this combination pushed DB CPU from 100% down to 7% while keeping worst-case staleness bounded to single-digit seconds.
+The two TTLs serve different failure domains, and L1's is short because its invalidation is the weaker of the two. L1 is per-worker-process memory, so a short TTL bounds how long any single worker can serve stale data after an `invalidate_product()` call that only clears that one worker's L1 and the shared Redis key — the other workers' L1 entries simply expire naturally within the 10-second window. L2 (Redis) is shared across all workers and is explicitly invalidated on every write via `r.delete(redis_key)`, so its 300-second TTL only matters as a safety net for writes that bypass the invalidation path, not as the primary consistency mechanism. Making L1 TTL shorter than L2 TTL is a deliberate design rule: the layer with the weakest invalidation guarantee gets the shortest expiry. In the measured results, this combination pushed DB CPU from 100% down to 7% while a worker normally serves an old value for 10 seconds at most. The HTTP layer adds its own delay: up to 30 seconds at the CDN and 60 seconds in a browser.
 
 ---
 
@@ -1441,11 +1458,11 @@ async def product_detail(
     body = json.dumps(product, sort_keys=True)
     etag = f'"{hashlib.sha1(body.encode()).hexdigest()[:16]}"'
 
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=60, s-maxage=30"}
     if request.headers.get("if-none-match") == etag:
-        return Response(status_code=304)
+        return Response(status_code=304, headers=headers)
 
-    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=30"
-    response.headers["ETag"] = etag
+    response.headers.update(headers)
     return product
 
 @router.put("/products/{product_id}")
@@ -1458,6 +1475,8 @@ async def update_product(
     await invalidate_product(product_id, r)   # explicit invalidation
     return updated
 ```
+
+<!-- clip one-worker-forgets-three-keep-the-old-price -->
 
 #### BROKEN / FIX: Stampede on Startup
 
@@ -1491,7 +1510,7 @@ async def get_product_broken(product_id: int, r: redis.Redis) -> dict:
 |--------|---------------|------------------------|
 | DB CPU at peak | 100% | 7% |
 | P50 latency | 18ms | 0.4ms (L1 hit) |
-| P99 latency | 120ms | 3ms (L2 hit) |
+| P99 latency | 120ms | 20ms (1.32% of requests still read the DB) |
 | Redis hit rate | — | 94% |
 | L1 hit rate | — | 78% |
 
@@ -1539,8 +1558,8 @@ Section 2:
   eff  = 0.78 x 0.4 ms + 0.22 x 1.55 ms
        = 0.312         + 0.341                      = 0.653 ms
 
-  vs. 18 ms uncached -> 27.6x       (and it lands between the measured
-                                     P50 of 0.4 ms and P99 of 3 ms)
+  vs. 18 ms uncached -> 27.6x       (the P99 stays at the DB latency, because
+                                     more than 1% of requests still go there)
 ```
 
 Then read the three contributions, because their ranking is the lesson:
@@ -1577,8 +1596,9 @@ The `_l1_locks` dict is a second, unbounded allocation: it gains an entry per di
 **Discussion Questions:**
 
 1. The L1 TTL is 10 seconds and the Redis TTL is 300 seconds. If a product price is updated,
-   the DB reflects the new price immediately, Redis holds the old price for up to 300 seconds,
-   and L1 holds it for up to 10 seconds. How do you make `invalidate_product()` propagate the
+   the DB reflects the new price immediately, and `invalidate_product()` deletes the Redis key and
+   the L1 entry of the worker that took the write. The L1 of the other three workers holds the old
+   price for up to 10 seconds. How do you make `invalidate_product()` propagate the
    invalidation to all four workers' L1 caches, not just the one handling the write?
    *(Answer: use Redis Pub/Sub — workers subscribe to an `invalidation` channel and delete the
    L1 entry when they receive a message. Redis Keyspace Notifications are an alternative.)*

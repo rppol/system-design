@@ -136,10 +136,10 @@ location, and reusable `components/mediaTypes`. OpenAPI 3.2.1, a patch release, 
 2026-09-10.
 
 **FastAPI still emits OpenAPI 3.1.0**, and its OpenAPI models are built against 3.1.0. That is not a
-problem to solve; it is a fact to know, because the SSE support in 3.2 is directly relevant to
-services built on FastAPI's native SSE and is not yet expressible in the document FastAPI generates.
-Streaming endpoints therefore still need prose in their description rather than a machine-readable
-declaration.
+problem to solve; it is a fact to know. One part of 3.2 is already in the document: for a typed stream
+route (`EventSourceResponse` with an `AsyncIterable[Item]` return type) FastAPI writes the 3.2 keyword
+`itemSchema` under `text/event-stream`, while the document still says 3.1.0. A generator that reads
+only 3.1 may ignore it, so check your consumers' tools before you rely on it.
 
 ---
 
@@ -176,9 +176,9 @@ comparison only tells you the generator is deterministic.*
 ```mermaid
 flowchart LR
     REQ(["Request<br/>for v2023-10"]) --> RT(Cadwyn<br/>router)
-    RT --> M3(2024-06<br/>VersionChange)
-    M3 --> M2(2024-01<br/>VersionChange)
-    M2 --> M1(2023-10<br/>VersionChange)
+    RT --> M3(2024-01<br/>VersionChange)
+    M3 --> M2(2024-06<br/>VersionChange)
+    M2 --> M1(2025-03<br/>VersionChange)
     M1 --> IMPL(Latest<br/>implementation)
     IMPL --> B1(Response<br/>migrated back)
     B1 --> RESP(["v2023-10<br/>response"])
@@ -191,8 +191,11 @@ flowchart LR
     class IMPL core
 ```
 
-*The request is migrated forward through the chain to the latest shape, handled once, and the
-response migrated back. Adding a fifth version adds one box, not a fifth copy of the implementation.*
+*The request is migrated forward through the chain, oldest change first, to the latest shape, handled
+once, and the response migrated back in the opposite order. The first version, 2023-10, has no change of
+its own. Adding a fifth version adds one box, not a fifth copy of the implementation.*
+
+<!-- clip old-request-climbs-the-chain-and-the-answer-walks-back -->
 
 ### 5.3 The deprecation lifecycle
 
@@ -247,8 +250,8 @@ app.openapi = custom_openapi
 
 Per FastAPI's own discussions (#9789, #10748), `openapi_version` **only changes the version string
 stamped into the document**. It does not re-generate the schemas in the 3.0 dialect. So the output
-declares `"openapi": "3.0.3"` while the schemas underneath are still JSON Schema 2020-12 — `int | None`
-still appears as `{"type": ["integer", "null"]}`, which is not valid 3.0.
+declares `"openapi": "3.0.3"` while the schemas underneath are still JSON Schema 2020-12: `int | None`
+still appears as `{"anyOf": [{"type": "integer"}, {"type": "null"}]}`, and 3.0 has no type `null`.
 
 The consequence is the opposite of what the setting suggests: a 3.0-only consumer that would have
 rejected the document outright now accepts it and mis-models the fields. **A loud failure has been
@@ -271,8 +274,12 @@ and how to migrate a request forward and a response back. A **`VersionBundle`** 
 versions and the changes between them.
 
 ```python
-from cadwyn import VersionBundle, Version, VersionChange, schema, convert_response_to_previous_version_for
 from datetime import date
+
+from cadwyn import (
+    HeadVersion, Version, VersionBundle, VersionChange, schema,
+    convert_request_to_next_version_for, convert_response_to_previous_version_for,
+)
 
 
 class SplitUserName(VersionChange):
@@ -282,11 +289,19 @@ class SplitUserName(VersionChange):
     )
 
     instructions_to_migrate_to_previous_version = (
-        # Describe the OLD shape in terms of the new one.
+        # Describe the OLD shape in terms of the new one, for the request and the response.
+        schema(UserCreate).field("first_name").didnt_exist,
+        schema(UserCreate).field("last_name").didnt_exist,
+        schema(UserCreate).field("name").existed_as(type=str),
         schema(UserResponse).field("first_name").didnt_exist,
         schema(UserResponse).field("last_name").didnt_exist,
         schema(UserResponse).field("name").existed_as(type=str),
     )
+
+    @convert_request_to_next_version_for(UserCreate)
+    def split_name(request) -> None:
+        first, _, last = request.body.pop("name").partition(" ")
+        request.body.update(first_name=first, last_name=last)
 
     @convert_response_to_previous_version_for(UserResponse)
     def combine_name(response) -> None:
@@ -296,6 +311,7 @@ class SplitUserName(VersionChange):
 
 
 versions = VersionBundle(
+    HeadVersion(),
     Version(date(2024, 1, 1), SplitUserName),
     Version(date(2023, 10, 1)),
 )
@@ -463,11 +479,10 @@ same dynamic as an unmeasured deprecated endpoint, one ecosystem up.
 purpose-built action exists is a reasonable signal that spec-diffing-as-a-merge-gate is the settled
 practice rather than an unusual one, and it removes the "we would have to build tooling" objection.
 
-**OpenAPI 3.2 adding native streaming media-type support** (2025-09-23) is worth tracking precisely
-because FastAPI does not emit it yet. Services built on FastAPI's native SSE — `fastapi.sse`, added in
-0.135 — currently have no machine-readable way to declare a streaming endpoint's event shape, so it
-lives in a description string that no generator reads. That gap will close, and knowing it exists is
-the difference between designing around it and being surprised by it.
+**OpenAPI 3.2 added native streaming media-type support** (2025-09-23), and FastAPI uses a part of it.
+For its native SSE (`fastapi.sse`, added in 0.135) it writes the shape of one event as `itemSchema`, a
+3.2 keyword, into a document that says 3.1.0. A generator that knows only 3.1 may skip the keyword, so
+test the client that it makes for a stream before you promise typed events.
 
 ---
 
@@ -540,8 +555,8 @@ manage a boundary you cannot see across, and if you can see across it, the bound
 ```python
 # BROKEN: looks like a compatibility shim, is not one
 app.openapi_schema = get_openapi(..., openapi_version="3.0.3", routes=app.routes)
-# Emits: {"openapi": "3.0.3", ... "type": ["integer", "null"] ...}
-#         ^ says 3.0                    ^ is JSON Schema 2020-12, invalid in 3.0
+# Emits: {"openapi": "3.0.3", ... {"type": "null"} ...}
+#         ^ says 3.0               ^ is JSON Schema 2020-12, invalid in 3.0
 ```
 
 ```python
@@ -613,7 +628,7 @@ Deprecation without measurement is not a lifecycle, it is a label.
 ```python
 # BROKEN: the dates describe an impossible sequence
 response.headers["Deprecation"] = "@1780272000"     # 2026-06-01
-response.headers["Sunset"] = "Wed, 01 Jan 2026 00:00:00 GMT"   # BEFORE deprecation
+response.headers["Sunset"] = "Thu, 01 Jan 2026 00:00:00 GMT"   # BEFORE deprecation
 ```
 
 RFC 9745 is explicit that the `Sunset` timestamp must not precede the `Deprecation` timestamp. Getting
@@ -662,7 +677,7 @@ Versions verified 2026-10-19.
 **Q: Does setting `openapi_version="3.0.3"` on `get_openapi()` produce a valid OpenAPI 3.0 document?**
 **Short:** No. It changes only the version string, leaving JSON Schema 2020-12 constructs that are invalid in 3.0.
 
-Per FastAPI's own discussions (#9789, #10748) the parameter stamps a different version into the document and does not re-generate the schemas in the 3.0 dialect. So `int | None` still serialises as `{"type": ["integer", "null"]}` under a document declaring `"openapi": "3.0.3"`. The harm is specific and worse than doing nothing: a 3.0-only consumer that would have rejected the document with a clear error now accepts it and mis-models every nullable field, moving the failure into generated code in a language you do not maintain. If a consumer truly cannot handle 3.1, upgrade their generator — most current ones manage it — or run a real conversion step and validate the output against the 3.0 meta-schema.
+Per FastAPI's own discussions (#9789, #10748) the parameter stamps a different version into the document and does not re-generate the schemas in the 3.0 dialect. So `int | None` still serialises as `{"anyOf": [{"type": "integer"}, {"type": "null"}]}` under a document declaring `"openapi": "3.0.3"`. The harm is specific and worse than doing nothing: a 3.0-only consumer that would have rejected the document with a clear error now accepts it and mis-models every nullable field, moving the failure into generated code in a language you do not maintain. If a consumer truly cannot handle 3.1, upgrade their generator — most current ones manage it — or run a real conversion step and validate the output against the 3.0 meta-schema.
 
 **Q: How can an API break its consumers when no route signature changed?**
 **Short:** A schema change is an API change — a new required field, a narrowed enum, or a changed default all break generated clients.
@@ -705,9 +720,9 @@ Deprecation without measurement is a label, not a lifecycle. Log the API version
 Every version of the older package is marked deprecated, with users directed to `@hey-api/openapi-ts` (0.99.0). It matters to the API owner because a deprecated npm package keeps installing and keeps working, so nothing forces the migration, and a consumer stuck on an unmaintained generator will eventually fail to parse a document your service legitimately emits — and will report it as your bug. Knowing what your consumers generate with is part of owning the contract, which is the same reason you need to know whether they can parse OpenAPI 3.1.
 
 **Q: OpenAPI 3.2 shipped. Should you be emitting it?**
-**Short:** You cannot from FastAPI — it emits 3.1.0 — and the gap worth knowing is 3.2's native streaming media-type support.
+**Short:** You cannot choose it in FastAPI: the document says 3.1.0, but its stream routes already use the 3.2 keyword `itemSchema`.
 
-OpenAPI 3.2.0 was released 2025-09-23 as a backward-compatible minor version, adding structured tags, native support for streaming media types including Server-Sent Events, a `query` HTTP method with `additionalOperations`, OAuth2 device flow, an `in: querystring` parameter location, and reusable `components/mediaTypes`. FastAPI's OpenAPI models are built against 3.1.0 and it emits 3.1.0. The practical consequence is that a service using FastAPI's native SSE has no machine-readable way to declare a streaming endpoint's event shape, so it lives in a description string no generator reads.
+OpenAPI 3.2.0 was released 2025-09-23 as a backward-compatible minor version, adding structured tags, native support for streaming media types including Server-Sent Events, a `query` HTTP method with `additionalOperations`, OAuth2 device flow, an `in: querystring` parameter location, and reusable `components/mediaTypes`. FastAPI's OpenAPI models are built against 3.1.0 and it emits 3.1.0. One keyword comes from 3.2 all the same: for a typed SSE route FastAPI writes the shape of one event as `itemSchema` under `text/event-stream`. A generator that reads only 3.1 may skip it, so test the generated client for each stream route.
 
 **Q: Where exactly does the spec-diff gate belong, and what does it compare?**
 **Short:** In CI on every pull request, comparing the branch's generated spec against the committed spec on the base branch.
@@ -787,7 +802,7 @@ The committed `openapi.json` plus `oasdiff` in CI costs one job and starts catch
 
 ## 14. Case Study
 
-### Retiring three API versions nobody could prove were unused
+### Retiring two API versions nobody could prove were unused
 
 **Scenario.** A payments-adjacent service exposes four API versions — `2023-04`, `2023-11`, `2024-08`
 and `2025-06` — implemented as four copies of the routers and schemas, roughly 6,000 lines of
@@ -800,7 +815,7 @@ the authenticated client id on every request, deployed for six weeks.
 
 The result reframed the whole project. `2023-04` had two callers, both internal services nobody had
 migrated. `2023-11` had one external customer, who accounted for 0.3% of traffic. `2024-08` and
-`2025-06` carried everything else. Three of the four versions were nearly dead, and the expensive
+`2025-06` carried everything else. Two of the four versions were nearly dead, and the expensive
 migration the team had been planning was mostly a deletion.
 
 **Step 2 — deprecate properly, once.** `deprecated=True` on the old versions' operations so any
@@ -827,7 +842,7 @@ undeclared error-response shapes on the first run, both of which generated clien
 by falling through to a generic error path.
 
 **The transferable lesson.** The team's initial framing was "we need a versioning framework". The
-measurement showed the actual problem was that three of four versions were alive only because nobody
+measurement showed the actual problem was that two of four versions were alive only because nobody
 had checked. **Instrument before you abstract**: the cheap mechanical step — logging who calls what —
 turned a large migration project into a deletion, and the framework that had looked essential turned
 out to be a decision worth deferring. The gate, by contrast, earned its place on the first day, which

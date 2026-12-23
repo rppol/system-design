@@ -261,6 +261,7 @@ gh-ost copies rows into a new ghost table in chunks while replaying the MySQL bi
 ```bash
 # gh-ost creates a ghost table, copies rows, uses MySQL binlog for changes
 # Zero downtime for ALTER TABLE on large tables
+# --host is a replica: gh-ost finds the primary from it and migrates there
 # --max-load pauses the copy above 25 running threads; --critical-load aborts above 50
 # --chunk-size is rows per batch copy; --max-lag-millis pauses while replica lag > 1.5s
 # (a comment after a trailing backslash breaks the line continuation, so keep them here)
@@ -268,7 +269,7 @@ gh-ost copies rows into a new ghost table in chunks while replaying the MySQL bi
 gh-ost \
   --user="ghuser" \
   --password="ghpass" \
-  --host="mysql-primary" \
+  --host="mysql-replica" \
   --database="myapp" \
   --table="orders" \
   --alter="ADD COLUMN discount_code VARCHAR(50), ADD INDEX idx_discount_code(discount_code)" \

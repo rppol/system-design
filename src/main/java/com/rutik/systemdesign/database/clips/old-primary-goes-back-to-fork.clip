@@ -1,0 +1,96 @@
+# After a failover: why the old primary must go back before it can follow
+writer database-04
+page database/replication_and_high_availability/replication_and_high_availability.md
+stage 36 30.4 10
+A server 4.5,7.4 gold h=30 "" ""
+at text 11,2.6 left "A: primary, timeline 1"
+B server 4.5,20.4 blue h=30 "" ""
+bt text 11,24 left "B: replica"
+R wrench 4.5,14 gold hidden h=22 "" ""
+rt text 6.6,14 left ""
+X cells 23,6 grey "_ _ _ _ _ _" side=34 tall=26
+Y cells 23,19.4 grey "_ _ _ _ _ _" side=34 tall=26
+G cells 22.95,12.7 gold hidden "_" side=2 tall=170
+x4 cells 24.9,6 orange hidden "x" side=30 tall=22
+x5 cells 28.7,6 orange hidden "y" side=30 tall=22
+y4 cells 24.9,19.4 purple hidden "p" side=30 tall=22
+y5 cells 28.7,19.4 purple hidden "q" side=30 tall=22
+T trash 33.4,12.7 grey hidden h=24 "" ""
+s text 18.5,26.8 ""
+g text 18.5,29.4 "blue: on both, orange: only on A, purple: B's new branch"
+quote old primary's orphaned commits  (timeline 1)
+quote new primary, post-promotion       (timeline 2)
+
+> Primary A writes a, b and c in its log. Replica B copies each one.
+quote PostgreSQL writes every change to the WAL (Write-Ahead Log) before applying it.
+set X[0] "a"
+paint X[0] blue
+then set X[1] "b"
+paint X[1] blue
+then set X[2] "c"
+paint X[2] blue
+then send X[0] Y[0]
+send X[1] Y[1]
+send X[2] Y[2]
+then set Y[0] "a"
+set Y[1] "b"
+set Y[2] "c"
+paint Y[0..2] blue
+
+> A commits x and y, and dies before B gets them.
+quote it had almost certainly committed WAL locally that the new primary never received
+show x4 from A
+then show x5 from A
+then fail A
+
+> B becomes the primary. Its new records p and q follow c: a second branch.
+quote the new primary starts a new timeline, and the old primary holds
+set at "A: dead"
+then paint B gold
+set bt "B: new primary, timeline 2"
+then show y4 from B
+then show y5 from B
+
+> A comes back and wants to follow B. But it has x in the place where B has p.
+quote it is a *sibling branch*
+heal A
+paint A blue
+set at "A: wants to follow, timeline 1"
+then send Y[3] X[3] "p" lost
+then set s "a replica only adds records, it cannot take x back"
+
+> The tool pg_rewind reads the history of B: the branches split after c.
+quote find the divergence point from the timeline histories
+set s ""
+show R
+set rt "pg_rewind"
+then send B R
+then show G
+set rt "pg_rewind: split after c"
+
+> It takes the blocks that changed after c from B. The x and y are gone for good.
+quote the blocks that changed since it
+quote **`pg_rewind` discards the divergent commits.**
+show T
+then move x5 T
+then hide x5
+then move x4 T
+then hide x4
+then send Y[3] X[3] purple
+send Y[4] X[4] purple
+then set X[3] "p"
+set X[4] "q"
+paint X[3..4] purple
+
+> Now both have one history. B writes r, and A gets it like any replica.
+quote replay the new primary's WAL forward
+hide R+T+G
+set rt ""
+set at "A: replica, timeline 2"
+then set Y[5] "r"
+paint Y[5] purple
+then send Y[5] X[5] purple
+then set X[5] "r"
+paint X[5] purple
+set s "lost: x and y, the 2 commits that only A had"
+math 5 - 3 = 2

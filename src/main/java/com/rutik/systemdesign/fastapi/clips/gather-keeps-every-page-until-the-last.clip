@@ -1,0 +1,209 @@
+# 100,000 pages at once: why is nothing saved when the program dies?
+writer fastapi-01
+page fastapi/case_studies/design_async_web_scraper.md
+stage 3.6 38 10
+W browser 0.95,4.4 blue h=34 "web" "100,000 pages"
+G gear 2.3,4.4 purple h=34 "gather" ""
+D database 3.65,4.4 teal h=34 "database" ""
+M cells 2.3,15.4 grey "_ _ _ _ _" side=62 tall=42
+ml text 2.3,19 "memory: a pill is up to 10,000 pages"
+mb bar 2.65,21.6 gold w=130 0 "memory" "0 GB"
+fb bar 2.65,24 blue w=130 0 "fetched" "0%"
+sb bar 2.65,26.4 green w=130 0 "saved" "0%"
+d1 dot 1.95,1.80 orange hidden
+d2 dot 1.95,3.15 orange hidden
+d3 dot 1.95,4.50 orange hidden
+d4 dot 1.95,5.85 orange hidden
+p1 value 1.55,3.8 blue hidden "page"
+p2 value 1.55,3.8 blue hidden "page"
+p3 value 1.55,3.8 blue hidden "page"
+p4 value 1.55,3.8 blue hidden "page"
+p5 value 1.55,3.8 blue hidden "page"
+s value 0.98,10.4 orange hidden "slow"
+k text 2.3,29.4 "blue: a page. orange: a request still open. red: lost"
+r1 text 2.3,32.2 ""
+r2 text 2.3,34.8 ""
+
+> gather starts all 100,000 requests at once. Each page that comes is kept.
+quote `asyncio.gather` builds 100,000 coroutine objects
+quote holds its full response body in memory
+example 0 1 2 4 6 8 10 20 30 40 10,000 20,000 30,000 40,000 pages of 200 KB are 2 to 8 GB and 10 to 40% of the pages
+show d1+d2+d3+d4
+then move d1 1.25,1.80
+move d2 1.25,3.15
+move d3 1.25,4.50
+move d4 1.25,5.85
+then hide d1+d2+d3+d4
+show p1
+then move p1 1.6,9.4
+then move p1 M[0]
+fill mb 10/43
+set mb "2 GB"
+fill fb 10/100
+set fb "10%"
+then show p2
+then move p2 1.6,9.4
+then move p2 M[1]
+fill mb 20/43
+set mb "4 GB"
+fill fb 20/100
+set fb "20%"
+expect 2 p1+p2 blue
+
+> It gives nothing back until the last page is in. One slow site holds up all.
+quote waits for every one before returning
+quote none of it is written to the database until the slowest single request among the 100,000 finishes
+show s
+then show p3
+then move p3 1.6,9.4
+then move p3 M[2]
+fill mb 30/43
+set mb "6 GB"
+fill fb 30/100
+set fb "30%"
+then show p4
+then move p4 1.6,9.4
+then move p4 M[3]
+fill mb 40/43
+set mb "8 GB"
+fill fb 40/100
+set fb "40%"
+expect 4 p1+p2+p3+p4 blue
+expect 1 s orange
+
+> At 43% of the pages the memory is full, and the system kills the program.
+quote The OOM killer took the process at **43% through the run**
+math 43 * 200 / 1000 = 8.6
+show p5
+then move p5 1.6,9.4
+then move p5 M[4]
+fill mb 43/43
+set mb "8.6 GB"
+fill fb 43/100
+set fb "43%"
+then paint G red
+set G "killed"
+expect 5 p1+p2+p3+p4+p5 blue
+
+> All that was in memory is gone. Nothing was saved: 3.5 hours of work are lost.
+quote the crawl lost **all 3.5 hours** of work with no partial results
+example 0 no page is in the database
+paint p1+p2+p3+p4+p5 red
+then hide p1+p2+p3+p4+p5+s
+fill mb 0
+set mb "0 GB"
+set r1 "all at once: 8.6 GB in memory, 0% saved"
+
+> Start again with 50 workers. Each fetches one page, saves it, takes the next.
+quote With 50 workers, at most 50 responses are ever in memory at once — 50 × 200 KB ≈ 10 MB
+quote results are written to the database as each page completes
+math 50 + 50 = 100
+paint G purple
+set G ""
+name G "50 workers"
+fill fb 0
+set fb "0%"
+set ml "memory: the pill is the 50 pages in work"
+move p1 1.55,3.8
+move p2 1.55,3.8
+move p3 1.55,3.8
+move p4 1.55,3.8
+move p5 1.55,3.8
+paint p1 blue
+paint p2 blue
+paint p3 blue
+paint p4 blue
+paint p5 blue
+then show p1
+then move p1 1.6,10.4
+then move p1 0.98,10.4
+then move p1 M[0]
+fill mb 1/100
+set mb "10 MB"
+set fb "50 pages"
+then show p2
+then move p2 1.6,10.4
+then move p2 0.98,10.4
+then move p1 M[1]
+then move p1 2.9,9.4
+move p2 M[0]
+set fb "100 pages"
+then move p1 2.98,3.8
+then hide p1
+set sb "50 pages"
+expect 1 p2 blue
+
+> Pages leave the memory as fast as they come. It never holds more than 10 MB.
+quote regardless of whether the URL list has 100 entries or 100,000
+example 0 20 40 60 80 100 the share of the pages that is fetched and saved
+move p1 1.55,3.8
+then show p3
+then move p3 1.6,10.4
+then move p3 0.98,10.4
+then move p2 M[1]
+then move p2 2.9,9.4
+move p3 M[0]
+fill fb 1/5
+set fb "20%"
+then move p2 2.98,3.8
+then hide p2
+fill sb 1/5
+set sb "20%"
+then move p2 1.55,3.8
+then show p4
+then move p4 1.6,10.4
+then move p4 0.98,10.4
+then move p3 M[1]
+then move p3 2.9,9.4
+move p4 M[0]
+fill fb 2/5
+set fb "40%"
+then move p3 2.98,3.8
+then hide p3
+fill sb 2/5
+set sb "40%"
+then move p3 1.55,3.8
+then show p5
+then move p5 1.6,10.4
+then move p5 0.98,10.4
+then move p4 M[1]
+then move p4 2.9,9.4
+move p5 M[0]
+fill fb 3/5
+set fb "60%"
+then move p4 2.98,3.8
+then hide p4
+fill sb 3/5
+set sb "60%"
+then move p4 1.55,3.8
+then show p1
+then move p1 1.6,10.4
+then move p1 0.98,10.4
+then move p5 M[1]
+then move p5 2.9,9.4
+move p1 M[0]
+fill fb 4/5
+set fb "80%"
+then move p5 2.98,3.8
+then hide p5
+fill sb 4/5
+set sb "80%"
+then show p2
+then move p2 1.6,10.4
+then move p2 0.98,10.4
+then move p1 M[1]
+then move p1 2.9,9.4
+move p2 M[0]
+fill fb 5/5
+set fb "100%"
+then move p1 2.98,3.8
+then hide p1
+then move p2 M[1]
+then move p2 2.9,9.4
+then move p2 2.98,3.8
+fill mb 0
+set mb "0 MB"
+then hide p2
+fill sb 1
+set sb "100%"
+then set r2 "50 workers: 10 MB in memory at most, 100% saved"

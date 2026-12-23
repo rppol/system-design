@@ -1,0 +1,119 @@
+# A middleware only logs the size of each request. Why does every upload hang?
+writer fastapi-03
+page fastapi/middleware_and_lifecycle/middleware_and_lifecycle.md
+stage 3.6 34 10
+example 0 1 2 3 a body of three parts, and a client that gives up after 2 seconds
+C browser 0.95,4 blue h=34 "client" ""
+Q cells 3.1,4.4 grey "_ _ _" side=46 tall=36 "channel: receive()"
+M cells 1.85,14.4 grey "_" side=220 tall=104
+mt text 1.85,11 "middleware"
+B cells 1.85,14.4 grey "_ _ _" side=46 tall=36
+lg text 1.85,18 "log: 0 parts"
+H server 3.62,24 purple h=34 "handler" ""
+p1 value 0.95,4 blue hidden "1"
+p2 value 0.95,4 blue hidden "2"
+p3 value 0.95,4 blue hidden "3"
+a value 3.2,20.6 purple hidden "body?"
+g value 3.28,4 red hidden "left"
+bd value 2.85,14.4 blue hidden "1 2 3"
+ok value 2.75,24 green hidden "answer"
+T bar 1.8,24 orange hidden w=80 0 "client waits" "0 s"
+k text 2.3,30.4 "blue: body part. purple: question. red: client left"
+r1 text 2.3,32.6 ""
+
+> A request body comes in parts. The channel hands out each part one time.
+quote The ASGI receive channel is one-shot
+quote once a message is read it cannot be read again
+show p1 from C
+then move p1 2.6,4.4
+show p2 from C
+then move p2 3.1,4.4
+show p3 from C
+then move p3 3.6,4.4
+expect 3 p1+p2+p3 blue
+
+> A middleware wants the size. It takes all three parts out of the channel.
+quote reads the body from receive()
+move p1 2.64,9
+then move p1 1.35,14.4
+then set lg "log: 1 part"
+move p2 2.64,9
+then move p2 1.85,14.4
+then set lg "log: 2 parts"
+move p3 2.64,9
+then move p3 2.35,14.4
+then set lg "log: 3 parts"
+expect 3 p1+p2+p3 blue
+
+> It passes the same channel on. The handler asks there, and the channel is empty.
+quote passes the original callable on
+link H Q[2]
+then show a
+then move a 3.24,8.3
+expect 1 a purple
+
+> The question gets no answer. The handler waits, and so does the client.
+quote the handler gets no body messages, and on uvicorn its next
+show T
+then fill T 1/2
+count T 0..1 "# s"
+then fill T 2/2
+count T 1..2 "# s"
+
+> The client gives up. Only now does the channel answer: the client has left.
+quote its receive() waits until the client disconnects
+fail C
+set C "gone"
+then send C Q[0] "left" red
+then hide a
+show g from Q[2]
+then move g 3.28,20.6
+then fail H
+set r1 "same channel passed on: the handler waits in vain"
+expect 1 g red
+
+> Start again. The middleware logs the size and hands on its own copy of the body.
+quote replay the cached body once
+hide g
+hide T
+hide p1+p2+p3
+set lg "log: 0 parts"
+move a 3.2,20.6
+set r1 ""
+heal C blue
+set C ""
+heal H purple
+unlink H Q[2]
+move p1+p2+p3 0.95,4
+then show p1
+then move p1 2.6,4.4
+show p2
+then move p1 1.35,14.4
+move p2 3.1,4.4
+show p3
+then move p2 1.85,14.4
+set lg "log: 1 part"
+move p3 3.6,4.4
+then move p3 2.35,14.4
+set lg "log: 2 parts"
+then set lg "log: 3 parts"
+then link H B[2]
+expect 3 p1+p2+p3 blue
+
+> The handler asks there and gets all three parts. The client has its answer.
+quote return {"type": "http.request", "body": body, "more_body": False}
+show a
+then move a 2.95,14.4
+then hide a
+then move p1+p2+p3 2.85,14.4
+then hide p1+p2+p3
+show bd
+then move bd 2.85,24
+then hide bd
+set H "3 parts"
+then show ok
+then move ok 0.95,24
+then move ok 0.95,9.4
+then move ok 1.65,4.4
+set r1 "same channel: no answer. its own copy: answered"
+expect 1 ok green

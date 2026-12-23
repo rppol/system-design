@@ -6,7 +6,7 @@
 
 Replication is the process of maintaining copies of data on multiple database servers so that the system continues to function when individual nodes fail. High availability (HA) combines replication with automated failover to eliminate (or minimize) downtime from hardware failures, software crashes, or planned maintenance. The key tension is between consistency (synchronous replication = zero data loss, high latency) and availability/performance (asynchronous replication = low latency, potential data loss on failover).
 
-Production databases use one of three topologies: single-primary with replicas (most common), multi-primary (active-active, complex), or leaderless (Dynamo-style, used by Cassandra/DynamoDB).
+Production databases use one of three topologies: single-primary with replicas (most common), multi-primary (active-active, complex), or leaderless (Dynamo-style, used by Cassandra and Riak).
 
 ---
 
@@ -326,6 +326,8 @@ synchronous_commit = off (local async commit -- a different axis from replicatio
   and logs, NOT acceptable for financial transactions.
 ```
 
+<!-- clip async-failover-loses-commits -->
+
 The commit-latency cost of synchronous replication scales dramatically with distance — the same RPO=0 guarantee that costs about 1-2ms on a LAN can cost up to 200ms across regions:
 
 ```mermaid
@@ -387,6 +389,8 @@ Patroni uses a Distributed Configuration Store (DCS — etcd, Consul, or ZooKeep
 3. The new primary issues a `pg_ctl promote`
 
 Without fencing, the old primary could temporarily serve stale writes in a split-brain scenario: both the old and new primary accept writes, and data diverges.
+
+<!-- clip lease-stops-two-primaries -->
 
 ### CloudNativePG vs Patroni
 
@@ -471,6 +475,8 @@ records, which streaming replication has no mechanism to do.
                               +------ new primary, post-promotion       (timeline 2)
 ```
 
+<!-- clip old-primary-goes-back-to-fork -->
+
 Two ways to get the old node back:
 
 1. **`pg_basebackup`** — copy the entire new primary. Always correct, and on a multi-terabyte
@@ -554,7 +560,7 @@ SHOW REPLICA STATUS\G
 | Async replication | Seconds | 30-120s | None | Low |
 | Sync (1 standby, LAN) | 0 | 30-60s | +1ms/write | Medium |
 | Sync (1 standby, WAN) | 0 | 30-60s | +50-200ms/write | Medium |
-| Multi-primary (active) | 0 | 0 (no fail) | Conflict overhead | Very High |
+| Multi-primary (active) | Seconds (async), 0 (sync) | 0 (no fail) | Conflict overhead | Very High |
 | Patroni HA | Seconds | 15-30s | None | Medium |
 | Cloud HA (RDS Multi-AZ) | 0 | 60-120s | None (+3ms AZ) | Low (managed) |
 
@@ -698,6 +704,8 @@ Setting `max_slot_wal_keep_size = 10GB` removes the countdown entirely: past tha
 **Split-brain after network partition**: Primary and replica lose connectivity. HAProxy's health checks detect the primary as down and starts routing writes to the promoted replica. The old primary's health check reconnects and it also starts accepting writes. Data diverges on both. Fix: use Patroni with proper fencing; never run HA without a quorum-based DCS.
 
 **Read-your-writes violation**: User updates their profile, then reads it back. The read is routed to an async replica with 500ms lag. The user sees the old profile. Fix: route write-following reads to the primary, or use a stale-read tolerance window with replica lag checks.
+
+<!-- clip own-write-missing-on-replica -->
 
 **Failover during high-traffic**: Planned failover during peak traffic. The new primary starts cold — its buffer pool is empty. Query performance degrades 10x for 5 minutes while the buffer pool warms up. Fix: schedule failovers during low-traffic windows, or use `pg_prewarm` extension to preload frequently accessed pages on the new primary before promoting.
 

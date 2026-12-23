@@ -96,9 +96,10 @@ entire lifetime of the process. Use `lifespan` over `@app.on_event` — the latt
 of FastAPI 0.93+.
 
 **6. Exception handlers are not middleware.** `@app.exception_handler` hooks into Starlette's
-exception handler chain, which runs inside the routing layer. Middleware wrapping the whole app can
-catch exceptions that bubble past all exception handlers. Order matters: uncaught exceptions from
-middleware do not reach `@app.exception_handler`.
+exception handler chain, which runs inside your middleware, around the router. Middleware wrapping
+the whole app can catch exceptions that bubble past those handlers. Order matters: an exception
+raised in middleware does not reach them. The one exception is a handler for `Exception` or `500`:
+Starlette runs it in `ServerErrorMiddleware`, outside all your middleware.
 
 ---
 
@@ -175,7 +176,7 @@ class RawTimingMiddleware:
 | `CORSMiddleware` | `starlette.middleware.cors` | Cross-origin resource sharing |
 | `GZipMiddleware` | `starlette.middleware.gzip` | Response compression (saves 70-80% on JSON >1 KB) |
 | `TrustedHostMiddleware` | `starlette.middleware.trustedhost` | Reject requests with bad Host headers |
-| `HTTPSRedirectMiddleware` | `starlette.middleware.httpsredirect` | 301 redirect HTTP to HTTPS |
+| `HTTPSRedirectMiddleware` | `starlette.middleware.httpsredirect` | 307 redirect HTTP to HTTPS |
 | `SessionMiddleware` | `starlette.middleware.sessions` | Cookie-backed signed sessions |
 | `OpenTelemetryMiddleware` | `starlette.middleware.opentelemetry` | Experimental (Starlette 1.7.0+): one HTTP server span per request, named from the route template; needs `opentelemetry-api` |
 
@@ -355,32 +356,32 @@ a line item on your compute bill.
 | `t_mw x N x RPS` | Overhead in µs/s; divide by `10^6` for CPU-seconds per second |
 | CPU-seconds/sec | Reads directly as **cores**. `2.0` means two cores do nothing but middleware |
 
-**Walk one example.** The Section 14 deployment — 40 tenants at 500 req/s each — with the four
-middlewares that case study registers:
+**Walk one example.** The Section 14 deployment, 40 tenants at 500 req/s each, with the five
+middlewares that case study registers. Two are `BaseHTTPMiddleware`. The other three, security
+headers, GZip and CORS, are pure ASGI. The time that gzip needs to compress is left out:
 
 ```
   RPS = 40 tenants x 500 req/s = 20,000 req/s
 
-  four BaseHTTPMiddleware layers, 25 us each
-    per request   25 us x 4          = 100 us
-    per second   100 us x 20,000     = 2,000,000 us = 2.00 CPU-seconds/sec = 2.00 cores
+  as registered: two BaseHTTPMiddleware at 25 us, three pure ASGI at 1.5 us
+    per request   25 us x 2 + 1.5 us x 3  = 54.5 us
+    per second   54.5 us x 20,000         = 1,090,000 us = 1.09 CPU-seconds/sec = 1.09 cores
 
-  four pure ASGI layers, 1.5 us each
-    per request  1.5 us x 4          =   6 us
-    per second     6 us x 20,000     =   120,000 us = 0.12 CPU-seconds/sec = 0.12 cores
+  all five as pure ASGI layers, 1.5 us each
+    per request  1.5 us x 5               =  7.5 us
+    per second   7.5 us x 20,000          =   150,000 us = 0.15 CPU-seconds/sec = 0.15 cores
 
-  difference : 1.88 cores, recovered by changing base class -- no logic changed
+  difference : 0.94 cores, recovered by changing two base classes -- no logic changed
 ```
 
 Sanity-check the scale against the figure in Q9: one `BaseHTTPMiddleware` at 10,000 req/s is
 `20-30 us x 10,000 = 200-300 ms` of CPU per second, which is the same arithmetic with `N = 1` and
 half the traffic.
 
-**Why this is usually the wrong thing to optimize.** 2 cores at 20,000 req/s is `100 µs` on a
-request that the same section notes will spend 1–50 ms in the database — under 1% of wall-clock
-latency. The number matters in exactly two situations: when the stack is deep and the handler is
+**Why this is usually the wrong thing to optimize.** 1.09 cores at 20,000 req/s is `54.5 µs` on a
+request that will spend 1 to 50 ms in the database (Q9), so 5% of its latency at most. The number matters in exactly two situations: when the stack is deep and the handler is
 trivial (internal services, health-check-heavy fleets), and when P99 budgets are tight enough that
-a fixed 100 µs floor is a meaningful fraction. Measure before rewriting a `dispatch` into raw ASGI.
+a fixed 50 µs floor is a meaningful fraction. Measure before rewriting a `dispatch` into raw ASGI.
 
 ### 6.3 Correlation ID middleware with `Request.state`
 
@@ -543,12 +544,14 @@ already cached the permissive answer.
 
 ### 6.7 Exception handler vs middleware exception handling
 
+<!-- clip error-raised-in-middleware-misses-the-handlers -->
+
 ```python
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 
-# This runs INSIDE the routing layer — catches HTTPException from route handlers
+# This runs INSIDE all middleware and catches HTTPException from route handlers
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     return JSONResponse(
@@ -557,7 +560,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
     )
 
 
-# Middleware can catch exceptions that escape ALL exception handlers
+# Middleware can catch exceptions that match no exception handler
 class UnhandledExceptionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         try:
@@ -595,20 +598,21 @@ flowchart LR
     class resp2 lossN
 ```
 
-An exception only reaches `@app.exception_handler` if a handler is registered for its exact
-type; anything unregistered escapes the routing layer entirely and is caught only by a
-middleware `try`/`except` wrapping the whole app — which is why a global last-resort 500
-handler belongs in middleware, not in `@app.exception_handler`.
+Starlette looks for a handler for the exception's type, then for each of its base classes, so a
+handler for `LookupError` also catches a `KeyError`. An exception with no match escapes this layer
+and reaches a middleware `try`/`except`. A handler for `Exception` itself is a last resort of its
+own: Starlette runs it in `ServerErrorMiddleware`, outside all your middleware, so its 500 has no
+CORS or correlation headers. A 500 that needs those headers belongs in a middleware `try`/`except`.
 
 ---
 
 ## 7. Real-World Examples
 
-**Stripe.** Every inbound webhook request passes through middleware that verifies the
-`Stripe-Signature` HMAC header against the raw request body. The middleware short-circuits with 400
-if the signature is invalid, before any route handler runs. Raw body access requires reading
-`receive` before passing it to the inner app — a pure ASGI middleware pattern, not `BaseHTTPMiddleware`
-(which consumes `receive` once and cannot provide the raw bytes to the route handler afterward).
+**Stripe webhooks.** Stripe signs each webhook that it sends, and your service checks the
+`Stripe-Signature` HMAC header against the raw request body. Middleware can do this check and
+answer 400 for a bad signature, before any route handler runs. The check needs the raw bytes, and
+the handler needs them again. `BaseHTTPMiddleware` replays them after `await request.body()`, and
+pure ASGI middleware has to replay them itself (§10, Pitfall 4).
 
 **Notion.** Multi-tenant APIs use middleware to extract the `X-Workspace-ID` header and set
 `request.state.workspace_id`. Every downstream database query then automatically scopes to that
@@ -655,10 +659,9 @@ hit the origin directly are rejected with 400. This prevents host-header injecti
 an attacker forges the `Host:` header to manipulate URL generation or routing logic.
 
 **Internal ML serving platform.** The lifespan block loads a 7B-parameter model into GPU memory
-(takes ~8 seconds on an A10G GPU). Without lifespan, a naive `@app.on_event("startup")` would
-fail silently if the GPU was unavailable at startup — the exception would be swallowed. The
-lifespan `asynccontextmanager` propagates startup exceptions, causing Uvicorn to exit with a
-non-zero code, triggering a Kubernetes `CrashLoopBackOff` and alerting on-call.
+(takes ~8 seconds on an A10G GPU). When the GPU is missing, the load raises before `yield`, Uvicorn
+logs "Application startup failed" and exits with code 3. Kubernetes restarts the pod, and the
+`CrashLoopBackOff` alerts on-call.
 
 ---
 
@@ -697,8 +700,8 @@ messages through a memory stream.
 
 | Approach | Status | Startup exception handling | Type safety | Test-ability |
 |---|---|---|---|---|
-| `@app.on_event("startup")` | Deprecated (0.93+) | Swallowed in some Uvicorn versions | Weak | Hard to mock |
-| `lifespan` + `asynccontextmanager` | Recommended | Propagated — crashes process cleanly | Strong | Easy via `app.state` injection |
+| `@app.on_event("startup")` | Deprecated (0.93+) | Stops the process, but no shutdown hook runs | Weak | Hard to mock |
+| `lifespan` + `asynccontextmanager` | Recommended | Stops the process, and a `try`/`finally` can clean up | Strong | Easy via `app.state` injection |
 | `dependency_overrides` in tests | Test-only | N/A | Strong | Designed for this |
 
 ### CORS tradeoffs
@@ -706,7 +709,7 @@ messages through a memory stream.
 | Setting | Permissive value | Secure value | Risk of permissive |
 |---|---|---|---|
 | `allow_origins` | `["*"]` | explicit list | Credential theft if combined with `allow_credentials=True` |
-| `allow_credentials` | `True` | `False` | Cannot use `allow_origins=["*"]` with credentials |
+| `allow_credentials` | `True` | `False` | With `allow_origins=["*"]`, Starlette echoes each caller's origin, so any site can read answers with cookies |
 | `max_age` | `86400` (24 h) | `600` (10 min) | Stale CORS policy cached in browser after policy changes |
 | `allow_methods` | `["*"]` | explicit list | Allows DELETE/PATCH from unexpected origins |
 
@@ -755,7 +758,7 @@ messages through a memory stream.
 ### Pitfall 1: Using deprecated `@app.on_event` instead of `lifespan`
 
 ```python
-# BROKEN: deprecated since FastAPI 0.93; startup exceptions may be swallowed
+# BROKEN: deprecated since FastAPI 0.93, and nothing ties the two halves together
 @app.on_event("startup")
 async def startup() -> None:
     app.state.db = await asyncpg.create_pool(dsn=settings.database_url)
@@ -765,11 +768,11 @@ async def shutdown() -> None:
     await app.state.db.close()
 
 # Problems:
-# 1. Deprecated — will be removed in a future version.
-# 2. Startup and shutdown logic is split across two functions with no guarantee
-#    that shutdown runs if startup raises an exception midway.
-# 3. In some Uvicorn + pytest combinations, the shutdown hook is never called,
-#    leaking connections in CI.
+# 1. Deprecated. Starlette 1.0 removed on_event; FastAPI keeps its own copy.
+# 2. Startup and shutdown are two functions. When startup raises midway, the
+#    shutdown hook does not run, so what is already open stays open.
+# 3. The two functions can share data only through app.state or globals.
+# 4. When you pass lifespan= too, FastAPI skips the on_event hooks.
 ```
 
 ```python
@@ -787,21 +790,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     try:
         yield  # app serves requests
     finally:
-        # Shutdown always runs, even if an exception occurred during serving
+        # Shutdown runs even if an exception reaches the yield
         await app.state.db.close()
 
 
 app = FastAPI(lifespan=lifespan)
 # Benefits:
 # 1. Single cohesive block — startup and shutdown logic together.
-# 2. `finally` ensures cleanup runs even if an unhandled exception occurs.
-# 3. Startup exceptions propagate — Uvicorn exits with code 1; Kubernetes restarts.
+# 2. `finally` runs the cleanup for everything opened before the `try`.
+# 3. A startup exception stops Uvicorn with exit code 3; Kubernetes restarts the pod.
 # 4. Works correctly with httpx.AsyncClient / TestClient in pytest.
 ```
 
 ---
 
 ### Pitfall 2: `BaseHTTPMiddleware` never sees `ContextVar` changes made downstream
+
+<!-- clip value-set-in-the-handler-never-comes-back -->
 
 ```python
 # BROKEN: a dependency sets a ContextVar; BaseHTTPMiddleware reads the old value.
@@ -851,15 +856,15 @@ class AuditMiddleware:
 ### Pitfall 3: `add_middleware` order confusion
 
 ```python
-# BROKEN: developer expects TimingMiddleware to measure the time INCLUDING
-# CORS processing, but added it last (making it outermost — runs first)
+# BROKEN: developer wants TimingMiddleware to time only the business logic,
+# but added it last (making it outermost, so it runs first)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"])
 app.add_middleware(TimingMiddleware)  # LAST added = OUTERMOST = runs before CORS
 
 # Effective chain: TimingMiddleware -> CORSMiddleware -> Router
-# Timer starts BEFORE CORS runs — but developer wanted to time only the business logic.
-# Also, if CORS rejects the request (preflight), TimingMiddleware still records time.
+# The timer starts BEFORE CORS runs, so the CORS work is in the number.
+# When CORS answers a preflight itself, TimingMiddleware records that time too.
 ```
 
 ```python
@@ -869,13 +874,15 @@ app.add_middleware(TimingMiddleware)    # add FIRST -> innermost -> closest to r
 app.add_middleware(CORSMiddleware, allow_origins=["*"])  # add LAST -> outermost -> runs first
 
 # Effective chain: CORSMiddleware -> TimingMiddleware -> Router
-# CORS preflight is handled and rejected before timing starts for non-preflight requests.
-# Timing now measures only requests that pass CORS.
+# CORSMiddleware answers a preflight itself, so the timer never sees one.
+# Timing now measures only the work behind CORS.
 ```
 
 ---
 
 ### Pitfall 4: Reading the request body in pure ASGI middleware drains `receive`
+
+<!-- clip middleware-reads-the-body-and-the-handler-waits -->
 
 ```python
 # BROKEN: pure ASGI middleware reads the body from receive() and then passes the
@@ -1010,24 +1017,26 @@ The route handler reads it via `request: Request` parameter as `request.state.us
 globals — they break under async concurrency and multiple worker processes.
 
 **Q5: What is the difference between `@app.exception_handler` and a try/except in middleware?**
-**Short:** Middleware's try/except can catch exceptions that escape every @app.exception_handler registration.
+**Short:** Exception handlers run inside your middleware, so a middleware try/except also sees errors with no matching handler and errors from other middleware below it.
 
-`@app.exception_handler` hooks into Starlette's exception handling chain, which runs inside the
-routing layer after middleware. It only catches exceptions raised by route handlers and inner
-exception handlers. Middleware wraps the entire routing layer, so a try/except in middleware can
-catch exceptions that escape all `@app.exception_handler` registrations — including ones raised by
-other middleware layers below it. For a global last-resort 500 handler, use middleware; for HTTP
-semantics tied to specific routes, use `@app.exception_handler`.
+`@app.exception_handler` hooks into Starlette's exception handling chain, which runs inside all your
+middleware. It catches exceptions from route handlers and dependencies, by type or base class.
+Middleware wraps that layer, so a try/except in middleware can catch exceptions that match no
+handler, and ones raised by other middleware below it. A handler for `Exception` or `500` is a
+special case: Starlette runs it in `ServerErrorMiddleware`, outside all your middleware, so it also
+sees middleware errors, but its answer gets no CORS or correlation headers. For a last-resort 500
+with those headers use middleware; for HTTP meaning of a known error use `@app.exception_handler`.
 
 **Q6: Why was `@app.on_event("startup")` deprecated in favor of `lifespan`?**
-**Short:** lifespan uses asynccontextmanager's try/finally to guarantee cleanup always runs, unlike on_event.
+**Short:** lifespan keeps startup and shutdown in one function, so a try/finally can close what was opened; with on_event a failed startup runs no shutdown hook.
 
-Three reasons: (1) `on_event` splits startup and shutdown into separate functions, making it easy
-to forget cleanup if startup raises partway through; (2) exceptions in `on_event("startup")`
-were silently swallowed in some Uvicorn/pytest combinations; (3) `lifespan` uses the standard
-`asynccontextmanager` pattern — its `try/finally` guarantees cleanup always runs. The ASGI
-lifespan spec also defines a standard protocol that servers implement, making `lifespan` more
-portable than framework-specific event hooks.
+Two reasons: (1) `on_event` splits startup and shutdown into separate functions, which can share
+data only through `app.state` or globals; (2) when `on_event("startup")` raises partway through, no
+shutdown hook runs, so whatever is already open stays open. `lifespan` is one
+`asynccontextmanager` function, so a `try`/`finally` around the `yield` closes what was opened
+before the `try`. Open the first resource, start the `try`, then open the next one. Both forms stop
+the process when startup raises: Uvicorn exits with code 3. Starlette 1.0 removed `on_event`, and
+FastAPI keeps its own copy for old code.
 
 **Q7: How do you initialize a database connection pool at startup and make it available to all route handlers?**
 **Short:** Create the pool before yield in lifespan and store it on app.state for handlers to reuse.
@@ -1039,14 +1048,15 @@ injectable through the standard `Depends()` mechanism, which is easier to mock i
 `dependency_overrides`.
 
 **Q8: What does `allow_credentials=True` in CORSMiddleware do, and why can it not be combined with `allow_origins=["*"]`?**
-**Short:** Browsers forbid a wildcard Allow-Origin whenever Access-Control-Allow-Credentials is true.
+**Short:** Browsers refuse `*` with credentials, so Starlette echoes each caller's origin instead, and then every site can read answers made with the user's cookies.
 
 `allow_credentials=True` causes CORSMiddleware to add `Access-Control-Allow-Credentials: true`
 to responses, which instructs browsers to include cookies and Authorization headers in
 cross-origin requests. The CORS specification forbids the wildcard `"*"` value for
-`Access-Control-Allow-Origin` when credentials are enabled — the browser requires a specific
-origin to be reflected. Combining both is a browser-enforced security restriction to prevent
-credential theft by malicious origins. Always specify an explicit origin list when using
+`Access-Control-Allow-Origin` when credentials are enabled. Starlette gets around that: with
+`allow_origins=["*"]` and `allow_credentials=True` it sends back the origin of the caller, so the
+browser accepts it. The combination does not fail. It lets every website read answers that were
+made with the user's cookies. Always specify an explicit origin list when using
 `allow_credentials=True`.
 
 **Q9: What is the overhead of `BaseHTTPMiddleware` compared to pure ASGI middleware?**
@@ -1108,8 +1118,8 @@ route handlers without function-signature coupling.
 **Q13: When should you use `BackgroundTasks` in a route handler vs a dedicated task queue?**
 **Short:** BackgroundTasks runs in-process after the response; use a real task queue for slow or critical work.
 
-`BackgroundTasks` runs the task in the same Uvicorn worker process after the response is sent,
-blocking that worker for the duration of the background work. It is appropriate for fast, non-critical
+`BackgroundTasks` runs the task in the same Uvicorn worker process after the response is sent: an
+`async def` task on the event loop, a `def` task in a thread of the pool. It is appropriate for fast, non-critical
 tasks: sending a confirmation email (50-200 ms), writing an audit log entry, or invalidating a
 cache key. Use a dedicated task queue (Celery, ARQ, Dramatiq) when: the task takes longer than
 1-2 seconds, failure must be retried with exponential backoff, tasks must survive process restarts,
@@ -1178,7 +1188,9 @@ pure ASGI middleware uniformly for performance-sensitive services.
 **Register CORSMiddleware last (outermost).** CORS headers must be present on every response,
 including 400s and 500s. If CORSMiddleware is not the outermost layer, an error response from
 an inner middleware may be returned without CORS headers, causing the browser to report a CORS
-error instead of the actual error, making debugging much harder.
+error instead of the actual error, making debugging much harder. Starlette writes the 500 for an
+unhandled exception outside all your middleware, so that one never has CORS headers. Catch the
+exception in an inner middleware and return a 500 from there.
 
 **Always use `lifespan` over `@app.on_event`.** New code should never use `@app.on_event`. The
 deprecation was intentional and the replacement is more correct. In existing codebases, migrate
@@ -1211,7 +1223,7 @@ logging, use a dedicated route-level dependency that is opt-in per route.
 
 ## 14. Case Study
 
-### Scenario: Multi-tenant SaaS API with request tracing, rate limiting, and hot-reload-safe startup
+### Scenario: Multi-tenant SaaS API with request tracing, security headers, and fail-fast startup
 
 A B2B SaaS company operates a FastAPI service that serves 40 enterprise tenants. Each tenant sends
 up to 500 req/s. The requirements:
@@ -1224,7 +1236,7 @@ up to 500 req/s. The requirements:
    cleanly released on shutdown.
 6. Startup failures must crash the process (not silently continue with no DB connection).
 
-#### ASCII Architecture
+#### Architecture
 
 ```mermaid
 flowchart LR
@@ -1237,7 +1249,8 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     incoming(["Incoming Request"]) --> cors["CORS middleware<br/>added last · outermost<br/>preflight returns here"]
-    cors --> security["Security headers middleware<br/>pure ASGI · CSP, HSTS"]
+    cors --> gzip["GZip middleware<br/>bodies from 1,000 bytes"]
+    gzip --> security["Security headers middleware<br/>pure ASGI · CSP, HSTS"]
     security --> corr["Correlation ID middleware<br/>sets correlation_id"]
     corr --> timing["Timing middleware<br/>added first · innermost"]
     timing --> router["FastAPI Router<br/>route matching"]
@@ -1245,12 +1258,12 @@ flowchart LR
     depends --> handler["Route Handler<br/>business logic only"]
 
     class incoming io
-    class cors,security,corr,timing,router mathOp
+    class cors,gzip,security,corr,timing,router mathOp
     class depends base
     class handler train
 ```
 
-Four middlewares wrap the router in this tenant stack: `CORSMiddleware` is registered last
+Five middlewares wrap the router in this tenant stack: `CORSMiddleware` is registered last
 (outermost) so preflight requests never reach business logic, and `TimingMiddleware` is
 registered first (innermost) so it measures only the work done after CORS and security checks
 pass.
@@ -1263,17 +1276,19 @@ from __future__ import annotations
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+from typing import Annotated, AsyncGenerator
 
 import asyncpg
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from auth import User, get_current_user
 
 # ---------------------------------------------------------------------------
 # 1. Lifespan — startup / shutdown
@@ -1288,14 +1303,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_size=20,
         command_timeout=30,
     )
-    app.state.redis = await aioredis.from_url(
-        "redis://redis:6379", decode_responses=True, max_connections=50
-    )
     try:
-        yield
+        app.state.redis = await aioredis.from_url(
+            "redis://redis:6379", decode_responses=True, max_connections=50
+        )
+        try:
+            yield
+        finally:
+            await app.state.redis.aclose()
     finally:
         await app.state.db.close()
-        await app.state.redis.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -1383,7 +1400,7 @@ app.add_middleware(
 
 
 # ---------------------------------------------------------------------------
-# 6. Exception handler — runs inside routing layer, after middleware
+# 6. Exception handler: runs inside all the middleware above
 # ---------------------------------------------------------------------------
 
 @app.exception_handler(HTTPException)
@@ -1401,15 +1418,16 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
 # 7. Sample route — accesses app.state resources
 # ---------------------------------------------------------------------------
 
-@app.get("/tenants/{tenant_id}/users")
-async def list_users(tenant_id: str, request: Request) -> dict:
+@app.get("/users")
+async def list_users(request: Request, user: Annotated[User, Depends(get_current_user)]) -> dict:
+    # The tenant comes from the verified token. A tenant ID in the URL could name any tenant.
     pool: asyncpg.Pool = request.app.state.db
     rows = await pool.fetch(
         "SELECT id, email FROM users WHERE tenant_id = $1 ORDER BY id LIMIT 100",
-        tenant_id,
+        user.tenant_id,
     )
     return {
-        "tenant_id": tenant_id,
+        "tenant_id": user.tenant_id,
         "users": [dict(r) for r in rows],
         "correlation_id": request.state.correlation_id,
     }
@@ -1462,7 +1480,7 @@ class ETagMiddleware(BaseHTTPMiddleware):
    `CrashLoopBackOff`. Is this the desired behavior? What is the alternative?
 
 3. A developer adds a `BodyLoggingMiddleware` as pure ASGI middleware that drains `receive()`
-   to log the body and passes the original `receive` on. `POST /tenants/{id}/users` now hangs
+   to log the body and passes the original `receive` on. `POST /users` now hangs
    until the client times out. What is the cause, and why did the same logic written with
    `BaseHTTPMiddleware` and `await request.body()` work?
 

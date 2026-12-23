@@ -1,0 +1,94 @@
+# The browser says "saved". Why is there no new row?
+writer fastapi-02
+page fastapi/dependency_injection_in_fastapi/yield_dependencies_and_scopes.md
+stage 3.6 24.9 10
+example 0 1 2 3 one new user, and the line numbers of the code
+R browser 0.86,7.3 blue h=34 "browser" "waits"
+G cells 2.15,9.5 grey "_" side=176 tall=126 "app"
+D cells 3.62,9.5 purple "_" side=82 tall=126 "users table"
+l1 text 1.56,5.5 left "1 add user"
+l2 text 1.56,9.5 left "2 send reply"
+l3 text 1.56,13.5 left "3 commit"
+o value 3.62,6.5 purple "ann@x"
+c dot 1.42,5.5 gold hidden
+u value 2.62,5.5 blue hidden "ann@x"
+v value 1.4,9.5 green hidden "200"
+e value 1.4,13.5 red hidden "500"
+w text 0.9,16.3 hidden "too late"
+k text 2.3,18.7 "gold dot: where the code is. red: refused"
+r1 text 2.3,20.7 ""
+r2 text 2.3,23.1 ""
+
+> The app adds a user. The row waits in the session, and nothing is saved yet.
+quote session.add(user)
+show c
+then show u from l1
+expect 1 u blue "ann@x"
+
+> Then the reply leaves: 200, all is well. The browser says "saved".
+quote It runs after the `200` has left.
+move c 1.42,9.5
+then show v
+then move v 0.86,5.7
+then hide v
+paint R green
+set R "saved"
+expect 1 R green "saved"
+
+> Only now comes the commit. The table has this email already and refuses the row.
+quote the only commit is the one in the teardown of `get_db`
+quote for an email that exists already
+move c 1.42,13.5
+then move u 2.62,13.5
+then move u 3.62,10.5
+then paint u red
+then move u 2.62,13.5
+expect 1 u red
+
+> The error comes too late. The one reply has left, so the browser keeps its 200.
+quote the client keeps its `200` and the user is not there
+quote there is nothing left to change
+show e
+then move e 1,13.5
+then show w
+then set r1 "commit after the reply: browser says saved, no new row"
+expect 1 R green "saved"
+expect 1 e red
+
+> Start again. One fix: commit in the handler, before the reply.
+quote before the reply, so a failure can still change it
+hide e+u+w
+hide c
+paint R blue
+set R "waits"
+set r1 ""
+then move l3 2.3,13.5
+then move l3 2.3,9.5
+move l2 1.56,13.5
+then move l3 1.56,9.5
+then set l3 "2 commit"
+set l2 "3 send reply"
+move c 1.42,5.5
+move u 2.62,5.5
+paint u blue
+then show c
+then show u from l1
+then move c 1.42,9.5
+then move u 2.62,9.5
+then move u 3.62,10.5
+then paint u red
+then move u 2.62,9.5
+expect 1 u red
+
+> The app knows it in time. It sends an error, and the browser tells the truth.
+quote the same failure becomes a `500`
+move c 1.42,13.5
+move e 1.4,13.5
+then show e
+then move e 0.86,5.7
+then hide e
+paint R red
+set R "not saved"
+set r1 "commit first: browser says not saved, and that is true"
+set r2 "before: browser said saved, but no new row"
+expect 1 R red "not saved"

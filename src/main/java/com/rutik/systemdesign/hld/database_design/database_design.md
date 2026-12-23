@@ -395,6 +395,8 @@ flowchart LR
 - **Asynchronous replication**: Primary acknowledges immediately; replicas catch up. Lower latency, risk of data loss on failover.
 - **Semi-synchronous** (MySQL): The primary waits until at least one replica has received and logged the change, not applied it. After a timeout (`rpl_semi_sync_source_timeout`, 10 seconds by default) it falls back to asynchronous.
 
+<!-- clip async-failover-loses-commits -->
+
 ### Read Replicas
 - Direct read traffic to replicas, writes to primary.
 - Replicas may lag (replication lag) — stale reads possible.

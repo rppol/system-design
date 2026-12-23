@@ -1,0 +1,96 @@
+# The customer got an OK. Why does the email never come?
+writer fastapi-01
+page fastapi/background_jobs_and_task_queues/background_jobs_and_task_queues.md
+stage 3.6 38 10
+A user 0.98,8.6 blue h=34 "customer" ""
+W cells 2.75,8.6 grey "_" side=150 tall=130
+wt text 2.75,3.3 "web process"
+L cells 2.75,10.2 grey "_|_" side=100 tall=36 "task list in its memory"
+I cells 0.98,22.6 grey "_|_" side=84 tall=36 below "inbox"
+G gear 2.25,22.6 purple hidden h=32 "worker" "own process"
+Q cells 3.5,22.6 grey hidden "_|_" side=84 tall=36 below "queue in Redis"
+x value 3.82,8.6 red hidden "kill"
+o value 1.5,6.6 blue hidden "order"
+ok value 1.75,6.6 green hidden "OK"
+e value 2.75,8.2 gold hidden "email"
+i value 2.75,12.2 gold hidden "invoice"
+k text 2.3,30.2 "gold: a task that waits. red: lost. green: done"
+r1 text 2.3,32.2 ""
+r2 text 2.3,34.6 ""
+r3 text 2.3,36.6 ""
+example 0 2 the count of mails and the two tasks of the order in this drawing
+
+> An order comes in. The code puts 2 tasks on a list in the memory of the process.
+quote background_tasks.add_task(send_confirmation_email, db_order.id)
+quote The task list lives only in the handler's own process memory
+show o
+then move o 1.78,6.6
+then hide o
+show e+i
+expect 2 e+i gold
+
+> The OK goes out first. FastAPI starts the tasks only after it.
+quote Runs tasks *after* the response is sent, still in the same worker process
+show ok
+then move ok 1.42,6.6
+paint A green
+set A "has an OK"
+expect 2 e+i gold
+
+> Now the system kills the process: out of memory. The list dies with it.
+quote If the Uvicorn worker process is killed (SIGKILL from OOM killer, deploy restart), tasks in the list are lost.
+show x
+then move x 3.55,8.6
+then hide x
+paint W[0] red
+set wt "web process: killed"
+then paint e+i red
+then hide e+i
+set r1 "list in memory: OK sent, 0 of 2 mails"
+quote drops the work with no trace
+expect 1 W red
+
+> Start again with a queue. The tasks go to Redis first, and then the OK goes out.
+quote FIX: enqueue to a durable queue. Job persists in Redis even if the web process dies.
+hide ok+L
+paint W[0] grey
+set wt "web process"
+paint A blue
+set A ""
+paint e+i gold
+move x 3.82,8.6
+move o 1.5,6.6
+then show Q+G
+show o
+then move o 1.78,6.6
+then hide o
+then show e+i
+then move e Q[0]
+then move i Q[1]
+then move ok 1.75,6.6
+then show ok
+then move ok 1.42,6.6
+paint A green
+set A "has an OK"
+expect 2 e+i gold
+
+> The process is killed again. But the tasks are in Redis, so nothing is lost.
+quote Job persists in Redis even if the web process dies.
+show x
+then move x 3.55,8.6
+then hide x
+paint W[0] red
+set wt "web process: killed"
+expect 2 e+i gold
+expect 1 W red
+
+> A worker, a process of its own, takes the tasks and runs them. Both mails come.
+quote ARQ worker in a separate process picks it up independently.
+move e 2.25,20.6
+then paint e green
+move e I[0]
+then move i 2.25,20.6
+then paint i green
+move i I[1]
+then set r2 "queue in Redis: OK sent, 2 of 2 mails"
+expect 2 e+i green

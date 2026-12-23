@@ -456,6 +456,8 @@ The five rules above are the entire safety core of Raft replication. Note that t
 
 **Membership changes (joint consensus):** Changing the voting set (e.g., 3 → 5 nodes) is dangerous — if old and new configurations were active at once, two disjoint majorities could elect two leaders. Raft uses *joint consensus*: a transitional configuration `C_old,new` requires quorums from *both* the old and the new set for every decision. Once `C_old,new` is committed, the leader switches to `C_new`. etcd does not expose joint consensus: it allows one single-member add or remove at a time, which is safe without a joint configuration because any majority of the old set and any majority of the new set must overlap.
 
+<!-- clip raft-old-and-new-majority -->
+
 ```mermaid
 flowchart LR
     classDef io      fill:#61afef,stroke:#2e86c1,color:#1a1a1a,font-weight:bold

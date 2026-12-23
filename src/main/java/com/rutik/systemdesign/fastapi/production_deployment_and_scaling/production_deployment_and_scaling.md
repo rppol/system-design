@@ -130,6 +130,8 @@ and the app to return HTTP 200 on readiness before Kubernetes routes traffic.
 - `maxSurge=1, maxUnavailable=0`: new pod starts, passes readiness, old pod terminates.
 - Risk: both versions handle traffic simultaneously — requires backward-compatible schemas.
 
+<!-- clip rolling-update -->
+
 **Blue-Green**
 - Run two identical environments (blue=live, green=new). Switch load balancer in one atomic
   step. Rollback = switch back. Cost: 2x infrastructure during transition.
@@ -186,10 +188,11 @@ needs neither. The same Uvicorn release added `--loop zuvloop` (installed separa
 **Where multi-process load balancing actually happens.** No Python server distributes requests
 itself. Either the parent binds one socket and all children `accept()` on it (the pre-fork
 model — the kernel wakes one child per connection), or each worker binds its own socket with
-`SO_REUSEPORT` and the kernel hashes the connection's 4-tuple to a worker. The second is what
-lets you restart one worker without dropping the listener, and it is also why per-worker load
-can look uneven: the kernel hashes connections, not requests, so one long-lived keep-alive
-connection carrying 10,000 requests lands entirely on one worker.
+`SO_REUSEPORT` and the kernel hashes the connection's 4-tuple to a worker. Both let you restart one
+worker while the port stays open. In the first the parent holds the socket, and in the second the
+other workers hold theirs, so no common parent is needed. Both hand out connections, not requests,
+which is why per-worker load can look uneven: one long-lived keep-alive connection carrying 10,000
+requests lands entirely on one worker.
 
 ```mermaid
 flowchart LR
@@ -211,9 +214,8 @@ flowchart LR
     class W1,W2,S1,S2 wrk
 ```
 
-*Pre-fork shares one listener, so a parent restart drops it; `SO_REUSEPORT` gives each worker
-its own, so workers can be replaced independently — at the cost of connection-level rather
-than request-level balancing.*
+*Pre-fork shares one listener, which stays open while workers come and go and closes when the
+parent exits. `SO_REUSEPORT` gives each worker its own. Both balance connections, not requests.*
 
 ---
 
@@ -322,7 +324,7 @@ workers = 2 * multiprocessing.cpu_count() + 1
 worker_class = "uvicorn_worker.UvicornWorker"   # pip install uvicorn-worker
 bind = "0.0.0.0:8000"
 graceful_timeout = 30
-timeout = 120          # hard kill after 120s if graceful drain stalls
+timeout = 120          # kill a worker that gives no sign of life for 120s, such as a blocked loop
 keepalive = 5
 preload_app = True     # load app once in master, fork to workers (saves ~50MB per worker)
                        # trade-off: app code runs before fork; thread-unsafe init causes issues
@@ -381,21 +383,16 @@ pool are created safely in each worker's isolated address space.
 
 ### 6.3 uvloop for 2-3x Throughput
 
-```python
-# app/main.py (bare uvicorn startup, not Gunicorn)
-import uvloop
-import asyncio
-
-# Install uvloop as the default event loop policy BEFORE app startup
-asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
-
-# When using Gunicorn + UvicornWorker, pass loop="uvloop" in worker config:
-# gunicorn.conf.py:
-#   worker_class = "uvicorn_worker.UvicornWorker"
-#   worker_connections = 1000
-# uvicorn uses uvloop automatically when installed: pip install uvicorn[standard]
+```bash
 # "uvicorn[standard]" pulls in uvloop + httptools (faster HTTP parser)
+pip install "uvicorn[standard]"
+
+# --loop auto is the default and picks uvloop when it is installed.
+# --loop uvloop makes the start fail when it is missing.
+uvicorn app.main:app --loop uvloop
 ```
+
+A script without Uvicorn uses `uvloop.run(main())` in place of `asyncio.run(main())`.
 
 **Illustrative numbers** — a plaintext echo benchmark on a 4-core box. Treat the ratios as the
 lesson and re-measure the absolutes on your own hardware. uvloop's own README claims only that
@@ -508,7 +505,8 @@ async def liveness():
 @router.get("/ready")
 async def readiness():
     """Kubernetes readiness probe: is the app ready to serve traffic?
-    Fails during startup (before lifespan completes) and during draining.
+    Before lifespan startup completes and after SIGTERM, Uvicorn does not
+    listen, so the probe fails there with a refused connection.
     """
     if main.engine is None:
         raise HTTPException(status_code=503, detail="DB pool not initialized")
@@ -554,7 +552,7 @@ spec:
         name: cpu
         target:
           type: Utilization
-          averageUtilization: 60   # scale up when average CPU > 60%
+          averageUtilization: 60   # scale up when average CPU > 60% of the request
     - type: Pods
       pods:
         metric:
@@ -579,13 +577,15 @@ spec:
 # --- Stage 1: dependency build ---
 FROM python:3.13-slim AS builder
 
-WORKDIR /build
+# Same path as in the runtime image: the scripts in .venv/bin start with the
+# full path of the interpreter, so a venv does not work after a move
+WORKDIR /app
 
 # Install uv for fast dependency resolution
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
 
 COPY pyproject.toml uv.lock ./
-# Install deps into /build/.venv, no system package pollution
+# Install deps into /app/.venv, no system package pollution
 RUN uv sync --frozen --no-dev --no-install-project
 
 # --- Stage 2: runtime image ---
@@ -597,21 +597,23 @@ WORKDIR /app
 USER appuser
 
 # Copy only the virtualenv and app source — no build tools in runtime image
-COPY --from=builder /build/.venv /app/.venv
+COPY --from=builder /app/.venv /app/.venv
 COPY --chown=appuser:appuser app/ ./app/
 
 ENV PATH="/app/.venv/bin:$PATH"
-ENV PYTHONUNBUFFERED=1        # stdout/stderr unbuffered for container log capture
-ENV PYTHONDONTWRITEBYTECODE=1 # no .pyc files in container
+# stdout/stderr unbuffered for container log capture
+ENV PYTHONUNBUFFERED=1
+# no .pyc files in container
+ENV PYTHONDONTWRITEBYTECODE=1
 
 EXPOSE 8000
 
 # Single process: K8s Deployment replicas handle horizontal scale
-CMD ["uvicorn", "app.main:app",
-     "--host", "0.0.0.0",
-     "--port", "8000",
-     "--workers", "1",
-     "--loop", "uvloop",
+CMD ["uvicorn", "app.main:app", \
+     "--host", "0.0.0.0", \
+     "--port", "8000", \
+     "--workers", "1", \
+     "--loop", "uvloop", \
      "--timeout-graceful-shutdown", "30"]
 ```
 
@@ -671,32 +673,39 @@ ratio recomputed every sync interval.
 | Symbol | What it is |
 |--------|------------|
 | `currentReplicas` | Pods running right now |
-| `currentMetricValue` | Measured average across pods — CPU utilisation or per-pod RPS |
+| `currentMetricValue` | Measured average across pods: CPU as a percentage of the CPU `request`, or per-pod RPS |
 | `desiredMetricValue` | The target you declared (`averageUtilization: 60`, `averageValue: "200"`) |
 | `ceil(...)` | Round up — a fractional pod is impossible, so the HPA always over-provisions |
 | max over metrics | With several metrics declared, the largest desired count wins |
 
-**Walk one example.** The §14 case-study fleet: 800 req/s across 10 pods, each request
-costing ~5 ms inference plus ~2 ms of DB time, against both declared targets:
+**Walk one example.** The §14 case-study fleet: 800 req/s across 10 pods with a CPU request of
+`700m`. Each request costs ~5 ms of inference and ~2 ms of DB time. The DB time is a wait, so only
+the 5 ms count as CPU. Against both declared targets:
 
 ```
   desiredReplicas = ceil(currentReplicas x currentMetric / desiredMetric)
 
   Per-pod load     800 req/s / 10 pods       = 80 req/s per pod
-  Work per second  80 x 0.007 s              = 0.56 s of CPU per wall-clock second
-                                             = 56% utilisation of one core
+  CPU per second   80 x 0.005 s              = 0.40 s = 0.40 cores
+  Utilisation      0.40 / 0.70 requested     = 57%
 
-  CPU metric   ceil(10 x 56 / 60)  = ceil( 9.33) = 10 pods   (no change)
+  CPU metric   ceil(10 x 57 / 60)  = ceil( 9.50) = 10 pods   (no change)
   RPS metric   ceil(10 x 80 / 200) = ceil( 4.00) =  4 pods   (would scale down)
   HPA takes the max                              = 10 pods
 
-  Push utilisation to 70% -- 100 req/s per pod, 100 x 0.007 = 0.70 s:
-  CPU metric   ceil(10 x 70 / 60)  = ceil(11.67) = 12 pods   <- the §14 figure
+  More traffic -- 100 req/s per pod, 100 x 0.005 = 0.50 cores = 71% of 0.70:
+  CPU metric   ceil(10 x 71 / 60)  = ceil(11.83) = 12 pods   <- the §14 figure
+
+  The first load again, with the request at 250m as in §6.4:
+  Utilisation      0.40 / 0.25 requested     = 160%
+  CPU metric   ceil(10 x 160 / 60) = ceil(26.67) = 27 pods
 ```
 
-Two things fall out of this. First, the RPS target of 200/pod is far looser than the CPU
+Three things fall out of this. First, the percentage is measured against the CPU `request`, not
+against a core or the limit, so the request decides the fleet size as much as the target does.
+Second, the RPS target of 200/pod is far looser than the CPU
 target of 60% for this workload, so it never binds — a second metric only helps when it can
-actually become the maximum. Second, the gap between 56% and 70% is a single step of traffic
+actually become the maximum. Third, the gap between 57% and 71% is a single step of traffic
 growth, not a design margin: 800 req/s across 10 pods holds the fleet where it is, and 1,000
 req/s across the same 10 pods is what actually trips the scale-out to 12.
 
@@ -707,11 +716,14 @@ seconds. The ASGI server is the one place that can reject work in microseconds, 
 default it rejects nothing.
 
 ```bash
+# --limit-concurrency:  200 in flight -> the next one gets a 503 at once, NOT queued
+# --limit-max-requests: recycle the process, caps slow leaks
+# --backlog:            OS accept queue, independent of the above
 uvicorn app.main:app \
-    --limit-concurrency 200 \      # >200 in-flight -> immediate 503, NOT queued
-    --limit-max-requests 20000 \   # recycle the process, caps slow leaks
+    --limit-concurrency 200 \
+    --limit-max-requests 20000 \
     --limit-max-requests-jitter 2000 \
-    --backlog 2048                 # OS accept queue, independent of the above
+    --backlog 2048
 ```
 
 `--limit-concurrency` is checked when the request line is parsed: if in-flight connections or
@@ -719,6 +731,8 @@ tasks are at the limit, uvicorn substitutes a `service_unavailable` app and retu
 there. That is the behaviour you want — an overloaded service that answers 503 in 1 ms sheds
 load and tells the caller something true, while one that queues for 30 seconds converts an
 overload into a timeout storm and hides the signal from every dashboard.
+
+<!-- clip longer-queue-only-later-answers -->
 
 `--backlog` (default 2048) is a different knob at a different layer: it is the OS accept
 queue passed to `listen()`. Connections sitting in the backlog have not been accepted yet, so
@@ -921,9 +935,9 @@ by convention.
 # K8s Deployment replicas: 3
 #
 # Result: 3 pods * 4 workers = 12 processes
-# K8s HPA sees 3 pods, each at ~25% CPU (one worker busy) => HPA thinks load is fine
-# HPA does NOT scale because it cannot see the 12 individual worker processes
-# One pod crashes => K8s restarts the pod => all 4 workers restart => 4 in-flight requests dropped
+# K8s HPA sees 3 pods, each at ~25% CPU: one worker at its limit, three idle
+# HPA does NOT scale, because the average of 4 workers hides the busy one
+# One pod dies => all 4 workers die => every request in flight on the 4 event loops is dropped
 # Probe hits pod IP => hits any one of the 4 workers => readiness is inaccurate
 
 # FIX: single Uvicorn process per pod, let K8s HPA handle horizontal scaling
@@ -932,7 +946,7 @@ by convention.
 # K8s Deployment replicas: 12  (HPA scales based on real per-pod CPU/RPS)
 #
 # Now: K8s HPA sees 12 pods at 25% CPU each => scales accurately
-# One pod crashes => K8s restarts exactly that pod => 1 in-flight request dropped
+# One pod dies => only the requests in flight on its one event loop are dropped
 # Probe hits pod IP => hits the single Uvicorn process => readiness is accurate
 # Gunicorn is still appropriate on bare VMs or outside K8s
 ```
@@ -945,21 +959,26 @@ by convention.
 # After fork(), all workers share the same file descriptor for the connection.
 # Multiple workers writing to the same socket causes corrupted responses.
 
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import create_engine, text
 
-engine = create_async_engine("postgresql+asyncpg://user:pass@db/mydb")  # <-- BROKEN
+engine = create_engine("postgresql+psycopg://user:pass@db/mydb")  # opens nothing yet
+
+with engine.connect() as conn:                                    # <-- BROKEN: opens a socket
+    FLAGS = dict(conn.execute(text("SELECT name, enabled FROM flags")).all())
+# The connection goes back into the pool, and fork() copies the pool with it.
 
 app = FastAPI()
 
 @app.get("/users/{id}")
-async def get_user(id: int):
-    async with engine.connect() as conn:  # all workers share one pool => corruption
+def get_user(id: int):
+    with engine.connect() as conn:  # every worker takes the same socket from its copy
         ...
 ```
 
 ```python
 # FIX: open connections inside lifespan, after fork
 from contextlib import asynccontextmanager
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncEngine
 
 _engine: AsyncEngine | None = None
@@ -967,11 +986,14 @@ _engine: AsyncEngine | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _engine
-    # This runs AFTER fork in each worker's event loop — safe
+    # This runs AFTER fork in each worker's event loop: safe
     _engine = create_async_engine(
         "postgresql+asyncpg://user:pass@db/mydb",
         pool_size=10,
     )
+    async with _engine.connect() as conn:
+        rows = await conn.execute(text("SELECT name, enabled FROM flags"))
+        app.state.flags = dict(rows.all())
     yield
     if _engine:
         await _engine.dispose()
@@ -985,6 +1007,8 @@ Without a `preStop` hook, Kubernetes removes the pod from the Service endpoints 
 SIGTERM simultaneously. Cloud load balancers (ALB, GKE LB) take 3-10 seconds to propagate
 the endpoint removal. During this window, the LB continues routing traffic to a pod that has
 already started shutting down — resulting in connection refused errors for clients.
+
+<!-- clip keep-serving-until-the-news-arrives -->
 
 ```yaml
 # BROKEN: no preStop hook
@@ -1032,7 +1056,11 @@ Note the default is the trap: Kubernetes ships a 30 s grace period, so the momen
 and SIGKILL at the grace period becomes the only thing that ever stops it. The case study in
 §14 uses 45 s for the same reason, buying extra slack for slower ML-model teardown.
 
+<!-- clip grace-budget-runs-out -->
+
 ### Pitfall 4: Liveness probe too aggressive — restarts healthy pods under load
+
+<!-- clip busy-pods-killed-one-after-another -->
 
 ```yaml
 # BROKEN: liveness probe times out under high load, killing healthy pods
@@ -1067,11 +1095,15 @@ readinessProbe:
 
 ### Pitfall 5: Shipping the free-threaded interpreter without checking the GIL actually stayed off
 
-```bash
+```dockerfile
 # BROKEN: "we moved to 3.14t for the throughput"
-FROM python:3.14-slim
-RUN pip install fastapi uvicorn sqlalchemy asyncpg
-CMD ["python3.14t", "-m", "uvicorn", "app.main:app"]
+# The official python images have no free-threaded tag, so uv installs it.
+FROM debian:trixie-slim
+COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
+WORKDIR /srv
+RUN uv venv --python 3.14t && uv pip install fastapi uvicorn "sqlalchemy[asyncio]" asyncpg
+COPY app/ ./app/
+CMD [".venv/bin/python", "-m", "uvicorn", "app.main:app"]
 
 # Two failures, neither of which raises:
 # 1. SQLAlchemy's async engine needs greenlet, whose free-threaded support is
@@ -1082,10 +1114,10 @@ CMD ["python3.14t", "-m", "uvicorn", "app.main:app"]
 #    none of the parallelism, and every dashboard looks normal.
 ```
 
-```bash
-# FIX: prove it, per build, with the real dependency set imported
-RUN python3.14t -c "\
-import app.main, sys; \
+```dockerfile
+# FIX: prove it, per build, with the real dependency set imported.
+# This line goes after the COPY of the app.
+RUN .venv/bin/python -c "import app.main, sys; \
 assert not sys._is_gil_enabled(), 'GIL re-enabled by an extension'"
 # ...and if the app uses async SQLAlchemy, stay on the default build for now.
 # greenlet runs on 3.14t but calls its own support "limited testing";
@@ -1164,7 +1196,7 @@ in the image and still counts against `terminationGracePeriodSeconds`, so the bu
 **Q8: What throughput improvement does uvloop provide, and how do you enable it?**
 **Short:** uvloop roughly doubles or quadruples asyncio throughput on I/O-heavy workloads versus the default loop.
 
-`uvloop` replaces the asyncio loop with a libuv-backed one; its README claims "uvloop makes asyncio 2-4x faster" on I/O-heavy workloads. In the illustrative §6.3 benchmark: ~28k req/s with the default asyncio event loop vs ~65k req/s with uvloop on a 4-core machine. Enable it with `pip install uvicorn[standard]`, which includes uvloop and httptools; Uvicorn auto-selects uvloop when available. For bare Python scripts: `asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())`. Limitation: uvloop does not support Windows.
+`uvloop` replaces the asyncio loop with a libuv-backed one; its README claims "uvloop makes asyncio 2-4x faster" on I/O-heavy workloads. In the illustrative §6.3 benchmark: ~28k req/s with the default asyncio event loop vs ~65k req/s with uvloop on a 4-core machine. Enable it with `pip install uvicorn[standard]`, which includes uvloop and httptools; Uvicorn auto-selects uvloop when available. For bare Python scripts: `uvloop.run(main())`. Limitation: uvloop does not support Windows.
 
 **Q9: What is the purpose of a multi-stage Dockerfile for a Python service?**
 **Short:** A multi-stage Dockerfile strips build tools from the runtime image, shrinking size and attack surface.
@@ -1204,7 +1236,7 @@ A 1-second timeout paired with a single-failure threshold treats any transient d
 **Q16: In the ML inference case study, why does calling `_model.predict(arr)` directly inside an `async def` route handler stall the event loop, and what fixes it?**
 **Short:** A synchronous predict() call blocks the event loop; asyncio.to_thread offloads it to a worker thread.
 
-`predict()` is synchronous and CPU-bound, so it runs on the very thread that hosts the asyncio event loop and blocks every other coroutine for its full duration. Each call freezes that thread for roughly 5ms — no other requests served, no health-probe handlers, no telemetry flush — and at 100 concurrent requests those blocks stack up to roughly 500ms of total event-loop stall. The fix is `await asyncio.to_thread(_model.predict, arr)`, which hands the blocking call to Python's default thread pool executor and immediately frees the event loop to keep processing other coroutines while `predict()` runs in the background thread. This is the same class of bug as any synchronous DB driver call or `time.sleep()` inside an `async def` route — one blocking call silently negates the concurrency benefit of the entire async model. Profile with `py-spy` to catch this pattern before it reaches production, since it produces no error, only mysteriously rising p99 latency under load.
+`predict()` is synchronous and CPU-bound, so it runs on the very thread that hosts the asyncio event loop and blocks every other coroutine for its full duration. Each call freezes that thread for roughly 5ms — no other requests served, no health-probe handlers, no telemetry flush — and at 100 concurrent requests those blocks stack up to roughly 500ms of total event-loop stall. The fix is `await asyncio.to_thread(_model.predict, arr)`, which hands the blocking call to asyncio's default thread pool executor and immediately frees the event loop to keep processing other coroutines while `predict()` runs in the background thread. This is the same class of bug as any synchronous DB driver call or `time.sleep()` inside an `async def` route — one blocking call silently negates the concurrency benefit of the entire async model. Profile with `py-spy` to catch this pattern before it reaches production, since it produces no error, only mysteriously rising p99 latency under load.
 
 **Q17: How do you correctly size `terminationGracePeriodSeconds`, and what happens if it is set too low?**
 **Short:** Size terminationGracePeriodSeconds as preStop delay plus drain timeout, or Kubernetes SIGKILLs mid-request.
@@ -1231,8 +1263,8 @@ process hides per-worker load from the HPA and makes readiness probes lie.
 No Python server balances requests itself. In the pre-fork model the parent binds one listening
 socket and every child calls `accept()` on it, so the kernel wakes one child per incoming
 connection. With `SO_REUSEPORT` each worker binds its own socket on the same port and the
-kernel hashes the connection's 4-tuple to pick a worker; that is what lets one worker be
-replaced without dropping the listener. Either way the unit of distribution is the
+kernel hashes the connection's 4-tuple to pick a worker, so the processes need no common parent.
+Either way the unit of distribution is the
 **connection**, not the request — so a client holding one keep-alive connection that carries
 10,000 requests sends all 10,000 to a single worker. That is the usual explanation for a
 worker at 90% CPU beside three at 20%, and it is why per-worker metrics matter more than the
@@ -1276,7 +1308,7 @@ not on a bare interpreter.
 
 **Worker sizing**
 - Start with `2 * CPU + 1` for I/O-bound FastAPI services; benchmark under realistic load
-- Set Kubernetes resource `requests` equal to one worker's steady-state CPU/memory; set `limits` at 4x requests to handle burst
+- Set the CPU `request` so that one worker's steady state sits just below the HPA target, because utilization is measured against the request; set the memory `request` to its steady-state memory
 - Target 60% average CPU utilization at HPA threshold — leaving 40% headroom for traffic spikes before new pods are ready (~60-90s for K8s to schedule, pull image, and pass readiness)
 
 **Graceful lifecycle**
@@ -1357,7 +1389,7 @@ flowchart LR
     class Pod1,Pod2,Pod3,PodN train
 ```
 
-Each pod runs `uvicorn app.main:app --workers 1 --loop uvloop` with `250m`/`256Mi` requests and `1000m`/`1Gi` limits, a `readinessProbe` on `/ready` (DB pool + model loaded), a `startupProbe` budget of 5 minutes (`30 * 10s`) for model load, and `preStop: sleep 5`. At 800 req/s (~5ms inference + ~2ms DB per request) spread across 10 pods, each pod takes 80 req/s — 80 x 7ms = 560ms of work per wall-clock second, i.e. ~56% of one core — which sits just under the 60% HPA target, so the fleet holds at 10 pods. Growth to ~1,000 req/s pushes each pod to 100 req/s and ~70% utilization, and the HPA then scales to 12 (§6.8 walks the arithmetic).
+Each pod runs `uvicorn app.main:app --workers 1 --loop uvloop` with `700m`/`256Mi` requests and `1000m`/`1Gi` limits, a `readinessProbe` on `/ready` (DB pool + model loaded), a `startupProbe` budget of 5 minutes (`30 * 10s`) for model load, and `preStop: sleep 5`. At 800 req/s (~5ms inference + ~2ms DB per request) spread across 10 pods, each pod takes 80 req/s. That is 80 x 5ms = 400ms of CPU per second, because the DB time is a wait: 0.4 cores, or ~57% of the `700m` request. It sits just under the 60% HPA target, so the fleet holds at 10 pods. Growth to ~1,000 req/s pushes each pod to 100 req/s and ~71% utilization, and the HPA then scales to 12 (§6.8 walks the arithmetic).
 
 ### Implementation
 
@@ -1496,6 +1528,9 @@ spec:
                     "--host", "0.0.0.0", "--port", "8000",
                     "--workers", "1", "--loop", "uvloop",
                     "--timeout-graceful-shutdown", "30"]
+          resources:
+            requests: {cpu: "700m", memory: "256Mi"}
+            limits: {cpu: "1000m", memory: "1Gi"}
           startupProbe:
             httpGet: {path: /healthz, port: 8000}
             failureThreshold: 30   # 30 * 10s = 5 minutes for model load

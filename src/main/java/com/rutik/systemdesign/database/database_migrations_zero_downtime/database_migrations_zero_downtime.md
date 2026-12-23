@@ -49,6 +49,8 @@ stateDiagram-v2
 
 Each phase is a one-way gate: expand adds the new schema element so both code versions work simultaneously, migrate backfills and dual-writes, contract retires the old code paths (the riskiest step — see Pitfall 1), and only clean-up physically drops the old columns.
 
+<!-- clip rename-a-field-in-three-steps -->
+
 ### Migration Tools
 
 **Flyway**: SQL-first migration tool. Each migration is a versioned SQL file (V1__create_users.sql, V2__add_email_index.sql). On startup, checks which migrations have been applied (stored in `flyway_schema_history`), applies any pending migrations in order. Checksum verification catches file tampering.
@@ -213,15 +215,15 @@ ALTER TABLE users DROP COLUMN name;
 
 -- gh-ost (GitHub's Online Schema Change):
 gh-ost \
-  --host=primary-host \
+  --host=replica-host \
   --database=mydb \
   --table=orders \
   --alter="MODIFY COLUMN user_id BIGINT NOT NULL" \
   --execute
 
--- gh-ost process:
+-- gh-ost process (it finds the primary from the replica and migrates there):
 -- 1. Creates _orders_gho shadow table with new schema
--- 2. Sets up binlog listener on primary
+-- 2. Reads the binlog of the replica (it needs log_bin and log_replica_updates there)
 -- 3. Copies rows from orders → _orders_gho in chunks
 -- 4. Applies ongoing changes from binlog to shadow table
 -- 5. When caught up: RENAME TABLE orders → _orders_del, _orders_gho → orders (atomic, ms)
@@ -374,7 +376,8 @@ CREATE TABLE flyway_schema_history (
 
 ```sql
 -- PostgreSQL 11+: ADD COLUMN with constant default = INSTANT
--- PostgreSQL stores the default in pg_attrdef, rewrites on first access
+-- PostgreSQL keeps the value for old rows in pg_attribute.attmissingval and adds it
+-- each time it reads such a row. Nothing is rewritten.
 ALTER TABLE users ADD COLUMN score INT NOT NULL DEFAULT 0;
 -- Returns immediately for ANY table size
 
@@ -569,7 +572,7 @@ A migration created a new NOT NULL column. The deployment was rolled back due to
 **Q: How do you add a NOT NULL column to a 500M-row production table without downtime?**
 **Short:** PostgreSQL 11+ adds a NOT NULL column with a constant default instantly by storing the default in the catalog, no table rewrite.
 
-In PostgreSQL 11+: `ALTER TABLE t ADD COLUMN col TYPE NOT NULL DEFAULT value` is instant: PostgreSQL stores the default in the catalog (pg_attrdef) and returns the default for any existing row that doesn't have the value stored yet, without rewriting the table. In PostgreSQL 10 and below, or when the default is not constant: (1) Add column as nullable (instant). (2) Backfill in batches with commit every 10,000 rows (no long transaction). (3) After all rows are populated, add `CHECK (col IS NOT NULL) NOT VALID` (instant), then `VALIDATE CONSTRAINT`, which scans the table under a SHARE UPDATE EXCLUSIVE lock that does not block reads or writes. (4) Run `SET NOT NULL`: on PostgreSQL 12+ it skips the full-table scan because the valid CHECK constraint already proves there are no nulls (a bare `SET NOT NULL` scans the whole table under ACCESS EXCLUSIVE), then drop the CHECK. PostgreSQL 18 shortens this to `ADD CONSTRAINT ... NOT NULL col NOT VALID` followed by `VALIDATE CONSTRAINT`.
+In PostgreSQL 11+: `ALTER TABLE t ADD COLUMN col TYPE NOT NULL DEFAULT value` is instant: PostgreSQL stores the value once in the catalog (`pg_attribute.attmissingval`) and returns it for each existing row that was written before the column existed, without rewriting the table. In PostgreSQL 10 and below, or when the default is volatile, such as `random()`: (1) Add column as nullable (instant). (2) Backfill in batches with commit every 10,000 rows (no long transaction). (3) After all rows are populated, add `CHECK (col IS NOT NULL) NOT VALID` (instant), then `VALIDATE CONSTRAINT`, which scans the table under a SHARE UPDATE EXCLUSIVE lock that does not block reads or writes. (4) Run `SET NOT NULL`: on PostgreSQL 12+ it skips the full-table scan because the valid CHECK constraint already proves there are no nulls (a bare `SET NOT NULL` scans the whole table under ACCESS EXCLUSIVE), then drop the CHECK. PostgreSQL 18 shortens this to `ADD CONSTRAINT ... NOT NULL col NOT VALID` followed by `VALIDATE CONSTRAINT`.
 
 **Q: What is the expand-contract pattern and which schema operations require it?**
 **Short:** Expand-contract adds new schema elements before code depends on them and removes the old ones only after every reader has moved off.
@@ -686,22 +689,26 @@ Add the constraint as NOT VALID first, then run VALIDATE CONSTRAINT as a separat
 
 **Solution using gh-ost**:
 ```bash
-# 1. Dry run to estimate timing:
+# 1. Full test on a replica, to time the copy. gh-ost stops replication at the end,
+#    swaps the tables and swaps them back. Run START REPLICA afterwards.
+#    (Without --execute it copies no rows.)
 gh-ost \
-  --host=primary.db.internal \
+  --host=replica.db.internal \
   --user=ghost \
   --database=fintech \
   --table=transactions \
   --alter="MODIFY COLUMN id BIGINT NOT NULL AUTO_INCREMENT" \
-  --dry-run
+  --test-on-replica \
+  --execute
 
-# Output: Estimated 4.5 hours at current write rate
+# Took 4.5 hours at the current write rate
 
 # 2. Schedule for lowest write period (2-4 AM, ~15K TPS instead of 30K)
-# 3. Execute. --max-load pauses when the DB is stressed, --chunk-size is rows per
+# 3. Execute. gh-ost connects to the replica, finds the primary from it and
+#    migrates there. --max-load pauses when the DB is stressed, --chunk-size is rows per
 #    copy batch, --default-retries retries failed chunks.
 gh-ost \
-  --host=primary.db.internal \
+  --host=replica.db.internal \
   --user=ghost \
   --database=fintech \
   --table=transactions \
@@ -779,7 +786,7 @@ Framing it as a race is what makes the urgency legible. The table is not slow or
     per chunk      3.2 h / 900,000             =      12.8 ms
 
   estimate vs actual
-    dry run at 30K TPS         4.5 h
+    replica test at 30K TPS    4.5 h
     executed at ~15K TPS       3.2 h        -> 28.9% faster
 ```
 

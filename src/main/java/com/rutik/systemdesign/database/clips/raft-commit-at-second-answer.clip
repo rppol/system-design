@@ -1,0 +1,150 @@
+# Raft: why each write gets 38 times slower when two near servers fail
+writer database-04
+page database/consistency_models_and_consensus/consistency_models_and_consensus.md
+stage 36 33.4 10
+S cells 18.5,24 grey "_ _ _" side=34 tall=26
+ct text 18.5,1.6 "time: 0 ms"
+nA cells 2.4,4.6 blue "A" side=24 tall=20
+tA text 4.2,4.6 left "leader"
+bA bar 19.5,4.6 gold w=180 0 "" "waits"
+vA cells 14.7,24 green hidden "A" side=24 tall=20
+nB cells 2.4,8.2 blue "B" side=24 tall=20
+tB text 4.2,8.2 left "near"
+bB bar 19.5,8.2 gold w=180 0 "" "waits"
+vB cells 18.5,24 green hidden "B" side=24 tall=20
+nC cells 2.4,11.8 blue "C" side=24 tall=20
+tC text 4.2,11.8 left "near"
+bC bar 19.5,11.8 gold w=180 0 "" "waits"
+vC cells 22.3,24 green hidden "C" side=24 tall=20
+nD cells 2.4,15.4 blue "D" side=24 tall=20
+tD text 4.2,15.4 left "far"
+bD bar 19.5,15.4 gold w=180 0 "" "waits"
+vD cells 18.5,24 green hidden "D" side=24 tall=20
+nE cells 2.4,19 blue "E" side=24 tall=20
+tE text 4.2,19 left "far"
+bE bar 19.5,19 gold w=180 0 "" "waits"
+vE cells 22.3,24 green hidden "E" side=24 tall=20
+st text 2,24 left "3 votes needed"
+U user 32.5,25.4 blue h=26 "" ""
+ut text 32.5,28 "client"
+s text 18.5,30.4 ""
+g text 18.5,32.6 "gold: on its way, green: has the write, red: dead"
+quote A 5-node Raft group spread across regions — `quorum = 3`, so `k = 2`
+example 0 20 40 60 100 points on the time bars in ms
+math 0.5 + 1.0 = 1.5
+math 0.5 + 2.0 = 2.5
+math 0.5 + 80 = 80.5
+math 0.5 + 95 = 95.5
+
+> A write goes to 5 servers. It is safe when 3 of them have it. A writes first.
+quote quorum(N)             = floor(N/2) + 1
+quote the leader votes for itself
+fill bA 0.5/100
+set ct "time: 0.5 ms"
+set bA "0.5 ms"
+paint bA green
+then show vA from nA
+
+> B is near and answers at 1.5 ms, C at 2.5 ms. That makes 3: the client gets ok.
+quote take the 2nd fastest = 2.0 ms
+fill bB 1.5/100
+fill bC 1.5/100
+fill bD 1.5/100
+fill bE 1.5/100
+set ct "time: 1.5 ms"
+set bB "1.5 ms"
+paint bB green
+then show vB from nB
+then fill bC 2.5/100
+fill bD 2.5/100
+fill bE 2.5/100
+set ct "time: 2.5 ms"
+set bC "2.5 ms"
+paint bC green
+then show vC from nC
+then paint S[0..2] green
+then send S[2] U "ok" green
+then paint U green
+set s "saved after 2.5 ms"
+
+> D and E are far away and answer much later. The write did not wait for them.
+quote the slowest members of the cluster are not on the critical path at all
+fill bD 20/100
+fill bE 20/100
+set ct "time: 20 ms"
+then
+then fill bD 40/100
+fill bE 40/100
+set ct "time: 40 ms"
+then
+then fill bD 60/100
+fill bE 60/100
+set ct "time: 60 ms"
+then
+then fill bD 80.5/100
+fill bE 80.5/100
+set ct "time: 80.5 ms"
+then set bD "80.5 ms"
+paint bD green
+then fill bE 95.5/100
+set ct "time: 95.5 ms"
+then set bE "95.5 ms"
+paint bE green
+
+> Now B and C fail. 3 of 5 servers are left, so the cluster still takes writes.
+quote The moment the two nearby followers are down
+paint nB[0]+nC[0] red
+hide vA+vB+vC
+paint S[0..2] grey
+paint U blue
+set s ""
+fill bA 0
+fill bB 0
+fill bC 0
+fill bD 0
+fill bE 0
+set bA ""
+set bB "dead"
+set bC "dead"
+set bD ""
+set bE ""
+paint bA+bD+bE gold
+set ct "time: 0 ms"
+
+> The next write needs both far servers. So it waits for E, until 95.5 ms.
+quote k = 2 now lands on the
+quote commit = 95.5 ms, a 38x jump
+fill bA 0.5/100
+set ct "time: 0.5 ms"
+set bA "0.5 ms"
+paint bA green
+then show vA from nA
+set bD "waits"
+set bE "waits"
+then fill bD 20/100
+fill bE 20/100
+set ct "time: 20 ms"
+then
+then fill bD 40/100
+fill bE 40/100
+set ct "time: 40 ms"
+then
+then fill bD 60/100
+fill bE 60/100
+set ct "time: 60 ms"
+then
+then fill bD 80.5/100
+fill bE 80.5/100
+set ct "time: 80.5 ms"
+then set bD "80.5 ms"
+paint bD green
+then show vD from nD
+then fill bE 95.5/100
+set ct "time: 95.5 ms"
+then set bE "95.5 ms"
+paint bE green
+then show vE from nE
+then paint S[0..2] green
+then send S[2] U "ok" green
+then paint U green
+set s "saved after 95.5 ms, before: 2.5 ms"

@@ -1,0 +1,117 @@
+# The app has a handler for 401. Why does the client get a 500?
+writer fastapi-02
+page fastapi/error_handling_and_validation/error_handling_and_validation.md
+stage 3.6 29.6 10
+example 404 401 the two handlers in this drawing
+F1 cells 2.64,11.9 grey "_" side=272 tall=220
+F2 cells 2.64,12.3 grey "_" side=222 tall=187
+F3 cells 2.64,11.4 purple "_" side=172 tall=129
+F4 cells 2.64,10.3 grey "_" side=112 tall=60
+t1 text 2.64,2 "500 catcher"
+t2 text 2.64,4.1 "middleware"
+t3 text 2.64,6.1 "handlers"
+t4 text 2.64,8.5 "route"
+h cells 2.64,16 purple "404 401" side=52 tall=22
+K value 2.64,19.7 gold "login check"
+C browser 0.86,10.1 blue h=34 "client" "waits"
+d dot 0.86,8.5 blue hidden
+k text 2.3,24.8 "dot: blue: request. red: exception. green: reply"
+r1 text 2.3,27 ""
+r2 text 2.3,29.2 ""
+
+> A request passes the login check in the middleware. The route finds no user.
+quote The layers stand in this order, from the outside in
+quote A typed handler, such as the one for `UserNotFoundError`
+show d
+then move d 1.68,8.5
+then move d 1.68,19.7
+then paint K green
+move d 1.96,19.7
+then move d 1.68,19.7
+paint K gold
+then move d 1.68,8.5
+then move d 2.24,8.5
+then paint d red
+
+> The exception goes out. Next is the layer of the handlers: one makes a 404.
+quote answers before your middleware sees the exception
+move d 1.96,8.5
+then move d 1.96,14.1
+then move d 2.36,14.1
+then paint h[0] green
+then paint d green
+expect 1 d green
+
+> The middleware sees a normal reply, and the client gets its 404.
+quote The middleware gets a normal 404 response.
+move d 1.96,14.1
+then move d 1.96,8.5
+then move d 0.86,8.5
+then hide d
+paint C green
+set C "404"
+set r1 "raised in the route: 404, as planned"
+
+> A new request has no login. Now the check in the middleware raises.
+quote An exception that your middleware raises itself never passes the typed handlers.
+paint h[0] purple
+paint C blue
+set C "waits"
+paint d blue
+then show d
+then move d 1.68,8.5
+then move d 1.68,19.7
+then move d 1.96,19.7
+then paint K red
+paint d red
+expect 1 K red
+
+> It goes out from there. The handler for 401 is further in and never sees it.
+quote it starts outside the handlers, never passes them, and ends as a 500
+move d 1.68,19.7
+then move d 1.41,19.7
+then move d 1.41,2
+then move d 1.9,2
+expect 1 d red
+expect 2 h purple
+
+> The outermost layer has one answer for all: 500, a fault of the server.
+quote raised in middleware ends as a 500
+paint F1[0] red
+then paint d green
+then move d 1.41,2
+then move d 1.41,8.5
+then move d 0.86,8.5
+then hide d
+paint C red
+set C "500"
+set r2 "raised in the middleware: 500, not 401"
+expect 1 C red "500"
+
+> Start again. One fix: the check moves into a dependency, inside the handlers.
+quote or do the check in a dependency, where the handlers apply
+paint F1[0] grey
+paint C blue
+set C "waits"
+set r1 ""
+set r2 "before, in the middleware: 500"
+paint K gold
+paint d blue
+then move K 2.64,11.5
+then show d
+then move d 2.24,8.5
+then paint K red
+paint d red
+then move d 1.96,8.5
+then move d 1.96,14.1
+then move d 2.92,14.1
+then paint h[1] green
+then paint d green
+then move d 1.96,14.1
+then move d 1.96,8.5
+then move d 0.86,8.5
+then hide d
+paint C green
+set C "401"
+set r1 "raised in a dependency: 401, as planned"
+expect 1 C green "401"

@@ -56,7 +56,7 @@ uploads" is usually "don't — issue a URL and get out of the way."
 
 | Question | Why it matters |
 |----------|-----------------|
-| What is the largest single file this API must accept? | Under ~10-20 MB, streaming the upload through the app and writing to S3 with `boto3.upload_fileobj` is defensible; above that, presigned direct-to-S3 (§4.5) stops being an optimization and becomes the only design that meets the memory/event-loop requirements above |
+| What is the largest single file this API must accept? | Under ~10-20 MB, streaming the upload through the app and writing to S3 with `boto3.upload_fileobj` is defensible; above that, presigned direct-to-S3 (§4.6) stops being an optimization and becomes the only design that meets the memory/event-loop requirements above |
 | Does the client run in a browser, a mobile app, or a trusted backend service? | A browser client needs CORS-configured presigned URLs and cannot hold a long-lived AWS credential; a trusted backend service may just as well write to S3 directly without any presigned indirection at all |
 | Is resumability actually required, or is "retry the whole file" acceptable? | Resumability adds real complexity (chunk tracking, `UploadId` bookkeeping, partial-upload cleanup) — justify it against the client's realistic network conditions, not by default |
 | Must the scan gate visibility, or can content go live and be pulled back if flagged? | A "scan-then-publish" flow adds latency before the content is visible; a "publish-then-recall" flow trades that for a window where unscanned content is live — this is a product decision, not a technical one |
@@ -90,7 +90,7 @@ Peak uploads/s        = 0.87 x 6                            ~= 5.2 uploads/s
 -- a request-issuance rate, not a bytes-transferred rate; see §3 for why that split matters.
 ```
 
-**Bytes transferred (bypassing the app entirely once presigned — §4.5):**
+**Bytes transferred (bypassing the app entirely once presigned, §4.6):**
 ```
 Avg image size   = 4 MB      Avg video size    = 180 MB (short-form, 30-90s)
 Daily image bytes = 63,750 x 4 MB   ~= 255 GB/day
@@ -191,6 +191,8 @@ Two request shapes hit the FastAPI process, and neither carries the file's bytes
 handed out on demand, bottom right). §1's small-avatar exception is omitted here — it is a
 straight `UploadFile` line into the same bucket (§4.2-4.4) with no fan-out to diagram.
 
+<!-- clip storage-says-it-arrived -->
+
 ---
 
 ## 4. Component Deep Dives
@@ -201,15 +203,17 @@ straight `UploadFile` line into the same bucket (§4.2-4.4) with no fan-out to d
 # requirements: fastapi>=0.140, starlette>=1.6, python-multipart>=0.0.20,
 #               boto3>=1.43, arq>=0.28, pydantic>=2.13
 from __future__ import annotations
+import asyncio
+import math
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Self
 
 import boto3
 from botocore.config import Config as BotoConfig
 from fastapi import Depends, FastAPI, HTTPException, UploadFile, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 s3_client = boto3.client("s3", config=BotoConfig(signature_version="s3v4", region_name="us-east-1"))
 QUARANTINE_BUCKET = "media-quarantine-uploads"
@@ -321,9 +325,11 @@ sidesteps the question entirely for anything but small metadata-carrying uploads
 
 The single most common way to wreck a FastAPI app's throughput with an upload endpoint:
 call a synchronous file-write function directly inside `async def`. Nothing about that
-call yields control back to the event loop, and Starlette runs one coroutine per worker
-thread's event loop — a blocking call on it blocks *every* other request that worker is
+call yields control back to the event loop, and each worker process runs all its coroutines on
+one event loop in one thread, so a blocking call blocks *every* other request that worker is
 mid-handling, not just the slow one.
+
+<!-- clip event-loop-freeze -->
 
 ```python
 # demo_async_boundary.py -- run: python3 demo_async_boundary.py (stdlib only)
@@ -468,10 +474,23 @@ buffer in the app either way.
 ### 4.6 Presigned S3 PUT — the production answer for anything nontrivial
 
 ```python
+MAX_BYTES = {"image": 25 * 1024**2, "video": 5 * 1000**3}   # per-plan ceiling, by media type
+# Exact types, not "image/*": an SVG is an image that can carry a script (4.9).
+ALLOWED_TYPES = {"image/png", "image/jpeg", "image/webp", "video/mp4"}
+
+
 class PresignedUploadRequest(BaseModel):
     filename: str
     content_type: str
-    declared_size_bytes: int = Field(gt=0, le=25 * 1024 * 1024)  # per-plan ceiling
+    declared_size_bytes: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def size_fits_type(self) -> Self:
+        if self.content_type not in ALLOWED_TYPES:
+            raise ValueError("type not allowed")
+        if self.declared_size_bytes > MAX_BYTES[self.content_type.partition("/")[0]]:
+            raise ValueError("file too large for its type")
+        return self
 
 
 class PresignedUploadResponse(BaseModel):
@@ -484,18 +503,22 @@ class PresignedUploadResponse(BaseModel):
 async def presign_upload(
     req: PresignedUploadRequest, user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> PresignedUploadResponse:
+    if not await reserve_quota(user_id, req.declared_size_bytes):   # one UPDATE ... WHERE used + n <= quota
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Storage quota exceeded")
     upload_id = str(uuid.uuid4())
-    key = f"quarantine/{user_id}/{upload_id}/{req.filename}"
+    key = f"quarantine/{user_id}/{upload_id}"      # no client text in the key, the name goes to the DB
     expires_seconds = 900  # 15 min: long enough for a slow mobile upload, short enough
                            # that a leaked URL is not a standing liability
     url = s3_client.generate_presigned_url(
         ClientMethod="put_object",
-        # ContentLength is NOT a valid presign param for put_object -- S3 enforces the
-        # size at PUT time via a bucket policy condition instead (see prose below).
-        Params={"Bucket": QUARANTINE_BUCKET, "Key": key, "ContentType": req.content_type},
+        # ContentLength goes into the signed headers: a body of any other size is refused.
+        Params={"Bucket": QUARANTINE_BUCKET, "Key": key, "ContentType": req.content_type,
+                "ContentLength": req.declared_size_bytes},
         ExpiresIn=expires_seconds,
     )
-    await save_pending_upload(upload_id, user_id, key, req.declared_size_bytes)
+    await save_pending_upload(
+        upload_id, user_id, key, req.filename, req.content_type, req.declared_size_bytes
+    )
     return PresignedUploadResponse(
         upload_id=upload_id, upload_url=url,
         expires_at=datetime.now(timezone.utc) + timedelta(seconds=expires_seconds),
@@ -503,59 +526,103 @@ async def presign_upload(
 ```
 
 The FastAPI process never sees the file's bytes: the client `PUT`s them straight to S3
-using the returned URL, and S3 itself enforces the size ceiling via a bucket policy
-`s3:content-length-range` condition — the presign API has no `ContentLength` parameter, so
-the cap belongs on the bucket policy, not the signed request. This is the architectural
+using the returned URL. The size ceiling holds because the signature covers it: with Signature
+Version 4, `ContentLength` in `Params` puts `content-length` into `X-Amz-SignedHeaders`, so S3
+refuses a PUT whose length differs from the declared one, and the app has checked the declared one.
+If the exact size is not known in advance, use `generate_presigned_post` with a
+`["content-length-range", 1, limit]` condition. That condition exists only in POST policies, not in a
+bucket policy and not for a presigned PUT. This is the architectural
 fact §3's diagram is built around: the app's job is signing a URL, not moving bytes.
+
+The quota is taken when the URL is issued, before any byte arrives. The worker gives it back when it
+rejects a file (§4.11), and a scheduled job gives it back for uploads that never arrive.
 
 ### 4.7 S3 multipart upload for large files
 
 AWS's published limits (verified against the S3 User Guide): part size 5 MiB-5 GiB (no
 minimum on the final part), up to 10,000 parts per upload, maximum object size 48.8 TiB.
-For this platform's 5 GB video ceiling, a 50 MiB part size keeps the part count at 100 —
+For this platform's 5 GB video ceiling, a 50 MiB part size keeps the part count at about 100,
 comfortably under the 10,000 limit with room to grow the size ceiling by two orders of
 magnitude before hitting it.
 
 ```python
+PART_SIZE = 50 * 1024**2
+
+
 class MultipartUploadPart(BaseModel):
     part_number: int
     upload_url: str
 
 
-@app.post("/uploads/{upload_id}/multipart/init")
-async def init_multipart(upload_id: str, part_count: int) -> dict[str, object]:
+async def own_upload(
+    upload_id: str, user_id: Annotated[str, Depends(get_current_user_id)],
+) -> PendingUpload:
+    """An upload_id is not a secret, so every route checks that it belongs to the caller."""
     pending = await get_pending_upload(upload_id)
-    resp = s3_client.create_multipart_upload(
+    if pending is None or pending.user_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Upload not found")
+    return pending
+
+
+OwnUpload = Annotated[PendingUpload, Depends(own_upload)]
+
+
+def part_url(pending: PendingUpload, s3_upload_id: str, n: int, total: int) -> str:
+    size = PART_SIZE if n < total else pending.declared_size_bytes - PART_SIZE * (total - 1)
+    return s3_client.generate_presigned_url(           # signing is CPU only, no network call
+        ClientMethod="upload_part",
+        Params={"Bucket": QUARANTINE_BUCKET, "Key": pending.key, "UploadId": s3_upload_id,
+                "PartNumber": n, "ContentLength": size},
+        ExpiresIn=3600,
+    )
+
+
+@app.post("/uploads/{upload_id}/multipart/init")
+async def init_multipart(upload_id: str, pending: OwnUpload) -> dict[str, object]:
+    if pending.s3_upload_id is not None:      # a second set of parts would be outside the quota
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Already started, use /resume")
+    total = math.ceil(pending.declared_size_bytes / PART_SIZE)   # from our record, not the client
+    resp = await asyncio.to_thread(                              # boto3 blocks, see 4.4
+        s3_client.create_multipart_upload,
         Bucket=QUARANTINE_BUCKET, Key=pending.key, ContentType=pending.content_type,
     )
     s3_upload_id = resp["UploadId"]
-    await save_s3_upload_id(upload_id, s3_upload_id)
+    await save_s3_upload_id(upload_id, s3_upload_id, total_parts=total)
     parts = [
-        MultipartUploadPart(part_number=n, upload_url=s3_client.generate_presigned_url(
-            ClientMethod="upload_part",
-            Params={"Bucket": QUARANTINE_BUCKET, "Key": pending.key,
-                     "UploadId": s3_upload_id, "PartNumber": n},
-            ExpiresIn=3600,
-        ))
-        for n in range(1, part_count + 1)
+        MultipartUploadPart(part_number=n, upload_url=part_url(pending, s3_upload_id, n, total))
+        for n in range(1, total + 1)
     ]
     return {"s3_upload_id": s3_upload_id, "parts": [p.model_dump() for p in parts]}
 
 
+class CompletedPart(BaseModel):
+    PartNumber: int
+    ETag: str
+
+
 @app.post("/uploads/{upload_id}/multipart/complete")
-async def complete_multipart(upload_id: str, parts: list[dict[str, object]]) -> dict[str, str]:
-    pending = await get_pending_upload(upload_id)
-    s3_client.complete_multipart_upload(
+async def complete_multipart(pending: OwnUpload, parts: list[CompletedPart]) -> dict[str, str]:
+    parts.sort(key=lambda p: p.PartNumber)
+    if [p.PartNumber for p in parts] != list(range(1, (pending.total_parts or 0) + 1)) or not parts:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Parts are missing")
+    await asyncio.to_thread(
+        s3_client.complete_multipart_upload,
         Bucket=QUARANTINE_BUCKET, Key=pending.key, UploadId=pending.s3_upload_id,
-        MultipartUpload={"Parts": sorted(parts, key=lambda p: p["PartNumber"])},
+        MultipartUpload={"Parts": [p.model_dump() for p in parts]},
     )
     return {"status": "completed"}
 ```
 
 The client uploads each part directly to S3 (again bypassing the app for the bytes
-themselves) and reports the returned `ETag` per part back to `/complete`; S3 validates
-every part's `ETag` before assembling the final object, so a corrupted-in-transit part
-fails at completion rather than silently corrupting the file.
+themselves) and reports the returned `ETag` per part back to `/complete`; S3 compares each `ETag`
+in the list with the part that it stored, which catches a replaced or mixed-up part. A part that is not
+in the list is no error for S3, it joins the parts that it is given, so the app checks the list against
+its own part count. The `ETag` also does not show a part that was damaged before it reached S3, because
+it describes what S3 received. For that, send a checksum with each part. Start the upload with
+`ChecksumAlgorithm="CRC32"` in `create_multipart_upload`. The client gives the app the CRC32 of the
+part first, and the app puts it into `Params` as `ChecksumCRC32`, because each `x-amz-*` header must be
+part of the signature. S3 computes it again and refuses the part when it differs. Send the same
+`ChecksumCRC32` with each part in the list for `/complete`.
 
 ### 4.8 Resumable upload: mapping S3 multipart onto a resume protocol
 
@@ -570,20 +637,19 @@ needed — S3 *is* the state store.
 
 ```python
 @app.get("/uploads/{upload_id}/multipart/resume")
-async def resume_multipart(upload_id: str) -> dict[str, object]:
-    pending = await get_pending_upload(upload_id)
-    resp = s3_client.list_parts(Bucket=QUARANTINE_BUCKET, Key=pending.key, UploadId=pending.s3_upload_id)
-    completed = {p["PartNumber"] for p in resp.get("Parts", [])}
-    missing_urls = [
-        s3_client.generate_presigned_url(
-            ClientMethod="upload_part",
-            Params={"Bucket": QUARANTINE_BUCKET, "Key": pending.key,
-                     "UploadId": pending.s3_upload_id, "PartNumber": n},
-            ExpiresIn=3600,
+async def resume_multipart(pending: OwnUpload) -> dict[str, object]:
+    resp = await asyncio.to_thread(              # one page of list_parts holds up to 1,000 parts
+        s3_client.list_parts,
+        Bucket=QUARANTINE_BUCKET, Key=pending.key, UploadId=pending.s3_upload_id,
+    )
+    completed = {p["PartNumber"]: p["ETag"] for p in resp.get("Parts", [])}   # /complete needs both
+    missing = [
+        MultipartUploadPart(
+            part_number=n, upload_url=part_url(pending, pending.s3_upload_id, n, pending.total_parts)
         )
         for n in range(1, pending.total_parts + 1) if n not in completed
     ]
-    return {"completed_parts": sorted(completed), "next_part_urls": missing_urls}
+    return {"completed_parts": completed, "missing": [p.model_dump() for p in missing]}
 ```
 
 **The [tus protocol](https://tus.io/protocols/resumable-upload) (self-hosted alternative).**
@@ -671,6 +737,8 @@ read policy; only `Promote` (§3's diagram) copies a scanned-clean object into
 metadata database — a client polling upload status before that point correctly sees
 "processing," never a broken or partially-visible asset.
 
+<!-- clip file-can-be-read-only-after-the-scan -->
+
 ### 4.11 Post-processing worker (never in the request path)
 
 ```python
@@ -682,11 +750,15 @@ async def process_upload(ctx: dict, upload_id: str, bucket: str, key: str) -> No
     if not scan.clean:
         await asyncio.to_thread(os.remove, local_path)
         await s3_client_delete(bucket, key)
+        await release_quota(upload_id)
         await mark_upload_rejected(upload_id, reason=f"malware:{scan.signature}")
         return
 
     sniffed_mime = await asyncio.to_thread(sniff_file, local_path)
     if not mime_matches_expected(sniffed_mime, upload_id):
+        await asyncio.to_thread(os.remove, local_path)
+        await s3_client_delete(bucket, key)
+        await release_quota(upload_id)
         await mark_upload_rejected(upload_id, reason=f"type_mismatch:{sniffed_mime}")
         return
 
@@ -698,7 +770,7 @@ async def process_upload(ctx: dict, upload_id: str, bucket: str, key: str) -> No
 ```
 
 Every blocking call here runs through `asyncio.to_thread` even inside the *worker*
-process — ARQ workers run their own event loop per slot, so §4.4's lesson applies here too.
+process: one ARQ worker runs all its jobs on a single event loop, so §4.4's lesson applies here too.
 
 ### 4.12 pytest: presigned-URL issuance with a mocked S3 client
 
@@ -735,7 +807,7 @@ async def test_presign_returns_url(monkeypatch: pytest.MonkeyPatch) -> None:
 | App memory per upload | O(1) with `SpooledTemporaryFile`, but only if the handler never calls unbounded `.read()` | Zero — bytes never enter the process |
 | Event-loop risk | Real, per §4.4 — any sync step in the chain (disk write, virus scan, thumbnailing) blocks the loop unless offloaded | None — the app's only job is signing a URL |
 | Max practical file size | Tens of MB before latency/memory costs dominate | Governed by S3's own limits (5 GiB/part, 48.8 TiB/object) |
-| Auth/authorization granularity | Full — every byte passes through app-owned logic | Coarser — enforced at presign time (who may request a URL) and via bucket policy, not per-byte |
+| Auth/authorization granularity | Full — every byte passes through app-owned logic | Coarser: enforced at presign time (who may request a URL, for which size and type) and by the signature, not per-byte |
 | Operational complexity | Lower — one code path, no S3 IAM/bucket-policy surface to reason about | Higher — CORS on the bucket, bucket policies, presign expiry tuning, orphaned-multipart-upload cleanup (§8) |
 | Where this design draws the line | Never for anything above roughly 10-20 MB | Default for everything else |
 
@@ -789,8 +861,8 @@ at the cost of that extra service.
 
 ## 6. Real-World Implementations
 
-**Slack** migrated its upload API from a single-call `files.upload` (deprecated, stopped
-functioning **March 11, 2025**) to a three-step presigned flow:
+**Slack** migrated its upload API from a single-call `files.upload` (deprecated in April 2024, sunset
+date **November 12, 2025**) to a three-step presigned flow:
 [`files.getUploadURLExternal`](https://docs.slack.dev/reference/methods/files.getUploadURLExternal/)
 returns an upload URL and a file ID, the client `POST`s the file bytes directly to that URL
 (as raw bytes or multipart), and
@@ -825,7 +897,7 @@ sets the numbers §4.7's part-count math is built on: parts 5 MiB-5 GiB, up to 1
 [announced (July 17, 2018)](https://aws.amazon.com/about-aws/whats-new/2018/07/amazon-s3-announces-increased-request-rate-performance)
 that S3 sustains at least 3,500 PUT/POST/DELETE and 5,500 GET requests per second **per
 prefix**, with no more random-prefix key hashing required — the presign-heavy design in §3
-generates enough distinct keys (`quarantine/{user_id}/{upload_id}/...`) that this ceiling
+generates enough distinct keys (`quarantine/{user_id}/{upload_id}`) that this ceiling
 is never a practical concern at the volumes in §2.
 
 **Starlette itself** shipped a real, CVE-tracked instance of the exact class of bug §4.4
@@ -844,7 +916,7 @@ about.
 | `UploadFile` + `File()` | The small-avatar exception's parameter type; wraps a `SpooledTemporaryFile` per §4.2 |
 | `starlette.middleware.body_limit.RequestBodyLimitMiddleware` | App-level streaming body-size cap, mounted directly since FastAPI does not yet expose `max_body_size` as a first-class kwarg (§4.5) |
 | `boto3` `generate_presigned_url` | Issues time-limited S3 PUT/multipart-part URLs without the bytes ever reaching the app (§4.6-4.7) |
-| S3 bucket policy `s3:content-length-range` | Enforces the size ceiling the presign API itself cannot express (§4.6) |
+| `ContentLength` in the presigned `Params`, or a POST policy with `content-length-range` | Makes S3 refuse a body of another size than the app allowed (§4.6) |
 | ClamAV / `clamdscan` | Malware scan gating promotion from quarantine to public bucket (§4.10) |
 | `python-magic` (`libmagic`) | Production content-type sniffing; §4.9's demo shows the mechanism with a 4-signature stand-in |
 | ARQ (async Redis Queue) | Post-processing worker queue — see [`../background_jobs_and_task_queues/background_jobs_and_task_queues.md`](../background_jobs_and_task_queues/background_jobs_and_task_queues.md) for the ARQ vs Celery decision this design assumes |
@@ -861,9 +933,9 @@ about.
 **Deployment checklist before enabling presigned uploads in production:**
 1. Confirm the quarantine bucket has **no** public-read policy and is not CDN-fronted —
    verify by attempting an unauthenticated `GET` against a known key and confirming denial.
-2. Confirm the bucket policy's `s3:content-length-range` condition matches the per-plan
-   ceiling declared in the FastAPI request model (§4.6) — a drift between the two means the
-   app promises a limit S3 does not actually enforce.
+2. Confirm that S3 enforces the size: `PUT` a body one byte longer than the declared size to a
+   presigned URL and expect a 403. A missing `ContentLength` in the presign call (§4.6) means the
+   app promises a limit that S3 does not enforce.
 3. Set a bucket lifecycle rule to abort incomplete multipart uploads after 24-48 hours — an
    abandoned client upload otherwise leaves orphaned parts billed indefinitely.
 4. Load-test the presign-issuance endpoint alone (no real S3 traffic needed — it is pure
@@ -950,7 +1022,7 @@ is ~53x image thumbnailing's CPU cost per §2, so it alone drives this number).
 
 **S3 multipart part-count headroom:**
 ```
-5 GB video ceiling / 50 MiB part size  = 100 parts        (limit: 10,000 -- 100x headroom)
+5 GB video ceiling / 50 MiB part size ~= 100 parts        (limit: 10,000 -- 100x headroom)
 If the size ceiling grows to 250 GB    = 5,000 parts      (limit: 10,000 -- 2x headroom)
 Ceiling growth past ~500 GB at a fixed 50 MiB part size needs a larger part size or the
 design starts approaching the 10,000-part wall -- worth a note in any design review that
@@ -1001,19 +1073,20 @@ fix is `asyncio.to_thread()` to move the blocking call off the loop, not to make
 
 The app's only job becomes signing a URL — milliseconds of CPU, zero bytes touched — while
 S3 absorbs the actual transfer at a scale no single app tier reasonably competes with. The
-tradeoff is coarser per-byte control: authorization happens at presign time and via bucket
-policy, not per chunk, which is why byte-level validation (virus scan, content sniffing)
+tradeoff is coarser per-byte control: authorization happens at presign time and through the
+signature, not per chunk, which is why byte-level validation (virus scan, content sniffing)
 moves to an async post-processing step instead of running inline.
 
-**Q: What does `s3:content-length-range` do, and why can't `generate_presigned_url` enforce a size cap directly?**
-**Short:** It's a bucket-policy condition capping object size; the presign API itself has no ContentLength parameter for put_object.
+**Q: How do you make S3 enforce a size limit on a presigned upload, and where does `content-length-range` fit?**
+**Short:** Sign the exact ContentLength into a presigned PUT, or use a presigned POST, whose policy can carry a content-length-range condition.
 
-`generate_presigned_url`'s `put_object` params control what the signed URL will accept
-(bucket, key, content type) but not a size ceiling — that has to live in the bucket policy
-as an `s3:content-length-range` condition, which S3 evaluates independently of the presigned
-URL's own signature. A design that declares a size limit only in application code (the
-Pydantic model's `Field(le=...)`) without a matching bucket policy has a limit the app
-believes exists but S3 does not actually enforce for a direct-to-S3 upload.
+A presigned PUT signs headers, not ranges. With `ContentLength` in the `put_object` params,
+Signature Version 4 puts `content-length` into the signed headers, and S3 refuses a body of any other
+length. The app checks the declared size first, so the limit holds. `content-length-range` is a
+condition of a POST policy: `generate_presigned_post` accepts it with a minimum and a maximum, for a
+client that does not know the exact size. It is not a bucket policy condition. A design that checks a
+size only in application code (a Pydantic model) and signs neither has a limit the app believes
+exists but S3 does not enforce for a direct-to-S3 upload.
 
 **Q: How do you resume an interrupted large upload — walk through the mechanism.**
 **Short:** List already-received parts (S3 multipart) or query the byte offset (tus), then send only what's missing.

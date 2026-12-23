@@ -71,7 +71,8 @@ milliseconds. Profile before you shop.
 
 **Principle 2 — Async syntax is not async concurrency.** Flask supports `async def` views through the
 `flask[async]` extra, which pulls in `asgiref>=3.2`, and runs each async view on a separate thread
-with its own event loop. You get the syntax; you do not get the concurrency model. Flask remains WSGI
+with its own event loop, while the worker thread waits for it. You get the syntax; you do not get the
+concurrency model. Flask remains WSGI
 at its core, so one worker still serves one request at a time and you cannot hold thousands of open
 connections. This distinction produces more wrong architectural decisions than any other item in this
 module.
@@ -128,7 +129,7 @@ All versions below are from PyPI, measured 2026-10-19.
 | BlackSheep | 2.6.4 (2026-10-11) | Cython-optimised ASGI with built-in DI and OpenAPI |
 | Robyn | 0.88.0 (2026-06-25) | a Rust runtime core via PyO3, Python application code |
 | Sanic | 25.12.1 (2026-05-31) | one of the original async-native, uvloop-based frameworks |
-| Falcon | 4.4.0 (2026-09-30) | minimalist, low-overhead, **both WSGI and ASGI** since 4.0 |
+| Falcon | 4.4.0 (2026-09-30) | minimalist, low-overhead, **both WSGI and ASGI** since 3.0 |
 
 Two corrections to widely repeated claims, both worth carrying into an interview.
 
@@ -166,13 +167,13 @@ attempted, and the strategy that gets skipped most often is the first one.
 
 ```mermaid
 flowchart TD
-    S([Start]) --> Q1{Django ORM,<br/>admin or auth<br/>in use?}
+    S([Start]) --> Q3{Profiled: is the<br/>framework the<br/>bottleneck?}
+    Q3 -->|"no"| FIX(Fix the queries<br/>not the framework)
+    Q3 -->|"yes"| Q1{Django ORM,<br/>admin or auth<br/>in use?}
     Q1 -->|"yes"| Q2{Need async<br/>views?}
-    Q1 -->|"no"| Q3{Profiled: is the<br/>framework the<br/>bottleneck?}
+    Q1 -->|"no"| Q4{Need app-level DI<br/>or a plugin system?}
     Q2 -->|"no"| DRF(Stay on DRF)
     Q2 -->|"yes"| NIN(Django Ninja<br/>or adrf)
-    Q3 -->|"no"| FIX(Fix the queries<br/>not the framework)
-    Q3 -->|"yes"| Q4{Need app-level DI<br/>or a plugin system?}
     Q4 -->|"yes"| LIT(Litestar)
     Q4 -->|"no"| FA(FastAPI)
 
@@ -186,14 +187,15 @@ flowchart TD
     class NIN,LIT,FA move
 ```
 
-*The first question is about the ecosystem, not about performance, because the ecosystem is the
-switching cost. The third question is the one teams skip, and it is the one that most often ends the
-conversation.*
+*The first question is the one teams skip, and it is the one that most often ends the conversation.
+The second is about the ecosystem, because the ecosystem is the switching cost.*
 
 ### 5.2 Flask's async views versus a true ASGI event loop
 
 This is the diagram worth memorising, because Principle 2 is the most-misunderstood point in the
 whole comparison.
+
+<!-- clip async-view-still-holds-its-thread -->
 
 ```mermaid
 flowchart LR
@@ -409,11 +411,11 @@ async def fetch():
     return r.json()
 ```
 
-What happens: Flask hands the coroutine to `asgiref`, which spins up an event loop **on the worker
-thread handling this request** and runs the coroutine to completion. During those two seconds, that
-worker is unavailable. With 16 Gunicorn worker threads, you can serve 16 concurrent requests — the
-same as if the view were synchronous — and you have added the per-request cost of creating an event
-loop.
+What happens: Flask hands the coroutine to `asgiref`, which starts an event loop **in a helper
+thread** and runs the coroutine to completion there, while the worker thread of this request waits for
+it. During those two seconds, that worker is unavailable. With 16 Gunicorn worker threads, you can
+serve 16 concurrent requests — the same as if the view were synchronous — and you have added the
+per-request cost of a helper thread and an event loop.
 
 ```python
 # FastAPI: the same view, different concurrency model
@@ -477,7 +479,7 @@ the team intended.
 
 ### 6.5 Serialization: msgspec, Pydantic, and what a microbenchmark proves
 
-Litestar builds on **msgspec** (0.21.1, 2026-04-12), which is genuinely fast. The msgspec project's
+Litestar builds on **msgspec** (0.22.0 on 2026-10-19), which is genuinely fast. The msgspec project's
 own published benchmarks put its decode at roughly 10-20x faster than Pydantic v2 and roughly
 100-150x faster than Pydantic v1. **Cite that as the msgspec project's own benchmark, because it is.**
 
@@ -532,9 +534,9 @@ something to depend on for years. The ASGI server comparison itself belongs to
 §4.4 and is not re-argued here.
 
 Popularity is a weaker signal but not a useless one, because it predicts how many of your problems
-someone has already solved and written up. Measured via the GitHub API on 2026-10-19:
-fastapi/fastapi 103,228 stars; encode/django-rest-framework 30,210; vitalik/django-ninja 9,214;
-litestar-org/litestar 8,521. Always state the measurement date beside a number like that; it is a
+someone has already solved and written up. Measured via the GitHub API on 2026-12-24:
+fastapi/fastapi 105,589 stars; encode/django-rest-framework 30,298; vitalik/django-ninja 9,269;
+litestar-org/litestar 8,633. Always state the measurement date beside a number like that; it is a
 snapshot, and quoting it undated is how a stale figure becomes folklore.
 
 ### 6.7 What a migration actually costs
@@ -575,10 +577,12 @@ explicit about what the feature is and is not, which is more than can be said fo
 secondary material written about it — and it is the primary source to cite when someone proposes
 `flask[async]` as a scaling strategy.
 
-**Falcon supporting both WSGI and ASGI.** Since 4.0, Falcon runs on either, which makes it the one
-mainstream option that lets a team move from WSGI to ASGI without changing frameworks. That is a real
-migration strategy and an unusual one; it exists because Falcon's minimalism means there is little
-framework surface that has to differ between the two.
+**Falcon supporting both WSGI and ASGI.** Since 3.0, Falcon runs on either: `falcon.App` for WSGI and
+`falcon.asgi.App` for ASGI, with the same routing and media handling. A team can move from WSGI to
+ASGI without changing frameworks. Django is the other mainstream framework with both entry points,
+`wsgi.py` and `asgi.py`. In Django the protocol switch is a deploy change, and views become
+`async def` one at a time. In Falcon it is a code change: the app object becomes
+`falcon.asgi.App`, which accepts only `async def` responders, so all of them change at once.
 
 **The archived benchmark.** TechEmpower's harness being archived is itself a real-world example worth
 carrying, because of what it does to every argument built on it. Round 23 (2025-03-17) is the last
@@ -591,7 +595,7 @@ An interview answer that notices this is stronger than one that quotes a number 
 
 ### The main comparison
 
-Versions and star counts measured 2026-10-19; everything else is a property, not a measurement.
+Versions measured 2026-10-19 and star counts 2026-12-24; everything else is a property, not a measurement.
 
 | Dimension | FastAPI 0.148.0 | Litestar 2.25.0 | Django Ninja 1.7.1 | DRF 3.18.3 | Flask 3.1.3 |
 |---|---|---|---|---|---|
@@ -602,7 +606,7 @@ Versions and star counts measured 2026-10-19; everything else is a property, not
 | ORM | your choice | your choice | Django ORM | Django ORM | your choice |
 | Admin interface | none | none | Django admin | Django admin | none |
 | Ecosystem size | largest ASGI | growing | Django's | Django's | very large, WSGI |
-| GitHub stars | 101,862 | 8,411 | 9,174 | 30,144 | (not measured) |
+| GitHub stars | 105,589 | 8,633 | 9,269 | 30,298 | (not measured) |
 | Chosen when | a new API service | you want app-level DI | Django shop needing async | Django shop, sync is fine | small services, existing Flask |
 
 ### Async-capability paths for a synchronous application
@@ -610,9 +614,9 @@ Versions and star counts measured 2026-10-19; everything else is a property, not
 | Path | Effort | Concurrency gained | Ecosystem kept |
 |---|---|---|---|
 | `flask[async]` | hours | none — syntax only | all of Flask's |
-| `adrf` on DRF | days | real, on those views | all of Django's |
-| Django async views beside DRF | days | real, on those views | all of Django's, minus DRF's serializers there |
-| Django Ninja beside DRF | weeks | real | all of Django's |
+| `adrf` on DRF | days | real on those views, behind an ASGI server | all of Django's |
+| Django async views beside DRF | days | real on those views, behind an ASGI server | all of Django's, minus DRF's serializers there |
+| Django Ninja beside DRF | weeks | real, behind an ASGI server | all of Django's |
 | Quart from Flask | weeks | real | most of Flask's; some extensions differ |
 | New FastAPI service at the boundary | weeks | real, for that workload | two stacks to operate |
 | Full migration to FastAPI/Litestar | months | real, everywhere | none of Django's |
@@ -651,7 +655,7 @@ async gap affects a handful of endpoints you can serve another way.
 if you need real async concurrency and want to keep the API shape.
 
 **Consider Falcon when** you want minimal framework surface and explicit control, and specifically
-when you want a single codebase that can run WSGI today and ASGI later.
+when you want to move from WSGI to ASGI later and keep the framework.
 
 **Do NOT migrate on a benchmark.** The neutral harness is archived; whatever number you are holding
 came from a frozen dataset or from an interested party. **Do NOT add `flask[async]` expecting
@@ -668,15 +672,16 @@ have not looked up**; it is one HTTP request and it is more predictive than any 
 
 ```python
 # BROKEN: the reasoning, not the syntax
-# "We added flask[async] and made the slow views async. Why is throughput identical?"
+# "We added flask[async] and gather. Why do we still serve only 16 requests at a time?"
 @app.route("/aggregate")
 async def aggregate():
     async with httpx.AsyncClient() as c:
         rs = await asyncio.gather(*[c.get(u) for u in UPSTREAMS])   # 8 calls, 2s each
     return combine(rs)
 # The gather DOES run the 8 calls concurrently -- within this request.
-# But the worker thread is blocked for the whole 2 seconds, so the SERVICE
-# still handles only `worker_count` requests at a time. Nothing scaled.
+# One request takes 2 s and no longer 16 s, so a thread is free again sooner.
+# But the worker thread is blocked for those 2 seconds, so the SERVICE still
+# handles only `worker_count` requests at a time. That ceiling did not move.
 ```
 
 ```python
@@ -716,6 +721,8 @@ framework choice available to you changes it by more than a rounding error.
 
 ### Pitfall 3 — Rewriting for async when the problem was N+1
 
+<!-- clip n-plus-one-round-trips -->
+
 ```python
 # BROKEN: "the endpoint is slow, we need async"
 @app.get("/orders")
@@ -738,7 +745,7 @@ def list_orders(db: Session):
         .options(joinedload(Order.customer), selectinload(Order.items))
         .limit(50)
         .all()
-    )                                                    # 3 queries total
+    )                                                    # 2 queries total
     return [...]
 ```
 
@@ -812,7 +819,7 @@ Versions from PyPI, measured 2026-10-19.
 | BlackSheep | Cython-optimised ASGI | 2.6.4; built-in DI and OpenAPI |
 | Robyn | Rust runtime core via PyO3 | 0.88.0 |
 | Sanic | early async-native framework | 25.12.1 |
-| Falcon | minimalist, WSGI **and** ASGI | 4.4.0; dual-stack since 4.0 |
+| Falcon | minimalist, WSGI **and** ASGI | 4.4.0; dual-stack since 3.0 |
 | Starlette | the ASGI toolkit under FastAPI | 1.9.0; `requires_python >=3.11` since 1.8.0 |
 | Pydantic | validation and serialization | 2.14.1; v3 unreleased, no announced timeline |
 | msgspec | fast serialization | 0.22.0; the project's own benchmarks claim 10-20x over Pydantic v2 decode |
@@ -828,9 +835,9 @@ Versions from PyPI, measured 2026-10-19.
 TechEmpower's FrameworkBenchmarks repository is archived — `archived: true`, last push 2026-03-24 — and its last completed round was Round 23, published 2025-03-17. Nothing has replaced it at that scale. What is left is vendor benchmarks, blog benchmarks, and small independent repositories such as `tanrax/python-api-frameworks-benchmark`, none of which is a neutral standard. Beyond the sourcing problem there is a magnitude problem: framework overhead is microseconds against endpoints measured in tens of milliseconds, so it is usually a rounding error in your own profile. Defend the choice on ecosystem, team fit, maintenance velocity and migration cost, which are all verifiable.
 
 **Q: A team adds `flask[async]` and makes their slow views `async def`. Throughput is unchanged. Why?**
-**Short:** Flask is WSGI at its core and runs each async view on a worker thread with its own event loop, so concurrency stays bounded by thread count.
+**Short:** Flask is WSGI at its core: a worker thread waits until its async view is done, so concurrency stays bounded by the thread count.
 
-The `flask[async]` extra pulls in `asgiref>=3.2`, which spins up an event loop on the thread handling the request and runs the coroutine to completion there. That thread is blocked for the whole duration, so with 16 workers you still serve 16 concurrent requests — plus you now pay to create an event loop per request. What the feature genuinely buys is fan-out *within* one request, which is why the first experiment appears to work and the wrong conclusion gets drawn. If the requirement is holding thousands of concurrent connections, you need an ASGI core: Quart keeps Flask's API, or put one FastAPI service at the boundary.
+The `flask[async]` extra pulls in `asgiref>=3.2`, which starts an event loop in a helper thread and runs the coroutine to completion there. The worker thread that took the request is blocked for the whole duration, so with 16 workers you still serve 16 concurrent requests — plus you now pay for a helper thread and an event loop per request. What the feature genuinely buys is fan-out *within* one request, which is why the first experiment appears to work and the wrong conclusion gets drawn. If the requirement is holding thousands of concurrent connections, you need an ASGI core: Quart keeps Flask's API, or put one FastAPI service at the boundary.
 
 **Q: Does Django REST Framework support async views?**
 **Short:** No — DRF's core is synchronous as of 3.18.0, and async needs a third-party package or a plain Django view.
@@ -870,12 +877,12 @@ Django itself supports async views; it is DRF that does not. Django Ninja mounts
 **Q: When is async genuinely the wrong tool?**
 **Short:** For CPU-bound work, where it adds complexity and buys nothing because there is no I/O wait to overlap.
 
-Async concurrency lets one thread hold many requests that are all waiting on I/O. If the work is computation — image processing, model inference in-process, heavy serialization of huge payloads — there is nothing to overlap, and an `async def` handler doing CPU work blocks the entire event loop and every other request on it. The answer there is a thread or process pool, or a different service entirely. The related and more common case: a slow endpoint that is slow because of query count rather than I/O waiting. Async makes each of 101 queries non-blocking; it does not make there be three.
+Async concurrency lets one thread hold many requests that are all waiting on I/O. If the work is computation — image processing, model inference in-process, heavy serialization of huge payloads — there is nothing to overlap, and an `async def` handler doing CPU work blocks the entire event loop and every other request on it. The answer there is a thread or process pool, or a different service entirely. The related and more common case: a slow endpoint that is slow because of query count rather than I/O waiting. Async makes each of 101 queries non-blocking; it does not make there be two.
 
-**Q: What does Falcon offer that no other mainstream Python framework does?**
-**Short:** It runs on both WSGI and ASGI from one codebase, so you can move protocols without changing frameworks.
+**Q: What does Falcon offer a team that wants to move from WSGI to ASGI later?**
+**Short:** It has a WSGI app and an ASGI app with the same routing and media handling, so you can change protocols without changing frameworks.
 
-Since 4.0, Falcon supports both, which makes it the one mainstream option where "migrate from WSGI to ASGI" is not also "migrate frameworks". That is possible precisely because of its minimalism — there is little framework surface that has to differ between the two models. The trade is what minimalism always costs: no built-in validation, no ORM opinion, no admin, a small ecosystem, and more code you write yourself. Choose it when you want explicit control and low overhead, and specifically when a staged protocol migration is on your roadmap.
+Since 3.0, Falcon supports both, so "migrate from WSGI to ASGI" is not also "migrate frameworks". Django is the other mainstream framework with both entry points. In Falcon that is possible because of its minimalism — there is little framework surface that has to differ between the two models. The responders themselves do change: a `falcon.asgi.App` wants `async def`. The trade is what minimalism always costs: no built-in validation, no ORM opinion, no admin, a small ecosystem, and more code you write yourself. Choose it when you want explicit control and low overhead, and specifically when a staged protocol migration is on your roadmap.
 
 **Q: How would you compare FastAPI's and Litestar's dependency injection?**
 **Short:** FastAPI has one per-handler mechanism resolved per request; Litestar has a layered container from app down to handler.
@@ -984,9 +991,10 @@ real constraint, and it applied to exactly one endpoint.
 **The three options.**
 
 *Option A — `adrf`.* Add async view and viewset base classes to DRF. Smallest change, keeps DRF's
-serializers and permissions. Rejected for this workload: it makes views async but leaves the
-deployment on a synchronous WSGI server, so it does not deliver the connection-holding capacity that
-was the whole requirement. It remains on the table for other endpoints later.
+serializers and permissions. Rejected for this workload: an async view holds open connections only
+behind an ASGI server. On the existing Gunicorn sync workers it holds none, and with an ASGI server
+the whole application moves for the sake of one endpoint. It remains on the table for other endpoints
+later.
 
 *Option B — Django Ninja, mounted beside DRF.* Same project, same models, same admin, same auth,
 async views on an ASGI server. Genuinely viable, and it would have been the answer if the requirement

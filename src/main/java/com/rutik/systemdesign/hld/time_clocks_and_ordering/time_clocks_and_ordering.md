@@ -433,6 +433,8 @@ is preserved even when the receiver's clock is slow. A production implementation
 configured maximum offset, so that one node with a wildly wrong clock cannot drag the
 whole cluster's time into the future.
 
+<!-- clip hybrid-clock-keeps-order -->
+
 ### 6.4 Commit Wait Arithmetic
 
 ```
