@@ -946,11 +946,12 @@ table.plain tbody tr + tr > * { border-top: 1px solid var(--line); }
 /* A phone on its side has no room for a page beside the reader. */
 @media (max-width: 46.99rem), (max-height: 30rem) { #reader { width: 100%; } }
 /* The bars, lists and end block stay light on black in both modes. The prose keeps its own tokens. */
-.reader-head, .reader-bottombar, .reader-modules, .reader-toc, .reader-exit, .reader-top, .reader-end,
+.reader-head, .reader-bottombar, .reader-modules, .reader-toc, .reader-top, .reader-end,
 .reader-body > .loading, .reader-body > .error, #reader > .panel, #reader > .toast {
   --text: #fff; --muted: #a0a9ba; --bg: #000; --line: #262a32; --good: #6fce80;
   font-family: var(--font-ui); word-spacing: 0.04em; color: var(--muted);
 }
+#reader > .toast { color: var(--bg); }
 
 .reader-head {
   position: relative; z-index: 42; flex: none; display: flex; align-items: center; gap: 0.25rem;
@@ -1047,17 +1048,13 @@ body.reader-resizing :is(.reader-grip, .modules-grip, .toc-grip)::after { backgr
 
 /* Full screen: the bars leave, and come back from the top edge or on focus. */
 #reader.full { width: 100vw; }
-#reader.full .reader-grip, .reader-exit, .reader-peek { display: none; }
+#reader.full .reader-grip, .reader-peek { display: none; }
 body.reader-full main { margin-right: 0; }
 body.reader-full :is(.topbar, .tabbar) { display: none; }
 #reader.full .reader-peek { display: block; position: absolute; inset: 0 0 auto; height: 2.75rem; z-index: 41; }
 #reader.full .reader-head { position: absolute; inset: 0 0 auto; }
 #reader.full .reader-head:not(:hover, :focus-within, .finding) { transform: translateY(-100%); visibility: hidden; }
 #reader.full :is(.reader-peek:hover + .reader-head, .reader-head:hover), #reader.full.head-peek .reader-head { transform: none !important; visibility: visible !important; }
-#reader.full .reader-exit {
-  display: block; position: absolute; z-index: 41; top: calc(0.25rem + env(safe-area-inset-top)); right: 0.75rem;
-  min-height: 2.75rem; padding: 0 0.75rem; background: var(--bg); font-size: 0.875rem;
-}
 #reader.full .reader-body { padding: 2.5rem 1.75rem 5rem; }
 #reader.full #readerMain { max-width: var(--reader-measure, 860px); }
 
@@ -1093,7 +1090,7 @@ body.reader-full :is(.topbar, .tabbar) { display: none; }
 .reader-next small { font-size: 0.875rem; }
 
 @media (hover: hover) and (pointer: fine) {
-  .reader-head button:hover:not(:disabled), .reader-bottombar button:hover:not(:disabled), .reader-exit:hover,
+  .reader-head button:hover:not(:disabled), .reader-bottombar button:hover:not(:disabled),
   :is(.reader-modules, .reader-toc) :is(a, li button):hover { color: var(--text); }
   .reader-next button:hover b { text-decoration: underline; text-underline-offset: 0.25em; }
   :is(.reader-grip, .modules-grip, .toc-grip):hover::after { background: var(--accent); }

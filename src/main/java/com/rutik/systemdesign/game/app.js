@@ -737,6 +737,8 @@ function closeTop(restore = true) {
   closePalette();
   help?.close();
   layers.forEach((n) => n._close(restore));
+  // The Android app asks here before it goes back.
+  if (!open && restore && inReaderFull()) { setReaderFull(false); return true; }
   return open;
 }
 
@@ -1166,6 +1168,7 @@ document.addEventListener("mouseup", (e) => {
   e.preventDefault();
   if (document.body.classList.contains("reader-open")) {
     if (e.button === 4) readerStep(1);
+    else if (reader.full) setReaderFull(false);
     else if (reader.back.length) readerBack();
     else if (reader.nav && reader.nav.idx > 0) readerStep(-1);
     else closeReader();
@@ -6576,11 +6579,11 @@ const readerBack = () => { const p = reader.back.pop(); if (p) openReaderPath(p.
 // exactly the reading surface. All calls are guarded/try-catch: if the browser
 // blocks fullscreen (no user gesture, iframe policy, unsupported) the in-app
 // immersive layer still applies, so the toggle always does something.
-function enterNativeFS() {
+async function enterNativeFS() {
   const t = el("#reader"); if (!t) return;
   const req = t.requestFullscreen || t.webkitRequestFullscreen;
   if (!req) return;
-  try { const r = req.call(t); if (r && r.catch) r.catch(() => {}); } catch { /* blocked — in-app immersive still applied */ }
+  try { await req.call(t); } catch { /* blocked — in-app immersive still applied */ }
 }
 function exitNativeFS() {
   const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
@@ -6596,7 +6599,20 @@ function setReaderFull(on) {
   reader.full = on;
   safeSet("sd_reader_full", on ? "1" : "0");
   applyReaderModes();
-  if (on) { enterNativeFS(); el("#readerBody")?.focus({ preventScroll: true }); } else exitNativeFS();
+  if (!on) return exitNativeFS();
+  const done = enterNativeFS();
+  el("#readerBody")?.focus({ preventScroll: true });
+  done.then(() => showToast(matchMedia("(pointer: coarse)").matches ? "Go back or pinch to leave full screen." : "Press F to leave full screen."));
+}
+const inReaderFull = () => reader.full && document.body.classList.contains("reader-open");
+// Two fingers together leave full screen. Fingers apart still zoom the page.
+function wirePinchExit(body) {
+  let from = 0;
+  const gap = ([a, b]) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+  body.addEventListener("touchstart", (e) => { from = reader.full && e.touches.length === 2 && visualViewport.scale < 1.01 ? gap(e.touches) : 0; }, { passive: true });
+  body.addEventListener("touchmove", (e) => {
+    if (from && e.touches.length === 2 && gap(e.touches) < from * 0.7) { from = 0; setReaderFull(false); }
+  }, { passive: true });
 }
 // Keep a body class in sync with native FS so CSS can react (e.g. drop the pane
 // shadow at the screen edge). Fires on OS/Esc-driven exit too, not just our calls.
@@ -6604,6 +6620,7 @@ function setReaderFull(on) {
   document.addEventListener(ev, () => {
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
     document.body.classList.toggle("native-fs", !!fsEl);
+    if (!fsEl && inReaderFull()) setReaderFull(false);   // Esc or Back left it in the browser
   }));
 
 // Wire in-body links: relative repo links open in the reader (with back-stack);
@@ -6948,7 +6965,6 @@ async function openReaderPath(path, title, navCtx, frag) {
       ${nav ? `<button id="readerNextB" ${edge(1)}>${icon("lucide:arrow-right")}Next</button>` : ""}
       <button id="readerFindB">${icon("lucide:text-search")}Find</button>
     </div>
-    <button class="reader-exit" id="readerExit" title="Leave full screen (Esc)">Leave full screen</button>
     <button class="reader-top" id="readerTop" title="Back to top" aria-label="Back to top">${icon("lucide:arrow-up")}</button>`;
   document.body.classList.add("reader-open");
   _find.matches = []; _find.idx = -1;
@@ -6965,9 +6981,9 @@ async function openReaderPath(path, title, navCtx, frag) {
   on("readerBack", readerBack);
   on("readerType", toggleReaderOptions);
   on("readerClose", closeReader);
-  on("readerExit", () => setReaderFull(false));
   // Touch has no hover, so a tap on the top strip shows the bars in full screen.
   el(".reader-peek").addEventListener("click", () => panel.classList.toggle("head-peek"));
+  wirePinchExit(el("#readerBody"));
   // Reading progress and back-to-top, driven by the body's scroll position.
   {
     const body = el("#readerBody"), prog = el("#readerProg"), top = el("#readerTop");
@@ -7754,6 +7770,8 @@ function onHashChange() {
   // DIFFERENT route must fall through so the quiz guard + dispatch complete it
   // — returning early stranded the user on a stale screen with a new hash.
   if (document.body.classList.contains("reader-open") && !isReaderRoute) {
+    // Back leaves full screen first: forward returns to the page, which is still mounted.
+    if (reader.full && !top && route === state.underHash) { setReaderFull(false); history.forward(); return; }
     closeReaderDom();
     if (route === (state.underHash || "#/home")) return;
   }
