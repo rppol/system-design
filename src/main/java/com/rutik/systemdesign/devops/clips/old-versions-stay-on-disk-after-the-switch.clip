@@ -1,0 +1,95 @@
+# New objects are stored as v2 now. Why can you not remove v1?
+writer devops-11
+page devops/kubernetes_operators_and_crds/kubernetes_operators_and_crds.md
+stage 3.6 3.5 100
+example 1 2 3 4 0 the 4 objects of this drawing
+U user 0.85,1.1 grey h=30 "you"
+G server 2.1,1.1 grey h=30 "API server"
+L cells 3.4,0.98 grey "_ _" side=46 tall=34 "stored versions"
+V cells 1.6,1.9 grey "_ _" side=56 tall=36
+k mark V[0] gold ""
+M robot 3.45,1.98 grey hidden h=32 "migration"
+D database 0.95,2.84 grey h=32 "store"
+S cells 2.65,2.76 grey "_ _ _ _" side=58 tall=42
+nt text 1.6,1.57 "versions"
+n1 text 1.72,3.1 "object 1"
+n2 text 2.34,3.1 "object 2"
+n3 text 2.96,3.1 "object 3"
+n4 text 3.58,3.1 "object 4"
+v1 value V[0] blue "v1"
+v2 value V[1] green "v2"
+w1 value L[0] blue hidden "v1"
+w2 value L[1] green hidden "v2"
+p1 value S[0] blue hidden "v1"
+p2 value S[1] blue hidden "v1"
+p3 value S[2] blue hidden "v1"
+p4 value S[3] blue hidden "v1"
+q1 value S[0] green hidden "v2"
+q2 value S[1] green hidden "v2"
+q3 value S[2] green hidden "v2"
+q4 value S[3] green hidden "v2"
+lg text 0.53,3.42 left "triangle: new writes are stored in this version"
+o1 text 0.53,3.68 left ""
+o2 text 0.53,3.86 left ""
+
+> Each object is stored in v1, the marked version. The API server notes this.
+quote Objects already in etcd stay encoded as `v1`
+show p1 from V[0]
+then show p2 from V[0]
+then show p3 from V[0]
+then show p4 from V[0]
+then show w1 from V[0]
+expect 4 p1+p2+p3+p4 blue
+
+> You move the mark to v2. v2 joins the list, but no stored object changes.
+quote Moving `storage: true` from `v1` to `v2` only affects new writes.
+move k V[1]
+then show w2 from V[1]
+expect 4 p1+p2+p3+p4 blue
+
+> Object 4 is saved again. This write is stored as v2. The others stay v1.
+quote stay encoded as `v1` until something rewrites them
+send U G "save 4"
+then hide p4
+then show q4 from V[1]
+expect 3 p1+p2+p3 blue
+expect 1 q4 green
+
+> You ask to remove v1. The API server finds v1 in the list and refuses.
+quote The API server rejects a CRD update that drops a version still listed there.
+send U G "remove v1"
+then send G L[0]
+then paint w1 red
+then send G U "no" red
+then set o1 "only the mark moved: v1 must stay"
+expect 1 w1 red
+
+> A migration takes each old object and writes it again, now as v2.
+quote so the cluster rewrites the old objects for you
+show M
+paint w1 blue
+then move p1 2.95,1.9
+then hide p1
+then show q1 from M
+then move p2 2.95,1.9
+then hide p2
+then show q2 from M
+then move p3 2.95,1.9
+then hide p3
+then show q3 from M
+expect 4 q1+q2+q3+q4 green
+
+> No object is left in v1. The migration takes v1 off the list.
+quote # expect ["v2"]
+send M L[0]
+then hide w1
+expect 4 q1+q2+q3+q4 green
+
+> You ask again. v1 is not in the list, so the API server removes it.
+quote Succeeded and storedVersions == ["v2"], then set v1 served: false, then remove it.
+send U G "remove v1"
+then send G L[0]
+then send G U "yes" green
+then hide v1
+then set o2 "all objects written again: v1 can go"
+expect 4 q1+q2+q3+q4 green

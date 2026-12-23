@@ -1,0 +1,195 @@
+# The file is full of old versions. Why is one clean-up not enough?
+writer devops-10
+page devops/kubernetes_architecture/kubernetes_architecture.md
+stage 3.6 4.5 100
+example 0.5 0.75 1 1.25 1.5 1.75 2 sizes of a drawn file whose limit is the 2 GiB of the page
+example 8 the boxes of the drawing: 8 boxes make the 2 GiB of the page
+G gear 1.1,1.04 grey h=26 "repairs" ""
+K users 1.9,1.04 grey h=26 "deploys" ""
+D cells 1.5,1.74 red "_" side=150 tall=14
+BL bell 2.62,1.9 grey h=26 "alarm" "off"
+AD user 3.4,1.9 grey h=26 "admin" ""
+Z cells 2.3,2.76 grey "_" side=336 tall=46 below "the most the etcd file may be: 8 boxes, 2 GiB"
+F cells 2.3,2.76 grey "A B _ _ _ _ _ _" side=37 tall=36
+N cells 1.27,3.54 blue "_ _ _" side=37 tall=36 "the new file"
+tz text 3.37,2.58 ""
+B trash 3.5,3.62 grey h=26 "removed" ""
+S bar 2.1,4 w=190 blue 2/8 "size" "0.5 of 2 GiB"
+lg text 0.6,4.24 left "blue: in use. grey: old. empty: free, still in the file"
+lh text 0.6,4.41 left "red: alarm, shut door, refused write"
+o1 text 0.6,4.66 left ""
+hide D
+hide N
+hide F[2..7]
+paint F[0..1] blue
+w2 dot F[2] blue hidden
+w3 dot F[3] blue hidden
+w4 dot F[4] blue hidden
+w5 dot F[5] blue hidden
+w6 dot F[6] blue hidden
+w7 dot F[7] blue hidden
+x1 dot 1.1,1.36 blue hidden
+x2 dot 1.9,1.36 blue hidden
+la value F[6] blue hidden "A"
+lb value F[7] blue hidden "B"
+
+> A write to A makes a new version. etcd keeps the old one in its file too.
+quote keeps every historical revision of every key until compaction removes the old ones
+move w2 1.9,1.36
+then show w2
+then move w2 1.9,2.26
+then move w2 1.68,2.26
+then move w2 F[2]
+then hide w2
+show F[2]
+paint F[2] blue
+set F[2] "A"
+paint F[0] grey
+fill S 3/8
+set S "0.75 of 2 GiB"
+expect 2 F blue
+
+> If nobody removes the old versions, the file grows to its limit: 2 GiB.
+quote walk toward the --quota-backend-bytes NOSPACE alarm (2 GiB default, above) with a keyspace that is mostly dead history
+move w3 1.9,1.36
+then show w3
+then move w3 1.9,2.26
+then move w3 2.1,2.26
+then move w3 F[3]
+then hide w3
+show F[3]
+paint F[3] blue
+set F[3] "B"
+paint F[1] grey
+fill S 4/8
+set S "1 of 2 GiB"
+then move w4 1.1,1.36
+then show w4
+then move w4 1.1,2.26
+then move w4 2.5,2.26
+then move w4 F[4]
+then hide w4
+show F[4]
+paint F[4] blue
+set F[4] "A"
+paint F[2] grey
+fill S 5/8
+set S "1.25 of 2 GiB"
+then move w5 1.9,1.36
+then show w5
+then move w5 1.9,2.26
+then move w5 2.92,2.26
+then move w5 F[5]
+then hide w5
+show F[5]
+paint F[5] blue
+set F[5] "B"
+paint F[3] grey
+fill S 6/8
+set S "1.5 of 2 GiB"
+then move w6 1.1,1.36
+then show w6
+then move w6 1.1,2.26
+then move w6 3.32,2.26
+then move w6 F[6]
+then hide w6
+show F[6]
+paint F[6] blue
+set F[6] "A"
+paint F[4] grey
+fill S 7/8
+set S "1.75 of 2 GiB"
+then move w7 1.9,1.36
+then show w7
+then move w7 1.9,2.26
+then move w7 3.74,2.26
+then move w7 F[7]
+then hide w7
+show F[7]
+paint F[7] blue
+set F[7] "B"
+paint F[5] grey
+fill S 8/8
+set S "2 of 2 GiB"
+expect 2 F blue
+
+> The alarm closes the door. New writes are refused, and so are repairs.
+quote raises a cluster-wide NOSPACE alarm
+quote ordinary writes, including the self-healing writes controllers depend on, are refused
+send F[4] BL "full" red
+then paint BL red
+set BL "on"
+then show D
+then show x1+x2
+then move x1 1.1,1.56
+move x2 1.9,1.56
+then paint x1+x2 red
+expect 2 x1+x2 red
+
+> First: compact. The old versions go, but the file keeps its size.
+quote the file will not shrink from compaction alone
+move w2 F[0]
+move w3 F[1]
+move w4 F[2]
+move w5 F[3]
+move w6 F[4]
+move w7 F[5]
+paint w2+w3+w4+w5+w6+w7 grey
+send AD F[6] "compact"
+then show w2+w3+w4+w5+w6+w7
+set F[0] ""
+set F[1] ""
+set F[2] ""
+set F[3] ""
+set F[4] ""
+set F[5] ""
+then move w2+w3+w4+w5+w6+w7 3.5,3.46
+then hide w2+w3+w4+w5+w6+w7
+expect 2 F blue
+
+> Second: defrag. etcd copies what is in use to a new file. Now it is small.
+quote reclaim the file space compaction only freed internally
+quote while it rebuilds its file
+send AD tz "defrag"
+then show N
+hide N[2]
+show la+lb
+then move la N[0]
+then move lb N[1]
+then hide la+lb+F
+set N[0] "A"
+set N[1] "B"
+fill S 2/8
+set S "0.5 of 2 GiB"
+then move N 1.27,2.76
+set N ""
+expect 2 N blue
+
+> The next write still stops. The alarm is on until somebody turns it off.
+quote the alarm does not clear itself
+hide x1+x2
+then paint x1 blue
+move x1 1.1,1.36
+then show x1
+then move x1 1.1,1.56
+then paint x1 red
+expect 1 x1 red
+
+> Third: disarm. The door opens, and the write goes in.
+quote etcdctl alarm disarm
+send AD BL "disarm"
+then paint BL grey
+set BL "off"
+hide D
+then paint x1 blue
+then move x1 1.1,2.26
+then move x1 1.68,2.26
+then move x1 N[2]
+then hide x1
+show N[2]
+set N[2] "A"
+paint N[0] grey
+fill S 3/8
+set S "0.75 of 2 GiB"
+then set o1 "compact, then defrag, then disarm: writes work"
+expect 2 N blue

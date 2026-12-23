@@ -1,0 +1,141 @@
+# Calls stay in their zone to save money. Why does one pod get too many?
+writer devops-10
+page devops/kubernetes_networking/kubernetes_networking.md
+stage 3.6 3.9 100
+example 90 30 calls in this drawing: 90 calls, 30 from the clients of each zone
+math 90 / 5 = 18
+math 90 * 2 / 3 = 60
+math 90 / 6 = 15
+ZA cells 2.3,1.14 grey "_" side=348 tall=98
+ZB cells 2.3,2.1 grey "_" side=348 tall=68
+ZC cells 2.3,2.9 grey "_" side=348 tall=68
+CA users 0.94,1.12 grey h=26 "zone a" "30 calls"
+CB users 0.94,2.05 grey h=26 "zone b" "30 calls"
+CC users 0.94,2.85 grey h=26 "zone c" "30 calls"
+a1 cells 2.5,0.82 grey "pod" side=44 tall=24
+ea1 text 2.29,0.82 ""
+va1 bar 3.26,0.82 w=60 blue 0/30 "" "none"
+a2 cells 2.5,1.14 grey "pod" side=44 tall=24
+ea2 text 2.29,1.14 ""
+va2 bar 3.26,1.14 w=60 blue 0/30 "" "none"
+a3 cells 2.5,1.46 grey "pod" side=44 tall=24
+ea3 text 2.29,1.46 ""
+va3 bar 3.26,1.46 w=60 blue 0/30 "" "none"
+b1 cells 2.5,1.94 grey "pod" side=44 tall=24
+eb1 text 2.29,1.94 ""
+vb1 bar 3.26,1.94 w=60 blue 0/30 "" "none"
+b2 cells 2.5,2.26 grey hidden "pod" side=44 tall=24
+eb2 text 2.29,2.26 ""
+vb2 bar 3.26,2.26 hidden w=60 blue 0/30 "" "none"
+c1 cells 2.5,2.74 grey "pod" side=44 tall=24
+ec1 text 2.29,2.74 ""
+vc1 bar 3.26,2.74 w=60 blue 0/30 "" "none"
+c2 cells 2.5,3.06 grey hidden "pod" side=44 tall=24
+ec2 text 2.29,3.06 ""
+vc2 bar 3.26,3.06 hidden w=60 blue 0/30 "" "none"
+sA text 1.26,1.06 ""
+sB text 1.26,1.99 ""
+sC text 1.26,2.79 ""
+X bar 2.4,3.46 w=180 orange 0/90 "cross a zone" "none"
+lg text 0.6,3.72 left "orange: crosses a zone. red: 3 times the load"
+oa text 0.6,3.9 left ""
+ob text 0.6,4.07 left ""
+
+> 5 pods share the work: 3 in zone a, 1 in b, 1 in c. Each zone makes 30 calls.
+quote A Deployment with 5 replicas over 3 zones can land 3, 1, and 1.
+link sA ea1
+link sA ea2
+link sA ea3
+then link sB eb1
+then link sC ec1
+expect 5 a1+a2+a3+b1+c1 grey
+
+> Even spread: each pod gets 18 calls. 60 of the 90 calls go to another zone.
+quote By default kube-proxy spreads a Service's traffic evenly over every ready endpoint in the cluster
+quote about two thirds of calls leave the caller's zone
+link sA eb1 orange
+link sA ec1 orange
+then link sB ea1 orange
+link sB ea2 orange
+link sB ea3 orange
+link sB ec1 orange
+then link sC ea1 orange
+link sC ea2 orange
+link sC ea3 orange
+link sC eb1 orange
+then
+fill va1 18/30
+set va1 "18"
+fill va2 18/30
+set va2 "18"
+fill va3 18/30
+set va3 "18"
+fill vb1 18/30
+set vb1 "18"
+fill vc1 18/30
+set vc1 "18"
+fill X 60/90
+set X "60 of 90"
+expect 5 va1+va2+va3+vb1+vc1 blue
+
+> A call to another zone costs money. Switch on same zone: no call crosses.
+quote every GB that crosses a zone costs $0.02
+quote every request from clients in that zone goes to endpoints in that zone
+unlink sA eb1
+unlink sA ec1
+unlink sB ea1
+unlink sB ea2
+unlink sB ea3
+unlink sB ec1
+unlink sC ea1
+unlink sC ea2
+unlink sC ea3
+unlink sC eb1
+then fill X 0/90
+set X "none"
+fill va1 10/30
+set va1 "10"
+fill va2 10/30
+set va2 "10"
+fill va3 10/30
+set va3 "10"
+fill vb1 30/30
+set vb1 "30"
+fill vc1 30/30
+set vc1 "30"
+math 30 / 3 = 10
+expect 3 va1+va2+va3 blue
+
+> Zones b and c have one pod for all their 30 calls: 3 times the load of zone a.
+quote about three times the load of each pod in the busy zone
+math 30 / 10 = 3
+send sB eb1
+send sC ec1
+then paint vb1+vc1+b1[0]+c1[0] red
+then set oa "same zone, pods 3, 1, 1: two pods get 30 calls"
+expect 2 vb1+vc1 red
+
+> Spread the pods first: 2 in each zone. Each pod gets 15 calls, none cross.
+quote keep at least 2 replicas per zone
+hide a3+va3
+unlink sA ea3
+then show b2+vb2
+show c2+vc2
+link sB eb2
+link sC ec2
+then paint vb1+vc1 blue
+paint b1[0]+c1[0] grey
+fill va1 15/30
+set va1 "15"
+fill va2 15/30
+set va2 "15"
+fill vb1 15/30
+set vb1 "15"
+fill vb2 15/30
+set vb2 "15"
+fill vc1 15/30
+set vc1 "15"
+fill vc2 15/30
+set vc2 "15"
+then set ob "same zone, pods 2, 2, 2: each pod gets 15"
+expect 6 va1+va2+vb1+vb2+vc1+vc2 blue

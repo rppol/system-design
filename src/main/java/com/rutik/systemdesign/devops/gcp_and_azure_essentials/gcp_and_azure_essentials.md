@@ -86,7 +86,7 @@ See [cloud_fundamentals_and_aws](../cloud_fundamentals_and_aws/cloud_fundamental
 | Container registry | ECR | Artifact Registry | Azure Container Registry (ACR) |
 | Workflow orchestration | Step Functions | Workflows | Logic Apps / Durable Functions |
 | Managed AI platform | Amazon Bedrock / SageMaker AI | Gemini Enterprise Agent Platform (formerly Vertex AI) | Microsoft Foundry (formerly Azure AI Foundry) |
-| Current GPU VMs | P6-B200 / P6-B300, P6e-GB200 / P6e-GB300 UltraServers | A4 (B200), A4X (GB200), A4X Max (GB300) | ND GB200 v6, ND H200 v5 |
+| Current GPU VMs | P6-B200 / P6-B300, P6e-GB200 / P6e-GB300 UltraServers | A4 (B200), A4X (GB200), A4X Max (GB300), A5X (Vera Rubin) | ND GB200 v6, ND H200 v5 |
 | Non-NVIDIA accelerators | Trainium (`trn2`), Inferentia (`inf2`) | Cloud TPU | AMD Instinct MI300X (ND MI300X v5) |
 
 ### Where the semantics genuinely differ
@@ -456,6 +456,8 @@ On EKS with the VPC CNI, a pod takes one address from the subnet, so there is no
                                       total   $ 6.53
 ```
 
+<!-- clip overlapping-requests-share-one-bill -->
+
 An instance is billed once while it serves any number of requests, so concurrency is the largest cost control for a service that waits on I/O. For CPU-bound work the requests compete for the one vCPU, and high concurrency only makes each of them slower.
 
 ---
@@ -620,7 +622,7 @@ AWS IAM attaches policies to users/roles and evaluates them per request with exp
 
 **Q: What is the GCP/Azure equivalent of AWS IRSA for giving pods cloud permissions?**
 **Short:** GKE uses Workload Identity Federation, which grants IAM roles directly to a Kubernetes service account; Azure uses Microsoft Entra Workload ID, which federates a Kubernetes service account to an Entra identity.
-GKE uses Workload Identity Federation for GKE: IAM grants roles directly to a Kubernetes service account through a `principal://iam.googleapis.com/projects/NUM/locations/global/workloadIdentityPools/PROJECT.svc.id.goog/subject/ns/NS/sa/KSA` identifier, with no GCP service account in between, so pods get short-lived GCP credentials with no static keys. Linking the KSA to a GCP service account through `roles/iam.workloadIdentityUser` remains the fallback for APIs that federation does not support. Same-named KSAs in the same namespace share one identity across every cluster in the project. Azure uses Workload Identity (federated) or Managed Identities, mapping a Kubernetes service account to an Entra ID identity via the cluster's OIDC issuer. All three (IRSA, Workload Identity) achieve the same goal: per-pod least-privilege cloud access without embedding keys.
+GKE uses Workload Identity Federation for GKE: IAM grants roles directly to a Kubernetes service account through a `principal://iam.googleapis.com/projects/NUM/locations/global/workloadIdentityPools/PROJECT.svc.id.goog/subject/ns/NS/sa/KSA` identifier, with no GCP service account in between, so pods get short-lived GCP credentials with no static keys. Linking the KSA to a GCP service account through `roles/iam.workloadIdentityUser` remains the fallback for APIs that federation does not support. Same-named KSAs in the same namespace share one identity across every cluster in the project. Azure uses Workload Identity (federated) or Managed Identities, mapping a Kubernetes service account to an Entra ID identity via the cluster's OIDC issuer. All three (IRSA, Workload Identity Federation for GKE, Microsoft Entra Workload ID) achieve the same goal: per-pod least-privilege cloud access without embedding keys.
 
 **Q: What is the difference between Azure Policy and Azure RBAC?**
 **Short:** RBAC controls who may perform an action at a scope, while Azure Policy controls what a resource may look like, so even a subscription Owner is blocked by a deny policy.
@@ -660,7 +662,7 @@ The most common mistake is scoping the trust binding too broadly, to an entire n
 
 **Q: If a broad role is granted at a GCP Folder and a narrower one is granted directly on a Project beneath it, which wins?**
 **Short:** Neither overrides the other — GCP IAM is additive, so a broad role granted at a Folder still applies to every Project beneath it regardless of narrower grants below.
-Neither one overrides the other — GCP IAM is additive, so the effective permissions are the union of every binding at every ancestor level. A broad `Editor` role granted at the Folder still applies to the Project underneath even if that Project also carries a narrower custom role, because a lower-level grant can only add permissions, never revoke or shadow what's inherited from above. This differs from a mental model borrowed from network ACLs or from Azure's deny assignments, where a more specific rule can override a broader one — plain GCP IAM has no such override without explicitly adding IAM Conditions or a separate deny policy. The practical implication: you cannot fix an over-broad Folder-level grant by tightening permissions at the Project below it, only by fixing the grant at the level where it was made.
+Neither one overrides the other — GCP IAM is additive, so the effective permissions are the union of every binding at every ancestor level. A broad `Editor` role granted at the Folder still applies to the Project underneath even if that Project also carries a narrower custom role, because a lower-level grant can only add permissions, never revoke or shadow what's inherited from above. This differs from a mental model borrowed from network ACLs or from Azure's deny assignments, where a more specific rule can override a broader one — plain GCP IAM has no such override without a separate deny policy or Principal Access Boundary policy. An IAM Condition limits only the binding that carries it, so a condition on the Project binding does not touch the Folder grant. The practical implication: you cannot fix an over-broad Folder-level grant with narrower roles at the Project below it. Fix the grant at the level where it was made, or block the permissions with a deny policy.
 
 **Q: Bicep vs Terraform for Azure infrastructure: how do you choose?**
 **Short:** Bicep is Azure-native with no separate state file and day-one support for new resource types, while Terraform is cloud-agnostic across providers at the cost of managing explicit state.
@@ -668,7 +670,7 @@ Bicep is Azure-native, compiling directly to ARM JSON with no separate state fil
 
 **Q: Structurally, how does an Azure RBAC role assignment differ from a GCP IAM binding, and what can Azure do that plain GCP IAM can't?**
 **Short:** A GCP IAM binding attaches a role to members on a resource's policy, while an Azure RBAC role assignment is its own auditable object, and Azure also has explicit deny assignments, which plain GCP role bindings lack.
-A GCP IAM binding attaches one role to a list of members directly on a resource's policy object, so the policy is organized role-first, with members nested underneath each role. An Azure RBAC role assignment is its own separate object per grant (one principal, one role definition, one scope), which makes each individual grant independently visible, auditable, and removable without touching any other assignment at that scope. Azure also supports explicit deny assignments, a separate mechanism (created by Azure itself, for example from a Deployment Stack's deny settings, not by direct user assignment) that blocks a specific action at a scope even for principals who'd otherwise be allowed by their role, something classic, purely-additive GCP IAM has no equivalent for without adding IAM Conditions or a separate IAM deny policy. In practice this means Azure can lock a resource down against even its own Owners in a way plain GCP IAM bindings cannot.
+A GCP IAM binding attaches one role to a list of members directly on a resource's policy object, so the policy is organized role-first, with members nested underneath each role. An Azure RBAC role assignment is its own separate object per grant (one principal, one role definition, one scope), which makes each individual grant independently visible, auditable, and removable without touching any other assignment at that scope. Azure also supports explicit deny assignments, a separate mechanism (created by Azure itself, for example from a Deployment Stack's deny settings, not by direct user assignment) that blocks a specific action at a scope even for principals who'd otherwise be allowed by their role, something classic, purely-additive GCP IAM has no equivalent for without a separate IAM deny policy. In practice this means Azure can lock a resource down against even its own Owners in a way plain GCP IAM bindings cannot.
 
 **Q: What's the cross-cloud egress-pricing gotcha teams miss when designing a multi-cloud or cross-cloud DR architecture?**
 **Short:** All three clouds charge egress for data leaving their network at roughly similar per-GB rates, so continuous cross-cloud replication compounds that cost far more than staying inside one cloud.
@@ -694,13 +696,13 @@ All three clouds charge for data leaving their network, while inbound transfer i
 
 ### Scenario: An AWS-native team must add an Azure region for an enterprise customer
 
-A SaaS company runs entirely on AWS (EKS + Aurora + S3) but lands a large enterprise customer with a contractual requirement to host their data in Azure (their existing cloud, with Entra ID SSO). The team must replicate the architecture on Azure without rewriting the app.
+A SaaS company runs entirely on AWS (EKS + Aurora PostgreSQL + S3) but lands a large enterprise customer with a contractual requirement to host their data in Azure (their existing cloud, with Entra ID SSO). The team must replicate the architecture on Azure without rewriting the app.
 
 ```text
 BROKEN: lift-and-shift the AWS IAM/networking design verbatim
-  - tried to recreate "IAM roles" and "VPC per region" on Azure literally
+  - tried to recreate AWS "IAM roles" and the S3 Gateway Endpoint on Azure literally
   - bolted on a custom SSO instead of using the customer's Entra ID
-  - result: over-permissioned identities, mismatched networking, failed security review
+  - result: over-permissioned identities, Blob on its public endpoint, failed security review
 ```
 
 ```bicep
@@ -714,12 +716,13 @@ resource aks 'Microsoft.ContainerService/managedClusters@2026-08-01' = {
     aadProfile: { managed: true, enableAzureRBAC: true }  // cluster auth via Entra ID
   }
 }
-// Azure SQL (== Aurora), Blob (== S3), App Gateway (== ALB), Azure DNS (== Route 53)
+// Azure Database for PostgreSQL (== Aurora PostgreSQL), Blob + Private Endpoint (== S3 + Gateway Endpoint)
+// App Gateway (== ALB), Azure DNS (== Route 53)
 // RBAC scoped at the Resource Group (== narrowest AWS account/role scope)
 // Customer's Entra ID provides SSO directly -> no custom auth, passes security review
 ```
 
-The team kept the application portable by running it on AKS with the same Kubernetes manifests used on EKS, mapped each AWS dependency to its Azure equivalent (Aurora -> Azure SQL, S3 -> Blob, ALB -> Application Gateway, Route 53 -> Azure DNS), and used the customer's Entra ID for SSO instead of a bespoke broker. Identity was designed natively with RBAC scoped at the Resource Group, and workload identity replaced IRSA for pod permissions. Terraform/Bicep modules isolated the provider differences.
+The team kept the application portable by running it on AKS with the same Kubernetes manifests used on EKS, mapped each AWS dependency to its Azure equivalent (Aurora PostgreSQL -> Azure Database for PostgreSQL, S3 -> Blob, ALB -> Application Gateway, Route 53 -> Azure DNS), and used the customer's Entra ID for SSO instead of a bespoke broker. Identity was designed natively with RBAC scoped at the Resource Group, and workload identity replaced IRSA for pod permissions. Terraform/Bicep modules isolated the provider differences.
 
 **Outcome:** the Azure region passed the customer's security review, the app deployed with unchanged container images, and identity was least-privilege and integrated with the customer's existing SSO. The lesson: **map concepts natively per cloud — especially identity and networking — rather than transliterating the AWS design.** The portable layer (Kubernetes) carried the workload; the provider-specific layers (IAM, networking, managed DB) were redesigned, not copied.
 

@@ -1,0 +1,109 @@
+# You change one line of code. Why does the image build install all packages again?
+writer devops-07
+page devops/containers_and_docker/containers_and_docker.md
+stage 3.6 4.25 100
+example 0 2 4 the build time at the start and on its way to 6 minutes
+hl text 1.13,2.0 "source first"
+hr text 3.47,0.75 hidden "source last"
+a cells 1.13,2.35 grey hidden "_" side=112 tall=24
+b cells 1.13,2.95 grey hidden "_" side=112 tall=24
+c cells 1.13,3.55 grey hidden "_" side=112 tall=24
+p cells 3.47,1.15 grey hidden "_" side=112 tall=24
+q cells 3.47,1.75 grey hidden "_" side=112 tall=24
+r cells 3.47,2.35 grey hidden "_" side=112 tall=24
+s cells 3.47,2.95 grey hidden "_" side=112 tall=24
+t cells 3.47,3.55 grey hidden "_" side=112 tall=24
+F file-text 2.3,1.91 grey h=30 "package list" ""
+S file-code 2.3,3.11 grey h=30 "source" ""
+bl bar 0.92,4.15 purple w=64 0 "" "0 min"
+br bar 3.26,4.15 purple hidden w=64 0 "" "0 s"
+bt text 2.3,4.15 "rebuild time"
+lg text 0.53,0.72 left "green: input is the same, layer reused"
+lh text 0.53,0.92 left "red: changed, built again"
+li text 0.53,1.12 left "orange: the file you edited"
+E pencil-simple 2.62,3.72 orange hidden h=20
+o1 text 0.53,4.5 left ""
+set a[0] "base system"
+set b[0] "copy all files"
+set c[0] "install packages"
+set p[0] "base system"
+set q[0] "copy package list"
+set r[0] "install packages"
+set s[0] "copy all files"
+set t[0] "build the app"
+
+> Each line of the build file makes one layer. Docker keeps it for the next build.
+quote each instruction (`RUN`, `COPY`, `ADD`) produces a layer
+show a
+then show b from S
+then show c
+expect 3 a+b+c grey
+
+> You edit one source file. The base layer has the same input, so it is reused.
+quote the build cache reuses unchanged layers
+show E
+then move E 2.42,3.18
+then paint S orange
+hide E
+set S "edited"
+then paint a[0] green
+expect 1 a green
+
+> The next line copies all files, also the edited one. So it is done again.
+quote # source FIRST -> any code change busts cache below
+send S b red
+then paint b[0] red
+expect 1 b red
+
+> Each layer stands on the one above it. So the install runs again too: 6 minutes.
+quote If an early layer's inputs change, all subsequent layers are rebuilt.
+quote | Code-only rebuild | 6 min | ~40 s (deps cached) |
+send b[0] c[0] red
+then paint c[0] red
+fill bl 1/3
+set bl "2 min"
+then fill bl 2/3
+set bl "4 min"
+then fill bl 1
+set bl "6 min"
+then set o1 "source first: each edit costs 6 minutes"
+expect 2 b+c red
+
+> Start again with another order: the package list, the install, then the source.
+quote copy manifests, install, *then* copy source
+paint S grey
+set S ""
+dim a+b+c
+show hr
+show br
+show p
+then show q from F
+then show r
+then show s from S
+then show t
+expect 5 p+q+r+s+t grey
+
+> The same edit. The package list did not change, so the install is reused.
+quote editing source busts only `COPY . .` and `npm run build`, reusing the cached `npm ci`
+paint S orange
+set S "edited"
+then paint p[0] green
+then send F q green
+then paint q[0] green
+then send q[0] r[0] green
+then paint r[0] green
+expect 3 p+q+r green
+
+> Only the last two layers are built again: 40 seconds in place of 6 minutes.
+quote so a code edit rebuilds only the cheap final layers
+send S s red
+then paint s[0] red
+then send s[0] t[0] red
+then paint t[0] red
+fill br 1/9
+set br "40 s"
+show a+b+c
+then set o1 "source first: 6 minutes. source last: 40 seconds"
+expect 2 s+t red
+expect 3 p+q+r green
+math 6 * 60 / 9 = 40

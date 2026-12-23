@@ -1,0 +1,131 @@
+# A release is attacked after 7 months. Where is the list of its parts?
+writer devops-08
+page devops/devsecops_and_supply_chain_security/regulated_supply_chain.md
+stage 3.6 4.65 100
+example 0 1 2 3 5 months on the time line, 90 days are about 3 months
+math 90 - 30 = 60
+tt text 0.65,0.7 left "month 0"
+T bar 2.05,0.95 purple w=280 0
+G gear 2.25,1.5 blue h=30 beside "build"
+C cells 3.4,2.62 grey "_" side=112 tall=104
+ct text 3.4,2.26 "CI storage"
+D bar 3.4,2.83 gold hidden w=84 1
+dt text 3.4,3 ""
+L cells 2.25,2.62 grey "_" side=104 tall=104
+lt text 2.25,2.26 "public log"
+U cells 1.1,2.62 grey "_" side=112 tall=104
+un text 1.1,2.26 "customers"
+ut text 1.1,2.95 ""
+E cells 1.6,3.76 grey hidden "_" side=212 tall=70
+et text 1.6,3.55 ""
+p1 value 3.4,2.55 gold hidden "parts"
+s1 value 2.25,2.55 blue hidden "signature"
+v1 value 1.1,2.55 blue hidden "v4.2.0"
+k2 value 1.12,3.86 blue hidden "v4.2.0"
+p2 value 2.12,3.86 gold hidden "parts"
+p3 value 3.4,3.4 gold hidden "parts"
+H user 1.1,4.03 red hidden h=30 "attacker" ""
+X user 3.4,4.03 grey hidden h=30 "security" ""
+lq text 2.25,3.2 ""
+lg text 0.53,4.5 left "gold: list of the parts. red: attacked"
+o1 text 0.53,4.76 left ""
+o2 text 0.53,4.94 left ""
+
+> A build makes three things: the product, a signature and a list of its parts.
+quote cosign signatures in Rekor
+show G
+then show v1 from G
+then show s1 from G
+then show p1 from G
+then show D
+set dt "90 days left"
+expect 1 p1 gold
+
+> The list lies in the storage of the CI system. It is deleted after 90 days.
+quote SBOM as a CI artifact. 90-day retention, indexed by run ID,
+quote Gone before the product was.
+then fill T 1/7
+set tt "month 1"
+fill D 60/90
+set dt "60 days left"
+then fill T 2/7
+set tt "month 2"
+fill D 30/90
+set dt "30 days left"
+then fill T 3/7
+set tt "month 3"
+fill D 0/90
+set dt "0 days left"
+then hide p1
+set dt "deleted"
+expect 0 p1
+
+> In month 7 the customers still run this release. Now somebody attacks it.
+quote 7 months ago, artifacts expired
+fill T 5/7
+set tt "month 5"
+then fill T 1
+set tt "month 7"
+then show H
+then send H U red
+then paint v1 red
+set ut "attacked"
+expect 1 v1 red
+
+> Security asks for the list, to see what is in it. Only the signature is left.
+quote these were fine, and were the ONLY thing that survived
+show X
+then send X C "list?"
+then send C X "gone"
+then send X lq "list?"
+then send lq X "signature"
+set o1 "only in CI storage: no list in month 7"
+expect 0 p1
+
+> Start again. Now the build also puts the list in a store of its own, by version.
+quote durable evidence store, dual-indexed, written at build
+quote Keep it for at least 10 years, or the support period if that is longer.
+hide p1+s1+v1+X+D+H
+set dt ""
+set ut ""
+paint v1 blue
+fill T 0
+set tt "month 0"
+fill D 1
+show E
+then set et "own store, kept 10 years"
+then show v1 from G
+then show s1 from G
+then show p1 from G
+then show D
+set dt "90 days left"
+then show k2 from G
+show p2 from G
+expect 2 p1+p2 gold
+
+> The copy in CI is deleted as before. In month 7 the store still has the list.
+quote retention is a compliance control, not a lifecycle policy
+then fill T 1/7
+set tt "month 1"
+fill D 60/90
+set dt "60 days left"
+then fill T 2/7
+set tt "month 2"
+fill D 30/90
+set dt "30 days left"
+then fill T 3/7
+set tt "month 3"
+fill D 0/90
+set dt "0 days left"
+then hide p1
+set dt "deleted"
+then fill T 5/7
+set tt "month 5"
+then fill T 1
+set tt "month 7"
+then paint v1 red
+then show X
+then send X E "v4.2.0?"
+then show p3 from p2
+set o2 "own store: v4.2.0 leads to its list, in month 7 too"
+expect 2 p2+p3 gold

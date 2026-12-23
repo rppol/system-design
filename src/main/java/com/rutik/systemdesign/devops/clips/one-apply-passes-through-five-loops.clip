@@ -1,0 +1,117 @@
+# One apply, three running pods. Who tells whom what to do?
+writer devops-10
+page devops/kubernetes_architecture/kubernetes_architecture.md
+stage 3.6 5 100
+example 1 2 3 the numbers of the pods and the nodes in this drawing
+B cells 2.93,2.4 grey "_" side=214 tall=330 "API server and its store, etcd"
+K user 1.05,1.1 grey h=26 "you" ""
+L1 gear 1.05,1.72 grey h=26 "Deployment" "loop"
+L2 gear 1.05,2.4 grey h=26 "ReplicaSet" "loop"
+S gear 1.05,3.08 grey h=26 "Scheduler" ""
+P gear 1.05,3.94 grey h=26 "Endpoint" "loop"
+D value 2.93,1.02 blue hidden "Deployment: 3 copies"
+R value 2.93,1.62 blue hidden "ReplicaSet: 3 copies"
+T cells 2.93,2.56 orange "_ _ _|_ _ _" side=60 tall=26
+q1 dot 2.29,2.04 orange hidden
+q2 dot 2.93,2.04 orange hidden
+q3 dot 3.57,2.04 orange hidden
+b1 dot 2.29,3.04 blue hidden
+b2 dot 2.93,3.04 blue hidden
+b3 dot 3.57,3.04 blue hidden
+et text 2.93,3.4 hidden "Service: send calls to"
+e1 value 2.29,3.72 green hidden "IP 1"
+e2 value 2.93,3.72 green hidden "IP 2"
+e3 value 3.57,3.72 green hidden "IP 3"
+N1 server 2.21,4.66 grey h=26 "node 1"
+N2 server 2.85,4.66 grey h=26 "node 2"
+N3 server 3.49,4.66 grey h=26 "node 3"
+c1 pod 2.46,4.66 orange hidden h=20
+c2 pod 3.1,4.66 orange hidden h=20
+c3 pod 3.74,4.66 orange hidden h=20
+k1 text 0.6,4.48 left "kubelet: the"
+k2 text 0.6,4.65 left "loop on a node"
+lg text 0.6,5.06 left "blue: stored. orange: not ready. green: ready"
+o1 text 0.6,5.3 left ""
+hide T[0..5]
+
+> You apply a Deployment: 3 copies of an app. The API server only stores it.
+quote 1. POST deploy.yaml (replicas=3)
+quote 2. write Deployment object
+show D from K
+expect 1 D
+
+> A loop that watches the store sees it. It writes the next object, a ReplicaSet.
+quote 3. watch: new Deployment
+quote create ReplicaSet
+send D L1 "new"
+then show R from L1
+expect 1 R
+
+> The ReplicaSet loop wants 3 pods and finds 0. So it writes 3 pods.
+quote 4. watch: desired=3, actual=0
+quote create 3 Pods (Pending)
+send R L2 "new"
+then show q1 from L2
+then move q1 T[0]
+then show T[0]+T[3]
+set T[0] "pod 1"
+set T[3] "no node"
+hide q1
+show q2 from L2
+then move q2 T[1]
+then show T[1]+T[4]
+set T[1] "pod 2"
+set T[4] "no node"
+hide q2
+show q3 from L2
+then move q3 T[2]
+then show T[2]+T[5]
+set T[2] "pod 3"
+set T[5] "no node"
+hide q3
+expect 6 T orange
+
+> The scheduler sees pods with no node. It picks a node for each and writes it.
+quote 5. watch: unscheduled Pods
+quote bind Pod to node (nodeName)
+send T[3] S "new"
+then show b1 from S
+then move b1 T[3]
+then set T[3] "node 1"
+hide b1
+show b2 from S
+then move b2 T[4]
+then set T[4] "node 2"
+hide b2
+show b3 from S
+then move b3 T[5]
+then set T[5] "node 3"
+hide b3
+expect 6 T orange
+
+> The kubelet of each node sees its own pod, starts it and reports: ready.
+quote 6. watch: Pod bound to this node
+quote 7. update status Running/Ready
+send T[3] N1 "mine"
+send T[4] N2 "mine"
+send T[5] N3 "mine"
+then show c1+c2+c3
+then paint c1+c2+c3 green
+then send N1 T[3] "ready" green
+send N2 T[4] "ready" green
+send N3 T[5] "ready" green
+then paint T[0..5] green
+expect 6 T green
+expect 3 c1+c2+c3 green
+
+> The endpoint loop sees ready pods. It adds their addresses, so calls can come.
+quote watch: add pod IP to Service
+send T[3] P "ready" green
+then show et
+show e1 from P
+then show e2 from P
+then show e3 from P
+then set o1 "no loop called another: all 5 watch the store"
+quote no controller ever calls another directly
+math 1 + 1 + 1 + 1 + 1 = 5
+expect 3 e1+e2+e3 green

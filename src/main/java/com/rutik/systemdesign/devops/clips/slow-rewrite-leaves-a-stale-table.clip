@@ -1,0 +1,122 @@
+# 6,000 services in one cluster. Why does a call go to a pod that is gone?
+writer devops-10
+page devops/kubernetes_networking/cilium_and_ebpf_dataplane.md
+stage 3.6 4.1 100
+example 1 2 3 4 5 6 1,000 2,000 3,000 4,000 5,000 the drawing: 6 boxes of 1,000 services each, and the pods 1 and 2 of one service
+K gear 0.94,0.98 grey h=26 "kube-proxy" "iptables"
+Q cells 2.9,0.96 grey "_ _ _" side=60 tall=26 "changes that wait"
+T cells 2.3,2.08 grey "_ _ _ _ _ _" side=50 tall=30
+H cells 3.48,2.42 grey "_" side=92 tall=24
+tl text 0.68,2.38 left "node table: 6 boxes of 1,000 services"
+u value 0.95,1.7 purple hidden "update"
+C laptop 0.94,3.18 grey h=26 "caller" ""
+A pod 2.66,3.18 grey h=26 "shop pod 1" ""
+B pod 3.62,3.18 grey hidden h=26 "shop pod 2" ""
+S bar 2.1,3.66 w=190 purple 0/6 "listed" "nothing"
+lg text 0.6,3.92 left "purple: listed in this update. green: arrives. red: times out"
+oa text 0.6,4.1 left ""
+ob text 0.6,4.27 left ""
+k1 dot 0.94,2.8 grey hidden
+k2 dot 0.94,2.8 grey hidden
+k3 dot 0.94,2.8 grey hidden
+gn text 2.66,3.12 "gone"
+hide gn
+set H[0] "shop: pod 1"
+
+> Each node has a table of all services. For shop it says pod 1.
+quote runs a 400-node cluster with roughly 6,000 Services
+show k1 from C
+then move k1 3.48,2.67
+then move k1 2.66,2.83
+then paint k1 green
+expect 1 k1 green
+
+> Pod 2 replaces pod 1. That is one change, but the update lists all services.
+quote each update still lists every Service even when only one changed
+hide k1
+hide A
+show B+gn
+then set Q[0] "shop"
+then send Q[0] K
+then set Q[0] ""
+then show u
+then paint T[0] purple
+fill S 1/6
+set S "1,000 of 6,000"
+then move u 1.49,1.7
+then paint T[1] purple
+fill S 2/6
+set S "2,000 of 6,000"
+expect 2 T purple
+
+> More changes arrive and must wait. The table still says pod 1 for shop.
+quote kube-proxy's update took long enough that changes queued
+set Q[0] "api"
+then set Q[1] "blog"
+then move u 2.03,1.7
+then paint T[2] purple
+fill S 3/6
+set S "3,000 of 6,000"
+expect 3 T purple
+
+> A call to shop comes now. The table sends it to pod 1, which is gone.
+quote packets going to backends that had already gone away, timing out and retrying
+show k2 from C
+then move k2 3.48,2.67
+then move k2 2.66,2.83
+then paint k2 red
+then set oa "list all: a call goes to the gone pod"
+expect 1 k2 red
+
+> The update ends: shop says pod 2 now. A burst can leave a table old for longer.
+quote some nodes were running a stale Service table for tens of seconds
+hide k2
+move u 2.57,1.7
+then paint T[3] purple
+fill S 4/6
+set S "4,000 of 6,000"
+then move u 3.11,1.7
+then paint T[4] purple
+fill S 5/6
+set S "5,000 of 6,000"
+then move u 3.65,1.7
+then paint T[5]+H[0] purple
+fill S 6/6
+set S "6,000 of 6,000"
+then set H[0] "shop: pod 2"
+expect 6 T purple
+
+> Go back. With nftables, an update holds only what changed: one service, shop.
+quote preview churn stopped mattering at all once each update held only what changed
+hide u
+hide B+gn
+show A
+set Q[0..1] ""
+paint T[0..5]+H[0] grey
+set H[0] "shop: pod 1"
+fill S 0/6
+set S "nothing"
+set K "nftables"
+then hide A
+show B+gn
+then set Q[0] "shop"
+then send Q[0] K
+then set Q[0] ""
+move u 0.95,1.7
+then show u
+then move u 3.65,1.7
+then paint H[0] purple
+fill S 1/60
+set S "1 of 6,000"
+then set H[0] "shop: pod 2"
+expect 1 H purple
+
+> The next call to shop goes to pod 2 and arrives.
+quote The long tail went away with nftables
+hide u
+show k3 from C
+then move k3 3.48,2.67
+then move k3 3.62,2.83
+then paint k3 green
+then set ob "list one: the call goes to pod 2"
+expect 1 k3 green

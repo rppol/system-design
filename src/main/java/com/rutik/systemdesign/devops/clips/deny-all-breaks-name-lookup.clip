@@ -1,0 +1,137 @@
+# A new policy forgets DNS. Why do calls fail one after another?
+writer devops-10
+page devops/kubernetes_networking/kubernetes_networking.md
+stage 3.6 3.7 100
+example 1 2 short addresses for the db and the outside API in this drawing
+P pod 0.94,1.46 grey h=26 "pod" ""
+K cells 1.2,2.56 grey "db _|API _" side=52 tall=26 below "answers the pod keeps"
+G1 cells 2.56,1 grey "_" side=84 tall=28
+G2 cells 2.56,1.78 grey "_" side=84 tall=28
+G3 cells 2.56,2.56 grey "_" side=84 tall=28
+D database 3.7,1.06 grey h=26 "db" "IP 1"
+A cloud 3.7,1.84 grey h=26 "API" "IP 2"
+N server 3.7,2.62 grey h=26 "dns" ""
+lg text 0.6,3.2 left "blue: an answer it keeps. green: arrives. red: shut, fails"
+oa text 0.6,3.46 left ""
+ob text 0.6,3.64 left ""
+set G1[0] "port 5432"
+set G2[0] "port 443"
+set G3[0] "port 53"
+set K[1] "IP 1"
+set K[3] "IP 2"
+paint K[0..3] blue
+q0 dot 1.2,1.4 grey hidden
+c1 dot 1.2,1.4 grey hidden
+c2 dot 1.2,1.4 grey hidden
+c3 dot 1.2,1.4 grey hidden
+q1 dot 1.2,1.4 grey hidden
+q2 dot 1.2,1.4 grey hidden
+q3 dot 1.2,1.4 grey hidden
+q4 dot 1.2,1.4 grey hidden
+c4 dot 1.2,1.4 grey hidden
+c5 dot 1.2,1.4 grey hidden
+
+> The policy opens 5432 for the db and 443 for HTTPS. Port 53 for DNS is shut.
+quote Reality: egress-deny also blocks DNS (UDP/TCP 53)
+quote no rule for port 53
+quote ports: [{protocol: TCP, port: 5432}]
+quote ports: [{protocol: TCP, port: 443}]
+paint G1[0] green
+then paint G2[0] green
+then paint G3[0] red
+then show q0 from P
+then move q0 2,2.56
+then paint q0 red
+expect 1 G3 red
+expect 1 q0 red
+
+> The pod still keeps two answers from before. So both calls work.
+quote cached DNS answers kept some calls alive briefly
+hide q0
+send K[0] P
+then
+show c1 from P
+then move c1 2,1
+then move c1 3.12,1
+then paint c1 green
+then move c1 3.46,1
+then show c2 from P
+then move c2 2,1.78
+then move c2 3.12,1.78
+then paint c2 green
+then move c2 3.46,1.78
+expect 2 c1+c2 green
+
+> The db answer gets too old. The pod must ask DNS again, and port 53 is shut.
+quote Denying egress without a DNS carve-out silently kills every name lookup in the namespace
+hide c1+c2
+set K[1] ""
+paint K[0..1] red
+then show q1 from P
+then move q1 2,2.56
+then paint q1 red
+then set P "no db address"
+expect 1 q1 red
+
+> The API call still works. So some calls fail and some do not: it looks random.
+quote but only on some calls
+show c3 from P
+then move c3 2,1.78
+then move c3 3.12,1.78
+then paint c3 green
+then move c3 3.46,1.78
+expect 1 c3 green
+expect 1 q1 red
+
+> The last answer gets too old. No address, no call, though the ports are open.
+quote All name resolution in payments fails
+hide c3
+set K[3] ""
+paint K[2..3] red
+move q2 1.2,1.4
+then show q2 from P
+then move q2 2,2.56
+then paint q2 red
+then move q2 2,2.78
+then set P "no address"
+then set oa "port 53 shut: calls fail one name after another"
+expect 4 K red
+
+> Add one rule: port 53 is open. DNS answers, and both calls work again.
+quote explicitly allow DNS egress alongside the deny
+quote calls recovered immediately once DNS egress was allowed
+hide q1+q2
+paint G3[0] green
+then show q3 from P
+then move q3 2,2.56
+then move q3 3.12,2.56
+then paint q3 green
+then move q3 3.46,2.56
+then move q3 2,2.56
+then move q3 1.2,1.4
+then hide q3
+set K[1] "IP 1"
+paint K[0..1] blue
+then show q4 from P
+then move q4 2,2.56
+then move q4 3.12,2.56
+then paint q4 green
+then move q4 3.46,2.56
+then move q4 2,2.56
+then move q4 1.2,1.4
+then hide q4
+set K[3] "IP 2"
+paint K[2..3] blue
+set P ""
+then show c4 from P
+then move c4 2,1
+then move c4 3.12,1
+then paint c4 green
+then move c4 3.46,1
+then show c5 from P
+then move c5 2,1.78
+then move c5 3.12,1.78
+then paint c5 green
+then move c5 3.46,1.78
+then set ob "port 53 open: both calls arrive"
+expect 2 c4+c5 green

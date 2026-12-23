@@ -1,0 +1,100 @@
+# The image store fails. Why does a pod stop that ran well for hours?
+writer devops-07
+page devops/container_runtimes_and_oci/oci_image_formats_and_lazy_pulling.md
+stage 3.6 5.1 100
+example 0 1 3 4 6 0.5 the image has four files here, and the store fails after six hours
+R server 2.3,0.95 grey h=32 "registry" ""
+bg text 2.72,0.88 left "background fetch: off"
+Ag cells 1.3,2.0 grey "_ _ _ _" side=30 tall=24
+Bg cells 3.3,2.0 grey "_ _ _ _" side=30 tall=24
+A cells 1.3,2.0 blue hidden "_ _ _ _" side=30 tall=24
+B cells 2.79,2.0 blue hidden "_" side=30 tall=24
+C cells 3.13,2.0 blue hidden "_" side=30 tall=24
+D cells 3.47,2.0 blue hidden "_" side=30 tall=24
+E cells 3.81,2.0 blue hidden "_" side=30 tall=24
+fa text 0.53,2.3 left "files"
+fb text 2.53,2.3 left "files"
+P pod 1.3,3.05 grey h=32 "classic pod"
+Q pod 3.3,3.05 grey h=32 "lazy pod"
+U user 1.3,4.12 grey h=28 "user" ""
+V user 3.3,4.12 grey h=28 "user" ""
+T bar 2.2,4.68 purple w=120 0 "time" "start"
+lg text 0.53,4.95 left "blue: file on the node. green: answers. red: fails"
+o1 text 0.53,5.2 left ""
+o2 text 0.53,5.38 left ""
+
+> One pod copies all its files first. The lazy one gets a file when it opens it.
+quote Classic pulls would have been unaffected
+quote a file that has not been fetched yet is fetched on first open
+show A from R
+then paint P green
+then send Q Bg[0] "open"
+then show B from R
+then paint Q green
+expect 4 A blue
+expect 1 B+C+D+E blue
+
+> Six hours later the registry goes down. Both pods still answer their users.
+quote A node running lazily-pulled containers loses registry access
+fill T 0.5
+set T "3 hours"
+then fill T 1
+set T "6 hours"
+then fail R
+set R "down"
+then send U P
+send V Q
+then send P U "ok" green
+send Q V "ok" green
+expect 2 P+Q green
+
+> Then a user asks for a report. It needs a file that nobody has opened yet.
+quote once a container is running the bytes are on local disk and a registry outage cannot touch it
+send U P "report"
+then send P A[3] "report"
+then send A[3] P
+then send P U "ok" green
+expect 4 A blue
+
+> The lazy pod asks the registry for it. No answer: a long wait, then an error.
+quote a process opening a not-yet-fetched file blocks or fails at *runtime*, hours after start
+example 10 20 30 40 seconds that this user waits
+send V Q "report" wait
+then send Q Bg[3] "report"
+then send Bg[3] R lost
+count V 1..4 "waits #0 s"
+then paint Q red
+then send Q V "error" red
+then paint V red
+then set o1 "background fetch off: the outage stops the pod"
+expect 1 Q red
+
+> Start again with the default setting: the rest comes in the background.
+quote fetch the rest in the background by default
+fill T 0
+set T "start"
+heal R grey
+set R ""
+set bg "background fetch: on"
+paint Q green
+paint V grey
+set V ""
+then show C from R
+then show D from R
+then show E from R
+expect 4 B+C+D+E blue
+
+> The registry goes down again. The file is on the node now, so the user gets it.
+quote the risk lasts until that fetch ends
+fill T 0.5
+set T "3 hours"
+then fill T 1
+set T "6 hours"
+then fail R
+set R "down"
+then send V Q "report"
+then send Q E "report"
+then send E Q
+then send Q V "ok" green
+then set o2 "background fetch on: the outage changes nothing"
+expect 2 P+Q green

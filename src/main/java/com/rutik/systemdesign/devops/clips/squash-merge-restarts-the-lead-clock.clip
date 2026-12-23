@@ -1,0 +1,99 @@
+# The lead time fell overnight, but nobody works faster. Why?
+writer devops-08
+page devops/developer_experience_metrics/developer_experience_metrics.md
+stage 3.6 4.35 100
+example 1 2 3 0 17 18 21 the numbers of the commits, and full hours between the times of the page
+tt text 0.65,0.72 left "Monday 9:00"
+T bar 2.2,0.95 purple w=310 0
+c1 dot 0.65,1.5 blue hidden "1"
+c2 dot 1.55,1.5 blue hidden "2"
+c3 dot 3.05,1.5 blue hidden "3"
+m1 dot 0.65,1.5 blue hidden
+m2 dot 1.55,1.5 blue hidden
+m3 dot 3.05,1.5 blue hidden
+V user 1.95,2.15 grey h=30 "reviewer" ""
+P cells 3.68,2.6 grey "_" side=82 tall=66
+S value 3.3,1.8 orange hidden "S"
+pt text 3.68,2.4 "production"
+L cells 1.33,3.05 grey "_" side=162 tall=66
+lt text 1.33,2.85 "lead time tool"
+ls text 0.62,3.17 left "start:"
+s1 value 1.5,3.17 orange hidden "Tue 11:30"
+s2 value 1.5,3.17 blue hidden "Mon 9:00"
+B1 bar 3.525,3.8 orange hidden w=45 0
+o1 text 3.2,3.8 right ""
+B2 bar 2.2,4.2 blue hidden w=310 0
+o2 text 0.65,4.45 left ""
+
+> Monday 9:00: commit 1 is made. From 10:30 to 17:00 it waits for a review.
+quote commit -> PR opened Mon 09:00 Mon 10:30 1.5
+quote PR opened -> first review Mon 10:30 Mon 17:00 6.5 review queue
+show c1
+then fill T 1.5/31
+set tt "Monday 10:30"
+then send c1 V "review?" late
+then fill T 4.75/31
+set tt "Monday 13:45"
+example 13 45 the middle of the wait from 10:30 to 17:00
+then fill T 8/31
+set tt "Monday 17:00"
+then arrive c1 V
+expect 1 c1 blue
+
+> The reviewer wants changes: commits 2 and 3. Tuesday 11:00: approved.
+quote first review -> approval Mon 17:00 Tue 11:00 18.0 review queue
+send V c1 "change it"
+then fill T 9/31
+set tt "Monday 18:00"
+then show c2
+then fill T 16.5/31
+set tt "Tuesday 1:30"
+then fill T 24/31
+set tt "Tuesday 9:00"
+then show c3
+send c3 V "review?"
+then fill T 26/31
+set tt "Tuesday 11:00"
+then send V c3 "yes" green
+expect 3 c1+c2+c3 blue
+
+> At 11:30 the squash merge makes one new commit, S, out of all three.
+quote A squash merge creates one new commit with a new SHA.
+quote approval -> merge Tue 11:00 Tue 11:30 0.5
+fill T 26.5/31
+set tt "Tuesday 11:30"
+show m1+m2+m3
+then move m1 3.3,1.8
+move m2 3.3,1.8
+move m3 3.3,1.8
+then hide m1+m2+m3
+show S
+expect 1 S orange
+
+> S gets to production at 16:00. The lead time tool asks which commit runs there.
+quote staging -> production Tue 13:00 Tue 16:00 3.0 deploy window
+fill T 1
+set tt "Tuesday 16:00"
+then move S 3.68,2.74
+then send L P "which one?"
+expect 1 S orange
+
+> The answer is S, made at 11:30. So the clock starts at the merge: 4.5 hours.
+quote lead time from merge (11:30 -> 16:00) 4.5
+quote If you credit only that SHA, lead time starts at merge.
+show s1 from S
+then show B1
+then fill B1 1
+then set o1 "lead time from S: 4.5 hours"
+expect 1 s1 orange
+
+> One fix: keep the time of commit 1 too. The clock starts there: 31 hours.
+quote Record the PR's first commit time (or first push) in `changes` for squash-merged PRs.
+quote lead time from commit 31.0
+hide s1
+then show s2 from c1
+then show B2
+then fill B2 1/2
+then fill B2 1
+then set o2 "lead time from commit 1: 31 hours, review included"
+expect 1 s2 blue

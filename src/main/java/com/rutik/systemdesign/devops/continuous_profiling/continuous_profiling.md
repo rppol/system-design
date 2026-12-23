@@ -176,6 +176,10 @@ flowchart LR
 
 At 19 Hz the gap between two samples on one CPU is 1000 / 19 = 52.6 ms. The kernel program counts each stack in a map, so the agent ships one count per unique stack, not one record per sample. That is why the wire volume is much smaller than "samples per second" suggests.
 
+The clip shows the same path for a profiler that samples at 100 Hz, so its clock ticks every 10 ms.
+
+<!-- clip stacks-become-a-flame-graph -->
+
 ### 5.3 Trace-to-profile link
 
 ```mermaid
@@ -233,6 +237,8 @@ Two consequences for operators:
 - **Idle CPUs produce no CPU samples.** At 40% average utilization a 16 vCPU node produces about 16 x 19 x 0.4 = 122 samples per second, not 304. Sample count, and therefore precision and storage, follows load.
 
 **Short spans.** Go's profiler samples at 100 Hz, so one sample covers 10 ms of CPU time. A span that uses 3 ms of CPU gets 0.3 samples on average, so most such spans show no profile at all. Span profiles answer "what do requests to this endpoint spend CPU on" by aggregating thousands of spans, not "what did this one 3 ms request do".
+
+<!-- clip short-span-slips-between-samples -->
 
 ### 6.2 The eBPF agent on Kubernetes
 
@@ -353,6 +359,8 @@ The admin port `:6060` serves only `http.DefaultServeMux`, where the pprof handl
 package main
 
 import (
+	"runtime"
+
 	"github.com/grafana/pyroscope-go"
 	otelpyroscope "github.com/grafana/otel-profiling-go"
 	"go.opentelemetry.io/otel"
@@ -361,6 +369,10 @@ import (
 func main() {
 	tp := initTracer() // your OTel TracerProvider
 	otel.SetTracerProvider(otelpyroscope.NewTracerProvider(tp))
+
+	// Without these two rates the mutex and block profiles below stay empty.
+	runtime.SetMutexProfileFraction(100)
+	runtime.SetBlockProfileRate(10_000)
 
 	_, err := pyroscope.Start(pyroscope.Config{
 		ApplicationName: "shop.checkout",
@@ -558,16 +570,17 @@ debug = false
 ```
 
 ```toml
-# FIX: keep a separate debug file per build and upload it, keyed by build ID.
+# FIX: build with line tables inside the binary. CI uploads them before it strips.
 [profile.release]
 debug = "line-tables-only"
-split-debuginfo = "packed"
-strip = "debuginfo"     # drop DWARF from the shipped binary, keep the symbol table
+strip = "none"
 ```
 
 ```bash
-# CI step after the build: upload debug info so the backend can symbolize.
+# CI steps after the build. The order matters: a stripped file has no debug info to upload.
+readelf -n target/release/gateway      # must print a build ID, the key of the upload
 parca-debuginfo upload --store-address=parca.profiling.svc:7070 target/release/gateway
+strip --strip-debug target/release/gateway    # ship this copy: same build ID, symbol table kept
 ```
 
 **Pitfall 2: Reading CPU profiles to explain latency.** A p99 spike from 120 ms to 900 ms showed no change in the CPU flame graph. The requests waited on a connection pool, which uses no CPU. Use wall-clock or off-CPU profiles and the pool metrics. CPU profiles answer "what costs compute", not "what makes requests slow".
@@ -638,8 +651,8 @@ The observed share of a function has standard error `sqrt(p(1-p)/n)`. For a 2% f
 If a job wakes every 10 ms and the profiler ticks every 10 ms, every sample can land in the same phase of the job's cycle, so its share is badly wrong. Parca's design docs say the agent uses 19 Hz because 19 is prime, and `perf` users pick 99 Hz for the same reason. The defaults in Alloy's `pyroscope.ebpf` and Parca Agent are both 19 Hz. Language SDKs often use 100 Hz because the runtime's own profiler is fixed there, which is acceptable because they sample per thread CPU time rather than wall time.
 
 **Q: A flame graph shows hex addresses instead of function names. What went wrong and how do you fix it?**
-**Short:** The binary has no symbols the agent can read, usually a stripped C, C++ or Rust release build; ship a separate debug file per build and upload it, keyed by build ID.
-Go binaries rarely have this problem because `.gopclntab` survives `-ldflags="-s -w"`. Native code built with `strip = true` or `strip --strip-all` removes `.symtab` and DWARF. Keep `.symtab` or produce split debug info, then upload it with `parca-debuginfo` or place it where the agent's separate-debug-file lookup finds it. For distribution packages, point at a `debuginfod` server. Make the upload a CI step so that every deployed version symbolizes without manual work.
+**Short:** The binary has no symbols the agent can read, usually a stripped C, C++ or Rust release build; upload the debug info before you strip the binary, keyed by build ID.
+Go binaries rarely have this problem because `.gopclntab` survives `-ldflags="-s -w"`. Native code built with `strip = true` or `strip --strip-all` removes `.symtab` and DWARF. Build with debug info, upload it with `parca-debuginfo` before you strip the binary that ships, or place it where the agent's separate-debug-file lookup finds it. For distribution packages, point at a `debuginfod` server. Make the upload a CI step so that every deployed version symbolizes without manual work.
 
 **Q: Does a CPU profile explain a slow p99?**
 **Short:** Usually not: a request waiting on a lock, a pool, disk or the network uses no CPU, so it produces no CPU samples; use wall-clock or off-CPU profiles with traces.

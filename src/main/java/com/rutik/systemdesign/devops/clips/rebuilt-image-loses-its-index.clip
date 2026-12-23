@@ -1,0 +1,114 @@
+# A new build starts slowly again, and nothing reports an error. Why?
+writer devops-07
+page devops/container_runtimes_and_oci/oci_image_formats_and_lazy_pulling.md
+stage 3.6 5.8 100
+example 0 1 2 4 6 the image has six parts here, and two versions of it are built
+G gear 2.3,1 grey h=32 "build"
+V wrench 1.05,1.05 orange h=28 "add the list"
+Rg cells 2.3,1.95 grey "_" side=350 tall=44
+rt text 2.17,1.95 "registry"
+S1 cells 0.92,1.95 grey "_" side=42 tall=26
+S2 cells 2.68,1.95 grey "_" side=42 tall=26
+v1 cells 1.62,1.95 blue hidden "v1" side=42 tall=26
+l1 cells 0.92,1.95 orange hidden "list" side=42 tall=26
+v2 cells 3.42,1.95 blue hidden "v2" side=42 tall=26
+v3 cells 3.42,1.95 blue hidden "v3" side=42 tall=26
+l3 cells 2.68,1.95 orange hidden "list" side=42 tall=26
+K1 cells 1.68,3 grey "_ _ _ _ _ _" side=16 tall=22
+K2 cells 3.46,3 grey "_ _ _ _ _ _" side=16 tall=22
+p0 cells 1.18,3 blue hidden "_" side=16 tall=22
+q0 cells 3.06,3 blue hidden "_ _" side=16 tall=22
+q1 cells 3.46,3 blue hidden "_ _" side=16 tall=22
+q2 cells 3.86,3 blue hidden "_ _" side=16 tall=22
+r0 cells 2.96,3 blue hidden "_" side=16 tall=22
+t1 text 1.68,3.27 "0 of 6 parts"
+t2 text 3.46,3.27 "0 of 6 parts"
+N1 server 0.77,3.9 grey h=28 "node 1"
+N2 server 2.55,3.9 grey h=28 "node 2"
+A1 container 1.7,3.9 grey h=28 "app"
+A2 container 3.42,3.9 grey h=28 "app"
+E bell 1.03,4.98 grey h=26 "alarm on errors" "errors: 0"
+M bell 2.85,4.98 grey h=26 "alarm on lists" "no reports"
+lg text 0.53,5.52 left "orange: list of where each file starts. blue: image"
+lh text 0.53,5.7 left "green: runs, all good. red: the alarm rings"
+o1 text 0.53,5.94 left ""
+o2 text 0.53,6.12 left ""
+
+> A build stores the image, and beside it a list: where each file starts.
+quote convert in the same pipeline step that pushes the image
+show v1 from G
+then show l1 from V
+expect 1 l1 orange "list"
+
+> A node reads the list first. So the app starts after the first part.
+quote so the snapshotter can mount the filesystem immediately and fetch chunks on demand
+send N1 l1 "list?"
+then send l1 N1 "here" orange
+then show p0 from v1
+set t1 "1 of 6 parts"
+then send N1 A1 green
+then paint A1 green
+expect 1 A1 green
+
+> Later a new script builds version 2. It has no step that adds the list.
+quote the build pipeline was pushing images without `soci convert`
+dim V
+show v2 from G
+expect 1 S2 grey
+
+> The next node asks for the list and hears: none. That is not an error here.
+quote the snapshotter finds no index and does a normal full pull
+send N2 S2 "list?"
+then send S2 N2 "none"
+expect 1 S2 grey
+
+> So it copies the whole image first. The app has to wait for all six parts.
+quote Months later cold starts are back to baseline
+show q0 from v2
+set t2 "2 of 6 parts"
+then show q1 from v2
+set t2 "4 of 6 parts"
+then show q2 from v2
+set t2 "6 of 6 parts"
+then send N2 A2 green
+then paint A2 green
+then set o1 "no list: starts after 6 of 6 parts, and no error"
+expect 6 q0+q1+q2 blue
+
+> Both nodes report no error. So an alarm on errors stays silent.
+quote alert on the snapshotter's lazy-vs-full pull ratio rather than on pull errors
+send N1 E "no error"
+send N2 E "no error"
+expect 1 E grey
+
+> An alarm on the lists counts the images that have one. It rings: only 1 of 2.
+quote alert on the snapshotter's lazy-vs-full pull ratio rather than on pull errors
+send N1 M "list"
+then set M "with a list: 1 of 1"
+then send N2 M "no list" red
+then paint M red
+set M "with a list: 1 of 2"
+expect 1 M red
+expect 1 E grey
+
+> Start again: the step that pushes also adds the list. Now node 2 finds it.
+quote convert in the same pipeline step that pushes the image
+hide v2+q0+q1+q2
+paint A2 grey
+set t2 "0 of 6 parts"
+paint M grey
+set M "with a list: 1 of 1"
+show V
+then show v3 from G
+then show l3 from V
+then send N2 l3 "list?"
+then send l3 N2 "here" orange
+then show r0 from v3
+set t2 "1 of 6 parts"
+then send N2 A2 green
+then paint A2 green
+then send N2 M "list"
+then paint M green
+set M "with a list: 2 of 2"
+set o2 "with a list: starts after 1 of 6 parts"
+expect 2 A1+A2 green

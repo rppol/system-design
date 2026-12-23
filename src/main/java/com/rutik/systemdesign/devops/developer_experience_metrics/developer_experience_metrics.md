@@ -195,7 +195,7 @@ review queue          (6.5 + 18.0)                        24.5  = 79% of 31 h
 ### 5.4 How wide is a change fail rate?
 
 ```
-observed 3 failed deploys out of N            95% interval half-width = 1.96 x sqrt(p(1-p)/N)
+failed deploys out of N: 3, 3 and 77          95% interval half-width = 1.96 x sqrt(p(1-p)/N)
 
 N =    40   p = 7.5%   +/- 8.2 pp   |...[=================*=================]...|
 N =   200   p = 1.5%   +/- 1.7 pp   |.......[====*====]..........................|
@@ -343,6 +343,8 @@ The mean says "a day and a half". Most changes took under a working day, and one
 
 **Squash merges.** A squash merge creates one new commit with a new SHA. If you credit only that SHA, lead time starts at merge. Record the PR's first commit time (or first push) in `changes` for squash-merged PRs.
 
+<!-- clip squash-merge-restarts-the-lead-clock -->
+
 ### 6.4 Deployment frequency
 
 ```sql
@@ -368,7 +370,7 @@ recovery times of the 9 failures (min)         = 8, 11, 14, 19, 22, 35, 41, 90, 
 
 change fail rate          = 9 / 120     = 7.5%
 deployment rework rate    = 6 / 120     = 5.0%
-failed deploy recovery    = median(...) = 22 min   (p90 = 90 min, max 300 min)
+failed deploy recovery    = median(...) = 22 min   (p90 = 132 min, max 300 min)
 ```
 
 Change fail rate and rework rate overlap but differ. A failed deploy fixed by rollback counts in change fail rate but not in rework (a rollback redeploys a known version). A failed deploy fixed forward with a hotfix produces one failed deploy and one rework deploy. The 2024 report added rework rate to test whether change fail rate works as a proxy for rework.
@@ -519,6 +521,8 @@ GROUP BY service;
 **Pitfall 5: Monorepo attribution.** One merge to a monorepo triggered deploys of 30 services, and every service got credit for the change. Map changed paths to services through the catalog, and credit a commit only to the services whose code or config it touched.
 
 **Pitfall 6: A leaderboard turns metrics into targets.** A director ranked teams by deploy frequency. Within a quarter, two teams split each release into five deploys and frequency tripled while lead time stayed flat. Remove the ranking, show each team its own trend, and put change fail rate and the survey next to frequency.
+
+<!-- clip split-releases-raise-the-count-only -->
 
 **Pitfall 7: Individual dashboards.** A tool shipped per-engineer PR counts by default. Senior engineers who spent their week on reviews and design looked "unproductive". Turn off individual views, and say in writing that none of these numbers feed performance reviews.
 

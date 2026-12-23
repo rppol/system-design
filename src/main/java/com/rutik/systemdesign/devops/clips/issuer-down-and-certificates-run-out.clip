@@ -1,0 +1,146 @@
+# The server that gives out certificates is down. How long can your pods still talk?
+writer devops-11
+page devops/kubernetes_security/workload_identity_and_federation.md
+stage 3.6 3.55 100
+example 3.5 4.5 0 1 2 3 4 5 minutes left in this drawing, all inside the 5 minutes of the page
+example 60 60 minutes is the default lifetime of an X.509 certificate in SPIRE
+example 10 the ten minutes of the discussion question on the page
+math 0.6 * 60 = 36
+math 0.8 * 60 = 48
+math 36 - 10 = 26
+math 48 - 10 = 38
+math 60 - 10 = 50
+S server 1.9,1.11 blue h=32 "SPIRE server"
+A pod 1.0,2.2 green h=32 "pod A"
+B pod 1.9,2.2 green h=32 "pod B"
+C pod 2.8,2.2 green h=32 "pod C"
+D pod 3.7,2.2 grey hidden h=32 "new pod"
+ab bar 1.0,2.48 blue w=66 2.5/5
+bb bar 1.9,2.48 blue w=66 3.5/5
+cb bar 2.8,2.48 blue w=66 4.5/5
+at text 1.0,2.67 "2.5 min"
+bt text 1.9,2.67 "3.5 min"
+ct text 2.8,2.67 "4.5 min"
+dt text 3.7,2.67 hidden "none"
+k bar 2.18,2.93 gold w=130 0 "server down" "0 of 10 min"
+lg text 0.53,3.19 left "blue bar: life left in the certificate of a pod"
+lh text 0.53,3.37 left "green: can talk. red: has no good certificate"
+o1 text 0.53,3.65 left ""
+o2 text 0.53,3.83 left ""
+
+> A certificate lives 5 minutes. At half of it, the server sends a new one.
+quote The agent renews at half of the lifetime, so with a five-minute TTL that is between about 2.5 and 5 minutes.
+send S A "new"
+then fill ab 5/5
+set at "5 min"
+then fill ab 4/5
+set at "4 min"
+fill bb 2.5/5
+set bt "2.5 min"
+fill cb 3.5/5
+set ct "3.5 min"
+then send S B "new"
+then fill bb 5/5
+set bt "5 min"
+then fill ab 3/5
+set at "3 min"
+fill bb 4/5
+set bt "4 min"
+fill cb 2.5/5
+set ct "2.5 min"
+then send S C "new"
+then fill cb 5/5
+set ct "5 min"
+expect 3 A+B+C green
+
+> The server goes down. The old certificates are still good, so pods talk on.
+quote already-running workloads keep working until their current SVID expires
+fail S
+then send A B
+then send B C
+expect 3 A+B+C green
+
+> A pod starts on a new node. It asks for its first certificate and gets none.
+quote a pod on a new node gets none
+show D
+then send D S lost
+then paint D red
+show dt
+expect 1 D red
+
+> The others get no new ones. After 3 minutes the certificate of pod A is over.
+quote running workloads work until their SVID expires
+then fill ab 2/5
+set at "2 min"
+fill bb 3/5
+set bt "3 min"
+fill cb 4/5
+set ct "4 min"
+fill k 1/10
+set k "1 of 10 min"
+then send A S lost
+then fill ab 0/5
+set at "0 min"
+fill bb 1/5
+set bt "1 min"
+fill cb 2/5
+set ct "2 min"
+fill k 3/10
+set k "3 of 10 min"
+then paint A red
+then send A B lost
+expect 1 A red
+expect 2 B+C green
+
+> Pod B is next, then pod C. After 5 minutes no pod has a good certificate.
+quote so with a five-minute TTL that is between about 2.5 and 5 minutes
+fill bb 0/5
+set bt "0 min"
+fill cb 1/5
+set ct "1 min"
+fill k 4/10
+set k "4 of 10 min"
+then paint B red
+then fill cb 0/5
+set ct "0 min"
+fill k 5/10
+set k "5 of 10 min"
+then paint C red
+then send C B lost
+then fill k 1
+set k "10 of 10 min"
+then set o1 "5 min certificates: all over within 5 minutes"
+expect 4 A+B+C+D red
+
+> Start again with certificates of 60 minutes. The server goes down again.
+quote a deliberate decision about TTL
+heal S
+hide D+dt
+paint A+B+C green
+fill ab 36/60
+set at "36 min"
+fill bb 48/60
+set bt "48 min"
+fill cb 60/60
+set ct "60 min"
+fill k 0/10
+set k "0 of 10 min"
+then fail S
+then send A B
+then send B C
+expect 3 A+B+C green
+
+> After 10 minutes all still talk. The price: a stolen one works longer too.
+quote a shorter TTL is a smaller breach window *and* a shorter tolerance for control-plane downtime
+fill ab 26/60
+set at "26 min"
+fill bb 38/60
+set bt "38 min"
+fill cb 50/60
+set ct "50 min"
+fill k 10/10
+set k "10 of 10 min"
+then send A B
+then send B C
+then set o2 "60 min certificates: 10 minutes down, all still talk"
+expect 3 A+B+C green

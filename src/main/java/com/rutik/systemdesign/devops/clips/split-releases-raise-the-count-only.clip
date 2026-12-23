@@ -1,0 +1,151 @@
+# A team deploys five times as often. Do its users get anything sooner?
+writer devops-08
+page devops/developer_experience_metrics/developer_experience_metrics.md
+stage 3.6 4.5 100
+example 0..5 the five changes of this drawing, one on each day, and the days between Monday and Friday
+tt text 0.65,0.72 left "Monday"
+T bar 2.2,0.95 purple w=310 0
+A users 0.8,1.62 grey h=34 "team" ""
+Q cells 2.7,1.65 grey "_ _ _ _ _" side=38 tall=38
+qt text 2.7,1.32 "ready, waits for Friday"
+U cells 2.7,2.46 grey "_ _ _ _ _" side=38 tall=38
+ut text 1.58,2.46 right "users"
+D cells 2.7,1.65 gold hidden "_" side=214 tall=44
+f1 cells 1.86,1.65 gold hidden "_" side=40 tall=42
+f2 cells 2.28,1.65 gold hidden "_" side=40 tall=42
+f3 cells 2.70,1.65 gold hidden "_" side=40 tall=42
+f4 cells 3.12,1.65 gold hidden "_" side=40 tall=42
+f5 cells 3.54,1.65 gold hidden "_" side=40 tall=42
+v1 value 1.86,1.65 blue hidden "1"
+v2 value 2.28,1.65 blue hidden "2"
+v3 value 2.70,1.65 blue hidden "3"
+v4 value 3.12,1.65 blue hidden "4"
+v5 value 3.54,1.65 blue hidden "5"
+M user 0.8,3.3 grey h=30 "manager" ""
+B cells 2.7,3.34 grey "_" side=206 tall=36
+bt text 2.7,3.34 "deploys this week: 0"
+w0 text 1.55,4 left "how long change 1 waited"
+W1 bar 2.15,4.22 blue w=120 0 "" "1 deploy: 0 days"
+W2 bar 2.15,4.44 blue hidden w=120 0 "" "5 deploys: 0 days"
+lg text 0.65,4.76 left "blue: ready, waits. gold: one deploy. green: in use"
+
+> A team makes one change on each day. All of them wait for the release on Friday.
+quote two teams split each release into five deploys
+show v1 from A
+then fill T 1/4
+fill W1 1/4
+set tt "Tuesday"
+set W1 "1 deploy: 1 day"
+then show v2 from A
+then fill T 2/4
+fill W1 2/4
+set tt "Wednesday"
+set W1 "1 deploy: 2 days"
+then show v3 from A
+then fill T 3/4
+fill W1 3/4
+set tt "Thursday"
+set W1 "1 deploy: 3 days"
+then show v4 from A
+then fill T 4/4
+fill W1 4/4
+set tt "Friday"
+set W1 "1 deploy: 4 days"
+then show v5 from A
+expect 5 v1+v2+v3+v4+v5 blue
+
+> On Friday one deploy takes all five to the users. Change 1 has waited 4 days.
+quote two teams split each release into five deploys
+show D
+then move D 2.7,2.46
+move v1 1.86,2.46
+move v2 2.28,2.46
+move v3 2.70,2.46
+move v4 3.12,2.46
+move v5 3.54,2.46
+then paint v1+v2+v3+v4+v5 green
+send D B
+then set bt "deploys this week: 1"
+expect 5 v1+v2+v3+v4+v5 green
+
+> Then a manager ranks the teams by this number. Now more deploys look better.
+quote A director ranked teams by deploy frequency.
+send B M "1"
+then send M A "more!"
+
+> Start again, a new week. The same five changes, and they still wait for Friday.
+quote deployment frequency doubles because teams split deploys
+hide D+v1+v2+v3+v4+v5
+set bt "deploys this week: 0"
+fill T 0
+set tt "Monday"
+show W2
+then
+move v1 1.86,1.65
+move v2 2.28,1.65
+move v3 2.70,1.65
+move v4 3.12,1.65
+move v5 3.54,1.65
+paint v1+v2+v3+v4+v5 blue
+then
+show v1 from A
+then fill T 1/4
+fill W2 1/4
+set tt "Tuesday"
+set W2 "5 deploys: 1 day"
+then show v2 from A
+then fill T 2/4
+fill W2 2/4
+set tt "Wednesday"
+set W2 "5 deploys: 2 days"
+then show v3 from A
+then fill T 3/4
+fill W2 3/4
+set tt "Thursday"
+set W2 "5 deploys: 3 days"
+then show v4 from A
+then fill T 4/4
+fill W2 4/4
+set tt "Friday"
+set W2 "5 deploys: 4 days"
+then show v5 from A
+expect 5 v1+v2+v3+v4+v5 blue
+
+> But this time the team cuts the Friday release in five. The number is 5 now.
+quote split each release into five deploys and frequency tripled
+show f1
+then move f1 1.86,2.46
+move v1 1.86,2.46
+then paint v1 green
+send f1 B
+then set bt "deploys this week: 1"
+then show f2
+then move f2 2.28,2.46
+move v2 2.28,2.46
+then paint v2 green
+send f2 B
+then set bt "deploys this week: 2"
+then show f3
+then move f3 2.70,2.46
+move v3 2.70,2.46
+then paint v3 green
+send f3 B
+then set bt "deploys this week: 3"
+then show f4
+then move f4 3.12,2.46
+move v4 3.12,2.46
+then paint v4 green
+send f4 B
+then set bt "deploys this week: 4"
+then show f5
+then move f5 3.54,2.46
+move v5 3.54,2.46
+then paint v5 green
+send f5 B
+then set bt "deploys this week: 5"
+expect 5 v1+v2+v3+v4+v5 green
+
+> The manager asks for the wait too. It is 4 days, as before: nothing came sooner.
+quote frequency tripled while lead time stayed flat
+send M w0 "wait?"
+then send w0 M "the same"

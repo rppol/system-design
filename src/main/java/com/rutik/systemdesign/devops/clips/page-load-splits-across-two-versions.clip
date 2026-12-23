@@ -1,0 +1,109 @@
+# Both versions are healthy. Why does the user see a blank page?
+writer devops-07
+page devops/deployment_strategies/deployment_strategies.md
+stage 3.6 4.85 100
+example 100 0 36 64 v1 has the file app.7a1b.js; 36 and 64 are 35.8 and 64.2, rounded
+example 19 1 of the 20 requests of this page, one goes to v2
+math 100 - 5 = 95
+math 100 - 35.8 = 64.2
+B app-window 0.95,2.4 grey h=32 "browser" ""
+R shuffle 1.95,1.32 grey h=30 "router" ""
+O server 3.35,1.0 blue h=28 "v1, old" "95% of requests"
+of cells 3.35,1.62 blue "_" side=96 tall=24
+N server 3.35,2.4 orange h=28 "v2, new" "5% of requests"
+nf cells 3.35,3.02 orange "_" side=96 tall=24
+w cells 1.08,3.02 grey hidden "_" side=96 tall=24
+k cells 1.08,3.32 purple hidden "_" side=96 tall=24
+pt text 0.53,3.68 left ""
+p cells 2.3,3.92 grey hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=13 tall=13
+a bar 2.3,4.28 green hidden w=140 0 "one version" ""
+m bar 2.3,4.54 red hidden w=140 0 "both mixed" ""
+o1 text 0.53,4.92 left ""
+o2 text 0.53,5.1 left ""
+set of[0] "app.7a1b.js"
+set nf[0] "app.9f3c.js"
+set w[0] "app.9f3c.js"
+set k[0] "cookie: v2"
+
+> The router picks a version for each request: 95% go to v1 and 5% to v2.
+quote A weighted route decides for each **request**
+send R O blue
+send R N orange
+expect 1 O blue
+expect 1 N orange
+
+> A browser asks for the page. This request goes to v2, which sends new HTML.
+quote The HTML from v2 asks for `app.9f3c.js`
+send B R "page"
+then send R N orange
+then send N B "HTML" orange
+then show w
+set B "still needs:"
+expect 1 w grey "app.9f3c.js"
+
+> The HTML needs a script. The router picks again, and now it picks v1.
+quote the request lands on v1
+send B R "script?"
+then send R O blue
+expect 1 of blue "app.7a1b.js"
+
+> v1 has only its own old script. It answers 404, and the page stays blank.
+quote v1 answers 404
+send O B "404" red
+then paint B red
+name B "blank page"
+expect 1 B red
+expect 1 w grey "app.9f3c.js"
+
+> A page with 20 requests gets 20 picks. One pick of v2 is enough to mix it.
+quote With a 5% canary and a page that makes 20 requests
+quote A mix breaks real things
+set pt "20 requests of one page: 19 to v1, 1 to v2"
+show p
+then paint p[0..12] blue
+paint p[14..19] blue
+then paint p[13] orange
+expect 19 p blue
+expect 1 p orange
+
+> So 64% of all page loads meet both versions. Only 36% stay on one.
+quote Error metrics do not explain it, because each version is healthy alone
+show a
+show m
+then fill a 0.358
+set a "36%"
+then fill m 0.642
+set m "64%"
+set o1 "a pick for each request: 64% of pages are mixed"
+
+> One fix: pick once for each user. The first answer brings a cookie: v2.
+quote choose the version once per user and then keep it
+paint B grey
+name B "browser"
+set B ""
+hide w
+hide p
+set pt ""
+then send B R "page"
+then send R N orange
+then send N B "HTML, cookie" orange
+then show w
+show k
+set B "still needs:"
+expect 1 k purple "cookie: v2"
+
+> The next request carries the cookie. The router reads it and picks v2 again.
+quote The fix is to choose the version once per user and then keep it
+send B R "cookie: v2" purple
+then send R N orange
+then send N B "script" orange
+then paint w[0] orange
+paint B green
+set B "page works"
+fill a 1
+set a "100%"
+fill m 0
+set m "0%"
+set o2 "a pick for each user: no page is mixed"
+expect 1 B green
+expect 1 w orange

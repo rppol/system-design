@@ -1,0 +1,271 @@
+# 20 requests come at once. Do you pay for 20 servers or for one?
+writer devops-09
+page devops/gcp_and_azure_essentials/gcp_and_azure_essentials.md
+stage 3.6 3.75 100
+math 200 / 1000 = 0.2
+math 20 * 0.2 = 4
+math 5 * 0.2 = 1
+math 2000000 / 20 = 100000
+example 0 0.1 0.2 1 2 3 4 5 the seconds of the two bars, and the 5 requests that one CPU ends in a second
+U users 0.98,0.82 grey h=28 "20 requests"
+I cells 2.3,1.7 grey "_ _ _ _ _|_ _ _ _ _|_ _ _ _ _|_ _ _ _ _" side=22 tall=22
+J cells 2.3,1.7 gold hidden "_ _ _ _ _|_ _ _ _ _|_ _ _ _ _|_ _ _ _ _" side=22 tall=22
+O cells 2.3,1.7 grey hidden "_" side=134 tall=108
+C cells 2.3,1.31 purple hidden "_" side=126 tall=22
+V value 3.36,1.31 purple hidden "CPU"
+it text 2.3,0.95 "20 instances"
+D database 3.72,1.86 blue h=32 "database"
+r1 dot 0.62,1.43 blue
+r2 dot 0.80,1.43 blue
+r3 dot 0.98,1.43 blue
+r4 dot 1.16,1.43 blue
+r5 dot 1.34,1.43 blue
+r6 dot 0.62,1.61 blue
+r7 dot 0.80,1.61 blue
+r8 dot 0.98,1.61 blue
+r9 dot 1.16,1.61 blue
+r10 dot 1.34,1.61 blue
+r11 dot 0.62,1.79 blue
+r12 dot 0.80,1.79 blue
+r13 dot 0.98,1.79 blue
+r14 dot 1.16,1.79 blue
+r15 dot 1.34,1.79 blue
+r16 dot 0.62,1.97 blue
+r17 dot 0.80,1.97 blue
+r18 dot 0.98,1.97 blue
+r19 dot 1.16,1.97 blue
+r20 dot 1.34,1.97 blue
+t bar 2.02,2.55 orange w=150 0 "time" "0 s"
+b bar 2.02,2.8 gold w=150 0 "billed" "0 s"
+lg text 0.53,3.08 left "blue dot: a request. green dot: it has its answer"
+lh text 0.53,3.26 left "gold: a billed instance. A full bar is 4 s"
+o1 text 0.53,3.56 left ""
+o2 text 0.53,3.75 left ""
+o3 text 0.53,3.94 left ""
+
+> With concurrency 1, each request gets an instance: its own copy of the app.
+quote concurrency is requests per container instance
+quote concurrency 1: 10M x 0.2 s = 2,000,000 instance-seconds
+show I
+then move r1 I[0,0]
+move r2 I[0,1]
+move r3 I[0,2]
+move r4 I[0,3]
+move r5 I[0,4]
+move r6 I[1,0]
+move r7 I[1,1]
+move r8 I[1,2]
+move r9 I[1,3]
+move r10 I[1,4]
+move r11 I[2,0]
+move r12 I[2,1]
+move r13 I[2,2]
+move r14 I[2,3]
+move r15 I[2,4]
+move r16 I[3,0]
+move r17 I[3,1]
+move r18 I[3,2]
+move r19 I[3,3]
+move r20 I[3,4]
+then show J
+expect 20 J gold
+expect 20 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 blue
+
+> All ask the database and wait 0.2 s. You pay for 20 copies: 20 x 0.2 = 4 s.
+quote each 200 ms long
+quote total $54.50
+send J D "ask"
+then fill t 0.025
+set t "0.1 s"
+fill b 1/2
+set b "2 s"
+then fill t 0.05
+set t "0.2 s"
+fill b 1
+set b "4 s"
+then send D J "data" green
+then paint r1+r2+r3+r4+r5 green
+paint r6+r7+r8+r9+r10 green
+paint r11+r12+r13+r14+r15 green
+paint r16+r17+r18+r19+r20 green
+then move r1 0.62,1.43
+move r2 0.80,1.43
+move r3 0.98,1.43
+move r4 1.16,1.43
+move r5 1.34,1.43
+move r6 0.62,1.61
+move r7 0.80,1.61
+move r8 0.98,1.61
+move r9 1.16,1.61
+move r10 1.34,1.61
+move r11 0.62,1.79
+move r12 0.80,1.79
+move r13 0.98,1.79
+move r14 1.16,1.79
+move r15 1.34,1.79
+move r16 0.62,1.97
+move r17 0.80,1.97
+move r18 0.98,1.97
+move r19 1.16,1.97
+move r20 1.34,1.97
+hide J
+set o1 "1 at a time: 10M requests a month cost $54.50"
+expect 20 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 green
+
+> Start again with concurrency 20. All the requests go into one instance.
+quote 20 requests in flight per instance: 100,000 instance-seconds
+fill t 0
+set t "0 s"
+fill b 0
+set b "0 s"
+hide I
+set it "1 instance"
+paint r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 blue
+then show O
+then move r1 I[0,0]
+move r2 I[0,1]
+move r3 I[0,2]
+move r4 I[0,3]
+move r5 I[0,4]
+move r6 I[1,0]
+move r7 I[1,1]
+move r8 I[1,2]
+move r9 I[1,3]
+move r10 I[1,4]
+move r11 I[2,0]
+move r12 I[2,1]
+move r13 I[2,2]
+move r14 I[2,3]
+move r15 I[2,4]
+move r16 I[3,0]
+move r17 I[3,1]
+move r18 I[3,2]
+move r19 I[3,3]
+move r20 I[3,4]
+then paint O[0] gold
+expect 1 O gold
+
+> They wait side by side, so the one copy is billed once: for 0.2 s.
+quote An instance is billed once while it serves any number of requests
+quote total $ 6.53
+send O D "ask"
+then fill t 0.025
+set t "0.1 s"
+fill b 0.025
+set b "0.1 s"
+then fill t 0.05
+set t "0.2 s"
+fill b 0.05
+set b "0.2 s"
+then send D O "data" green
+then paint r1+r2+r3+r4+r5 green
+paint r6+r7+r8+r9+r10 green
+paint r11+r12+r13+r14+r15 green
+paint r16+r17+r18+r19+r20 green
+then move r1 0.62,1.43
+move r2 0.80,1.43
+move r3 0.98,1.43
+move r4 1.16,1.43
+move r5 1.34,1.43
+move r6 0.62,1.61
+move r7 0.80,1.61
+move r8 0.98,1.61
+move r9 1.16,1.61
+move r10 1.34,1.61
+move r11 0.62,1.79
+move r12 0.80,1.79
+move r13 0.98,1.79
+move r14 1.16,1.79
+move r15 1.34,1.79
+move r16 0.62,1.97
+move r17 0.80,1.97
+move r18 0.98,1.97
+move r19 1.16,1.97
+move r20 1.34,1.97
+paint O[0] grey
+set o2 "20 at a time: the same requests cost $6.53"
+expect 20 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 green
+
+> Start again, but now each request needs the CPU for 0.2 s, and there is one CPU.
+quote For CPU-bound work the requests compete for the one vCPU
+fill t 0
+set t "0 s"
+fill b 0
+set b "0 s"
+hide D
+paint r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 blue
+then move r1 I[0,0]
+move r2 I[0,1]
+move r3 I[0,2]
+move r4 I[0,3]
+move r5 I[0,4]
+move r6 I[1,0]
+move r7 I[1,1]
+move r8 I[1,2]
+move r9 I[1,3]
+move r10 I[1,4]
+move r11 I[2,0]
+move r12 I[2,1]
+move r13 I[2,2]
+move r14 I[2,3]
+move r15 I[2,4]
+move r16 I[3,0]
+move r17 I[3,1]
+move r18 I[3,2]
+move r19 I[3,3]
+move r20 I[3,4]
+then paint O[0] gold
+then show C+V
+expect 20 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 blue
+
+> The CPU ends 5 in a second. The last ones wait 4 s, and you pay for 4 s again.
+quote high concurrency only makes each of them slower
+fill t 1/4
+set t "1 s"
+fill b 1/4
+set b "1 s"
+then paint r1+r2+r3+r4+r5 green
+then move r1 0.62,1.43
+move r2 0.80,1.43
+move r3 0.98,1.43
+move r4 1.16,1.43
+move r5 1.34,1.43
+then move C 2.3,1.57
+move V 3.36,1.57
+then fill t 2/4
+set t "2 s"
+fill b 2/4
+set b "2 s"
+then paint r6+r7+r8+r9+r10 green
+then move r6 0.62,1.61
+move r7 0.80,1.61
+move r8 0.98,1.61
+move r9 1.16,1.61
+move r10 1.34,1.61
+then move C 2.3,1.83
+move V 3.36,1.83
+then fill t 3/4
+set t "3 s"
+fill b 3/4
+set b "3 s"
+then paint r11+r12+r13+r14+r15 green
+then move r11 0.62,1.79
+move r12 0.80,1.79
+move r13 0.98,1.79
+move r14 1.16,1.79
+move r15 1.34,1.79
+then move C 2.3,2.09
+move V 3.36,2.09
+then fill t 4/4
+set t "4 s"
+fill b 4/4
+set b "4 s"
+then paint r16+r17+r18+r19+r20 green
+then move r16 0.62,1.97
+move r17 0.80,1.97
+move r18 0.98,1.97
+move r19 1.16,1.97
+move r20 1.34,1.97
+then paint O[0] grey
+set o3 "20 at a time, all CPU work: nothing saved"
+expect 20 r1+r2+r3+r4+r5+r6+r7+r8+r9+r10+r11+r12+r13+r14+r15+r16+r17+r18+r19+r20 green

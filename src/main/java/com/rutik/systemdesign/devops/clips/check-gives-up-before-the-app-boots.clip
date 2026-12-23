@@ -1,0 +1,129 @@
+# A healthy app is marked unhealthy before it even runs. What went wrong?
+writer devops-07
+page devops/containers_and_docker/containers_and_docker.md
+stage 3.6 4.05 100
+example 0 6 150 the clock starts at 0, a start period longer than the boot; with a check each 5 s, 30 s hold 6 checks
+math 30 / 5 = 6
+D gear 0.95,1.0 grey h=30 "Docker"
+A container 3.35,1.0 grey h=30 "app" "boots"
+W app-window 3.35,2.02 grey h=26 "web" "waits for healthy"
+S cells 1.3,1.86 grey "_" side=140 tall=26
+fl text 1.32,2.6 right "app said"
+F cells 2.22,2.6 grey "_ _ _" side=36 tall=24
+t bar 2.42,2.95 blue w=200 0 "time" "0 s"
+b bar 2.22,3.22 orange w=160 0 "app boots" ""
+g bar 2.42,3.49 purple hidden w=200 1 "start period" "150 s"
+lg text 0.53,3.82 left "red: a no that counts. grey: a no that is free"
+o1 text 0.53,4.1 left ""
+o2 text 0.53,4.28 left ""
+set S[0] "status: starting"
+
+> An app needs 120 seconds to boot. After 30 seconds Docker asks: are you ready?
+quote a service that needs 120 s to boot fails the checks at about 30 s, 60 s and 90 s
+fill t 30/150
+set t "30 s"
+fill b 30/120
+then send D A "ready?"
+then send A D "no" red
+then paint F[0] red
+set F[0] "no"
+expect 1 F red "no"
+
+> It asks again at 60 and at 90 seconds. Each no counts, and 3 is the limit.
+quote is marked `unhealthy` at about 90 s (3 retries, 30 s interval, checks that fail fast)
+fill t 60/150
+set t "60 s"
+fill b 60/120
+then send D A
+then send A D "no" red
+then paint F[1] red
+set F[1] "no"
+then fill t 90/150
+set t "90 s"
+fill b 90/120
+then send D A
+then send A D "no" red
+then paint F[2] red
+set F[2] "no"
+expect 3 F red "no"
+
+> So Docker says: unhealthy. Compose, which starts web after the app, gives up.
+quote a service that waits for `service_healthy` does not start
+send D S
+then paint S[0] red
+set S[0] "status: unhealthy"
+then send S W red
+then paint W red
+set W "not started"
+expect 1 W red
+
+> At 120 seconds the app is ready. Nothing was wrong with it, but it is too late.
+quote before it ever served a request
+fill t 120/150
+set t "120 s"
+fill b 1
+then paint A green
+set A "ready"
+then set o1 "no start period: gives up at 90 s, 30 s too soon"
+expect 1 A green
+expect 1 W red
+math 120 - 90 = 30
+
+> Start again with a start period of 150 seconds. In it, a no does not count.
+quote During `start-period` checks run every `start-interval` (default 5s, needs Docker Engine 25.0 or later) and failures are not counted toward `retries`
+paint A grey
+set A "boots"
+paint W grey
+set W "waits for healthy"
+paint S[0] grey
+set S[0] "status: starting"
+paint F[0..2] grey
+set F[0] ""
+set F[1] ""
+set F[2] ""
+fill t 0
+set t "0 s"
+fill b 0
+then show g from D
+expect 3 F grey
+
+> Now Docker asks every 5 seconds. 18 times no, and the status is still starting.
+quote checks run every `start-interval` (default 5s
+math 90 / 5 = 18
+fill t 30/150
+set t "30 s"
+fill b 30/120
+then send D A
+then send A D
+then set F[0] "6 no"
+then fill t 60/150
+set t "60 s"
+fill b 60/120
+then send D A
+then send A D
+then set F[1] "6 no"
+then fill t 90/150
+set t "90 s"
+fill b 90/120
+then send D A
+then send A D
+then set F[2] "6 no"
+expect 3 F grey "6 no"
+expect 1 S grey "status: starting"
+
+> At 120 seconds the first yes comes. The status is healthy, and web starts.
+quote becomes `healthy` the moment any check passes
+fill t 120/150
+set t "120 s"
+fill b 1
+then paint A green
+set A "ready"
+then send A D "yes" green
+then send D S
+then paint S[0] green
+set S[0] "status: healthy"
+then send S W green
+then paint W green
+set W "started"
+set o2 "with a start period: healthy at 120 s"
+expect 2 A+W green

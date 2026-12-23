@@ -1,0 +1,92 @@
+# A node dies. Why can the new pod not have the disk for so long?
+writer devops-11
+page devops/kubernetes_storage_and_state/kubernetes_storage_and_state.md
+stage 3.6 3.15 100
+math 50 + 300 = 350
+math 6 * 60 = 360
+A cells 1.1,1.6 grey "_" side=110 tall=110 "node A"
+B cells 3.5,1.6 grey "_" side=110 tall=110 "node B"
+P pod 1.1,1.77 green h=30 "old pod"
+Q pod 3.5,1.77 orange hidden h=30 "new pod"
+G pod 1.1,1.77 orange hidden h=30 "pg-0"
+D database 2.3,1.77 blue h=32 "disk"
+K gear 2.3,0.95 blue h=26 "control plane"
+U person 2.3,0.95 grey hidden h=26 "you"
+ps text 1.1,2.02 "running"
+qs text 3.5,2.02 hidden "waits"
+T bar 1.95,2.47 gold w=150 0 "time" "0 s"
+lg text 0.53,2.79 left "red: dead. orange: hangs or waits. green: runs"
+o1 text 0.53,3.12 left ""
+o2 text 0.53,3.30 left ""
+link A D
+
+> Node A dies. The disk is still marked as attached to node A.
+quote what blocks the new attach
+paint A[0] red
+paint P grey
+then set ps "no news"
+expect 1 A red
+
+> After 50 s the node counts as lost. 300 s later its pod is told to stop.
+quote about 5 min 50 s
+quote the default `tolerationSeconds: 300`
+quote node lifecycle controller (`--node-monitor-grace-period`, default 50s)
+fill T 50/720
+set T "50 s"
+then fill T 350/720
+set T "5 min 50 s"
+then send K P "stop" lost
+then paint P orange
+set ps "Terminating"
+expect 1 P orange
+
+> Node A is dead, so nobody confirms the stop. The old pod keeps the disk.
+quote stays `Terminating`, because no kubelet can confirm the unmount
+quote the attach-detach controller does not begin to detach
+send K P "?" lost
+expect 1 P orange
+
+> A Deployment starts a new pod on node B. The disk is taken, so it waits.
+quote that Pod sits in `ContainerCreating` with a `Multi-Attach` error
+show Q
+show qs
+then send Q D lost
+expect 2 P+Q orange
+
+> No timer ends this. One way out: you force-delete the old pod.
+quote If nobody does, it does not move.
+hide K
+then show U
+then send U P
+then dim P+ps
+expect 1 Q orange
+
+> Then the control plane waits 6 more minutes and takes the disk off node A.
+quote `maxWaitForUnmountDuration` (6 minutes, hard-coded) runs out while the node is still unhealthy
+hide U+P+ps
+then show K
+fill T 710/720
+set T "about 12 min"
+then unlink A D
+expect 1 Q orange
+
+> Now the disk goes to node B, and the new pod runs.
+quote the disk moves about 12 minutes after the failure
+link B D
+then paint Q green
+set qs "runs"
+then set o1 "Deployment, force-delete: about 12 min at best"
+expect 1 Q green
+
+> Start again as a StatefulSet. Its pod name is taken, so no new pod comes.
+quote about 5 min 50 s
+quote `pg-0` still exists as a `Terminating` object, so the controller cannot create a second `pg-0`
+hide Q+qs
+unlink B D
+fill T 350/720
+set T "5 min 50 s"
+then link A D
+show G
+show ps
+then set o2 "StatefulSet: no new pod until pg-0 is gone"
+expect 1 G orange

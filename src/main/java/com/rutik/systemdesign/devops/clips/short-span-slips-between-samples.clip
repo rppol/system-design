@@ -1,0 +1,108 @@
+# A request used the CPU. Why is its profile empty?
+writer devops-07
+page devops/continuous_profiling/continuous_profiling.md
+stage 3.6 4.75 100
+example 0 1 2 3 6 10 one request, then ten in a row; the json, db and tls shares are made up
+math 10 * 0.3 = 3
+math 10000 * 0.3 = 3000
+math 10000 / 10 = 1000
+math 1000 - 3 = 997
+K clock 0.75,1.02 gold h=30 "profiler" ""
+kt text 1.2,0.86 left "takes a photo of the running code"
+ku text 1.2,1.04 left "at each mark: 10 ms of CPU time"
+t0 cells 0.70,1.68 grey "_" side=4 tall=22
+t1 cells 1.70,1.68 grey "_" side=4 tall=22
+t2 cells 2.70,1.68 grey "_" side=4 tall=22
+t3 cells 3.70,1.68 grey "_" side=4 tall=22
+R cells 2.45,2.02 grey "_ _ _ _ _ _ _ _ _ _" side=26 tall=26
+N cells 0.70,2.3 purple "_" side=5 tall=16 below "now"
+ct text 0.55,2.72 left "requests: 0. in a photo: 0"
+lg text 0.55,2.9 left "blue: request, 3 ms of CPU. gold: in a photo"
+Q cells 2.45,3.2 blue hidden "_ _ _ _ _ _ _ _ _ _" side=26 tall=26
+S cells 2.45,3.52 blue hidden "_ _ _ _ _ _ _ _ _ _" side=26 tall=26
+mt text 0.55,3.8 left ""
+G cells 2.45,4.4 grey hidden "checkout" side=298 tall=24
+J cells 1.70,4.12 grey hidden "_" side=148 tall=24
+D cells 2.91,4.12 grey hidden "_" side=86 tall=24
+T cells 3.65,4.12 grey hidden "_" side=58 tall=24
+gt text 0.55,4.7 left ""
+o1 text 0.55,4.96 left ""
+o2 text 0.55,5.14 left ""
+paint Q[1] gold
+paint Q[5] gold
+paint Q[8] gold
+paint S[2] gold
+paint S[6] gold
+paint S[9] gold
+
+> A profiler takes a photo of the running code after each 10 ms of CPU time.
+quote Go's profiler samples at 100 Hz, so one sample covers 10 ms of CPU time
+send K t0[0] gold
+then paint t0[0] gold
+expect 1 t0 gold
+expect 3 t1+t2+t3 grey
+
+> One request uses only 3 ms. It fits between two photos, so its profile is empty.
+quote A span that uses 3 ms of CPU gets 0.3 samples on average
+move N 0.95,2.3
+then move N 1.25,2.3
+paint R[0] blue
+set R[0] "1"
+then set ct "requests: 1. in a photo: 0"
+expect 1 R blue
+expect 1 t1 grey
+
+> More requests run, one after the other. Of ten requests, three are in a photo.
+quote so most such spans show no profile at all
+move N 1.55,2.3
+paint R[1] blue
+then move N 1.70,2.3
+then paint t1[0] gold
+paint R[2] gold
+set ct "requests: 3. in a photo: 1"
+then move N 2.45,2.3
+paint R[3..4] blue
+then move N 2.70,2.3
+then paint t2[0] gold
+paint R[5] gold
+set ct "requests: 6. in a photo: 2"
+then move N 3.65,2.3
+paint R[6..8] blue
+then move N 3.70,2.3
+then paint t3[0] gold
+paint R[9] gold
+set ct "requests: 10. in a photo: 3"
+expect 3 R gold
+expect 7 R blue
+
+> Let 10,000 requests run. That gives about 3,000 photos of the same code.
+quote aggregating thousands of spans
+show Q
+then show S
+then set mt "and 997 more rows like these"
+set ct "requests: 10,000. in a photo: about 3,000"
+expect 6 Q+S gold
+
+> Sort the photos by the code in them. Now you see what the requests spend CPU on.
+quote what do requests to this endpoint spend CPU on
+show G
+show J
+show D
+show T
+then send S[6] D[0] gold
+then paint J[0] orange
+set J[0] "json"
+paint D[0] orange
+set D[0] "db"
+paint T[0] orange
+set T[0] "tls"
+set gt "wide: this code is in many photos"
+then set o1 "thousands together: a clear picture"
+expect 1 J orange "json"
+
+> Request 1 alone stays unknown. No photo has it, and no sum can change that.
+quote not "what did this one 3 ms request do"
+paint R[0] red
+set R[0] "?"
+then set o2 "request 1 alone (red): no photo, no answer"
+expect 1 R red "?"

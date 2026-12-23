@@ -1,0 +1,107 @@
+# The router sends 5% to the new version. How do 64% of the users end up there?
+writer devops-07
+page devops/deployment_strategies/deployment_strategies.md
+stage 3.6 4.45 100
+example 0 1 2 7 14 19 20 100 users, and the number of requests that each of them sent
+example 10 30 51 users on the new version after 2, 7 and 14 requests: 100 * (1 - 0.95^n), rounded
+math 100 - 5 = 95
+O server 0.85,1.0 grey h=28 "old" ""
+R shuffle 2.3,1.0 grey h=30 "router" "5% to new"
+N server 3.75,1.0 grey h=28 "new" ""
+ha text 1.35,2.14 "users on old"
+hb text 3.25,2.14 "users on new: 0"
+a00 cells 1.75,3.84 blue "_ _ _ _ _" side=12 tall=12
+b00 cells 2.85,2.40 purple hidden "_ _ _ _ _" side=12 tall=12
+a10 cells 0.95,3.84 blue "_ _ _ _ _" side=12 tall=12
+b10 cells 3.65,2.40 purple hidden "_ _ _ _ _" side=12 tall=12
+a20 cells 1.35,3.60 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=12 tall=12
+b20 cells 3.25,2.64 purple hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=12 tall=12
+a30 cells 2.07,3.04 blue "_" side=12 tall=12
+a31 cells 1.35,3.28 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=12 tall=12
+b30 cells 3.25,3.04 purple hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_" side=12 tall=12
+a40 cells 1.83,2.88 blue "_ _ _ _" side=12 tall=12
+a41 cells 1.27,3.04 blue "_ _ _ _ _ _ _ _ _" side=12 tall=12
+b40 cells 3.33,3.20 purple hidden "_ _ _ _ _ _ _ _ _" side=12 tall=12
+b41 cells 2.77,3.36 purple hidden "_ _ _ _" side=12 tall=12
+r0 cells 1.35,2.64 blue "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _" side=12 tall=12
+u0 cells 1.35,3.12 blue hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _" side=12 tall=12
+p0 cells 1.35,3.12 purple hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _" side=12 tall=12
+lg text 0.53,4.12 left "blue: user. purple: user with a cookie"
+rq text 0.53,4.3 left "requests of each user: 0"
+o1 text 0.53,4.56 left ""
+o2 text 0.53,4.74 left ""
+
+> 100 users send one request each. The router sends 5 of them to the new version.
+quote choose the version once per user and then keep it
+send ha R
+then send R O
+send R N
+then move a00 2.85,2.40
+then set hb "users on new: 5"
+set rq "requests of each user: 1"
+expect 5 a00 blue
+
+> Only the new version gives a cookie. It keeps these 5 users on the new one.
+quote If only canary users are pinned
+send N hb "cookie" purple
+then hide a00
+show b00
+expect 5 b00 purple
+
+> Next request. The router keeps the users with a cookie and picks for the others.
+quote every new request from the other users is another 5% chance to move to the canary
+send hb R "cookie" purple
+then send R N
+then send ha R
+then send R O
+send R N
+then hide a10
+show b10 from a10
+then set hb "users on new: 10"
+set rq "requests of each user: 2"
+expect 10 b00+b10 purple
+
+> Each request moves more users and none comes back: after 20 requests, 64.
+quote to move to the canary, and nobody moves back. After 20 requests per user
+quote 64% of users are on the canary while the dashboard still shows a weight of 5
+send ha R
+then send R N
+then hide a20
+show b20 from a20
+then set hb "users on new: 30"
+set rq "requests of each user: 7"
+then hide a30+a31
+show b30 from a30
+then set hb "users on new: 51"
+set rq "requests of each user: 14"
+then hide a40+a41
+show b40 from a40
+show b41 from a41
+then set hb "users on new: 64"
+set rq "requests of each user: 20"
+then set o1 "cookie only from the new version: 5% grows to 64%"
+expect 64 b00+b10+b20+b30+b40+b41 purple
+
+> Start again. Now the old version gives a cookie too, so every user has one.
+quote Pin both sides, and watch the measured share instead of the configured weight
+hide b10+b20+b30+b40+b41+r0
+show u0
+set hb "users on new: 5"
+set rq "requests of each user: 1"
+then send O ha "cookie" purple
+then hide u0
+show p0
+expect 95 p0 purple
+expect 5 b00 purple
+
+> They send 19 more requests. The router reads each cookie, so nobody moves.
+quote Pin both sides, and watch the measured share instead of the configured weight
+math 1 + 19 = 20
+send ha R "cookie" purple
+send hb R "cookie" purple
+then send R O
+send R N
+then set rq "requests of each user: 20"
+set o2 "cookie from both versions: 5% stays 5%"
+expect 95 p0 purple
+expect 5 b00 purple

@@ -1,6 +1,6 @@
 # Regulated Supply Chain — the CRA and Compliance as a Pipeline Property
 
-> **Regulatory anchor (2026-10-19).** **Regulation (EU) 2024/2847**, the Cyber Resilience Act, entered into force **2024-12-10**. Article 71(2) staggers application in three steps: **Chapter IV (Articles 35-51, notified bodies) from 2026-06-11**; **Article 14 (reporting) from 2026-09-11**; and the **full regulation from 2027-12-11**. The reporting clock is **24h early warning / 72h notification / final report** to the coordinating CSIRT and ENISA. The final report is due **14 days after a corrective measure is available** for an actively exploited vulnerability, and **one month after the 72h notification** for a severe incident. ENISA's **Single Reporting Platform has been operational since 2026-09-11** and carries every Article 14 submission. **No CRA harmonised standard is cited in the Official Journal**. Standardisation request M/606 was accepted in April 2025; a draft amendment, not adopted as of 2026-09-08, moves the horizontal Type A and Type B standards to 2026-10-31 and the product-specific Type C standards to 2026-12-31.
+> **Regulatory anchor (2026-10-19).** **Regulation (EU) 2024/2847**, the Cyber Resilience Act, entered into force **2024-12-10**. Article 71(2) staggers application in three steps: **Chapter IV (Articles 35-51, notified bodies) from 2026-06-11**; **Article 14 (reporting) from 2026-09-11**; and the **full regulation from 2027-12-11**. The reporting clock is **24h early warning / 72h notification / final report** to the coordinating CSIRT and ENISA. The final report is due **14 days after a corrective or mitigating measure is available** for an actively exploited vulnerability, and **one month after the 72h notification** for a severe incident. ENISA's **Single Reporting Platform has been operational since 2026-09-11** and carries every Article 14 submission. **No CRA harmonised standard is cited in the Official Journal**. Standardisation request M/606 was accepted in April 2025; a draft amendment, not adopted as of 2026-09-08, moves the horizontal Type A and Type B standards to 2026-10-31 and the product-specific Type C standards to 2026-12-31.
 
 > **Tooling anchor (checked 2026-11-25).** **Syft v1.57.2** (2026-11-16), **Grype v0.122.1** (2026-11-18), **Trivy v0.76.2** (2026-11-05), **Dependency-Track v5.2.2** (2026-11-18; 5.0 went GA 2026-06-09), **GUAC v1.1.0** (2026-03), **cosign v3.1.5** (2026-11-24). **Rekor v2** reached GA on 2025-10-10 on a tile-based backend, sharded by year; signing clients do not switch to it automatically, **Rekor v1 runs in parallel and is not sunset**, and its eventual freeze carries a year's notice. **CycloneDX v1.7** is ratified as **ECMA-424, 2nd Edition** (December 2025); **SPDX 3.0.1** (December 2024) is current with 3.1 at release candidate. **OpenVEX v0.2.0**; **CSAF 2.0** remains the ratified version; **CSAF 2.1 is still a draft**.
 
@@ -44,7 +44,7 @@ For PCI DSS scope and the cardholder data environment that these controls protec
 
 1. **Generate at build, never at scan.** The build is the only moment that knows the true dependency graph, the source commit, and the builder identity. A post-hoc scan reconstructs a guess.
 2. **Bind evidence to the digest, not the tag.** Tags move. `myrepo/api@sha256:...` is the only stable identity, and it is the one an authority will be given.
-3. **Retention is a requirement, not a cost optimisation.** Technical documentation must remain available for products you no longer sell.
+3. **Retention is a requirement, not a cost optimisation.** Technical documentation must remain available for products you no longer sell: Article 13(13) asks for at least 10 years after the product is placed on the market, or the support period, whichever is longer.
 4. **The reporting decision is pre-made.** Who decides "actively exploited," who submits, and to which CSIRT — settled in a runbook before the 24-hour clock ever starts.
 5. **VEX is how you survive the CVE count.** A 400-component SBOM will match hundreds of CVEs; a claim that a vulnerability is `not_affected` must be machine-readable and justified, or triage consumes the whole team.
 6. **Know your role.** Manufacturer, importer, distributor and open-source steward carry materially different obligations. Getting this wrong in either direction is expensive.
@@ -98,9 +98,9 @@ The Article 14 clock, which has applied since 2026-09-11:
 timeline
     title Article 14 reporting clock, from becoming aware
     T+0h : Manufacturer becomes aware of an actively exploited<br/>vulnerability or a severe incident
-    T+24h : EARLY WARNING to the coordinating CSIRT and ENISA<br/>An alert, not an investigation. Type, name, product, title
+    T+24h : EARLY WARNING to the coordinating CSIRT and ENISA<br/>An alert, not an investigation. Type, title, summary,<br/>product and version
     T+72h : NOTIFICATION with description, severity, impact<br/>and any corrective or mitigating measures available
-    Fix + 14d : FINAL REPORT for an exploited vulnerability<br/>due 14 days after a corrective measure is available
+    Measure + 14d : FINAL REPORT for an exploited vulnerability<br/>due 14 days after a corrective or<br/>mitigating measure is available
     T+72h + 1 month : FINAL REPORT for a severe incident<br/>due one month after the 72h notification
 ```
 
@@ -178,7 +178,7 @@ jobs:
           provenance: mode=max        # SLSA provenance from the builder itself
           sbom: true
 
-      # 2. SBOM AT BUILD TIME. syft reads the build context, not a shipped image.
+      # 2. SBOM AT BUILD TIME. syft reads the image just pushed, by its digest.
       #    CRA Annex I Part II point 1 requires a machine-readable SBOM covering
       #    AT LEAST the top-level dependencies. Going deeper is allowed and wise.
       - name: Generate SBOM
@@ -197,15 +197,19 @@ jobs:
         run: |
           IMG="ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
           cosign attest --predicate sbom.cdx.json --type cyclonedx --yes "$IMG"
-          cosign sign --yes "$IMG"
+          cosign sign --yes --bundle signature.sigstore.json "$IMG"
+          docker buildx imagetools inspect "$IMG" \
+            --format '{{ json .Provenance.SLSA }}' > provenance.json
 
       # 4. RETAIN. This is the step teams skip, and it is the one the CRA cares
       #    about. Technical documentation must survive the product's support
       #    period -- long after this pipeline, this registry and this repo change.
       - name: Archive to evidence store
         run: |
-          aws s3 cp sbom.cdx.json \
-            "s3://cra-evidence/${{ github.repository }}/${{ steps.build.outputs.digest }}/sbom.cdx.json"
+          DEST="s3://cra-evidence/${{ github.repository }}/${{ steps.build.outputs.digest }}"
+          for f in sbom.cdx.json provenance.json signature.sigstore.json; do
+            aws s3 cp "$f" "$DEST/$f"
+          done
 ```
 
 The four steps map onto four different obligations, and only the first is what most teams mean by "we do supply-chain security."
@@ -262,6 +266,8 @@ deny contains msg if {
 }
 ```
 
+<!-- clip tag-moves-digest-stays -->
+
 The second rule is the one that matters legally. Signing a tag and deploying a digest lets them diverge — the parent module's §14 covers this failure — and under a regulatory regime the divergence means your evidence describes an artefact you did not ship.
 
 ### The reporting runbook, written before you need it
@@ -272,13 +278,16 @@ trigger:
   - an actively exploited vulnerability in a product we placed on the EU market
   - a severe incident having an impact on the security of such a product
 
-clock_starts: when the manufacturer becomes AWARE. Log the timestamp immediately.
+clock_starts: when the manufacturer becomes AWARE, after an immediate first assessment gives a
+              reasonable degree of certainty. Log the time of the report and of the decision.
 
 T_plus_24h:
   action: early warning to the coordinating CSIRT and ENISA
   channel: ENISA Single Reporting Platform
-  contains: notification type, our name, the product, a title. Nothing more is due.
-  decision_owner: Head of Security (deputy: VP Engineering). Pre-named, not chosen live.
+  contains: notification type, title, short summary, our name, product name and version,
+            Member States where it is available, time we became aware. For a severe incident, add
+            whether unlawful or malicious acts are suspected. Nothing more is required.
+  decision_owner: "Head of Security (deputy: VP Engineering). Pre-named, not chosen live."
   note: |
     This is an ALERT. Do not delay it to assemble detail that is not due for 48
     more hours. The most common failure is treating T+24h as a report.
@@ -366,7 +375,7 @@ pre_staged:
     aws s3 cp sbom.cdx.json "s3://cra-evidence/api/${DIGEST}/sbom.cdx.json"
 ```
 
-**2. Treating the 24-hour early warning as a report.** It is four fields: notification type, your name, the product, a title. Teams miss the deadline while assembling severity analysis and impact assessment that are not due until T+72h. Send the alert, then investigate.
+**2. Treating the 24-hour early warning as a report.** It is a short form: notification type, title, summary, your name, product name and version, the Member States where it is available, and the time you became aware. For a severe incident, it also says whether unlawful or malicious acts are suspected. Teams miss the deadline while assembling severity analysis and impact assessment that are not due until T+72h. Send the alert, then investigate.
 
 **3. Believing the CRA mandates CycloneDX or SPDX.** It requires "a commonly used, machine-readable format" and names neither. Vendor material asserting otherwise is reporting industry consensus as legal text. The practical consequence is that a format migration is not a compliance event.
 
@@ -386,12 +395,12 @@ pre_staged:
 
 ## 11. Technologies & Tools
 
-| Tool | Version (2026-08-26) | Role | Note |
+| Tool | Version (2026-11-25) | Role | Note |
 |---|---|---|---|
-| Syft | v1.51.0 | SBOM generation | CycloneDX and SPDX output; run at build |
-| Grype | v0.117.0 | Vulnerability matching against an SBOM | Pairs with Syft; consumes VEX |
-| Trivy | v0.74.0 | Scanning — image, filesystem, IaC, SBOM | Pin and verify: a malicious v0.69.4 shipped in March 2026 |
-| Dependency-Track | v5.0 (2026-06-09) | SBOM repository and continuous analysis | Answers "which shipped versions contain X" — the CRA question |
+| Syft | v1.57.2 | SBOM generation | CycloneDX and SPDX output; run at build |
+| Grype | v0.122.1 | Vulnerability matching against an SBOM | Pairs with Syft; consumes VEX |
+| Trivy | v0.76.2 | Scanning — image, filesystem, IaC, SBOM | Pin and verify: a malicious v0.69.4 shipped in March 2026 |
+| Dependency-Track | v5.2.2 | SBOM repository and continuous analysis | Answers "which shipped versions contain X" — the CRA question |
 | GUAC | v1.1.0 | Graph over SBOM, provenance and VEX | OpenSSF incubating |
 | cosign | v3.1.5 | Signing and attestation | Keyless via Fulcio, logged to Rekor |
 | Rekor | v2 (GA Oct 2025) | Transparency log | Tile-backed, sharded by year; v1 still running |
@@ -408,7 +417,7 @@ pre_staged:
 **Q: What changes on 11 September 2026, and what does not?**
 **Short:** Article 14 reporting starts: a 24h early warning, 72h notification and final report for exploited vulnerabilities and severe incidents, while the rest of the CRA waits until 11 December 2027.
 
-Article 71(2) of Regulation (EU) 2024/2847 staggers application deliberately. Chapter IV, covering notified bodies, applied from 11 June 2026 so that assessment capacity exists before it is needed. **Article 14 applies from 11 September 2026**, obliging manufacturers to report actively exploited vulnerabilities and severe incidents to the coordinating CSIRT and ENISA with a 24-hour early warning and a 72-hour notification. The final report is due 14 days after a corrective measure is available for a vulnerability, and one month after the 72-hour notification for a severe incident. Everything else (the Annex I essential requirements, conformity assessment, CE marking, the SBOM in technical documentation) applies from 11 December 2027. The EU front-loaded reporting because it wanted visibility into exploitation before the full regime landed. The practical consequence is that a team can be fully liable for reporting more than a year before it is liable for the product requirements the report would describe.
+Article 71(2) of Regulation (EU) 2024/2847 staggers application deliberately. Chapter IV, covering notified bodies, applied from 11 June 2026 so that assessment capacity exists before it is needed. **Article 14 applies from 11 September 2026**, obliging manufacturers to report actively exploited vulnerabilities and severe incidents to the coordinating CSIRT and ENISA with a 24-hour early warning and a 72-hour notification. The final report is due 14 days after a corrective or mitigating measure is available for a vulnerability, and one month after the 72-hour notification for a severe incident. Everything else (the Annex I essential requirements, conformity assessment, CE marking, the SBOM in technical documentation) applies from 11 December 2027. The EU front-loaded reporting because it wanted visibility into exploitation before the full regime landed. The practical consequence is that a team can be fully liable for reporting more than a year before it is liable for the product requirements the report would describe.
 
 **Q: Why can't you generate CRA evidence retroactively?**
 **Short:** A scan reports what is in a shipped artefact, but provenance — which commit, which builder, which identity authorised it — existed only while the build ran.
@@ -443,7 +452,7 @@ Annex III Class II names hypervisors and container runtime systems alongside fir
 **Q: A critical CVE lands in an abandoned transitive dependency with no upstream fix. What do you do inside 24 hours?**
 **Short:** Send the early warning on time regardless, then report mitigating measures — Article 14 accepts measures "taken or available," not only fixes.
 
-The 24-hour early warning is four fields and does not require a remediation plan, so nothing about an unfixable dependency justifies missing it. By 72 hours you owe a description plus corrective **or mitigating** measures taken or available, and mitigation genuinely counts: disabling the code path, network-level blocking, configuration changes, a compensating control. The hard part is that mitigation must be identifiable within hours, which is a preparation problem rather than an incident problem. Run an EOL and abandonment audit against your SBOM on a schedule so you already know which components have no upstream, and pre-write the mitigation options for the ones that matter. Publish `under_investigation` as a VEX status in the interim — it is a legitimate, honest state to be in.
+The 24-hour early warning is a short form and does not require a remediation plan, so nothing about an unfixable dependency justifies missing it. By 72 hours you owe a description plus corrective **or mitigating** measures taken or available, and mitigation genuinely counts: disabling the code path, network-level blocking, configuration changes, a compensating control. The hard part is that mitigation must be identifiable within hours, which is a preparation problem rather than an incident problem. Run an EOL and abandonment audit against your SBOM on a schedule so you already know which components have no upstream, and pre-write the mitigation options for the ones that matter. Publish `under_investigation` as a VEX status in the interim — it is a legitimate, honest state to be in.
 
 **Q: What are the four VEX statuses, and why does VEX become mandatory in practice?**
 **Short:** `not_affected`, `affected`, `fixed`, `under_investigation` — and a transitive SBOM matches so many inapplicable CVEs that prose triage does not scale.
@@ -504,9 +513,11 @@ Trivy shipped a malicious v0.69.4, disclosed around 19 March 2026, which is the 
 
 A 200-person vendor ships a self-hosted API gateway to EU customers. It is an Annex III Class I product (network management), placed on the EU market under their own name, so they are a manufacturer. They have a good pipeline by the parent module's standards: Trivy in CI, cosign keyless signing, SLSA L3 provenance from GitHub Actions, admission policy verifying signatures.
 
-On a Tuesday morning a customer reports active exploitation of their gateway through a deserialisation flaw in a transitive dependency. The dependency was archived by its maintainer in 2024.
+On a Sunday morning a customer reports active exploitation of their gateway through a deserialisation flaw in a transitive dependency. The dependency was archived by its maintainer in 2024.
 
-**Hour 0 — the clock starts, and nobody knows it.** The report arrived in a support queue. It reached security four hours later. **Awareness is when the manufacturer becomes aware**, and the support queue is the manufacturer. Four of the twenty-four hours were spent before anyone knew a clock was running.
+**Hour 0: the report arrives, and nobody assesses it.** The report arrived in a support queue. It reached security four hours later. The Commission guidance (C/2026/6013, point 213, published on 2026-07-27 and in the Official Journal on 2026-11-17) says that a manufacturer becomes aware once, after an initial assessment, it has a **reasonable degree of certainty** that the flaw is actively exploited. It expects that assessment to start immediately. An unread ticket is a weak argument for a later start, so the vendor counted the 24 hours from the report. Four of the twenty-four hours were spent before anyone in security knew about it.
+
+<!-- clip reporting-clock-runs-in-the-support-queue -->
 
 **Hour 4 to 9 — the evidence problem.** Security needs the SBOM for the affected released version, v4.2.0. What they have:
 
@@ -523,7 +534,9 @@ On a Tuesday morning a customer reports active exploitation of their gateway thr
 
 They rebuilt v4.2.0 from the tag to generate an SBOM. The rebuild produced a **different** dependency set — a floating minor constraint had resolved forward in the intervening seven months. So the reconstructed SBOM described software they had never shipped, which is worse than having none: had they submitted it, they would have supplied incorrect information to an authority, independently sanctionable under Article 64's €5M / 1% band.
 
-**Hour 9 to 22 — the early warning.** They pulled the true component list from the shipped image layers by hand, confirmed the vulnerable version, and submitted the early warning at T+22h. It contained four fields. The thirteen hours of forensics produced nothing the early warning actually required.
+<!-- clip second-build-pulls-another-library -->
+
+**Hour 9 to 22 — the early warning.** They pulled the true component list from the shipped image layers by hand, confirmed the vulnerable version, and submitted the early warning at T+22h. It was a short form: type, title, summary, product and version, Member States, time of awareness. The thirteen hours of forensics produced nothing the early warning actually required.
 
 **What they fixed, in the order it mattered.**
 
@@ -546,17 +559,20 @@ They rebuilt v4.2.0 from the tag to generate an SBOM. The rebuild produced a **d
     # The index an authority's question actually arrives in:
     echo "$DIGEST" | aws s3 cp - "$BASE/by-version/${VERSION}/digest"
     # Object Lock: retention is a compliance control, not a lifecycle policy.
+    # Keep it for at least 10 years, or the support period if that is longer.
 ```
 
-Plus the change that would have saved thirteen hours on its own:
+<!-- clip build-record-expires-before-the-product -->
+
+Plus the change that would have saved the first four hours:
 
 ```yaml
-# The support queue is the manufacturer. Awareness starts there, not in security.
-# A keyword trigger on inbound reports pages security and STARTS THE CLOCK
-# with a recorded timestamp -- which is also the evidence that you met it.
+# The first assessment has to start when a report arrives, not when security sees it.
+# A keyword trigger on inbound reports pages security and records the time of the
+# report, so the vendor can count from the safest hour and prove it.
 - alert: PossibleActiveExploitation
   match: {queue: support, body_matches: "(exploit|actively exploited|in the wild|0day)"}
-  action: [page_security, create_incident, record_awareness_timestamp]
+  action: [page_security, create_incident, record_report_timestamp]
 ```
 
 And the preparation that turned an unfixable dependency into a 72-hour answer:
@@ -576,13 +592,13 @@ And the preparation that turned an unfixable dependency into a 72-hour answer:
 
 That paragraph is what Article 14's 72-hour notification means by "mitigating measures available." Written in advance it is a lookup; written during the incident it competes with the clock.
 
-**Outcome.** The early warning landed at T+22h, inside the window, with two hours to spare and no margin for anything going wrong. The 72-hour notification carried the feature-flag mitigation. The final report, filed within 14 days of the fix shipping, documented the removal of the dependency entirely.
+**Outcome.** The early warning landed at T+22h, inside the window, with two hours to spare and no margin for anything going wrong. The 72-hour notification carried the feature-flag mitigation. The final report, filed within 14 days of the feature-flag mitigation, documented the removal of the dependency entirely.
 
-The lasting change was not a security control. Every security control they needed was already in place; **the signatures in Rekor were the only artefact that survived seven months**, precisely because they were written to a durable external log rather than to CI storage. What was missing was retention, indexing, and a definition of awareness that matched where reports actually arrive.
+The lasting change was not a security control. Every security control they needed was already in place; **the signatures in Rekor were the only artefact that survived seven months**, precisely because they were written to a durable external log rather than to CI storage. What was missing was retention, indexing, and a first assessment that starts where reports actually arrive.
 
 ### Discussion questions
 
 1. The rebuild produced a different dependency set than the original release. What in the build should have prevented that, and would it have been worth the constraint?
-2. Awareness legally began in the support queue. Where else in your organisation could a report land first, and how would you know?
+2. The report waited four hours in the support queue before anyone assessed it. Where else in your organisation could a report land first, and how would you know?
 3. They submitted at T+22h with two hours of margin. What single change buys the most margin back, and why is it probably not "respond faster"?
 4. The pre-written mitigation depended on knowing the call path into the vulnerable code. What would it take to know that for every EOL dependency, and is that a reasonable standing cost?

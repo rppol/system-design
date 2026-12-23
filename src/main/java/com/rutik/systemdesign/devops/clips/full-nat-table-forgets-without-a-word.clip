@@ -1,0 +1,170 @@
+# A table is full and nobody hears about it. Why does an old connection hang?
+writer devops-10
+page devops/kubernetes_networking/cilium_and_ebpf_dataplane.md
+stage 3.6 3.9 100
+example 1 2 3 4 5 8 a small table with 4 lines, then with 8 lines, and five drawn connections
+Q pod 0.94,1.6 grey h=26 "quiet pod" ""
+P pod 0.94,2.4 grey h=26 "busy pod" ""
+T cells 2.3,2.2 grey "_ _|_ _|_ _|_ _|_ _|_ _|_ _|_ _" side=62 tall=22 "port, pod"
+D database 3.66,1.6 grey h=26 "db" ""
+W server 3.66,2.4 grey h=26 "web" ""
+B bell 3.66,3.16 grey h=26 "errors" "none"
+S bar 2,3.52 w=170 grey 1/8 "in use" "1 of 4"
+lg text 0.6,3.78 left "blue: line in use. red: no line, lost. green: found"
+oa text 0.6,3.96 left ""
+ob text 0.6,4.13 left ""
+hide T[8..15]
+set T[0] "port 1"
+set T[1] "quiet"
+paint T[0..1] blue
+d2 dot 1.18,2.34 blue hidden
+d3 dot 1.18,2.34 blue hidden
+d4 dot 1.18,2.34 blue hidden
+d5 dot 1.18,2.34 blue hidden
+r value 3.26,1.06 grey hidden "to port 1"
+fill S 1/4
+
+> Outside, a pod is only a port of its node. A table knows which pod it is.
+quote silently drops the return path of somebody's long-lived connection
+show r from D
+then paint T[0..1] green
+paint r green
+then move r 2.3,1.29
+then move r 0.94,1.07
+expect 2 T[0..1] green
+
+> The quiet pod has nothing to say now. A busy pod fills the other lines.
+quote A node running a connection-heavy proxy exceeds the NAT map's capacity
+hide r
+paint r grey
+paint T[0..1] blue
+move d2 1.18,2.34
+then show d2 from P
+then move d2 1.58,1.55
+then set T[2] "port 2"
+set T[3] "busy"
+paint T[2..3] blue
+fill S 2/4
+set S "2 of 4"
+move d2 3.02,1.55
+then move d2 W
+then hide d2
+then move d3 1.18,2.34
+then show d3 from P
+then move d3 1.58,1.81
+then set T[4] "port 3"
+set T[5] "busy"
+paint T[4..5] blue
+fill S 3/4
+set S "3 of 4"
+move d3 3.02,1.81
+then move d3 W
+then hide d3
+then move d4 1.18,2.34
+then show d4 from P
+then move d4 1.58,2.07
+then set T[6] "port 4"
+set T[7] "busy"
+paint T[6..7] blue
+fill S 4/4
+set S "4 of 4"
+move d4 3.02,2.07
+then move d4 W
+then hide d4
+expect 8 T[0..7] blue
+
+> One more. The line that was used longest ago goes, and port 5 gets its place.
+quote it evicts the least recently used entry
+move d5 1.18,2.34
+then show d5 from P
+then move d5 1.58,1.29
+then paint T[0..1] red
+then set T[0] ""
+set T[1] ""
+then set T[0] "port 5"
+set T[1] "busy"
+paint T[0..1] blue
+move d5 3.02,1.29
+then move d5 W
+then hide d5
+expect 8 T[0..7] blue
+
+> The db answers to port 1. No line has it, so it is lost. No error shows.
+quote quietly discards the state for the oldest idle connections and their return traffic stops arriving
+quote there will not be errors
+move r 3.26,1.06
+then show r from D
+then paint r red
+then set Q "waits"
+then set oa "4 lines: the answer to port 1 is lost"
+expect 1 r red
+
+> Go back. This table has 8 lines. The same five connections leave 3 lines free.
+quote rather than defaults on high-connection nodes
+math 8 - 5 = 3
+hide r
+paint r grey
+set Q ""
+set T[0] "port 1"
+set T[1] "quiet"
+set T[2..7] ""
+paint T[2..7] grey
+fill S 1/8
+set S "1 of 8"
+then show T[8..15]
+then move d2 1.18,2.34
+then show d2 from P
+then move d2 1.58,1.55
+then set T[2] "port 2"
+set T[3] "busy"
+paint T[2..3] blue
+fill S 2/8
+set S "2 of 8"
+move d2 3.02,1.55
+then move d2 W
+then hide d2
+then move d3 1.18,2.34
+then show d3 from P
+then move d3 1.58,1.81
+then set T[4] "port 3"
+set T[5] "busy"
+paint T[4..5] blue
+fill S 3/8
+set S "3 of 8"
+move d3 3.02,1.81
+then move d3 W
+then hide d3
+then move d4 1.18,2.34
+then show d4 from P
+then move d4 1.58,2.07
+then set T[6] "port 4"
+set T[7] "busy"
+paint T[6..7] blue
+fill S 4/8
+set S "4 of 8"
+move d4 3.02,2.07
+then move d4 W
+then hide d4
+then move d5 1.18,2.34
+then show d5 from P
+then move d5 1.58,2.33
+then set T[8] "port 5"
+set T[9] "busy"
+paint T[8..9] blue
+fill S 5/8
+set S "5 of 8"
+move d5 3.02,2.33
+then move d5 W
+then hide d5
+expect 10 T blue
+
+> The answer to port 1 finds its line and goes to the quiet pod.
+quote size with --bpf-map-dynamic-size-ratio
+move r 3.26,1.06
+then show r from D
+then paint T[0..1] green
+paint r green
+then move r 2.3,1.29
+then move r 0.94,1.07
+then set ob "8 lines: the answer to port 1 arrives"
+expect 2 T green

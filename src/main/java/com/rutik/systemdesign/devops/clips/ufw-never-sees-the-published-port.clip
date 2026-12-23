@@ -1,0 +1,79 @@
+# The firewall says: deny port 5432. Why does a stranger still get the data?
+writer devops-07
+page devops/containers_and_docker/containers_and_docker.md
+stage 3.6 4.6 100
+example 0 1 packets that ufw has seen in this story
+box cells 2.3,2.78 grey "_" side=346 tall=275
+bt text 0.6,1.2 left "your server"
+C detective 3.4,0.92 grey h=30 "stranger"
+ct text 3.05,0.76 right ""
+N cells 1.75,2.24 grey hidden "_" side=206 tall=28
+F cells 1.4,3.07 grey hidden "_" side=140 tall=28
+ft text 1.4,3.37 hidden "ufw saw: 0 packets"
+D database 3.4,3.1 grey h=32 "Postgres" "in a container"
+A app-window 1.4,3.92 grey h=26 "app"
+P cells 1.75,1.62 blue hidden "_" side=100 tall=24
+lg text 0.53,4.33 left "orange: Docker changed the address. blue: it did not"
+lh text 0.53,4.51 left "red: a stranger gets in. green: ufw stops it"
+o1 text 0.53,4.76 left ""
+o2 text 0.53,4.94 left ""
+set N[0] "Docker: 5432 goes to Postgres"
+set F[0] "ufw: deny 5432"
+set P[0] "to: server"
+
+> You publish the port of Postgres. Then you tell ufw, the firewall tool: deny it.
+quote A developer runs Postgres with `-p 5432:5432` on a cloud VM and adds `ufw deny 5432`
+show N from D
+then show F
+show ft
+
+> A stranger sends a packet to port 5432. It meets the rule of Docker first.
+quote Docker diverts published-port traffic in the `nat` table before it reaches the `INPUT` chain
+show P from C
+expect 1 P blue "to: server"
+
+> That rule changes the address on the packet: now it goes to the container.
+quote Those packets are rewritten and forwarded before they reach the `INPUT` and `OUTPUT` chains
+send N[0] P[0] orange
+then paint P[0] orange
+set P[0] "to: Postgres"
+expect 1 P orange "to: Postgres"
+
+> This ufw rule is for packets to the server itself. So the database answers.
+quote so the deny rule never sees the packets and the database answers anyone
+move P 3.4,1.62
+then move P 3.4,2.42
+then hide P
+then send D C red
+then paint C red
+set ct "gets the data"
+then set o1 "open to all: ufw never sees the packet"
+expect 1 C red
+
+> Start again. Publish the port on 127.0.0.1: only the server itself can use it.
+quote Only `-p 127.0.0.1:8080:80` limits the port to the Docker host
+paint C grey
+set ct ""
+set N[0] "Docker: 5432, only from inside"
+then move P 1.75,1.62
+then paint P[0] blue
+set P[0] "to: server"
+
+> The same packet does not fit the rule of Docker. It comes to ufw and stops.
+quote does not match Docker's rule, so it goes to `INPUT` like any other
+show P from C
+then move P 3.3,1.62
+then move P 3.3,2.58
+then move P 1.4,2.72
+then paint F[0] green
+set ft "ufw saw: 1 packet"
+then set o2 "on 127.0.0.1: ufw sees the packet and stops it"
+expect 1 F green
+expect 1 P blue "to: server"
+
+> An app on the server gets its data. The stranger gets nothing.
+quote bind to loopback so only the Docker host can connect
+send A D
+then send D A
+expect 1 C grey
+expect 1 F green

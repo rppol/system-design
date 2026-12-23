@@ -145,7 +145,7 @@ flowchart LR
     B2 -.->|metadata| KR
 
     S3@{ icon: "logos:aws-s3", form: "square", label: "S3", pos: "b", h: 44 }
-    B0 -.->|"cold segments<br/>over 6h old"| S3
+    B0 -.->|"cold segments<br/>over 2h old"| S3
 
     class OP mathOp
     class B0 train
@@ -262,6 +262,10 @@ spec:
     version: 4.3.2               # newest Kafka that Strimzi 1.3.1 supports
     metadataVersion: 4.3-IV0     # KRaft feature level; bumped after a binary upgrade
     listeners:
+      - name: plain              # in-cluster only: prod-kafka-bootstrap:9092, from another namespace add .NAMESPACE.svc
+        port: 9092
+        type: internal
+        tls: false
       - name: tls
         port: 9093
         type: internal
@@ -334,7 +338,7 @@ choose 36 (round up, leave headroom; avoid frequent re-partitioning which is dis
   chosen 36 against the 30 floor  ->  36 / 30 = 1.2 = 20% headroom
   actual load per partition at 36 ->  600 / 36 = 16.7 MB/s  (comfortably under 20)
 
-  now apply the case study's 3x Black Friday spike:
+  now apply a 3x spike to this 600 MB/s topic:
     1,800 MB/s / 36 partitions = 50.0 MB/s per partition  -> 2x over the 25 MB/s
       optimistic ceiling; the topic is now partition-bound
     partitions needed at 20 MB/s = 1,800 / 20 = 90
@@ -435,7 +439,7 @@ Lag is exported by the broker and by tools like **Kafka Lag Exporter** / **Burro
 # Total lag for the billing consumer group across all partitions:
 sum(kafka_consumergroup_lag{consumergroup="billing"})
 
-# Alert: lag rising for 10m AND projected to exceed retention
+# Alert: total lag above 500,000 messages for 10 minutes
 - alert: ConsumerLagGrowing
   expr: sum(kafka_consumergroup_lag{consumergroup="billing"}) > 500000
   for: 10m
@@ -446,7 +450,7 @@ sum(kafka_consumergroup_lag{consumergroup="billing"})
 
 CLI spot-check:
 ```bash
-kafka-consumer-groups.sh --bootstrap-server prod-kafka:9092 \
+kafka-consumer-groups.sh --bootstrap-server prod-kafka-bootstrap:9092 \
   --describe --group billing
 # TOPIC   PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG
 # orders  0          985000          1000000         15000   <- this partition is behind
@@ -480,6 +484,8 @@ kafka-consumer-groups.sh --bootstrap-server prod-kafka:9092 \
     c = 100,000 (2x capacity)     surplus = 50,000   -> 14,400 s = 4 hours
 ```
 
+<!-- clip backlog-drains-only-on-the-surplus -->
+
 **Why the drain is so much slower than intuition says.** Doubling consumer capacity does not halve the recovery time — it takes a backlog that would never clear and clears it in 4 hours, while a 20% boost takes 20 hours to undo a 4-hour outage. That 5:1 penalty (20 hours to recover 4 hours) is the argument for the case study's KEDA autoscaler: you need surplus capacity to appear automatically during the incident, because provisioning it by hand after the fact means the backlog is still draining long after the traffic spike that caused it has passed.
 
 **The `for: 10m` clause is doing real work.** Every deploy of the consumer group triggers a rebalance pause, so lag spikes and then recovers within a minute or two. Without the 10-minute hold, the page fires on every routine deploy — the exact alert-fatigue pattern that trains on-call to ignore lag alerts entirely.
@@ -506,7 +512,7 @@ spec:
 
 Manual reassignment must always set a throttle:
 ```bash
-kafka-reassign-partitions.sh --bootstrap-server prod-kafka:9092 \
+kafka-reassign-partitions.sh --bootstrap-server prod-kafka-bootstrap:9092 \
   --reassignment-json-file plan.json --execute \
   --throttle 50000000     # 50 MB/s cap so reassignment doesn't saturate the NICs
 ```
@@ -540,7 +546,7 @@ The unthrottled row is the pitfall: replication is a bulk sequential copy that w
 **Draining a broker or a disk.** Moving partitions off a broker you plan to remove, or off one failing JBOD disk, has a race: Kafka keeps placing new topics and partitions on it while the drain runs, and for JBOD it picks the log directory with the fewest partitions, which is the one you are emptying. Kafka 4.3 adds `cordoned.log.dirs` (KIP-1066), a per-broker dynamic config that stops new partitions from being placed on the listed directories (`*` cordons all of them, which cordons the broker). It does not move existing replicas, so cordon first, then reassign under a throttle:
 
 ```bash
-kafka-configs.sh --bootstrap-server prod-kafka:9092 --alter \
+kafka-configs.sh --bootstrap-server prod-kafka-bootstrap:9092 --alter \
   --entity-type brokers --entity-name 3 --add-config 'cordoned.log.dirs=*'
 # then a throttled reassignment (Cruise Control remove_broker, or KafkaRebalance mode: remove-brokers in Strimzi)
 ```
@@ -552,8 +558,8 @@ In a rolling restart the Strimzi operator deletes the pods itself and waits for 
 A version upgrade is two independent steps, deliberately separated. First the binaries roll broker by broker while the cluster keeps operating at its current KRaft **metadata version**; only once that is stable do you raise the feature level, which is a dynamic change and needs no further restart:
 
 ```bash
-kafka-features.sh --bootstrap-server prod-kafka:9092 describe
-kafka-features.sh --bootstrap-server prod-kafka:9092 upgrade --metadata 4.3
+kafka-features.sh --bootstrap-server prod-kafka-bootstrap:9092 describe
+kafka-features.sh --bootstrap-server prod-kafka-bootstrap:9092 upgrade --metadata 4.3
 # In Strimzi this is declarative: bump spec.kafka.version, let the roll finish,
 # then bump spec.kafka.metadataVersion in a second commit.
 ```
@@ -635,6 +641,8 @@ The broken config silently loses acknowledged messages on leader failure — the
 **Pitfall 2: Disk fills because retention × partitions was never sized.** A topic with 100 partitions, 30-day retention, and growing ingest quietly consumes the broker disk; at 100% disk Kafka crashes and the partition is unavailable. Always size disk to `avg_ingest × retention × RF`, alert at 75% disk, and use tiered storage for long retention.
 
 **Pitfall 3: Deploy storms cause rebalance storms.** A rolling deploy of a 20-pod consumer group with eager rebalancing triggers ~20 stop-the-world rebalances, each pausing all consumption → lag spikes every deploy. Fix: cooperative rebalancing + static membership (`group.instance.id`) so transient restarts don't reassign partitions.
+
+<!-- clip rebalance-stops-the-group -->
 
 **Pitfall 4: No rack awareness → AZ failure takes topics offline.** Without `broker.rack`, all 3 replicas can land in one AZ; that AZ failing drops the partition despite RF=3. Set `rack.topologyKey` (Strimzi) / `broker.rack` (manual).
 
@@ -788,14 +796,14 @@ Redpanda is a Kafka-API-compatible broker written in C++ with no JVM and no ZooK
   AFTER:   partitions = 36    consumers scale 4 -> 36 via KEDA
     effective workers = min(36, 36) = 36
     parallelism gain  = 36 / 8      = 4.5x
-    idle consumers    = 0 at every scale point, because maxReplicaCount == partitions
+    idle consumers    = 0 at every scale point, because replicas never exceed partitions
 
   the KEDA trigger: lagThreshold 10,000 means one consumer is added per 10,000 lag
     lag  40,000 ->  4 consumers    lag 360,000 -> 36 consumers (cap reached)
     lag 500,000 ->  still 36       <- past the cap, only repartitioning helps
 ```
 
-**What the cap is protecting you from.** Setting `maxReplicaCount` above 36 would let KEDA spin up pods that get no partition assignment at all — they consume nothing, cost the same, and every one of them joining or leaving triggers a rebalance that pauses the consumers that *are* working. The rule "never exceed partition count" is not a cost optimization; it is the difference between scaling out and inducing a rebalance storm.
+**What the cap is protecting you from.** KEDA's Kafka scaler stops at the partition count by default (`allowIdleConsumers: "false"`), and `maxReplicaCount: 36` states the same limit in the manifest. With `allowIdleConsumers: "true"` and a higher `maxReplicaCount`, KEDA would start pods that get no partition assignment at all: they consume nothing, cost the same, and every one of them joining or leaving triggers a rebalance that pauses the consumers that *are* working. The rule "never exceed partition count" is not a cost optimization; it is the difference between scaling out and inducing a rebalance storm.
 
 The fixes map directly onto the two root causes:
 
@@ -834,11 +842,13 @@ flowchart LR
 **Fix 1 — repartition for parallelism (carefully):**
 ```bash
 # Increasing partitions is safe for throughput but changes key->partition mapping.
-# Coordinated with consumers that don't depend on strict cross-key ordering.
-kafka-topics.sh --bootstrap-server prod-kafka:9092 \
+# Safe here because these consumers do not depend on strict per-key ordering.
+kafka-topics.sh --bootstrap-server prod-kafka-bootstrap:9092 \
   --alter --topic orders --partitions 36
 # Then enable consumer autoscaling (KEDA on lag) up to 36 consumers.
 ```
+
+<!-- clip more-lines-split-one-customer -->
 
 **Fix 2 — KEDA autoscaling on lag:**
 ```yaml
@@ -853,7 +863,7 @@ spec:
   triggers:
     - type: kafka
       metadata:
-        bootstrapServers: prod-kafka:9092
+        bootstrapServers: prod-kafka-bootstrap.NAMESPACE.svc:9092   # NAMESPACE of the Kafka cluster; KEDA runs in its own
         consumerGroup: orders
         topic: orders
         lagThreshold: "10000"   # add a consumer per 10k lag
@@ -862,14 +872,14 @@ spec:
 **Broken upgrade procedure (and the fix):**
 ```bash
 # BROKEN: parallel restart of 2 brokers -> ISR drops to 1 -> writes blocked 6 min
-kubectl delete pod prod-kafka-0 prod-kafka-1   # never do this
+kubectl delete pod prod-broker-0 prod-broker-1   # never do this
 ```
 ```yaml
 # FIX: let Strimzi roll one broker at a time, waiting for ISR recovery.
 # Triggered declaratively (e.g., bump version in the Kafka CR); Strimzi:
 #   restart broker-0 -> wait under-replicated partitions == 0 -> restart broker-1 -> ...
 # A manual annotation also forces a safe rolling restart:
-kubectl annotate pod prod-kafka-0 strimzi.io/manual-rolling-update=true
+kubectl annotate pod prod-broker-0 strimzi.io/manual-rolling-update=true
 ```
 
 **Result:** With 36 partitions and KEDA lag-based autoscaling, the `orders` group held lag under 30 seconds even at 3× peak (vs 4 hours before), and the freshness SLA held through Black Friday. Switching to Strimzi's rolling upgrade eliminated the self-inflicted write outage — the next upgrade had zero downtime. Tiered storage was added afterward to extend retention from 3 to 30 days without growing broker disks, giving consumers a much larger replay buffer if they ever fall behind again.

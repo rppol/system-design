@@ -192,11 +192,14 @@ kind: Rollout
 spec:
   strategy:
     canary:
+      canaryService: app-canary           # Argo Rollouts points this Service at the canary pods only
+      stableService: app-stable
       steps:
         - setWeight: 5
         - pause: {duration: 2m}
         - analysis:                       # query metrics; abort if they fail
             templates: [{templateName: success-rate}]
+            args: [{name: service-name, value: app-canary}]
         - setWeight: 25
         - pause: {duration: 2m}
         - setWeight: 50
@@ -207,20 +210,28 @@ apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata: {name: success-rate}
 spec:
+  args: [{name: service-name}]
   metrics:
     - name: success-rate
       interval: 30s
+      count: 5                                   # 5 checks, then the step ends; no count = it never ends
       successCondition: result[0] >= 0.99       # >=99% success
-      failureLimit: 2                            # 2 failed checks -> auto-rollback
+      failureLimit: 2                            # 2 failed checks are allowed, the 3rd -> auto-rollback
       provider:
         prometheus:
           address: http://prometheus:9090
           query: |
-            sum(rate(http_requests_total{job="app",code!~"5.."}[2m]))
-              / sum(rate(http_requests_total{job="app"}[2m]))
+            sum(rate(http_requests_total{service="{{args.service-name}}",code!~"5.."}[2m]))
+              / sum(rate(http_requests_total{service="{{args.service-name}}"}[2m]))
 ```
 
-If the canary's success rate drops below 99% during any pause, Argo Rollouts automatically shifts traffic back to stable and halts — no human in the loop.
+The query must read the canary alone. A query over both versions hides a bad canary: at a 5% weight, a canary that fails 10% of its requests lowers the total success rate by only 0.5 points, to 99.5%, and passes the 99% limit. Here the `service` label selects the canary. The Prometheus Operator adds this label to each target of a `ServiceMonitor`, so the monitor must cover `app-canary`. With another scrape setup, use the label that tells the two versions apart.
+
+The `analysis` step starts after the pause and holds the rollout at 5% until its checks end. A third check below 99% fails it: Argo Rollouts shifts traffic back to stable and halts, with no human in the loop. The two later pauses have no analysis after them, so nothing measures the canary at 25% and 50%. To check those steps as well, repeat the `analysis` step or run a background analysis with `strategy.canary.analysis`.
+
+The clip shows the same rule with other numbers: a 95% limit, and a first check 30 seconds after the canary starts.
+
+<!-- clip third-bad-reading-aborts-the-canary -->
 
 ### Decoding the analysis numbers
 
@@ -233,6 +244,8 @@ time_to_abort  = pause_duration + (failureLimit x interval)
 blast_radius   = traffic_weight x time_to_abort        (user-minutes of exposure)
 ```
 
+The first check runs as soon as the analysis starts. The check that aborts is number `failureLimit + 1`, so it comes `failureLimit` intervals later.
+
 **What the formula is telling you.** "Exposure is an area, not a percentage — how wide the
 slice is, multiplied by how long you leave it open." Two rollouts with the same 5% weight are
 not equally safe if one takes 30 seconds to abort and the other takes 20 minutes.
@@ -240,7 +253,7 @@ not equally safe if one takes 30 seconds to abort and the other takes 20 minutes
 | Symbol | What it is |
 |--------|------------|
 | `traffic_weight` | The `setWeight` at the current step, as a fraction of live traffic |
-| `pause_duration` | `pause: {duration: 2m}` — how long the step runs before analysis concludes |
+| `pause_duration` | `pause: {duration: 2m}`: how long the step waits before the analysis starts |
 | `interval` | `interval: 30s` — how often the AnalysisRun re-queries Prometheus |
 | `failureLimit` | Failed checks tolerated before abort; 2 here, 1 in the §14 template |
 | `successCondition` | The Prometheus ratio that must hold; `>= 0.99` means under 1% 5xx |
@@ -254,8 +267,8 @@ not equally safe if one takes 30 seconds to abort and the other takes 20 minutes
 ```
 
 53x less exposure, which is exactly the "~5% for a few minutes instead of 30% errors for
-everyone for 8 minutes" outcome §14 reports — the 3 minutes it cites is `2m + 2 x 30s`, not
-a round number someone chose.
+everyone for 8 minutes" outcome §14 reports. The template in §14 waits 5 minutes and allows one
+failed check, so it aborts at `5m + 1 x 30s` = 5.5 minutes and exposes 27.5 %-min.
 
 **Put simply.** The weight also has to be large enough for the metric to *mean* anything. At
 a 5% weight the canary sees `5% x rps` requests, and the query window must contain enough of
@@ -277,8 +290,8 @@ canary_requests_per_window = rps x traffic_weight x window_seconds
 6,000 requests is plenty to resolve a 1%-vs-0.1% error rate. Drop the traffic to 100 rps and
 the same step observes 600 requests with ~6 errors, where one unlucky client retry storm flips
 the ratio past 0.99 and aborts a healthy release. That is why low-traffic services need longer
-pauses or wider weights: the `failureLimit: 2` exists precisely to absorb a single noisy
-sample, and on a thin canary it is the only thing standing between you and flaky rollbacks.
+pauses or wider weights: the `failureLimit: 2` exists precisely to absorb one or two noisy
+samples, and on a thin canary it is the only thing standing between you and flaky rollbacks.
 
 ### Blue-green with Argo Rollouts
 
@@ -323,6 +336,8 @@ spec:
 The proxy sends the copy fire-and-forget: the caller gets v1's response, v2's response is discarded, and v2's latency never reaches the user. Istio appends `-shadow` to the `Host`/`:authority` header of the copy (`pricing` becomes `pricing-shadow`), which v2 or its dependencies can use to recognise dark traffic. What shadowing checks: v2 does not crash, leak memory, or blow its latency budget under real input. What it cannot check on its own is correctness, so teams compare the two responses offline. Twitter's open-source Diffy runs the request against the candidate and two copies of the current version; differences that also appear between the two current copies (timestamps, random IDs) are noise and get filtered out.
 
 The hard part is side effects. A mirrored `POST /charge` charges the card twice, a mirrored signup sends a second email, and v2's writes land in the same database as v1's. Shadow only idempotent reads, or run v2 against stubbed or forked dependencies (a sandbox payment gateway, a copy of the database, a Kafka topic nobody consumes). Mirroring also adds load to every downstream service v2 calls, so start at a low `mirrorPercentage`.
+
+<!-- clip mirrored-charge-bills-the-card-twice -->
 
 ### Cell- and wave-based rollout with bake time
 
@@ -423,6 +438,8 @@ A weighted route decides for each **request**, so one user can meet both version
 
 A mix breaks real things. The HTML from v2 asks for `app.9f3c.js`, the request lands on v1, and v1 answers 404. A multi-step form saves a field that the other version does not know. Error metrics do not explain it, because each version is healthy alone. The fix is to choose the version once per user and then keep it.
 
+<!-- clip page-load-splits-across-two-versions -->
+
 Two decisions happen in order, and both can be sticky: **which version**, then **which pod**. The common mistake is to set the second one and expect the first.
 
 | Mechanism | What it pins | Note |
@@ -466,6 +483,8 @@ spec:
 ```
 
 **Stickiness changes the traffic share.** If only canary users are pinned, every new request from the other users is another 5% chance to move to the canary, and nobody moves back. After 20 requests per user, `1 - 0.95^20` = 64% of users are on the canary while the dashboard still shows a weight of 5. Pin both sides, and watch the measured share instead of the configured weight.
+
+<!-- clip one-sided-stickiness-fills-the-canary -->
 
 **Rollback must break the pin.** A user with a one-hour cookie for a bad version must not stay on it for an hour. Set the cookie duration close to the length of the canary, and test that an abort moves pinned users. Compare metrics per user and not per request, because the pinned group is small and one heavy user can change its averages.
 
@@ -545,11 +564,14 @@ ALTER TABLE orders RENAME COLUMN total TO total_amount;
 ```
 
 ```sql
--- FIX: expand-contract across releases (both versions coexist safely).
--- Release 1 (expand): add the new column, keep the old; code writes BOTH.
+-- FIX: expand-contract across releases. Each release works next to the one before it.
+-- Release 1 (expand): add the new column. Code writes BOTH columns and reads `total`.
 ALTER TABLE orders ADD COLUMN total_amount numeric;   -- nullable, additive
--- Release 2: code reads/writes total_amount only.
--- Release 3 (contract): drop `total` ONLY after no old pods remain.
+-- When all pods run release 1, fill the old rows. Run it in batches by id.
+UPDATE orders SET total_amount = total WHERE total_amount IS NULL AND id BETWEEN 1 AND 10000;
+-- Release 2: code reads total_amount and still writes BOTH, because release 1 pods read `total`.
+-- Release 3: code writes total_amount only. If `total` is NOT NULL, drop that constraint first.
+-- Release 4 (contract): drop `total` ONLY after no pod of release 2 remains.
 ALTER TABLE orders DROP COLUMN total;
 ```
 
@@ -623,8 +645,8 @@ Blue-green keeps the entire previous version (blue) running and warm; rollback i
 During any rolling/canary/blue-green transition, v1 and v2 run at once and may share a database, so a backward-incompatible schema change breaks the version that doesn't expect it (500s, data corruption). Use expand-contract: first expand (additive, nullable changes both versions tolerate), deploy code using the new shape, then contract (remove old columns) only after all old pods are gone — never in the same release.
 
 **Q: How does an automated canary decide to promote or roll back?**
-**Short:** A controller shifts a small traffic weight to the canary and queries metrics like success rate and p95 latency during pauses, advancing if they hold or reverting traffic if they fail.
-A controller shifts a small traffic weight to the canary and, during pauses, queries metric providers (e.g., Prometheus) for success conditions — success rate ≥ 99%, p95 latency < threshold, or business KPIs. If the conditions hold across the analysis, it advances the weight; if they fail (beyond a failure limit), it shifts traffic back to stable and halts, alerting. The gates are codified (AnalysisTemplate), not a human eyeballing dashboards.
+**Short:** A controller shifts a small traffic weight to the canary and queries metrics like success rate and p95 latency at each step, advancing if they hold or reverting traffic if they fail.
+A controller shifts a small traffic weight to the canary and, at each step, queries metric providers (e.g., Prometheus) for success conditions — success rate ≥ 99%, p95 latency < threshold, or business KPIs. If the conditions hold across the analysis, it advances the weight; if they fail (beyond a failure limit), it shifts traffic back to stable and halts, alerting. The gates are codified (AnalysisTemplate), not a human eyeballing dashboards.
 
 **Q: When is blue-green the wrong choice?**
 **Short:** Blue-green is wrong when you can't afford roughly 2x resources, the workload is too large to double, or the database can't support both versions writing, since the switch exposes 100% of users at once.
@@ -675,8 +697,8 @@ They bound how many pods can be down at once (`maxUnavailable`) and how many ext
 Recreate should be limited to non-production environments or accepted maintenance windows, since it kills all old instances before starting new ones and causes full downtime. It sits at the worst point on both the blast-radius and rollback-speed axes — 100% of users are affected simultaneously, and rollback means a slow redeploy because no old version is left running to fall back to. The rare production exception is a singleton stateful workload that cannot run two versions at once, where downtime is unavoidable regardless of strategy. Default to rolling or canary for anything that can tolerate two versions coexisting briefly, and reserve Recreate for cases where coexistence is genuinely impossible.
 
 **Q: Why can a canary release that "passes" its checks still take down the entire service once promoted to 100%?**
-**Short:** A canary can pass because its small traffic slice happens to miss the specific pattern that triggers a bug, which is why real metric-gated analysis and representative sizing matter before full promotion.
-A canary can pass because its small traffic slice happened to miss the specific request pattern that triggers the bug, so the failure only appears once real full traffic hits 100%. In the module's case study, a canary held 5% of traffic for a 2-minute time-based pause with no metric analysis, that 5% slice never included the rare cart type that broke checkout, and the release was promoted straight to 100%, where errors spiked to 30% and needed a manual 8-minute rollback to fix. The fix combines two changes: add real metric-gated analysis at each step (checkout-success ≥ 99.5%, p95 latency < 400ms, `failureLimit: 1`) so a bad signal auto-aborts, and extend the canary's duration and traffic share so rare-but-important paths actually get exercised before promotion. After the fix, the same class of bug was caught and auto-rolled-back within 3 minutes at about 5% blast radius instead of 8 minutes at 100%. Size and duration your canary steps to be representative of production traffic, not just long enough to satisfy a timer.
+**Short:** A canary passes when its checks do not measure what breaks: a timer and pod readiness stay green while checkouts fail, so gate each step on real metrics and give rare paths time to reach the slice.
+A canary can pass because its checks do not measure what breaks, or because its small traffic slice misses a rare request pattern. The module's case study is the first kind: the canary held 5% of traffic for a 2-minute time-based pause with no metric analysis. 30% of the checkouts in that slice failed, but only container readiness was checked, so the release was promoted straight to 100%, where errors spiked to 30% and needed a manual 8-minute rollback to fix. The fix is real metric-gated analysis at each step (checkout-success ≥ 99.5%, p95 latency < 400ms, `failureLimit: 1`), so a bad signal auto-aborts. The queries read only the canary, because a sum over both versions hides a small failing slice. Against the second kind, extend the canary's duration and traffic share so rare-but-important paths actually get exercised before promotion. After the fix, the next bug was caught at the 5% step and rolled back after about 5.5 minutes (a 5-minute pause plus one 30-second interval) instead of 8 minutes at 100%. Size and duration your canary steps to be representative of production traffic, not just long enough to satisfy a timer.
 
 ---
 
@@ -697,7 +719,7 @@ A canary can pass because its small traffic slice happened to miss the specific 
 
 ### Scenario: A canary that "passed" still took down 100% of checkout
 
-A high-traffic shop uses Argo Rollouts canary. A release passes the canary and promotes to 100% — then checkout error rate spikes to 30% across all users. The canary had only checked container readiness and waited 2 minutes; it never analyzed real error metrics. The bug only manifested under the *full* traffic mix the canary never saw at 5%.
+A high-traffic shop uses Argo Rollouts canary. A release passes the canary and promotes to 100% — then checkout error rate spikes to 30% across all users. The canary had only checked container readiness and waited 2 minutes; it never analyzed real error metrics. The bug was there from the start: 30% of the checkouts in the 5% slice failed too. That was only 1.5% of all checkouts, and no check compared it with a limit.
 
 **BROKEN canary (time-based, no metric analysis):**
 
@@ -712,7 +734,7 @@ flowchart LR
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     W5["setWeight 5"] --> Pause["pause 2m<br/>just waits, no analysis"]
-    Pause --> Miss["5% slice never hit<br/>the rare cart type"]
+    Pause --> Miss["30% of checkouts fail,<br/>but nobody measures"]
     Miss --> W100["setWeight 100<br/>marked passed"]
     W100 --> Errors(["30% errors at 100%<br/>manual rollback: 8 min"])
 
@@ -720,46 +742,52 @@ flowchart LR
     class Miss,W100,Errors lossN
 ```
 
-*The canary only paused on a timer and never queried real metrics, so the untested 5% slice was marked "passed" and promoted to 100%, where the rare cart type triggered 30% checkout errors and an 8-minute manual rollback.*
+*The canary only paused on a timer and never queried real metrics, so a 5% slice with 30% failed checkouts was marked "passed" and promoted to 100%, where all users met the same errors until an 8-minute manual rollback.*
 
 ```yaml
 # FIX: metric-gated analysis at each step + a longer, representative canary + auto-abort.
 strategy:
   canary:
+    canaryService: checkout-canary
+    stableService: checkout-stable
     steps:
       - setWeight: 5
       - pause: {duration: 5m}
-      - analysis: {templates: [{templateName: checkout-health}]}   # real metrics
+      - analysis: &health                                          # real metrics, canary only
+          templates: [{templateName: checkout-health}]
+          args: [{name: service-name, value: checkout-canary}]
       - setWeight: 25
       - pause: {duration: 5m}
-      - analysis: {templates: [{templateName: checkout-health}]}
+      - analysis: *health
       - setWeight: 50
-      - analysis: {templates: [{templateName: checkout-health}]}
+      - analysis: *health
       - setWeight: 100
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata: {name: checkout-health}
 spec:
+  args: [{name: service-name}]
   metrics:
     - name: checkout-success
       interval: 30s
+      count: 5                                       # 5 checks, then the step ends
       successCondition: result[0] >= 0.995          # 99.5% checkout success
-      failureLimit: 1                                # one bad check -> abort
+      failureLimit: 1                                # one bad check is allowed, the 2nd -> abort
       provider:
         prometheus:
           address: http://prometheus:9090
           query: |
-            sum(rate(checkout_total{result="ok"}[2m]))
-              / sum(rate(checkout_total[2m]))
+            sum(rate(checkout_total{service="{{args.service-name}}",result="ok"}[2m]))
+              / sum(rate(checkout_total{service="{{args.service-name}}"}[2m]))
     - name: p95-latency
       successCondition: result[0] < 0.4              # p95 < 400ms
-      provider: {prometheus: {address: ..., query: 'histogram_quantile(0.95, ...)'}}
+      provider: {prometheus: {address: ..., query: 'histogram_quantile(0.95, ...)'}}  # same service label
 ```
 
-With real metric analysis, the bug would have driven `checkout_total{result="ok"}` down within the first 5% step, the analysis would have failed, and Argo Rollouts would have **automatically shifted traffic back to stable** — capping exposure at ~5% of users for a few minutes instead of 30% errors for everyone for 8 minutes. The team also extended the canary duration so rare-but-important code paths get exercised before promotion.
+With real metric analysis, the failed checkouts pull the success ratio of the canary from 100% down to 70%, far under 99.5%. The second bad check fails the analysis, and Argo Rollouts **automatically shifts traffic back to stable**. That caps exposure at ~5% of users for a few minutes instead of 30% errors for everyone for 8 minutes. The longer pauses cover another case: a rare cart type needs time to reach a 5% slice at all.
 
-**Outcome:** the next latent bug was caught at the 5% step with automatic rollback in under 3 minutes and ~5% blast radius, versus the prior 100%/8-minute incident. The lesson: a canary without metric analysis is just a slow full rollout.
+**Outcome:** the next latent bug was caught at the 5% step with automatic rollback after about 5.5 minutes and ~5% blast radius, versus the prior 100%/8-minute incident. The lesson: a canary without metric analysis is just a slow full rollout.
 
 ```mermaid
 xychart-beta
@@ -769,7 +797,7 @@ xychart-beta
     bar [100, 5]
 ```
 
-*The time-based canary exposed 100% of users for 8 minutes before a manual rollback; the metric-gated fix caps exposure at about 5% and auto-rolls-back in under 3 minutes.*
+*The time-based canary exposed 100% of users for 8 minutes before a manual rollback; the metric-gated fix caps exposure at about 5% and rolls back by itself after about 5.5 minutes.*
 
 **Discussion questions:**
 1. Why did a 5% time-based canary fail to catch a bug that a metric-gated one would?

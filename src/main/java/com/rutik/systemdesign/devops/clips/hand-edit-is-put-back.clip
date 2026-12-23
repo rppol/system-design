@@ -1,0 +1,128 @@
+# You start 10 pods by hand. Seconds later 7 are gone. Who did that?
+writer devops-09
+page devops/gitops_argocd_flux/gitops_argocd_flux.md
+stage 3.6 3.98 100
+example 0 1 2 3 4 5 6 7 8 9 the ten parts of the load in this drawing: one pod serves one part
+math 10 - 3 = 7
+F cells 2.3,2.42 grey "_" side=310 tall=42
+G folder 1,0.95 blue h=32 "Git" ""
+v3 value 1,1.62 blue "replicas: 3"
+v10 value 1,1.62 purple hidden "replicas: 10"
+R robot 2.3,1.44 blue h=32 "Argo CD"
+ct text 2.54,1.24 left ""
+E user 3.6,0.95 purple h=32 "engineer"
+P cells 2.3,2.42 blue "_ _ _ _ _ _ _ _ _ _" side=26 tall=26
+hide P[3..9]
+pt text 0.6,2.08 left "3 pods run"
+d0 dot 0.95,3.05 blue
+d1 dot 1.25,3.05 blue
+d2 dot 1.55,3.05 blue
+d3 dot 1.85,3.05 blue hidden
+d4 dot 2.15,3.05 blue hidden
+d5 dot 2.45,3.05 blue hidden
+d6 dot 2.75,3.05 blue hidden
+d7 dot 3.05,3.05 blue hidden
+d8 dot 3.35,3.05 blue hidden
+d9 dot 3.65,3.05 blue hidden
+lt text 2.3,3.28 "requests from users"
+lg text 0.53,3.58 left "blue box: a pod. green dot: served. red dot: error"
+o1 text 0.53,3.9 left ""
+o2 text 0.53,4.09 left ""
+
+> Git says 3 pods. Argo CD, a program in the cluster, keeps it so. All is served.
+quote Continuous reconciliation + drift detection. Actual is constantly corrected toward desired.
+quote Git-->>ArgoCD: replicas=3
+send G R "3"
+then send R F "3"
+then move d0 P[0]
+move d1 P[1]
+move d2 P[2]
+then paint d0+d1+d2 green
+expect 3 d0+d1+d2 green
+expect 3 P blue
+
+> The load rises to 10 parts. There are only 3 pods, so 7 parts end in errors.
+quote fix an incident by editing the live cluster
+show d3+d4+d5+d6+d7+d8+d9
+then move d3 1.85,2.84
+move d4 2.15,2.84
+move d5 2.45,2.84
+move d6 2.75,2.84
+move d7 3.05,2.84
+move d8 3.35,2.84
+move d9 3.65,2.84
+then paint d3+d4+d5+d6+d7+d8+d9 red
+expect 7 d3+d4+d5+d6+d7+d8+d9 red
+
+> An engineer types a fix straight into the cluster: 10 pods. All is served.
+quote kubectl scale deploy/orders --replicas=10
+send E F "scale to 10" purple
+then show P[3..9]
+set pt "10 pods run"
+then move d3 P[3]
+move d4 P[4]
+move d5 P[5]
+move d6 P[6]
+move d7 P[7]
+move d8 P[8]
+move d9 P[9]
+then paint d3+d4+d5+d6+d7+d8+d9 green
+expect 10 P blue
+expect 7 d3+d4+d5+d6+d7+d8+d9 green
+
+> Argo CD compares: 10 pods run, but Git says 3. For Argo CD, Git is right.
+quote ArgoCD detects the mismatch and, with self-heal on, reverts it
+send G R "3"
+send F R "10" purple
+then paint R orange
+set ct "10 is not 3"
+expect 1 R orange
+
+> So it takes 7 pods away within seconds, and the errors are back.
+quote with selfHeal: true it reverts the change within seconds
+quote REVERTS to 3 on the next sync -> fix undone, fire reignites.
+send R F "3"
+then hide P[3..9]
+set pt "3 pods run"
+paint R blue
+set ct ""
+move d3 1.85,2.84
+move d4 2.15,2.84
+move d5 2.45,2.84
+move d6 2.75,2.84
+move d7 3.05,2.84
+move d8 3.35,2.84
+move d9 3.65,2.84
+then paint d3+d4+d5+d6+d7+d8+d9 red
+set o1 "typed into the cluster: gone in seconds"
+expect 3 P blue
+expect 7 d3+d4+d5+d6+d7+d8+d9 red
+
+> Now the engineer writes 10 into Git, the one place that Argo CD follows.
+quote edit replicas: 10 in the config repo, commit, push -> agent reconciles -> sticks.
+send E G "commit: 10" purple
+then hide v3
+show v10
+expect 1 v10 purple
+
+> Argo CD brings 10 to the cluster. The next check finds 10 and 10: the pods stay.
+quote Durable fix = commit replicas=10 to Git, not kubectl
+send G R "10"
+then send R F "10"
+then show P[3..9]
+set pt "10 pods run"
+then move d3 P[3]
+move d4 P[4]
+move d5 P[5]
+move d6 P[6]
+move d7 P[7]
+move d8 P[8]
+move d9 P[9]
+then paint d3+d4+d5+d6+d7+d8+d9 green
+then send G R "10"
+send F R "10"
+then paint R green
+set ct "10 is 10"
+set o2 "written into Git: 10 pods stay"
+expect 10 P blue
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 green

@@ -1,0 +1,107 @@
+# An app works for one hour after each start, then every call fails. Why?
+writer devops-11
+page devops/kubernetes_security/workload_identity_and_federation.md
+stage 3.6 3.3 100
+example 1 2 0 20 40 54 the names of the two tokens, and moments between the times of the page
+math 3600 / 60 = 60
+math 0.8 * 60 = 48
+math 60 - 48 = 12
+math 48 + 60 = 108
+K gear 0.9,1.11 blue h=30 "kubelet"
+F cells 2.2,0.98 grey "_" side=162 tall=42 "token file"
+A server 0.9,2.21 grey h=30 "app"
+M cells 2.2,2.05 grey "_" side=162 tall=42 below "in the memory of the app"
+C cloud 3.72,2.21 grey h=32 "cloud"
+t1 value F[0] green hidden "token 1, to min 60"
+t2 value F[0] green hidden "token 2, to min 108"
+c1 value F[0] green hidden "token 1, to min 60"
+c2 value F[0] green hidden "token 2, to min 108"
+T bar 2.2,2.74 gold w=190 0 "time" "minute 0"
+lg text 0.53,3.04 left "green: a good token. red: its time is over"
+o1 text 0.53,3.34 left ""
+o2 text 0.53,3.52 left ""
+
+> The kubelet writes a token into a file. It is good for 60 minutes.
+quote expirationSeconds: 3600
+show t1 from K
+then show c1
+then move c1 M[0]
+expect 2 t1+c1 green
+
+> The app copied it at its start. Each call shows this copy, and it is good.
+quote A service reads `/var/run/secrets/tokens/sts-token` once at startup.
+fill T 20/80
+set T "minute 20"
+then send M[0] C
+then send C M[0] "ok" green
+then fill T 40/80
+set T "minute 40"
+then send M[0] C
+then send C M[0] "ok" green
+expect 1 c1 green
+
+> At minute 48 the kubelet puts token 2 in the file. The app does not look.
+quote the file changes at about minute 48
+quote The kubelet rewrites it at 80% of the TTL.
+fill T 48/80
+set T "minute 48"
+then hide t1
+then show t2 from K
+expect 1 t2 green
+expect 1 c1 green
+
+> The old copy is good for 12 more minutes, so the calls still pass.
+quote which passes for 12 more minutes
+fill T 54/80
+set T "minute 54"
+then send M[0] C
+then send C M[0] "ok" green
+expect 1 c1 green
+
+> At minute 60 token 1 is over. Every call fails, with a good token in the file.
+quote That one stays valid until minute 60, and then every call fails with an expired-token error
+fill T 60/80
+set T "minute 60"
+then paint c1 red
+then send M[0] C red
+then send C M[0] "no" red
+then set o1 "one copy at the start: fails from minute 60"
+expect 1 c1 red
+expect 1 t2 green
+
+> Start again. This app reads the file again for each call.
+quote **Fix:** re-read the file on every use, or use an SDK that does.
+hide c1+t2
+fill T 0
+set T "minute 0"
+then show t1 from K
+then fill T 40/80
+set T "minute 40"
+move c1 F[0]
+paint c1 green
+then show c1
+then move c1 M[0]
+then send M[0] C
+then send C M[0] "ok" green
+expect 2 t1+c1 green
+
+> After minute 48 it reads token 2. So minute 60 passes, and no call fails.
+quote Applications must therefore **re-read the file**, not cache its contents at startup.
+fill T 48/80
+set T "minute 48"
+then hide t1
+then show t2 from K
+then fill T 54/80
+set T "minute 54"
+then hide c1
+show c2
+then move c2 M[0]
+then send M[0] C
+then send C M[0] "ok" green
+then fill T 60/80
+set T "minute 60"
+then send F[0] M[0]
+then send M[0] C
+then send C M[0] "ok" green
+then set o2 "file read for each call: goes on"
+expect 2 t2+c2 green

@@ -285,34 +285,33 @@ The hydrator was alpha in Argo CD 2.14 and is beta since 3.5, disabled by defaul
 
 ### Decoding the two intervals
 
-Flux splits polling across two objects — `GitRepository.interval: 1m` fetches commits,
-`Kustomization.interval: 5m` applies them — and they compose rather than override. The
-deploy latency an engineer actually experiences after `git push` is the sum:
+Flux splits the work across two objects: `GitRepository.interval: 1m` fetches commits, and
+`Kustomization.interval: 5m` compares the cluster with the last fetched commit. A new commit
+does not wait for the second clock. When the source gets a new revision, Flux starts the
+Kustomization at once, so only the fetch interval counts after a `git push`:
 
 ```
-worst_case_deploy_latency = source_interval + apply_interval
-avg_deploy_latency        = (source_interval + apply_interval) / 2
+worst_case_wait_for_apply = source_interval
+avg_wait_for_apply        = source_interval / 2
 ```
 
-**What it means.** "A push has to wait for two independent clocks to tick, one after the
-other." Nobody sets `interval: 5m` intending a 6-minute deploy, but that is the ceiling this
-pair produces.
+**What it means.** "The first clock finds new commits, the second clock finds drift."
+A Kustomization with `interval: 5m` does not make a deploy slower.
 
 | Symbol | What it is |
 |--------|------------|
 | `source_interval` | `GitRepository.interval` — how often Flux fetches the repo (1m here) |
-| `apply_interval` | `Kustomization.interval` — how often it reconciles the fetched state (5m here) |
-| Worst case | Commit lands just after a fetch, and the fetch lands just after an apply |
-| Average | Each clock is, on average, halfway through its period when the commit arrives |
+| `apply_interval` | `Kustomization.interval`: how often it applies the fetched state again when nothing changed (5m here) |
+| Worst case | The commit lands just after a fetch |
+| Average | The fetch clock is, on average, halfway through its period when the commit arrives |
 
-**Walk one example.** The same manifest, measured from `git push` to running pods:
+**Walk one example.** The same manifest, measured from `git push` to the start of the apply:
 
 ```
   event                                       elapsed
   git push                                     0:00
-  GitRepository fetch (up to 1m later)         1:00
-  Kustomization apply (up to 5m later)         6:00   <- worst case
-                                               3:00   <- average
+  GitRepository fetch (up to 1m later)         1:00   <- worst case, 0:30 on average
+  Kustomization apply (starts at once)         1:00   <- plus the time until the pods are Ready
 ```
 
 **Read it like this.** Drift self-healing is governed by the second interval only, since a
@@ -322,12 +321,14 @@ pair produces.
 worst_case_drift_correction = apply_interval        (5m; average 2.5m)
 ```
 
-That is the window in which an out-of-band change is live in the cluster, and it is why
-Section 10's advice is to treat `kubectl edit` as an incident-only escape hatch — with
-`selfHeal: true` the change is not rejected, it is simply reverted a few minutes later, which
-is far more confusing than an outright denial. Shrink both intervals to cut latency, or drive
-the source side with a webhook receiver so pushes reconcile immediately and the interval
-becomes a fallback rather than the primary path.
+That is the window in which an out-of-band change is live in the cluster. Argo CD works
+differently: it watches the live objects, so with `selfHeal: true` it reverts the change within
+seconds, and its own poll of Git runs every 2 to 3 minutes by default. In both tools the change
+is not rejected. It is accepted and then reverted, which is far more confusing than an outright
+denial, and it is why Section 10's advice is to treat `kubectl edit` as an incident-only escape
+hatch. To cut deploy latency, shrink the source interval, or use a webhook receiver so that a
+push is fetched immediately and the interval becomes the fallback. To shorten the life of drift
+under Flux, shrink the `Kustomization` interval.
 
 ### The CI/CD handoff (image tag bump)
 
@@ -446,9 +447,13 @@ kubectl scale deploy/orders --replicas=10
 # (For genuine break-glass, temporarily disable auto-sync, but reconcile Git ASAP.)
 ```
 
+<!-- clip hand-edit-is-put-back -->
+
 **Pitfall 2 — Plaintext secrets committed to the GitOps repo.** Because everything goes in Git, naive teams commit Secret manifests with base64 (≈plaintext) values — leaking them permanently. FIX: SOPS/Sealed Secrets (encrypted in Git) or External Secrets Operator (commit a *reference*, real value stays in Vault) — see [secrets_management](../secrets_management/secrets_management.md).
 
 **Pitfall 3 — `prune: true` plus an accidental Git deletion wiping production.** Removing a manifest from Git (or a bad refactor) with prune enabled deletes the live resources. FIX: protect the config repo (required reviews, CODEOWNERS), preview diffs (`argocd app diff`), use sync windows, and consider `prune` with confirmation/`PruneLast` for critical apps.
+
+<!-- clip prune-takes-the-renamed-claim -->
 
 ---
 
@@ -541,12 +546,12 @@ An ApplicationSet uses a generator, such as `clusters: {}`, to template one `App
 Separating them decouples the deploy concern (what version runs where) from the code-change concern (what the app does). CI owns the app repo and only pushes a built image plus a tag-bump commit into the config repo; CD (ArgoCD/Flux) watches only the config repo, so it never needs read access to application source at all. This also lets one config repo hold per-environment or per-cluster overlays, and lets platform teams gate config changes (CODEOWNERS, required reviews) independently of the app repo's own review rules. Split app and config repos once you have more than one environment, or want the CD agent to have zero visibility into application source.
 
 **Q: Does the GitOps agent see a Git push instantly, or does it poll?**
-**Short:** It polls Git on an interval by default — Flux's fetch and apply intervals compose, so a push can take minutes to reach the cluster without a webhook.
-By default it polls Git on an interval rather than reacting instantly, though a webhook can shorten the delay. Flux's `GitRepository` source polls every `interval: 1m` and its `Kustomization` reconciles every `interval: 5m` in this module's example, so a commit can take minutes to reach the cluster without a webhook configured. ArgoCD works the same way — periodic polling plus an optional webhook — so "pull-based" means the agent decides when to check, not that it's notified the instant you `git push`. Configure a Git webhook to the agent's endpoint if you need near-instant reconciliation instead of relying on the polling interval alone.
+**Short:** It polls Git on an interval by default: up to 1 minute with this module's Flux source, up to 3 minutes with Argo CD's defaults. A webhook removes the wait.
+By default it polls Git on an interval rather than reacting instantly, though a webhook can shorten the delay. Flux's `GitRepository` source polls every `interval: 1m` in this module's example, and a new revision starts the `Kustomization` at once; the `Kustomization` `interval: 5m` only sets how often drift is checked. ArgoCD polls every 120 seconds plus up to 60 seconds of jitter by default, with an optional webhook, so "pull-based" means the agent decides when to check, not that it's notified the instant you `git push`. Configure a Git webhook to the agent's endpoint if you need near-instant reconciliation instead of relying on the polling interval alone.
 
 **Q: What does the `retry`/`backoff` block in an ArgoCD Application spec do?**
 **Short:** It makes ArgoCD retry a failed sync with exponential backoff, spacing attempts further apart, instead of giving up after a single try.
-It controls how ArgoCD retries a failed sync instead of giving up after one attempt, spacing retries with exponential backoff. With `limit: 5` and `backoff: {duration: 5s, factor: 2}`, retries land at 5s, 10s, 20s, 40s, then 80s apart — about 2.5 minutes of total retry window — before ArgoCD gives up and marks the Application degraded. This absorbs transient failures, like a momentarily unreachable admission webhook or a CRD that hasn't registered yet, without a human needing to manually re-trigger sync. Raise `limit` and `backoff` for Applications with known-flaky dependencies rather than leaving every app on the same default.
+It controls how ArgoCD retries a failed sync instead of giving up after one attempt, spacing retries with exponential backoff. With `limit: 5` and `backoff: {duration: 5s, factor: 2}`, retries land at 5s, 10s, 20s, 40s, then 80s apart — about 2.5 minutes of total retry window — before ArgoCD gives up and the sync operation ends as failed. The Application stays `OutOfSync`; its health is a separate status that comes from the live resources, not from the failed sync. This absorbs transient failures, like a momentarily unreachable admission webhook or a CRD that hasn't registered yet, without a human needing to manually re-trigger sync. Raise `limit` and `backoff` for Applications with known-flaky dependencies rather than leaving every app on the same default.
 
 ---
 
@@ -594,7 +599,7 @@ spec:
         path: 'clusters/{{name}}'          # per-cluster overlay
       destination: {server: '{{server}}', namespace: platform}
       syncPolicy:
-        automated: {prune: true, selfHeal: true}   # drift is impossible; Git is truth
+        automated: {prune: true, selfHeal: true}   # manual changes are reverted; Git is truth
 ```
 
 Now every cluster's desired state is a per-cluster overlay in one repo; ArgoCD reconciles all 25, self-heals drift, and "what's deployed on cluster-17" is answered by reading `clusters/cluster-17` in Git. During incidents, the team changes Git (or pauses auto-sync for genuine break-glass), so fixes stick and there's no old pipeline to fight. Rebuilding a lost cluster is "register it; ArgoCD reconciles it from Git."

@@ -1,0 +1,101 @@
+# You delete a big file from the image. Why is the image not smaller?
+writer devops-07
+page devops/containers_and_docker/containers_and_docker.md
+stage 3.6 4.25 100
+example 0 1 2 20 80 200 the base system has 80 MB, the zip 200 MB and the tool 20 MB
+tl text 0.55,0.72 left "image"
+L2 cells 1.55,1.2 grey hidden "_" side=190 tall=40
+L1 cells 1.55,1.7 grey hidden "_" side=190 tall=40
+L0 cells 1.55,2.2 grey "_" side=190 tall=40
+x2 text 0.64,1.2 left hidden "step 2"
+x1 text 0.64,1.7 left hidden "step 1"
+x0 text 0.64,2.2 left "base system: 80 MB"
+to cells 1.38,1.7 blue hidden "_" side=48 tall=24
+zi cells 2.03,1.7 orange hidden "_" side=78 tall=24
+zj cells 2.03,1.7 orange hidden "_" side=78 tall=24
+no cells 1.98,1.2 purple hidden "_" side=80 tall=24
+A container 3.4,1.2 grey h=28 "app" ""
+X trash 3.4,1.78 grey hidden h=22 beside "" ""
+K globe 3.4,2.5 grey h=28 "internet"
+c0 cells 0.92,3.12 grey hidden "base" side=68 tall=26
+c1 cells 1.68,3.12 orange hidden "_" side=68 tall=26
+c2 cells 2.44,3.12 purple hidden "_" side=68 tall=26
+S server 3.4,3.3 grey h=28 "server"
+T bar 1.95,3.62 blue w=130 0 "download" "0 MB"
+lg text 0.53,3.92 left "gold: step runs. grey: closed, never changes"
+o1 text 0.53,4.2 left ""
+o2 text 0.53,4.38 left ""
+set to[0] "tool 20"
+set zi[0] "zip 200 MB"
+set zj[0] "zip 200 MB"
+set no[0] "hide: zip"
+set c1[0] "tool, zip"
+set c2[0] "hide: zip"
+
+> Step 1 downloads a zip and takes a tool out of it. Then its layer is closed.
+quote A layer never changes after its step ends
+show L1+x1
+paint L1[0] gold
+then show zi from K
+then show to from zi
+then paint L1[0] grey
+expect 1 zi orange
+
+> Step 2 deletes the zip. But layer 1 is closed: step 2 only adds a note, hide it.
+quote its layer only adds a note that hides the file (a whiteout)
+show L2+x2
+paint L2[0] gold
+then show no
+then paint L2[0] grey
+expect 1 no purple
+
+> The app looks from the top down. It meets the note first: the zip seems gone.
+quote surfaces wasted space like a file added then deleted in a later layer
+send A L2 "zip?"
+then send L2 A "none"
+then set A "sees no zip"
+
+> But a server downloads each layer as it is. The hidden zip comes along.
+quote the bytes stay in the earlier layer and every pull downloads them
+quote it still costs space permanently because layers are immutable and additive
+math 80 + 200 + 20 = 300
+show c0 from L0
+fill T 80/300
+set T "80 MB"
+then show c1 from L1
+fill T 1
+set T "300 MB"
+then show c2 from L2
+then set o1 "deleted in a later step: 300 MB"
+expect 1 c1 orange
+
+> Start again. Now one step does all three: download, take the tool, delete.
+quote Delete the file in the same `RUN` that made it
+hide L2+x2+no+L1+x1+zi+to
+hide c0+c1+c2
+then paint c1[0] blue
+set c1[0] "tool"
+fill T 0
+set T "0 MB"
+set A ""
+then show L1+x1
+paint L1[0] gold
+then show zj from K
+then show to from zj
+then show X
+move zj 3.4,1.78
+then hide zj+X
+then paint L1[0] grey
+expect 0 zj
+
+> The layer closes without the zip. So the server downloads 100 MB, not 300 MB.
+quote so the bytes stay in the earlier layer
+math 80 + 20 = 100
+show c0 from L0
+fill T 80/300
+set T "80 MB"
+then show c1 from L1
+fill T 100/300
+set T "100 MB"
+then set o2 "deleted in the same step: 100 MB"
+expect 1 c1 blue "tool"

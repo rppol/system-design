@@ -58,7 +58,7 @@ Every promotion disaster comes from confusing the two: copying a whole directory
 
 ### Kargo's model
 
-Kargo is the purpose-built answer, and its five CRDs map onto the mental model directly:
+Kargo is the purpose-built answer, and its five core CRDs map onto the mental model directly:
 
 | Kind | What it is |
 |---|---|
@@ -73,7 +73,7 @@ Freight is the piece worth dwelling on. It is a **set**, not a single image — 
 ### Where the other tools fit
 
 - **Argo CD ApplicationSet** (GA, bundled) generates Applications from generators — `git`, `cluster`, `matrix`, `merge`, `pull request`, `SCM provider`, `plugin`. It is how you get one Application per environment or per cluster without writing them out, but it generates *structure*, not *sequence*: it will happily create dev, stage and prod Applications that all sync immediately.
-- **Flux `ImageUpdateAutomation`** plus the image reflector and policy controllers watch a registry and commit updates back to Git. Current and actively developed in the 2.9 line, not superseded. Excellent for dev; wire it to production and you have removed the decision, not automated it.
+- **Flux `ImageUpdateAutomation`** plus the image reflector and policy controllers watch a registry and commit updates back to Git. Current and actively developed in the 2.10 line, not superseded. Excellent for dev; wire it to production and you have removed the decision, not automated it.
 - **Argo Rollouts** owns the *within*-environment question: once the artifact has arrived, how does traffic move to it? Canary and blue-green, with Gateway API routing via the `argoproj-labs` traffic-router plugin. Promotion gets the manifest there; Rollouts decides who sees it.
 - **GitOps Promoter** is a genuine Argo-ecosystem project for exactly this problem, but it is in **`argoproj-labs`** — say that plainly rather than "Argo CD has promotion built in", which it does not.
 
@@ -231,7 +231,7 @@ Approved by:   handled by CODEOWNERS on this PR"
 gh pr create --fill --base main
 ```
 
-The digest check on line 8 is the load-bearing line. Without it, someone promoting from a tag-based overlay silently ships a mutable reference, and "what was running at 14:32" becomes unanswerable.
+The `[[ "$DIGEST" == sha256:* ]]` check is the load-bearing line. Without it, someone promoting from a tag-based overlay silently ships a mutable reference, and "what was running at 14:32" becomes unanswerable.
 
 ### The same thing declared, with Kargo
 
@@ -294,10 +294,10 @@ metadata:
 spec:
   metrics:
     - name: error-budget-burn
-      # 10 measurements, 3 minutes apart -> a 30 minute soak that
+      # 11 measurements, 3 minutes apart -> a 30 minute soak that
       # actually asserts something for the whole 30 minutes.
       interval: 3m
-      count: 10
+      count: 11
       failureLimit: 0
       successCondition: result[0] < 2.0
       provider:
@@ -311,7 +311,7 @@ spec:
             ) / 0.001
     - name: latency-p99
       interval: 3m
-      count: 10
+      count: 11
       failureLimit: 1
       successCondition: result[0] < 0.4
       provider:
@@ -337,13 +337,15 @@ kargo promote --project checkout --stage prod \
 
 If your rollback is `kubectl rollout undo`, you have a second mechanism that bypasses every gate, leaves Git describing something that is not running, and gets used exactly once a year under maximum stress.
 
+<!-- clip hand-edit-is-put-back -->
+
 ---
 
 ## 7. Real-World Examples
 
 - **Kargo** is the reference implementation of this pattern, GA since **2024-10-22**, built by Akuity (the Argo CD maintainers' company) specifically because promotion is the gap Argo CD leaves. Its `Warehouse`/`Freight`/`Stage`/`Promotion` vocabulary is worth knowing by name in an interview.
 - **GitOps Promoter** solves the same problem from a different angle, using PRs between environment branches with commit-status gates. It is real and actively versioned, and it is an **`argoproj-labs`** project — not a core Argo CD feature.
-- **Flux's image automation** (`ImageUpdateAutomation` plus the reflector and policy controllers) is the mature auto-promotion path, still current in the 2.9 line and still gaining features. The common production pattern is auto for dev, marker-scoped policies for stage, and no automation at all for prod.
+- **Flux's image automation** (`ImageUpdateAutomation` plus the reflector and policy controllers) is the mature auto-promotion path, still current in the 2.10 line and still gaining features. The common production pattern is auto for dev, marker-scoped policies for stage, and no automation at all for prod.
 - **Argo CD ApplicationSet** with the `matrix` generator crossed against a cluster generator is how large fleets express "this app, in these environments, on these clusters" without writing hundreds of Applications — and it is also where teams discover that generating structure is not the same as ordering deploys.
 - **Argo Rollouts** with the Gateway API traffic-router plugin covers the within-environment half: the plugin gained header-based routing parity with the native Istio integration in 2026 and works with any conformant Gateway API implementation.
 
@@ -395,6 +397,8 @@ If your rollback is `kubectl rollout undo`, you have a second mechanism that byp
 
 **Promoting a tag.** The pipeline promotes `checkout:v1.4.2`. Someone repushes that tag with a hotfix and never tells the release manager. Staging and production now run different bytes under the same name, and no diff anywhere shows it. **Fix:** promote digests, and fail the promotion job if the reference does not start with `sha256:`. One line of shell prevents a whole class of unanswerable incidents.
 
+<!-- clip tag-moves-digest-stays -->
+
 **Rebuilding per environment.** CI builds the image in the promotion job "to make sure it is fresh". Base image layers have moved since the test run, so production runs bytes nothing tested. **Fix:** build once, in one job, and promote the reference. If the base image needs updating, that is a new build entering the pipeline at dev, not a change made at the last step.
 
 **Copying the environment directory.** Covered in §6 because it is the single most expensive mistake here. Production inherits staging's replica count and endpoints. **Fix:** promotion writes exactly one field.
@@ -417,10 +421,10 @@ If your rollback is `kubectl rollout undo`, you have a second mechanism that byp
 |---|---|
 | Kargo | purpose-built promotion controller: `Project`, `Warehouse`, `Freight`, `Stage`, `Promotion` |
 | GitOps Promoter (`argoproj-labs`) | PR-based promotion between environment branches with commit-status gates |
-| Argo CD | the sync engine promotion writes for; 3.5.x current, 3.5.4 or later for the CVE-2026-55797 fix |
+| Argo CD | the sync engine promotion writes for; 3.6.x current; on the 3.5 line, 3.5.4 or later for the CVE-2026-55797 fix |
 | Argo CD ApplicationSet | generates per-environment/per-cluster Applications (`git`, `cluster`, `matrix`, `merge`, `pull request`, `SCM provider`, `plugin`) |
 | Argo CD Image Updater | writes new image references back to Git |
-| Flux `ImageUpdateAutomation` + Flux ImageRepository / Flux ImagePolicy | Flux's registry-watching auto-promotion, current in 2.9 |
+| Flux `ImageUpdateAutomation` + Flux ImageRepository / Flux ImagePolicy | Flux's registry-watching auto-promotion, current in 2.10 |
 | Argo Rollouts | within-environment progressive delivery; Gateway API via the `argoproj-labs` traffic-router plugin |
 | `AnalysisTemplate` (Argo Rollouts) | the measured gate; reused by Kargo for Stage verification |
 | Kustomize / Helm | the per-environment configuration layer promotion writes into |
@@ -444,7 +448,7 @@ An **immutable artifact reference**, written into the target environment's exist
 **Short:** A tag is mutable, so promoting one promotes a name that can be repointed later — meaning staging and production can run different bytes with no diff anywhere showing it.
 Because a tag is a mutable pointer. `checkout:v1.4.2` can be re-pushed at any time, so promoting it promotes a *name*, not an artifact: staging and production can end up running different bytes under identical references, with nothing in Git showing a difference. A digest is content-addressed and cannot be repointed. The practical guard is one line in the promotion job — refuse anything that does not start with `sha256:` — and the payoff is that "what exactly was running at 14:32 on Tuesday" has an answer. Signature verification builds on the same property: cosign binds to a digest, so a tag-based pipeline cannot meaningfully verify what it deployed.
 
-**Q: What is Kargo and what problem do its five CRDs solve?**
+**Q: What is Kargo and what problem do its five core CRDs solve?**
 **Short:** Kargo is a promotion controller whose Project, Warehouse, Freight, Stage and Promotion objects turn the promotion pipeline into declared, gated, auditable state rather than CI scripts.
 Kargo, GA since **2024-10-22**, makes the promotion pipeline a first-class Kubernetes object graph. A **`Warehouse`** subscribes to artifact sources and emits **`Freight`** — an immutable, versioned *set* of artifact references, which is what makes coordinated multi-artifact promotion possible. A **`Stage`** is an environment with declared upstream sources, promotion steps and verification; a **`Promotion`** is one attempt to move specific Freight into a specific Stage, with status and history. **`Project`** is the workspace boundary. The upstream constraint is the important part: a Stage declares which Stages Freight must have passed through, so promotion order is enforced by the controller rather than by everyone remembering the runbook.
 
@@ -462,7 +466,7 @@ Usually not. Flux's `ImageUpdateAutomation` and Argo CD Image Updater promote on
 
 **Q: How should rollback work in a GitOps promotion pipeline?**
 **Short:** As a backwards promotion of the previous verified artifact through the same gates and the same Git write — never as an out-of-band `kubectl rollout undo`.
-Rollback should be a **promotion backwards**: take the previous verified artifact and move it through the same path, the same Git write, the same gates. That way the emergency mechanism is the one you exercise every day rather than the one nobody has run in a year. The anti-pattern is `kubectl rollout undo` under pressure — it works for about ninety seconds, then Git still describes the broken version, the next reconciliation reverts your rollback, and the incident gets a second act. The corollary is that if reverting a Git commit is your rollback, the commit must be revertible in isolation: one artifact reference per commit, not a commit that also changed three unrelated values.
+Rollback should be a **promotion backwards**: take the previous verified artifact and move it through the same path, the same Git write, the same gates. That way the emergency mechanism is the one you exercise every day rather than the one nobody has run in a year. The anti-pattern is `kubectl rollout undo` under pressure: it works until the next reconciliation. Git still describes the broken version, so the controller reverts your rollback, and the incident gets a second act. The corollary is that if reverting a Git commit is your rollback, the commit must be revertible in isolation: one artifact reference per commit, not a commit that also changed three unrelated values.
 
 **Q: Does Argo CD have promotion built in?**
 **Short:** No — ApplicationSet generates per-environment Applications but not sequence; GitOps Promoter addresses promotion and lives in argoproj-labs, not core Argo CD.
@@ -516,9 +520,11 @@ The question is: *what exactly was running in production at 14:32 on Tuesday, wh
 
 A retail platform runs about forty services on Argo CD across dev, stage and prod. Promotion is forty variations of a GitHub Actions workflow, each written by whichever team owned the service. After an incident in which production ran a payment service against staging's fraud-check endpoint for eleven hours, an audit asked one question — *how does a change reach production?* — and the honest answer was that it depended on the service.
 
-**What the eleven hours actually were.** The payments team's workflow copied `overlays/stage/*` into `overlays/prod/`. It had done so for two years without incident, because the two overlays had happened to differ only in replica count. Then someone repointed staging at a new fraud-check service for a test, and the next promotion carried that endpoint to production. Argo CD synced it faithfully and reported `Healthy` throughout, because from the cluster's point of view nothing was wrong: the manifest matched Git and the pods were running.
+**What the eleven hours actually were.** The payments team's workflow copied `overlays/stage/*` into `overlays/prod/`. It had done so for two years without incident, because the two overlays had happened to be identical (an HPA set the replica count, not the overlay). Then someone repointed staging at a new fraud-check service for a test, and the next promotion carried that endpoint to production. Argo CD synced it faithfully and reported `Healthy` throughout, because from the cluster's point of view nothing was wrong: the manifest matched Git and the pods were running.
 
 That is the part worth sitting with. **Every GitOps health check was green for eleven hours.** Sync status cannot detect a promotion that moved the wrong thing, because it has no idea what should have moved.
+
+<!-- clip copied-folder-takes-stage-settings-to-prod -->
 
 **The audit of the forty workflows found:**
 
@@ -528,21 +534,21 @@ That is the part worth sitting with. **Every GitOps health check was green for e
 - 3 promoted an app image without its sidecar, on separate schedules.
 - 0 recorded who approved a production promotion — the workflows ran on merge, and merge required one review from anyone with write access.
 
-**Step one, and it was not the tooling.** A single shared reusable workflow replaced all forty, doing exactly two things: extract the digest from the upstream overlay, refuse anything not starting with `sha256:`, write it into the target overlay, open a PR. Two weeks of work, no new components, and it closed the directory-copy and mutable-tag classes outright. The `sleep` steps were deleted rather than replaced, because a gate that cannot fail is worse than no gate — at least the absence is visible.
+**Step one, and it was not the tooling.** A single shared reusable workflow replaced all forty, doing exactly four things: extract the digest from the upstream overlay, refuse anything not starting with `sha256:`, write it into the target overlay, open a PR. Two weeks of work, no new components, and it closed the directory-copy and mutable-tag classes outright. The `sleep` steps were deleted rather than replaced, because a gate that cannot fail is worse than no gate — at least the absence is visible.
 
 **Step two: gates that assert.** Argo Rollouts `AnalysisTemplate`s per service, querying the error-budget burn rate and p99 the SRE team already had dashboards for. This was the slow part, and not for technical reasons: eight services had no usable SLI, and defining one meant a conversation with the owning team about what "working" meant. Those conversations were the most valuable output of the whole project.
 
 **Step three: Kargo, for the services that needed it.** Twelve services had multi-artifact releases or regional pipelines that the shared workflow modelled badly — one had six production stages across three regions with different approvers per region, expressed as a nest of conditional job steps nobody could read. Those twelve moved to Kargo, where the DAG is a set of `Stage` objects and Freight carries all their artifacts as one unit. **The other twenty-eight stayed on the shared workflow**, deliberately: a linear three-stage pipeline for a single-image service does not need a controller, and running two models was cheaper than migrating services that had no problem.
 
-**The pitfall they hit during the migration.** The first Kargo pipeline auto-promoted into prod because the Stage had no approval configured and the upstream verification passed. Nothing broke — the artifact was fine — but nobody had decided that production was automatic. The fix was a policy check in CI that rejects any `Stage` named `prod*` without an explicit approval requirement, which is the general lesson: the dangerous default is the one that does something, and the guard belongs in the pipeline that defines the pipeline.
+**The pitfall they hit during the migration.** The first Kargo pipeline auto-promoted into prod. Kargo promotes a Stage by hand unless a promotion policy in the `ProjectConfig` sets `autoPromotionEnabled: true`, and the team's one policy used the selector `glob:*`, which also matches `prod`. Nothing broke, because the artifact was fine, but nobody had decided that production was automatic. The fix was a policy check in CI that rejects any `ProjectConfig` that turns on auto-promotion for a Stage named `prod*`. The general lesson: a wide selector decides for Stages that nobody thought about, and the guard belongs in the pipeline that defines the pipeline.
 
 **Where it landed.** One promotion path per service instead of forty, digests everywhere, gates that can fail and occasionally do, and a Promotion or PR record naming a human for every production change. The audit question has one answer now, and it fits in a paragraph.
 
-**What they would do differently.** Do the digest and directory-copy fix on day one as a standalone change — it was two weeks, it closed the actual incident's cause, and it was delayed six weeks by an argument about whether to adopt Kargo. The tooling debate was interesting; the two-line digest check was the fix.
+**What they would do differently.** Do the digest and directory-copy fix on day one as a standalone change — it was two weeks, it closed the actual incident's cause, and it was delayed six weeks by an argument about whether to adopt Kargo. The tooling debate was interesting; copying one field and not the folder was the fix.
 
 ### Discussion questions
 
 - Every health check was green for eleven hours. What signal would have caught a promotion that carried the wrong configuration, and where would it live?
 - Twenty-eight services deliberately stayed on the script. What would have to change for you to migrate the twenty-ninth?
 - The eight services with no usable SLI blocked the gate work. Would you have shipped ungated promotions for them, or blocked their releases until the SLI existed?
-- The first Kargo pipeline auto-promoted to prod because nothing said not to. What other "safe by default" assumptions does your delivery platform make that are actually conventions?
+- The first Kargo pipeline auto-promoted to prod because a wide selector included it. What other "safe by default" assumptions does your delivery platform make that are actually conventions?

@@ -1,0 +1,91 @@
+# The law gives 24 hours for a first warning. Where did 22 of them go?
+writer devops-08
+page devops/devsecops_and_supply_chain_security/regulated_supply_chain.md
+stage 3.6 4.4 100
+example 0 1 2 3 4 the clock starts at 0, and the first check of the second run ends at hour 2 in this drawing, 4 is the wait in the queue
+ht text 0.65,0.7 left "hours since the report"
+T1 bar 1.85,0.95 purple w=240 0 "" "0 of 24 h"
+T2 bar 1.85,1.2 blue hidden w=240 0 "" "0 of 24 h"
+U user 0.85,1.93 grey h=32 "customer" ""
+Q cells 2.1,1.93 grey "_" side=116 tall=72
+qt text 2.1,1.75 "support queue"
+S cells 3.45,1.93 grey "_" side=116 tall=72
+st text 3.45,1.75 "security"
+AL bell 2.78,3.06 gold hidden h=26 "alarm" ""
+I package 3.45,3.6 grey h=32 "old release" ""
+B bank 0.85,3.6 grey h=32 "authority" ""
+R value 2.1,2.1 red hidden "report"
+F cells 2.18,3.6 green hidden "type title|product version" side=60 tall=20 below "warning"
+lg text 0.53,4.2 left "red: attack reported. green: warning sent"
+o1 text 0.53,4.48 left ""
+o2 text 0.53,4.66 left ""
+
+> A customer reports an attack. The EU wants a first warning within 24 hours.
+quote an actively exploited vulnerability triggers a 24-hour early warning
+quote The report arrived in a support queue.
+show R from U
+expect 1 R red
+
+> When does the clock start? To be safe, count from the report. It waits 4 hours.
+quote so the vendor counted the 24 hours from the report
+quote It reached security four hours later.
+fill T1 1/24
+set T1 "1 of 24 h"
+then fill T1 2/24
+set T1 "2 of 24 h"
+then fill T1 3/24
+set T1 "3 of 24 h"
+then fill T1 4/24
+set T1 "4 of 24 h"
+then move R 3.45,2.1
+expect 1 R red
+
+> Security now looks for the list of parts of the old release. It ends at hour 22.
+quote submitted the early warning at T+22h
+quote Security needs the SBOM for the affected released version, v4.2.0.
+send S I "parts?" late
+then fill T1 10/24
+set T1 "10 of 24 h"
+example 10 16 hours between 4 and 22, in equal steps
+then fill T1 16/24
+set T1 "16 of 24 h"
+then fill T1 22/24
+set T1 "22 of 24 h"
+then arrive S I
+then send I S "list"
+
+> The warning is a short form. It needed no list of parts at all.
+quote It was a short form: type, title, summary, product and version, Member States, time of awareness. The thirteen hours of forensics produced nothing the early warning actually required.
+show F from S
+then send F B green
+then paint B green
+set o1 "purple, report waits: warning at hour 22, 2 hours left"
+math 24 - 22 = 2
+expect 4 F green
+
+> Start again. An alarm at the queue reads each report and calls security at once.
+quote A keyword trigger on inbound reports pages security
+hide F+R
+paint B grey
+show T2
+then move R 2.1,2.1
+then show AL
+then show R from U
+then send R AL
+then send AL S "attack!"
+then move R 3.45,2.1
+expect 1 AL gold
+
+> At hour 2 the warning goes out. The long search for the parts comes after it.
+quote Send the alert, then investigate.
+fill T2 1/24
+set T2 "1 of 24 h"
+then fill T2 2/24
+set T2 "2 of 24 h"
+then show F from S
+then send F B green
+then paint B green
+set o2 "blue, alarm: warning at hour 2, 22 hours left"
+then send S I "parts?"
+math 24 - 2 = 22
+expect 4 F green

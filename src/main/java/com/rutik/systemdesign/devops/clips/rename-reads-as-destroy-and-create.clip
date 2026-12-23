@@ -1,0 +1,94 @@
+# You only rename a block in the code. Why does the plan destroy the server?
+writer devops-09
+page devops/infrastructure_as_code_terraform/infrastructure_as_code_terraform.md
+stage 3.6 4.13 100
+example 0 1 the one server in this drawing
+ct text 1,0.72 "your code"
+mt text 2.36,0.72 "state file"
+rt text 3.65,0.72 "real servers"
+C cells 1,1.2 grey "_" side=92 tall=44
+M cells 2.36,1.2 grey "_" side=92 tall=44
+c1 value 1,1.2 blue "web"
+c2 value 1,1.2 purple hidden "frontend"
+m1 value 2.36,1.2 blue hidden "web"
+m2 value 2.36,1.2 purple hidden "frontend"
+S server 3.65,1.36 grey h=32 "server" "runs"
+S2 server 3.65,2.76 grey hidden h=32 "new server" "empty"
+MV note 2.6,2.24 gold hidden h=26 "moved block" "in your code"
+G gear 1,3.02 grey h=32 "plan" ""
+p1 text 1.6,2.8 left ""
+p2 text 1.6,3.02 left ""
+p3 text 1.6,3.24 left ""
+lg text 0.53,3.68 left "blue: the old name. purple: the new name"
+o1 text 0.53,3.96 left ""
+o2 text 0.53,4.15 left ""
+
+> Terraform keeps a file, the state. It says: the block web is this real server.
+quote Terraform tracks resources by their address in state
+send C M "web" blue
+then show m1
+then link M S "is"
+expect 1 S
+
+> You rename the block to frontend. The server and the state do not change.
+quote The cloud resource never changed; only your label for it did.
+quote renaming the block makes the old address disappear and a new one appear
+move c1 1,1.98
+then hide c1
+show c2
+expect 1 c2 purple
+expect 1 m1 blue
+
+> The plan compares names. web is only in the state, frontend is only in the code.
+quote a disappeared address means destroy, a new address means create
+send C G "frontend" purple
+send M G "web" blue
+then set p1 "web: not in the code"
+then set p2 "frontend: not in the state"
+then set p3 "destroy 1, create 1"
+
+> If you apply this, the server that runs is deleted, and an empty one is built.
+quote which reads as a destroy plus a create
+quote destroy and recreate a resource you only renamed
+fail S
+set S "deleted"
+hide m1
+unlink M S
+then show S2
+then show m2
+then link M S2 "is"
+then set o1 "rename alone: old server gone, empty one built"
+expect 1 S2
+
+> Start again before the apply. Add a moved block: web is now called frontend.
+quote moved { from = aws_instance.web to = aws_instance.frontend }
+unlink M S2
+hide m2+S2
+heal S grey
+set S "runs"
+set p1 ""
+set p2 ""
+set p3 ""
+then show m1
+link M S "is"
+then show MV
+expect 1 m1 blue
+
+> The plan first renames it in its own copy of the state. The server link stays.
+quote tell Terraform about the rename rather than let it infer a replacement
+set mt "state in the plan"
+then send MV M "new name" gold
+then hide m1
+then show m2
+expect 1 m2 purple
+
+> Code and state match now: nothing is destroyed. The apply saves the new name.
+quote executes that diff via provider APIs, then writes back state
+quote rather than let it infer a replacement
+send C G "frontend" purple
+send M G "frontend" purple
+then set p1 "frontend: in both"
+then set p2 "destroy 0, create 0"
+then set mt "state file"
+set o2 "with moved: the same server runs on"
+expect 1 S

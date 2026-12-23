@@ -1,0 +1,160 @@
+# The node is full, but three quarters of its CPU sit idle. Why?
+writer devops-11
+page devops/kubernetes_scheduling_and_autoscaling/kubernetes_scheduling_and_autoscaling.md
+stage 3.6 4.2 100
+example 0 1 2 3 4 5 6 7 9 the numbers of the pods, and an empty node
+math 13 * 2 = 26
+math 13 * 300 = 3900
+math 13 * 250 = 3250
+math 26 * 300 = 7800
+math 1 * 1000 = 1000
+math 1 * 250 = 250
+math 2 * 1000 = 2000
+math 2 * 250 = 500
+math 3 * 1000 = 3000
+math 3 * 250 = 750
+math 4 * 1000 = 4000
+math 4 * 250 = 1000
+math 5 * 1000 = 5000
+math 5 * 250 = 1250
+math 6 * 1000 = 6000
+math 6 * 250 = 1500
+math 7 * 1000 = 7000
+math 7 * 250 = 1750
+math 8 * 1000 = 8000
+math 8 * 250 = 2000
+Q cells 0.8,1.0 grey "_" side=38 tall=38 "waiting"
+G gear 1.9,1.11 grey h=30 "scheduler"
+M robot 3.45,1.11 grey h=30 "autoscaler"
+N cells 2.05,2.31 grey "_" side=284 tall=112
+nn text 3.94,2.27 right "node 1"
+at text 0.7,2.27 left "asked: 0 of 8000m"
+u bar 2.05,2.50 green w=268 0
+ut text 0.7,2.69 left "used: 0 of 8000m"
+T cells 2.05,3.24 grey hidden "_" side=284 tall=58
+tn text 3.94,3.38 right hidden "node 2"
+p1 cells Q[0] blue hidden "1" side=30 tall=30
+p2 cells Q[0] blue hidden "2" side=30 tall=30
+p3 cells Q[0] blue hidden "3" side=30 tall=30
+p4 cells Q[0] blue hidden "4" side=30 tall=30
+p5 cells Q[0] blue hidden "5" side=30 tall=30
+p6 cells Q[0] blue hidden "6" side=30 tall=30
+p7 cells Q[0] blue hidden "7" side=30 tall=30
+p8 cells Q[0] blue hidden "8" side=30 tall=30
+p9 cells Q[0] blue hidden "9" side=30 tall=30
+K cells 2.016,1.98 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=6.2 tall=30
+z value Q[0] blue hidden "13"
+lg text 0.53,3.70 left "blue: what a pod asks for. green: what it uses"
+o1 text 0.53,3.96 left ""
+o2 text 0.53,4.14 left ""
+hide K[0..25]
+
+> A pod asks for 1000m: 1 CPU core. The scheduler books that on the node.
+quote A node holds as many pods as its *tightest* resource allows
+quote dropping `1000m` to `300m`
+show p1
+then send p1 G
+then move p1 0.8,1.5
+then move p1 0.86,1.98
+then set at "asked: 1000 of 8000m"
+set ut "used: 250 of 8000m"
+fill u 1/32
+expect 1 p1 blue
+
+> 8 pods fill the node on paper. But each pod uses only 250m.
+quote 8 pods x 250m =  2000m of 8000m  =  25%
+then show p2
+then move p2 0.8,1.5
+then move p2 1.20,1.98
+then set at "asked: 2000 of 8000m"
+set ut "used: 500 of 8000m"
+fill u 2/32
+then show p3
+then move p3 0.8,1.5
+then move p3 1.54,1.98
+then set at "asked: 3000 of 8000m"
+set ut "used: 750 of 8000m"
+fill u 3/32
+then show p4
+then move p4 0.8,1.5
+then move p4 1.88,1.98
+then set at "asked: 4000 of 8000m"
+set ut "used: 1000 of 8000m"
+fill u 4/32
+then show p5
+then move p5 0.8,1.5
+then move p5 2.22,1.98
+then set at "asked: 5000 of 8000m"
+set ut "used: 1250 of 8000m"
+fill u 5/32
+then show p6
+then move p6 0.8,1.5
+then move p6 2.56,1.98
+then set at "asked: 6000 of 8000m"
+set ut "used: 1500 of 8000m"
+fill u 6/32
+then show p7
+then move p7 0.8,1.5
+then move p7 2.90,1.98
+then set at "asked: 7000 of 8000m"
+set ut "used: 1750 of 8000m"
+fill u 7/32
+then show p8
+then move p8 0.8,1.5
+then move p8 3.24,1.98
+then set at "asked: 8000 of 8000m"
+set ut "used: 2000 of 8000m"
+fill u 8/32
+expect 8 p1+p2+p3+p4+p5+p6+p7+p8 blue
+
+> Pod 9 asks for 1000m too. On paper nothing is left, so it must wait.
+quote the scheduler measures that against what you asked for, never against what you use
+show p9
+then send p9 G
+then send G N[0] "free?"
+then send N[0] G "no" red
+then paint p9[0] orange
+expect 1 p9 orange
+
+> A new node is started for pod 9. You pay for it, and node 1 is 25% in use.
+quote If you over-request, nodes look full while sitting idle, and you pay for capacity you never use.
+quote 2000m of 8000m  =  25%
+send G M "9 waits"
+then show T+tn from M
+then move p9 0.8,3.16
+then move p9 0.86,3.16
+paint p9[0] blue
+then set o1 "ask 1000m: 8 pods on a node, 25% used"
+expect 9 p1+p2+p3+p4+p5+p6+p7+p8+p9 blue
+
+> Start again. Each pod now asks for 300m, a little more than it uses.
+quote measured headroom over real usage
+quote requests: {cpu: 300m, memory: 768Mi}
+hide p1+p2+p3+p4+p5+p6+p7+p8+p9+T+tn
+set at "asked: 0 of 8000m"
+set ut "used: 0 of 8000m"
+fill u 0
+then show z
+then send z G
+then move z 0.8,1.5
+then move z 1.36,1.98
+then hide z
+show K[0..12]
+set at "asked: 3900 of 8000m"
+set ut "used: 3250 of 8000m"
+fill u 13/32
+expect 13 K blue
+
+> 26 pods fit on one node now. They use 81% of its CPU.
+quote 26 pods x 250m =  6500m of 8000m  =  81%
+move z Q[0]
+then show z
+then move z 0.8,1.5
+then move z 2.69,1.98
+then hide z
+show K[13..25]
+set at "asked: 7800 of 8000m"
+set ut "used: 6500 of 8000m"
+fill u 26/32
+then set o2 "ask 300m: 26 pods on a node, 81% used"
+expect 26 K blue

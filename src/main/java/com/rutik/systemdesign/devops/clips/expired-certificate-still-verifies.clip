@@ -1,0 +1,95 @@
+# The certificate ended a year ago. Why does the signature still count?
+writer devops-08
+page devops/devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md
+stage 3.6 4.2 100
+example 1 2 30 the images have numbers, and the thief of this drawing signs at 10:30, after the 10 minutes
+tt text 0.65,0.72 left "10:00"
+T bar 1.65,0.95 purple w=200 0
+yd text 2.88,0.95 "..."
+Y bar 3.5,0.95 purple w=70 0
+yt text 3.5,0.72 "a year later"
+C bar 0.9,1.27 gold hidden w=50 0 "" "certificate: 10:00 to 10:10"
+J gear 0.85,2.35 blue h=32 "CI job" ""
+H user 0.85,3.25 red hidden h=30 "thief" "has the key"
+L cells 2.25,2.75 grey "_" side=150 tall=92
+lt text 2.25,2.47 "public log"
+l1 text 1.6,2.77 left ""
+l2 text 1.6,3 left ""
+V shield-check 3.7,2.4 grey hidden h=34 "verifier" ""
+i1 value 2.25,3.5 blue hidden "image 1"
+i2 value 2.25,3.5 red hidden "image 2"
+s1 dot 0.85,2.35 blue hidden
+s2 dot 0.85,3.25 red hidden
+m0 mark 3.5,0.97 red hidden "today"
+m1 mark 0.81,1.27 green hidden "10:03"
+m2 mark 2.15,1.27 red hidden "10:30"
+lg text 0.53,3.84 left "gold: certificate is valid. grey: ended"
+o1 text 0.53,4.16 left ""
+o2 text 0.53,4.36 left ""
+
+> A CI job gets a certificate at 10:00. It says who signs, for 10 minutes only.
+quote Fulcio cert NotBefore 2026-12-06 10:00:00Z NotAfter 10:10:00Z (10 min)
+show C from J
+then fill C 1
+
+> The job signs image 1 at 10:03:12. A public log writes down this time.
+quote Signature made 10:03:12Z (Rekor v1 integrated time, or a TSA timestamp)
+fill T 3.2/40
+set tt "10:03:12"
+then show i1 from J
+then show s1
+then move s1 1.35,2.7
+then hide s1
+set l1 "image 1: 10:03:12"
+
+> At 10:10 the certificate ends. Then a whole year goes by.
+quote Verify on 2027-12-06 (cert expired 365 days ago)
+fill T 10/40
+set tt "10:10"
+then paint C grey
+then fill T 1
+set tt ""
+then fill Y 1
+
+> Now a verifier checks image 1. By its own clock the certificate is long over.
+quote Wall-clock check: 2027-12-06 > 10:10:00Z -> would fail, so verifiers do not use it
+show V
+then move i1 3.7,3.12
+then show m0 from V
+then set o1 "today is not in the 10 minutes: it would fail"
+expect 1 m0 red
+
+> So it asks another question: when was it signed? The log says 10:03:12.
+quote The verifier asks "was the certificate valid when the signature was made?"
+quote the trusted time comes from the transparency log entry or a signed timestamp
+hide m0
+set o1 ""
+send V L "when?"
+then show m1 from L
+then paint V+i1 green
+set o1 "image 1: signed inside the 10 minutes, accepted"
+expect 1 m1 green
+
+> Second case, 10:30 on the first day. A thief signs image 2 with the stolen key.
+quote The short window also limits a stolen ephemeral key
+fill Y 0
+fill T 3/4
+set tt "10:30"
+paint V grey
+show H
+then show i2 from H
+then show s2
+then move s2 1.35,2.95
+then hide s2
+set l2 "image 2: 10:30"
+expect 1 H red
+
+> The verifier asks for this time too. 10:30 is after the end: refused.
+quote a signature it makes after the 10 minutes carries a trusted time outside the window and fails
+move i2 3.7,3.5
+then send V L "when?"
+then show m2 from L
+then paint V red
+set o2 "image 2: signed after them, refused"
+expect 1 m2 red
+expect 1 m1 green

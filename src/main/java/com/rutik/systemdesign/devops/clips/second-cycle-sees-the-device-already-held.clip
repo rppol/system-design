@@ -1,0 +1,91 @@
+# One GPU, two pods. Why does the scheduler not give the GPU away twice?
+writer devops-11
+page devops/kubernetes_scheduling_and_autoscaling/device_scheduling_and_dra.md
+stage 3.6 3.55 100
+example 1 2 one GPU and two pods in this drawing
+W cells 0.96,1.15 grey "_|_" side=42 tall=40 "waiting pods"
+G gear 2.45,1.11 blue h=32 "scheduler"
+D database 3.58,1.11 grey h=32 "store"
+M cells 2.45,2.05 grey "_" side=96 tall=40 below "its memory"
+R cells 3.58,2.05 grey "GPU:free" side=84 tall=40 below "in the store"
+N cells 1.6,2.84 grey "_" side=166 tall=46
+gp graphics-card 2.78,2.98 grey h=34 "1 GPU"
+nt text 1.6,3.19 "the GPU node"
+A value W[0] blue "A"
+B value W[1] blue "B"
+m value G orange hidden "A has it"
+lg text 0.53,3.44 left "orange: waits, or not in the store yet. red: too many"
+o1 text 0.53,3.68 left ""
+o2 text 0.53,3.86 left ""
+set R[0] "GPU: free"
+
+> Pod A comes first. The scheduler looks in the store: the GPU is free.
+quote given this node's published devices, could this claim be satisfied?
+send A G
+then send G R[0] "free?"
+then send R[0] G "yes" green
+expect 2 A+B blue
+
+> It picks the GPU for A. The write to the store is still on its way.
+quote the API server has not been written to yet
+send G D "A" late
+expect 1 R "GPU: free"
+
+> B comes now. The store still says free, so it is picked again.
+quote is still nominally available when Pod B is evaluated moments later
+send B G
+then send G R[0] "free?"
+then send R[0] G "yes" green
+expect 1 R "GPU: free"
+
+> Both writes land. Two pods go to one GPU, and it can serve only one.
+quote cannot hand the same device to another Pod
+arrive G D
+then set R[0] "GPU: A"
+then send G D "B"
+then set R[0] "GPU: A, B"
+paint R[0] red
+then move A 1.55,1.65
+then move A 1.2,2.84
+then move B 2.0,2.84
+then paint A+B+gp red
+then set o1 "no note: 2 pods on 1 GPU"
+expect 2 A+B red
+
+> Start again. Now the scheduler first makes a note in its own memory.
+quote Reserve closes that window by recording the in-flight allocation locally
+paint A+B blue
+paint gp grey
+move A W[0]
+move B W[1]
+paint R[0] grey
+set R[0] "GPU: free"
+then send A G
+then send G R[0] "free?"
+then send R[0] G "yes" green
+then show m
+then move m M[0]
+then send G D "A" late
+expect 1 m orange
+
+> B comes before the write lands. The scheduler reads its note: B must wait.
+quote so subsequent cycles see the device as taken before PreBind makes it durable
+send B G
+then send G M[0] "free?"
+then send M[0] G "no" red
+then send G B "wait"
+then paint B orange
+expect 1 B orange
+expect 1 R "GPU: free"
+
+> The write lands and A starts. The GPU has one owner, and B still waits.
+quote PreBind writes `status.allocation` and `status.reservedFor`
+arrive G D
+then set R[0] "GPU: A"
+then hide m
+then move A 1.55,1.65
+then move A 1.2,2.84
+then paint A green
+then set o2 "with a note: 1 pod on 1 GPU"
+expect 1 A green
+expect 1 B orange

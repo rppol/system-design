@@ -1,0 +1,100 @@
+# You change the log level in the config. Why do the pods keep the old one?
+writer devops-09
+page devops/helm_and_package_management/helm_and_package_management.md
+stage 3.6 4.15 100
+example 1 2 3 the pods and the ends of the short hashes a1 and b2 in this drawing
+U user 0.95,1.6 purple h=30 "you"
+C1 cells 2.15,1.2 grey "_" side=116 tall=44 "web-config"
+C2 cells 2.15,2.1 grey hidden "_" side=116 tall=44 "web-config-b2"
+v1 value 2.15,1.2 blue "level: info"
+v2 value 2.15,1.2 purple hidden "level: warn"
+v3 value 2.15,2.1 purple hidden "level: warn"
+P1 pod 3.65,1.06 blue h=28 "pod 1" "not started"
+P2 pod 3.65,1.88 blue h=28 "pod 2" "not started"
+P3 pod 3.65,2.7 blue h=28 "pod 3" "not started"
+N1 pod 3.65,1.06 purple hidden h=28 "new pod" ""
+N2 pod 3.65,1.88 purple hidden h=28 "new pod" ""
+N3 pod 3.65,2.7 purple hidden h=28 "new pod" ""
+G gear 0.95,3.28 grey h=30 "Deployment" ""
+tw text 2.82,2.95 left "wanted"
+T value 2.15,2.95 blue "web-config"
+Ta value 2.15,2.95 blue hidden "web-config-a1"
+Tb value 2.15,2.95 purple hidden "web-config-b2"
+tr text 2.82,3.35 left "pods run with"
+R value 2.15,3.35 blue "web-config"
+Ra value 2.15,3.35 blue hidden "web-config-a1"
+Rb value 2.15,3.35 purple hidden "web-config-b2"
+h1 value 3.02,1.5 blue hidden "a1"
+h2 value 3.02,2.4 purple hidden "b2"
+lg text 0.53,3.88 left "blue: the old level, info. purple: the new level, warn"
+o1 text 0.53,4.16 left ""
+o2 text 0.53,4.35 left ""
+
+> Three pods start. Each reads its log level from the config once, at its start.
+quote Pods that read the ConfigMap as environment variables keep the old values until they restart
+send C1 P1+P2+P3 "info" blue
+then set P1 "info"
+set P2 "info"
+set P3 "info"
+expect 3 P1+P2+P3 blue "info"
+
+> You change the config in place: info becomes warn. Its name stays the same.
+quote A plain ConfigMap edit does not restart anything.
+send U C1 purple
+then hide v1
+show v2
+expect 1 v2 purple
+
+> Its template holds only the name, so the Deployment sees no change. No restart.
+quote The Deployment's pod template still names web-config, the template did not change, so the Deployment controller sees no reason to roll.
+send T+R G
+then set G "no change"
+then set o1 "same name: all pods keep info"
+expect 3 P1+P2+P3 blue "info"
+
+> Start again with Kustomize. It adds a hash to the name: a sum of the content.
+quote appending a hash of its contents to the name
+hide v2+T+R
+set G ""
+then show v1
+then show h1 from v1
+then move h1 2.15,2.95
+then hide h1
+set C1 "web-config-a1"
+then show Ta+Ra
+expect 1 v1 blue
+
+> The same change gives a new sum, b2. So a second config comes, with a new name.
+quote The content changes, so the hash changes, so the ConfigMap gets a new name.
+quote Kustomize rewrites every reference it knows about
+show v3 from U
+then show h2 from v3
+then show C2
+then move h2 2.15,2.95
+then hide h2+Ta
+then show Tb
+expect 1 Tb purple
+expect 1 Ra blue
+
+> Now the names differ. So the pods are replaced one by one, and all read warn.
+quote The pod template is now different, so the Deployment starts a normal rolling update.
+quote The old ConfigMap stays in the cluster
+send Tb+Ra G
+then set G "not the same"
+then hide P1
+then show N1
+then send C2 N1 "warn" purple
+then set N1 "warn"
+hide P2
+then show N2
+then send C2 N2 "warn" purple
+then set N2 "warn"
+hide P3
+then show N3
+then send C2 N3 "warn" purple
+then set N3 "warn"
+then hide Ra
+then show Rb
+set G "equal again"
+set o2 "new name: all pods read warn. The old config stays"
+expect 3 N1+N2+N3 purple "warn"

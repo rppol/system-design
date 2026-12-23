@@ -74,7 +74,7 @@ quadrantChart
     "emptyDir (disk or RAM)": [0.08, 0.15]
     "hostPath": [0.42, 0.08]
     "PVC-backed (EBS/PD)": [0.85, 0.18]
-    "ConfigMap/Secret": [0.55, 0.78]
+    "ConfigMap/Secret": [0.30, 0.78]
     "EFS/NFS (RWX)": [0.85, 0.85]
 ```
 
@@ -232,7 +232,7 @@ spec:
   resources: {requests: {storage: 100Gi}}
 ```
 
-`volumeBindingMode: WaitForFirstConsumer` is critical in multi-AZ clusters: it defers creating the EBS volume until the scheduler picks a node, so the volume is created in *that node's* AZ — avoiding "volume in 1a, Pod scheduled to 1b, can't attach."
+`volumeBindingMode: WaitForFirstConsumer` is critical in multi-AZ clusters: it defers creating the EBS volume until the scheduler picks a node, so the volume is created in *that node's* AZ — avoiding "volume in 1a, but the only node with room is in 1b, so the Pod stays Pending."
 
 ### Expanding a volume online
 
@@ -269,8 +269,8 @@ spec:
 Snapshots have more moving parts than the other storage objects, and the usual failure is a missing piece, not a bad YAML:
 
 - `VolumeSnapshot` (namespaced, the request), `VolumeSnapshotContent` (cluster-scoped, the real snapshot, like a PV) and `VolumeSnapshotClass` (driver and parameters, like a StorageClass) are **CRDs, not part of the core API**, and they work only with CSI drivers that implement snapshots.
-- Two controllers split the work. The **snapshot controller** runs in the control plane, watches `VolumeSnapshot` and `VolumeSnapshotContent`, and creates and binds the content objects (the binding is one to one). The **`csi-snapshotter` sidecar** runs with the driver and turns `VolumeSnapshotContent` into `CreateSnapshot` and `DeleteSnapshot` calls. A validating webhook adds stricter checks.
-- **Installing the CRDs, the snapshot controller and the webhook is the Kubernetes distribution's job, not the CSI driver's.** A cluster built from scratch has the driver but no snapshot CRDs, and `kubectl apply` of a `VolumeSnapshot` then fails. Managed offerings differ, so check before you rely on it.
+- Two controllers split the work. The **snapshot controller** runs in the control plane, watches `VolumeSnapshot` and `VolumeSnapshotContent`, and creates and binds the content objects (the binding is one to one). The **`csi-snapshotter` sidecar** runs with the driver and turns `VolumeSnapshotContent` into `CreateSnapshot` and `DeleteSnapshot` calls. Validation rules in the CRDs themselves (CEL) refuse a malformed object.
+- **Installing the CRDs and the snapshot controller is the Kubernetes distribution's job, not the CSI driver's.** A cluster built from scratch has the driver but no snapshot CRDs, and `kubectl apply` of a `VolumeSnapshot` then fails. Managed offerings differ, so check before you rely on it.
 - A snapshot is **dynamic** (a `VolumeSnapshot` naming a PVC is turned into a `VolumeSnapshotContent` by the controller) or **pre-provisioned** (an admin creates the `VolumeSnapshotContent` from an existing `snapshotHandle` on the storage system and a `VolumeSnapshot` binds to it).
 - `deletionPolicy` on the class or content is `Delete` or `Retain`. Deleting the `VolumeSnapshot` under `Delete` also deletes the storage snapshot; under `Retain` both the storage snapshot and the content object stay. Use `Retain` for backup snapshots you cannot recreate.
 - A PVC being snapshotted is protected: deleting it is postponed until the snapshot is `readyToUse` or aborted.
@@ -296,7 +296,7 @@ spec:
 The rules, from the CSI Volume Cloning page:
 
 - **CSI only, dynamic provisioning only**, and only when the driver implements cloning. Many do not. The AWS EBS CSI driver does, through EBS volume copies in the same Availability Zone.
-- **Same namespace.** A PVC in `prod` cannot be cloned into `staging`. Cross-namespace data movement needs a snapshot or a backup tool such as Velero.
+- **Same namespace.** A PVC in `prod` cannot be cloned into `staging`. To move data to another namespace, use a backup tool such as Velero, or a pre-provisioned `VolumeSnapshotContent` that points at the same storage snapshot.
 - **Size** must be the same as or larger than the source's capacity. **`volumeMode`** must match: a `Block` clone needs a `Block` source.
 - **StorageClass may differ** from the source, and the default class is allowed with `storageClassName` omitted. Whether the backend can copy across classes is up to the driver.
 - **The source must be bound and not in use.** The docs say "bound and available (not in use)", so a clone of a database's live volume needs the database stopped or a driver that allows it.
@@ -374,26 +374,31 @@ flowchart LR
 
     diesNode["node-A dies<br/>(not gracefully)"] --> stillAttached["EBS volume still shown<br/>attached to A<br/>(cloud API)"]
     stillAttached --> stuckPod["Pod can't start on node-B<br/>(Multi-Attach error /<br/>attach timeout)"]
-    stuckPod --> resolution["Old Pod delete stuck 6 min<br/>-> force-detach, or<br/>out-of-service taint"]
+    stuckPod --> resolution["Old Pod must go first:<br/>force-delete + 6 min, or<br/>out-of-service taint"]
 
     class diesNode,stuckPod lossN
     class stillAttached frozen
     class resolution mathOp
 ```
 
-The delay is a chain of fixed timers, and the `VolumeAttachment` object that records "this volume is attached to node-A" is what blocks the new attach:
+The `VolumeAttachment` object that records "this volume is attached to node-A" is what blocks the new attach. Two timers run on their own, and then the chain stops until somebody removes the old Pod:
 
 | Time after the node dies | Component | What happens |
 |---|---|---|
 | about 50 s | node lifecycle controller (`--node-monitor-grace-period`, default 50s) | Node goes `Unknown`; taint `node.kubernetes.io/unreachable:NoExecute` added |
 | about 5 min 50 s | taint manager | the default `tolerationSeconds: 300` that the `DefaultTolerationSeconds` admission plugin adds to every Pod expires; the Pod gets a `deletionTimestamp` but stays `Terminating`, because no kubelet can confirm the unmount |
-| about 11 min 50 s | attach-detach controller | `maxWaitForUnmountDuration` (6 minutes, hard-coded) runs out while the node is still unhealthy, so the controller force-detaches and calls the CSI `ControllerUnpublishVolume` |
+| no timer | an operator, or Pod garbage collection after the Node object is deleted | the old Pod object is removed; until then its containers still count as running, and the attach-detach controller does not begin to detach |
+| 6 min after a force-delete | attach-detach controller | `maxWaitForUnmountDuration` (6 minutes, hard-coded) runs out while the node is still unhealthy, so the controller force-detaches and calls the CSI `ControllerUnpublishVolume` |
 
-A Deployment Pod recovers at the end of that chain: its ReplicaSet does not count `Terminating` Pods, so the replacement exists early and attaches once the force-detach lands. A StatefulSet Pod does not recover at all. `pg-0` still exists as a `Terminating` object, so the StatefulSet controller cannot create a second `pg-0`, and the Pod waits until the node returns or the Node object is deleted (on EKS the cloud controller deletes it when the EC2 instance is terminated, not when it is only stopped or hung).
+If somebody runs `kubectl delete pod NAME --grace-period=0 --force` at the moment the Pod starts to hang, the disk moves about 12 minutes after the failure. If nobody does, it does not move.
+
+<!-- clip dead-node-holds-the-disk-for-twelve-minutes -->
+
+The two workload kinds look different while they wait. A Deployment has its replacement Pod early, because the ReplicaSet does not count `Terminating` Pods, but that Pod sits in `ContainerCreating` with a `Multi-Attach` error. A StatefulSet has no replacement at all: `pg-0` still exists as a `Terminating` object, so the controller cannot create a second `pg-0`. Both wait until the node returns, the old Pod is force-deleted, or the Node object is deleted (on EKS the cloud controller deletes it when the EC2 instance is terminated, not when it is only stopped or hung).
 
 ### Non-graceful node shutdown: the `out-of-service` taint
 
-The operator lever for that case is the `node.kubernetes.io/out-of-service` taint (GA in 1.28). Once it is on a Node, Pods without a matching toleration are force-deleted and their volumes detach at once, with no 6-minute wait:
+The operator lever for both kinds is the `node.kubernetes.io/out-of-service` taint (GA in 1.28). Once it is on a Node, Pods without a matching toleration are force-deleted and their volumes detach at once, with no 6-minute wait:
 
 ```bash
 # 1. Prove the node is really off, not rebooting. Tainting a live node lets two writers mount one volume.
@@ -403,6 +408,8 @@ kubectl taint nodes ip-10-0-1-23 node.kubernetes.io/out-of-service=nodeshutdown:
 # 3. After pg-0 runs elsewhere and the node is repaired, remove the taint yourself; nothing removes it for you.
 kubectl taint nodes ip-10-0-1-23 node.kubernetes.io/out-of-service=nodeshutdown:NoExecute-
 ```
+
+<!-- clip taint-on-a-live-node-makes-two-writers -->
 
 The 6-minute force-detach breaks the CSI rule that `ControllerUnpublishVolume` runs only after `NodeUnpublishVolume` succeeds, so a node that is merely partitioned and still writing can corrupt the volume. A cluster that cannot accept that risk sets `disable-force-detach-on-timeout` on kube-controller-manager; volumes on an unhealthy node then never detach on a timer, and the taint becomes the only recovery path.
 
@@ -414,17 +421,18 @@ flowchart LR
     classDef train   fill:#98c379,stroke:#27ae60,color:#1a1a1a
 
     dead(["node-A stops<br/>without drain"]) --> kind{"Workload<br/>kind?"}
-    kind -->|"Deployment"| timer["replacement Pod waits<br/>about 12 min for<br/>force-detach"]
+    kind -->|"Deployment"| waits["new Pod waits with a<br/>Multi-Attach error"]
     kind -->|"StatefulSet"| stuck["pg-0 Terminating<br/>forever"]
     stuck --> check{"Node really<br/>powered off?"}
+    waits --> check
     check -->|"Yes"| taint["out-of-service taint:<br/>force delete +<br/>detach now"]
     check -->|"No / unsure"| wait["Fence the node first;<br/>never taint a live one"]
 
     class dead io
     class kind,check mathOp
-    class stuck lossN
+    class stuck,waits lossN
     class wait mathOp
-    class timer,taint train
+    class taint train
 ```
 
 ### Changing IOPS and throughput on a live PVC: `VolumeAttributesClass`
@@ -578,7 +586,7 @@ spec:
   containers:
     - name: postgres
       image: postgres:18
-      volumeMounts: [{name: pgdata, mountPath: /var/lib/postgresql/data}]
+      volumeMounts: [{name: pgdata, mountPath: /var/lib/postgresql}]
   volumes: [{name: pgdata, emptyDir: {}}]      # gone the moment the Pod is rescheduled
 ```
 
@@ -590,7 +598,7 @@ spec:
       spec: {accessModes: [ReadWriteOnce], storageClassName: gp3, resources: {requests: {storage: 100Gi}}}
 ```
 
-**Pitfall 2 — `Immediate` binding in a multi-AZ cluster.** The PV is provisioned in AZ 1a before scheduling, but the scheduler later places the Pod on a node in 1b; the zonal EBS volume can't attach and the Pod is stuck Pending. FIX: `volumeBindingMode: WaitForFirstConsumer` so provisioning waits for the node choice and lands the volume in the right AZ.
+**Pitfall 2 — `Immediate` binding in a multi-AZ cluster.** The PV is provisioned in AZ 1a before scheduling, so the scheduler may use only nodes in 1a. If these are full, or another rule of the Pod asks for 1b, no node fits and the Pod is stuck Pending with a volume node affinity conflict. FIX: `volumeBindingMode: WaitForFirstConsumer` so provisioning waits for the node choice and lands the volume in the right AZ.
 
 **Pitfall 3 — `reclaimPolicy: Delete` on production data.** Someone deletes a PVC (or a `helm uninstall` does), and the underlying EBS volume — with the only copy of the data — is destroyed. FIX: use `Retain` for stateful production volumes, protect PVCs with finalizers/labels, and keep CSI snapshots/backups.
 
@@ -655,7 +663,7 @@ FIX 2 is often the better default: a rolling update gives every Pod the same con
 |------|---------|
 | EBS / GCE PD / Azure Disk CSI | Block storage (RWO) |
 | EFS / Filestore / Azure Files CSI | Shared filesystems (RWX) |
-| CSI snapshot controller | Volume snapshots/restore (control-plane controller plus the snapshot CRDs and webhook, installed by the distribution) |
+| CSI snapshot controller | Volume snapshots/restore (control-plane controller plus the snapshot CRDs, installed by the distribution) |
 | CSI sidecars (`external-provisioner`, `external-attacher`, `external-resizer`, `external-snapshotter`, `node-driver-registrar`, `livenessprobe`) | Standard containers shipped with a CSI driver; they watch the API and call the driver's gRPC services |
 | `kubectl` | Which drivers are installed and which are registered on each node |
 | Velero | PVC + object backup/restore, DR |
@@ -703,15 +711,15 @@ ReadWriteOnce (RWO) allows one node read-write (cloud block storage like EBS/PD)
 
 **Q: Why is `volumeBindingMode: WaitForFirstConsumer` important in multi-AZ clusters?**
 **Short:** It delays provisioning a zonal cloud volume until the scheduler picks a node, guaranteeing the volume lands in the same AZ as the Pod.
-Cloud block volumes are zone-scoped. With `Immediate` binding, the volume is provisioned (in some AZ) before the Pod is scheduled, and if the scheduler later places the Pod in a different AZ, the volume can't attach and the Pod hangs Pending. `WaitForFirstConsumer` delays provisioning until the scheduler picks a node, then creates the volume in that node's AZ, guaranteeing they match.
+Cloud block volumes are zone-scoped. With `Immediate` binding, the volume is provisioned (in some AZ) before the Pod is scheduled, and its node affinity then limits the Pod to nodes in that AZ. If none of them has room, or another rule of the Pod asks for a different AZ, the Pod hangs Pending with a volume node affinity conflict. `WaitForFirstConsumer` delays provisioning until the scheduler picks a node, then creates the volume in that node's AZ, guaranteeing they match.
 
 **Q: What does the reclaim policy control, and which should production use?**
 **Short:** It controls what happens to storage when a PVC is deleted — `Delete` destroys the volume while `Retain` keeps it, and production should use `Retain`.
 It controls what happens to the underlying storage when the PVC is deleted: `Delete` destroys the volume (data gone); `Retain` keeps it for manual recovery. Production stateful workloads should use `Retain` so an accidental PVC deletion (or `helm uninstall`) doesn't irrecoverably destroy data — combined with snapshots/backups.
 
 **Q: Why can a Pod using an RWO volume fail to move quickly after a node dies?**
-**Short:** Its VolumeAttachment stays on the dead node until the attach-detach controller force-detaches it, 6 minutes after the old Pod's deletion stalls, so a Deployment Pod fails over in about 12 minutes.
-The replacement Pod on another node gets a `Multi-Attach` error because the `VolumeAttachment` still binds the RWO volume to the dead node. Three timers run in series: about 50 s for the node lifecycle controller to mark the node `Unknown` (`--node-monitor-grace-period`), 300 s of the default `unreachable` toleration before the old Pod is marked for deletion, then the attach-detach controller's 6-minute `maxWaitForUnmountDuration` before it force-detaches from a still-unhealthy node. That is roughly 12 minutes for a Deployment Pod. A StatefulSet Pod does not recover on that timer at all, because its name is held by the `Terminating` Pod. This is why HA stateful systems replicate data rather than rely on volume re-attach.
+**Short:** The old Pod stays Terminating and keeps the volume attached to the dead node; the 6-minute force-detach timer starts only after that Pod is force-deleted, so nothing moves on its own.
+The replacement Pod on another node gets a `Multi-Attach` error because the `VolumeAttachment` still binds the RWO volume to the dead node. Two timers run on their own: about 50 s for the node lifecycle controller to mark the node `Unknown` (`--node-monitor-grace-period`), then 300 s of the default `unreachable` toleration before the old Pod is marked for deletion. The old Pod then stays `Terminating`, its containers still count as running, and the attach-detach controller does not begin to detach. After a force-delete of that Pod the controller waits its 6-minute `maxWaitForUnmountDuration` and force-detaches from the still-unhealthy node, so about 12 minutes is the best case by that path. The out-of-service taint on a node proven off skips the 6 minutes. A StatefulSet Pod does not even have a replacement before that, because its name is held by the `Terminating` Pod. This is why HA stateful systems replicate data rather than rely on volume re-attach.
 
 **Q: What is CSI and why does it matter?**
 **Short:** CSI is a standard plugin API decoupling Kubernetes from storage backends, letting vendors ship drivers implementing provisioning, attach, snapshot, and expansion uniformly.
@@ -775,7 +783,7 @@ The CSI driver's provisioner calls `GetCapacity` per StorageClass and topology s
 
 **Q: You create a `VolumeSnapshot` and nothing happens: no `VolumeSnapshotContent` and `readyToUse` never turns true. What can be missing?**
 **Short:** The snapshot CRDs, the control-plane snapshot controller, a `VolumeSnapshotClass` for the driver, or the driver's `csi-snapshotter` sidecar; the distribution installs the first two, not the driver.
-`VolumeSnapshot`, `VolumeSnapshotContent` and `VolumeSnapshotClass` are CRDs outside the core API, and the CRDs, the snapshot controller and the validating webhook are installed by the Kubernetes distribution, not by the CSI driver, so a hand-built cluster can have a perfectly good driver and no snapshot support. Dynamic snapshots then need a `VolumeSnapshotClass` whose `driver` matches the PVC's CSI driver (or a default class), a driver that implements snapshots, and its `csi-snapshotter` sidecar to turn the `VolumeSnapshotContent` into a `CreateSnapshot` call. The snapshot controller creates and binds the content object, the sidecar calls the storage backend, and either missing half leaves the snapshot pending. Check `kubectl get crd | grep snapshot`, the controller Pod, then the class and sidecar logs.
+`VolumeSnapshot`, `VolumeSnapshotContent` and `VolumeSnapshotClass` are CRDs outside the core API, and the CRDs and the snapshot controller are installed by the Kubernetes distribution, not by the CSI driver, so a hand-built cluster can have a perfectly good driver and no snapshot support. Dynamic snapshots then need a `VolumeSnapshotClass` whose `driver` matches the PVC's CSI driver (or a default class), a driver that implements snapshots, and its `csi-snapshotter` sidecar to turn the `VolumeSnapshotContent` into a `CreateSnapshot` call. The snapshot controller creates and binds the content object, the sidecar calls the storage backend, and either missing half leaves the snapshot pending. Check `kubectl get crd | grep snapshot`, the controller Pod, then the class and sidecar logs.
 
 **Q: What happens to the underlying storage snapshot when you delete a `VolumeSnapshot`, and what protects the source PVC?**
 **Short:** The `deletionPolicy` decides: `Delete` removes the storage snapshot with the `VolumeSnapshotContent`, `Retain` keeps both; a PVC in use as a snapshot source cannot be deleted until the snapshot is ready.
@@ -817,7 +825,7 @@ Deleting a `VolumeSnapshot` triggers the `deletionPolicy` set on the `VolumeSnap
 
 ### Scenario: StatefulSet database Pods stuck "Pending" after a node failure
 
-A self-hosted Postgres StatefulSet (`pg-0..2`) runs across a 3-AZ cluster. A node in `us-east-1a` fails. `pg-0` (which lived there) goes Pending and never recovers; the app loses its primary.
+A self-hosted Postgres StatefulSet (`pg-0..2`) runs across a 3-AZ cluster with one storage node in each AZ. The EC2 instance in `us-east-1a` fails and is terminated, so its Node object is deleted and the old `pg-0` with it. The controller creates `pg-0` again, but that Pod goes Pending and never recovers; the app loses its primary.
 
 ```mermaid
 flowchart LR
@@ -829,9 +837,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    setup["Cluster: nodes in 1a/1b/1c<br/>pg-0 PVC bound to EBS vol<br/>in us-east-1a (zonal, RWO)"] --> nodeDies["Node in 1a dies"]
-    nodeDies --> reschedAttempt["Scheduler places pg-0<br/>on a node in 1b"]
-    reschedAttempt --> cantAttach["EBS vol (1a) can't<br/>attach to a 1b node"]
+    setup["Cluster: nodes in 1a/1b/1c<br/>pg-0 PVC bound to EBS vol<br/>in us-east-1a (zonal, RWO)"] --> nodeDies["Node in 1a dies,<br/>Node object deleted"]
+    nodeDies --> reschedAttempt["Controller creates<br/>pg-0 again"]
+    reschedAttempt --> cantAttach["EBS vol (1a) allows<br/>only nodes in 1a,<br/>none is left"]
     cantAttach --> stuckPending["pg-0 stuck Pending<br/>(volume node affinity<br/>conflict)"]
 
     class setup base
@@ -839,7 +847,7 @@ flowchart LR
     class reschedAttempt mathOp
 ```
 
-Because the EBS volume is zone-locked, the scheduler's cross-AZ placement is exactly what strands `pg-0` — the fix below makes scheduling and storage topology-aware together.
+The nodes in 1b and 1c have room, but the EBS volume exists only in 1a, so the scheduler may not use them. A new node in 1a would free `pg-0`; a failure of the whole AZ would not. The fix below spreads the replicas and copies the data, so the database does not depend on one volume.
 
 ```yaml
 # BROKEN: no AZ spread, Immediate binding, and reliance on volume re-attach for HA.
@@ -877,7 +885,7 @@ The core lesson: **a single zonal RWO volume is not high availability.** Real HA
 
 **Discussion questions:**
 1. Why does spreading replicas across AZs require DB-level replication rather than shared storage?
-2. When the failed node recovers, what must happen to its old EBS volume, and how do you avoid split-brain?
+2. When a new node in `us-east-1a` attaches the old EBS volume after a replica was promoted, how do you avoid split-brain?
 3. How would a managed RDS Multi-AZ deployment change this calculus entirely? (It handles synchronous standby + failover for you.)
 
 ---

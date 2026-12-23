@@ -1,0 +1,124 @@
+# All checks are green. Why does the live shop use the test fraud check?
+writer devops-09
+page devops/gitops_argocd_flux/environment_promotion.md
+stage 3.6 4.1 100
+example 1 2 3 the numbers of the images in this drawing
+example 0 2 4 6 8 10 11 the clock runs to the eleven hours of the page
+SF cells 1.3,1.3 grey "_" side=146 tall=86 "stage folder in Git"
+PF cells 3.3,1.3 grey "_" side=146 tall=86 "prod folder in Git"
+CP cells 1.3,1.3 purple hidden "_" side=146 tall=86
+sI value 1.3,1.1 blue "image 2"
+sF value 1.3,1.5 blue "fraud: real"
+sI3 value 1.3,1.1 blue hidden "image 3"
+sFt value 1.3,1.5 orange hidden "fraud: test"
+pI value 3.3,1.1 blue "image 1"
+pF value 3.3,1.5 blue "fraud: real"
+c2 value 1.3,1.1 blue hidden "image 2"
+cF value 1.3,1.5 blue hidden "fraud: real"
+c3 value 1.3,1.1 blue hidden "image 3"
+cT value 1.3,1.5 orange hidden "fraud: test"
+G robot 3.3,2.66 blue h=32 "Argo CD" ""
+A server 2.1,2.66 blue h=32 "prod app" "image 1"
+K shield-check 0.95,2.36 green h=30 "real check"
+X wrench 0.95,3.16 orange h=28 "test check"
+t bar 2.0,3.52 grey w=150 0 "time" "0 h"
+lg text 0.53,3.82 left "orange: only for tests. purple: copied. green: healthy"
+o1 text 0.53,4.12 left ""
+o2 text 0.53,4.31 left ""
+
+> Each environment has a folder in Git: the image to run, and its own settings.
+quote Configuration is per environment, artifact is not.
+quote Argo CD synced it faithfully
+send PF G
+then send G A
+then link A K green
+then send A K
+
+> Image 2 passed in stage. The team copies the whole folder to prod. It works.
+quote The payments team's workflow copied overlays/stage/* into overlays/prod/.
+quote because the two overlays had happened to be identical
+show CP+c2+cF
+then move CP PF
+move c2 3.3,1.1
+move cF 3.3,1.5
+then hide pI+pF+CP
+send PF G
+then send G A
+then set A "image 2"
+then send A K
+expect 1 c2 blue
+expect 1 cF blue
+
+> Later someone points stage at a test fraud check. Stage now tries image 3.
+quote Then someone repointed staging at a new fraud-check service for a test
+hide sF
+show sFt from X
+then hide sI
+then show sI3
+expect 1 sFt orange
+
+> The next copy brings image 3 to prod, and the test address with it.
+quote the next promotion carried that endpoint to production
+move CP 1.3,1.3
+then show CP+c3+cT
+then move CP PF
+move c3 3.3,1.1
+move cT 3.3,1.5
+then hide c2+cF+CP
+send PF G
+then send G A
+then set A "image 3"
+unlink A K
+link A X orange
+then send A X
+expect 1 cT orange
+
+> Argo CD compares app and folder: both say test. So it stays green for 11 hours.
+quote the manifest matched Git and the pods were running
+quote Every GitOps health check was green for eleven hours.
+send PF G "test" orange
+send A G "test" orange
+then paint G green
+set G "Healthy"
+fill t 2/11
+set t "2 h"
+send A X
+then fill t 4/11
+set t "4 h"
+then fill t 6/11
+set t "6 h"
+send A X
+then fill t 8/11
+set t "8 h"
+then fill t 10/11
+set t "10 h"
+send A X
+then fill t 1
+set t "11 h"
+then set o1 "folder copied: 11 h with the test check, all green"
+
+> Go back to image 2 in prod. Now copy only the image. Prod keeps its own address.
+quote FIXED — extract ONLY the digest and write it into prod's own overlay.
+quote promotion writes exactly one field
+hide c3+cT
+paint G blue
+set G ""
+fill t 0
+set t "0 h"
+set A "image 2"
+unlink A X
+then show c2+cF
+link A K green
+then move c3 1.3,1.1
+then show c3
+then move c3 3.3,1.1
+then hide c2
+send PF G
+then send G A
+then set A "image 3"
+then send A K
+then paint G green
+set G "Healthy"
+set o2 "only the image copied: prod keeps the real check"
+expect 1 cF blue
+expect 1 c3 blue

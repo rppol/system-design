@@ -124,9 +124,13 @@ Both numbers look like policy statements but are computed from mechanism, not ch
     RPO worst case = 24 h,  RPO average = 12 h,  RTO = provision + restore = hours
 ```
 
+The 60 s for the promotion is an example value. A managed failover takes minutes (§6), so put in the time that your own drill measures.
+
 Serial summing is the part teams get wrong. Cutting detection to 30s with fast health checks removes 60s from a 180s chain — a real 33% win — but it cannot get you below the 90s that promotion and scaling already cost. Whichever term dominates is the only one worth optimising, and it is rarely the one with the tunable knob.
 
-One term is missing from that chain and it is the classic trap: **client DNS TTL**. Route53 deciding to serve the failover record does nothing for a client that cached the old answer. With the 3600s TTL from Pitfall 3, worst-case client recovery is `90 + 3600 = 3,690 s = 61.5 minutes` against a stated RTO of 3 minutes — a 20x overrun caused by a single line of config. This is why the fix uses an ALB alias with `evaluate_target_health`: alias records resolve against AWS's own short TTLs, deleting the term entirely rather than shrinking it.
+One term is missing from that chain and it is the classic trap: **client DNS TTL**. Route53 deciding to serve the failover record does nothing for a client that cached the old answer. With the 3600s TTL from Pitfall 3, worst-case client recovery is `90 + 3600 = 3,690 s = 61.5 minutes` against a stated RTO of 3 minutes — a 20x overrun caused by a single line of config. This is why the fix uses an ALB alias with `evaluate_target_health`: an alias to a load balancer is answered with the load balancer's own TTL of 60 s. The term does not go away, but it shrinks to `90 + 60 = 150 s`, and the client has moved before the 180 s chain ends.
+
+<!-- clip failover-waits-for-check-and-ttl -->
 
 ---
 
@@ -163,7 +167,7 @@ flowchart LR
     R53 -->|"PRIMARY"| ALB1
     R53 -.->|"SECONDARY<br/>on fail"| ALB2
     AUR1 -.->|"async replica lag"| AUR2
-    S3_1 -.->|"S3 CRR<br/>under 15min p99.99"| S3_2
+    S3_1 -.->|"S3 CRR + RTC<br/>99.9% in 15 min"| S3_2
 
     class ASG1 train
     class ASG2 frozen
@@ -175,6 +179,7 @@ Failover timeline (warm standby):
 sequenceDiagram
     participant R53 as Route53
     participant P as us-east-1 (Primary)
+    participant RUN as Failover automation
     participant A as Aurora (us-west-2)
     participant ASG as ASG (us-west-2)
 
@@ -183,12 +188,16 @@ sequenceDiagram
     P--xR53: no response
     Note over R53: t=0-30s - probes fail
     Note over R53: t~90s - 3 consecutive failures
-    R53-->>A: fail over DNS to DR record
-    Note over A: promote replica to writer<br/>(~30-60s)
-    R53-->>ASG: route live traffic to DR region
-    Note over ASG: t~120s - scale 2 to 20 nodes<br/>(warm pool / pre-baked AMIs)
+    R53-->>ASG: DNS answers now name the DR region
+    P--xRUN: probe from us-west-2 fails
+    RUN->>A: fail over the global cluster
+    Note over A: promote replica to writer<br/>(~60s)
+    RUN->>ASG: scale out
+    Note over ASG: t~150s - scale 2 to 20 nodes<br/>(warm pool / pre-baked AMIs)
     Note over R53,ASG: t~180s - full capacity restored<br/>RTO ~3 min, RPO ~ replica lag (seconds)
 ```
+
+Route53 changes only the DNS answer. Something else must promote the database and scale the servers: a runbook or an ARC Region switch plan (§11), started by a CloudWatch alarm in us-west-2 on a canary that tests the primary from there. An alarm always starts a plan in graceful mode, so set its Aurora step to failover: a switchover needs a healthy primary. Do not rely on the alarm of the Route53 health check here: its metrics exist only in us-east-1, the Region that failed, and its notification can come minutes late.
 
 ---
 
@@ -284,7 +293,15 @@ aws ram create-resource-share --name tier0-lag-restore \
 | One AZ impaired, AWS-detected | ARC zonal autoshift | AWS | Same, without a human |
 | Whole Region impaired | Route 53 failover / ARC Region switch | Health checks or you | Minutes plus data-layer promotion |
 
-Two rules make AZ evacuation work. Pre-scale: with 3 AZs, each must be sized for 150% of its normal share (about 67% utilization) so the remaining two can carry 100% of load, because zonal shift and autoshift do not wait for Auto Scaling, and capacity launched during an AZ event competes with every other customer doing the same. And watch connection reuse: a shift changes where new connections go, so long-lived keep-alive or gRPC connections to the shifted AZ keep flowing until they close; cap connection lifetime on clients and servers. A zonal shift also has no effect on a load balancer that is failing open because every target is unhealthy.
+Two rules make AZ evacuation work. Pre-scale: with 3 AZs, each must be sized for 150% of its normal share (about 67% utilization) so the remaining two can carry 100% of load, because zonal shift and autoshift do not wait for Auto Scaling, and capacity launched during an AZ event competes with every other customer doing the same.
+
+<!-- clip zone-loss-spare-capacity -->
+
+And watch connection reuse: a shift changes where new connections go, so long-lived keep-alive or gRPC connections to the shifted AZ keep flowing until they close; cap connection lifetime on clients and servers. A zonal shift also has no effect on a load balancer that is failing open because every target is unhealthy.
+
+The same happens when a whole Region fails:
+
+<!-- clip old-connection-stays-on-the-dead-region -->
 
 **Failback** is the reverse: once the primary region recovers, you re-establish replication *back* into it (now as a secondary), let it catch up, then perform a planned, low-traffic-window failover to promote it again. Skipping the catch-up step risks split-brain and data loss.
 
@@ -336,10 +353,10 @@ stateDiagram-v2
 
 | Strategy | RTO | RPO | Relative cost | Standby compute | Best for |
 |---|---|---|---|---|---|
-| Backup & Restore | 4–24 h | hours | 1x (storage only) | none | Dev/test, low-tier internal apps |
-| Pilot Light | 10–30 min | minutes | ~1.5x | DB only, app off | Cost-sensitive prod, tolerant of short outage |
-| Warm Standby | minutes | seconds | ~2–3x | scaled-down, live | Customer-facing apps, moderate budget |
-| Active/Active | seconds | ~0 (<1s) | ~2x+ full | full in both regions | Payments, trading, tier-0 critical |
+| Backup & Restore | 4–24 h | hours | lowest: production + stored backups | none | Dev/test, low-tier internal apps |
+| Pilot Light | 10–30 min | minutes | production + a replicated database | DB only, app off | Cost-sensitive prod, tolerant of short outage |
+| Warm Standby | minutes | seconds | production + a small live copy, below 2x | scaled-down, live | Customer-facing apps, moderate budget |
+| Active/Active | seconds | ~0 (<1s) | 2x or more, plus replication egress | full in both regions | Payments, trading, tier-0 critical |
 
 | Dimension | Sync replication | Async replication |
 |---|---|---|
@@ -352,7 +369,7 @@ stateDiagram-v2
 
 ## 9. When to Use / When NOT to Use
 
-**Use multi-site active/active when**: the workload is tier-0 (payments, auth, trading), every minute of downtime is quantifiably expensive (>$10k/min), and RPO 0 / RTO seconds is contractually required. Also when you already need geo-distributed read latency.
+**Use multi-site active/active when**: the workload is tier-0 (payments, auth, trading), every minute of downtime is quantifiably expensive (>$10k/min), and RPO near 0 / RTO seconds is contractually required. Also when you already need geo-distributed read latency.
 
 **Use warm standby when**: you are a customer-facing SaaS that can tolerate a few minutes of failover but not hours, and cannot justify doubling the full production footprint. This is the pragmatic default for most production systems.
 
@@ -390,7 +407,7 @@ resource "aws_route53_record" "primary" {
 
 ```hcl
 # FIX: attach a health check, use an alias with evaluate_target_health,
-# and a low TTL (alias to ALB needs no explicit TTL).
+# and a low TTL (an alias to an ALB uses the ALB's 60 s TTL).
 resource "aws_route53_health_check" "primary" {
   fqdn              = "primary-alb.example.com"
   type              = "HTTPS"
@@ -409,7 +426,7 @@ resource "aws_route53_record" "primary" {
   alias {
     name                   = aws_lb.primary.dns_name
     zone_id                = aws_lb.primary.zone_id
-    evaluate_target_health = true   # health drives failover, no stale TTL cache
+    evaluate_target_health = true   # health drives failover, clients cache for 60 s
   }
 }
 ```
@@ -426,7 +443,7 @@ resource "aws_route53_record" "primary" {
 | RDS cross-region read replica | Database | seconds–minutes | 10–30 min (promote) | Engine-log shipping (binlog on MySQL, WAL on PostgreSQL), manual promote |
 | DynamoDB Global Tables | Database | MREC: replication delay, typically under 1 s; MRSC: 0 | seconds | Mode fixed at creation: MREC (default, last-writer-wins) or MRSC (synchronous, exactly 3 Regions) |
 | AWS Route53 health checks | DNS failover | n/a | 60–90s detection + TTL | 30s/10s intervals, failover routing |
-| S3 CRR + RTC | Object storage | <15 min p99.99 | n/a (always available) | Object lock for ransomware protection |
+| S3 CRR + RTC | Object storage | 99.9% of objects within 15 min | n/a (always available) | Object lock for ransomware protection |
 | AWS Elastic Disaster Recovery (DRS) | Block/host | seconds (CDP) | minutes | Continuous block replication, pilot-light style |
 | ARC Region switch | Failover orchestration | inherits the data layer's | sum of its steps | Since 2025-08-01: a plan of ordered steps (Aurora Global Database switchover or failover, EC2 Auto Scaling / EKS / ECS scaling, Route 53 health checks, ARC routing controls, Lambda, manual approval) that runs the §4 RTO chain as one audited workflow. Plans replicate to every Region the app uses and run from that Region's data plane, so failover does not depend on the impaired Region; readiness is evaluated every 30 minutes |
 | AWS Backup logically air-gapped vault | Backup | backup frequency | restore time | Compliance-mode Vault Lock always on, AWS-owned key by default, RAM-shareable for restore from a clean account, MPA recovery if the owning account is lost |
@@ -530,9 +547,9 @@ They showed that even workloads entirely built on managed AWS services are not a
 
 ## 14. Case Study
 
-**Scenario**: A fintech payments API processes 4,000 transactions/sec, generating roughly $2.4M/hour. The business mandates RTO 5 minutes and RPO 0 for the ledger. The team initially deployed a single-region multi-AZ stack and "DR" consisted of nightly RDS snapshots — an effective RTO of 6+ hours and RPO of 24 hours, wildly out of spec.
+**Scenario**: A fintech payments API processes 4,000 transactions/sec, generating roughly $2.4M/hour. The business mandates RTO 5 minutes and, for the ledger, RPO 0 when an Availability Zone is lost and RPO 1 second when the Region is lost. The team initially deployed a single-region multi-AZ stack and "DR" consisted of nightly RDS snapshots — an effective RTO of 6+ hours and RPO of 24 hours, wildly out of spec.
 
-The redesign uses **active/active across us-east-1 and us-west-2**: Aurora Global Database (RPO <1s, but the ledger writer is pinned to one region with sync multi-AZ for true RPO 0 on committed transactions), Route53 latency routing with health-checked failover, and full app capacity in both regions. Failover is automatic; a region loss drains via Route53 in ~90s and the surviving region absorbs traffic it was already partly serving.
+The redesign uses **active/active across us-east-1 and us-west-2**: Aurora Global Database (the ledger writer stays in one Region, where Aurora stores each commit in several Availability Zones before it confirms, so the loss of a zone costs no committed transaction; the copy in the other Region is asynchronous, with a lag that is typically under 1 s), Route53 latency routing with health-checked failover, and full app capacity in both regions. The traffic fails over automatically, and the promotion of the database waits for one approval; a region loss drains via Route53 in ~90s and the surviving region absorbs traffic it was already partly serving. RPO 0 on a Region loss would need a store that writes to a second Region before it confirms, such as DynamoDB MRSC or Spanner, and each write would then wait for that round trip.
 
 The first failover game day exposed a latent bug: the application's database connection string was hardcoded to the primary region's writer endpoint, so even after Aurora promoted the secondary, the app kept dialing the dead region.
 
@@ -551,7 +568,7 @@ export DATABASE_URL="postgres://app@app-global.global-abc123xyz.global.rds.amazo
 # target_session_attrs=read-write reject a cached address that is no longer the writer.
 ```
 
-**Outcome**: After switching to the global writer endpoint and adding `target_session_attrs=read-write` so the driver refuses to write to a read-only node, the next game day measured RTO of 2 minutes 50 seconds and RPO 0 for committed transactions (verified by reconciling the last committed ledger ID across regions). The team now runs the region-evacuation game day monthly, and replication lag is alerted at 500 ms, half the RPO budget, giving headroom before any breach. The game day itself is an ARC Region switch plan (Aurora Global Database switchover, ECS scaling in us-west-2, a manual-approval step, then the Route 53 shift), so the drill and a real failover run the same steps in the same order, and the plan's 30-minute readiness check flags a broken step, such as a deleted IAM role, between drills.
+**Outcome**: After switching to the global writer endpoint and adding `target_session_attrs=read-write` so the driver refuses to write to a read-only node, the next game day measured RTO of 2 minutes 50 seconds and RPO 0 (verified by reconciling the last committed ledger ID across regions). The RPO of 0 belongs to the drill: a planned switchover waits until the other Region has every commit. A real Region loss costs the commits that are still in the lag, up to 4,000 transactions at 1 s. The team now runs the region-evacuation game day monthly, and replication lag is alerted at 500 ms, half the 1 s RPO budget, giving headroom before any breach. The game day itself is an ARC Region switch plan (a manual-approval step, Aurora Global Database switchover, ECS scaling in us-west-2, then the Route 53 shift), so the drill and a real failover run the same steps in the same order (a real one uses failover in place of switchover), and the plan's 30-minute readiness check flags a broken step, such as a deleted IAM role, between drills.
 
 ### Decoding the numbers behind the mandate
 
@@ -594,4 +611,4 @@ export DATABASE_URL="postgres://app@app-global.global-abc123xyz.global.rds.amazo
 
 That last line is the actual decision. §9 sets active/active's bar at $10k/min of downtime cost; this workload is 4x past it, so doubling the footprint is cheap relative to what it prevents — whereas a workload at $500/min running the same architecture is simply paying twice for nothing.
 
-The `$14.4M` figure is also why "nightly snapshots" was never a DR plan. It was not slightly out of spec: at 6h RTO it was 72x the mandated 5-minute target, and the $57.6M of exposed ledger exceeded a year of the standby region's cost by orders of magnitude. Finally, note the 500 ms lag alert — Aurora Global DB's RPO is "<1s", so alerting at half of that fires while there is still budget left, rather than confirming a breach after the fact. Alert at a fraction of the budget, never at the budget itself.
+The `$14.4M` figure is also why "nightly snapshots" was never a DR plan. It was not slightly out of spec: at 6h RTO it was 72x the mandated 5-minute target, and the $57.6M of exposed ledger exceeded a year of the standby region's cost by orders of magnitude. Finally, note the 500 ms lag alert — the RPO budget for a Region loss is 1 s, so alerting at half of that fires while there is still budget left, rather than confirming a breach after the fact. Alert at a fraction of the budget, never at the budget itself.

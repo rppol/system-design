@@ -1,0 +1,130 @@
+# The rules name every file that may enter. How does one more slip in?
+writer devops-08
+page devops/devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md
+stage 3.6 4 100
+example 1 the number of the first rule in the list
+qt text 1.35,0.72 "queue: read by build"
+Q cells 1.35,1.02 grey "_ _ _ _" side=36 tall=36
+nt text 3.4,0.72 "made by clone"
+N cells 3.4,1.02 blue "a b c" side=36 tall=36
+P cells 1.6,2.15 grey "_" side=190 tall=84
+pt text 1.6,1.88 "rule 1: MATCH clone"
+eq text 1.6,2.28 "= ?"
+L cells 3.4,2.15 grey hidden "_" side=130 tall=84
+lt text 3.4,1.87 ""
+lr text 3.4,2.06 ""
+A cells 1.95,3.12 grey "_ _ _ _" side=36 tall=36
+at text 1.06,3.12 right "allowed"
+V shield-check 3.4,3.35 grey h=32 "check" ""
+va value 0.75,1.02 blue hidden "a"
+vb value 1.15,1.02 blue hidden "b"
+vc value 1.55,1.02 blue hidden "c"
+ta value 3.0,1.02 blue hidden "a"
+tb value 3.4,1.02 blue hidden "b"
+tc value 3.8,1.02 blue hidden "c"
+vx value 1.95,1.02 orange hidden "x"
+lg text 0.53,3.9 left "orange: an extra file. green: has a twin, or passed"
+o1 text 0.53,4.16 left ""
+o2 text 0.53,4.34 left ""
+
+> The clone step makes files a, b and c. The build step reads them, and also x.
+quote an extra source file slipped into the build fails the trailing `DISALLOW *` rule
+show va from N[0]
+then show vb from N[1]
+then show vc from N[2]
+then show vx
+expect 1 vx orange
+
+> A check goes through a list of rules. Rule 1 takes files with a twin in clone.
+quote Pair this step's artifacts with another step's materials or products by path and hash. Matched artifacts are consumed
+then move va 1.2,2.28
+show ta
+then move ta 2,2.28
+then paint va+ta green
+then move va 1.35,3.12
+hide ta
+then move vb 1.2,2.28
+show tb
+then move tb 2,2.28
+then paint vb+tb green
+then move vb 1.75,3.12
+hide tb
+then move vc 1.2,2.28
+show tc
+then move tc 2,2.28
+then paint vc+tc green
+then move vc 2.15,3.12
+hide tc
+expect 3 va+vb+vc green
+
+> x has no twin in clone. Rule 1 does not stop it, it only leaves it in the queue.
+quote Rules run in order against a queue of artifacts, and each rule consumes what it matched.
+move vx 1.2,2.28
+then set eq "no twin"
+then move vx 1.95,1.02
+set eq "= ?"
+expect 1 vx orange
+
+> No rule is left. But each list has a hidden last rule, ALLOW all. It takes x.
+quote An implicit `ALLOW *` ends every list
+show L
+then set lt "hidden last rule"
+set lr "ALLOW *"
+then move vx 3.4,2.36
+then move vx 2.55,3.12
+then send L V green
+then paint V green
+set V "PASS"
+set o1 "no last rule written: x is allowed, the check passes"
+expect 1 V green
+
+> Start again, and write the last rule yourself: DISALLOW all. a, b and c pass.
+quote end each list with an explicit `DISALLOW *` or any unexpected file passes
+paint V grey
+set V ""
+set lt ""
+set lr ""
+move va 0.75,1.02
+move ta 3.0,1.02
+paint va+ta blue
+move vb 1.15,1.02
+move tb 3.4,1.02
+paint vb+tb blue
+move vc 1.55,1.02
+move tc 3.8,1.02
+paint vc+tc blue
+move vx 1.95,1.02
+then set lt "your last rule"
+set lr "DISALLOW *"
+then move va 1.2,2.28
+show ta
+then move ta 2,2.28
+then paint va+ta green
+then move va 1.35,3.12
+hide ta
+then move vb 1.2,2.28
+show tb
+then move tb 2,2.28
+then paint vb+tb green
+then move vb 1.75,3.12
+hide tb
+then move vc 1.2,2.28
+show tc
+then move tc 2,2.28
+then paint vc+tc green
+then move vc 2.15,3.12
+hide tc
+expect 3 va+vb+vc green
+
+> x is still in the queue when the last rule looks. So the whole check fails.
+quote Fail if any matching artifact is still unconsumed
+move vx 1.2,2.28
+then set eq "no twin"
+then move vx 3.4,2.36
+set eq "= ?"
+then paint vx red
+then send L V red
+then paint V red
+set V "FAIL"
+set o2 "DISALLOW * at the end: x is found, the check fails"
+expect 1 vx red

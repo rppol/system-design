@@ -148,17 +148,18 @@ flowchart LR
         build --> syftnode("syft")
         syftnode --> sbom(["SBOM<br/>CycloneDX JSON"])
 
-        fulcio("Fulcio cert<br/>OIDC, 10-min TTL") -.-> sign("cosign sign")
-        build --> sign
+        cve -->|"pass"| push(["push"])
+        fulcio("Fulcio cert<br/>OIDC, 10-min TTL") -.-> sign("cosign sign<br/>by digest")
+        push --> sign
         sign --> rekor[["Rekor<br/>append-only log"]]
 
-        build --> attest("cosign attest<br/>SLSA provenance")
+        push --> attest("cosign attest<br/>SLSA provenance")
     end
 
-    cve -->|"pass"| push(["push"])
-    sign --> push
-    attest --> push
+    cve -->|"fail"| halt(["STOP"])
     push --> registry[("Registry")]
+    sign --> registry
+    attest --> registry
     registry --> admission{"Admission Controller<br/>verify sig + identity + Rekor"}
     admission -->|"pass"| admit(["ADMIT"])
     admission -->|"fail"| deny(["DENY"])
@@ -169,10 +170,10 @@ flowchart LR
     class sbom,push io
     class registry base
     class admit train
-    class deny lossN
+    class deny,halt lossN
 ```
 
-Every artifact fans out from the build step into four parallel checks — the Trivy CVE gate, the syft SBOM, keyless signing through Fulcio and Rekor, and the SLSA attestation — before the registry hands the image to the cluster, where the admission controller performs the one non-bypassable gate: verifying signature, identity, and Rekor inclusion before it admits or denies the pod.
+A failed CVE gate stops the pipeline. An image that passes is pushed, and then cosign signs its digest and attaches the SLSA attestation, because both are stored in the registry next to the image. The registry then hands the image to the cluster, where the admission controller performs the one non-bypassable gate: verifying signature, identity, and Rekor inclusion before it admits or denies the pod.
 
 **Keyless signing trust flow.**
 
@@ -244,9 +245,8 @@ gitleaks protect --staged --redact --exit-code 1
 **Step 2 — SCA + image scan with Trivy.** Trivy pulls a vulnerability DB (~600 MB, refreshed every 6 hours) and matches it against OS packages and language lockfiles. Gate the build on severity.
 
 ```bash
-trivy image --severity HIGH,CRITICAL --exit-code 1 \
-  --ignore-unfixed myrepo/api:${GIT_SHA}
-# exit 1 → pipeline fails; --ignore-unfixed avoids noise from unpatchable CVEs
+trivy image --severity HIGH,CRITICAL --exit-code 1 myrepo/api:${GIT_SHA}
+# exit 1 → pipeline fails, also for a CVE that has no fix yet
 ```
 
 **Step 3 — Generate an SBOM with syft.** A Software Bill of Materials lists every component. CycloneDX and SPDX are the two standard formats.
@@ -264,7 +264,7 @@ cosign sign --yes myrepo/api@${DIGEST}
 # Rekor returns an entry UUID; the signature is now publicly auditable
 ```
 
-**Step 5 — Attach SLSA provenance.** cosign attest binds the build metadata (builder ID, source commit, materials) as an in-toto attestation. Build L3 requires the build platform itself to generate and sign this provenance outside the user-controlled job, so a compromised build step cannot forge it.
+**Step 5 — Attach SLSA provenance.** cosign attest binds the build metadata (builder ID, source commit, materials) as an in-toto attestation. Build L3 requires the build platform itself to generate and sign this provenance outside the user-controlled job, so a compromised build step cannot forge it. A job that writes `provenance.json` itself, as below, is at Build L1. GitHub artifact attestations reach L2, and L3 when the build runs in a reusable workflow.
 
 ```bash
 cosign attest --yes --type slsaprovenance1 \
@@ -285,6 +285,8 @@ permissions:
 **Dependency pinning** closes the typosquat and dependency-confusion gap. Lockfiles must pin to a digest or exact version with an integrity hash, never a floating range. A `package.json` entry of `"left-pad": "^1.0.0"` lets a hijacked 1.9.9 land silently; the `package-lock.json` integrity hash (`sha512-...`) is what actually protects you, so the lockfile must be committed and CI must run `npm ci` (lockfile-strict), not `npm install`.
 
 **Trusted publishing** removes the long-lived registry token from the publishing side. The package registry (npm, PyPI) trusts one named CI workflow through OIDC: the CI run presents its identity token, and the registry returns a short-lived publish credential bound to that repo and workflow, so no npm or PyPI token exists on a maintainer laptop or in CI secrets to steal. npm needs CLI 11.5.1+ and Node 22.14.0+, accepts GitHub Actions, GitLab CI/CD, and CircleCI cloud runners, and attaches Sigstore provenance automatically when publishing a public package from a public repo on GitHub Actions or GitLab. After enabling it, set the package's publishing access to "Require two-factor authentication and disallow tokens" so a stolen token cannot publish at all.
+
+<!-- clip one-stolen-token-republishes-every-package -->
 
 ### in-toto layouts and links
 
@@ -339,6 +341,8 @@ The key objects are elided (`{}`); a real layout carries each key's type, scheme
 | `REQUIRE` | The named artifact must be present |
 
 Rules run in order against a queue of artifacts, and each rule consumes what it matched. An implicit `ALLOW *` ends every list, so end each list with an explicit `DISALLOW *` or any unexpected file passes.
+
+<!-- clip extra-file-slips-past-an-open-rule-list -->
 
 A **link** is the evidence one functionary signs for one step. `in-toto-run` wraps the command, hashes the materials before it runs and the products after, records `byproducts` (stdout, stderr and `return-value`) and the `command`, and signs the result as `<step>.<keyid prefix>.link`:
 
@@ -429,6 +433,8 @@ crane digest ghcr.io/org/api:${GIT_SHA}-rebuild
 
 `SOURCE_DATE_EPOCH=context` takes the time from a Git build context, but a local directory context leaves it unset, so CI that checks out the repo and builds `.` must set the number itself.
 
+<!-- clip second-builder-catches-the-poisoned-one -->
+
 ### Worked arithmetic
 
 **The 10-minute certificate, checked a year later.** A Fulcio certificate is valid for 10 minutes, but verification normally happens long after it expired:
@@ -443,6 +449,8 @@ Wall-clock check: 2027-12-06 > 10:10:00Z  ->  would fail, so verifiers do not us
 ```
 
 The verifier asks "was the certificate valid when the signature was made?", and the trusted time comes from the transparency log entry or a signed timestamp, never from the signer's clock. A signature without either has no trusted time, so the expired certificate cannot be honoured. The short window also limits a stolen ephemeral key: a signature it makes after the 10 minutes carries a trusted time outside the window and fails, and a signature made inside the window passes only if it was logged in Rekor or timestamped by a TSA, and a Rekor entry is public.
+
+<!-- clip expired-certificate-still-verifies -->
 
 **CVE triage volume across a fleet.** Use the 40-service platform from the case study and the SBOM size from Step 3:
 
@@ -676,7 +684,7 @@ Failing closed means that when the verifier cannot confirm a signature — Rekor
 
 **Q: A dependency has a CRITICAL CVE but no fix is available. How do you handle the gate?**
 **Short:** Assess whether the vulnerable code path is reachable, and if not, suppress it with a documented, time-boxed VEX justification rather than blanket-ignoring every CRITICAL.
-First assess exploitability in your context — is the vulnerable code path reachable? If unreachable, use `--ignore-unfixed` or a documented VEX (Vulnerability Exploitability eXchange) statement to suppress it with a recorded justification, rather than blanket-ignoring all CRITICALs. The goal is to keep the gate meaningful: unconditional suppression trains developers to ignore the scanner, so every waiver must be time-boxed and reviewed.
+First assess exploitability in your context — is the vulnerable code path reachable? If unreachable, suppress that one CVE with a documented VEX (Vulnerability Exploitability eXchange) statement, which Trivy reads with `--vex`. Do not use `--ignore-unfixed` for this: it hides every CVE that has no fix, reachable or not. The goal is to keep the gate meaningful: unconditional suppression trains developers to ignore the scanner, so every waiver must be time-boxed and reviewed.
 
 **Q: What is provenance and why is it stronger than scanning?**
 **Short:** Provenance is signed metadata proving how an artifact was built, letting you reject anything that didn't come from your trusted builder, defending against threats scanning can't catch.
@@ -740,7 +748,7 @@ Log4Shell (CVE-2021-44228) scored a maximum CVSS 10.0 and sat inside an estimate
 - Sign with keyless cosign and require Rekor inclusion; pin the signer identity regexp to one workflow on one branch.
 - Use OIDC federation for all cloud and registry access; eliminate long-lived static credentials.
 - Run scanners in fail-fast mode on PRs and fail-closed verification at admission, but always ship a tested break-glass path.
-- Target SLSA L3 (non-falsifiable provenance) as the pragmatic bar; document VEX justifications for every suppressed CVE with an expiry date.
+- Target SLSA L3 as the pragmatic bar: the build platform, not the job, writes and signs the provenance. Document VEX justifications for every suppressed CVE with an expiry date.
 - Rebuild base images on a schedule (nightly or weekly) so CVE counts do not silently accumulate.
 - Verify provenance with signatures required and the signer named (`slsa-verifier build --signer ...`, or an admission policy with `identities`); a `builder.id` string alone proves nothing.
 - Use one package index per ecosystem (an internal proxy), put internal npm packages under an owned scope, and install with hashes.
@@ -753,7 +761,7 @@ Log4Shell (CVE-2021-44228) scored a maximum CVSS 10.0 and sat inside an estimate
 
 **Scenario.** A fintech platform ships 40 microservices to EKS. An audit finds that any image pushed to the registry — including a developer's laptop build — can be deployed, and a near-miss occurs when a typosquatted PyPI package (`reqeusts` instead of `requests`) lands in a build. The mandate: only images built by the official CI pipeline, scanned clean, and signed may run in production, verifiable cryptographically.
 
-**Design.** GitHub Actions builds each service with `id-token: write`, scans with Trivy gating on HIGH/CRITICAL, generates a CycloneDX SBOM with syft, signs keyless with cosign, and attaches SLSA provenance. A Sigstore policy-controller admission webhook in `enforce` mode verifies every pod against the CI workflow identity and Rekor.
+**Design.** GitHub Actions installs dependencies only from a reviewed, hash-pinned requirements file, builds each service with `id-token: write`, scans with Trivy gating on HIGH/CRITICAL, generates a CycloneDX SBOM with syft, signs keyless with cosign, and attaches SLSA provenance. A Sigstore policy-controller admission webhook in `enforce` mode verifies every pod against the CI workflow identity and Rekor.
 
 **BROKEN → FIX: the CI signing step that signed a mutable tag.**
 
@@ -766,17 +774,19 @@ cosign sign --yes myrepo/api:latest    # signs whatever :latest points to NOW
 ```
 
 ```bash
-# FIX: capture the immutable digest and sign/deploy exactly that
+# FIX: scan before the push, then capture the immutable digest and sign/deploy exactly that
 docker build -t myrepo/api:${GIT_SHA} .
+trivy image --severity HIGH,CRITICAL --exit-code 1 myrepo/api:${GIT_SHA}
 DIGEST=$(docker push myrepo/api:${GIT_SHA} | grep -oE 'sha256:[a-f0-9]{64}')
-trivy image --severity HIGH,CRITICAL --exit-code 1 myrepo/api@${DIGEST}
 syft myrepo/api@${DIGEST} -o cyclonedx-json > sbom.json
 cosign sign --yes myrepo/api@${DIGEST}
-cosign attest --yes --type slsaprovenance1 --predicate provenance.json myrepo/api@${DIGEST}
+cosign attest --yes --type slsaprovenance1 --predicate provenance.json myrepo/api@${DIGEST}   # written by this job: Build L1
 # Deployment manifest references myrepo/api@${DIGEST} — the exact signed artifact.
 ```
 
-**Outcome.** After a 3-week staged rollout (warn → enforce per namespace), 100% of production images are signed and provenance-bearing. The next typosquat attempt is caught at the Trivy gate, and an attempted manual `kubectl apply` of a laptop-built image is denied by the webhook in ~200ms with a clear "no matching signatures" error. The SBOM store later answers a Log4Shell-style query across all 40 services in under 5 seconds. See [`kubernetes_security`](../kubernetes_security/kubernetes_security.md) for the complementary pod-runtime controls and [`secrets_management`](../secrets_management/secrets_management.md) for the OIDC-to-cloud trust setup.
+<!-- clip tag-moves-digest-stays -->
+
+**Outcome.** After a 3-week staged rollout (warn → enforce per namespace), 100% of production images are signed and provenance-bearing. The next typosquat attempt stops at `pip install --require-hashes`, because the misspelled name has no reviewed hash (Trivy finds known CVEs, and a fresh malicious package has none), and an attempted manual `kubectl apply` of a laptop-built image is denied by the webhook in ~200ms with a clear "no matching signatures" error. The SBOM store later answers a Log4Shell-style query across all 40 services in under 5 seconds. See [`kubernetes_security`](../kubernetes_security/kubernetes_security.md) for the complementary pod-runtime controls and [`secrets_management`](../secrets_management/secrets_management.md) for the OIDC-to-cloud trust setup.
 
 **The staged rollout that got there without an outage:**
 

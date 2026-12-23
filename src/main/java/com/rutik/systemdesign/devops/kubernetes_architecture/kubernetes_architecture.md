@@ -75,13 +75,15 @@ faultsTolerated = N - quorum
 
 The reason a strict majority is required — rather than, say, any two nodes — is that two majorities of the same cluster must always share at least one member. That overlap is what makes it impossible for two halves of a partitioned cluster to both elect a leader and both accept writes.
 
+<!-- clip old-leader-without-majority -->
+
 | Symbol | What it is |
 |--------|------------|
 | `N` | Total configured etcd members, including ones currently down |
 | `floor(N/2) + 1` | Strict majority — the smallest set that cannot coexist with a rival set |
 | `faultsTolerated` | Members that may fail while the cluster still accepts writes |
 | split-brain | Two leaders accepting conflicting writes. Impossible when every majority overlaps |
-| quorum loss | Fewer than `quorum` members alive; etcd goes **read-only**, not degraded-writable |
+| quorum loss | Fewer than `quorum` members alive; etcd accepts **no writes**, and its default (linearizable) reads fail too |
 
 **Walk one example.** Odd and even sizes side by side, which is where the rule earns its keep:
 
@@ -98,7 +100,7 @@ The reason a strict majority is required — rather than, say, any two nodes —
 
 Look at the `N=3` and `N=4` rows. Adding a fourth member raises quorum from 2 to 3, so you still tolerate exactly one failure — you have bought an extra machine, an extra fsync participant on every write, and zero additional resilience. Even sizes are strictly worse, never merely neutral, which is why the guidance is a hard "odd only" rather than a preference.
 
-Note also what `faultsTolerated` does *not* mean. At `N=3` losing two members does not give you a degraded single-node cluster; `quorum = 2` is unreachable, so etcd refuses all writes and the entire control plane freezes — the same read-only outcome as the NOSPACE alarm in Section 6, reached from a different direction.
+Note also what `faultsTolerated` does *not* mean. At `N=3` losing two members does not give you a degraded single-node cluster; `quorum = 2` is unreachable, so etcd refuses all writes and all default reads, and the entire control plane freezes. The NOSPACE alarm in Section 6 also stops writes, but it still allows reads.
 
 ### Key controllers
 
@@ -181,7 +183,7 @@ sequenceDiagram
     participant eps as EndpointSlice<br/>controller
 
     kubectl->>api: 1. POST deploy.yaml (replicas=3)
-    Note right of api: authn → authz (RBAC)<br/>→ admission → validate
+    Note right of api: authn → authz (RBAC)<br/>→ mutate → check schema<br/>→ validating admission
     api->>etcd: 2. write Deployment object
     etcd-->>api: 201 Created
     dc->>api: 3. watch: new Deployment
@@ -197,7 +199,9 @@ sequenceDiagram
     Note over kubectl,eps: every step is an independent loop<br/>reading/writing etcd via the apiserver
 ```
 
-*Seven independent reconciliation loops, chained only by what each one watches through the apiserver in etcd — no controller ever calls another directly.*
+*Five independent reconciliation loops, chained only by what each one watches through the apiserver in etcd — no controller ever calls another directly.*
+
+<!-- clip one-apply-passes-through-five-loops -->
 
 ---
 
@@ -228,6 +232,8 @@ stateDiagram-v2
 
 *Every controller runs this same loop independently. Because it is level-triggered — re-entering at Watching on a periodic resync, not only on the event that changed something — a crashed or restarted controller simply re-converges on its next tick instead of losing state.*
 
+<!-- clip lost-event-still-converges -->
+
 ### The request path through the API server
 
 ```mermaid
@@ -254,7 +260,7 @@ flowchart LR
     class fanout req
 ```
 
-*A request must clear five checks — two of them gates that can reject it outright — before it is ever written to etcd; only after the write does the change fan out to every watcher.*
+*A request must clear five checks, and each of them can reject it, before it is ever written to etcd; only after the write does the change fan out to every watcher.*
 
 Admission webhooks (mutating, then validating) are where policy engines (OPA Gatekeeper, Kyverno) and sidecar injectors hook in — see [kubernetes_security](../kubernetes_security/kubernetes_security.md) and [policy_as_code_and_compliance](../policy_as_code_and_compliance/policy_as_code_and_compliance.md).
 
@@ -379,7 +385,7 @@ spec:
       queuing: {queues: 64, handSize: 6, queueLengthLimit: 50}
 ```
 
-**Read the mechanism, not just the YAML.** The API server's total concurrency budget (`--max-requests-inflight` / `--max-mutating-requests-inflight`) is divided across every `Limited` priority level by `nominalConcurrencyShares` — so a level with a small share is throttled even when nothing else on the cluster is busy; the ceiling is proportional to the share, not to idle capacity. A request that can't get a seat within its level either waits in a bounded queue (`queueLengthLimit`) or is rejected outright with **HTTP 429**, and 429s are cheap for the server to produce compared to letting the request run unbounded. Built-in `system` and `leader-election` levels are pre-provisioned precisely so a flooding workload level can never starve the control loops that keep the cluster alive.
+**Read the mechanism, not just the YAML.** The API server's total concurrency budget (`--max-requests-inflight` / `--max-mutating-requests-inflight`) is divided across every `Limited` priority level by `nominalConcurrencyShares`. This share is the starting limit, not a fixed one: the server regularly lends idle seats to busy levels, within each level's `lendablePercent` and `borrowingLimitPercent`, and gives them back when their owner needs them. To hold a noisy client at its own share, set `borrowingLimitPercent: 0`. A request that can't get a seat within its level either waits in a bounded queue (`queueLengthLimit`) or is rejected outright with **HTTP 429**, and 429s are cheap for the server to produce compared to letting the request run unbounded. The built-in `leader-election` level lends no seats, `system` (the nodes) lends at most 33% of its own, and `workload-high` (kube-controller-manager and kube-scheduler) lends at most 50%, so a flood in `workload-low` cannot starve the control loops that keep the cluster alive.
 
 Applied to §14: the label-sync operator's unconditional `List`+`Patch` loop would have hit its own `workload-low` queue limit and started drawing 429s long before `apiserver_request_duration` P99 reached 8 seconds cluster-wide — APF turns a cluster-wide outage into one operator's own back-pressure.
 
@@ -398,10 +404,10 @@ etcd's MVCC store keeps every historical revision of every key until **compactio
 **1. Compaction — drop revisions older than the retention window.**
 
 ```bash
-# kubeadm-managed clusters set periodic auto-compaction by default:
-#   --auto-compaction-mode=periodic  --auto-compaction-retention=1h
-# (etcd itself does not auto-compact unless one of the --auto-compaction-* flags is set —
-# a self-managed cluster that drops these flags is the most common cause of unbounded growth.)
+# In a Kubernetes cluster the API server does this by default, every 5 minutes:
+#   kube-apiserver --etcd-compaction-interval=5m   (0 turns it off)
+# etcd itself does not compact unless --auto-compaction-retention is set.
+# By hand, for example when compaction was off or writes outran it:
 etcdctl compact "$(etcdctl endpoint status --write-out=json | jq -r '.[0].Status.header.revision')"
 ```
 
@@ -423,6 +429,8 @@ etcdctl compact <revision>         # permitted even while NOSPACE is raised
 etcdctl defrag --endpoints=...     # per member; reclaims the file space
 etcdctl alarm disarm               # required — the alarm does not clear itself
 ```
+
+<!-- clip dead-history-fills-the-database -->
 
 The pitfall to avoid: raising `--quota-backend-bytes` without compacting or defragging first just buys a larger window before the same unbounded-growth cause fills it again.
 
@@ -481,6 +489,8 @@ sequenceDiagram
 The reflector resumes from its last RV on a normal disconnect. Only when that RV has left the server's history does it pay for a full relist.
 
 **Why a quiet watch hits 410 more often than a busy one.** The RV a client stores only advances when it receives an event. A kubelet watches only the pods on its own node, so it can go many minutes with no event while other writes move the etcd revision far ahead. After a disconnect, its stored RV is older than the history window, so it relists although nothing it cares about changed. Watch bookmarks fix this. With `allowWatchBookmarks=true` the server may send a `BOOKMARK` event that holds an object with only `metadata.resourceVersion` set, which means "you have every change up to this RV". The client stores it and resumes from a recent point. The docs give no interval and no promise that any bookmark arrives, so a client must still handle 410. client-go informers request bookmarks by default.
+
+<!-- clip resume-point-ages-out-of-history -->
 
 **Worked example: the cost of 410 storms.** Assume a 20,000-pod cluster, about 8 KiB per pod object as JSON, and 300 informers that list pods cluster-wide (operators, agents, admission controllers):
 
@@ -577,10 +587,10 @@ stateDiagram-v2
     [*] --> Writable
     state "NOSPACE alarm" as NS
     Writable --> NS: DB size crosses<br/>quota-backend-bytes (2 GiB default)
-    NS --> Writable: etcdctl defrag + compact,<br/>clear the alarm
+    NS --> Writable: etcdctl compact, defrag,<br/>then alarm disarm
 ```
 
-*The 2 GiB default quota is a hard boundary, not a soft warning: crossing it flips etcd into the NOSPACE alarm, and the whole cluster — including the self-healing writes that would normally fix things — stops accepting writes until a defrag brings the DB back below quota.*
+*The 2 GiB default quota is a hard boundary, not a soft warning: crossing it flips etcd into the NOSPACE alarm, and the whole cluster — including the self-healing writes that would normally fix things — stops accepting writes until you compact, defrag, and disarm the alarm, in that order.*
 
 **Secrets in that database are not encrypted by default.** The API server's default provider is `identity`, which writes objects to etcd as they are, so an etcd snapshot like the one above contains readable Secrets. Encryption at rest is an API server feature (`--encryption-provider-config`), and etcd itself stays unaware of it. The KMS v2 configuration, the key hierarchy, and the rewrite of existing objects are in [kubernetes_security](../kubernetes_security/kubernetes_security.md).
 
@@ -698,7 +708,7 @@ The **API server** is the front door and sole hub — it authenticates, authoriz
 
 **Q: Walk through exactly what happens when you `kubectl apply` a Deployment with 3 replicas.**
 **Short:** The API server admits and persists the Deployment, the Deployment/ReplicaSet controllers create Pods, the scheduler binds them, and each node's kubelet starts the containers.
-kubectl POSTs to the API server, which runs authn → authz (RBAC) → mutating/validating admission → schema validation, then writes the Deployment to etcd. The Deployment controller observes it and creates a ReplicaSet; the ReplicaSet controller sees desired=3, actual=0 and creates 3 Pod objects (Pending). The scheduler picks nodes and writes each Pod's `nodeName`. Each node's kubelet sees its bound Pod, calls the CRI runtime to pull the image and start the container, then reports status; the EndpointSlice controller adds ready pod IPs to the Service.
+kubectl POSTs to the API server, which runs authn → authz (RBAC) → mutating admission → schema validation → validating admission, then writes the Deployment to etcd. The Deployment controller observes it and creates a ReplicaSet; the ReplicaSet controller sees desired=3, actual=0 and creates 3 Pod objects (Pending). The scheduler picks nodes and writes each Pod's `nodeName`. Each node's kubelet sees its bound Pod, calls the CRI runtime to pull the image and start the container, then reports status; the EndpointSlice controller adds ready pod IPs to the Service.
 
 **Q: What does "declarative" and "level-triggered" mean, and why does it matter?**
 **Short:** Declarative means specifying desired end state rather than steps, and level-triggered means reconciling current-vs-desired rather than reacting to events — together making the system self-healing.
@@ -786,11 +796,11 @@ APF gives each priority level a share of concurrency, which caps CPU well becaus
 
 **Q: A single client is flooding the API server. How does Kubernetes contain that without an admin intervening?**
 **Short:** API Priority and Fairness classifies every request into a FlowSchema-selected priority level with its own concurrency share, so a flooding client queues or gets 429s instead of starving everyone else.
-**API Priority and Fairness (APF)** assigns every request to a `PriorityLevelConfiguration` via a matching `FlowSchema`, and each `Limited` level gets a fixed slice (`nominalConcurrencyShares`) of the API server's total concurrency budget. A client that exceeds its level's share either waits in a bounded queue or is rejected with HTTP 429 — it cannot borrow capacity from the `system` or `leader-election` levels, which is exactly what keeps a hot-looping operator (§14) from starving the scheduler and `kubectl`. Diagnose it with `apiserver_flowcontrol_rejected_requests_total` and `apiserver_flowcontrol_current_inqueue_requests` per FlowSchema, not with generic API server latency alone.
+**API Priority and Fairness (APF)** assigns every request to a `PriorityLevelConfiguration` via a matching `FlowSchema`, and each `Limited` level gets a share (`nominalConcurrencyShares`) of the API server's total concurrency budget. A level can borrow seats that other levels leave idle, and the owner gets them back when its own demand returns. A client that exceeds its level's current limit either waits in a bounded queue or is rejected with HTTP 429. `leader-election` lends nothing, `system` (the nodes) lends at most 33% of its seats, and `workload-high` (kube-controller-manager and kube-scheduler) at most 50%, which keeps a hot-looping operator (§14) from starving the control loops. Diagnose it with `apiserver_flowcontrol_rejected_requests_total` and `apiserver_flowcontrol_current_inqueue_requests` per FlowSchema, not with generic API server latency alone.
 
 **Q: etcd hit its NOSPACE alarm. Why doesn't raising `--quota-backend-bytes` fix it?**
 **Short:** Raising the quota just delays the same alarm, because the fix is compacting old revisions and defragmenting the file, not giving the same unbounded growth more room.
-Raising the quota buys a bigger window but does not address why the DB filled up — if the cause was unconditional writes or a disabled compaction retention, the larger quota fills again on the same trajectory. The actual fix is `etcdctl compact <revision>` (permitted even while NOSPACE is set, since it's the sanctioned recovery path), then `etcdctl defrag` per member to reclaim the file space compaction only freed internally, then `etcdctl alarm disarm` — compaction alone does not shrink the file, and the alarm does not clear itself. Prevent recurrence with `--auto-compaction-mode=periodic --auto-compaction-retention=1h` (kubeadm's default) and alerts on `etcd_mvcc_db_total_size_in_bytes` well before the quota.
+Raising the quota buys a bigger window but does not address why the DB filled up — if the cause was unconditional writes or a disabled compaction retention, the larger quota fills again on the same trajectory. The actual fix is `etcdctl compact <revision>` (permitted even while NOSPACE is set, since it's the sanctioned recovery path), then `etcdctl defrag` per member to reclaim the file space compaction only freed internally, then `etcdctl alarm disarm` — compaction alone does not shrink the file, and the alarm does not clear itself. Prevent recurrence by keeping the API server's own compaction on (`--etcd-compaction-interval=5m` is the default, `0` turns it off), by stopping needless writes, and with alerts on `etcd_mvcc_db_total_size_in_bytes` well before the quota.
 
 **Q: How do leader election and quorum interact for the controller-manager and scheduler in an HA control plane?**
 **Short:** Every replica runs, but only the Lease-holding leader is active; losing quorum blocks the Lease renewal itself, so the whole control loop stalls, not just fails over.
@@ -873,12 +883,14 @@ flowchart TD
 *Symptom map: three user-visible symptoms and the control-plane metrics behind them all trace back to one operator treating the API server and etcd as free — the root cause confirmed below.*
 
 ```go
-// BROKEN: the operator's core loop.
+// BROKEN: the operator's core loop. Its rest.Config sets QPS = -1, which turns off
+// client-go's own limiter (5 requests per second by default).
 func (o *Operator) run() {
   for {
     pods, _ := o.client.CoreV1().Pods("").List(ctx, metav1.ListOptions{}) // 4000 objects, every 2s
     for _, p := range pods.Items {
-      o.client.CoreV1().Pods(p.Namespace).Patch(...)  // patches even when unchanged -> new etcd revisions
+      // sets the label and a "last-synced" time, so every patch changes the pod -> new etcd revision
+      go o.client.CoreV1().Pods(p.Namespace).Patch(...)
     }
     time.Sleep(2 * time.Second)
   }
@@ -907,7 +919,7 @@ The broken loop's numbers are all in the code above; multiplying them out is wha
 ```
 readLoad   = objectCount / interval
 writeLoad  = objectCount / interval          (because the patch is unconditional)
-etcdGrowth = writeLoad x revisionsPerWrite   (every patch mints a new MVCC revision)
+etcdGrowth = writeLoad x revisionsPerWrite   (every patch writes a new time, so a new revision)
 ```
 
 **The idea behind it.** "One `List` of everything on a 2-second timer is not one request — it is a sustained request rate equal to the whole cluster's object count divided by your sleep."
@@ -918,7 +930,7 @@ The dangerous term is `objectCount`, because it grows with the cluster while `in
 |--------|------------|
 | `objectCount` | `4000` pods — every one deserialized on every pass, no field selector |
 | `interval` | The hardcoded `time.Sleep(2 * time.Second)` |
-| `revisionsPerWrite` | 1 per patch, even a no-op patch that sets a label to its current value |
+| `revisionsPerWrite` | 1 per patch, because each one writes a new `last-synced` time. The API server skips the etcd write only when a patch changes nothing at all |
 | inflight limit | The apiserver's concurrency cap; saturating it queues *every other* component |
 | `etcdGrowth` | Why the DB reached `1.9 GiB` against the default `2 GiB` quota |
 
@@ -934,7 +946,7 @@ The dangerous term is `objectCount`, because it grows with the cluster while `in
   P99 improvement: 8000 ms / 45 ms = ~178x
 ```
 
-Seven million writes an hour, none of which change anything, is the whole story: it saturates the inflight limit (starving the scheduler, HPA, and `kubectl` alike), and each revision is retained until compaction, which is what walked the DB to 95% of its 2 GiB quota with only 0.1 GiB of headroom left. The idempotent guard — `if desiredLabel(pod) == pod.Labels["team"] { continue }` — takes the steady-state write rate to literally zero, which is a far bigger win than merely making the writes cheaper.
+Seven million writes an hour, none of which change anything except a time stamp, is the whole story: it saturates the inflight limit (starving the scheduler, HPA, and `kubectl` alike), and each revision is retained until compaction, which is what walked the DB to 95% of its 2 GiB quota with only 0.1 GiB of headroom left. The idempotent guard — `if desiredLabel(pod) == pod.Labels["team"] { continue }` — takes the steady-state write rate to literally zero, which is a far bigger win than merely making the writes cheaper.
 
 Operationally the team also defragmented etcd (`etcdctl defrag`) to reclaim space below the quota and added alerts on `apiserver_current_inflight_requests` and `etcd_mvcc_db_total_size_in_bytes`.
 

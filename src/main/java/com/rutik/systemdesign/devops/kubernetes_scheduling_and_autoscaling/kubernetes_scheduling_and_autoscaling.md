@@ -96,7 +96,7 @@ apiVersion: resource.k8s.io/v1
 kind: DeviceClass
 metadata: {name: gpu}
 spec:
-  selectors: [{cel: {expression: "device.attributes['gpu.vendor'] == 'nvidia'"}}]
+  selectors: [{cel: {expression: "device.driver == 'gpu.nvidia.com'"}}]
 ---
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
@@ -108,10 +108,12 @@ spec:
 ---
 apiVersion: v1
 kind: Pod
+metadata: {name: train}
 spec:
   resourceClaims: [{name: gpu, resourceClaimTemplateName: gpu-claim}]
   containers:
     - name: train
+      image: registry.example.com/train:1.0
       resources: {claims: [{name: gpu}]}   # no integer count -- the claim IS the request
 ```
 
@@ -380,13 +382,15 @@ cgroup v2:  cpu.max = "<quota> <period>"
 
 The trap: a pod limited to `500m` running 4 worker threads burns its 50000us of quota in the first **12.5ms** of the window (4 threads x 12.5ms = 50ms of CPU time), then sits frozen for the remaining 87.5ms. Average utilization reports a comfortable 50%, while p99 latency picks up an ~87ms stall. That is why the config omits `limits.cpu` on the latency path and keeps only the memory cap — memory has no such time-slicing, it is a hard OOM-kill ceiling.
 
+<!-- clip quota-used-up-then-wait -->
+
 ### Topology spread (HA across zones)
 
 ```yaml
 topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: topology.kubernetes.io/zone
-    whenUnsatisfiable: DoNotSchedule      # hard: never let one zone hold too many
+    whenUnsatisfiable: DoNotSchedule      # hard: no new Pod in a zone that is already 1 ahead
     labelSelector: {matchLabels: {app: web}}
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
@@ -413,9 +417,11 @@ nodeSelector: {nvidia.com/gpu.present: "true"}
 # blends spot+on-demand, and consolidates underused nodes.
 apiVersion: karpenter.sh/v1
 kind: NodePool
+metadata: {name: general}
 spec:
   template:
     spec:
+      nodeClassRef: {group: karpenter.k8s.aws, kind: EC2NodeClass, name: default}
       requirements:
         - {key: karpenter.sh/capacity-type, operator: In, values: ["spot","on-demand"]}
         - {key: kubernetes.io/arch, operator: In, values: ["amd64","arm64"]}
@@ -429,6 +435,7 @@ spec:
 ```yaml
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
+metadata: {name: worker}
 spec:
   scaleTargetRef: {name: worker}
   minReplicaCount: 0                # scale to ZERO when the queue is empty (cost!)
@@ -501,6 +508,7 @@ This is what makes VPA's `InPlaceOrRecreate` mode useful, and it is also a manua
 ```yaml
 apiVersion: policy/v1
 kind: PodDisruptionBudget
+metadata: {name: web}
 spec:
   minAvailable: 2                   # during node drains/upgrades, keep >=2 web Pods up
   selector: {matchLabels: {app: web}}
@@ -541,7 +549,9 @@ The subtlety worth internalizing is that a PDB never *stops* a drain — it make
 
 Step 2 is the whole point: in the case study below, the upgrade evicted 2 of 3 replicas at once and then the third, because with no PDB `disruptionsAllowed` is effectively unbounded. With the budget in place the drain simply takes longer and checkout never drops below 2 Ready pods.
 
-Note the arithmetic trap at small replica counts. With `replicas: 3`, writing `minAvailable: "50%"` gives `ceil(0.50 x 3) = 2` — the same as `minAvailable: 2`, so `disruptionsAllowed` is 1 and the drain proceeds one pod at a time. But `maxUnavailable: "50%"` on the same 3 replicas would permit 1 eviction too, and if you ever scale to 2 replicas the percentage form pins `minAvailable` at 1 while the fixed `minAvailable: 2` would pin `disruptionsAllowed` at 0 and **block drains forever** — a PDB set at or above your replica count deadlocks every node upgrade in the cluster.
+Note the arithmetic trap at small replica counts. With `replicas: 3`, writing `minAvailable: "50%"` gives `ceil(0.50 x 3) = 2` — the same as `minAvailable: 2`, so `disruptionsAllowed` is 1 and the drain proceeds one pod at a time. `maxUnavailable: "50%"` is not the same rule: Kubernetes rounds it up too, so on 3 replicas it allows `ceil(0.50 x 3) = 2` evictions and leaves 1 Pod. At 2 replicas, `minAvailable: "50%"` needs 1 Pod and still allows 1 eviction, while the fixed `minAvailable: 2` puts `disruptionsAllowed` at 0 and **blocks drains forever**. A PDB with a floor at or above your replica count deadlocks every node upgrade in the cluster.
+
+<!-- clip budget-at-zero-stalls-the-drain -->
 
 ---
 
@@ -601,10 +611,14 @@ containers:
 
 ```yaml
 # FIX: a PDB bounds voluntary disruptions.
+apiVersion: policy/v1
 kind: PodDisruptionBudget
+metadata: {name: web}
 spec: {minAvailable: 2, selector: {matchLabels: {app: web}}}
 # Now `kubectl drain` evicts only down to the budget, never below 2 ready Pods.
 ```
+
+<!-- clip drain-takes-the-last-replica -->
 
 ---
 
@@ -687,7 +701,7 @@ VPA right-sizes a Pod's requests/limits from observed historical usage and rewri
 
 **Q: What's the difference between a hard (`DoNotSchedule`) and soft (`ScheduleAnyway`) topology spread constraint?**
 **Short:** `DoNotSchedule` blocks placement outright once the configured skew would be exceeded, while `ScheduleAnyway` places the Pod anyway and only prefers better balance.
-`DoNotSchedule` blocks placement outright once the configured skew would be exceeded, while `ScheduleAnyway` places the Pod anyway and only prefers a more balanced node. In the module's example, the zone-level constraint uses `DoNotSchedule` with `maxSkew: 1` so no zone can ever hold more than one extra Pod versus the least-loaded zone, guaranteeing the spread but risking a Pod stuck Pending if no zone has room. The hostname-level constraint uses `ScheduleAnyway` so node-level balance is a preference, not a hard requirement, keeping Pods schedulable even when perfect balance isn't achievable. Use `DoNotSchedule` where the availability guarantee (cross-zone HA) matters more than schedulability, and `ScheduleAnyway` where running slightly unbalanced beats leaving a Pod Pending.
+`DoNotSchedule` blocks placement outright once the configured skew would be exceeded, while `ScheduleAnyway` places the Pod anyway and only prefers a more balanced node. In the module's example, the zone-level constraint uses `DoNotSchedule` with `maxSkew: 1` so the scheduler never places a Pod in a zone where it would make that zone lead the least-loaded zone by more than one Pod; the risk is a Pod stuck Pending if no zone has room. The check runs only at placement: a scale-down or a node loss can leave the zones uneven, and no Pod moves to repair it. The hostname-level constraint uses `ScheduleAnyway` so node-level balance is a preference, not a hard requirement, keeping Pods schedulable even when perfect balance isn't achievable. Use `DoNotSchedule` where the availability guarantee (cross-zone HA) matters more than schedulability, and `ScheduleAnyway` where running slightly unbalanced beats leaving a Pod Pending.
 
 **Q: How do node affinity and Pod anti-affinity differ as placement controls?**
 **Short:** Node affinity matches a Pod against node labels, while Pod anti-affinity constrains placement relative to other Pods, such as never co-locating replicas.
@@ -786,6 +800,7 @@ spec:
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
+metadata: {name: checkout}
 spec: {minAvailable: 2, selector: {matchLabels: {app: checkout}}}
 ```
 
@@ -832,6 +847,8 @@ The `min over each resource` is the part everyone drops. Nodes do not fill up gr
      8 pods x 250m =  2000m of 8000m  =  25%   <- 6000m stranded, billed, idle
     26 pods x 250m =  6500m of 8000m  =  81%
 ```
+
+<!-- clip requests-fill-the-node-while-cpu-sits-idle -->
 
 CPU binds in both columns, so CPU requests alone set the density: dropping `1000m` to `300m` is a `3.33x` request cut. The fleet only shrank `80 / 40 = 2.0x`, and average utilization rose exactly in step, `60 / 30 = 2.0x` — the same real work packed twice as densely needs half the nodes, which is the consistency check that tells you the numbers are real. The realized `2.0x` lands below the `3.33x` CPU ratio and the `2048 / 768 = 2.67x` memory ratio because DaemonSets and kubelet reserves take a fixed bite out of every node, pods do not divide evenly into node shapes, and topology spread forces some nodes to stay partly empty to keep one replica per AZ. Treat the request ratio as the ceiling on savings, never the forecast.
 

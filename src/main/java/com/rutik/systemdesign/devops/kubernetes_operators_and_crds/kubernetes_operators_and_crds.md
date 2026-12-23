@@ -120,21 +120,23 @@ flowchart LR
 
     start(["Reconcile"]) --> get("get the CR")
     get --> exists{"CR exists?"}
-    exists -->|"no, deleted"| cleanup("Finalizer cleanup,<br/>return")
-    exists -->|"yes"| observe("observe<br/>actual state")
+    exists -->|"no, gone"| gone(["return"])
+    exists -->|"yes"| deleting{"deletion<br/>time set?"}
+    deleting -->|"yes"| cleanup("clean up outside,<br/>remove finalizer")
+    deleting -->|"no"| observe("observe<br/>actual state")
     observe --> diff("diff spec<br/>and actual")
     diff --> apply("apply(step)<br/>idempotent: skip if correct")
     apply --> upd("cr.status = actual<br/>update(cr)")
     upd --> requeue(["requeue after 30s"])
     requeue -.->|"level-triggered<br/>safety net"| start
 
-    class start,upd io
-    class get,exists,observe,diff mathOp
+    class start,upd,gone io
+    class get,exists,deleting,observe,diff mathOp
     class cleanup frozen
     class apply train
     class requeue req
 ```
-*The generic shape every operator's `Reconcile` function follows: fetch the CR, exit early if deleted, diff spec against observed reality, apply idempotent steps, publish status, and requeue — the dotted loop-back is the periodic resync that makes this level-triggered and self-healing.*
+*The generic shape every operator's `Reconcile` function follows: fetch the CR, return if it is gone, run the finalizer cleanup if it has a deletion time, diff spec against observed reality, apply idempotent steps, publish status, and requeue — the dotted loop-back is the periodic resync that makes this level-triggered and self-healing.*
 
 ---
 
@@ -192,6 +194,8 @@ kubectl get crd postgresclusters.db.example.com -o jsonpath='{.status.storedVers
 
 The same API rewrites Secrets after an encryption-at-rest key rotation.
 
+<!-- clip old-versions-stay-on-disk-after-the-switch -->
+
 ### Conversion webhooks: hub and spoke
 
 `StorageVersionMigration` rewrites stored objects, but something must still translate between versions whose shapes differ. With `conversion.strategy: None` (the default) the API server only rewrites `apiVersion`, which is correct only when every version has the same schema. When `v2` turns `spec.backup: daily` into `spec.backup: {schedule: daily, retentionDays: 30}`, the CRD needs `strategy: Webhook`:
@@ -248,6 +252,8 @@ func (dst *PostgresCluster) ConvertFrom(srcRaw conversion.Hub) error {
 
 The annotation is the important part. A `v1` client reads the object, changes `replicas`, and writes it back. Without the annotation, `retentionDays` is lost on that round trip, because `v1` has no field to carry it.
 
+<!-- clip old-client-write-drops-the-new-field -->
+
 `ctrl.NewWebhookManagedBy(mgr, &v1.PostgresCluster{}).Complete()` registers the `/convert` handler when the scheme holds a hub and convertible spokes for the kind. The conversion webhook sits on the read path: every request, list or watch for a version other than the stored one goes through it. If its pods are down, those reads fail, which breaks every informer that watches that version. Run it with at least two replicas and a PodDisruptionBudget, and convert old objects with `StorageVersionMigration` so most reads need no conversion.
 
 ### A user creates an instance
@@ -300,6 +306,8 @@ if err := r.Status().Update(ctx, &cr); err != nil { return ctrl.Result{}, err }
 ```
 
 A client that waits for `Ready=True` must also check `observedGeneration == metadata.generation`; otherwise it reads the verdict on the previous spec. `kubectl wait --for=condition=Ready` makes that check only when the field exists: it reads the condition's `observedGeneration`, falls back to `status.observedGeneration`, and keeps waiting while it is older than `metadata.generation`. An operator that never sets either field gets no such protection, and `kubectl wait` returns at once on the stale `True`. `meta.SetStatusCondition` only moves `lastTransitionTime` when `status` actually flips, which keeps the field meaningful for "how long has this been failing".
+
+<!-- clip stale-ready-answers-for-the-old-spec -->
 
 ### Server-side apply in the reconciler
 
@@ -395,10 +403,11 @@ stateDiagram-v2
 // Without a finalizer, deleting the CR could orphan cloud resources (S3 backup bucket, EBS vols).
 // A finalizer blocks deletion until cleanup runs:
 if cr.DeletionTimestamp != nil {
-    r.deleteBackups(ctx, &cr)               // external cleanup
+    if err := r.deleteBackups(ctx, &cr); err != nil {   // external cleanup
+        return ctrl.Result{}, err            // keep the finalizer and try again
+    }
     controllerutil.RemoveFinalizer(&cr, myFinalizer)
-    r.Update(ctx, &cr)                       // now the CR is actually deleted
-    return ctrl.Result{}, nil
+    return ctrl.Result{}, r.Update(ctx, &cr) // now the CR is actually deleted
 }
 ```
 
@@ -421,6 +430,8 @@ kubectl get postgrescluster orders-db -o jsonpath='{.metadata.finalizers}'   # [
 DELETE /apis/db.example.com/v1/namespaces/prod/postgresclusters/orders-db
 {"kind": "DeleteOptions", "apiVersion": "v1", "propagationPolicy": "Foreground"}
 ```
+
+<!-- clip three-ways-to-delete-a-parent -->
 
 Three rules catch operator authors:
 
@@ -532,13 +543,16 @@ Keep the webhook only for checks that need an external call or a lookup that CEL
 ### Idempotency is the rule
 
 ```go
-// BROKEN: creates a new backup CronJob every reconcile -> duplicates pile up.
+// BROKEN: the CronJob uses GenerateName, so every reconcile creates one more -> duplicates pile up.
+// (With a fixed name, the second Create fails with AlreadyExists and the spec never updates.)
 r.Create(ctx, newBackupCronJob(&cr))
 
 // FIX: create-or-update (server-side apply / get-then-update) -> converges, no duplicates.
 cj := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: cr.Name + "-backup", Namespace: cr.Namespace}}
 controllerutil.CreateOrUpdate(ctx, r.Client, cj, func() error { mutate(cj, &cr); return nil })
 ```
+
+<!-- clip second-run-changes-nothing-or-appends-again -->
 
 ---
 
@@ -609,7 +623,7 @@ flowchart TD
 ```go
 // BROKEN: unconditionally creating child resources each reconcile.
 func (r *Reconciler) Reconcile(...) {
-    r.Create(ctx, newCronJob(&cr))     // every loop -> another CronJob -> N duplicate backups
+    r.Create(ctx, newCronJob(&cr))     // GenerateName: every loop -> another CronJob -> N duplicate backups
 }
 ```
 
@@ -620,7 +634,9 @@ controllerutil.CreateOrUpdate(ctx, r.Client, cj, func() error { mutate(cj); retu
 
 **Pitfall 2 — No finalizer; deleting a CR orphans external resources.** Deleting a `PostgresCluster` leaves its S3 backup bucket, cloud volumes, or DNS records behind, leaking cost and creating drift. FIX: add a finalizer that performs external cleanup before allowing deletion.
 
-**Pitfall 3 — Edge-triggered logic that breaks on missed events.** Reacting only to "create" events means a controller restart (which replays nothing) leaves resources unmanaged. FIX: reconcile from current observed state with a periodic resync (`RequeueAfter`), so the controller self-heals after restarts and missed events — the level-triggered model.
+**Pitfall 3 — Edge-triggered logic that breaks on missed events.** A controller that reacts only to "create" events never repairs a child that someone deletes later, and it never receives the events that fired while it was down. An informer lists all existing objects at start and hands each one to the handler as an add, but a deletion in the gap leaves no event. FIX: reconcile from current observed state with a periodic resync (`RequeueAfter`), so the controller self-heals after restarts and missed events — the level-triggered model.
+
+<!-- clip lost-event-still-converges -->
 
 **Pitfall 4 - Dropping an old CRD version while etcd still holds objects in it.** Flipping `storage: true` to `v2` does not rewrite stored `v1` objects.
 
@@ -706,7 +722,7 @@ Every spec write increments `metadata.generation`, but the operator's status sti
 
 **Q: What is level-triggered vs edge-triggered, and why does it matter for operators?**
 **Short:** Level-triggered acts on current observed state regardless of which event led there, which operators need because restarts and dropped events make edge-triggering unreliable.
-Edge-triggered reacts to specific events (the "create" happened); level-triggered acts on the current observed state regardless of which event led there. Operators must be level-triggered: a controller restart replays no events, and watch streams can drop events, so reconciling from current state (with periodic resync) is the only way to reliably converge and self-heal. Edge-triggered operators silently leave resources unmanaged after restarts.
+Edge-triggered reacts to specific events (the "create" happened); level-triggered acts on the current observed state regardless of which event led there. Operators must be level-triggered: the API server does not resend the events that fired while a controller was down, and watch streams can break, so reconciling from current state (with periodic resync) is the only way to reliably converge and self-heal. An informer helps at start, because it lists every existing object and queues each one, but only a handler that compares the full current state makes use of that.
 
 **Q: What are finalizers and why do operators need them?**
 **Short:** A finalizer blocks an object's deletion until removed, letting an operator clean up external resources like cloud volumes before the CR disappears.
@@ -803,7 +819,7 @@ The maturity model measures how much day-2 operational knowledge is encoded in t
 
 ### Scenario: A homegrown "backup operator" silently stops protecting databases after a restart
 
-A team wrote a simple operator: when a `Database` CR is *created*, it sets up a backup CronJob. It worked in testing. Months later they discover several production databases have no recent backups — and a restore is needed after a corruption incident.
+A team wrote a simple operator: when a `Database` CR is *created*, it sets up a backup CronJob. It uses a raw watch, not an informer: at start it lists the databases only to read the current `resourceVersion`, skips them, and watches from there. It worked in testing. Months later they discover several production databases have no recent backups — and a restore is needed after a corruption incident.
 
 **BROKEN operator behavior — the failure cascade**
 
@@ -839,7 +855,7 @@ flowchart TD
 ```go
 // BROKEN: edge-triggered, non-idempotent, no status, no leader election.
 func (r *Reconciler) onCreate(cr *Database) {           // only fires on create events
-    r.Create(ctx, newBackupCronJob(cr))                 // duplicates if it ever re-fires
+    r.Create(ctx, newBackupCronJob(cr))                 // GenerateName: two replicas create two CronJobs
 }
 ```
 
@@ -864,7 +880,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 // main(): mgr started with LeaderElection: true so only one replica reconciles.
 ```
 
-After the fix, the operator re-reconciles every `Database` on startup and every 10 minutes, recreating any missing/drifted backup CronJob and publishing `status.lastBackup`. The team added an alert on `status.lastBackup` age, so a missing backup pages within an hour instead of being discovered during a restore.
+After the fix, the operator re-reconciles every `Database` on startup (the informer's first list queues each one) and every 10 minutes, recreating any missing/drifted backup CronJob and publishing `status.lastBackup`. The team added an alert on `status.lastBackup` age, so a missing backup pages within an hour instead of being discovered during a restore.
 
 **Outcome:** backup coverage returned to 100% and became self-healing; the `status.lastBackup` field plus an alert turned a silent multi-week gap into a sub-hour detection. The root cause was the two cardinal operator sins — edge-triggered logic and non-idempotent reconciliation — which the level-triggered, idempotent rewrite eliminated.
 

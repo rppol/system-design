@@ -1,0 +1,126 @@
+# DNS moved to the healthy Region after 90 s. Why is one client down for an hour?
+writer devops-08
+page devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md
+stage 3.6 4.35 100
+example 0 1 2 3 30 the misses, and the minutes that are left half way
+math 3600 / 60 = 60
+math 90 + 1800 = 1890
+ck text 0.53,0.74 left ""
+ct text 0.53,0.92 left ""
+S server 1.75,0.95 grey h=32 "DNS" ""
+at text 2.27,0.74 "answer"
+R value 2.94,0.74 blue "Region 1"
+ms text 3.71,0.74 ""
+U user 0.9,1.95 grey h=32 "client" ""
+B cells 1.13,2.98 grey "_" side=116 tall=104
+bt text 1.13,2.62 "its copy"
+L bar 1.13,3.19 orange w=88 0
+lt text 1.13,3.36 ""
+A server 3.4,1.95 blue h=32 "Region 1" ""
+Z server 3.4,3.05 purple h=32 "Region 2" ""
+k1 value 1.13,2.9 blue hidden "Region 1"
+k2 value 1.13,2.9 purple hidden "Region 2"
+lg text 0.53,3.82 left "orange: how long the client keeps its copy. red: down"
+o1 text 0.53,4.1 left ""
+o2 text 0.53,4.28 left ""
+
+> A client asks DNS for a site: Region 1. It keeps a copy for 3600 s.
+quote With the 3600s TTL from Pitfall 3
+send U S "where?"
+then show k1 from S
+then fill L 1
+set lt "60 min left"
+then send A U "page" green
+expect 1 k1 blue
+
+> Later, Region 1 fails. DNS checks every 30 s and moves after 3 misses: 2 so far.
+quote request_interval 30 s x failure_threshold 3 = 90 s
+fill L 1.5/60
+set lt "90 s left"
+then paint A red
+set ck "0 s"
+set ct "since the failure"
+then send S A "well?" lost
+set ck "30 s"
+set lt "60 s left"
+then send S A "well?" lost
+set ck "60 s"
+set lt "30 s left"
+expect 1 A red
+
+> Worst case: the copy ends now. The client asks, and gets Region 1 once more.
+quote worst-case client recovery is
+fill L 0
+set lt "0 s left"
+set ck "almost 90 s"
+then hide k1
+then send U S "where?"
+then show k1 from S
+then fill L 1
+set lt "60 min left"
+then send S A "well?" lost
+set ck "90 s"
+set ms "3 misses"
+then set R "Region 2"
+paint R purple
+expect 1 k1 blue
+
+> DNS has the right answer now. The client does not ask, it uses its copy.
+quote does nothing for a client that cached the old answer
+fill L 30/60
+set lt "30 min left"
+set ck "1890 s"
+then send U A "page?" lost
+expect 1 k1 blue
+
+> At 3690 s the copy ends. The client asks again, and now it gets Region 2.
+quote 90 + 3600 = 3,690 s = 61.5 minutes
+fill L 0
+set lt "0 min left"
+set ck "3690 s"
+then hide k1
+then send U S "where?"
+then show k2 from S
+then fill L 1
+set lt "60 min left"
+then send U Z
+then send Z U "ok" green
+set o1 "keep for 3600 s: works again after 3690 s"
+expect 1 k2 purple
+
+> Back to just before 90 s. Now a copy lives 60 s. The client asks, as before.
+quote the load balancer's own TTL of 60 s
+hide k2
+set ck "almost 90 s"
+set ms ""
+set R "Region 1"
+paint R blue
+fill L 0
+set lt "0 s left"
+then send U S "where?"
+then show k1 from S
+then fill L 1
+set lt "60 s left"
+then send S A "well?" lost
+set ck "90 s"
+set ms "3 misses"
+then set R "Region 2"
+paint R purple
+then send U A "page?" lost
+expect 1 k1 blue
+
+> At 150 s the copy ends. The client asks and is back, long before the hour.
+quote 90 + 60 = 150 s
+fill L 0
+set lt "0 s left"
+set ck "150 s"
+then hide k1
+then send U S "where?"
+then show k2 from S
+then fill L 1
+set lt "60 s left"
+then send U Z
+then send Z U "ok" green
+set o2 "keep for 60 s: works again after 150 s"
+expect 1 k2 purple
+

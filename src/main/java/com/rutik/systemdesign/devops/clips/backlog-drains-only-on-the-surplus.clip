@@ -1,0 +1,285 @@
+# The readers were down for 4 hours. How long until they catch up?
+writer devops-09
+page devops/event_streaming_operations/event_streaming_operations.md
+stage 3.6 3.51 100
+math 50000 * 3600 = 180000000
+math 10000 * 3600 = 36000000
+math 720 / 36 = 20
+math 4 * 5 = 20
+math 60000 / 10000 = 6
+math 100000 / 10000 = 10
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 the hours of the clock in this drawing
+example 720 684 648 612 576 540 504 468 432 396 360 324 288 252 216 180 144 108 72 36 the waiting messages in millions, 36 million in each box
+A server 0.8,1.76 grey h=30 "shop" ""
+at text 0.8,1.3 "50,000/s"
+B cells 2,1.6 grey "_" side=122 tall=108
+bt text 2,0.88 "waiting: 0"
+S cells 3.16,1.6 grey "_" side=28 tall=100
+T cells 3.42,1.22 grey hidden "_" side=28 tall=24
+U cells 3.42,1.730 grey hidden "_" side=28 tall=74
+G gear 3.86,1.76 blue h=30 "readers" ""
+gt text 3.45,0.88 "50,000/s"
+c1 cells 1.18,1.6 blue hidden "_|_|_|_|_" side=22 tall=15
+c2 cells 1.18,1.6 blue hidden "_|_|_|_|_" side=22 tall=15
+c3 cells 1.18,1.6 blue hidden "_|_|_|_|_" side=22 tall=15
+c4 cells 1.18,1.6 blue hidden "_|_|_|_|_" side=22 tall=15
+c5 cells 1.18,1.6 blue hidden "_|_|_|_|_" side=22 tall=15
+x cells 2.14,1.22 blue hidden "_" side=22 tall=15
+c bar 2,2.42 orange w=150 0 "time" ""
+k0 text 1.25,2.62 "0"
+k1 text 1.55,2.62 "4"
+k2 text 2,2.62 "10"
+k3 text 2.75,2.62 "20 h"
+lg text 0.53,2.9 left "one box: 36M messages. 5 boxes come each hour"
+lh text 0.53,3.08 left "blue: a box of messages. green frame: read now"
+o1 text 0.53,3.34 left ""
+o2 text 0.53,3.53 left ""
+o3 text 0.53,3.72 left ""
+
+> 50,000 messages come each second. The readers take them as fast as they come.
+quote Consume rate `c` | Messages/s the group can process; must exceed `p` to ever catch up
+quote a topic producing 50,000 msg/s
+show c1 from A
+then move c1 2.42,1.6
+then move c1 3.16,1.6
+then paint S[0] green
+then hide c1
+paint S[0] grey
+then move c1 1.18,1.6
+then show c2 from A
+then move c2 2.42,1.6
+then move c2 3.16,1.6
+then paint S[0] green
+expect 1 S green
+
+> The readers stop for 4 hours. The shop goes on, so 720M messages pile up.
+quote 4 x 3,600 x 50,000 = 720,000,000 messages of lag
+quote a 20% boost takes 20 hours to undo a 4-hour outage
+fail G
+set G "stopped"
+set gt "0/s"
+hide c2
+paint S[0] grey
+then move c2 1.18,1.6
+then show c3 from A
+then move c3 2.42,1.6
+fill c 1/20
+set bt "waiting: 180M"
+then show c4 from A
+then move c4 2.14,1.6
+fill c 2/20
+set bt "waiting: 360M"
+then show c5 from A
+then move c5 1.86,1.6
+fill c 3/20
+set bt "waiting: 540M"
+then show c1 from A
+then move c1 1.58,1.6
+fill c 4/20
+set bt "waiting: 720M"
+expect 20 c3+c4+c5+c1 blue
+
+> From 0 h they work again at 50,000: 5 boxes in, 5 out an hour. The pile stays.
+quote c = 50,000 (matches produce) surplus = 0 -> never drains
+heal G
+set G ""
+set gt "50,000/s"
+fill c 0
+then show c2 from A
+then move c3 3.16,1.6
+fill c 1/20
+set bt "waiting: 720M"
+move c4 2.42,1.6
+move c5 2.14,1.6
+move c1 1.86,1.6
+move c2 1.58,1.6
+then paint S[0] green
+then hide c3
+paint S[0] grey
+then move c3 1.18,1.6
+then show c3 from A
+then move c4 3.16,1.6
+fill c 2/20
+set bt "waiting: 720M"
+move c5 2.42,1.6
+move c1 2.14,1.6
+move c2 1.86,1.6
+move c3 1.58,1.6
+then paint S[0] green
+then set o1 "50,000/s: the pile stays at 720M"
+expect 20 c5+c1+c2+c3 blue
+
+> Start again with 60,000: 6 boxes out, 5 in. The pile loses 1 box an hour.
+quote c = 60,000 (+20% headroom) surplus = 10,000
+fill c 0
+show T
+set gt "60,000/s"
+hide c4
+paint S[0] grey
+then move c4 1.18,1.6
+then show c4 from A
+show x
+hide c1[0]
+then move c5 3.16,1.6
+move x T[0]
+move c1 2.42,1.6
+move c2 2.14,1.6
+move c3 1.86,1.6
+move c4 1.58,1.6
+fill c 1/20
+set bt "waiting: 684M"
+then paint S[0] green
+paint T[0] green
+expect 19 c1+c2+c3+c4 blue
+
+> Each hour is the same: 1 box less. A stop of 4 hours costs 20 hours.
+quote 720,000,000 / 10,000 = 72,000 s = 20 hours
+send A B "5/h"
+send B S "6/h"
+then hide c1[1]
+fill c 2/20
+set bt "waiting: 648M"
+then hide c1[2]
+fill c 3/20
+set bt "waiting: 612M"
+then hide c1[3]
+fill c 4/20
+set bt "waiting: 576M"
+then hide c1[4]
+fill c 5/20
+set bt "waiting: 540M"
+then move c2 2.42,1.6
+move c3 2.14,1.6
+move c4 1.86,1.6
+then hide c2[0]
+fill c 6/20
+set bt "waiting: 504M"
+then hide c2[1]
+fill c 7/20
+set bt "waiting: 468M"
+then hide c2[2]
+fill c 8/20
+set bt "waiting: 432M"
+then hide c2[3]
+fill c 9/20
+set bt "waiting: 396M"
+then hide c2[4]
+fill c 10/20
+set bt "waiting: 360M"
+then move c3 2.42,1.6
+move c4 2.14,1.6
+then hide c3[0]
+fill c 11/20
+set bt "waiting: 324M"
+then hide c3[1]
+fill c 12/20
+set bt "waiting: 288M"
+then hide c3[2]
+fill c 13/20
+set bt "waiting: 252M"
+then hide c3[3]
+fill c 14/20
+set bt "waiting: 216M"
+then hide c3[4]
+fill c 15/20
+set bt "waiting: 180M"
+then move c4 2.42,1.6
+then hide c4[0]
+fill c 16/20
+set bt "waiting: 144M"
+then hide c4[1]
+fill c 17/20
+set bt "waiting: 108M"
+then hide c4[2]
+fill c 18/20
+set bt "waiting: 72M"
+then hide c4[3]
+fill c 19/20
+set bt "waiting: 36M"
+then hide c4[4]
+fill c 20/20
+set bt "waiting: 0"
+expect 0 c1+c2+c3+c4
+then set o2 "60,000/s: all read after 20 h"
+
+> Start again with 100,000: 10 boxes out, 5 in. The pile loses 5 an hour.
+quote c = 100,000 (2x capacity) surplus = 50,000
+fill c 0
+hide c1+c2+c3+c4+c5+x
+paint S[0] grey
+paint T[0] grey
+then move c5 1.18,1.6
+show c1[0..4]
+show c2[0..4]
+show c3[0..4]
+show c4[0..4]
+move c1 2.42,1.6
+move c2 2.14,1.6
+move c3 1.86,1.6
+move c4 1.58,1.6
+then show c1+c2+c3+c4
+show U
+set gt "100,000/s"
+set bt "waiting: 720M"
+then show c5 from A
+then move c1 3.16,1.6
+move c2 3.42,1.6
+fill c 1/20
+set bt "waiting: 540M"
+move c3 2.42,1.6
+move c4 2.14,1.6
+move c5 1.86,1.6
+then paint S[0] green
+paint T[0] green
+paint U[0] green
+then hide c1+c2
+paint S[0] grey
+paint T[0] grey
+paint U[0] grey
+then move c1 1.18,1.6
+move c2 1.18,1.6
+then show c1 from A
+then move c3 3.16,1.6
+move c4 3.42,1.6
+fill c 2/20
+set bt "waiting: 360M"
+move c5 2.42,1.6
+move c1 2.14,1.6
+then paint S[0] green
+paint T[0] green
+paint U[0] green
+expect 10 c5+c1 blue
+
+> After 4 hours all is read. Only the speed above 50,000 empties the pile.
+quote c = 100,000 (2x capacity) surplus = 50,000 -> 14,400 s = 4 hours
+then hide c3+c4
+paint S[0] grey
+paint T[0] grey
+paint U[0] grey
+then move c3 1.18,1.6
+move c4 1.18,1.6
+then show c2 from A
+then move c5 3.16,1.6
+move c1 3.42,1.6
+fill c 3/20
+set bt "waiting: 180M"
+move c2 2.42,1.6
+then paint S[0] green
+paint T[0] green
+paint U[0] green
+then hide c5+c1
+paint S[0] grey
+paint T[0] grey
+paint U[0] grey
+then move c5 1.18,1.6
+move c1 1.18,1.6
+then show c3 from A
+then move c2 3.16,1.6
+fill c 4/20
+set bt "waiting: 0"
+move c3 2.42,1.6
+then move c3 3.42,1.6
+then paint S[0] green
+paint T[0] green
+paint U[0] green
+then set o3 "100,000/s: all read after 4 h"

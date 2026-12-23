@@ -1,0 +1,97 @@
+# An old client saves an object. Why is a new field gone after that?
+writer devops-11
+page devops/kubernetes_operators_and_crds/kubernetes_operators_and_crds.md
+stage 3.6 3.6 100
+example 3 5 2 the copies before and after the change of the client, and the 2 fields of v1 in this drawing
+D database 0.88,1.12 grey h=30 "store: v2"
+G gear 0.88,2.0 grey h=30 "converter"
+C laptop 0.88,2.95 grey h=30 "client: v1"
+h1 text 1.68,0.72 "copies"
+h2 text 2.5,0.72 "backup"
+h3 text 3.32,0.72 "keep for"
+S cells 2.5,1.03 grey "_ _ _" side=78 tall=42
+B cells 2.5,1.92 grey "_" side=242 tall=42
+F cells 2.09,2.81 grey "_ _" side=78 tall=42
+N cells 3.32,2.81 orange hidden "_" side=78 tall=42 below "note (annotation)"
+s1 value S[0] blue "3"
+s2 value S[1] blue "daily"
+s3 value S[2] blue "30 days"
+a1 value S[0] blue hidden "3"
+a2 value S[1] blue hidden "daily"
+a3 value S[2] blue hidden "30 days"
+lg text 0.53,3.42 left "blue: a field. orange: kept in a note. red: lost"
+o1 text 0.53,3.68 left ""
+o2 text 0.53,3.86 left ""
+
+> The stored object has 3 fields. An old client asks for it in version v1.
+quote A `v1` client reads the object
+quote `retentionDays: 30`
+send C G
+then send G D
+expect 3 s1+s2+s3 blue
+
+> A copy goes down. v1 has only 2 places: the 30 days cannot go on.
+quote `retentionDays` is lost on that round trip, because `v1` has no field to carry it
+then show a1+a2+a3
+move a1 1.68,1.92
+move a2 2.5,1.92
+move a3 3.32,1.92
+then move a1 F[0]
+move a2 F[1]
+paint a3 red
+expect 1 a3 red "30 days"
+
+> The client changes 3 copies to 5. It sends back the 2 fields that it knows.
+quote changes `replicas`, and writes it back
+hide a3
+then set a1 "5"
+then move a1 1.68,1.92
+move a2 2.5,1.92
+expect 2 a1+a2+a3
+
+> The new object takes the place of the old one. The 30 days are gone.
+quote Without the annotation, `retentionDays` is lost
+hide s1+s2+s3
+then move a1 S[0]
+move a2 S[1]
+then paint S[2] red
+set S[2] "nothing"
+then set o1 "no note: the 30 days are lost"
+expect 1 S red "nothing"
+expect 2 a1+a2+a3
+
+> Start again. Now the converter writes the 30 days in a note on the object.
+quote keep the v2-only field so v1 -> v2 round-trips
+hide a1+a2
+set S[2] ""
+paint S[2] grey
+then show s1+s2+s3
+set a1 "3"
+then show a1+a2+a3
+show N
+move a1 1.68,1.92
+move a2 2.5,1.92
+move a3 3.32,1.92
+then paint a3 orange
+then move a1 F[0]
+move a2 F[1]
+move a3 N[0]
+expect 1 a3 orange "30 days"
+
+> The client changes 3 to 5 and sends all of it back, with the note.
+quote A `v1` client reads the object, changes `replicas`, and writes it back
+set a1 "5"
+then move a1 1.68,1.92
+move a2 2.5,1.92
+move a3 3.32,1.92
+expect 3 a1+a2+a3
+
+> The converter turns the note into a field again. Only the copies changed.
+quote restore it from the annotation ConvertFrom left behind
+paint a3 blue
+then hide s1+s2+s3
+then move a1 S[0]
+move a2 S[1]
+move a3 S[2]
+then set o2 "with a note: the 30 days come back"
+expect 3 a1+a2+a3 blue

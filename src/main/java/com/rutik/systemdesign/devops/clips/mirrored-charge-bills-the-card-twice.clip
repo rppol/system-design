@@ -1,0 +1,80 @@
+# The new version only gets copies. Why does the customer pay twice?
+writer devops-07
+page devops/deployment_strategies/deployment_strategies.md
+stage 3.6 4.6 100
+example 0 1 2 20 one payment of 20 dollars and its copy
+S shopping-cart 0.85,1.0 grey h=30 "shop" ""
+P split 2.05,1.0 grey h=30 "proxy" "copies 10%"
+O server 3.4,1.0 blue h=28 "v1" "live"
+N server 3.4,2.25 orange h=28 "v2" "gets copies"
+K bank 1.9,2.85 grey h=32 "card bank" ""
+T bank 3.4,3.55 green hidden h=28 "test bank" ""
+B trash 1.45,1.85 grey hidden h=24 beside "" ""
+ct text 0.55,2.4 left "card bill"
+c0 cells 0.95,2.66 blue hidden "_" side=80 tall=24
+c1 cells 0.95,2.96 orange hidden "_" side=80 tall=24
+tt text 0.55,3.28 left "paid: $0"
+lg text 0.53,4.3 left "blue: v1. orange: v2. green: test, no real money"
+o1 text 0.53,4.6 left ""
+o2 text 0.53,4.78 left ""
+set c0[0] "$20 by v1"
+set c1[0] "$20 by v2"
+
+> Before a release, a proxy copies 10% of the live requests to a new version, v2.
+quote copies live requests to the new version and throws its responses away
+quote copy 10% of requests to v2
+send S P
+then send P O blue
+send P N "copy" orange
+expect 1 O blue
+expect 1 N orange
+
+> A customer pays $20. v1 charges the card and the shop gets its answer.
+quote the caller gets v1's response
+send S P "pay $20"
+then send P O blue
+then send O K "charge" blue
+then show c0 from K
+set tt "paid: $20"
+then send O P "ok" blue
+then send P S "ok" blue
+expect 1 c0 blue
+
+> At the same time a copy of this payment goes to v2. It charges the card too.
+quote A mirrored `POST /charge` charges the card twice
+send P N "copy" orange
+then send N K "charge" orange
+then show c1 from K
+set tt "paid: $40"
+math 20 + 20 = 40
+expect 1 c0 blue
+expect 1 c1 orange
+
+> Then v2 answers. The proxy throws this answer away, but the charge stays.
+quote v2's response is discarded
+show B
+then send N P "ok" orange
+then send P B orange
+then set o1 "real bank for v2: the customer pays twice"
+expect 1 c1 orange
+
+> One fix: v2 gets a test bank. Start again: v1 charges the card once.
+quote run v2 against stubbed or forked dependencies (a sandbox payment gateway
+hide c0+c1+B
+set tt "paid: $0"
+show T
+then send S P "pay $20"
+then send P O blue
+then send O K "charge" blue
+then show c0 from K
+set tt "paid: $20"
+expect 1 c0 blue
+expect 1 T green
+
+> v2 gets its copy and runs the same code. But its charge moves no real money.
+quote run v2 against stubbed or forked dependencies (a sandbox payment gateway
+send P N "copy" orange
+then send N T "charge" green
+then set o2 "test bank for v2: the customer pays once"
+expect 1 c0 blue
+expect 1 T green

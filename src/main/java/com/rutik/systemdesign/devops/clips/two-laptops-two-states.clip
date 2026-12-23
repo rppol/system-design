@@ -1,0 +1,105 @@
+# Two people build from two laptops. Why are there two gateways in the end?
+writer devops-09
+page devops/infrastructure_as_code_terraform/infrastructure_as_code_terraform.md
+stage 3.6 4.56 100
+example 1 2 the gateways that are built in this drawing
+F cells 2.1,1.1 grey "_" side=166 tall=44 "state file, shared drive"
+CA cells 1.36,2.2 grey "_" side=166 tall=44
+la text 1.36,2.58 "state on laptop A"
+CB cells 3.24,2.2 grey "_" side=166 tall=44
+lb text 3.24,2.58 "state on laptop B"
+R cells 2.3,3.4 grey "_" side=352 tall=48 "real cloud"
+L lock 3.7,1.26 green hidden h=26
+lt text 3.7,0.78 ""
+a2 value 0.96,2.2 red hidden "gateway 2"
+fg value 1.68,1.1 blue hidden "gateway"
+fb value 2.5,1.1 purple hidden "balancer"
+ag value 0.94,2.2 blue hidden "gateway"
+ab value 1.76,2.2 purple hidden "balancer"
+bg value 2.82,2.2 blue hidden "gateway"
+bb value 3.64,2.2 purple hidden "balancer"
+g1 value 0.94,3.4 blue hidden "gateway"
+b1 value 3.64,3.4 purple hidden "balancer"
+g2 value 1.9,3.4 red hidden "gateway 2"
+lg text 0.53,3.94 left "state: the list of what Terraform built and owns"
+lh text 0.53,4.12 left "orange: no owner. red: built a second time"
+o1 text 0.53,4.38 left ""
+o2 text 0.53,4.57 left ""
+
+> The state file lists what was built. It is empty, and both laptops copy it.
+quote never share terraform.tfstate over a shared drive
+send F CA "copy"
+send F CB "copy"
+expect 0 ag+bb
+
+> A builds a gateway, B builds a load balancer. Each file lists only one of them.
+quote Two engineers apply on the same afternoon; their local states diverge
+show g1 from CA
+show b1 from CB
+then show ag
+show bb
+expect 1 ag blue
+expect 1 bb purple
+
+> Both files go back to the drive. B is last and replaces the file from A.
+quote Two engineers apply concurrently
+send CA F "file" blue
+then show fg
+then send CB F "file" purple
+then hide fg
+then show fb
+expect 1 fb purple
+
+> Now the gateway is in the cloud, but in no list. Terraform does not own it.
+quote orphans a NAT gateway
+hide ag
+then show ab from F
+paint g1 orange
+expect 1 g1 orange
+
+> A applies again. The code wants a gateway, the list has none: a second is built.
+quote resources double-created
+show g2 from CA
+then show a2
+then set o1 "two copies: 2 gateways, one with no owner"
+expect 1 g2 red
+
+> Start again with one shared state and a lock. A has the lock, so B is refused.
+quote remote backend with locking so applies serialize and state is shared
+hide g1+g2+b1+a2+ab+bb+fb
+set F "one shared state file"
+paint g1 blue
+then show L
+set lt "lock: free"
+then send CA L "lock" blue
+then paint L blue
+set lt "lock: A"
+then send CB L "lock" purple
+then send L CB "no" red
+then set lb "laptop B: refused"
+expect 1 L blue
+
+> A builds the gateway and writes it in the shared file. Then the lock is free.
+quote everyone reads the same authoritative state
+show g1 from CA
+then show fg from CA
+then set lt "lock: free"
+paint L green
+expect 1 fg blue
+
+> B tries again and first reads the file: the gateway is there. Then it builds.
+quote everyone reads the same authoritative state
+set lb "state on laptop B"
+send CB L "lock" purple
+then paint L purple
+set lt "lock: B"
+then show bg from F
+then show b1 from CB
+then show fb from CB
+then set lt "lock: free"
+paint L green
+hide bg
+set o2 "one file, one lock: 1 gateway, all on the list"
+expect 1 fg blue
+expect 1 fb purple
+expect 0 g2

@@ -1,0 +1,120 @@
+# You change an object and wait for Ready. Why does the wait end too early?
+writer devops-11
+page devops/kubernetes_operators_and_crds/kubernetes_operators_and_crds.md
+stage 3.6 3.35 100
+example 1 2 0 3 generation numbers and pod counts in this drawing: the page has replicas: 3
+U user 0.85,0.94 grey h=30 "you"
+W magnifying-glass 0.95,1.8 grey h=30 "kubectl wait"
+G gear 3.78,1.64 blue h=30 "operator"
+t1 text 1.58,0.62 left "what you want"
+O cells 2.44,0.94 grey "_ _" side=84 tall=40
+t2 text 1.58,1.32 left "status"
+S cells 2.44,1.64 grey "_ _" side=84 tall=40
+K cells 1.42,2.42 grey "_ _" side=80 tall=40
+R cells 1.42,2.84 grey "_" side=164 tall=30
+P cells 3.27,2.42 grey "_ _ _" side=40 tall=40
+pt text 3.27,2.76 "3 pods"
+a value O[0] grey "image A"
+b value O[0] blue hidden "image B"
+a1 value P[0] grey "A"
+a2 value P[1] grey "A"
+a3 value P[2] grey "A"
+b1 value P[0] blue hidden "B"
+b2 value P[1] blue hidden "B"
+b3 value P[2] blue hidden "B"
+r value S[0] green hidden "Ready"
+n1 value S[1] green hidden "for gen 1"
+n2 value S[1] green hidden "for gen 2"
+c0 value S[0] green hidden "Ready"
+c1 value S[1] grey hidden "for gen 1"
+c2 value O[1] grey hidden "gen 2"
+c3 value S[1] grey hidden "for gen 2"
+lg text 0.53,3.18 left "gen: generation, it counts your changes"
+o1 text 0.53,3.47 left ""
+o2 text 0.53,3.65 left ""
+set O[1] "gen 1"
+
+> Image A runs in 3 pods. The operator looks at them and reports: Ready.
+quote metav1.Condition` carries `type`, `status`
+send G P[1]
+then show r from G
+expect 3 a1+a2+a3 grey "A"
+
+> You ask for image B. The object counts your change: generation 2.
+quote Every write to `spec` bumps `metadata.generation`; writes to `status` do not.
+hide a
+then show b from U
+then set O[1] "gen 2"
+expect 3 a1+a2+a3 grey "A"
+
+> You wait for Ready. The old Ready is still there, so the wait ends at once.
+quote `kubectl wait` returns at once on the stale `True`
+send W S[0]
+then show c0
+then move c0 K[0]
+then set R[0] "done: too early"
+paint R[0] red
+then set o1 "no number: done with 0 of 3 pods on B"
+expect 1 R red
+
+> Only now does the operator see the change. It replaces the pods one by one.
+quote otherwise it reads the verdict on the previous spec
+send O[1] G
+then hide a1
+then show b1 from G
+then hide a2
+then show b2 from G
+then hide a3
+then show b3 from G
+expect 3 b1+b2+b3 blue "B"
+
+> Start again. This operator also writes for which generation its Ready is.
+quote ObservedGeneration: cr.Generation,     // the spec this verdict is about
+hide b+b1+b2+b3+c0+r
+set R[0] ""
+paint R[0] grey
+set O[1] "gen 1"
+then show a+a1+a2+a3
+then send G P[1]
+then show r+n1 from G
+expect 1 n1 green "for gen 1"
+
+> You ask for B. The wait compares: this Ready is for 1, but you are at 2.
+quote keeps waiting while it is older than `metadata.generation`
+hide a
+then show b from U
+then set O[1] "gen 2"
+then send W S[0]
+then show c1+c2
+then move c1 K[0]
+move c2 K[1]
+then set R[0] "1 is older: hold on"
+paint R[0]+W orange
+expect 2 c1+c2
+
+> The operator replaces the pods. Then it writes Ready again, now for 2.
+quote cr.Status.ObservedGeneration = cr.Generation
+send O[1] G
+then hide a1
+then show b1 from G
+then hide a2
+then show b2 from G
+then hide a3
+then show b3 from G
+then hide r+n1
+then show r+n2 from G
+expect 3 b1+b2+b3 blue "B"
+expect 1 n2 green "for gen 2"
+
+> The wait gets the new number. 2 and 2 agree, so it ends at the right time.
+quote keeps waiting until the condition describes the new generation
+hide c1
+then show c3
+then move c3 K[0]
+then paint c3+c2 green
+then set R[0] "done"
+paint R[0] green
+paint W grey
+then set o2 "with the number: done with 3 of 3 pods on B"
+expect 1 R green "done"
+expect 3 b1+b2+b3 blue "B"

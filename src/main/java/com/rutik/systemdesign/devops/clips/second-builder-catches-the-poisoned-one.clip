@@ -1,0 +1,89 @@
+# The code is clean and the signature is valid. Where is the bad part?
+writer devops-08
+page devops/devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md
+stage 3.6 4.3 100
+example 1 2 3 the three blocks stand for the parts of the image that come from the code
+H user 0.85,0.98 red h=30 "attacker" ""
+K cells 1.9,1.15 grey "_" side=106 tall=70
+kt text 1.9,0.96 "builder A"
+E cells 1.9,3.35 grey hidden "_" side=106 tall=70
+et text 1.9,3.16 ""
+P cells 3.7,2.3 grey "_" side=76 tall=72
+pt text 3.7,2.1 "production"
+k0 value 1.9,1.3 blue "compiler"
+k1 value 1.9,1.3 red hidden "compiler"
+k2 value 1.9,3.5 blue hidden "compiler"
+c0 value 0.85,2.3 blue "code"
+c1 value 0.85,2.3 blue hidden "code"
+c2 value 0.85,2.3 blue hidden "code"
+IA cells 3.4,1.15 blue hidden "1 2 3 +" side=26 tall=26 "image from A"
+IB cells 3.25,3.35 blue hidden "1 2 3" side=26 tall=26 below "image from B"
+V shield-check 2.95,2.3 grey h=32 "gate" ""
+im value 2.1,2.3 red hidden "image A"
+sg value 2.1,1.92 blue hidden "signed by A"
+da value 2.1,1.92 blue hidden "A: e51"
+db value 2.1,2.68 blue hidden "B: c94"
+lg text 0.53,4.11 left "red: bad, or not equal. green: accepted, or equal"
+o1 text 0.53,4.39 left ""
+o2 text 0.53,4.58 left ""
+
+> An attacker swaps the compiler on builder A. The code itself stays clean.
+quote a compromised compiler that rewrites code in memory still produces a valid link
+show k1 from H
+hide k0
+expect 1 k1 red
+expect 1 c0 blue
+
+> The code goes in. The bad compiler adds a part of its own to the image.
+quote a compiler or build tool that injects code mid-build
+show c1
+then move c1 1.9,1.3
+then hide c1
+paint IA[3] red
+then show IA from k1
+expect 1 IA red
+
+> Builder A signs what it made. The gate checks the signature and lets it pass.
+quote so both would describe that build accurately and sign it
+show im from IA
+then show sg from K
+then paint V green
+set V "passes"
+then hide sg
+move im 3.7,2.42
+set o1 "signature alone: the bad image gets through"
+expect 1 V green
+
+> Go back. Builder B is clean. The same code and tools must give the same bytes.
+quote A build is reproducible when the same source, toolchain and instructions give a bit-for-bit identical artifact on any machine.
+hide im
+paint V grey
+set V ""
+show E+k2
+set et "builder B"
+then move im 2.1,2.3
+show c2
+then move c2 1.9,3.5
+then hide c2
+then show IB from k2
+expect 3 IB blue
+
+> Each image has a digest, a short code made from its bytes. The gate compares.
+quote a second, independent builder can rebuild from the commit and compare digests
+show im from IA
+then show da from IA
+then show db from IB
+then paint da+db red
+paint V red
+set V "stops"
+set o2 "two builders: e51 is not c94, so the gate stops it"
+expect 2 da+db red
+
+> Side by side, all parts have a twin but one. That part is not from the code.
+quote When it does not match, `diffoscope` shows which file differs and why.
+move IB 3.25,1.52
+then paint IA[0]+IB[0] green
+then paint IA[1]+IB[1] green
+then paint IA[2]+IB[2] green
+expect 1 IA red
+expect 3 IB green

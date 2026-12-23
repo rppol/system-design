@@ -1,0 +1,94 @@
+# You take one server out of the list. Why is its neighbour rebuilt too?
+writer devops-09
+page devops/infrastructure_as_code_terraform/infrastructure_as_code_terraform.md
+stage 3.6 3.85 100
+example 0 1 2 3 the slot numbers and the three servers
+lt text 1.56,0.72 "your list"
+st text 3.3,0.72 "real servers"
+F0 cells 1.56,1.15 grey "_" side=100 tall=44
+F1 cells 1.56,1.95 grey "_" side=100 tall=44
+F2 cells 1.56,2.75 grey "_" side=100 tall=44
+n0 text 0.55,1.15 left "slot 0"
+n1 text 0.55,1.95 left "slot 1"
+n2 text 0.55,2.75 left "slot 2"
+a value 1.56,1.15 blue "api"
+w value 1.56,1.95 orange "worker"
+c value 1.56,2.75 purple "cron"
+A server 3.2,1.31 blue hidden h=30 "api" ""
+W server 3.2,2.11 orange hidden h=30 "worker" ""
+C server 3.2,2.91 purple hidden h=30 "cron" ""
+N server 3.2,2.11 purple hidden h=30 "cron" ""
+lg text 0.53,3.4 left "one color for each job. red cross: destroyed"
+o1 text 0.53,3.68 left ""
+o2 text 0.53,3.87 left ""
+
+> With count, Terraform numbers the list. Each job has its own image and server.
+quote aws_instance.web[0..2]
+quote each role has its own image in var.ami_by_role
+show A from F0
+show W from F1
+show C from F2
+expect 3 A+W+C
+
+> You do not need the worker now, so you take it out of the middle of the list.
+quote removing the middle element re-indexes the rest
+fail w
+then hide w
+
+> The list closes the gap. Cron slides from slot 2 to slot 1. Slot 2 is empty.
+quote remove "worker" and cron moves from [2] to [1]
+move c 1.56,1.95
+expect 1 c purple
+
+> Terraform compares by slot. Slot 1 is now cron, not worker: a new server there.
+quote [1] is REPLACED (its AMI is now the cron image)
+send F1 W "cron" purple
+then set W "not cron"
+then fail W
+then move W 3.8,2.11
+then show N from F1
+then set N "built new"
+
+> Slot 2 has no entry, so its server goes too: the cron server that ran well.
+quote [2] is DESTROYED
+quote its server is destroyed and a new one is built, although nothing about cron changed
+send F2 C "none" red
+then fail C
+set C "no entry"
+set o1 "by slot: 2 servers destroyed, 1 built"
+expect 1 A blue
+expect 1 N purple
+
+> Start again with for_each. Now each server hangs on a name, not on a number.
+quote for_each: keyed by a stable map key
+hide N+c+W+C
+set N ""
+set n0 "api"
+set n1 "worker"
+set n2 "cron"
+then move c 1.56,2.75
+move W 3.2,2.11
+set C ""
+heal w orange
+heal W orange
+heal C purple
+set W ""
+then show c+w
+show W+C
+then link F0 A ""
+link F1 W ""
+link F2 C ""
+expect 3 A+W+C
+
+> Take out the worker again. The other names do not move, so only the worker goes.
+quote removing "worker" leaves "api"/"cron" untouched
+fail w
+then hide w
+then set n1 "gone"
+unlink F1 W
+then send F1 W "none" red
+then fail W
+set W "no entry"
+set o2 "by name: 1 server destroyed, 0 built"
+expect 1 A blue
+expect 1 C purple

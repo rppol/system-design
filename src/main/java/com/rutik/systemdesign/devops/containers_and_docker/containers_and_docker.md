@@ -101,12 +101,14 @@ The default `bridge` network has no name resolution, so `web` cannot reach `db` 
 
 Four details decide most real incidents:
 
-- **Published ports are open to the world by default.** `-p 8080:80` binds every host address. Only `-p 127.0.0.1:8080:80` limits the port to the Docker host. Docker diverts published-port traffic in the `nat` table before it reaches the `INPUT` chain that `ufw` manages, so a `ufw deny` rule does not protect a published port. Unpublished ports are blocked from outside the host.
+- **Published ports are open to the world by default.** `-p 8080:80` binds every host address. Only `-p 127.0.0.1:8080:80` limits the port to the Docker host. Docker diverts published-port traffic in the `nat` table before it reaches the `INPUT` chain that `ufw` manages, so a `ufw deny` rule does not protect a published port. A packet from outside to a port published on `127.0.0.1` does not match Docker's rule, so it goes to `INPUT` like any other. Unpublished ports are blocked from outside the host.
 - **Containers on one user-defined bridge reach each other on every port**, published or not. Publishing is only for traffic that crosses a network boundary.
 - **`host` mode ignores `-p`.** The container has no IP of its own and Docker prints `WARNING: Published ports are discarded when using host network mode`. It skips NAT and the per-port userland proxy, which is why it suits large port ranges, but two containers cannot bind the same port on one host.
 - **A macvlan container cannot talk to its own host.** This is a Linux kernel restriction; attach the container to a bridge as well, or give the host a macvlan interface on the same parent.
 
 Docker creates no firewall rules for `host`, `macvlan` or `ipvlan` networks; only bridge networks get them.
+
+<!-- clip ufw-never-sees-the-published-port -->
 
 ### Storage mounts and restart policies
 
@@ -239,6 +241,8 @@ CMD ["dist/server.js"]
 
 Why this order: editing source busts only `COPY . .` and `npm run build`, reusing the cached `npm ci` (often the slowest step). Copying everything first would re-run `npm ci` on every code change.
 
+<!-- clip source-edit-busts-the-install-layer -->
+
 ### Inspecting layers and size
 
 ```bash
@@ -246,6 +250,10 @@ docker history myimg:latest          # per-layer size + the instruction that cre
 docker image inspect myimg:latest --format '{{.RootFS.Layers}}'   # layer digests
 dive myimg:latest                    # interactive layer/wasted-space explorer
 ```
+
+A layer never changes after its step ends. When a later step deletes a file, its layer only adds a note that hides the file (a whiteout), so the bytes stay in the earlier layer and every pull downloads them. Delete the file in the same `RUN` that made it, or leave it behind in a build stage.
+
+<!-- clip deleted-file-still-ships-in-the-layer -->
 
 ### BuildKit features (BuildKit is the default builder)
 
@@ -255,8 +263,8 @@ dive myimg:latest                    # interactive layer/wasted-space explorer
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 # Secret mount: use a token at build time WITHOUT it landing in any layer.
-RUN --mount=type=secret,id=npmtoken \
-    NPM_TOKEN=$(cat /run/secrets/npmtoken) npm ci
+# npm reads the token from .npmrc, so mount the whole file for this one RUN.
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci
 ```
 
 ```bash
@@ -449,9 +457,11 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
 
 - **States.** A container with a healthcheck starts as `starting`, becomes `healthy` the moment any check passes, and becomes `unhealthy` after `retries` consecutive failures. One later pass flips it back to `healthy`.
 - **Timing.** The first check runs `interval` after start, then `interval` after each previous check *completes*. A check that runs longer than `timeout` counts as a failure and is killed with SIGKILL.
-- **Start period.** During `start-period` checks run every `start-interval` (default 5s, needs Docker Engine 25.0 or later) and failures are not counted toward `retries`. The first success ends the grace period, and every failure after that counts. With the defaults and `start-period=0s`, a service that needs 120 s to boot fails the checks at about 30 s, 60 s and 90 s and is marked `unhealthy` at about 90 s (3 retries, 30 s interval, checks that fail fast), before it ever served a request. Size `start-period` to the slowest realistic boot.
+- **Start period.** During `start-period` checks run every `start-interval` (default 5s, needs Docker Engine 25.0 or later) and failures are not counted toward `retries`. The first success ends the grace period, and every failure after that counts. With the defaults and `start-period=0s`, a service that needs 120 s to boot fails the checks at about 30 s, 60 s and 90 s and is marked `unhealthy` at about 90 s (3 retries, 30 s interval, checks that fail fast), before it ever served a request. Compose gives up at that moment: a service that waits for `service_healthy` does not start, and `up` ends with `dependency failed to start: container NAME is unhealthy`. Size `start-period` to the slowest realistic boot.
 - **Exit codes.** `0` is healthy, `1` is unhealthy, and `2` is reserved (do not use it). The first 4096 bytes of stdout and stderr are kept for `docker inspect`, and each status change emits a `health_status` event.
 - **Inheritance.** Only the last `HEALTHCHECK` in a Dockerfile counts, and `HEALTHCHECK NONE` disables one inherited from the base image.
+
+<!-- clip check-gives-up-before-the-app-boots -->
 
 Two things it does not do: plain Docker never restarts an unhealthy container because of it (a restart policy reacts to the process exiting), and **Kubernetes ignores `HEALTHCHECK` entirely** — the kubelet only runs the Pod's `livenessProbe`, `readinessProbe` and `startupProbe`. Amazon ECS also ignores a `HEALTHCHECK` that exists only in the image; it monitors only the `healthCheck` written into the task definition, which overrides the image's. When an essential container there turns `UNHEALTHY` the service replaces the task, after the service's own `healthCheckGracePeriodSeconds` (a separate setting from the health check's `startPeriod`). Distroless images have no shell or `curl`, so the check must be an exec-form command the image already contains, like the small Node script above.
 
@@ -574,11 +584,11 @@ RUN npm config set //registry.npmjs.org/:_authToken=$NPM_TOKEN && npm ci
 ```
 
 ```dockerfile
-# FIX: BuildKit secret mount — available only during that RUN, never stored in a layer.
 # syntax=docker/dockerfile:1
-RUN --mount=type=secret,id=npmtoken \
-    npm config set //registry.npmjs.org/:_authToken="$(cat /run/secrets/npmtoken)" && npm ci
-# build: docker build --secret id=npmtoken,env=NPM_TOKEN .
+# FIX: BuildKit secret mount: the file exists only during that RUN, never in a layer.
+# Do not run `npm config set` with the token: it writes ~/.npmrc, and that file stays in the layer.
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci
+# build: docker build --secret id=npmrc,src=$HOME/.npmrc .
 ```
 
 ```mermaid
@@ -594,7 +604,7 @@ flowchart LR
     secret(["NPM_TOKEN<br/>build secret"]) --> broken{"passed via<br/>ARG or mount?"}
     broken -->|"ARG / ENV"| baked["baked into<br/>layer history"]
     baked --> leak(("exposed via<br/>docker history"))
-    broken -->|"BuildKit<br/>secret mount"| tmpfs["mounted at<br/>/run/secrets/* only"]
+    broken -->|"BuildKit<br/>secret mount"| tmpfs["mounted file,<br/>this RUN only"]
     tmpfs --> gone(("discarded when<br/>RUN exits"))
 
     class secret io
@@ -735,7 +745,7 @@ With both in exec form, Docker appends `CMD` to `ENTRYPOINT`, so the process is 
 
 **Q: How do you keep build secrets out of the final image?**
 **Short:** Never put secrets in `ARG` or `ENV` since they persist in image layers; use BuildKit's `--mount=type=secret`, which exposes the secret only during one `RUN` and never writes it to a layer.
-Never use `ARG` or `ENV` for secrets — they persist in image history/layers. Use BuildKit's `--mount=type=secret`, which exposes the secret only during a specific `RUN` and never writes it to a layer. For the image itself, inject runtime secrets via the orchestrator (env from a Secret, mounted file), not baked in.
+Never use `ARG` or `ENV` for secrets — they persist in image history/layers. Use BuildKit's `--mount=type=secret`, which exposes the secret only during a specific `RUN` and never writes it to a layer. The command must not copy the secret either: `npm config set` with the token writes it to `~/.npmrc` inside the layer, so mount the `.npmrc` file itself. For the image itself, inject runtime secrets via the orchestrator (env from a Secret, mounted file), not baked in.
 
 **Q: Why is `.dockerignore` important?**
 **Short:** Without a `.dockerignore`, the build context defaults to the whole directory, so `COPY . .` ships `node_modules`, `.git`, and secrets into the image.
@@ -771,7 +781,7 @@ Docker-in-Docker needs a privileged container with access to a Docker daemon soc
 
 **Q: How does a BuildKit cache mount differ from the normal image layer cache?**
 **Short:** A cache mount persists a directory like `/root/.npm` across builds outside any image layer, so it survives layer-cache invalidation and lets package managers reuse downloaded packages.
-A cache mount persists a directory like `/root/.npm` across builds without ever becoming part of an image layer. The normal layer cache is invalidated the instant `COPY . .`'s input changes, forcing `RUN npm ci` to reinstall from scratch on every code edit; a cache mount survives that invalidation because it lives outside the layer entirely, so npm/pip/apt still reuse already-downloaded packages. This is why `RUN --mount=type=cache,target=/root/.npm npm ci` in the case study's fixed Dockerfile cut code-only rebuilds from a 6-minute cold build down to about 40 seconds. Add a cache mount for your package manager's cache directory whenever dependency installs rerun needlessly on code-only changes.
+A cache mount persists a directory like `/root/.npm` across builds without ever becoming part of an image layer. The layer cache is all or nothing: when `package-lock.json` changes, the `RUN npm ci` layer is gone and every package is installed again. A cache mount survives that because it lives outside the layer, so npm, pip or apt download only the packages that are new. The two solve different cases. Layer order makes a code-only rebuild fast, because `npm ci` does not run at all when the manifests are copied first. `RUN --mount=type=cache,target=/root/.npm npm ci` makes a rebuild after a dependency change faster. Fix the layer order first, then add a cache mount for your package manager's cache directory. The mount lives on one builder, so an ephemeral CI runner starts without it.
 
 **Q: What is LLB, and why does BuildKit build multi-stage Dockerfiles faster than the legacy builder?**
 **Short:** LLB is BuildKit's protobuf build graph; its solver runs independent stages in parallel, skips stages the target does not need, and caches each op by digest.
@@ -855,15 +865,15 @@ Original Dockerfile (single stage, bad order)
 ```
 
 ```dockerfile
-# FIX: the §6 multi-stage Dockerfile, with the two lines that made the difference here.
 # syntax=docker/dockerfile:1
+# FIX: the §6 multi-stage Dockerfile. Its manifests-first order keeps npm ci cached on a code change.
 # ... builder stage exactly as in §6, except:
-RUN --mount=type=cache,target=/root/.npm npm ci      # npm cache survives code-only changes
+RUN --mount=type=cache,target=/root/.npm npm ci      # a dependency change downloads only new packages
 RUN npm run build && npm prune --omit=dev            # devDependencies never reach the runtime stage
 # ... runtime stage exactly as in §6: distroless nodejs26-debian13, USER nonroot, exec-form CMD
 ```
 
-In CI the cache mount alone is not enough, because each ephemeral runner starts with an empty builder; the team also added the `--cache-to`/`--cache-from type=registry` flags from §6 so the `npm ci` layer is pulled from the registry instead of rebuilt.
+In CI the layer order alone is not enough, because each ephemeral runner starts with an empty builder; the team also added the `--cache-to`/`--cache-from type=registry` flags from §6 so the `npm ci` layer is pulled from the registry instead of rebuilt.
 
 **Outcome metrics:**
 
@@ -877,7 +887,7 @@ In CI the cache mount alone is not enough, because each ephemeral runner starts 
 | Pull time across 200 nodes | minutes | seconds |
 
 **Discussion questions:**
-1. Why did the `npm ci` cache mount cut code-only rebuilds from 6 min to ~40 s?
+1. Why did copying the manifests before the source cut code-only rebuilds from 6 min to ~40 s, and which rebuilds does the `npm ci` cache mount help?
 2. What debugging capability did moving to distroless cost, and how do you get it back? (Ephemeral debug containers, `kubectl debug`.)
 3. How would pinning the base by digest and scanning in CI fit the supply-chain story (see [devsecops_and_supply_chain_security](../devsecops_and_supply_chain_security/devsecops_and_supply_chain_security.md))?
 

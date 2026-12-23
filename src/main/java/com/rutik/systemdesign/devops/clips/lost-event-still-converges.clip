@@ -1,0 +1,88 @@
+# A pod dies and nobody hears the news. Who starts a new one?
+writer devops-10
+page devops/kubernetes_architecture/kubernetes_architecture.md
+stage 3.6 4.1 100
+ta text 1.42,0.66 "controller A"
+tb text 3.18,0.66 "controller B"
+ua text 1.42,0.84 "acts on events"
+ub text 3.18,0.84 "reads the state"
+M cells 1.42,1.32 grey "_ _" side=70 tall=30 "store"
+N cells 3.18,1.32 grey "_ _" side=70 tall=30 "store"
+v1 value N[0] blue hidden "wants 3"
+v2 value N[1] blue hidden "has 2"
+A gear 1.42,2.5 blue h=32
+B gear 3.18,2.5 blue h=32
+Q cells 1.42,3.12 grey "_ _ _" side=48 tall=44 below "pods"
+Z cells 3.18,3.12 grey "_ _ _" side=48 tall=44 below "pods"
+a1 pod 0.9,3.28 blue hidden h=28
+a2 pod 1.42,3.28 blue hidden h=28
+a3 pod 1.94,3.28 blue hidden h=28
+b1 pod 2.66,3.28 blue hidden h=28
+b2 pod 3.18,3.28 blue hidden h=28
+b3 pod 3.7,3.28 blue hidden h=28
+b4 pod 3.7,3.28 green hidden h=28
+lg text 0.6,3.82 left "gear: the controller. orange: it waits"
+lh text 0.6,3.99 left "red: one is missing. green: the new pod"
+oa text 1.42,4.3 ""
+ob text 3.18,4.3 ""
+set M[0] "wants 3"
+set N[0] "wants 3"
+set M[1] "has 0"
+set N[1] "has 0"
+
+> The store says what you want: 3 pods. Two controllers start them.
+quote 3 replicas of this app
+example 0 1 the count of pods in the store while the first ones start
+show a1 from A
+show b1 from B
+then set M[1]+N[1] "has 1"
+show a2 from A
+show b2 from B
+then set M[1]+N[1] "has 2"
+show a3 from A
+show b3 from B
+then set M[1]+N[1] "has 3"
+expect 6 a1+a2+a3+b1+b2+b3 blue
+
+> Both controllers crash. Then a pod dies, and the event about it reaches no one.
+quote a missed event or controller crash self-corrects on the next pass
+quote compare the current temperature (2 running) to the target
+fail A+B
+then fail a3+b3
+then set M[1]+N[1] "has 2"
+paint M[1]+N[1] red
+then send M A "event" lost
+send N B "event" lost
+then hide a3+b3
+expect 2 a1+a2 blue
+expect 2 b1+b2 blue
+
+> Both come back. A acts on events only. It asks for news, and there is none.
+quote it cares about the current state, not the event that caused it
+heal A
+heal B
+then send A M "news?"
+then send M A "none"
+then paint A orange
+set oa "waits: 2 of 3 run"
+expect 1 A orange
+
+> B does not ask for news. It reads what is true now: 3 wanted, 2 there.
+quote Controllers act on current state, not on events
+send B N "now?"
+then show v1+v2
+then move v1 2.65,2.34
+move v2 3.68,2.34
+then paint v2 red
+expect 1 v2 red
+
+> 3 is not 2, so B starts one more. It never needed the lost event.
+quote act (start 1 more)
+quote so they recover from missed events and crashes
+hide v1+v2
+then show b4 from B
+then set N[1] "has 3"
+paint N[1] grey
+then set ob "3 of 3 run again"
+expect 1 b4 green
+expect 2 a1+a2 blue

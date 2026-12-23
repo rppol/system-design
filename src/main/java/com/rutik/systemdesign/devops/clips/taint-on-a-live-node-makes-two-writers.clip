@@ -1,0 +1,98 @@
+# A node is silent. You move its disk to a healthy node. What can go wrong?
+writer devops-11
+page devops/kubernetes_storage_and_state/kubernetes_storage_and_state.md
+stage 3.6 3.45 100
+A cells 1.1,2.0 grey "_" side=110 tall=110 below "node A"
+B cells 3.5,2.0 grey "_" side=110 tall=110 below "node B"
+P pod 1.1,2.17 orange h=30 "pg-0"
+Q pod 3.5,2.17 grey hidden h=30 "pg-0"
+D database 2.3,2.17 blue h=32 "disk"
+U person 1.1,0.95 grey h=26 "you"
+K gear 2.3,0.95 blue h=26 "control plane"
+as text 1.1,2.42 "silent"
+qs text 3.5,2.42 hidden "starts"
+ds text 2.3,2.42 "data good"
+lg text 0.53,2.98 left "green: writes. orange: silent. red: off or broken"
+o1 text 0.53,3.33 left ""
+o2 text 0.53,3.51 left ""
+
+> Node A gives no answer. It can be off, or only cut off. You cannot see which.
+quote Prove the node is really off, not rebooting.
+send K P lost
+expect 1 P orange
+
+> Say it is off. You set the out-of-service taint: its pod is taken off the list.
+quote taint only a node proven off (stopped instance, IPMI power state)
+paint A[0] red
+paint P red
+set as "off"
+then send U K "taint"
+then send K P "stop" lost
+then hide P+as
+expect 1 A red
+
+> The disk is free at once, and pg-0 starts on node B. One writer: safe.
+quote so `pg-0` reattaches its PVC on another node in seconds
+send K B[0]
+then show Q
+show qs
+then paint Q green
+set qs "writes"
+then send Q D
+then set o1 "node was off: one writer, data good"
+expect 1 Q green
+
+> Start again. This time node A is only cut off: its pod still writes.
+quote a node that is merely partitioned and still writing can corrupt the volume
+hide Q+qs
+paint A[0] grey
+paint P green
+set as "writes"
+then show P
+show as
+then send P D
+expect 1 P green
+
+> The same taint. A new pg-0 starts on B, but the old pod never hears the stop.
+quote a node still running can keep writing to a volume now attached elsewhere
+paint Q grey
+set qs "starts"
+send U K "taint"
+then send K P "stop" lost
+then send K B[0]
+then show Q
+show qs
+expect 1 P green
+
+> Now two pods can write to one disk, and neither knows of the other: broken data.
+quote Tainting a live node lets two writers mount one volume.
+paint Q green
+set qs "writes"
+then send P D
+send Q D
+then paint D red
+set ds "data broken"
+then set o2 "node was alive: two writers, data broken"
+expect 1 D red
+
+> Start again. First switch node A off, and only then set the taint: one writer.
+quote Fence the node first;<br/>never taint a live one
+hide Q+qs
+paint D blue
+set ds "data good"
+then send U A[0] "off"
+then paint A[0] red
+paint P red
+set as "off"
+then send U K "taint"
+then hide P+as
+paint Q grey
+set qs "starts"
+then send K B[0]
+then show Q
+show qs
+then paint Q green
+set qs "writes"
+then send Q D
+expect 1 Q green
+expect 1 A red

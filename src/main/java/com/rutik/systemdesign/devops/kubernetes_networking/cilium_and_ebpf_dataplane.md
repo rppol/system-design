@@ -1,6 +1,6 @@
 # Cilium and the eBPF Dataplane
 
-> **Version anchor (2026-11-25).** **Cilium 1.20** is the current minor line (latest patch 1.20.5, 2026-11-17); 1.20, 1.19 and 1.18 are the three maintained branches, on a roughly six-month minor cadence. Cilium **graduated from the CNCF on 2023-10-11**. Minimum kernel is **5.10**; `tcx` needs **6.6** and `netkit` needs **6.8**. **Tetragon 1.8.0** (2026-10-30) and **Hubble** are Cilium sub-projects, not separately graded CNCF projects. On the Kubernetes side, kube-proxy's **nftables mode went GA in 1.33** and its **IPVS mode was deprecated in 1.35** (KEP-5495), and on 2026-11-16 SIG Network announced it **plans to remove IPVS in 1.40**. It still works, with a deprecation warning, until then. The recommended move is to nftables on Kubernetes 1.36+ with kernel 5.13+ (scaling fixes after 1.33 were not backported below 1.36), or to iptables where that is not possible. **OBI v1.0.0** (2026-10-30) is the first stable OpenTelemetry eBPF Instrumentation release.
+> **Version anchor (2026-12-23).** **Cilium 1.20** is the current minor line (latest patch 1.20.6, 2026-12-17); 1.20, 1.19 and 1.18 are the three maintained branches, on a roughly six-month minor cadence. Cilium **graduated from the CNCF on 2023-10-11**. Minimum kernel is **5.10**; `tcx` needs **6.6** and `netkit` needs **6.8**. **Tetragon 1.8.0** (2026-10-30) and **Hubble** are Cilium sub-projects, not separately graded CNCF projects. On the Kubernetes side, kube-proxy's **nftables mode went GA in 1.33** and its **IPVS mode was deprecated in 1.35** (KEP-5495). IPVS mode still works, with a deprecation warning; the plan is to turn it **off by default in 1.40** (the `KubeProxyIPVS` feature gate turns it back on) and to **remove it in 1.43**. The recommended move is to nftables on Kubernetes 1.36+ with kernel 5.13+ (scaling fixes after 1.33 were not backported below 1.36), or to iptables where that is not possible. **OBI v1.0.0** (2026-10-30) is the first stable OpenTelemetry eBPF Instrumentation release.
 
 ---
 
@@ -22,7 +22,7 @@ The single structural claim worth internalising: **iptables encodes Service stat
 
 **Mental model.** Every packet entering a node has to answer three questions: where is this going (routing), am I allowed to send it (policy), and who should actually receive it (Service load balancing). Classic Kubernetes answers all three by walking kernel rule tables that userspace agents rewrite whenever anything changes. Cilium answers all three with eBPF programs reading eBPF **maps** — key/value tables shared between the kernel programs and the userspace agent. The agent's job stops being "regenerate a rule set" and becomes "keep a map up to date", which is an incremental write rather than a full rewrite.
 
-**Why it matters.** The kube-proxy iptables mode re-evaluates a chain that grows with the Service count on every packet, and a rewrite on every EndpointSlice change gets slower as the ruleset grows — so both the data path and the control path degrade with scale. nftables mode fixes the data path with an O(1) verdict map and is the recommended in-tree mode today. Cilium goes further: it deletes kube-proxy, does the lookup in eBPF, and reuses the same enforcement point for identity-based policy and observability.
+**Why it matters.** The kube-proxy iptables mode walks a chain that grows with the Service count for the first packet of every new connection (connection tracking handles the later packets), and each update after an EndpointSlice change still lists every Service, so it gets slower as the ruleset grows — so both the data path and the control path degrade with scale. nftables mode fixes the data path with an O(1) verdict map and is the recommended in-tree mode today. Cilium goes further: it deletes kube-proxy, does the lookup in eBPF, and reuses the same enforcement point for identity-based policy and observability.
 
 **Key insight.** Cilium's real departure is not eBPF, it is **identity**. It stops thinking about policy in terms of IP addresses — which churn on every deploy — and assigns each distinct set of security-relevant labels a numeric **security identity**. Policy is expressed between identities, the identity travels with the packet, and a rolling deploy that replaces every Pod IP in a namespace changes nothing about the policy state. IP-based policy is a cache keyed on the one thing in Kubernetes that is guaranteed to be ephemeral.
 
@@ -118,21 +118,21 @@ flowchart LR
 
 *The agent never sits in the packet path. It writes maps; the programs read them. That separation is why an agent restart does not drop traffic — the programs and their maps survive it.*
 
-The scaling difference, drawn as what happens per packet as the Service count grows:
+The scaling difference, drawn as what happens per new connection as the Service count grows:
 
 ```
 Service count:        10          1,000        10,000
 
 iptables mode     [==]         [==============================]   walk the chain
                   ~10 rule      ~10,000 rule evaluations,
-                  evaluations   worst case, per packet
+                  evaluations   worst case, per connection
 
 nftables mode     [=]          [=]            [=]                 one verdict-map lookup
                   O(1) dispatch regardless of Service count
 
 eBPF (Cilium)     [=]          [=]            [=]                 one hash-map lookup
                   O(1), and for east-west it happens ONCE at
-                  connect() rather than once per packet
+                  connect(), so no packet is translated
 ```
 
 *The bars are the shape of the cost, not measured latencies. What the picture is claiming is the exponent, not the constant: iptables evaluates a structure whose length grows with the Service count, nftables and eBPF index a structure whose lookup does not. Treat any specific percentage you read as needing its own measurement on your kernel and NIC.*
@@ -207,7 +207,9 @@ kubectl -n kube-system exec ds/cilium -- cilium-dbg identity list | head
 #          k8s:tier=backend
 ```
 
-Every Pod matching that exact label set shares identity 12457. Scale the Deployment from 3 to 300 replicas and no identity is created and no policy entry changes — only the ipcache map gains 297 IP-to-identity rows. Add one label to the Pod template and you have created a *new* identity, and a policy written against the old one no longer selects those Pods. That is the single most common Cilium outage: a label added to a Deployment for a dashboard, and traffic dropped on the next rollout because the policy was written against the identity, not against the label the operator was thinking of.
+Every Pod matching that exact label set shares identity 12457. Scale the Deployment from 3 to 300 replicas and no identity is created and no policy entry changes — only the ipcache map gains 297 IP-to-identity rows. Add one label to the Pod template and the new Pods get a *new* identity. A policy selector ignores labels it does not name, so a policy on `app: checkout` still selects them, and the agents add the new number to the policy maps. What drops traffic is a change to a label that a selector does name: rename `tier: backend` to `tier: api`, and each new Pod of the rollout falls out of a rule that asks for `tier: backend`.
+
+<!-- clip rollout-changes-every-address-rule-holds -->
 
 Watch the ipcache resolve an IP to an identity:
 
@@ -267,14 +269,18 @@ spec:
 
 The L3/L4 half is pure eBPF. The L7 half is not, and this is the part worth being precise about: **an L7 rule transparently redirects the flow to a per-node Envoy proxy**, because parsing HTTP requires a parser and a parser is not something the verifier will accept in the datapath. So an L7 rule costs a userspace hop that an L4 rule does not. Use L7 where you need method/path granularity; do not blanket every policy with it and then be surprised by the latency profile.
 
-`toFQDNs` works only because the DNS egress rule above lets Cilium's DNS proxy observe the resolution and populate the ipcache with the answer. Write the FQDN rule without the DNS rule and it silently matches nothing — a very common first-day mistake.
+`toFQDNs` works only because the DNS egress rule above lets Cilium's DNS proxy observe the resolution and populate the ipcache with the answer. Leave the DNS rule out and the policy blocks the lookup itself. Allow port 53 but leave out its `rules.dns` block, and the lookup works, the proxy never sees the answer, and the FQDN rule silently matches nothing. Both are common first-day mistakes.
+
+<!-- clip name-rule-needs-to-see-the-dns-answer -->
 
 ### The maps, and why their sizing is an operational decision
 
 The conntrack, NAT, policy and neighbour tables are all eBPF maps with fixed capacities, tunable with `--bpf-ct-global-tcp-max`, `--bpf-ct-global-any-max`, `--bpf-nat-global-max`, `--bpf-neigh-global-max` and `--bpf-policy-map-max`, or sized as a fraction of host memory with `--bpf-map-dynamic-size-ratio` (the docs' worked example uses `0.0025`, i.e. 0.25% of RAM). Two constraints matter:
 
 - The NAT table must not exceed **two-thirds** of the combined TCP + ANY conntrack table size. Cilium enforces this; set it higher and the agent corrects you.
-- The NAT map is an **LRU_HASH**, which means it does not fail when full — it *evicts the oldest entry*. A node under connection-tracking pressure therefore does not log "table full"; it silently drops the return path of somebody's long-lived connection. Alert on the map-pressure metric, not on errors, because there will not be errors.
+- The NAT map is an **LRU_HASH**, which means it does not fail when full — it *evicts the least recently used entry*. A node under connection-tracking pressure therefore does not log "table full"; it silently drops the return path of somebody's long-lived connection. Alert on the map-pressure metric, not on errors, because there will not be errors.
+
+<!-- clip full-nat-table-forgets-without-a-word -->
 
 ### Hubble: the observability that falls out of enforcement
 
@@ -306,8 +312,8 @@ The second line is the answer to "why can't service A reach service B" in one co
 
 | Dimension | kube-proxy (iptables) | kube-proxy (nftables, GA 1.33) | Cilium eBPF |
 |---|---|---|---|
-| Per-packet Service lookup | walks a chain that grows with Service count | one verdict-map dispatch, O(1) | one hash-map lookup, O(1); east-west resolved at `connect()` |
-| Control-plane update cost | full ruleset regeneration, worsens with size | incremental | incremental map writes |
+| Service lookup for a new connection | walks a chain that grows with Service count | one verdict-map dispatch, O(1) | one hash-map lookup, O(1); east-west resolved at `connect()` |
+| Control-plane update cost | each update still lists every Service, worsens with size | incremental | incremental map writes |
 | Kernel floor | any | 5.13+ for the mode | **5.10**, higher for individual features |
 | NetworkPolicy | needs a separate CNI to enforce it | same | native, identity-based, plus L7 and FQDN |
 | Observability | rule counters and tcpdump | same | Hubble flow log with identities and verdict reasons |
@@ -347,13 +353,13 @@ The second line is the answer to "why can't service A reach service B" in one co
 
 ## 10. Common Pitfalls
 
-**The label that deleted the policy.** A team adds `version: v2` to a Deployment's Pod template for a Grafana dashboard. Cilium derives identity from the security-relevant label set, so every new Pod gets a *new* identity, and the `CiliumNetworkPolicy` written against `app=checkout` still selects them — but a policy written against a full label match, or a `fromEndpoints` referencing a stale set, does not. Half the fleet is reachable and half is not, and the split follows the rollout. **Fix:** write `endpointSelector`/`fromEndpoints` against the minimum stable label set, exclude cosmetic labels from identity with `--labels`, and diff `cilium-dbg identity list` before and after a template change in staging.
+**The renamed label that a policy still names.** A team renames `tier: backend` to `tier: api` in a Deployment's Pod template. The database policy admits `fromEndpoints` with `app: checkout` and `tier: backend`, so it stops matching each new Pod. Half the fleet reaches the database and half does not, and the split follows the rollout. A label that no selector names, such as `version: v2`, breaks no rule, but each new label set still costs one more identity. **Fix:** write `endpointSelector`/`fromEndpoints` against the minimum stable label set, exclude labels that change often from identity with `--labels`, and diff `cilium-dbg identity list` before and after a template change in staging.
 
 **`toFQDNs` that matches nothing.** An egress policy allows `api.stripe.com` and the calls fail. The FQDN rule depends on Cilium's DNS proxy observing the resolution, which only happens if the policy *also* permits DNS egress to kube-dns with a `rules.dns` block. Without it there is no observed answer, so no ipcache entry, so no match. **Fix:** every `toFQDNs` policy carries a DNS egress rule; treat them as one object.
 
 **The `strict` value that no longer exists.** A runbook, a Terraform module or a blog post from 2022 sets `kubeProxyReplacement=strict`. Deprecated in January 2023, **removed in 1.16.0** — a current chart refuses it. The failure is at install time and loud, which is the good case; the bad case is the module setting it conditionally so the cluster comes up with `false` and no kube-proxy. **Fix:** `true`/`false` only, and assert on `cilium-dbg status` output in the install pipeline rather than on the Helm exit code.
 
-**The conntrack map that evicts instead of erroring.** A node running a connection-heavy proxy exceeds the NAT map's capacity. Because it is an `LRU_HASH`, nothing errors — the oldest entries are evicted, and the return traffic for long-lived idle connections stops arriving. The symptom is intermittent hung connections on a subset of nodes, and it does not correlate with anything in the application logs. **Fix:** alert on eBPF map pressure metrics, size with `--bpf-map-dynamic-size-ratio` rather than defaults on high-connection nodes, and remember that the NAT map is capped at two-thirds of the conntrack tables.
+**The conntrack map that evicts instead of erroring.** A node running a connection-heavy proxy exceeds the NAT map's capacity. Because it is an `LRU_HASH`, nothing errors. It evicts the least recently used entries, and the return traffic for long-lived idle connections stops arriving. The symptom is intermittent hung connections on a subset of nodes, and it does not correlate with anything in the application logs. **Fix:** alert on eBPF map pressure metrics, size with `--bpf-map-dynamic-size-ratio` rather than defaults on high-connection nodes, and remember that the NAT map is capped at two-thirds of the conntrack tables.
 
 **L7 policy applied everywhere.** A platform team standardises on `CiliumNetworkPolicy` with HTTP rules for "consistency". Every matched flow now transits a per-node Envoy. The p99 moves, nobody connects it to the policy change, and the team spends a sprint profiling the application. **Fix:** L7 only where method/path granularity is a real requirement; keep the rest at L4 in the kernel.
 
@@ -383,7 +389,7 @@ The second line is the answer to "why can't service A reach service B" in one co
 
 **Q: Why does replacing iptables with eBPF change the scaling curve rather than just the constant factor?**
 **Short:** iptables encodes Service state as rules that must be traversed, so cost grows with Service count, while eBPF encodes it as a hash map whose lookup cost does not.
-Because the two encode Service state differently. iptables mode expresses every Service and endpoint as rules in a chain, and the kernel evaluates that chain sequentially per packet — so per-packet cost grows with the number of Services, and the userspace rewrite on every EndpointSlice change also gets slower as the ruleset grows. eBPF stores the same state in a hash map that the program looks up in constant time regardless of size, and the agent updates it incrementally. For east-west traffic Cilium goes further and resolves the ClusterIP once at `connect()` via a socket hook, so the per-packet translation disappears entirely. That is a complexity-class change, not a tuning win.
+Because the two encode Service state differently. iptables mode expresses every Service and endpoint as rules in a chain, and the kernel evaluates that chain sequentially for the first packet of each connection, so the cost to open a connection grows with the number of Services. The update after each EndpointSlice change gets slower too, because it still lists every Service, although kube-proxy skips most of the unchanged rules since 1.28. eBPF stores the same state in a hash map that the program looks up in constant time regardless of size, and the agent updates it incrementally. For east-west traffic Cilium goes further and resolves the ClusterIP once at `connect()` via a socket hook, so the per-packet translation disappears entirely. That is a complexity-class change, not a tuning win.
 
 **Q: What are the valid values of `kubeProxyReplacement` today, and what happened to `strict`?**
 **Short:** Only `true` and `false` are valid; `strict`, `partial` and `disabled` were deprecated in 2023 and removed in Cilium 1.16.0, so current charts refuse them.
@@ -391,10 +397,10 @@ Because the two encode Service state differently. iptables mode expresses every 
 
 **Q: What is a Cilium security identity, and why is identity-based policy better than IP-based policy in Kubernetes?**
 **Short:** An identity is a number derived from a workload's security-relevant labels, so policy survives the Pod-IP churn that IP-based rules break on.
-Cilium hashes a workload's security-relevant labels into a numeric identity; every endpoint with the same label set shares one. Policy is expressed between identities and the identity travels with the packet, so scaling a Deployment from 3 to 300 replicas creates no new identity and changes no policy state — only the ipcache gains IP-to-identity rows. IP-based policy is keyed on the single most ephemeral thing in Kubernetes: a rolling deploy replaces every Pod IP, so IP rules are a cache that is invalidated by the normal operation of the system. The tradeoff is that a change to the Pod template's labels creates a *new* identity, which is how policies break in ways that look like a network fault.
+Cilium maps a workload's security-relevant labels to a numeric identity; every endpoint with the same label set shares one. Policy is expressed between identities and the identity travels with the packet, so scaling a Deployment from 3 to 300 replicas creates no new identity and changes no policy state — only the ipcache gains IP-to-identity rows. IP-based policy is keyed on the single most ephemeral thing in Kubernetes: a rolling deploy replaces every Pod IP, so IP rules are a cache that is invalidated by the normal operation of the system. The tradeoff is that policy now depends on labels: rename a label that a selector names, and the new Pods fall out of the rule in a way that looks like a network fault.
 
 **Q: A `toFQDNs` egress policy for `api.stripe.com` blocks all traffic. What is almost certainly wrong?**
-**Short:** The policy has no DNS egress rule, so Cilium's DNS proxy never observes the resolution and never populates the ipcache with the resolved addresses.
+**Short:** The policy has no DNS egress rule with a `rules.dns` block, so Cilium's DNS proxy never sees the answer and never learns which addresses to allow.
 FQDN matching is not magic — Cilium can only allow an IP it has seen a DNS answer for. That requires the policy to *also* permit egress to kube-dns with a `rules.dns` block, which routes the resolution through Cilium's DNS proxy so the answer lands in the ipcache. Without it, nothing populates the mapping, the FQDN rule matches no address, and the default-deny that the policy itself created drops the traffic. Treat the DNS rule and the FQDN rule as one inseparable object, and note the corollary: an application that caches DNS answers longer than the observed TTL can outlive its ipcache entry.
 
 **Q: Cilium is an eBPF dataplane, so why does an L7 HTTP policy involve Envoy?**
@@ -406,8 +412,8 @@ The verifier requires bounded, provably terminating programs, and an HTTP parser
 Before a program is attached, the verifier walks all reachable paths and proves the program terminates, that every pointer dereference is bounds-checked, that no uninitialised memory is read, and that helper calls get well-typed arguments. Since kernel 5.2 the budget is **1,000,000** for both maximum instructions and the complexity-analysis limit; before 5.2 it was 4,096 instructions with a 128k complexity budget. There is also a **32-tail-call** limit per initial invocation — 33 programs in a chain — and each chained program gets its own 1M budget, which is how large datapaths are decomposed. A program that fails verification simply does not load, which is exactly why running this code in the kernel is defensible where a kernel module would not be.
 
 **Q: Is kube-proxy's IPVS mode removed? And what is the current recommended in-tree mode?**
-**Short:** Not yet: IPVS is deprecated since 1.35 and SIG Network plans to remove it in 1.40; nftables (GA in 1.33) is the recommended replacement.
-IPVS mode was **deprecated in Kubernetes 1.35** under KEP-5495, and on 2026-11-16 SIG Network announced that it **plans to remove the backend in 1.40**. It still works today, with a deprecation warning. **nftables mode reached GA in 1.33** and is the recommended Linux mode, giving O(1) verdict-map dispatch without any new component; SIG Network recommends it on Kubernetes 1.36 or later with kernel 5.13 or later, because post-1.33 scaling fixes were not backported to older releases. Where nftables is not an option, iptables mode is the fallback, but Red Hat plans to remove the iptables API from RHEL, which also takes IPVS mode with it there since IPVS mode uses iptables for everything beyond load balancing. The precision matters: "IPVS was removed" is wrong today, and "IPVS is safe for years" is wrong too, so the migration belongs on the roadmap before the 1.40 upgrade.
+**Short:** Not yet: IPVS is deprecated since 1.35, goes off by default in 1.40 and is removed in 1.43; nftables (GA in 1.33) is the recommended replacement.
+IPVS mode was **deprecated in Kubernetes 1.35** under KEP-5495. It still works, with a deprecation warning. The plan is to turn it **off by default in 1.40**, where kube-proxy exits with an error in `ipvs` mode unless you enable the `KubeProxyIPVS` feature gate, and to **remove the code in 1.43**. **nftables mode reached GA in 1.33** and is the recommended Linux mode, giving O(1) verdict-map dispatch without any new component; SIG Network recommends it on Kubernetes 1.36 or later with kernel 5.13 or later, because post-1.33 scaling fixes were not backported to older releases. Where nftables is not an option, iptables mode is the fallback, but Red Hat plans to remove the iptables API from RHEL, which also takes IPVS mode with it there since IPVS mode uses iptables for everything beyond load balancing. The precision matters: "IPVS was removed" is wrong today, and "IPVS is safe for years" is wrong too, so the migration belongs on the roadmap before the 1.40 upgrade.
 
 **Q: Where does Cilium attach its programs, and why more than one hook?**
 **Short:** XDP in the driver for the cheapest possible drop, tc/tcx on the pod devices for full-packet policy work, and socket hooks at connect time to remove per-packet DNAT.
@@ -422,7 +428,7 @@ netkit is a network device designed for this use case rather than a repurposed v
 Because enforcement and observation are the same code. The program deciding whether to forward a packet already has the source identity, the destination identity, the port, the verdict and the reason in registers — emitting that as an event is a ring-buffer write on a path the packet was already taking. The per-node agent reads that ring buffer, `hubble-relay` aggregates every node's stream into one cluster-wide gRPC endpoint, and `hubble-ui` renders it. There is no sidecar, no proxy, and no instrumentation. The cost is not zero — at full flow rate it is real CPU and memory per node — so large clusters filter or sample rather than exporting everything.
 
 **Q: A node starts intermittently hanging long-lived connections and nothing is logged. What Cilium-specific cause should you check?**
-**Short:** The NAT map is an LRU hash, so at capacity it silently evicts the oldest entries rather than erroring, breaking the return path of idle long-lived connections.
+**Short:** The NAT map is an LRU hash, so at capacity it silently evicts the least recently used entries rather than erroring, breaking the return path of idle long-lived connections.
 Check eBPF map pressure. Cilium's conntrack and NAT tables are fixed-capacity eBPF maps, and the NAT map is an **LRU_HASH** — when it fills it evicts the least recently used entry instead of failing. So a connection-heavy node does not log "table full"; it quietly discards the state for the oldest idle connections and their return traffic stops arriving. The symptom is intermittent hangs on a subset of nodes with no application-side signal, which is why it is usually misdiagnosed as an application bug. Size the maps with `--bpf-ct-global-tcp-max`/`--bpf-nat-global-max` or `--bpf-map-dynamic-size-ratio`, remember the NAT table is capped at two-thirds of the combined conntrack tables, and alert on map pressure rather than on errors.
 
 **Q: Which managed Kubernetes offerings ship Cilium by default, and where is the common overstatement?**
@@ -470,30 +476,32 @@ Do it in stages and never remove the fallback first. Install Cilium with `kubePr
 
 A payments platform runs a 400-node cluster with roughly 6,000 Services, most of them from per-branch preview environments that are created and destroyed continuously. Over six months, two things drift: node CPU rises about 8 points with no change in request volume, and the p99 for east-west calls develops a long tail that appears and disappears over minutes. Application profiling finds nothing, because nothing is wrong with the application.
 
-**What was actually happening.** Two separate iptables costs compounding. On the data path, each packet to a ClusterIP walked a rule chain proportional to the Service count, and the Service count had quadrupled. On the control path, every preview-environment create/destroy triggered an EndpointSlice change, and kube-proxy's rewrite of a ruleset that size took long enough that changes queued — so during a burst of preview churn, some nodes were running a *stale* Service table for tens of seconds. That is the long tail: not slower packets, but packets going to backends that had already gone away, timing out and retrying.
+**What was actually happening.** Two separate iptables costs compounding. On the data path, each new connection to a ClusterIP walked a rule chain proportional to the Service count, and the Service count had quadrupled. On the control path, every preview-environment create/destroy triggered an EndpointSlice change, and kube-proxy's update took long enough that changes queued, because each update still lists every Service even when only one changed — so during a burst of preview churn, some nodes were running a *stale* Service table for tens of seconds. That is the long tail: not slower packets, but packets going to backends that had already gone away, timing out and retrying.
 
 The diagnosis came from a `kube-proxy` sync-duration metric nobody had been graphing, correlated against the preview-environment creation rate.
+
+<!-- clip slow-rewrite-leaves-a-stale-table -->
 
 **The broken configuration:**
 
 ```yaml
 # BROKEN — kube-proxy iptables mode at 6,000 Services with heavy churn.
-# Two costs, compounding: O(n) chain traversal per packet, and a full
-# ruleset regeneration whose duration grows with n on every endpoint change.
+# Two costs, compounding: O(n) chain traversal per new connection, and an
+# update whose size grows with n, even when one endpoint changed.
 apiVersion: kubeproxy.config.k8s.io/v1alpha1
 kind: KubeProxyConfiguration
 mode: "iptables"
 iptables:
   syncPeriod: 30s
-  minSyncPeriod: 1s      # cannot help: the rewrite itself is the cost
+  minSyncPeriod: 1s      # a larger value batches changes, but each update still grows with n
 ```
 
-**The first fix, which was the right first move.** Switching to nftables mode is one field, needs no new component, and kills the per-packet chain traversal outright:
+**The first fix, which was the right first move.** Switching to nftables mode is one field, needs no new component, and removes the chain traversal outright:
 
 ```yaml
 # FIXED (step 1) — nftables mode, GA since Kubernetes 1.33.
 # O(1) verdict-map dispatch regardless of Service count, and incremental
-# updates instead of a full regeneration.
+# updates that hold only what changed.
 apiVersion: kubeproxy.config.k8s.io/v1alpha1
 kind: KubeProxyConfiguration
 mode: "nftables"
@@ -503,17 +511,17 @@ That recovered most of the node CPU and shortened the sync-duration tail. If the
 
 **Why they went further.** Two requirements nftables does not address. First, the preview environments needed egress restricted to a named set of third-party APIs, which is an FQDN policy problem, and their existing `NetworkPolicy` objects could only express CIDRs that the vendors kept changing. Second, "why can't preview-4471 reach the payments mock" was consuming an engineer a week, and the only available answer was a tcpdump.
 
-**The migration.** Cilium was installed with `kubeProxyReplacement=false` alongside the now-nftables kube-proxy, so Services stayed where they were and Cilium only handled CNI and policy. A new node pool on a 6.8 kernel was added to make `netkit` available; old nodes were drained a handful at a time over three weeks, each new node verified with `cilium-dbg status` and a connectivity test. Only after the whole fleet was converted was `kubeProxyReplacement=true` enabled on one canary pool, then the rest, and the kube-proxy DaemonSet deleted last.
+**The migration.** Cilium was installed with `kubeProxyReplacement=false` alongside the now-nftables kube-proxy, so Services stayed where they were and Cilium only handled CNI and policy. A new node pool on a 6.8 kernel was added to make `netkit` available; old nodes were drained a handful at a time over three weeks, each new node verified with `cilium-dbg status` and a connectivity test. Only after the whole fleet was converted was `kubeProxyReplacement=true` enabled on one canary pool, then the rest, and the kube-proxy DaemonSet deleted last. At this size the switch needs one more setting: the Service map holds 64k entries by default, about 3,000 Services by the Cilium docs, so 6,000 Services need a larger `--bpf-lb-map-max`.
 
-**The pitfall they hit anyway.** The first FQDN policy for the vendor APIs blocked everything, because it had no DNS egress rule — Cilium's DNS proxy never saw the resolutions, so nothing populated the ipcache. Twenty minutes lost, one `hubble observe --verdict DROPPED` to find it, and the DNS rule became part of the policy template.
+**The pitfall they hit anyway.** The first FQDN policy for the vendor APIs blocked everything, because its DNS egress rule allowed port 53 without a `rules.dns` block. Cilium's DNS proxy never saw the answers, so nothing populated the ipcache. Twenty minutes lost, one `hubble observe --verdict DROPPED` to find it, and the DNS rule became part of the policy template.
 
-**What changed.** The long tail went away with nftables, and the preview churn stopped mattering at all once map updates replaced ruleset regeneration. The FQDN policies replaced a hand-maintained CIDR allowlist that had been wrong three times that year. And the recurring connectivity question became a one-line Hubble query, which is the change the team actually noticed day to day.
+**What changed.** The long tail went away with nftables, and the preview churn stopped mattering at all once each update held only what changed. The FQDN policies replaced a hand-maintained CIDR allowlist that had been wrong three times that year. And the recurring connectivity question became a one-line Hubble query, which is the change the team actually noticed day to day.
 
 **What they would do differently.** Graph kube-proxy's sync duration from day one — the metric that explained six months of drift was already being emitted and nobody was looking at it. And decide the node kernel first: the migration was gated for two weeks on an AMI change that should have been the first task, not the fourth.
 
 ### Discussion questions
 
 - The nftables switch fixed most of the measurable problem for one line. What would have to be true for you to stop there and never adopt Cilium?
-- Identity-based policy survives Pod-IP churn but breaks on Pod-*label* churn. Which of those does your organisation do more often, and does your CI catch it?
+- Identity-based policy survives Pod-IP churn but breaks when a Pod *label* that it names changes. Which of those does your organisation do more often, and does your CI catch it?
 - Removing kube-proxy removes the fallback. What canary and rollback would you need before you were willing to delete that DaemonSet?
 - Hubble at full flow rate costs real CPU per node. At 400 nodes, what would you sample, and which drops would you refuse to sample?

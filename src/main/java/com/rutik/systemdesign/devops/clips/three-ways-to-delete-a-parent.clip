@@ -1,0 +1,104 @@
+# You delete a parent. What happens to its children?
+writer devops-11
+page devops/kubernetes_operators_and_crds/kubernetes_operators_and_crds.md
+stage 3.6 4.15 100
+example 1 2 3 the 3 children of this drawing
+U user 0.85,1.11 grey h=30 "you"
+G trash 3.5,1.11 grey h=30 "garbage" "collector"
+R cells 2.75,3.11 grey "_ _ _ _|_ _ _ _|_ _ _ _" side=44 tall=40 below "deleted in this order, left to right"
+x1 text 0.53,2.59 left "Orphan"
+y1 text 0.53,2.76 left ""
+x2 text 0.53,3.03 left "Foreground"
+y2 text 0.53,3.20 left ""
+x3 text 0.53,3.47 left "Background"
+y3 text 0.53,3.64 left ""
+lg text 0.53,4.11 left "P: parent. 1, 2, 3: children. orange: marked, waits"
+lh text 0.53,4.29 left "line from a child: the note that names its owner"
+hp cells 1.9,0.95 grey "_" side=44 tall=40
+hc cells 3.0,2.02 grey "_ _ _" side=56 tall=40
+ap value 1.9,0.95 purple "P"
+a1 value 2.4,2.02 blue "1"
+a2 value 3.0,2.02 blue "2"
+a3 value 3.6,2.02 blue "3"
+bp value 1.9,0.95 purple hidden "P"
+b1 value 2.4,2.02 blue hidden "1"
+b2 value 3.0,2.02 blue hidden "2"
+b3 value 3.6,2.02 blue hidden "3"
+cp value 1.9,0.95 purple hidden "P"
+c1 value 2.4,2.02 blue hidden "1"
+c2 value 3.0,2.02 blue hidden "2"
+c3 value 3.6,2.02 blue hidden "3"
+
+> A parent has 3 children. Each child has a note that names its owner.
+quote writes an entry into the child's `metadata.ownerReferences`
+link a1 hp[0]
+then link a2 hp[0]
+then link a3 hp[0]
+expect 3 a1+a2+a3 blue
+
+> You delete it with Background, the default: the parent goes at once.
+quote The owner is deleted at once.
+send U ap "delete"
+then move ap R[2,0]
+expect 3 a1+a2+a3 blue
+
+> The garbage collector sees that their owner is gone. It deletes each child.
+quote The garbage collector deletes the children afterwards
+then send G a1
+then unlink a1 hp[0]
+then move a1 R[2,1]
+then send G a2
+then unlink a2 hp[0]
+then move a2 R[2,2]
+then send G a3
+then unlink a3 hp[0]
+then move a3 R[2,3]
+then set y3 "parent first"
+expect 4 ap+a1+a2+a3
+
+> Start again with Foreground. Now the parent is only marked. It stays.
+quote The owner gets a `deletionTimestamp` and the `foregroundDeletion` finalizer and stays visible.
+show bp+b1+b2+b3
+then link b1+b2+b3 hp[0]
+then send U bp "delete"
+then paint bp orange
+expect 1 bp orange
+
+> First the garbage collector deletes each child. Then the parent goes.
+quote The garbage collector deletes the children that have `blockOwnerDeletion: true`, then the owner
+then send G b1
+then unlink b1 hp[0]
+then move b1 R[1,0]
+then send G b2
+then unlink b2 hp[0]
+then move b2 R[1,1]
+then send G b3
+then unlink b3 hp[0]
+then move b3 R[1,2]
+then send G bp
+then paint bp purple
+move bp R[1,3]
+then set y2 "parent last"
+expect 4 bp+b1+b2+b3
+
+> Start again with Orphan. The garbage collector removes the note of each child.
+quote The garbage collector removes the ownerReference from each child, then deletes the owner.
+show cp+c1+c2+c3
+then link c1+c2+c3 hp[0]
+then send U cp "delete"
+then paint cp orange
+then send G c1
+then unlink c1 hp[0]
+then send G c2
+then unlink c2 hp[0]
+then send G c3
+then unlink c3 hp[0]
+expect 3 c1+c2+c3 blue
+
+> Then only the parent goes. The 3 children stay.
+quote The children stay
+send G cp
+then paint cp purple
+move cp R[0,0]
+then set y1 "parent only"
+expect 3 c1+c2+c3 blue

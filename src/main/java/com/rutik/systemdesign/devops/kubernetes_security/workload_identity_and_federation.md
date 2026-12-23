@@ -226,7 +226,7 @@ Three fields, each load-bearing:
 
 - **`audience`** binds the token to one consumer. A token minted for `sts.amazonaws.com` is rejected by the API server and by every other audience. Omit it and you get an API-server token — a far more dangerous thing to hand to an external service.
 - **`expirationSeconds`** has a **cluster-enforced minimum of 600**. The TokenRequest API refuses anything shorter; there is no way to ask for a 60-second token.
-- The **kubelet rotates** the file at **80% of the lifetime, or 24 hours, whichever comes first**, and rewrites it in place. Applications must therefore **re-read the file**, not cache its contents at startup. This is the single most common bug in this area and it fails on a schedule: everything works for 48 minutes and then breaks.
+- The **kubelet rotates** the file at **80% of the lifetime, or 24 hours, whichever comes first**, and rewrites it in place. Applications must therefore **re-read the file**, not cache its contents at startup. This is the single most common bug in this area and it fails on a schedule: with a 3600-second token the file changes at about minute 48, and an app that kept the first copy works until minute 60 and then breaks.
 
 Legacy Secret-based tokens are **no longer auto-created** (GA in 1.26, gate removed in 1.27) but the type still exists and can be created deliberately. The `LegacyServiceAccountTokenCleanUp` controller, **GA in 1.30**, invalidates and then deletes unused ones — a two-stage process with a default one-year unused window, which is a good reminder to check whether anything in your cluster still depends on one.
 
@@ -276,8 +276,9 @@ AWS's STS, Google's STS and Entra all validate the token by fetching that JWKS. 
 
 ```yaml
 # FIXED — StringEquals on the exact subject, and always pin the audience.
-# Without the :aud condition, a token minted for any other audience by the
-# same issuer is accepted.
+# IAM already refuses a token whose audience is not on the client ID list of
+# the OIDC provider. Without the :aud condition, every audience on that list
+# is accepted for this role.
 "Condition": {
   "StringEquals": {
     "oidc.eks.eu-west-1.amazonaws.com/id/9F2C...:aud": "sts.amazonaws.com",
@@ -314,7 +315,7 @@ spire-server entry create \
   -selector k8s:ns:payments \
   -selector k8s:sa:checkout \
   -selector k8s:container-image:ghcr.io/example/checkout@sha256:9b1c... \
-  -ttl 300
+  -x509SVIDTTL 300
 ```
 
 ```python
@@ -380,7 +381,7 @@ tlsConfig := tlsconfig.MTLSServerConfig(source, source,
 
 | Choice | You gain | You pay |
 |---|---|---|
-| SPIRE over cloud-native bindings | one identity plane across clouds, on-prem and Pod-to-Pod | a control plane whose outage stops new workloads getting credentials |
+| SPIRE over cloud-native bindings | one identity plane across clouds, on-prem and Pod-to-Pod | a control plane whose outage stops every renewal and every identity that no agent holds yet |
 | In-tree Pod certificates over SPIRE | no agent DaemonSet, no SPIRE server; key generation and rotation run in the kubelet | one cluster's trust domain only, no federation, no off-cluster workloads; you still own the signer |
 | X.509-SVID over JWT-SVID | no bearer-token replay | both ends must do mTLS; L7 termination breaks it |
 | Very short SVID TTLs | tiny blast radius | more signing load; a control-plane blip becomes visible sooner |
@@ -412,7 +413,9 @@ tlsConfig := tlsconfig.MTLSServerConfig(source, source,
 
 ## 10. Common Pitfalls
 
-**The application that cached the token.** A service reads `/var/run/secrets/tokens/sts-token` once at startup. The kubelet rewrites it at 80% of the TTL. With a 3600-second token, everything works for 48 minutes and then every call fails with an expired-token error — long enough that deploys look clean and the failure arrives after the deployer has gone home. **Fix:** re-read the file on every use, or use an SDK that does. Modern AWS SDKs handle this; hand-rolled HTTP clients almost never do.
+**The application that cached the token.** A service reads `/var/run/secrets/tokens/sts-token` once at startup. The kubelet rewrites it at 80% of the TTL. With a 3600-second token, the file changes at about minute 48, but the app keeps the first token. That one stays valid until minute 60, and then every call fails with an expired-token error: long enough that deploys look clean and the failure arrives after the deployer has gone home. **Fix:** re-read the file on every use, or use an SDK that does. Modern AWS SDKs handle this; hand-rolled HTTP clients almost never do.
+
+<!-- clip cached-token-outlives-its-own-life -->
 
 **The trust policy with a wildcard subject.** A namespace rename breaks IRSA, someone changes `StringEquals` to `StringLike` with `system:serviceaccount:*` to unblock the deploy, and the ticket to tighten it is never done. Every ServiceAccount in the cluster can now assume that role. **Fix:** `StringEquals` on the full subject, always pin `:aud`, and add a policy check in CI that fails on a wildcard in an OIDC condition — this is exactly the class of thing `policy_as_code_and_compliance` exists for.
 
@@ -457,9 +460,9 @@ Workload identity means a workload proves what it *is* rather than proving it kn
 **Short:** Node attestation proves which machine the agent runs on, workload attestation proves which process is asking — without the second, any process on a trusted node can request any identity that node hosts.
 **Node attestation** proves the machine: the SPIRE agent presents a projected ServiceAccount token (`k8s_psat`), a cloud instance identity document (`aws_iid`, `gcp_iit`, `azure_msi`), or a TPM-backed credential, and the server verifies it against the source of truth. **Workload attestation** proves the process: when something connects to the Workload API socket, the agent inspects the caller — its PID, and from that its namespace, ServiceAccount, container and image. If you only do node attestation, then any compromised process on a legitimate node can ask for, and receive, the identity of any workload that node hosts. The two stages are not defence in depth; they answer two different questions and you need both answers.
 
-**Q: An application authenticates fine for 48 minutes after every deploy and then fails. What is wrong?**
-**Short:** It read the projected ServiceAccount token once at startup and cached it, but the kubelet rewrites the file at 80% of the token's lifetime.
-It cached the token. Projected ServiceAccount tokens are rotated **in place** by the kubelet at **80% of the token's lifetime, or 24 hours, whichever comes first** — so with a 3600-second token the file changes at 48 minutes, and a process that read it once at startup is now presenting an expired credential. The signature is unmistakable: a fixed delay after every deploy, identical across environments, invisible in any test that runs for less than the interval. The fix is to re-read the file on every use, or use an SDK that does — modern AWS SDKs handle it, hand-rolled HTTP clients almost never do. The same bug appears with SPIRE if a workload fetches an SVID once instead of streaming updates from the Workload API.
+**Q: An application authenticates fine for 60 minutes after every deploy and then fails. What is wrong?**
+**Short:** It read the projected ServiceAccount token once at startup and kept that copy, which expires at 60 minutes, while the kubelet had already put a new token in the file at about 48.
+It cached the token. Projected ServiceAccount tokens are rotated **in place** by the kubelet at **80% of the token's lifetime, or 24 hours, whichever comes first** — so with a 3600-second token the file changes at about minute 48. A process that read it once at startup still sends the first token, which passes for 12 more minutes and is expired from minute 60 on. The signature is unmistakable: a fixed delay after every deploy, identical across environments, invisible in any test that runs for less than the interval. The fix is to re-read the file on every use, or use an SDK that does — modern AWS SDKs handle it, hand-rolled HTTP clients almost never do. The same bug appears with SPIRE if a workload fetches an SVID once instead of streaming updates from the Workload API.
 
 **Q: What exactly is the difference between EKS IRSA and EKS Pod Identity, and when can you not use Pod Identity?**
 **Short:** IRSA binds through the cluster's OIDC issuer in each role's trust policy; Pod Identity uses an EKS association and one principal, but it does not work on Fargate or Windows EC2 pods.
@@ -495,7 +498,7 @@ Authorization. Verifying an SVID against the trust bundle answers "is this a leg
 
 **Q: How does a Kubernetes cluster act as an OIDC provider, and what is the security consequence?**
 **Short:** The API server serves `/.well-known/openid-configuration` and a JWKS, so any external system can validate its tokens — which means the trust policy's subject condition is the entire access control.
-The API server exposes `/.well-known/openid-configuration` and `/openid/v1/jwks`, a feature that **went GA in 1.21 with the gate removed in 1.23**. AWS STS, Google STS and Entra fetch that JWKS and validate projected tokens against it, which is how a cluster-issued token becomes a cloud credential. The consequence is that your cluster is a public identity provider, and the cloud's trust relationship is "trust anything this issuer signs for this subject". So the `sub` condition in the trust policy *is* the access control — a wildcard there means every ServiceAccount in the cluster can assume that role — and the `aud` condition matters too, because without it a token minted for a different audience by the same issuer is accepted.
+The API server exposes `/.well-known/openid-configuration` and `/openid/v1/jwks`, a feature that **went GA in 1.21 with the gate removed in 1.23**. AWS STS, Google STS and Entra fetch that JWKS and validate projected tokens against it, which is how a cluster-issued token becomes a cloud credential. The consequence is that your cluster is a public identity provider, and the cloud's trust relationship is "trust anything this issuer signs for this subject". So the `sub` condition in the trust policy *is* the access control — a wildcard there means every ServiceAccount in the cluster can assume that role — and the `aud` condition matters too, because without it the role accepts every audience that the cloud's provider entry lists. IAM refuses only an audience that is not on the client ID list of the OIDC provider.
 
 **Q: When would you deploy SPIRE, and when is it the wrong answer?**
 **Short:** Deploy it when identity must span Pod-to-Pod, multiple clouds, or organisations; skip it when you are on one cloud talking to cloud APIs, where the native binding already does the job.
@@ -506,8 +509,10 @@ Deploy it when the identity problem crosses a boundary the cloud bindings do not
 Pod certificates give each Pod an X.509 certificate through a `podCertificate` projected volume: the kubelet generates the key, files a `PodCertificateRequest`, writes the chain the signer returns, and rotates at `beginRefreshAt`. Peers verify against a `clusterTrustBundle` projected volume. That covers the common SPIRE use inside one cluster with no agent DaemonSet and no SPIRE server. The limits decide the rest. The trust domain is one cluster's signer, so a VM, a second cluster, or a partner company cannot join without a shared CA you build yourself; SPIRE federation exists for exactly that. The kubelet attests only "this Pod is bound to this node", while SPIRE selectors can pin an image digest. And 1.37 ships no production signer, so "in-tree" still means choosing or writing a controller and running it as a critical service.
 
 **Q: What operational risk does SPIRE introduce that static credentials do not have?**
-**Short:** It puts a control plane on the startup path — if the SPIRE server is unavailable, running workloads survive their current SVID lifetime but new and rotating ones cannot get credentials.
-Availability of the issuer becomes availability of the platform. A static key works when everything else is down, which is its only virtue. With SPIRE, if the server loses quorum or its datastore is unreachable, already-running workloads keep working until their current SVID expires — which with a five-minute TTL is five minutes — and new pods cannot start authenticated at all. So the control plane needs the treatment you would give an authentication service: multiple replicas, a highly available datastore, an upstream CA whose key is in an HSM or KMS, and a deliberate decision about TTL, because a shorter TTL is a smaller breach window *and* a shorter tolerance for control-plane downtime. That tension is the design conversation, and picking a number without naming it is the mistake.
+**Short:** It puts a control plane on the startup path: if the SPIRE server is down, running workloads work until their SVID expires, and a new pod gets one only if the agent on its node has it cached.
+Availability of the issuer becomes availability of the platform. A static key works when everything else is down, which is its only virtue. With SPIRE, if the server loses quorum or its datastore is unreachable, already-running workloads keep working until their current SVID expires. The agent renews at half of the lifetime, so with a five-minute TTL that is between about 2.5 and 5 minutes. A new pod gets an identity only if the agent on its node still holds a valid SVID for that entry; a pod on a new node gets none. So the control plane needs the treatment you would give an authentication service: multiple replicas, a highly available datastore, an upstream CA whose key is in an HSM or KMS, and a deliberate decision about TTL, because a shorter TTL is a smaller breach window *and* a shorter tolerance for control-plane downtime. That tension is the design conversation, and picking a number without naming it is the mistake.
+
+<!-- clip issuer-down-and-certificates-run-out -->
 
 **Q: How would you migrate a fleet from static cloud keys in Secrets to workload identity without a big-bang cutover?**
 **Short:** Inventory the keys, migrate service by service with the identity path added alongside the key, then remove the key once the credential is proven unused — and use audit logs to prove it.
@@ -582,7 +587,7 @@ Pod Identity was chosen over IRSA specifically because the same role definition 
 
 The settlement engine, which could not be modified, was fitted with **`spiffe-helper`** — it fetches the SVID, writes cert and key to disk, and signals the process to reload. A twenty-year-old TLS server got automatic five-minute certificate rotation without a line of application code changing, and that single result is what convinced the team the model was worth the control plane.
 
-**The pitfall that cost them a week.** The first SPIRE rollout used only namespace and ServiceAccount selectors. During a red-team exercise, a deliberately compromised sidecar in the `reporting` namespace requested — and received — the settlement engine's client identity, because the selectors did not distinguish which *container* in the Pod was asking. Adding `k8s:container-image` with a pinned digest closed it, at the cost of making registration entries part of the deploy pipeline. That in turn forced the move from hand-created entries to the SPIRE Controller Manager CRDs, which they should have started with.
+**The pitfall that cost them a week.** The first SPIRE rollout used only namespace and ServiceAccount selectors. During a red-team exercise, a deliberately compromised sidecar in the `settlement-poster` Pod requested, and received, the client identity of the main container, because the selectors did not distinguish which *container* in the Pod was asking. Adding `k8s:container-image` with a pinned digest closed it, at the cost of making registration entries part of the deploy pipeline. That in turn forced the move from hand-created entries to the SPIRE Controller Manager CRDs, which they should have started with.
 
 **The second pitfall, found by the same exercise.** The Go services verified peer SVIDs against the trust bundle and used `AuthorizeAny()`. Every diagram said mTLS; every service could call every other service. The fix was `AuthorizeOneOf` with an explicit allowlist generated from the same service catalogue that generated the registration entries.
 

@@ -1,0 +1,101 @@
+# A rollout gives each pod a new address. Which rule still works?
+writer devops-10
+page devops/kubernetes_networking/cilium_and_ebpf_dataplane.md
+stage 3.6 4.6 100
+example 11 12 13 21 22 23 short addresses for the three old and the three new pods of this drawing
+ta text 1.42,0.6 "rule A: addresses"
+tb text 3.18,0.6 "rule B: a number"
+GA server 1.42,0.98 grey h=26 "gateway" ""
+GB server 3.18,0.98 grey h=26 "gateway" ""
+A cells 1.42,3 grey "_ _ _" side=50 tall=28 "allowed addresses"
+M cells 3.18,2.12 grey "_ _ _|12457 12457 12457" side=50 tall=26 "map: address and number"
+R cells 3.18,3 purple "_" side=130 tall=28
+ca value 1.42,1.41 blue hidden "to IP 11"
+cb value 3.18,1.41 blue hidden "to IP 11"
+da value 1.42,1.41 blue hidden "to IP 21"
+db value 3.18,1.41 blue hidden "to IP 21"
+a1 pod 0.88,3.84 blue h=26 "IP 11" ""
+a4 pod 0.88,3.84 blue hidden h=26 "IP 21" ""
+a2 pod 1.42,3.84 blue h=26 "IP 12" ""
+a5 pod 1.42,3.84 blue hidden h=26 "IP 22" ""
+a3 pod 1.96,3.84 blue h=26 "IP 13" ""
+a6 pod 1.96,3.84 blue hidden h=26 "IP 23" ""
+b1 pod 2.64,3.84 blue h=26 "IP 11" "12457"
+b4 pod 2.64,3.84 blue hidden h=26 "IP 21" "12457"
+b2 pod 3.18,3.84 blue h=26 "IP 12" "12457"
+b5 pod 3.18,3.84 blue hidden h=26 "IP 22" "12457"
+b3 pod 3.72,3.84 blue h=26 "IP 13" "12457"
+b6 pod 3.72,3.84 blue hidden h=26 "IP 23" "12457"
+lg text 0.6,4.42 left "blue: a pod, a call. green: allowed. red: blocked"
+lh text 0.6,4.59 left "purple: 12457, the number of these labels"
+oa text 1.42,4.84 ""
+ob text 3.18,4.84 ""
+set A[0] "IP 11"
+set M[0] "IP 11"
+paint M[3] purple
+set A[1] "IP 12"
+set M[1] "IP 12"
+paint M[4] purple
+set A[2] "IP 13"
+set M[2] "IP 13"
+paint M[5] purple
+set R[0] "allow 12457"
+
+> Rule A lists the addresses of 3 pods. A call to IP 11 is on the list: it passes.
+quote IP-based policy is keyed on the single most ephemeral thing in Kubernetes
+quote Scale the Deployment from 3 to 300 replicas
+show ca from GA
+then move ca 0.88,2.4
+then paint A[0] green
+paint ca green
+then send A[0] a1 green
+expect 1 A green
+
+> Rule B names a number made from labels. A map turns the address into it.
+quote assigns each distinct set of security-relevant labels a numeric security identity
+quote Every Pod matching that exact label set shares identity 12457
+show cb from GB
+then paint M[0]+M[3] green
+then send M[3] R
+then paint R[0] green
+paint cb green
+then send R b1 green
+expect 1 R green
+
+> A rollout replaces each pod. The labels stay, all addresses change.
+quote a rolling deploy that replaces every Pod IP in a namespace changes nothing about the policy state
+hide ca+cb
+paint A[0]+M[0] grey
+paint M[3]+R[0] purple
+then hide a1+b1
+then show a4+b4
+then set M[0] "IP 21"
+then hide a2+b2
+then show a5+b5
+then set M[1] "IP 22"
+then hide a3+b3
+then show a6+b6
+then set M[2] "IP 23"
+expect 6 a4+a5+a6+b4+b5+b6 blue
+
+> Rule A still lists the old addresses. IP 21 is not one of them: blocked.
+quote IP rules are a cache that is invalidated by the normal operation of the system
+show da from GA
+then move da 0.88,2.4
+then move da 1.42,2.4
+then move da 1.96,2.4
+then paint da red
+then set oa "after the rollout: blocked"
+expect 3 A grey
+expect 1 da red
+
+> Rule B did not change. In the map, IP 21 is 12457 too: it passes.
+quote no identity is created and no policy entry changes
+show db from GB
+then paint M[0]+M[3] green
+then send M[3] R
+then paint R[0] green
+paint db green
+then send R b4 green
+then set ob "after the rollout: allowed"
+expect 1 R green

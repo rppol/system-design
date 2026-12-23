@@ -1,0 +1,76 @@
+# The rule allows a name. Why is a call to that name still blocked?
+writer devops-10
+page devops/kubernetes_networking/cilium_and_ebpf_dataplane.md
+stage 3.6 3.7 100
+example 7 a short address for api.stripe.com in this drawing
+ru cells 2.3,0.68 grey "_" side=230 tall=26
+E gear 2.3,1.34 grey h=26 "dns proxy" "sees nothing"
+P pod 0.94,2.1 grey h=26 "pod" ""
+N server 3.66,1.72 grey h=26 "dns" ""
+T cells 2.3,2.68 grey "_" side=96 tall=30 "addresses that may pass"
+A cloud 3.66,2.76 grey h=26 "stripe" "IP 7"
+nm value 3,1.1 blue hidden "a name"
+c1 value 1.42,2.68 blue hidden "to IP 7"
+c2 value 1.42,2.68 blue hidden "to IP 7"
+lg text 0.6,3.36 left "blue: a name, a call. green: it passes. red: it is dropped"
+oa text 0.6,3.62 left ""
+ob text 0.6,3.8 left ""
+set ru[0] "rule: allow api.stripe.com"
+
+> The rule has a name. A packet has only an address, so a table must know it.
+quote lets Cilium's DNS proxy observe the resolution and populate the ipcache with the answer
+show nm from ru
+then move nm 3.12,2.68
+then set T[0] "no address"
+then hide nm
+expect 1 T[0] grey
+
+> The pod asks for the name. The answer passes, but the proxy does not see it.
+quote the lookup works, the proxy never sees the answer
+send P N "api.stripe.com?"
+then
+then send N P "IP 7"
+then set P "knows IP 7"
+expect 1 T[0] grey
+
+> The pod calls IP 7. The table has no address, so the call is dropped.
+quote the FQDN rule silently matches nothing
+show c1 from P
+then paint T[0] red
+paint c1 red
+then set oa "answer not seen: the call is dropped"
+expect 1 c1 red
+
+> Add a DNS part to the rule for port 53. Now lookups go through the proxy.
+quote Allow port 53 but leave out its rules.dns block
+hide c1
+paint T[0] grey
+set P ""
+then set ru[0] "rule: allow api.stripe.com, watch DNS"
+set E "reads answers"
+then link P E
+then link E N
+expect 1 T[0] grey
+
+> The pod asks again. The proxy reads the answer and writes IP 7 to the table.
+quote lets Cilium's DNS proxy observe the resolution and populate the ipcache with the answer
+unlink P E
+unlink E N
+send P E "name?"
+then send E N "name?"
+then
+then send N E "IP 7"
+then send E T
+then set T[0] "IP 7"
+then send E P "IP 7"
+then set P "knows IP 7"
+expect 1 T[0] grey
+
+> The pod calls IP 7 again. The table has it, so the call passes.
+quote toFQDNs works only because the DNS egress rule above
+show c2 from P
+then paint T[0] green
+paint c2 green
+then send T A green
+then set ob "answer seen: the call passes"
+expect 1 c2 green

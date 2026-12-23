@@ -29,11 +29,11 @@ Both solve "one definition, many environments" and "manage many objects as a uni
 
 > **One-line analogy**: Helm is like an installer package (`.deb`/`.msi`) for your app — parameterized, versioned, with an uninstall and a rollback. Kustomize is like applying a diff/patch to a known-good base config — no magic substitution, just "take this YAML and change these specific fields for prod."
 
-**Mental model**: Helm is a *templating + release* engine: values flow into Go templates to produce manifests, and Helm remembers what it installed so it can upgrade or roll back atomically. Kustomize is a *patch* engine: you never template; you declare a base and say "for prod, set replicas to 10 and image to v2" as overlays merged at apply time. Helm trades transparency for power (logic, packaging, sharing); Kustomize trades power for predictability.
+**Mental model**: Helm is a *templating + release* engine: values flow into Go templates to produce manifests, and Helm remembers what it installed so it can upgrade or roll back in one command. Kustomize is a *patch* engine: you never template; you declare a base and say "for prod, set replicas to 10 and image to v2" as overlays merged at apply time. Helm trades transparency for power (logic, packaging, sharing); Kustomize trades power for predictability.
 
 **Why it matters**: Configuration drift across environments is a top incident source. A packaging tool gives you one source of truth parameterized per environment, plus the ability to roll back a bad release in one command. Choosing Helm vs Kustomize (or both) shapes how your whole deployment pipeline and GitOps repo are structured.
 
-**Key insight**: Helm's superpower isn't templating — it's the **release**: Helm records each install/upgrade as a revision, so `helm rollback` reverts to a previous known-good state atomically. Kustomize has no concept of a release or rollback; that's why GitOps tools (which provide their own revisioning via Git) often pair beautifully with Kustomize, while Helm shines for distributing third-party apps.
+**Key insight**: Helm's superpower isn't templating — it's the **release**: Helm records each install/upgrade as a revision, so `helm rollback` returns to a previous known-good state in one command. It is not a transaction: Helm patches the objects one after another, so a failure in the middle leaves some of them changed (Pitfall 2). Kustomize has no concept of a release or rollback; that's why GitOps tools (which provide their own revisioning via Git) often pair beautifully with Kustomize, while Helm shines for distributing third-party apps.
 
 ---
 
@@ -80,7 +80,7 @@ mychart/
 
 ## 5. Architecture Diagrams
 
-**Helm render + release lifecycle.** Values flow into the Go template engine to produce concrete manifests; `helm upgrade --install` applies them and records a new Release revision, and a failed rollout can be reverted atomically with `helm rollback`.
+**Helm render + release lifecycle.** Values flow into the Go template engine to produce concrete manifests; `helm upgrade --install` applies them and records a new Release revision, and a failed rollout can be reverted with `helm rollback`.
 
 ```mermaid
 flowchart LR
@@ -97,7 +97,7 @@ flowchart LR
     U -->|"apply"| C[("Cluster<br/>Release revision N")]
     C --> D{"Bad deploy?"}
     D -->|"yes"| R("helm rollback N-1")
-    R -.->|"atomic revert"| C
+    R -.->|"re-apply N-1"| C
     D -->|"no"| S("Release N stable")
 
     class V io
@@ -177,7 +177,7 @@ helm upgrade --install web ./mychart -f values-prod.yaml --set image.tag=2.1 --r
 #  if the upgrade fails. It implies --wait=watcher, which blocks until resources are Ready;
 #  with --wait omitted entirely Helm only waits on hooks ("hookOnly").
 helm history web                 # list revisions
-helm rollback web 4              # revert to revision 4 atomically
+helm rollback web 4              # apply the manifests of revision 4 again, as a new revision
 helm diff upgrade web ./mychart  # (plugin) preview changes before applying
 ```
 
@@ -258,6 +258,8 @@ The rollout chain:
 3. Kustomize rewrites every reference it knows about (pod `envFrom`, `env.valueFrom`, `volumes`) to the new name.
 4. The pod template is now different, so the Deployment starts a normal rolling update.
 5. The old ConfigMap stays in the cluster, so the old ReplicaSet can still start pods and `kubectl rollout undo` works.
+
+<!-- clip new-config-hash-rolls-the-pods -->
 
 `behavior` takes `create` (the default), `merge` (add or override keys of a generator with the same name in a base) or `replace` (discard the base's keys). Set `disableNameSuffixHash: true`, per generator under `options` or for all generators under `generatorOptions`, only when something outside Kustomize looks the object up by a fixed name, for example a Helm chart or an operator that reads `web-config` literally. With the suffix off you lose the automatic rollout.
 
@@ -514,6 +516,8 @@ metadata:
 # so neither the hook nor the release owns the credential.
 ```
 
+<!-- clip hook-waits-for-a-secret-that-comes-later -->
+
 **Pitfall 5: A ConfigMap edit that never reaches the pods.** A team changes `LOG_LEVEL` in a ConfigMap rendered by Helm, `helm upgrade` succeeds, and the pods keep logging at the old level for days. The pods read the value through `envFrom`, and environment variables are fixed at container start. The pod template did not change, so no rollout happened. FIX: in Kustomize, generate the ConfigMap with `configMapGenerator` so the hash suffix changes the template. In Helm, add a checksum annotation to the pod template, `checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}`, so any config change changes the template and triggers a rolling update.
 
 ---
@@ -538,20 +542,20 @@ metadata:
 ## 12. Interview Questions with Answers
 
 **Q: What problem does Helm solve over raw `kubectl apply`?**
-**Short:** Helm packages many interrelated manifests into a versioned, templated chart with per-environment values, tracked as one named release with atomic upgrade and rollback.
-A real app is many interrelated manifests that differ per environment. Helm packages them into a versioned, templated chart with default values you override per environment, manages them as one named release, and provides atomic upgrade and rollback. Raw YAML forces you to copy-paste per-env variants and manually track what's installed — Helm gives you parameterization, packaging, and release lifecycle.
+**Short:** Helm packages many interrelated manifests into a versioned, templated chart with per-environment values, tracked as one named release with one-command upgrade and rollback.
+A real app is many interrelated manifests that differ per environment. Helm packages them into a versioned, templated chart with default values you override per environment, manages them as one named release, and provides one-command upgrade and rollback. Raw YAML forces you to copy-paste per-env variants and manually track what's installed — Helm gives you parameterization, packaging, and release lifecycle.
 
 **Q: Helm vs Kustomize: how do they differ fundamentally?**
 **Short:** Helm substitutes values into Go templates and tracks releases for rollback, while Kustomize patches a template-free base with overlays, producing predictable base+patch output.
 Helm uses Go templating: values are substituted into templates to produce manifests, and it tracks releases for rollback. Kustomize is template-free: you patch a base with overlays (strategic-merge/JSON patches), so the output is base+patch — predictable and diffable, with no logic. Helm offers power and packaging; Kustomize offers transparency and simplicity. They're often combined.
 
 **Q: What is a Helm release and why does it matter?**
-**Short:** A release is a named, versioned chart installation whose revisions Helm records, letting `helm rollback` atomically revert to a prior known-good state.
-A release is a named, versioned instance of a chart installed in the cluster. Each `install`/`upgrade` creates a new revision, and Helm stores the rendered manifests, enabling `helm rollback` to atomically revert to a prior known-good revision. This release lifecycle — not templating — is Helm's distinguishing capability versus plain manifests or Kustomize.
+**Short:** A release is a named, versioned chart installation whose revisions Helm records, letting `helm rollback` return to a prior known-good state in one command.
+A release is a named, versioned instance of a chart installed in the cluster. Each `install`/`upgrade` creates a new revision, and Helm stores the rendered manifests, enabling `helm rollback` to re-apply a prior known-good revision. This release lifecycle — not templating — is Helm's distinguishing capability versus plain manifests or Kustomize.
 
 **Q: How do you safely perform a Helm upgrade?**
 **Short:** Run `helm upgrade --install --rollback-on-failure`, which installs if absent and automatically reverts to the last successful revision if the upgrade fails.
-Use `helm upgrade --install --rollback-on-failure`: `--install` handles first-time installs, and `--rollback-on-failure` reverts to the last successful revision if the upgrade fails (so you never end up half-applied). It implies `--wait=watcher`, which blocks until resources report Ready; left to itself `--wait` defaults to `hookOnly`, meaning Helm waits only on hook Jobs and returns before your Pods are healthy. Preview changes first with the `helm diff` plugin, pin chart versions, and keep `--timeout` sane so a stuck rollout fails cleanly.
+Use `helm upgrade --install --rollback-on-failure`: `--install` handles first-time installs, and `--rollback-on-failure` reverts to the last successful revision if the upgrade fails (so a failed upgrade is not left half-applied). It implies `--wait=watcher`, which blocks until resources report Ready; left to itself `--wait` defaults to `hookOnly`, meaning Helm waits only on hook Jobs and returns before your Pods are healthy. Preview changes first with the `helm diff` plugin, pin chart versions, and keep `--timeout` sane so a stuck rollout fails cleanly.
 
 **Q: How do you handle secrets in Helm charts?**
 **Short:** Never put secrets in `values.yaml` — reference an externally-managed Secret via `secretKeyRef` and populate it from Vault via External Secrets Operator or SOPS.

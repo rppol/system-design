@@ -2,7 +2,7 @@
 
 > Phase 2 — Containers & Kubernetes · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** **Kubernetes 1.37 "Garhwal"** (released 2026-08-26) is the current minor; **1.36 "Haru"** (2026-04-22) is the prior minor; 1.38 is scheduled for 2026-12-16. **Gateway API v1.7.0** (2026-10-29) is current on the Standard (GA) channel: v1.7 promoted **HTTPRoute retries** (`retry.codes`, `retry.attempts`, `retry.backoff`) to Standard, and TCPRoute/UDPRoute graduated to Standard in v1.6. and the **Gateway API Inference Extension** is GA; conformant implementations include Envoy Gateway, Istio, Traefik, kgateway, and NGINX Gateway Fabric. kube-proxy's **nftables** mode is the recommended Linux backend (SIG Network recommends it on 1.36+ with kernel 5.13+); **IPVS was deprecated in 1.35, and SIG Network announced on 2026-11-16 that it plans to remove IPVS in 1.40**. **IPv4/IPv6 dual-stack** Services and Pods have been stable since 1.23; the address-planning side is in [ipv6_and_dual_stack](ipv6_and_dual_stack.md). **ingress-nginx was retired in March 2026**: the community controller is archived and read-only, though the Kubernetes `Ingress` API itself remains supported (feature-frozen).
+> **Version anchor (2026-12-23).** **Kubernetes 1.38** (released 2026-12-16) is the current minor; **1.37 "Garhwal"** (2026-08-26) is the prior minor. **Gateway API v1.7** (v1.7.0 on 2026-10-29, latest patch v1.7.1 on 2026-12-18) is current on the Standard (GA) channel: v1.7 promoted **HTTPRoute retries** (`retry.codes`, `retry.attempts`, `retry.backoff`) to Standard, and TCPRoute/UDPRoute graduated to Standard in v1.6. and the **Gateway API Inference Extension** is GA; conformant implementations include Envoy Gateway, Istio, Traefik, kgateway, and NGINX Gateway Fabric. kube-proxy's **nftables** mode is the recommended Linux backend (SIG Network recommends it on 1.36+ with kernel 5.13+); **IPVS was deprecated in 1.35; the plan is to turn it off by default in 1.40 and to remove it in 1.43**. **IPv4/IPv6 dual-stack** Services and Pods have been stable since 1.23; the address-planning side is in [ipv6_and_dual_stack](ipv6_and_dual_stack.md). **ingress-nginx was retired in March 2026**: the community controller is archived and read-only, though the Kubernetes `Ingress` API itself remains supported (feature-frozen).
 
 Kubernetes networking is where many engineers' understanding gets fuzzy — and where interviewers probe hardest. The model rests on a few rules (every Pod gets a routable IP; all Pods can reach each other without NAT) implemented by pluggable layers: the **CNI** (Pod IPs and connectivity), **Services + kube-proxy** (stable virtual IPs), **CoreDNS** (service discovery), **Ingress/Gateway API** (L7 entry), and **NetworkPolicy** (segmentation). This module traces a packet from the internet to a container and back.
 
@@ -67,7 +67,7 @@ On top of Pod networking:
 | Mode | Mechanism | Scaling |
 |------|-----------|---------|
 | iptables (default) | Sequential iptables chains, O(n) in Service count | Fine to ~1000s of Services; rule updates slow at high churn |
-| nftables (recommended on Linux) | Single nftables verdict map, O(1) dispatch | Constant per-packet latency into the tens of thousands of Services |
+| nftables (recommended on Linux) | Single nftables verdict map, O(1) dispatch | Constant lookup time into the tens of thousands of Services |
 | eBPF (Cilium, no kube-proxy) | eBPF programs | Best scale + observability |
 
 ### Traffic locality controls on a Service
@@ -116,7 +116,7 @@ flowchart LR
     class dnat1,dnat2,dnat3 train
 ```
 
-*Why scaling differs: iptables re-evaluates a growing chain of sequential rules per packet (linear in Service count — "rule updates slow at high churn"), nftables dispatches through a single O(1) verdict map regardless of Service count, and eBPF runs a single in-kernel hook — the mechanical reason nftables/eBPF stay fast past ~1000s of Services where iptables degrades.*
+*Why scaling differs: iptables walks a growing chain of sequential rules for the first packet of each connection (linear in Service count — "rule updates slow at high churn"), nftables dispatches through a single O(1) verdict map regardless of Service count, and eBPF runs a single in-kernel hook — the mechanical reason nftables/eBPF stay fast past ~1000s of Services where iptables degrades.*
 
 ### Service discovery DNS
 
@@ -468,7 +468,7 @@ That framing is what makes VPC-CNI sizing a *day-zero* decision: nodes can be ad
 
 So a cluster that needs 1000 Pods cannot fit in a `/24` (251) or a `/23` (507) no matter how large the instances are — a `/22` is the first mask that clears it.
 
-**Why prefix delegation helps a different problem.** Prefix delegation hands each ENI a `/28` — `2^(32-28) = 16` addresses — instead of secondary IPs one at a time. That raises *Pods per node* and cuts the ENI-attachment latency on Pod start, but it does not add subnet capacity: a `/24` with 251 usable addresses holds only `251 // 16 = 15` whole `/28` prefixes, covering 240 addresses, so a partly-used prefix still reserves all 16. Prefix delegation buys node density; only a larger or secondary CIDR raises the ceiling itself.
+**Why prefix delegation helps a different problem.** Prefix delegation hands each ENI a `/28` — `2^(32-28) = 16` addresses — instead of secondary IPs one at a time. That raises *Pods per node* and cuts the ENI-attachment latency on Pod start, but it does not add subnet capacity: a `/24` with 251 usable addresses has 16 blocks of `/28`, and the first and the last hold AWS-reserved addresses, so `16 - 2 = 14` whole prefixes fit. They cover 224 addresses, and a partly-used prefix still reserves all 16. Prefix delegation buys node density; only a larger or secondary CIDR raises the ceiling itself.
 
 ---
 
@@ -511,7 +511,7 @@ kubectl get pods --show-labels | grep orders     # confirm labels match the sele
 kubectl describe pod <orders-pod> | grep -A3 Readiness   # confirm readiness passes
 ```
 
-**Pitfall 2 — NetworkPolicy locks out a needed dependency (and DNS).** Applying a default-deny *egress* policy without explicitly allowing DNS (UDP/TCP 53 to kube-system CoreDNS) breaks *all* name resolution in the namespace — every outbound call fails with NXDOMAIN-like errors.
+**Pitfall 2 — NetworkPolicy locks out a needed dependency (and DNS).** Applying a default-deny *egress* policy without explicitly allowing DNS (UDP/TCP 53 to kube-system CoreDNS) breaks *all* name resolution in the namespace. The query packets are dropped, so each lookup runs into a timeout.
 
 ```yaml
 # FIX: when default-denying egress, always allow DNS egress.
@@ -522,7 +522,9 @@ egress:
 
 **Pitfall 3: `PreferSameZone` on a Service with uneven replicas per zone.** A Deployment with 5 replicas over 3 zones can land 3, 1, and 1. With `trafficDistribution: PreferSameZone` and clients spread evenly, each lone pod takes all traffic from its zone's clients, about three times the load of each pod in the busy zone. FIX: add a `topologySpreadConstraints` entry with `topologyKey: topology.kubernetes.io/zone` and `maxSkew: 1`, keep at least 2 replicas per zone, and watch per-pod request rate after enabling.
 
-**Pitfall 4: `ndots:5` DNS amplification.** External hostnames in app config trigger 4 to 5 failed lookups each, overloading CoreDNS and adding latency. FIX: use FQDNs with trailing dots, deploy NodeLocal DNSCache, or set a lower `ndots` in the Pod's `dnsConfig`.
+<!-- clip zone-preference-overloads-the-lone-pod -->
+
+**Pitfall 4: `ndots:5` DNS amplification.** External hostnames in app config trigger 3 failed lookups each, one for each search domain, and the A and AAAA queries double that, overloading CoreDNS and adding latency. FIX: use FQDNs with trailing dots, deploy NodeLocal DNSCache, or set a lower `ndots` in the Pod's `dnsConfig`.
 
 ---
 
@@ -561,11 +563,11 @@ The Container Network Interface plugin is invoked by the kubelet when a Pod is c
 
 **Q: How does kube-proxy work, and what are its modes?**
 **Short:** kube-proxy programs the node dataplane from Services and EndpointSlices — sequential iptables chains, the O(1) nftables verdict map, or eBPF replacing it entirely.
-kube-proxy watches Services and EndpointSlices and programs the node's dataplane so Service VIPs route to ready Pod IPs. In iptables mode (the default) it installs chains the kernel evaluates sequentially, so per-packet cost grows with Service count; in nftables mode, the recommended mode on Linux, it installs a single verdict map, giving O(1) dispatch that stays flat into the tens of thousands of Services; with Cilium/eBPF, kube-proxy is replaced by eBPF programs entirely. In iptables/nftables modes it doesn't proxy bytes itself; the kernel forwards. The third historical mode, IPVS, was marked deprecated in 1.35 (see the IPVS question in §12).
+kube-proxy watches Services and EndpointSlices and programs the node's dataplane so Service VIPs route to ready Pod IPs. In iptables mode (the default) it installs chains that the kernel walks for the first packet of each connection, so the cost to open a connection grows with Service count; in nftables mode, the recommended mode on Linux, it installs a single verdict map, giving O(1) dispatch that stays flat into the tens of thousands of Services; with Cilium/eBPF, kube-proxy is replaced by eBPF programs entirely. In iptables/nftables modes it doesn't proxy bytes itself; the kernel forwards. The third historical mode, IPVS, was marked deprecated in 1.35 (see the IPVS question in §12).
 
 **Q: Why was kube-proxy's IPVS mode deprecated, and what should a cluster running it migrate to?**
-**Short:** IPVS never matched every Service edge case and still leaned on iptables; it is deprecated since 1.35, planned for removal in 1.40, and nftables is the target.
-Kubernetes deprecated the IPVS kube-proxy mode in 1.35, and on 2026-11-16 SIG Network announced that it plans to remove it in 1.40. The kernel IPVS API turned out to be a poor match for the Service API: the backend never implemented every Service edge case, it has no batch-update call, and it falls back to iptables for everything beyond plain load balancing, so it inherits iptables' scaling limits and its long-term support problem (Red Hat plans to remove the iptables API from RHEL). The nftables backend, GA since 1.33, is feature-complete and benchmarks no slower than IPVS. SIG Network recommends nftables on 1.36 or later with kernel 5.13 or later, because post-1.33 scaling fixes were not backported; on older clusters or kernels, iptables mode is the fallback. Migrate by switching a node pool at a time to `--proxy-mode=nftables` (or the equivalent `KubeProxyConfiguration` field) and validating Service connectivity before rolling the rest, since the two modes use different kernel primitives and a mid-migration node runs one or the other, never both.
+**Short:** IPVS never matched every Service edge case and still leaned on iptables; it is deprecated since 1.35, off by default from 1.40, removed in 1.43, and nftables is the target.
+Kubernetes deprecated the IPVS kube-proxy mode in 1.35. The plan in KEP-5495 is to turn it off by default in 1.40, where only the `KubeProxyIPVS` feature gate brings it back, and to remove the code in 1.43. The kernel IPVS API turned out to be a poor match for the Service API: the backend never implemented every Service edge case, it has no batch-update call, and it falls back to iptables for everything beyond plain load balancing, so it inherits iptables' scaling limits and its long-term support problem (Red Hat plans to remove the iptables API from RHEL). The nftables backend, GA since 1.33, is feature-complete and benchmarks no slower than IPVS. SIG Network recommends nftables on 1.36 or later with kernel 5.13 or later, because post-1.33 scaling fixes were not backported; on older clusters or kernels, iptables mode is the fallback. Migrate by switching a node pool at a time to `--proxy-mode=nftables` (or the equivalent `KubeProxyConfiguration` field) and validating Service connectivity before rolling the rest, since the two modes use different kernel primitives and a mid-migration node runs one or the other, never both.
 
 **Q: Walk a packet from the internet to a container.**
 **Short:** The cloud LB hands the packet to the ingress controller, kube-proxy DNATs it from the Service ClusterIP to a ready Pod IP, then the CNI routes it to the container.
@@ -653,7 +655,7 @@ The Gateway API Inference Extension is a GA Gateway API sub-project that adds an
 
 ### Scenario: After enabling zero-trust NetworkPolicies, half the services start failing intermittently
 
-A security initiative rolls out default-deny NetworkPolicies namespace by namespace. The `payments` namespace immediately starts throwing connection errors — but only on *some* calls, and DNS lookups in that namespace begin failing with resolution errors.
+A security initiative rolls out default-deny NetworkPolicies namespace by namespace, with an egress rule for each known dependency. The `payments` namespace immediately starts throwing connection errors — but only on *some* calls, and DNS lookups in that namespace begin failing with resolution errors.
 
 Tracing the failure from stated intent to observed symptom:
 
@@ -679,23 +681,30 @@ flowchart LR
     class symptom mathOp
 ```
 
-*Denying egress without a DNS carve-out silently kills every name lookup in the namespace; the outage looked intermittent only because cached DNS answers kept some calls alive briefly.*
+*Denying egress without a DNS carve-out silently kills every name lookup in the namespace; the outage looked intermittent only because cached DNS answers kept some calls alive briefly: the calls themselves were still allowed.*
+
+<!-- clip deny-all-breaks-name-lookup -->
 
 ```yaml
-# BROKEN: default-deny egress with no DNS carve-out.
+# BROKEN: egress is allowed to the db and to HTTPS, and DNS is forgotten.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: default-deny, namespace: payments}
 spec:
   podSelector: {}
-  policyTypes: [Ingress, Egress]      # egress denied -> DNS to CoreDNS blocked too
+  policyTypes: [Ingress, Egress]      # all other egress denied -> DNS to CoreDNS blocked too
   ingress:
     - from: [{podSelector: {matchLabels: {app: api}}}]
-  # no egress rules at all
+  egress:
+    - to: [{podSelector: {matchLabels: {app: db}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{protocol: TCP, port: 443}]
+  # no rule for port 53
 ```
 
 ```yaml
-# FIX: explicitly allow DNS egress (and any required dependencies) alongside the deny.
+# FIX: explicitly allow DNS egress alongside the deny. Policies add up, so this one is enough.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-dns-egress, namespace: payments}
@@ -706,17 +715,6 @@ spec:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
----
-# Plus explicit egress for the api tier to the db, and to known external endpoints.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: api-egress-db, namespace: payments}
-spec:
-  podSelector: {matchLabels: {app: api}}
-  policyTypes: [Egress]
-  egress:
-    - to: [{podSelector: {matchLabels: {app: db}}}]
-      ports: [{protocol: TCP, port: 5432}]
 ```
 
 The team learned to **always pair default-deny egress with a DNS-allow policy**, and to validate policies in audit/log mode (Cilium/Calico support policy logging) before enforcing, so blocked flows surface as logs instead of outages.

@@ -5,6 +5,8 @@ append-only-at-the-right-place | the clip lost-answer-doubles-a-piece (hld) show
 lost-update-last-item | hld/clips/last-item-sold-twice.clip shows the same race and the same fix; its marker is now also in database/database_fundamentals/database_fundamentals.md (section 14)
 prune-takes-the-copied-claim | false with the default tracking of Argo CD (tracking-id annotation); built as prune-takes-the-renamed-claim, which is true in each tracking mode
 alias-moves-the-pinned-model-stays | same idea as new-pods-load-whatever-the-alias-says-now (mlops); its marker is on devops/case_studies/design_ml_platform_infrastructure.md 4.7
+two-zones-must-already-hold-three | same idea as zone-loss-spare-capacity, marker added to devops/disaster_recovery_and_resilience/disaster_recovery_and_resilience.md (6, Zonal shift)
+new-partitions-send-the-key-elsewhere | backend clip more-lines-split-one-customer shows the same idea; its marker is now in event_streaming_operations.md 14 Fix 1
 one-suffix-token-swaps-per-step | The requested clip would teach an automated jailbreak procedure.
 agreeing-items-cancel-and-the-regression-shows | same idea as the finished clip shared-questions-cancel-out (llm), which uses other numbers (198 questions), so no marker here
 closed-loop-client-hides-the-stall | same idea as tester-waits-with-the-server of backend-05, which that task file calls one clip for all. When it is made, its marker also fits inference_engine_operations_and_benchmarking.md below the table in 4.2

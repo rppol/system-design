@@ -5,8 +5,8 @@
 > **Version anchor (2026-11-25).** **Terraform 1.17.2** (2026-11-11) is the current stable
 > release (1.17.0 shipped 2026-10-21 with variables and locals in provider requirements, a
 > `-minimal-refresh` plan option, and Terraform Policy GA); 1.16.x and 1.17.x are the supported lines. The `required_version = ">= 1.11"` below is a deliberate **floor**, not a
-> recommendation — it is the release that made S3-native state locking GA, which is the
-> oldest version the backend block on this page will work on, and the first with write-only
+> recommendation — it is the release that made S3-native state locking GA, which
+> makes it the oldest version with stable support for the backend block on this page, and the first with write-only
 > arguments. The `hashicorp/aws ~> 6.57` pin admits the current provider, 6.74.0 (2026-11-23);
 > providers move faster than the CLI, so re-check the pin before copying it. **Terraform Stacks** (§4) are GA and **HCP Terraform-only**.
 > Sources: [Terraform releases](https://github.com/hashicorp/terraform/releases),
@@ -386,21 +386,28 @@ module "vpc_prod" {
 ### `count` vs `for_each` (and why `for_each` is usually better)
 
 ```hcl
+locals { roles = ["api", "worker", "cron"] }   # each role has its own image in var.ami_by_role
+
 # count: indexed by integer -> removing the middle element re-indexes the rest
 resource "aws_instance" "web" {
-  count = 3
-  ami   = "ami-123"
-  # address: aws_instance.web[0..2]; delete [1] and [2] shifts to [1] -> Terraform DESTROYS+RECREATES
+  count = length(local.roles)
+  ami   = var.ami_by_role[local.roles[count.index]]
+  # address: aws_instance.web[0..2]; remove "worker" and cron moves from [2] to [1]
+  # -> [1] is REPLACED (its AMI is now the cron image), [2] is DESTROYED
 }
 
 # for_each: keyed by a stable map key -> add/remove without disturbing others
 resource "aws_instance" "web" {
-  for_each = toset(["api", "worker", "cron"])
-  ami      = "ami-123"
+  for_each = toset(local.roles)
+  ami      = var.ami_by_role[each.key]
   tags     = { role = each.key }
   # address: aws_instance.web["api"]; removing "worker" leaves "api"/"cron" untouched
 }
 ```
+
+The shift needs a value that comes from the list through `count.index`. With `count = 3` and one AMI for all, the copies are the same, and a lower count destroys only the last one. How much the shift costs depends on the attribute: a new `ami` or `subnet_id` forces a replacement, a new tag is an update in place.
+
+<!-- clip list-index-shifts-the-neighbours -->
 
 ```mermaid
 flowchart LR
@@ -442,23 +449,23 @@ flowchart LR
     class fresult train
 ```
 
-*Deleting the middle instance under `count` shifts every later index down one slot, so Terraform destroys and recreates `web[2]` even though it never changed; under `for_each`, only the removed key's instance disappears and the stable-keyed siblings are untouched.*
+*When the middle entry leaves the list, `count` gives every later entry a slot one lower. Cron moves from `web[2]` to `web[1]`, so its server is destroyed and a new one is built, although nothing about cron changed. Under `for_each`, only the instance of the removed key disappears.*
 
-**What it means.** "Under `count`, removing one element does not cost you one resource — it costs you every resource that was standing behind it in line."
+**What it means.** "Under `count` over a list, removing one element does not cost you one resource. It costs you every resource that stood behind it in the list."
 
 ```
 count    collateral = N - 1 - k    UNCHANGED resources destroyed+recreated after removing index k
 for_each collateral = 0            nothing else moves, regardless of N or position
 ```
 
-Both forms destroy the element you actually asked to remove. "Collateral" counts only the innocent bystanders — the resources you did not touch that get rebuilt anyway.
+Both forms destroy the element you asked to remove. "Collateral" counts only the resources that you did not touch and that are rebuilt anyway. The formula holds when an attribute that forces replacement comes from the list.
 
 | Symbol | What it is |
 |--------|------------|
 | `N` | How many instances the `count` currently produces |
 | `k` | Zero-based index of the element you are removing |
 | `N - 1 - k` | Count of elements after `k`, every one of which shifts down one slot |
-| shift | A new state address for an unchanged resource — Terraform reads that as destroy+recreate |
+| shift | The next element's values arrive at this address, so Terraform replaces the object there, and the last address is destroyed |
 | `for_each` key | A stable string address; nothing "shifts" because nothing is positional |
 
 **Walk one example.** Removing an element from fleets of different sizes:
@@ -472,7 +479,7 @@ Both forms destroy the element you actually asked to remove. "Collateral" counts
    10         9                    0                          0
 ```
 
-Two things fall out of the table. Removing the *last* index is the one case where `count` is harmless (`N - 1 - k = 0`), which is why the bug hides during development — people usually shrink a fleet from the end — and detonates the first time someone deletes from the middle of a production list. And the damage scales with the fleet: pitfall 3's `count = 3` example rebuilds a single innocent node, but the same mistake at index 2 of a 10-node fleet rebuilds 7 of them, all with unintended downtime and all invisible unless you read the plan.
+Two things fall out of the table. Removing the *last* index is the one case where `count` is harmless (`N - 1 - k = 0`), which is why the bug hides during development — people usually shrink a fleet from the end — and detonates the first time someone deletes from the middle of a production list. And the damage scales with the fleet: pitfall 3's list of 3 rebuilds one server that nobody changed, but the same mistake at index 2 of a 10-node fleet rebuilds 7 of them, all with unintended downtime and all invisible unless you read the plan.
 
 ### Workspaces — multiple states, one config
 
@@ -566,7 +573,7 @@ terraform state pull > backup.tfstate                 # ALWAYS back up before su
 
 ## 7. Real-World Examples
 
-- **Multi-account AWS landing zone**: a platform team uses one state slice per account-and-domain (`network`, `iam`, `eks`), with S3 + DynamoDB per account. A new team gets an account provisioned by a `terraform apply` of an account-factory module — repeatable, reviewed, audited.
+- **Multi-account AWS landing zone**: a platform team uses one state slice per account-and-domain (`network`, `iam`, `eks`), with an S3 backend and `use_lockfile` per account. A new team gets an account provisioned by a `terraform apply` of an account-factory module — repeatable, reviewed, audited.
 - **EKS cluster + node groups as a module**: the `terraform-aws-modules/eks` community module (165M+ registry downloads) is instantiated per environment; upgrading Kubernetes is a version bump in the module input plus a reviewed `plan`. Cross-link [kubernetes_architecture](../kubernetes_architecture/kubernetes_architecture.md).
 - **Drift remediation in CI**: a nightly `terraform plan -detailed-exitcode` runs in CI; exit code 2 (changes present) opens a ticket — catching console hot-fixes before they cause surprise replacements.
 - **Disaster recovery**: because the entire VPC/RDS/EKS topology is in HCL with remote state, rebuilding a destroyed region is `terraform apply` against a fresh backend — see [disaster_recovery_and_resilience](../disaster_recovery_and_resilience/disaster_recovery_and_resilience.md).
@@ -608,6 +615,8 @@ terraform {
 # or orphaned; merging two .tfstate files by hand is a nightmare.
 ```
 
+<!-- clip two-laptops-two-states -->
+
 ```hcl
 # FIX: remote backend with locking so applies serialize and state is shared.
 terraform {
@@ -626,20 +635,22 @@ terraform {
 **Pitfall 3 — `count` re-indexing destroys the wrong resources.**
 
 ```hcl
-# BROKEN: removing the middle host re-indexes everything after it.
+# BROKEN: removing the middle entry re-indexes everything after it.
+locals { roles = ["api", "worker", "cron"] }
+
 resource "aws_instance" "node" {
-  count = 3                          # node[0], node[1], node[2]
-  ami   = var.ami
+  count = length(local.roles)                    # node[0] api, node[1] worker, node[2] cron
+  ami   = var.ami_by_role[local.roles[count.index]]
 }
-# Delete node[1] (set count=2 and drop it) -> Terraform shifts node[2] to node[1]
-# -> it DESTROYS the real node[2] and RECREATES it at index 1. Unintended downtime.
+# Remove "worker" from the list -> cron moves from node[2] to node[1]
+# -> node[1] is REPLACED with a new cron server, and the cron server that ran is DESTROYED.
 ```
 
 ```hcl
 # FIX: use for_each with stable keys so identities don't shift.
 resource "aws_instance" "node" {
-  for_each = toset(["api", "worker", "cron"])   # node["api"], node["worker"], node["cron"]
-  ami      = var.ami
+  for_each = toset(local.roles)                  # node["api"], node["worker"], node["cron"]
+  ami      = var.ami_by_role[each.key]
   tags     = { role = each.key }
 }
 # Removing "worker" leaves "api" and "cron" completely untouched.
@@ -686,8 +697,8 @@ The state file is a JSON document mapping each resource in your config (e.g., `a
 Local state can't be safely shared, and concurrent applies against one state file corrupt it — two engineers each write a partial state, producing duplicated or orphaned resources. A remote backend (S3 with `use_lockfile = true`) serializes applies via a lock: while the first `apply` holds the `.tflock` object the second one stops with a lock error, or tries again for as long as `-lock-timeout` allows, and everyone reads the same authoritative state. This is the single most important step to move Terraform from solo use to team use.
 
 **Q: What's the difference between `count` and `for_each`, and which is safer?**
-**Short:** `count` indexes resources by integer, so removing one re-indexes and recreates the rest, while `for_each` keys by stable map or set keys, leaving others untouched.
-`count` creates resources indexed by integer (`[0]`, `[1]`), so removing a middle element re-indexes the rest — Terraform destroys and recreates resources that merely shifted position. `for_each` keys instances by a stable map/set key (`["api"]`, `["worker"]`), so adding or removing one leaves the others untouched. Prefer `for_each` for anything where identities matter; reserve `count` for simple "N identical copies" or conditional creation (`count = var.enabled ? 1 : 0`).
+**Short:** `count` indexes resources by integer, so removing a middle list entry re-indexes the later ones and can rebuild them; `for_each` uses stable map or set keys and leaves the others untouched.
+`count` creates resources indexed by integer (`[0]`, `[1]`). When the values come from a list, removing a middle entry re-indexes the rest, and Terraform replaces resources that only shifted position if an attribute such as `ami` or `subnet_id` changes with the slot. `for_each` keys instances by a stable map/set key (`["api"]`, `["worker"]`), so adding or removing one leaves the others untouched. Prefer `for_each` for anything where identities matter; reserve `count` for simple "N identical copies" or conditional creation (`count = var.enabled ? 1 : 0`).
 
 **Q: What does it mean when a plan shows `-/+` (replace), and why is it dangerous?**
 **Short:** `-/+` means Terraform will destroy and recreate a resource because you changed an attribute the provider marks "forces new resource," risking data loss.
@@ -739,14 +750,16 @@ In August 2023 HashiCorp relicensed Terraform from MPL 2.0 to the BUSL (a source
 Stacks move the ordering problem from your pipeline into Terraform. Today that graph lives somewhere outside the configuration: a Jenkins job that applies `network` then `data` then `app`, or a Terragrunt `dependency` block, with cross-state values passed by `terraform_remote_state`. In a Stack you declare each module as a `component` in a `.tfcomponent.hcl` file, reference one component's outputs from another directly (`component.network.private_subnet_ids`), and instantiate the whole set into named `deployment`s in `.tfdeploy.hcl` — each deployment keeps its own isolated state, but HCP Terraform derives the apply order and plans the set as one unit, so a change rippling across four components appears in a single plan instead of four sequential ones. The catch, and you should say it in an interview because it is the first thing a good interviewer asks: **Stacks are an HCP Terraform feature**, unavailable in the open-source CLI workflow, in OpenTofu, and on legacy HCP team plans. If your state lives in your own S3 bucket, this is not on the menu and directory-per-env with a pipeline remains the right answer.
 
 **Q: What does `required_version = ">= 1.11"` actually protect you from, and why not pin it exactly?**
-**Short:** It is a floor that stops an older CLI from misreading configuration written for a newer one, and pinning it exactly would break every colleague who is one patch ahead.
+**Short:** It is a floor: an older CLI stops with a clear version message before it reads newer syntax, and pinning it exactly would break every colleague who is one patch ahead.
 
-`required_version` is a compatibility floor, and its job is to fail `init` loudly rather than let an older binary silently misinterpret newer syntax. The `>= 1.11` on this page is not arbitrary: 1.11 is where S3-native state locking went GA, so it is the oldest CLI that understands the `use_lockfile = true` in this configuration's backend block; an older binary would ignore the setting and run unlocked, which is exactly the silent-corruption case the constraint exists to prevent. Pinning it exactly (`= 1.11.0`) is the common overcorrection and it is worse: every teammate, CI runner and Atlantis bot then has to hold that precise patch, and a security patch release breaks the whole team at once. Use a floor for the CLI and a pessimistic major pin (`~> 6.57`) for providers, and commit `.terraform.lock.hcl` so provider *versions and checksums* are reproducible even though the constraint is a range. The current stable line is 1.17.x, so a `>= 1.11` floor is comfortably satisfied everywhere while still refusing the binary that would run your state unlocked.
+`required_version` is a compatibility floor, and its job is to stop an older binary with a message that names the version it needs. The `>= 1.11` on this page is not arbitrary: 1.11 is where S3-native state locking went GA, so it is the oldest CLI with stable support for the `use_lockfile = true` in this configuration's backend block; a CLI from before 1.10 rejects that argument as unsupported, which says nothing about the real cause, and 1.10 offers it only as an experiment. Pinning it exactly (`= 1.11.0`) is the common overcorrection and it is worse: every teammate, CI runner and Atlantis bot then has to hold that precise patch, and a security patch release breaks the whole team at once. Use a floor for the CLI and a pessimistic major pin (`~> 6.57`) for providers, and commit `.terraform.lock.hcl` so provider *versions and checksums* are reproducible even though the constraint is a range. The current stable line is 1.17.x, so a `>= 1.11` floor is easy to satisfy.
 
 **Q: You run `terraform plan` and it wants to destroy and recreate a resource you only renamed in the config. Why, and what do you do?**
 **Short:** Terraform keys state by resource address, so renaming the block makes the old address vanish and a new one appear — which reads as a destroy plus a create.
 
-Terraform tracks resources by their address in state (`aws_instance.web`), not by any property of the cloud resource, so renaming the block makes the old address disappear and a new one appear — and a disappeared address means destroy, a new address means create. The cloud resource never changed; only your label for it did. The fix is to tell Terraform about the rename rather than let it infer a replacement, and there are two ways. The declarative one is a `moved` block, which you commit alongside the rename so every teammate and CI runner replays the same history: `moved { from = aws_instance.web  to = aws_instance.frontend }`. The imperative one is `terraform state mv aws_instance.web aws_instance.frontend`, which mutates state directly and is invisible to everyone else — use it only for a one-off you are cleaning up locally, and back the state up first. Prefer `moved` blocks: they are code-reviewable, they survive in history, and they are safe to leave in place for a release or two before deleting. The same trap fires when you move a resource into a module or add `for_each` to something that had none, and `moved` handles both.
+Terraform tracks resources by their address in state (`aws_instance.web`), not by any property of the cloud resource, so renaming the block makes the old address disappear and a new one appear — and a disappeared address means destroy, a new address means create. The cloud resource never changed; only your label for it did. The fix is to tell Terraform about the rename rather than let it infer a replacement, and there are two ways. The declarative one is a `moved` block, which you commit alongside the rename so every teammate and CI runner replays the same history: `moved { from = aws_instance.web  to = aws_instance.frontend }`. The imperative one is `terraform state mv aws_instance.web aws_instance.frontend`, which mutates state directly and is invisible to everyone else — use it only for a one-off you are cleaning up locally, and back the state up first. Prefer `moved` blocks: they are code-reviewable, they survive in history, and they cost nothing to keep. Delete one only after every state that uses the config has applied it, because a state that has not would read the rename as a destroy and a create again. The same trap fires when you move a resource into a module or add `for_each` to something that had none, and `moved` handles both.
+
+<!-- clip rename-reads-as-destroy-and-create -->
 
 ---
 
