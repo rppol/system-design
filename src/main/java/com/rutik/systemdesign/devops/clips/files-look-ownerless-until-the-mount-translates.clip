@@ -1,0 +1,73 @@
+# Root in this pod cannot own its own files. How is that fixed with no copy?
+writer devops-06
+page devops/container_runtimes_and_oci/container_runtimes_and_oci.md
+stage 3.6 5.1 100
+math 131072 + 65536 = 196608
+example 0 1 2 3 the numbers of the layers on the disk and the user 0
+A pod 1.08,1.0 grey h=34 "pod A" "root is 131072"
+B pod 3.42,1.0 grey h=34 "pod B" "root is 196608"
+M gateway 1.08,2.2 grey h=30 "mount" "owner as is"
+N gateway 3.42,2.2 grey h=30 "mount" "owner as is"
+D cells 2.25,3.42 grey "_" side=344 tall=56
+dt text 2.25,2.98 "disk"
+F value 2.25,3.42 blue "owner 0"
+p value 1.08,3.42 purple hidden "owner 131072"
+q value 3.42,3.42 purple hidden "owner 196608"
+T bar 2.25,3.95 purple w=110 1/3 "layers on the disk" "1 layer"
+lg text 0.53,4.3 left "red: sees owner nobody. green: sees owner root"
+o1 text 0.53,4.54 left ""
+o2 text 0.53,4.72 left ""
+
+> The files of an image belong to user 0. Root in this pod is user 131072.
+quote Files in an image layer belong to host UID 0
+quote In a pod whose UID 0 is host UID 131072
+send A M "open"
+then send M F "whose?"
+then send F M "0"
+expect 1 F blue
+
+> The mount hands over owner 0. The pod has no such user, so it sees: nobody.
+quote those files would look like they belong to nobody
+send M A "0" red
+then paint A red
+expect 1 A red
+
+> The old way: copy the layer and change each owner, once for each pod.
+quote the runtime must copy the image and `chown` each file for each pod
+show p from F
+fill T 2/3
+set T "2 layers"
+then send p M "131072"
+then send M A "131072" green
+then paint A green
+then show q from F
+fill T 1
+set T "3 layers"
+then send q N "196608"
+then send N B "196608" green
+then paint B green
+then set o1 "copies: one more layer for each pod"
+expect 2 p+q purple
+
+> The new way: remove the copies. Each mount gets a rule that swaps the owner.
+quote the kernel translates the owner at the mount
+hide p
+hide q
+fill T 1/3
+set T "1 layer"
+paint A grey
+paint B grey
+then set M "0 is 131072"
+then set N "0 is 196608"
+expect 1 F blue
+
+> Both pods read the same layer, and each sees its own root as the owner.
+quote the disk is not touched, and pods share the same layers
+send F M "0"
+then send M A "131072" green
+then paint A green
+then send F N "0"
+then send N B "196608" green
+then paint B green
+then set o2 "rule at the mount: one layer for all pods"
+expect 2 A+B green

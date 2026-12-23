@@ -1,0 +1,70 @@
+# The same job runs every half hour. Why does one file grow and the other not?
+writer devops-06
+page devops/configuration_management/configuration_management.md
+stage 3.6 4.8 100
+example 1 2 3 the runs and the lines are counted
+T clock 2.3,0.92 purple h=28 "clock" "run 1"
+A gear 1.4,1.55 grey h=28 "add the line" "left job"
+B gear 3.2,1.55 grey h=28 "one such line" "right job"
+F cells 1.4,3.08 grey "_" side=140 tall=122 below "its file"
+G cells 3.2,3.08 grey "_" side=140 tall=122 below "its file"
+a1 value 1.4,1.39 blue hidden "the line"
+a2 value 1.4,1.39 red hidden "the line"
+a3 value 1.4,1.39 red hidden "the line"
+b1 value 3.2,1.39 blue hidden "the line"
+lg text 0.53,4.08 left "blue: wanted. red: one too many. green: no change"
+o1 text 0.53,4.36 left ""
+o2 text 0.53,4.54 left ""
+
+> Two jobs want one line in a file. The left one says: add the line.
+quote a non-idempotent task
+quote run 1, file missing so CREATE (changed=1)
+send T A
+then show a1
+then move a1 1.4,2.72
+then set A "changed=1"
+expect 1 a1 blue
+
+> The right one says: there must be one such line. It looks first, then adds.
+quote re-running the same configuration produces the same end state
+quote use an idempotent module that ensures the line exists exactly once
+send T B
+then send B G "there?"
+then send G B "no"
+then show b1
+then move b1 3.2,2.72
+then set B "changed=1"
+expect 1 b1 blue
+
+> Run 2. The left job does not look. It adds the same line again.
+quote shell append runs every time -> the line is duplicated on each converge
+set T "run 2"
+then send T A
+then show a2
+then move a2 1.4,3.08
+expect 1 a2 red
+
+> The right job looks, finds the line, and does nothing.
+quote re-runs report changed=0
+send T B
+then send B G "there?"
+then send G B "yes" green
+then paint B green
+set B "changed=0"
+expect 1 b1 blue
+
+> Run 3 comes by itself. Again one line more on the left, no change on the right.
+quote run 3 times -> three identical export lines; the file grows unbounded
+set T "run 3"
+paint B grey
+then send T A
+then show a3
+then move a3 1.4,3.44
+then send T B
+then send B G "there?"
+then send G B "yes" green
+then paint B green
+then set o1 "add the line: 3 runs, 3 lines, and it goes on"
+set o2 "one such line: 3 runs, 1 line, safe to repeat"
+expect 2 a2+a3 red
+expect 2 a1+b1 blue

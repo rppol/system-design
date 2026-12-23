@@ -1,0 +1,60 @@
+# The program that manages the containers stops. Why do they keep running?
+writer devops-06
+page devops/container_runtimes_and_oci/container_runtimes_and_oci.md
+stage 3.6 4.4 100
+K robot 0.85,1.15 grey h=32 "kubelet" "asks"
+D gear 2.25,1.15 blue h=34 "containerd" "manages"
+S shield 2.25,2.35 purple hidden h=32 "shim" "helper"
+R wrench 3.5,2.35 orange hidden h=30 "runc" ""
+U user 0.85,3.45 grey h=32 "client" ""
+A container 2.25,3.45 green hidden h=32 "app" ""
+lg text 0.53,3.94 left "blue: works. green: runs. a cross: down"
+o1 text 0.53,4.17 left ""
+o2 text 0.53,4.34 left ""
+
+> The kubelet asks for a container. containerd starts a small helper, the shim.
+quote speaks CRI gRPC to containerd
+quote containerd spawns a shim for the pod
+send K D "start"
+then show S from D
+expect 1 S purple
+
+> The shim calls runc, a tool that starts the app in its own space.
+quote hands off to the pod's shim, which invokes runc
+show R from S
+then send S R "go"
+then show A from R
+link S A
+expect 1 A green
+
+> runc ends. The app belongs to the shim now, not to containerd.
+quote each one is parented to its pod's shim, not to containerd
+hide R
+then send S A
+then set S "holds the app"
+then send U A "ask"
+then send A U "ok" green
+expect 2 S+A
+
+> containerd stops for an upgrade. The shim holds on, and the app still answers.
+quote the shim keeps the process alive through the brief outage
+fail D
+set D "down"
+then send S A
+then send U A "ask"
+then send A U "ok" green
+then set o1 "containerd down: the app runs on"
+expect 1 A green
+
+> containerd comes back. It asks the shim, and manages the same app again.
+quote reports its exit status back once containerd returns
+quote Without shims, upgrading the runtime daemon would kill every pod on the node
+heal D blue
+set D "manages"
+then send D S "there?"
+then send S D "runs" green
+then send U A "ask"
+then send A U "ok" green
+then set o2 "with no shim, each upgrade would end every app"
+expect 1 D blue
+expect 1 A green

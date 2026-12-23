@@ -1,0 +1,193 @@
+# An admin takes away one right. Why does nothing break until a restart?
+writer devops-05
+page devops/case_studies/design_secrets_management_platform.md
+stage 3.6 4.95 100
+example 0 1 2 3 4 5 11 the numbers and the count of the 5 nodes, and moments of the 22 min
+math 5 / 2 = 2.5
+math 5 - 2 = 3
+K logos:aws-kms 2.3,0.82 h=34 beside "KMS" "opens the root key"
+L cells 2.3,1.45 green "_" side=60 tall=26
+lt text 2.68,1.45 left "right to ask: yes"
+A user 0.85,1.45 blue h=28 "admin"
+M cells 2.3,2.3 grey "_ _ _ _ _" side=60 tall=32
+N1 server 1.02,2.95 blue h=28 "node 1"
+N2 server 1.66,2.95 blue h=28 "node 2"
+N3 server 2.3,2.95 blue h=28 "node 3"
+N4 server 2.94,2.95 blue h=28 "node 4"
+N5 server 3.58,2.95 blue h=28 "node 5"
+k1 key 1.02,2.46 gold h=20
+k2 key 1.66,2.46 gold h=20
+k3 key 2.3,2.46 gold h=20
+k4 key 2.94,2.46 gold h=20
+k5 key M[4] gold h=20 hidden
+q dot 3.58,1.88 grey hidden ""
+q2 dot 1.66,1.88 grey hidden ""
+q3 dot 2.3,1.88 grey hidden ""
+q4 dot 2.94,1.88 grey hidden ""
+q5 dot 3.58,1.88 grey hidden ""
+P server 1.02,4.12 blue h=28 "app"
+n text 3,3.78 "open: 4 of 5 nodes"
+nn text 3,3.97 "3 must be open"
+t bar 2.05,4.6 orange w=120 0 "no secrets" "0 of 22 min"
+lg text 0.53,4.86 left "key in the box: node is open. red: sealed, or no"
+o1 text 0.53,5.11 left ""
+o2 text 0.53,5.29 left ""
+
+> A Vault node starts and asks KMS to open the root key. It keeps it in memory.
+quote auto-unseal via
+quote Vault encrypts its master key with a cloud KMS key; on start it calls KMS to unwrap and unseal automatically
+show q from N5
+then move q 2.3,1.88
+then move q 2.3,1.1
+then hide q
+move k5 2.3,1.1
+then show k5
+then move k5 2.3,1.88
+then move k5 3.58,1.88
+then move k5 M[4]
+then set n "open: 5 of 5 nodes"
+expect 5 k1+k2+k3+k4+k5 gold
+
+> An admin removes this right. Nothing breaks: each node has the key already.
+quote The running cluster was fine, because each node had the root key in memory
+send A L "remove" red
+then paint L[0] red
+set lt "right to ask: no"
+then send P N1 "read" grey
+then send N1 P "secret" green
+expect 1 L red
+expect 5 k1+k2+k3+k4+k5 gold
+
+> Node 5 is replaced. The new one asks KMS, gets a no and stays sealed.
+quote until a routine node replacement restarted a pod that could not unseal
+hide k5
+paint N5 grey
+set n "open: 4 of 5 nodes"
+paint q grey
+move q 3.58,1.88
+then show q
+then move q 2.3,1.88
+then move q 2.3,1.7
+then paint q red
+then move q 2.3,1.88
+then move q 3.58,1.88
+then hide q
+paint N5 red
+then send P N1 "read" grey
+then send N1 P "secret" green
+expect 4 k1+k2+k3+k4 gold
+expect 1 N5 red
+
+> A deploy restarts nodes 4 and 3. Now only 2 of 5 are open: no majority.
+quote With the third sealed node of five the majority was gone and Vault stopped answering.
+hide k4
+paint N4 grey
+set n "open: 3 of 5 nodes"
+paint q grey
+move q 2.94,1.88
+then show q
+then move q 2.3,1.88
+then move q 2.3,1.7
+then paint q red
+then move q 2.3,1.88
+then move q 2.94,1.88
+then hide q
+paint N4 red
+then hide k3
+paint N3 grey
+set n "open: 2 of 5 nodes"
+paint q grey
+move q 2.3,1.88
+then show q
+then move q 2.3,1.88
+then move q 2.3,1.7
+then paint q red
+then move q 2.3,1.88
+then move q 2.3,1.88
+then hide q
+paint N3 red
+then send P N1 "read" lost
+expect 2 k1+k2 gold
+expect 3 N3+N4+N5 red
+
+> The deploy goes on. All 5 nodes are sealed, and no app gets a secret.
+quote Result: a fully sealed cluster
+hide k2
+paint N2 grey
+set n "open: 1 of 5 nodes"
+paint q grey
+move q 1.66,1.88
+then show q
+then move q 2.3,1.88
+then move q 2.3,1.7
+then paint q red
+then move q 2.3,1.88
+then move q 1.66,1.88
+then hide q
+paint N2 red
+fill t 0.25
+set t "5 of 22 min"
+then hide k1
+paint N1 grey
+set n "open: 0 of 5 nodes"
+paint q grey
+move q 1.02,1.88
+then show q
+then move q 2.3,1.88
+then move q 2.3,1.7
+then paint q red
+then move q 2.3,1.88
+then move q 1.02,1.88
+then hide q
+paint N1 red
+fill t 0.5
+set t "11 of 22 min"
+then send P N1 "read" lost
+then set o1 "right removed: no harm at first, then all is down"
+expect 5 N1+N2+N3+N4+N5 red
+
+> The right comes back. Each node asks again, gets the key and opens.
+quote RTO ~22 min while IAM was restored
+quote after each change to the unseal role restart one standby node and check that it unseals
+send A L "give back" green
+then paint L[0] green
+set lt "right to ask: yes"
+paint q grey
+move q 1.02,1.88
+move k1+k2+k3+k4+k5 2.3,1.1
+then show q+q2+q3+q4+q5
+then move q+q2+q3+q4+q5 2.3,1.88
+then move q+q2+q3+q4+q5 2.3,1.1
+then hide q+q2+q3+q4+q5
+then show k1
+then move k1 2.3,1.88
+then move k1 M[0]
+paint N1 blue
+set n "open: 1 of 5 nodes"
+then show k2
+then move k2 2.3,1.88
+then move k2 M[1]
+paint N2 blue
+set n "open: 2 of 5 nodes"
+then show k3
+then move k3 2.3,1.88
+then move k3 M[2]
+paint N3 blue
+set n "open: 3 of 5 nodes"
+fill t 1
+set t "22 of 22 min"
+then show k4
+then move k4 2.3,1.88
+then move k4 M[3]
+paint N4 blue
+set n "open: 4 of 5 nodes"
+then show k5
+then move k5 2.3,1.88
+then move k5 M[4]
+paint N5 blue
+set n "open: 5 of 5 nodes"
+then send P N1 "read" grey
+then send N1 P "secret" green
+then set o2 "after each change of a right: restart one node to test"
+expect 5 k1+k2+k3+k4+k5 gold
+expect 5 N1+N2+N3+N4+N5 blue

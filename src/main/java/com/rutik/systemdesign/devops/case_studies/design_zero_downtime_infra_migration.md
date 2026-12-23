@@ -52,7 +52,7 @@ flowchart LR
 ### Functional Requirements
 
 - **FR1 — Strangler cutover per service**: Each of 4000 services can be cut over from source (on-prem data center) to target (AWS EKS + Aurora) independently, in dependency order, without a global flag day.
-- **FR2 — Online data migration**: Migrate 200TB across heterogeneous stores (PostgreSQL 9.6 → Aurora PostgreSQL 17, self-managed MySQL → Aurora MySQL, MongoDB → DocumentDB, on-prem object store → S3) with the source remaining the system of record until cutover. The source versions are deliberately ancient — that is *why* there is a migration — but every target is a currently-supported major.
+- **FR2 — Online data migration**: Migrate 200TB across heterogeneous stores (PostgreSQL 12 → Aurora PostgreSQL 17, self-managed MySQL → Aurora MySQL, MongoDB → DocumentDB, on-prem object store → S3) with the source remaining the system of record until cutover. The source versions are deliberately ancient — that is *why* there is a migration — but every target is a currently-supported major.
 - **FR3 — Dual-write / dual-read**: During a service's transition window, writes land in both estates and reads can be served from either, with shadow reads validating the target.
 - **FR4 — Weighted traffic shift**: Route a configurable percentage of production traffic to the target per service (1/5/25/50/100), adjustable in seconds.
 - **FR5 — Continuous reconciliation**: Compare source and target row counts, checksums, and sampled records continuously; surface divergence as a blocking signal.
@@ -71,7 +71,7 @@ flowchart LR
 | Data parity at cutover | **100%** (count + checksum + sampled-row equality) |
 | Added p99 latency from dual-write | **< 15ms** per write |
 | Parallel-estate cost overhead | **≤ 1.6×** baseline during overlap |
-| Cutover blast radius | **≤ 1 service / ≤ 1% traffic** per increment |
+| Cutover blast radius | **1 service at a time**, and only 1% of its traffic until the first gate passes |
 
 ### Out of Scope
 
@@ -120,7 +120,7 @@ Assume the estate sustains **120,000 writes/sec** aggregate at peak across all D
 
 ```
 CDC throughput  = 120,000 * 1.5 KB = 180 MB/s = 1.44 Gbps
-Daily WAL/binlog volume = 180 MB/s * 86,400 s ≈ 15.2 TB/day
+Daily WAL/binlog volume = 180 MB/s * 86,400 s ≈ 15.6 TB/day
 ```
 
 So CDC alone consumes ~1.44 Gbps continuously. The production Direct Connect link must reserve headroom: with a 10 Gbps link, dedicate ~3 Gbps to CDC (peak + burst), leaving ~7 Gbps for dual-write and app traffic. Over the ~24-hour backfill window, CDC must buffer and later replay **~15.6 TB** of WAL to catch up from the snapshot point — and the *source* must retain that WAL for the replication slot the whole time, which is a disk-space commitment on the system of record, not a free one (see §9 war story 3 for what happens when it is not planned).
@@ -137,7 +137,7 @@ Catch-up time = 15,600,000 MB / 70 MB/s
              ≈ 223,000 s ≈ 2.6 days.
 ```
 
-2.6 days of lag hanging over every store is still too long to hold a cutover open. Mitigation: shard CDC by table so apply parallelism raises the apply rate to ~600 MB/s, giving a net drain of 420 MB/s → catch-up in **15,600,000 / 420 ≈ 37,100 s ≈ 10 hours**.
+2.6 days of lag hanging over every store is still too long to hold a cutover open. Mitigation: shard CDC by table so apply parallelism raises the apply rate to ~600 MB/s, giving a net drain of 420 MB/s → catch-up in **15,600,000 / 420 ≈ 37,100 s ≈ 10 hours**. 600 MB/s is 4.8 Gbps, more than the ~3 Gbps set aside for CDC on the production link, so the backlog replays over the bulk circuit, which is idle once the copy is done. The steady 1.44 Gbps then moves back to the production link.
 
 The counterfactual is the whole argument for collapsing the gap. Had the backfill taken 6 days — the round trip an offline shipping appliance would have imposed — the backlog would be 91 TB, and even at the unsharded 70 MB/s drain that is 1,300,000 s ≈ **15 days** to converge. Backlog scales linearly with the snapshot-to-CDC gap, so shortening the copy is worth far more than speeding up the apply path.
 
@@ -227,7 +227,7 @@ flowchart TD
 
 ### Data Flow Across Both Estates
 
-1. **Backfill**: Create the logical replication slot first (it pins `L0` and starts WAL retention), then copy 200TB over the dedicated bulk DX and import into the target. Record `L0`.
+1. **Backfill**: Create the publication, then the logical replication slot (it pins `L0` and starts WAL retention), then copy 200TB over the dedicated bulk DX and import into the target. Record `L0`.
 2. **CDC catch-up**: Debezium/DMS streams all mutations from `L0` forward into the target; lag drains toward zero.
 3. **Dual-write enable**: For a service, the write proxy begins writing to *both* source and target (source authoritative).
 4. **Shadow read**: Reads execute against source (served) and target (compared, discarded) — divergence logged.
@@ -295,12 +295,16 @@ Replication lag is measured as `now() - source_commit_ts(last applied)` per slot
 The ordering here is the part people get wrong. **Create the replication slot before the bulk copy**, not after: the slot is what pins `L0` and forces PostgreSQL to retain WAL from that point, so any mutation during the 24-hour copy is still on disk when the connector starts streaming.
 
 ```sql
--- Step 0, BEFORE any bulk copy. The returned lsn IS L0, and from this
--- moment the server retains WAL for this slot.
+-- Step 0, BEFORE any bulk copy. The publication comes first: the slot reads each
+-- change with the catalog as it was at that point in the WAL.
+CREATE PUBLICATION dbz_publication FOR TABLE public.orders, public.order_items;
+-- The returned lsn IS L0, and from this moment the server retains WAL for this slot.
 SELECT * FROM pg_create_logical_replication_slot('mig_orders_slot', 'pgoutput');
 --  slot_name        | lsn
 --  mig_orders_slot  | 2A/3F8B1240
 ```
+
+The publication must exist before the slot. With `filtered`, Debezium would create it only when the connector starts, 24 hours too late. PostgreSQL 12 to 17 then stop at the first change after `L0` with `publication "dbz_publication" does not exist`, and a restart gives the same error. PostgreSQL 18 only warns and skips the changes that are older than the publication.
 
 Debezium PostgreSQL connector config (the slot already exists and already holds `L0`, and the bulk copy has already moved the historical rows, so the connector must not snapshot):
 
@@ -407,10 +411,14 @@ Two defects: (1) no idempotency key, so a client retry after a partial failure d
 
 #### FIX — idempotency key + durable outbox + reconcilable failure
 
+<!-- clip outbox-one-transaction -->
+
 ```go
 // FIXED: idempotent upsert keyed by a deterministic write-id; target
-// write goes through a durable outbox so a target failure NEVER loses
-// the mutation and NEVER blocks the user-facing source write.
+// write goes through a durable outbox, so a target failure neither loses
+// the mutation nor blocks the user-facing source write. Shown as two calls:
+// run both in ONE source transaction, or a crash between them loses the
+// target write until reconciliation finds it.
 func (p *Proxy) Write(ctx context.Context, w Write) error {
     if w.IdempotencyKey == "" {
         w.IdempotencyKey = deterministicKey(w) // hash(table,pk,op,payload-version)
@@ -421,17 +429,17 @@ func (p *Proxy) Write(ctx context.Context, w Write) error {
         return err // honest failure to the client
     }
 
-    // 2. Target write is decoupled via a durable outbox (same source txn
-    //    if same DB, else a persistent queue). Guarantees at-least-once
-    //    with idempotent apply => effectively-once on the target.
+    // 2. Target write is decoupled via a durable outbox table in the source
+    //    DB. At-least-once delivery with idempotent apply => effectively-once
+    //    on the target.
     if err := p.outbox.Enqueue(ctx, OutboxRecord{
         Key:     w.IdempotencyKey,
         Target:  "aurora-orders",
         Payload: w.Marshal(),
         Op:      w.Op, // upsert/delete carry the same key
     }); err != nil {
-        // Outbox enqueue failure is rare (local durable write); if it
-        // happens we count it and reconciliation will repair via CDC.
+        // Only possible when the outbox is NOT in the same transaction.
+        // Count it: the row is missing on the target until reconciliation.
         migMetrics.OutboxEnqueueFail.Inc()
     }
     return nil
@@ -447,7 +455,11 @@ func (a *ApplyWorker) Apply(ctx context.Context, r OutboxRecord) error {
 }
 ```
 
-The `WHERE orders.write_id < EXCLUDED.write_id` guard enforces *last-writer-by-version*, so out-of-order replays cannot regress newer data. Shadow-read comparison:
+The `WHERE orders.write_id < EXCLUDED.write_id` guard enforces *last-writer-by-version*, so out-of-order replays cannot regress newer data.
+
+<!-- clip online-table-copy-swap -->
+
+Shadow-read comparison:
 
 ```go
 func (p *Proxy) ShadowRead(ctx context.Context, q Query) Result {
@@ -517,9 +529,8 @@ resource "aws_route53_health_check" "target" {
 }
 
 # CNAME + explicit ttl, not an ALIAS: an ALIAS record has no settable TTL
-# (Route 53 serves it at the ALB's own 60s) and 60s is six times our
-# rollback budget per DNS hop. We give up ALIAS's zone-apex support and
-# free health evaluation to buy a 30s cache.
+# (Route 53 serves it at the ALB's own 60s). We give up ALIAS's zone-apex
+# support and free health evaluation to cut the cache time to 30s.
 resource "aws_route53_record" "api_source" {
   zone_id        = var.zone_id
   name           = "api.example.com"
@@ -541,6 +552,10 @@ resource "aws_route53_record" "api_target" {
   records         = [aws_lb.target.dns_name]
 }
 ```
+
+The short TTL must be live **before** the first shift, for at least as long as the old TTL. Set the record to TTL 30 one hour before the change: a resolver that took its copy with TTL 3600 keeps that copy for the full hour, and a lower TTL set after the failure does not reach it. `failure_threshold = 2` at a 10 s interval plus the 30 s cache puts the rollback at about 50 s for resolvers that obey the TTL.
+
+<!-- clip cached-answer-outlives-the-rollback -->
 
 For finer-grained, instantaneous control (no DNS cache at all), the mesh does request-level weighting. Istio `VirtualService` shifting reads to the target:
 
@@ -588,9 +603,9 @@ flowchart LR
     gate -->|"gate fail OR err-spike<br/>OR manual trigger"| rb["Rollback<br/>armed, under 10 min"]
 
     subgraph RB["Rollback"]
-        rb1["1. weight target to 0"]
-        rb2["2. source authoritative"]
-        rb3["3. reverse CDC<br/>returns target deltas"]
+        rb1["1. weight target to 0,<br/>hold writes"]
+        rb2["2. reverse CDC<br/>returns target deltas"]
+        rb3["3. source authoritative,<br/>release writes"]
         rb1 --> rb2 --> rb3
     end
     rb --> rb1
@@ -600,21 +615,20 @@ flowchart LR
     class rb,rb1,rb2,rb3 mathOp
 ```
 
-Reconciliation continuously computes four parity checks; any gate failure, error spike, or manual trigger arms the under-10-minute rollback, which zeroes target weight, restores source authority, and drains target-only writes back via reverse CDC.
+Reconciliation continuously computes four parity checks; any gate failure, error spike, or manual trigger arms the under-10-minute rollback, which zeroes target weight, holds new writes, drains target-only writes back via reverse CDC, and only then restores source authority.
 
 Chunked checksum reconciliation (so we never full-scan 200TB at once):
 
 ```sql
 -- Per-chunk checksum: hash a key range on BOTH estates, compare. A chunk
 -- that matches is "clean"; a mismatch narrows to a binary-search subrange.
+-- o::text covers every column, so both sides need the same column order and
+-- the same TimeZone and DateStyle settings.
 SELECT
     width_bucket(id, 0, 1000000000, 1000) AS chunk,   -- 1M-row buckets
-    md5(string_agg(
-          md5(id::text || '|' || coalesce(updated_at::text,'') || '|' ||
-              coalesce(payload_version::text,'')),
-          ',' ORDER BY id)) AS chunk_hash,
+    md5(string_agg(md5(o::text), ',' ORDER BY id)) AS chunk_hash,
     count(*) AS chunk_rows
-FROM orders
+FROM orders AS o
 WHERE id >= :lo AND id < :hi
 GROUP BY 1;
 ```
@@ -622,13 +636,17 @@ GROUP BY 1;
 The control plane runs this on source and target, diffs `chunk_hash`/`chunk_rows`, and only chunks that disagree get a sampled deep-compare and a CDC re-sync. **Cutover gate**: 100% of chunks must match AND CDC lag < 5s AND zero shadow diffs in the last soak window. Rollback engine:
 
 ```go
-// Rollback in <10 minutes: weight->0 (DNS 30s TTL or mesh <1s), make
-// source authoritative, and replay target-side deltas back via reverse CDC
-// so nothing written during the target window is lost (RPO 0 preserved).
+// Rollback in <10 minutes: weight->0 (DNS 30s TTL or mesh <1s), hold writes,
+// replay target-side deltas back via reverse CDC, then make the source
+// authoritative. In the other order, an old target row could land on top of
+// a newer source row. The hold lasts as long as the reverse lag (< 5s).
 func (r *Rollback) Execute(ctx context.Context, svc string) error {
     r.shift.SetWeight(ctx, svc, /*target*/ 0)          // ~1s (mesh) / ~30s (DNS)
-    r.flags.Set(ctx, svc, "authoritative", "source")    // writes -> source only
-    r.reverseCDC.DrainTo(ctx, svc, "source")            // recover target deltas
+    r.flags.Set(ctx, svc, "writes", "hold")             // proxy queues new writes
+    if err := r.reverseCDC.DrainTo(ctx, svc, "source"); err != nil { // recover target deltas
+        return err // writes stay on hold: page a human, or give up the target deltas
+    }
+    r.flags.Set(ctx, svc, "authoritative", "source")    // releases the held writes
     migMetrics.RollbackExecuted.WithLabelValues(svc).Inc()
     return r.verifyParity(ctx, svc)                      // confirm convergence
 }
@@ -754,7 +772,7 @@ Segment migrated core pipeline stores while ingesting **hundreds of thousands of
 | **Istio / Consul mesh** | Per request | < 1s (config push) | < 1s | Yes (mirror) | Needs cross-estate mesh; surgical |
 | **ALB weighted target groups** | Per LB | Seconds | Seconds | No (echo) | Cloud-side only; can't span on-prem cleanly |
 
-Decision: **DMS** for heterogeneous engine changes (PG 9.6 → Aurora PostgreSQL 17) where managed convenience wins; **Debezium** where we need LSN-precise resume from a pre-created slot after the bulk copy, plus Kafka fan-out to many consumers; **mesh** for the surgical shift, **Route53** as the coarse safety net.
+Decision: **DMS** for heterogeneous engine changes (PG 12 → Aurora PostgreSQL 17) where managed convenience wins; **Debezium** where we need LSN-precise resume from a pre-created slot after the bulk copy, plus Kafka fan-out to many consumers; **mesh** for the surgical shift, **Route53** as the coarse safety net.
 
 ---
 
@@ -840,7 +858,7 @@ Beware metric cardinality: labeling by `service` (4000 values) × `estate` (2) �
 **Runbook 1 — Cutover rollback**
 - *Symptom*: Target error rate > source + 0.1% after a shift increment, or a deep `/healthz` failure.
 - *Diagnosis*: Compare `migration:error_rate:by_estate` for the service; check OTel traces for `write.target.apply` failures and CDC lag.
-- *Mitigation*: Invoke rollback engine — `SetWeight(target, 0)` (mesh < 1s / DNS 30s), flip authoritative to source, arm reverse CDC.
+- *Mitigation*: Invoke rollback engine — `SetWeight(target, 0)` (mesh < 1s / DNS 30s), hold writes, drain reverse CDC, then flip authoritative to source.
 - *Resolution*: Confirm parity reconverges, root-cause the target failure (capacity? schema? config drift), re-attempt shift after fix.
 
 **Runbook 2 — CDC lag spike**
@@ -865,11 +883,13 @@ Beware metric cardinality: labeling by `service` (4000 values) × `estate` (2) �
 
 ## 9. Common Pitfalls & War Stories
 
-1. **The 1-hour DNS TTL outage** (anonymized fintech). A team flipped `api.example.com` straight to the target on a record with **TTL 3600**. The target's connection pool was misconfigured and started 5xx-ing. Rollback took **58 minutes** because resolvers cached the bad answer. Impact: **~52 minutes of partial outage**, ~**$420K** in failed transactions. Fix: 30s TTL, weighted increments, health-gated auto-drain (§4.3 FIX).
+1. **The 1-hour DNS TTL outage** (anonymized fintech). A team flipped `api.example.com` straight to the target on a record with **TTL 3600**. The target's connection pool was misconfigured and started 5xx-ing. The record was set back within minutes, but the rollback took **58 minutes**, because a resolver that had taken the bad answer just before kept it for the rest of its hour. Impact: **~52 minutes of partial outage**, ~**$420K** in failed transactions. Fix: 30s TTL, weighted increments, health-gated auto-drain (§4.3 FIX).
 
 2. **Silent dual-write divergence** (e-commerce). Target write errors were swallowed "to keep latency low." Over 3 weeks, **0.8% of orders** (≈ 240,000 rows) existed only on the source. Cutover was blocked, reconciliation took **11 days** to repair via full re-sync. Fix: durable outbox + idempotent apply + reconcilable failure counting.
 
-3. **Replication slot WAL explosion** (SaaS, PostgreSQL). A Debezium slot on a low-traffic table stopped advancing because the connector paused during a deploy; with no heartbeat, the source retained WAL until the **disk hit 100%**, taking the *source* primary read-only for **23 minutes**. Impact: write outage on the system of record during a migration meant to have zero downtime. Fix: `heartbeat.interval.ms: 5000` + disk-usage alerting on `pg_replication_slots` retained bytes.
+3. **Replication slot WAL explosion** (SaaS, PostgreSQL). A Debezium slot on a low-traffic table stopped advancing because the connector paused during a deploy and nobody resumed it; the source retained WAL until the **disk hit 100%**, and the *source* primary shut itself down, because PostgreSQL cannot run without space for new WAL. It was gone for **23 minutes**. Impact: full outage on the system of record during a migration meant to have zero downtime. Fix: an alert on the WAL that each slot in `pg_replication_slots` retains, disk space for the longest planned pause, and a deploy step that resumes the connector. A heartbeat does not help here, because a paused connector sends none. It covers the other case: a running connector whose tables are idle. On PostgreSQL 13 and later, `max_slot_wal_keep_size` limits what one slot can retain: the primary lives, but the slot breaks, and its reader needs a new full copy.
+
+<!-- clip replication-slot-fills-disk -->
 
 4. **Bulk copy done, then the connector snapshotted it all again** (logistics). The bulk import was taken at LSN `L0`, but the CDC connector was left on the default `snapshot.mode: initial`, so it **re-snapshotted 200TB over the production WAN**, saturating Direct Connect for 2.6 days and starving dual-write — adding **+340ms p99** to live traffic. Fix: create the replication slot *before* the bulk copy so it pins `L0`, then run the connector with `snapshot.mode: no_data` (§4.1). There is no property that hands the connector a starting LSN directly — reaching for one is the wrong mental model, and the slot is the only thing that carries the position.
 
@@ -929,16 +949,16 @@ Target Aurora PostgreSQL for the orders cluster, sized for 120k writes/s aggrega
 | Aurora storage + I/O | ~40 TB + I/O | — | ~$5,800 |
 | DMS replication | `dms.c5.4xlarge` ×3 (sharded) | 3 | ~$3,200 |
 | EKS for apply/proxy | `m6i.2xlarge` ×12 | 12 | ~$3,000 |
-| Data transfer (CDC, cross-estate) | orders is 30k of the estate's 120k writes/s, so 25% of 15.2 TB/day = 3.8 TB/day × 30 × $0.02/GB | — | ~$2,280 |
-| **Target subtotal (orders)** | | | **~$20,580/mo** |
+| Data transfer (reverse CDC to on-prem, during bake) | orders is 30k of the estate's 120k writes/s, so 25% of 15.6 TB/day = 3.9 TB/day × 30 × $0.02/GB. Forward CDC is free: Direct Connect charges nothing for data into AWS | — | ~$2,340 |
+| **Target subtotal (orders)** | | | **~$20,640/mo** |
 | Source on-prem (orders, amortized) | | | **~$22,000/mo** |
-| **Overlap total (orders, during transition)** | | | **~$42,580/mo (~1.94× source)** |
+| **Overlap total (orders, during transition)** | | | **~$42,640/mo (~1.94× source)** |
 
-The transfer line is where this table is easiest to get wrong. The 15.2 TB/day figure from §2 is the **whole estate's** CDC volume at 120k writes/s; charging all of it to the orders cluster — which is ~30k/s, a quarter of the writes — inflates the line from $2,280 to $9,000 and pushes the overlap ratio from 1.94× to 2.24×, i.e. straight past the 2.05× peak the cost model predicts. Whenever a worked example takes an estate-wide rate and applies it to one component, check the share.
+The transfer line is where this table is easiest to get wrong. The 15.6 TB/day figure from §2 is the **whole estate's** CDC volume at 120k writes/s; charging all of it to the orders cluster, which is ~30k/s, a quarter of the writes, inflates the line from $2,340 to $9,360 and pushes the overlap ratio from 1.94× to 2.26×, i.e. straight past the 2.05× peak the cost model predicts. Whenever a worked example takes an estate-wide rate and applies it to one component, check the share.
 
-Read the other way, the corrected numbers validate the model: the orders target subtotal is $20,580 against a $22,000 source, or **0.94×** — almost exactly the 0.95× target multiple assumed in §2's cost breakdown.
+Do not compare the subtotal with the 0.95× target multiple of §2. Of the $20,640, about $8,540 is migration tooling (DMS, apply workers, reverse CDC), which §2 counts as CDC infra. The Aurora cluster itself is $12,100, or **0.55×** of the $22,000 source. The tooling share is high here because the table has no app tier and because orders does a quarter of all writes.
 
-Across the whole estate the **peak** parallel cost is ~2.05× source, but because the phased plan only dual-runs the *in-flight* fraction (and decommissions source per service immediately after bake), the **6-month average is ~1.55×**, inside the ≤ 1.6× NFR. Cross-estate CDC transfer (~$2.3K/mo for orders, ~$9K/mo estate-wide at 15.2 TB/day) is the largest variable line item — minimizing the dual-write window per service is the biggest cost lever. Target-cluster hardening (PDBs, anti-affinity, HPA, resource limits) before any traffic shift follows [`cross_cutting/kubernetes_production_hardening.md`](./cross_cutting/kubernetes_production_hardening.md).
+Across the whole estate the **peak** parallel cost is ~2.05× source, but because the phased plan only dual-runs the *in-flight* fraction (and decommissions source per service immediately after bake), the **6-month average is ~1.55×**, inside the ≤ 1.6× NFR. Reverse CDC transfer (~$2.3K/mo for orders, ~$9.4K/mo estate-wide at 15.6 TB/day) is the largest variable line item — minimizing the dual-write window per service is the biggest cost lever. Target-cluster hardening (PDBs, anti-affinity, HPA, resource limits) before any traffic shift follows [`cross_cutting/kubernetes_production_hardening.md`](./cross_cutting/kubernetes_production_hardening.md).
 
 ---
 
@@ -954,7 +974,7 @@ They solve different time horizons. CDC converges the *historical and ongoing* d
 Reverse CDC during the bake period. After a shift makes the target authoritative, any write that landed only on the target is streamed *back* to the source continuously. So if you roll back, the source already has (or quickly receives) those deltas — no acknowledged write is lost. Without reverse CDC, rollback would silently drop target-only writes, violating RPO 0 for payment/order data.
 
 **Q: Why is DNS a poor primary mechanism for traffic shifting?**
-Resolver caching. A high TTL means clients keep resolving to a stale (possibly unhealthy) target for up to the TTL, so rollback is TTL-bound — a 1-hour TTL turns a 1-second decision into a 1-hour outage. DNS is fine as a *coarse* cross-estate failover at low TTL (30s), but the surgical per-request shift belongs in the mesh, where weight changes take effect in under a second and you can mirror traffic for validation first.
+Resolver caching. A high TTL means resolvers keep the old answer, and clients keep resolving to a stale (possibly unhealthy) target for up to the TTL, so rollback is TTL-bound — a 1-hour TTL turns a 1-second decision into a 1-hour outage. DNS is fine as a *coarse* cross-estate failover at low TTL (30s), but the surgical per-request shift belongs in the mesh, where weight changes take effect in under a second and you can mirror traffic for validation first.
 
 **Q: What is the single most important component, and why?**
 Reconciliation. Replication is mechanical; *proving the two estates agree* is what lets you trust the cutover. Count + chunked checksum + sampled deep-compare + shadow-read diff produce the parity gate that blocks the shift until divergence is provably zero. Segment and Stripe both emphasize that the validation layer mattered more than the replication itself — you can re-run a copy, but you cannot un-corrupt data you cut over to blindly.
@@ -966,7 +986,7 @@ Idempotency plus versioned conflict resolution. Every write carries a determinis
 Contention. Streaming 200TB at a realistic 70% of a 10 Gbps link takes ~2.8 days during which CDC and dual-write are starved, adding hundreds of ms to live latency — the §9 incident that did exactly this cost +340ms p99 for 2.6 days. The fix is to put the bulk on a *different* path: a temporary dedicated 100 Gbps Direct Connect, driven by DataSync and DMS full-load, cuts the wire time to ~6.6 hours and puts zero bytes on the production circuit. An offline appliance used to be the classic answer here, but AWS Snow is closed to new customers and out of support at the end of 2026, so it is not on the table. The trade is weeks of circuit provisioning lead time — spent before the window opens — plus the discipline of creating the replication slot first so CDC resumes from exactly the right LSN.
 
 **Q: How do you bound the blast radius of a bad cutover?**
-Two levers: increment size and per-service scope. Each shift moves at most 1% of a single service's traffic before a soak-and-gate check, and services migrate independently rather than in a flag day. So a bad target affects at most 1% of one service for the soak duration, and auto-rollback (mesh weight → 0 in < 1s) drains it. The whole estate is never exposed at once — that's the strangler-fig discipline.
+Two levers: increment size and per-service scope. The first shift moves only 1% of a single service's traffic, each larger step (5, 25, 50, 100%) waits for a soak-and-gate check, and services migrate independently rather than in a flag day. So a target that is bad from the start affects 1% of one service for one soak, a fault that shows only under load affects the step where it appears, and auto-rollback (mesh weight → 0 in < 1s) drains it. The whole estate is never exposed at once — that's the strangler-fig discipline.
 
 **Q: How do you decide migration order across 4000 services?**
 Dependency order, stateless-first. Migrate leaf/stateless services first to build operational muscle and prove the pipeline cheaply, then services with simple state, and stateful/transactional systems (billing, payments) last — exactly Netflix's published sequence. Within that, respect the dependency graph: never cut over a service before the dependencies it calls are reachable cross-estate, or you reproduce the 25%-shift connectivity incident in §9.
@@ -978,7 +998,7 @@ Parity = 100% (count + checksum + sample + zero shadow diffs over the soak windo
 Label the long-lived metrics by `service` × `estate` only, and keep high-cardinality dimensions (`chunk`, per-row ids) out of Prometheus entirely — they live in reconciliation job logs. `service` (4000) × `estate` (2) is ~8,000 series per metric, which is fine; adding `chunk` (1000s) would multiply that into the millions and melt the TSDB. The cardinality discipline and federation approach follow [`cross_cutting/prometheus_cardinality_and_scale.md`](./cross_cutting/prometheus_cardinality_and_scale.md).
 
 **Q: How do you control the cost of running two estates for six months?**
-Minimize the *overlap window per service*. Peak dual-running is ~2.05× source, but because you only dual-run the in-flight fraction and decommission source immediately after each service's bake, the 6-month average lands ~1.55×. The biggest single lever is the cross-estate CDC transfer bill (~$9K/mo estate-wide at 15.2 TB/day, ~$2.3K of it the orders cluster), so keep the dual-write window short and tear down replication the moment parity is proven and bake completes.
+Minimize the *overlap window per service*. Peak dual-running is ~2.05× source, but because you only dual-run the in-flight fraction and decommission source immediately after each service's bake, the 6-month average lands ~1.55×. The biggest single lever is the reverse CDC transfer bill during bake (~$9.4K/mo estate-wide at 15.6 TB/day, ~$2.3K of it the orders cluster; data into AWS over Direct Connect is free), so keep the bake and the dual-write window short and tear down replication the moment parity is proven and bake completes.
 
 **Q: When would you accept a big-bang cutover instead?**
 Only for small, low-traffic, non-critical estates where a short maintenance window is acceptable and the data fits a single copy faster than the rollback risk of a long overlap. For anything resembling 4000 services + 200TB with a 24/7 product, big-bang is infeasible: there is no global freeze window, blast radius is the entire estate, and rollback means a multi-hour full restore. The cost of phased overlap buys you per-service, sub-10-minute reversibility — a price worth paying for a live business.

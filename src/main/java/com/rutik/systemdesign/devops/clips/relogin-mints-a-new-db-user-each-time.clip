@@ -1,0 +1,170 @@
+# An app asks for a new password every 3 s. What piles up in the database?
+writer devops-05
+page devops/case_studies/design_secrets_management_platform.md
+stage 3.6 4.38 100
+example 0 1 2 3 4 5 6 7 8 9 10 12 15 18 21 24 27 the numbers of the users in this drawing, and seconds on the bar
+example 60 40 30 20 minutes and seconds on the bar: 60 minutes are the 1 h of the lease, 40 min is 2/3 of it
+math 30 / 3 = 10
+math 10 - 1 = 9
+math 3 / 60 = 0.05
+math 200 / 3 = 66.7
+math 1200 / 3 * 200 = 80000
+math 2400 / 3 * 200 = 160000
+math 160000 / 10 = 16000
+math 5 * 16000 = 80000
+A server 0.95,1.1 blue h=34 "app" "1 of 200 copies"
+V lock 3.55,1.1 blue h=34 "Vault"
+D database 2.3,2.1 blue h=34 "database"
+K value 0.95,1.86 blue hidden "user 1"
+ut text 2.3,2.63 "users in the database, made for this copy"
+U cells 2.3,3 grey "_ _ _ _ _ _ _ _ _ _" side=30 tall=30
+t bar 2.2,3.5 gold w=120 0 "time" "0 of 60 min"
+c bar 2.2,3.75 green w=120 0.1 "database CPU" "calm"
+lg text 0.53,4.05 left "blue: in use. red: nobody uses it, or too much work"
+o1 text 0.53,4.32 left ""
+o2 text 0.53,4.5 left ""
+
+> The app has no fixed password. Vault makes a new database user for 1 hour.
+quote brand-new database user
+quote default_ttl = 3600 # 1h
+send A V "new user, please" grey
+then send V D "make a user" grey
+then paint U[0] blue
+then show K from V
+expect 1 U blue
+
+> After 40 min it asks Vault to renew. The same user gets 1 more hour.
+quote At ~2/3 of TTL the Vault Agent / SDK renews the lease.
+fill t 2/3
+set t "40 of 60 min"
+then send A V "renew user 1" grey
+then send V A "yes" green
+then fill t 0
+set t "0 of 60 min"
+expect 1 U blue
+
+> Now a bug: after an error the app asks for a new user, again every 3 s.
+quote read new credentials every 3 seconds instead of renewing its lease
+set t "0 of 60 s"
+send D A "error" red
+then paint U[0] red
+send A V "new user, please" grey
+then send V D "make a user" grey
+then paint U[1] blue
+set K "newest"
+fill t 3/60
+set t "3 of 60 s"
+then paint U[1] red
+send A V "new user, please" grey
+then send V D "make a user" grey
+then paint U[2] blue
+fill t 6/60
+set t "6 of 60 s"
+expect 2 U red
+expect 1 U blue
+
+> The old users stay, because each one lives for 1 hour. After 30 seconds: 10.
+quote with a 1h TTL none of the old roles went away
+paint U[2] red
+paint U[3] blue
+fill t 9/60
+set t "9 of 60 s"
+then paint U[3] red
+paint U[4] blue
+fill t 12/60
+set t "12 of 60 s"
+then paint U[4] red
+paint U[5] blue
+fill t 15/60
+set t "15 of 60 s"
+then paint U[5] red
+paint U[6] blue
+fill t 18/60
+set t "18 of 60 s"
+then paint U[6] red
+paint U[7] blue
+fill t 21/60
+set t "21 of 60 s"
+then paint U[7] red
+paint U[8] blue
+fill t 24/60
+set t "24 of 60 s"
+then paint U[8] red
+paint U[9] blue
+fill t 27/60
+set t "27 of 60 s"
+then fill t 0.5
+set t "30 of 60 s"
+expect 9 U red
+expect 1 U blue
+
+> All 200 copies do it: 67 new users each second. That takes 80% of the CPU.
+quote At 200 replicas that is ~67 CREATE ROLE/sec from one service
+quote the database held about 160,000 of them
+quote spent 80%+ CPU on role DDL
+fill t 0
+set t "0 of 60 min"
+set ut "users of all copies, one box: 16,000 users"
+set A "all 200 copies"
+hide K
+paint U[0] grey
+paint U[1] grey
+paint U[2] grey
+paint U[3] grey
+paint U[4] grey
+paint U[5] grey
+paint U[6] grey
+paint U[7] grey
+paint U[8] grey
+paint U[9] grey
+then send V D "67 a second" grey
+then paint U[0] red
+paint U[1] red
+paint U[2] red
+paint U[3] red
+paint U[4] red
+fill t 20/60
+set t "20 of 60 min"
+fill c 0.6
+set c "60%"
+then paint U[5] red
+paint U[6] red
+paint U[7] red
+paint U[8] red
+paint U[9] red
+fill t 40/60
+set t "40 of 60 min"
+fill c 0.8
+set c "80%"
+paint c red
+paint D red
+then set o1 "new user after each error: 160,000 users in 40 min"
+expect 10 U red
+
+> Start again. After an error the app keeps its user and asks to renew it.
+quote renew in place, back off after an error
+paint U[1] grey
+paint U[2] grey
+paint U[3] grey
+paint U[4] grey
+paint U[5] grey
+paint U[6] grey
+paint U[7] grey
+paint U[8] grey
+paint U[9] grey
+paint U[0] blue
+set K "user 1"
+set A "1 of 200 copies"
+fill t 0
+set t "0 of 60 min"
+fill c 0.1
+paint c green
+set c "calm"
+paint D blue
+set ut "users in the database, made for this copy"
+then show K
+then send D A "error" red
+then send A V "renew user 1" grey
+then send V A "yes" green
+then set o2 "renew the same user: 200 users, one for each copy"
+expect 1 U blue

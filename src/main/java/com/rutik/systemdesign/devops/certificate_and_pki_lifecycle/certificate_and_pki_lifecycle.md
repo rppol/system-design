@@ -474,7 +474,7 @@ AWS Private CA arithmetic (rates from the pricing anchor; a 30-day month; worklo
 | 24 hours (renew every 16 h, 1.5 a day each) | 225,000 | $400 + $750 + $3,150 + $215 = **$4,515** | $50 + $13,050 = **$13,100** |
 | 1 hour (renew every 40 min, 36 a day each) | 5,400,000 | $400 + $750 + $3,150 + $5,390 = **$9,690** | $50 + $313,200 = **$313,250** |
 
-The counter-intuitive result is that **short-lived mode is the expensive one at fleet volume**: its $0.058 flat rate beats the tiered general-purpose rate only below about **74,400 certificates a month (about 2,480 a day)**, found by solving `50 + 0.058n = 4,290 + 0.001n`. Below that (a few hundred internal services, a CI fleet) short-lived mode is cheaper; at mesh scale an in-cluster issuer (Vault, `step-ca`, SPIRE) has no per-certificate fee, trading it for operations. For the Vault side of the arithmetic, 5,000 pods on 72-hour certificates is about 1,700 issuances a day.
+The counter-intuitive result is that **short-lived mode is the expensive one at fleet volume**: its $0.058 flat rate beats the tiered general-purpose rate only below about **74,400 certificates a month (about 2,480 a day)**, found by solving `50 + 0.058n = 4,290 + 0.001n`. Below that (a few hundred internal services, a CI fleet) short-lived mode is cheaper; at mesh scale an in-cluster issuer (Vault, `step-ca`, SPIRE) has no per-certificate fee, trading it for operations. For the Vault side of the arithmetic, 5,000 pods on 72-hour certificates is 2,500 issuances a day, because each one renews every 48 hours.
 
 ### 6.7 Trust distribution and CA rotation without an outage
 
@@ -524,6 +524,8 @@ flowchart LR
 ```
 
 Step 3 is a measurement, not a timer: the slowest verifier is the one that reads its trust store only at startup, so the wait is the longest restart cadence in the fleet. Step 5 is at least the maximum leaf lifetime (72 hours for a 72-hour leaf), and the old CA must still be valid for all of it. Skipping step 3 is the standard way to turn one CA rotation into a fleet-wide `x509: certificate signed by unknown authority`. Kubernetes' own cluster CA has no automated path: `kubeadm` does not support CA rotation out of the box, and the manual procedure in the Kubernetes documentation follows the same trust-first order.
+
+<!-- clip new-ca-signs-before-anyone-trusts-it -->
 
 ### 6.8 mTLS rotation and workload identity
 
@@ -591,10 +593,16 @@ The monitoring stack has three independent layers, because each catches a shape 
 groups:
   - name: certificate-lifecycle
     rules:
-      # 1. The renewal itself failed: planned renewal time passed more than a day ago.
+      # 1. The renewal itself failed: it is late by more than 2% of the lifetime
+      #    (22.6 h for 47 days, 29 min for 24 h, 72 s for 1 h). A fixed "one day late" would
+      #    fire only after a 24 h or a 1 h certificate has expired.
       - alert: CertificateRenewalLate
-        expr: time() > certmanager_certificate_renewal_timestamp_seconds + 86400
-        for: 30m
+        expr: |
+          time() - certmanager_certificate_renewal_timestamp_seconds
+            > 0.02 * (certmanager_certificate_not_after_timestamp_seconds
+                      - certmanager_certificate_not_before_timestamp_seconds)
+          and certmanager_certificate_renewal_timestamp_seconds > 0   # 0 = never issued
+        for: 2m
         labels: {severity: ticket}
       # 2. Fraction-of-lifetime alerts: one rule covers a 47-day and a 24-hour certificate.
       - alert: CertificateLifetimeLow
@@ -602,12 +610,14 @@ groups:
           (certmanager_certificate_not_after_timestamp_seconds - time())
             / (certmanager_certificate_not_after_timestamp_seconds
                - certmanager_certificate_not_before_timestamp_seconds) < 0.222
+          and certmanager_certificate_not_after_timestamp_seconds > 0
         labels: {severity: ticket}
       - alert: CertificateAboutToExpire
         expr: |
           (certmanager_certificate_not_after_timestamp_seconds - time())
             / (certmanager_certificate_not_after_timestamp_seconds
                - certmanager_certificate_not_before_timestamp_seconds) < 0.111
+          and certmanager_certificate_not_after_timestamp_seconds > 0
         labels: {severity: page}
       - alert: CertificateNotReady
         expr: certmanager_certificate_ready_status{condition="False"} == 1
@@ -623,7 +633,7 @@ groups:
         labels: {severity: page}
 ```
 
-Where `0.222` and `0.111` come from: cert-manager renews with one third of the lifetime left, and the ticket fires when two thirds of that slack is gone (2/9 of the lifetime left), the page when two thirds of what remains is gone (1/9):
+Where `0.222` and `0.111` come from: cert-manager renews with one third of the lifetime left, and the ticket fires when one third of that slack is gone (2/9 of the lifetime left), the page when two thirds of it is gone (1/9):
 
 | Certificate lifetime | Renews with this left | Ticket below | Page below |
 |---------------------:|----------------------:|-------------:|-----------:|
@@ -767,6 +777,8 @@ dnsNames: ["preview.example.com", "*.preview.example.com"]
 ```
 
 **Pitfall 4 - The renewed certificate is on disk and not in the process.** The `Certificate` is `Ready`, `status.renewalTime` moved, and the endpoint still serves the old key pair until the process restarts, and it expires. FIX: reload on file change (section 6.4), restart via Reloader inside a renewal window, and probe the real endpoint with `probe_ssl_earliest_cert_expiry`.
+
+<!-- clip renewed-on-disk-old-in-memory -->
 
 **Pitfall 5 - Auto-approval left on while tenants can create `Certificate` objects.** Any namespace owner can request any name from any issuer they can reference, including the public ACME issuer. FIX: `disableAutoApproval=true`, approver-policy with `CertificateRequestPolicy` bound by RBAC per team, and install the policy for trust-manager's webhook certificate before you flip the switch.
 
@@ -919,7 +931,7 @@ A controller metric catches a failing renewal and a certificate not Ready; an in
 **Q: Why use fraction-of-lifetime alert thresholds instead of "less than 14 days left"?**
 **Short:** A fixed day count fits only one lifetime and is too late or constantly firing for the rest; a fraction of lifetime stays correct from 1 hour to 398 days.
 
-cert-manager renews with one third of the lifetime left, so the useful ticket point is when two thirds of that slack is gone (2/9, 22.2% of the lifetime left) and the page when one third is gone (1/9, 11.1%). That is 10.4 and 5.2 days for 47-day certificates, 20 and 10 days for 90 days, 5.3 and 2.7 hours for 24-hour certificates; one PromQL rule using `not_after` and `not_before` covers all. x509-certificate-exporter's chart defaults of 28 and 14 days are right for 90-day certificates and too late for 47-day ones.
+cert-manager renews with one third of the lifetime left, so the useful ticket point is when one third of that slack is gone (2/9, 22.2% of the lifetime left) and the page when two thirds is gone (1/9, 11.1%). That is 10.4 and 5.2 days for 47-day certificates, 20 and 10 days for 90 days, 5.3 and 2.7 hours for 24-hour certificates; one PromQL rule using `not_after` and `not_before` covers all. x509-certificate-exporter's chart defaults of 28 and 14 days are right for 90-day certificates and too late for 47-day ones.
 
 **Q: Why not use Let's Encrypt for internal mTLS between services?**
 **Short:** Its certificates no longer carry the client-authentication EKU, are published in public Certificate Transparency logs, are rate-limited and cannot be constrained; a private CA fits mTLS better.
@@ -1021,8 +1033,12 @@ groups:
         expr: (x509_cert_not_after{job="x509-kubeadm"} - time()) < 60 * 86400
         labels: {severity: ticket}
       - alert: CertificateRenewalLate
-        expr: time() > certmanager_certificate_renewal_timestamp_seconds + 86400
-        for: 30m
+        expr: |
+          time() - certmanager_certificate_renewal_timestamp_seconds
+            > 0.02 * (certmanager_certificate_not_after_timestamp_seconds
+                      - certmanager_certificate_not_before_timestamp_seconds)
+          and certmanager_certificate_renewal_timestamp_seconds > 0
+        for: 2m
         labels: {severity: ticket}
       - alert: ServedCertificateNearExpiry
         expr: probe_ssl_earliest_cert_expiry{job="blackbox-tls"} - time() < 5 * 86400

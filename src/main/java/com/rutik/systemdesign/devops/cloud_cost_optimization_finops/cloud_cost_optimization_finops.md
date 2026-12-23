@@ -304,6 +304,8 @@ provider "aws" {
 }
 ```
 
+With `enforced_for`, the tag policy blocks a request that sets a tag with the wrong case or a value outside its list. It lets a request with no tags through. To block that one, use an SCP that denies the create call when `aws:RequestTag/team` is missing.
+
 ### Rightsizing decision (utilization-driven)
 
 ```python
@@ -343,14 +345,14 @@ flowchart TD
 
 The checks run in order and return on first match: STOP_OR_SCHEDULE's narrow idle band (under 15%/20%) is tested before DOWNSIZE's wider band (under 40%/50%), because every idle instance is also inside the wider band. Only an instance outside both bands gets OK.
 
-**The idea behind it.** "Instance families price roughly linearly in size, so dropping one size halves the bill and doubles the utilization percentage — which is why the 40% threshold exists: below it, one step down still leaves you under 80% loaded."
+**The idea behind it.** "Instance families price roughly linearly in size, so dropping one size halves the bill and doubles the utilization percentage — which is why the 40% threshold exists: below it, one step down still leaves the CPU under 80%."
 
 | Symbol | What it is |
 |--------|------------|
 | `p95_cpu` | The CPU level the instance stays under 95% of the time over the observation window |
 | `p95_mem` | Same percentile for memory — checked too, since memory often binds before CPU |
-| 40% / 50% | DOWNSIZE thresholds; one size down roughly doubles utilization, landing under 80%/100% |
-| 15% / 20% | Idle thresholds; even downsizing twice leaves the instance mostly empty |
+| 40% / 50% | DOWNSIZE thresholds; one size down roughly doubles utilization, landing under 80% CPU and 100% memory, so check the memory result before you downsize |
+| 15% / 20% | Idle thresholds; two sizes down would still leave it under 60% CPU and 80% memory, so ask first if it has to run at all |
 | Size step | One family step (2xlarge to xlarge) halves vCPU, RAM, and price |
 
 **Walk one example.** Track what a downsize does to both the bill and the utilization headroom:
@@ -426,7 +428,9 @@ don't over-commit and pay for unused commitment. Track utilization & coverage mo
     utilization = 3,500 / 5,000 = 70%
 ```
 
-The 100% row looks best while usage holds — it saves $5,000/month against $3,500 for the 70% row. But it is the only row that keeps burning money after the drop, and on a 3-year term that $1,500/month runs for the rest of the commitment. The 70% row saves less in the good case and nothing is wasted in the bad one, which is the whole argument for under-committing.
+The 100% row looks best while usage holds — it saves $5,000/month against $3,500 for the 70% row. But it burns the most money after the drop, $1,500/month against $500/month for the 80% row, and on a 3-year term that runs for the rest of the commitment. The 70% row saves less in the good case and nothing is wasted in the bad one, which is the whole argument for under-committing.
+
+<!-- clip usage-drops-and-the-commitment-keeps-billing -->
 
 **Why the sample says "save $60k/yr".** The `$10k/mo steady compute at ~50% off` line is the 100%-coverage case with usage assumed flat: `$10,000 - $5,000 = $5,000` saved per month, and `$5,000 x 12 = $60,000` per year. That number is only real if the baseline genuinely holds for the full term — which is exactly the assumption the 70-90% coverage rule refuses to make.
 
@@ -541,7 +545,7 @@ resource "aws_instance" "worker" {
 ```
 
 ```hcl
-# FIX: enforce tags via provider default_tags + an Organizations tag policy
+# FIX: provider default_tags put the tags on, an SCP denies creation without them
 provider "aws" {
   default_tags {
     tags = { team = "data", env = "prod", cost-center = "CC-2001", managed-by = "terraform" }
@@ -551,7 +555,8 @@ resource "aws_instance" "worker" {
   ami           = "ami-123"
   instance_type = "m6i.2xlarge"   # also: is 2xlarge justified? rightsize from utilization
 }
-# A tag policy in AWS Organizations rejects/flags resources missing required tags.
+# A tag policy checks the case and the values of tags. It does not block a resource with no tags:
+# for that, use an SCP that denies ec2:RunInstances when the request has no team tag.
 ```
 
 **Pitfall 2 — Over-committing Reserved Instances/Savings Plans.** Buying 3-year RIs for 100% of current usage, then refactoring or shrinking — you pay for unused commitments. FIX: cover only the stable 70-90% baseline, prefer flexible Compute Savings Plans, and stagger 1-year commitments while usage is still evolving.
@@ -591,7 +596,7 @@ On-Demand is pay-per-use with no commitment at the highest unit price, for spiky
 
 **Q: Why is tagging the foundation of cost optimization?**
 **Short:** Untagged resources pool into an unowned bucket, making cost attribution, rightsizing, and chargeback impossible until every resource carries team, product, and cost-center tags.
-Because you can't optimize what you can't attribute — until every resource is tagged with team/product/environment/cost-center, spend pools into an "unallocated" bucket that no one owns, making rightsizing and chargeback impossible. Tags enable cost allocation reports, per-team budgets, and showback that drives teams to self-optimize. Enforce tagging with provider default tags and an Organizations tag policy so no resource slips through untagged.
+Because you can't optimize what you can't attribute — until every resource is tagged with team/product/environment/cost-center, spend pools into an "unallocated" bucket that no one owns, making rightsizing and chargeback impossible. Tags enable cost allocation reports, per-team budgets, and showback that drives teams to self-optimize. Put the tags on with provider default tags, keep keys and values consistent with an Organizations tag policy, and deny creation without the required tags with an SCP.
 
 **Q: What's the difference between showback and chargeback?**
 **Short:** Showback reports cost to teams for visibility without moving money, while chargeback actually bills those costs back to a team's budget, creating harder accountability but more friction.
@@ -622,8 +627,8 @@ Enable cost anomaly detection (AWS Cost Anomaly Detection or equivalent) to aler
 A shared cluster mixes many teams' workloads on the same nodes, so node-level billing doesn't map to teams; tools like Kubecost or OpenCost allocate cost by namespace, label, or workload using pod resource requests/usage to produce per-team showback. Optimize by right-sizing pod requests/limits (over-requesting wastes node capacity), using cluster autoscaling/Karpenter with Spot for bin-packed efficiency, and scaling non-prod namespaces down off-hours. This brings the same tag-driven allocation and rightsizing discipline inside the cluster — see [kubernetes_architecture](../kubernetes_architecture/kubernetes_architecture.md) and [cloud_fundamentals_and_aws](../cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md).
 
 **Q: What's the difference between enforcing tags with an SCP versus an AWS Organizations Tag Policy?**
-**Short:** An SCP can hard-block untagged resource creation outright via a `Deny` condition, while a Tag Policy only standardizes allowed tag values and flags non-compliant resources without blocking them.
-An SCP can hard-block resource creation outright, while a Tag Policy only standardizes and reports. A `Deny` statement on `ec2:RunInstances` keyed on the `aws:RequestTag` condition stops an untagged instance from ever being created, whereas a Tag Policy defines allowed tag keys/values and flags non-compliant resources in a compliance dashboard without blocking creation by default. In practice, teams use Tag Policies to stop tag-value drift (`Team` vs `team` vs `TEAM` inconsistency) and layer an SCP on top where they need a hard gate that nothing untagged gets created at all. Both feed the same goal as the module's `default_tags` block: zero resources landing in the "unallocated" bucket.
+**Short:** An SCP can hard-block untagged resource creation outright via a `Deny` condition, while a Tag Policy checks the case and values of tags and lets a resource with no tags through.
+An SCP can block the creation of an untagged resource, while a Tag Policy only checks the tags that a request does carry. A `Deny` statement on `ec2:RunInstances` keyed on the `aws:RequestTag` condition stops an untagged instance from ever being created, whereas a Tag Policy defines the case of tag keys and the allowed values. It reports non-compliant tags, and with `enforced_for` it blocks a request that sets a wrong one, but a request with no tags passes. In practice, teams use Tag Policies to stop tag-value drift (`Team` vs `team` vs `TEAM` inconsistency) and layer an SCP on top where they need a hard gate that nothing untagged gets created at all. Both feed the same goal as the module's `default_tags` block: zero resources landing in the "unallocated" bucket.
 
 **Q: Why do rightsizing decisions use p95 utilization instead of average CPU?**
 **Short:** Average CPU hides bursty peaks, so an instance averaging 25% but spiking to 90% would be wrongly downsized on the mean, while p95 still captures near-peak behavior.
@@ -649,7 +654,7 @@ A 12x5 schedule (on 12 hours a day, weekdays only) leaves the instance running 6
 
 ## 13. Best Practices
 
-- **Tag everything** and enforce it (default tags + tag policy); drive "unallocated" spend toward zero.
+- **Tag everything** and enforce it (default tags + tag policy + SCP); drive "unallocated" spend toward zero.
 - **Inform before optimize**: stand up showback dashboards so teams see and own their cost.
 - **Cover the stable baseline** with Savings Plans/RIs (70-90% coverage), burst on On-Demand, batch on Spot.
 - **Eliminate waste first**: rightsize, delete orphaned volumes/IPs, schedule non-prod shutdowns, use VPC endpoints.
@@ -692,7 +697,7 @@ resource "aws_budgets_budget" "per_team" {
   time_unit    = "MONTHLY"
   cost_filter {
     name   = "TagKeyValue"
-    values = ["user:team$${each.key}"]
+    values = ["user:team${"$"}${each.key}"]   # sends user:team$orders
   }
   notification {
     comparison_operator        = "GREATER_THAN"
@@ -706,7 +711,8 @@ resource "aws_budgets_budget" "per_team" {
 
 ```text
 # FIX (Optimize):
-  - cover the ~$120k/mo steady baseline with a 1-yr Compute Savings Plan (~40% off) -> ~$72k/mo
+  - cover 80% of the ~$120k/mo steady baseline with a 1-yr Compute Savings Plan (~30% off)
+    -> 96k x 0.70 + 24k On-Demand = ~$91k/mo, saves ~$29k/mo
   - move Spark/EMR + CI to Spot (up to 90% off) with retry-on-interruption
   - scheduled shutdown of dev/staging nights+weekends -> ~76% off those envs
   - rightsize 30 over-provisioned instances (p95 CPU < 30%) -> ~30% off each
@@ -714,7 +720,7 @@ resource "aws_budgets_budget" "per_team" {
 # FIX (Operate): Cost Anomaly Detection caught the runaway autoscaler in 3 hours, not 30 days
 ```
 
-Within two quarters, the company turned cost into an owned engineering metric: tagging enabled a per-team showback dashboard, and once teams saw their own bills they voluntarily deleted idle resources. A Compute Savings Plan covered the steady baseline, Spot absorbed batch/CI, non-prod shut down off-hours, and rightsizing plus Graviton trimmed the rest. Anomaly detection turned month-end surprises into same-day alerts.
+Within two quarters, the company turned cost into an owned engineering metric: tagging enabled a per-team showback dashboard, and once teams saw their own bills they voluntarily deleted idle resources. A Compute Savings Plan covered 80% of the steady baseline, Spot absorbed batch/CI, non-prod shut down off-hours, and rightsizing plus Graviton trimmed the rest. Anomaly detection turned month-end surprises into same-day alerts.
 
 **Outcome:** the bill dropped from $240k to ~$150k/month (~37%) with no reliability impact, every dollar became attributable to a team, and the runaway-autoscaler class of incident now surfaces in hours. The decisive move was **Inform first** — visibility and ownership unlocked all the downstream optimization; the discounts and Spot were the easy part once teams could see and own their spend.
 

@@ -1,0 +1,117 @@
+# The dashboard says the certificate is renewed. Why do all users get errors?
+writer devops-05
+page devops/certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md
+stage 3.6 4.1 100
+example 31 42 the days in this example: 31 is the 31.3 days of the page
+math 47 - 31 = 16
+math 47 - 42 = 5
+math 47 - 47 = 0
+math 31 + 47 - 42 = 36
+K gear 1,1.05 blue h=30 "cert-manager" ""
+D cells 2.5,1.05 grey "_" side=60 tall=32
+dt text 2.9,1.05 left "file on the disk"
+M cells 2.5,2.15 grey "_" side=60 tall=32
+mt text 2.5,2.46 "memory of the app"
+P server 1.65,2.15 blue h=30 "app"
+U users 3.75,2.15 blue h=30 "users"
+E eye 3.6,2.98 blue h=30 hidden "outside check" ""
+a value 2.5,1.05 blue "A"
+m value 2.5,1.05 blue hidden "A"
+b value 1.38,1.05 purple hidden "B"
+n value 2.5,1.05 purple hidden "B"
+d dot 2.98,2.15 grey hidden
+e dot 3.12,2.15 grey hidden
+t bar 1.9,3.5 blue w=120 1 "A" "47 days left"
+o1 text 0.53,4.13 left ""
+o2 text 0.53,4.31 left ""
+lg text 0.53,3.85 left "dot: a new connection. it gets what is in the memory"
+
+> The app starts and loads certificate A into its memory. A is good for 47 days.
+quote **Lifetime, renewal and alert bands for one 47-day certificate (ASCII)**
+show m
+then move m M[0]
+then show d
+move d 3.38,2.15
+then paint d green
+expect 1 d green
+
+> On day 31 the tool cert-manager puts certificate B on the disk and says: Ready.
+quote 31.3d: cert-manager renews (two thirds elapsed, 33% of the life left)
+quote New Secret written, process holds the old key pair in memory
+hide d
+fill t 16/47
+set t "16 days left"
+then show b
+move b 2.05,1.05
+hide a
+then move b D[0]
+then set K "says: Ready"
+paint K green
+then move d 2.98,2.15
+paint d grey
+
+> But the app does not read the disk again. It still shows A, and that works.
+quote The cluster says Ready; the endpoint serves the old certificate
+show d
+move d 3.38,2.15
+then paint d green
+then set t "5 days left"
+fill t 5/47
+expect 1 d green
+
+> On day 47 certificate A ends. All users get errors. The tool still says Ready.
+quote the endpoint still serves the old key pair until the process restarts, and it expires
+fill t 0
+set t "0 days left"
+then paint m red
+hide d
+then move d 2.98,2.15
+paint d grey
+then show d
+move d 3.38,2.15
+then paint d red
+paint U red
+then set o1 "no reload: B is on the disk, A stays in the memory"
+expect 1 d red
+
+> Start again on day 42. A check from outside opens a connection, as a user does.
+quote This is the only layer that sees "renewed but not loaded".
+quote probe the real endpoint
+hide d
+paint m blue
+paint U blue
+fill t 5/47
+set t "5 days left"
+then move d 2.98,2.15
+paint d grey
+show E
+then show e
+move e 3.33,2.66
+then paint e orange
+paint E orange
+set E "A, 5 days left"
+expect 1 e orange
+
+> It sees A with 5 days left and calls for help. The app loads the file again: B.
+quote reload on file change (section 6.4)
+then show n
+move n 2.5,1.6
+hide m
+then move n M[0]
+then name t "B"
+paint t purple
+fill t 36/47
+set t "36 days left"
+then show d
+move d 3.38,2.15
+then paint d green
+hide e
+then move e 3.12,2.15
+paint e grey
+then show e
+move e 3.33,2.66
+then paint e green
+paint E blue
+set E "B: fine"
+then set o2 "one fix: reload the file, and check from outside"
+expect 2 d+e green

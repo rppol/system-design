@@ -1,0 +1,172 @@
+# One team adds one label. Why do all teams lose their metrics?
+writer devops-05
+page devops/case_studies/design_observability_platform.md
+stage 3.6 4.72 100
+example 0 2 4 6 8 16 24 the series in millions while the boxes fill, with 2 million in each box
+math 2 * 12 = 24
+math 8 + 24 = 32
+math 8 + 0.2 = 8.2
+math 120 - 3 = 117
+quote ~25M active series in the fleet
+A users 1.15,0.95 blue h=28 "team A"
+B users 1.8,0.95 blue h=28 "team B"
+C users 3.63,0.95 blue h=28 "checkout"
+G users 2.98,0.95 blue h=28 "117 more"
+L cells 2.3,2.3 grey "_" side=340 tall=28
+lt text 2.47,2.3 "no limit"
+nt text 2.98,1.97 ""
+M cells 2.3,3.2 grey "_ _ _ _|_ _ _ _|_ _ _ _" side=62 tall=26
+mt text 2.3,3.77 "memory for all 120 teams"
+Z cells 1.07,3.2 red hidden "_" side=6 tall=26
+a value 1.15,1.5 blue hidden "2M"
+b value 1.8,1.5 blue hidden "2M"
+c value 3.6,1.5 blue hidden "2M"
+g value 2.98,1.5 blue hidden "2M"
+d dot 1.15,1.5 blue hidden
+e dot 1.8,1.5 blue hidden
+f dot 3.6,1.5 blue hidden
+h dot 2.98,1.5 blue hidden
+P value 3.6,1.5 red hidden "8M"
+Q value 3.6,1.5 red hidden "8M"
+R value 3.6,1.5 red hidden "8M"
+s bar 2.08,4.03 blue w=110 0 "series" "0 of 25M"
+lg text 0.53,4.3 left "one box: 2M series. blue: normal. dot: new data"
+lh text 0.53,4.47 left "red: series with user_id, or refused data"
+o1 text 0.53,4.73 left ""
+o2 text 0.53,4.91 left ""
+
+> 120 teams share one memory. A series is one metric with one set of labels.
+quote ~120 tenants
+quote head series jumped from 8M to 32M
+show a from A
+then move a M[0,0]
+then hide a
+paint M[0,0] blue
+fill s 2/25
+set s "2M of 25M"
+then show b from B
+then move b M[0,1]
+then hide b
+paint M[0,1] blue
+fill s 4/25
+set s "4M of 25M"
+then show c from C
+then move c M[0,3]
+then hide c
+paint M[0,3] blue
+fill s 6/25
+set s "6M of 25M"
+then show g from G
+then move g 2.98,2.5
+then move g M[0,2]
+then hide g
+paint M[0,2] blue
+fill s 8/25
+set s "8M of 25M"
+expect 4 M blue
+
+> Checkout adds the label user_id: 2M users x 12 buckets = 24M new series.
+quote With 2M users × 12 buckets = 24M *new* series from one metric.
+show P from C
+then move P 3.87,2.6
+then move P 3.87,3.2
+then move P M[1,2]
+then hide P
+paint M[1,0]+M[1,1]+M[1,2]+M[1,3] red
+fill s 16/25
+set s "16M of 25M"
+then show Q from C
+then move Q 3.87,2.6
+then move Q 3.87,3.5
+then move Q M[2,2]
+then hide Q
+paint M[2,0]+M[2,1]+M[2,2]+M[2,3] red
+fill s 24/25
+set s "24M of 25M"
+then show R from C
+expect 8 M red
+expect 1 R red
+
+> The last 8M do not fit. The memory is full, and its servers crash.
+quote The ingesters' head RAM blows past the limit and they OOM-kill in a loop
+move R 3.87,2.6
+then move R 3.87,3.2
+then fill s 1
+paint s red
+set s "32M do not fit"
+then dim M
+set mt "out of memory: crashed"
+
+> Now every team loses its data, also the teams that did nothing wrong.
+quote the metrics write path was down for **18 minutes** across all 120 tenants
+show d from A
+show e from B
+show h from G
+then move d 1.15,2.75
+move e 1.8,2.75
+move h 2.98,2.75
+then paint d+e+h red
+then move d 1.15,1.5
+move e 1.8,1.5
+move h 2.98,1.5
+then set o1 "no limit: one team stops all 120 teams"
+expect 4 d+e+h+R red
+
+> Start again with a limit: 0.2M series for one metric. The same label comes.
+quote max_global_series_per_metric: 200000 # hard cap for one metric name
+math 200000 / 1000000 = 0.2
+hide d+e+h+R
+paint M[1,0]+M[1,1]+M[1,2]+M[1,3] grey
+paint M[2,0]+M[2,1]+M[2,2]+M[2,3] grey
+fill s 8/25
+paint s blue
+set s "8M of 25M"
+move P 3.6,1.5
+then show M
+set mt "memory for all 120 teams"
+paint L[0] orange
+set lt "0.2M a metric"
+then show P from C
+then move P 3.6,1.97
+expect 4 M blue
+expect 1 P red
+
+> The limit lets in the first 0.2M and refuses the rest. The memory has room.
+quote the ingesters accept 200,000 series of that metric and refuse each new one
+move Z 3.6,2.3
+then show Z
+then move Z 1.07,3.2
+fill s 0.328
+set s "8.2M of 25M"
+then set nt "the rest: no"
+then move P 3.6,1.5
+then hide P
+move Q 3.6,1.5
+then show Q from C
+then move Q 3.6,1.97
+then move Q 3.6,1.5
+then hide Q
+move R 3.6,1.5
+then show R from C
+then move R 3.6,1.97
+then move R 3.6,1.5
+then hide R
+expect 1 Z red
+
+> All teams still write, checkout too: only the series over 0.2M are refused.
+quote Series that exist already keep their samples, and every other tenant keeps writing.
+paint d+e+h blue
+set nt ""
+then show d from A
+then move d M[0,0]
+then show e from B
+then move e M[0,1]
+then show h from G
+then move h 2.98,2.5
+then move h M[0,2]
+then show f from C
+then move f M[0,3]
+then set o2 "with a limit: only the series over 0.2M are refused"
+expect 4 M blue
+expect 4 d+e+f+h blue
+expect 1 Z red

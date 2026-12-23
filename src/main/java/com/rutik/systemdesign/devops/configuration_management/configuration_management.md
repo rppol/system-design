@@ -178,6 +178,8 @@ stateDiagram-v2
 
 The first run finds `/etc/app.conf` absent and creates it (`changed=1`); every run after that finds it already correct and reports `changed=0` — the exact property a raw `echo line >> file` would violate by appending on every single run.
 
+<!-- clip second-run-changes-nothing-or-appends-again -->
+
 **Choosing where configuration management fits**
 
 ```mermaid
@@ -218,7 +220,7 @@ This operationalizes Section 9's guidance into a single path: containerized work
   hosts: web
   become: true                       # sudo
   vars:
-    nginx_version: "1.30.*"
+    nginx_version: "1.30.0-1~noble"    # exact version: two bakes give the same image
   tasks:
     - name: Install nginx               # idempotent: "ensure present", not "apt-get install"
       ansible.builtin.apt:
@@ -439,7 +441,7 @@ Most core Ansible modules (`copy`, `template`, `service`) do not run on Windows.
 | Kerberos | No | Yes | Yes | Yes |
 | CredSSP | Yes | Yes | Yes | Yes |
 
-Basic and Certificate send nothing encrypted on port 5985, so use them only on the HTTPS listener. Kerberos is the default choice in a domain. CredSSP sends the user's credentials to the target, so a compromised target gets a reusable credential. Use it only when nothing else works.
+Basic sends nothing encrypted on port 5985. Certificate auth takes the client certificate from the TLS handshake, so it does not work on 5985 at all. Use both only on the HTTPS listener. Kerberos is the default choice in a domain. CredSSP sends the user's credentials to the target, so a compromised target gets a reusable credential. Use it only when nothing else works.
 
 **The double-hop problem.** NTLM, Basic and certificate sessions cannot authenticate from the target to a third machine. A task on `web01` that reads `\\fileserver\share` fails with access denied, although the same user can read the share from a desktop. Three fixes, in order of preference: Kerberos with delegation enabled on the account, `become` (runas) so the task runs with a local logon token, or a scheduled task. CredSSP also works but carries the credential risk above.
 
@@ -529,7 +531,7 @@ molecule test                                           # test an Ansible role i
 
 **Pitfall 4 — Plaintext secrets in playbooks/recipes committed to Git.** A database password sits in a `vars.yml` in the repo. FIX: use Ansible Vault for encryption at rest and, better, pull secrets at runtime from Vault/Secrets Manager via lookups (see [secrets_management](../secrets_management/secrets_management.md)) so the secret of record lives outside the CM repo.
 
-**Pitfall 5 — Big-bang fleet runs with no canary.** A bad config templated to all 500 hosts at once takes the whole tier down. FIX: use rolling execution (`serial: 10%` in Ansible) and run on a canary group first, gating the rest on its health.
+**Pitfall 5 — Big-bang fleet runs with no canary.** A bad config templated to all 500 hosts at once takes the whole tier down. FIX: use rolling execution (`serial: 10%` in Ansible) and run on a canary group first. `serial` alone does not look at health, and it goes on when only some hosts of a batch fail. Add a health check task to each batch and set `max_fail_percentage: 0`, so one bad host stops the run.
 
 **Pitfall 6: WinRM Basic auth on port 5985 "for now".** A team enables `AllowUnencrypted` and Basic auth to get a first Windows playbook running, and the setting ships in the golden image. Every run now sends a local administrator password in Base64 across the network. FIX: use the HTTPS listener on 5986 with certificate validation, Kerberos for domain hosts, and `ansible_winrm_message_encryption: always`. Or move the fleet to SSH with keys.
 
@@ -616,7 +618,7 @@ Procedural tools (Ansible, Chef) execute tasks/resources in the order written, s
 
 **Q: How do you safely roll out a configuration change across a large fleet?**
 **Short:** Lint and dry-run the change, verify a role in isolation, then roll out gradually to a canary with health checks gating the rest instead of a big-bang run across the whole fleet.
-Test it first: lint (`ansible-lint`), dry-run (`--check --diff` or `--noop`), and verify a role in isolation (Molecule/Test Kitchen). Then roll it out gradually — a canary host or small percentage first, with health checks gating the rest (Ansible `serial: 10%`) — rather than a big-bang run that can take the whole tier down at once. Watch metrics between batches and have a rollback path (re-converge prior config, or relaunch the prior image under immutable infra).
+Test it first: lint (`ansible-lint`), dry-run (`--check --diff` or `--noop`), and verify a role in isolation (Molecule/Test Kitchen). Then roll it out gradually — a canary host or small percentage first, with health checks gating the rest (Ansible `serial: 10%`, a health check task, and `max_fail_percentage: 0`) — rather than a big-bang run that can take the whole tier down at once. Watch metrics between batches and have a rollback path (re-converge prior config, or relaunch the prior image under immutable infra).
 
 **Q: Why is "mutable server drift into snowflakes" a problem, and how do you prevent it?**
 **Short:** Ad-hoc SSH changes on long-lived hosts accumulate undocumented differences until no two servers are identical or reproducible, prevented by routing every change through reviewed CM or immutable images.
@@ -715,12 +717,13 @@ The engineer's manual SSH fix and the cron-driven script are two independent con
 # FIX: idempotent modules, rolling canary, secret from Vault, baked into an image.
 - hosts: web
   become: true
-  serial: "10%"                                          # roll 10% at a time, gate on health
+  serial: "10%"                                          # 8 of 80 hosts at a time
+  max_fail_percentage: 0                                 # one failed host stops the run
   vars:
     db_pass: "{{ lookup('community.hashi_vault.vault_kv2_get', 'app/db').secret.password }}"
   tasks:
     - name: Pin nginx version
-      ansible.builtin.apt: { name: "nginx=1.30.*", state: present }
+      ansible.builtin.apt: { name: "nginx=1.30.0-1~noble", state: present }
 
     - name: Render nginx config (idempotent template)
       ansible.builtin.template:
@@ -734,14 +737,21 @@ The engineer's manual SSH fix and the cron-driven script are two independent con
         path: /etc/hosts
         line: "127.0.0.1 app.local"
         state: present                                   # converges; no duplication
+  post_tasks:                                            # after the reload, before the next batch
+    - name: Host answers its health check
+      ansible.builtin.uri: { url: "http://localhost/healthz", status_code: 200 }
+      register: health
+      retries: 5
+      delay: 3
+      until: health.status == 200
   handlers:
     - name: reload nginx
       ansible.builtin.service: { name: nginx, state: reloaded }
 ```
 
-The team then goes a step further: the same playbook becomes a **Packer provisioner** that bakes a versioned AMI, and Terraform deploys it via an auto-scaling group. A "fix" is now a new AMI rolled through the ASG, and SSH-and-edit is forbidden — so the drift, the vanishing hot-fix, and the big-bang outage all become structurally impossible.
+The team then goes a step further: the same playbook becomes a **Packer provisioner** that bakes a versioned AMI, and Terraform deploys it via an auto-scaling group. A "fix" is now a new AMI rolled through the ASG, and SSH-and-edit is forbidden — so there is no live host to drift and no hand edit to vanish, and the ASG replaces instances in batches behind a health check.
 
-**Outcome:** the `/etc/hosts` growth stopped (idempotent `lineinfile`), the all-at-once outage became impossible (`serial: 10%` rolling), the secret left the repo (Vault lookup), and drift was eliminated entirely once the fleet moved to baked immutable AMIs. Reproducing any server became "launch the current AMI," and rollback became "redeploy the prior AMI."
+**Outcome:** the `/etc/hosts` growth stopped (idempotent `lineinfile`), a bad change now stops at the first 8 hosts (`serial: 10%`, a health check and `max_fail_percentage: 0`), the secret left the repo (Vault lookup), and drift was eliminated entirely once the fleet moved to baked immutable AMIs. Reproducing any server became "launch the current AMI," and rollback became "redeploy the prior AMI."
 
 **Discussion questions:**
 1. Exactly why does `echo >> /etc/hosts` corrupt state over time, and how does `lineinfile` fix it?

@@ -229,6 +229,8 @@ service:
 
 `tail_sampling` must run on the **gateway** (not per-agent), because a complete trace's spans may arrive from many agents — only a central collector that receives all of a trace's spans can decide based on the whole trace. This requires routing all spans of a trace to the same gateway instance (load-balancing exporter by `trace_id`).
 
+<!-- clip half-a-trace-on-each-gateway -->
+
 ### What those sampling percentages actually retain
 
 ```

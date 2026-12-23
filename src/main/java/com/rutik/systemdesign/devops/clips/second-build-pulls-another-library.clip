@@ -1,0 +1,99 @@
+# The tests passed on this very code. Why does it crash in production?
+writer devops-05
+page devops/ci_cd_fundamentals/ci_cd_fundamentals.md
+stage 3.6 4 100
+example 1 2 the numbers of the two builds
+R cells 2.3,0.9 blue "1.4.2" side=66 tall=32
+rt text 2.3,0.6 "store: newest libfoo"
+G1 gear 1.15,1.6 blue h=30 "build 1"
+G2 gear 3.45,1.6 blue h=30 "build 2" hidden
+i1 value 1.15,2.3 blue hidden "image with 1.4.2"
+i2 value 3.45,2.3 orange hidden "image with 1.4.3"
+i3 value 1.15,2.75 blue hidden "image with 1.4.2"
+v1 value 2.3,0.9 blue hidden "1.4.2"
+v2 value 3.5,0.9 orange hidden "1.4.3"
+S server 1.15,3.25 blue h=32 "staging" ""
+P server 3.45,3.25 blue h=32 "production" ""
+s text 2.05,3.25 ""
+o1 text 0.53,4.03 left ""
+o2 text 0.53,4.21 left ""
+
+> Build 1 takes libfoo, a library, from the store and puts it into an image.
+quote resolve libfoo
+quote libfoo 1.4.2 (good)
+show v1
+then move v1 1.5,1.6
+then hide v1
+then show i1
+then move i1 1.15,2.75
+then set S "image ID abc"
+paint S green
+set s "tests pass"
+expect 1 S green
+
+> Then the store gets libfoo 1.4.3. It has a bug, but the team does not know it.
+quote libfoo 1.4.3 published (regression)
+show v2
+then move v2 R[0]
+set R[0] ""
+then set R[0] "1.4.3"
+paint R[0] orange
+hide v2
+
+> For production, build 2 makes an image from the same code. It takes 1.4.3.
+quote docker build AGAIN (resolve libfoo)
+quote the prod-built image pulled the broken version
+show G2
+then show v2
+then move v2 3.08,1.6
+then hide v2
+then show i2
+expect 1 i2 orange
+
+> Production crashes. The tested image never went there, only the untested one.
+quote The artifact tested != the artifact shipped.
+quote prod crashes
+then move i2 3.45,2.75
+then set P "image ID xyz"
+fail P
+paint P red
+then set o1 "two builds: 1.4.2 is tested, and 1.4.3 runs"
+
+> Start again, with one build. The image gets an ID that is made from its bytes.
+quote capture the immutable digest for promotion
+hide i1+i2+G2
+set R[0] ""
+set P ""
+set S ""
+set s ""
+heal P
+paint S blue
+then set R[0] "1.4.2"
+paint R[0] blue
+move i1 1.15,2.3
+move v2 3.5,0.9
+move v1 2.3,0.9
+then show v1
+then move v1 1.5,1.6
+then hide v1
+then show i1
+then move i1 1.15,2.75
+then set S "image ID abc"
+paint S green
+set s "tests pass"
+expect 1 S green
+
+> 1.4.3 comes out again, but nobody builds. The tested image goes to production.
+quote prod now runs the byte-identical image validated in staging
+show v2
+then move v2 R[0]
+set R[0] ""
+then set R[0] "1.4.3"
+paint R[0] orange
+hide v2
+then show i3
+then move i3 3.45,2.75
+then set P "image ID abc"
+paint P green
+then set o2 "one build: the image that is tested is the one that runs"
+expect 2 S+P green

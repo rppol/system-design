@@ -79,7 +79,10 @@ Instance: r6i.2xlarge (8 vCPU / 64 GiB)
   -> CPU is the binding constraint: 100 cores needed / 160 provisioned = ~62%
   -> RAM sits ~5x over the steady-state need, which is the headroom that
      absorbs churn, compaction spikes and GC without an OOM
+Pod memory limit: 32 GiB -> room for ~3.8M series per ingester, ~25M active series in the fleet
 ```
+
+The 15M burst puts 45M / 20 = 2.25M series on each ingester: about 19 GB and 7.5 of its 8 cores. That fits for a short time. A burst that stays needs 45M / 1.5M = 30 ingesters.
 
 Ingest byte rate (compressed TSDB, ~1.3 bytes/sample on disk; in-flight remote_write ~3.5 bytes/sample wire):
 
@@ -282,10 +285,12 @@ flowchart LR
 
 **Why tail over head:** Head sampling decides at the *first* span — before you know whether the request errored or was slow. So head sampling at 5% throws away 95% of your error traces, which are the only ones you want. Tail sampling buffers the whole trace and decides with full context.
 
-**BROKEN — head sampling in the SDK loses the error traces:**
+<!-- clip choose-the-trace-at-the-end -->
+
+**BROKEN: random sampling at the agent loses the error traces:**
 
 ```yaml
-# agent collector — WRONG: probabilistic sampler at the head
+# agent collector, WRONG: random choice before the outcome is known
 processors:
   probabilistic_sampler:
     sampling_percentage: 5    # keeps 5% of ALL traces, blind to outcome
@@ -347,9 +352,12 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, tail_sampling, batch]
       exporters: [otlp/tempo]
+    # a second traces pipeline without tail_sampling feeds the span_metrics and service_graph connectors (4.4)
 ```
 
-Now **100% of error and >500ms traces are kept**, plus a 3% baseline of healthy traffic for service-graph statistics. Effective keep rate ~5%, but the *useful* traces survive. The `num_traces` cap bounds gateway memory so a span flood cannot OOM the pool — see the meta-monitoring note in §8.
+Now **every error and >500ms trace that is complete in its gateway is kept**, plus a 3% baseline of healthy traffic to compare with. Effective keep rate ~5%, but the *useful* traces survive. The `num_traces` cap bounds gateway memory so a span flood cannot OOM the pool — see the meta-monitoring note in §8.
+
+<!-- clip half-a-trace-on-each-gateway -->
 
 ### 4.2 Mimir: distributor → ingester → compactor → store-gateway
 
@@ -381,7 +389,7 @@ flowchart LR
 
 *Distributors hash `tenant+labels` onto the ring and replicate RF=3 to ingesters; the compactor merges and deduplicates blocks already sitting in S3 before store-gateways serve queries.*
 
-**The cardinality bomb (BROKEN):** A team adds a label `user_id` to an HTTP histogram. Each unique user creates a new series per bucket. With 2M users × 12 buckets = 24M *new* series from one metric. The ingesters' head RAM blows past the limit and they OOM-kill in a loop, taking the whole metrics write path down.
+**The cardinality bomb (BROKEN):** A team adds a label `user_id` to an HTTP histogram. Each unique user creates a new series per bucket. With 2M users × 12 buckets = 24M *new* series from one metric. The ingesters' head RAM blows past the limit and they OOM-kill in a loop, taking the whole metrics write path down. By the §2 ratio, 8M + 24M series are 4.8M per ingester, about 40 GB, over the 32 GiB pod limit.
 
 ```promql
 # BROKEN instrumentation (conceptually): unbounded label
@@ -390,35 +398,39 @@ http_request_duration_seconds_bucket{
 }   # one series PER user PER bucket -> cardinality explosion
 ```
 
-**FIX — enforce limits at the distributor and drop the offending label:**
+**FIX: enforce per-tenant limits and drop the offending series:**
 
 ```yaml
 # Mimir per-tenant overrides (runtime config, GitOps-managed)
 overrides:
   team-checkout:
-    max_global_series_per_user:        2000000   # hard cap; reject beyond
-    max_global_series_per_metric:      200000
+    max_global_series_per_user:        2000000   # hard cap for the tenant; reject beyond
+    max_global_series_per_metric:      200000    # hard cap for one metric name
     ingestion_rate:                    250000     # samples/sec
     ingestion_burst_size:              2500000
     max_label_names_per_series:        30
-    # drop the offending label at ingest via relabel:
+    # Drop the series that carry user_id. Removing only the label would leave
+    # many series with one label set, and Mimir rejects them as duplicates.
     metric_relabel_configs:
-      - source_labels: [__name__]
-        regex: 'http_request_duration_seconds_bucket'
-        target_label: user_id
-        replacement: ''        # strip high-cardinality label
-        action: replace
+      - source_labels: [__name__, user_id]
+        regex: 'http_request_duration_seconds_(bucket|sum|count);.+'
+        action: drop
 ```
 
-When the cap is hit, the distributor returns HTTP 429 `per_user_series_limit` for the *offending tenant only* — its bad metric is rejected, every other tenant keeps writing. This is the multi-tenant blast-radius guarantee in action. Detection query for SREs:
+This bomb hits the metric cap first: the ingesters accept 200,000 series of that metric and refuse each new one, and the tenant gets HTTP 400 with the reason `per_metric_series_limit`. Series that exist already keep their samples, and every other tenant keeps writing. The tenant cap (`per_user_series_limit`, also HTTP 400) is the second line, for a bomb that is spread over many metrics. It refuses the new good series of that tenant too. HTTP 429 is for the `ingestion_rate` limit, which the distributor checks.
+
+<!-- clip series-cap-stops-one-tenant -->
+
+Detection query for SREs:
 
 ```promql
 # Top cardinality offenders right now
+# needs tenant federation, and X-Scope-OrgID with all tenants
 topk(10,
-  count by (__name__, tenant) ({__name__=~".+"})
+  count by (__name__, __tenant_id__) ({__name__=~".+"})
 )
 # Ingestion rejections by reason (the alarm signal)
-sum by (reason, tenant) (rate(cortex_discarded_samples_total[5m]))
+sum by (reason, user) (rate(cortex_discarded_samples_total[5m]))
 ```
 
 Because Mimir has no downsampling, the 13-month SLO tier cannot be built by thinning old blocks — it is built by **recording rules** that pre-aggregate SLO numerators/denominators into a few thousand low-cardinality series, remote-written to a long-term tenant with a 13-month `compactor_blocks_retention_period`. The 13-month queries then hit pre-computed series, not raw histograms — see [`cross_cutting/slo_error_budget_math.md`](cross_cutting/slo_error_budget_math.md).
@@ -507,12 +519,12 @@ flowchart LR
     spans(["spans<br/>post tail-sample<br/>100K spans/s"]) --> dist("distributor")
     dist --> ing("ingester")
     ing -->|"per-tenant block"| s3@{ icon: "logos:aws-s3", form: "square", label: "S3 block<br/>trace_id index", pos: "b", h: 44 }
-    ing -.->|"span stream"| mg("metrics-generator")
+    all(["all spans<br/>2M spans/s"]) -.-> mg("gateway connectors<br/>before sampling")
     mg -.-> red(["RED metrics +<br/>service graph"])
     s3 --> q("querier<br/>fetch block by id")
     q --> lookup(["query by trace_id"])
 
-    class spans io
+    class spans,all io
     class dist req
     class ing train
     class mg mathOp
@@ -521,7 +533,7 @@ flowchart LR
     class lookup io
 ```
 
-*The metrics-generator derives RED metrics and service-graph edges straight from the span stream, so every stored trace also feeds Grafana dashboards without extra instrumentation.*
+*Two connectors in the gateway derive RED metrics and service-graph edges from all spans before the sampler drops any, so Grafana gets dashboards without extra instrumentation.*
 
 Tempo stores traces by `trace_id` with a minimal index (block-level bloom filters keyed on trace ID). Trace-by-ID lookup is O(blocks-with-matching-bloom). For *search by attribute*, Tempo uses TraceQL over a columnar block format (Parquet-like):
 
@@ -531,7 +543,7 @@ Tempo stores traces by `trace_id` with a minimal index (block-level bloom filter
   && { span.db.system.name = "postgresql" && status = error }
 ```
 
-The **metrics-generator** turns the span stream into RED (Rate/Errors/Duration) metrics and service-graph edges, written back into Mimir — so you get service dashboards *for free* from traces, and a metric exemplar links straight back to the source trace. Closing the loop: metric exemplar → `trace_id` → Tempo trace → `trace_id` in log line → Loki logs. That is the three-pillar correlation the platform exists to deliver.
+The `span_metrics` and `service_graph` **connectors** in the gateway turn the span stream into RED (Rate/Errors/Duration) metrics and service-graph edges, written into Mimir, so you get service dashboards from traces, and a metric exemplar links back to the source trace. They sit before `tail_sampling`. Tempo's own metrics-generator would see only the sampled stream (all errors, 3% of the healthy traces), so its request rate would be too low and its error ratio far too high. Closing the loop: metric exemplar → `trace_id` → Tempo trace → `trace_id` in log line → Loki logs. That is the three-pillar correlation the platform exists to deliver.
 
 For hardening these stateful ingesters (PodDisruptionBudgets, anti-affinity, graceful WAL flush on rollout), see [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
@@ -558,7 +570,7 @@ For hardening these stateful ingesters (PodDisruptionBudgets, anti-affinity, gra
 **Decision:** Tail sampling at the gateway (100% errors + slow, 3% baseline).
 **Alternatives:** Head/probabilistic sampling in the SDK, no sampling (store 100%).
 **Rationale:** Covered in §4.1 — head sampling discards error traces blindly; storing 100% at 2M spans/sec is ~52 TB/day, which at our 7-day retention is 363 TB and ~$8.3K/month in S3 alone, 20x the ~$414/month the sampled stream costs. The storage line is the *small* half of that bill: a 20x span rate also multiplies the Tempo ingester and compactor fleet, which is where the real money goes.
-**Consequences:** Gateways become stateful (must buffer a trace until `decision_wait`), require trace-ID-consistent routing (the `loadbalancing` exporter), and add ~30s ingest latency for traces. We accept that trace latency for the guarantee that no error trace is lost.
+**Consequences:** Gateways become stateful (must buffer a trace until `decision_wait`), require trace-ID-consistent routing (the `loadbalancing` exporter), and add ~30s ingest latency for traces. We accept that trace latency to keep the error traces. The policy cannot keep what the gateway no longer has: a trace is lost when `num_traces` overflows, when `memory_limiter` refuses spans, or when a gateway dies inside the window. Alert on each of the three.
 
 ### 5.4 Push (remote_write/OTLP) vs Pull (Prometheus scrape) at the edge
 
@@ -579,7 +591,7 @@ For hardening these stateful ingesters (PodDisruptionBudgets, anti-affinity, gra
 **Decision:** Hard per-tenant series/ingestion-rate caps + shuffle sharding.
 **Alternatives:** Soft global limits, no isolation.
 **Rationale:** §4.2 cardinality bomb shows why: without hard caps, one tenant OOMs the shared ingesters. Shuffle sharding assigns each tenant a random subset of ingesters, so a tenant's overload touches only its subset.
-**Consequences:** Tenants occasionally hit 429s and must request limit increases via GitOps; that friction is the price of blast-radius isolation.
+**Consequences:** Tenants occasionally get refused writes (400 for series, 429 for rate) and must request limit increases via GitOps; that friction is the price of blast-radius isolation.
 
 ### Comparison table
 
@@ -587,7 +599,7 @@ For hardening these stateful ingesters (PodDisruptionBudgets, anti-affinity, gra
 |----------|--------|----------|-----------|
 | Metrics backend | Mimir | Thanos / Cortex | Horizontal scale to 1B series, shuffle sharding (accepting AGPLv3 and no downsampling) |
 | Logs backend | Loki | Elasticsearch | 8-10x cheaper at 20 TB/day (label-only index) |
-| Trace sampling | Tail | Head / none | Keeps 100% of error traces |
+| Trace sampling | Tail | Head / none | Keeps the error traces |
 | Edge collection | Pull→Push | Central pull | Clean multi-cluster topology |
 | Aggregation | remote_write | Federation | Lossless, 13-month retention |
 | Isolation | Hard caps + shuffle | Best-effort | Blast-radius containment |
@@ -706,7 +718,8 @@ Golden signals to alarm on for the platform itself:
 # Write path: are we dropping samples?
 sum(rate(cortex_discarded_samples_total[5m])) by (reason) > 0
 # Ingester saturation (the OOM predictor) — Mimir exposes the configured
-# instance limit as a labelled gauge, not as a *_limit metric
+# instance limit as a labelled gauge, not as a *_limit metric. Limit here: 3M series
+# (~25 GB), so steady state is at 0.50 and the 15M burst at 0.75
 max by (pod) (cortex_ingester_memory_series)
   / max by (pod) (cortex_ingester_instance_limits{limit="max_series"}) > 0.80
 # Read path: query-frontend queue building up
@@ -722,21 +735,21 @@ Detailed cardinality dashboards and per-metric cost attribution: [`cross_cutting
 ### 8c. Named runbooks
 
 **Runbook 1 — Ingester OOM loop**
-- *Symptom:* Mimir ingesters CrashLoopBackOff; `cortex_ingester_memory_series` near limit; write 429s climbing.
+- *Symptom:* Mimir ingesters CrashLoopBackOff; `cortex_ingester_memory_series` near limit; write errors (5xx) climbing.
 - *Diagnosis:* Run the top-cardinality query (§4.2). Almost always a single tenant added a high-cardinality label (`user_id`, `request_id`, `path` with IDs).
 - *Mitigation:* Apply an emergency `metric_relabel_configs` drop for the offending series + lower that tenant's `max_global_series_per_metric` via the runtime overrides (hot-reloaded, no restart). Scale ingesters +25% to absorb churn while the offender clears.
 - *Resolution:* File a ticket to the owning team to fix instrumentation; keep the relabel drop until confirmed. Add the label to the org's banned-label list enforced in CI.
 
 **Runbook 2 — Query overload / dashboards timing out**
 - *Symptom:* p99 query latency > 2s; `cortex_query_frontend_queue_length` rising; users see "504 from datasource."
-- *Diagnosis:* Identify the heavy query — usually an unbounded LogQL `{}` scan or a PromQL with a huge range and no recording rule. Check `cortex_query_frontend_queue_duration_seconds`.
+- *Diagnosis:* Identify the heavy query — usually a LogQL scan with a matcher that excludes nothing, such as `{namespace=~".+"}`, or a PromQL with a huge range and no recording rule. Check `cortex_query_frontend_queue_duration_seconds`.
 - *Mitigation:* The query-frontend's per-tenant queue + `max_query_parallelism` and `max_query_length` already cap the blast radius; lower the offending tenant's limits temporarily. Add a results-cache TTL bump.
 - *Resolution:* Convert the expensive dashboard query into a recording rule; enforce LogQL label requirements.
 
 **Runbook 3 — WAL corruption on an ingester**
 - *Symptom:* Ingester fails to replay WAL on restart; logs show `corruption in segment`.
 - *Diagnosis:* Disk full mid-fsync, or a kill -9 during flush. Because RF=3, the data exists on two other replicas.
-- *Mitigation:* Do **not** try to repair the WAL live. Delete the corrupt ingester's PVC and let it re-join empty; the ring + RF=3 means no data loss (other replicas serve and re-replicate). Confirm the other 2 replicas are healthy *before* deleting.
+- *Mitigation:* Do **not** try to repair the WAL live. At startup the TSDB repairs the WAL by itself and drops the records after the corrupt segment. If the ingester still does not start, delete its PVC and let it re-join empty. It takes new writes at once, but the other replicas do not copy the old samples to it: they answer the queries for that time until their blocks are in S3. Confirm the other 2 replicas are healthy *before* deleting.
 - *Resolution:* Add disk-full alerting (`< 15% free`) and ensure graceful shutdown (SIGTERM → flush → exit) via a long enough `terminationGracePeriodSeconds`. See [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
 ```mermaid
@@ -752,19 +765,19 @@ stateDiagram-v2
     [*] --> Healthy
     Healthy --> CrashLoopBackOff: WAL corruption<br/>disk full mid-fsync or kill -9
     CrashLoopBackOff --> Rejoining: confirm 2 replicas healthy,<br/>then delete PVC
-    Rejoining --> ReReplicating: joins ring empty
-    ReReplicating --> Healthy: RF=3 restored<br/>by peer replicas
+    Rejoining --> CatchingUp: joins ring empty,<br/>takes new writes
+    CatchingUp --> Healthy: peers have shipped<br/>the old blocks to S3
 
     class Healthy train
     class CrashLoopBackOff lossN
     class Rejoining mathOp
-    class ReReplicating req
+    class CatchingUp req
 ```
 
-*Because RF=3, a corrupt WAL is never repaired live — the ingester rejoins the ring empty and the other two replicas re-replicate it back to full redundancy, which is why confirming their health comes before deleting the PVC.*
+*Because RF=3, the ingester can rejoin the ring empty: new samples have three copies again at once, and the older ones have only the two peer copies until those blocks are in S3. That is why confirming the health of the peers comes before deleting the PVC.*
 
-**Runbook 4 — Alertmanager split-brain (no pages firing)**
-- *Symptom:* An incident is clearly happening (dashboards red) but no page arrived; or duplicate pages.
+**Runbook 4: Alertmanager split-brain (duplicate pages)**
+- *Symptom:* Each incident pages two or three times. Missing pages have another cause: a cut in the gossip mesh fails open, so each side still notifies. For silence, check the route and the receiver first.
 - *Diagnosis:* Alertmanager HA gossip mesh is partitioned — replicas can't reach each other, so dedup/notification-log isn't shared. Check `alertmanager_cluster_members` < expected and `alertmanager_cluster_failed_peers`.
 - *Mitigation:* Restore network connectivity between AM replicas (the gossip port, usually 9094). If a replica is permanently unreachable, remove it from the peer list so the remaining ones form a healthy cluster.
 - *Resolution:* Run AM with at least 3 replicas across AZs; ensure the gossip port is open in the mesh ([`cross_cutting/multi_cluster_networking.md`](cross_cutting/multi_cluster_networking.md)); meta-monitor `ALERTS{alertname="Watchdog"}` — an always-firing heartbeat alert that pages if it *stops* arriving (dead-man's switch).
@@ -773,7 +786,7 @@ stateDiagram-v2
 
 ## 9. Common Pitfalls & War Stories
 
-**1. The `user_id` cardinality bomb — 24M series, 18 minutes blind.** A checkout team shipped a histogram labeled by `user_id`. Within minutes, head series jumped from 8M to 32M; ingesters OOM-looped and the metrics write path was down for **18 minutes** across all 120 tenants before shuffle sharding + an emergency relabel drop contained it. Post-incident, a banned-label CI check was added. Quantified: 18 min × ~$3K/min revenue-impacting blindness on a Friday deploy, plus the entire org flying blind. Root cause and prevention dashboards: [`cross_cutting/prometheus_cardinality_and_scale.md`](cross_cutting/prometheus_cardinality_and_scale.md).
+**1. The `user_id` cardinality bomb — 24M series, 18 minutes blind.** A checkout team shipped a histogram labeled by `user_id`. Within minutes, head series jumped from 8M to 32M; ingesters OOM-looped and the metrics write path was down for **18 minutes** across all 120 tenants until an emergency relabel drop stopped the new series. The fleet had no series caps and no shuffle sharding then. Post-incident, both were switched on and a banned-label CI check was added. Quantified: 18 min × ~$3K/min revenue-impacting blindness on a Friday deploy, plus the entire org flying blind. Root cause and prevention dashboards: [`cross_cutting/prometheus_cardinality_and_scale.md`](cross_cutting/prometheus_cardinality_and_scale.md).
 
 ```mermaid
 xychart-beta
@@ -783,7 +796,7 @@ xychart-beta
     bar [8, 32, 15]
 ```
 
-*A single `user_id` label pushed head series from an 8M baseline to 32M within minutes — more than double the platform's provisioned 15M burst ceiling from §1 — which is exactly why ingesters OOM-looped across all 120 tenants until shuffle sharding and the emergency relabel drop contained it.*
+*A single `user_id` label pushed head series from an 8M baseline to 32M within minutes — more than double the platform's provisioned 15M burst ceiling from §1 — which is exactly why ingesters OOM-looped across all 120 tenants until the emergency relabel drop.*
 
 **2. Head sampling discarded every error trace.** A team used SDK probabilistic sampling at 5%. During a payment outage, the on-call searched Tempo for the failing trace and found **zero** error traces — all dropped. MTTR ballooned to ~90 minutes because they debugged from logs alone. Switching to gateway tail sampling (100% errors) cut subsequent similar-incident MTTR to ~15 minutes.
 
@@ -857,8 +870,9 @@ Loki ingesters: 20 TB/day / ~1.7 TB-per-ingester-day = ~12 ingesters
 ```
 trace rate      = 2M spans/s / 20 spans/trace          = 100,000 traces/s
 traces_inflight = 100,000 traces/s × 30s decision_wait = 3,000,000 traces
-bytes buffered  = 3M × 20 spans × 300 B                = ~18 GB across the pool
-per gateway     = num_traces 200,000 × 20 × 300 B      = ~1.2 GB
+bytes buffered  > 3M × 20 spans × 300 B                = ~18 GB across the pool
+per gateway     > num_traces 200,000 × 20 × 300 B      = ~1.2 GB
+   (a floor: 300 B is the compressed size, and spans in memory are not compressed)
 gateways (mem)  = 3,000,000 / 200,000                  = 15 minimum
 Round to 30 c6i.xlarge (4 vCPU / 8 GiB) for CPU headroom, AZ spread and the
 loss of a gateway mid-window: 30 @ ~$0.17/hr × 730     = ~$3,723/month
@@ -877,13 +891,13 @@ Note the units trap in that first line: the pool is sized in *traces*, and divid
 They are three cardinality regimes of the same telemetry stream and they must *correlate*. The value is the join: a metric exemplar carries a `trace_id`, the trace carries `trace_id`-tagged spans, and the logs carry the same `trace_id`. A click goes spike → trace → logs in seconds. Treating them separately breaks correlation and triples the operational surface. The mechanism that makes this work is consistent context propagation (W3C trace context) from the SDK through every pillar.
 
 **Q2. What is the single biggest cost and reliability driver, and how do you control it?**
-Cardinality — specifically active series for metrics and stream count for logs. Cost scales with the number of unique label sets, not the number of samples. A single high-cardinality label (`user_id`, `request_id`, full URL path) can 10x your series count and OOM ingesters. Control it with hard per-tenant/per-metric series caps at the distributor, relabel drops, a banned-label CI check, and `topk` cardinality dashboards. Practically: never put unbounded identifiers in labels — put them in exemplars or the log body.
+Cardinality — specifically active series for metrics and stream count for logs. Cost scales with the number of unique label sets, not the number of samples. A single high-cardinality label (`user_id`, `request_id`, full URL path) can 10x your series count and OOM ingesters. Control it with hard per-tenant/per-metric series caps, relabel drops, a banned-label CI check, and `topk` cardinality dashboards. Practically: never put unbounded identifiers in labels — put them in exemplars or the log body.
 
 **Q3. Why tail sampling over head sampling, and what does tail sampling cost you?**
-Head sampling decides at the first span, before you know if the request errored or was slow — so 5% head sampling drops ~95% of error traces, exactly the ones you need. Tail sampling buffers the whole trace and keeps 100% of errors + slow traces plus a small baseline. The cost: gateways become stateful, you need trace-ID-consistent routing (load-balancing exporter keyed on trace_id) so all spans of a trace reach the same gateway, and you add ~30s ingest latency. The bounded in-flight trace count caps memory so a span flood can't OOM the gateway.
+Head sampling decides at the first span, before you know if the request errored or was slow — so 5% head sampling drops ~95% of error traces, exactly the ones you need. Tail sampling buffers the whole trace and keeps the errors + slow traces plus a small baseline. The cost: gateways become stateful, you need trace-ID-consistent routing (load-balancing exporter keyed on trace_id) so all spans of a trace reach the same gateway, and you add ~30s ingest latency. The bounded in-flight trace count caps memory so a span flood can't OOM the gateway, but a flood then pushes the oldest traces out before they are judged.
 
 **Q4. How does multi-tenancy prevent one team from taking down everyone?**
-Three layers: (1) hard per-tenant limits at the distributor (series, ingestion rate, query length) so a bad tenant gets 429'd, not its neighbors; (2) shuffle sharding so each tenant maps to a deterministic *subset* of ingesters — two noisy tenants rarely collide; (3) per-tenant query queues in the query-frontend so one tenant's expensive query can't starve others' dashboard refreshes. The §9 cardinality-bomb war story is what happens when layer (1) limits are too loose.
+Three layers: (1) hard per-tenant limits (series in the ingesters, ingestion rate in the distributor, query length in the query-frontend) so a bad tenant is refused, not its neighbors; (2) shuffle sharding so each tenant maps to a deterministic *subset* of ingesters — two noisy tenants rarely collide; (3) per-tenant query queues in the query-frontend so one tenant's expensive query can't starve others' dashboard refreshes. The §9 cardinality-bomb war story is what happens when layer (1) limits are too loose.
 
 **Q5. Why Loki over Elasticsearch at 20 TB/day?**
 Loki indexes only labels (~1-2% overhead) and greps compressed chunks on demand; Elasticsearch builds a full-text inverted index that can equal or exceed the raw data size, plus replicas and JVM heap pressure — at 20 TB/day that index cost is prohibitive. Our query pattern is "filter by service+level, grep a string in 1h," which Loki serves cheaply. The tradeoff: every LogQL query must carry a label matcher or it scans everything, so we enforce label discipline. Elasticsearch wins only if you need arbitrary full-text analytics with no label structure.
@@ -901,13 +915,13 @@ Pull-at-the-node keeps service discovery local and gives free liveness detection
 Run a small, separate "meta" Prometheus that watches the main platform — never let the platform be its own only monitor, or a platform outage blinds you to the platform outage. Add a Dead Man's Switch: an always-firing `Watchdog` alert; an external service (e.g., Dead Man's Snitch) pages if the heartbeat *stops* arriving, which catches a dead Alertmanager or a dead platform. Test the alert routes with `amtool config routes test` in CI, because the heartbeat uses only its own route. Golden signals: discarded samples, ingester series-vs-limit ratio, query-frontend queue length, ingest-to-queryable lag.
 
 **Q10. An ingester is CrashLoopBackOff-ing with WAL corruption. What do you do?**
-Do not attempt a live WAL repair. Because RF=3, the data exists on two other replicas — first confirm those two are healthy, then delete the corrupt ingester's PVC and let it rejoin empty; the ring re-replicates to restore RF=3. Then address the root cause: usually disk-full mid-fsync or a kill -9 during flush. Add `< 15% disk free` alerting and a long enough `terminationGracePeriodSeconds` so SIGTERM triggers a graceful flush before exit. Hardening details in `cross_cutting/kubernetes_production_hardening.md`.
+Let the TSDB repair its WAL at startup, and do not edit the files by hand. If it still crashes: because RF=3, the data exists on two other replicas, so first confirm those two are healthy, then delete the corrupt ingester's PVC and let it rejoin empty. New samples have three copies at once; the old ones stay with the two peers until their blocks are in S3. Then address the root cause: usually disk-full mid-fsync or a kill -9 during flush. Add `< 15% disk free` alerting and a long enough `terminationGracePeriodSeconds` so SIGTERM triggers a graceful flush before exit. Hardening details in `cross_cutting/kubernetes_production_hardening.md`.
 
 **Q11. How do you absorb ingest bursts (deploy storms, retry floods) without dropping data?**
 Three buffers: the agent's `batch` + `memory_limiter` processors smooth at the edge; the distributor's `ingestion_burst_size` allows short bursts above the steady rate; and many large orgs (Datadog, Shopify) front the distributor with Kafka to decouple spiky producers from storage entirely. The key is that bounded memory + backpressure (429 with retry-after) is preferable to unbounded buffering that OOMs — drop-the-excess-from-one-tenant beats crash-the-shared-ingesters.
 
 **Q12. Alertmanager is up but no pages fired during a real incident. Root cause and fix?**
-Likely an HA gossip split-brain: the Alertmanager replicas can't reach each other on the gossip port (9094), so they don't share the dedup/notification-log state and routing breaks — or, worse, a misconfigured route sent the severity tier to a dead channel. Diagnose with `alertmanager_cluster_members` and `alertmanager_cluster_failed_peers`. Fix the mesh connectivity (multi-cluster networking), run ≥3 replicas across AZs, and rely on the Watchdog dead-man's-switch so a silent failure pages externally rather than going undetected (the §9 47-minute / ~$140K war story).
+Likely a route that sent the severity tier to a channel nobody watches, a silence or inhibition that matches too much, or a receiver that fails. It is not a gossip split-brain: Alertmanager fails open, so replicas that cannot reach each other on port 9094 send duplicate pages, not none. Diagnose with `amtool config routes test`, the list of silences, and `alertmanager_notifications_failed_total`. Test one alert per severity in CI, run ≥3 replicas across AZs, and rely on the Watchdog dead-man's-switch so a silent failure pages externally rather than going undetected (the §9 47-minute / ~$140K war story).
 
 **Q13. What is the upgrade/rollout risk for stateful ingesters, and how do you mitigate it?**
 Ingesters hold in-memory series and an un-flushed WAL; a naive rolling restart can drop in-flight

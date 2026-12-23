@@ -65,7 +65,7 @@ See also: [Agent Runtime and Sandbox Fleet Operations](../../mlops/agent_runtime
 | runc | Shared host kernel + namespaces/cgroups | Minimal | Default, trusted workloads |
 | crun | Same as runc, C-based (faster, lower mem) | Minimal | High pod-density nodes |
 | gVisor (runsc) | User-space kernel intercepts syscalls | Moderate (syscall cost) | Untrusted/multi-tenant code |
-| Kata Containers | Each container in a lightweight VM (Firecracker/QEMU) | Higher (VM boot, memory) | Strong isolation, hostile multi-tenancy |
+| Kata Containers | Each pod in a lightweight VM, shared by its containers (Firecracker/QEMU) | Higher (VM boot, memory) | Strong isolation, hostile multi-tenancy |
 
 ```mermaid
 quadrantChart
@@ -82,7 +82,7 @@ quadrantChart
     Kata Containers: [0.85, 0.92]
 ```
 
-*runc and crun sit in the cheap/weak-isolation corner — minimal overhead because both share the host kernel. gVisor's user-space kernel buys real isolation at a moderate syscall-interception cost, while Kata's per-container VM lands in the strong-isolation/high-overhead corner, trading VM boot time and memory for hardware-level separation.*
+*runc and crun sit in the cheap/weak-isolation corner — minimal overhead because both share the host kernel. gVisor's user-space kernel buys real isolation at a moderate syscall-interception cost, while Kata's per-pod VM lands in the strong-isolation/high-overhead corner, trading VM boot time and memory for hardware-level separation.*
 
 ---
 
@@ -113,7 +113,7 @@ flowchart LR
     class runsc frozen
 ```
 
-*The kubelet never talks to runc directly — it speaks CRI gRPC to containerd, which pulls and unpacks the image via a snapshotter, then hands off to the pod's shim, which invokes runc. Swapping runc for runsc (gVisor) changes only the isolation layer below the shim; every layer above is unchanged.*
+*The kubelet never talks to runc directly — it speaks CRI gRPC to containerd, which pulls and unpacks the image via a snapshotter, then hands off to the pod's shim, which invokes runc. Swapping runc for runsc (gVisor) changes two boxes: the shim binary (`containerd-shim-runsc-v1`) and the OCI runtime. The kubelet, containerd and the image are unchanged.*
 
 ```
 OCI bundle that runc consumes
@@ -298,6 +298,8 @@ containerd 2.4 removed the `enable_cdi` option because CDI is always on. CRI-O e
 
 An **idmapped mount** is what makes this affordable. Files in an image layer belong to host UID 0. In a pod whose UID 0 is host UID 131072, those files would look like they belong to nobody. Without idmapped mounts, the runtime must copy the image and `chown` each file for each pod. With them, the kernel translates the owner at the mount, the disk is not touched, and pods share the same layers.
 
+<!-- clip files-look-ownerless-until-the-mount-translates -->
+
 ```bash
 # In the container: UID 0 maps to a high host UID, in a range of 65536.
 kubectl exec build-job -- cat /proc/self/uid_map
@@ -353,6 +355,8 @@ flowchart LR
 ```
 
 *Restarting containerd never kills a running container because each one is parented to its pod's shim, not to containerd — the shim keeps the process alive through the brief outage and reports its exit status back once containerd returns. Without shims, upgrading the runtime daemon would kill every pod on the node.*
+
+<!-- clip daemon-restarts-and-the-shim-keeps-the-app -->
 
 ---
 
@@ -475,7 +479,7 @@ The failure is on the safe side: the pod does not start on runc instead.
 | runc | Reference OCI runtime (v1.6.1 current) |
 | crun | Faster C-based OCI runtime |
 | gVisor (runsc) | User-space kernel sandbox |
-| Kata Containers | Per-container lightweight VM isolation |
+| Kata Containers | One lightweight VM for each pod |
 | Firecracker | MicroVM (Lambda/Fargate underpinning) |
 | `crictl` / `ctr` | CRI / containerd debugging CLIs |
 | RuntimeClass | K8s API to select runtime per pod |
@@ -503,8 +507,8 @@ No. Images are OCI-standard, and containerd (which Docker itself uses) already r
 The **image spec** (layered, content-addressed image format), the **runtime spec** (the bundle — rootfs + `config.json` — that a low-level runtime consumes to create a container), and the **distribution spec** (the registry pull/push HTTP API). Together they make images portable and runtimes interchangeable across the ecosystem.
 
 **Q: runc vs gVisor vs Kata: how do they differ in isolation?**
-**Short:** runc shares the host kernel via namespaces for speed, gVisor interposes a user-space kernel to intercept syscalls, and Kata runs each container in a lightweight VM for hardware-level isolation.
-runc uses host-kernel namespaces/cgroups — fast but shares the kernel (a kernel exploit can escape). gVisor (runsc) interposes a user-space kernel that intercepts syscalls, isolating the host kernel at the cost of syscall overhead and partial compatibility. Kata runs each container in a lightweight VM (Firecracker/QEMU), giving hardware-virtualization isolation at the cost of VM boot time and per-container memory.
+**Short:** runc shares the host kernel via namespaces for speed, gVisor interposes a user-space kernel to intercept syscalls, and Kata runs each pod in a lightweight VM for hardware-level isolation.
+runc uses host-kernel namespaces/cgroups — fast but shares the kernel (a kernel exploit can escape). gVisor (runsc) interposes a user-space kernel that intercepts syscalls, isolating the host kernel at the cost of syscall overhead and partial compatibility. Kata runs each pod in a lightweight VM (Firecracker/QEMU), and the containers of the pod share that VM. This gives hardware-virtualization isolation at the cost of VM boot time and memory for each pod.
 
 **Q: Why does a container runtime use a shim process?**
 **Short:** A shim parents the container process so it survives the containerd daemon restarting, letting the runtime upgrade without killing running pods, and reports exit status back to containerd.
@@ -555,8 +559,8 @@ Both are CRI-compliant and run OCI images identically, but containerd is a gener
 The distribution spec defines a standard HTTP API for pulling and pushing content-addressed blobs and manifests, so any OCI-compliant client can pull from any compliant registry without registry-specific code. Each layer and the manifest are identified by a SHA-256 digest, and a manifest list (index) can point to per-architecture manifests so the same tag resolves to the right binary on amd64 vs arm64. This is why `docker pull`, `crictl pull`, and `ctr images pull` all work identically against any registry — the wire protocol is the standard, not the client.
 
 **Q: How does a namespaced resource limit in the OCI runtime spec actually get enforced on the host?**
-**Short:** containerd translates pod resource requests into the OCI `config.json`'s resources block, and runc writes those into the container's cgroup files, so the kernel enforces the limit, not the runtime.
-containerd translates the pod's CPU and memory requests into the `linux.resources` block of the OCI `config.json`, and runc writes those values directly into the container's cgroup files before starting the process. A `cpu.quota: 50000` with `cpu.period: 100000` caps the container at 0.5 CPU-seconds of runtime per 100ms period — exceeding it throttles the process rather than killing it, while exceeding the memory limit triggers the kernel OOM killer against that cgroup specifically. This is why resource limits are enforced by the kernel, not by containerd or runc watching the process — once the cgroup is written, the runtime's job is done.
+**Short:** containerd puts the pod's limits into the resources block of the OCI `config.json`, and runc writes them into the container's cgroup files, so the kernel enforces the limit, not the runtime.
+The kubelet turns the pod's CPU limit into a quota, its memory limit into a memory cap and its CPU request into a CPU weight. containerd puts these values into the `linux.resources` block of the OCI `config.json`, and runc writes them into the container's cgroup files before starting the process. A `cpu.quota: 50000` with `cpu.period: 100000` caps the container at 50 ms of CPU time per 100 ms period, which is 0.5 CPU — exceeding it throttles the process rather than killing it, while exceeding the memory limit triggers the kernel OOM killer against that cgroup specifically. This is why resource limits are enforced by the kernel, not by containerd or runc watching the process — once the cgroup is written, the runtime's job is done.
 
 **Q: What is overlayfs and why is it the default snapshotter?**
 **Short:** overlayfs layers read-only image layers under a thin writable directory as one merged view, letting many containers share the same base-image layers while each keeps its own writable layer.

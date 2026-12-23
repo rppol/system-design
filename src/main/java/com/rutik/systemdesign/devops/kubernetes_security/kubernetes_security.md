@@ -277,7 +277,7 @@ kubectl get clusterrolebindings -o wide | grep cluster-admin         # who is cl
 
 ### User namespaces — isolation stronger than `runAsNonRoot`
 
-`runAsNonRoot` only forbids UID 0 *inside* the container — the container's UID namespace is still the **host's** UID namespace, so a container running as UID 1000 genuinely is host UID 1000, and any capability leak or kernel exploit acts with that real host identity. A pod-level **user namespace** (`hostUsers: false`, stable/GA in v1.36) is a different, stronger control: it gives the pod its own UID/GID namespace mapped to a range of **unprivileged host UIDs**, so a container can run as UID 0 *inside* the container while that UID resolves to something like host UID 165536 outside it — root in the container buys nothing on the node.
+`runAsNonRoot` only forbids UID 0 *inside* the container — the container's UID namespace is still the **host's** UID namespace, so a container running as UID 1000 genuinely is host UID 1000, and any capability leak or kernel exploit acts with that real host identity. A pod-level **user namespace** (`hostUsers: false`, stable/GA in v1.36) is a different, stronger control: it gives the pod its own UID/GID namespace mapped to a range of **unprivileged host UIDs**, so a container can run as UID 0 *inside* the container while that UID resolves to something like host UID 131072 outside it — root in the container buys nothing on the node.
 
 ```yaml
 apiVersion: v1
@@ -299,6 +299,8 @@ spec:
 **UID-mapping mechanics.** By default each pod using user namespaces is mapped to **65,536 UIDs/GIDs** (the full 0-65535 in-container range), and the kubelet hands out non-overlapping 65536-wide blocks per pod from a node-level subordinate range — a node provisioned for the default 110-pod maximum needs `65536 x 110 = 7,208,960` subordinate IDs reserved for the `kubelet` user (`/etc/subuid` / `/etc/subgid`). Two pods on the same node never share a mapping, so a container escape from one pod cannot reach another pod's files even though both are "unprivileged" on the host.
 
 **Requirements — this is why it isn't on by default everywhere.** A container runtime that understands user namespaces (containerd 2.0+ or CRI-O 1.25+ — an older runtime silently ignores `hostUsers: false` rather than rejecting it, so verify with `kubectl describe pod` that the mapping actually applied) and Linux 6.3 or later, because Kubernetes mounts Secrets and service account tokens on tmpfs and tmpfs supports idmapped mounts from 6.3. A pod using a user namespace cannot also set any other `hostX` namespace option (`hostNetwork`, `hostPID`, `hostIPC`) — the two are mutually exclusive, because sharing a host namespace while your UIDs are remapped defeats the isolation.
+
+<!-- clip files-look-ownerless-until-the-mount-translates -->
 
 ### Admission webhook timeout budgets — and the fail-open/fail-closed choice
 

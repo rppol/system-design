@@ -1,0 +1,137 @@
+# A new deploy stops the old one to save time. Why is the database broken?
+writer devops-05
+page devops/ci_cd_fundamentals/ci_cd_fundamentals.md
+stage 3.6 4.3 100
+example 1 2 3 4 the four parts of the table change in this example
+T users 0.85,1.4 blue h=30 "team"
+R cells 1.95,1.4 grey "_" side=48 tall=36
+rt text 1.95,1.1 "runs now"
+W cells 1.73,2.3 grey "_" side=40 tall=36
+Y cells 2.17,2.3 grey hidden "_" side=40 tall=36
+wt text 0.95,2.3 "waits"
+F cells 1.95,3.2 grey "_ _ _" side=44 tall=36
+ft text 0.95,3.2 "done"
+D database 3.15,0.85 blue h=26 beside "database" ""
+M cells 3.4,1.4 grey "1 2 3 4" side=28 tall=30
+mt text 3.4,1.7 "4 parts to change"
+X cells 3.4,2.3 grey "_ _" side=44 tall=36
+xt text 3.4,2.6 "stopped or failed"
+g dot 2.3,1.4 grey hidden
+a value 1.25,1.4 blue hidden "A"
+b value 1.25,1.4 purple hidden "B"
+c value 1.25,1.4 orange hidden "C"
+lg text 0.53,3.88 left "A, B, C: deploys. number: part of the table change"
+lh text 0.53,4.05 left "green: changed or done. red: broken, failed or stopped"
+o1 text 0.53,4.32 left ""
+o2 text 0.53,4.5 left ""
+
+> Merge A starts a deploy. First it changes the tables in the database, 4 parts.
+quote its database migration is half applied
+show a
+then move a R[0]
+then show g
+then move g 2.68,1.4
+then hide g
+paint M[0] green
+then move g 2.3,1.4
+then show g
+then move g 2.68,1.4
+then hide g
+paint M[1] green
+then move g 2.3,1.4
+expect 2 M[0]+M[1] green
+
+> Merge B comes 40 seconds later. The rule says: the newest run stops the old one.
+quote Two merges land 40 seconds apart; the second run cancels the first
+show b
+then move a X[0]
+then paint a red
+move b R[0]
+
+> B finds tables that are half old, half new. It fails too: no deploy is done.
+quote the second run then fails on the inconsistent schema
+show g
+then move g 2.68,1.4
+then paint g+M[2]+M[3] red
+then move g 2.3,1.4
+then hide g
+paint b red
+then move b 2.6,1.95
+then move b X[1]
+then set o1 "newest run wins: half a table change, two failed deploys"
+expect 2 a+b red
+
+> Start again. Now nothing may stop a running deploy, so B must wait for A.
+quote cancel-in-progress: false     # never kill a deploy halfway through
+hide a+b
+paint g grey
+then move a+b 1.25,1.4
+paint a blue
+paint b purple
+paint M[0..3] grey
+then show a
+then move a R[0]
+then show g
+then move g 2.68,1.4
+then hide g
+paint M[0] green
+then move g 2.3,1.4
+then show g
+then move g 2.68,1.4
+then hide g
+paint M[1] green
+then move g 2.3,1.4
+then show b
+move b W[0]
+expect 2 M[0]+M[1] green
+
+> Then C comes. On GitHub only one may wait by default, so C takes the place of B.
+quote By default only one run may wait: a newer queued run cancels the older *pending* one.
+set wt "max 1 waits"
+show c
+then move b X[0]
+then paint b red
+move c W[0]
+expect 1 b red
+
+> Go back. With "queue: max", up to 100 deploys wait, and they run in order.
+quote The `queue: max` option keeps up to 100 pending runs in order
+hide b+c
+set wt "max 100 wait"
+show Y
+then move b+c 1.25,1.4
+paint b purple
+then show b
+then move b W[0]
+then show c
+then move c 1.25,1.9
+then move c 2.17,1.9
+then move c Y[0]
+then show g
+then move g 2.68,1.4
+then hide g
+paint M[2] green
+then move g 2.3,1.4
+then show g
+then move g 2.68,1.4
+then hide g
+paint M[3] green
+then move g 2.3,1.4
+then paint a green
+then move a 2.62,1.8
+then move a 2.62,2.75
+then move a F[0]
+then move b R[0]
+then move c W[0]
+then paint b green
+then move b 2.62,1.8
+then move b 2.62,2.75
+then move b F[1]
+then move c R[0]
+then paint c green
+then move c 2.62,1.8
+then move c 2.62,2.75
+then move c F[2]
+then set o2 "deploys wait in a line: the table change is complete"
+expect 3 a+b+c green
+expect 4 M[0]+M[1]+M[2]+M[3] green

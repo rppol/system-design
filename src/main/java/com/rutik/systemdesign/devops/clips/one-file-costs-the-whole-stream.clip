@@ -1,0 +1,107 @@
+# The app needs one file of the image. Why must it wait for all of them?
+writer devops-06
+page devops/container_runtimes_and_oci/oci_image_formats_and_lazy_pulling.md
+stage 3.6 4.9 100
+example 0 1 3 5 7 the layer is drawn as seven equal parts
+A container 1.02,1.0 grey h=34 "app" "not started"
+N server 2.9,1.0 grey h=34 "node" "gets the image"
+lt text 0.63,1.88 left "layer in the registry: one stream"
+S cells 2.08,2.2 grey "_" side=297 tall=30
+W cells 2.94,2.2 blue "_" side=35 tall=20
+u0 text 0.79,2.3 ""
+u1 text 1.22,2.3 ""
+u2 text 1.65,2.3 ""
+u3 text 2.08,2.3 ""
+u4 text 2.51,2.3 ""
+u5 text 2.94,2.3 ""
+u6 text 3.37,2.3 ""
+L cells 2.08,2.2 grey hidden "_ _ _ _ _ _ _" side=39 tall=30
+K cells 2.08,3.1 grey "_ _ _ _ _ _ _" side=39 tall=30 below "on the node"
+I value 3.84,2.2 orange hidden "list"
+T bar 2.0,3.7 purple w=110 0 "fetched" "0 of 7 parts"
+lg text 0.53,4.02 left "blue: file the app needs. purple: other, fetched"
+lh text 0.53,4.19 left "green: the app runs. orange: where each file is"
+o1 text 0.53,4.42 left ""
+o2 text 0.53,4.6 left ""
+
+> A layer is packed as one long stream. The app needs one file near its end.
+quote Gzip is a single stream
+send A N "start"
+expect 1 W blue
+
+> The node cannot jump to that file. It must unpack each part before it.
+quote to decompress byte 900,000,000 you must decompress the 899,999,999 before it
+send u0 K[0]
+send u1 K[1]
+send u2 K[2]
+then paint K[0..2] purple
+fill T 3/7
+set T "3 of 7 parts"
+then send u3 K[3]
+send u4 K[4]
+then paint K[3..4] purple
+fill T 5/7
+set T "5 of 7 parts"
+expect 5 K purple
+
+> The app starts only when all of the layer is there.
+quote a container cannot start until every byte of every layer has been downloaded and decompressed
+send u5 K[5]
+send u6 K[6]
+then paint K[6] purple
+paint K[5] blue
+fill T 1
+set T "7 of 7 parts"
+then send N A "ready" green
+then paint A green
+set A "began at 7 of 7"
+then set o1 "one stream: starts after 7 of 7 parts"
+expect 1 A green
+
+> Start again. Pack each file alone, and add a list of where each file starts.
+quote compresses each file into its own gzip stream so that individual entries are independently decompressible
+paint K[0..6] grey
+paint A grey
+set A "not started"
+fill T 0
+set T "0 of 7 parts"
+hide S
+hide W
+set lt "layer in the registry: seven packed files"
+then show L
+paint L[5] blue
+then show I
+then send I N "list"
+then paint N orange
+expect 1 L blue
+
+> With the list, the app starts at once. It opens a file, and only that one comes.
+quote so the snapshotter can mount the filesystem immediately and fetch chunks on demand
+send N A "ready" green
+then paint A green
+set A "began at 0 of 7"
+then send A N "open"
+then send L[5] K[5]
+then paint K[5] blue
+fill T 1/7
+set T "1 of 7 parts"
+expect 1 K blue
+
+> The other files come later, while the app already works.
+quote background prefetch fills the rest
+send L[0] K[0]
+send L[1] K[1]
+send L[2] K[2]
+send L[3] K[3]
+then paint K[0..3] purple
+fill T 5/7
+set T "5 of 7 parts"
+then send L[4] K[4]
+send L[6] K[6]
+then paint K[4]+K[6] purple
+fill T 1
+set T "7 of 7 parts"
+then set o2 "with a list: starts after 0 of 7 parts"
+set N "has the image"
+expect 1 A green
+expect 6 K purple

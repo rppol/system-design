@@ -367,6 +367,8 @@ flowchart LR
 
 *The failure is silent and it does not look like a bug: the pipeline is healthy, no counter increments, and the traces you get are internally consistent — they are simply the wrong traces. A latency policy on half a trace under-measures the duration, and a `status_code: ERROR` policy on the half without the errored span votes to drop. The red path is what a second gateway replica gives you the moment you scale out and forget the `loadbalancing` tier.*
 
+<!-- clip half-a-trace-on-each-gateway -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics

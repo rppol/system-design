@@ -1,0 +1,81 @@
+# A stranger's code has no release key. How can it still steal it?
+writer devops-06
+page devops/ci_cd_fundamentals/ci_cd_fundamentals.md
+stage 3.6 4.4 100
+S user 0.85,0.98 red h=36 "stranger" ""
+G gear 3.5,0.95 grey h=32 "GitHub" "gives the pass"
+F cells 2.15,1.02 grey "_" side=142 tall=86
+ft text 2.15,0.72 "run of the pull request"
+pt text 2.15,1.29 ""
+C cells 2.15,2.2 grey "_" side=142 tall=62
+ct text 2.15,2 "cache of main"
+cl text 1.55,2.3 left "tool:"
+R cells 2.15,3.3 grey "_" side=142 tall=62
+rt text 2.15,3.1 "release job"
+K value 1.72,3.42 gold "key"
+N package 3.5,3.3 grey h=32 "registry" "clean copies"
+P value 0.85,1.75 red hidden "code"
+T value 2.57,1.01 red hidden "tool"
+T2 value 2.57,2.31 red hidden "tool"
+X value 1.72,3.42 gold hidden "key"
+T3 value 3.5,3.14 green hidden "tool"
+lg text 0.53,3.89 left "red: from the stranger. gold: release key. green: clean"
+o1 text 0.53,4.13 left ""
+o2 text 0.53,4.31 left ""
+
+> A stranger opens a pull request. A helper job of the project runs that code.
+quote a `pull_request_target` or `issue_comment` workflow that checked out a fork's code
+show P from S
+then move P 1.72,1.01
+expect 1 P red
+
+> This job holds no key. But its pass lets it write into the cache of main.
+quote those triggers run in the default-branch context, so their saves landed in the cache that `main` reads
+send G F "write"
+then set pt "pass: write"
+expect 1 P red
+
+> The code builds a bad tool and saves it there, where the real one belongs.
+quote save an entry under a key that a release job restores
+show T from P
+then move T 2.57,2.31
+expect 1 T red
+
+> Later the release job asks the cache for its tool. It gets the bad one.
+quote it can plant a modified dependency or build tool
+send R C "tool?"
+then show T2 from T
+then move T2 2.57,3.42
+expect 2 T+T2 red
+
+> The bad tool runs next to the release key. It sends the key to the stranger.
+quote the release job runs it with release credentials
+send T2 K red
+then show X from K
+then move X 0.85,3.42
+then move X 0.85,1.75
+then set S "has the key"
+set o1 "with a pass to write: the key was stolen"
+expect 2 K+X gold
+
+> Start again. Now GitHub gives a pass to read only. The cache refuses the save.
+quote GitHub issues read-only cache tokens to triggers that a non-collaborator can start in default-branch context
+hide T+T2+X
+set S ""
+set pt ""
+then move T 2.57,1.01
+send G F "read"
+then set pt "pass: read only"
+then show T
+then send F C "save" red
+then send C F "no" red
+expect 2 P+T red
+
+> The release job takes a clean copy from the registry. The key stays inside.
+quote a release job should build from a clean install rather than from a restored cache
+send R N "tool?"
+then show T3
+then move T3 2.57,3.42
+then set o2 "read only and a clean install: the key is safe"
+expect 1 T3 green
+expect 1 K gold

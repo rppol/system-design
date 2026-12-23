@@ -1,0 +1,151 @@
+# Keep the traces with an error. Why can the gateway still get it wrong?
+writer devops-05
+page devops/case_studies/design_observability_platform.md
+stage 3.6 4.85 100
+example 0 1 2 3 5 7 10 15 20 25 the numbers of the gateways, spans and trace in this drawing, and moments of the 30 s
+A server 1.12,0.88 blue h=28 "shop"
+B server 2.3,0.88 blue h=28 "stock"
+C server 3.48,0.88 blue h=28 "pay"
+G cells 2.3,1.6 grey "_ _ _" side=114 tall=42 below "agent on each node: where to send a span"
+r1 text 1.32,1.6 "any one"
+r2 text 2.5,1.6 "any one"
+r3 text 3.68,1.6 "any one"
+R dot 1.4,0.72 gold hidden
+G1 cells 1.35,2.75 grey "_ _ _" side=38 tall=40
+G2 cells 3.25,2.75 grey "_ _ _" side=38 tall=40
+n1 text 1.6,3.09 "gateway 1"
+n2 text 3.25,3.09 "gateway 2"
+v1 text 1.64,3.31 ""
+v2 text 3.25,3.31 ""
+T trash 0.93,3.75 grey h=26 "dropped" ""
+D cells 2.3,3.77 grey "_ _ _" side=38 tall=38
+dt text 2.3,4.12 "stored: 0 of 3 spans"
+S1 value 0.76,1.6 blue hidden "7"
+S2 value 1.94,1.6 blue hidden "7"
+S3 value 3.12,1.6 red hidden "7"
+c bar 2.35,4.42 orange w=110 0 "gateways wait" "0 of 30 s"
+lg text 0.53,4.7 left "7: a span of trace 7. blue: good and fast. red: error"
+o1 text 0.53,4.94 left ""
+o2 text 0.53,5.12 left ""
+
+> One request goes through 3 services. Each writes a note, a span. "pay" fails.
+quote *all spans of one trace land on the same gateway*
+quote Tail sampling buffers the whole trace and decides with full context.
+show R from A
+then show S1 from A
+then move R 2.05,0.72
+then move R 2.3,0.6
+then show S2 from B
+then move R 3.24,0.72
+then move R 3.48,0.6
+then paint C red
+then show S3 from C
+expect 2 S1+S2 blue
+expect 1 S3 red
+
+> The 3 spans are one trace. Each agent sends its span to any gateway.
+quote route all spans of a trace to ONE gateway
+hide R
+move S1 G1[0]
+then move S2 G1[1]
+then move S3 G2[0]
+expect 2 S1+S2 blue
+
+> Each gateway waits 30 s for the rest of the trace. No more spans come.
+quote decision_wait: 30s # buffer window: wait for the whole trace
+fill c 1/6
+count c 0..5 "# of 30 s"
+then fill c 2/6
+count c 5..10 "# of 30 s"
+then fill c 3/6
+count c 10..15 "# of 30 s"
+then fill c 4/6
+count c 15..20 "# of 30 s"
+then fill c 5/6
+count c 20..25 "# of 30 s"
+then fill c 6/6
+count c 25..30 "# of 30 s"
+
+> Gateway 1 sees no error and drops its part. Gateway 2 sees one and keeps it.
+quote before the policy keeps errors/slow traces and drops the rest
+set v1 "no error: drop"
+then move S1 T
+then hide S1
+set T "1 span"
+move S2 G1[0]
+then move S2 T
+then hide S2
+set T "2 spans"
+then set v2 "an error: keep"
+then move S3 2.3,2.75
+then move S3 D[0]
+set dt "stored: 1 of 3 spans"
+then set o1 "any gateway: only 1 of 3 spans is kept"
+expect 1 S3 red
+
+> Start again. Now the trace number picks the gateway: 7 goes to gateway 2.
+quote # agent collector — route all spans of a trace to ONE gateway
+quote routing_key: traceID
+hide S3
+move S1 0.76,1.6
+move S2 1.94,1.6
+move S3 3.12,1.6
+set v1 ""
+set v2 ""
+set dt "stored: 0 of 3 spans"
+set T ""
+paint C blue
+move R 1.4,0.72
+fill c 0
+set c "0 of 30 s"
+then show R from A
+then show S1 from A
+then move R 2.05,0.72
+then move R 2.3,0.6
+then show S2 from B
+then move R 3.24,0.72
+then move R 3.48,0.6
+then paint C red
+then show S3 from C
+hide R
+then set r1 "gateway 2"
+set r2 "gateway 2"
+set r3 "gateway 2"
+expect 2 S1+S2 blue
+expect 1 S3 red
+
+> The same number gives the same gateway. All 3 spans meet at gateway 2.
+quote routing_key: traceID
+quote so every span of one trace lands on the same gateway
+move S1 G2[0]
+then move S2 G2[1]
+then move S3 G2[2]
+then fill c 1/6
+count c 0..5 "# of 30 s"
+then fill c 2/6
+count c 5..10 "# of 30 s"
+then fill c 3/6
+count c 10..15 "# of 30 s"
+then fill c 4/6
+count c 15..20 "# of 30 s"
+then fill c 5/6
+count c 20..25 "# of 30 s"
+then fill c 6/6
+count c 25..30 "# of 30 s"
+expect 2 S1+S2 blue
+
+> Gateway 2 sees the error and keeps the whole trace, all 3 spans.
+quote every error and >500ms trace that is complete in its gateway is kept
+set v2 "an error: keep"
+then move S1 2.3,2.75
+then move S1 D[0]
+set dt "stored: 1 of 3 spans"
+then move S2 2.3,2.75
+then move S2 D[1]
+set dt "stored: 2 of 3 spans"
+then move S3 2.3,2.75
+then move S3 D[2]
+set dt "stored: 3 of 3 spans"
+then set o2 "one gateway for each trace: 3 of 3 spans are kept"
+expect 2 S1+S2 blue
+expect 1 S3 red

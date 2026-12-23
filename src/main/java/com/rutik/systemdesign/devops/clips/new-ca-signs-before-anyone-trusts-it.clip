@@ -1,0 +1,156 @@
+# A new CA is ready to sign. Why must the issuer wait before it uses it?
+writer devops-05
+page devops/certificate_and_pki_lifecycle/certificate_and_pki_lifecycle.md
+stage 3.6 4.6 100
+example 1 2 3 the numbers of the servers and the clients in this drawing
+I server 1.35,0.85 blue h=28 "issuer"
+J cells 2.3,0.85 blue "old" side=56 tall=30
+jt text 2.68,0.85 left "this CA signs"
+S1 server 1.02,1.65 blue h=26 "server 1"
+S2 server 2.3,1.65 blue h=26 "server 2"
+S3 server 3.58,1.65 blue h=26 "server 3"
+p1 value 1.02,2.2 blue "cert"
+p2 value 2.3,2.2 blue "cert"
+p3 value 3.58,2.2 blue "cert"
+q1 value J purple hidden "cert"
+q2 value J purple hidden "cert"
+q3 value J purple hidden "cert"
+d1 dot 1.02,2.55 grey hidden
+d2 dot 2.3,2.55 grey hidden
+d3 dot 3.58,2.55 grey hidden
+T1 cells 1.02,3.15 grey "old _" side=40 tall=28
+T2 cells 2.3,3.15 grey "old _" side=40 tall=28
+T3 cells 3.58,3.15 grey "old _" side=40 tall=28
+C1 user 1.02,3.6 blue h=26 "client 1" ""
+C2 user 2.3,3.6 blue h=26 "client 2" ""
+C3 user 3.58,3.6 blue h=26 "client 3" ""
+lg text 0.53,4.17 left "boxes over a client: its list of trusted CAs"
+lh text 0.53,4.34 left "dot: a call. green: it works. red: refused"
+o1 text 0.53,4.6 left ""
+o2 text 0.53,4.78 left ""
+
+> A server shows its certificate. The client checks who signed it: the CA.
+quote The private chain works only after you have shipped the root to every verifier
+paint T1[0]+T2[0]+T3[0] blue
+then show d1+d2+d3
+move d1 1.02,2.85
+move d2 2.3,2.85
+move d3 3.58,2.85
+then paint d1+d2+d3 green
+expect 3 d1+d2+d3 green
+
+> The issuer goes to the new CA first. Server 1 is the first one that renews.
+quote Step 4 before step 3 of the rotation sequence
+hide d1
+set J[0] "new"
+paint J[0] purple
+then move d1 1.02,2.55
+paint d1 grey
+then show q1
+move q1 1.62,1.28
+then move q1 1.62,2.2
+hide p1
+then move q1 1.02,2.2
+then show d1
+move d1 1.02,2.85
+then paint d1 red
+expect 1 d1 red
+
+> No list has the new CA, so clients refuse. Each renewal breaks one more call.
+quote every verifier that has not yet reloaded rejects every new certificate, the old ones keep working until they age out
+hide d2
+then move d2 2.3,2.55
+paint d2 grey
+then show q2
+move q2 1.62,1.28
+then move q2 1.62,2.2
+hide p2
+then move q2 2.3,2.2
+then show d2
+move d2 2.3,2.85
+then paint d2 red
+hide d3
+then move d3 3.58,2.55
+paint d3 grey
+then show q3
+move q3 2.97,1.28
+then move q3 2.97,2.2
+hide p3
+then move q3 3.58,2.2
+then show d3
+move d3 3.58,2.85
+then paint d3 red
+then set o1 "issuer first: calls fail, one server after another"
+expect 3 d1+d2+d3 red
+
+> Start again. The new CA goes into the lists first, and the old one stays too.
+quote Publish old + new
+hide q1+q2+q3+d1+d2+d3
+set J[0] "old"
+paint J[0] blue
+show p1+p2+p3
+then move q1+q2+q3 J
+move d1 1.02,2.55
+move d2 2.3,2.55
+move d3 3.58,2.55
+paint d1+d2+d3 grey
+then set T1[1] "new"
+paint T1[1] purple
+then set T2[1] "new"
+paint T2[1] purple
+then set C3 "no restart yet"
+
+> Client 3 reads its list only at its start. So the issuer waits for a restart.
+quote Step 3 is a measurement, not a timer: the slowest verifier is the one that reads its trust store only at startup
+then fail C3
+set C3 "restarts"
+then heal C3
+then set T3[1] "new"
+paint T3[1] purple
+set C3 "new list"
+expect 3 T1[1]+T2[1]+T3[1] purple
+
+> Now all lists have both CAs, so the issuer may change. No client refuses.
+quote Switch issuer<br/>to the new CA
+set J[0] "new"
+paint J[0] purple
+then show q1
+move q1 1.62,1.28
+then move q1 1.62,2.2
+hide p1
+then move q1 1.02,2.2
+then show q2
+move q2 1.62,1.28
+then move q2 1.62,2.2
+hide p2
+then move q2 2.3,2.2
+then show q3
+move q3 2.97,1.28
+then move q3 2.97,2.2
+hide p3
+then move q3 3.58,2.2
+then show d1+d2+d3
+move d1 1.02,2.85
+move d2 2.3,2.85
+move d3 3.58,2.85
+then paint d1+d2+d3 green
+expect 3 d1+d2+d3 green
+expect 3 q1+q2+q3 purple
+
+> A certificate lives 72 hours. After that no old one is left: the old CA can go.
+quote Step 5 is at least the maximum leaf lifetime (72 hours for a 72-hour leaf)
+set jt "72 hours later"
+hide d1+d2+d3
+then set T1[0]+T2[0]+T3[0] ""
+paint T1[0]+T2[0]+T3[0] grey
+move d1 1.02,2.55
+move d2 2.3,2.55
+move d3 3.58,2.55
+paint d1+d2+d3 grey
+then show d1+d2+d3
+move d1 1.02,2.85
+move d2 2.3,2.85
+move d3 3.58,2.85
+then paint d1+d2+d3 green
+then set o2 "lists first: no call fails"
+expect 3 d1+d2+d3 green

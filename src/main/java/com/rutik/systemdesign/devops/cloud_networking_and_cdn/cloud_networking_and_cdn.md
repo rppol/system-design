@@ -118,10 +118,12 @@ flowchart TD
 
 | Approach | How it routes | Failover speed |
 |----------|---------------|----------------|
-| DNS-based (Route 53 latency/failover) | Resolver gets nearest IP | TTL-bound (seconds-minutes) |
+| DNS-based (Route 53 latency/failover) | Resolver gets nearest IP | Health check detection plus TTL (about 90 s with 10 s checks and a 60 s TTL) |
 | Anycast (Global Accelerator, Cloudflare, GCP Global LB) | Single IP, BGP routes to an edge, and the edge proxy picks the Region | No DNS TTL. Region failure: health check detection, then new connections move. Edge site failure: BGP withdrawal and convergence |
 
 **Anycast failover is two separate events.** When a **Region** fails, BGP does nothing. The edge proxy sees failed health checks and sends new connections to another endpoint. For Global Accelerator, detection takes the interval times the threshold: 30 s x 3 = 90 s by default, or 10 s x 3 = 30 s with the shorter interval. AWS documents that traffic for new connections moves at once after detection, while an established TCP connection stays on the failed endpoint until its 340-second idle timeout or until the client reconnects. When an **edge site** fails, its route must be withdrawn and other networks must converge on a new path before packets reach another site. No provider setting bounds that time, because it depends on every network in between.
+
+<!-- clip old-connection-stays-on-the-dead-region -->
 
 ---
 
@@ -187,7 +189,7 @@ That is the whole argument for Transit Gateway compressed into a growth rate: th
        50        50x49/2 =   1225                     50         24.5x
 ```
 
-At 2-3 VPCs the mesh is genuinely cheaper, which is why section 9 says "reconsider TGW below ~5 VPCs." At 5 the two are level. Past that the ratio is just `(N-1)/2`, so it never stops widening: the 30-VPC company in the section 14 case study faces 435 peerings against 30 attachments, and the 50-VPC enterprise in section 7 faces 1225. The mesh number is also a *maintenance* number, not just a bill — each of those 435 connections needs a route entry on both sides.
+At 2 VPCs the mesh needs fewer connections, and at 3 the two are level. A peering connection also has no hourly charge, while each TGW attachment has one, which is why section 9 says to reconsider a TGW with only 2-3 VPCs. Past 3 the ratio is just `(N-1)/2`, so it never stops widening: the 30-VPC company in the section 14 case study faces 435 peerings against 30 attachments, and the 50-VPC enterprise in section 7 faces 1225. The mesh number is also a *maintenance* number, not just a bill — each of those 435 connections needs a route entry on both sides.
 
 **PrivateLink — consume a service privately, no peering**
 
@@ -233,7 +235,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    User(["user<br/>Tokyo"]) -->|"DNS: latency policy"| Edge(["CDN edge<br/>Tokyo"])
+    User(["user<br/>Tokyo"]) -->|"nearest edge,<br/>picked by the CDN"| Edge(["CDN edge<br/>Tokyo"])
     Edge -->|"cache HIT"| Hit("serve from edge<br/>low latency")
     Edge -.->|"cache MISS"| Origin[["origin: ALB → app → RDS<br/>us-east-1"]]
 
@@ -430,6 +432,8 @@ A hot object is insensitive to TTL — at 2 req/s even a 60s TTL still hits 99.1
 The hit-ratio math above is per cache. A CDN has more than one cache layer, and each layer that misses sends its own request upstream. In CloudFront a viewer request goes to an edge location, then on a miss to a regional edge cache, then to the origin. Viewers in many geographies use different regional edge caches, so each of them can miss on the same object and fetch it from the origin.
 
 Origin Shield adds one more layer: a regional edge cache in the AWS Region you choose, which every other layer must go through to reach the origin. It also collapses concurrent misses for the same object into as few as one origin request.
+
+<!-- clip origin-shield-one-fetch -->
 
 ```mermaid
 flowchart LR
@@ -819,23 +823,26 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "c" {
 
 **Pitfall 3 — CDN cache key too broad (caching per-user).** Including `Authorization` or all cookies/query strings in the cache key makes every request unique, dropping hit ratio to ~0% and hammering the origin. FIX: cache only on the headers/query params that actually vary the response; strip the rest. Conversely, caching authenticated/personalized responses with a narrow key serves one user's data to another — exclude truly per-user content from caching.
 
+<!-- clip two-companies-one-cache-key -->
+
 **Pitfall 4 — Long DNS TTL defeats failover.** A 3600s TTL on a failover record means clients keep hitting the dead Region for up to an hour. FIX: use short TTLs (30-60s) on records used for failover, or use an anycast proxy (Global Accelerator), whose failover waits for health check detection and not for DNS caches.
 
-**What it means.** "Your failover time is not decided by your health check — it is bounded below by the TTL you published to every resolver on the internet."
+**What it means.** "Your failover time has two parts: the health check has to see the failure, and then the TTL that you published has to run out in every resolver."
 
 ```
-worst-case client blackhole = TTL          (resolver cached the dead IP right before the outage)
-average client blackhole    = TTL / 2      (outages land uniformly inside the cached window)
+worst-case client blackhole = detection + TTL       (resolver cached the dead IP right before the record changed)
+average client blackhole    = detection + TTL / 2   (record changes land uniformly inside the cached window)
 ```
 
 | Symbol | What it is |
 |--------|------------|
 | `TTL` | Seconds a resolver is allowed to reuse the cached answer before re-querying |
-| `worst case = TTL` | A resolver that cached one second before the failure waits a full TTL |
-| `TTL / 2` | Mean wait across clients, since failures land uniformly in the window |
+| `detection` | Check interval times failure threshold, 30 s for 10 s x 3. Until then Route 53 still hands out the dead IP |
+| `+ TTL` | A resolver that cached one second before the record changed waits a full TTL |
+| `+ TTL / 2` | Mean wait across clients, since the changes land uniformly in the window |
 | anycast proxy | No cached answer to expire, so the TTL term is 0. Health check detection time remains |
 
-**Walk one example.** The two TTLs this module uses, on a Region that dies at t = 0:
+**Walk one example.** The TTL part alone, for the two TTLs this module uses, counted from the moment the record changes:
 
 ```
    TTL (s)      worst-case stale      average stale      vs 3600s baseline
@@ -843,7 +850,7 @@ average client blackhole    = TTL / 2      (outages land uniformly inside the ca
         60            60s =  1m            30s = 0.5m              60x faster
 ```
 
-Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is the DNS part of the section 14 result. But note the floor: 60s of blackholed users is still 60s of errors, and no health check anywhere makes it smaller. An anycast proxy removes the TTL term completely, because the IP address does not change. Detection time still applies to both designs, and section 4 gives the numbers.
+Dropping the TTL from 3600s to 60s is a 60x improvement in the failover bound, which is the DNS part of the section 14 result. But note the floor: 60s of stale answers come on top of the detection time, and a faster health check does not make that part smaller. An anycast proxy removes the TTL term completely, because the IP address does not change. Detection time still applies to both designs, and section 4 gives the numbers.
 
 
 **Pitfall 5: Origin Shield turned on for an API.** A team enables Origin Shield on every origin, including a JSON API that sends `Cache-Control: no-store`. The API's hit ratio stays at 0%, but every request now pays the shield charge and takes one more hop. FIX: enable the shield only on origins with cacheable content and a real duplicate-fetch problem, set its Region to the origin's Region, and confirm the gain with `OriginShieldHit` counts in the standard logs before you keep it.

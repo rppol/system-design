@@ -177,7 +177,7 @@ flowchart TD
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
     R53@{ icon: "logos:aws-route53", form: "square", label: "Route 53", pos: "b", h: 44 }
-    Internet([Internet]) --> R53
+    Internet([Internet]) -.->|"DNS lookup"| R53
 
     subgraph VPC["VPC 10.0.0.0/16"]
         subgraph AZa["AZ-a"]
@@ -192,10 +192,10 @@ flowchart TD
             Appb("EC2 / EKS pods<br/>private subnet")
             DBb@{ icon: "logos:aws-rds", form: "square", label: "RDS standby", pos: "b", h: 44 }
             ALBb -->|"app port from ALB SG"| Appb
-            Appb -->|"5432 from app SG"| DBb
         end
+        Appb -->|"5432 from app SG"| DBa
         NAT("NAT Gateway<br/>per AZ")
-        IGW(["Internet Gateway<br/>egress only"])
+        IGW(["Internet Gateway"])
         DBa -.->|"sync replication"| DBb
         Appa -.-> NAT
         Appb -.-> NAT
@@ -213,8 +213,9 @@ flowchart TD
 
     S3d@{ icon: "logos:aws-s3", form: "square", label: "S3", pos: "b", h: 44 }
 
-    R53 -->|"443 from internet"| ALBa
-    R53 -->|"443 from internet"| ALBb
+    Internet -->|"443"| IGW
+    IGW -->|"443 from internet"| ALBa
+    IGW -->|"443 from internet"| ALBb
     VPC -.->|"Gateway VPC Endpoint<br/>no NAT cost"| S3d
     VPC -.-> WA
 
@@ -291,7 +292,7 @@ flowchart LR
     class Deny,DefDeny lossN
 ```
 
-An explicit Deny anywhere in the evaluated policies wins immediately; otherwise the request needs at least one explicit Allow or IAM denies it by default — the precedence that makes a stray wildcard Deny airtight but a missing Allow silently block access (Pitfall 3).
+An explicit Deny anywhere in the evaluated policies wins immediately; otherwise the request needs at least one explicit Allow or IAM denies it by default — the precedence that makes a stray wildcard Deny airtight but a missing Allow silently block access.
 
 ### SCPs and permissions boundaries: caps on top of the Allow
 
@@ -455,6 +456,8 @@ The legitimate caller makes two calls. An SSRF that can only make a header-less 
 
 **The hop limit and containers.** With `HttpPutResponseHopLimit=1`, a pod or Docker container on a bridged network cannot receive the token. SDKs that try IMDSv2 first may wait for a timeout and then fall back to IMDSv1, which adds seconds to the first AWS call. AWS recommends a hop limit of `2` when the instance hosts containers. On EKS the better fix is to keep the limit at 1 and give pods their own identity with EKS Pod Identity or IRSA, so a pod has no reason to reach the node role at all.
 
+<!-- clip token-reply-dies-at-the-container-bridge -->
+
 **Enforce it in layers.** Each control covers a different gap:
 
 ```hcl
@@ -568,6 +571,8 @@ You cannot change the format after creation, so choose the fields first. `pkt-sr
 | Inbound `ACCEPT`, then outbound `REJECT` for the reply | The NACL has no outbound rule for ephemeral ports. A security group would have allowed the reply |
 | Inbound `ACCEPT` only, with no reply | The packet reached the interface. Check the application and the host firewall |
 | No record at all | Routing, DNS, or a path that never reached this interface |
+
+<!-- clip reply-dies-at-the-stateless-rule -->
 
 ```sql
 -- Athena: top rejected sources for one database subnet
@@ -746,6 +751,8 @@ resource "aws_security_group_rule" "db_from_app" {
 **Pitfall 4 — NAT Gateway data charges for S3.** Routing S3 traffic through NAT costs ~$0.045/GB processed. FIX: add an **S3 Gateway VPC Endpoint** (free) so S3 traffic bypasses NAT entirely.
 
 **Pitfall 5: IMDSv1 left on behind a reverse proxy.** An app has an SSRF bug or a proxy that forwards any URL. The attacker sends a `GET` to `http://169.254.169.254/latest/meta-data/iam/security-credentials/<role>` and receives the instance role's keys. The 2019 Capital One breach followed this path: a misconfigured WAF forwarded requests to the metadata service, and the role it exposed could list and read S3 buckets.
+
+<!-- clip one-plain-get-takes-the-role-keys -->
 
 ```hcl
 # BROKEN: IMDSv1 allowed, so a header-less GET returns credentials

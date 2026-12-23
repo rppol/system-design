@@ -1,0 +1,293 @@
+# The DNS record is right again. Why do users still reach the broken site?
+writer devops-05
+page devops/case_studies/design_zero_downtime_infra_migration.md
+stage 3.6 4.5 100
+example 0 1 2 3 15 30 32 45 46 75 90 the numbers of the resolvers and the minutes of the clock in this example
+math 60 - 32 = 28
+math 75 - 32 = 43
+math 90 - 32 = 58
+math 60 - 46 = 14
+math 75 - 46 = 29
+math 90 - 46 = 44
+math 3600 / 60 = 60
+rt text 2,0.62 "DNS record of api.example.com"
+R cells 2,0.92 blue "old" side=60 tall=30
+tl text 2.4,0.92 left "TTL 60 min"
+ck text 1.05,0.92 "0 min"
+A server 0.9,1.55 blue h=24 "resolver 1" ""
+B server 0.9,2.4 blue h=24 "resolver 2" ""
+C server 0.9,3.25 blue h=24 "resolver 3" ""
+a cells 1.9,1.6 grey "_" side=60 tall=30
+b cells 1.9,2.45 grey "_" side=60 tall=30
+c cells 1.9,3.3 grey "_" side=60 tall=30
+ta bar 1.9,1.87 orange w=60 0
+tb bar 1.9,2.72 orange w=60 0
+tc bar 1.9,3.57 orange w=60 0
+O server 3.7,1.6 blue h=32 "old site"
+N server 3.7,3.1 purple h=32 "new site"
+n1 value 2,0.92 purple hidden "new"
+n2 value 2,0.92 purple hidden "new"
+n3 value 2,0.92 purple hidden "new"
+k1 value 2,0.92 blue hidden "old"
+k2 value 2,0.92 blue hidden "old"
+k3 value 2,0.92 blue hidden "old"
+q1 dot 1.42,1.4 grey hidden
+q2 dot 1.42,2.4 grey hidden
+q3 dot 1.42,3.25 grey hidden
+u1 dot 2.45,1.6 green hidden
+u2 dot 2.45,2.45 green hidden
+u3 dot 2.45,3.3 green hidden
+lg text 0.53,4 left "green or red dot: users of a resolver. red: errors"
+lh text 0.53,4.17 left "grey dot: a question. orange: how long the copy lives"
+o1 text 0.53,4.45 left ""
+o2 text 0.53,4.63 left ""
+
+> The record now names the new site. Each resolver asks for it and keeps a copy.
+quote on a record with **TTL 3600**
+quote resolvers cache the bad answer for up to
+set R[0] "new"
+paint R[0] purple
+then show q1
+then move q1 1.62,1.05
+then hide q1
+then show n1
+then move n1 a[0]
+then fill ta 1
+set A "60 min left"
+show u1
+then move u1 3.15,2.9
+then set ck "15 min"
+fill ta 45/60
+set A "45 min left"
+then show q2
+then move q2 1.42,1.2
+then move q2 1.62,1.05
+then hide q2
+then show n2
+then move n2 2.45,1.22
+then move n2 2.45,2.45
+then move n2 b[0]
+then fill tb 1
+set B "60 min left"
+show u2
+then move u2 3.15,3.1
+then set ck "30 min"
+fill ta 30/60
+set A "30 min left"
+fill tb 45/60
+set B "45 min left"
+then show q3
+then move q3 1.42,1.2
+then move q3 1.62,1.05
+then hide q3
+then show n3
+then move n3 2.45,1.22
+then move n3 2.45,3.3
+then move n3 c[0]
+then fill tc 1
+set C "60 min left"
+show u3
+then move u3 3.15,3.3
+expect 3 u1+u2+u3 green
+
+> At 32 minutes the new site breaks. The team sets the record back at once.
+quote the rollback took **58 minutes**, because a resolver that had taken the bad answer just before kept it for the rest of its hour.
+set ck "32 min"
+fill ta 28/60
+fill tb 43/60
+fill tc 58/60
+set A "28 min left"
+set B "43 min left"
+set C "58 min left"
+fail N
+then paint u1+u2+u3 red
+then set R[0] "old"
+paint R[0] blue
+move q1 1.42,1.4
+move q2 1.42,2.4
+move q3 1.42,3.25
+expect 3 u1+u2+u3 red
+
+> No resolver asks again while its copy is good. The last copy needs 58 min.
+quote a resolver that took its copy with TTL 3600 keeps that copy for the full hour
+set ck "46 min"
+fill ta 14/60
+set A "14 min left"
+fill tb 29/60
+set B "29 min left"
+fill tc 44/60
+set C "44 min left"
+then set ck "60 min"
+fill ta 0
+set A "copy ended"
+fill tb 15/60
+set B "15 min left"
+fill tc 30/60
+set C "30 min left"
+hide n1
+then show q1
+then move q1 1.62,1.05
+then hide q1
+then show k1
+then move k1 a[0]
+then fill ta 1
+set A "60 min left"
+then move u1 3.15,1.4
+then paint u1 green
+then set ck "75 min"
+fill ta 45/60
+set A "45 min left"
+fill tb 0
+set B "copy ended"
+fill tc 15/60
+set C "15 min left"
+hide n2
+then show q2
+then move q2 1.42,1.2
+then move q2 1.62,1.05
+then hide q2
+then show k2
+then move k2 2.45,1.22
+then move k2 2.45,2.45
+then move k2 b[0]
+then fill tb 1
+set B "60 min left"
+then move u2 3.15,1.6
+then paint u2 green
+then set ck "90 min"
+fill ta 30/60
+set A "30 min left"
+fill tb 45/60
+set B "45 min left"
+fill tc 0
+set C "copy ended"
+hide n3
+then show q3
+then move q3 1.42,1.2
+then move q3 1.62,1.05
+then hide q3
+then show k3
+then move k3 2.45,1.22
+then move k3 2.45,3.3
+then move k3 c[0]
+then fill tc 1
+set C "60 min left"
+then move u3 3.15,1.8
+then paint u3 green
+then set o1 "TTL 60 min: errors for up to 58 min more"
+expect 3 u1+u2+u3 green
+
+> Start again. One hour before the change, the TTL goes down to 30 seconds.
+quote Set the record to TTL 30 one hour before the change
+heal N
+paint N purple
+set ck "1 hour before"
+fill ta 1
+set A "60 min left"
+fill tb 1
+set B "60 min left"
+fill tc 1
+set C "60 min left"
+move n1+n2+n3 R[0]
+move q1 1.42,1.4
+move q2 1.42,2.4
+move q3 1.42,3.25
+then set tl "TTL 30 s"
+then set ck "30 min before"
+fill ta 30/60
+set A "30 min left"
+fill tb 30/60
+set B "30 min left"
+fill tc 30/60
+set C "30 min left"
+then set ck "0 min"
+fill ta 0
+set A "copy ended"
+fill tb 0
+set B "copy ended"
+fill tc 0
+set C "copy ended"
+hide k1+k2+k3
+expect 3 u1+u2+u3 green
+
+> All copies with 60 min have ended. The new copies live for only 30 seconds.
+quote a resolver that took its copy with TTL 3600 keeps that copy for the full hour, and a lower TTL set after the failure does not reach it.
+move k1+k2+k3 2,0.92
+set R[0] "new"
+paint R[0] purple
+then show q1+q2+q3
+then move q1 1.42,1.2
+move q2 1.42,1.2
+move q3 1.42,1.2
+then move q1 1.62,1.05
+move q2 1.62,1.05
+move q3 1.62,1.05
+then hide q1+q2+q3
+then show n1+n2+n3
+then move n1 2.45,1.22
+move n2 2.45,1.22
+move n3 2.45,1.22
+then move n1 2.45,1.6
+move n2 2.45,2.45
+move n3 2.45,3.3
+then move n1 a[0]
+move n2 b[0]
+move n3 c[0]
+then fill ta 1
+set A "30 s left"
+fill tb 1
+set B "30 s left"
+fill tc 1
+set C "30 s left"
+then move u1 3.15,2.9
+move u2 3.15,3.1
+move u3 3.15,3.3
+expect 3 u1+u2+u3 green
+
+> The new site breaks again, and the record goes back. Each copy ends in 30 s.
+quote plus the 30 s cache
+fail N
+move q1 1.42,1.4
+move q2 1.42,2.4
+move q3 1.42,3.25
+then paint u1+u2+u3 red
+then set R[0] "old"
+paint R[0] blue
+then set ck "after 30 s"
+fill ta 0
+set A "copy ended"
+fill tb 0
+set B "copy ended"
+fill tc 0
+set C "copy ended"
+hide n1+n2+n3
+then show q1+q2+q3
+then move q1 1.42,1.2
+move q2 1.42,1.2
+move q3 1.42,1.2
+then move q1 1.62,1.05
+move q2 1.62,1.05
+move q3 1.62,1.05
+then hide q1+q2+q3
+then show k1+k2+k3
+then move k1 2.45,1.22
+move k2 2.45,1.22
+move k3 2.45,1.22
+then move k1 2.45,1.6
+move k2 2.45,2.45
+move k3 2.45,3.3
+then move k1 a[0]
+move k2 b[0]
+move k3 c[0]
+then fill ta 1
+set A "30 s left"
+fill tb 1
+set B "30 s left"
+fill tc 1
+set C "30 s left"
+then move u1 3.15,1.4
+move u2 3.15,1.6
+move u3 3.15,1.8
+then paint u1+u2+u3 green
+then set o2 "TTL 30 s, set in time: errors for up to 30 s more"
+expect 3 u1+u2+u3 green

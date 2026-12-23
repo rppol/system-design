@@ -1,6 +1,6 @@
 # Design a Secrets Management Platform
 
-> A secrets platform is the bank vault and the teller window combined: it does not just lock valuables away, it hands out single-use, time-limited cashier's checks to whoever proves who they are at the counter. **Key insight:** the goal is not "store secrets safely" — it is to make long-lived static secrets *disappear* entirely, replacing them with short-TTL credentials minted on demand and auto-revoked, so a leaked credential is worthless within an hour.
+> A secrets platform is the bank vault and the teller window combined: it does not just lock valuables away, it hands out single-use, time-limited cashier's checks to whoever proves who they are at the counter. **Key insight:** the goal is not "store secrets safely" — it is to make long-lived static secrets *disappear* entirely, replacing them with short-TTL credentials minted on demand and auto-revoked, so a leaked credential dies at most one TTL after its owner stops renewing it, and within seconds when you revoke it.
 
 ---
 
@@ -85,7 +85,7 @@ See also: [certificate_and_pki_lifecycle](../certificate_and_pki_lifecycle/certi
 - 3,000 services. Assume each service replica calls the platform on startup and renews on TTL.
 - Peak read rate target: **50,000 reads/sec**. Breakdown: ~70% transit encrypt/decrypt (35k/s), ~25% cached KV reads (12.5k/s), ~5% dynamic credential issuance/renewal (2.5k/s).
 
-**Active lease count.** A lease lives for its TTL. With dynamic-cred issuance at 2,500/sec and a 1-hour (3,600 s) TTL:
+**Active lease count.** In normal operation each replica holds one database lease and renews it, so 3,000 services with about 10 replicas each hold about 30,000 leases. The number to size for is the worst case: nobody renews, and the issuance peak of 2,500/sec lasts for a full 1-hour (3,600 s) TTL:
 
 ```
 active_leases = issuance_rate × TTL
@@ -93,13 +93,13 @@ active_leases = issuance_rate × TTL
              = 9,000,000 active leases
 ```
 
-That is the dominant scaling pressure. Each lease is a row in storage (~300 bytes: lease ID, path, identity, expiry, renewal count). Lease storage:
+That worst case is the dominant scaling pressure. Each lease is a row in storage (~300 bytes: lease ID, path, identity, expiry, renewal count). Lease storage:
 
 ```
 9,000,000 leases × 300 B ≈ 2.7 GB resident in storage backend
 ```
 
-Lease expiration is a background sweep. At steady state, expiry rate ≈ issuance rate = 2,500/s of revocations — each revocation issues a `DROP USER`/`REVOKE` to the target DB. **The downstream databases, not Vault, are the real bottleneck**, and by a wide margin: role DDL writes the shared `pg_authid` catalog and invalidates catalog caches cluster-wide, so a PostgreSQL cluster tolerates *tens* of role creations per second, not thousands. The §9 lease-storm war story is the calibration point — ~67 CREATE ROLE/s put one cluster at 80% CPU on DDL alone. Treat 2,500/s as a **peak** (a fleet-wide rollout re-authenticating at once), not a steady state; the §4.1 renew-in-place pattern is what keeps the steady-state rate down to pod-churn levels, and §10 sizes the shard count against the peak.
+Lease expiration is a background sweep. One TTL after such a peak, expiry rate ≈ issuance rate = 2,500/s of revocations — each revocation issues a `DROP USER`/`REVOKE` to the target DB. **The downstream databases, not Vault, are the real bottleneck**, and by a wide margin: role DDL writes the shared `pg_authid` catalog and invalidates catalog caches cluster-wide, so a PostgreSQL cluster tolerates *tens* of role creations per second, not thousands. The §9 lease-storm war story is the calibration point — ~67 CREATE ROLE/s put one cluster at 80% CPU on DDL alone. Treat 2,500/s as a **peak** (a fleet-wide rollout re-authenticating at once), not a steady state; the §4.1 renew-in-place pattern is what keeps the steady-state rate down to pod-churn levels, and §10 sizes the shard count against the peak.
 
 **Mitigation already baked in:** push transit + KV (cacheable, no lease) to the front; reserve dynamic creds for things that genuinely need them.
 
@@ -117,7 +117,7 @@ Policies/mounts/identity:                              ≈ 200 MB
 Raft DB working set                                    ≈ 3.1 GB
 ```
 
-Comfortably fits in RAM on an `r6i.2xlarge` (64 GB). Raft snapshots ~3 GB every few minutes; keep on instance NVMe + ship to S3.
+Comfortably fits in RAM on an `r6i.2xlarge` (64 GB). Raft snapshots ~3 GB every few minutes; keep on EBS (`r6i` has no local disk) + ship to S3.
 
 ```mermaid
 pie title Raft Working Set Composition (~3.1 GB total)
@@ -128,7 +128,7 @@ pie title Raft Working Set Composition (~3.1 GB total)
     "PKI cert metadata (6 MB)" : 6
 ```
 
-Leases alone account for ~87% of the Raft working set — the reason lease math (issuance rate × TTL), not KV or token storage, is the dominant capacity-planning driver for this platform.
+In the worst case, leases alone account for ~87% of the Raft working set. That is the reason lease math (issuance rate × TTL), not KV or token storage, is the dominant capacity-planning driver for this platform.
 
 ### Audit log volume
 
@@ -143,7 +143,7 @@ That is large. We log audit to a local file device *and* a socket device shippin
 
 ### HA sizing and KMS unseal
 
-- **Vault HA cluster:** 5 Raft voters (tolerates 2 failures) per region in primary; 3-node performance secondaries in read-heavy regions.
+- **Vault HA cluster:** 5 Raft voters (tolerates 2 failures) in the primary region; 3-node performance secondaries in 3 read-heavy regions. Services in the other 4 regions use the nearest of these.
 - **KMS unseal calls:** one per node start/restart. With auto-unseal, ~5 nodes × a few restarts/day = trivial (<100 KMS calls/day). KMS is *not* in the hot path — it wraps the master key only at seal/unseal, not per-request.
 - **Token/lease throughput per node:** a tuned Vault node handles ~10–15k req/s. To serve 50k/s with headroom we need ~5 active-capable replicas via performance secondaries fronted by request forwarding.
 
@@ -368,7 +368,7 @@ data:
 
 Problems: one password shared by 14 services (unbounded blast radius), in git history (irrevocable leak), never rotated, no audit of who used it, base64 trivially decoded by anyone with repo read.
 
-**FIX** — per-service dynamic creds with 1h TTL, synced by ESO, nothing secret in git:
+**FIX**: per-service dynamic creds with 1h TTL, nothing secret in git. Vault Agent, which renews the lease, is the default for dynamic creds (D3). For an app that can only read a Kubernetes Secret, ESO can mint them:
 
 ```yaml
 # externalsecret-payments-db.yaml -- references a path, holds no secret value
@@ -409,7 +409,7 @@ spec:
           name: payments
 ```
 
-Now: each service gets its own credential, scoped read-only, 1h TTL, auto-revoked, fully audited, and there is *nothing secret in the repo* — only a path reference. A leaked manifest is harmless.
+Now: each service gets its own credential, scoped read-only, 1h TTL, auto-revoked, fully audited, and there is *nothing secret in the repo*, only a path reference. A leaked manifest is harmless. ESO does not renew: each refresh mints a new database user, and the old one lives until its TTL ends. So keep `refreshInterval` shorter than the TTL, make the app reload the Secret, and count two users per service.
 
 ---
 
@@ -453,9 +453,9 @@ volumes:
 ```
 
 ```bash
-# configure vault kubernetes auth. Leave token_reviewer_jwt unset so Vault
-# reviews incoming JWTs with its OWN ServiceAccount token, which the kubelet
-# rotates -- there is then no long-lived reviewer credential stored in Vault.
+# configure vault kubernetes auth for the cluster that Vault runs in. Leave
+# token_reviewer_jwt unset so Vault reviews incoming JWTs with its OWN
+# ServiceAccount token, which the kubelet rotates.
 vault write auth/kubernetes/config \
     kubernetes_host="https://$KUBE_API:443" \
     disable_local_ca_jwt=false
@@ -464,6 +464,20 @@ vault write auth/kubernetes/role/payments \
     bound_service_account_names=payments \
     bound_service_account_namespaces=payments \
     audience=vault \
+    token_policies=payments-db,payments-transit \
+    token_ttl=1h
+```
+
+Vault's own token means nothing to the other 39 clusters. Each of them gets its own auth mount. With the `jwt` method, Vault checks the ServiceAccount JWT against that cluster's OIDC issuer and stores no reviewer token. The price: a deleted pod's token stays valid until it expires.
+
+```bash
+vault auth enable -path=jwt-eu-1 jwt
+vault write auth/jwt-eu-1/config oidc_discovery_url="$EU_1_OIDC_ISSUER"
+vault write auth/jwt-eu-1/role/payments \
+    role_type=jwt \
+    bound_audiences=vault \
+    user_claim=sub \
+    bound_subject=system:serviceaccount:payments:payments \
     token_policies=payments-db,payments-transit \
     token_ttl=1h
 ```
@@ -565,7 +579,7 @@ spec:
   data:
     - secretKey: STRIPE_SECRET_KEY
       remoteRef:
-        key: kv/data/payments/stripe
+        key: payments/stripe    # ESO adds the mount "kv" and "data"
         property: secret_key
 ```
 
@@ -686,7 +700,7 @@ The transit pattern means a database breach yields only ciphertext: the attacker
 **Decision:** 1h default dynamic TTL.
 **Alternatives:** 5m (tighter blast radius), 24h (less DB churn).
 **Rationale:** 1h balances leak-window vs DB DROP/CREATE load. 5m → 12× issuance = DB overload; 24h → leaked cred valid a full day.
-**Consequences:** A leaked dynamic cred is valid up to 1h. Acceptable given full audit + instant revoke capability.
+**Consequences:** A leaked dynamic cred is valid until its lease ends. While the app keeps renewing, that is up to the `max_ttl` of 24h; after the last renewal it is at most 1h. Acceptable given full audit + instant revoke capability.
 
 ```mermaid
 quadrantChart
@@ -778,7 +792,8 @@ vault_expire_num_leases              # active lease count -> capacity + lease-st
 vault_token_count                    # active tokens
 vault_core_handle_request_count      # request rate
 vault_runtime_alloc_bytes            # memory pressure (leases live in RAM)
-vault_audit_log_request_failure      # audit device failing -> fail-closed risk
+vault_audit_sink_failure             # one audit device failing -> fix it before the second one fails
+vault_audit_log_request_failure      # no device could write -> Vault refuses requests
 vault_secret_lease_creation          # issuance rate -> downstream DB load
 ```
 
@@ -789,8 +804,11 @@ max(vault_core_unsealed) < 1
 # rate() is wrong here -- rate() assumes a monotonic counter and swallows every
 # decrease as a reset, which is exactly the signal you are trying to see.
 # deriv() fits a least-squares line and gives leases-per-second of growth.
-deriv(vault_expire_num_leases[5m]) > 1000
-# alert: audit device failing (requests will start failing closed)
+# With renew-in-place the count is flat, so 20/s for 10 minutes is a storm (§9: 67/s).
+deriv(vault_expire_num_leases[10m]) > 20
+# alert: one audit device fails while another may still write
+increase(vault_audit_sink_failure[1m]) > 0
+# alert: no audit device could write, so Vault refuses requests
 increase(vault_audit_log_request_failure[1m]) > 0
 ```
 
@@ -806,9 +824,9 @@ Resolution: confirm `vault_core_unsealed=1` on all nodes; verify a test login + 
 
 **Runbook 2 — Lease storm.**
 Symptom: `vault_expire_num_leases` climbing fast; target DB CPU spiking from CREATE/DROP ROLE churn; issuance p99 breaching 100ms.
-Diagnosis: identify the offending mount/role (`vault list sys/leases/lookup/...`); usually a crash-looping deployment re-authenticating every few seconds instead of renewing.
-Mitigation: raise that role's `default_ttl`, fix the app to *renew* not re-read, or temporarily cap with `max_lease_ttl`. If a DB is melting, throttle issuance on that mount.
-Resolution: confirm lease growth flat; the crash-loop fixed; DB CPU normal. Add an alert at the lease-growth threshold.
+Diagnosis: identify the offending mount/role (`vault list sys/leases/lookup/...`); usually a client that reads new credentials every few seconds instead of renewing.
+Mitigation: put a rate-limit quota on `database/creds/<role>` (`sys/quotas/rate-limit`, for example `rate=1 interval=10m`, because Vault counts per client IP and each replica asks only once in 3 s), then roll back or fix the app so that it *renews*. A longer TTL makes it worse: the unused roles live longer. Revoke the unused leases in small batches, because each one is a `DROP ROLE`.
+Resolution: confirm lease growth flat; the client fixed; DB CPU normal. Add an alert at the lease-growth threshold.
 
 **Runbook 3 — Audit device blocking writes.**
 Symptom: requests timing out / 500s; `vault_audit_log_request_failure` > 0. Vault is **fail-closed**: if it cannot write audit, it refuses the request.
@@ -828,11 +846,17 @@ Resolution: confirm revocation in audit; if it was a static KV third-party key, 
 
 1. **The committed-Secret leak (industry-wide).** Static DB passwords in base64 `Secret` manifests in git are the single most common breach root cause. GitHub's own secret-scanning blocks **millions** of leaked credentials per year across public repos. Quantified pattern: one company found a 4-year-old Postgres password in git history shared by 14 services — a single repo-read leak would have exposed every payments table; remediation forced a platform-wide migration to dynamic creds (the §4.1 BROKEN→FIX). Pre-platform exposure window: effectively unbounded.
 
-2. **Lease storm melts the primary database.** A crash-looping deployment re-authenticated every 3 seconds instead of renewing leases. At 200 replicas that is ~67 CREATE ROLE/sec *per service*; the DB spent 80%+ CPU on role DDL, latency for real queries blew past 2s, and the on-call paged for a "database outage" that was actually a secrets-issuance bug. Impact: ~40 min of degraded payments, est. low-six-figure revenue dip. Fix: renew-not-reauth + per-role TTL bump.
+2. **Lease storm melts the primary database.** The retry loop of one service read new credentials every 3 seconds instead of renewing its lease. At 200 replicas that is ~67 CREATE ROLE/sec from one service, and with a 1h TTL none of the old roles went away: after 40 minutes the database held about 160,000 of them. The DB spent 80%+ CPU on role DDL, latency for real queries blew past 2s, and the on-call paged for a "database outage" that was actually a secrets-issuance bug. Impact: ~40 min of degraded payments, est. low-six-figure revenue dip. Fix: renew in place, back off after an error, and a rate-limit quota on `database/creds/<role>` that is low enough for one client IP, such as 1 request in 10 minutes.
 
-3. **Audit fail-closed mistaken for an outage.** A SIEM socket-device sink went unreachable; Vault correctly refused requests it could not audit, and ~600 services failed to fetch creds on rollout. The team's first instinct — "disable auditing to restore service" — would have created a *blind* window during an incident. Correct fix was a second file audit device as fallback. Impact: ~12 min platform-wide secret-read failures before the SIEM was restored.
+<!-- clip relogin-mints-a-new-db-user-each-time -->
 
-4. **Auto-unseal KMS key over-locked.** An overzealous "least privilege" cleanup removed `kms:Decrypt` from the Vault unseal role. The running cluster was fine — until a routine node replacement restarted a pod that could not unseal, then a deploy rolled the rest. Result: a fully sealed cluster, RTO ~22 min while IAM was restored. Lesson: the unseal KMS grant is load-bearing; protect it with change review and deletion protection.
+3. **Audit fail-closed mistaken for an outage.** The disk of the file device had been full for days with no alert, because the socket device to the SIEM still worked. Then the SIEM went unreachable; with no device left to write to, Vault correctly refused requests it could not audit, and ~600 services failed to fetch creds on rollout. The team's first instinct — "disable auditing to restore service" — would have created a *blind* window during an incident. Correct fix was free disk space for the file device, and an alert for each device on its own. Impact: ~12 min platform-wide secret-read failures before the SIEM was restored.
+
+<!-- clip no-audit-record-no-answer -->
+
+4. **Auto-unseal KMS key over-locked.** An overzealous "least privilege" cleanup removed `kms:Decrypt` from the Vault unseal role. The running cluster was fine, because each node had the root key in memory, until a routine node replacement restarted a pod that could not unseal, then a deploy rolled the rest. With the third sealed node of five the majority was gone and Vault stopped answering. Result: a fully sealed cluster, RTO ~22 min while IAM was restored. Lesson: the unseal KMS grant is load-bearing; protect it with change review and deletion protection, and after each change to the unseal role restart one standby node and check that it unseals.
+
+<!-- clip restart-finds-the-kms-door-shut -->
 
 5. **CSI-mounted secret never rotates.** A team used the CSI Secrets Store driver and assumed rotation was automatic. It is not: the driver's rotation reconciler is **opt-in and off by default** (`--enable-secret-rotation`, with `--rotation-poll-interval`), so secrets were mounted at pod start and stayed stale for the pod's whole 30-day lifetime. A rotated upstream key meant half the fleet was using a dead credential after rotation. Impact: intermittent auth failures across ~120 pods until pods were force-recycled. Lesson: rotation semantics differ per delivery mechanism (ESO polls; CSI needs explicit rotation config; Agent renews leases).
 
@@ -845,7 +869,8 @@ Resolution: confirm revocation in audit; if it was a static KV third-party key, 
 ### Scaling formulas
 
 ```
-active_leases        = issuance_rate (/s) × dynamic_TTL (s)
+active_leases        = replicas that hold one (normal, renewed in place)
+                     = issuance_rate (/s) × dynamic_TTL (s)  (worst case, nobody renews)
 db_revocation_rate   ≈ issuance_rate (steady state)        # each expiry = 1 DROP
 audit_volume (B/s)   = total_ops (/s) × avg_entry_bytes
 raft_working_set (B) = active_leases×300 + active_tokens×600 + kv_bytes + meta
@@ -860,7 +885,7 @@ Per-node tuned throughput ≈ 10–15k req/s. Quorum: 5 voters tolerate 2 losses
 Targets: 50k reads/sec peak, 2,500 dynamic issuances/sec, 1h TTL, 8 regions.
 
 ```
-active_leases     = 2,500 × 3,600 = 9,000,000
+active_leases     = 2,500 × 3,600 = 9,000,000  (worst case; normal is ~30,000)
 db_drop_rate      ≈ 2,500 /s at PEAK. Role DDL is catalog-heavy: §9 shows ~67
                     CREATE ROLE/s taking a PostgreSQL cluster to 80% CPU, so
                     budget ~50/s per cluster, not 250/s. Two levers, used together:
@@ -890,7 +915,7 @@ The 250 DROP/s-per-cluster figure that a first pass produces is the trap here: i
 
 All instance lines are us-east-1 on-demand list at 730 hr/month; a Savings Plan or RI would take the compute lines down materially but is deliberately not assumed here. Note that the audit-log line alone is half the bill — this is a platform whose dominant cost is *proving what happened*, not doing it.
 
-Compare to AWS Secrets Manager at this volume: 20,000 secrets × $0.40/secret/mo = $8,000/mo *plus* $0.05 per 10k API calls. At 50k/s that is 4.32B calls/day, or 432,000 × $0.05 = **$21,600/day ≈ $648K/month in API charges alone** — 60x the whole Vault bill, before you notice that Secrets Manager cannot mint dynamic database users or do transit at all. Vault's compute model wins decisively at this read volume; the value is dynamic creds + transit, not just price.
+Compare to AWS Secrets Manager at this volume: 20,000 secrets × $0.40/secret/mo = $8,000/mo *plus* $0.05 per 10k API calls. Only the KV reads could move there: 12.5k/s is 1.08B calls/day, or 108,000 × $0.05 = **$5,400/day ≈ $162K/month in API charges alone**, 15x the whole Vault bill, before you notice that Secrets Manager cannot mint dynamic database users or do transit at all. Vault's compute model wins decisively at this read volume; the value is dynamic creds + transit, not just price.
 
 For node hardening, etcd-encryption (ESO materializes k8s Secrets), PodSecurity, and seccomp on Vault pods, follow [`cross_cutting/kubernetes_production_hardening.md`](cross_cutting/kubernetes_production_hardening.md).
 
@@ -899,19 +924,19 @@ For node hardening, etcd-encryption (ESO materializes k8s Secrets), PodSecurity,
 ## 11. Interview Discussion Points
 
 **Q1. Why are dynamic secrets fundamentally safer than rotating static secrets?**
-Dynamic secrets make the credential's *existence* time-bounded: TTL expiry is the rotation, executed automatically with no downtime window and no shared blast radius. Static rotation is a scheduled job that must coordinate every consumer simultaneously, fails open if any consumer misses the cutover, and still leaves a long-lived secret valid between rotations. With dynamic creds a leaked credential self-destructs within the TTL (1h here) and every issuance is uniquely attributable. Practically: reserve static for third-party keys you cannot mint, make everything you control dynamic.
+Dynamic secrets make the credential's *existence* time-bounded: TTL expiry is the rotation, executed automatically with no downtime window and no shared blast radius. Static rotation is a scheduled job that must coordinate every consumer simultaneously, fails open if any consumer misses the cutover, and still leaves a long-lived secret valid between rotations. With dynamic creds a leaked credential dies one TTL (1h here) after the last renewal, at `max_ttl` (24h) at the latest, and every issuance is uniquely attributable. Practically: reserve static for third-party keys you cannot mint, make everything you control dynamic.
 
 **Q2. How do you choose the dynamic-credential TTL?**
 It is a capacity decision as much as a security one. Active leases = issuance_rate × TTL, and each expiry triggers a DROP/REVOKE on the target DB at roughly the issuance rate. Shorter TTL shrinks the leak window but multiplies DB DDL load (5m TTL = 12× the CREATE/DROP churn of 1h). 1h is a common balance: short enough that a leak is contained, long enough that the database isn't drowning in role DDL. If you need a tighter window, shard the target DBs to absorb the revocation rate rather than blindly cutting TTL.
 
 **Q3. Walk through Kubernetes auth — why is it better than a static token?**
-The pod presents a projected ServiceAccount JWT (audience-bound, ~1h, kubelet-rotated). Vault verifies it via the cluster's TokenReview API, confirms the bound SA/namespace/audience match a role, and issues a short-lived Vault token scoped to that identity's policies. There is no static credential anywhere: the pod authenticates *as itself*, every action in audit shows the real ServiceAccount, and revoking the SA or rotating the projected token invalidates access. A static token, by contrast, is a long-lived bearer secret with no identity binding and no attribution.
+The pod presents a projected ServiceAccount JWT (audience-bound, ~1h, kubelet-rotated). Vault verifies it via the cluster's TokenReview API, confirms the bound SA/namespace/audience match a role, and issues a short-lived Vault token scoped to that identity's policies. There is no static credential anywhere: the pod authenticates *as itself*, every action in audit shows the real ServiceAccount, and with TokenReview a deleted pod or ServiceAccount can no longer log in. (A `jwt` mount cannot see the deletion, so there the JWT works until it expires.) A static token, by contrast, is a long-lived bearer secret with no identity binding and no attribution.
 
 **Q4. What is auto-unseal and what's the failure mode?**
 Vault encrypts its master key with a cloud KMS key; on start it calls KMS to unwrap and unseal automatically, removing the manual Shamir key-shard ceremony. This is essential for availability when pods restart or autoscale. The failure mode is that KMS becomes a hard unseal dependency: lose `kms:Decrypt` permission and new/restarted nodes seal; *delete* the KMS key and Vault is permanently, unrecoverably sealed. Mitigate with deletion protection, cross-region KMS replicas, and treating the unseal grant as load-bearing in change review (see §9 war story 4).
 
 **Q5. Why is Vault fail-closed on audit, and how do you operate around it?**
-If Vault cannot write an audit record, it refuses the request — because a successful operation with no audit trail is worse than a failed one in a security system. Operationally you run at least two audit devices (e.g., a local file device plus a socket device to your SIEM); Vault succeeds if any enabled device writes, so a SIEM outage degrades to file-only rather than blocking. The anti-pattern is disabling auditing to "restore service" during an incident — that creates a blind window exactly when you most need attribution.
+If Vault cannot write an audit record, it refuses the request — because a successful operation with no audit trail is worse than a failed one in a security system. Operationally you run at least two audit devices (e.g., a local file device plus a socket device to your SIEM); Vault succeeds if any enabled device writes, so a SIEM outage degrades to file-only rather than blocking. Alert on each device on its own, because one dead device is silent until the second one fails too. The anti-pattern is disabling auditing to "restore service" during an incident — that creates a blind window exactly when you most need attribution.
 
 **Q6. ESO vs Vault Agent sidecar vs CSI driver — when each?**
 ESO when you want a native Kubernetes Secret the whole ecosystem consumes, with central reconcile and GitOps workflow — ideal for KV. Vault Agent when you need lease *renewal* in place (short-TTL dynamic DB creds held in memory, renewed at 2/3 TTL) without materializing a k8s Secret. CSI Secrets Store when you want secrets mounted as files tied to pod lifecycle — but beware that its rotation reconciler is opt-in and off by default (`--enable-secret-rotation`), so an unconfigured install leaves mounted secrets stale for the pod's whole lifetime (§9 war story 5). Most orgs use ESO for static + Agent for dynamic, and avoid CSI as a default.

@@ -615,7 +615,7 @@ Five things to know:
   a lease                         ~ 1 KB              2,500 leases    ~   2.5 MB
   an identity entity + alias      ~ 2 KB              2,500 entities  ~   5.0 MB
   a KV v2 secret, 10 versions     ~ size x 10         3,000 secrets   ~  30-60 MB
-  a STORED pki certificate        ~ 2 KB              1,700 / day     ~ 3.4 MB / day  <-- unbounded
+  a STORED pki certificate        ~ 2 KB              1,250 / day     ~ 2.5 MB / day  <-- unbounded
 
   Rules of thumb that follow:
     - a healthy cluster of this shape sits comfortably in single-digit GB
@@ -768,7 +768,7 @@ vault write pki_int/issue/internal-service common_name="orders.svc.cluster.local
 
 The two flags in that role are the ones that decide whether your PKI mount survives contact with a real fleet:
 
-- **`no_store=true`** stops Vault writing every issued certificate into storage. At 5,000 pods with a 72h certificate you issue roughly **1,700 certificates a day**; storing them is unbounded growth in the barrier and a CRL that eventually cannot be fetched. The trade is that a `no_store` certificate **cannot be revoked** — which is fine, and is the modern answer: a 72-hour certificate does not need revocation, because expiry beats CRL propagation.
+- **`no_store=true`** stops Vault writing every issued certificate into storage. At 5,000 pods with a 72h certificate, renewed at two thirds of its life, you issue **2,500 certificates a day**; storing them is unbounded growth in the barrier and a CRL that eventually cannot be fetched. The trade is that a `no_store` certificate **cannot be revoked** — which is fine, and is the modern answer: a 72-hour certificate does not need revocation, because expiry beats CRL propagation.
 - **`generate_lease=false`** (the default) means issuance creates no lease. Setting it `true` makes every certificate a lease object, which is the fastest way to discover the §6.9 arithmetic the hard way.
 
 Other essentials: run a **root CA offline** and only an intermediate inside Vault; schedule `vault write pki_int/tidy` with `tidy_cert_store` and `tidy_revoked_certs` or the store grows forever; set `leaf_not_after_behavior` deliberately so a leaf whose TTL exceeds the issuer's is either truncated or rejected rather than silently wrong; and if you serve certificates to Kubernetes, prefer `cert-manager` with the Vault issuer over hand-rolled renewal.
@@ -1434,11 +1434,14 @@ A starting alert set, which takes about twenty minutes to write and is the diffe
   for: 10m
   # Usually storage pressure, and usually downstream of the lease count above.
 
-- alert: VaultAuditDeviceCount
-  expr: vault_audit_log_request_failure > 0
-  for: 1m
-  # Any audit write failure at all. With two devices this is a warning; with
+- alert: VaultAuditDeviceFailing
+  expr: increase(vault_audit_sink_failure[5m]) > 0
+  # One audit device cannot write. With two devices this is a warning; with
   # one it is already an outage, which is exactly why you run two.
+
+- alert: VaultAuditAllDevicesFailing
+  expr: increase(vault_audit_log_request_failure[5m]) > 0
+  # No audit device could write, so Vault refuses requests.
 
 - alert: VaultRaftCommitLatency
   expr: histogram_quantile(0.99, rate(vault_raft_storage_bolt_write_bucket[5m])) > 0.1
@@ -1827,7 +1830,7 @@ Transit (Enterprise) takes `type=ml-dsa`, `type=slh-dsa` and `type=hybrid`; a hy
 
 **Q: You are issuing 72-hour certificates to 5,000 pods from Vault's PKI engine. Which two settings decide whether that survives?**
 **Short:** `no_store=true` so certificates are not written into the barrier, and `generate_lease=false` so issuance does not create a lease object per certificate.
-At 5,000 pods with a 72-hour lifetime you issue roughly 1,700 certificates a day. With default settings each one is written into the storage backend, which grows the barrier without bound and produces a CRL that eventually cannot be fetched, and turning on `generate_lease` would additionally create a lease per certificate and rediscover the lease-count arithmetic the hard way. `no_store=true` means the certificate cannot be revoked, which sounds alarming and is the correct modern answer: a 72-hour certificate expires faster than a CRL propagates, so short lifetimes replace revocation rather than needing it. Round it out by keeping the root CA offline with only an intermediate in Vault, scheduling `pki/tidy`, setting `leaf_not_after_behavior` explicitly, and letting cert-manager drive renewal rather than hand-rolling it.
+At 5,000 pods with a 72-hour lifetime and renewal at two thirds of it (every 48 hours), you issue 2,500 certificates a day. With default settings each one is written into the storage backend, which grows the barrier without bound and produces a CRL that eventually cannot be fetched, and turning on `generate_lease` would additionally create a lease per certificate and rediscover the lease-count arithmetic the hard way. `no_store=true` means the certificate cannot be revoked, which sounds alarming and is the correct modern answer: a 72-hour certificate expires faster than a CRL propagates, so short lifetimes replace revocation rather than needing it. Round it out by keeping the root CA offline with only an intermediate in Vault, scheduling `pki/tidy`, setting `leaf_not_after_behavior` explicitly, and letting cert-manager drive renewal rather than hand-rolling it.
 
 **Q: Why is Integrated Storage the default recommendation over Consul, and what does it cost you?**
 **Short:** It collapses operating Vault and operating Vault's database into one system with one snapshot command, at the price of making Vault nodes stateful.

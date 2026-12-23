@@ -409,6 +409,8 @@ flowchart LR
 
 This is exactly where the "request reaches the server but the client times out" bug from section 12 hides: a security group auto-allows the return leg, but a NACL silently drops it unless you add the explicit outbound ephemeral-port rule.
 
+<!-- clip reply-dies-at-the-stateless-rule -->
+
 ---
 
 ## 7. Real-World Examples
@@ -491,7 +493,7 @@ UnhealthyThresholdCount: 3   # tolerate transient blips before draining
 
 **Pitfall 2: Expired TLS certificate.** Manual certs expire silently; the site goes hard-down at midnight UTC. Shrinking public lifetimes (200 days from 2026-03-15, 47 days from 2029-03-15) multiply the number of renewals that can fail. FIX: automate issuance/renewal (ACM renews the certificates it issues, not imported ones; cert-manager + an ACME issuer in Kubernetes), renew by percentage of lifetime or ARI instead of a fixed interval, and **alert when a renewal time passes without reissue**. A fixed "< 21 days to expiry" alert fires on every healthy 47-day certificate, which renews with about 16 days left.
 
-**Pitfall 3 — NACL asymmetry.** Someone adds a stateless NACL allowing inbound `:443` but forgets outbound on ephemeral ports; responses are dropped and connections hang with no log. FIX: prefer stateful security groups; if NACLs are required, always allow the ephemeral return range.
+**Pitfall 3 — NACL asymmetry.** Someone adds a stateless NACL allowing inbound `:443` but forgets outbound on ephemeral ports; responses are dropped and connections hang, and neither the client nor the server gets an error. VPC Flow Logs show it as an inbound `ACCEPT` and an outbound `REJECT`. FIX: prefer stateful security groups; if NACLs are required, always allow the ephemeral return range.
 
 ---
 

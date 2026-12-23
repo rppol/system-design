@@ -194,6 +194,7 @@ jobs:
           npm test                   # unit tests run early/fast
   build:
     needs: test                      # gate: only build if tests pass
+    if: github.event_name == 'push'  # PR runs stop after test; the deploy jobs need build, so they are skipped too
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1           # v7.0.1
@@ -234,9 +235,9 @@ speedup       = uncached wall-clock / cached wall-clock
 saved per run = uncached - cached
 ```
 
-**Put simply.** "A cache does not shave a percentage off every step — it deletes whole steps, so the speedup is set by how much of the run was cacheable work in the first place."
+**Put simply.** "A cache does not shave a percentage off every step. It takes most of the work out of the heavy steps, so the speedup is set by how much of the run was cacheable work in the first place."
 
-That is why caching is the single biggest lever here and not merely one optimization among several: the dependency install and the image build were essentially *all* of the runtime, so removing them collapses the run rather than trimming it.
+That is why caching is the single biggest lever here and not merely one optimization among several: the dependency install and the image build were essentially *all* of the runtime, so shrinking both collapses the run rather than trimming it.
 
 | Symbol | What it is |
 |--------|------------|
@@ -316,7 +317,9 @@ test:
   script: [npm ci --cache .npm --prefer-offline, npm test]
 ```
 
-**Cache poisoning.** A cache is a write path into later builds. If untrusted code can save an entry under a key that a release job restores, it can plant a modified dependency or build tool, and the release job runs it with release credentials. The classic route was a `pull_request_target` or `issue_comment` workflow that checked out a fork's code: those triggers run in the default-branch context, so their saves landed in the cache that `main` reads. Since 2026-06-26 GitHub issues read-only cache tokens to triggers that a non-collaborator can start in default-branch context, and `actions/cache` logs a warning and skips the save. The rule still applies on every platform: a job that runs untrusted code must not write a cache that a trusted job reads, and a release job should build from a clean install rather than from a restored cache.
+<!-- clip fork-run-writes-the-cache-the-release-reads -->
+
+**Cache poisoning.** A cache is a write path into later builds. If untrusted code can save an entry under a key that a release job restores, it can plant a modified dependency or build tool, and the release job runs it with release credentials. The classic route was a `pull_request_target` or `issue_comment` workflow that checked out a fork's code: those triggers run in the default-branch context, so their saves landed in the cache that `main` reads. Since 2026-06-26 GitHub issues read-only cache tokens to triggers that a non-collaborator can start in default-branch context, and `actions/cache` logs a warning and skips the save. An explicit `cache-mode: write` on such a workflow gives the write access back, so leave it at the `read` default. The rule still applies on every platform: a job that runs untrusted code must not write a cache that a trusted job reads, and a release job should build from a clean install rather than from a restored cache.
 
 ### Parallelism and the dependency graph
 
@@ -461,6 +464,8 @@ deploy-prod:    {needs: deploy-staging, steps: [{run: deploy prod registry/app:$
 
 **Pitfall 4 — `cancel-in-progress` on the deploy job.** A team adds one workflow-level concurrency block to stop wasted PR runs, and it also covers the production deploy job. Two merges land 40 seconds apart; the second run cancels the first while its database migration is half applied, and the second run then fails on the inconsistent schema.
 
+<!-- clip newer-push-kills-the-half-done-deploy -->
+
 ```yaml
 # BROKEN: one group for everything, so a newer push kills an in-flight deploy
 concurrency:
@@ -586,7 +591,7 @@ GitHub scopes caches by ref. A run can restore entries from its own branch and f
 
 **Q: How can a CI cache become a supply-chain attack path?**
 **Short:** If untrusted code can save an entry under a key a trusted job restores, it can plant a modified dependency or tool that later runs with release credentials.
-A cache is code or data that a later job runs without checking it. The known route on GitHub was a `pull_request_target`, `issue_comment` or similar workflow that ran fork code in the default-branch context, where its saves went into the cache `main` and release jobs read. GitHub has issued read-only cache tokens to those untrusted triggers since 2026-06-26, so `actions/cache` skips the save with a warning. The design rules still hold on any platform: jobs that run untrusted code must not write caches that trusted jobs read, use `cache:policy: pull` or the equivalent on such jobs, and build release artifacts from a clean, lockfile-pinned install.
+A cache is code or data that a later job runs without checking it. The known route on GitHub was a `pull_request_target`, `issue_comment` or similar workflow that ran fork code in the default-branch context, where its saves went into the cache `main` and release jobs read. GitHub has issued read-only cache tokens to those untrusted triggers since 2026-06-26, so `actions/cache` skips the save with a warning, unless the workflow sets `cache-mode: write` itself. The design rules still hold on any platform: jobs that run untrusted code must not write caches that trusted jobs read, use `cache-mode: read` on GitHub or `cache:policy: pull` on GitLab for such jobs, and build release artifacts from a clean, lockfile-pinned install.
 
 **Q: Your repository's Actions cache keeps missing even though keys look correct. What do you check?**
 **Short:** Check eviction: at the 10 GB default limit GitHub drops least recently used entries and deletes ones unused for 7 days, so large per-branch saves can push out main's cache.
@@ -602,7 +607,7 @@ A concurrency group allows one running job or workflow per group key, so keying 
 
 **Q: An 8-way sharded test job finishes in 12 minutes when the serial suite takes 40. Why not 5, and how do you fix it?**
 **Short:** Wall clock is the slowest shard plus fixed per-job setup, so an uneven split by file count dominates; split by recorded test timings and stop adding shards once setup dominates.
-Sharding divides the suite across parallel jobs, and the job finishes when its slowest shard finishes. Splitting by file count puts slow integration files together, so one shard takes 11 minutes while the others take 3, and every shard also pays the fixed setup cost (checkout, cached install, report upload, about 1.5 minutes here). Splitting by recorded durations evens the shards to about 40 / 8 = 5 minutes, giving roughly 6.5 minutes of wall clock for 8 x 6.5 = 52 runner-minutes, 25% more compute than one 41.5-minute runner. Feed JUnit timing reports from the last run into the splitter, set `fail-fast: false` so one failing shard does not hide the others' results, and stop adding shards when the fixed setup becomes the larger part of each job.
+Sharding divides the suite across parallel jobs, and the job finishes when its slowest shard finishes. Splitting by file count puts slow integration files together, so one shard takes 11 minutes while the others average about 4 (29 minutes over 7 shards), and every shard also pays the fixed setup cost (checkout, cached install, report upload, about 1.5 minutes here). Splitting by recorded durations evens the shards to about 40 / 8 = 5 minutes, giving roughly 6.5 minutes of wall clock for 8 x 6.5 = 52 runner-minutes, 25% more compute than one 41.5-minute runner. Feed JUnit timing reports from the last run into the splitter, set `fail-fast: false` so one failing shard does not hide the others' results, and stop adding shards when the fixed setup becomes the larger part of each job.
 
 **Q: In a multi-service repo, would you run one big pipeline or a separate pipeline per service?**
 **Short:** Tightly coupled services in a monorepo often share one pipeline, while independently deployable services are better served by per-service pipelines that isolate blast radius.
@@ -653,6 +658,8 @@ sequenceDiagram
 ```
 
 *The artifact tested != the artifact shipped.*
+
+<!-- clip second-build-pulls-another-library -->
 
 ```yaml
 # FIX: single build, immutable digest, promoted unchanged; deps locked.

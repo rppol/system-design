@@ -1,0 +1,129 @@
+# Two logs are broken, and Vault itself is fine. Why does it refuse to answer?
+writer devops-05
+page devops/case_studies/design_secrets_management_platform.md
+stage 3.6 4.2 100
+example 1 2 3 the numbers of the requests in this drawing
+A server 0.9,1.15 blue h=34 "app"
+V lock 3.55,1.15 blue h=34 "Vault"
+R value 2.92,1.75 grey hidden "secret 1"
+S value 2.92,1.75 grey hidden "secret 2"
+T value 2.92,1.75 grey hidden "secret 3"
+w text 1.95,1.75 ""
+X folder 2.3,2.92 grey h=24 "archive" ""
+F cells 1.25,2.95 grey "_ _ _" side=42 tall=36
+ft text 1.25,3.3 "log file on the disk"
+fs text 1.25,3.5 "1 place is free"
+G cells 3.35,2.95 grey "_ _ _" side=42 tall=36
+h1 value F[0] green "old"
+h2 value F[1] green "old"
+gt text 3.35,3.3 "log server"
+gs text 3.35,3.5 "works"
+a1 value 3.55,1.75 blue hidden "1"
+b1 value 3.55,1.75 blue hidden "1"
+a2 value 3.55,1.75 blue hidden "2"
+b2 value 3.55,1.75 blue hidden "2"
+a3 value 3.55,1.75 blue hidden "3"
+b3 value 3.55,1.75 blue hidden "3"
+lg text 0.53,3.85 left "blue number: record of a request. green: saved, or sent"
+lh text 0.53,4.02 left "grey answer: Vault holds it. red: cannot save, or refused"
+o1 text 0.53,4.3 left ""
+o2 text 0.53,4.48 left ""
+
+> Vault first writes each request into two logs. Only then does it answer.
+quote We log audit to a local file device *and* a socket device shipping to a SIEM.
+quote a request MUST NOT succeed if it cannot be audited
+send A V "request 1"
+then show R
+set w "held"
+show a1
+show b1
+then move a1 F[2]
+move b1 G[0]
+then paint a1+b1 green
+set fs "full"
+then paint R green
+set w ""
+then move R 0.9,1.75
+expect 2 a1+b1 green
+expect 1 R green
+
+> The disk is full now. The log server saves the record: one log is enough.
+quote The disk of the file device had been full for days with no alert, because the socket device to the SIEM still worked.
+quote Vault succeeds if *any* enabled device writes
+hide R
+paint F[0..2] red
+send A V "request 2"
+then show S
+set w "held"
+show a2
+show b2
+then move a2 1.7,2.46
+move b2 G[1]
+then paint a2 red
+paint b2 green
+then hide a2
+then paint S green
+set w ""
+then move S 0.9,1.75
+expect 2 b1+b2 green
+expect 1 S green
+
+> The log server fails too. No log can save the record, so Vault refuses.
+quote with no device left to write to, Vault correctly refused requests it could not audit
+hide S
+paint G[0..2] red
+set gs "down"
+send A V "request 3"
+then show T
+set w "held"
+show a3
+show b3
+then move a3 1.7,2.46
+move b3 3.55,2.46
+then paint a3+b3 red
+then paint T red
+set w ""
+then send V A "no" red
+then set o1 "no log can save: no app gets a secret"
+expect 2 a3+b3 red
+expect 1 T red
+
+> Do not turn the logs off. Old records move to an archive: now the disk has room.
+quote Correct fix was free disk space for the file device, and an alert for each device on its own.
+hide a3+b3
+hide T
+set w ""
+move h1 0.79,2.46
+paint F[0..2] grey
+set fs "1 place is free"
+then move h1 2.3,2.46
+then move h1 2.3,2.66
+then hide h1
+paint X blue
+set X "1 record"
+then move h2 1.25,2.46
+set fs "2 places are free"
+then move h2 2.3,2.46
+then move h2 2.3,2.66
+then hide h2
+set X "2 records"
+paint a3+b3 blue
+move b3 3.55,1.75
+move a3 3.55,1.75
+paint T grey
+then send A V "request 3"
+then show T
+set w "held"
+show a3+b3
+then move a3 F[0]
+move b3 3.55,2.46
+set fs "1 place is free"
+then paint a3 green
+paint b3 red
+then paint T green
+set w ""
+then move T 0.9,1.75
+then set o2 "one log saves: Vault answers. watch each log alone"
+expect 1 T green
+expect 2 a1+a3 green
+expect 1 b3 red

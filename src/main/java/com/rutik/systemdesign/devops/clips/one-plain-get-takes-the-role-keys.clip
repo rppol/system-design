@@ -1,0 +1,71 @@
+# How does one web address give away the keys of a server?
+writer devops-06
+page devops/cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md
+stage 3.6 4.5 100
+A detective 0.78,1.4 red h=34 "attacker" ""
+I cells 2.05,1.95 grey "_" side=124 tall=282
+it text 2.05,0.69 "your server"
+P gateway 2.05,1.52 grey h=34 "proxy" "opens URLs"
+M key 3.53,1.52 gold h=30 "key service" "run by AWS"
+H value 2.34,0.97 red hidden "header"
+B gear 2.05,2.58 blue h=34 "your app" ""
+KA value 0.78,2.25 gold hidden "keys"
+T value 1.76,3.16 green hidden "token"
+KB value 2.33,3.16 gold hidden "keys"
+lg text 0.53,3.68 left "red: attacker, refused. gold: keys. green: token"
+vt text 0.53,3.88 left "IMDSv1: a plain GET is enough"
+o1 text 0.53,4.12 left ""
+o2 text 0.53,4.3 left ""
+
+> A proxy on your server opens any web address (URL) that a visitor sends.
+quote a proxy that forwards any URL
+send A P "URL" red
+
+> It is an address that only this server can reach. One plain GET: out come keys.
+quote IMDSv1 is a plain `GET`
+quote so a header-less GET returns credentials
+send P M "GET" red
+then send M P "keys" gold
+
+> The proxy passes the answer on. The attacker now holds the keys of the server.
+quote receives the instance role's keys
+send P A "keys" gold
+then show KA
+set A "has keys"
+set o1 "before, IMDSv1: one GET gives the keys away"
+expect 1 KA gold
+
+> Start again with IMDSv2: each GET needs a token. The same trick gets a 401.
+quote every GET carries the token. With HttpTokens=required a GET without it gets 401
+hide KA
+set A ""
+set vt "IMDSv2: PUT for a token, then GET with it"
+then send A P "URL" red
+then send P M "GET" red
+then send M P "401" red
+
+> The attacker asks for a token. The proxy adds a header with the sender: refused.
+quote IMDS rejects a `PUT` that carries `X-Forwarded-For`
+send A P "PUT" red
+then show H from P
+set P "adds a header"
+then send P M "PUT" red
+move H 3.08,0.97
+then send M P "no" red
+then paint P red
+set P "no token"
+expect 1 H red
+
+> Your own app asks directly. It gets a token, shows it, and gets the keys.
+quote The legitimate caller makes two calls
+hide H
+send B M "PUT"
+then send M B "token" green
+then show T
+then send B M "GET, token" green
+then send M B "keys" gold
+then show KB
+then set o2 "now, IMDSv2: no token for the proxy, no keys"
+expect 1 P red
+expect 1 T green
+expect 1 KB gold

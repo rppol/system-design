@@ -240,6 +240,8 @@ grep -qxF 'export PATH=$PATH:/opt/bin' ~/.bashrc \
   || echo 'export PATH=$PATH:/opt/bin' >> ~/.bashrc
 ```
 
+<!-- clip second-run-changes-nothing-or-appends-again -->
+
 ### Retry with exponential backoff
 
 ```bash

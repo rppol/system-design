@@ -1,0 +1,72 @@
+# The server gets a token, its container does not. Where does the reply end?
+writer devops-06
+page devops/cloud_fundamentals_and_aws/cloud_fundamentals_and_aws.md
+stage 3.6 4.25 100
+math 1 - 1 = 0
+math 2 - 1 = 1
+M key 0.88,1.35 gold h=32 "key service" "hop limit: 1"
+I cells 2.72,1.83 grey "_" side=250 tall=254
+it text 2.1,0.69 "your server"
+H gear 3.3,0.98 blue h=32 "host program" ""
+R gateway 2.1,2.6 grey h=34 "bridge" "takes 1 hop"
+C container 3.3,2.6 blue h=34 "container" ""
+A value 1.02,2.02 blue hidden "token: 1 hop"
+B value 1.02,2.02 blue hidden "token: 1 hop"
+D value 1.02,2.02 blue hidden "token: 2 hops"
+W bar 2.45,3.35 orange hidden w=110 0 "container" "waits"
+lg text 0.53,3.67 left "blue: on its way. green: arrived. red: dropped"
+lh text 0.53,3.84 left "orange: waits. hop: a step into the next network"
+o1 text 0.53,4.05 left ""
+o2 text 0.53,4.23 left ""
+
+> A program on the server asks for a token. The reply needs no extra hop.
+quote IMDSv2 adds a session token
+quote The `PUT` response has an IP TTL (hop limit) of 1 by default
+send H M "PUT"
+then show A
+then move A 3.3,1.47
+then paint A green
+expect 1 A green
+
+> A container sits behind a bridge, a small router. Its question gets out.
+quote A container on a bridged network is one more hop from IMDS than the host
+send C R "PUT"
+then send R M "PUT"
+expect 1 C blue
+
+> The reply may cross 1 hop. The bridge takes that hop, 0 is left: dropped.
+quote The token packet dies after one hop
+quote so the token packet is dropped
+show B
+then move B 2.1,1.99
+then set B "token: 0 hops"
+then paint B red
+expect 1 A green
+
+> The container knows nothing of it. It waits for a token that never arrives.
+quote the SDK waits for a token that never arrives before it gives up or falls back
+dim B
+paint C orange
+show W
+then fill W 1
+then set o1 "hop limit 1: the reply ends at the bridge"
+expect 1 C orange
+
+> Start again with a hop limit of 2. The container asks for its token.
+quote AWS recommends a hop limit of `2` when the instance hosts containers
+hide A+B+W
+paint C blue
+set M "hop limit: 2"
+then send C R "PUT"
+then send R M "PUT"
+expect 1 C blue
+
+> The bridge takes one hop again. One is left, and the token arrives.
+quote AWS recommends a hop limit of `2` when the instance hosts containers
+show D
+then move D 2.1,1.99
+then set D "token: 1 hop"
+then move D 3.3,1.99
+then paint D green
+then set o2 "hop limit 2: the reply gets to the container"
+expect 1 D green

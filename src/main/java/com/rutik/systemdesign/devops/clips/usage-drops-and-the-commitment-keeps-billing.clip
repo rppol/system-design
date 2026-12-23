@@ -1,0 +1,93 @@
+# You promise to pay for ten slots. What does the bill do when you need seven?
+writer devops-06
+page devops/cloud_cost_optimization_finops/cloud_cost_optimization_finops.md
+stage 3.6 4.35 100
+math 1,000 * 0.5 = 500
+math 10 * 1,000 = 10,000
+math 10 * 500 = 5,000
+math 10 - 3 = 7
+Y user 0.95,0.95 grey h=32 "you"
+A cloud 3.5,0.95 grey h=32 "AWS"
+B bar 1.95,1.65 purple w=130 1 "bill" "$10,000 a month"
+S cells 2.3,2.35 hidden grey "_ _ _ _ _ _ _ _ _ _" side=26 tall=28 "savings plan: each slot costs $500 a month"
+O cells 2.3,3.28 grey "_" side=310 tall=34 "no plan: each ball costs $1,000 a month"
+d0 dot 0.95,3.28 blue
+d1 dot 1.25,3.28 blue
+d2 dot 1.55,3.28 blue
+d3 dot 1.85,3.28 blue
+d4 dot 2.15,3.28 blue
+d5 dot 2.45,3.28 blue
+d6 dot 2.75,3.28 blue
+d7 dot 3.05,3.28 blue
+d8 dot 3.35,3.28 blue
+d9 dot 3.65,3.28 blue
+lg text 0.53,3.75 left "blue ball: servers that run all month"
+lh text 0.53,3.92 left "green slot: paid and used. red slot: paid and empty"
+o1 text 0.53,4.14 left ""
+o2 text 0.53,4.32 left ""
+
+> Ten groups of servers run all month. At full price they cost $10,000.
+quote A $10,000/month On-Demand-equivalent baseline
+send Y A "$10,000" purple
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> A savings plan: you promise to pay for ten slots for years. Each is half price.
+quote you pay the committed dollars whether or not you use them
+quote 3-yr Compute SP at ~50% off
+show S
+then
+move d0 S[0]
+move d1 S[1]
+move d2 S[2]
+move d3 S[3]
+move d4 S[4]
+move d5 S[5]
+move d6 S[6]
+move d7 S[7]
+move d8 S[8]
+move d9 S[9]
+then paint S[0..9] green
+fill B 5/10
+set B "$5,000 a month"
+then send Y A "$5,000" purple
+expect 10 S green
+
+> Later you need less. Three groups of servers stop, and their slots stay.
+quote usage shrinking 30% after a refactor
+hide d7+d8+d9
+then paint S[7..9] red
+expect 3 S red
+expect 7 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> The next bill is $5,000 again. Three empty slots eat $1,500 of it.
+quote 5,000 - 3,500 = 1,500/mo paid for nothing
+math 3 * 500 = 1,500
+send Y A "$5,000" purple
+then set o1 "10 slots: $5,000 a month, $1,500 of it wasted"
+expect 3 S red
+
+> Start again. Promise only seven slots. The other three groups pay full price.
+quote cover only the stable 70-90% baseline
+quote 3,500 + 3,000 OD
+math 7 * 500 + 3 * 1,000 = 6,500
+hide S[7..9]
+move d7 3.05,3.28
+move d8 3.35,3.28
+move d9 3.65,3.28
+then show d7+d8+d9
+fill B 6.5/10
+set B "$6,500 a month"
+then send Y A "$6,500" purple
+expect 7 S green
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
+
+> The same three groups stop. The bill falls to $3,500, and no slot is empty.
+quote The 70% row saves less in the good case and nothing is wasted in the bad one
+math 7 * 500 = 3,500
+hide d7+d8+d9
+then fill B 3.5/10
+set B "$3,500 a month"
+then send Y A "$3,500" purple
+then set o2 "7 slots: $3,500 a month, nothing wasted"
+expect 7 S green
+expect 7 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
