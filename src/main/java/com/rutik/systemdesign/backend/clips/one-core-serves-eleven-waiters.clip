@@ -1,18 +1,18 @@
 # Thread pool size: why can one core serve 11 threads?
 writer backend-01
 page backend/async_and_concurrency_patterns/async_and_concurrency_patterns.md
-stage 3.6 3.85 100
-L cells 0.72,1.92 grey "1|2|3|4|5|6|7|8|9|10|11" side=24 tall=14
-L12 cells 0.72,3 grey "12" side=24 tall=14
+stage 3.6 4.25 100
+L cells 0.72,2.1 grey "1|2|3|4|5|6|7|8|9|10|11" side=24 tall=17
+L12 cells 0.72,3.35 grey "12" side=24 tall=17
 lt text 0.76,0.78 "thread"
-T cells 2.42,1.92 grey "_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=14
-T12 cells 2.42,3 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=14
+T cells 2.42,2.1 grey "_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=17
+T12 cells 2.42,3.35 grey "_ _ _ _ _ _ _ _ _ _ _ _" side=20 tall=17
 tt text 2.42,0.78 "time: 1 box is 5 ms"
-g text 2.3,3.26 "purple dot: the core. blue: a thread waits"
-b bar 2.4,3.52 gold w=170 0 "core at work" ""
-E cells 2.3,4 gold hidden "11 11 11 11 11 11 11 11" side=30 tall=24 "8 cores, 11 threads each: 88 threads"
+g text 2.3,3.63 "purple dot: the core. blue: a thread waits"
+b bar 2.4,3.9 gold w=170 0 "core at work" ""
+E cells 2.3,4.38 gold hidden "11 11 11 11 11 11 11 11" side=30 tall=24 "8 cores, 11 threads each: 88 threads"
 K dot 1.18,0.98 purple hidden
-k12 dot 0.96,3 orange hidden
+k12 dot 0.96,3.35 orange hidden
 example 1..12 the numbers of the threads in the drawing
 
 > A task works 5 ms on the core. Then it waits 50 ms for the database.
