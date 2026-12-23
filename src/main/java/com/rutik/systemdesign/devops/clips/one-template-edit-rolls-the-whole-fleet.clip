@@ -1,0 +1,136 @@
+# One edit changes 60 clusters. How do you test it on one cluster first?
+writer devops-13
+page devops/multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+stage 3.6 3.8 100
+math 60 - 1 = 59
+example 1 2 3 the canary, and the numbers of the three Regions
+k0 cells 2.86,0.8 blue "_" side=12 tall=12
+k1 cells 1.82,1.2 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+k2 cells 1.74,1.64 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+k3 cells 1.74,2.08 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+k4 cells 1.74,2.52 blue "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+o0 cells 2.86,0.8 orange hidden "_" side=12 tall=12
+o1 cells 1.82,1.2 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+o2 cells 1.74,1.64 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+o3 cells 1.74,2.08 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+o4 cells 1.74,2.52 orange hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+r0 cells 2.86,0.8 red hidden "_" side=12 tall=12
+r1 cells 1.82,1.2 red hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+r2 cells 1.74,1.64 red hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+r3 cells 1.74,2.08 red hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+r4 cells 1.74,2.52 red hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+g0 cells 2.86,0.8 green hidden "_" side=12 tall=12
+g1 cells 1.82,1.2 green hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+g2 cells 1.74,1.64 green hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+g3 cells 1.74,2.08 green hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+g4 cells 1.74,2.52 green hidden "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=12 tall=12
+e0 text 2.97,0.8 ""
+e1 text 2.97,1.2 ""
+e2 text 2.97,1.64 ""
+e3 text 2.97,2.08 ""
+e4 text 2.97,2.52 ""
+l0 text 0.53,0.8 left "1 canary: for tests"
+l1 text 0.53,1.02 left "14 more, not for users"
+l2 text 0.53,1.46 left "15 for users, Region 1"
+l3 text 0.53,1.9 left "15 for users, Region 2"
+l4 text 0.53,2.34 left "15 for users, Region 3"
+C file-text 3.75,2.81 grey h=30 "class v1" "old type"
+U user 3.75,1.96 grey h=30 "you"
+V file-text 3.75,1.06 grey hidden h=30 "class v2" "new type"
+link C e0
+link C e1
+link C e2
+link C e3
+link C e4
+p value 3.75,1.8 orange hidden "new"
+f value 3.75,1.8 green hidden "repair"
+lg text 0.53,3.27 left "small box: one cluster. grey line: the class it uses"
+lh text 0.53,3.45 left "blue: runs the old type. orange: changes over"
+li text 0.53,3.63 left "red: new type fails. green: new type works"
+o1x text 0.53,3.88 left ""
+o2x text 0.53,4.06 left ""
+
+> 60 clusters read one shared class. It tells each one which machine type to use.
+quote A `ClusterClass` is the shared template
+quote runs 60 Cluster API clusters from one ClusterClass
+send C e0+e1+e2+e3+e4
+expect 60 k0+k1+k2+k3+k4 blue
+
+> You write a new machine type into the class. All 60 clusters take it at once.
+quote every cluster using the class reconciles toward it
+quote all 60 clusters start a machine rollout immediately
+show p
+then move p 3.75,2.65
+then hide p
+set C "new type"
+then send C e0+e1+e2+e3+e4 orange
+then show o0+o1+o2+o3+o4
+expect 60 o0+o1+o2+o3+o4 orange
+
+> The new type has a fault, and all 60 have it. You hear of it from your users.
+quote the first signal that the new type fails a driver check comes from production
+show r0+r1+r2+r3+r4
+then send e3 U red
+then set o1x "edit the class: 60 clusters fail"
+expect 60 r0+r1+r2+r3+r4 red
+
+> Start again. The old class stays as it is. The new type goes into a class v2.
+quote standard-aws-v2 carries the new instance type. standard-aws-v1 stays untouched.
+hide o0+o1+o2+o3+o4+r0+r1+r2+r3+r4
+set C "old type"
+then show V from U
+expect 60 k0+k1+k2+k3+k4 blue
+
+> Only the canary moves to v2. It fails and tells you. The other 59 still work.
+quote rebase one cluster at a time (canary first)
+unlink C e0
+then link V e0
+then send V e0 orange
+then show o0
+then show r0
+hide o0
+then send e0 U red
+expect 1 r0 red
+expect 59 k1+k2+k3+k4 blue
+
+> You repair v2. The canary takes it, and now the new type works.
+quote the blast radius to the clusters already rebased
+show f
+then move f 3.75,0.9
+then hide f
+then send V e0 orange
+then hide r0
+show o0
+then show g0
+hide o0
+then send e0 U green
+expect 1 g0 green
+
+> Then 14 move, then 15, 15 and 15. Each waits until the one before it works.
+quote 1 canary, 14 non-production and 45 production in three Regions of 15
+unlink C e1
+link V e1
+then send V e1 orange
+then show o1
+then show g1
+hide o1
+then unlink C e2
+link V e2
+then send V e2 orange
+then show o2
+then show g2
+hide o2
+then unlink C e3
+link V e3
+then send V e3 orange
+then show o3
+then show g3
+hide o3
+then unlink C e4
+link V e4
+then send V e4 orange
+then show o4
+then show g4
+hide o4
+then set o2x "new class, in waves: 1 cluster fails, 59 do not"
+expect 60 g0+g1+g2+g3+g4 green

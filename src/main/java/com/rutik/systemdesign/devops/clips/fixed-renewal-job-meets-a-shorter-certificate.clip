@@ -1,0 +1,119 @@
+# The renewal job runs on time. Why does the certificate still end?
+writer devops-13
+page devops/networking_for_devops/networking_for_devops.md
+stage 3.6 3.92 100
+example 0 1 2 3 15 20 30 40 three certificates that all start on day 0
+math 90 - 60 = 30
+math 60 - 45 = 15
+math 64 * 2 / 3 = 42.67
+math 64 - 43 = 21
+math 45 * 2 / 3 = 30
+math 45 - 30 = 15
+J gear 2.02,0.95 grey h=26 beside "job" "every 60 days"
+L cells 0.7,2.03 grey "_" side=2 tall=164
+T text 0.7,1.0 left "day 0"
+a1 cells 1.69,1.5 blue "_" side=198 tall=20
+at1 text 1.184,1.5 "lives 90 days"
+n1 cells 3.01,1.73 green "next" side=198 tall=20 hidden
+s1 text 2.8,1.5 left ""
+a2 cells 1.404,2.02 blue "_" side=141 tall=20 hidden
+at2 text 1.184,2.02 ""
+n2 cells 2.724,2.25 green "next" side=141 tall=20 hidden
+s2 text 2.8,2.02 left ""
+a3 cells 1.195,2.54 blue "_" side=99 tall=20 hidden
+at3 text 1.184,2.54 ""
+n3 cells 2.515,2.77 green "next" side=99 tall=20 hidden
+s3 text 2.8,2.54 left ""
+m1 cells 3.01,1.73 green "next" side=198 tall=20 hidden
+m2 cells 2.35,2.25 green "next" side=141 tall=20 hidden
+m3 cells 1.855,2.77 green "next" side=99 tall=20 hidden
+U user 1.492,3.2 grey h=26 hidden beside "visitor"
+lg text 0.53,3.57 left "blue: a certificate that works. green: the next one"
+lh text 0.53,3.75 left "red: no working certificate. grey line: today"
+o1 text 0.53,3.99 left ""
+o2 text 0.53,4.17 left ""
+
+> A job renews a certificate every 60 days. It lives 90 days: 30 to spare.
+quote A cron job that renews every 60 days worked for 90-day certificates
+move L 1.36,2.03
+set T "day 30"
+then move L 2.02,2.03
+set T "day 60"
+then show n1 from J
+then set s1 "job: 30 days early"
+expect 1 n1 green
+
+> From February 2027 Let's Encrypt gives 64 days. The job is then 4 days early.
+quote leaves 4 days of margin on Let's Encrypt's 64-day certificates from 2027-02-10
+move L 0.7,2.03
+set T "day 0"
+show a2
+set at2 "lives 64 days"
+then move L 1.36,2.03
+set T "day 30"
+then move L 2.02,2.03
+set T "day 60"
+then show n2 from J
+then set s2 "job: 4 days early"
+expect 1 n2 green
+
+> From 2028 it gives 45 days. The certificate ends, and the job still waits.
+quote lets every 45-day certificate expire from 2028-02-16
+move L 0.7,2.03
+set T "day 0"
+show a3
+set at3 "lives 45 days"
+then move L 1.03,2.03
+set T "day 15"
+then move L 1.36,2.03
+set T "day 30"
+then move L 1.69,2.03
+set T "day 45"
+then paint a3[0] red
+set at3 "has ended"
+expect 1 a3 red
+
+> For 15 days each visitor gets an error. Then the job runs, 15 days too late.
+quote after which every certificate expires 15 days before the job runs
+show U
+then send U a3 lost
+then move L 2.02,2.03
+set T "day 60"
+then show n3 from J
+then set s3 "job: 15 days late"
+then set o1 "every 60 days: 30 early, 4 early, 15 late"
+expect 1 a3 red
+
+> Start again. Now the job follows the life of the certificate, not the calendar.
+quote Renewal has to follow the certificate, not the calendar
+hide U
+hide n1+n2+n3
+set s1 ""
+set s2 ""
+set s3 ""
+paint a3[0] blue
+set at3 "lives 45 days"
+move L 0.7,2.03
+set T "day 0"
+then set J "at 2/3 of its life"
+expect 3 a1+a2+a3 blue
+
+> It renews at two thirds of each life: day 30, 43 and 60. None ends too soon.
+quote cert-manager defaults to renewing two-thirds of the way through the duration
+move L 1.36,2.03
+set T "day 30"
+then show m3 from J
+set s3 "job: 15 days early"
+then move L 1.646,2.03
+set T "day 43"
+then show m2 from J
+set s2 "job: 21 days early"
+then move L 1.69,2.03
+set T "day 45"
+dim a3
+then move L 2.02,2.03
+set T "day 60"
+then show m1 from J
+set s1 "job: 30 days early"
+then set o2 "at 2/3 of its life: 30, 21 and 15 days early"
+expect 3 m1+m2+m3 green

@@ -88,8 +88,7 @@ flowchart LR
     Render --> Wait(wait for db<br/>nc -z db 5432)
     Wait -.-> Timeout{"ready within 30s?"}
     Timeout -- "no" --> Fail(exit 1)
-    Timeout -- "yes" --> Trap(trap TERM INT<br/>graceful_shutdown)
-    Trap --> Exec(["exec $@ <br/>app becomes PID 1"])
+    Timeout -- "yes" --> Exec(["exec $@ <br/>app becomes PID 1<br/>and gets SIGTERM"])
 
     class Start io
     class Flags mathOp
@@ -98,7 +97,6 @@ flowchart LR
     class Wait mathOp
     class Timeout mathOp
     class Fail lossN
-    class Trap mathOp
     class Exec train
 ```
 
@@ -214,6 +212,8 @@ local v=$(aws sts get-caller-identity --query Account --output text)
 local v
 v=$(aws sts get-caller-identity --query Account --output text)
 ```
+
+<!-- clip die-never-runs-after-a-failed-apply -->
 
 `shopt -s inherit_errexit` fails on Bash 3.2, and under `set -e` that failure ends the script at the `shopt` line on a stock macOS `/bin/bash`. Scripts that must run there either use `#!/usr/bin/env bash` with a Homebrew Bash on `PATH` or write `shopt -s inherit_errexit 2>/dev/null || true`. ShellCheck flags the `local v=$(...)` form as SC2155.
 
@@ -461,7 +461,7 @@ By default `$?` of `a | b | c` is `c`'s exit code, so a failure in `a` or `b` is
 **Q: What is `trap` used for in production scripts?**
 **Short:** `trap 'cmd' SIGNAL` registers a handler so cleanup runs on any exit path or lets an entrypoint forward a shutdown signal to the app it launched.
 
-`trap 'cmd' SIGNAL` registers cleanup/handlers. `trap cleanup EXIT` guarantees temp files are removed and locks released on any exit path; `trap 'graceful_shutdown' TERM INT` lets an entrypoint forward shutdown to the app. It's how scripts stay clean under both success and interruption.
+`trap 'cmd' SIGNAL` registers cleanup/handlers. `trap cleanup EXIT` guarantees temp files are removed and locks released on any exit path; `trap 'graceful_shutdown' TERM INT` lets an entrypoint forward shutdown to the app when the script stays alive and runs the app as a child. After `exec` the shell and its traps are gone, so the app must handle the signal. Traps keep scripts clean under both success and interruption.
 
 **Q: Why `exec "$@"` at the end of a container entrypoint?**
 **Short:** `exec "$@"` replaces the shell process with the app so the app becomes PID 1 and receives signals like SIGTERM directly instead of the shell swallowing them.
@@ -533,7 +533,7 @@ Pure exponential backoff with no randomness makes many clients retry at the exac
 
 ### Scenario: A nightly backup script silently produced empty backups for two weeks
 
-A cron job dumps a database to S3 nightly. After a schema migration renamed a credential env var, backups became 0-byte files — but the job kept exiting 0, so monitoring stayed green. The gap surfaced only when a restore was attempted.
+A cron job dumps a database to S3 nightly. After a schema migration renamed a credential env var, each backup became an empty archive of about 20 bytes — but the job kept exiting 0, so monitoring stayed green. The gap surfaced only when a restore was attempted.
 
 *The silent-failure cascade: pg_dump's bad-credential failure is masked without `pipefail`, so gzip and `aws s3 cp` happily process and upload an empty stream, and the job still exits 0 — a false green in monitoring.*
 
@@ -566,6 +566,8 @@ flowchart LR
 #!/bin/bash
 pg_dump "$DB" | gzip | aws s3 cp - "s3://backups/$(date +%F).sql.gz"
 ```
+
+<!-- clip failed-dump-uploads-a-green-backup -->
 
 ```bash
 # FIX: fail fast, verify non-empty, and post-check the object size.
@@ -617,15 +619,17 @@ The magic number is not arbitrary and it is not a size limit — it is a **liven
   dump truncated mid-stream       900,000        NO               --             ABORTS
   full dump, upload cut short  48,000,000        YES              NO             ABORTS
 
-  Under the BROKEN script every one of these rows exits 0.
+  Under the BROKEN script the first three rows exit 0.
 ```
+
+In rows two and three `pg_dump` exits with an error, so `pipefail` stops the script before the size gate. The gate is the second line of defense, for a dump that exits 0 with too little data.
 
 Row two is the actual incident: gzip of an empty stream produces a valid ~20-byte file, so the artifact exists, the upload succeeds, and monitoring is green — for 14 nights. Note `1 MiB = 1,048,576` bytes is about 1.05x a decimal `1 MB`; the distinction is irrelevant at this threshold but matters the moment someone "rounds" the constant to `1000000` and quietly loosens the gate.
 
 **Outcome:** the new script would have failed on night one with a clear error, paging the team instead of producing 14 useless backups. The lesson: **a backup that is never restore-tested and never size-verified is not a backup.**
 
 **Discussion questions:**
-1. Why did `set -o pipefail` alone not catch the small-but-valid output? (Empty input still gzips successfully.)
+1. `pipefail` stops this incident. Which failures does only the size floor catch? (A dump that exits 0 with too little data, for example of the wrong, empty database.)
 2. How would you add a periodic *restore* test to prove backups are usable, not just present?
 3. What monitoring signal beyond "exit code 0" should this job emit? (Hint: backup size and age as metrics.)
 

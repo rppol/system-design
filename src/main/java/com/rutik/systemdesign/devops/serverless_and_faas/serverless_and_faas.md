@@ -2,9 +2,9 @@
 
 > Phase 5 — Cloud Platforms · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Lambda prices and quotas checked against the AWS pricing page and the Lambda quotas page on this date: compute is **$0.0000166667 per GB-s on x86_64 and $0.0000133334 on arm64** (us-east-1, first tier), requests $0.20 per million; each function scales by at most **1,000 execution environments every 10 seconds**; asynchronous invocation payloads are capped at **1 MB**. Since **2025-08-01** AWS Lambda bills the INIT phase in every configuration, including on-demand ZIP functions on managed runtimes ([AWS announcement](https://aws.amazon.com/blogs/compute/aws-lambda-standardizes-billing-for-init-phase/)). **Knative Serving v1.24.0** (2026-10-26) is the current Knative release. Lambda **durable functions** and **Lambda Managed Instances** were launched at re:Invent 2025: durable executions run up to one year via checkpoint and replay (managed-runtime support for Node.js, Python, Java and .NET; Terraform needs AWS provider 6.25.0+), and Managed Instances bill the EC2 instance price plus a 15% management fee. Lambda **response streaming** returns up to 200 MB (buffered responses stay at 6 MB). The Lambda extension facts and the **Cloudflare Workers** limits and prices in §6 were checked against the AWS and Cloudflare documentation on 2026-12-22.
+> **Version anchor (2026-11-25).** Lambda prices and quotas checked against the AWS pricing page and the Lambda quotas page on this date: compute is **$0.0000166667 per GB-s on x86_64 and $0.0000133334 on arm64** (us-east-1, first tier), requests $0.20 per million; each function scales by at most **1,000 execution environments every 10 seconds**; asynchronous invocation payloads are capped at **1 MB**. Since **2025-08-01** AWS Lambda bills the INIT phase in every configuration, including on-demand ZIP functions on managed runtimes ([AWS announcement](https://aws.amazon.com/blogs/compute/aws-lambda-standardizes-billing-for-init-phase/)). **Knative Serving v1.24.0** (2026-10-26) is the current Knative release. One Lambda invocation runs for at most **30 minutes** (Lambda quotas page, checked on 2026-12-23). Lambda **durable functions** and **Lambda Managed Instances** were launched at re:Invent 2025: durable executions run up to one year via checkpoint and replay (managed-runtime support for Node.js, Python, Java and .NET; Terraform needs AWS provider 6.25.0+), and Managed Instances bill the EC2 instance price plus a 15% management fee. Lambda **response streaming** returns up to 200 MB (buffered responses stay at 6 MB). The Lambda extension facts and the **Cloudflare Workers** limits and prices in §6 were checked against the AWS and Cloudflare documentation on 2026-12-22.
 
-Serverless lets you run code without provisioning or managing servers — the platform handles scaling (including to zero), patching, and capacity, and you pay only for actual execution. **Function-as-a-Service (FaaS)** — AWS Lambda, Google Cloud Run functions, Azure Functions, and the Kubernetes-native **Knative** — is the purest form. This module covers the FaaS execution model, the **cold-start** problem, **event-driven** architectures, **API Gateway** as the HTTP front door, and **Step Functions** for orchestrating multi-step workflows, with concrete limits (Lambda's 15-minute max timeout, ~100ms-1s cold starts, 10 GB memory ceiling) that shape real designs.
+Serverless lets you run code without provisioning or managing servers — the platform handles scaling (including to zero), patching, and capacity, and you pay only for actual execution. **Function-as-a-Service (FaaS)** — AWS Lambda, Google Cloud Run functions, Azure Functions, and the Kubernetes-native **Knative** — is the purest form. This module covers the FaaS execution model, the **cold-start** problem, **event-driven** architectures, **API Gateway** as the HTTP front door, and **Step Functions** for orchestrating multi-step workflows, with concrete limits (Lambda's 30-minute max timeout, ~100ms-1s cold starts, 10 GB memory ceiling) that shape real designs.
 
 ---
 
@@ -18,7 +18,7 @@ Serverless is a spectrum: FaaS (Lambda) at one end, serverless containers (Farga
 - **API Gateway** turns HTTP requests into function invocations, handling auth, throttling, and routing.
 - **Step Functions** (AWS) / Workflows (GCP) / Durable Functions (Azure) orchestrate multi-step, stateful workflows with retries, branching, and parallelism — solving the problem that individual functions are stateless and time-limited.
 
-Concrete Lambda limits: 15-minute max timeout, 128 MB-10 GB memory (CPU scales with memory), 6 MB synchronous payload, 250 MB unzipped deployment (or 10 GB container image), 1000 default concurrent executions per account (soft limit).
+Concrete Lambda limits: 30-minute max timeout, 128 MB-10 GB memory (CPU scales with memory), 6 MB synchronous payload, 250 MB unzipped deployment (or 10 GB container image), 1000 default concurrent executions per account (soft limit).
 
 Serverless GPU and the other targets for model serving are compared in [Deployment Targets and Serving Patterns](../../mlops/deployment_targets_and_serving_patterns/deployment_targets_and_serving_patterns.md).
 
@@ -41,7 +41,7 @@ Serverless GPU and the other targets for model serving are compared in [Deployme
 1. **Stateless handlers.** No in-memory state survives reliably between invocations; persist to external stores.
 2. **Event-driven by design.** Functions react to events; decouple with queues/streams/event buses.
 3. **Idempotency is mandatory.** At-least-once delivery means handlers must tolerate duplicate events.
-4. **Mind the limits.** Timeout (15 min Lambda), memory/CPU coupling, payload size, concurrency caps.
+4. **Mind the limits.** Timeout (30 min Lambda), memory/CPU coupling, payload size, concurrency caps.
 5. **Optimize the cold path.** Minimize package size and init work; use provisioned concurrency for latency-critical paths.
 6. **Orchestrate with state machines** (Step Functions), not by chaining functions that poll each other.
 7. **Least-privilege per function.** Each function gets its own narrowly scoped execution role.
@@ -54,7 +54,7 @@ Serverless GPU and the other targets for model serving are compared in [Deployme
 
 | Feature | AWS Lambda | GCP Cloud Run functions | Azure Functions | Knative (K8s) |
 |---------|-----------|-------------------------|-----------------|---------------|
-| Max timeout | 15 min | 60 min (HTTP) / 9 min (event) | 5-10 min (longer on Premium) | Configurable |
+| Max timeout | 30 min | 60 min (HTTP) / 9 min (event) | 5-10 min (longer on Premium) | Configurable |
 | Memory | 128 MB-10 GB | up to 32 GB | up to 14 GB | Pod limits |
 | Scale to zero | Yes | Yes | Yes (Consumption) | Yes |
 | Cold start | ~100ms-1s | ~100ms-2s | ~100ms-2s | Depends on image |
@@ -82,14 +82,16 @@ Serverless GPU and the other targets for model serving are compared in [Deployme
 | Payload limits | 6 MB request and response (synchronous, buffered), 200 MB streamed response, **1 MB for asynchronous invocations** (S3, SNS, EventBridge targets pass a pointer, not the object) |
 | SnapStart (Java 11+, Python 3.12+, .NET 8+) | Snapshots initialized state to cut cold starts ~10x; published versions/aliases only, and mutually exclusive with provisioned concurrency |
 
+<!-- clip burst-outruns-the-scaling-rate -->
+
 ### Lambda execution models
 
 | Model | Unit of billing | Longest run | Cold start | Concurrency per environment | Fit |
 |---|---|---|---|---|---|
-| Lambda (default) | GB-seconds + requests | 15 min per invocation | Yes, scales from zero | 1 | Spiky, short, event-driven |
-| Durable functions | Same, but waits are not billed | 1 year per durable execution (each invocation still 15 min max) | Yes | 1 | Multi-step workflows that mostly wait: approvals, polling, LLM agent loops |
-| Lambda Managed Instances | EC2 instance price + 15% management fee; Savings Plans and RIs apply to the EC2 part | 15 min per invocation; 90 min for asynchronous and event source mapping invocations | No; scales on CPU utilization, keeps a minimum | Many | High, steady, predictable volume; specific instance types such as Graviton4 |
-| Response streaming | Same as default | 15 min | Yes | 1 | Large (up to 200 MB) or incremental responses: LLM tokens, reports |
+| Lambda (default) | GB-seconds + requests | 30 min per invocation | Yes, scales from zero | 1 | Spiky, short, event-driven |
+| Durable functions | Same, but waits are not billed | 1 year per durable execution (each invocation still 30 min max) | Yes | 1 | Multi-step workflows that mostly wait: approvals, polling, LLM agent loops |
+| Lambda Managed Instances | EC2 instance price + 15% management fee; Savings Plans and RIs apply to the EC2 part | 30 min per invocation; 90 min for asynchronous and event source mapping invocations | No; scales on CPU utilization, keeps a minimum | Many | High, steady, predictable volume; specific instance types such as Graviton4 |
+| Response streaming | Same as default | 30 min | Yes | 1 | Large (up to 200 MB) or incremental responses: LLM tokens, reports |
 
 ---
 
@@ -234,6 +236,8 @@ def handler(event, context):
 
 Write `DONE` only after the work succeeds. A handler that stores the key first and then fails makes the retry skip a message that was never processed. The lease covers a crash: another invocation can claim the message after 60 s. One gap remains. If `process` succeeds and the `DONE` write fails, the message runs again, so pass `msg_id` to payment APIs as their idempotency key. Powertools for AWS Lambda has an idempotency utility that implements this pattern.
 
+<!-- clip done-mark-written-too-early-loses-the-message -->
+
 ### Defining a Lambda + API Gateway (Terraform)
 
 ```hcl
@@ -241,10 +245,11 @@ resource "aws_lambda_function" "api" {
   function_name = "orders-api"
   runtime       = "python3.12"
   handler       = "app.handler"
-  memory_size   = 512          # CPU scales with memory; 512MB ~= 0.33 vCPU
+  memory_size   = 512          # CPU scales with memory; 1,769 MB = 1 vCPU, so 512 MB ~= 0.29
   timeout       = 10           # synchronous API path -> keep short
   filename      = "build.zip"
   role          = aws_iam_role.lambda.arn   # least-privilege per function
+  publish       = true         # provisioned concurrency needs a version, not $LATEST
 }
 
 resource "aws_lambda_provisioned_concurrency_config" "warm" {
@@ -358,10 +363,15 @@ resource "aws_sqs_queue" "work" {
       "Type": "Task",
       "Resource": "arn:aws:lambda:...:function:charge",
       "Retry": [{"ErrorEquals": ["TransientError"], "MaxAttempts": 3, "BackoffRate": 2.0, "IntervalSeconds": 2}],
-      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RefundAndFail"}],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "RefundAndFail"}],
       "Next": "Fulfill"
     },
-    "Fulfill": { "Type": "Task", "Resource": "arn:aws:lambda:...:function:fulfill", "End": true },
+    "Fulfill": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:...:function:fulfill",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "RefundAndFail"}],
+      "End": true
+    },
     "RefundAndFail": { "Type": "Task", "Resource": "arn:aws:lambda:...:function:refund", "End": true }
   }
 }
@@ -369,7 +379,7 @@ resource "aws_sqs_queue" "work" {
 
 ### Durable functions: checkpoint and replay
 
-A durable function is a normal Lambda function created with `DurableConfig` (only at creation; an existing function cannot be converted) and wrapped by the Durable Execution SDK. Every `context.step()` writes a checkpoint with its result. A `context.wait()` ends the current invocation and Lambda re-invokes the function when the wait expires; the SDK then **replays** the handler from the top, returning stored results for completed steps instead of running them again. The durable execution can last up to one year, but each underlying invocation is still bounded by the function timeout of 15 minutes or less.
+A durable function is a normal Lambda function created with `DurableConfig` (only at creation; an existing function cannot be converted) and wrapped by the Durable Execution SDK. Every `context.step()` writes a checkpoint with its result. A `context.wait()` ends the current invocation and Lambda re-invokes the function when the wait expires; the SDK then **replays** the handler from the top, returning stored results for completed steps instead of running them again. The durable execution can last up to one year, but each underlying invocation is still bounded by the function timeout of 30 minutes or less.
 
 ```mermaid
 flowchart LR
@@ -410,7 +420,9 @@ def handler(event, context: DurableContext):
     return context.step(close_order(event["orderId"], receipt))
 ```
 
-Four rules follow from replay. Code outside a step runs on every replay, so every side effect and every non-deterministic value (time, random, UUID) goes inside a step. Invoke a qualified ARN (version or alias): a paused execution resumes on the version it started on, while one started on `$LATEST` resumes on whatever code is deployed then and can fail replay. A synchronous invoke still waits at most 15 minutes, so long executions are started asynchronously (`--invocation-type Event`) and polled through the durable execution APIs. The role needs `AWSLambdaBasicDurableExecutionRolePolicy` for `lambda:CheckpointDurableExecution`. Durable functions support DLQs but not Lambda destinations.
+Four rules follow from replay. Code outside a step runs on every replay, so every side effect and every non-deterministic value (time, random, UUID) goes inside a step. Invoke a qualified ARN (version or alias): a paused execution resumes on the version it started on, while one started on `$LATEST` resumes on whatever code is deployed then and can fail replay. A synchronous invoke still waits at most 30 minutes, so long executions are started asynchronously (`--invocation-type Event`) and polled through the durable execution APIs. The role needs `AWSLambdaBasicDurableExecutionRolePolicy` for `lambda:CheckpointDurableExecution`. Durable functions support DLQs but not Lambda destinations.
+
+<!-- clip replay-sends-the-email-twice -->
 
 ```hcl
 resource "aws_lambda_function" "order_flow" {
@@ -512,7 +524,7 @@ Lambda gives each concurrent request its own microVM environment. Workers runs y
 | Runs in | One Region that you pick | Every Cloudflare location |
 | Concurrency | 1 request per environment | Many requests per isolate |
 | Memory | 128 MB to 10 GB | 128 MB per isolate, fixed |
-| Time limit | 15 min of wall-clock time | 5 min of CPU time (default 30 s), no wall-clock limit for HTTP |
+| Time limit | 30 min of wall-clock time | 5 min of CPU time (default 30 s), no wall-clock limit for HTTP |
 | Billed on | Wall-clock duration x memory, plus requests | CPU time, plus requests |
 | Languages | Any, through a runtime or container | JavaScript, TypeScript, Python, and WebAssembly (for example from Rust) |
 | State | DynamoDB, S3, ElastiCache | KV, Durable Objects, R2, D1 |
@@ -621,7 +633,7 @@ Mitigations:
 
 **Use serverless/FaaS when:** workloads are spiky, event-driven, or unpredictable; you want zero ops and pay-per-use; tasks are short and stateless (image processing, webhooks, cron jobs, glue code, ETL steps); or you're prototyping and want to move fast. It shines for "glue" between managed services.
 
-**Reconsider when:** workloads are steady and high-throughput (a constantly busy service is often cheaper on reserved/containers — see [cloud_cost_optimization_finops](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md)); a single piece of work needs more than 15 minutes of continuous compute (durable functions cover long workflows that are mostly waiting) or needs persistent connections; you need predictable sub-10ms tail latency (cold starts hurt); or you require GPUs/specialized hardware. Very chatty, latency-sensitive microservices can suffer from cold starts and per-invocation overhead — containers on [kubernetes_architecture](../kubernetes_architecture/kubernetes_architecture.md) may fit better.
+**Reconsider when:** workloads are steady and high-throughput (a constantly busy service is often cheaper on reserved/containers — see [cloud_cost_optimization_finops](../cloud_cost_optimization_finops/cloud_cost_optimization_finops.md)); a single piece of work needs more than 30 minutes of continuous compute (durable functions cover long workflows that are mostly waiting) or needs persistent connections; you need predictable sub-10ms tail latency (cold starts hurt); or you require GPUs/specialized hardware. Very chatty, latency-sensitive microservices can suffer from cold starts and per-invocation overhead — containers on [kubernetes_architecture](../kubernetes_architecture/kubernetes_architecture.md) may fit better.
 
 **Choosing FaaS vs the alternative:**
 
@@ -639,9 +651,9 @@ flowchart LR
     d1 -->|"yes"| containers["Reserved instances<br/>/ containers"]
     d1 -->|"no"| d2{"Needs persistent<br/>connections?"}
     d2 -->|"yes"| containers
-    d2 -->|"no"| d4{"One run over<br/>15 min?"}
+    d2 -->|"no"| d4{"One run over<br/>30 min?"}
     d4 -->|"no"| d3{"Needs sub-10ms tail latency,<br/>or GPU/specialized HW?"}
-    d4 -->|"yes"| d5{"Each compute burst<br/>under 15 min,<br/>rest is waiting?"}
+    d4 -->|"yes"| d5{"Each compute burst<br/>under 30 min,<br/>rest is waiting?"}
     d5 -->|"yes"| durable(["Lambda durable<br/>functions"])
     d5 -->|"no"| containers
     d3 -->|"yes"| containers
@@ -653,7 +665,7 @@ flowchart LR
     class faas,durable train
 ```
 
-*A run longer than 15 minutes no longer rules Lambda out by itself: if the time is mostly waiting between short steps, durable functions hold it for up to a year. Each "reconsider" criterion becomes a gate a workload must clear before landing on FaaS: steady high-throughput load, work exceeding Lambda's 15-minute timeout or needing persistent connections, and sub-10ms tail latency or GPU needs all route to reserved instances/containers instead.*
+*A run longer than 30 minutes no longer rules Lambda out by itself: if the time is mostly waiting between short steps, durable functions hold it for up to a year. Each "reconsider" criterion becomes a gate a workload must clear before landing on FaaS: steady high-throughput load, work exceeding Lambda's 30-minute timeout or needing persistent connections, and sub-10ms tail latency or GPU needs all route to reserved instances/containers instead.*
 
 ---
 
@@ -666,7 +678,7 @@ flowchart LR
 CACHE = {}                      # NOT durable: lost when the env is recycled; not shared across concurrent envs
 def handler(event, context):
     CACHE[event["id"]] = event["data"]   # vanishes; different invocations hit different envs
-    for item in range(10_000_000):       # may exceed the 15-min timeout -> killed mid-work
+    for item in range(10_000_000):       # may exceed the 30-min timeout -> killed mid-work
         slow_process(item)
 ```
 
@@ -711,6 +723,8 @@ flowchart LR
 *Writing to the same S3 prefix that triggers the function creates a self-sustaining loop (dotted edge); unbounded fan-out then exhausts the account's default 1000-concurrency cap and throttles every other function sharing it.*
 
 **Pitfall 5: Request data in global scope on Workers.** One isolate serves many requests at the same time, so a global variable is shared between users. Lambda code moved to Workers often has this bug, because a default Lambda environment handles one request at a time.
+
+<!-- clip global-variable-answers-with-the-other-user -->
 
 ```javascript
 // BROKEN: request B overwrites currentUser while request A waits for the fetch.
@@ -763,7 +777,7 @@ After a `context.wait()` Lambda invokes the function again and the SDK replays t
 
 **Q: When would you choose Lambda durable functions over Step Functions?**
 **Short:** When the workflow is application logic owned by one team and is easier as sequential code; Step Functions fits visual, cross-service orchestration with its 220+ native integrations.
-Both persist workflow state, retry steps and wait without paying for compute. Durable functions keep the workflow inside one Lambda function in Node.js, Python, Java or .NET: steps, waits, callbacks and chained invokes are SDK calls, so the code is unit-testable and versioned with the function, and an execution can run up to one year. The cost is the replay discipline (deterministic code, side effects in steps) and the 15-minute ceiling per underlying invocation. Step Functions defines the graph in Amazon States Language or the visual designer, calls 220+ AWS services directly without a Lambda in between, and shows each state in the console, which suits workflows that span services and teams. A common split: Step Functions for the cross-service pipeline, durable functions for an order or agent loop inside one service.
+Both persist workflow state, retry steps and wait without paying for compute. Durable functions keep the workflow inside one Lambda function in Node.js, Python, Java or .NET: steps, waits, callbacks and chained invokes are SDK calls, so the code is unit-testable and versioned with the function, and an execution can run up to one year. The cost is the replay discipline (deterministic code, side effects in steps) and the 30-minute ceiling per underlying invocation. Step Functions defines the graph in Amazon States Language or the visual designer, calls 220+ AWS services directly without a Lambda in between, and shows each state in the console, which suits workflows that span services and teams. A common split: Step Functions for the cross-service pipeline, durable functions for an order or agent loop inside one service.
 
 **Q: What do Lambda Managed Instances change compared with default Lambda?**
 **Short:** Functions run on EC2 instances in your account at the EC2 price plus 15%, one environment serves many concurrent requests, there are no per-request cold starts, and it does not scale to zero when idle.
@@ -786,7 +800,7 @@ Because event sources like SQS, Kinesis, and EventBridge guarantee at-least-once
 **Q: When is serverless the wrong choice?**
 **Short:** Serverless is wrong for steady high-throughput workloads, tasks exceeding the timeout or needing persistent connections, single-digit-ms tail latency, or specialized hardware.
 
-When the workload is steady and high-throughput, an always-on container or reserved instance is usually cheaper than per-invocation billing; when one piece of work needs more than 15 minutes of continuous compute (a long workflow that mostly waits fits durable functions) or needs persistent connections; when you need predictable single-digit-millisecond tail latency that cold starts violate; or when you need GPUs/specialized hardware. Serverless excels at spiky, event-driven, short, stateless work — not at constant heavy load or long-running stateful processes.
+When the workload is steady and high-throughput, an always-on container or reserved instance is usually cheaper than per-invocation billing; when one piece of work needs more than 30 minutes of continuous compute (a long workflow that mostly waits fits durable functions) or needs persistent connections; when you need predictable single-digit-millisecond tail latency that cold starts violate; or when you need GPUs/specialized hardware. Serverless excels at spiky, event-driven, short, stateless work — not at constant heavy load or long-running stateful processes.
 
 **Q: How does Lambda's memory setting affect performance and cost?**
 **Short:** Lambda memory and CPU are coupled, so a CPU-bound function can run faster and sometimes cheaper at higher memory because it finishes sooner, not at the smallest setting.
@@ -842,9 +856,9 @@ Set reserved concurrency to cap a function's maximum concurrent executions, avoi
 Each function gets its own IAM execution role with a policy scoped to exactly the actions and resources it needs — for example, `dynamodb:PutItem` on one table and `s3:GetObject` on one bucket prefix — and nothing more. Avoid sharing a broad role across many functions, because that widens the blast radius if one function is compromised. Use IAM Access Analyzer and per-function roles, and reference [secrets_management](../secrets_management/secrets_management.md) for any credentials the function needs.
 
 **Q: What are Lambda's key hard limits, and how should they shape a design?**
-**Short:** Lambda enforces a 15-minute timeout, a 6 MB sync payload, a 250 MB unzipped package (10 GB for containers), and a shared 1000 concurrent executions.
+**Short:** Lambda enforces a 30-minute timeout, a 6 MB sync payload, a 250 MB unzipped package (10 GB for containers), and a shared 1000 concurrent executions.
 
-Lambda enforces a 15-minute max timeout, a 6 MB synchronous payload, a 250 MB unzipped deployment package (10 GB for container images), and a default 1000 concurrent executions per account. These push you toward short, stateless, small-footprint functions: a task needing more than 15 minutes of continuous compute belongs in a container, a long workflow of short steps belongs in Step Functions or durable functions, and a payload over 6MB should go through S3 with a presigned URL or, for responses up to 200 MB, response streaming. The 250MB package ceiling (or 10GB container image) forces lean dependencies, which directly reduces cold-start init time too. Design any Lambda-based system around these ceilings from the start rather than discovering them under production load.
+Lambda enforces a 30-minute max timeout, a 6 MB synchronous payload, a 250 MB unzipped deployment package (10 GB for container images), and a default 1000 concurrent executions per account. These push you toward short, stateless, small-footprint functions: a task needing more than 30 minutes of continuous compute belongs in a container, a long workflow of short steps belongs in Step Functions or durable functions, and a payload over 6MB should go through S3 with a presigned URL or, for responses up to 200 MB, response streaming. The 250MB package ceiling (or 10GB container image) forces lean dependencies, which directly reduces cold-start init time too. Design any Lambda-based system around these ceilings from the start rather than discovering them under production load.
 
 **Q: How does a poison record on a Kinesis or DynamoDB stream differ from an SQS failure, and how do you handle it?**
 **Short:** A poison record on an ordered stream blocks the whole shard from progressing, unlike SQS where one bad message is isolated and redriven independently.
@@ -914,15 +928,19 @@ def handler(event, context):
     "ChargePayment": {
       "Type": "Task", "Resource": "arn:...:charge",
       "Retry": [{"ErrorEquals": ["Transient"], "MaxAttempts": 4, "BackoffRate": 2.0, "IntervalSeconds": 2}],
-      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "Refund"}],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Refund"}],
       "Next": "ReserveAndNotify"
     },
     "ReserveAndNotify": {
       "Type": "Parallel",
       "Branches": [
         {"StartAt": "Reserve", "States": {"Reserve": {"Type": "Task", "Resource": "arn:...:reserve", "End": true}}},
-        {"StartAt": "Email",   "States": {"Email":   {"Type": "Task", "Resource": "arn:...:email",   "End": true}}}
+        {"StartAt": "Email",   "States": {
+          "Email":   {"Type": "Task", "Resource": "arn:...:email",
+                      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "NoEmail"}], "End": true},
+          "NoEmail": {"Type": "Pass", "End": true}}}
       ],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Refund"}],
       "End": true
     },
     "Refund": {"Type": "Task", "Resource": "arn:...:refund", "End": true}
@@ -930,7 +948,7 @@ def handler(event, context):
 }
 ```
 
-The redesign split the monolith: API Gateway invokes a tiny Lambda that validates and starts a Step Functions execution, returning `202 Accepted` instantly. The state machine handles the charge with retries/backoff, reserves inventory and emails in parallel, and on charge failure runs a compensating refund — so the system never ends up "charged but no order." Each task got its own least-privilege role, idempotency keys deduplicated retries, and reserved concurrency capped the charge function so it couldn't starve others.
+The redesign split the monolith: API Gateway invokes a tiny Lambda that validates and starts a Step Functions execution, returning `202 Accepted` instantly. The state machine handles the charge with retries/backoff, and reserves inventory and emails in parallel. When the charge or the reservation fails, a `Catch` starts the refund, so a customer who was charged gets the money back when there is no order. `ResultPath` keeps the input next to the error, so the refund still knows the order; without it the error replaces the whole input. The result of the charge function becomes the next input, so that function must return the order ID too. The refund does nothing when no charge exists, and a failed email does not cancel the order. Each task got its own least-privilege role, idempotency keys deduplicated retries, and reserved concurrency capped the charge function so it couldn't starve others.
 
 **Outcome:** the API responded in ~50ms instead of timing out, the slow third-party call no longer blocked users, partial failures were handled by compensation instead of corrupting state, and the throttling cascade disappeared because concurrency was capped per function. The lesson: **keep the synchronous path tiny, push multi-step and slow work into an orchestrated, idempotent, durable workflow.**
 

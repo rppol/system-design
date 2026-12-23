@@ -2,7 +2,7 @@
 
 > Phase 6 — Observability & SRE · Difficulty: Advanced
 
-> **Version anchor (2026-11-25).** Current releases: **Jaeger v2.23.0** (2026-11-05), **Grafana Tempo v3.1.1** (2026-10-21) and **OpenTelemetry Collector v0.166.0** (2026-11-24). Specification, OTLP, semantic-convention and SDK versions are pinned in the anchor of [the OpenTelemetry deep dive](opentelemetry_deep_dive.md).
+> **Version anchor (2026-12-23).** Current releases: **Jaeger v2.23.0** (2026-11-05), **Grafana Tempo v3.1.2** (2026-12-10) and **OpenTelemetry Collector v0.167.0** (2026-12-09). Specification, OTLP, semantic-convention and SDK versions are pinned in the anchor of [the OpenTelemetry deep dive](opentelemetry_deep_dive.md).
 
 Distributed tracing follows a **single request as it fans out across many services**, stitching the per-service work into one causally-linked tree (a *trace* of *spans*). It answers the question metrics and logs can't: "for *this specific slow request*, where did the 800ms go?" **OpenTelemetry (OTel)** is the vendor-neutral CNCF standard for generating, collecting, and exporting traces (and metrics and logs) — its SDKs instrument code and its **Collector** receives, processes, samples, and exports to backends like Jaeger or Tempo. This module owns the *platform* side: Collector pipelines, sampling strategy, context propagation, and backends; **application instrumentation** (SDK setup, manual spans) lives in [../../backend/observability_and_monitoring](../../backend/observability_and_monitoring/observability_and_monitoring.md).
 
@@ -161,6 +161,8 @@ sequenceDiagram
 
 *Every hop must extract and re-inject `traceparent`; the moment one service (here B) skips it, the downstream service starts a brand-new root trace and the original trace splits into disconnected fragments.*
 
+<!-- clip one-client-forgets-the-header -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -188,9 +190,6 @@ receivers:
       http: { endpoint: 0.0.0.0:4318 }
 
 processors:
-  batch:                          # batch spans to reduce export RPCs
-    timeout: 5s
-    send_batch_size: 1024
   memory_limiter:                 # protect the collector from OOM
     check_interval: 1s
     limit_mib: 4096
@@ -214,16 +213,20 @@ processors:
         probabilistic: { sampling_percentage: 5 }
 
 exporters:
-  otlp/tempo:  { endpoint: tempo:4317, tls: { insecure: true } }
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls: { insecure: true }
+    sending_queue: { batch: { flush_timeout: 5s, min_size: 1024 } }   # batch spans to reduce export RPCs
   otlp/jaeger: { endpoint: jaeger-collector:4317, tls: { insecure: true } }
   # Jaeger ingests OTLP natively, so there is no Jaeger-specific exporter — it is
-  # a second otlp exporter pointed at Jaeger's OTLP/gRPC port.
+  # a second otlp exporter pointed at Jaeger's OTLP/gRPC port. It gets no data until a
+  # pipeline names it: exporters: [otlp/tempo, otlp/jaeger]
 
 service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, attributes/redact, tail_sampling, batch]
+      processors: [memory_limiter, attributes/redact, tail_sampling]
       exporters: [otlp/tempo]
 ```
 
@@ -304,6 +307,8 @@ flowchart LR
 ```
 
 *Head sampling gambles at the root — at 1% it discards ~99% of traces, including the rare one that errored. Tail sampling waits for the full trace (`decision_wait: 10s`) before deciding, so it can keep 100% of errors and slow traces while sampling only 5% of the boring successes.*
+
+<!-- clip choose-the-trace-at-the-end -->
 
 ```yaml
 # BROKEN: head sampling at 1% blindly. The one trace where checkout threw a 500 had a
@@ -388,6 +393,8 @@ TraceQL metrics, and any dashboard built on stored spans, count only what the sa
 ```
 
 Head sampling at a single probability `p` keeps every class at the same rate, so ratios from head-sampled data stay unbiased (with fewer samples). Tail sampling does not. The fix is to compute rates and latency percentiles from data that the sampler never touched: run the `span_metrics` connector in a pipeline that receives every span before `tail_sampling`, or use application metrics. Use the stored traces for what they are good at, which is examples to open, not counts.
+
+<!-- clip stored-traces-report-the-wrong-error-rate -->
 
 ### What tail sampling costs on the network
 
@@ -476,8 +483,8 @@ A broken propagation path does not raise an error. It shows up as traces whose r
 // Traces that start in a service that should always be called by someone else
 { trace:rootService = "payment-svc" }
 
-// Rate of server spans in traces that did not start at the gateway, per service
-{ span:kind = server && trace:rootService != "api-gateway" } | rate() by (resource.service.name)
+// Rate of server spans in traces that started neither at the gateway nor in a queue consumer, per service
+{ span:kind = server && trace:rootService !~ "api-gateway|.*-consumer" } | rate() by (resource.service.name)
 ```
 
 Track the second query per service and alert when it rises after a deploy. A service that appears there for the first time has usually changed its HTTP client, thread pool or message library. The in-process causes and the queue cases are covered in [the OpenTelemetry deep dive](opentelemetry_deep_dive.md).
@@ -645,7 +652,7 @@ No. A parent-based sampler obeys the sampled flag in the inbound header, so any 
 **Q: How do you detect broken context propagation across a fleet before an incident does?**
 **Short:** Query for traces whose root span is in a service that should never be a root, such as an internal payment service, and alert when that rate rises after a deploy.
 
-A broken propagation path raises no error, so measure its effect: traces that start in the wrong place. If only the API gateway and queue consumers receive external work, a trace rooted in `payment-svc` means something upstream dropped the context. In Tempo this is `{ trace:rootService = "payment-svc" }` for examples, and `{ span:kind = server && trace:rootService != "api-gateway" } | rate() by (resource.service.name)` as a per-service rate you can graph and alert on. A service that appears in that rate for the first time after a deploy has usually changed its HTTP client, executor, or message library. Add the check to the release dashboard so a regression is found the same day, not during the next incident.
+A broken propagation path raises no error, so measure its effect: traces that start in the wrong place. If only the API gateway and queue consumers receive external work, a trace rooted in `payment-svc` means something upstream dropped the context. In Tempo this is `{ trace:rootService = "payment-svc" }` for examples, and `{ span:kind = server && trace:rootService !~ "api-gateway|.*-consumer" } | rate() by (resource.service.name)` as a per-service rate you can graph and alert on. A service that appears in that rate for the first time after a deploy has usually changed its HTTP client, executor, or message library. Add the check to the release dashboard so a regression is found the same day, not during the next incident.
 
 **Q: What overhead does tracing add and how do you keep it low?**
 **Short:** Tracing overhead comes from per-span CPU, export network cost, and backend storage; keep it low with sampling, batched exports, and an offloading agent tier.
@@ -662,10 +669,10 @@ Tail sampling decides after the gateway has received the whole trace, so every s
 
 The three patterns are agent (sidecar/DaemonSet), gateway (central deployment), and agent-to-gateway two-tier, which is the standard production layout. Agents run next to each app or node for local batching and low-latency resource-attribute tagging; the gateway is a standalone deployment that owns tail sampling, fan-out, and central policy. Production systems combine both: agents forward everything to a gateway tier via a load-balancing exporter keyed on `trace_id`, because only a component that receives all of a trace's spans can tail-sample correctly. Running agents alone forces you into head sampling, since no single per-node agent ever sees a complete trace.
 
-**Q: What do the `memory_limiter` and `batch` processors do in a Collector pipeline, and why does their order matter?**
-**Short:** `memory_limiter` must run first to shed load before OOM, while `batch` runs last to group spans into fewer, larger exports right before the exporter.
+**Q: What do `memory_limiter` and batching do in a Collector pipeline, and why does their order matter?**
+**Short:** `memory_limiter` must run first to shed load before OOM, while batching comes last, in the exporter `sending_queue`, to group spans into fewer, larger exports.
 
-`memory_limiter` protects the Collector from OOM by shedding data once memory exceeds a threshold, while `batch` groups spans into larger exports to cut the number of RPCs. In the example config, `memory_limiter` runs first with a 4096 MiB limit, a 1024 MiB spike allowance, and a 1s check interval, so it can shed load before any expensive processor spends CPU on spans; `batch` runs last with a 5s timeout and 1024-span batches, right before the exporter. Placing `memory_limiter` first is deliberate — it must gate incoming data before `attributes`/redact or `tail_sampling` process spans that would be dropped anyway. Getting the order wrong lets a traffic spike OOM the Collector before the safety valve engages.
+`memory_limiter` protects the Collector from OOM by shedding data once memory exceeds a threshold, while `sending_queue.batch` on the exporter groups spans into larger exports to cut the number of RPCs. It replaces the `batch` processor, which is deprecated since Collector v0.167.0. In the example config, `memory_limiter` runs first with a 4096 MiB limit, a 1024 MiB spike allowance, and a 1s check interval, so it can shed load before any expensive processor spends CPU on spans; batching runs last, inside the exporter, with a 5s flush timeout and a minimum batch of 1024 spans. Placing `memory_limiter` first is deliberate — it must gate incoming data before `attributes`/redact or `tail_sampling` process spans that would be dropped anyway. Getting the order wrong lets a traffic spike OOM the Collector before the safety valve engages.
 
 **Q: How do you prevent PII from leaking into trace spans?**
 **Short:** Strip sensitive fields like auth headers and emails in the Collector's `attributes` processor before export, since traces land in a widely-readable store.
@@ -699,7 +706,7 @@ AWS X-Ray is a managed, OTLP-compatible tracing backend, so apps can export stan
 
 ### Scenario: Checkout p99 doubles, and 1% head sampling means the error traces are gone
 
-An e-commerce platform with 18 microservices sees checkout p99 jump from 400ms to 1.2s, and the 5xx rate on `/checkout` climbs to 3%. The team has OTel SDKs but exports directly to Jaeger with 1% probabilistic head sampling. When they search Jaeger for failed checkouts, almost none exist — the 1% root-level sampling discarded ~99% of the error traces. Worse, one service (`recommendations-svc`) uses a hand-rolled HTTP client that drops `traceparent`, so traces split there and the downstream `payment-svc` spans never link to the checkout trace.
+An e-commerce platform with 18 microservices sees checkout p99 jump from 400ms to 1.2s, and the 5xx rate on `/checkout` climbs to 3%. The team has OTel SDKs but exports directly to Jaeger with 1% probabilistic head sampling. When they search Jaeger for failed checkouts, almost none exist — the 1% root-level sampling discarded ~99% of the error traces. Worse, one service (`order-svc`) calls `payment-svc` with a hand-rolled HTTP client that drops `traceparent`, so traces split there and the `payment-svc` spans never link to the checkout trace.
 
 ```mermaid
 xychart-beta
@@ -713,7 +720,7 @@ xychart-beta
 
 ```python
 # BROKEN 1: non-propagating client splits the trace.
-resp = legacy_http.get(f"{rec_url}/recommend")     # no traceparent injected
+resp = legacy_http.post(f"{payment_url}/charge", json=charge)     # no traceparent injected
 # BROKEN 2 (config): 1% head sampling discards the error traces before anyone sees them.
 #   processors: { probabilistic_sampler: { sampling_percentage: 1 } }
 ```
@@ -722,7 +729,7 @@ resp = legacy_http.get(f"{rec_url}/recommend")     # no traceparent injected
 # FIX 1: propagate context on every outbound call.
 from opentelemetry.propagate import inject
 hdrs = {}; inject(hdrs)
-resp = http_client.get(f"{rec_url}/recommend", headers=hdrs)   # same trace continues
+resp = http_client.post(f"{payment_url}/charge", json=charge, headers=hdrs)   # same trace continues
 ```
 
 ```yaml
@@ -731,7 +738,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, attributes/redact, tail_sampling, batch]
+      processors: [memory_limiter, attributes/redact, tail_sampling]
       exporters: [otlp/tempo]
 processors:
   tail_sampling:
@@ -744,7 +751,7 @@ processors:
 
 With propagation fixed, the checkout traces became whole again and immediately showed the waterfall: `payment-svc` span took 900ms, inside which a `db.SELECT` ran three times serially (an N+1). Tail sampling now kept 100% of the 5xx and >1s traces, so the team could open a representative failing trace, copy its `trace_id`, and pull the exact SQL from `payment-svc` logs (`{app="payment-svc"} | json | trace_id="4bf92f..."`). The root cause was a missing batch fetch in the payment path; fixing the N+1 dropped p99 back to ~420ms.
 
-**Outcome:** propagation fixes reconnected the traces, tail sampling guaranteed the error traces were always retained (at ~5% overall volume), and the `trace_id`-to-logs pivot localized the bug to one query in one service within minutes instead of a multi-team day-long hunt. The team standardized on instrumented clients and a gateway Collector across all 18 services.
+**Outcome:** propagation fixes reconnected the traces, tail sampling guaranteed the error traces were always retained (all errors plus 5% of the rest is about 8% of the volume, and the slow traces come on top), and the `trace_id`-to-logs pivot localized the bug to one query in one service within minutes instead of a multi-team day-long hunt. The team standardized on instrumented clients and a gateway Collector across all 18 services.
 
 **Discussion questions:**
 1. Why did 1% head sampling make the incident undebuggable, and how does tail sampling fix it without exploding volume?

@@ -1,0 +1,84 @@
+# A rule kills each pod in which someone opens a terminal. Whom does it hit?
+writer devops-15
+page devops/runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md
+stage 3.6 4.48 100
+A user 0.98,1.00 red h=34 "attacker" ""
+B pod 2.30,1.00 orange h=34 "bad pod" ""
+N bell 3.62,1.00 grey h=34 "alerts" ""
+U user 0.98,2.16 blue h=34 "on call" ""
+R shield 3.62,2.16 blue h=34 "rule" "terminal: kill"
+X cells 2.30,3.42 grey "_" side=336 tall=80 below "ledger: needs 2 of its 3 pods"
+L1 pod 1.20,3.52 blue h=34 "pod" ""
+L2 pod 2.30,3.52 blue h=34 "pod" ""
+L3 pod 3.40,3.52 blue h=34 "pod" ""
+B2 pod 2.30,1.00 orange hidden h=34 "bad pod" ""
+R2 shield 3.62,2.16 blue hidden h=34 "rule" ""
+k1 pod 1.20,3.52 blue hidden h=34 "pod" ""
+k2 pod 2.30,3.52 blue hidden h=34 "pod" ""
+lg text 0.53,4.18 left "red: attacker, kill. orange: the bad pod. green: safe"
+o1 text 0.53,4.44 left ""
+o2 text 0.53,4.62 left ""
+
+> A bad pod opens a shell with no terminal. Its alert is lost in 1,200 a day.
+quote about 1,200 alerts a day go to a Slack channel nobody reads
+quote it matches a `kubectl exec -it` session and misses a reverse shell that has none
+send B A "shell" red
+then send B N "alert"
+then set N "1,200 a day"
+then send B R "shell"
+then set R "no terminal"
+expect 1 R blue
+
+> The engineer on call opens a terminal in the pod to look. This fires the rule.
+quote it matches a `kubectl exec -it` session and misses a reverse shell that has none
+send U B "terminal"
+then send B R "terminal"
+then paint R red
+set R "terminal: kill"
+expect 1 R red
+
+> The rule kills the pod. The proof of the attack is gone too.
+quote Terminate destroys evidence and capacity
+send R B "kill" red
+then fail B
+set B "gone"
+
+> The engineer looks into a ledger pod. The rule kills that one as well.
+quote the response killed the debugging session and then the ledger quorum
+send U L1 "terminal"
+then send R L1 "kill" red
+then fail L1
+
+> One more look, one more kill. Now only 1 pod runs, and the ledger needs 2.
+quote a `ledger` StatefulSet of 3 Pods that needs 2 of 3 for quorum
+math 3-2=1
+send U L2 "terminal"
+then send R L2 "kill" red
+then fail L2
+then paint X[0] red
+set o1 "kill on a terminal: the ledger is down"
+expect 1 X[0] red
+
+> Start again. A new rule sees each shell. It cuts the bad pod off and kills none.
+quote Label, then egress NetworkPolicy, and no terminate action
+quote Redirect STDOUT/STDIN to Network Connection in Container
+hide B+R+L1+L2
+paint X[0] grey
+then show B2+R2+k1+k2
+then send B2 R2 "shell"
+then set R2 "shell: cut off"
+then send R2 B2 "cut off"
+then paint B2 grey
+set B2 "kept as proof"
+paint A grey
+expect 1 B2 grey
+
+> The engineer opens a terminal in a ledger pod. The rule leaves the ledger alone.
+quote The match leaves the ledger image out, because its Pods hold the quorum
+send U k1 "terminal"
+then send k1 R2 "terminal"
+then set R2 "ledger: skip"
+then paint X[0] green
+set o2 "cut off, no kill: the ledger runs"
+expect 1 X[0] green
+expect 1 B2 grey

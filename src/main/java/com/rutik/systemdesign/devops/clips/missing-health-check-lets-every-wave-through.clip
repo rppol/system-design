@@ -1,0 +1,121 @@
+# Waves protect a fleet. Why do all waves start at the same time here?
+writer devops-13
+page devops/multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+stage 3.6 3.55 100
+example 0 1 2 3 6 waves 0, 1 and 2, each drawn with 6 machines
+l0 text 0.53,0.78 left "wave 0: the test cluster"
+R0 cells 1.68,1.05 grey "_ _ _ _ _ _" side=34 tall=26
+l1 text 0.53,1.4 left "wave 1"
+R1 cells 1.68,1.67 grey "_ _ _ _ _ _" side=34 tall=26
+l2 text 0.53,2.02 left "wave 2"
+R2 cells 1.68,2.29 grey "_ _ _ _ _ _" side=34 tall=26
+e0 text 2.88,1.05 ""
+e1 text 2.88,1.67 ""
+e2 text 2.88,2.29 ""
+A gear 3.7,1.1 grey h=30 "Argo CD"
+H eye 3.7,2.72 grey h=30 "check" "built in"
+lg text 0.53,3.03 left "box: one machine. grey: old and works"
+lh text 0.53,3.21 left "orange: is replaced. green: new and works"
+li text 0.53,3.39 left "red: new, does not come up"
+o1 text 0.53,3.63 left ""
+o2 text 0.53,3.81 left ""
+
+> A fleet gets new machines in waves. Argo CD starts wave 0, the test cluster.
+quote `RollingSync` walks the waves
+quote the first 20 replacements happen in a cluster where failure is cheap
+send A e0 orange
+then paint R0[0] orange
+expect 1 R0 orange
+
+> Is wave 0 done? The built-in check only looks if the cluster exists: yes.
+quote it reports Healthy as soon as `status.phase` is `Provisioned`
+send A H "done?"
+then send H e0 "exists?"
+then send e0 H "yes"
+then send H A "yes" green
+expect 1 R0 orange
+
+> So Argo CD starts wave 1, asks again, and starts wave 2. No wave has ended yet.
+quote a cluster keeps that phase while its machines roll
+send A e1 orange
+then paint R1[0] orange
+then send A H "done?"
+then send H e1
+then send e1 H
+then send H A "yes" green
+then send A e2 orange
+then paint R2[0] orange
+expect 3 R0+R1+R2 orange
+
+> The new machine does not come up. Now each of the 3 waves is stuck with one.
+quote advanced through all steps within minutes
+paint R0[0] red
+then paint R1[0] red
+then paint R2[0] red
+then set o1 "built-in check: a bad machine in all 3 waves"
+expect 3 R0+R1+R2 red
+
+> Start again with a check of your own: are all machines new, and do they work?
+quote a fleet rollout needs its own check
+quote reading `status.observedGeneration` and the `Available` and `MachinesUpToDate` conditions
+paint R0[0]+R1[0]+R2[0] grey
+set H "your own"
+then send A e0 orange
+then paint R0[0] orange
+expect 1 R0 orange
+
+> The machine is bad again, so the check says no. Waves 1 and 2 do not start.
+quote a halted wave is simply a step that never turns Healthy
+paint R0[0] red
+then send A H "done?"
+then send H e0 "all new?"
+then send e0 H "no"
+then send H A "no" red
+then set o2 "your own check: a bad machine in wave 0 only"
+expect 1 R0+R1+R2 red
+
+> With a good machine type, wave 0 ends first. Then wave 1 starts, then wave 2.
+quote the controller waits for every Application in a step to be Healthy before the next step
+paint R0[0] grey
+then send A e0 orange
+then paint R0[0] orange
+then paint R0[0] green
+then paint R0[1] orange
+then paint R0[1] green
+then paint R0[2] orange
+then paint R0[2] green
+then paint R0[3] orange
+then paint R0[3] green
+then paint R0[4] orange
+then paint R0[4] green
+then paint R0[5] orange
+then paint R0[5] green
+then send H A "yes" green
+then send A e1 orange
+then paint R1[0] orange
+then paint R1[0] green
+then paint R1[1] orange
+then paint R1[1] green
+then paint R1[2] orange
+then paint R1[2] green
+then paint R1[3] orange
+then paint R1[3] green
+then paint R1[4] orange
+then paint R1[4] green
+then paint R1[5] orange
+then paint R1[5] green
+then send H A "yes" green
+then send A e2 orange
+then paint R2[0] orange
+then paint R2[0] green
+then paint R2[1] orange
+then paint R2[1] green
+then paint R2[2] orange
+then paint R2[2] green
+then paint R2[3] orange
+then paint R2[3] green
+then paint R2[4] orange
+then paint R2[4] green
+then paint R2[5] orange
+then paint R2[5] green
+expect 18 R0+R1+R2 green

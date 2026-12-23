@@ -251,6 +251,8 @@ receivers:
 
 `group_wait` (default 30s) batches the first burst of a group; `group_interval` (5m) paces updates; `repeat_interval` (4h) re-notifies for unresolved alerts. These knobs are the primary anti-fatigue controls.
 
+<!-- clip first-route-takes-the-payments-page -->
+
 **Read it like this.** "Three stopwatches guard three different moments: how long to wait before the first buzz, how long before the next update about the same problem, and how long before nagging you that it is still broken."
 
 | Symbol | What it is |
@@ -275,13 +277,13 @@ receivers:
 
   incident stays unresolved for 12h, repeat_interval = 4h
               re-notified at 4h, 8h, 12h  ->  12 / 4 = 3 reminders
-              with no repeat_interval and a 15s eval loop you would instead get
+              if each 15s rule evaluation sent a notification you would instead get
               12 x 3600 / 15 = 2,880 notifications for one incident
 ```
 
 The critical route overrides `group_wait: 10s`, trading 20 seconds of batching for 20 seconds of faster detection — worth it when a human is being woken, not worth it for a Slack ticket.
 
-**What breaks without `repeat_interval`.** Alertmanager would notify once and go quiet, so an incident acknowledged at 2am and then forgotten stays silent forever. Four hours is the usual compromise: long enough that an engineer actively working the incident is not interrupted, short enough that a dropped handoff resurfaces before the next business day.
+**What breaks with a very long `repeat_interval`.** Alertmanager notifies once and then stays quiet for days, so an incident acknowledged at 2am and then forgotten stays silent. Four hours is the default, also when you leave the setting out, and it is the usual compromise: long enough that an engineer actively working the incident is not interrupted, short enough that a dropped handoff resurfaces before the next business day.
 
 ### SLO multi-window, multi-burn-rate alert rules
 
@@ -339,11 +341,11 @@ The short window (5m/30m) makes the alert clear quickly once the burn stops; the
 
   scenario          rate1h    rate5m    1h>thr   5m>thr   and   result
   real outage       0.0180    0.0210     yes      yes     yes   pages after for: 2m
-  blip, 90s spike   0.0006    0.0250     no       yes     no    never pages
+  blip, 90s spike   0.0021    0.0250     no       yes     no    never pages
   outage recovered  0.0160    0.0002     yes      no      no    alert clears fast
 ```
 
-Row two is why the long window exists: a 90-second spike barely moves the 1h average, so nobody is woken. Row three is why the short window exists — without it the alert would keep paging for nearly an hour after the incident was fixed, because the 1h average stays polluted by the outage.
+Row two is why the long window exists: a 90-second spike barely moves the 1h average (0.0250 over 5 of the 60 minutes is 0.0250 x 5 / 60 = 0.0021), so nobody is woken. Row three is why the short window exists — without it the alert would keep paging for nearly an hour after the incident was fixed, because the 1h average stays polluted by the outage.
 
 <!-- clip two-windows-before-the-page -->
 
@@ -371,7 +373,7 @@ stateDiagram-v2
     Ticketed --> Idle: burn rate drops
 ```
 
-The AND of both windows is what makes this safe: a real 14.4x burn holds true on the 5m window long enough for the 1h window to confirm it too, so it pages in `for: 2m`; a brief blip clears the 5m window before the 1h window ever confirms, so `ConfirmFast` falls back to `Idle` and nobody gets paged.
+The AND of both windows is what makes this safe. A real burn lifts the 5m ratio first and the 1h ratio later, and `for: 2m` starts only when both are over the limit. With all requests failing, the 1h ratio crosses 1.44% after about 52 seconds, so the page comes after about 3 minutes; at a 1.8% error ratio the crossing takes 48 minutes. A small blip like row two (about 8% of requests failing for 90 seconds) lifts only the 5m ratio, so the state never leaves `Idle` and nobody gets paged.
 
 ### A symptom alert vs the cause it replaces
 
@@ -405,7 +407,7 @@ providers:
     type: file
     options: { path: /var/lib/grafana/dashboards }
 # A panel query (RED - error rate) using the recording rule from Prometheus:
-#   expr:  job:http_errors:ratio5m{job="api"}
+#   expr:  job:http_errors:ratio_rate5m{job="api"}
 #   thresholds: green < 0.01, yellow 0.01-0.05, red > 0.05
 # Add a deploy annotation source so dashboards mark releases on the timeline.
 ```
@@ -459,7 +461,7 @@ func serviceDashboard(svc string) dashboard.Dashboard {
         Uid("red-" + svc).
         WithPanel(timeseries.NewPanelBuilder().Title("Error ratio").
             WithTarget(prometheus.NewDataqueryBuilder().
-                Expr(`job:http_errors:ratio5m{job="` + svc + `"}`))).
+                Expr(`job:http_errors:ratio_rate5m{job="` + svc + `"}`))).
         Build()   // a wrong field type fails at compile time, not on a 3am dashboard
     return d
 }
@@ -608,7 +610,7 @@ Grouping collapses alerts sharing labels into a single notification — `group_b
 **Q: How do you route alerts to the right people?**
 **Short:** Route alerts with a label-keyed tree — `severity=page` to 24/7 on-call paging, `severity=ticket` to business-hours triage — tuning timing knobs per route.
 
-Use a routing tree keyed on labels: `severity=page` goes to the on-call escalation tool (PagerDuty, Jira Service Management Operations) for 24/7 paging, `severity=ticket` goes to Slack/Jira for business-hours triage, and team labels (`team=payments`) route to that team's specific on-call. Tune `group_wait`/`group_interval`/`repeat_interval` per route so criticals page fast and unresolved ones re-notify. The escalation policy (ack within N minutes or escalate) lives in the on-call tool (see [incident_management_and_oncall](../incident_management_and_oncall/incident_management_and_oncall.md)).
+Use a routing tree keyed on labels: `severity=page` goes to the on-call escalation tool (PagerDuty, Jira Service Management Operations) for 24/7 paging, `severity=ticket` goes to Slack/Jira for business-hours triage, and team labels (`team=payments`) route to that team's specific on-call. The first matching route wins, so put the narrow team route above the general `severity=page` route. Tune `group_wait`/`group_interval`/`repeat_interval` per route so criticals page fast and unresolved ones re-notify. The escalation policy (ack within N minutes or escalate) lives in the on-call tool (see [incident_management_and_oncall](../incident_management_and_oncall/incident_management_and_oncall.md)).
 
 **Q: What are the RED and USE methods, and when do you use each?**
 **Short:** RED (rate, errors, duration) fits request-driven services and maps to user experience; USE (utilization, saturation, errors) fits resources for capacity investigation.
@@ -648,7 +650,7 @@ The three tiers are page/critical, ticket/warning, and info, each mapped to a di
 **Q: Why provision Grafana dashboards and Alertmanager rules from Git instead of editing them in the UI?**
 **Short:** Provisioning from Git means dashboard and alert changes go through the same PR review and rollback as code, closing the drift problem of an untracked hand-edited panel.
 
-Provisioning as code means dashboards and alert rules are defined in version-controlled files that Grafana and Prometheus load on startup, rather than being hand-edited through a web UI. A provider config pointing Grafana at a file path, or a Terraform resource for a dashboard, means a change goes through the same pull request review, diff, and rollback as any other code change, and the same is true for alerting rules stored as Prometheus rule YAML or Terraform; this closes the classic drift problem where a critical panel or alert threshold was hand-tweaked in production and nobody else knows it changed. A UI-edited dashboard that isn't provisioned from Git will be silently overwritten, or will diverge invisibly, the next time the provisioner reloads its source files. Once a dashboard or alert rule matters enough to be relied on operationally, move it into the provisioned, Git-backed set immediately, and treat any UI edit as a draft to be ported back into code.
+Provisioning as code means dashboards and alert rules are defined in version-controlled files that Grafana and Prometheus load on startup, rather than being hand-edited through a web UI. A provider config pointing Grafana at a file path, or a Terraform resource for a dashboard, means a change goes through the same pull request review, diff, and rollback as any other code change, and the same is true for alerting rules stored as Prometheus rule YAML or Terraform; this closes the classic drift problem where a critical panel or alert threshold was hand-tweaked in production and nobody else knows it changed. Grafana refuses to save a file-provisioned dashboard from the UI by default; with `allowUiUpdates: true` the save works, but the next change of the source file overwrites it. A dashboard that is not provisioned at all is never overwritten, so it drifts with no review, and its only history is the version list inside Grafana. Once a dashboard or alert rule matters enough to be relied on operationally, move it into the provisioned, Git-backed set immediately, and treat any UI edit as a draft to be ported back into code.
 
 **Q: How do RED, USE, and Google's Four Golden Signals relate, and would you combine them on one dashboard?**
 **Short:** RED covers request-driven services and USE covers resources, and they're often combined on one dashboard since a degrading service is frequently caused by a saturated resource beneath it.
@@ -720,7 +722,7 @@ inhibit_rules:
 # CPU/memory/disk -> demoted to dashboards + 'ticket' severity, not pages.
 ```
 
-After the rework, weekly pages dropped from ~400 to ~12, and every remaining page corresponded to a real, actionable, user-impacting condition. Grouping and inhibition collapsed node failures into a single meaningful page. The next time the payment path degraded, the burn-rate alert paged within 2 minutes with a runbook link, and on-call resolved it before customers noticed — MTTD fell from 25 minutes to under 3.
+After the rework, weekly pages dropped from ~400 to ~12, and every remaining page corresponded to a real, actionable, user-impacting condition. Grouping and inhibition collapsed node failures into a single meaningful page. The next time the payment path failed completely, the burn-rate alert paged after about 3 minutes with a runbook link: 52 seconds until the 1h ratio crossed 1.44%, plus `for: 2m`, plus 10 seconds of `group_wait`. MTTD fell from 25 minutes to about 3.
 
 **Stated plainly.** "The team was not under-alerted before — they were paged so often that a page stopped carrying information, and cutting the volume 33-fold is what made the remaining pages mean something."
 
@@ -729,7 +731,7 @@ After the rework, weekly pages dropped from ~400 to ~12, and every remaining pag
 | Pages/week before | ~400, almost all auto-acked cause-based alerts |
 | Pages/week after | ~12, all symptom-based and actionable |
 | Reduction | `(400 - 12) / 400` = 97% |
-| MTTD | Mean time to detect: 25 min before, under 3 min after |
+| MTTD | Mean time to detect: 25 min before, about 3 min after |
 | Storm factor | 60 pages emitted by one node failure with `group_by: ['...']` |
 
 **Walk one example.** Convert the weekly totals into what on-call actually lives through:
@@ -743,7 +745,7 @@ After the rework, weekly pages dropped from ~400 to ~12, and every remaining pag
            reduction = (400 - 12) / 400 = 0.97 = 97%
            same node failure now = 1 page (group_by + inhibition)
 
-  MTTD on the real payment outage: 25 min  ->  under 3 min
+  MTTD on the real payment outage: 25 min  ->  about 3 min
                                    25 / 3  =  8.3x faster detection
 ```
 

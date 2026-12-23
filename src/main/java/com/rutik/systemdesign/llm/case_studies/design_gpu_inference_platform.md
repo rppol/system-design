@@ -851,9 +851,9 @@ Trace: inference_request (trace_id: abc123)
 See also: [OpenTelemetry for LLM Apps](./cross_cutting/opentelemetry_for_llm_apps.md) for full `gen_ai.*` semantic convention mapping and TTFT histogram configuration.
 
 DCGM (NVIDIA Data Center GPU Manager) exports per-GPU metrics to Prometheus at 5-second resolution:
-- `dcgm_gpu_utilization` — SM utilization %
-- `dcgm_fb_used` — HBM used in MB
-- `dcgm_nvlink_bandwidth_total` — inter-GPU NVLink bandwidth (health indicator for TP pods)
+- `DCGM_FI_PROF_SM_UTIL_RATIO` — share of SM cycles with work, 0 to 1 (off in the exporter's default counter list, so turn it on)
+- `DCGM_FI_DEV_FB_USED_BYTES` — HBM used in bytes
+- `DCGM_FI_DEV_NVLINK_THROUGHPUT_BYTES_PER_SECOND` — inter-GPU NVLink throughput (health indicator for TP pods)
 
 MBU as used here is read directly from `vllm:kv_cache_usage_perc` (exposed by vLLM's `/metrics` Prometheus endpoint) — it is KV-cache occupancy, not memory-bandwidth utilization.
 
@@ -864,7 +864,7 @@ MBU as used here is read directly from `vllm:kv_cache_usage_perc` (exposed by vL
 Symptoms: pod exits with `CUDA out of memory`; active streams return 500 with `{"error": "stream_interrupted"}`; Prometheus alert `vllm_pod_oom_total > 0`.
 
 Diagnosis:
-1. Check `dcgm_fb_used` on the crashed pod — was it at 100% before crash?
+1. Check `DCGM_FI_DEV_FB_USED_BYTES` on the crashed pod — was it at the size of the HBM before the crash? It is always near its limit, because vLLM reserves its KV pool at start, so step 2 says more.
 2. Check `vllm:kv_cache_usage_perc` — was KV cache at 100%? (PagedAttention should prevent this; if it occurred, a very long request evaded pre-admission check)
 3. Check `vllm_requests_max_tokens` histogram — was there a spike in requests with `max_tokens > 4096`?
 

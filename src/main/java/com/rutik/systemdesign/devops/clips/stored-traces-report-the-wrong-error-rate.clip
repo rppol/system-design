@@ -1,0 +1,129 @@
+# The traces say 38% of all requests fail. The truth is 3%. Who is wrong?
+writer devops-14
+page devops/observability_tracing_and_otel/observability_tracing_and_otel.md
+stage 3.6 3.5 100
+example 1 100 8 the drawing has 100 squares, and 8 of them are stored
+math 1000000 / 100 = 10000
+math 30000 / 10000 = 3
+math 100 - 3 = 97
+math 97 * 0.05 = 5
+math 97 - 5 = 92
+math 3 + 5 = 8
+math 3 / 8 * 100 = 38
+Q cells 1.13,1.45 green hidden "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=8 tall=8
+qt text 1.13,0.75 "all traces"
+K cells 2.35,1.45 blue "_" side=36 tall=116 "sampler"
+S cells 3.45,1.45 grey "_" side=112 tall=116 "store"
+r1 cells 0.95,1.15 green hidden "_" side=8 tall=8
+r2 cells 1.43,1.51 green hidden "_" side=8 tall=8
+r3 cells 0.71,1.87 green hidden "_" side=8 tall=8
+g1 cells 1.31,1.03 green hidden "_" side=8 tall=8
+g2 cells 0.71,1.27 green hidden "_" side=8 tall=8
+g3 cells 1.07,1.39 green hidden "_" side=8 tall=8
+g4 cells 1.55,1.63 green hidden "_" side=8 tall=8
+g5 cells 1.19,1.99 green hidden "_" side=8 tall=8
+hide Q[2,3]
+hide Q[5,7]
+hide Q[8,1]
+hide Q[1,6]
+hide Q[3,1]
+hide Q[4,4]
+hide Q[6,8]
+hide Q[9,5]
+b bar 1.13,2.67 red w=112 0
+a bar 3.45,2.67 red w=112 0
+bt text 1.13,2.88 ""
+at text 3.45,2.88 ""
+b2 text 1.13,3.06 "in all traces"
+a2 text 3.45,3.06 "in the store"
+lg text 0.53,3.39 left "1 square: 10,000 traces. red: failed. green: good"
+lh text 0.53,3.57 left "the sampler keeps each red one and 5% of the green"
+o1 text 0.53,3.83 left ""
+
+> One day has 1,000,000 traces, one for each request. 3 of 100 squares failed.
+quote 1,000,000 traces, 30,000 errors true error rate = 3.0%
+show Q+r1+r2+r3+g1+g2+g3+g4+g5
+then paint r1[0] red
+then paint r2[0] red
+then paint r3[0] red
+expect 3 r1+r2+r3 red
+expect 97 Q+g1+g2+g3+g4+g5 green
+
+> To store all costs too much. The sampler keeps each failed one.
+quote Tail sampling keeps errors at a different rate from successes
+then move r1 2.35,1.45
+move r2 2.35,1.45
+move r3 2.35,1.45
+then move r1 3.17,1.25
+move r2 3.45,1.25
+move r3 3.73,1.25
+expect 3 r1+r2+r3 red
+
+> Of the 97 good ones it keeps about 5. The other 92 are dropped.
+quote 30,000 errors + 48,500 ok = 78,500 traces
+then move g1 2.35,1.45
+move g2 2.35,1.45
+move g3 2.35,1.45
+move g4 2.35,1.45
+move g5 2.35,1.45
+then move g1 3.03,1.75
+move g2 3.24,1.75
+move g3 3.45,1.75
+move g4 3.66,1.75
+move g5 3.87,1.75
+then send K Q "drop"
+then dim Q
+set qt "92 of 100 dropped"
+expect 5 g1+g2+g3+g4+g5 green
+expect 0 Q
+
+> A dashboard counts the store: 3 of 8 squares are red. It shows 38% errors.
+quote 30,000 / 78,500 = 38.2%
+then send S a
+then fill a 3/8
+set at "38% failed"
+expect 3 r1+r2+r3 red
+expect 5 g1+g2+g3+g4+g5 green
+
+> Start again. Now it counts all traces before the sampler: 3 of 100 failed.
+quote compute rates and latency percentiles from data that the sampler never touched
+move r1 0.95,1.15
+move r2 1.43,1.51
+move r3 0.71,1.87
+move g1 1.31,1.03
+move g2 0.71,1.27
+move g3 1.07,1.39
+move g4 1.55,1.63
+move g5 1.19,1.99
+show Q
+set qt "all traces"
+then send Q b
+then fill b 3/100
+set bt "3% failed"
+expect 3 r1+r2+r3 red
+expect 97 Q+g1+g2+g3+g4+g5 green
+
+> After the count the sampler may drop the rest. The store is good for examples.
+quote Use the stored traces for what they are good at, which is examples to open, not counts.
+then move r1 2.35,1.45
+move r2 2.35,1.45
+move r3 2.35,1.45
+then move r1 3.17,1.25
+move r2 3.45,1.25
+move r3 3.73,1.25
+then move g1 2.35,1.45
+move g2 2.35,1.45
+move g3 2.35,1.45
+move g4 2.35,1.45
+move g5 2.35,1.45
+then move g1 3.03,1.75
+move g2 3.24,1.75
+move g3 3.45,1.75
+move g4 3.66,1.75
+move g5 3.87,1.75
+then send K Q "drop"
+then dim Q
+set qt "92 of 100 dropped"
+then set o1 "count first, then drop: only the left rate is true"
+expect 3 r1+r2+r3 red
+expect 5 g1+g2+g3+g4+g5 green

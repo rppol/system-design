@@ -180,6 +180,8 @@ time() > certmanager_certificate_renewal_timestamp_seconds + 86400
 probe_ssl_earliest_cert_expiry - time() < 7 * 86400
 ```
 
+<!-- clip fixed-renewal-job-meets-a-shorter-certificate -->
+
 ### DNS record types you operate
 
 | Record | Purpose |
@@ -364,7 +366,7 @@ The reason this surprises people is the *per-destination* scoping. Fan-out traff
 | `55,000` | Simultaneous connections per unique destination, per IPv4 address on the gateway |
 | unique destination | `dstIP + dstPort + protocol`. Change any one and it is a separate 55,000 pool |
 | secondary IPv4s | Up to 7 can be added (8 total), multiplying the ceiling linearly |
-| `TIME_WAIT` | Linux pins a closing socket for a fixed 60 s (`TCP_TIMEWAIT_LEN`, not sysctl-tunable), so the pool drains slower than it refills |
+| `TIME_WAIT` | Linux pins a closing socket for a fixed 60 s (`TCP_TIMEWAIT_LEN`, not sysctl-tunable), so a port comes back only 60 s after its call ends |
 
 **Walk one example.** A fleet opening short-lived connections to a single external API through a one-address NAT gateway. What matters is not "time to exhaust" but the *steady-state* occupancy, since every closed socket stays pinned for 60 s:
 
@@ -375,7 +377,9 @@ The reason this surprises people is the *per-destination* scoping. Fan-out traff
       5,000           300,000             545%           egress timeouts, bandwidth idle
 ```
 
-The middle row is the classic incident, and the arithmetic is the whole story: at 1,000 conn/s the fleet burns the 55,000-port pool in 55 seconds, but each of those sockets stays in `TIME_WAIT` for 60 s, so the pool never refills faster than it drains and errors are permanent rather than bursty. Bandwidth graphs stay flat and healthy the entire time, which is why the fix is counterintuitive — a VPC endpoint removes the destination from NAT's books entirely, taking the pool pressure to zero rather than adding capacity.
+The middle row is the classic incident, and the arithmetic is the whole story: at 1,000 conn/s the fleet burns the 55,000-port pool in 55 seconds, but each of those sockets stays in `TIME_WAIT` for 60 s. That load needs 60,000 ports and the pool has 55,000, so it runs full again and again for as long as the load lasts. Bandwidth graphs stay flat and healthy the entire time, which is why the fix is counterintuitive — a VPC endpoint removes the destination from NAT's books entirely, taking the pool pressure to zero rather than adding capacity.
+
+<!-- clip closed-sockets-refill-the-port-pool-too-slowly -->
 
 ### Stateful SG vs stateless NACL (the asymmetric-bug source)
 
@@ -554,7 +558,7 @@ Edge termination (at the LB) is simplest, offloads crypto, and centralizes cert 
 
 **Q: What is NAT source-port exhaustion and how do you fix it?**
 **Short:** A NAT gateway's 55,000-connection-per-destination limit per IP gets exhausted by many connections to one endpoint, fixed with VPC endpoints or connection pooling.
-A NAT gateway SNATs many hosts behind one IP, and each of its IPv4 addresses supports only 55,000 simultaneous connections to a given unique destination (destination IP + port + protocol). Thousands of connections to the *same* endpoint exhaust that pool — and because Linux holds each closed socket in `TIME_WAIT` for 60 s, sustained churn never lets it refill — so new egress connections time out while bandwidth is unused; `ErrorPortAllocation` on the NAT gateway is the giveaway. Fixes: VPC endpoints (PrivateLink) to reach AWS services without NAT, connection pooling/reuse, secondary IPv4 addresses on the gateway (up to 8), or a NAT gateway per AZ with clients split across them.
+A NAT gateway SNATs many hosts behind one IP, and each of its IPv4 addresses supports only 55,000 simultaneous connections to a given unique destination (destination IP + port + protocol). Thousands of connections to the *same* endpoint exhaust that pool — and because Linux holds each closed socket in `TIME_WAIT` for 60 s, more than about 916 new connections a second need more ports than the pool has — so new egress connections time out while bandwidth is unused; `ErrorPortAllocation` on the NAT gateway is the giveaway. Fixes: VPC endpoints (PrivateLink) to reach AWS services without NAT, connection pooling/reuse, secondary IPv4 addresses on the gateway (up to 8), or a NAT gateway per AZ with clients split across them.
 
 **Q: A VPC gets an IPv6 /56. How would you lay out subnets, and what replaces the private-subnet-behind-NAT pattern?**
 **Short:** Carve /64 subnets, 256 of them from the /56, on 4-bit boundaries; outbound-only access comes from an egress-only internet gateway plus security groups, not NAT.
@@ -614,7 +618,7 @@ A pooled client resolves DNS once and reuses warm, already-connected sockets, so
 
 ### Scenario: Microservice latency spikes to seconds, intermittently, after a DNS change
 
-A service calling an external payments API sees P99 latency jump from 80 ms to 3 s for ~30% of requests. App code, CPU, and memory are unchanged. The payments vendor migrated their endpoint behind a new CDN the day before.
+A service calling an external payments API sees P99 latency jump from 80 ms to 3 s for about half of the requests. App code, CPU, and memory are unchanged. The payments vendor migrated their endpoint behind a new CDN the day before.
 
 ```mermaid
 flowchart LR

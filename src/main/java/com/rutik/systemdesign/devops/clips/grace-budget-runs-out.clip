@@ -1,0 +1,124 @@
+# A pod gets 30 s to stop. Why is a request of 25 s still cut off?
+writer devops-12
+page devops/kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md
+stage 3.6 3.55 100
+example 0 5 15 the marks of the clock in this drawing
+math 30 - 10 = 20
+math 45 - 10 = 35
+math 10 + 25 + 3 = 38
+math 10 + 25 = 35
+math 45 - 38 = 7
+K gear 0.95,1.05 grey h=30 "kubelet" ""
+A pod 2.25,1.05 green h=30 "pod" "runs"
+U user 3.6,1.05 grey h=30 "user" ""
+bt text 0.62,1.88 left ""
+B cells 1.45,2.22 grey hidden "_" side=166 tall=34
+C cells 1.855,2.22 grey hidden "_" side=247 tall=34
+P cells 0.91,2.22 gold hidden "wait" side=52 tall=26
+R cells 1.855,2.22 blue hidden "request" side=133 tall=26
+X cells 2.395,2.22 red hidden "_" side=25 tall=26
+F cells 2.61,2.22 purple hidden "_" side=14 tall=26 "clean-up"
+T mark 0.64,2.22 grey hidden "0 s"
+lg text 0.53,3.08 left "big box: the time to stop. gold: wait. red: cut off"
+o1 text 0.53,3.37 left ""
+o2 text 0.53,3.55 left ""
+
+> A pod must stop. A clock starts now: after 30 s the kubelet will kill the pod.
+quote terminationGracePeriodSeconds` budget (default 30 s)
+send K A "stop soon"
+then set A "must stop"
+show B
+set bt "30 s to stop"
+show T
+expect 1 B grey
+
+> First a wait of 10 s, called preStop. The pod still answers new requests in it.
+quote P   preStop sleep, set above N with margin                10 s
+quote grace-period countdown starts before `preStop` runs
+quote requests still arrive<br/>until every proxy updates
+show P
+send U A "request"
+then move T 0.91,2.22
+set T "5 s"
+then send A U "answer" green
+then move T 1.18,2.22
+set T "10 s"
+expect 1 P gold
+
+> The last one comes at 10 s. It needs 25 s, but only 20 s are left.
+quote D   longest in-flight request the app must finish         25 s
+quote SIGTERM at t=10, SIGKILL at t=30
+send U A "request"
+then show R from A
+then send K A "signal"
+expect 1 R blue
+
+> At 30 s the kubelet kills the pod. The last 5 s of the request are cut off.
+quote the app gets 30 - 10 = 20 s, so every request longer than 20 s is cut off
+math 25 - 20 = 5
+move T 1.45,2.22
+set T "15 s"
+then move T 1.72,2.22
+set T "20 s"
+then move T 1.99,2.22
+set T "25 s"
+then move T 2.26,2.22
+set T "30 s"
+then send K A "kill" red
+then fail A
+set A "killed"
+show X
+then paint U red
+set U "no answer"
+set o1 "30 s: after the wait only 20 s for a request of 25 s"
+expect 1 X red
+
+> Start again with 45 s. The same wait, the same late request. Now 35 s are left.
+quote terminationGracePeriodSeconds: 45     # preStop + app drain + flush
+hide B+P+R+X+T
+heal A green
+set A "must stop"
+paint U grey
+set U ""
+then move T 0.64,2.22
+set T "0 s"
+show C
+set bt "45 s to stop"
+then show T
+show P
+then move T 0.91,2.22
+set T "5 s"
+then move T 1.18,2.22
+set T "10 s"
+then send U A "request"
+then show R from A
+then send K A "signal"
+expect 1 R blue
+
+> The request ends at 35 s, and the user gets the answer.
+quote D   longest in-flight request the app must finish         25 s
+move T 1.45,2.22
+set T "15 s"
+then move T 1.72,2.22
+set T "20 s"
+then move T 1.99,2.22
+set T "25 s"
+then move T 2.26,2.22
+set T "30 s"
+then move T 2.53,2.22
+set T "35 s"
+then send A U "answer" green
+then paint U green
+set U "answered"
+expect 1 U green
+
+> The clean-up takes 3 s. At 38 s the pod stops by itself, 7 s before the kill.
+quote Required grace  = P + D + F = 10 + 25 + 3 = 38 s  -> set 45 s (7 s margin)
+show F
+then move T 2.69,2.22
+set T "38 s"
+then paint A grey
+set A "stopped"
+set o2 "45 s: wait 10 + request 25 + clean-up 3 = 38 s, it fits"
+expect 1 R blue
+expect 1 U green

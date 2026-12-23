@@ -1,0 +1,82 @@
+# An attacker opens a shell and no alert names it. Where did the event go?
+writer devops-15
+page devops/runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md
+stage 3.6 3.85 100
+example 0 1 2 3 the lost events and the places in this drawing
+K cpu 0.98,1.06 blue h=34 "kernel" ""
+E gear 3.62,1.06 blue h=34 "engine" "one by one"
+T cells 2.10,2.14 grey "_ _ _ _" side=28 tall=36 below "buffer"
+T2 cells 2.10,2.14 grey hidden "_ _ _ _ _ _ _ _" side=28 tall=36 below "bigger buffer"
+Z trash 1.10,3.18 grey h=32 "lost" "0"
+Z2 trash 1.10,3.18 grey hidden h=32 "lost" "0"
+N bell 3.62,3.18 grey h=32 "alert" "no shell yet"
+s1 value 0.98,1.56 orange hidden "shell"
+s2 value 0.98,1.56 orange hidden "shell"
+e1 value 0.98,1.56 blue hidden "event"
+lg text 0.53,3.66 left "orange: event of the attacker. blue: others. red: lost"
+o1 text 0.53,3.9 left ""
+o2 text 0.53,4.08 left ""
+
+> The kernel puts each event in a buffer. One engine takes them out in turn.
+quote Falco matches rules in userspace, so every captured event crosses the ring buffer first
+quote Falco's userspace engine is single-threaded on its hot path
+send K T "event"
+then paint T[0] blue
+then send T E "event"
+then paint T[0] grey
+
+> More events come, and one slow rule holds the engine. The buffer fills up.
+quote slow rules or heavy outputs on the single-threaded engine fill the ring buffer
+paint E grey
+set E "slow rule"
+send K T "events"
+then paint T[0] blue
+then paint T[1] blue
+then paint T[2] blue
+then paint T[3] blue
+expect 4 T[0..3] blue
+
+> Now an attacker opens a shell. The buffer has no place, so its event is lost.
+quote When the kernel finds the shared buffer full it counts a drop
+show s1
+then move s1 1.21,2.14
+then move s1 Z
+then hide s1
+set Z "1"
+paint Z red
+
+> The engine never sees the shell, so no alert names it. The lost count goes up.
+quote the sensor can be blind during the exact minutes an attacker works
+show e1
+then move e1 1.21,2.14
+then move e1 Z
+then hide e1
+set Z "2"
+then set N "no shell seen"
+set o1 "full buffer: the shell is lost, no alert names it"
+
+> Start again: fewer kinds of events, a bigger buffer, and no slow rule.
+quote set `base_syscalls.repair: true` to trace only what rules and the state engine need
+quote remove slow rules because the engine is single-threaded
+hide T+Z
+paint E blue
+set E "fast rules"
+set N "no shell yet"
+then show T2+Z2
+set K "fewer events"
+then paint T2[0] blue
+then paint T2[1] blue
+
+> The shell event finds a place. The engine reads it in turn. The alert names it.
+quote raise `buf_size_preset` and `cpus_for_each_buffer` on big hosts
+show s2
+then move s2 T2[2]
+then send T2 E "2 events"
+then paint T2[0..1] grey
+then move s2 E
+then hide s2
+send E N "shell!"
+then paint N green
+set N "shell seen"
+then set o2 "place in the buffer: the alert names the shell"
+expect 1 N green

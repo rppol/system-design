@@ -1,0 +1,149 @@
+# A function sleeps for 3 days and wakes up. Why does the customer get two emails?
+writer devops-16
+page devops/serverless_and_faas/serverless_and_faas.md
+stage 3.6 4.3 100
+example 0 1 2 the runs, the charges and the emails are counted
+example 0 1 2 3 the days of the wait
+ft text 1.3,1.02 "run 1"
+C cells 1.3,2 purple "charge | email | wait | close" side=92 tall=40
+d dot 0.66,1.34 blue hidden
+B credit-card 3.2,1.03 grey h=26 beside "card" "0 charges"
+L cells 3.4,2.02 grey "_ | _ | _" side=112 tall=25 "saved results"
+t0 text 2.8,1.73 ""
+t1 text 2.8,2.02 ""
+t2 text 2.8,2.31 ""
+U user 3.7,3.33 grey h=34 "customer" "0 emails"
+m1 value 2.12,1.78 blue hidden "email"
+m2 value 2.12,1.78 red hidden "email"
+wt text 1.3,3.08 "wait: day 0 of 3"
+W bar 1.3,3.3 grey w=92 0
+lg text 0.53,3.88 left "purple: a step, its result is saved. orange: plain code"
+lh text 0.53,4.05 left "blue dot: the line that runs now. red: one too many"
+o1 text 0.53,4.35 left ""
+o2 text 0.53,4.53 left ""
+set C[3] "close order"
+paint C[1] orange
+paint C[2] grey
+
+> Run 1. The charge is a step: it runs, and its result is saved.
+quote Every `context.step()` writes a checkpoint with its result.
+show d
+then send C[0] B "charge"
+then set B "1 charge"
+then send C[0] t0 "ok" purple
+then set L[0] "charge: ok"
+paint L[0] purple
+expect 1 L purple
+
+> The email is plain code, outside a step. It goes out, and nothing is saved.
+quote plain code between steps runs on every replay
+move d 0.66,1.78
+then show m1
+then move m1 2.75,3.12
+then set U "1 email"
+expect 1 L purple
+
+> Now a wait of 3 days. The function stops, so the wait costs no compute.
+quote A `context.wait()` ends the current invocation
+quote context.wait(Duration.from_seconds(3 * 86400))   # 3-day return window, not billed
+move d 0.66,2.22
+then hide d
+dim C[0..3]
+set ft "function: stopped"
+then fill W 1/3
+set wt "wait: day 1 of 3"
+then fill W 2/3
+set wt "wait: day 2 of 3"
+then fill W 1
+set wt "wait: day 3 of 3"
+
+> Run 2 starts at the top. The charge has a saved result: it is read, not run.
+quote the SDK then **replays** the handler from the top, returning stored results for completed steps
+move d 0.66,1.34
+show C[0..3]
+set ft "run 2"
+then show d
+then send C[0] t0 "saved?" purple
+then send t0 C[0] "ok" purple
+expect 1 L purple
+
+> The email is plain code, so it runs again. A second email goes out.
+quote An email sent outside a step therefore goes out once per replay
+move d 0.66,1.78
+then show m2
+then move m2 2.75,3.5
+then set U "2 emails"
+paint U red
+expect 1 m2 red
+
+> The wait is over, so the last step runs. One charge, but two emails.
+quote return context.step(close_order(event["orderId"], receipt))
+move d 0.66,2.22
+then move d 0.66,2.66
+then send C[3] t1 "ok" purple
+then set L[1] "order: closed"
+paint L[1] purple
+then hide d
+set o1 "email as plain code: 1 charge, 2 emails"
+expect 2 L purple
+
+> Start again, with the email inside a step. Now its result is saved too.
+quote Put every side effect and non-deterministic value inside a `context.step()`
+hide m1+m2
+set L[0..1] ""
+paint L[0..1] grey
+set U "0 emails"
+set B "0 charges"
+paint U grey
+paint C[1] purple
+fill W 0
+set wt "wait: day 0 of 3"
+set ft "run 1"
+move d 0.66,1.34
+then move m1 2.12,1.78
+show d
+then send C[0] B "charge"
+then set B "1 charge"
+then send C[0] t0 "ok" purple
+then set L[0] "charge: ok"
+paint L[0] purple
+then move d 0.66,1.78
+then show m1
+then move m1 2.75,3.12
+then set U "1 email"
+then send C[1] t1 "ok" purple
+then set L[1] "email: sent"
+paint L[1] purple
+expect 2 L purple
+
+> After the wait, run 2 reads both results. No second charge, no second email.
+quote returning stored results for completed steps instead of running them again
+move d 0.66,2.22
+then hide d
+dim C[0..3]
+set ft "function: stopped"
+then fill W 1/3
+set wt "wait: day 1 of 3"
+then fill W 2/3
+set wt "wait: day 2 of 3"
+then fill W 1
+set wt "wait: day 3 of 3"
+then move d 0.66,1.34
+show C[0..3]
+set ft "run 2"
+then show d
+then send C[0] t0 "saved?" purple
+then send t0 C[0] "ok" purple
+then move d 0.66,1.78
+then send C[1] t1 "saved?" purple
+then send t1 C[1] "ok" purple
+then move d 0.66,2.22
+then move d 0.66,2.66
+then send C[3] t2 "ok" purple
+then set L[2] "order: closed"
+paint L[2] purple
+then hide d
+paint U green
+set o2 "email as a step: 1 charge, 1 email"
+expect 3 L purple
+expect 1 m1 blue

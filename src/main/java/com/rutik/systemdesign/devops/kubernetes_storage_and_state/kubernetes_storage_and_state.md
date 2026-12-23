@@ -542,6 +542,8 @@ Race 2, two volumes in one Pod: Pod 4 asks for 100 Gi + 50 Gi and lands on B
 
 The docs name the second case as the one that "can fail permanently" and needs manual intervention. For node-local storage, prefer one PVC per Pod, or size each node's pool for the largest Pod's total claim.
 
+<!-- clip first-disk-pins-the-pod-where-the-second-will-not-fit -->
+
 ---
 
 ## 7. Real-World Examples
@@ -600,6 +602,8 @@ spec:
 
 **Pitfall 2 — `Immediate` binding in a multi-AZ cluster.** The PV is provisioned in AZ 1a before scheduling, so the scheduler may use only nodes in 1a. If these are full, or another rule of the Pod asks for 1b, no node fits and the Pod is stuck Pending with a volume node affinity conflict. FIX: `volumeBindingMode: WaitForFirstConsumer` so provisioning waits for the node choice and lands the volume in the right AZ.
 
+<!-- clip disk-is-born-in-the-wrong-zone -->
+
 **Pitfall 3 — `reclaimPolicy: Delete` on production data.** Someone deletes a PVC (or a `helm uninstall` does), and the underlying EBS volume — with the only copy of the data — is destroyed. FIX: use `Retain` for stateful production volumes, protect PVCs with finalizers/labels, and keep CSI snapshots/backups.
 
 The three pitfalls above are really one triage flow — durability, then topology, then reclaim safety:
@@ -634,7 +638,11 @@ The two green outcomes — `WaitForFirstConsumer` and `Retain` — are exactly t
 
 **Pitfall 4: scaling a StatefulSet down with `whenScaled: Delete` and expecting the data back.** Scaling from 3 to 2 under `whenScaled: Delete` garbage-collects `data-pg-2`, and with a `Delete` reclaim policy the EBS volume goes with it, so scaling back to 3 starts `pg-2` on an empty volume. FIX: keep `whenScaled: Retain` (the default) for stores whose replicas own unique data, and use `Delete` only where a new replica rebuilds from its peers.
 
+<!-- clip scale-down-then-up-comes-back-empty -->
+
 **Pitfall 5: an nginx config change that never reaches the Pods.** A team mounts `nginx.conf` from a ConfigMap with `subPath`, so the rest of `/etc/nginx` stays visible. They update the ConfigMap and wait for the reload sidecar to pick up the change. Nothing happens: `kubectl exec` shows the old file hours later, and half the fleet runs the old config after a partial rollout restarted some Pods but not others.
+
+<!-- clip subpath-file-never-changes -->
 
 ```yaml
 # BROKEN: a subPath mount is a one-time copy of the key, never refreshed

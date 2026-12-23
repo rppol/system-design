@@ -1,0 +1,94 @@
+# After a rebase your old commits are gone from the log. Are they deleted?
+writer devops-16
+page devops/version_control_and_git_workflows/version_control_and_git_workflows.md
+stage 3.6 4.15 100
+C value 0.75,1.35 grey "C"
+M value 1.65,1.35 grey hidden "M"
+D value 1.65,2.15 blue "D"
+E value 2.55,2.15 blue "E"
+D2 value 1.65,2.15 blue hidden "D2"
+E2 value 2.55,2.15 blue hidden "E2"
+mn value 0.75,0.85 grey "main"
+ft value 2.55,2.6 purple "feat/x"
+R cells 2.1,3.15 grey "_" side=130 tall=40 below "reflog: where the label was"
+re value 2.55,2.15 blue hidden "E"
+rf value 2.1,3.15 blue hidden "E"
+lg text 0.53,3.62 left "blue: your commits. purple: the label of your branch"
+lh text 0.53,3.79 left "pale: no label leads to it"
+o1 text 0.53,4.04 left ""
+o2 text 0.53,4.21 left ""
+link D C
+link E D
+
+> Your branch has two commits, D and E. feat/x is only a label on the last one.
+quote Branches are just movable pointers to commits
+paint ft purple
+expect 1 E blue
+
+> main gets a new commit, M. You want your work on top of it, so you rebase.
+quote Rebase: replays your commits on top of main
+show M
+then link M C
+move mn 1.65,0.85
+expect 1 M grey
+
+> Git does not move D and E. It writes copies on top of M, with new names.
+quote operations like `rebase` and `amend` create *new* commits and move pointers
+show D2
+then move D2 2.55,1.35
+then link D2 M
+then show E2
+then move E2 3.45,1.35
+then link E2 D2
+expect 1 D blue
+expect 1 E2 blue
+
+> Then it moves the label to E2. The reflog keeps the old place of the label: E.
+quote `git reflog` records every movement of `HEAD` (and branch tips) with the old SHAs
+show re
+then move re 2.1,3.15
+move ft 3.45,0.85
+expect 1 ft purple
+expect 1 re blue
+
+> No label leads to D and E now, so the log hides them. But they are still there.
+quote the old commits linger (recoverable via `reflog`) until garbage-collected
+dim D
+dim E
+expect 1 re blue
+
+> Was the rebase wrong? Read E in the reflog and reset: the label goes back to E.
+quote git reset --hard 9f8e7d
+show rf
+then move rf 2.55,2.15
+then show D
+show E
+then hide rf
+move ft 2.55,2.6
+then dim D2
+dim E2
+then set o1 "reset in time: D and E are back"
+expect 1 E blue
+expect 1 ft purple
+
+> Go back and do nothing. After 30 days the reflog may drop E.
+quote entries for unreachable commits expiring after 30 days by default
+move ft 3.45,0.85
+show D2
+show E2
+dim D
+dim E
+then paint re red
+then hide re
+expect 1 E2 blue
+
+> Now nothing leads to D and E. The next cleanup of Git can delete them for good.
+quote unreachable objects referenced only by expired reflog entries are pruned by `git gc`
+unlink E D
+unlink D C
+then paint D red
+paint E red
+then hide D+E
+then set o2 "after 30 days: a cleanup can delete D and E"
+expect 1 E2 blue
+expect 1 ft purple

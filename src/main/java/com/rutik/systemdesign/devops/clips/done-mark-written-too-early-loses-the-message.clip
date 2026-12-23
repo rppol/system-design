@@ -1,0 +1,116 @@
+# The list says "done", but nobody made the order. What went wrong?
+writer devops-16
+page devops/serverless_and_faas/serverless_and_faas.md
+stage 3.6 4.3 100
+example 1 2 3 the numbers of the workers in this drawing
+example 0 10 20 30 40 50 the seconds of the lease on its way to 60
+example 0 1 orders and messages are counted
+Q cells 0.98,1.75 grey "_" side=78 tall=42 "queue"
+W gear 2.27,1.91 grey h=36 "worker 1" ""
+T cells 3.48,1.75 grey "_" side=92 tall=42 "list of marks"
+D package 2.27,3.2 grey h=32 "shop" "0 orders made"
+G trash 0.98,3.2 grey h=28 "removed" "0 messages"
+k value 3.48,1.75 gold hidden "done"
+r value 3.48,1.75 gold hidden "running"
+bt text 3.48,2.24 ""
+B bar 3.48,2.44 grey hidden w=88 0
+M value 0.98,1.75 blue "order"
+lg text 0.53,3.88 left "blue: the message. gold: a mark. red: crashed or missing"
+o1 text 0.53,4.2 left ""
+o2 text 0.53,4.38 left ""
+
+> No order may be made twice. So this worker marks its message as done first.
+quote the same event can invoke a function twice
+quote A handler that stores the key first
+move M 1.72,1.75
+then send W T "mark"
+then show k
+expect 1 k gold
+
+> Then it crashes before the work. No answer comes, so the queue sends again.
+quote A handler that stores the key first and then fails
+send W D "make" lost
+then fail W
+then move M 0.98,1.75
+
+> Worker 2 asks the list and reads "done". It skips the message: no order, ever.
+quote makes the retry skip a message that was never processed
+heal W grey
+name W "worker 2"
+then move M 1.72,1.75
+then send W T "new?"
+then send T W "no" gold
+then move M 1.55,3.04
+then move M 0.98,3.04
+then hide M
+set G "1 message"
+then paint D red
+set o1 "mark before the work: 1 message, 0 orders"
+
+> Go back. Now the mark says "running" and holds for 60 s only: a lease.
+quote "state": "RUNNING", "lease": now + LEASE_S
+quote LEASE_S = 60   # longer than the function timeout
+hide k
+paint D grey
+set G "0 messages"
+name W "worker 1"
+move M 0.98,1.75
+then show M
+show B
+set bt "lease: 0 of 60 s"
+then move M 1.72,1.75
+then send W T "mark"
+then show r
+then send W D "make" lost
+then fail W
+then move M 0.98,1.75
+expect 1 r gold
+
+> A retry comes after 20 s. The mark still says "running": back to the queue.
+quote raise RuntimeError("another invocation holds the lease")
+fill B 1/6
+set bt "lease: 10 of 60 s"
+then fill B 2/6
+set bt "lease: 20 of 60 s"
+heal W grey
+name W "worker 2"
+then move M 1.72,1.75
+then send W T "free?"
+then send T W "no" gold
+then move M 0.98,1.75
+expect 1 r gold
+
+> After 60 s the lease ends. The next retry gets the message and does the work.
+quote another invocation can claim the message after 60 s
+fill B 3/6
+set bt "lease: 30 of 60 s"
+then fill B 4/6
+set bt "lease: 40 of 60 s"
+then fill B 5/6
+set bt "lease: 50 of 60 s"
+then fill B 1
+set bt "lease: 60 of 60 s"
+then dim r
+name W "worker 3"
+then move M 1.72,1.75
+then send W T "free?"
+then send T W "yes" green
+then fill B 0
+set bt "lease: 0 of 60 s"
+show r
+then send W D "make" green
+then paint D green
+set D "1 order made"
+
+> The mark says "done" only after the work. Then the message leaves the queue.
+quote Write `DONE` only after the work succeeds.
+send W T "mark"
+then hide r+B
+set bt ""
+then show k
+then move M 1.55,3.04
+then move M 0.98,3.04
+then hide M
+set G "1 message"
+then set o2 "mark after the work: 1 message, 1 order"
+expect 1 k gold

@@ -206,7 +206,7 @@ memory.max  = <Mi value> x 1024 x 1024             Kubernetes Mi is binary, not 
 | throttled | Budget spent before the period ended — the task is descheduled until the next one |
 | `memory.max` | Hard byte ceiling for the cgroup; breaching it triggers a cgroup-local OOM kill |
 
-**Walk one example.** Kubernetes CPU requests translated into the two numbers in the file:
+**Walk one example.** Kubernetes CPU limits translated into the two numbers in the file:
 
 ```
    K8s limit      cpu.max            quota / period        effective cores
@@ -230,7 +230,7 @@ Note that `1500m` exceeds one period's wall-clock length — 150 ms of CPU canno
    latency inflation      : 220 / 120 = 1.83x
 ```
 
-The request burned 120 ms of CPU but took 220 ms to answer — the extra 100 ms is pure sitting-still. This is exactly why average CPU utilization can look low (the process is idle two-thirds of the time by force) while P99 latency nearly doubles, and why `container_cpu_cfs_throttled_periods_total` is the metric that gives it away.
+The request burned 120 ms of CPU but took 220 ms to answer — the extra 100 ms is pure sitting-still. This is exactly why average CPU utilization can look low (the process stands still by force for 100 of the 220 ms, about 45% of the time) while P99 latency nearly doubles, and why `container_cpu_cfs_throttled_periods_total` is the metric that gives it away.
 
 **Walk the memory conversion.** The `512Mi` limit at the top of this block:
 
@@ -313,16 +313,18 @@ victim    = argmax(oom_score) within the scope that hit its ceiling
 | scope | Either the whole node, or one cgroup — set by *which* ceiling was breached |
 | `argmax` | Highest scorer wins the kill; ties broken by the kernel's scan order |
 
-**Walk one example.** Two containers in a 1Gi cgroup, plus the guilty allocator:
+**Walk one example.** Three containers share one 1 Gi limit, set on the Pod. The sidecar proxy leaks and has grown from 90 Mi to 164 Mi, so the sum is at the limit:
 
 ```
                        memory used     oom_score_adj     effective ranking
-   java (leaking)          820 Mi            0                 highest  <- killed
-   sidecar proxy            90 Mi            0                 middle
-   log shipper              40 Mi         -998                 lowest, protected
+   java (no leak)          820 Mi           same               highest  <- killed
+   sidecar proxy (leaks)   164 Mi           same               middle
+   log shipper              40 Mi           same               lowest
 ```
 
-Two consequences follow directly. First, "biggest, not guiltiest" means a well-behaved memory-hungry process is killed for a small leaky neighbour's pressure. Second, because the scope is whichever ceiling broke, a cgroup that hits `memory.max` picks its victim *from inside that cgroup only* — the node's remaining free RAM is never consulted.
+Two consequences follow directly. First, "biggest, not guiltiest" means a well-behaved memory-hungry process is killed for a small leaky neighbour's pressure. A memory limit on the leaking container itself changes the scope: if it is lower than the 164 Mi left for that container, only that container is killed. Second, because the scope is whichever ceiling broke, a cgroup that hits `memory.max` picks its victim *from inside that cgroup only* — the node's remaining free RAM is never consulted.
+
+<!-- clip small-leak-gets-the-big-neighbour-killed -->
 
 `oom_score_adj` (`-1000..1000`) shifts the ranking within whichever scope hit its ceiling — the whole node, or just the offending cgroup — which is exactly why a container can be OOM-killed while `kubectl top node` still shows free memory.
 
@@ -339,7 +341,9 @@ kill -KILL <pid>   #  9: kernel removes the process; cannot be caught/ignored
 kill -HUP  <pid>   #  1: conventionally "reload config" (nginx, haproxy)
 ```
 
-Kubernetes sends **SIGTERM**, waits `terminationGracePeriodSeconds` (default **30s**), then **SIGKILL**. An app that ignores SIGTERM will always be hard-killed after the grace period — dropping in-flight requests.
+Kubernetes sends **SIGTERM**, waits `terminationGracePeriodSeconds` (default **30s**), then **SIGKILL**. A `preStop` hook runs first and uses up part of the same grace period. An app that ignores SIGTERM will always be hard-killed after the grace period — dropping in-flight requests.
+
+<!-- clip grace-budget-runs-out -->
 
 ```mermaid
 sequenceDiagram
@@ -407,11 +411,12 @@ CMD npm start
 ```
 
 ```dockerfile
-# FIX: exec-form so the app is PID 1 and receives signals directly,
-# plus a tiny init to reap zombies and forward signals.
+# FIX: exec-form with a tiny init. tini is PID 1: it forwards SIGTERM to node
+# and reaps zombies.
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "server.js"]
-# Or in Kubernetes: spec.shareProcessNamespace + a proper init, or just exec-form CMD.
+# Or in Kubernetes: spec.shareProcessNamespace + a proper init, or just exec-form CMD,
+# which makes node PID 1. Then node must handle SIGTERM and reap its own children.
 ```
 
 **Pitfall 2 — "Too many open files" under load.** The default soft `ulimit -n` is often **1024**. A high-connection proxy or DB pool exhausts it and `accept()` returns `EMFILE`.
@@ -420,7 +425,9 @@ CMD ["node", "server.js"]
 # Diagnose:
 cat /proc/$(pgrep -n envoy)/limits | grep 'open files'   # 1024  524288
 ls /proc/$(pgrep -n envoy)/fd | wc -l                    # 1023  <- at the ceiling
-# FIX (systemd unit): LimitNOFILE=1048576   (or pod securityContext / sysctls)
+# FIX (systemd unit): LimitNOFILE=1048576
+# A Pod has no field for this limit. Containers get it from the container runtime, and an
+# entrypoint can raise its soft limit up to the hard limit: ulimit -n 524288
 ```
 
 **Put simply.** "Every socket is a file descriptor, so a proxy needs at least two descriptors per connection it brokers — one facing the client, one facing the upstream."
@@ -452,6 +459,8 @@ EMFILE      when open fds reach the soft limit shown by `ulimit -n`
 The proxy stops at `(1024 - 20) / 2 = 502` brokered connections, not 5000, because each one costs two descriptors — which is why the diagnostic above shows `1023` open fds against a `1024` ceiling and the symptom is refused connections rather than a crash. The fix is deliberately enormous: descriptors are cheap kernel bookkeeping, so there is no reason to set a limit that merely covers today's peak.
 
 **Pitfall 3 — Setting CPU limits on a latency-sensitive service.** A limit of `cpu: 500m` throttles the process every 100 ms period once it spends 50 ms; tail latency spikes appear with `container_cpu_cfs_throttled_periods_total` climbing while average CPU looks low. Often the fix is to set **requests** for scheduling but drop the **limit**.
+
+<!-- clip quota-used-up-then-wait -->
 
 ---
 
@@ -531,7 +540,7 @@ v2 is a single unified hierarchy with better memory pressure control (`memory.hi
 
 **Q: What does `ulimit -n` control and where does it bite in production?**
 **Short:** It's the per-process soft limit on open file descriptors, so high-connection servers hit `EMFILE` and stop accepting connections once it's exhausted.
-It's the per-process soft limit on open file descriptors (default often 1024). Sockets are FDs, so high-connection servers (proxies, brokers, DB pools) hit `EMFILE` ("too many open files") and stop accepting connections while CPU/memory look fine. Raise it via systemd `LimitNOFILE` or pod limits, and monitor open FDs against the ceiling.
+It's the per-process soft limit on open file descriptors (default often 1024). Sockets are FDs, so high-connection servers (proxies, brokers, DB pools) hit `EMFILE` ("too many open files") and stop accepting connections while CPU/memory look fine. Raise it with systemd `LimitNOFILE`. A Pod has no field for it: containers inherit it from the container runtime, and an entrypoint can raise the soft limit with `ulimit -n` up to the hard limit. Monitor open FDs against the ceiling.
 
 **Q: How does the page cache affect "memory usage" readings?**
 **Short:** Linux uses free RAM as reclaimable page cache, so "used" memory readings that include cache look alarming even though the cache is reclaimable.
@@ -577,7 +586,7 @@ Kubernetes 1.35 flips the kubelet's `FailCgroupV1` setting from `false` to `true
 
 ### Scenario: Java service randomly killed in Kubernetes; node has free RAM
 
-A payments service running OpenJDK in Kubernetes is restarted every few hours with exit code 137 (128 + SIGKILL=9). The on-call engineer sees no application errors and `kubectl top node` shows 40% memory free.
+A payments service running OpenJDK 11.0.15 on cgroup v2 nodes in Kubernetes is restarted every few hours with exit code 137 (128 + SIGKILL=9). The on-call engineer sees no application errors and `kubectl top node` shows 40% memory free.
 
 ```mermaid
 flowchart LR
@@ -614,18 +623,20 @@ dmesg -T | grep -i 'cgroup out of memory'
 ```
 
 ```dockerfile
-# BROKEN: JVM ignores the cgroup limit, sizes the heap from host RAM.
+# BROKEN: JDK 11.0.15 cannot read cgroup v2 limits, so it sizes the heap from host RAM
+# (a quarter of 32Gi).
 CMD ["java", "-jar", "app.jar"]
 ```
 
 ```dockerfile
-# FIX: modern JDK (11+) is cgroup-aware; let it read the limit and cap the heap fraction.
+# FIX: a JDK that reads cgroup v2 (8u372+, 11.0.16+, 15+). Its default heap is a quarter of the
+# limit (256Mi of 1Gi), so also set the fraction.
 CMD ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
 # Result: with memory.limit=1Gi, max heap ~= 768Mi, leaving headroom for
 # metaspace/threads/native; no more OOMKills.
 ```
 
-**Outcome metrics:** OOMKills dropped from ~6/day to 0; P99 latency stabilized (no restart-induced cold starts); the fix was a one-line JVM flag once the cgroup mechanism was understood.
+**Outcome metrics:** OOMKills dropped from ~6/day to 0; P99 latency stabilized (no restart-induced cold starts); the fix was a JDK update and one JVM flag once the cgroup mechanism was understood.
 
 **Discussion questions:**
 1. Why does `MaxRAMPercentage` need to leave 25% headroom — what else lives in the container's memory besides heap?

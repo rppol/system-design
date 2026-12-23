@@ -1,0 +1,121 @@
+# You change a config file. Why do some pods never see the change?
+writer devops-12
+page devops/kubernetes_storage_and_state/kubernetes_storage_and_state.md
+stage 3.6 4.65 100
+example 0 1 2 3 4 20 40 60 v1 is the old file and v2 the new one, and the clock of this drawing: 60 s for the 1 m of the page
+U person 0.95,1.12 grey h=30 "you"
+C cells 2.3,0.98 grey "_" side=56 tall=42 "config"
+c1 value 2.3,0.98 blue "v1"
+c2 value 2.3,0.98 purple hidden "v2"
+K gear 2.3,1.8 grey h=30 beside "kubelet" "copies the file into pods"
+tt text 3.42,0.8 "minute 1"
+T bar 3.3,1.0 gold w=70 0 "" "0 s"
+F cells 1.09,2.8 grey below "_ _" side=48 tall=44 "whole folder"
+G cells 2.93,2.8 grey below "_ _ _ _" side=48 tall=44 "one file (subPath)"
+a1 value 0.83,2.8 blue hidden "v1"
+a2 value 1.35,2.8 blue hidden "v1"
+b1 value 0.83,2.8 purple hidden "v2"
+b2 value 1.35,2.8 purple hidden "v2"
+g1 value 2.15,2.8 blue hidden "v1"
+g2 value 2.67,2.8 blue hidden "v1"
+g3 value 3.19,2.8 blue hidden "v1"
+g4 value 3.71,2.8 blue hidden "v1"
+h1 value 2.15,2.8 purple hidden "v2"
+h2 value 2.67,2.8 purple hidden "v2"
+h3 value 3.19,2.8 purple hidden "v2"
+h4 value 3.71,2.8 purple hidden "v2"
+X user 2.15,3.86 grey h=28 "user 1" ""
+Y user 3.71,3.86 grey h=28 "user 2" ""
+lg text 0.53,4.4 left "box: a pod. green box: a new pod. blue: old. purple: new"
+o1 text 0.53,4.66 left ""
+o2 text 0.53,4.84 left ""
+
+> Six pods start, and each gets the config file. Two get the whole folder.
+quote mount the ConfigMap as a directory
+quote A team mounts `nginx.conf` from a ConfigMap with `subPath`
+math 2 + 4 = 6
+send C K
+then show a1+a2 from K
+show g1+g2+g3+g4 from K
+expect 6 a1+a2+g1+g2+g3+g4 blue
+
+> You change the file: v1 becomes v2. No pod has the new one yet.
+quote They update the ConfigMap and wait for the reload sidecar to pick up the change.
+send U C "v2" purple
+then hide c1
+show c2
+expect 1 c2 purple
+
+> About once a minute the kubelet looks again. It puts v2 into the whole folders.
+quote after up to the kubelet sync period (`syncFrequency`, default 1 m)
+fill T 1/3
+set T "20 s"
+then fill T 2/3
+set T "40 s"
+then fill T 1
+set T "60 s"
+then send C K "v2"
+then hide a1+a2
+show b1+b2 from K
+expect 2 b1+b2 purple
+expect 4 g1+g2+g3+g4 blue
+
+> The four others got one copy at their start. It is never renewed, so v1 stays.
+quote a subPath mount is a one-time copy of the key, never refreshed
+fill T 0
+set T "0 s"
+set tt "minute 2"
+then fill T 1/3
+set T "20 s"
+then fill T 2/3
+set T "40 s"
+then fill T 1
+set T "60 s"
+then send C K "v2"
+then send K F "v2"
+then fill T 0
+set T "0 s"
+set tt "minute 3"
+then fill T 1/3
+set T "20 s"
+then fill T 2/3
+set T "40 s"
+then fill T 1
+set T "60 s"
+then send C K "v2"
+expect 4 g1+g2+g3+g4 blue
+
+> Two pods are replaced. A new pod gets its copy at the start, so it has v2.
+quote a partial rollout restarted some Pods but not others
+hide tt+T
+hide g1+g2
+hide G[0]+G[1]
+then paint G[0]+G[1] green
+then show G[0]+G[1]
+then show h1+h2 from K
+expect 2 h1+h2 purple
+expect 2 g3+g4 blue
+
+> Now half of the four run v2 and half v1. Two users get two different answers.
+quote half the fleet runs the old config
+send X G[0]
+send Y G[3]
+then send G[0] X "v2"
+send G[3] Y "v1"
+then set X "gets v2"
+set Y "gets v1"
+set o1 "one file: only a fresh start gets the change"
+expect 2 h1+h2 purple
+expect 2 g3+g4 blue
+
+> One fix: replace all these pods at each change. Now each user gets v2.
+quote so every config change is a normal rolling update
+hide g3+g4
+hide G[2]+G[3]
+then paint G[2]+G[3] green
+then show G[2]+G[3]
+then show h3+h4 from K
+then send G[3] Y "v2"
+then set Y "gets v2"
+set o2 "whole folder: each pod gets it after about a minute"
+expect 6 b1+b2+h1+h2+h3+h4 purple

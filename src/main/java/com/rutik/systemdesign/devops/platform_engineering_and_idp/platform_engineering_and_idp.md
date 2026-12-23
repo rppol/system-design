@@ -228,6 +228,23 @@ spec:
   names:
     kind: PostgreSQLInstance
     plural: postgresqlinstances
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                parameters:
+                  type: object
+                  required: [storageGB, size]
+                  properties:
+                    storageGB: { type: integer }
+                    size: { type: string, enum: [small, medium] }
 ```
 
 ```yaml
@@ -246,7 +263,7 @@ spec:
       matchLabels: { provider: aws, tier: prod }
 ```
 
-Crossplane's controller continuously reconciles this XR into an RDS instance, subnet group, and a Kubernetes `Secret` with the connection string in the same namespace — and *re-reconciles* if anyone drifts the resource manually, unlike a one-shot `terraform apply`. Keeping the platform's own fields under `spec.crossplane` is deliberate: everything above it is the API you designed for developers, everything inside it is machinery they can ignore.
+With a Composition that renders all three, Crossplane's controller continuously reconciles this XR into an RDS instance, subnet group, and a Kubernetes `Secret` with the connection string in the same namespace — and *re-reconciles* if anyone drifts the resource manually, unlike a one-shot `terraform apply`. Keeping the platform's own fields under `spec.crossplane` is deliberate: everything above it is the API you designed for developers, everything inside it is machinery they can ignore.
 
 The mechanic that makes this "self-healing" instead of one-shot is a continuous control loop, not a single pass:
 
@@ -310,9 +327,17 @@ spec:
               - type: FromCompositeFieldPath
                 fromFieldPath: spec.parameters.storageGB
                 toFieldPath: spec.forProvider.allocatedStorage
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.size
+                toFieldPath: spec.forProvider.instanceClass
+                transforms:
+                  - type: map
+                    map: {small: db.t4g.medium, medium: db.r6g.large}
 ```
 
-Two v2 changes catch platform teams. Composite resources no longer have native connection details, so the connection `Secret` a developer expects must be composed explicitly by a function step (managed resources still support `writeConnectionSecretToRef`). And functions do not run on delete; Crossplane deletes the composed resources itself. Before an upgrade, `crossplane beta upgrade check` from the v1.20 CLI lists every removed feature still in use.
+This Composition shows the RDS instance only. The subnet group is one more entry in `resources`. For the connection `Secret`, set `writeConnectionSecretToRef` on the RDS instance and in the function's `input`, and list the keys under `connectionDetails` of the `rds` entry. This function then composes the `Secret` itself. With most other functions, a step must compose it.
+
+Two v2 changes catch platform teams. Composite resources no longer have native connection details, so a function in the pipeline must compose the connection `Secret` that a developer expects (managed resources still support `writeConnectionSecretToRef`). And functions do not run on delete; Crossplane deletes the composed resources itself. Before an upgrade, `crossplane beta upgrade check` from the v1.20 CLI lists every removed feature still in use.
 
 **Catalog entity references.** Every relation in `catalog-info.yaml` (`owner`, `system`, `dependsOn`, `providesApis`) is an entity reference of the form `[<kind>:][<namespace>/]<name>`, so `resource:payments-db` means `resource:default/payments-db`. The core kinds are `Component`, `API`, `Resource`, `System`, `Domain`, `Group`, `User`, `Location` and `Template`. A reference to an entity that does not exist does not fail ingestion; the relation simply points at nothing, which is how `owner: team-paymnets` survives until an incident. Scorecards should check that every `owner` resolves to a real `Group`.
 
@@ -359,6 +384,8 @@ Little's law, requests waiting or in progress at lambda = 30:  L = lambda * W = 
 ```
 
 A 3% rise in demand (30 to 31 per week) doubles the wait, which is why a ticket queue feels fine until it suddenly does not. Hiring one more person moves `mu` and buys time; a self-service API removes the queue for the common requests, because each developer is served the moment they ask.
+
+<!-- clip one-more-ticket-a-week-doubles-the-wait -->
 
 A typical golden path end-to-end: developer fills the scaffolder form → repo created with CI/CD + Helm + observability wired → Argo CD syncs it to the cluster ([`gitops_argocd_flux`](../gitops_argocd_flux/gitops_argocd_flux.md)) → service appears in the catalog with docs, ownership, and dashboards. Elapsed time: minutes, versus days of manual setup.
 
@@ -477,7 +504,7 @@ spec:
       properties:
         name:
           type: string
-          pattern: '^[a-z]([-a-z0-9]{1,38}[a-z0-9])?$'   # DNS-1123 safe, 2-40 chars
+          pattern: '^[a-z][-a-z0-9]{0,38}[a-z0-9]$'   # DNS-1123 safe, 2-40 chars
           ui:autofocus: true
         owner:
           type: string
@@ -491,7 +518,7 @@ spec:
 
 ```yaml
 # BROKEN: v2 XRD with the default Namespaced scope; claims are not supported here,
-# so every existing claim in the team repos breaks at once
+# so every existing claim in the team repos breaks at once (spec.versions left out)
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata: {name: xpostgresqlinstances.platform.acme.io}
@@ -504,6 +531,7 @@ spec:
 ```yaml
 # FIX: leave the existing XRD on v1, where scope defaults to LegacyCluster and claims
 # keep working; publish the namespaced API as a NEW XRD and move teams over one at a time
+# (spec.versions left out)
 apiVersion: apiextensions.crossplane.io/v1
 kind: CompositeResourceDefinition
 metadata: {name: xpostgresqlinstances.platform.acme.io}
@@ -626,7 +654,7 @@ A guardrail encodes policy into the golden path automatically, while ticket-ops 
 Clearing the team-size signal is necessary but not sufficient, because Backstage also needs a dedicated platform team to run and extend it. Per the buy-vs-build tradeoffs, Backstage typically takes two to six months to reach time-to-value and demands ongoing engineering investment, versus weeks for a commercial IDP run by a smaller team, at the cost of higher lock-in and less customization. Many organizations clear the team-size threshold but underestimate the maintenance headcount, ending up with a half-built portal that decays faster than the wiki-and-scripts setup it replaced. Size the platform investment to the platform team's actual staffing, and default to a commercial IDP or the thinnest viable platform when you cannot properly staff a Backstage rollout.
 
 **Q: What changed in how a Crossplane Composition is written in v2?**
-**Short:** Native patch-and-transform (`mode: Resources`) is gone; every Composition is a `mode: Pipeline` list of function steps, and XR connection Secrets must be composed explicitly.
+**Short:** Native patch-and-transform (`mode: Resources`) is gone; every Composition is a `mode: Pipeline` list of function steps, and a function composes the connection Secret of an XR.
 Each pipeline step calls a composition function, installed as a `pkg.crossplane.io/v1` `Function` package, that receives the XR and the observed composed resources and returns the desired state. `function-patch-and-transform` keeps the old base-plus-patches style as one step, and other functions (Go templating, KCL, Python) can follow it. v2 also removed composite-resource connection details, so a connection `Secret` for developers has to be produced by a step, while managed resources keep `writeConnectionSecretToRef`. Functions do not run on delete. Run `crossplane beta upgrade check` from the v1.20 CLI before upgrading, since it lists every removed feature still in use.
 
 **Q: Should TechDocs be built on the Backstage server or in CI?**

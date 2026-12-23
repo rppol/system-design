@@ -1,0 +1,134 @@
+# Calls to other services work. Why do new calls to S3 time out?
+writer devops-13
+page devops/networking_for_devops/networking_for_devops.md
+stage 3.6 3.9 100
+math 55000 / 11 = 5000
+math 1000 * 5 = 5000
+math 1000 * 15 = 15000
+math 1000 * 25 = 25000
+math 1000 * 35 = 35000
+math 1000 * 45 = 45000
+math 55 + 5 = 60
+math 60 + 5 = 65
+math 1000 * 60 = 60000
+example 0 1 2 5 15 20 40 25 35 45 the clock and points on its way
+P pod 0.85,1.75 blue h=32 "pods" "1,000 / s"
+N cells 2.1,1.77 grey "_" side=148 tall=124 below "NAT gateway"
+A cells 2.1,1.42 grey "_ _ _ _ _ _ _ _ _ _ _" side=8 tall=26 below "ports to S3"
+B cells 2.1,1.96 grey "_ _ _ _ _ _ _ _ _ _ _" side=8 tall=26 below "ports to API 2"
+S logos:aws-s3 3.55,1.42 h=32 "S3" ""
+O server 3.55,2.42 grey h=28 "API 2" ""
+R dot 1.51,1.42 grey hidden
+V gate 1.52,0.75 green h=26 hidden beside "endpoint"
+c bar 2.05,2.92 grey w=110 0 "time" "0 s"
+u bar 2.05,3.15 orange w=110 0 "ports to S3" "0 taken"
+lg text 0.53,3.47 left "small box: 5,000 ports. grey: free. orange: taken"
+lh text 0.53,3.65 left "a port stays taken for 60 s after its call. big ball: one port"
+o1 text 0.53,3.9 left ""
+o2 text 0.53,4.08 left ""
+
+> 1,000 new calls go to S3 each second. Each one takes a port on the NAT gateway.
+quote at 1,000 conn/s the fleet burns the 55,000-port pool in 55 seconds
+send P A
+then send A S
+paint A[0] orange
+fill c 5/60
+set c "5 s"
+fill u 1/11
+set u "5,000 taken"
+expect 1 A orange
+
+> The calls are short, but a port stays taken for 60 seconds. None comes back yet.
+quote each of those sockets stays in `TIME_WAIT` for 60 s
+send P A
+then paint A[1]+A[2] orange
+fill c 15/60
+set c "15 s"
+fill u 3/11
+set u "15,000 taken"
+then send P A
+then paint A[3]+A[4] orange
+fill c 25/60
+set c "25 s"
+fill u 5/11
+set u "25,000 taken"
+then send P A
+then paint A[5]+A[6] orange
+fill c 35/60
+set c "35 s"
+fill u 7/11
+set u "35,000 taken"
+then send P A
+then paint A[7]+A[8] orange
+fill c 45/60
+set c "45 s"
+fill u 9/11
+set u "45,000 taken"
+then send P A
+then paint A[9]+A[10] orange
+fill c 55/60
+set c "55 s"
+fill u 1
+set u "55,000 taken"
+expect 11 A orange
+
+> At 55 seconds every port to S3 is taken. A new call gets no port and times out.
+quote exhaust that one pool, causing `connection timed out` on new egress
+send P A lost
+then send P A lost
+then send P A lost
+expect 11 A orange
+
+> Calls to API 2 still work, because each destination has its own 55,000 ports.
+quote each destination gets its own fresh 55,000-connection pool
+send P B
+then paint B[0] orange
+send B O
+then paint O green
+set O "works"
+expect 1 B orange
+
+> From 60 to 65 seconds 5,000 ports come back. New calls take each one at once.
+quote That load needs 60,000 ports and the pool has 55,000
+fill c 1
+set c "60 to 65 s"
+show R
+then move R 1.2,1.16
+send P A
+then paint R orange
+move R 1.51,1.42
+then paint R grey
+then move R 1.2,1.16
+send P A
+then paint R orange
+move R 1.51,1.42
+then hide R
+set o1 "NAT gateway: needs 60,000 ports, has 55,000"
+expect 11 A orange
+
+> Give the calls to S3 their own way, a VPC endpoint. They need no NAT port now.
+quote a VPC endpoint removes the destination from NAT's books entirely
+show V
+then send P V
+then send V S green
+then
+set S "works"
+fill c 0
+set c "0 s later"
+then paint A[1..4] grey
+fill c 1/3
+set c "20 s later"
+fill u 7/11
+set u "35,000 taken"
+then paint A[5..8] grey
+fill c 2/3
+set c "40 s later"
+fill u 3/11
+set u "15,000 taken"
+then paint A[9..10]+A[0]+B[0] grey
+fill c 1
+set c "60 s later"
+fill u 0
+set u "0 taken"
+then set o2 "VPC endpoint: needs 0 ports, the calls get through"
+expect 11 A grey

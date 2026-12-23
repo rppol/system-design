@@ -715,7 +715,7 @@ flowchart LR
 
 ```
 Platform SLO dashboards (per team + global):
-  GPU layer:   DCGM_FI_DEV_GPU_UTIL (the headline), FB_USED, ECC, throttle, temp
+  GPU layer:   DCGM_FI_PROF_SM_UTIL_RATIO (the headline, off by default), DCGM_FI_DEV_FB_USED_BYTES, ECC, throttle, temp
   Scheduling:  Kueue admitted vs pending jobs, queue wait p95, gang-admission failures
   Serving:     per-InferenceService p50/p99, RPS, error rate, replica count, scale-to-zero hits
   Training:    job success rate, Spot interruptions, checkpoint age, GPU-hours/team

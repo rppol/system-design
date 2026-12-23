@@ -1,0 +1,71 @@
+# The guard kills the program in the middle of a write. Is the file safe?
+writer devops-15
+page devops/runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md
+stage 3.6 3.75 100
+P gear 0.98,1.36 blue h=34 "program" ""
+P2 gear 0.98,1.36 blue hidden h=34 "program" ""
+H shield 2.30,1.36 blue h=34 "hook" ""
+F cpu 3.56,1.36 blue h=34 "write function" ""
+L cells 3.56,2.54 grey "_" side=100 tall=78 "file"
+a text 3.56,2.36 "old line"
+n1 value 0.98,0.74 orange "new line"
+n2 value 0.98,0.74 orange hidden "new line"
+n3 value 0.98,0.74 orange hidden "new line"
+lg text 0.53,3.2 left "orange: the data of the write. green: file safe"
+o1 text 0.53,3.52 left ""
+o2 text 0.53,3.7 left ""
+o3 text 0.53,3.88 left ""
+
+> A program writes to a file it must not touch. A hook sees the call.
+quote any write to a sensitive path
+send P H "write"
+move n1 2.30,0.74
+
+> The hook sends a kill signal. The program is dead at once.
+quote Terminates the process synchronously from the kernel
+quote the shell reports exit code 137
+send H P "kill" red
+then paint P red
+set P "dead, code 137"
+expect 1 P red
+
+> But the write was already on its way. Its data may still land in the file.
+quote It does not guarantee the operation did not complete
+quote during `write()` may still land the data
+send H F "write"
+move n1 3.56,0.74
+then move n1 3.56,2.70
+then paint L[0] red
+set o1 "kill alone: file may change, program dead"
+expect 1 L[0] red
+
+> Start again. Now the hook gives an error back, and the function never runs.
+quote Replaces the hooked function with a return value, the function never runs
+hide n1+P
+paint L[0] grey
+then show n2+P2
+then send P2 H "write"
+move n2 2.30,0.74
+then send H P2 "error"
+hide n2
+paint F grey
+then set P2 "still runs"
+paint L[0] green
+set o2 "error alone: file safe, program runs"
+expect 1 P2 blue
+expect 1 L[0] green
+
+> Do both. The error keeps the file safe, and the kill ends the program.
+quote combine them: `Override` to deny the operation and `Sigkill` to end the process
+paint L[0] grey
+show n3
+then send P2 H "write"
+move n3 2.30,0.74
+then send H P2 "error + kill" red
+hide n3
+then paint P2 red
+set P2 "dead, code 137"
+then paint L[0] green
+set o3 "both: file safe, program dead"
+expect 1 L[0] green
+expect 1 P2 red

@@ -1,0 +1,152 @@
+# The safety valve was there. Why did the collector still die?
+writer devops-14
+page devops/observability_tracing_and_otel/opentelemetry_deep_dive.md
+stage 3.6 3.5 100
+example 0 1 2 3 4 5 6 7 the numbers of the blocks in this drawing
+example 640 MiB for one block of traces, chosen for this drawing
+math 4 * 1024 = 4096
+math 3200 - 640 = 2560
+math 2 * 640 = 1280
+math 3 * 640 = 1920
+math 5 * 640 = 3200
+math 6 * 640 = 3840
+m bar 2,0.68 blue w=150 0 "memory" "0 MiB"
+lk cells 2.1875,0.68 orange "_" side=3 tall=22
+lt text 2.1,0.92 "limit 2,560"
+kt text 2.93,0.92 "killed at 4,096"
+at text 0.8,1.14 "apps"
+H cells 0.8,2.15 grey "_|_|_|_|_|_|_" side=26 tall=22
+B cells 2.13,1.8 grey "_ _ _ _ _ _ _" side=22 tall=30 below "buffer of traces"
+L shield 3.65,1.96 orange h=30 "limiter"
+G gear 1.7,2.62 blue h=20 beside "collector"
+S database 3.75,2.88 blue h=28 "store"
+b1 cells 0.8,1.37 blue "1" side=18 tall=16
+b2 cells 0.8,1.63 blue "2" side=18 tall=16
+b3 cells 0.8,1.89 blue "3" side=18 tall=16
+b4 cells 0.8,2.15 blue "4" side=18 tall=16
+b5 cells 0.8,2.41 blue "5" side=18 tall=16
+b6 cells 0.8,2.67 blue "6" side=18 tall=16
+b7 cells 0.8,2.93 blue "7" side=18 tall=16
+lg text 0.53,3.35 left "blue block: 640 MiB of traces"
+o1 text 0.53,3.58 left ""
+o2 text 0.53,3.76 left ""
+
+> A collector keeps traces in a buffer. The limiter stands behind the buffer.
+quote the OOM happens in the processor you placed in front of the safety valve
+move b1 B[0]
+fill m 640/4096
+set m "640 MiB"
+then move b2 B[1]
+fill m 1280/4096
+set m "1,280 MiB"
+expect 5 b3+b4+b5+b6+b7 blue
+
+> More traces come. The memory is over the limit, but the limiter saw no block.
+quote already allocated the trace buffers, for data you are about to refuse
+move b3 B[2]
+fill m 1920/4096
+set m "1,920 MiB"
+then move b4 B[3]
+fill m 2560/4096
+set m "2,560 MiB"
+then move b5 B[4]
+fill m 3200/4096
+set m "3,200 MiB"
+expect 5 b1+b2+b3+b4+b5 blue
+
+> Nobody refuses the next blocks. The process is killed, and all blocks are lost.
+quote the Collector starts fine and dies under the first traffic spike
+move b6 B[5]
+fill m 3840/4096
+set m "3,840 MiB"
+then move b7 B[6]
+fill m 1
+set m "4,096 MiB"
+then paint b1[0]+b2[0]+b3[0]+b4[0]+b5[0]+b6[0]+b7[0] red
+fail G
+name G "killed"
+then hide b1+b2+b3+b4+b5+b6+b7
+then set o1 "limiter behind the buffer: killed, 7 blocks lost"
+expect 0 b1+b2+b3+b4+b5+b6+b7
+
+> Start again with the limiter first. Each block must pass it before the buffer.
+quote It works by refusing data at the point of entry
+heal G blue
+name G "collector"
+fill m 0
+set m "0 MiB"
+move L 1.38,1.96
+move B 2.65,1.8
+move b1 0.8,1.37
+paint b1[0] blue
+move b2 0.8,1.63
+paint b2[0] blue
+move b3 0.8,1.89
+paint b3[0] blue
+move b4 0.8,2.15
+paint b4[0] blue
+move b5 0.8,2.41
+paint b5[0] blue
+move b6 0.8,2.67
+paint b6[0] blue
+move b7 0.8,2.93
+paint b7[0] blue
+then show b1+b2+b3+b4+b5+b6+b7
+then move b1 L
+then move b1 1.87,1.8
+fill m 640/4096
+set m "640 MiB"
+then move b2 L
+then move b2 2.13,1.8
+fill m 1280/4096
+set m "1,280 MiB"
+then move b3 L
+then move b3 2.39,1.8
+fill m 1920/4096
+set m "1,920 MiB"
+then move b4 L
+then move b4 2.65,1.8
+fill m 2560/4096
+set m "2,560 MiB"
+then move b5 L
+then move b5 2.91,1.8
+fill m 3200/4096
+set m "3,200 MiB"
+expect 7 b1+b2+b3+b4+b5+b6+b7 blue
+
+> The memory is over the limit. The limiter sends block 6 back, and the app waits.
+quote returns a non-permanent error to the preceding component
+move b6 L
+then paint L red
+paint b6[0] orange
+then move b6 0.8,2.67
+expect 1 b6 orange
+
+> The buffer sends blocks out. The app tries again, and the limiter lets them in.
+quote real backpressure, not a drop
+move b1 S
+fill m 2560/4096
+set m "2,560 MiB"
+then hide b1
+then move b2 S
+fill m 1920/4096
+set m "1,920 MiB"
+then hide b2
+then move b3 S
+fill m 1280/4096
+set m "1,280 MiB"
+then hide b3
+then paint L orange
+then move b6 L
+paint b6[0] blue
+then move b6 1.87,1.8
+fill m 1920/4096
+set m "1,920 MiB"
+then move b7 L
+paint b7[0] blue
+then move b7 2.13,1.8
+fill m 2560/4096
+set m "2,560 MiB"
+then paint S green
+then set o2 "limiter first: the app waits, 0 blocks lost"
+expect 4 b4+b5+b6+b7 blue

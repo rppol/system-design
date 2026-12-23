@@ -714,7 +714,7 @@ Cutover criteria: 21 consecutive shadow nights with a tolerance-breach rate unde
 ### Monitoring
 
 - **Wall-clock time per shard and per full run** — a shard is ~1.9 s of GPU work (14.8 s of compute over 8 shards), so alert at 5 s per shard, and separately at 900 s for the full run (the 772 s total is dominated by the 756 s CPU tail, which is what a full-run alert is really watching). Do not size the shard alert off the total: the two numbers measure different stages, and a threshold derived from `772 / 8` would let a 40x GPU-side stall pass unnoticed.
-- **GPU utilization (DCGM `dcgm_gpu_utilization`) and idle-time fraction** — the fixed pipeline should show near-100% SM utilization during the compute phase; a return to the 70%+ idle pattern seen in the broken pilot is the earliest signal of a transfer-overlap regression.
+- **GPU utilization (DCGM `DCGM_FI_DEV_GPU_UTIL_RATIO`, 0 to 1) and idle-time fraction** — the fixed pipeline should read near 1.0 during the compute phase; a return to the 70%+ idle pattern seen in the broken pilot is the earliest signal of a transfer-overlap regression.
 - **Shadow-mode tolerance breach rate** (above) — continues to run indefinitely, even after cutover, as a standing correctness canary comparing a 5% CPU-priced sample against the GPU-priced full book every night.
 - **Fallback trigger**: if the GPU node reports unhealthy at job start, the orchestrator automatically falls back to the CPU pipeline for that night and pages the on-call engineer — satisfying the "no hard GPU dependency" requirement from §1.
 
@@ -723,13 +723,13 @@ Alerting rule (Prometheus-style, fed by DCGM and the job's own exported metrics)
 ```
 # Fires if the fixed pipeline regresses toward the broken pilot's idle pattern.
 ALERT GpuIdleDuringComputePhase
-  IF avg_over_time(dcgm_gpu_utilization{job="mc_pricer"}[5m]) < 40
+  IF avg_over_time(DCGM_FI_DEV_GPU_UTIL_RATIO{job="mc_pricer"}[5m]) < 0.4
      AND job_phase{job="mc_pricer"} == "compute"
   FOR 2m
   LABELS { severity = "page" }
   ANNOTATIONS {
     summary = "GPU utilization under 40% during the compute phase",
-    description = "Expected near-100% SM utilization once transfer is
+    description = "Expected a value near 1.0 once transfer is
                    overlapped (Section 4.5) -- this pattern matches the
                    broken copy-every-step pilot from Section 4.3."
   }
@@ -752,7 +752,7 @@ ALERT ShardWallTimeRegression
 
 Symptoms: one shard's kernel launch never returns; `cudaGetLastError` reports `cudaErrorECCUncorrectable` or the process receives a driver-reset signal.
 
-Diagnosis: check `dcgm_ecc_sbe_volatile_total` / `dcgm_ecc_dbe_volatile_total` for the affected GPU; check whether the fault is isolated to one shard's memory region or system-wide.
+Diagnosis: check `DCGM_FI_DEV_ECC_SBE_VOL_TOTAL` / `DCGM_FI_DEV_ECC_DBE_VOL_TOTAL` for the affected GPU; check whether the fault is isolated to one shard's memory region or system-wide.
 
 Mitigation (immediate): the orchestrator re-runs only the failed shard (checkpointed independently per §4.5) — cost is ~1.9 s of recompute. Even re-running the entire GPU phase from scratch would only cost 14.8 s, so the operational judgment call here is not "how do we avoid recompute" but "is the GPU healthy enough to trust the next shard's numbers". If it is not, the remaining shards fail over to a second GPU in the 4-GPU box.
 

@@ -893,7 +893,7 @@ Static batching collects a fixed number of requests, runs them as a batch, and w
 
 7. **Set a spot preemption circuit breaker at 5% preemption rate / 5 minutes** — if preemptions exceed this rate, your AZ is under capacity pressure. Automatically shift 100% of new routing to on-demand until the rate drops. Without this, cascading preemptions can take down 70% of your spot fleet before human intervention.
 
-8. **Audit KV cache growth weekly with DCGM** — the `DCGM_FI_DEV_MEM_COPY_UTIL` and memory-used metrics distinguish model weight memory from dynamic KV allocation. If KV cache is growing without proportional throughput growth, you likely have stalled requests holding KV slots. Set per-request timeout at the GPU scheduler layer (`--request-timeout-s` in vLLM) to reclaim stalled KV cache pages.
+8. **Audit KV cache growth weekly with the engine's own metric** — `vllm:kv_cache_usage_perc` shows how full the KV pool is. `DCGM_FI_DEV_FB_USED_BYTES` cannot show it: vLLM reserves the pool at start, so the framebuffer number stays flat. If KV cache is growing without proportional throughput growth, you likely have stalled requests holding KV slots. vLLM has no flag for a request timeout, so set one in the client or the gateway. When the client disconnects, vLLM aborts the request and frees its KV cache pages.
 
 9. **Use FP8 on H100 for throughput-critical 70B+ models** — H100 FP8 throughput is 1,979 dense TFLOPS versus 989 dense TFLOPS for FP16 (the spec sheet's 3,958 and 1,979 are the with-sparsity figures). For 70B models, FP8 reduces weight memory to 70 GB (versus 140 GB), freeing 70 GB per two H100s for KV cache — enabling 2x more concurrent sequences. Quality regression is typically <1% on standard benchmarks with FP8 E4M3 format.
 

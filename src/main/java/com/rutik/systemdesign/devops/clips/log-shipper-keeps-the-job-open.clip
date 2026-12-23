@@ -1,0 +1,118 @@
+# The export worked last night. Why does it never run again?
+writer devops-12
+page devops/kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md
+stage 3.6 4.3 100
+example 0 1 2 7 the counts of containers and nights in this drawing
+C clock 0.92,1.38 grey h=32 "CronJob" "each night"
+J cells 2.4,1.26 grey "_" side=168 tall=108 "pod of the job"
+E gear 1.94,1.38 blue hidden h=32 "export" ""
+S truck 2.86,1.38 purple hidden h=32 "log helper" ""
+L database 3.78,1.38 grey h=30 "logs"
+K eye 2.4,2.58 grey h=30 "kubelet" ""
+N cells 2.3,3.36 grey "Mon Tue Wed Thu Fri Sat Sun" side=44 tall=30 "nights"
+lg text 0.53,3.72 left "green: done. orange: still open. red: skipped"
+o1 text 0.53,4.02 left ""
+o2 text 0.53,4.2 left ""
+
+> Each night a job starts one pod with two containers: an export and a log helper.
+quote A nightly export Job ships its logs through a Fluent Bit sidecar
+send C J "start"
+then show E
+show S
+then send S L
+expect 1 E blue
+expect 1 S purple
+
+> The export is done and ends. The helper has no end: it waits for more logs.
+quote The export finishes at 03:12 and exits 0, but the Pod stays `Running`
+quote the log shipper never does
+paint E green
+set E "ended"
+then send S L
+then paint S orange
+set S "waits"
+expect 1 E green
+expect 1 S orange
+
+> A pod counts as done when all its containers have ended. Here one still runs.
+quote a Pod only reaches `Succeeded` when every container in `containers` has exited
+send E K green
+then send S K "runs" orange
+then set K "1 of 2 ended"
+paint J[0] orange
+paint N[0] orange
+expect 1 S orange
+
+> Next night the CronJob asks: is the last run over? No. With Forbid it skips.
+quote concurrencyPolicy: Forbid        # don't overlap runs
+quote `concurrencyPolicy: Forbid` then skips every later run
+send C J "over?"
+then send J C "no" red
+then paint N[1] red
+expect 1 S orange
+
+> It is the same each night. After a week there is one export, and it is old.
+quote nobody notices until the export is a week stale
+send C J "over?"
+then send J C "no" red
+then paint N[2] red
+then send C J lost
+then paint N[3] red
+then send C J lost
+then paint N[4] red
+then send C J lost
+then paint N[5] red
+then send C J lost
+then paint N[6] red
+then set o1 "normal container: 1 export in 7 nights"
+expect 1 S orange
+
+> Start again. Now the helper is a sidecar: when the export ends, it is stopped.
+quote so the Pod reaches Succeeded and the Job completes
+paint N[0..6] grey
+paint J[0] grey
+paint E blue
+set E ""
+paint S purple
+set S "sidecar"
+set K ""
+then send S L
+then paint E green
+set E "ended"
+then send E K green
+then send K S "stop"
+then paint S green
+set S "stopped"
+then paint J[0] green
+paint N[0] green
+expect 1 E green
+expect 1 S green
+
+> The next night the last run is over, so a new one starts. So it goes each night.
+quote so the Pod reaches Succeeded and the Job completes
+send C J "over?"
+then send J C "yes" green
+then send C J "start"
+then paint E blue
+set E ""
+paint S purple
+set S "sidecar"
+paint J[0] grey
+then paint E green
+set E "ended"
+then paint S green
+set S "stopped"
+then paint J[0] green
+paint N[1] green
+then send C J green
+then paint N[2] green
+then send C J green
+then paint N[3] green
+then send C J green
+then paint N[4] green
+then send C J green
+then paint N[5] green
+then send C J green
+then paint N[6] green
+then set o2 "sidecar: 7 exports in 7 nights"
+expect 1 E green

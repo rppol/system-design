@@ -1,0 +1,178 @@
+# The new rule is on and all runs well. Why do apps vanish days later?
+writer devops-15
+page devops/policy_as_code_and_compliance/policy_as_code_and_compliance.md
+stage 3.6 4.12 100
+example 1 2 3 4 5 6 7 9 the nodes, the apps and the days of this drawing
+R cells 2.30,0.80 grey "_" side=190 tall=22
+K gate 2.30,1.44 blue h=34 "door for pods" ""
+C0 gear 0.90,0.98 grey h=24 "starts pods" ""
+T text 3.56,0.80 "day 1"
+N1 cells 1.12,2.40 grey "_" side=104 tall=90 below "node 1"
+N2 cells 2.30,2.40 grey "_" side=104 tall=90 below "node 2"
+N3 cells 3.48,2.40 grey "_" side=104 tall=90 below "node 3"
+A value 0.90,2.20 blue "A"
+B value 1.34,2.20 orange "B"
+C value 0.90,2.60 blue "C"
+D value 2.08,2.20 blue "D"
+E value 2.52,2.20 orange "E"
+F value 2.08,2.60 orange "F"
+G value 2.52,2.60 blue "G"
+a2 value 0.90,1.41 blue hidden "A"
+c2 value 0.90,1.41 blue hidden "C"
+b2 value 0.90,1.41 orange hidden "B"
+e2 value 0.90,1.41 orange hidden "E"
+b3 value 0.90,1.41 blue hidden "B"
+e3 value 0.90,1.41 blue hidden "E"
+f3 value 0.90,1.41 blue hidden "F"
+b4 value 0.90,1.41 blue hidden "B"
+a4 value 0.90,1.41 blue hidden "A"
+c4 value 0.90,1.41 blue hidden "C"
+L cells 3.50,1.28 grey hidden "_ _ _" side=26 tall=26 "audit list"
+M magnifying-glass 2.88,1.48 purple hidden h=26 "" ""
+V value 3.4,1.2 purple hidden "deny"
+n text 2.30,3.18 "running: 7 of 7 apps"
+lg text 0.53,3.42 left "orange: privileged, it may do all on its node"
+lh text 0.53,3.6 left "red: refused at the door"
+o1 text 0.53,3.88 left ""
+o2 text 0.53,4.06 left ""
+set R[0] "rule: none"
+
+> Seven apps run. B, E and F are privileged: they may do all on their node.
+quote A pen test finds privileged containers
+expect 3 A+B+C+D+E+F+G orange
+
+> A rule comes: deny privileged pods. It checks new pods only, so all still run.
+quote deny from day one across all namespaces
+quote Admission checks a change once, at the moment it happens
+show V
+then move V R
+then hide V
+set R[0] "rule: deny privileged"
+expect 3 A+B+C+D+E+F+G orange
+
+> On day 5 node 1 must be emptied. Its apps start again as new pods, on node 3.
+quote existing privileged pods now un-redeployable
+set T "day 5"
+hide A+C
+set n "running: 5 of 7 apps"
+then show a2
+then move a2 1.68,1.35
+then paint K green
+then move a2 3.26,2.20
+then paint K blue
+set n "running: 6 of 7 apps"
+then show c2
+then move c2 1.68,1.35
+then paint K green
+then move c2 3.26,2.60
+then paint K blue
+set n "running: 7 of 7 apps"
+expect 2 a2+c2 blue
+
+> B is a new pod now, so it comes to the door. Refused: app B is gone.
+quote a privileged pod is rejected at the API server
+hide B
+set n "running: 6 of 7 apps"
+then show b2
+then move b2 1.68,1.35
+then paint K red
+then paint b2 red
+expect 1 b2 red
+
+> On day 9 node 2 is short of memory and throws E out. The same end for E.
+quote Turning on `deny` while hundreds of non-compliant objects exist breaks deploys
+set T "day 9"
+hide E+b2
+paint K blue
+set n "running: 5 of 7 apps"
+then show e2
+then move e2 1.68,1.35
+then paint K red
+then paint e2 red
+then set o1 "deny at once: apps vanish one by one, days later"
+expect 1 e2 red
+
+> Start again with a dry run. The audit looks at running pods and only notes them.
+quote Deploy it first in audit/dryrun mode so it records violations in status without denying anything
+hide e2+a2+c2
+paint K blue
+show A+B+C+E
+set T "day 1"
+set R[0] "rule: dry run"
+set n "running: 7 of 7 apps"
+then show L+M
+then move M 1.46,2.34
+then set L[0] "B"
+paint L[0] orange
+then move M 2.64,2.34
+then set L[1] "E"
+paint L[1] orange
+then move M 1.71,2.78
+then set L[2] "F"
+paint L[2] orange
+then move M 2.88,1.48
+expect 3 L orange
+
+> The teams fix all 3. The new pods are not privileged, so the door lets them in.
+quote clear the existing violation backlog
+hide M
+then hide B
+set n "running: 6 of 7 apps"
+then show b3
+then move b3 1.68,1.35
+then paint K green
+then move b3 1.34,2.20
+then paint K blue
+set n "running: 7 of 7 apps"
+set L[0] ""
+paint L[0] grey
+then hide E
+set n "running: 6 of 7 apps"
+then show e3
+then move e3 1.68,1.35
+then paint K green
+then move e3 2.52,2.20
+then paint K blue
+set n "running: 7 of 7 apps"
+set L[1] ""
+paint L[1] grey
+then hide F
+set n "running: 6 of 7 apps"
+then show f3
+then move f3 1.68,1.35
+then paint K green
+then move f3 2.08,2.60
+then paint K blue
+set n "running: 7 of 7 apps"
+set L[2] ""
+paint L[2] grey
+expect 3 b3+e3+f3 blue
+
+> The list is empty: now deny. Node 1 is emptied again, and each app comes back.
+quote Over a 2-week dryrun
+math 14 + 1 = 15
+quote Once violations are near zero, flip `enforcementAction` to deny
+set R[0] "rule: deny privileged"
+set T "day 15"
+then hide A+b3+C
+set n "running: 4 of 7 apps"
+then show a4
+then move a4 1.68,1.35
+then paint K green
+then move a4 3.26,2.20
+then paint K blue
+set n "running: 5 of 7 apps"
+then show b4
+then move b4 1.68,1.35
+then paint K green
+then move b4 3.70,2.20
+then paint K blue
+set n "running: 6 of 7 apps"
+then show c4
+then move c4 1.68,1.35
+then paint K green
+then move c4 3.26,2.60
+then paint K blue
+set n "running: 7 of 7 apps"
+then set o2 "dry run and fixes first, then deny: 7 of 7 run"
+expect 7 a4+b4+c4+D+e3+f3+G blue

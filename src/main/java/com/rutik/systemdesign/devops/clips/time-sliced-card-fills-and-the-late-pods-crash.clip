@@ -1,0 +1,103 @@
+# One GPU is shared by four pods. Why do the last two crash?
+writer devops-13
+page devops/ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md
+stage 3.6 3.6 100
+example 0 1 2 3 the count of the pods while they come
+math 80 / 10 = 8
+math 70 / 10 = 7
+C graphics-card 0.78,0.95 grey h=32 beside "GPU" "80 GB"
+G gear 2.3,0.95 grey h=32 beside "scheduler" "0 of 4 places used"
+M cells 2.3,2.65 grey "_ _ _ _ _ _ _ _" side=36 tall=36 below "memory of the GPU"
+ka cells 2.1,2.65 blue hidden "A A A A A A A" side=36 tall=36
+kb cells 3.7,2.65 blue hidden "B" side=36 tall=36
+xa cells 1.1,2.65 blue hidden "A A" side=36 tall=36
+xb cells 1.7,2.65 blue hidden "B" side=36 tall=36
+xc cells 2.5,2.65 blue hidden "C" side=36 tall=36
+xd cells 3.3,2.65 blue hidden "D" side=36 tall=36
+P cells 2.3,1.75 grey hidden "_ _ _ _" side=76 tall=38
+w1 cells 1.5,2.65 orange hidden "_" side=3 tall=44
+w2 cells 2.3,2.65 orange hidden "_" side=3 tall=44
+w3 cells 3.1,2.65 orange hidden "_" side=3 tall=44
+A value P[0] grey hidden "A"
+B value P[1] grey hidden "B"
+D value P[2] grey hidden "C"
+E value P[3] grey hidden "D"
+lg text 0.53,3.26 left "one box: 10 GB, with the name of its pod"
+lh text 0.53,3.44 left "green: has its memory. red: got too little, crashes"
+o1 text 0.53,3.7 left ""
+o2 text 0.53,3.89 left ""
+
+> One GPU has 80 GB of memory. A setting tells Kubernetes that it is 4 GPUs.
+quote a ConfigMap tells the device plugin to advertise each physical GPU as N replicas
+quote Four Pods on one 80 GB A100 under `replicas: 4`
+show P from C
+expect 4 P
+
+> The scheduler counts places. It does not look at memory, and it places 4 pods.
+quote it handed out 4 of the 4 things it was told existed
+show A from G
+then set G "1 of 4 places used"
+show B from G
+then set G "2 of 4 places used"
+show D from G
+then set G "3 of 4 places used"
+show E from G
+then set G "4 of 4 places used"
+expect 4 A+B+D+E
+
+> Pod A starts first and takes 70 GB. No wall stops it.
+quote pod A allocates 70 GB -> succeeds
+quote no memory isolation
+show ka from A
+then paint A green
+expect 7 ka blue "A"
+
+> Pod B takes the last 10 GB. Now the memory is full.
+quote pod B allocates 10 GB -> succeeds (80 GB used)
+show kb from B
+then paint B green
+expect 8 ka+kb blue
+
+> C and D ask for 10 GB each. There is no free box, so both crash.
+quote pod C allocates 10 GB -> CUDA OOM
+quote pod D allocates 10 GB -> CUDA OOM
+send D M[4] "10 GB?"
+then send M[4] D "no" red
+then paint D red
+then send E M[6] "10 GB?"
+then send M[6] E "no" red
+then paint E red
+expect 2 D+E red
+
+> The scheduler counts again: 4 pods in 4 places. It sees no fault.
+quote from its side the resource accounting is perfectly satisfied
+send P[0]+P[1]+P[2]+P[3] G
+then set G "4 of 4: all fine"
+paint G green
+then set o1 "shared memory: A takes 70 GB, C and D crash"
+expect 2 D+E red
+
+> Start again with MIG: the GPU itself builds walls, 20 GB for each pod.
+quote MIG, 4 slices of 1g.20gb each
+quote a MIG slice is a hardware carve-out of both memory and SMs
+paint A+B+D+E grey
+hide ka+kb
+paint G grey
+set G "4 of 4 places used"
+then show w1 from C
+then show w2 from C
+then show w3 from C
+expect 3 w1+w2+w3
+
+> A wants 70 GB again, but it stops at its wall. Now only A crashes.
+quote pod A 20 GB hard cap
+show xa from A
+then send A M[1] "more?"
+then send M[1] A "no" red
+then paint A red
+then show xb from B
+show xc from D
+show xd from E
+then paint B+D+E green
+then set o2 "MIG walls: 20 GB for each, only A crashes"
+expect 3 B+D+E green

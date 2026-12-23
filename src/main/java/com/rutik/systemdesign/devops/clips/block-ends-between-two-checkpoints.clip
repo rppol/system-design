@@ -1,0 +1,169 @@
+# You rent GPUs for a fixed time. Which work is lost when the time ends?
+writer devops-13
+page devops/ml_platform_and_gpu_infrastructure/gpu_scheduling_and_inference_ops.md
+stage 3.6 3.45 100
+example 0 1 2 3 4 5 6 8 9 20 40 the last 6 hours of a block in this example, in boxes of 40 minutes
+math 30 + 10 = 40
+math 3 * 40 = 120
+math 6 * 60 - 40 = 320
+math 320 - 2 * 120 = 80
+math 320 / 80 = 4
+pe text 2.05,0.7 "the last 6 hours of the rented block"
+E cells 3.63,1.12 orange "_" side=3 tall=62
+et text 3.88,0.7 "stop"
+T cells 2.3,1.25 grey "_ _ _ _ _ _ _ _ _" side=34 tall=32
+s1 text 1.7,0.98 "save"
+s2 text 2.84,0.98 "save"
+s3 text 3.88,0.98 "save"
+q1 text 1.32,0.98 hidden "save"
+q2 text 2.08,0.98 hidden "save"
+q3 text 2.84,0.98 hidden "save"
+q4 text 3.42,0.98 hidden "save"
+N mark 0.76,1.25 blue "0:00 h"
+G server 2.3,2.35 blue h=34 "GPU node" "works"
+S database 0.95,2.35 grey h=34 "storage" "0 boxes"
+K gear 3.6,2.35 orange h=34 "Karpenter" "knows the end"
+v1 value T[2] green hidden "save"
+v2 value T[5] green hidden "save"
+w1 value T[1] green hidden "save"
+w2 value T[3] green hidden "save"
+w3 value T[5] green hidden "save"
+w4 value T[7] green hidden "save"
+lg text 0.53,2.98 left "one box: 40 minutes of work"
+lh text 0.53,3.16 left "blue: not saved yet. green: saved. red: lost"
+o1 text 0.53,3.44 left ""
+o2 text 0.53,3.63 left ""
+
+> A job trains on rented GPUs. After 2 hours it saves its work to storage.
+quote A job checkpointing every 2 hours against a block that ends at a known time
+move N 0.97,1.25
+then paint T[0] blue
+set N "0:40 h"
+then move N 1.35,1.25
+then paint T[1] blue
+set N "1:20 h"
+then move N 1.73,1.25
+then paint T[2] blue
+set N "2:00 h"
+then show v1 from T[2]
+then move v1 0.95,2.0
+then hide v1
+paint T[0..2] green
+set S "3 boxes"
+expect 3 T green
+
+> It works on and saves again 2 hours later. So 6 boxes are safe.
+quote A job checkpointing every 2 hours against a block that ends at a known time
+move N 2.11,1.25
+then paint T[3] blue
+set N "2:40 h"
+then move N 2.49,1.25
+then paint T[4] blue
+set N "3:20 h"
+then move N 2.87,1.25
+then paint T[5] blue
+set N "4:00 h"
+then show v2 from T[5]
+then move v2 0.95,2.0
+then hide v2
+paint T[3..5] green
+set S "6 boxes"
+expect 6 T green
+
+> 40 minutes before the end, Karpenter, which runs the nodes, sends a stop.
+quote EC2 begins to terminate the instances 30 minutes before the block ends
+quote Karpenter begins to drain 10 minutes before that
+move N 3.25,1.25
+then paint T[6] blue
+set N "4:40 h"
+then move N 3.63,1.25
+then paint T[7] blue
+set N "5:20 h"
+then send K G "stop" orange
+then paint G orange
+set G "has to stop"
+expect 2 T blue
+
+> The next save was planned for later. So 80 minutes of work are lost.
+quote will lose up to 2 hours of work at the boundary
+fail G
+set G "gone"
+then paint T[6..7] red
+then move N 3.82,1.25
+then set N "6:00 h"
+dim s3
+set o1 "save every 2 hours: 80 minutes lost"
+expect 2 T red
+
+> Start again. Count back from the stop: 320 minutes are 4 times 80 minutes.
+quote The checkpoint interval must divide the time left until the drain
+hide s1+s2+s3
+paint T[0..7] grey
+move N 0.76,1.25
+set N "0:00 h"
+heal G blue
+set G "works"
+set S "0 boxes"
+then show q4 from et
+then show q3 from q4
+then show q2 from q3
+then show q1 from q2
+expect 4 q1+q2+q3+q4
+
+> Now the job saves after every second box.
+quote The checkpoint interval must divide the time left until the drain
+move N 0.97,1.25
+then paint T[0] blue
+set N "0:40 h"
+then move N 1.35,1.25
+then paint T[1] blue
+set N "1:20 h"
+then show w1 from T[1]
+then move w1 0.95,2.0
+then hide w1
+paint T[0..1] green
+set S "2 boxes"
+then move N 1.73,1.25
+then paint T[2] blue
+set N "2:00 h"
+then move N 2.11,1.25
+then paint T[3] blue
+set N "2:40 h"
+then show w2 from T[3]
+then move w2 0.95,2.0
+then hide w2
+paint T[2..3] green
+set S "4 boxes"
+then move N 2.49,1.25
+then paint T[4] blue
+set N "3:20 h"
+then move N 2.87,1.25
+then paint T[5] blue
+set N "4:00 h"
+then show w3 from T[5]
+then move w3 0.95,2.0
+then hide w3
+paint T[4..5] green
+set S "6 boxes"
+expect 6 T green
+
+> The fourth save is done at the stop. The node goes, and no work is lost.
+quote treat that drain as a hard checkpoint deadline
+move N 3.25,1.25
+then paint T[6] blue
+set N "4:40 h"
+then move N 3.63,1.25
+then paint T[7] blue
+set N "5:20 h"
+then show w4 from T[7]
+then move w4 0.95,2.0
+then hide w4
+paint T[6..7] green
+set S "8 boxes"
+then send K G "stop" orange
+then paint G orange
+set G "has to stop"
+then fail G
+set G "gone"
+then set o2 "save every 80 minutes: no work lost"
+expect 8 T green

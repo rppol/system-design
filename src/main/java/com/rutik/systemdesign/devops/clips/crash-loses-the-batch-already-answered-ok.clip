@@ -1,0 +1,129 @@
+# The collector said OK, and the data is gone. How can that be?
+writer devops-14
+page devops/observability_tracing_and_otel/opentelemetry_deep_dive.md
+stage 3.6 3.5 100
+example 0 1 2 3 the packets of spans in this drawing
+example 50 100 the moment of the crash, inside the 200 ms of the page
+A server 0.9,0.74 blue h=28 beside "app"
+AS cells 0.9,1.6 grey "_|_|_" side=44 tall=36 below "its copies"
+C cells 2.45,1.58 blue "_" side=140 tall=120 "collector"
+G gear 2.18,1.95 blue h=20 beside "process"
+mt text 2.45,1.12 "memory"
+M cells 2.45,1.52 grey "_ _ _" side=36 tall=42
+D cells 2.45,2.54 grey hidden "_ _ _" side=36 tall=42 below "disk"
+B database 3.75,1.62 blue h=34 "store" "0 of 3"
+a1 value 0.9,1.22 blue "1"
+a2 value 0.9,1.6 blue "2"
+a3 value 0.9,1.98 blue "3"
+m1 value 0.9,1.22 blue hidden "1"
+m2 value 0.9,1.6 blue hidden "2"
+m3 value 0.9,1.98 blue hidden "3"
+w bar 2.2,3.08 orange w=110 0 "wait" "0 of 200 ms"
+lg text 0.53,3.35 left "circle: a packet of spans. OK: the app may forget it"
+o1 text 0.53,3.58 left ""
+o2 text 0.53,3.76 left ""
+
+> An app sends 3 packets of trace data. The collector puts them in its memory.
+quote accumulates spans in memory and returns success to the receiver immediately
+show m1
+then move m1 M[0]
+then show m2
+then move m2 M[1]
+then show m3
+then move m3 M[2]
+expect 3 m1+m2+m3 blue
+expect 3 a1+a2+a3 blue
+
+> It answers OK at once for each packet. So the app throws its own copy away.
+quote returns success to the receiver *immediately*, before the data has been exported or persisted
+then send C A "OK" green
+then hide a1
+then send C A "OK" green
+then hide a2
+then send C A "OK" green
+then hide a3
+expect 0 a1+a2+a3
+expect 3 m1+m2+m3 blue
+
+> The collector waits up to 200 ms for one big batch. The store has nothing yet.
+quote flush_timeout: 200ms
+then fill w 1/4
+set w "50 of 200 ms"
+then fill w 2/4
+set w "100 of 200 ms"
+expect 3 m1+m2+m3 blue
+
+> Now the process is killed. Its memory is lost, and the app has no copy left.
+quote A Collector that is SIGKILLed, OOM-killed, or evicted loses everything buffered, and the sender was told it succeeded.
+paint m1+m2+m3 red
+fail G
+name G "killed"
+paint C[0] grey
+then hide m1+m2+m3
+then set o1 "memory only: OK was said, 0 of 3 packets arrive"
+expect 0 m1+m2+m3+a1+a2+a3
+
+> Start again with a queue on disk. Each packet is written to the disk first.
+quote the data is on disk before acknowledgement and survives a restart
+heal G blue
+name G "process"
+paint C[0] blue
+paint m1+m2+m3 blue
+fill w 0
+set w "0 of 200 ms"
+move m1 AS[0]
+move m2 AS[1]
+move m3 AS[2]
+show a1+a2+a3
+show D
+then show m1
+then move m1 M[0]
+then move m1 D[0]
+then show m2
+then move m2 M[1]
+then move m2 D[1]
+then show m3
+then move m3 M[2]
+then move m3 D[2]
+expect 3 m1+m2+m3 blue
+expect 3 a1+a2+a3 blue
+
+> Only now it says OK, and the app drops its copies. Then the process is killed.
+quote the data is on disk before acknowledgement and survives a restart
+then send C A "OK" green
+then hide a1
+then send C A "OK" green
+then hide a2
+then send C A "OK" green
+then hide a3
+then fill w 2/4
+set w "100 of 200 ms"
+then fail G
+name G "killed"
+paint C[0] grey
+expect 3 m1+m2+m3 blue
+
+> After the restart the collector reads the disk and sends all 3 packets.
+quote persistent: survives restart
+heal G blue
+name G "process"
+paint C[0] blue
+fill w 0
+set w "0 of 200 ms"
+then move m1 M[0]
+then move m2 M[1]
+then move m3 M[2]
+then fill w 1
+set w "200 of 200 ms"
+then move m1 B
+then hide m1
+set B "1 of 3"
+then move m2 B
+then hide m2
+set B "2 of 3"
+then move m3 B
+then hide m3
+set B "3 of 3"
+then paint B green
+then set o2 "disk first: OK was said, 3 of 3 packets arrive"
+expect 1 B green

@@ -1,0 +1,127 @@
+# One report is lost. Which counter is still right?
+writer devops-14
+page devops/observability_tracing_and_otel/opentelemetry_deep_dive.md
+stage 3.6 3.2 100
+example 0 1 2 3 the numbers of the reports in this drawing
+math 100 + 75 = 175
+math 175 + 35 = 210
+math 100 + 35 = 135
+math 210 - 135 = 75
+E bar 2,0.68 blue w=150 0 "events" "0"
+A server 0.84,1.96 blue h=30 "app"
+ta text 2.08,1.06 "reports with the total so far"
+P cells 2.08,1.42 grey "_ _ _" side=52 tall=42
+tb text 2.08,2.8 "reports with only the new events"
+Q cells 2.08,2.46 grey "_ _ _" side=52 tall=42
+ra text 3.52,1.18 "backend 1 says"
+RA value 3.52,1.42 grey "0"
+rb text 3.52,2.22 "backend 2 says"
+RB value 3.52,2.46 grey "0"
+fa text 2.08,1.76 ""
+fb text 2.08,2.12 ""
+a1 value 0.84,1.88 blue hidden "100"
+b1 value 0.84,1.88 blue hidden "100"
+a2 value 0.84,1.88 blue hidden "175"
+b2 value 0.84,1.88 blue hidden "75"
+a3 value 0.84,1.88 blue hidden "210"
+b3 value 0.84,1.88 blue hidden "35"
+o1 text 0.53,3.12 left ""
+o2 text 0.53,3.3 left ""
+o3 text 0.53,3.48 left ""
+
+> An app counts events. It sends two kinds of report: the total, and only the new.
+quote The value is a running total since process start
+quote The value is what happened in that window
+fill E 100/210
+set E "100"
+then show a1+b1
+then move a1 P[0]
+move b1 Q[0]
+then set RA "100"
+set RB "100"
+expect 1 RA "100"
+expect 1 RB "100"
+
+> Two more reports come. One backend reads the last one, the other adds all three.
+quote successive points share the *same* start timestamp
+quote successive points *advance* the start timestamp
+fill E 175/210
+set E "175"
+then show a2+b2
+then move a2 P[1]
+move b2 Q[1]
+then set RA "175"
+set RB "175"
+then fill E 210/210
+set E "210"
+then show a3+b3
+then move a3 P[2]
+move b3 Q[2]
+then set RA "210"
+set RB "210"
+set fa "read the last: 210"
+set fb "100 + 75 + 35 = 210"
+then set o1 "no loss: both say 210"
+paint RA+RB green
+expect 1 RA green
+expect 1 RB green
+
+> Start again. This time the second report is lost on the way to both backends.
+quote a lost point loses nothing
+hide a1+b1
+hide a2+b2
+hide a3+b3
+fill E 0
+set E "0"
+set RA "0"
+set RB "0"
+paint RA+RB grey
+set fa ""
+set fb ""
+then move a1 A
+move b1 A
+move a2 A
+move b2 A
+move a3 A
+move b3 A
+then fill E 100/210
+set E "100"
+then show a1+b1
+then move a1 P[0]
+move b1 Q[0]
+then set RA "100"
+set RB "100"
+then fill E 175/210
+set E "175"
+then show a2+b2
+then move a2 P[1]
+move b2 Q[1]
+paint a2+b2 red
+then hide a2+b2
+set P[1] "lost"
+set Q[1] "lost"
+paint P[1]+Q[1] red
+expect 1 RA "100"
+expect 1 RB "100"
+
+> The third report comes. The total in it is 210, so the lost events are counted.
+quote (the next one re-states the total)
+fill E 210/210
+set E "210"
+then show a3
+then move a3 P[2]
+then set RA "210"
+set fa "read the last: 210"
+paint RA green
+then set o2 "total: 210, still right after the loss"
+expect 1 RA green
+
+> The other report says only 35. Backend 2 gets 135, and 75 events stay lost.
+quote a lost point loses that window's
+show b3
+then move b3 Q[2]
+then set RB "135"
+set fb "100 + 35 = 135"
+paint RB red
+then set o3 "only the new: 135, and 75 are missing"
+expect 1 RB red

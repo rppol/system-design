@@ -1,0 +1,98 @@
+# Ana opens her page and gets Ben's account. How can two calls mix?
+writer devops-16
+page devops/serverless_and_faas/serverless_and_faas.md
+stage 3.6 4.25 100
+I cells 2.3,2.08 grey "_" side=284 tall=140 "one isolate (a sandbox) runs many calls"
+A user 0.9,0.95 blue h=28 "Ana" ""
+B user 3.7,0.95 orange h=28 "Ben" ""
+f cells 2.3,1.62 grey "_" side=80 tall=38 below "currentUser"
+la cells 1.42,1.62 blue hidden "_" side=70 tall=38
+lb cells 3.18,1.62 orange hidden "_" side=70 tall=38
+S server 2.3,3.32 grey h=28 "other server" ""
+ra value 1.42,2.08 blue hidden "call A"
+rb value 3.18,2.08 orange hidden "call B"
+n1 value 1.42,1.62 blue hidden "Ana"
+n2 value 3.18,1.62 orange hidden "Ben"
+x1 value 2.3,1.62 orange hidden "Ben"
+x2 value 2.3,1.62 orange hidden "Ben"
+y1 value 1.42,1.62 blue hidden "Ana"
+y2 value 3.18,1.62 orange hidden "Ben"
+lt text 2.3,1.62 ""
+wa text 1.2,3.05 ""
+wb text 3.4,3.05 ""
+lg text 0.53,3.78 left "blue: Ana. orange: Ben. red: the wrong user"
+lh text 0.53,3.95 left "Cloudflare Workers: many calls share one isolate"
+o1 text 0.53,4.22 left ""
+o2 text 0.53,4.4 left ""
+
+> Ana calls. The code looks up her name and writes it into a global variable.
+quote One isolate serves many requests at the same time, so a global variable is shared between users.
+quote currentUser = await lookup(request, env);
+show ra from A
+then show n1
+then move n1 2.3,1.62
+expect 1 n1 blue
+
+> Then call A asks another server for data. While A waits, the code is free.
+quote const data = await fetch("https://api.example.com/data");
+send ra S "data?" wait
+then set wa "A waits"
+
+> Ben calls now. The code writes his name into the same variable. Hers is lost.
+quote request B overwrites currentUser while request A waits for the fetch
+show rb from B
+then show n2
+then move n2 2.3,1.62
+then hide n1
+then send rb S "data?" wait
+then set wb "B waits"
+expect 1 n2 orange
+
+> The data for Ana is back. The code reads the variable for her, and finds Ben.
+quote return Response.json({ user: currentUser, data: await data.json() });   // may be B's user
+send S ra "data"
+then set wa ""
+show x1
+then move x1 1.42,1.62
+
+> So Ana gets the answer with Ben's name. Ben gets his own.
+quote may be B's user
+move x1 1.45,0.95
+then paint x1+A red
+then send S rb "data" orange
+then set wb ""
+show x2
+then move x2 3.18,1.62
+then move x2 3.15,0.95
+then set o1 "global variable: Ana gets the user of call B"
+expect 1 x1 red
+
+> Go back. One fix: each call keeps its user in a local variable of its own.
+quote FIX: keep request data in local variables.
+hide x1+x2+n2+ra+rb+f
+paint A blue
+then move n1 1.42,1.62
+move n2 3.18,1.62
+then show la+lb
+set lt "local: user"
+then show ra from A
+show rb from B
+then show n1+n2
+then send ra+rb S "data?" wait
+then set wa "A waits"
+set wb "B waits"
+expect 1 n1 blue
+expect 1 n2 orange
+
+> Both wait at the same time. Then each answer takes the name of its own call.
+quote return Response.json({ user, data: await data.json() });
+send S ra "data" blue
+send S rb "data" orange
+then set wa ""
+set wb ""
+then show y1+y2
+then move y1 1.45,0.95
+move y2 3.15,0.95
+then set o2 "local variable: each user gets the right name"
+expect 2 n1+y1 blue
+expect 2 n2+y2 orange

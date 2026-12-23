@@ -1,0 +1,100 @@
+# Payments is down, but the wrong engineer wakes up. Why?
+writer devops-16
+page devops/visualization_and_alerting/visualization_and_alerting.md
+stage 3.6 4.2 100
+al text 1.1,0.72 "the alert"
+rl text 2.58,0.72 "routes, read from the top"
+R1 cells 2.58,1.14 grey "_" side=88 tall=36
+R2 cells 2.58,1.92 grey "_" side=88 tall=36
+R3 cells 2.58,2.7 grey "_" side=88 tall=36
+P1 device-mobile 3.65,1.14 grey h=30 "general"
+P2 file-text 3.65,1.92 grey h=30 "tickets"
+P3 device-mobile 3.65,2.7 grey h=30 "payments"
+a value 1.1,2.7 purple "page, payments"
+b value 1.1,2.7 purple hidden "page, api"
+lg text 0.53,3.45 left "purple: an alert. green: it fits, this phone rings"
+lh text 0.53,3.62 left "red: the phone that should ring is silent"
+o1 text 0.53,3.9 left ""
+o2 text 0.53,4.08 left ""
+set R1[0] "a page?"
+set R2[0] "a ticket?"
+set R3[0] "payments?"
+
+> The payments team has an outage. The alert must wake the payments engineer.
+quote team labels (`team=payments`) route to that team's specific on-call
+move a 1.1,1.92
+expect 1 a purple
+
+> Alertmanager reads its routes from the top. The first one asks: is it a page?
+quote first match wins
+move a 1.1,1.14
+then send a R1
+expect 1 a purple
+
+> It is. So the general phone rings, and an engineer of another team wakes up.
+quote severity="page"
+paint R1[0] green
+then send R1 P1 "" green
+then paint P1 green
+set P1 "rings"
+expect 1 P1 green
+
+> The first match ends the search. The payments route never sees the alert.
+quote Stop walking the routing tree after this match, so one alert hits one receiver
+dim R2
+dim R3
+then paint P3 red
+set P3 "silent"
+then set o1 "general route first: the payments phone is silent"
+expect 1 P3 red
+
+> Go back. Put the narrow route at the top and the general one below it.
+quote so the narrow route comes first
+quote put the narrow team route above the general `severity=page` route
+paint R1[0] grey
+paint P1 grey
+set P1 ""
+paint P3 grey
+set P3 ""
+show R2
+show R3
+move a 1.1,2.7
+then move R3 2.58,1.14
+move P3 3.65,1.14
+move R1 2.58,1.92
+move P1 3.65,1.92
+move R2 2.58,2.7
+move P2 3.65,2.7
+expect 1 R3 grey
+
+> The same alert comes. It fits the first route, so the payments phone rings.
+quote team-specific escalation
+move a 1.1,1.14
+then send a R3
+then paint R3[0] green
+then send R3 P3 "" green
+then paint P3 green
+set P3 "rings"
+then set o2 "narrow route first: the right phone rings"
+expect 1 P3 green
+
+> Now a page of the api team comes. It does not fit the payments route.
+quote first match wins
+hide a
+paint R3[0] grey
+paint P3 grey
+set P3 ""
+show b
+then move b 1.1,1.14
+then send b R3 "no"
+expect 1 P3 grey
+
+> So the next route takes it, and the general phone rings, as it should.
+quote severity="page"
+move b 1.1,1.92
+then send b R1
+then paint R1[0] green
+then send R1 P1 "" green
+then paint P1 green
+set P1 "rings"
+expect 1 P1 green

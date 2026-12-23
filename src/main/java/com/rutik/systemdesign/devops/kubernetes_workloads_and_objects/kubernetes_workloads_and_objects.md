@@ -156,7 +156,7 @@ stateDiagram-v2
 |-------|------------------|--------------|
 | `completions` / `parallelism` | How many successful Pods finish the Job, and how many run at once | long-standing |
 | `completionMode: Indexed` | Each Pod gets `JOB_COMPLETION_INDEX` 0..completions-1 and a stable hostname; one success per index | 1.24 |
-| `backoffLimit` | Total failed Pods before the Job fails (default 6) | long-standing |
+| `backoffLimit` | Failed Pods that the whole Job tolerates (default 6); one more fails the Job (with `restartPolicy: Never`) | long-standing |
 | `podFailurePolicy` | Per exit code or Pod condition: `FailJob`, `Ignore` (do not count, for example preemption), `Count`, or `FailIndex` | 1.31 |
 | `backoffLimitPerIndex` / `maxFailedIndexes` | Retries counted per index, so one bad shard does not eat the whole budget | 1.33 |
 | `successPolicy` | Declare success early: specific indexes (a leader) or a count of indexes | 1.33 |
@@ -441,6 +441,8 @@ sequenceDiagram
 
 *The `preStop` sleep exists only to cover `N`, the time the slowest proxy or load balancer takes to stop sending new requests. SIGTERM arrives after the sleep, and the app's drain must fit in what is left of the grace period.*
 
+<!-- clip keep-serving-until-the-news-arrives -->
+
 **Worked arithmetic: sizing the grace period.** Inputs are assumptions you measure for your own cluster:
 
 ```
@@ -458,6 +460,8 @@ If preStop outlasts the grace period (sleep 60, grace 45):
   t=45  preStop still running -> kubelet adds a one-off 2 s extension
   t=47  SIGKILL. The app had about 2 s of SIGTERM handling and drained nothing
 ```
+
+<!-- clip grace-budget-runs-out -->
 
 The grace period also sets how long rollouts take. With `maxSurge: 1, maxUnavailable: 0` and 20 replicas, each old Pod is replaced only after its successor is ready; the 45 s of termination runs alongside the next step but holds the old Pod's resources, so a node without headroom for surge plus terminating Pods stalls the rollout.
 
@@ -489,7 +493,9 @@ spec:
           image: registry/reindex@sha256:...
 ```
 
-The arithmetic matters. With a plain `backoffLimit: 6`, the whole 32-shard Job fails after 6 failed Pods anywhere, so one poisoned shard failing 7 times kills the other 31. With `backoffLimitPerIndex: 2` the bad shard is marked failed after 3 attempts (1 + 2 retries), the other 31 keep going, and the Job ends `Failed` with `status.failedIndexes` naming exactly which shard to look at. The `Ignore` rule stops a node drain from spending retries at all. For a leader-worker job (MPI, a PyTorch launcher), `successPolicy: {rules: [{succeededIndexes: "0", succeededCount: 1}]}` declares success when index 0 succeeds and terminates the remaining workers.
+The arithmetic matters. With a plain `backoffLimit: 6`, the whole 32-shard Job tolerates 6 failed Pods in total and fails on the 7th, so one poisoned shard failing 7 times kills the other 31. With `backoffLimitPerIndex: 2` the bad shard is marked failed after 3 attempts (1 + 2 retries), the other 31 keep going, and the Job ends `Failed` with `status.failedIndexes` naming exactly which shard to look at. The `Ignore` rule stops a node drain from spending retries at all. For a leader-worker job (MPI, a PyTorch launcher), `successPolicy: {rules: [{succeededIndexes: "0", succeededCount: 1}]}` declares success when index 0 succeeds and terminates the remaining workers.
+
+<!-- clip one-bad-shard-spends-the-whole-budget -->
 
 ### PodDisruptionBudget: how many Pods a drain may take
 
@@ -602,6 +608,8 @@ kubectl get endpointslices -l kubernetes.io/service-name=web    # should list po
 ```
 
 **Pitfall 4 — A sidecar declared as a regular container keeps the Job Running forever.** A nightly export Job ships its logs through a Fluent Bit sidecar. The export finishes at 03:12 and exits 0, but the Pod stays `Running`, because a Pod only reaches `Succeeded` when every container in `containers` has exited and the log shipper never does. The Job never completes, `concurrencyPolicy: Forbid` then skips every later run, and nobody notices until the export is a week stale.
+
+<!-- clip log-shipper-keeps-the-job-open -->
 
 ```yaml
 # BROKEN: the shipper is an ordinary container with no reason to exit.
@@ -764,7 +772,7 @@ The Downward API exposes fields of the Pod itself to its containers: `fieldRef` 
 
 **Q: How does a plain Job differ from a CronJob, and what does `backoffLimit` control?**
 **Short:** A Job runs Pods to completion once, a CronJob schedules new Jobs on a cron, and `backoffLimit` caps retries before the Job itself is marked Failed.
-A Job runs Pods to completion a single time when created, while a CronJob is a scheduled wrapper that creates a new Job on a cron schedule. `backoffLimit` caps how many times a failed Pod is retried before the Job itself is marked Failed — the module's backup CronJob sets `backoffLimit: 3`, so a flaky backup gets three attempts before it's treated as a real failure instead of retrying forever. `restartPolicy` on the Pod template must be `Never` or `OnFailure`, never the Deployment default `Always`, since a run-to-completion Pod that restarted forever would never let the Job finish. Jobs are the right primitive for one-off work like a CI/CD database migration that must run exactly once to completion before the app Deployment rolls out, so set `backoffLimit` deliberately rather than leaving it unbounded.
+A Job runs Pods to completion a single time when created, while a CronJob is a scheduled wrapper that creates a new Job on a cron schedule. `backoffLimit` caps how many times a failed Pod is retried before the Job itself is marked Failed — the module's backup CronJob sets `backoffLimit: 3`, so a flaky backup gets three retries after the first attempt before it's treated as a real failure instead of retrying forever. `restartPolicy` on the Pod template must be `Never` or `OnFailure`, never the Deployment default `Always`, since a run-to-completion Pod that restarted forever would never let the Job finish. Jobs are the right primitive for one-off work like a CI/CD database migration that must run exactly once to completion before the app Deployment rolls out, so set `backoffLimit` deliberately rather than leaving it unbounded.
 
 **Q: A PDB shows `ALLOWED DISRUPTIONS 1`, yet a drain still hangs on a Pod that is stuck in `CrashLoopBackOff`. What setting fixes it?**
 **Short:** Set `unhealthyPodEvictionPolicy: AlwaysAllow` on the PDB; the default `IfHealthyBudget` refuses to evict a Running but unready Pod while the application is already below its budget.
@@ -821,7 +829,7 @@ sequenceDiagram
 ```yaml
 # BROKEN: no readiness gate, aggressive rollout, no graceful shutdown handling.
 spec:
-  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 25%}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 25%}}   # from 4 replicas on, old Pods leave before new ones are ready
   template:
     spec:
       containers:

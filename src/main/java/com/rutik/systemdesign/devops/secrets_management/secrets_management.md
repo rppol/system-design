@@ -325,11 +325,26 @@ that Vault's *default* lease TTL of 768h (32 days) is worse than the Secrets Man
 schedule; the security win comes from the role explicitly setting `default_ttl="1h"`, not
 from using Vault.
 
-**Stated plainly.** The one place this arithmetic bites is the ESO `refreshInterval: 1h`
-sitting next to a 1h lease. ESO re-syncs on its own clock, so a credential can expire up to a
-full interval before the K8s Secret is refreshed, and pods reading the stale value authenticate
-against an already-revoked user. Keep `refreshInterval` comfortably below the lease TTL (or let
-Vault Agent renew the lease directly) so the refresh always lands ahead of expiry.
+**Stated plainly.** The `ExternalSecret` above reads a stored KV value, which has no lease. The
+arithmetic bites when ESO reads *dynamic* credentials through a `VaultDynamicSecret` generator.
+Each sync then mints a new database user, and the lease of that user starts at the sync:
+
+```
+overlap = lease_ttl - refreshInterval
+
+  lease 1h, refresh 30m    30 min in which the old and the new user both work
+  lease 1h, refresh 1h      0 min, one late sync leaves a revoked user in the K8s Secret
+  lease 1h, refresh 2h    -60 min, the K8s Secret holds a revoked user for an hour
+```
+
+Keep `refreshInterval` at half the lease TTL or less, so that the new user arrives long before
+the old one ends. The app must also take the new value. A container reads an environment variable
+from a Secret once, at its start, so a running pod keeps the first user until a restart. A Secret
+mounted as a volume is different: the kubelet updates the files (not a `subPath` mount), and the
+app reads them again for each new connection. To renew one lease and keep the same user, use Vault
+Agent.
+
+<!-- clip env-variable-keeps-the-revoked-password -->
 
 **The idea behind it.** Secrets Manager's ~$0.40/secret/month makes secret *count* a real
 design input, which is why Section 12 recommends Parameter Store for bulk low-sensitivity
@@ -545,7 +560,7 @@ Vault's platform default lease TTL is 768 hours (32 days), but dynamic secrets l
 **Q: Why couldn't the leaked-key startup simply rotate its shared 12-service DB password to fix the underlying risk?**
 **Short:** A password shared by 12 services makes rotation an all-or-nothing coordinated redeploy with no rollback safety, which is why it never got rotated at all.
 
-Rotating a password shared by 12 services requires coordinating a redeploy of all 12 at once, so in practice nobody attempted it and the password never rotated. That's the structural flaw: a single static credential fans out to every consumer, so any change is an all-or-nothing operation with high coordination cost and no rollback safety. Replacing it with Vault dynamic secrets fixed this structurally rather than operationally — each service gets its own unique, 1-hour-lease Postgres user, so rotation happens continuously and automatically per service with zero coordination required. The lesson generalizes: sharing one static secret across many consumers doesn't just widen blast radius, it makes rotation practically impossible.
+Rotating a password shared by 12 services requires coordinating a redeploy of all 12 at once, so in practice nobody attempted it and the password never rotated. That's the structural flaw: a single static credential fans out to every consumer, so any change is an all-or-nothing operation with high coordination cost and no rollback safety. Replacing it with Vault dynamic secrets fixed this structurally rather than operationally: each service gets its own Postgres users with a 1-hour lease and reads the current one from a mounted file, so each service rotates alone and no redeploy is needed. The lesson generalizes: sharing one static secret across many consumers doesn't just widen blast radius, it makes rotation practically impossible.
 
 ---
 
@@ -606,10 +621,13 @@ spec:
       serviceAccountName: app-sa          # AWS auth via role -> no AWS keys anywhere
       containers:
         - name: app
-          env:
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef: { name: app-db-secret, key: password }   # populated by ESO
+          volumeMounts:
+            - { name: db-creds, mountPath: /etc/db-creds, readOnly: true }
+          # The app reads /etc/db-creds/username and /etc/db-creds/password for each new
+          # connection. An env variable would keep the first user until the pod restarts.
+      volumes:
+        - name: db-creds
+          secret: { secretName: app-db-secret }        # keys username, password, written by ESO
 ```
 
 ```yaml
@@ -618,7 +636,7 @@ apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata: { name: app-db, namespace: prod }
 spec:
-  refreshInterval: 30m
+  refreshInterval: 30m                 # half the lease: old and new user overlap for 30 min
   secretStoreRef: { name: vault-backend, kind: SecretStore }
   target: { name: app-db-secret }
   dataFrom:
@@ -627,9 +645,9 @@ spec:
   # Vault role app-db-dyn mints a short-lived per-service Postgres user (default_ttl=1h)
 ```
 
-The AWS access keys are deleted entirely — pods authenticate to AWS via IRSA (an IAM role bound to the service account), so there's no key to scrape. The shared DB password is replaced by Vault dynamic credentials: each service gets a unique, 1-hour Postgres user, so "rotation" happens continuously and automatically, and a leaked credential auto-expires. Git holds only references, and every secret read is audit-logged in Vault.
+The AWS access keys are deleted entirely: pods authenticate to AWS via IRSA (an IAM role bound to the service account), so there's no key to scrape. The shared DB password is replaced by Vault dynamic credentials: each service gets a new Postgres user at every sync, valid for 1 hour. The user name changes with the password, so the app reads both from the mounted files. Set the maximum age of a pooled connection well below 30 minutes, for example 20 minutes, because the kubelet needs a minute or two to update the files. The pool then moves to the new user before Vault drops the old one. Rotation then needs no redeploy, and a leaked credential expires within the hour. Git holds only references, and every secret read is audit-logged in Vault.
 
-**Outcome:** the leaked-key class of incident became impossible (no static AWS keys exist), the 12-way rotation problem evaporated (per-service dynamic creds rotate automatically every hour), and a compromised pod now leaks only a near-worthless 1-hour credential that Vault revokes. Secret scanning (`gitleaks`) was added as a required CI gate so a hardcoded credential can't merge again, and the team set up alerts on anomalous secret-access patterns in the Vault audit log.
+**Outcome:** the leaked-key class of incident became impossible (no static AWS keys exist), the 12-way rotation problem evaporated (per-service dynamic creds change at every 30-minute sync, and each app reads the new ones from its mounted files), and a compromised pod now leaks only a near-worthless 1-hour credential that Vault revokes. Secret scanning (`gitleaks`) was added as a required CI gate so a hardcoded credential can't merge again, and the team set up alerts on anomalous secret-access patterns in the Vault audit log.
 
 ```mermaid
 xychart-beta

@@ -1,6 +1,6 @@
 # OpenTelemetry — Deep Dive
 
-> **Version anchor (2026-11-25).** **Specification v1.63.0** (2026-11-23), **OTLP/protobuf v1.11.1** (2026-09-29, still the latest), **Semantic Conventions v1.45.0** (2026-11-02), **Collector v0.166.0** (2026-11-24), **Java auto-instrumentation v2.34.0** (2026-11-18), **OpenTelemetry eBPF Instrumentation (OBI) v1.0.0** (2026-10-30), its **first stable release**: the v1 compatibility contract covers the public Go API, config v2, documented CLI flags and env vars, and telemetry classified `stable`; the OBI Collector receiver stays on a separate v0 line. The Collector builder manifest in §6 is pinned to v0.163.0 components and still builds; bump all of its `gomod` lines together. OpenTelemetry became a **CNCF graduated project** on **2026-05-11** (TOC vote), announced 2026-05-21 at the Observability Summit — it is the second-highest-velocity project in the CNCF after Kubernetes. Signal maturity is **not uniform** and is the single most common factual error on this topic; the table in §1 is the authority for this page and every claim below is tagged against it.
+> **Version anchor (2026-11-25, Collector 2026-12-09).** **Specification v1.63.0** (2026-11-23), **OTLP/protobuf v1.11.1** (2026-09-29), **Semantic Conventions v1.45.0** (2026-11-02), **Collector v0.167.0** (2026-12-09), **Java auto-instrumentation v2.34.0** (2026-11-18), **OpenTelemetry eBPF Instrumentation (OBI) v1.0.0** (2026-10-30), its **first stable release**: the v1 compatibility contract covers the public Go API, config v2, documented CLI flags and env vars, and telemetry classified `stable`; the OBI Collector receiver stays on a separate v0 line. The Collector builder manifest in §6 is pinned to v0.163.0 components and still builds; bump all of its `gomod` lines together. OpenTelemetry became a **CNCF graduated project** on **2026-05-11** (TOC vote), announced 2026-05-21 at the Observability Summit — it is the second-highest-velocity project in the CNCF after Kubernetes. Signal maturity is **not uniform** and is the single most common factual error on this topic; the table in §1 is the authority for this page and every claim below is tagged against it.
 
 This page is the **project-level** deep dive that sits under [observability_tracing_and_otel](observability_tracing_and_otel.md). The parent owns the *concept* — what a trace is, why you sample, how a Collector fits a platform. This page owns the *mechanism*: the three-layer split people conflate, each signal's data model field by field, the exact bytes of context propagation, the sampling arithmetic, OTLP's wire behaviour under load, the Collector as a real system with its own failure modes, and the cost economics that decide what you can afford to keep. Application-framework wiring lives elsewhere and is deliberately not repeated here: Micrometer and MDC in [backend/observability_and_monitoring](../../backend/observability_and_monitoring/observability_and_monitoring.md), the Observation API in [spring/observability_and_tracing](../../spring/observability_and_tracing/observability_and_tracing.md), ASGI instrumentation in [fastapi/observability_and_monitoring](../../fastapi/observability_and_monitoring/observability_and_monitoring.md), and GenAI spans in [llm/llm_observability_and_monitoring](../../llm/llm_observability_and_monitoring/llm_observability_and_monitoring.md).
 
@@ -16,7 +16,7 @@ This page is the **project-level** deep dive that sits under [observability_trac
 |---|---|---|---|---|
 | **Specification** | prose + protobuf + YAML semantic conventions | nobody, you consume it | spec monthly-ish (v1.63.0), semconv monthly (v1.45.0) | attribute renames, new signal maturity levels |
 | **API + SDK** | a per-language pair of artifacts | the *library author* takes the API, the *application owner* takes the SDK | per language, independently | an SDK upgrade changes defaults, samplers, resource detection |
-| **Collector** | one Go binary, configured in YAML | the platform team | every ~2 weeks (v0.166.0) | a component's config schema changes at alpha/beta stability |
+| **Collector** | one Go binary, configured in YAML | the platform team | every ~2 weeks (v0.167.0) | a component's config schema changes at alpha/beta stability |
 
 The mistakes that follow from blurring them are concrete. Teams pin "OpenTelemetry 1.61" and cannot find a Collector with that version, because the Collector's module line is `v0.x` for components and `v1.x` for the stable core and neither tracks the spec. Teams treat the whole project as "stable" because tracing is, then build a product on the profiles signal, which is in **public alpha**. And teams put the SDK dependency into a shared library, which forces a vendor and a version onto every consumer — the exact outcome the API/SDK split exists to prevent.
 
@@ -112,7 +112,7 @@ The important distinction is the last column of row six. eBPF gives you spans fo
 | Kind | Signature | Examples |
 |---|---|---|
 | **Receiver** | pulls or accepts data into a pipeline | `otlp`, `prometheus`, `jaeger`, `zipkin`, `filelog`, `kubeletstats`, `hostmetrics` |
-| **Processor** | transforms data inside one pipeline | `memory_limiter`, `batch`, `attributes`, `transform` (OTTL), `k8sattributes`, `tail_sampling`, `filter`, `resourcedetection` |
+| **Processor** | transforms data inside one pipeline | `memory_limiter`, `attributes`, `transform` (OTTL), `k8sattributes`, `tail_sampling`, `filter`, `resourcedetection` |
 | **Exporter** | sends data out of a pipeline | `otlp`, `otlphttp`, `prometheusremotewrite`, `loadbalancing`, `debug`, `file` |
 | **Connector** | **exports from one pipeline and receives into another** | `span_metrics`, `routing`, `forward`, `count`, `servicegraph` |
 | **Extension** | capability with no data path | `health_check`, `pprof`, `zpages`, `file_storage`, `oauth2client`, `basicauth` |
@@ -135,7 +135,7 @@ A fourth topology deserves naming because it silently breaks the third: **Gatewa
 
 | Distribution | Components | Image size | Use when |
 |---|---|---|---|
-| **core** (`otelcol`) | OTLP in/out, `batch`, `memory_limiter`, `debug`, a handful more | smallest | you only move OTLP |
+| **core** (`otelcol`) | OTLP in/out, `memory_limiter`, `debug`, a handful more | smallest | you only move OTLP |
 | **contrib** (`otelcol-contrib`) | everything — hundreds of components | large; a large attack surface and a large config surface | evaluation, and small deployments where nobody will audit it |
 | **k8s** (`otelcol-k8s`) | the Kubernetes-relevant subset | middling | DaemonSet/gateway on Kubernetes |
 | **custom, built with OCB** | exactly what your YAML references | typically a fraction of contrib | production, once your component list is stable (§6.35) |
@@ -153,6 +153,8 @@ A fourth topology deserves naming because it silently breaks the third: **Gatewa
 | `tail_sampling` processor | Collector gateway, after buffering the trace | n/a — one decision per trace | **yes** | memory + a `trace_id`-keyed LB tier |
 
 Head and tail are not alternatives; the production pattern is both. Head sampling at the SDK caps what you pay to *transmit*; tail sampling at the gateway decides what you pay to *store*.
+
+<!-- clip choose-the-trace-at-the-end -->
 
 ---
 
@@ -289,6 +291,8 @@ sequenceDiagram
 
 *Queues are where propagation goes wrong most often, for two reasons. First, the carrier is the message, not the transport — the poll loop's own context is meaningless and extracting from it is how you get one enormous trace containing every message the consumer ever handled. Second, batch consumption has no single parent: five hundred messages from five hundred traces arrive in one call, so the correct model is one CONSUMER span per message with a **link** to its producer, not a parent edge.*
 
+<!-- clip poll-context-glues-every-message-into-one-trace -->
+
 ### 5.5 Consistent probability sampling on the 56-bit line (ASCII — the axis is the point)
 
 ```
@@ -312,6 +316,8 @@ sequenceDiagram
 ```
 
 *This is why the scheme is called *consistent*: `T` travels with the trace, so a second sampling stage downstream can only ever raise the threshold, never re-roll the dice. The retained set therefore stays a correctable sample of the whole population — multiply by the adjusted count and your span-derived counts still estimate the true rate, which is exactly the property naive per-service probabilistic sampling destroys.*
+
+<!-- clip one-threshold-follows-the-trace -->
 
 ### 5.6 The export path as a state machine
 
@@ -576,6 +582,8 @@ Every Sum and Histogram carries an `aggregation_temporality`:
   (the next one re-states the total)     counts, permanently
 ```
 
+<!-- clip lost-point-costs-nothing-or-a-whole-window -->
+
 The tradeoff is **where the state lives**. Cumulative pushes state into the *sender*: the SDK must hold every time series for the process lifetime, which is memory proportional to cardinality. Delta pushes state into the *receiver*: the backend must remember the previous point to reconstruct a rate, but the sender is stateless and a short-lived process (a Lambda, a batch job, a serverless container) can report meaningfully instead of dying with an unsent partial total.
 
 Practical defaults: the OTLP exporter defaults to **cumulative**; Prometheus is natively cumulative and its OTLP ingestion path supports delta only behind the experimental `otlp-deltatocumulative` feature flag; several commercial backends prefer delta. Set it explicitly with `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta|cumulative|lowmemory` rather than discovering your backend's assumption during an incident. The Collector's `deltatocumulative` and `cumulativetodelta` processors convert between them, at the cost of holding the conversion state that the sender was not holding.
@@ -666,6 +674,8 @@ The JVM agent wraps common executors automatically, which is why this bites hand
 ### 6.14 Propagation — a different problem from instrumentation
 
 Instrumentation creates spans. **Propagation moves the context across a boundary.** A service can do the first perfectly and none of the second, and the result is worse than no tracing: you get a fleet of well-formed single-service traces that look correct in isolation and describe nothing.
+
+<!-- clip one-client-forgets-the-header -->
 
 The API is two functions and a carrier:
 
@@ -806,7 +816,9 @@ Policy types available: `always_sample`, `latency`, `numeric_attribute`, `probab
 
 **The memory arithmetic, with its conditions stated.** Memory held is approximately `arrival_rate_spans_per_sec x decision_wait x average_serialised_span_size`, bounded above by `num_traces` traces. At 50,000 spans/sec, `decision_wait: 30s` and 500 bytes/span, that is `50,000 x 30 x 500 = 750 MB` of span data alone, before Go's allocator overhead and the per-trace bookkeeping — call it 1.5-2x in RSS. That is why the first tuning move on a struggling tail-sampling gateway is to *cut `decision_wait`*, not to add replicas: 30s is the default and most traces complete in under 2s, so 10s usually loses nothing and cuts the buffer by two thirds.
 
-**The eviction trap.** `num_traces` is a hard bound. At 5,000 new traces/sec with `decision_wait: 30s` you need 150,000 slots and the default gives you 50,000, so two thirds of traces are evicted and dropped before their timer fires. Nothing in the config errors. Watch `otelcol_processor_tail_sampling_sampling_trace_removal_age`: if it is materially below `decision_wait`, you are evicting, not deciding.
+**The eviction trap.** `num_traces` is a hard bound. At 5,000 new traces/sec with `decision_wait: 30s` you need 150,000 slots and the default gives you 50,000. At that steady rate the buffer pushes each trace out after 50,000 / 5,000 = 10 s, 20 s before its timer fires, so no policy runs on any of them. Nothing in the config errors. Watch `otelcol_processor_tail_sampling_sampling_trace_removal_age`: if it is materially below `decision_wait`, you are evicting, not deciding.
+
+<!-- clip full-trace-buffer-evicts-before-it-decides -->
 
 ```yaml
 processors:
@@ -977,15 +989,19 @@ service:
   pipelines:
     traces:
       receivers:  [otlp]
-      processors: [memory_limiter, k8sattributes, transform/redact, batch]
+      processors: [memory_limiter, k8sattributes, transform/redact]
       exporters:  [loadbalancing]
     traces/gateway:
       receivers:  [otlp]
-      processors: [memory_limiter, tail_sampling, batch]
-      exporters:  [otlp/tempo, span_metrics]      # connector as an exporter
+      processors: [memory_limiter]
+      exporters:  [span_metrics, forward/to-sampling]   # connector as an exporter
+    traces/sampled:
+      receivers:  [forward/to-sampling]
+      processors: [tail_sampling]
+      exporters:  [otlp/tempo]
     metrics/from-spans:
       receivers:  [span_metrics]                   # the same connector as a receiver
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter]
       exporters:  [prometheusremotewrite]
   telemetry:
     metrics:
@@ -996,7 +1012,7 @@ service:
 Two rules about processor order are load-bearing and everything else is taste:
 
 1. **`memory_limiter` first.** Always. §6.26.
-2. **Batching last.** Whatever performs batching goes immediately before the exporter, so every earlier processor sees the smallest unit and the exporter sees the largest.
+2. **Batching last.** Batching belongs in the exporter, in `sending_queue.batch` (§6.27), so every earlier processor sees the smallest unit and the exporter sees the largest.
 
 Beyond those: put **cheap filters early** (a `filter` that drops health-check spans should run before `k8sattributes` enriches them, so you do not pay to enrich data you discard), put **enrichment before anything that keys on the enriched attributes**, and put **redaction before any exporter and before any connector**, or the connector will happily copy the PII into a metric label where it lives forever.
 
@@ -1021,13 +1037,17 @@ processors:
 
 **Why first.** It works by refusing data at the point of entry so the refusal propagates back to the sender as retryable pressure. Put it after `k8sattributes` and `tail_sampling` and you have already spent CPU enriching, and already allocated the trace buffers, for data you are about to refuse — the OOM happens in the processor you placed in front of the safety valve. There is no error for this ordering; the Collector starts fine and dies under the first traffic spike.
 
+<!-- clip valve-behind-the-buffer-closes-too-late -->
+
 **Sizing rule with the condition attached:** set `limit_mib` to roughly **80% of the container memory limit**, because the limiter measures Go heap and the process also holds stacks, the runtime, and off-heap allocations that the limiter cannot see. On a Collector running `tail_sampling`, budget the buffer from §6.20 (tail sampling) *inside* that 80% or the limiter will be permanently soft-limited and your receivers will look like they are being rate-limited by the network.
 
 ### 6.27 `batch` processor versus `sending_queue::batch`
 
-Both exist today. The `batch` processor is **beta** and carries no deprecation notice in its README, but the community's production guidance has moved to exporter-level batching, and it is worth understanding exactly why rather than treating it as fashion.
+The `batch` processor is **deprecated** for traces, metrics and logs since Collector v0.167.0. A pipeline that has it still works and logs a warning at startup. Its replacement is `sending_queue::batch` on each exporter. If you must batch before another processor, use the `queue_batch` processor. The reasons are worth knowing.
 
 **The durability argument.** The `batch` processor accumulates in memory and returns success to the receiver *immediately*, before the data has been exported or persisted. A Collector that is SIGKILLed, OOM-killed, or evicted loses everything buffered, and the sender was told it succeeded. That is at-most-once delivery with a cheerful acknowledgement. Exporter-level batching inside `sending_queue` can sit on a **persistent queue** backed by the `file_storage` extension, so the data is on disk before acknowledgement and survives a restart.
+
+<!-- clip crash-loses-the-batch-already-answered-ok -->
 
 **The second argument is retry granularity.** With the `batch` processor, a batch that fails export is retried as a whole by `retry_on_failure`; with `sending_queue`, batching and queueing are the same component, so the queue's items are the unit of both.
 
@@ -1044,7 +1064,7 @@ exporters:
       enabled: true
       storage: file_storage/queue     # persistent: survives restart
       sizer: items                    # count spans, not requests
-      queue_size: 500000              # ~ 5,000,000 with the old default x avg batch
+      queue_size: 500000              # in spans, because of sizer: items
       num_consumers: 20
       batch:                          # replaces the batch processor
         flush_timeout: 200ms
@@ -1060,9 +1080,9 @@ service:
       exporters: [otlp/backend]
 ```
 
-**The migration trap.** Moving batching into `sending_queue` requires setting `sizer: items`, and `queue_size` then counts *items* rather than *requests*. Leaving `queue_size` at its old value silently shrinks the queue by roughly the average batch size — with the default `min_size: 8192`, by nearly four orders of magnitude. A queue that used to hold 1,000 requests now holds 1,000 spans and overflows instantly. Scale `queue_size` when you change `sizer`, and watch `otelcol_exporter_queue_size` against `otelcol_exporter_queue_capacity` after the change.
+**The migration trap.** `sending_queue.sizer` defaults to `requests`, and the batch then counts in `items` on its own. When you set `sizer: items` so that the queue has a bound in spans, `queue_size` counts *items* too. A queue that held 1,000 requests now holds 1,000 spans. With the default `min_size: 8192` the Collector refuses to start, because `min_size` must not be larger than `queue_size`. With a smaller `min_size` it starts and overflows at the first burst. Scale `queue_size` when you change `sizer`, and watch `otelcol_exporter_queue_size` against `otelcol_exporter_queue_capacity` after the change.
 
-**Persistent queues are not free.** They put your telemetry pipeline's throughput on the disk's fsync path, they need a real volume (an `emptyDir` defeats the purpose on pod eviction), and they need capacity planning of their own. Use them on the gateway tier, where a loss is a loss for every service at once; the agent tier is usually better off dropping fast.
+**Persistent queues are not free.** They put your telemetry pipeline's throughput on the disk (`file_storage` calls fsync after each write only with `fsync: true`, the default is `false`), they need a real volume (an `emptyDir` defeats the purpose on pod eviction), and they need capacity planning of their own. Use them on the gateway tier, where a loss is a loss for every service at once; the agent tier is usually better off dropping fast.
 
 ### 6.28 Connectors and span-to-metric conversion
 
@@ -1095,6 +1115,8 @@ connectors:
 
 *Where it sits relative to sampling.* Put the connector **before** any sampler and the rates are over all traffic and correct. Put it after tail sampling and `calls` counts only survivors — a service whose errors are all kept and whose successes are 5%-sampled reports a 40% error rate. This is the single most expensive ordering mistake available in a Collector config, because the resulting dashboard is plausible.
 
+<!-- clip stored-traces-report-the-wrong-error-rate -->
+
 *Dimension cardinality.* Every dimension multiplies the series count. `service.name x span.name x span.kind x status.code` is already large; adding `http.route` is usually fine and adding `http.url` is a cardinality bomb, because the URL carries ids. Set `aggregation_cardinality_limit` (the successor to the deprecated `dimensions_cache_size`) as a backstop.
 
 *Duplication.* If your services already emit `http.server.request.duration` from the metrics SDK, span-derived duration is a second, differently-computed answer to the same question, and the two will disagree — span duration includes the instrumentation's own overhead and is bounded by sampling. Pick one per question.
@@ -1105,7 +1127,7 @@ Other connectors worth knowing: `routing` (send data to different pipelines by a
 
 A span with `http.request.method="GET"` is queryable by a dashboard nobody wrote for you. A span with `httpMethod="GET"` is a private string. That difference is the whole value of OTel, and it is the part that changes most often.
 
-**Current stability, checked against semconv v1.44.0:** HTTP is **stable**; database client spans are **stable** (as of v1.33.0); messaging is **in development**; the GenAI conventions have moved to their own repository and **nothing in them is stable**. Others range from stable (exceptions, general attributes, `service.*`) to development (CI/CD, feature flags, object stores).
+**Current stability, checked against semconv v1.45.0:** HTTP is **stable**; database client spans are **stable** (as of v1.33.0); messaging is **in development**; the GenAI conventions have moved to their own repository and **nothing in them is stable**. Others range from stable (exceptions, general attributes, `service.*`) to development (CI/CD, feature flags, object stores).
 
 **Renames that have already caught people:**
 
@@ -1129,6 +1151,8 @@ A span with `http.request.method="GET"` is queryable by a dashboard nobody wrote
 - `database/dup` — **emit both**, which is the whole point: you dual-emit, migrate every dashboard, alert and saved query to the new names, verify, then switch to `database`
 
 Instrumentation that starts dual-emitting must keep its existing major version patched for **at least six months** afterwards, which is the window you actually have.
+
+<!-- clip rename-a-field-in-three-steps -->
 
 The lesson for anyone writing a dashboard: **query the semconv version you pin, and pin it.** A backend dashboard keyed on `db.statement` goes silently blank when a service upgrades its instrumentation, and the failure looks like "the database instrumentation stopped working".
 
@@ -1496,7 +1520,7 @@ The shape worth internalising: **redaction happens once, early, on the tier that
 |---|---|---|---|
 | Export path | SDK straight to backend | SDK to Collector | can you change sampling/redaction/backend without a deploy |
 | Collector tiers | agent only | agent plus gateway | do you need tail sampling or central policy |
-| Batching | `batch` processor | `sending_queue.batch` with `file_storage` | is losing an in-memory buffer on restart acceptable |
+| Batching | `sending_queue.batch` in memory | `sending_queue.batch` with `file_storage` | is losing an in-memory buffer on restart acceptable |
 | Sampling point | head in SDK | tail in gateway | can you afford to transmit what you will discard |
 | Sampling scheme | `TraceIdRatioBased` | consistent probability (`ot=th`) | do you need to compute unbiased rates from sampled spans |
 | Metrics source | SDK instruments | `span_metrics` connector | do you need metrics for unsampled traffic, and can you live with alpha |
@@ -1540,7 +1564,7 @@ quadrantChart
     x-axis "Low effort" --> "High effort"
     y-axis "Protocol-level only" --> "Business-level fidelity"
     quadrant-1 "Worth it once it matters"
-    quadrant-2 "Rarely achievable"
+    quadrant-2 "Easy wins"
     quadrant-3 "Coverage floor"
     quadrant-4 "Diminishing returns"
     "eBPF / OBI": [0.08, 0.12]
@@ -1579,7 +1603,7 @@ quadrantChart
 3. **`memory_limiter` placed after the expensive processors.** The Collector OOMs under a spike; the config is "correct" and the safety valve is in the pipeline. It is simply behind the thing that allocates. **Fix:** `memory_limiter` is always the first processor, and `limit_mib` is ~80% of the container limit.
 4. **Tail sampling on the DaemonSet.** Someone enables `tail_sampling` on the agent tier because that is where the config was easiest to change. Every agent sees one node's fragment, every latency policy under-measures, every error policy misses errors on other nodes. **Fix:** tail-sample only on a gateway, behind a `loadbalancing` exporter keyed on `traceID`.
 5. **Gateway scaled to two replicas, no load balancer.** The same failure as above, but caused by a routine capacity change rather than a misconfiguration — and it appears weeks after tail sampling was working. **Fix:** the `loadbalancing` tier is not optional the moment the gateway has more than one replica; treat replica count 1 as a config smell, not a safe default.
-6. **`num_traces` too small, so traces are evicted before they are decided.** At 5,000 new traces/sec with `decision_wait: 30s` you need 150,000 slots; the default is 50,000. Two thirds are silently dropped. **Fix:** size `num_traces` as `new_traces_per_sec x decision_wait` with headroom, and alarm when `otelcol_processor_tail_sampling_sampling_trace_removal_age` falls well below `decision_wait`.
+6. **`num_traces` too small, so traces are evicted before they are decided.** At 5,000 new traces/sec with `decision_wait: 30s` you need 150,000 slots; the default is 50,000. Each trace is pushed out after 10 s, so none is decided and all are silently dropped. **Fix:** size `num_traces` as `new_traces_per_sec x decision_wait` with headroom, and alarm when `otelcol_processor_tail_sampling_sampling_trace_removal_age` falls well below `decision_wait`.
 7. **`span_metrics` placed after the sampler.** RED metrics are computed over survivors. Because tail sampling keeps 100% of errors and 5% of successes, the dashboard reports something near a 40% error rate on a service with a 3% error rate — and it is *stable*, so nobody suspects the pipeline. **Fix:** tap the connector upstream of every sampler.
 8. **Partial success ignored.** The backend returns HTTP 200 with `rejectedSpans: 148` on most requests; nothing logs it; a persistent 6% gap between sent and stored is blamed on the network for months. **Fix:** log `error_message` at warning and alert on the rejected-* counters. Never retry a partial success.
 9. **`max_elapsed_time: 0`.** Retry forever looks conservative. During a two-hour backend outage the queue grows without bound and the Collector is OOM-killed, losing everything queued, including the data that would have been delivered on recovery. **Fix:** bound it (300s default is reasonable) and pair with a persistent queue if the data genuinely must survive.
@@ -1602,7 +1626,7 @@ quadrantChart
 - **OpenTelemetry Specification** — the normative document set (v1.63.0): data model, API semantics, SDK requirements, OTLP.
 - **OpenTelemetry SDK/API** — the per-language pair. The API is the no-op-by-default surface libraries depend on; the SDK is the implementation an application installs exactly once.
 - **OTLP** — the wire protocol (proto v1.11.1): protobuf over gRPC on 4317, or over HTTP on 4318 as protobuf or JSON.
-- **OpenTelemetry Collector** — the Go binary (v0.166.0) in `core`, `contrib` and `k8s` distributions.
+- **OpenTelemetry Collector** — the Go binary (v0.167.0) in `core`, `contrib` and `k8s` distributions.
 - **OpenTelemetry Collector Builder (`ocb`)** — generates and compiles a distribution containing only the components your config names.
 - **OpenTelemetry Operator** — Kubernetes operator managing `OpenTelemetryCollector` and `Instrumentation` resources, and injecting auto-instrumentation via a mutating webhook.
 - **OpenTelemetry eBPF Instrumentation (OBI)** — v1.0.0 (first stable release), formerly Grafana Beyla; zero-code eBPF instrumentation, standalone or as a Collector receiver.
@@ -1621,7 +1645,7 @@ quadrantChart
 | `prometheusremotewrite` | exporter | pushes to Prometheus, Mimir, Thanos, Cortex |
 | `filelog` | receiver | tails container logs; survives process death |
 | `memory_limiter` | processor | the safety valve; always first |
-| `batch` | processor (beta) | still works; superseded in guidance by `sending_queue.batch` |
+| `batch` | processor (deprecated since v0.167.0) | still works and logs a warning; replaced by `sending_queue.batch` |
 | `k8sattributes` | processor | pod/namespace/deployment enrichment from the API server |
 | `resourcedetection` | processor | cloud, host and container resource attributes |
 | `transform` (OTTL) | processor | redaction, rewriting, conditional edits |
@@ -1690,7 +1714,7 @@ Tracing is complete and under long-term support — API, SDK and protocol all st
 **Q: What is the default `num_traces` in the tail sampling processor and why does it silently drop traces?**
 **Short:** The default is 50,000 traces in a circular buffer; once full it evicts the oldest before its decision timer fires, with no error.
 
-`tail_sampling` holds spans in a circular buffer keyed by trace id until `decision_wait` (default 30s) expires. If new traces arrive faster than old ones are decided, the buffer wraps and the oldest trace is evicted *before* being evaluated — it is simply gone, and no policy ever ran. Size it as `expected_new_traces_per_sec x decision_wait` with headroom: at 5,000 new traces/sec and a 30s wait you need 150,000 slots against a default of 50,000, so two thirds vanish. The diagnostic is `otelcol_processor_tail_sampling_sampling_trace_removal_age`; when it sits well below `decision_wait` you are evicting rather than deciding. Also set `expected_new_traces_per_sec`, which sizes the internal maps and materially reduces allocation churn, and consider cutting `decision_wait` to 10s — most traces complete in under two seconds and the buffer shrinks proportionally.
+`tail_sampling` holds spans in a circular buffer keyed by trace id until `decision_wait` (default 30s) expires. If new traces arrive faster than old ones are decided, the buffer wraps and the oldest trace is evicted *before* being evaluated — it is simply gone, and no policy ever ran. Size it as `expected_new_traces_per_sec x decision_wait` with headroom: at 5,000 new traces/sec and a 30s wait you need 150,000 slots against a default of 50,000, so each trace is pushed out after 10 s and none is decided. The diagnostic is `otelcol_processor_tail_sampling_sampling_trace_removal_age`; when it sits well below `decision_wait` you are evicting rather than deciding. Also set `expected_new_traces_per_sec`, which sizes the internal maps and materially reduces allocation churn, and consider cutting `decision_wait` to 10s — most traces complete in under two seconds and the buffer shrinks proportionally.
 
 **Q: A queue consumer produces one enormous trace containing every message it has ever handled — what did the developer get wrong?**
 **Short:** They extracted the trace context from the consumer's ambient context instead of from each message's headers; the carrier is the message, not the transport.
@@ -1742,15 +1766,15 @@ With cumulative temporality every point shares the same start timestamp, so poin
 
 `th` is a rejection threshold, `rv` is an explicit randomness value used when the trace-id cannot be trusted to be random. Normally `R` is the low 56 bits of the trace-id, which W3C Trace Context Level 2's `0x02` flag asserts are uniformly random. The threshold is `T = (1 - p) x 2^56`, hex-encoded and right-padded with zeros to 14 digits, so 100% sampling is `ot=th:0`, 50% is `ot=th:8`, one-sixteenth is `ot=th:f` and roughly 1% is `ot=th:fd70a4`. Two properties make it worth the complexity. Because `T` travels with the trace, a later stage can only ever raise it, so composing a 5% SDK sampler with a 1% Collector sampler yields a correct end-to-end threshold with nobody tracking the composition. And the adjusted count, `2^56 / (2^56 - T)`, lets span-derived metrics weight each surviving span and estimate true rates — which is why "you cannot compute rates from sampled traces" is only true of naive sampling. The specification is still in Development status.
 
-**Q: Why is the Collector's `batch` processor falling out of favour, and what replaces it?**
+**Q: Why is the Collector's `batch` processor deprecated, and what replaces it?**
 **Short:** It acknowledges data to the receiver before anything is durable, so a restart loses the buffer silently; exporter-level sending_queue batching can persist to disk first.
 
-The `batch` processor accumulates spans in memory and returns success to the receiver immediately. A Collector that is OOM-killed, SIGKILLed or evicted loses everything buffered, having already told the sender it succeeded — at-most-once delivery with a confident acknowledgement. The replacement is batching inside `sending_queue` in the exporter, which can be backed by the `file_storage` extension so data is on disk before acknowledgement and survives a restart. It also unifies batching and queueing, so retry granularity matches the batch unit. The processor is still **beta** and carries no formal deprecation notice in its README, so this is a guidance shift rather than a removal, but new gateway configs should use `sending_queue.batch`. Persistent queues are not free: they put throughput on the disk's fsync path and need a real volume, so use them on the gateway where a loss hits every service, and let the agent tier drop fast.
+The `batch` processor accumulates spans in memory and returns success to the receiver immediately. A Collector that is OOM-killed, SIGKILLed or evicted loses everything buffered, having already told the sender it succeeded — at-most-once delivery with a confident acknowledgement. The replacement is batching inside `sending_queue` in the exporter, which can be backed by the `file_storage` extension so data is on disk before acknowledgement and survives a restart. It also unifies batching and queueing, so retry granularity matches the batch unit. The processor is deprecated since Collector v0.167.0: it still runs and logs a warning at startup, so move each pipeline to `sending_queue.batch`. Persistent queues are not free: they put throughput on the disk's fsync path and need a real volume, so use them on the gateway where a loss hits every service, and let the agent tier drop fast.
 
 **Q: You moved batching from the `batch` processor into `sending_queue` and the queue now overflows immediately — why?**
-**Short:** Batching in the sending queue requires sizer set to items, which changes queue_size from counting requests to counting individual spans.
+**Short:** The move also set `sizer: items`, which changes `queue_size` from counting requests to counting spans, so the old value of 1,000 now holds only 1,000 spans.
 
-`sending_queue.queue_size` is measured in the units set by `sizer`, which defaults to `requests`. To batch inside the queue you must set `sizer: items`, at which point a `queue_size` of 1,000 no longer means 1,000 batches — it means 1,000 spans. With the default `batch.min_size` of 8,192 items, the queue cannot even hold one batch, so it overflows on the first burst and every span after that is dropped. The migration rule is to scale `queue_size` by the average batch size when you change the sizer, which is roughly four orders of magnitude at the defaults. Verify after the change by watching `otelcol_exporter_queue_size` against `otelcol_exporter_queue_capacity`; a queue pinned at capacity with a rising drop counter is the signature. The related trap is `block_on_overflow: true`, which converts the overflow into application backpressure and should never be set on a synchronous path.
+`sending_queue.queue_size` is measured in the units set by `sizer`, which defaults to `requests`. With `sizer: items`, a `queue_size` of 1,000 no longer means 1,000 requests, it means 1,000 spans. One burst fills it, and every span after that is dropped. With the default `batch.min_size` of 8,192 the Collector does not even start, because `min_size` must not be larger than `queue_size`. The migration rule is to scale `queue_size` by the average number of spans in a request when you change the sizer. Verify after the change by watching `otelcol_exporter_queue_size` against `otelcol_exporter_queue_capacity`; a queue pinned at capacity with a rising drop counter is the signature. The related trap is `block_on_overflow: true`, which converts the overflow into application backpressure and should never be set on a synchronous path.
 
 **Q: Which single resource attribute is load-bearing, and what breaks when it is missing?**
 **Short:** service.name — without it the SDK reports unknown_service and the service map, span metrics dimensions and Prometheus job label all collapse.
@@ -1934,7 +1958,7 @@ The invoice fell by less than the span count because the fixed platform costs an
 
 ### What broke
 
-**Failure 1 — the error rate that tripled overnight.** The `span_metrics` connector was wired into the gateway's traces pipeline after `tail_sampling`, because that was the natural place to put it in the config file. The morning after rollout, the platform error-rate dashboard read **31%** against a real rate of 2.4%. It was stable, it was consistent across services, and two engineers spent four hours looking for a regression in the payment path before someone noticed the number was arithmetically exactly what you get from `50,400 / (50,400 + 101,325 + 23,100)`.
+**Failure 1 — the error rate that grew twelvefold overnight.** The `span_metrics` connector was wired into the gateway's traces pipeline after `tail_sampling`, because that was the natural place to put it in the config file. The morning after rollout, the platform error-rate dashboard read **29%** against a real rate of 2.4%. It was stable, it was consistent across services, and two engineers spent four hours looking for a regression in the payment path before someone noticed the number was arithmetically exactly what you get from `50,400 / (50,400 + 101,325 + 23,100)`.
 
 ```yaml
 # BROKEN: the connector counts survivors, so it reports the sampling policy,
@@ -1995,12 +2019,12 @@ exporters:
       k8s: { service: otel-gateway.observability, ports: [4317] }
 ```
 
-The team also cut `decision_wait` from the default 30s to 10s and raised `num_traces` from the default 50,000 to 200,000. At 2,100,000 traces/day the gateway sees roughly 24 new traces/sec cluster-wide at the mean, but peak hour runs 6x that and a deploy-storm burst higher still; the default buffer had been evicting during peaks with no signal other than `sampling_trace_removal_age` sitting at 4s against a 30s wait.
+The team also cut `decision_wait` from the default 30s to 10s, which cuts the spans held in memory by two thirds. It kept `num_traces` at the default 50,000. At 2,100,000 traces/day the gateway tier sees roughly 24 new traces/sec at the mean and 146/sec in the 6x peak hour, so a 30s wait needs about 4,400 slots even at the peak. An alert on `sampling_trace_removal_age` tells the team when growth changes that.
 
-**Failure 3 — the database dashboard went blank.** A routine JVM agent upgrade moved 34 services onto the stable database semantic conventions. `db.statement` became `db.query.text`, `db.system` became `db.system.name`. Every database panel and two alerting rules went silent, which read as "database instrumentation has broken" and triggered a rollback of the agent upgrade before anyone checked the attribute names.
+**Failure 3 — the database dashboard went blank.** With a routine JVM agent upgrade, the team set `OTEL_SEMCONV_STABILITY_OPT_IN=database` and moved 34 services onto the stable database semantic conventions in one step. `db.statement` became `db.query.text`, `db.system` became `db.system.name`. Every database panel and two alerting rules went silent, which read as "database instrumentation has broken" and triggered a rollback of the agent upgrade before anyone checked the attribute names.
 
 ```
-  BROKEN: upgrade the agent, dashboards die, roll back, nobody learns anything.
+  BROKEN: switch straight to `database`, dashboards die, roll back, nobody learns anything.
 
   FIX: OTEL_SEMCONV_STABILITY_OPT_IN=database/dup
        -> instrumentation emits BOTH the old and the new attribute names
@@ -2010,7 +2034,7 @@ The team also cut `decision_wait` from the default 30s to 10s and raised `num_tr
        -> delete the old queries
 ```
 
-The cost of dual-emitting was about 6% more span bytes for the week it ran, which is nothing against a rollback of a fleet-wide agent upgrade.
+The cost of dual-emitting was about 6% more span bytes for the week it ran, which is nothing against a rollback on 34 services.
 
 ### The blind spot the migration exposed
 
@@ -2023,7 +2047,7 @@ With the Collector in place, the team added a synthetic probe that walked a requ
 | Spans exported from applications | 100.8M/day | 50.4M/day (head 50%) |
 | Spans stored | 100.8M/day | 4.2M/day |
 | Trace storage | 48 GB/day raw | 2.0 GB/day raw |
-| Error traces retained | 100% | 100% (of the 50% head-sampled) |
+| Error traces retained | 100% | 50% (all that head sampling lets through) |
 | Observability invoice | baseline | **-71%** |
 | Backend migration effort | 60 services re-instrumented | one exporter block |
 | Partner-originated traces | broken for 18 months, undetected | connected, and asserted in CI |
@@ -2034,7 +2058,7 @@ The lesson the team wrote into its runbook is not about cost. It is that **every
 
 **Discussion questions:**
 
-1. The `span_metrics` connector reported 31% against a real 2.4%. Derive that number from the sampling policy, then explain why weighting spans by their `ot=th` adjusted count would have produced the right answer even downstream of the sampler.
+1. The `span_metrics` connector reported 29% against a real 2.4%. Derive that number from the sampling policy, then explain why weighting spans by their `ot=th` adjusted count would have produced the right answer even downstream of the sampler.
 2. Head sampling at 50% halved egress but also halved the error traces retained. Under what traffic and error-rate conditions is that trade wrong, and what would you change instead?
 3. The gateway scale-out broke tail sampling silently. Design a check — a metric, an assertion or a test — that would have caught it on the day of the scale-out rather than a fortnight later.
 4. Dual-emitting semantic conventions cost 6% more bytes for a week. Construct the case for and against making `<area>/dup` the permanent default across the estate.

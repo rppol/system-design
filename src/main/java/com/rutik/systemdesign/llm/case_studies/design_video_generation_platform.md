@@ -895,7 +895,7 @@ Trace: video_generation_job (trace_id: vid_abc123)
         events: webhook_delivered, sse_published
 ```
 
-DCGM exports per-GPU utilization (`dcgm_gpu_utilization`), HBM usage (`dcgm_fb_used_mb`), and NVLink bandwidth (`dcgm_nvlink_bandwidth_total`) at 5-second resolution to Prometheus. Custom metric `vgen_job_gpu_hours` (generation wall-clock × 8 GPUs / 3600) enables per-job cost attribution.
+DCGM exports per-GPU utilization (`DCGM_FI_DEV_GPU_UTIL_RATIO`), HBM usage (`DCGM_FI_DEV_FB_USED_BYTES`), and NVLink throughput (`DCGM_FI_DEV_NVLINK_THROUGHPUT_BYTES_PER_SECOND`) at 5-second resolution to Prometheus. Custom metric `vgen_job_gpu_hours` (generation wall-clock × 8 GPUs / 3600) enables per-job cost attribution.
 
 See also: [OpenTelemetry for LLM Apps](./cross_cutting/opentelemetry_for_llm_apps.md) for full semantic convention mapping and histogram configuration for generation latency and SSIM distributions.
 
@@ -903,7 +903,7 @@ See also: [OpenTelemetry for LLM Apps](./cross_cutting/opentelemetry_for_llm_app
 
 **Runbook 1 — GPU OOM Mid-Generation**
 Symptom: job fails at denoising step 23/50 with `RuntimeError: CUDA out of memory`; job transitions to FAILED state; user webhook receives failure event; `vgen_job_oom_total` counter increments in Prometheus.
-Diagnosis: (1) Check `dcgm_fb_used_mb` on failed pod — was it at 100% HBM? (2) Check job parameters — unusually long prompt (T5 encodes up to 512 tokens; very long prompts force larger attention buffers) combined with 30s 1080p video can exceed 80 GB HBM ceiling. (3) Check pod's current concurrent job count — temporal consistency retry (retry_count > 0) runs a second job on the same pod, doubling HBM usage if scheduler did not account for it.
+Diagnosis: (1) Check `DCGM_FI_DEV_FB_USED_BYTES` on failed pod — was it at the full HBM size? (2) Check job parameters — unusually long prompt (T5 encodes up to 512 tokens; very long prompts force larger attention buffers) combined with 30s 1080p video can exceed 80 GB HBM ceiling. (3) Check pod's current concurrent job count — temporal consistency retry (retry_count > 0) runs a second job on the same pod, doubling HBM usage if scheduler did not account for it.
 Mitigation: (1) Re-queue failed job with reduced parameters (720p instead of 1080p, or 10s instead of 30s) — return HTTP 202 with `downgraded_resolution` notice. (2) Temporarily cap `max_duration_sec` to 20 for Standard tier on affected GPU pod family.
 Resolution: add HBM budget estimator in scheduler: `estimated_hbm_gb = base_model_gb + (num_frames * latent_h * latent_w * 16 * 4 bytes)`. Reject job at scheduling time if estimated HBM > 75 GB (leaving 5 GB headroom on 80 GB HBM).
 
@@ -921,7 +921,7 @@ Resolution: (1) Retrain text NSFW classifier with corrected labels from the fals
 
 **Runbook 4 — PREMIUM Queue SLA Breach (GPU Pod Crash Loop)**
 Symptom: PREMIUM queue depth climbing (target < 10 jobs; actual 340 jobs); PREMIUM SLA breaches alert fires; Kubernetes shows 12 GPU pods in CrashLoopBackOff on one node group.
-Diagnosis: (1) Check pod crash reason: `kubectl describe pod <pod_id>` → likely NVIDIA driver crash or NVLink fault on one node. (2) Check `dcgm_nvlink_bandwidth_total` for affected nodes — zero bandwidth indicates NVLink failure. (3) Check if crash is isolated to one physical node or spreading.
+Diagnosis: (1) Check pod crash reason: `kubectl describe pod <pod_id>` → likely NVIDIA driver crash or NVLink fault on one node. (2) Check `DCGM_FI_DEV_NVLINK_THROUGHPUT_BYTES_PER_SECOND` for affected nodes — zero throughput indicates NVLink failure. (3) Check if crash is isolated to one physical node or spreading.
 Mitigation: (1) Immediately cordon all pods on affected nodes: `kubectl cordon <node>`. (2) Reroute PREMIUM queue to unaffected pod pools: temporarily promote 20 STANDARD pods to PREMIUM tier. (3) Pause FREE tier job processing to reclaim all available GPU capacity for PREMIUM backlog.
 Resolution: (1) Drain affected nodes and replace with healthy instances. (2) Implement NVLink health check as pod startup probe — pod will not receive jobs until NVLink bandwidth exceeds 200 GB/s baseline. (3) Add cross-node pod anti-affinity so a single physical node failure never takes down more than 20% of PREMIUM capacity.
 

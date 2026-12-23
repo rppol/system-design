@@ -1,0 +1,144 @@
+# One of 32 parts has bad data. Why does the whole job stop?
+writer devops-12
+page devops/kubernetes_workloads_and_objects/kubernetes_workloads_and_objects.md
+stage 3.6 4.0 100
+example 1 4 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 the names of the other shards
+example 5 7 the shard with the bad data in this drawing, and the 7 others that run beside it
+math 32 - 1 = 31
+J gear 0.98,1.1 grey h=32 "job controller" ""
+ct text 2.93,0.72 "failures that the job may have: 6"
+F cells 2.93,1.08 grey "_ _ _ _ _ _" side=26 tall=26
+G cells 2.93,1.08 grey hidden "_ _" side=26 tall=26
+S cells 2.3,2.5 grey below "0 1 2 3 4 5 6 7 | 8 9 10 11 12 13 14 15 | 16 17 18 19 20 21 22 23 | 24 25 26 27 28 29 30 31" side=38 tall=24 "32 shards"
+d dot 2.93,2.08 red hidden
+lg text 0.53,3.43 left "blue: runs. green: done. red: failed. orange: stopped"
+o1 text 0.53,3.72 left ""
+o2 text 0.53,3.9 left ""
+
+> A job is cut into 32 parts, called shards. 8 of them run at the same time.
+quote completions: 32                 # 32 shards, one index each (JOB_COMPLETION_INDEX 0..31)
+quote parallelism: 8
+send J S "start 8"
+then paint S[0..7] blue
+expect 8 S blue
+
+> Shard 5 has bad data, so its pod fails. A new pod tries again, and fails too.
+quote so one poisoned shard failing 7 times kills the other 31
+paint S[5] red
+show d
+then move d F[0]
+then paint F[0] red
+hide d
+then move d 2.93,2.08
+paint S[5] blue
+then paint S[5] red
+show d
+then move d F[1]
+then paint F[1] red
+hide d
+then move d 2.93,2.08
+expect 2 F red
+
+> There is one count for the whole job. The bad shard alone uses up all 6.
+quote the whole 32-shard Job tolerates 6 failed Pods in total and fails on the 7th
+paint S[0..4]+S[6..7] green
+paint S[8..14] blue
+paint S[5] blue
+then paint S[5] red
+show d
+then move d F[2]
+then paint F[2] red
+hide d
+then move d 2.93,2.08
+paint S[5] blue
+then paint S[5] red
+show d
+then move d F[3]
+then paint F[3] red
+hide d
+then move d 2.93,2.08
+paint S[5] blue
+then paint S[5] red
+show d
+then move d F[4]
+then paint F[4] red
+hide d
+then move d 2.93,2.08
+paint S[5] blue
+then paint S[5] red
+show d
+then move d F[5]
+then paint F[5] red
+hide d
+then move d 2.93,2.08
+expect 6 F red
+expect 7 S green
+
+> The 7th failure is one too many. The job stops, with 7 of 32 shards done.
+quote the whole 32-shard Job tolerates 6 failed Pods in total and fails on the 7th
+paint S[5] blue
+then paint S[5] red
+show d
+then move d 2.93,1.44
+then send F J "full" red
+then set J "stops all"
+then send J S "stop"
+then paint S[8..14] orange
+set o1 "one count for all: 7 of 32 shards done"
+expect 7 S green
+expect 7 S orange
+
+> Start again. Now each shard has its own count: it may fail 2 times.
+quote backoffLimitPerIndex: 2         # each shard may fail twice before that index is marked failed
+paint S[0..7] grey
+paint S[8..14] grey
+hide F+d
+move d 2.93,2.08
+set J ""
+set ct "failures that shard 5 may have: 2"
+then show G
+then paint S[0..7] blue
+then paint S[5] red
+show d
+then move d G[0]
+then paint G[0] red
+hide d
+then move d 2.93,2.08
+paint S[5] blue
+then paint S[5] red
+show d
+then move d G[1]
+then paint G[1] red
+hide d
+then move d 2.93,2.08
+expect 2 G red
+
+> The third failure is too many for shard 5. Only this shard is given up.
+quote the bad shard is marked failed after 3 attempts (1 + 2 retries)
+math 1 + 2 = 3
+paint S[5] blue
+then paint S[5] red
+show d
+then move d 2.93,1.44
+then send G J "full" red
+then set J "gives up 5"
+then paint S[0..4]+S[6..7] green
+expect 1 S red
+expect 7 S green
+
+> The others go on, 8 at a time: 31 get done. The job ends as failed and names 5.
+quote the other 31 keep going, and the Job ends `Failed` with `status.failedIndexes` naming exactly which shard to look at
+hide d
+send J S "next 8"
+then paint S[8..15] blue
+then paint S[8..15] green
+then send J S "next 8"
+then paint S[16..23] blue
+then paint S[16..23] green
+then send J S "next 8"
+then paint S[24..31] blue
+then paint S[24..31] green
+then set J "failed: 5"
+set o2 "one count for each shard: 31 of 32 shards done"
+expect 31 S green
+expect 1 S red

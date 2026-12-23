@@ -1,0 +1,133 @@
+# Two services each keep half of the traces. Why are most of them broken?
+writer devops-14
+page devops/observability_tracing_and_otel/opentelemetry_deep_dive.md
+stage 3.6 3.75 100
+example 0 1 2 3 4 5 6 7 8 9 the sixteen first digits, 0 to f, one for each trace of this drawing
+math 16 / 2 = 8
+math 16 / 4 = 4
+math 8 * 2 = 16
+math 16 * 0.0625 = 1
+math 1 * 16 = 16
+at text 0.6,0.7 left "service A"
+A cells 2.3,1 blue "0 1 2 3 4 5 6 7 8 9 a b c d e f" side=17 tall=20
+bt text 0.6,1.38 left "service B"
+B cells 2.3,1.68 blue "0 1 2 3 4 5 6 7 8 9 a b c d e f" side=17 tall=20
+ct text 0.6,2.28 hidden left "collector"
+C cells 2.3,2.58 green hidden "0 1 2 3 4 5 6 7 8 9 a b c d e f" side=17 tall=20
+hide C[0..7]
+pa value 1.95,0.7 orange hidden "own coin"
+pb value 1.95,1.38 orange hidden "own coin"
+va value 1.95,0.7 purple hidden "cut: 8"
+vb value 1.95,0.7 purple hidden "cut: 8"
+vc value 1.95,1.38 purple hidden "cut: 8"
+xa cells 2.3,1 purple hidden "_" side=3 tall=26
+xb cells 2.3,1.68 purple hidden "_" side=3 tall=26
+xc cells 2.3,2.58 purple hidden "_" side=3 tall=26
+ra text 4,0.7 right ""
+rb text 4,1.38 right ""
+rc text 4,2.28 right ""
+N cells 2.3,1.91 gold hidden "_ _ _ _ _ _ _ _ 2 2 2 2 2 2 2 2" side=17 tall=18
+hide N[0..15]
+M cells 3.87,2.81 gold hidden "16" side=24 tall=18
+lg text 0.53,3.12 left "box: a trace, the first digit of its number, 0 to f"
+lh text 0.53,3.29 left "green: whole. red: only one half is left"
+lk text 0.53,3.46 left "yellow: how many traces it stands for"
+o1 text 0.53,3.7 left ""
+o2 text 0.53,3.88 left ""
+o3 text 0.53,4.06 left ""
+
+> 16 traces have a part in A and a part in B. Each service throws its own coin.
+quote exactly the property naive per-service probabilistic sampling destroys
+quote you get partial traces
+show pa
+then dim A[1]
+dim A[2]
+dim A[5]
+dim A[6]
+dim A[8]
+dim A[11]
+dim A[13]
+dim A[14]
+set ra "keeps 8"
+then show pb
+then dim B[0]
+dim B[2]
+dim B[4]
+dim B[5]
+dim B[7]
+dim B[11]
+dim B[12]
+dim B[14]
+set rb "keeps 8"
+expect 8 A blue
+expect 8 B blue
+
+> The coins do not agree. Only 4 traces are whole, and 8 have lost one half.
+quote you get partial traces
+then paint A[3]+A[9]+A[10]+A[15]+B[3]+B[9]+B[10]+B[15] green
+then paint A[0]+A[4]+A[7]+A[12]+B[1]+B[6]+B[8]+B[13] red
+then set o1 "two coins: 4 whole traces, 8 halves"
+expect 4 A green
+expect 4 B green
+expect 8 A+B red
+
+> Start again without a coin. Each id holds a random number. A cuts at 8.
+quote A trace carries 56 bits of randomness
+quote Keep the span iff `R >= T`
+hide pa+pb
+show A[0..15]+B[0..15]
+paint A[0..15]+B[0..15] blue
+set ra ""
+set rb ""
+then show va
+show xa
+then dim A[0..7]
+set ra "keeps 8 and up"
+expect 8 A blue
+expect 16 B blue
+
+> The cut travels with the trace. B makes the same test and gets the same answer.
+quote every stage in the pipeline computes the same comparison
+show vb
+then move vb 1.95,1.38
+then show xb
+then dim B[0..7]
+set rb "keeps 8 and up"
+then paint A[8..15]+B[8..15] green
+expect 8 A green
+expect 8 B green
+
+> Half of the numbers are below 8. So each kept trace counts as 2, and 8 x 2 = 16.
+quote ot=th:8 50% sampling adjusted count 2
+show N
+then show N[8]
+then show N[9]
+then show N[10]
+then show N[11]
+then show N[12]
+then show N[13]
+then show N[14]
+then show N[15]
+then set o2 "cut at 8: 8 whole traces, 8 x 2 = 16"
+expect 8 N gold
+
+> The collector gets the 8 whole traces and their cut. It wants to store less.
+quote a second sampling stage downstream can only ever raise the threshold
+show ct
+then show C from B
+show vc
+then move vc 1.95,2.28
+then show xc
+set rc "has 8"
+expect 8 C green
+
+> It moves the cut up to f. It never throws a new coin, so nothing is cut in half.
+quote a second sampling stage downstream can only ever raise the threshold, never re-roll the dice
+quote ot=th:f 6.25% sampling adjusted count 16
+then move xc 3.77,2.58
+set vc "cut: f"
+then dim C[8..14]
+set rc "keeps only f"
+show M
+then set o3 "cut at f: 1 whole trace, 1 x 16 = 16"
+expect 1 C green

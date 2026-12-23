@@ -1,0 +1,104 @@
+# The deploy fails and the script has an error handler. Why does it stay silent?
+writer devops-16
+page devops/shell_scripting_and_automation/shell_scripting_and_automation.md
+stage 3.6 4.2 100
+example 0 1 the number that a command gives back: 0 is good, 1 is an error
+F cells 1.6,1.8 grey "_" side=212 tall=160 "function deploy"
+A cells 1.6,1.32 grey "_" side=118 tall=36
+B cells 1.6,2.28 grey "_" side=118 tall=36
+O cells 3.4,1.32 grey "_" side=112 tall=36 "the call"
+D cells 1.3,3.2 grey hidden "_" side=150 tall=36 "if not 0"
+E cells 3.29,3.2 grey hidden "_" side=142 tall=36 "if 0"
+G value 0.93,1.8 purple "set -e"
+gt text 3.4,2.07 ""
+d dot 0.8,1.32 blue hidden
+f1 value 2.4,1.32 red hidden "1"
+n0 value 2.4,2.28 green hidden "0"
+r1 value 2.4,1.32 red hidden "1"
+lg text 0.53,3.72 left "0: the command worked. 1: it failed. blue: runs now"
+lh text 0.53,3.89 left "purple: a guard, it stops the script at an error"
+o1 text 0.53,4.2 left ""
+o2 text 0.53,4.38 left ""
+set A[0] "kubectl apply"
+set B[0] "echo applied"
+set O[0] "deploy"
+set D[0] "die: say it and stop"
+set E[0] "the script goes on"
+
+> "set -e" is a guard in Bash: the first command that fails stops the script.
+quote | `-e` (errexit) | Exit on any command returning non-zero |
+show d
+then paint A[0] red
+show f1
+then move d 0.8,1.5
+then paint d red
+dim B
+expect 1 A red
+expect 1 f1 red
+
+> Now the call is "deploy || die". Bash takes the guard off in the whole function.
+quote deploy || die "deploy failed"
+quote A function or compound command called in a condition or `&&`/`\|\|` list runs with `-e` suspended for its whole body
+hide d+f1
+paint A[0] grey
+show B
+set O[0] "deploy || die"
+then move d 0.8,1.32
+paint d blue
+show D+E
+then move G 3.4,1.8
+then dim G
+set gt "guard off"
+
+> So apply fails, and nobody stops the script. The next line runs as well.
+quote kubectl apply -f manifests/      # fails...
+quote ...runs anyway: -e is off for the whole body
+show d
+then paint A[0] red
+show f1
+then move d 0.8,2.28
+then show n0
+expect 1 f1 red
+expect 1 n0 green
+
+> The function gives back only its last number. That is the 0 of echo.
+quote the function returns 0, and `die` is skipped
+hide d
+then move n0 3.4,2.45
+then dim f1
+expect 1 n0 green
+
+> 0 means "all is well", so die never runs. The deploy failed, and nobody knows.
+quote the failure inside deploy is swallowed, and die never runs
+move n0 2.31,2.85
+then move n0 2.31,3.2
+then paint E[0] blue
+dim D
+set o1 "without return: deploy failed, the script goes on"
+expect 1 E blue
+
+> Go back. One fix: "|| return" after apply. The 1 leaves the function at once.
+quote kubectl apply -f manifests/ || return
+hide f1+n0
+paint A[0]+E[0] grey
+show D
+set A[0] "apply || return"
+then move d 0.8,1.32
+then show d
+then paint A[0] red
+show r1
+then hide d
+dim B
+move r1 3.0,1.8
+then move r1 3.4,2.45
+expect 1 r1 red
+
+> Now the call gets a 1. It is not 0, so die runs, says the error and stops.
+quote Write such functions so they report failure explicitly
+quote die()  { log ERROR "$*"; exit 1; }
+move r1 2.31,2.85
+then move r1 2.31,3.2
+then paint D[0] blue
+dim E
+then set o2 "with return: die says the error and stops the script"
+expect 1 D blue

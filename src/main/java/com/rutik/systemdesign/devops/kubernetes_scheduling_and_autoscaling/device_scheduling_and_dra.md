@@ -45,6 +45,8 @@ Per-team GPU quotas, queues, and gang scheduling are covered in [GPU Cluster Sch
 
 **Key insight.** Allocation and binding are **separate steps, and the gap between them is where the interesting failures live.** A claim keeps its device as long as one Pod in `status.reservedFor` is not done, even if that Pod does no work, so one forgotten Pod can pin a GPU indefinitely. Understanding DRA is mostly understanding who still reserves the claim.
 
+<!-- clip leaked-claim-pins-a-card -->
+
 ---
 
 ## 3. Core Principles

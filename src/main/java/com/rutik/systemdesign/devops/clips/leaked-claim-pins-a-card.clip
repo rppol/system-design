@@ -1,0 +1,119 @@
+# The GPU job is done. Why is its GPU still taken?
+writer devops-13
+page devops/ml_platform_and_gpu_infrastructure/ml_platform_and_gpu_infrastructure.md
+stage 3.6 4.32 100
+example 0 1 10 20 30 the days of one month, and the one GPU of this example
+math 30 * 24 * 3.43 = 2470
+J pod 0.85,1.25 blue h=34 "job" "trains"
+B pod 0.85,2.2 grey hidden h=34 "debug pod" "sleeps"
+Q pod 0.85,3.15 grey hidden h=34 "next job" ""
+C cells 2.2,1.65 grey hidden "_" side=96 tall=96 "claim made by hand"
+c2 cells 2.2,1.65 grey hidden "_" side=96 tall=96 "claim of the job"
+c3 cells 2.2,1.65 grey hidden "_" side=96 tall=96 "claim of the next job"
+G graphics-card 3.6,1.81 green h=34 "GPU 1" "free"
+K gear 2.2,3.05 grey h=34 "Kubernetes" ""
+j value 2.2,1.43 blue hidden "job"
+b value 2.2,1.87 orange hidden "debug"
+j2 value 2.2,1.65 blue hidden "job"
+n value 2.2,1.65 blue hidden "next job"
+t bar 1.95,3.65 orange hidden w=130 0 "no work" "0 of 30 days"
+lg text 0.53,3.93 left "claim: a paper that books the GPU for the pods on it"
+lh text 0.53,4.1 left "blue: works. orange: books, no work"
+lk text 0.53,4.27 left "green: free. red: waits for a GPU"
+o1 text 0.53,4.5 left ""
+o2 text 0.53,4.68 left ""
+
+> A claim books a GPU. The job puts its name on the claim and gets the GPU.
+quote you write a `ResourceClaim`
+quote the scheduler allocates a concrete device before binding
+show C
+then show j from J
+then link C G
+then send C G
+then paint G blue
+set G "works"
+expect 1 G blue
+
+> You start a debug pod to look inside. It uses the same claim.
+quote Several pods can name one standalone claim
+show B
+then show b from B
+expect 2 j+b
+
+> The job ends and its name goes. The debug pod only sleeps, but its name stays.
+quote the job ends, a debug pod that runs `sleep` stays
+hide J
+then move j J
+then hide j
+paint G orange
+set G "booked"
+expect 1 b orange
+
+> Kubernetes frees the GPU only when no name is left. So it does no work for days.
+quote Kubernetes clears its allocation only when the last pod in `status.reservedFor` is done
+quote one idle A100 is about $2,500 a month
+send K C "any name?"
+then send C K "debug" orange
+then show t
+fill t 10/30
+set t "10 of 30 days"
+then fill t 20/30
+set t "20 of 30 days"
+then fill t 1
+set t "30 of 30 days"
+expect 1 G orange
+
+> The next job asks for a GPU. The only one is still booked, so the job waits.
+quote the device stays allocated with no work on it
+show Q
+then send Q K "a GPU?"
+then send K Q "no" red
+then paint Q red
+set Q "waits"
+set o1 "shared claim: no work, about $2,500 a month"
+expect 1 Q red
+
+> Start again with a template: Kubernetes makes a claim for the job alone.
+quote use a `ResourceClaimTemplate` referenced from the pod spec, so that each pod has its own claim
+hide C+b+B+Q+t
+unlink C G
+paint G green
+set G "free"
+fill t 0
+set t ""
+then show J
+then show c2 from K
+then show j2 from J
+then link c2 G
+then send c2 G
+then paint G blue
+set G "works"
+expect 1 G blue
+
+> A debug pod comes, with no claim. The job ends, and its claim goes with it.
+quote its device is free as soon as that pod is done
+paint Q grey
+set Q ""
+show B
+then hide J
+then move j2 J
+then hide j2+c2
+unlink c2 G
+then paint G green
+set G "free"
+expect 1 G green
+
+> The next job gets its own claim and the GPU, while the debug pod still sleeps.
+quote each pod has its own claim and its device is free as soon as that pod is done
+show Q
+then send Q K "a GPU?"
+then show c3 from K
+then show n from Q
+then link c3 G
+then send c3 G
+then paint G blue
+set G "works"
+paint Q blue
+set Q "works"
+set o2 "a claim for each pod: job ends, GPU is free"
+expect 1 G blue

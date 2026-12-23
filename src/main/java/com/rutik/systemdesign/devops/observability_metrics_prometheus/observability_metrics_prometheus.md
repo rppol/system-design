@@ -244,8 +244,9 @@ The explosion is not addition, it is a product — and that is the whole reason 
     head    =  120000 x 1.5 KB             =    ~180 MB      comfortable
 
   ADD ONE unbounded label: user_id, 5,000 active users
-    series  =  120000 x 5000               = 600,000,000
-    head    =  6e8 x 1.5 KB                =    ~900 GB      impossible
+    series  =  up to 120000 x 5000         = 600,000,000     every user on every route and pod
+    head    =  up to 6e8 x 1.5 KB          =    ~900 GB      impossible
+    1% of these combinations seen          =   6,000,000     ~9 GB, still an OOM on most servers
 ```
 
 Note that `user_id` did not need millions of values to be fatal — 5,000 was enough, because it multiplied an already-120,000-series metric. This is why the rule is "bounded dimensions only" rather than "keep cardinality small": there is no safe size for an unbounded label, only a delay before it kills the server.
@@ -392,6 +393,8 @@ sum(rate(http_requests_total[5m]))
 
 The `[5m]` in every example above is that floor with generous margin. A window at or near `2 x scrape_interval` produces an alert that silently evaluates to empty whenever a scrape times out — and an alert expression returning no data does not fire, so the failure mode is a *missing* page rather than a false one. Widen the window rather than tighten it, and remember the cost: a 5m window also smooths the spike you are trying to catch, which is exactly why the burn-rate alerts below pair a short window with a long one.
 
+<!-- clip narrow-window-goes-quiet-on-a-missed-scrape -->
+
 ### Histogram quantiles
 
 ```promql
@@ -448,6 +451,8 @@ Define buckets to straddle your SLO threshold (e.g. for a 300ms p99 target, incl
 ```
 
 Nothing about the requests changed between those two blocks; only the boundaries did. The interpolation assumes a uniform spread inside the bucket, and real latency inside a wide bucket is anything but uniform — so a 0.9-second-wide bucket makes the "p99" an artifact of the layout. Two practical consequences: put an `le` exactly on your SLO threshold so the question "what fraction is under 300ms?" is answered by a stored count rather than a guess, and keep bucket sets identical across instances, since `sum by (le)` silently produces nonsense when one pod uses different boundaries.
+
+<!-- clip same-requests-two-different-p99 -->
 
 ### OTLP ingestion — accepting OpenTelemetry metrics directly
 
@@ -556,11 +561,26 @@ groups:
     rules:
       - record: job:http_requests:rate5m
         expr: sum by (job) (rate(http_requests_total[5m]))
-      - record: job:http_errors:ratio5m
+      - record: job:http_errors:ratio_rate5m
         expr: |
           sum by (job) (rate(http_requests_total{status=~"5.."}[5m]))
             /
           sum by (job) (rate(http_requests_total[5m]))
+      - record: job:http_errors:ratio_rate30m
+        expr: |
+          sum by (job) (rate(http_requests_total{status=~"5.."}[30m]))
+            /
+          sum by (job) (rate(http_requests_total[30m]))
+      - record: job:http_errors:ratio_rate1h
+        expr: |
+          sum by (job) (rate(http_requests_total{status=~"5.."}[1h]))
+            /
+          sum by (job) (rate(http_requests_total[1h]))
+      - record: job:http_errors:ratio_rate6h
+        expr: |
+          sum by (job) (rate(http_requests_total{status=~"5.."}[6h]))
+            /
+          sum by (job) (rate(http_requests_total[6h]))
 ```
 
 ```yaml
@@ -569,7 +589,7 @@ groups:
   - name: api-alerts
     rules:
       - alert: HighErrorRate
-        expr: job:http_errors:ratio5m{job="api"} > 0.05   # >5% errors
+        expr: job:http_errors:ratio_rate5m{job="api"} > 0.05   # >5% errors
         for: 10m                                            # sustained, avoids flapping
         labels: {severity: page}
         annotations:
@@ -577,7 +597,9 @@ groups:
           runbook: "https://runbooks/api-high-error-rate"
 ```
 
-`for:` requires the condition to hold continuously before firing — the standard de-flapping mechanism. Recording-rule naming convention: `level:metric:operation` (e.g. `job:http_errors:ratio5m`).
+`for:` requires the condition to hold continuously before firing — the standard de-flapping mechanism. Recording-rule naming convention: `level:metric:operation` (e.g. `job:http_errors:ratio_rate5m`).
+
+<!-- clip alert-waits-before-it-rings -->
 
 ### Multi-window, multi-burn-rate SLO alert (the production pattern)
 
@@ -590,16 +612,16 @@ groups:
     rules:
       - alert: ErrorBudgetBurnFast
         expr: |
-          (job:http_errors:ratio5m{job="api"} > (14.4 * 0.001))
+          (job:http_errors:ratio_rate5m{job="api"} > (14.4 * 0.001))
           and
-          (job:http_errors:ratio:rate1h{job="api"} > (14.4 * 0.001))
+          (job:http_errors:ratio_rate1h{job="api"} > (14.4 * 0.001))
         for: 2m
         labels: {severity: page}
       - alert: ErrorBudgetBurnSlow
         expr: |
-          (job:http_errors:ratio:rate30m{job="api"} > (6 * 0.001))
+          (job:http_errors:ratio_rate30m{job="api"} > (6 * 0.001))
           and
-          (job:http_errors:ratio:rate6h{job="api"} > (6 * 0.001))
+          (job:http_errors:ratio_rate6h{job="api"} > (6 * 0.001))
         for: 15m
         labels: {severity: ticket}
 ```
@@ -631,6 +653,8 @@ flowchart LR
 ```
 
 Here SLO = 99.9% so the budget is `1 - 0.999 = 0.001`. Multi-window pairing (short + long) avoids both flapping (short-only) and slow detection (long-only). See burn-rate math in [sre_principles_and_slos](../sre_principles_and_slos/sre_principles_and_slos.md) and routing in [visualization_and_alerting](../visualization_and_alerting/visualization_and_alerting.md).
+
+<!-- clip two-windows-before-the-page -->
 
 **Stated plainly.** "Burn rate 1 means you will spend your entire error budget exactly at the end of the period; burn rate 14.4 means you will spend it 14.4 times faster than that." It converts an error ratio into a deadline, which is what makes the same alert work for a 99.9% and a 99.99% service without retuning thresholds.
 
@@ -664,7 +688,7 @@ Here SLO = 99.9% so the budget is `1 - 0.999 = 0.001`. Multi-window pairing (sho
   reference:  burn = 1.0  ->  720 / 1  =  720 h  =  exactly 30 days (by definition)
 ```
 
-Note that neither number is a latency or an error count — they are both *deadlines*, which is why 14.4 pages and 6 only tickets. A 1.44% error rate leaves you ~2 days from a blown budget and warrants waking someone; 0.6% leaves five days and can wait for business hours. The comment in the YAML above ("14.4x burns a 30-day budget in ~2 days") is that `720 / 14.4 = 50 h` line, and the AND-pairing exists because a 1-hour window alone would fire on any brief 1.44% blip that the long window proves was not sustained.
+Note that neither number is a latency or an error count — they are both *deadlines*, which is why 14.4 pages and 6 only tickets. A 1.44% error rate leaves you ~2 days from a blown budget and warrants waking someone; 0.6% leaves five days and can wait for business hours. The comment in the YAML above ("14.4x burns a 30-day budget in ~2 days") is that `720 / 14.4 = 50 h` line, and the AND-pairing exists because a 5-minute window alone would fire on any brief blip that the 1-hour window proves was not sustained.
 
 ---
 
@@ -716,14 +740,14 @@ http_requests_total{user_id="u-8f3a", request_id="r-91c2", path="/orders/8842/it
 # FIX 1: never put unbounded IDs in labels. Use a bounded route TEMPLATE.
 http_requests_total{method="GET", route="/orders/:id/items/:item", status="200"}
 
-# FIX 2: drop offending labels at ingest with metric_relabel_configs.
+# FIX 2: until the app ships FIX 1, drop the whole offending metric at ingest.
 metric_relabel_configs:
   - source_labels: [__name__]
     regex: http_requests_total
-    action: keep
-  - regex: (user_id|request_id)
-    action: labeldrop
+    action: drop
 ```
+
+Do not use `labeldrop` on `user_id` here. It does not add the series up. The series that are left have the same labels, so Prometheus keeps the first sample of each scrape and drops the others as duplicates, and the count is wrong. `labeldrop` is safe only when the series stay unique without the label.
 
 (Per-request identifiers belong in traces/logs, not metrics — see [observability_tracing_and_otel](../observability_tracing_and_otel/observability_tracing_and_otel.md).)
 
@@ -819,7 +843,7 @@ VictoriaMetrics does not rebalance existing data onto new `vmstorage` nodes. `vm
 **Q: What's the difference between `relabel_configs` and `metric_relabel_configs`?**
 **Short:** `relabel_configs` runs pre-scrape on target meta-labels to select and rewrite targets; `metric_relabel_configs` runs post-scrape to drop noisy series.
 
-`relabel_configs` runs before the scrape and operates on the target's meta-labels — it selects which targets to scrape (`keep`/`drop`) and rewrites target labels like `__address__` and `namespace`. `metric_relabel_configs` runs after the scrape on the resulting samples — it's where you drop noisy or high-cardinality series (`labeldrop`, `drop`) before they hit the TSDB. Together they are your primary cardinality and cost-control levers.
+`relabel_configs` runs before the scrape and operates on the target's meta-labels — it selects which targets to scrape (`keep`/`drop`) and rewrites target labels like `__address__` and `namespace`. `metric_relabel_configs` runs after the scrape on the resulting samples — it's where you drop noisy or high-cardinality series (`drop`) before they hit the TSDB. Use `labeldrop` there only when the series stay unique without the label, because it does not add series up. Together they are your primary cardinality and cost-control levers.
 
 **Q: How do you compute a p99 latency across all instances of a service?**
 **Short:** Use `histogram_quantile` over `sum by (le) (rate(..._bucket[5m]))`, which works because histogram buckets are additive across instances, unlike summary quantiles.
@@ -837,9 +861,9 @@ Use `histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bu
 `up` is a synthetic gauge Prometheus emits per target: 1 if the last scrape succeeded, 0 if it failed. It's the foundation of target-health alerting — `up == 0 for: 5m` tells you a target is down or unreachable, independent of any application metric. Because pull-based scraping owns the connection, `up` is reliable in a way push systems can't replicate (a silent target simply stops being scrapeable).
 
 **Q: How would you reduce cardinality on an already-overloaded Prometheus?**
-**Short:** Find offending metrics/labels with `topk`/`count by` queries, drop unbounded labels with `metric_relabel_configs`, and replace raw IDs with bounded route templates.
+**Short:** Find offending metrics and labels with `topk`/`count by` queries, drop those metrics with `metric_relabel_configs`, and replace raw IDs with bounded route templates in the app.
 
-First identify the offenders with `topk(20, count by (__name__)({__name__=~".+"}))` and `count by (label)` queries (or `pint`/tsdb tools) to find which metrics/labels dominate. Then drop unbounded labels at ingest with `metric_relabel_configs` `labeldrop`/`drop`, replace ID labels with bounded route templates in instrumentation, and move per-request identifiers to traces/logs. For sustained scale, shard scraping functionally or remote-write into Mimir/Cortex.
+First identify the offenders with `topk(20, count by (__name__)({__name__=~".+"}))` and `count by (label)` queries (or `pint`/tsdb tools) to find which metrics/labels dominate. Then drop the worst metrics at ingest with a `metric_relabel_configs` `drop` rule, remove ID labels and use bounded route templates in instrumentation, and move per-request identifiers to traces/logs. For sustained scale, shard scraping functionally or remote-write into Mimir/Cortex.
 
 **Q: How do you make Prometheus highly available without duplicate alerts?**
 **Short:** Run two identical Prometheus instances scraping the same targets so Alertmanager can dedup identical alerts, and put Thanos Querier in front to dedup queries.
@@ -849,7 +873,7 @@ Run two identical Prometheus instances scraping the same targets so a single fai
 **Q: You point an OTel Collector at Prometheus's OTLP endpoint. Metrics appear, then intermittently vanish. What is wrong?**
 **Short:** Samples are being rejected as out-of-order — several Collector replicas push independently, so you must set `out_of_order_time_window`, which a scrape pipeline never needed.
 
-Prometheus is rejecting samples as out-of-order, and the reason is that you swapped an ordered pipeline for an unordered one. A scrape pipeline is monotonic by construction: one scraper, one clock, timestamps that only move forward. A push pipeline is not — several Collector replicas batch and retry on their own schedules, so two samples for the same series can arrive with the later timestamp first, and the TSDB drops the second with an `out-of-order sample` error. The fix is to give the TSDB a tolerance window, which is off by default: `storage.tsdb.out_of_order_time_window: 30m` covers most Collector retry behaviour. Confirm the diagnosis before changing anything by watching `prometheus_tsdb_out_of_order_samples_appended_total` against the out-of-order rejection counter rather than inferring it from the gaps. Also remember the receiver itself is opt-in: it only listens at `/api/v1/otlp/v1/metrics` when Prometheus was started with `--web.enable-otlp-receiver`, because Prometheus has no authentication of its own and an open write endpoint would be unsafe.
+Prometheus is rejecting samples as out-of-order, and the reason is that you swapped an ordered pipeline for an unordered one. A scrape pipeline is monotonic by construction: one scraper, one clock, timestamps that only move forward. A push pipeline is not — several Collector replicas batch and retry on their own schedules, so two samples for the same series can arrive with the later timestamp first, and the TSDB drops the second with an `out-of-order sample` error. The fix is to give the TSDB a tolerance window, which is off by default: `storage.tsdb.out_of_order_time_window: 30m` covers most Collector retry behaviour. Confirm the diagnosis before changing anything by watching `prometheus_tsdb_out_of_order_samples_total`, which counts the samples refused while the window is off, rather than inferring it from the gaps. Also remember the receiver itself is opt-in: it only listens at `/api/v1/otlp/v1/metrics` when Prometheus was started with `--web.enable-otlp-receiver`, because Prometheus has no authentication of its own and an open write endpoint would be unsafe.
 
 **Q: How do you let an engineer jump from a p99 latency spike to the trace that caused it, without exploding cardinality?**
 **Short:** Exemplars — a trace ID attached to an individual observation rather than added as a metric label, so it carries no series-count cost at all.
@@ -865,7 +889,7 @@ Not as a blanket default, because it is still experimental. The specification si
 
 ## 13. Best Practices
 
-- **Treat labels as a budget.** Only bounded, low-cardinality dimensions; never `user_id`/`request_id`/raw paths. Use route templates and drop offenders with `metric_relabel_configs`.
+- **Treat labels as a budget.** Only bounded, low-cardinality dimensions; never `user_id`/`request_id`/raw paths. Use route templates and drop offending metrics with `metric_relabel_configs`.
 - **Store counters, query `rate()`.** Alert on rates/ratios with a `for:` clause, not on raw counters or `irate`.
 - **Prefer histograms** for latency so quantiles are aggregatable; size buckets around SLO thresholds.
 - **Precompute with recording rules** (`level:metric:operation`) and alert on the cheap precomputed series.
@@ -889,30 +913,32 @@ http_requests_total{user_id="u-8f3a2", tenant_id="t-991", path="/orders/88421/it
 ```
 
 ```yaml
-# FIX 1: cut cardinality at ingest and in instrumentation.
-metric_relabel_configs:
-  - regex: (user_id|tenant_id)        # drop unbounded labels
-    action: labeldrop
-# app side: use a bounded route template instead of the raw path
+# FIX 1: cut cardinality in instrumentation. The app stops sending user_id, tenant_id and the raw path:
 #   http_requests_total{method, route="/orders/:id/items/:item", status}
+# until that release is out, drop the metric at ingest so that the server stays up
+# while this rule is active, every alert on http_requests_total has no data
+metric_relabel_configs:
+  - source_labels: [__name__]
+    regex: http_requests_total
+    action: drop
 
 # FIX 2: precompute the SLI and alert with multi-window burn rate (SLO 99.9%, budget 0.001)
 groups:
   - name: api
     rules:
-      - record: job:http_errors:ratio:rate5m
+      - record: job:http_errors:ratio_rate5m
         expr: |
           sum by (job) (rate(http_requests_total{status=~"5.."}[5m]))
             / sum by (job) (rate(http_requests_total[5m]))
-      - record: job:http_errors:ratio:rate1h
+      - record: job:http_errors:ratio_rate1h
         expr: |
           sum by (job) (rate(http_requests_total{status=~"5.."}[1h]))
             / sum by (job) (rate(http_requests_total[1h]))
       - alert: ErrorBudgetBurnFast
         expr: |
-          (job:http_errors:ratio:rate5m{job="api"} > (14.4 * 0.001))
+          (job:http_errors:ratio_rate5m{job="api"} > (14.4 * 0.001))
           and
-          (job:http_errors:ratio:rate1h{job="api"} > (14.4 * 0.001))
+          (job:http_errors:ratio_rate1h{job="api"} > (14.4 * 0.001))
         for: 2m
         labels: {severity: page}
         annotations:

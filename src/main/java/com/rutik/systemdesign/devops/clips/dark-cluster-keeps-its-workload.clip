@@ -1,0 +1,108 @@
+# A whole cluster fails. Why does nothing move to the healthy one?
+writer devops-13
+page devops/multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+stage 3.6 4.1 100
+example 0 1 2 3 4 15 20 45 60 one app with 4 copies on 2 clusters, and one hour of waiting
+U user 0.85,1.05 grey h=32 "you"
+K gear 2.3,1.05 grey h=32 "Karmada" ""
+c1 cells 1.35,2.4 blue "_" side=158 tall=92 below "cluster 1"
+c2 cells 3.25,2.4 blue "_" side=158 tall=92 below "cluster 2"
+a1 value 0.95,2.2 green hidden "A"
+a2 value 1.35,2.2 green hidden "A"
+b1 value 1.65,0.9 purple hidden "B"
+n1 value 0.95,2.6 green hidden "A"
+n2 value 1.35,2.6 green hidden "A"
+a3 value 3.05,2.4 green hidden "A"
+a4 value 3.45,2.4 green hidden "A"
+w value 3.25,1.74 orange hidden "no new pods"
+x value 3.25,1.74 orange hidden "all pods out"
+t bar 2.05,3.22 grey w=130 0 "time" "0 of 30 s"
+g bar 2.05,3.45 green w=130 0 "app A" "0 of 4 work"
+lg text 0.53,3.74 left "ball: one copy of an app. green or purple: works"
+lh text 0.53,3.92 left "red: dead. orange: a taint, a rule on a cluster"
+o1 text 0.53,4.17 left ""
+o2 text 0.53,4.35 left ""
+
+> Karmada spreads the 4 copies of app A over two clusters.
+quote dividing replicas by free capacity
+show a1 from K
+then show a3 from K
+fill g 1/4
+set g "1 of 4 work"
+then show a2 from K
+fill g 2/4
+set g "2 of 4 work"
+then show a4 from K
+fill g 3/4
+set g "3 of 4 work"
+then fill g 1
+set g "4 of 4 work"
+expect 4 a1+a2+a3+a4 green
+
+> Cluster 2 fails. Karmada asks every 10 seconds and gets no answer.
+quote status is refreshed every 10 s by default
+paint c2[0] grey
+paint a3+a4 red
+fill g 2/4
+set g "2 of 4 work"
+then send K c2 lost
+fill t 10/30
+set t "10 of 30 s"
+then send K c2 lost
+fill t 20/30
+set t "20 of 30 s"
+then send K c2 lost
+fill t 1
+set t "30 of 30 s"
+expect 2 a3+a4 red
+
+> After 30 seconds it puts a taint on cluster 2: no new pods may go in.
+quote after `--cluster-failure-threshold` (default 30 s) of unreachability
+quote with effect `NoSchedule`, which stops new scheduling there
+show w from K
+expect 1 w orange
+
+> You add app B. The taint keeps it out of cluster 2, so it goes to cluster 1.
+quote stops scheduling new work there
+show b1 from U
+then send K w "B?"
+then send w K "no" orange
+then move b1 1.75,2.2
+expect 1 b1 purple
+
+> But the 2 dead copies of app A stay where they are. An hour later nothing moved.
+quote the workload that was already on it is not evicted
+fill t 0
+set t "0 of 60 min"
+then fill t 15/60
+set t "15 of 60 min"
+then fill t 30/60
+set t "30 of 60 min"
+then fill t 45/60
+set t "45 of 60 min"
+then fill t 1
+set t "60 of 60 min"
+then set o1 "NoSchedule: no new pods, 2 of 4 stay dead"
+expect 2 a3+a4 red
+
+> You switch failover on and set the stronger taint: all pods out.
+quote Run karmada-controller-manager with --feature-gates=Failover=true
+quote then taint NoExecute
+send U K "failover on"
+then hide w
+then show x from U
+expect 1 x orange
+
+> Now Karmada starts 2 new copies on cluster 1. App A has 4 working copies again.
+quote affected resources are rescheduled
+send x K
+then show n1 from K
+dim a3
+then show n2 from K
+dim a4
+fill g 3/4
+set g "3 of 4 work"
+then fill g 1
+set g "4 of 4 work"
+set o2 "NoExecute: 2 new copies start, 4 of 4 work"
+expect 4 a1+a2+n1+n2 green

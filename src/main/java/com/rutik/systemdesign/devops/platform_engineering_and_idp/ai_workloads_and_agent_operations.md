@@ -139,6 +139,8 @@ flowchart LR
 
 *The red box is the only control an attacker can argue with. Every other box holds regardless of what the model was persuaded to want.*
 
+<!-- clip injected-ticket-gets-past-the-prompt-and-hits-the-walls -->
+
 Token passthrough — the confused-deputy failure the MCP spec forbids in normative language:
 
 ```mermaid
@@ -162,6 +164,8 @@ sequenceDiagram
 ```
 
 *The normative rule is one line: MCP servers MUST NOT accept tokens that were not explicitly issued for them. Validating the audience is what makes it enforceable rather than aspirational.*
+
+<!-- clip each-hop-asks-for-a-smaller-token -->
 
 ---
 
@@ -250,7 +254,9 @@ spec:
       ports: [{protocol: TCP, port: 443}]
 ```
 
-**A caveat that matters:** core `NetworkPolicy` has **no FQDN awareness** — `ipBlock` is CIDR-only, so "allow api.openai.com" is not expressible. For FQDN egress you need a CNI-level policy such as Cilium's `CiliumNetworkPolicy` with `toFQDNs`, which snoops DNS responses and allow-lists the resolved addresses. The cluster-scoped **`ClusterNetworkPolicy`** (`policy.networking.k8s.io/v1alpha2`, network-policy-api v0.2.0, which merged `AdminNetworkPolicy` and `BaselineAdminNetworkPolicy`) is still alpha and is not the answer yet.
+**A caveat that matters:** core `NetworkPolicy` has **no FQDN awareness** — `ipBlock` is CIDR-only, so "allow api.openai.com" is not expressible. For FQDN egress you need a CNI-level policy such as Cilium's `CiliumNetworkPolicy` with `toFQDNs`, which snoops DNS responses and allow-lists the resolved addresses. Allow rules of all policies on a Pod add up, so delete the `0.0.0.0/0` rule from `agent-egress` when you apply the policy below. With both in place the agent still reaches every public address on 443. The cluster-scoped **`ClusterNetworkPolicy`** (`policy.networking.k8s.io/v1alpha2`, network-policy-api v0.2.0, which merged `AdminNetworkPolicy` and `BaselineAdminNetworkPolicy`) is still alpha and is not the answer yet.
+
+<!-- clip name-rule-needs-to-see-the-dns-answer -->
 
 ```yaml
 apiVersion: cilium.io/v2
@@ -278,6 +284,7 @@ spec:
 # the gateway itself permits.
 spec:
   serviceAccountName: triage-agent
+  automountServiceAccountToken: false
   volumes:
     - name: gw-token
       projected:
@@ -312,13 +319,25 @@ spec:
     - expression: "object.spec.serviceAccountName != 'default'"
       message: "an agent must run under its own ServiceAccount, never default"
     - expression: >
-        !object.spec.volumes.exists(v,
+        !has(object.spec.volumes) || !object.spec.volumes.exists(v,
           has(v.projected) && v.projected.sources.exists(s,
             has(s.serviceAccountToken) && !has(s.serviceAccountToken.audience)))
       message: "projected ServiceAccount tokens must be audience-bound"
     - expression: "object.metadata.labels.?owner.hasValue()"
       message: "every agent Pod must name a human owner for attribution"
+---
+# A policy has no effect until a binding turns it on for a set of namespaces.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: agent-workload-invariants}
+spec:
+  policyName: agent-workload-invariants
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
 ```
+
+The second rule also refuses a Pod that keeps the auto-mounted API token, because that token source names no audience. Set `automountServiceAccountToken: false`. An agent that calls the API server mounts a projected token with the API server's audience.
 
 `ValidatingAdmissionPolicy` has been GA since 1.30 and needs no webhook, which matters here: a webhook is a availability dependency and a network hop, and CEL-in-API-server is neither.
 
@@ -328,7 +347,10 @@ OpenTelemetry's GenAI conventions give the vocabulary — with the caveat that *
 
 ```python
 from opentelemetry import trace
+from opentelemetry import metrics
 tracer = trace.get_tracer("agent.triage")
+# A gauge for alert rules. The Prometheus exporter names it agent_step_index.
+step_gauge = metrics.get_meter("agent.triage").create_gauge("agent.step.index")
 
 # Span naming and operation values are normative in the GenAI agent-spans doc:
 #   gen_ai.operation.name MUST be "execute_tool" for tool execution
@@ -347,13 +369,15 @@ with tracer.start_as_current_span("invoke_agent triage") as span:
             tspan.set_attribute("gen_ai.operation.name", "execute_tool")
             tspan.set_attribute("gen_ai.tool.name", step.tool)
             tspan.set_attribute("agent.step.index", step.index)   # loop detection
+            step_gauge.set(step.index, {"agent": "triage", "incident": incident_id})
             result = step.run()
+    step_gauge.set(0, {"agent": "triage", "incident": incident_id})   # the gauge keeps its last value
 
     span.set_attribute("gen_ai.usage.input_tokens", usage.input)
     span.set_attribute("gen_ai.usage.output_tokens", usage.output)
 ```
 
-The covered operation values are `create_agent`, `invoke_agent`, `invoke_workflow`, `execute_tool`, `retrieval` and `plan`. Emitting `agent.step.index` is not in the conventions and is worth adding anyway — it is what lets you alert on a runaway loop by step count rather than by cost after the fact.
+The covered operation values are `create_agent`, `invoke_agent`, `invoke_workflow`, `execute_tool`, `retrieval` and `plan`. Emitting `agent.step.index` is not in the conventions and is worth adding anyway — it is what lets you alert on a runaway loop by step count rather than by cost after the fact. The span attribute shows the step in a trace, and the gauge gives the same number to an alert rule.
 
 ---
 
@@ -427,6 +451,8 @@ spec:
 **2. Token passthrough through an MCP server.** Accepting the caller's token and forwarding it upstream makes the server a confused deputy — the upstream cannot distinguish the agent from the server, so the token's full scope becomes reachable. MCP's spec is normative here: *"MCP servers MUST NOT accept any tokens that were not explicitly issued for the MCP server."* Validate the audience on every inbound token and hold separate, narrowly scoped upstream credentials.
 
 **3. Forgetting DNS in a default-deny egress policy.** Core `NetworkPolicy` has no DNS exception. Deny all egress without an explicit `kube-dns` rule and nothing resolves — the agent fails in a way that looks like a model or gateway problem and takes hours to diagnose. Always pair the deny with the DNS allow.
+
+<!-- clip deny-all-breaks-name-lookup -->
 
 **4. Believing `ipBlock` can express a hostname.** It cannot; `ipBlock` is CIDR-only and core `NetworkPolicy` has no FQDN awareness. Teams write a policy they believe allows `api.example.com`, and it either fails closed or is far broader than intended. Use Cilium `toFQDNs`, and do not reach for `ClusterNetworkPolicy`, which is **still alpha (`v1alpha2`)**.
 
@@ -610,13 +636,15 @@ spec:
   onExceed: deny_and_page
 ```
 
-The `distinctNamespacesPerIncident` bound is the one that would have stopped this specific incident at namespace three rather than nine — a rate limit alone would have slowed it down without containing it.
+Two of these bounds would have stopped this incident: `distinctNamespacesPerIncident` at the third namespace, and `mutatingCallsPerIncident` at the thirteenth call. The per-minute limit alone would have slowed the agent down without containing it.
+
+<!-- clip agent-tries-something-new-and-no-retry-limit-counts-it -->
 
 **Failure 2 — no loop detection.** Nothing noticed the agent was on step 300 of one reasoning chain.
 
 ```yaml
-# The span attribute is not in the OTel GenAI conventions. Emit it anyway --
-# it is what makes a runaway visible in seconds instead of in the invoice.
+# The agent_step_index gauge is not in the OTel GenAI conventions. Emit it
+# anyway: it makes a runaway visible in seconds instead of in the invoice.
 - alert: AgentReasoningLoop
   expr: max by (agent, incident) (agent_step_index) > 25
   for: 2m

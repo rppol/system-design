@@ -152,7 +152,7 @@ flowchart LR
         o1(["5000 req/s sent,<br/>regardless of responses"])
         o2("System slows<br/>to 2s/req")
         o3("Requests PILE UP<br/>in the queue")
-        o4("Reported p99<br/>climbs to 30s")
+        o4("Reported p99<br/>climbs with the queue")
         o5("Real user experience<br/>captured — the truth")
         o1 --> o2 --> o3 --> o4 --> o5
     end
@@ -196,7 +196,7 @@ Both branches above are the same single equation read in two directions — **Li
 
 Coordinated omission is that first block stated as arithmetic: the closed test does not *decide* to send less load, Little's Law forces it to. Throughput falls from 2000 to 50 req/s — a 40x reduction — precisely because the tool refuses to let `L` exceed 100, so the requests that would have queued are never issued and their long waits are never timed.
 
-The second block also sizes your load generator. `maxVUs` must exceed `lambda x W` at the **worst** latency you still intend to measure, because k6 needs a free VU to carry each in-flight request. The §6.1 scenario drives 3000 req/s with `maxVUs: 2000`: at a healthy 100 ms mean that needs only 300 VUs, but at its own 800 ms p99 threshold it needs `3000 x 0.8 = 2400` — over the cap, at which point the generator throttles itself and quietly becomes a closed test again.
+The second block also sizes your load generator. `maxVUs` must exceed `lambda x W` at the **worst mean** latency you still intend to measure, because k6 needs a free VU to carry each in-flight request. `W` is the mean, not the p99. The §6.1 scenario drives 3000 req/s with `maxVUs: 2000`: at a healthy 100 ms mean that needs only 300 VUs, but if the mean rises to 800 ms it needs `3000 x 0.8 = 2400`, which is over the cap. k6 then drops the iterations that have no free VU, counts them in `dropped_iterations`, and sends less load than the target rate. Put a threshold on `dropped_iterations` so that such a run fails.
 
 ---
 
@@ -245,7 +245,7 @@ k6 run load-test.js          # exit 0 = pass, non-zero = SLO violated -> fails t
 
 ### 6.2 Distributed k6 on Kubernetes (when one runner isn't enough)
 
-A single k6 process saturates ~1 CPU and a finite number of sockets; to generate 50k+ RPS you split the run across pods with the **k6-operator**:
+A single k6 process uses all CPU cores of its machine, and it is limited by those cores, the network and the free ports. When one pod is too small for the target, such as 50k RPS from 2-CPU pods, you split the run across pods with the **k6-operator**:
 
 ```yaml
 apiVersion: k6.io/v1alpha1
@@ -295,7 +295,7 @@ xychart-beta
     y-axis "p99 latency (ms)" 0 --> 2000
     bar [85, 140, 310, 1900]
 ```
-The knee appears at step 4: p99 rockets from 310ms to 1.9s and errors jump to 4% (SLO is p99<300ms), so the safe ceiling is ~550 RPS/replica — serving an 11k RPS peak needs ≈20 replicas with headroom, and the HPA target should trigger at ~70% of 550 ≈ 385 RPS/replica.
+This test uses a tighter SLO than §6.1: p99 < 300 ms. Step 3 (600 RPS) is just past it at 310 ms, and at step 4 p99 rockets to 1.9 s and errors jump to 4%. So the safe ceiling is ~550 RPS/replica — serving an 11k RPS peak needs ≈20 replicas with headroom, and the HPA target should trigger at ~70% of 550 ≈ 385 RPS/replica.
 
 **Read it like this.** "Divide the traffic you must serve by the traffic one replica can serve without breaking the SLO, then divide again by how full you are willing to run each replica." The capacity test's only job is to produce that denominator as a measured number rather than a guess.
 
@@ -309,7 +309,7 @@ The knee appears at step 4: p99 rockets from 310ms to 1.9s and errors jump to 4%
 **Walk one example.** Push the two numbers from the chart through both readings:
 
 ```
-  measured ceiling      = 550 RPS/replica        (step 4 is already past it)
+  measured ceiling      = 550 RPS/replica        (step 3, 600 RPS, is just past it)
   HPA scale-out target  = 0.70 x 550   =  385 RPS/replica
 
   sized at the raw ceiling:   11000 / 550  = 20.0  ->  20 replicas, ZERO headroom
@@ -417,13 +417,13 @@ The broken version once reported a p99 of 180ms while production users saw 6-sec
 
 <!-- clip tester-waits-with-the-server -->
 
-**Pitfall 2: The load generator is the bottleneck, not the SUT.** A single runner maxes its CPU, exhausts ephemeral ports (~28k by default), or saturates its NIC, so throughput plateaus — and the team concludes the *service* can't go faster. Always monitor the generator's own CPU/FD/ports; distribute when it saturates.
+**Pitfall 2: The load generator is the bottleneck, not the SUT.** A single runner maxes its CPU, exhausts ephemeral ports (~28k by default for each destination address and port), or saturates its NIC, so throughput plateaus — and the team concludes the *service* can't go faster. Always monitor the generator's own CPU/FD/ports; distribute when it saturates.
 
 **Stated plainly.** "One machine can only open a connection as fast as the kernel frees up a port to open it with." A closed socket sits in `TIME_WAIT` for a fixed drain time, so the port budget divided by that drain time is a hard ceiling on new connections per second — completely independent of how fast your service is.
 
 | Symbol | What it is |
 |--------|------------|
-| Port pool | Ephemeral ports available for outbound connections — ~28,232 by default on Linux |
+| Port pool | Ephemeral ports for outbound connections to one destination address and port: 28,232 by default on Linux (32768 to 60999) |
 | `TIME_WAIT` | Seconds a closed socket holds its port before the kernel reuses it — 60s typical |
 | Ports in use | `new connections/sec x TIME_WAIT` — the steady-state port occupancy |
 | Keep-alive | Reusing one connection for many requests, which removes the port cost per request |
@@ -438,7 +438,7 @@ The broken version once reported a p99 of 180ms while production users saw 6-sec
     ports available                        =   28,232
     shortfall                              =  13.3x over budget  -> connect() fails
 
-  max sustainable rate for ONE pod without keep-alive:
+  max rate for ONE pod to ONE address and port, no keep-alive:
     28232 / 60                             =  ~470 req/s
 ```
 
@@ -531,7 +531,7 @@ Coordinated omission is a measurement bug in closed-model (VU-based) load tests:
 **Q: The team says "our service maxes out at 2000 RPS" but you suspect the test is wrong. How do you check?**
 **Short:** Suspect the load generator first — its own CPU, port, and file-descriptor limits can plateau before the service does — and fix it with distributed generation.
 
-First suspect the **load generator**, not the service. A single runner box hits its own limits — CPU saturation, ephemeral port exhaustion (~28k ports by default), open file descriptors, or NIC bandwidth — and plateaus, making it *look* like the service can't go faster. I'd monitor the generator's own CPU, FDs, socket count, and network during the test; if any is maxed, the generator is the bottleneck. The fix is distributed load generation (k6-operator or Locust master/worker across multiple pods/machines), each well under its own limits, with load split across them. Only once the generators have clear headroom can you trust that 2000 RPS is the *service's* ceiling.
+First suspect the **load generator**, not the service. A single runner box hits its own limits — CPU saturation, ephemeral port exhaustion (~28k ports by default for each destination address and port), open file descriptors, or NIC bandwidth — and plateaus, making it *look* like the service can't go faster. I'd monitor the generator's own CPU, FDs, socket count, and network during the test; if any is maxed, the generator is the bottleneck. The fix is distributed load generation (k6-operator or Locust master/worker across multiple pods/machines), each well under its own limits, with load split across them. Only once the generators have clear headroom can you trust that 2000 RPS is the *service's* ceiling.
 
 **Q: Open model vs closed model — when would you actually want closed?**
 **Short:** The open model is the default for latency truth, but a closed model is correct when concurrency is genuinely fixed, like a bounded worker pool or connection cap.
@@ -578,6 +578,8 @@ Several common causes: (1) the **test environment wasn't production-like** — f
 
 Because the system's performance is data-dependent in ways that synthetic data hides. Hitting the same record or key repeatedly makes every request a cache hit, so the test reports latency that production (with a cold, diverse working set) never achieves. A uniform key distribution misses **hot keys** — the celebrity user or popular product that creates a partition/lock/shard hotspot in production. Sequential or unrealistic IDs can produce index access patterns that don't match real queries. Tiny test datasets fit in memory while production tables spill to disk. The fixes: replay anonymized production traffic where possible, or generate data with realistic cardinality and skew (Zipfian, not uniform), size the dataset to production scale, and exercise the full breadth of endpoints in production-like proportions. A load test against unrealistic data is precise but inaccurate — it measures something, just not the thing you'll ship.
 
+<!-- clip test-with-fifty-keys-spares-the-database -->
+
 **Q: When would you use a managed cloud load-testing service instead of running your own k6/Locust generators?**
 **Short:** Managed load-testing services remove generator-fleet operations and add geo-distribution, at the cost of less executor control and higher per-run cost for frequent runs.
 
@@ -617,7 +619,7 @@ An HPA's reaction to a sudden spike is bounded by its sync loop interval plus ne
 **Diagnosis:**
 - The existing CI test used a **closed VU model** (100 VUs, 5-min run) and reported p99 = 150ms — but this was coordinated omission; under real saturation the true p99 was multiple seconds.
 - The test ran against a **2-replica staging** environment with a mocked database; prod runs 30 replicas against a real Aurora cluster whose connection pool was the actual bottleneck.
-- There was **no spike test** — autoscaling (HPA, 15s sync + ~40s pod start) couldn't add replicas fast enough for an instant 50× jump, so the existing pods saturated and the DB connection pool exhausted.
+- There was **no spike test** — autoscaling (HPA, 15s sync + ~40s pod start) couldn't add replicas fast enough for an instant 50× jump. The 30 existing pods took all of it at 400 RPS each, below their ~550 ceiling, but together they asked Aurora for more connections than it allows.
 
 ```
 BEFORE (broken):                          AFTER (fixed):
@@ -635,10 +637,11 @@ export const options = {
     executor: 'ramping-arrival-rate',
     startRate: 200, timeUnit: '1s',
     preAllocatedVUs: 1000, maxVUs: 5000,
+    // Run this list twice: with 1 replica (stop after the 600 stage), then with 30 replicas.
     stages: [
       { target: 200,  duration: '2m' },   // warm-up (discarded)
-      { target: 600,  duration: '5m' },   // found the knee at ~550 RPS/replica
-      { target: 12000,duration: '5m' },   // ramp to flash-sale peak
+      { target: 600,  duration: '5m' },   // first run, 1 replica: knee at ~550 RPS
+      { target: 12000,duration: '5m' },   // second run, 30 replicas: flash-sale peak
       { target: 12000,duration: '15m' },  // hold
     ],
   }},
@@ -650,12 +653,12 @@ export const options = {
 **Fix 2 — spike test exposed the autoscaling gap; pre-scale + waiting room:**
 ```
 Spike test result: 240 -> 12000 RPS instant.
- - HPA reaction (15s sync + 40s pod start) too slow; existing pods saturate first.
- - Aurora connection pool (default) exhausted -> the real failure.
+ - HPA reaction (15s sync + 40s pod start) too slow; the 30 existing pods take the whole jump.
+ - Aurora max_connections (1000) reached -> the real failure. A new pod only asks for 50 more.
 Fixes:
- - PRE-SCALE: schedule 30 replicas at 09:50 (CronJob/HPA minReplicas bump) before on-sale.
+ - PRE-SCALE: raise minReplicas from 30 to 32 at 09:50 (CronJob). 12000 / 385 = 31.2 -> 32 replicas.
  - Add a waiting-room/queue (e.g., a token-bucket admission gate) to flatten the 50x spike.
- - Tune DB connection pool + add read replicas; cap per-pod pool so 30 pods don't exceed DB max.
+ - Tune DB connection pool + add read replicas; cap per-pod pool and maxReplicas so all pods stay below DB max.
 ```
 
 The instant spike and the autoscaler's reaction time are racing — and the autoscaler loses:
@@ -672,13 +675,15 @@ sequenceDiagram
     P->>DB: 30 pods × 50 conns = 1,500 requested
     DB-->>P: refused — pool cap is 1,000
     P-->>T: cascading 500s (70% errors)
-    P->>H: CPU/RPS breach detected
+    P->>H: CPU breach detected
     Note over H: T+15s — HPA sync loop completes
     H->>P: schedules new pods
     Note over H,P: T+55s — new pods finally serving
-    Note over T,DB: 18 minutes, ~$400k lost before capacity catches up
+    Note over T,DB: 18 minutes, ~$400k lost, each new pod asks for 50 more
 ```
-The spike is instantaneous but HPA's reaction is not — a 15s sync loop plus ~40s pod start means ~55s pass before new capacity arrives, and by then the connection pool is already exhausted and 70% of requests are failing.
+The spike is instantaneous but HPA's reaction is not — a 15s sync loop plus ~40s pod start means ~55s pass before new capacity arrives, and by then the connection pool is already exhausted and 70% of requests are failing. The new pods do not repair it: each one asks for 50 more connections from a database that is already at its cap.
+
+<!-- clip spike-exhausts-the-database-before-new-pods-arrive -->
 
 **Broken DB pool config (the actual root cause) and the fix:**
 ```yaml
@@ -703,7 +708,7 @@ xychart-beta
     bar "connections requested" [1500, 750]
     line "Aurora cap" [1000, 1000]
 ```
-30 pods × 50 connections = 1,500 blows through Aurora's 1,000-connection cap (line), which is what actually triggered the cascading 500s; 30 × 25 = 750 stays safely under it, with RDS Proxy multiplexing added on top for further headroom.
+30 pods × 50 connections = 1,500 blows through Aurora's 1,000-connection cap (line), which is what actually triggered the cascading 500s; 30 × 25 = 750 stays safely under it, with RDS Proxy multiplexing added on top for further headroom. The sum grows with the HPA: 32 pods ask for 800, and 40 pods reach the cap again. Set `maxReplicas` to 36, which asks for 900 at most.
 
 **Result:** The capacity test revealed the real per-replica ceiling (~550 RPS) and the DB-pool root cause that the old mocked test had completely hidden. With pre-scaling, a waiting-room admission gate to flatten the spike, RDS Proxy + a bounded connection pool, and an honest open-model test gating CI, the next on-sale handled the 50× spike with <0.5% errors and the latency SLO held throughout — versus 70% errors and $400k lost previously. The soak test added afterward also caught a connection leak that would have degraded the system after ~5 hours of sustained sale traffic.
 

@@ -1,0 +1,149 @@
+# The backup job was green for 14 nights. Why are all 14 files empty?
+writer devops-16
+page devops/shell_scripting_and_automation/shell_scripting_and_automation.md
+stage 3.6 4.35 100
+example 0 1 2 3 4 5 6 7 8 9 10 11 12 13 the nights before the last one, and what a command gives back
+P database 0.9,1.2 blue h=28 "pg_dump" ""
+Z package 1.95,1.2 blue h=28 "gzip" ""
+U cloud 3,1.2 blue h=28 "aws s3 cp" ""
+T clock 0.9,2.8 grey h=26 "night 0" ""
+M television 1.95,2.8 grey h=26 "monitor" ""
+R cells 3,2.6 grey "_" side=52 tall=40 below "result"
+N cells 2.3,3.46 grey "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _" side=18 tall=26 below "the files in S3, one box for each night"
+Y person 3.72,2.62 grey hidden h=26 "restore"
+K cells 2.5,1.72 grey hidden "_" side=60 tall=40 below "local disk"
+v1 value 1.42,1.04 blue hidden "data"
+v2 value 2.47,1.04 green hidden "48 MB"
+v3 value 2.47,1.04 orange hidden "20 B"
+pa value 0.9,1.9 green hidden "0"
+pb value 0.9,1.9 red hidden "1"
+za value 1.95,1.9 green hidden "0"
+ua value 3,1.9 green hidden "0"
+lg text 0.53,3.98 left "0: the command worked. 1: it failed. green: good"
+lh text 0.53,4.15 left "orange: a file of 20 bytes with nothing in it"
+o1 text 0.53,4.42 left ""
+o2 text 0.53,4.6 left ""
+
+> A good night: the dump goes through gzip to S3. Each command gives back 0.
+quote pg_dump "$DB" | gzip | aws s3 cp -
+quote healthy nightly dump         48,000,000
+example 48 MB is 48,000,000 bytes
+show v1 from P
+then hide v1
+show pa
+show v2
+then move v2 3.72,1.04
+show za
+then move v2 3.72,3.1
+then move v2 0.92,3.1
+then hide v2
+paint N[0] green
+show ua
+expect 3 pa+za+ua green
+expect 1 N green
+
+> Then a password setting gets a new name. pg_dump cannot log in: it gives back 1.
+quote After a schema migration renamed a credential env var
+quote pg_dump<br/>bad creds, empty stdout
+hide pa+za+ua
+set T ""
+name T "night 1"
+then paint P red
+show pb
+expect 1 pb red
+
+> gzip gets nothing. But it works, and makes a correct file of 20 bytes.
+quote gzip of an empty stream produces a valid ~20-byte file
+send P Z "nothing"
+then show v3
+show za
+expect 1 v3 orange
+
+> The upload works too. S3 has a new file for this night, as always.
+quote so the artifact exists, the upload succeeds
+move v3 3.72,1.04
+then move v3 3.72,3.1
+then move v3 1.0,3.1
+then hide v3
+paint N[1] orange
+show ua
+expect 1 N orange
+
+> The result of the whole line is only the last number: 0. The monitor is green.
+quote By default `$?` of `a | b | c` is `c`'s exit code, so a failure in `a` or `b` is hidden.
+move ua 3,2.6
+then send R M "0" green
+then paint M green
+set M "all good"
+expect 1 M green
+
+> So it goes for 14 nights. Then you need a backup, and find nothing in it.
+quote monitoring is green — for 14 nights
+quote The gap surfaced only when a restore was attempted.
+name T "night 2"
+paint N[2] orange
+then name T "night 3"
+paint N[3] orange
+then name T "night 4"
+paint N[4] orange
+then name T "night 5"
+paint N[5] orange
+then name T "night 6"
+paint N[6] orange
+then name T "night 7"
+paint N[7] orange
+then name T "night 8"
+paint N[8] orange
+then name T "night 9"
+paint N[9] orange
+then name T "night 10"
+paint N[10] orange
+then name T "night 11"
+paint N[11] orange
+then name T "night 12"
+paint N[12] orange
+then name T "night 13"
+paint N[13] orange
+then name T "night 14"
+paint N[14] orange
+then show Y
+then send N[14] Y
+then paint Y red
+name Y "you"
+set o1 "last number only: 14 empty files, no alarm"
+expect 14 N orange
+
+> Go back. Now the file waits on a local disk until the dump has its result.
+quote pg_dump "$DB" | gzip > "$tmp"
+hide Y
+paint N[1..14] grey
+hide ua+za+pb
+name T "night 1"
+set M ""
+paint M grey
+paint P blue
+move v3 2.5,1.72
+show K
+then paint P red
+show pb
+then send P Z "nothing"
+then show v3 from Z
+show za
+expect 1 pb red
+expect 1 v3 orange
+
+> With "pipefail" and "set -e" one 1 is enough: stop, no upload, an alarm.
+quote `set -o pipefail` makes the pipeline's exit code the rightmost non-zero one
+quote failure now aborts (pipefail+errexit)
+quote the new script would have failed on night one with a clear error
+move pb 0.98,2.3
+then move pb 2.55,2.3
+then move pb 3,2.6
+then dim U
+hide v3
+then send R M "1" red
+then paint M red
+set M "alarm"
+then set o2 "pipefail and set -e: an alarm in night 1, no empty file"
+expect 1 M red
+expect 1 N green

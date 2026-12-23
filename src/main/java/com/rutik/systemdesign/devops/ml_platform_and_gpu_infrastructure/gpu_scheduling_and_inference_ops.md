@@ -45,7 +45,7 @@ Multi-GPU inference parallelism and prefill/decode disaggregation are covered in
 
 **Why it matters.** The single most expensive mistake in GPU platform work is not choosing the wrong instance type. It is **autoscaling an LLM endpoint on CPU utilization**, which produces a fleet that is simultaneously saturated and refusing to scale, because the GPU is the bottleneck and the CPU is idle waiting on it. The second most expensive is **partial gang admission**, which converts a scarce resource into a deadlock.
 
-**Key insight.** For inference, the honest saturation signal is **queue depth and KV-cache occupancy**, not utilization of anything. `DCGM_FI_DEV_GPU_UTIL` reports the fraction of time *at least one kernel was resident* — it reads near 100% for a GPU doing almost nothing useful, so it is the wrong number for both autoscaling and cost accounting.
+**Key insight.** For inference, the honest saturation signal is **queue depth and KV-cache occupancy**, not utilization of anything. `DCGM_FI_DEV_GPU_UTIL_RATIO` reports the fraction of time *at least one kernel was resident* — it goes from 0 to 1 and reads near 1.0 for a GPU doing almost nothing useful, so it is the wrong number for both autoscaling and cost accounting.
 
 ---
 
@@ -186,7 +186,7 @@ xychart-beta
     line "requests waiting" [0, 2, 18, 74, 100]
 ```
 
-*CPU utilization goes from 4 to 12 percent across the whole range, so an HPA on CPU never fires. GPU utilization is `DCGM_FI_DEV_GPU_UTIL`: it reads 96 at saturated and 99 at overloaded, so it cannot tell the two apart. Requests waiting is `vllm:num_requests_waiting`: it goes from 18 at busy to 74 at saturated, the only one of the three that moves when the endpoint starts violating its SLO.*
+*CPU utilization goes from 4 to 12 percent across the whole range, so an HPA on CPU never fires. GPU utilization is `DCGM_FI_DEV_GPU_UTIL_RATIO` times 100: it reads 96 at saturated and 99 at overloaded, so it cannot tell the two apart. Requests waiting is `vllm:num_requests_waiting`: it goes from 18 at busy to 74 at saturated, the only one of the three that moves when the endpoint starts violating its SLO.*
 
 ---
 
@@ -305,8 +305,9 @@ spec:
       behavior:
         scaleUp:   {stabilizationWindowSeconds: 30}
         scaleDown: {stabilizationWindowSeconds: 600}
-  triggers:
+  triggers:                     # both queries give a mean per replica, so each needs Value
     - type: prometheus
+      metricType: Value         # desired = ceil(current replicas x result / threshold)
       metadata:
         serverAddress: http://prometheus.monitoring:9090
         query: |
@@ -314,13 +315,20 @@ spec:
           / count(vllm:num_requests_running{service="llama-serve"})
         threshold: "5"          # mean queued requests per replica
     - type: prometheus
+      metricType: Value
       metadata:
         serverAddress: http://prometheus.monitoring:9090
         query: avg(vllm:kv_cache_usage_perc{service="llama-serve"})
         threshold: "0.85"
 ```
 
-The metric names are the v1-engine names, unchanged in vLLM v0.34.0. **`vllm:gpu_cache_usage_perc` is the v0 name and does not exist any more** — a `ScaledObject` referencing it does not error, it simply evaluates to nothing and the trigger never fires, which is the worst possible failure shape for an autoscaler.
+KEDA's default `metricType` is `AverageValue`, which divides the query result by the replica count. On a query that is a mean already, that divides twice: a cache mean of at most 1.0 over 0.85 could never ask for more than 2 replicas.
+
+<!-- clip cpu-autoscaler-shrinks-the-saturated-fleet -->
+
+The metric names are the v1-engine names, unchanged in vLLM v0.34.0. **`vllm:gpu_cache_usage_perc` is the v0 name and does not exist any more** — a `ScaledObject` referencing it does not error, the query returns nothing, KEDA reads that as 0 (`ignoreNullValues` defaults to `true`), and the trigger never fires, which is the worst possible failure shape for an autoscaler. With `ignoreNullValues: "false"` the empty result is an error that you can see and alert on. While that error lasts, the HPA skips every scale-down, but the other trigger can still scale up.
+
+<!-- clip renamed-metric-trigger-never-fires -->
 
 The full current set worth knowing:
 
@@ -569,7 +577,7 @@ The same arithmetic sets the actual utilization target:
 
 **1. Autoscaling an LLM endpoint on CPU.** Covered in §6 with the broken and fixed manifests. The failure is not merely "it doesn't scale up" — the HPA reads low CPU against its target and actively scales **down** a saturated fleet, so load increases turn into outages rather than into latency.
 
-**2. Referencing `vllm:gpu_cache_usage_perc`.** The v1 engine renamed it to `vllm:kv_cache_usage_perc`. A Prometheus trigger on a metric that does not exist returns an empty vector, KEDA treats that as no signal, and the trigger silently never fires. Verify a scale trigger by querying it in Prometheus before trusting it, not by reading the YAML.
+**2. Referencing `vllm:gpu_cache_usage_perc`.** The v1 engine renamed it to `vllm:kv_cache_usage_perc`. A Prometheus trigger on a metric that does not exist returns an empty vector, KEDA reads that as 0 by default, and the trigger silently never fires. Set `ignoreNullValues: "false"` to make an empty result an error. Verify a scale trigger by querying it in Prometheus before trusting it, not by reading the YAML.
 
 ```promql
 # Run this before shipping any ScaledObject. An empty result is the bug.
@@ -578,13 +586,17 @@ sum(vllm:num_requests_waiting{service="llama-serve"})
 
 **3. Partial gang admission.** Submitting a 32-rank job without a queueing layer means 24 Pods start, occupy 24 GPUs, and block indefinitely on ranks that cannot schedule because the GPUs are held by their own siblings. The cluster is fully utilized and doing nothing. `parallelism` in a plain `Job` does not give gang semantics; a queueing layer does.
 
+<!-- clip half-placed-jobs-wait-for-each-other -->
+
 **4. Ignoring topology because the schedule succeeded.** Four nodes across two network blocks is a green deploy and a slow job. There is no error, no event, and no metric in Kubernetes that says "your all-reduce is crossing a fabric boundary" — only your step time knows, and only if someone is watching it against a baseline.
 
 **5. Letting consolidation kill a training job.** Karpenter's default disruption policy will remove an underutilized node — and a node running a 6-hour training job with checkpoints every 2 hours looks underutilized on CPU. Set `karpenter.sh/do-not-disrupt: "true"` on training Pods and `consolidationPolicy: WhenEmpty` on the training NodePool. This is the parent module's documented war story and it recurs because both defaults are individually reasonable.
 
-**6. Treating a Capacity Block's end as soft.** Karpenter drains ahead of the block ending. A job checkpointing every 2 hours against a block that ends at a known time will lose up to 2 hours of work at the boundary. The checkpoint interval must divide the remaining block time, which means it is a scheduling parameter and not a training hyperparameter.
+**6. Treating a Capacity Block's end as soft.** EC2 begins to terminate the instances 30 minutes before the block ends (60 for UltraServers), and Karpenter begins to drain 10 minutes before that. A job checkpointing every 2 hours against a block that ends at a known time will lose up to 2 hours of work at the boundary. The checkpoint interval must divide the time left until the drain, which means it is a scheduling parameter and not a training hyperparameter.
 
-**7. Reporting GPU utilization from `DCGM_FI_DEV_GPU_UTIL`.** It reports the fraction of time at least one kernel was resident, so a GPU running one tiny kernel in a loop reads near 100%. Use `DCGM_FI_PROF_SM_ACTIVE` (fraction of cycles with at least one warp active) for anything that informs a cost or capacity decision. A fleet "at 95% utilization" that is actually at 20% SM-active is the most common way GPU spend gets defended with a number that means nothing.
+<!-- clip block-ends-between-two-checkpoints -->
+
+**7. Reporting GPU utilization from `DCGM_FI_DEV_GPU_UTIL_RATIO`.** It reports the fraction of time at least one kernel was resident, so a GPU running one tiny kernel in a loop reads near 1.0. Use `DCGM_FI_PROF_SM_UTIL_RATIO` (fraction of cycles with at least one warp active; the default counter list of dcgm-exporter leaves it off, so turn it on) for anything that informs a cost or capacity decision. A fleet "at 95% utilization" that is actually at 20% SM-active is the most common way GPU spend gets defended with a number that means nothing.
 
 **8. Round-robin in front of a prefix-heavy workload.** Every request lands on a cold replica and recomputes a prefix that was already resident somewhere else. The symptom is TTFT that is high and, more tellingly, *uniform* — cache-aware routing produces a bimodal TTFT distribution, and a suspiciously smooth one means the cache is doing nothing.
 
@@ -632,7 +644,7 @@ Grep the repository for `kueue.x-k8s.io/v1beta1` and run the migration script be
 | KServe | Serving control plane | `LLMInferenceService`, vLLM `ServingRuntime` | Pairs with KEDA for custom-metric autoscaling |
 | NVIDIA Dynamo 1.0 | Distributed serving | Disaggregated prefill/decode at scale | GA 2026-03-16; absorbs Triton as Dynamo-Triton |
 | NVIDIA NIM | Packaged serving | One container, model plus optimized stack | Lower operational surface than Dynamo |
-| DCGM / dcgm-exporter | Telemetry | `DCGM_FI_PROF_SM_ACTIVE`, `DCGM_FI_DEV_FB_USED`, XID counters | `GPU_UTIL` is the misleading one |
+| DCGM / dcgm-exporter | Telemetry | `DCGM_FI_PROF_SM_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`, XID counters | `GPU_UTIL_RATIO` is the misleading one |
 | Karpenter v1.15.3 | Node provisioning | GPU NodePools, Capacity Blocks via `capacityReservationSelectorTerms` | Reserved > spot > on-demand priority |
 | EC2 Capacity Blocks for ML | Capacity | 1–64 instances, 1–14 days or 7-day multiples to 182 days | Non-cancelable; book up to 8 weeks ahead |
 | LeaderWorkerSet v1.0.0 | Workload API | One model replica = leader + workers; group-level scale, rollout, restart, exclusive topology | `leaderworkerset.x-k8s.io/v1`; built on two tiers of StatefulSets |
@@ -668,22 +680,22 @@ A distributed training job performs a collective every step, so it produces noth
 **Q: Your scale trigger references `vllm:gpu_cache_usage_perc` and never fires. Why?**
 **Short:** That is the v0 engine's name; the v1 engine renamed it to `vllm:kv_cache_usage_perc`, and a query on a non-existent metric returns empty rather than erroring.
 
-vLLM's v1 engine renamed the KV-cache occupancy gauge, and because Prometheus returns an empty vector for an unknown metric rather than an error, KEDA interprets it as "no signal" and the trigger silently never contributes to the scaling decision. Nothing in the deploy fails; the `ScaledObject` reports healthy. This is the worst failure shape an autoscaler can have, and it survives review because the YAML looks correct and was probably copied from a blog post written against v0. The discipline is to verify every scale trigger by running its exact query against Prometheus and confirming a non-empty result before shipping it — a config check that catches renamed metrics, wrong label selectors and typo'd service names all at once.
+vLLM's v1 engine renamed the KV-cache occupancy gauge, and because Prometheus returns an empty vector for an unknown metric rather than an error, KEDA reads it as 0 (`ignoreNullValues` defaults to `true`) and the trigger silently never contributes to the scaling decision. Nothing in the deploy fails; the `ScaledObject` reports healthy. This is the worst failure shape an autoscaler can have, and it survives review because the YAML looks correct and was probably copied from a blog post written against v0. The discipline is to verify every scale trigger by running its exact query against Prometheus and confirming a non-empty result before shipping it — a config check that catches renamed metrics, wrong label selectors and typo'd service names all at once.
 
 **Q: What is the Endpoint Picker, and why can't a normal load balancer do its job?**
 **Short:** It chooses an inference replica per request using live queue depth and KV-cache state, which a stateless proxy cannot see.
 
 The EPP is an Envoy `ext_proc` gRPC service that the Gateway consults for every request in an `InferencePool`. It scrapes replica-level state — queue depth, KV-cache utilization, prefix-cache locality, LoRA adapter affinity — and returns the endpoint that will serve this specific request most cheaply. A standard load balancer routes on host, path and headers, and treats every backend as interchangeable, which is exactly wrong for LLM serving: a replica that already holds this prompt's system prefix in cache can skip most of prefill, while an idle replica must recompute it from scratch. Least-request routing actively picks the wrong one, because the idle replica has the shortest queue. Use it whenever prompts share long prefixes; skip it for short unrelated prompts, where it is a hop for no benefit.
 
-**Q: Why is `DCGM_FI_DEV_GPU_UTIL` the wrong metric for capacity and cost decisions?**
-**Short:** It measures the fraction of time at least one kernel was resident, so a GPU running one trivial kernel in a loop reports near 100%.
+**Q: Why is `DCGM_FI_DEV_GPU_UTIL_RATIO` the wrong metric for capacity and cost decisions?**
+**Short:** It measures the fraction of time at least one kernel was resident, so a GPU running one trivial kernel in a loop reads near 1.0, its maximum.
 
-`DCGM_FI_DEV_GPU_UTIL` is a residency measure, not a work measure. It answers "was something running" rather than "how much of the machine was doing useful work," which means a badly batched inference server can present a 95% utilization dashboard while the streaming multiprocessors sit almost idle. `DCGM_FI_PROF_SM_ACTIVE` — the fraction of cycles with at least one warp active on an SM — is the honest signal, and `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` goes further for tensor-core work. This matters in interviews and in budget meetings for the same reason: a fleet defended as "95% utilized" that is actually 20% SM-active is a fleet with a 4x efficiency opportunity being argued away by the wrong metric. Report SM-active for anything that informs spend.
+`DCGM_FI_DEV_GPU_UTIL_RATIO` is a residency measure, not a work measure. It answers "was something running" rather than "how much of the machine was doing useful work," which means a badly batched inference server can present a 95% utilization dashboard while the streaming multiprocessors sit almost idle. `DCGM_FI_PROF_SM_UTIL_RATIO` — the fraction of cycles with at least one warp active on an SM — is the honest signal, and `DCGM_FI_PROF_TENSOR_UTIL_RATIO` goes further for tensor-core work. This matters in interviews and in budget meetings for the same reason: a fleet defended as "95% utilized" that is actually 20% SM-active is a fleet with a 4x efficiency opportunity being argued away by the wrong metric. Report SM-active for anything that informs spend.
 
 **Q: When would you use EC2 Capacity Blocks instead of Spot for training?**
 **Short:** When the run has a deadline — Blocks guarantee capacity for a booked window, while Spot offers a discount with no availability guarantee at all.
 
-Spot is the right default for checkpointed training because the discount is deep and costs no commitment, only interruption risk. But Spot cannot promise you will get 64 P6 instances at all, and high-end GPU spot pools are materially tighter than general-purpose ones — so a quarterly pretrain with a delivery date cannot be built on it. Capacity Blocks reserve 1–64 instances for 1–14 days, or multiples of 7 days up to 182 days, bookable up to 8 weeks ahead. The tradeoffs are that the purchase is non-cancelable and non-modifiable, and that the block *ends*: Karpenter drains nodes ahead of the boundary, so your checkpoint interval has to divide the remaining window or you lose work at the edge. That makes checkpoint frequency a scheduling parameter, not a training hyperparameter.
+Spot is the right default for checkpointed training because the discount is deep and costs no commitment, only interruption risk. But Spot cannot promise you will get 64 P6 instances at all, and high-end GPU spot pools are materially tighter than general-purpose ones — so a quarterly pretrain with a delivery date cannot be built on it. Capacity Blocks reserve 1–64 instances for 1–14 days, or multiples of 7 days up to 182 days, bookable up to 8 weeks ahead. The tradeoffs are that the purchase is non-cancelable and non-modifiable, and that the block *ends*: Karpenter drains nodes ahead of the boundary, so your checkpoint interval has to divide the time left until that drain or you lose work at the edge. That makes checkpoint frequency a scheduling parameter, not a training hyperparameter.
 
 **Q: Why should you not run latency-SLO inference on Spot GPUs?**
 **Short:** A 2-minute interruption notice cannot gracefully drain a warm KV cache and reload tens of gigabytes of weights elsewhere.
@@ -736,9 +748,9 @@ End-to-end latency on a streaming endpoint conflates two different user experien
 Karpenter's default disruption behaviour consolidates underutilized nodes, and a node running a multi-hour training job presents as underutilized on the CPU-and-memory heuristics that drive consolidation, since the work is on the GPU. The node is removed, the job restarts from its last checkpoint, and if checkpoints are hours apart the loss is enormous — and it recurs nightly because consolidation runs continuously and low-traffic hours are when it finds room to act. The fix is two-sided: annotate training Pods `karpenter.sh/do-not-disrupt: "true"` so consolidation skips them, and set the training NodePool to `consolidationPolicy: WhenEmpty` so it only reclaims genuinely idle nodes. Then shorten the checkpoint interval anyway, because Spot reclaim and Capacity Block expiry produce the same loss from causes you cannot annotate away.
 
 **Q: Your GPU fleet reports 95% utilization but engineers say they cannot get GPUs. What is going on?**
-**Short:** The utilization number is probably `GPU_UTIL` residency rather than SM-active work, and the scarcity is probably fragmentation rather than genuine exhaustion.
+**Short:** The utilization number is probably `GPU_UTIL_RATIO` residency rather than SM-active work, and the scarcity is probably fragmentation rather than genuine exhaustion.
 
-Two independent illusions usually stack here. First, the metric: `DCGM_FI_DEV_GPU_UTIL` reports residency, so a fleet at 95% by that measure can be at 20% by `DCGM_FI_PROF_SM_ACTIVE` — the dashboard is defending spend with a number that does not measure work. Second, the allocation: GPUs can be *allocated* without being *used*, by idle notebook Pods holding whole cards, by debug Pods that still run `sleep`, or under DRA by shared `ResourceClaim` objects that such a Pod still reserves. So the diagnostic is to compare three numbers that should agree and rarely do — cards allocated, cards backing a running process, and mean SM-active — and treat every gap as its own problem. The remediation is usually idle-reaping plus MIG for the small tenants, not more hardware.
+Two independent illusions usually stack here. First, the metric: `DCGM_FI_DEV_GPU_UTIL_RATIO` reports residency, so a fleet at 0.95 by that measure can be at 0.20 by `DCGM_FI_PROF_SM_UTIL_RATIO` — the dashboard is defending spend with a number that does not measure work. Second, the allocation: GPUs can be *allocated* without being *used*, by idle notebook Pods holding whole cards, by debug Pods that still run `sleep`, or under DRA by shared `ResourceClaim` objects that such a Pod still reserves. So the diagnostic is to compare three numbers that should agree and rarely do — cards allocated, cards backing a running process, and mean SM-active — and treat every gap as its own problem. The remediation is usually idle-reaping plus MIG for the small tenants, not more hardware.
 
 **Q: What would make you say a workload does NOT need gang scheduling?**
 **Short:** When workers make independent progress — hyperparameter trials or sharded batch inference — where partial admission is real progress and gang admission only adds queueing delay.
@@ -751,7 +763,7 @@ Gang semantics exist to protect jobs whose ranks perform collectives, because th
 
 - **Never autoscale an LLM endpoint on CPU.** Use `vllm:num_requests_waiting` and `vllm:kv_cache_usage_perc` together; they catch different saturation modes.
 - **Verify every scale trigger by running its query in Prometheus.** An empty result is the bug, and it does not raise an error anywhere.
-- **Report `DCGM_FI_PROF_SM_ACTIVE`, not `DCGM_FI_DEV_GPU_UTIL`,** in anything that informs a capacity or spend decision.
+- **Report `DCGM_FI_PROF_SM_UTIL_RATIO`, not `DCGM_FI_DEV_GPU_UTIL_RATIO`,** in anything that informs a capacity or spend decision.
 - **Make topology a constraint, not a hope.** A multi-node job without a required-topology constraint will eventually land badly and never tell you.
 - **Separate NodePools for training and serving,** with different disruption policies, taints and capacity types. One "GPU node" config cannot serve both.
 - **Annotate training Pods `karpenter.sh/do-not-disrupt`** and set the training pool to `consolidationPolicy: WhenEmpty`.
@@ -769,9 +781,9 @@ Gang semantics exist to protect jobs whose ranks perform collectives, because th
 
 ## 14. Case Study
 
-### Scenario: halving cost per token without touching the model
+### Scenario: cutting cost per token without touching the model
 
-A platform team serves one 70B chat model behind a public API. Traffic is diurnal, peaking at roughly 6x the overnight trough. The bill is $214,000 a month and finance has asked for a 40% reduction without a latency regression or a model change.
+A platform team serves one 70B chat model behind a public API. Traffic is diurnal, peaking at roughly 6x the overnight trough. The bill is $998,000 a month at list price and finance has asked for a 40% reduction without a latency regression or a model change.
 
 **Starting configuration.** 12 replicas of `p6-b200.48xlarge`, each replica pinned to 8 B200s, fronted by a plain `HTTPRoute` doing least-request load balancing, autoscaled by an HPA on CPU with `minReplicas: 12` — which is to say, not autoscaled at all, because the CPU target never fired in either direction and somebody had set the floor to peak capacity to stop the outages.
 
@@ -780,9 +792,9 @@ The three numbers that should have agreed did not:
 ```
   GPUs allocated                        96   (12 replicas x 8)
   GPUs backing a running vLLM process   96
-  mean DCGM_FI_PROF_SM_ACTIVE          19%   <- the actual work being done
+  mean DCGM_FI_PROF_SM_UTIL_RATIO      0.19  <- the actual work being done
 
-  reported "GPU utilization"           94%   <- DCGM_FI_DEV_GPU_UTIL, residency only
+  reported "GPU utilization"           94%   <- DCGM_FI_DEV_GPU_UTIL_RATIO x 100, residency only
 ```
 
 The fleet was sized for peak, ran at peak-sized all night, and the dashboard defending it was measuring the wrong thing.
@@ -803,11 +815,13 @@ metrics:
 # so model-load cost does not cause flapping.
 triggers:
   - type: prometheus
+    metricType: Value
     metadata:
       serverAddress: http://prometheus.monitoring:9090
       query: sum(vllm:num_requests_waiting) / count(vllm:num_requests_running)
       threshold: "5"
   - type: prometheus
+    metricType: Value
     metadata:
       serverAddress: http://prometheus.monitoring:9090
       query: avg(vllm:kv_cache_usage_perc)
@@ -836,7 +850,7 @@ That ratio is only a saving if throughput per GPU does not fall by more than 5.4
 
 ```yaml
 # BROKEN: v0 metric name. Prometheus returns an empty vector, KEDA reads it as
-# "no signal", and the trigger silently contributes nothing. The fleet scaled on
+# 0, and the trigger silently contributes nothing. The fleet scaled on
 # the queue-depth trigger alone and never reacted to cache exhaustion, so long-
 # context traffic drove preemption and p99 TTFT spiked with no scale-up event.
 query: avg(vllm:gpu_cache_usage_perc)
@@ -853,7 +867,6 @@ query: avg(vllm:kv_cache_usage_perc)
 ```
   before:  12 replicas x 8 B200 held 24h/day
            96 GPU x $14.24/GPU-hr x 730 hr        = $998,000/mo list
-           (actual invoice $214,000/mo under an existing commitment)
 
   after:   L40S serving fleet, autoscaled 2-9 replicas,
            mean 4.1 replicas x 4 GPU = 16.4 GPU-equivalents
@@ -863,7 +876,7 @@ query: avg(vllm:kv_cache_usage_perc)
   p99 TTFT fell, because prefill was being skipped rather than recomputed
 ```
 
-The headline is that cost per token fell by roughly two thirds while latency *improved* — and not one of the three changes touched the model. Autoscaling that fires, routing that respects cache state, and hardware matched to the workload were the whole intervention.
+The headline is that the same traffic costs 97% less at list price, while latency *improved*, and not one of the three changes touched the model. Autoscaling that fires, routing that respects cache state, and hardware matched to the workload were the whole intervention.
 
 ### Discussion questions
 

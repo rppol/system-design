@@ -1,0 +1,76 @@
+# The guard saw a harmless file name. Why does the secret file open?
+writer devops-15
+page devops/runtime_security_and_ebpf_observability/runtime_security_and_ebpf_observability.md
+stage 3.6 4.65 100
+P gear 0.98,1.06 blue h=32 "program" ""
+M cells 2.40,0.96 grey "_" side=124 tall=44 "memory of the program"
+X cells 2.30,2.62 grey "_" side=336 tall=172
+xt text 3.86,1.92 right "kernel"
+A shield 1.02,2.46 blue h=32 "early check" ""
+Q cells 2.40,2.16 grey "_" side=124 tall=44 below "copy in the kernel"
+B shield 1.54,3.18 blue hidden h=32 beside "late check"
+F file-text 1.40,4.02 grey h=30 "/tmp/ok" ""
+G file-text 3.30,4.02 grey h=30 "/etc/shadow" "secret, shut"
+p1 value M blue "/tmp/ok"
+p2 value 1.12,1.58 red hidden "/etc/shadow"
+p3 value M red hidden "/etc/shadow"
+p4 value 1.12,1.58 red hidden "/etc/shadow"
+p5 value M red hidden "/etc/shadow"
+lg text 0.53,4.46 left "red: the forbidden name. green: the check that works"
+o1 text 0.53,4.68 left ""
+o2 text 0.53,4.86 left ""
+
+> A program asks the kernel to open a file. The name lies in its own memory.
+quote If the argument is a pointer into user memory (a path string)
+send P A "open"
+expect 1 p1 blue
+
+> An early check reads the name there. It is harmless, so the call may go on.
+quote A syscall hook sees pointer arguments in user memory
+quote The hook reads the path string, approves it
+send A M "name?"
+then send M A "/tmp/ok" blue
+then send A Q
+expect 1 A blue
+
+> Now the program writes another name into its memory. The check is over already.
+quote user space can change it after your hook ran and before the kernel used it
+show p2
+then move p2 M
+then hide p1
+expect 1 p2 red
+
+> Only now the kernel copies the name. It opens the secret file.
+quote the attacker rewrites the buffer before the kernel uses it
+show p3
+then move p3 Q
+then send Q G "open" red
+then paint G red
+set G "secret, open"
+then set o1 "check before the copy: the secret file opens"
+expect 1 G red
+
+> Start again with a check after the copy. The program plays the same trick.
+quote hook a later kernel function, such as an LSM `security_` hook, which sees kernel-resident state after the copy from user space
+hide p2+p3+A
+paint G grey
+set G "secret, shut"
+show p1
+then show B
+then send P Q "open"
+then show p4
+then move p4 M
+then hide p1
+then show p5
+then move p5 Q
+expect 1 p5 red
+
+> The late check reads the copy, which no program can change. It says no.
+quote an LSM security hook sees kernel state after the copy
+send B Q "name?"
+then send Q B "/etc/shadow" red
+then paint B green
+then send B P "no"
+then set o2 "check after the copy: the file stays shut"
+expect 1 B green
+expect 1 p5 red

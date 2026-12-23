@@ -305,7 +305,7 @@ securityContext:
 1. **Audit.** Save the profile above to `/var/lib/kubelet/seccomp/profiles/audit.json` on the node and run the workload with `type: Localhost` and `localhostProfile: profiles/audit.json`. `SCMP_ACT_LOG` allows every call and writes each one to the kernel audit log with its syscall number.
 2. **Collect.** Gather the syscall numbers over a full business cycle (startup, steady state, the nightly batch, shutdown). A syscall that only the shutdown path uses will not appear in a 10-minute sample.
 3. **Allow-list.** Build a profile with `"defaultAction": "SCMP_ACT_ERRNO"` and an `SCMP_ACT_ALLOW` list of the collected names. The Kubernetes tutorial's fine-grained example for a small HTTP server allows 54 names.
-4. **Roll out in log mode first.** Keep the audit action on a canary, watch for `SCMP_ACT_ERRNO` side effects (a `CrashLoopBackOff` on a missing call), then switch.
+4. **Roll out in log mode first.** Run the allow-list on a canary with `"defaultAction": "SCMP_ACT_LOG"`. The kernel audit log then names each call that the list misses, and no call fails. Add those calls, switch the canary to `SCMP_ACT_ERRNO`, watch for a `CrashLoopBackOff`, and then widen.
 
 If a `Localhost` profile does not exist on the node, container creation fails with `CreateContainerError`. To make `RuntimeDefault` the cluster default for every Pod that sets nothing, enable it on the kubelet:
 
@@ -357,6 +357,8 @@ The compile-once-run-everywhere trick (CO-RE) is what lets one agent binary run 
 | LSM (BPF LSM) | Tied to the LSM hook list | Yes, return an error code | Needs `CONFIG_BPF_LSM=y` and `bpf` in the `lsm=` boot list; attribute resolution needs kernel 5.7+ |
 
 **Syscall hooks race, LSM hooks do not.** If the argument is a pointer into user memory (a path string), user space can change it after your hook ran and before the kernel used it. Tetragon documents this time-of-check-to-time-of-use risk and its fix: hook a later kernel function, such as an LSM `security_` hook, which sees kernel-resident state after the copy from user space.
+
+<!-- clip path-changes-after-the-check -->
 
 **Verifier limits.** The verifier rejects any program it cannot prove safe: no unbounded loops, bounds-checked memory, no uninitialised reads. Two numbers are worth knowing. The verifier's internal cap on instructions it will explore during analysis is **1 million**, and the maximum program size for an **unprivileged** program is **4,096** instructions (`BPF_MAXINSNS`). Verification happens **on the node, at load time, against the running kernel**, so a kernel upgrade can turn a program that loaded yesterday into one that is rejected today. Test every agent and kernel upgrade pair before rolling a node pool.
 
@@ -554,6 +556,8 @@ tetra tp set-mode --namespace payments deny-shadow-open enforce
 
 The documented answer is to combine them: `Override` to deny the operation and `Sigkill` to end the process. In a Kubernetes demo the egress-block policy kills the `curl`, and the shell reports **exit code 137** (128 + 9).
 
+<!-- clip kill-arrives-and-the-write-still-lands -->
+
 **Policy modes.** A policy can be `monitor` or `enforce` (a `monitor_only` policy has no enforcement actions at all). The mode can be set in the policy, at load time (`tetra tracingpolicy add --mode monitor policy.yaml`) or at runtime, with runtime taking priority, which gives you a kill switch without editing manifests.
 
 **Scope enforcement narrowly.** `TracingPolicyNamespaced`, `podSelector` (labels), `containerSelector` (`name`, `repo`) and `hostSelector` filter inside the kernel. `nodeSelector` restricts which nodes load the policy, with one warning that is easy to miss: anyone who can edit node labels can unload an enforcement policy by relabeling the node, so protect those labels.
@@ -585,6 +589,8 @@ A sample metrics snapshot in the docs shows `falco.evts_rate_sec` 93,345 on `fal
 | 164,000 events/s per CPU | 399 ns | 164,000 x 399 ns = 65 ms per second = **6.5% of a CPU** |
 
 The kernel-side cost is small at normal rates; the real risk is **userspace backpressure**: slow rules or heavy outputs on the single-threaded engine fill the ring buffer and cause drops. That is why the docs list "audit and optimise Falco rules" next to buffer tuning.
+
+<!-- clip full-ring-buffer-loses-the-attackers-event -->
 
 **Drops are the SLO.** Falco reads kernel counters every second. When the kernel finds the shared buffer full it counts a drop, and Falco can `ignore`, `log`, `alert` or `exit` (default `log` plus `alert`, throttled to one message per 30 seconds). Enable metrics and watch `scap.n_drops`, `scap.evts_drop_rate_sec` and, for `modern_ebpf` in 0.45, `scap.n_drops_auxmap_reentrancy` and `scap.n_drops_auxmap_pool_full` (drops while building an event, which a bigger ring buffer does not fix). Set `libbpf_stats_enabled: true` and `kernel_event_counters_enabled: true` to get per-tracepoint run counts and times.
 
@@ -659,7 +665,7 @@ budget per ticket rule:         <= 50 tickets per team per week
 cost of one triage:             2 minutes for a known-benign pattern, 20+ for a real one
 
 rule fires 3 times per node per day on 400 nodes  = 1,200 per day = 8,400 per week
-  at 98% benign, 2 minutes each                    = 8,400 x 2 min = 280 hours per week
+  all known-benign, 2 minutes each                 = 8,400 x 2 min = 280 hours per week
 add an exception for the 2 benign processes (-95%) = 420 per week  = 14 hours per week
 ```
 
@@ -737,12 +743,13 @@ securityContext:
 
 ```yaml
 # FIX: drop privileged, add back only the one capability the job needs, and let PSA
-# Baseline reject privileged Pods so the mistake cannot be re-introduced.
+# Baseline reject privileged Pods so the mistake cannot be re-introduced. Baseline also
+# rejects NET_ADMIN, so a job that needs it runs in a namespace of its own.
 securityContext:
   privileged: false
   allowPrivilegeEscalation: false
   seccompProfile: {type: RuntimeDefault}
-  capabilities: {drop: ["ALL"], add: ["NET_ADMIN"]}
+  capabilities: {drop: ["ALL"], add: ["NET_BIND_SERVICE"]}
 ```
 
 **Pitfall 2 - An AppArmor profile that exists on some nodes.** A profile loaded by hand over SSH on 3 of 12 nodes passes a canary test and then sticks Pods on the other 9. The scheduler knows nothing about profiles.
@@ -768,7 +775,8 @@ spec:
 
 ```yaml
 # BROKEN: sys_write is a syscall hook and Sigkill alone does not guarantee the write
-# did not land. The path is also read from user memory, which can change after the check.
+# did not land. A hook on sys_openat has a second hole: it reads the path from user memory,
+# which can change after the check.
 kprobes:
   - call: sys_write
     syscall: true
@@ -892,7 +900,7 @@ The runtime's default profile is a maintained allow-list (Docker documents its d
 
 **Q: A container is `privileged: true` and has a `seccompProfile`. Is the profile enforced?**
 **Short:** No. A privileged container always runs Unconfined, so any seccomp profile on it is ignored, and Baseline Pod Security forbids privileged containers anyway.
-This is a classic review miss, because the manifest contains the word seccomp and looks hardened. The kernel-facing fix is to remove `privileged`, drop all capabilities and add back only what is needed (for example `NET_ADMIN`), then rely on `RuntimeDefault`. Enforce it with Pod Security Admission or a policy engine so the combination is rejected at admission, not found in an audit.
+This is a classic review miss, because the manifest contains the word seccomp and looks hardened. The kernel-facing fix is to remove `privileged`, drop all capabilities and add back only what is needed (for example `NET_BIND_SERVICE`), then rely on `RuntimeDefault`. Enforce it with Pod Security Admission or a policy engine so the combination is rejected at admission, not found in an audit.
 
 **Q: How do you use AppArmor in Kubernetes today, and what usually breaks?**
 **Short:** Set securityContext.appArmorProfile (type RuntimeDefault, Localhost or Unconfined), stable since v1.31, and load Localhost profiles on every node yourself because Kubernetes does not distribute them.
@@ -995,7 +1003,7 @@ A sandbox moves the syscall boundary: the application talks to a user-space kern
 
 A build-tool image used by a `checkout` Deployment (12 Pods) in the `payments` namespace is poisoned. On startup it opens a reverse shell, reads the projected ServiceAccount token and downloads a cryptominer into `/tmp`. The same namespace holds a `ledger` StatefulSet of 3 Pods that needs 2 of 3 for quorum. The cluster has about 400 nodes. (The numbers in this scenario are illustrative.)
 
-**BROKEN posture.** Falco runs with default rules and no tuning, so about 1,200 alerts a day go to a Slack channel nobody reads. Falco Talon has one rule: terminate the Pod on `Terminal shell in container`. A reviewer assumed `seccompProfile` protected the build container, which was `privileged: true`.
+**BROKEN posture.** Falco runs with default rules and no tuning, so about 1,200 alerts a day go to a Slack channel nobody reads. Falco Talon has one rule: terminate the Pod on `Terminal shell in container`. That Falco rule needs an attached terminal, so it matches a `kubectl exec -it` session and misses a reverse shell that has none. A reviewer assumed `seccompProfile` protected the build container, which was `privileged: true`.
 
 ```mermaid
 flowchart LR
@@ -1010,8 +1018,8 @@ flowchart LR
     img(["poisoned build image"]) --> rce("reverse shell<br/>privileged, seccomp ignored")
     rce --> tok("reads SA token<br/>drops miner in /tmp")
     tok --> alert("Falco alert drowned<br/>in 1,200 per day")
-    alert --> talon("Talon rule: terminate<br/>on any shell, no guardrails")
-    sre(["SRE opens kubectl exec<br/>to investigate"]) --> talon
+    alert --> sre(["SRE opens kubectl exec<br/>to investigate"])
+    sre --> talon("Talon rule: terminate on any<br/>terminal shell, no guardrails")
     talon --> kill("ledger Pods terminated<br/>2 of 3 lost, quorum gone")
 
     class img frozen
@@ -1022,6 +1030,8 @@ flowchart LR
 ```
 
 The attacker was never contained, and the response killed the debugging session and then the ledger quorum. Both the missed signal and the self-inflicted outage trace to unreviewed defaults.
+
+<!-- clip auto-kill-takes-the-ledger-quorum -->
 
 ```yaml
 # BROKEN
@@ -1050,19 +1060,23 @@ automountServiceAccountToken: false
 # high-confidence rules, ticket for the rest).
 # FIX 3: enforce narrowly. Tetragon LSM file_open Override on the token path for any binary
 # that is not the app, in TracingPolicyNamespaced for payments, monitor mode for a week first.
-# FIX 4: respond reversibly. Label, then egress NetworkPolicy, dry_run first, and a
-# terminate action that ignores StatefulSets and keeps a healthy-replica floor.
+# FIX 4: respond reversibly. Label, then egress NetworkPolicy, and no terminate action.
+# The match leaves the ledger image out, because its Pods hold the quorum. Remove dry_run
+# after a week in which each logged action was right.
 - rule: Contain a shell opened in payments
   match:
-    rules: [Terminal shell in container]
-    output_fields: [k8s.ns.name=payments]
+    rules:
+      - Terminal shell in container
+      - Redirect STDOUT/STDIN to Network Connection in Container      # the reverse shell
+    output_fields:
+      - k8s.ns.name=payments, container.image.repository!=registry.example.com/payments/ledger
   dry_run: true
   actions:
     - action: Label the pod as suspicious
     - action: Block all egress for the pod
 ```
 
-**Outcome.** With the layered posture the same poisoned image yields: no privileged escape, no readable token (`automountServiceAccountToken: false` and an LSM deny as a second layer), a Falco alert for the shell and the dropped binary, an automatic label plus egress block that isolates the Pod while keeping it for forensics, and no action at all on the `ledger` StatefulSet. After a hook-macro override for the two known debug images and priority routing, what reaches humans falls from about 1,200 alerts a day to a handful of tickets and two paging rules a week, and the rest is indexed for search and not triaged one by one.
+**Outcome.** With the layered posture, and `dry_run` removed after its week, the same poisoned image yields: no privileged escape, no readable token (`automountServiceAccountToken: false` and an LSM deny as a second layer), a Falco alert for the shell and the dropped binary, an automatic label plus egress block that isolates the Pod while keeping it for forensics, and no action at all on the `ledger` StatefulSet. After a hook-macro override for the two known debug images and priority routing, what reaches humans falls from about 1,200 alerts a day to a handful of tickets and two paging rules a week, and the rest is indexed for search and not triaged one by one.
 
 ```mermaid
 flowchart LR
@@ -1079,7 +1093,7 @@ flowchart LR
     rce2 -->|"Falco alert<br/>routed by priority"| page("page and ticket<br/>for 2 rules")
     page --> iso("Talon: label plus<br/>egress block, dry_run proven")
     iso --> held
-    iso -.->|"ledger StatefulSet<br/>ignored by guardrail"| safe(["no collateral outage"])
+    iso -.->|"ledger StatefulSet<br/>left out by the match"| safe(["no collateral outage"])
 
     class img2 frozen
     class rce2 lossN
@@ -1087,7 +1101,7 @@ flowchart LR
     class page,iso req
 ```
 
-Detection, containment and the guardrail are three independent layers, so one failing does not decide the incident.
+Detection, containment and the scope of the response rule are three independent layers, so one failing does not decide the incident.
 
 **Discussion questions:**
 1. Which single change would have prevented the most damage, and why is it still not enough on its own?

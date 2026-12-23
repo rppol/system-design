@@ -1,0 +1,91 @@
+# The GPUs are full and users wait. Why does the autoscaler remove copies?
+writer devops-12
+page devops/ml_platform_and_gpu_infrastructure/gpu_scheduling_and_inference_ops.md
+stage 3.6 3.8 100
+example 0 4 12 20 the copies and the waiting requests of this drawing
+example 1 2 3 the names of the copies
+math 20 / 2 = 10
+math 2 * 10 / 5 = 4
+rl text 0.53,0.65 left "it reads the CPU. target: 70%. minimum: 2 copies"
+C cpu 1.1,1.12 grey h=32 "CPU" "10% busy"
+N stack 1.1,1.12 orange hidden h=32 "queue" "10 for each copy"
+U users 0.7,3.0 purple h=28 "users" ""
+S gauge 3.2,1.12 purple h=32 "autoscaler" ""
+p1 graphics-card 0.95,2.2 blue h=30 "copy 1" ""
+p2 graphics-card 1.85,2.2 blue h=30 "copy 2" ""
+p3 graphics-card 2.75,2.2 blue h=30 "copy 3" ""
+p4 graphics-card 3.65,2.2 blue h=30 "copy 4" ""
+g1 bar 0.95,2.53 teal w=60 0 "" ""
+g2 bar 1.85,2.53 teal w=60 0 "" ""
+g3 bar 2.75,2.53 teal w=60 0 "" ""
+g4 bar 3.65,2.53 teal w=60 0 "" ""
+W cells 2.67,2.94 grey "_ _ _ _ _ _ _ _ _ _ | _ _ _ _ _ _ _ _ _ _" side=24 tall=18
+wt text 2.67,3.28 "requests that wait: 0"
+lg text 0.53,3.55 left "bar: load of the GPU. orange: waits. grey copy: loads"
+o1 text 0.53,3.82 left ""
+o2 text 0.53,4.0 left ""
+
+> 4 copies of a language model serve users. The GPUs are full. The CPU is not.
+quote The GPU is the bottleneck; the CPU thread is mostly blocked waiting on it.
+fill g1+g2+g3+g4 1
+expect 4 p1+p2+p3+p4 blue
+
+> More requests come than the GPUs can take. So the first requests must wait.
+quote Measured CPU sits near 10% while p99 TTFT triples and requests queue.
+send U W
+then paint W[0..3] orange
+set wt "requests that wait: 4"
+expect 4 W orange
+
+> The autoscaler reads only the CPU: 10%, far below 70%. So it wants fewer copies.
+quote The HPA sees 10% against a 70% target and scales DOWN.
+send C S "10%"
+then set S "too many copies"
+expect 4 W orange
+
+> It goes to the minimum of 2 at once. Two copies must do the work of four.
+quote actively scales **down** a saturated fleet
+quote minReplicas: 2
+send S p3 red
+send S p4 "remove" red
+then dim p3+p4+g3+g4
+fill g3+g4 0
+then send U W
+then paint W[4..11] orange
+set wt "requests that wait: 12"
+expect 12 W orange
+
+> The CPU still says 10%, so no copy comes back. More and more requests wait.
+quote Measured CPU sits near 10% while p99 TTFT triples and requests queue.
+send C S "10%"
+then send U W
+then paint W[12..19] orange
+set wt "requests that wait: 20"
+set o1 "by the CPU: 4 copies become 2, and 20 requests wait"
+expect 20 W orange
+
+> Now let it read the queue. 10 wait for each copy, and the target is 5: add 2.
+quote mean queued requests per replica
+quote threshold: "5"
+set rl "it reads the queue. target: 5 for each copy"
+hide C
+then show N
+then send N S "10"
+then set S "too few copies"
+then send S p3+p4 "start"
+then show p3+p4+g3+g4
+paint p3+p4 grey
+expect 2 p1+p2+p3+p4 blue
+
+> The new copies load the model. That takes minutes. Then they take the work.
+quote model load is minutes; do not flap
+paint p3+p4 blue
+then fill g3+g4 1
+then paint W[4..19] grey
+set wt "requests that wait: 4"
+set N "1 for each copy"
+set S ""
+set o2 "by the queue: 2 copies become 4, and 4 requests wait"
+math 4 / 4 = 1
+expect 4 W orange
+expect 4 p1+p2+p3+p4 blue

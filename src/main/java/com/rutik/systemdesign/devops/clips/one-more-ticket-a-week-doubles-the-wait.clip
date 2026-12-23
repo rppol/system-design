@@ -1,0 +1,183 @@
+# One ticket more each week, and the wait doubles. Why?
+writer devops-15
+page devops/platform_engineering_and_idp/platform_engineering_and_idp.md
+stage 3.6 3.92 100
+math 32 - 24 = 8
+math 32 - 30 = 2
+math 32 - 31 = 1
+math 8 / 8 = 1
+math 8 / 2 = 4
+math 8 / 1 = 8
+math 8 - 2 = 6
+example 1..8 the extra tickets and the weeks of this drawing
+U users 0.92,1.1 blue h=26 "teams" ""
+S gear 0.92,2.05 green hidden h=26 "self-service" ""
+G cells 2.72,1.22 grey "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=26 tall=20 "ops team: 32 places in a week"
+Q cells 2.72,1.22 grey hidden "_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _" side=26 tall=20 "ops team: only the rare cases"
+o1 dot 1.67,2.02 orange hidden
+o2 dot 1.97,2.02 orange hidden
+o3 dot 2.27,2.02 orange hidden
+o4 dot 2.57,2.02 orange hidden
+o5 dot 2.87,2.02 orange hidden
+o6 dot 3.17,2.02 orange hidden
+o7 dot 3.47,2.02 orange hidden
+o8 dot 3.77,2.02 orange hidden
+ln text 2.72,2.24 "the line: empty"
+f text 1.46,1.58 right "8 free"
+hh text 1.98,2.55 "line is gone after"
+hj text 3.38,2.55 "average wait"
+b1 bar 1.68,2.76 orange w=60 0 "24 a week" ""
+b2 bar 1.68,2.98 orange w=60 0 "30 a week" ""
+b3 bar 1.68,3.2 orange w=60 0 "31 a week" ""
+c1 bar 3.05,2.76 purple w=60 0 "" ""
+c2 bar 3.05,2.98 purple w=60 0 "" ""
+c3 bar 3.05,3.2 purple w=60 0 "" ""
+lg text 0.53,3.55 left "blue: usual tickets. orange: extra ones that wait"
+o9 text 0.53,3.79 left ""
+paint G[0..23] blue
+paint Q[0..7] blue
+
+> An ops team can do 32 tickets in a week. 24 come in, so 8 places stay free.
+quote service rate mu = 32 requests/week
+quote lambda = 24/week
+send U G[8]
+expect 24 G blue
+
+> Then 8 more come at once and wait in line. The free places take all in 1 week.
+quote Model an ops team that fulfils requests
+quote as a single queue with random arrivals and service times
+show o1+o2+o3+o4+o5+o6+o7+o8 from U
+then set ln "the line: 8 wait"
+then move o1 G[24]
+move o2 G[25]
+move o3 G[26]
+move o4 G[27]
+move o5 G[28]
+move o6 G[29]
+move o7 G[30]
+move o8 G[31]
+then hide o1+o2+o3+o4+o5+o6+o7+o8
+set ln "the line: empty"
+fill b1 1/8
+set b1 "1 week"
+
+> Start again with 30 a week. Only 2 places are free: the same line needs 4 weeks.
+quote lambda = 30/week
+paint G[24..29] blue
+set f "2 free"
+move o1 1.67,2.02
+move o2 1.97,2.02
+move o3 2.27,2.02
+move o4 2.57,2.02
+move o5 2.87,2.02
+move o6 3.17,2.02
+move o7 3.47,2.02
+move o8 3.77,2.02
+then show o1+o2+o3+o4+o5+o6+o7+o8 from U
+then set ln "the line: 8 wait"
+then move o1 G[30]
+move o2 G[31]
+then hide o1+o2
+set ln "the line: 6 wait"
+fill b2 1/8
+set b2 "1 week"
+then move o3 G[30]
+move o4 G[31]
+then hide o3+o4
+set ln "the line: 4 wait"
+fill b2 2/8
+set b2 "2 weeks"
+then move o5 G[30]
+move o6 G[31]
+then hide o5+o6
+set ln "the line: 2 wait"
+fill b2 3/8
+set b2 "3 weeks"
+then move o7 G[30]
+move o8 G[31]
+then hide o7+o8
+set ln "the line: empty"
+fill b2 4/8
+set b2 "4 weeks"
+expect 30 G blue
+
+> Now 31 a week, one ticket more. 1 place is free, and the line needs 8 weeks.
+quote lambda = 31/week
+paint G[30] blue
+set f "1 free"
+move o1 1.67,2.02
+move o2 1.97,2.02
+move o3 2.27,2.02
+move o4 2.57,2.02
+move o5 2.87,2.02
+move o6 3.17,2.02
+move o7 3.47,2.02
+move o8 3.77,2.02
+then show o1+o2+o3+o4+o5+o6+o7+o8 from U
+then set ln "the line: 8 wait"
+then move o1 G[31]
+then hide o1
+set ln "the line: 7 wait"
+fill b3 1/8
+set b3 "1 week"
+then move o2 G[31]
+then hide o2
+set ln "the line: 6 wait"
+fill b3 2/8
+set b3 "2 weeks"
+then move o3 G[31]
+then hide o3
+set ln "the line: 5 wait"
+fill b3 3/8
+set b3 "3 weeks"
+then move o4 G[31]
+then hide o4
+set ln "the line: 4 wait"
+fill b3 4/8
+set b3 "4 weeks"
+then move o5 G[31]
+then hide o5
+set ln "the line: 3 wait"
+fill b3 5/8
+set b3 "5 weeks"
+then move o6 G[31]
+then hide o6
+set ln "the line: 2 wait"
+fill b3 6/8
+set b3 "6 weeks"
+then move o7 G[31]
+then hide o7
+set ln "the line: 1 waits"
+fill b3 7/8
+set b3 "7 weeks"
+then move o8 G[31]
+then hide o8
+set ln "the line: empty"
+fill b3 8/8
+set b3 "8 weeks"
+expect 31 G blue
+
+> Extra tickets come at random all the time, so the average wait doubles too.
+quote W = 1 / (32 - 24) = 0.125 weeks  = 0.6 working days
+quote W = 1 / (32 - 30) = 0.5 weeks    = 2.5 working days
+quote W = 1 / (32 - 31) = 1 week       = 5 working days
+fill c1 1/8
+set c1 "0.6 days"
+then fill c2 1/2
+set c2 "2.5 days"
+then fill c3 1
+set c3 "5 days"
+expect 31 G blue
+
+> One way out is self-service: common tickets skip the line, done when they ask.
+quote a self-service API removes the queue for the common requests, because each developer is served the moment they ask
+quote A 3% rise in demand (30 to 31 per week) doubles the wait
+hide G
+set f ""
+set ln "no line for common tickets"
+then show Q
+show S
+then send U S
+then send S U "done" green
+then set o9 "3% more tickets, double the wait: 2.5, then 5 days"
+expect 8 Q blue

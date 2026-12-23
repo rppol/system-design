@@ -68,7 +68,7 @@ The lifecycle of the data, models, prompts, and eval sets that run on this platf
 2. **The node must be fully provisioned before a GPU Pod schedules.** Driver → container toolkit → device plugin → (DCGM exporter, MIG config). The GPU Operator sequences this; until the device plugin reports capacity, the node has `nvidia.com/gpu: 0` and the scheduler skips it.
 3. **Training and serving have opposite resource profiles.** Training: long-running, bursty, fault-tolerant, wants whole GPUs (or many of them gang-scheduled) and tolerates Spot interruption. Serving: latency-sensitive, steady, wants fractional GPUs, must run on stable On-Demand capacity. Mixing them on one node pool causes one to starve the other.
 4. **Gang scheduling is mandatory for distributed training.** A 16-GPU job needs all 16 Pods running *simultaneously* or none make progress. The default scheduler places Pods one at a time and will deadlock (partial placement holds GPUs hostage). Volcano/Kueue add all-or-nothing gang semantics. Kubernetes 1.37 has a native `Workload`/`PodGroup` gang primitive (Beta, off by default behind `GenericWorkload`), but it has no quotas, queues, or fair-share, so a shared GPU fleet still runs Kueue or Volcano.
-5. **Utilization is measured, not assumed.** `nvidia.com/gpu` *allocation* (how many cards are checked out) is not *utilization* (how busy the SMs are). DCGM exports `DCGM_FI_DEV_GPU_UTIL` and `DCGM_FI_DEV_FB_USED`; a card can be 100% allocated and 4% utilized — that gap is wasted money.
+5. **Utilization is measured, not assumed.** `nvidia.com/gpu` *allocation* (how many cards are checked out) is not *utilization* (how busy the SMs are). The DCGM exporter can report `DCGM_FI_PROF_SM_UTIL_RATIO` (share of cycles with work on the SMs) and reports `DCGM_FI_DEV_FB_USED_BYTES`. `DCGM_FI_DEV_GPU_UTIL_RATIO` only says that some kernel was resident, so it can read near 1.0 on a card that does little. The exporter's default counter list leaves SM activity off, so add it. A card can be 100% allocated and 4% utilized — that gap is wasted money.
 6. **Topology matters for multi-GPU jobs.** GPUs on the same node connected by NVLink (600 GB/s on A100) move data ~10× faster than across PCIe or across nodes over the network. The scheduler should pack a multi-GPU Pod onto NVLink-connected devices, not scatter them.
 
 ---
@@ -139,7 +139,7 @@ flowchart TD
     api -.->|"scale-up:<br/>no GPU node fits"| karpenter
     api -->|"Pod bound<br/>to node"| hw
     karpenter -->|"provisions EC2<br/>Spot or On-Demand"| operator
-    dcgm -->|"DCGM_FI_DEV_GPU_UTIL"| prom
+    dcgm -->|"DCGM_FI_PROF_SM_UTIL_RATIO"| prom
     prom --> grafana
 
     class control req
@@ -314,7 +314,7 @@ That asymmetry is the whole risk profile. `replicas` is a pure counting change i
 **Walk one example.** Four Pods on one 80 GB A100 under `replicas: 4`:
 
 ```
-  what a MIG 4-way split WOULD give     what time-slicing actually gives
+  MIG, 4 slices of 1g.20gb each         what time-slicing actually gives
   ---------------------------------     --------------------------------
     pod A   20 GB hard cap                pod A   allocates 70 GB   -> succeeds
     pod B   20 GB hard cap                pod B   allocates 10 GB   -> succeeds (80 GB used)
@@ -325,6 +325,8 @@ That asymmetry is the whole risk profile. `replicas` is a pure counting change i
 ```
 
 Two Pods crash and Kubernetes reports nothing wrong, because from its side the resource accounting is perfectly satisfied — it handed out 4 of the 4 things it was told existed. The failure surfaces only as `CUDA out of memory` inside the container, which is why time-slicing belongs on dev, notebooks, and throughput-tolerant batch, and never behind a latency SLA.
+
+<!-- clip time-sliced-card-fills-and-the-late-pods-crash -->
 
 Also note that `replicas` divides *throughput*, not capability: at `replicas: 4` a Pod that had the whole card gets roughly a quarter of the SM time, so a 100ms inference becomes ~400ms under full contention. The advertised number went up 4x; the work the node can actually do did not move at all.
 
@@ -435,7 +437,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    job(["4-node TrainJob<br/>needs 4 GPUs at once"])
+    job(["4-node TrainJob<br/>needs 32 GPUs at once"])
 
     subgraph default_sched ["Default scheduler (places Pods one at a time)"]
         d1{"3 of 4 Pods<br/>placed"}
@@ -445,7 +447,7 @@ flowchart LR
     end
 
     subgraph gang_sched ["Gang scheduler (Kueue / Volcano)"]
-        g1{"all 4 GPUs<br/>available upfront?"}
+        g1{"all 32 GPUs<br/>available upfront?"}
         g4["job queued,<br/>zero Pods placed"]
         g2["admit all 4 Pods<br/>together"]
         g3["training proceeds"]
@@ -494,7 +496,7 @@ flowchart LR
 | MIG | ~50–70% | Hardware | Contained to the slice |
 | Time-slicing | ~70–90% | None | Co-tenants crash/OOM together |
 
-The same tension plotted on two axes: no strategy reaches the top-right corner, MIG is the closest compromise, and time-slicing buys its ~70–90% utilization by giving up isolation entirely.
+The same tension plotted on two axes: only MIG stands in the top-right quarter and it does not reach the corner, exclusive cards sit half idle, and time-slicing buys its ~70–90% utilization by giving up isolation entirely.
 
 ```mermaid
 quadrantChart
@@ -554,7 +556,7 @@ The broken version cost 12 × $3.43/hr ≈ $41/hr; the fix runs the same 12 repl
 
 **Pitfall 3: No gang scheduling → distributed-training deadlock.** The default scheduler places worker Pods one at a time; under contention it places 3 of 4 workers, which hold their GPUs waiting for the 4th that can never schedule. Classic resource deadlock. Fix: Kueue/Volcano all-or-nothing admission.
 
-**Pitfall 4: Confusing allocation with utilization.** Dashboards show `nvidia.com/gpu` 100% allocated and leadership assumes GPUs are busy. DCGM reveals `DCGM_FI_DEV_GPU_UTIL` at 12%. Always alert on *DCGM utilization*, not allocation.
+**Pitfall 4: Confusing allocation with utilization.** Dashboards show `nvidia.com/gpu` 100% allocated and leadership assumes GPUs are busy. DCGM reveals `DCGM_FI_PROF_SM_UTIL_RATIO` at 0.12. Always alert on *SM activity*, not allocation.
 
 **Pitfall 5: Driver/CUDA mismatch after a node image bump.** The container's CUDA version exceeds what the node driver supports → `CUDA error: forward compatibility was attempted on non supported HW`. Pin driver version in the GPU Operator and gate node-image upgrades on a GPU smoke test.
 
@@ -568,7 +570,7 @@ The broken version cost 12 × $3.43/hr ≈ $41/hr; the fix runs the same 12 repl
 |------|----------|-------|
 | NVIDIA GPU Operator | Node provisioning | Installs driver, toolkit, device plugin, DCGM, MIG manager via `ClusterPolicy` |
 | NVIDIA device plugin | Resource advertisement | Exposes `nvidia.com/gpu`; supports time-slicing replicas and MIG strategies |
-| DCGM + DCGM exporter | GPU metrics | `DCGM_FI_DEV_GPU_UTIL`, `_FB_USED`, `_GPU_TEMP`, ECC errors → Prometheus |
+| DCGM + DCGM exporter | GPU metrics | `DCGM_FI_PROF_SM_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES`, `DCGM_FI_DEV_GPU_TEMP_CELSIUS`, ECC errors → Prometheus |
 | Karpenter | Node autoscaling | Just-in-time GPU instances, Spot-aware, instance-type flexible (AWS-native; on AKS as the Node Auto Provisioning addon) |
 | Cluster Autoscaler | Node autoscaling | Per-ASG GPU node groups; the cross-cloud alternative to Karpenter |
 | Kueue | Job queueing | Quotas, fair-share, gang admission; integrates with Kubeflow Trainer, RayJob, and plain Jobs |
@@ -610,7 +612,7 @@ This is a classic **gang-scheduling deadlock**: the default scheduler placed Pod
 
 **Q: Your GPU dashboard shows 100% allocation but the ML team complains training is slow. How do you diagnose?**
 **Short:** Allocation isn't utilization — check DCGM's SM-busy percentage, since low utilization despite full allocation usually means the data pipeline is starving the GPU.
-Allocation (`nvidia.com/gpu` checked out) is not utilization. I'd look at DCGM: `DCGM_FI_DEV_GPU_UTIL` (SM busy %) and `DCGM_FI_DEV_FB_USED` (memory). If GPU util is low (say 15%) while allocated, the bottleneck is upstream — usually the **data pipeline** (CPU-bound preprocessing, slow storage reads starving the GPU) or small batch sizes. I'd check the input pipeline throughput, dataloader worker count, and whether data sits on slow EBS vs a local NVMe/FSx cache. The card is reserved but starved; the fix is feeding it faster, not adding more GPUs.
+Allocation (`nvidia.com/gpu` checked out) is not utilization. I'd look at DCGM: `DCGM_FI_PROF_SM_UTIL_RATIO` (share of SM cycles with work, 0 to 1) and `DCGM_FI_DEV_FB_USED_BYTES` (memory). If SM activity is low (say 0.15) while allocated, the bottleneck is upstream — usually the **data pipeline** (CPU-bound preprocessing, slow storage reads starving the GPU) or small batch sizes. I'd check the input pipeline throughput, dataloader worker count, and whether data sits on slow EBS vs a local NVMe/FSx cache. The card is reserved but starved; the fix is feeding it faster, not adding more GPUs.
 
 **Q: How does Karpenter decide which GPU instance to launch, and how do you stop it from killing training jobs?**
 **Short:** Karpenter provisions the cheapest instance type satisfying a Pod's GPU requirements, and training is protected with `consolidationPolicy: WhenEmpty` plus a do-not-disrupt annotation.
@@ -646,15 +648,15 @@ Scale-to-zero (via KServe/Knative) removes all replicas of an idle model endpoin
 
 **Q: How do you detect and respond to a failing GPU in production?**
 **Short:** DCGM's ECC and XID error signals flag a degrading card, and the response is to cordon the node, drain its Pods, and replace the instance.
-DCGM exports health signals: ECC double-bit errors (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`), XID errors, throttling (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`), and temperature. A rising uncorrectable ECC count or repeated XID 79 (GPU has fallen off the bus) means the card is degrading. The response: cordon the node, drain GPU Pods (rescheduled elsewhere by the operator/controllers), label it for the GPU Operator's health checks to keep it out of rotation, and replace the instance. NVIDIA's GPU feature discovery + the operator's validation can auto-taint unhealthy GPUs. The principle is the same as any SRE practice — detect via metrics, fence the bad resource, reschedule, replace — but the blast radius is bigger because each card is so expensive.
+DCGM exports health signals: ECC double-bit errors (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`), XID errors, throttling (`DCGM_FI_DEV_CLOCKS_EVENT_REASONS`), and temperature. The exporter's default counter list leaves out the ECC totals and the throttle reasons, so add both. A rising uncorrectable ECC count or repeated XID 79 (GPU has fallen off the bus) means the card is degrading. The response: cordon the node, drain GPU Pods (rescheduled elsewhere by the operator/controllers), label it for the GPU Operator's health checks to keep it out of rotation, and replace the instance. NVIDIA's GPU feature discovery + the operator's validation can auto-taint unhealthy GPUs. The principle is the same as any SRE practice — detect via metrics, fence the bad resource, reschedule, replace — but the blast radius is bigger because each card is so expensive.
 
 **Q: MPS vs MIG — when would you use Multi-Process Service instead of MIG?**
 **Short:** MPS lets trusted processes share a GPU context with weak isolation for better throughput than time-slicing, while MIG gives hardware-enforced isolation for untrusted multi-tenancy.
 MPS (Multi-Process Service) lets multiple processes share a single GPU context with spatial SM partitioning, so co-located processes run concurrently rather than time-multiplexed — useful when you control all the tenants (e.g., several inference workers from the *same* trusted service) and want better throughput than time-slicing without MIG's fixed slice sizes. The catch is weak isolation: MPS processes share memory and a fault in one can affect others, so it's only safe for trusted, co-operative workloads. MIG, by contrast, gives hardware-enforced memory and fault isolation suitable for untrusted multi-tenancy, but only on data-center cards that support it (A100, A30, H100, H200, and Blackwell B200/GB200) and only in fixed partition sizes. Rule of thumb: MIG for cross-tenant isolation on supported hardware; MPS for trusted same-service concurrency on any Volta+ GPU; time-slicing for the loosest dev/bursty case.
 
 **Q: How do you observe an ML platform's GPU fleet, and which metric do you put on the exec dashboard?**
-**Short:** DCGM GPU utilization is the headline exec metric because it exposes the allocation-versus-utilization gap that determines dollar efficiency.
-The headline metric is **DCGM GPU utilization** (`DCGM_FI_DEV_GPU_UTIL`) — SM-busy percentage averaged across the fleet — because it's the direct measure of dollar efficiency, and it's the number that exposes the allocation-vs-utilization gap finance cares about. Below it: framebuffer memory used (`DCGM_FI_DEV_FB_USED`) to spot over- or under-sized slices, ECC/XID error counts and throttle reasons for health, power draw and temperature, and per-team GPU-hours allocated vs utilized for chargeback. You feed DCGM into Prometheus/Thanos and build per-team Grafana dashboards, but watch cardinality: per-MIG-slice metrics across hundreds of GPUs can explode series counts and OOM Prometheus (use recording rules and drop high-cardinality labels). Allocation goes on the capacity dashboard; *utilization* goes on the exec one, because that's the metric a platform's success is judged by.
+**Short:** SM activity from DCGM is the headline exec metric because it exposes the allocation-versus-utilization gap that determines dollar efficiency.
+The headline metric is **SM activity** (`DCGM_FI_PROF_SM_UTIL_RATIO`), the SM-busy share averaged across the fleet, because it's the direct measure of dollar efficiency, and it's the number that exposes the allocation-vs-utilization gap finance cares about. Below it: framebuffer memory used (`DCGM_FI_DEV_FB_USED_BYTES`) to spot over- or under-sized slices, ECC/XID error counts and throttle reasons for health, power draw and temperature, and per-team GPU-hours allocated vs utilized for chargeback. You feed DCGM into Prometheus/Thanos and build per-team Grafana dashboards, but watch cardinality: per-MIG-slice metrics across hundreds of GPUs can explode series counts and OOM Prometheus (use recording rules and drop high-cardinality labels). Allocation goes on the capacity dashboard; *utilization* goes on the exec one, because that's the metric a platform's success is judged by.
 
 **Q: A GPU is `nvidia.com/gpu: 1` in every manifest you own. What does DRA change, and is it worth migrating?**
 **Short:** DRA replaces an integer count with a ResourceClaim against a DeviceClass, which is what lets you ask for a specific MIG profile, NVLink domain or shared slice instead of "one card".
@@ -663,6 +665,8 @@ DRA changes *what you can ask for*. `nvidia.com/gpu: 1` is an opaque integer: th
 **Q: Your DRA migration works in staging, then a GPU sits idle in production after its job has ended. What happened?**
 **Short:** Probably a shared ResourceClaim that a forgotten pod still reserves: Kubernetes frees the device only when the last pod in `reservedFor` is done.
 Probably a shared `ResourceClaim` that a forgotten pod still reserves. Several pods can name one standalone claim, and Kubernetes clears its allocation only when the last pod in `status.reservedFor` is done. So the job ends, a debug pod that runs `sleep` stays, and the device stays allocated with no work on it. `kubectl get resourceclaims -A` shows the claim as `allocated,reserved`, and its `status.reservedFor` names the pod to look at. The fix is to stop creating standalone claims for pod-scoped work: use a `ResourceClaimTemplate` referenced from the pod spec, so that each pod has its own claim and its device is free as soon as that pod is done. The reason this survives staging is that staging churns pods fast enough that an idle card is noticed as a scheduling failure within minutes, whereas a production fleet with spare capacity simply absorbs it — at roughly $3.43 per GPU-hour, one idle A100 is about $2,500 a month, or $30,000 a year, of nothing. Use `ResourceClaimTemplate` for anything pod-scoped and reserve standalone claims for devices that several pods really share, with a named owner who knows which pods reserve them.
+
+<!-- clip leaked-claim-pins-a-card -->
 
 ---
 

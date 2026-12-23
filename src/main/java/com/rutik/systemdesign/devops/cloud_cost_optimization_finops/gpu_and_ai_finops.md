@@ -16,7 +16,7 @@ Ordinary cloud FinOps assumes the resource is divisible, the waste is visible, a
 
 **The unit of waste is a whole card, not a percentage.** A CPU instance at 20% utilization wastes 80% of something you can partly reclaim by rightsizing down a size. A GPU held by a Pod using 8% of it is not 92% wasted in a reclaimable sense — the card is *allocated*, and no rightsizing exists because there is no smaller instance with three-eighths of a GPU. Reclaiming it requires MIG, sharing, or a different scheduling decision. This is why the parent module's rightsizing chapter, which is its strongest content, has the least purchase here.
 
-**The utilization number everyone reports is the wrong one.** `DCGM_FI_DEV_GPU_UTIL` measures whether *any* kernel was resident, so a GPU running one small stalled kernel in a loop reports near 100%. Fleets get defended in budget meetings with a number that does not measure work. The honest metrics are `DCGM_FI_PROF_SM_ACTIVE` and, for tensor workloads, `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE`.
+**The utilization number everyone reports is the wrong one.** `DCGM_FI_DEV_GPU_UTIL_RATIO` measures whether *any* kernel was resident, so a GPU running one small stalled kernel in a loop reads near 1.0 (the metric goes from 0 to 1). Fleets get defended in budget meetings with a number that does not measure work. The honest metrics are `DCGM_FI_PROF_SM_UTIL_RATIO` and, for tensor workloads, `DCGM_FI_PROF_TENSOR_UTIL_RATIO`.
 
 **The commitment ladder has a rung the parent does not cover.** EC2 Capacity Blocks for ML are neither a discount nor On-Demand: they are a **reservation product priced per accelerator-hour**, bought for a future window. They price close to On-Demand (the us-east-1 P6-B200 Block is 0.2% under list) and buy guaranteed contiguous placement, which makes the parent's break-even identity insufficient on its own: a Block has no break-even because there is no prepayment to amortise, only an unused-capacity risk.
 
@@ -42,7 +42,7 @@ Cost per token and per request as a product metric is covered in [AI Cost Engine
 
 ## 3. Core Principles
 
-1. **Report `SM_ACTIVE`, never `GPU_UTIL`,** in anything that informs spend. The latter measures residency, not work.
+1. **Report `SM_UTIL_RATIO`, never `GPU_UTIL_RATIO`,** in anything that informs spend. The latter measures residency, not work.
 2. **Measure cost per token or per step**, not cost per hour. Hourly cost tells you what you bought; unit cost tells you what you got.
 3. **Reconcile three numbers, not one:** cards allocated, cards backing a live process, mean SM-active.
 4. **Idle is the largest line item and the least visible.** Notebooks, forgotten debug Pods, and device claims that a forgotten Pod still reserves all present as healthy utilization.
@@ -144,9 +144,9 @@ flowchart LR
     classDef mathOp  fill:#d19a66,stroke:#e67e22,color:#1a1a1a,font-weight:bold
 
     A(["Cards allocated<br/>kube_pod_resource"])
-    B(["GPU_UTIL<br/>any kernel resident"])
-    C(["SM_ACTIVE<br/>a warp is running"])
-    D(["TENSOR_ACTIVE<br/>the tensor pipe works"])
+    B(["GPU_UTIL_RATIO<br/>any kernel resident"])
+    C(["SM_UTIL_RATIO<br/>a warp is running"])
+    D(["TENSOR_UTIL_RATIO<br/>the tensor pipe works"])
     E(["Cost per token<br/>the only unit that matters"])
 
     A --> B --> C --> D --> E
@@ -176,13 +176,13 @@ sum by (namespace) (
 
 # 2. Cards with a LIVE PROCESS on them. A gap against (1) is idle
 #    notebooks, or forgotten Pods that still reserve a DRA ResourceClaim.
-count by (namespace) (DCGM_FI_DEV_FB_USED > 1024)   # >1 GiB framebuffer in use
+count by (namespace) (DCGM_FI_DEV_FB_USED_BYTES > 1073741824)   # >1 GiB framebuffer in use
 
 # 3. Mean USEFUL WORK. The honest denominator for every unit-cost figure.
-avg by (namespace) (DCGM_FI_PROF_SM_ACTIVE)
+avg by (namespace) (DCGM_FI_PROF_SM_UTIL_RATIO)
 
 # 4. The number people quote, shown alongside so the gap is visible.
-avg by (namespace) (DCGM_FI_DEV_GPU_UTIL)
+avg by (namespace) (DCGM_FI_DEV_GPU_UTIL_RATIO)
 ```
 
 ```promql
@@ -190,7 +190,7 @@ avg by (namespace) (DCGM_FI_DEV_GPU_UTIL)
 # framebuffer in use, for an hour, is a notebook someone forgot.
 - alert: GpuAllocatedButIdle
   expr: |
-    (DCGM_FI_DEV_FB_USED < 512) and (DCGM_FI_PROF_SM_ACTIVE < 0.02)
+    (DCGM_FI_DEV_FB_USED_BYTES < 536870912) and (DCGM_FI_PROF_SM_UTIL_RATIO < 0.02)
   for: 60m
   labels: {severity: ticket}
   annotations:
@@ -257,10 +257,10 @@ This is the argument to bring to a budget conversation. Discounts and efficiency
 
 | Metric | Measures | Use for |
 |---|---|---|
-| `DCGM_FI_DEV_GPU_UTIL` | Was **any** kernel resident in the window | Nothing that informs spend. Saturates near 100% under trivial load |
-| `DCGM_FI_PROF_SM_ACTIVE` | Fraction of cycles with at least one warp resident per SM, averaged over SMs | Breadth of use — the default honest metric |
-| `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` | Fraction of cycles the tensor pipe was active | Whether you are extracting value from a *tensor* GPU. Can be near zero while `GPU_UTIL` reads 100% |
-| `DCGM_FI_DEV_FB_USED` | Framebuffer MiB in use (`DCGM_FI_DEV_FB_USED_BYTES`, in bytes, in the default counters since dcgm-exporter 4.9.0) | Detecting allocated-but-idle cards |
+| `DCGM_FI_DEV_GPU_UTIL_RATIO` | Was **any** kernel resident in the window | Nothing that informs spend. Saturates near 1.0 under trivial load |
+| `DCGM_FI_PROF_SM_UTIL_RATIO` | Fraction of cycles with at least one warp resident per SM, averaged over SMs. Off in the default counter list of dcgm-exporter, so turn it on | Breadth of use — the default honest metric |
+| `DCGM_FI_PROF_TENSOR_UTIL_RATIO` | Fraction of cycles the tensor pipe was active | Whether you are extracting value from a *tensor* GPU. Can be near zero while `GPU_UTIL_RATIO` reads 1.0 |
+| `DCGM_FI_DEV_FB_USED_BYTES` | Framebuffer bytes in use | Detecting allocated-but-idle cards |
 
 ### Rightsizing that actually exists for GPUs
 
@@ -292,7 +292,7 @@ The practical reading: **Compute Optimizer finds abandoned GPUs; the Prometheus 
 | Inference discount | Batch (50% off) | Real-time | Batch wherever latency is not user-facing — it is a larger discount than most compute commitments |
 | Prompt handling | Cache repeated prefixes | Send in full | Cache: reads are ~10x below the input rate and require no commitment |
 | Cost allocation | FOCUS billing export | Kubernetes-level (OpenCost) | OpenCost for shared GPU clusters — AWS's FOCUS export is still at **1.2**, without 1.3's shared-cost allocation |
-| Utilization metric | `GPU_UTIL` | `SM_ACTIVE` | `SM_ACTIVE`, always, for anything financial |
+| Utilization metric | `GPU_UTIL_RATIO` | `SM_UTIL_RATIO` | `SM_UTIL_RATIO`, always, for anything financial |
 | Rightsizing | Compute Optimizer | Prometheus reconciliation | Both — Optimizer finds abandoned instances, reconciliation finds the far larger under-used population |
 
 ---
@@ -313,21 +313,21 @@ The practical reading: **Compute Optimizer finds abandoned GPUs; the Prometheus 
 
 ## 10. Common Pitfalls
 
-**1. Reporting `GPU_UTIL` as utilization.**
+**1. Reporting `GPU_UTIL_RATIO` as utilization.**
 
 ```promql
 # BROKEN: this is the number that reaches the budget meeting, and it reads
-# 94% on a fleet doing 19% of the work it is paid for. GPU_UTIL asks "was
+# 0.94 on a fleet doing 19% of the work it is paid for. GPU_UTIL_RATIO asks "was
 # any kernel resident", so a small stalled kernel in a loop saturates it.
-avg(DCGM_FI_DEV_GPU_UTIL)
+avg(DCGM_FI_DEV_GPU_UTIL_RATIO)
 ```
 
 ```promql
 # FIX: report the work metric, and show the misleading one beside it so the
 # gap is visible and the conversation happens once rather than every quarter.
-avg(DCGM_FI_PROF_SM_ACTIVE)               # breadth of use -- the honest number
-avg(DCGM_FI_PROF_PIPE_TENSOR_ACTIVE)      # tensor value extraction
-avg(DCGM_FI_DEV_GPU_UTIL)                 # shown only for contrast
+avg(DCGM_FI_PROF_SM_UTIL_RATIO)      # breadth of use -- the honest number
+avg(DCGM_FI_PROF_TENSOR_UTIL_RATIO)  # tensor value extraction
+avg(DCGM_FI_DEV_GPU_UTIL_RATIO)      # shown only for contrast
 ```
 
 **2. Optimising the numerator while the denominator sits at 20%.** Chasing a 15% discount on a fleet at 20% SM-active is worth a fraction of what moving to 60% is worth — and unlike the discount, the efficiency gain compounds with any discount you later negotiate. Efficiency first, commitment second.
@@ -354,7 +354,7 @@ avg(DCGM_FI_DEV_GPU_UTIL)                 # shown only for contrast
 |---|---|---|---|
 | **OpenCost** v1.121.0 | K8s cost allocation | Namespace and workload cost; **inference cost tied to the vLLM token stream** since 2026-08-05 | CNCF **Incubating** since Oct 2024 |
 | **Kubecost 3.0** | K8s cost allocation | Multi-cluster federation, Turbonomic integration | IBM since Sept 2024, under Apptio |
-| **DCGM / dcgm-exporter** | Telemetry | `SM_ACTIVE`, `PIPE_TENSOR_ACTIVE`, `FB_USED` | `GPU_UTIL` is the misleading one |
+| **DCGM / dcgm-exporter** | Telemetry | `SM_UTIL_RATIO`, `TENSOR_UTIL_RATIO`, `FB_USED_BYTES` | `GPU_UTIL_RATIO` is the misleading one |
 | **vLLM** | Unit-cost input | `vllm:generation_tokens_total`, `vllm:prompt_tokens_total` | The denominator for cost per token |
 | **FOCUS 1.4** | Billing normalisation | Cross-provider schema; 1.4 adds invoice reconciliation | **AWS exports 1.2** — mind the gap |
 | **AWS Data Exports** | Billing | FOCUS 1.2 export, GA 2025-11-19 | Not yet 1.3 or 1.4 |
@@ -370,15 +370,15 @@ avg(DCGM_FI_DEV_GPU_UTIL)                 # shown only for contrast
 
 ## 12. Interview Questions with Answers
 
-**Q: Why is `DCGM_FI_DEV_GPU_UTIL` the wrong metric for a cost conversation?**
-**Short:** It reports whether any kernel was resident, so a GPU running one trivial stalled kernel in a loop reads near 100% while doing almost no work.
+**Q: Why is `DCGM_FI_DEV_GPU_UTIL_RATIO` the wrong metric for a cost conversation?**
+**Short:** It reports whether any kernel was resident, so a GPU running one trivial stalled kernel in a loop reads near 1.0 while doing almost no work.
 
-`GPU_UTIL` is a residency measure, not a work measure — it answers "was something scheduled on the device" rather than "how much of the device did useful work." The consequence is a fleet that reports 94% utilization while `DCGM_FI_PROF_SM_ACTIVE` sits at 19%, and since the first number is the one dashboards default to, it is the one that reaches the budget meeting and forecloses the conversation. `SM_ACTIVE` — the fraction of cycles with at least one warp resident per SM — is the honest breadth-of-use metric, and `DCGM_FI_PROF_PIPE_TENSOR_ACTIVE` goes further for tensor workloads, where it can sit near zero while `GPU_UTIL` reads 100% because the process is host-bound. Report the work metric, and show the misleading one beside it so the gap is visible.
+`GPU_UTIL_RATIO` is a residency measure, not a work measure — it answers "was something scheduled on the device" rather than "how much of the device did useful work." The consequence is a fleet that reports 94% utilization while `DCGM_FI_PROF_SM_UTIL_RATIO` sits at 0.19, and since the first number is the one dashboards default to, it is the one that reaches the budget meeting and forecloses the conversation. `SM_UTIL_RATIO` — the fraction of cycles with at least one warp resident per SM — is the honest breadth-of-use metric, and `DCGM_FI_PROF_TENSOR_UTIL_RATIO` goes further for tensor workloads, where it can sit near zero while `GPU_UTIL_RATIO` reads 1.0 because the process is host-bound. Report the work metric, and show the misleading one beside it so the gap is visible.
 
 **Q: A GPU fleet reports 88% allocation and engineers still cannot get cards. What are the three numbers you would check?**
 **Short:** Cards allocated, cards with a live process on them, and mean SM-active — the gaps between them each have a different cause and a different fix.
 
-Allocation says a Pod holds the card, and that is the number that reaches finance. The first gap is allocated-but-not-running: idle notebooks, debug Pods that still run `sleep`, and under DRA, shared `ResourceClaim` objects that such a Pod still reserves. It is detectable as `DCGM_FI_DEV_FB_USED` near zero on an allocated card, and fixable with idle reaping. The second gap is running-but-not-working: processes that are genuinely alive but host-bound or badly batched, visible as low `SM_ACTIVE` on a card with framebuffer in use, and fixable with batching, data-pipeline work, or MIG for the small tenants. Collapsing all three into one "GPU utilization" figure is what makes the problem invisible, because each gap is separately actionable and the single number moves for reasons you cannot attribute.
+Allocation says a Pod holds the card, and that is the number that reaches finance. The first gap is allocated-but-not-running: idle notebooks, debug Pods that still run `sleep`, and under DRA, shared `ResourceClaim` objects that such a Pod still reserves. It is detectable as `DCGM_FI_DEV_FB_USED_BYTES` near zero on an allocated card, and fixable with idle reaping. The second gap is running-but-not-working: processes that are genuinely alive but host-bound or badly batched, visible as low `SM_UTIL_RATIO` on a card with framebuffer in use, and fixable with batching, data-pipeline work, or MIG for the small tenants. Collapsing all three into one "GPU utilization" figure is what makes the problem invisible, because each gap is separately actionable and the single number moves for reasons you cannot attribute.
 
 **Q: Are EC2 Capacity Blocks a discount?**
 **Short:** No. They are a reservation priced per accelerator-hour; the us-east-1 P6-B200 Block is only 0.2% under On-Demand, so any unused booked hour makes it cost more than On-Demand.
@@ -449,7 +449,7 @@ Everything else follows from the shape of those three numbers, and the gaps loca
 
 ## 13. Best Practices
 
-- **Report `SM_ACTIVE`, and show `GPU_UTIL` beside it** so the gap is visible once instead of relitigated quarterly.
+- **Report `SM_UTIL_RATIO`, and show `GPU_UTIL_RATIO` beside it** so the gap is visible once instead of relitigated quarterly.
 - **Reconcile allocated, live, and working weekly.** Each gap is a different problem with a different owner.
 - **Alert on allocated-but-idle** — framebuffer under 512 MiB with SM-active under 2% for an hour is money on the floor.
 - **Efficiency before commitment.** Committing to a fleet at 20% SM-active locks in the waste for the term.
@@ -479,7 +479,7 @@ A company runs a shared GPU cluster for six ML teams: 16x `p6-b200.48xlarge` on-
   allocated to a running Pod                  120        94%
   with >1 GiB framebuffer in use               99        77%
   mean SM-active across those                  --        23%
-  mean GPU_UTIL (the dashboard number)         --        91%
+  mean GPU_UTIL_RATIO (dashboard, x 100)       --        91%
 ```
 
 Three separate problems, none visible in the single number:
@@ -547,7 +547,7 @@ A Pod that is `Succeeded` or `Failed` holds no GPU, so `ttlSecondsAfterFinished`
 
 **Fix 2 — MIG for the small tenants.** Of the 99 running cards, 34 served inference models needing under 20 GB. Partitioning those into `2g.45gb` slices let three workloads share a card. 34 cards became 12.
 
-**Fix 3 — the metric that started the argument.** The dashboard was rewritten to lead with `SM_ACTIVE` and show `GPU_UTIL` only in a footnote labelled "kernel residency, not work." That change made every subsequent conversation shorter.
+**Fix 3 — the metric that started the argument.** The dashboard was rewritten to lead with `SM_UTIL_RATIO` and show `GPU_UTIL_RATIO` only in a footnote labelled "kernel residency, not work." That change made every subsequent conversation shorter.
 
 **Fix 4 — commit against the new baseline, not the old one.**
 

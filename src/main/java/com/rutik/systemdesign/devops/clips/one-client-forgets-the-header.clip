@@ -1,0 +1,135 @@
+# One slow request, but the slow part is missing in its trace. Where is it?
+writer devops-14
+page devops/observability_tracing_and_otel/observability_tracing_and_otel.md
+stage 3.6 3.95 100
+example 7 8 the short trace ids of this drawing
+example 900 800 700 the times of the three services in this drawing
+A server 1.1,1 blue h=32 "shop"
+B server 2.3,1 blue h=32 "order"
+K gear 2.9,1 grey h=24 "client" "adds the id"
+C server 3.5,1 blue h=32 "pay"
+sa cells 1.1,1.58 grey "_" side=62 tall=40
+sb cells 2.3,1.58 grey "_" side=62 tall=40
+sc cells 3.5,1.58 grey "_" side=62 tall=40
+i7 value 1.1,1.58 blue hidden "id 7"
+j7 value 1.1,1.58 blue hidden "id 7"
+k7 value 2.3,1.58 blue hidden "id 7"
+i8 value 3.5,1.58 orange hidden "id 8"
+R dot 1.32,0.84 gold hidden
+Q dot 2.52,0.84 gold hidden
+T cells 1.52,2.48 grey "_" side=172 tall=112 below "trace 7"
+U cells 3.24,2.48 grey hidden "_" side=136 tall=112 below "trace 8"
+x cells 1.52,2.13 blue hidden "_" side=144 tall=28
+y cells 1.52,2.48 blue hidden "_" side=128 tall=28
+z cells 1.52,2.83 blue hidden "_" side=112 tall=28
+set x[0] "shop 900 ms"
+set y[0] "order 800 ms"
+set z[0] "pay 700 ms"
+E eye 0.85,3.52 grey hidden h=28 beside "you" ""
+lg text 0.53,3.82 left "yellow: call. bar: time in a service. orange: new id"
+o1 text 0.53,4.08 left ""
+o2 text 0.53,4.27 left ""
+
+> A request gets the trace id 7. Each call takes the id along in a header.
+quote Every service must **extract** this header on inbound requests and **inject** it on outbound calls.
+show i7
+then show j7
+show R
+then move R 2.08,0.84
+move j7 sb[0]
+hide R
+then show k7
+show Q
+then move Q 3.28,0.84
+move k7 sc[0]
+then hide Q
+expect 3 i7+j7+k7 blue
+
+> Each service stores its time under the id that it has. Three bars, one trace.
+quote continues the SAME trace
+show x from sa[0]
+then show y from sb[0]
+then show z from sc[0]
+expect 3 x+y+z blue
+
+> Start again. Now "order" uses a client that adds no header. The id stays behind.
+quote a service makes an outbound call with a raw client that doesn't inject traceparent
+hide x+y+z
+hide j7+k7
+move R 1.32,0.84
+move Q 2.52,0.84
+move j7 1.1,1.58
+paint K red
+set K "adds no id"
+then show j7
+show R
+then move R 2.08,0.84
+move j7 sb[0]
+hide R
+then show Q
+then move Q 3.28,0.84
+then hide Q
+expect 0 k7+i8
+
+> "pay" finds no id in the call. So it makes a new one, 8, and starts a new trace.
+quote the downstream service starts a NEW root trace
+show i8
+show U
+expect 1 i8 orange
+
+> The times are stored again. The request is now cut into two traces.
+quote the trace splits into two fragments
+show x from sa[0]
+then show y from sb[0]
+move z 3.24,2.48
+paint z[0] orange
+then show z from sc[0]
+expect 1 z orange
+expect 2 x+y blue
+
+> You open trace 7. "order" is slow, but nothing in this trace says why.
+quote the cross-service latency you wanted to see is invisible
+set E "why is order slow?"
+show E
+then send E T[0]
+then set E "no answer in trace 7"
+then set o1 "no header: two traces, the slow part is in the other one"
+expect 2 x+y blue
+
+> Start again. The client puts the id into the header, so "pay" gets the 7.
+quote use instrumented clients (auto-inject) or manually inject the context.
+hide x+y+z+i8+U+E
+hide j7
+move R 1.32,0.84
+move Q 2.52,0.84
+move j7 1.1,1.58
+move k7 2.3,1.58
+paint K green
+set K "adds the id"
+then show j7
+show R
+then move R 2.08,0.84
+move j7 sb[0]
+hide R
+then show k7
+show Q
+then move Q 3.28,0.84
+move k7 sc[0]
+then hide Q
+expect 3 i7+j7+k7 blue
+
+> All three bars are in trace 7 again. Now you see that "pay" is the slow one.
+quote downstream extracts context, continues the SAME trace.
+move z 1.52,2.83
+paint z[0] blue
+set E "why is order slow?"
+then show x from sa[0]
+then show y from sb[0]
+then show z from sc[0]
+then show E
+then send E T[0]
+then paint z[0] red
+set E "it waits for pay, 700 of 800 ms"
+then set o2 "with the header: one trace shows the slow part"
+expect 1 z red
+expect 2 x+y blue

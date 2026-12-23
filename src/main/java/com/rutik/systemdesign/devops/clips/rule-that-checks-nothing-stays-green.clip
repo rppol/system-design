@@ -1,0 +1,113 @@
+# A safety rule finds nothing wrong. Is the pod clean, or is the rule broken?
+writer devops-15
+page devops/policy_as_code_and_compliance/policy_as_code_and_compliance.md
+stage 3.6 4.55 100
+example 0 1 2 3 the containers and the length of the list in this drawing
+A cells 1.60,1.00 grey "nginx sidecar istio" side=64 tall=34 "bad pod, 3 containers"
+L cells 3.42,1.00 grey "empty" side=112 tall=44 "list of reasons"
+M magnifying-glass 0.92,1.66 purple h=26 "" ""
+R cells 1.60,1.90 grey "_" side=172 tall=24
+r1 value A[1] orange hidden "sidecar"
+r2 value A[1] orange hidden "sidecar"
+K gate 2.25,3.00 blue h=34 "door" ""
+C cells 3.40,2.95 grey "_" side=126 tall=88 below "cluster"
+b1 value 1.05,2.95 orange "bad pod"
+b2 value 1.05,2.95 orange hidden "bad pod"
+c1 value 1.05,2.95 blue hidden "clean pod"
+tt text 0.58,3.85 left "test: bad pod"
+w1 value 2.20,3.85 grey hidden "wanted: 1"
+g0 value 3.42,1.5 blue hidden "got: 0"
+g1 value 3.42,1.5 blue hidden "got: 1"
+lg text 0.53,4.2 left "orange: privileged. purple: looked at, no reason"
+o1 text 0.53,4.52 left ""
+o2 text 0.53,4.7 left ""
+set R[0] "rule: look at all"
+set tt ""
+paint A[1] orange
+
+> The rule looks at all 3 containers. For each privileged one it writes a reason.
+quote against a 3-container Pod
+quote Build the set of all reasons to reject this object
+paint A[0] purple
+then move M 1.60,1.66
+then set L[0] ""
+show r1
+then move r1 L
+then move M 2.28,1.66
+then paint A[2] purple
+expect 1 r1 orange
+
+> The list has 1 reason. So the door refuses the bad pod.
+quote if that set is non-empty, reject it
+quote count(violation) = 1
+send L K "1 reason"
+then paint K red
+move b1 1.55,2.95
+then set o1 "list with a reason: refused"
+expect 1 b1 orange
+
+> Start again with a mistake: the rule looks at the first container only.
+quote the rule would only inspect the first container
+hide r1+b1
+paint A[0]+A[2] grey
+set L[0] "empty"
+set o1 ""
+paint K blue
+set R[0] "rule: look at the first"
+move M 0.92,1.66
+then show b2
+then paint A[0] purple
+expect 1 b2 orange
+
+> The list stays empty, so the door lets the bad pod in. No error, no alarm.
+quote a privileged container in second position would sail through
+send L K "empty"
+then paint K green
+then move b2 3.40,2.74
+then paint K blue
+expect 1 b2 orange
+
+> A clean pod gives an empty list too. From outside, both look the same.
+quote An empty set is indistinguishable from a policy that never fired
+quote a rule that matches nothing and a rule that is broken look identical in production
+set A "clean pod, 3 containers"
+paint A[0..1] grey
+move M 0.92,1.66
+then show c1
+then paint A[0] purple
+then send L K "empty"
+then paint K green
+then move c1 3.40,3.16
+then paint K blue
+expect 1 c1 blue
+
+> A test tells. Give the rule a pod that must fail and want 1 reason. It gets 0.
+quote Only the test suite tells them apart
+quote `== 1` for the privileged fixture
+paint A[0] grey
+paint A[1] orange
+set A "bad pod, 3 containers"
+set tt "test: bad pod"
+show w1
+then paint A[0] purple
+then show g0
+then move g0 3.20,3.85
+then paint g0 red
+expect 1 g0 red
+
+> Repair the rule. The same test now gets its 1 reason, and only then it ships.
+quote Every rule ships with unit tests covering an allowed input and a denied input
+hide g0
+set R[0] "rule: look at all"
+then move M 1.60,1.66
+then set L[0] ""
+show r2
+then move r2 L
+then move M 2.28,1.66
+then paint A[2] purple
+then show g1
+then move g1 3.20,3.85
+then paint g1 green
+then set o1 "an empty list: a clean pod or a broken rule"
+set o2 "a test with a bad pod tells which one"
+expect 1 g1 green

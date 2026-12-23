@@ -1,0 +1,117 @@
+# A pod needs two disks. The first one is made. Why can the pod never start?
+writer devops-12
+page devops/kubernetes_storage_and_state/kubernetes_storage_and_state.md
+stage 3.6 4.35 100
+math 120 - 100 = 20
+math 300 - 100 = 200
+math 200 - 50 = 150
+S gear 0.98,1.02 grey h=30 "scheduler" "picks a node"
+P pod 2.05,1.02 blue h=30 "pod" "wants 2 disks"
+tA text 0.56,1.72 left "node A: 300 Gi free"
+tB text 0.56,2.47 left "node B: 120 Gi free"
+tC text 0.56,3.22 left "node C: 80 Gi free"
+A cells 1.76,2.02 grey "_" side=240 tall=36
+B cells 1.04,2.77 grey "_" side=96 tall=36
+C cells 0.88,3.52 grey "_" side=64 tall=36
+D cells 3.05,0.86 blue "100" side=80 tall=26
+E cells 3.78,0.86 blue "50" side=40 tall=26
+G cells 1.0,2.02 green hidden "100" side=80 tall=26
+lg text 0.53,3.98 left "blue: to make. green: fits. orange: waits. red: too big"
+U user 2.6,2.93 purple hidden h=28 "you" ""
+o1 text 0.53,4.28 left ""
+o2 text 0.53,4.46 left ""
+
+> A pod wants two disks: 100 and 50 Gi. They are made on the node that it gets.
+quote two volumes in one Pod: Pod 4 asks for 100 Gi + 50 Gi and lands on B
+quote A = 300 Gi, B = 120 Gi, C = 80 Gi
+send P D
+expect 1 D blue
+expect 1 E blue
+
+> The scheduler checks each disk alone. C is too small. On A and B each one fits.
+quote C 80 < 100 fail
+quote B 120 >= 100 pass
+quote The filter compares the requested size with `maximumVolumeSize`
+move D 1.0,3.52
+then paint D[0] red
+set tC "node C: 80 Gi free, too small"
+then move D 1.0,2.77
+paint D[0] blue
+then paint D[0] green
+then move D 1.0,2.02
+then move D 3.05,0.86
+paint D[0] blue
+then move E 0.8,2.77
+then paint E[0] green
+set tB "node B: 120 Gi free, each one fits"
+then move E 0.8,2.02
+then set tA "node A: 300 Gi free, each one fits"
+then move E 3.78,0.86
+paint E[0] blue
+expect 1 D blue
+expect 1 E blue
+
+> So it picks B in this example. The first disk is made there: 20 Gi are left.
+quote volume 1 (100 Gi) is created on B -> B has 20 Gi left
+set tC "node C: 80 Gi free"
+link S P "B"
+then
+then unlink S P
+then move P 2.6,2.93
+then move D 1.0,2.77
+then paint D[0] green
+set tB "node B: 20 Gi free"
+set tA "node A: 300 Gi free"
+expect 1 D green
+
+> Now the second disk needs 50 Gi, and 20 are free. It does not fit.
+quote volume 2 (50 Gi) cannot fit on B
+move E 1.62,2.77
+then paint E[0] red
+then paint P orange
+set P "waits"
+expect 1 E red
+expect 1 P orange
+
+> A has room for both. But the first disk is on B: only a pod on B can use it.
+quote volume 1 now pins the Pod to B
+move E 3.78,0.86
+paint E[0] blue
+then send P A "room?"
+then send A P green
+set tA "node A: 300 Gi free, room for both"
+then send D P "only B" orange
+then set o1 "first disk on B: the second never fits, the pod waits"
+expect 1 E blue
+expect 1 P orange
+
+> It does not end by itself. One way out: delete the first disk. B is free again.
+quote result: Pending until someone adds capacity on B or deletes volume 1
+move P 2.05,1.02
+then show U
+then send U B "delete" red
+then fail D
+then hide D
+set tB "node B: 120 Gi free, each one fits"
+set tA "node A: 300 Gi free, each one fits"
+paint P blue
+set P "wants 2 disks"
+expect 1 E blue
+
+> The scheduler picks again. This time it is A: both disks fit, and the pod runs.
+quote A 300 >= 100 pass
+hide U
+link S P "A"
+then
+then unlink S P
+then move P 3.55,2.18
+then show G from P
+set tA "node A: 200 Gi free"
+then move E 1.62,2.02
+then paint E[0] green
+set tA "node A: 150 Gi free"
+then paint P green
+set P "runs"
+set o2 "it may pick B again. safer: one new disk for each pod"
+expect 2 G+E green
+expect 1 P green

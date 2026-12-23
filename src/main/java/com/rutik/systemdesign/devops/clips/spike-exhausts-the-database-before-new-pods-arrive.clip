@@ -1,0 +1,152 @@
+# The autoscaler works, and the sale still fails. What runs out first?
+writer devops-14
+page devops/performance_and_load_testing/performance_and_load_testing.md
+stage 3.6 3.4 100
+example 6 10 20 the groups of pods in this drawing, 6 pods is 36 less 30
+example 0 15 55 the moments of the clock, 15 s and 40 s from the page
+math 15 + 40 = 55
+math 10 * 50 = 500
+math 20 * 50 = 1000
+math 6 * 50 = 300
+math 10 * 25 = 250
+math 6 * 25 = 150
+math 36 * 25 = 900
+math 36 * 50 = 1800
+R bar 2,0.68 blue w=150 0.02 "requests" "240 a second"
+t bar 2,0.94 orange w=150 0 "time" "second 0"
+p1 cells 0.9,1.48 blue "_" side=66 tall=38
+set p1[0] "10 pods"
+p2 cells 1.6,1.48 blue "_" side=66 tall=38
+set p2[0] "10 pods"
+p3 cells 2.3,1.48 blue "_" side=66 tall=38
+set p3[0] "10 pods"
+p4 cells 3,1.48 blue hidden "_" side=66 tall=38
+set p4[0] "6 new"
+G gear 3.72,1.56 grey h=28 "autoscaler" "sleeps"
+D cells 2.3,2.55 grey "_ _ _ _ _ _ _ _ _ _|_ _ _ _ _ _ _ _ _ _" side=22 tall=22 below "database: 1,000 connections"
+c1 value 0.92,1.48 gold hidden "500"
+c2 value 1.6,1.48 gold hidden "500"
+c3 value 2.28,1.48 gold hidden "500"
+c4 value 2.96,1.48 gold hidden "300"
+r1 dot 2,0.68 blue hidden
+r2 dot 2,0.68 blue hidden
+r3 dot 2,0.68 blue hidden
+r4 dot 2,0.68 blue hidden
+n6 value G gold hidden "+6"
+lg text 0.53,3.2 left "box: 50 connections. yellow: pods ask. red: refused"
+o1 text 0.53,3.42 left ""
+o2 text 0.53,3.6 left ""
+
+> 30 pods wait for a ticket sale. In one second the requests jump to 12,000.
+quote 50x spike: 240 → 12,000 RPS
+show r4
+then move r4 p2
+then hide r4
+then fill R 1
+set R "12,000 a second"
+then show r1+r2+r3
+then move r1 p1
+move r2 p2
+move r3 p3
+then hide r1+r2+r3
+expect 3 p1+p2+p3 blue
+
+> Each pod asks for 50 connections. 20 pods get them. Then the database is full.
+quote each of 30 pods opens up to 50 DB connections = 1500
+show c1
+then move c1 2.3,2.42
+then hide c1
+paint D[0..9] blue
+then show c2
+then move c2 2.3,2.68
+then hide c2
+paint D[10..19] blue
+expect 20 D blue
+
+> The last 10 pods ask too. The database refuses, and their requests fail.
+quote refused — pool cap is 1,000
+show c3
+then move c3 2.28,2.14
+then paint c3 red
+then move c3 2.28,1.48
+then hide c3
+paint p3[0] red
+expect 1 p3 red
+
+> The autoscaler looks only every 15 s. Now it wakes up and orders 6 more pods.
+quote schedules new pods
+fill t 15/55
+set t "second 15"
+then paint G blue
+set G "awake"
+then show n6
+then move n6 p4
+then hide n6
+show p4
+then dim p4
+expect 1 p3 red
+
+> They are ready at second 55. They need 300 connections too, and get none.
+quote each one asks for 50 more connections from a database that is already at its cap
+fill t 1
+set t "second 55"
+then show p4
+then show c4
+then move c4 2.96,2.14
+then paint c4 red
+then move c4 2.96,1.48
+then hide c4
+paint p4[0] red
+then set o1 "50 for each pod: 36 pods ask for 1,800, 1,000 allowed"
+expect 1 p3 red
+expect 1 p4 red
+
+> Start again with 25 for each pod. All 30 pods get their connections: 750.
+quote 30 x 25 = 750 < 1000
+hide p4
+paint D[0..19] grey
+paint G grey
+set G "sleeps"
+fill t 0
+set t "second 0"
+move c1 p1
+set c1 "250"
+move c2 p2
+set c2 "250"
+move c3 p3
+set c3 "250"
+set c4 "150"
+then paint c3+c4 gold
+paint p3[0]+p4[0] blue
+then show c1
+then move c1 1.65,2.42
+then hide c1
+paint D[0..4] blue
+then show c2
+then move c2 2.95,2.42
+then hide c2
+paint D[5..9] blue
+then show c3
+then move c3 1.65,2.68
+then hide c3
+paint D[10..14] blue
+expect 15 D blue
+expect 3 p1+p2+p3 blue
+
+> The 6 new pods come at second 55, and there is still room for them: 900.
+quote Set `maxReplicas` to 36, which asks for 900 at most
+fill t 15/55
+set t "second 15"
+then paint G blue
+set G "awake"
+then fill t 1
+set t "second 55"
+then show p4
+then show c4
+then move c4 2.69,2.68
+then hide c4
+paint D[15..17] blue
+then paint p1[0]+p2[0]+p3[0]+p4[0] green
+set o2 "25 for each pod: 36 pods ask for 900, all given"
+expect 18 D blue
+expect 4 p1+p2+p3+p4 green

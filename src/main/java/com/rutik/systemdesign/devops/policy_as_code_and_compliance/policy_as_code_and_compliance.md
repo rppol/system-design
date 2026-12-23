@@ -164,12 +164,25 @@ One `ConstraintTemplate` — the reusable Rego plus its parameter schema — is 
 ```rego
 package k8sprivileged
 
+# A file is the object itself; an admission review holds it one level down.
+resource := input.review.object if input.review else := input
+
+# A Pod holds its containers in spec, a Deployment in spec.template.spec.
+pod := resource.spec.template.spec if resource.spec.template else := resource.spec
+
+containers contains c if {
+  some field in ["containers", "initContainers", "ephemeralContainers"]
+  c := pod[field][_]
+}
+
 violation contains {"msg": msg} if {
-  c := input.review.object.spec.containers[_]
+  c := containers[_]
   c.securityContext.privileged == true
   msg := sprintf("privileged container not allowed: %v", [c.name])
 }
 ```
+
+The two helper rules let one policy serve both gates. A rule that reads only `input.review.object.spec.containers` finds nothing in a Deployment file and lets every init container through. A CronJob holds its Pod in `spec.jobTemplate.spec.template.spec`, so it needs one more branch in `pod`. Without that branch, its file passes unchecked.
 
 The `contains` and `if` keywords are mandatory in Rego v1, the syntax OPA and Conftest evaluate by default. Gatekeeper still parses ConstraintTemplates as Rego v0 unless the template opts in with `source.version: "v1"`, shown below — so a policy copied between the two gates needs the opt-in to keep one dialect everywhere.
 
@@ -207,15 +220,19 @@ violation contains msg if { line1; line2; line3 }
 
 Now the same rule against a Pod where all three are unprivileged: no binding satisfies the body, the set stays empty, `count(violation) = 0`, and the Pod is admitted. That is precisely what the two `opa test` cases below assert — `== 1` for the privileged fixture, `== 0` for the clean one.
 
-The `[_]` is where the safety comes from. Written without iteration, the rule would only inspect `containers[0]` and a privileged container in second position would sail through — which is exactly the "a Rego typo can silently allow everything" pitfall in section 10. An empty set is indistinguishable from a policy that never fired, so a rule that matches nothing and a rule that is broken look identical in production. Only the test suite tells them apart.
+The `[_]` is where the safety comes from. Written with `containers[0]` instead, the rule would only inspect the first container and a privileged container in second position would sail through — which is exactly the "a Rego typo can silently allow everything" pitfall in section 10. An empty set is indistinguishable from a policy that never fired, so a rule that matches nothing and a rule that is broken look identical in production. Only the test suite tells them apart.
+
+<!-- clip rule-that-checks-nothing-stays-green -->
 
 **Conftest in CI.** Conftest runs the same Rego against files. Point it at a Kubernetes manifest or a `terraform show -json` plan:
 
 ```bash
-conftest test deployment.yaml --policy ./policies
-# FAIL - deployment.yaml - privileged container not allowed: nginx
+conftest test deployment.yaml --policy ./policies --all-namespaces
+# FAIL - deployment.yaml - k8sprivileged - privileged container not allowed: nginx
 # exit code 1 fails the pipeline
 ```
+
+Conftest reads only the Rego package `main` by default. Without `--all-namespaces` the rule in `k8sprivileged` never runs, and the test passes.
 
 **Gatekeeper deployment.** The ConstraintTemplate registers the Rego; the Constraint scopes and parameterizes it.
 
@@ -242,7 +259,8 @@ spec:
             rego: |
               package k8sallowedrepos
               violation contains {"msg": msg} if {
-                image := input.review.object.spec.containers[_].image
+                some field in ["containers", "initContainers", "ephemeralContainers"]
+                image := input.review.object.spec[field][_].image
                 not startswith_any(image, input.parameters.repos)
                 msg := sprintf("image %v not from an approved registry", [image])
               }
@@ -255,6 +273,7 @@ metadata:
 spec:
   enforcementAction: deny      # or 'dryrun' / 'warn' during rollout
   match:
+    kinds: [{ apiGroups: [""], kinds: ["Pod"] }]
     namespaces: ["prod"]
   parameters:
     repos: ["myrepo/", "registry.internal/"]
@@ -311,6 +330,11 @@ spec:
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
         resources: [pods]
+  matchConditions:             # leave a Pod alone that sets its own profile
+    - name: no-profile-yet
+      expression: >-
+        !has(object.spec.securityContext) ||
+        !has(object.spec.securityContext.seccompProfile)
   mutations:
     - patchType: ApplyConfiguration
       applyConfiguration:
@@ -323,12 +347,11 @@ spec:
 
 Kyverno 1.17 shipped the CEL policy types at GA, splitting a ClusterPolicy's rule kinds
 into separate types under `policies.kyverno.io/v1`: `ValidatingPolicy`, `MutatingPolicy`,
-`GeneratingPolicy`, `ImageValidatingPolicy` and `DeletingPolicy`. **Kyverno 1.19
-(2026-08-20) is where `kyverno.io/v1` `ClusterPolicy`/`Policy` are officially deprecated,
-and it is the last release with full support for them** — 1.19 reached feature parity
-between the CEL types and the legacy ones, and removal lands in v1.20. If you are running
-1.19 today you are on the final supported release for the old types, so treat the
-migration as scheduled work, not a someday item. A mutation is now a CEL `ApplyConfiguration` expression rather than a
+`GeneratingPolicy`, `ImageValidatingPolicy` and `DeletingPolicy`. **Kyverno 1.20
+(2026-11-12) does not run `kyverno.io/v1` `ClusterPolicy` and `Policy` objects.** They stay
+in the cluster and you can read, export and delete them, but they enforce nothing. Kyverno
+1.19 is the last release that runs them, so move every policy to the CEL types before you
+upgrade to 1.20. A mutation is a CEL `ApplyConfiguration` expression rather than a
 strategic-merge patch — more verbose, but one expression language across every policy
 type instead of a per-rule DSL.
 
@@ -354,8 +377,8 @@ opa test . -v   # PASS: 2/2
 
 ```bash
 terraform plan -out=tf.plan && terraform show -json tf.plan > plan.json
-conftest test plan.json --policy ./policies/terraform
-# FAIL - plan.json - security group sg-web allows 0.0.0.0/0 on port 22
+conftest test plan.json --policy ./policies/terraform --all-namespaces
+# FAIL - plan.json - terraform.sg - security group sg-web allows 0.0.0.0/0 on port 22
 ```
 
 ```rego
@@ -394,7 +417,7 @@ These admission policies complement the Pod Security Standards covered in [kuber
 | Failure blast radius | Blocks a merge | Webhook down can block ALL writes (failurePolicy) |
 | Best role | Developer guardrail | Non-bypassable backstop |
 
-A key admission-specific risk: a `failurePolicy: Fail` webhook that becomes unavailable can block all matching API writes cluster-wide, so scope `namespaceSelector` tightly and monitor webhook health. Gatekeeper vs Kyverno: Gatekeeper offers full Rego expressiveness for complex logic, while Kyverno's YAML is easier for teams without Rego skills and uniquely supports mutate and generate.
+A key admission-specific risk: a `failurePolicy: Fail` webhook that becomes unavailable can block all matching API writes cluster-wide, so scope `namespaceSelector` tightly and monitor webhook health. Gatekeeper vs Kyverno: Gatekeeper offers full Rego expressiveness for complex logic, while Kyverno's YAML is easier for teams without Rego skills and can also generate resources. Both can mutate a request: Kyverno with a `MutatingPolicy`, Gatekeeper with mutators such as `Assign`.
 
 ---
 
@@ -470,7 +493,7 @@ The fix prevents a webhook outage from blocking the very system namespaces that 
 | Tool | Layer | Language | Capabilities | Best for |
 |------|-------|----------|--------------|----------|
 | OPA / Rego | Engine | Rego | Generic decision API | Cross-domain policy, complex logic |
-| Gatekeeper | K8s admission | Rego (templates) | validate, audit | Rego-fluent teams, OPA reuse |
+| Gatekeeper | K8s admission | Rego (templates) | validate, mutate, audit | Rego-fluent teams, OPA reuse |
 | Kyverno | K8s admission | YAML | validate, mutate, generate | Teams avoiding Rego, defaults injection |
 | Conftest | CI / files | Rego | validate any structured file | Terraform/K8s/Dockerfile in pipeline |
 | Checkov | CI / IaC | Python rules | IaC misconfig scan, 1000+ built-ins | Fast out-of-box Terraform coverage |
@@ -492,9 +515,9 @@ Policy as code expresses governance rules as version-controlled, testable code t
 A ConstraintTemplate defines reusable Rego logic plus a parameter schema (the "what kind of check"), and a Constraint instantiates that template with concrete values and a scope (the "applied here with these settings"). This two-layer design lets one template like "allowed repositories" be reused by many constraints with different repo lists per namespace. It mirrors a class-versus-instance relationship and avoids duplicating Rego for every variation.
 
 **Q: When would you choose Kyverno over Gatekeeper?**
-**Short:** Choose Kyverno for Kubernetes-native YAML plus mutation and generation of defaults; choose Gatekeeper for Rego's full expressiveness on complex cross-field logic.
+**Short:** Choose Kyverno for Kubernetes-native YAML and for generating resources; choose Gatekeeper for Rego's full expressiveness on complex cross-field logic.
 
-Choose Kyverno when your team prefers Kubernetes-native YAML over learning Rego and when you need mutation or generation, not just validation. Kyverno can inject secure defaults (mutate) and create dependent resources like default NetworkPolicies (generate), which Gatekeeper does not natively do as cleanly. Choose Gatekeeper when you need the full expressiveness of Rego for complex cross-field logic or want to reuse existing OPA policies.
+Choose Kyverno when your team prefers Kubernetes-native YAML over learning Rego and when you need to generate resources, not just validate them. Kyverno can create dependent resources like default NetworkPolicies (generate), which Gatekeeper cannot. Both can inject secure defaults (mutate). Choose Gatekeeper when you need the full expressiveness of Rego for complex cross-field logic or want to reuse existing OPA policies.
 
 **Q: Why run the same policy at both CI and admission time?**
 **Short:** CI checks give fast, bypassable feedback before merge, while admission checks are enforced by the API server and can't be skipped, so running both closes the gap.
@@ -611,5 +634,7 @@ spec:
     excludedNamespaces: ["kube-system", "gatekeeper-system"]
     namespaces: ["team-a", "team-b"]
 ```
+
+<!-- clip flip-to-deny-bites-at-the-next-restart -->
 
 **Outcome.** Over a 2-week dryrun, Gatekeeper's audit (every 60s) surfaces 23 privileged pods and 11 public-registry images across teams; each is fixed or given an expiring, version-controlled waiver. After flipping to deny, the next attempt to deploy a privileged pod is rejected at the API server in ~12ms with a HIPAA-mapped message, and a direct `kubectl apply` of a Docker Hub image is blocked identically. Quarterly audit prep drops from a 3-day manual sweep to a single query over policy results plus the weekly kube-bench report. See [kubernetes_security](../kubernetes_security/kubernetes_security.md) for the pod-runtime baseline these policies enforce and [infrastructure_as_code_terraform](../infrastructure_as_code_terraform/infrastructure_as_code_terraform.md) for the Conftest-against-Terraform integration.

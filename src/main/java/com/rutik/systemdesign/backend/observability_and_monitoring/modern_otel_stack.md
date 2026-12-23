@@ -365,6 +365,7 @@ connectors:
     dimensions:
       - name: http.route
       - name: http.response.status_code
+  forward/to-sampling: {}
 
 exporters:
   otlp/tempo:
@@ -376,8 +377,12 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [transform/route_template, filter/drop_health_checks, tail_sampling, batch]
-      exporters: [otlp/tempo, spanmetrics]
+      processors: [transform/route_template, filter/drop_health_checks]
+      exporters: [spanmetrics, forward/to-sampling]   # metrics count every span, before the sampler
+    traces/sampled:
+      receivers: [forward/to-sampling]
+      processors: [tail_sampling, batch]
+      exporters: [otlp/tempo]
     metrics:
       receivers: [otlp, spanmetrics]
       processors: [batch]

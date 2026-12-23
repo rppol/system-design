@@ -1,0 +1,89 @@
+# The cluster has a free node. Why does the pod with a disk still wait?
+writer devops-12
+page devops/kubernetes_storage_and_state/kubernetes_storage_and_state.md
+stage 3.6 3.95 100
+K gear 2.3,1.0 purple h=32 "disk maker" ""
+P pod 1.0,1.0 blue h=32 "new pod" ""
+S gear 3.6,1.0 grey h=32 "scheduler" "picks a node"
+ZA cells 1.38,2.62 grey "_" side=172 tall=146 "zone 1a"
+ZB cells 3.22,2.62 grey "_" side=172 tall=146 "zone 1b"
+A cells 1.02,2.55 grey "app app | app app" side=36 tall=36
+B cells 3.6,2.55 grey "app app | _ app" side=36 tall=36
+at text 1.02,3.12 "node, full"
+bt text 3.6,3.12 "node, 1 free"
+D database 1.88,2.88 blue hidden h=34 "disk"
+E database 2.6,2.88 blue hidden h=34 "disk"
+Q pod 3.4,2.91 green hidden h=26
+c value 1.46,0.84 blue hidden "claim"
+lg text 0.53,3.66 left "app: a used place. orange: waits. red: no. green: runs"
+o1 text 0.53,3.95 left ""
+o2 text 0.53,4.15 left ""
+
+> A new pod orders a disk with a claim. There are two zones: two separate sites.
+quote **Pitfall 2 — `Immediate` binding in a multi-AZ cluster.**
+quote the only node with room is in 1b
+show c from P
+expect 1 c blue
+
+> With "Immediate" the disk is made at once, before the pod has a node: in 1a.
+quote The PV is provisioned in AZ 1a before scheduling
+move c 1.8,0.84
+then show D from K
+set K "makes it now"
+expect 1 D blue
+
+> A disk stays in its zone. So only the node in 1a will do, and that one is full.
+quote so the scheduler may use only nodes in 1a
+send D S "only 1a"
+then send S A[0,1] "room?"
+then send A[0,1] S "no" red
+then paint A[0..3] red
+expect 4 A red
+
+> The node in 1b has room, but it cannot reach a disk in 1a. The pod waits.
+quote no node fits and the Pod is stuck Pending with a volume node affinity conflict
+send S B[0,1] "room?"
+then send B[0,1] S "yes" green
+then send B[1,0] D lost
+then paint P orange
+set P "waits"
+set o1 "disk first: it picks the zone, and no node there is free"
+expect 1 P orange
+
+> Start again with WaitForFirstConsumer. The claim comes, but no disk is made yet.
+quote it defers creating the EBS volume until the scheduler picks a node
+hide D+c
+paint A[0..3] grey
+paint P blue
+set P ""
+set K ""
+then show c from P
+then move c 1.8,0.84
+then paint K orange
+set K "waits for a node"
+expect 1 K orange
+
+> Now the scheduler is free to look in both zones. It picks the node in 1b.
+quote WaitForFirstConsumer` delays provisioning until the scheduler picks a node
+send S A[0,1] "room?"
+send S B[0,1] "room?"
+then send A[0,1] S "no" red
+send B[0,1] S "yes" green
+then send S K "1b"
+then paint K purple
+set K "makes it in 1b"
+expect 1 K purple
+
+> The disk is made in 1b too, next to the node. The pod starts there.
+quote then creates the volume in that node's AZ, guaranteeing they match
+show E from K
+then move P 3.1,1.78
+then move P 3.1,2.91
+then move P 3.4,2.91
+then hide P
+show Q
+set bt "node, full"
+then link E Q
+then set o2 "node first: the disk is made in the zone of the node"
+expect 1 Q green
+expect 1 E blue

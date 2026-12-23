@@ -119,7 +119,7 @@ flowchart LR
     class MAIN base
 ```
 
-A merge to `main` is the only deploy trigger: ArgoCD/Flux continuously reconciles the cluster to match Git, and drift detection re-triggers reconciliation if the live state ever diverges.
+A merge to `main` is the only deploy trigger: ArgoCD/Flux continuously compares the cluster with Git and applies each new commit. Flux also reverts a change made by hand; ArgoCD does so only with `selfHeal: true`.
 
 ---
 
@@ -237,6 +237,8 @@ git reflog                       # shows HEAD's movement history with old SHAs
 git reset --hard 9f8e7d          # restore to the pre-rebase state
 ```
 
+<!-- clip rebase-moves-the-pointer-old-commits-stay -->
+
 ### Bisecting to find a bad commit
 
 ```bash
@@ -317,6 +319,8 @@ git push --force-with-lease --force-if-includes origin my-own-branch
 #                       which closes the hole a stray background fetch opens up
 # Recovery for victims: git reflog -> git reset --hard <their-old-sha>
 ```
+
+<!-- clip background-fetch-lets-the-lease-pass -->
 
 **Pitfall 2 — Committing secrets.** An API key lands in a commit; even after deletion it lives in history forever and must be treated as compromised.
 
@@ -446,9 +450,9 @@ They are easier to review, revert (`git revert <sha>` cleanly undoes one change)
 `--force` overwrites the remote branch unconditionally, potentially erasing commits someone else pushed after your last fetch. `--force-with-lease` only overwrites if the remote is still at the SHA you last saw, aborting if someone else pushed in between — so it protects against clobbering others' work. Even so, reserve force-pushing for your own branches.
 
 **Q: How do you recover a branch that was deleted with `git branch -D`, after the reflog for that branch name is gone?**
-**Short:** `git reflog show HEAD` still lists the commit HEAD pointed to right before the delete, letting you recreate the branch from that SHA until garbage collection prunes it.
+**Short:** `git reflog show HEAD` still lists the branch tip if you ever had it checked out here; recreate the branch from that SHA before garbage collection. If not, search with `git fsck`.
 
-Deleting a branch removes its own reflog, but the commits stay reachable through HEAD's reflog or a full object-database scan until garbage collection runs. `git reflog show HEAD` lists every commit HEAD pointed to, including the tip of the deleted branch right before the delete, so `git switch -c recovered <that-sha>` restores it; if that's not enough, `git fsck --unreachable --no-reflog` surfaces dangling commits directly from the object database. This window isn't infinite — unreachable objects referenced only by expired reflog entries are pruned by `git gc`, with entries for unreachable commits expiring after 30 days by default and reachable ones after 90. If you delete the wrong branch, stop making new commits and run the recovery immediately, since every subsequent `git gc` shrinks the window.
+Deleting a branch removes its own reflog, but the commits stay in the object database until garbage collection prunes them. `git branch -D` prints the SHA of the deleted tip, so look in the terminal first. `git reflog show HEAD` lists every commit that HEAD pointed to, so the tip is there if the branch was checked out in this clone while it had that tip, and `git switch -c recovered <that-sha>` restores it. For a branch that was never checked out here, `git fsck --unreachable --no-reflogs` finds dangling commits directly in the object database. This window isn't infinite — unreachable objects referenced only by expired reflog entries are pruned by `git gc`, with entries for unreachable commits expiring after 30 days by default and reachable ones after 90. If you delete the wrong branch, stop making new commits and run the recovery immediately, since every subsequent `git gc` shrinks the window.
 
 **Q: Under what concrete conditions would you deliberately choose GitFlow over trunk-based development?**
 **Short:** Choose GitFlow when you must maintain several released versions in production simultaneously, not for a single continuously-deployed SaaS environment.
@@ -526,8 +530,9 @@ Off-peak the single replica looks fine; the moment traffic peaks, the undersized
 ```bash
 # BROKEN approach: hot-patch the live cluster to stop the bleeding.
 kubectl patch hpa app -p '{"spec":{"minReplicas":3}}'
-#   -> cluster now DIVERGES from Git. ArgoCD detects drift and REVERTS your patch
-#      back to minReplicas=1 on the next sync. The fire reignites.
+#   -> cluster now DIVERGES from Git. With selfHeal: true (off by default) ArgoCD
+#      REVERTS your patch to minReplicas=1 within seconds. Without it, the patch
+#      stays until the next sync. The fire reignites.
 ```
 
 ```bash
@@ -535,9 +540,11 @@ kubectl patch hpa app -p '{"spec":{"minReplicas":3}}'
 git revert <sha-of-PR-482>          # creates a new commit undoing the change
 git push origin main                # ArgoCD reconciles -> minReplicas back to 3
 #   Recovery is auditable (the revert commit), and there is zero drift.
-# For instant relief while the revert merges, ArgoCD can also be told to roll back
-# the Application to the previous synced revision (argocd app rollback).
+# argocd app rollback is refused while automated sync is on. For relief before the
+# merge, turn automated sync off for this app, roll back, and turn it on after the merge.
 ```
+
+<!-- clip hand-edit-is-put-back -->
 
 **Outcome:** the revert restored `minReplicas: 3` within one sync cycle (~1–3 min), the incident was fully captured in Git history (offending PR + revert), and the postmortem added a policy check (`conftest`/OPA) rejecting HPA configs where `minReplicas < 2` for production services.
 

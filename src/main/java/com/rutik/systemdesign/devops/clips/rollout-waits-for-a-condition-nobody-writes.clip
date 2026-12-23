@@ -1,0 +1,110 @@
+# The first cluster runs the new version. Why does the second never get it?
+writer devops-13
+page devops/multi_cluster_and_fleet_management/multi_cluster_and_fleet_management.md
+stage 3.6 4.05 100
+example 0 1 2 3 15 30 45 60 three clusters, two versions of an app, and one hour of waiting
+B1 cells 2.87,1.3 grey "_" side=234 tall=46 "cluster 1"
+B2 cells 2.87,2.0 grey "_" side=234 tall=46 "cluster 2"
+B3 cells 2.87,2.7 grey "_" side=234 tall=46 "cluster 3"
+E1 cells 3.52,1.3 grey "_" side=88 tall=36
+E2 cells 3.52,2.0 grey "_" side=88 tall=36
+E3 cells 3.52,2.7 grey "_" side=88 tall=36
+a1 value 2.02,1.3 grey "v1"
+a2 value 2.02,2.0 grey "v1"
+a3 value 2.02,2.7 grey "v1"
+n1 value 2.02,1.3 blue hidden "v2"
+n2 value 2.02,2.0 blue hidden "v2"
+n3 value 2.02,2.7 blue hidden "v2"
+r1 value 2.72,1.3 purple hidden "rule"
+r2 value 2.72,2.0 purple hidden "rule"
+r3 value 2.72,2.7 purple hidden "rule"
+z1 dot 2.37,1.3 green hidden
+z2 dot 2.37,2.0 green hidden
+z3 dot 2.37,2.7 green hidden
+w1 value E1[0] green hidden "busy: no"
+y2 value E2[0] orange hidden "busy: yes"
+w2 value E2[0] green hidden "busy: no"
+w3 value E3[0] green hidden "busy: no"
+d1 text 1.7,1.3 ""
+d2 text 1.7,2.0 ""
+d3 text 1.7,2.7 ""
+K gear 0.92,2.16 grey h=30 "rollout" ""
+U user 0.92,3.3 grey h=30 "you"
+t bar 2.35,3.27 orange w=110 0 "waits" "0 min"
+lg text 0.53,3.68 left "box at the right: the entry Progressing, busy or not"
+lh text 0.53,3.86 left "blue: starts. green: runs. orange: busy or waits"
+o1 text 0.53,4.11 left ""
+o2 text 0.53,4.29 left ""
+
+> A rollout sends version 2 to one cluster first. It starts there and runs well.
+quote Progressive advances cluster by cluster
+show n1 from K
+then hide a1
+then paint n1 green
+expect 1 n1 green
+
+> Before the next cluster, the rollout asks cluster 1: are you still busy?
+quote does not move on until one current cluster succeeds
+send K d1 "busy?"
+then send d1 K "empty"
+then set K "waits"
+paint K orange
+expect 1 K orange
+
+> Nobody has written the entry. The rollout takes that as busy and waits for ever.
+quote If `Progressing` is undefined the rollout treats the work as still progressing and never advances to the next cluster
+fill t 1/4
+set t "15 min"
+then fill t 2/4
+set t "30 min"
+then fill t 3/4
+set t "45 min"
+then fill t 1
+set t "60 min"
+then send K d1 "busy?"
+then send d1 K "empty"
+then set o1 "empty entry: clusters 2 and 3 stay on version 1"
+expect 2 a2+a3 grey
+
+> You add a rule. It looks at the app and writes the entry.
+quote must be defined with CEL in `manifestConfigs`
+show r1 from U
+then show z1 from n1
+then hide z1
+show w1 from r1
+expect 1 r1 purple
+
+> Now the answer is no, so the rollout goes on to cluster 2.
+quote `Progressing=False` is Succeeded
+send K d1 "busy?"
+then send d1 K "no" grey
+then paint K grey
+set K ""
+fill t 0
+set t "0 min"
+then show n2 from K
+show r2 from K
+then hide a2
+then show z2 from n2
+then hide z2
+show y2 from r2
+expect 1 n2 blue
+
+> When version 2 runs there, the rule writes no, and cluster 3 is next.
+quote moves on only when every cluster in the current group has succeeded
+quote cluster by cluster
+paint n2 green
+then show z2 from n2
+then hide z2+y2
+show w2 from r2
+then send K d2 "busy?"
+then send d2 K "no" grey
+then show n3 from K
+show r3 from K
+then hide a3
+then paint n3 green
+then show z3 from n3
+then hide z3
+show w3 from r3
+set o2 "with the rule: all 3 clusters get version 2"
+expect 3 n1+n2+n3 green

@@ -1,0 +1,123 @@
+# Your push has a safety check. How can it still delete the work of a teammate?
+writer devops-16
+page devops/version_control_and_git_workflows/version_control_and_git_workflows.md
+stage 3.6 4.15 100
+L cells 1.75,1.35 grey "_" side=240 tall=46 "the branch on the server"
+W cells 1.75,2.75 grey "_" side=240 tall=46 below "your branch on your laptop"
+C cells 3.6,2.75 grey "_" side=82 tall=46 below "last seen"
+K cells 2.6,2.05 grey "_ _" side=46 tall=42 below "server = last seen?"
+M user 3.6,1.5 orange h=28 "teammate"
+a1 value 1,1.35 grey "A"
+d1 value 1.75,1.35 blue "D"
+y1 value 2.5,1.35 orange hidden "Y"
+a2 value 1,2.75 grey "A"
+d2 value 1.75,2.75 blue "D"
+n1 value 1.75,1.35 blue hidden "D"
+n2 value 2.5,1.35 orange hidden "Y"
+e1 value 1.75,2.75 blue hidden "D2"
+p1 value 1.75,2.75 blue hidden "D2"
+k1 value 2.5,1.35 orange hidden "Y"
+k2 value 3.6,2.75 blue hidden "D"
+k3 value 3.6,2.75 orange hidden "Y"
+J cells 1.02,2.05 grey hidden "_ _" side=46 tall=42 below "in yours?"
+q1 value 3.6,2.75 orange hidden "Y"
+lg text 0.53,3.55 left "blue: your work. orange: the work of the teammate"
+lh text 0.53,3.72 left "red: refused or lost. green: the two are the same"
+o1 text 0.53,4.0 left ""
+o2 text 0.53,4.18 left ""
+
+> D is your commit on the server. Your laptop keeps a note: last seen there, D.
+quote your local remote-tracking ref (`refs/remotes/origin/<branch>`)
+show n1
+then move n1 3.3,1.95
+then move n1 3.6,2.75
+expect 1 n1 blue
+
+> You rewrite D on your laptop: it becomes D2. A teammate adds Y on the server.
+quote rewrites feat/x commits
+quote someone else pushed in between
+hide d2
+show e1
+then show y1 from M
+expect 1 y1 orange
+
+> You push with a lease: Git first compares the server with your note.
+quote It compares the remote branch's current value against your local remote-tracking ref
+show p1
+then move p1 1.75,2.05
+then show k1+k2
+then move k1 2.35,2.05
+move k2 2.85,2.05
+expect 1 k1 orange
+expect 1 k2 blue
+
+> Y is not D. So the server has work that you never saw: the push is refused.
+quote refuses the push if they differ
+paint K[0..1] red
+then paint p1 red
+then move p1 1.75,2.75
+then hide p1
+expect 2 K red
+expect 1 y1 orange
+
+> Then your editor fetches in the background. The note says Y now, unseen by you.
+quote an IDE's background fetch
+hide k1+k2
+paint K[0..1] grey
+move k1 2.5,1.35
+paint p1 blue
+then show n2
+then move n2 3.3,1.95
+then hide n1
+move n2 3.6,2.75
+expect 1 n2 orange
+
+> You push again. Y is the same as Y, so the push passes, and Y is lost.
+quote once the tracking ref matches the remote, the lease passes and you clobber the teammate's commit anyway
+show p1
+then move p1 1.75,2.05
+then show k1+k3
+then move k1 2.35,2.05
+move k3 2.85,2.05
+then paint K[0..1] green
+then move p1 1.75,1.35
+hide d1
+then paint y1 red
+then dim y1
+then set o1 "lease only: the push passes, Y is lost"
+expect 2 K green
+expect 1 p1 blue
+
+> Go back. With --force-if-includes Git also asks: was Y ever in your branch?
+quote Add `--force-if-includes`, which additionally requires the remote-tracking tip to be reachable from your branch's reflog
+hide k1+k3+p1
+show J
+paint y1 orange
+show y1+d1
+paint K[0..1] grey
+then move p1 1.75,2.75
+move k1 2.5,1.35
+move k3 3.6,2.75
+then show p1
+then move p1 1.75,2.05
+then show k1+k3
+then move k1 2.35,2.05
+move k3 2.85,2.05
+then paint K[0..1] green
+then show q1
+then move q1 2.15,2.75
+then move q1 1.38,2.75
+then move q1 0.77,2.05
+then set J[1] "no"
+paint J[0..1] red
+expect 1 q1 orange
+expect 2 J red
+
+> It was not. So the push is refused until you take Y into your branch.
+quote proof you really integrated it
+paint p1 red
+then move p1 1.75,2.75
+then hide p1
+then set o2 "lease and --force-if-includes: refused, Y is safe"
+expect 1 y1 orange
+expect 1 d1 blue

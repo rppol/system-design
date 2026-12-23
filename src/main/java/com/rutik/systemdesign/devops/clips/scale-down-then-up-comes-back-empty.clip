@@ -1,0 +1,112 @@
+# Scale a database down to 2 pods and up to 3 again. Where did the data go?
+writer devops-12
+page devops/kubernetes_storage_and_state/kubernetes_storage_and_state.md
+stage 3.6 4.4 100
+example 0 1 the names pg-0 and pg-1 of the other two pods
+U person 0.92,1.1 grey h=30 "you"
+K gear 0.92,2.36 grey h=30 "controller" "wants 3 pods"
+W cells 0.92,3.4 purple below "Delete" side=66 tall=28 "whenScaled"
+P0 pod 2.0,1.0 green h=28 "pg-0"
+P1 pod 2.0,1.8 green h=28 "pg-1"
+P2 pod 2.0,2.6 green h=28 "pg-2"
+c0 value 2.8,0.84 blue "claim"
+c1 value 2.8,1.64 blue "claim"
+c2 value 2.8,2.44 blue "claim"
+n2 value 2.8,2.44 blue hidden "claim"
+k0 database 3.65,1.0 blue h=28 "data"
+k1 database 3.65,1.8 blue h=28 "data"
+k2 database 3.65,2.6 blue h=28 "data"
+m2 database 3.65,2.6 grey hidden h=28 "empty"
+S gear 2.5,3.56 grey h=30 "disk driver"
+R cells 3.6,3.4 purple below "Delete" side=66 tall=28 "reclaimPolicy"
+lg text 0.53,4.05 left "claim: an order for a disk. blue disk: data. red: deleted"
+o1 text 0.53,4.35 left ""
+o2 text 0.53,4.53 left ""
+link c0 k0
+link c1 k1
+link c2 k2
+
+> A database has 3 pods. Each writes through its own claim to its own disk.
+quote so each replica gets its own EBS-backed PVC that follows it
+send P0 c0
+send P1 c1
+send P2 c2
+then send c0 k0
+send c1 k1
+send c2 k2
+expect 3 k0+k1+k2 blue "data"
+
+> You scale down from 3 to 2 pods. The controller stops the last one, pg-2.
+quote Scaling from 3 to 2 under `whenScaled: Delete` garbage-collects `data-pg-2`
+send U K "2 pods"
+then set K "wants 2 pods"
+then send K P2 "stop"
+then dim P2
+expect 2 P0+P1 green
+
+> First setting: whenScaled is Delete. The pod is gone, so its claim is deleted.
+quote the garbage collector deletes them after the Pod is gone
+hide P2
+send W K "Delete"
+then send K c2 "delete" red
+then paint c2 red
+unlink c2 k2
+dim c2
+expect 3 k0+k1+k2 blue "data"
+
+> Second setting: reclaimPolicy is Delete. No claim, so the disk and its data go.
+quote with a `Delete` reclaim policy the EBS volume goes with it
+send c2 S "gone"
+send R S "Delete"
+then send S k2 "delete" red
+then fail k2
+name k2 "deleted"
+expect 2 k0+k1 blue "data"
+
+> You scale up to 3 again. pg-2 gets a new claim and a new disk. It is empty.
+quote so scaling back to 3 starts `pg-2` on an empty volume
+hide c2
+hide k2
+send U K "3 pods"
+then set K "wants 3 pods"
+then show P2 from K
+then show n2 from P2
+then send n2 S "new"
+then show m2 from S
+then link n2 m2
+then set o1 "Delete and Delete: pg-2 comes back with an empty disk"
+expect 1 m2 grey "empty"
+expect 2 k0+k1 blue "data"
+
+> Go back to the start. This time whenScaled is Retain, the default.
+quote keep `whenScaled: Retain` (the default) for stores whose replicas own unique data
+hide P2+n2+m2
+unlink n2 m2
+set W[0] "Retain"
+heal k2 blue
+name k2 "data"
+then show P2+c2+k2
+paint c2 blue
+then link c2 k2
+expect 3 k0+k1+k2 blue "data"
+
+> You scale down to 2. pg-2 stops, but nobody deletes its claim. The disk stays.
+quote each `Retain` (default) or `Delete`
+send U K "2 pods"
+then set K "wants 2 pods"
+then send K P2 "stop"
+then dim P2
+then send W K "Retain"
+expect 3 c0+c1+c2 blue
+expect 3 k0+k1+k2 blue "data"
+
+> You scale up to 3. pg-2 finds its old claim, and with it all its data.
+quote the replacement reuses the existing PVC
+hide P2
+send U K "3 pods"
+then set K "wants 3 pods"
+then show P2 from K
+then send P2 c2
+then set o2 "Retain: pg-2 comes back and finds its data"
+expect 3 k0+k1+k2 blue "data"
+expect 3 P0+P1+P2 green

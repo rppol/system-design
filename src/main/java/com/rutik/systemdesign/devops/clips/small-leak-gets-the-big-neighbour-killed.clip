@@ -1,0 +1,112 @@
+# The app has no leak. Why is it the one that gets killed?
+writer devops-12
+page devops/linux_and_os_fundamentals/linux_and_os_fundamentals.md
+stage 3.6 3.75 100
+example 0 1 2 the counts of kills in this drawing
+example 25 120 each red block is about 25 Mi, and 120 Mi is a limit chosen here
+math 820 + 90 + 40 = 950
+math 950 + 25 = 975
+math 975 + 25 = 1000
+math 1000 + 24 = 1024
+math 820 + 164 + 40 = 1024
+math 1024 - 820 = 204
+math 90 + 30 = 120
+math 820 + 40 + 120 = 980
+math 820 + 40 = 860
+t text 0.6,0.65 left "limit of the pod: 1024 Mi"
+u text 3.8,0.65 right "used: 0 Mi"
+ta text 1.88,0.86 "app"
+tl text 3.27,0.86 right "logs"
+tp text 3.32,0.86 left "proxy"
+B cells 2.2,1.27 grey "_" side=324 tall=56
+W cells 3.468,1.27 orange hidden "_" side=39 tall=50
+A cells 1.88,1.27 blue hidden "_" side=254 tall=44
+G cells 3.22,1.27 grey hidden "_" side=11 tall=44
+P cells 3.43,1.27 purple hidden "_" side=27 tall=44
+l1 cells 3.613,1.27 red hidden "_" side=6 tall=40
+l2 cells 3.69,1.27 red hidden "_" side=6 tall=40
+l3 cells 3.767,1.27 red hidden "_" side=6 tall=40
+K gear 3.1,2.42 grey h=32 "kernel" ""
+sA value 0.9,2.42 blue hidden "app 820"
+sG value 1.62,2.42 grey hidden "logs 40"
+sP value 2.4,2.42 purple hidden "proxy 164"
+n text 0.6,2.95 left "app killed: 0 times"
+lg text 0.53,3.23 left "red: leak. gold: biggest. orange: own limit. cross: killed"
+o1 text 0.53,3.52 left ""
+o2 text 0.53,3.7 left ""
+
+> Three containers share the memory of one pod. The app is big. That is normal.
+quote Three containers share one 1 Gi limit, set on the Pod
+quote 1Gi  =  1024 x 1024 x 1024
+show A
+then show G
+then show P
+set u "used: 950 Mi"
+expect 1 A blue
+
+> The small proxy leaks: it takes memory and gives none back, from 90 to 164 Mi.
+quote The sidecar proxy leaks and has grown from 90 Mi to 164 Mi, so the sum is at the limit
+show l1 from P
+then set u "used: 975 Mi"
+show l2 from P
+then set u "used: 1000 Mi"
+show l3 from P
+then set u "used: 1024 Mi, full"
+expect 3 l1+l2+l3 red
+
+> The pod is full, so the kernel must kill one. It asks only: who is the biggest?
+quote it ranks candidates by how much memory each one would free, then kills the biggest
+show sA from A
+show sG from G
+show sP from P
+then paint sA gold
+expect 1 sA gold
+
+> It kills the app, which did nothing wrong. The proxy with the leak runs on.
+quote a well-behaved memory-hungry process is killed for a small leaky neighbour's pressure
+send K A "kill" red
+then fail A
+set n "app killed: 1 time"
+set u "used: 204 Mi"
+then dim A
+expect 3 l1+l2+l3 red
+expect 1 P purple
+
+> The app starts again, but the leak is still there. Full again, killed again.
+quote then kills the biggest
+heal A blue
+show A
+then set u "used: 1024 Mi, full"
+then send K A "kill" red
+then fail A
+set n "app killed: 2 times"
+set u "used: 204 Mi"
+then dim A
+set o1 "one shared limit: the biggest is killed, not the leak"
+expect 3 l1+l2+l3 red
+
+> Start again. Now the proxy has a limit of its own, here 120 Mi. It leaks again.
+quote A memory limit on the leaking container itself changes the scope
+hide l1+l2+l3+sA+sG+sP
+heal A blue
+show A
+set n "app killed: 0 times"
+set u "used: 950 Mi"
+then show W
+then show l1 from P
+then set u "used: 980 Mi"
+expect 1 W orange
+expect 1 l1 red
+
+> At 120 Mi it hits its own limit. Only the proxy is killed. The app runs on.
+quote if it is lower than the 164 Mi left for that container, only that container is killed
+send K P "kill" red
+then fail P
+hide l1
+set n "app killed: 0 times. proxy killed: 1 time"
+set u "used: 860 Mi"
+then heal P purple
+set u "used: 950 Mi"
+set o2 "own limit for the proxy: only the proxy is killed"
+expect 1 A blue
+expect 1 P purple

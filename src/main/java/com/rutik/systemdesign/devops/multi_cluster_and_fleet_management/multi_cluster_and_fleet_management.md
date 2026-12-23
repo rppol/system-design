@@ -219,24 +219,26 @@ flowchart LR
 
 *Decision groups are the wave definition: the canary groups are chosen by label, the rest are chunked by size. The rollout controller stops when failures exceed `maxFailures`, so a halted wave is a state of the `ManifestWorkReplicaSet`, not an operator decision.*
 
-**Blast radius of one ClusterClass change across a 60-cluster fleet.** Each cluster has 3 control-plane and 20 worker Machines, 23 in total; 60 x 23 = 1,380.
+**Blast radius of one ClusterClass change across a 60-cluster fleet.** The change is the worker instance type. Each cluster has 20 worker Machines; 60 x 20 = 1,200.
 
 ```
   Edit the ClusterClass in place (all 60 clusters roll at once)
-  in flight  1,380  [#######################################]
+  to replace             1,200  [############################################################]
 
   Rebase wave by wave (1 canary, 14 non-prod, 3 x 15 prod)
-  wave 0  canary           23  [#]
-  wave 1  non-prod        322  [#########]
-  wave 2  prod Region 1   345  [##########]
-  wave 3  prod Region 2   345  [##########]
-  wave 4  prod Region 3   345  [##########]
+  wave 0  canary            20  [#]
+  wave 1  non-prod         280  [##############]
+  wave 2  prod Region 1    300  [###############]
+  wave 3  prod Region 2    300  [###############]
+  wave 4  prod Region 3    300  [###############]
 
-  23 + 322 + 3 x 345 = 1,380 machines in total; at most 345 in flight at once.
-  One # is about 35 machines.
+  20 + 280 + 3 x 300 = 1,200 worker machines in total; at most 300 in one wave.
+  One # is one cluster with 20 worker machines. Each cluster replaces them step by step.
 ```
 
-*The total work is identical; what changes is the largest number of machines in flight (1,380 against 345) and the fact that the first 23 replacements happen in a cluster where failure is cheap. The Cluster API documentation recommends exactly this: create a new ClusterClass and rebase clusters onto it incrementally, which it compares to a canary deployment.*
+*The total work is identical; what changes is the largest number of machines that start to roll together (1,200 against 300) and the fact that the first 20 replacements happen in a cluster where failure is cheap. The Cluster API documentation recommends exactly this: create a new ClusterClass and rebase clusters onto it incrementally, which it compares to a canary deployment.*
+
+<!-- clip one-template-edit-rolls-the-whole-fleet -->
 
 ---
 
@@ -396,7 +398,9 @@ Key behaviours of the scheduler, all from the propagation policy reference:
 - **`clusterAffinities` (plural)** lists ordered groups with fallback: try the first group, move to the next only if it cannot satisfy scheduling. `overflowAffinities` inside a term fills the primary group first and overflows only the remainder, for example from an on-premises GPU cluster to cloud GPU clusters, reclaiming from the cloud first when load falls. Overflow needs capacity awareness, so `Duplicated` and static weights are not supported with it.
 - **Cluster taints.** `karmadactl taint clusters foo dedicated=special-user:NoSchedule`, with `clusterTolerations` in the policy, works like node taints for clusters.
 
-**Failure handling has a gap people miss.** Karmada marks a cluster `Ready=False` after `--cluster-failure-threshold` (default 30 s) of unreachability or an unhealthy endpoint, and `Unknown` when it has not heard from a pull-mode cluster for `--cluster-monitor-grace-period` (default 40 s); status is refreshed every 10 s by default. When `Ready` is `False` or `Unknown`, Karmada adds `cluster.karmada.io/not-ready` or `cluster.karmada.io/unreachable` with effect **`NoSchedule`**, which stops *new* scheduling there. It does **not** add `NoExecute` on its own: eviction and rescheduling of what is already running starts only when a `NoExecute` taint exists that the policy does not tolerate, and you add one with the cluster taint management feature. Rescheduled workloads still obey `clusterAffinity` and `spreadConstraints`, and a `Duplicated` workload reschedules only if the number of new candidate clusters is at least the number of failed ones.
+**Failure handling has a gap people miss.** Karmada marks a cluster `Ready=False` after `--cluster-failure-threshold` (default 30 s) of unreachability or an unhealthy endpoint, and `Unknown` when it has not heard from a pull-mode cluster for `--cluster-monitor-grace-period` (default 40 s); status is refreshed every 10 s by default. When `Ready` is `False` or `Unknown`, Karmada adds `cluster.karmada.io/not-ready` or `cluster.karmada.io/unreachable` with effect **`NoSchedule`**, which stops *new* scheduling there. It does **not** add `NoExecute` on its own: eviction and rescheduling of what is already running starts only when a `NoExecute` taint exists that the policy does not tolerate, and you add one with the cluster taint management feature. The eviction also needs two switches on `karmada-controller-manager`: `--feature-gates=Failover=true` (the gate is beta and off by default) and `--enable-no-execute-taint-eviction=true` (default `false`). Rescheduled workloads still obey `clusterAffinity` and `spreadConstraints`, and a `Duplicated` workload reschedules only if the number of new candidate clusters is at least the number of failed ones.
+
+<!-- clip dark-cluster-keeps-its-workload -->
 
 **Fleet-wide quota.** `FederatedResourceQuota` sets one namespace budget across clusters and tracks usage per cluster:
 
@@ -508,6 +512,8 @@ spec:
 
 The three rollout types: **All** applies to every selected cluster at once; **Progressive** advances cluster by cluster and does not move on until one current cluster succeeds without breaching `maxFailures`; **ProgressivePerGroup** advances group by group and moves on only when every cluster in the current group has succeeded. The controller reads three conditions on each `ManifestWork`: `Applied` (built in, set by the work agent), and **`Progressing`** and `Degraded`, which are *not* built in and must be defined with CEL in `manifestConfigs`. If `Progressing` is undefined the rollout treats the work as still progressing and **never advances to the next cluster**, which is the most common reason a first progressive rollout appears hung.
 
+<!-- clip rollout-waits-for-a-condition-nobody-writes -->
+
 The inventory is also exposed through the SIG Multicluster `ClusterProfile` API (since OCM v0.15.0, refactored in v1.2.0), and `Placement` plugs into Argo CD (§6.5). The OCM policy framework (`Policy`, `PolicySet`, `PlacementBinding`, with a propagator on the hub and a framework add-on on each managed cluster) distributes governance policies and reports compliance back (§6.8).
 
 ### 6.5 GitOps fan-out: Argo CD ApplicationSets and Flux
@@ -603,8 +609,10 @@ spec:
         - matchExpressions: [{key: wave, operator: In, values: ["0"]}]
         - matchExpressions: [{key: wave, operator: In, values: ["1"]}]
           maxUpdate: 50%
-        - matchExpressions: [{key: wave, operator: In, values: ["2", "3", "4"]}]
-          maxUpdate: 20%
+        # one step for each production Region, so the next Region waits for this one
+        - matchExpressions: [{key: wave, operator: In, values: ["2"]}]
+        - matchExpressions: [{key: wave, operator: In, values: ["3"]}]
+        - matchExpressions: [{key: wave, operator: In, values: ["4"]}]
   template:
     metadata:
       name: 'cluster-{{.name}}'
@@ -620,7 +628,11 @@ spec:
 
 Rules this wiring depends on, from the progressive sync documentation: the feature is **beta** and must be switched on (`--enable-progressive-syncs`, or `applicationsetcontroller.enable.progressive.syncs: "true"` in `argocd-cmd-params-cm`); `RollingSync` **forces autosync off** on generated Applications and triggers syncs the way the UI or CLI does, so sync windows are respected; the controller waits for every Application in a step to be **Healthy** before the next step; `maxUpdate` caps simultaneous updates in a step (default 100%); and an Application matched by no step is **never synced** by the strategy.
 
-The health signal is the part to build deliberately. Argo CD cannot judge the health of a custom resource unless a health check exists for it, so the CAPI `Cluster` kind needs one, and it should include `observedGeneration` to avoid reporting Healthy before the controller has seen the new version:
+The health signal is the part to build deliberately. Argo CD ships a health check for the CAPI `Cluster` kind, but it reports Healthy as soon as `status.phase` is `Provisioned`, and a cluster keeps that phase while its machines roll. So a fleet rollout needs its own check, and it should include `observedGeneration` to avoid reporting Healthy before the controller has seen the new version.
+
+<!-- clip missing-health-check-lets-every-wave-through -->
+
+This is such a check for Argo CD:
 
 ```yaml
 # argocd-cm
@@ -628,18 +640,22 @@ resource.customizations.health.cluster.x-k8s.io_Cluster: |
   hs = {status = "Progressing", message = "Waiting for the Cluster controller"}
   if obj.status ~= nil and obj.status.conditions ~= nil
      and obj.status.observedGeneration == obj.metadata.generation then
-    local available, upToDate = false, false
+    local available, upToDate, topology = false, false, false
     for _, c in ipairs(obj.status.conditions) do
       if c.type == "Available" and c.status == "True" then available = true end
       if c.type == "MachinesUpToDate" and c.status == "True" then upToDate = true end
+      if c.type == "TopologyReconciled" and c.status == "True"
+         and c.observedGeneration == obj.metadata.generation then topology = true end
     end
-    if available and upToDate then
+    if available and upToDate and topology then
       hs.status = "Healthy"
       hs.message = "Available and all Machines up to date"
     end
   end
   return hs
 ```
+
+`TopologyReconciled` is in the check, with its own `observedGeneration`, because the Cluster controller can see the new class before the topology controller has changed the `MachineDeployment` objects. A short gap stays: right after that change, `MachinesUpToDate` can still describe the old machines.
 
 Condition names come from the Cluster API release you run (`Available`, `MachinesUpToDate` and `TopologyReconciled` in the v1beta2 `Cluster` status of v1.14), so verify them against your version.
 
@@ -807,7 +823,7 @@ These are reference setups from the projects' and providers' own documentation, 
 
 ## 10. Common Pitfalls
 
-**Pitfall 1: editing a ClusterClass in place.** A platform team changes the worker instance type by pointing the shared ClusterClass at a new machine template. Every cluster using it reconciles at once, 60 clusters rolling 1,380 machines, with instance requests hitting provider rate limits and quota.
+**Pitfall 1: editing a ClusterClass in place.** A platform team changes the worker instance type by pointing the shared ClusterClass at a new machine template. Every cluster using it reconciles at once, 60 clusters rolling 1,200 worker machines, with instance requests hitting provider rate limits and quota.
 
 ```bash
 # BROKEN: change the class every cluster uses, in place
@@ -841,7 +857,7 @@ placement:
   replicaScheduling: {replicaSchedulingType: Duplicated}
 ```
 
-**Pitfall 3: the cluster went dark and nothing moved.** A member cluster loses connectivity. Karmada marks it `Ready=False`, adds a `NoSchedule` taint, and stops scheduling new work there, but the workload that was already on it is **not** evicted because no `NoExecute` taint exists and Karmada does not add one itself. Nothing has moved away from the cluster that stopped reconciling.
+**Pitfall 3: the cluster went dark and nothing moved.** A member cluster loses connectivity. Karmada marks it `Ready=False`, adds a `NoSchedule` taint, and stops scheduling new work there, but the workload that was already on it is **not** evicted because no `NoExecute` taint exists, Karmada does not add one itself, and its `Failover` feature gate and NoExecute eviction flag are both off by default. Nothing has moved away from the cluster that stopped reconciling.
 
 ```bash
 # BROKEN: wait for automatic failover that never starts (only NoSchedule is added)
@@ -849,7 +865,8 @@ kubectl get cluster member2        # READY False, workloads still assigned to me
 ```
 
 ```bash
-# FIX: decide the failover rule. Taint NoExecute (a policy that does not tolerate it is rescheduled)
+# FIX: decide the failover rule. Run karmada-controller-manager with --feature-gates=Failover=true
+# and --enable-no-execute-taint-eviction=true, then taint NoExecute (a policy that does not tolerate it is rescheduled)
 karmadactl taint clusters member2 failed=true:NoExecute
 # and for OCM-style delay, tolerate the unreachable taint for a bounded time:
 #   tolerations: [{key: cluster.open-cluster-management.io/unreachable, operator: Exists, tolerationSeconds: 300}]
@@ -918,7 +935,7 @@ The GKE fleet guidance sorts the reasons into isolation (environments, tiers, re
 
 **Q: Why is editing a shared ClusterClass in place dangerous, and what do you do instead?**
 **Short:** Every cluster using the class reconciles to the edit at once, rolling machines across the whole fleet. Create a new ClusterClass and rebase clusters onto it wave by wave instead.
-Cluster API documents two strategies for a ClusterClass change. Changing the class in place propagates immediately to all clusters using it, and the project warns that an operation involving many clusters at once has intrinsic risk and "can impact heavily on the underlying infrastructure" when it triggers machine rollout across the fleet. The recommended strategy is to create a new class with the change (a version suffix in the name helps) and change `spec.topology.classRef.name` on one cluster at a time, which limits the blast radius to the rebased clusters, similar to a canary deployment. In a 60-cluster fleet with 23 machines per cluster, in place means 1,380 machines at once; with a 1, 14, 15, 15, 15 wave plan the peak is 345. Reusing one template across several ClusterClasses is discouraged for the same reason.
+Cluster API documents two strategies for a ClusterClass change. Changing the class in place propagates immediately to all clusters using it, and the project warns that an operation involving many clusters at once has intrinsic risk and "can impact heavily on the underlying infrastructure" when it triggers machine rollout across the fleet. The recommended strategy is to create a new class with the change (a version suffix in the name helps) and change `spec.topology.classRef.name` on one cluster at a time, which limits the blast radius to the rebased clusters, similar to a canary deployment. In a 60-cluster fleet with 20 worker machines per cluster, a new worker template in place starts a rollout of 1,200 machines at once; with a 1, 14, 15, 15, 15 wave plan the largest wave has 300. Reusing one template across several ClusterClasses is discouraged for the same reason.
 
 **Q: How do you upgrade the Kubernetes version of a Cluster API cluster that uses a ClusterClass?**
 **Short:** Change `spec.topology.version`. The topology controller rolls the control plane and then the workers machine by machine, and a jump of two minors is rejected.
@@ -933,8 +950,8 @@ In push, the hub holds credentials and talks to each member API server (Karmada 
 Cluster affinity (label selector, field selector on provider, region or zone, `clusterNames`, `exclude`) filters which clusters are eligible. With `Duplicated` replica scheduling the full replica count goes to every selected cluster, so you need `spreadConstraints` to bound the selection. A region constraint requires a paired cluster constraint, because `spreadByField` supports `cluster` and `region` and `zone` and `provider` are not yet implemented. Remember that `Aggregated` division ignores spread constraints, and static weights disable them. Always read the resulting `ResourceBinding` to confirm what the scheduler chose.
 
 **Q: A member cluster is down, Karmada shows it not ready, and the workloads did not move. What is missing?**
-**Short:** Karmada adds only a `NoSchedule` taint for not-ready or unreachable clusters, which blocks new placement; eviction needs a `NoExecute` taint that the policy does not tolerate.
-After 30 s of failure (default `--cluster-failure-threshold`) the cluster becomes `Ready=False`, or `Unknown` after 40 s of silence for pull-mode clusters, and a `cluster.karmada.io/not-ready` or `unreachable` taint with `NoSchedule` is added. Karmada does not add `NoExecute` on its own; you apply one with the cluster taint management feature (`karmadactl taint clusters member2 failed=true:NoExecute`), after which affected resources are rescheduled subject to the policy's affinity and spread constraints. A `Duplicated` workload reschedules only when there are at least as many fresh candidate clusters as failed ones. Decide this rule deliberately, because automatic failover of stateful or capacity-heavy workloads is not always what you want.
+**Short:** Karmada adds only a `NoSchedule` taint to a cluster that is down, which blocks new placement; eviction needs its two failover switches on and a `NoExecute` taint that the policy does not tolerate.
+After 30 s of failure (default `--cluster-failure-threshold`) the cluster becomes `Ready=False`, or `Unknown` after 40 s of silence for pull-mode clusters, and a `cluster.karmada.io/not-ready` or `unreachable` taint with `NoSchedule` is added. Karmada does not add `NoExecute` on its own; you apply one with the cluster taint management feature (`karmadactl taint clusters member2 failed=true:NoExecute`). With the `Failover` feature gate and `--enable-no-execute-taint-eviction=true` on (both are off by default), affected resources are rescheduled subject to the policy's affinity and spread constraints. A `Duplicated` workload reschedules only when there are at least as many fresh candidate clusters as failed ones. Decide this rule deliberately, because automatic failover of stateful or capacity-heavy workloads is not always what you want.
 
 **Q: An OCM `ManifestWorkReplicaSet` with a Progressive rollout stops after the first cluster. Why?**
 **Short:** The rollout controller needs a `Progressing` condition on each ManifestWork, and it is not built in; without a CEL `conditionRules` entry it is treated as still progressing and never advances.
@@ -946,7 +963,7 @@ If every cluster should get the same set of manifests, an ApplicationSet cluster
 
 **Q: How do you implement fleet upgrade waves, and what stops a bad wave?**
 **Short:** Put a wave label on every cluster, apply the version change one wave at a time with a rollout tool, gate each wave on a real health signal, and stop on failure; Argo CD RollingSync, OCM groups or AKS update runs all fit.
-In the Cluster API plus Argo CD wiring, each cluster is a file with a `wave` value, an ApplicationSet renders an Application per cluster applying that cluster's `Cluster` object, and `RollingSync` steps match the wave label with `maxUpdate` limiting width; it waits for every Application in a step to be Healthy. That is only as good as the health check: Argo CD needs a custom check for the CAPI `Cluster` kind that reads `observedGeneration` and conditions, or the step completes instantly. RollingSync forces autosync off, an Application matching no step never syncs, and the feature is beta and must be enabled. OCM expresses the same with decision groups, `minSuccessTime`, `progressDeadline` and `maxFailures`. Add soak time between prod waves and a SLO-burn gate.
+In the Cluster API plus Argo CD wiring, each cluster is a file with a `wave` value, an ApplicationSet renders an Application per cluster applying that cluster's `Cluster` object, and `RollingSync` steps match the wave label with `maxUpdate` limiting width; it waits for every Application in a step to be Healthy. That is only as good as the health check: the built-in check for the CAPI `Cluster` kind only asks whether the cluster is `Provisioned`, so replace it with one that reads `observedGeneration` and the conditions, or the step completes at once. RollingSync forces autosync off, an Application matching no step never syncs, and the feature is beta and must be enabled. OCM expresses the same with decision groups, `minSuccessTime`, `progressDeadline` and `maxFailures`. Add soak time between prod waves and a SLO-burn gate.
 
 **Q: How do you scale Argo CD to many clusters, and when should you stop using a central hub?**
 **Short:** Raise the controller's processor counts, shard clusters across controller replicas, size the repo-server, and move to per-cluster agents or GitOps when reachability or hub load becomes the limit.
@@ -1023,19 +1040,19 @@ The hooks are `CanUpdateMachine`, `CanUpdateMachineSet` and `UpdateMachine`, and
 
 ### Scenario: 60 clusters, three Regions, and one instance-type change
 
-A platform team runs 60 Cluster API clusters from one ClusterClass: 1 canary, 14 non-production and 45 production in three Regions of 15. Each cluster has 3 control-plane and 20 worker Machines, 23 in all. A change to the worker instance type, meant to cut cost, has to reach every cluster. The first attempt edits the ClusterClass in place.
+A platform team runs 60 Cluster API clusters from one ClusterClass: 1 canary, 14 non-production and 45 production in three Regions of 15. Each cluster has 20 worker Machines. A change to the worker instance type, meant to cut cost, has to reach every cluster. The first attempt edits the ClusterClass in place.
 
 **What went wrong.**
 
 ```bash
 # BROKEN: the shared class is edited, so all 60 clusters reconcile at once
 kubectl edit clusterclass standard-aws-v1 -n fleet
-# -> 60 clusters x 23 machines = 1,380 machines scheduled for replacement together
+# -> 60 clusters x 20 workers = 1,200 machines scheduled for replacement together
 # -> new-instance requests hit provider rate limits and quota in all three Regions at the same moment
 # -> no canary: the first signal that the new type fails a driver check comes from production
 ```
 
-The control-plane replacement is the part that cannot go wrong at fleet scale, and it went wrong everywhere simultaneously. The Kubernetes large-cluster guidance notes that some cloud providers rate-limit instance creation and recommends bringing nodes up in batches with pauses; a fleet-wide edit does the opposite.
+No cluster had proved the new instance type before the others took it, so one bad type hit the whole fleet. The Kubernetes large-cluster guidance notes that some cloud providers rate-limit instance creation and recommends bringing nodes up in batches with pauses; a fleet-wide edit does the opposite.
 
 **The fix: version the class, define waves in data, gate on health.**
 
@@ -1045,21 +1062,21 @@ kubectl apply -f classes/standard-aws-v2.yaml
 
 # FIX 2: the rebase is a one-line change per cluster in the fleet repo
 #   clusters/canary-1/cluster.yaml      spec.topology.classRef.name: standard-aws-v2
-# A PR per wave. The Argo CD RollingSync steps (waves 0, 1, then 2-4 with maxUpdate 20%)
+# A PR per wave. The Argo CD RollingSync steps (one step for each wave)
 # apply them, and a custom health check on cluster.x-k8s.io/Cluster holds the next step
-# until Available is True and MachinesUpToDate is True.
+# until Available, MachinesUpToDate and TopologyReconciled are True.
 ```
 
 **The arithmetic.**
 
 ```
-  machines per cluster      : 3 control plane + 20 workers = 23
-  fleet                     : 60 clusters x 23             = 1,380 machines
+  worker machines per cluster : 20
+  fleet                     : 60 clusters x 20             = 1,200 machines to replace
 
-  in place, all at once     : 1,380 machines in flight (60 clusters x 23)
+  in place                  : 1,200 machines start to roll together
   wave plan 1 / 14 / 15 / 15 / 15 clusters
-                            :   23 /  322 /  345 /  345 /  345 machines
-  largest wave              : 345 machines   (15 x 23)
+                            :   20 /  280 /  300 /  300 /  300 machines
+  largest wave              : 300 machines   (15 x 20)
   extra instances at peak with maxSurge 1 on one worker MachineDeployment per cluster:
       in place              : 60 clusters x 1 = 60
       wave of 15 clusters   : 15 clusters x 1 = 15
@@ -1068,18 +1085,18 @@ kubectl apply -f classes/standard-aws-v2.yaml
   waves of 3 days each = 2 + 3 + 3 x 3 = 14 days to reach all 60 clusters
 ```
 
-Total work is unchanged at 1,380 machines, but the worst moment is a quarter of the size and the first 23 machines are in a cluster nobody pages for. Waves 2 to 4 are three Regions, so a Region-specific quota failure stops that Region only. The per-wave stop condition is the health check plus a SLO burn alert; a halted wave is simply a step that never turns Healthy.
+Total work is unchanged at 1,200 machines, but the largest wave is a quarter of the size and the first 20 machines are in a cluster nobody pages for. Waves 2 to 4 are three Regions, each with its own step, so a quota failure in one Region stops the rollout before the next Region starts. The per-wave stop condition is the health check plus a SLO burn alert; a halted wave is simply a step that never turns Healthy.
 
 **Two traps the team hit on the way.**
 
 ```yaml
-# BROKEN: no custom health check for the CAPI Cluster kind, so RollingSync cannot tell when a wave is done
-# (Argo CD can only judge CRD health when a check exists)
+# BROKEN: only the built-in health check for the CAPI Cluster kind, so RollingSync cannot tell when a wave is done
+# (it says Healthy when status.phase is Provisioned, also while the machines roll)
 ```
 
-The first run of the new ApplicationSet advanced through all steps within minutes because the `Cluster` kind had no health check. The fix is the Lua check in §6.6, reading `status.observedGeneration` and the `Available` and `MachinesUpToDate` conditions.
+The first run of the new ApplicationSet advanced through all steps within minutes because the built-in check for the `Cluster` kind reports Healthy while the machines still roll. The fix is the Lua check in §6.6, reading `status.observedGeneration` and the `Available` and `MachinesUpToDate` conditions, together with `TopologyReconciled`.
 
-The second trap was a cluster file added during the migration without a `wave` value: `RollingSync` never touched it. The fleet-version query from §6.8 caught it a week later as the single cluster still on `standard-aws-v1`, and CI now rejects cluster files without a wave.
+The second trap was a cluster file added during the migration without a `wave` value: `RollingSync` never touched it. A list of the class names (`kubectl get clusters -A -o custom-columns=NAME:.metadata.name,CLASS:.spec.topology.classRef.name`) caught it a week later as the single cluster still on `standard-aws-v1`, and CI now rejects cluster files without a wave.
 
 **Discussion questions.**
 

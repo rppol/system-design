@@ -185,6 +185,7 @@ DCGM exports health signals to Prometheus; an alert + a remediation controller c
 
 ```yaml
 # Uncorrectable ECC errors climbing -> the GPU memory is degrading
+# This field is off in the default counter list of dcgm-exporter: add it, or the alert never fires
 - alert: GpuEccErrors
   expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[10m]) > 0
   labels: { severity: page }
@@ -192,7 +193,7 @@ DCGM exports health signals to Prometheus; an alert + a remediation controller c
 
 # XID 79 = GPU fell off the bus (hardware fault)
 - alert: GpuFellOffBus
-  expr: DCGM_FI_DEV_XID_ERRORS == 79
+  expr: DCGM_FI_DEV_XID_ERROR == 79
   labels: { severity: page }
 ```
 
@@ -434,7 +435,7 @@ Start with the bring-up chain. Check `kubectl describe node` for taints and allo
 Never roll a new driver fleet-wide blind, because a CUDA-incompatible driver breaks every GPU Pod at once. The safe path: pin the driver version in the GPU Operator's ClusterPolicy, build/test a new node image (AMI) with the target driver, deploy it to a **single canary GPU node**, run a GPU smoke test (a Pod that does a real CUDA op / a small training step) and confirm DCGM health, then roll the new image gradually across the fleet one node at a time — cordoning/draining each (respecting PDBs and checkpointing) before replacing it. Karpenter's drift detection or a controlled node-image bump drives this. Gating on the canary smoke test is the key control; the rest is just a careful rolling replacement.
 
 **Q: What signals tell you a GPU is degrading and should be fenced?**
-Primarily DCGM signals: rising uncorrectable (double-bit) ECC errors (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`) meaning GPU memory is failing; XID errors, especially XID 79 (GPU fell off the bus) or XID 48/63/64 (ECC/page-retirement events); persistent thermal throttling (`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`); and abnormal temperature or power draw. Application-level signals corroborate: NaN losses in training, or sudden throughput drops on one node. The response is the standard fence: cordon the node, drain its workloads respecting PDBs so that training Pods checkpoint on SIGTERM, label it out of rotation, and let Karpenter replace the instance — then the bad hardware is the cloud provider's problem. At thousands of GPUs this must be automated; at a few nodes a paged runbook is fine.
+Primarily DCGM signals: rising uncorrectable (double-bit) ECC errors (`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`) meaning GPU memory is failing; XID errors, especially XID 79 (GPU fell off the bus) or XID 48/63/64 (ECC/page-retirement events); persistent thermal throttling (`DCGM_FI_DEV_CLOCKS_EVENT_REASONS`, which, like the ECC totals, you add to the exporter's counter list); and abnormal temperature or power draw. Application-level signals corroborate: NaN losses in training, or sudden throughput drops on one node. The response is the standard fence: cordon the node, drain its workloads respecting PDBs so that training Pods checkpoint on SIGTERM, label it out of rotation, and let Karpenter replace the instance — then the bad hardware is the cloud provider's problem. At thousands of GPUs this must be automated; at a few nodes a paged runbook is fine.
 
 **Q: How does MIG affect the node lifecycle?**
 MIG adds a partitioning step to bring-up (the MIG manager applies the configured slice layout after the driver loads, advertising `nvidia.com/mig-1g.10gb`-style resources instead of whole GPUs) and a reconfiguration concern in steady state: changing a node's MIG layout requires draining the GPU Pods on it first, because you can't repartition a GPU that's in use. So a MIG layout change is itself a mini-drain-and-reconfigure cycle. It also means readiness gating must wait for MIG configuration to complete, not just the device plugin. Otherwise the lifecycle is the same — taint until ready, DCGM health, graceful drain — just with MIG-named resources and an extra partitioning gate.
