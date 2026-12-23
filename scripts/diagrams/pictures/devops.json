@@ -236,7 +236,7 @@
 "h1mc1rv5e4-r2": {"s1":"file-text","s2":"lock-key|1","s3":"binary|1","s4":"git-branch","s5":"key|1","s6":"file-text","o1":"file-text","o2":"lock-key","o3":"binary|9","o4":"git-branch","o5":"key|1","o6":"file-text"},
 "hpxofow16p-r2": {"OTLPin":"tray-arrow-down","ML":"memory|1","K8s":"tag","Redact":"eye-slash|1","Tail":"funnel|1","ExpTrace":"upload-simple|1","Conn":"plugs-connected|1","MetPipe":"scene:pipeline","PRW":"upload-simple|1","Tempo":"path","Prom":"chart-line-up"},
 "hriw1fngll-r2": {"T":"timer|1","U":"scene:callstack","H":"scene:buckets","R":"tray-arrow-down","S":"text-aa","L":"tag","P":"file-text","Q":"arrows-merge","F":"chart-bar"},
-"1gn7uyvu4ek-r2": {"dead":"warning","kind":"tag","timer":"timer","stuck":"hourglass","check":"power","taint":"link-break|1","wait":"barricade"},
+"1gn7uyvu4ek-r2": {"dead":"warning","kind":"tag","waits":"timer","stuck":"hourglass","check":"power","taint":"link-break|1","wait":"barricade"},
 "5acv33u814-r2": {"W5":"scene:split","Pause":"hourglass|1","Miss":"eye-slash","W100":"rocket-launch|1","Errors":"warning|1"},
 "iuu4p5ghh3-r2": {"API":"scene:star","OP":"scene:controller","AG":"scene:server|1","MAPS":"scene:buckets","PROG":"code","REL":"broadcast|1","UI":"browser"},
 "j20b776apu-r2": {"Q":"plugs-connected","N":"network","S":"scene:service","R1":"map-trifold","TGW":"scene:star","WAN":"globe","P1":"users","PL":"link","LAT":"scene:mesh"},
