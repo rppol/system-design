@@ -27,16 +27,21 @@ send l a
 then send a u "401" red
 expect 2 k gold
 
-> Two more wrong tries take the last tokens. The next one gets 429: too many.
-quote c.respond(429, Map.of("Retry-After", "1"));
+> Two more wrong tries get 401 too, and they take the last two tokens.
 quote Rate-limit MUST precede auth so failed auth attempts count toward the quota.
 send u l "wrong"
 then paint k[1] grey
 send l a
+then send a u "401" red
 then send u l "wrong"
 then paint k[2] grey
 send l a
-then send u l "wrong"
+then send a u "401" red
+expect 3 k grey
+
+> No token is left, so the limiter stops the next try with 429: too many.
+quote c.respond(429, Map.of("Retry-After", "1"));
+send u l "wrong"
 then send l u "429" red
 expect 3 k grey
 

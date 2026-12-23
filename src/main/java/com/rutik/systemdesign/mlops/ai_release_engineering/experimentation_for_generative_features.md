@@ -461,6 +461,8 @@ Bandits break inference in four ways:
 | Delayed reward | Task success arrives 48 hours later; the bandit updates on early, biased signals | Update on a proxy only if it is validated; otherwise batch updates daily |
 | Many arms, small effects | Twelve prompt variants within 1 point of each other; the bandit chases noise | Prune offline first; run at most 3-4 arms online |
 
+<!-- clip day-four-change-credited-to-the-leading-arm -->
+
 ---
 
 ## 7. Real-World Examples

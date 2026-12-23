@@ -8,6 +8,8 @@ m envelope 2,1.02 green "mails sent" "0"
 ma cells 1.017,1.82 grey "_|_|_" side=104 tall=24 below "memory"
 mb cells 2.983,1.82 grey "_|_|_" side=104 tall=24 hidden below "memory"
 l cells 2,3 grey "_ _ _" side=96 tall=32 below "event log, in a database outside the workers"
+b0 text 2.55,1.54 ""
+b1 text 2.55,1.82 ""
 
 > Worker A runs step 1: it sends a mail. The result goes to the event log too.
 quote Activity 1 (tool call) -> event 1 logged
@@ -43,10 +45,10 @@ quote Worker process B picks up run_id=xyz
 quote reading recorded results instead of calling the tools again
 show B
 show mb
-then send l[0] mb teal
+then send l[0] b0 teal
 then set mb[0] "step 1 done"
 paint mb[0] teal
-then send l[1] mb teal
+then send l[1] b1 teal
 then set mb[1] "step 2 done"
 paint mb[1] teal
 expect 2 mb teal

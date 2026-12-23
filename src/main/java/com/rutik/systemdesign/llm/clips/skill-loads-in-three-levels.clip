@@ -8,6 +8,8 @@ f2 folder 1,2.12 orange h=36 "incident-triage"
 sh terminal-window 1,2.76 grey h=36 hidden "script" "80 lines"
 w cells 2.617,1.78 grey "_|_|_|_|_" side=200 tall=32 "context: what the model reads"
 p text 1.767,1.06 ""
+q text 1.767,1.42 ""
+fit text 1.15,2.12 ""
 all bar 2.133,3.28 red w=100 0 hidden "all in the prompt" ""
 use bar 2.133,3.5 green w=100 0 hidden "with skills" ""
 
@@ -25,7 +27,7 @@ quote decides which (if any) to activate based on that alone
 quote description is the router
 set w[1] "user: checkout is down"
 paint w[1] purple
-then send p f2 orange
+then send q fit orange
 dim f1+f3
 expect 1 f2 orange
 

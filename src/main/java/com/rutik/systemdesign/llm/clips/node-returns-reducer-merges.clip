@@ -9,6 +9,7 @@ e flag-checkered 0.9,1.36 grey "END"
 s cells 2,2.34 grey "_ _ _ _" side=82 tall=32
 st text 2,2.98 "state: one list of messages"
 last mark s[0] gold hidden "last message"
+new value 2.45,1.93 purple hidden "tool call"
 
 > The state is a list. A question starts it, and the agent node runs first.
 quote messages: Annotated[list[BaseMessage], add_messages]
@@ -22,15 +23,17 @@ expect 1 s blue "question"
 quote Nodes take the full state and return a partial dict
 quote response = model.invoke(state["messages"])
 send s[0] a
-then send a s[1] "one message" purple
-then set s[1] "tool call"
-paint s[1] purple
-expect 1 s purple "tool call"
+then show new from a
+expect 1 new purple "tool call"
 
 > A reducer, a merge function, puts it after the old one. No message is lost.
 quote add_messages reducer: new messages are APPENDED not replaced
 quote last_message = state["messages"][-1]
 show last
+then move new s[1]
+then set s[1] "tool call"
+paint s[1] purple
+hide new
 then move last s[1]
 expect 1 s blue "question"
 expect 1 s purple "tool call"
@@ -57,12 +60,12 @@ then send s[0..2] a
 then send a s[3] "one message" green
 then set s[3] "answer"
 paint s[3] green
+then move last s[3]
 expect 1 s green "answer"
 
 > Now the last message has no tool call, so the edge goes to END. The loop stops.
 quote Route to tool_node if tools were called, else END.
-move last s[3]
-then send s[3] e "answer" green
+send s[3] e "answer" green
 then move now 0.9,0.84
 then paint e green
 set now "done"

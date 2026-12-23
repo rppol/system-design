@@ -2,18 +2,19 @@
 writer llm-02
 page llm/agents_and_tool_use/agent_cost_and_token_budget.md
 stage 3 2.6 100
-m robot 1.417,0.96 purple "model"
+m robot 1,0.96 purple "model"
 t wrench 2.583,0.96 teal "tool"
-s cells 2,1.96 grey "_ _ _ _ _ _ _ _ _ _" side=30 tall=32
+s cells 2,1.96 grey "2K _ _ _ _ _ _ _ _ _" side=30 tall=32
 k mark s[1] orange hidden "sent 1 time"
 c text 3.417,2.36 right "the conversation, in tokens"
+r cells 1.292,1.96 blue hidden "6K" side=30 tall=32
 b bar 2.083,2.82 blue w=150 0 "paid in total" "0 tokens"
+a1 text 1.008,1.8 ""
 
 > Call 1 sends the start of the conversation: 2,000 tokens.
 quote 1        2,000          $0.006         $0.006
 quote Starting context: system prompt + tool schemas + the user request
 example 0 1 the count of tokens and of sends starts here
-set s[0] "2K"
 paint s[0] blue
 then send s[0] m
 then fill b 2/290
@@ -22,7 +23,7 @@ set b "2,000 tokens"
 > The model asks a tool. The tool result adds 6,000 tokens to the conversation.
 quote A 10-step loop, 2K starting context, 6K appended per step
 send m t "ask"
-then send t s[1] orange
+then send t a1 orange
 then set s[1] "6K"
 paint s[1] orange
 expect 1 s orange "6K"
@@ -42,24 +43,92 @@ quote 3       14,000          $0.042         $0.072
 math 10,000 + 14,000 = 24,000
 example 2 the orange block goes out with call 2 and with call 3
 send m t "ask"
-then send t s[2]
+then show r from t
 then set s[2] "6K"
 paint s[2] blue
-then send s[0..2] m
-then set k "sent 2 times"
+then hide r
+send s[0..2] m
+then move r s[3]
+set k "sent 2 times"
 fill b 24/290
 set b "24,000 tokens"
 expect 1 s orange
 expect 2 s blue
 
+> Calls 4 to 9 do the same. Look at the orange block: each call sends it again.
+quote Every step re-sends everything that came before
+math 24,000 + 20,000 = 44,000
+math 44,000 + 26,000 = 70,000
+math 70,000 + 32,000 = 102,000
+math 102,000 + 38,000 = 140,000
+math 140,000 + 44,000 = 184,000
+math 184,000 + 50,000 = 234,000
+example 2..9 the count of sends of the orange block
+show r from t
+then set s[3] "6K"
+paint s[3] blue
+then hide r
+send s[1] m orange
+then move r s[4]
+set k "sent 3 times"
+fill b 44/290
+set b "44,000 tokens"
+then show r from t
+then set s[4] "6K"
+paint s[4] blue
+then hide r
+send s[1] m orange
+then move r s[5]
+set k "sent 4 times"
+fill b 70/290
+set b "70,000 tokens"
+then show r from t
+then set s[5] "6K"
+paint s[5] blue
+then hide r
+send s[1] m orange
+then move r s[6]
+set k "sent 5 times"
+fill b 102/290
+set b "102,000"
+then show r from t
+then set s[6] "6K"
+paint s[6] blue
+then hide r
+send s[1] m orange
+then move r s[7]
+set k "sent 6 times"
+fill b 140/290
+set b "140,000"
+then show r from t
+then set s[7] "6K"
+paint s[7] blue
+then hide r
+send s[1] m orange
+then move r s[8]
+set k "sent 7 times"
+fill b 184/290
+set b "184,000"
+then show r from t
+then set s[8] "6K"
+paint s[8] blue
+then hide r
+send s[1] m orange
+then move r s[9]
+set k "sent 8 times"
+fill b 234/290
+set b "234,000"
+then show r from t
+then set s[9] "6K"
+paint s[9] blue
+then hide r
+expect 9 s blue
+
 > Call 10 sends 56,000. The first tool result (orange) went out nine times.
 quote 10       56,000          $0.168         $0.870
 quote billed input tokens = 10 x 2,000 + 6,000 x 10 x 9 / 2  =  290,000
 math 10 - 1 = 9
-send t s[3..9]
-then set s[3..9] "6K"
-paint s[3..9] blue
-then send s m
+send s m
 then set k "sent 9 times"
 fill b 1
 set b "290,000"

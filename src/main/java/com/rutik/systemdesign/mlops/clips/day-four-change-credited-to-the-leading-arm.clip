@@ -1,0 +1,121 @@
+# Bandit test: why does the favorite look better than it is?
+writer mlops-02
+page mlops/ai_release_engineering/experimentation_for_generative_features.md
+stage 1 6.76 50
+P plot 0.8889,3.42 w=240 h=210 x=0..10 y=40.5..47.5 "days of the test" "share of accepted drafts"
+day curve P "4,40.5 4,47.4" grey hidden
+ui text P:7,47.1 hidden "day 4: new screen"
+la curve P "0,42 4,42" blue
+lc curve P "0,43.2 4,43.2" orange
+ha curve P "4,45 10,45" blue hidden
+hc curve P "4,46.2 10,46.2" orange hidden
+ae0 dot P:0.5,42 blue hidden
+ae1 dot P:1.12,42 blue hidden
+ae2 dot P:1.74,42 blue hidden
+ae3 dot P:2.36,42 blue hidden
+ae4 dot P:2.98,42 blue hidden
+ae5 dot P:3.6,42 blue hidden
+al0 dot P:4.62,45 blue hidden
+al1 dot P:5.27,45 blue hidden
+al2 dot P:5.92,45 blue hidden
+al3 dot P:6.57,45 blue hidden
+al4 dot P:7.22,45 blue hidden
+al5 dot P:7.87,45 blue hidden
+al6 dot P:8.52,45 blue hidden
+al7 dot P:9.17,45 blue hidden
+al8 dot P:9.82,45 blue hidden
+ce0 dot P:0.5,43.2 orange hidden
+ce1 dot P:1.12,43.2 orange hidden
+ce2 dot P:1.74,43.2 orange hidden
+ce3 dot P:2.36,43.2 orange hidden
+ce4 dot P:2.98,43.2 orange hidden
+ce5 dot P:3.6,43.2 orange hidden
+cl0 dot P:4.62,46.2 orange hidden
+cl1 dot P:5.27,46.2 orange hidden
+cl2 dot P:5.92,46.2 orange hidden
+cl3 dot P:6.57,46.2 orange hidden
+cl4 dot P:7.22,46.2 orange hidden
+cl5 dot P:7.87,46.2 orange hidden
+cl6 dot P:8.52,46.2 orange hidden
+cl7 dot P:9.17,46.2 orange hidden
+cl8 dot P:9.82,46.2 orange hidden
+ma value P:12.2,42 blue hidden "mean A"
+mc value P:12.2,43.2 orange hidden "mean C"
+g text 1,6.3 ""
+r text 1,6.86 ""
+
+> At first, prompts A and C get the same traffic. C is 1.2 points better.
+quote IPW-corrected, C's lift was 1.2 points
+example 42 43.2 45 46.2 shares for this clip: 1.2 points apart, 3 points higher after day 4
+show ae0+ae2+ae4
+then show ce0+ce2+ce4
+then show ma+mc
+set g "gap: 1.2 points"
+expect 6 ae0+ae2+ae4+ce0+ce2+ce4
+
+> On day 4 a new screen lifts both by 3 points. The prompts did not change.
+quote An editor UI change on day 4 raised acceptance for all arms by 3 points
+trace day
+show ui
+then trace ha
+trace hc
+
+> A bandit test sends more traffic to the prompt that looks best. So C gets most.
+quote put 78% of traffic on variant C by day 5
+quote serves the arm whose sampled value is highest
+show al4
+then show cl0
+show cl1
+then show cl2
+show cl3
+then show cl4
+show cl5
+then show cl6
+show cl7
+expect 8 cl0+cl1+cl2+cl3+cl4+cl5+cl6+cl7 orange
+expect 1 al4 blue
+
+> Plain means: C has mostly late, high drafts, A has mostly early, low ones.
+quote Arm C got most traffic after a UI change on day 4; its "lift" is the UI change
+math (3 * 42 + 45) / 4 = 42.75
+math (3 * 43.2 + 8 * 46.2) / 11 = 45.38
+math 45.38 - 42.75 = 2.6
+set g ""
+move ma P:12.2,42.75
+move mc P:12.2,45.38
+then set g "gap: 2.6 points, but half of it is the date"
+
+> One fix: count a draft more when its prompt had a small chance to be picked.
+quote weight each reward by 1 / propensity
+quote every bandit decision logs its propensity
+show al0 from al4
+show al1 from al4
+show al2 from al4
+show al3 from al4
+show al5 from al4
+show al6 from al4
+show al7 from al4
+show al8 from al4
+then show cl8 from cl7
+show ae1 from ae0
+show ae3 from ae2
+show ae5 from ae4
+show ce1 from ce0
+show ce3 from ce2
+show ce5 from ce4
+set g "a late A draft had a chance of 1 in 9: it counts 9 times"
+example 1 9 one of the nine late drafts in this clip went to A
+expect 9 al0+al1+al2+al3+al4+al5+al6+al7+al8
+expect 9 cl0+cl1+cl2+cl3+cl4+cl5+cl6+cl7+cl8
+
+> Now both have the same mix of early and late drafts. The gap is 1.2 again.
+quote IPW-corrected, C's lift was 1.2 points with an interval spanning zero
+quote reported C's naive acceptance rate as a 6-point lift
+math (6 * 42 + 9 * 45) / 15 = 43.8
+math (6 * 43.2 + 9 * 46.2) / 15 = 45.0
+math 45 - 43.8 = 1.2
+set g ""
+move ma P:12.2,43.8
+move mc P:12.2,45
+then set g "gap: 1.2 points"
+set r "one team: 6 points became 1.2, and maybe no gain"
