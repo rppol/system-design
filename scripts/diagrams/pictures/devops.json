@@ -216,7 +216,7 @@
 "az33pv4v7x-r2": {"lint":"list-checks","build":"hammer","test":"test-tube","deploy":"rocket-launch","tA":"scene:queue","tB":"scene:queue","tC":"scene:queue","rr":"scales","dispatch":"paper-plane-tilt"},
 "b3pm4d4nwh-r2": {"app":"scene:server","dns":"book-open","vip2":"signpost","dnat":"shuffle|1","pod1":"scene:pod","pod2":"scene:pod"},
 "bbt63fvqpp-r2": {"Auth":"fingerprint","Mult":"math-operations","Inv":"package","Pay":"credit-card","Comp":"percent","Target":"target","Freeze":"snowflake|1"},
-"28zbfetzzgu-r2": {"Start":"play-circle","Flags":"shield-check|1","Render":"brackets-curly|1","ConfigFile":"file-text|1","Wait":"repeat|1","Timeout":"timer","Fail":"x-circle","Trap":"bell|1","Exec":"swap"},
+"28zbfetzzgu-r2": {"Start":"play-circle","Flags":"shield-check|1","Render":"brackets-curly|1","ConfigFile":"file-text|1","Wait":"repeat|1","Timeout":"timer","Fail":"x-circle","Exec":"swap"},
 "biogtbxox1-r2": {"B1":"trophy|1","B2":"repeat","B3":"percent","B4":"scales|9","B5":"git-merge","B6":"scales|9","G1":"fingerprint","G2":"link","G3":"clipboard-text|1","G4":"chart-line-down"},
 "g6s6wokkye-r2": {"src":"scene:racks|1","fb":"tray-arrow-down","vec":"tray-arrow-down","dbuf":"hard-drive","kafka":"scene:broker","ok":"scene:broker","parse":"brackets-curly","norm":"ruler","pii":"eye-slash","enrich":"tag","route":"signpost|1","dlq":"skull","loki":"scroll","osrch":"scene:searchindex","s3c":"scene:bucket","qt":"chart-line-up"},
 "bvsjdzh179-r2": {"Sit":"compass","Q1":"scene:zones","Q2":"scene:service","Q3":"scene:cache","Q4":"map-trifold","TGW":"scene:star","Peer":"arrows-left-right","PL":"link","CDN":"scene:cdn","SkipCDN":"minus-circle|1","GLB":"scene:balancer","One":"map-pin|1"},
