@@ -208,7 +208,7 @@ PostgreSQL transaction IDs (XIDs) are 32-bit unsigned integers whose comparison 
   XID assignment refused (<3M left)  ~2,144,483,648               99.9%   read-only only
 ```
 
-The freeze trigger sits at 9.3% for a reason: it must fire early enough that even a slow freeze pass over a multi-terabyte table finishes with the remaining 90% of the runway to spare. Pitfall 5's 72-hour `VACUUM FREEZE` on a 10 TB database is exactly the scenario that headroom is sized for — a database that only starts freezing at the alert threshold may not finish before the hard stop.
+The freeze trigger sits at 9.3% for a reason: it must fire early enough that even a slow freeze pass over a multi-terabyte table finishes with the remaining 90% of the runway to spare. Pitfall 5's 72-hour `VACUUM` on a 10 TB database is exactly the scenario that headroom is sized for — a database that only starts freezing at the alert threshold may not finish before the hard stop.
 
 *Autovacuum's freeze pass should cycle every table back to Healthy long before the alert thresholds monitored in Pitfall 5 are ever reached:*
 
@@ -228,7 +228,7 @@ stateDiagram-v2
     Aging --> Alert: datfrozenxid<br/>age passes<br/>1 billion
     Alert --> Emergency: age passes<br/>1.8 billion
     Emergency --> ReadOnly: under 3M XIDs left<br/>new XIDs refused
-    ReadOnly --> Healthy: VACUUM FREEZE<br/>on all tables
+    ReadOnly --> Healthy: database-wide<br/>VACUUM
 
     class Healthy train
     class Aging base
@@ -268,6 +268,8 @@ After VACUUM:
 ```
 
 *VM=1 lets VACUUM skip a page outright; only VM=0 pages get scanned, their dead tuples reclaimed into the Free Space Map, and the bit flipped back to 1 — no space returns to the OS until `REPACK` rewrites the table.*
+
+<!-- clip vacuum-frees-dead-rows -->
 
 **Query planner pipeline**: every statement passes through four fixed stages before the cost-based optimizer picks a plan from `pg_statistic` and the cost model.
 
@@ -428,8 +430,8 @@ remove a dead tuple once **no running transaction could still need to see it**. 
 cutoff is the `xmin` horizon: the oldest transaction id any live snapshot might reach.
 Nothing older than the horizon can be reclaimed — anywhere in the cluster.
 
-So a single session sitting in `idle in transaction` since breakfast pins the horizon at
-breakfast, and every dead tuple produced since then is unreclaimable across **every
+So a single session that wrote one row and sits in `idle in transaction` since breakfast pins the
+horizon at breakfast, and every dead tuple produced since then is unreclaimable across **every
 table**, no matter how aggressively you tune the scale factor. Autovacuum still runs, still
 consumes I/O, and reports its own defeat:
 
@@ -438,22 +440,24 @@ INFO: "events": found 0 removable, 41938201 nonremovable row versions
 DETAIL: 41938201 dead row versions cannot be removed yet, oldest xmin: 918273645
 ```
 
+<!-- clip idle-transaction-blocks-vacuum -->
+
 `found 0 removable` alongside a huge `nonremovable` count is the signature. Four things
 hold the horizon back, and you must check all four:
 
 | Holder | Where to look |
 |--------|---------------|
-| Long-running or idle-in-transaction backend | `pg_stat_activity`: `backend_xmin`, `xact_start`, `state` |
+| Long-running or idle-in-transaction backend | `pg_stat_activity`: `backend_xid`, `backend_xmin`, `xact_start`, `state` |
 | Abandoned replication slot | `pg_replication_slots`: `xmin`, `catalog_xmin` |
 | Orphaned prepared transaction (2PC) | `pg_prepared_xacts` — these survive restarts and are invisible in `pg_stat_activity` |
 | Standby with `hot_standby_feedback = on` | The standby's own long queries pin the *primary's* horizon |
 
 ```sql
 -- Who is holding the horizon, oldest first
-SELECT pid, state, backend_xmin, xact_start, now() - xact_start AS age, query
+SELECT pid, state, backend_xid, backend_xmin, xact_start, now() - xact_start AS age, query
 FROM pg_stat_activity
-WHERE backend_xmin IS NOT NULL
-ORDER BY age(backend_xmin) DESC;
+WHERE backend_xid IS NOT NULL OR backend_xmin IS NOT NULL
+ORDER BY greatest(age(backend_xid), age(backend_xmin)) DESC;
 ```
 
 The defences are timeouts, not tuning. Set `idle_in_transaction_session_timeout` to kill
@@ -615,7 +619,7 @@ COMMIT;
 A table with 3650 daily partitions (10 years of data). Every query went through the planner checking all 3650 partition constraints — planning took 500ms even for simple queries. Fix: make sure `enable_partition_pruning` is on (it is by default — `constraint_exclusion` governs the older inheritance-based scheme, not declarative partitions) and that the WHERE clause references the partition key directly, so pruning happens at plan time. If planning is still the bottleneck, range-partition by month (120 partitions) with sub-partitioning by day.
 
 **Pitfall 5: XID wraparound emergency**
-A low-traffic database had autovacuum disabled in development. After 2 years, the oldest unfrozen XID was within 10M of wraparound, and the log filled with `WARNING: database "app" must be vacuumed within 9998412 transactions`. When it crossed the 3M mark PostgreSQL began rejecting every statement that assigns an XID — `ERROR: database is not accepting commands that assign new transaction IDs to avoid wraparound data loss` — leaving the application able to read but not write. Emergency procedure: `VACUUM FREEZE` on all tables. Took 72 hours on a 10TB database. Fix: monitor `age(datfrozenxid)` for all databases. Alert at 1 billion XIDs, emergency at 1.8 billion.
+An orphaned prepared transaction held the xmin horizon of a database, so even the forced anti-wraparound autovacuum, which runs also with `autovacuum = off`, could not freeze newer rows. After 2 years, the oldest unfrozen XID was within 10M of wraparound, and the log filled with `WARNING: database "app" must be vacuumed within 9998412 transactions`. When it crossed the 3M mark PostgreSQL began rejecting every statement that assigns an XID — `ERROR: database is not accepting commands that assign new transaction IDs to avoid wraparound data loss` — leaving the application able to read but not write. Emergency procedure: roll back the prepared transaction, then run a plain database-wide `VACUUM` (the PostgreSQL docs advise against `VACUUM FREEZE` here, because it does more work than needed). Took 72 hours on a 10TB database. Fix: monitor `age(datfrozenxid)` for all databases. Alert at 1 billion XIDs, emergency at 1.8 billion.
 
 **Pitfall 6: `REPACK (CONCURRENTLY)` refused or failed on PG19**
 A team upgraded to PG19 and scheduled `REPACK (CONCURRENTLY)` across 8 bloated tables in parallel. Three were refused at once: each concurrent repack captures changes through logical decoding and needs its own replication slot, and `max_repack_replication_slots` defaults to `5` and only changes at server start. Two more were refused because the tables had no primary key or index-based replica identity. Other hard limits: the option is rejected on partitioned and UNLOGGED tables and inside a transaction block, the run fails if more than about 104 million rows are updated or deleted during it, and it is not MVCC-safe, so a transaction whose snapshot predates the repack sees the table as empty after it commits. Fix: size `max_repack_replication_slots` for the parallelism you plan, check the replica identity first, run it in low-write windows, and keep `pg_repack` for partitioned tables.
@@ -653,7 +657,7 @@ PostgreSQL implements MVCC by never modifying rows in-place. Every UPDATE create
 **Q: Autovacuum is running constantly but n_dead_tup keeps climbing — what is holding the xmin horizon?**
 **Short:** n_dead_tup keeps climbing when a long transaction, stale replication slot, orphaned prepared transaction, or standby feedback pins the xmin horizon that VACUUM can't cross.
 
-VACUUM can only remove a dead tuple once no running transaction could still need to see it, and that cutoff — the xmin horizon — is pinned cluster-wide by the oldest live snapshot. The signature in the VACUUM log is `found 0 removable` next to a large `nonremovable row versions` count with an `oldest xmin` far in the past; when you see that, tuning the scale factor cannot help, because autovacuum is already running and is simply forbidden to reclaim anything. Four things hold the horizon and you have to check all four: a long-running or `idle in transaction` backend (`pg_stat_activity.backend_xmin` and `xact_start`), an abandoned replication slot (`pg_replication_slots.xmin` and `catalog_xmin`), an orphaned prepared transaction (`pg_prepared_xacts`, which survives restarts and never appears in `pg_stat_activity`), and a standby running `hot_standby_feedback = on`, whose long queries pin the primary's horizon rather than its own. The fixes are timeouts, not tuning: `idle_in_transaction_session_timeout` bounds a session that opens a transaction and stops talking, and `transaction_timeout` bounds the total life of any transaction including a busy one. Both default to 0, meaning disabled, which is why this bites unconfigured production systems. Drop stale slots and orphaned prepared transactions on sight, and treat `hot_standby_feedback = on` as a deliberate trade of primary bloat for fewer standby query cancellations.
+VACUUM can only remove a dead tuple once no running transaction could still need to see it, and that cutoff — the xmin horizon — is pinned cluster-wide by the oldest live snapshot. The signature in the VACUUM log is `found 0 removable` next to a large `nonremovable row versions` count with an `oldest xmin` far in the past; when you see that, tuning the scale factor cannot help, because autovacuum is already running and is simply forbidden to reclaim anything. Four things hold the horizon and you have to check all four: a long-running or `idle in transaction` backend (`pg_stat_activity.backend_xid`, `backend_xmin` and `xact_start`), an abandoned replication slot (`pg_replication_slots.xmin` and `catalog_xmin`), an orphaned prepared transaction (`pg_prepared_xacts`, which survives restarts and never appears in `pg_stat_activity`), and a standby running `hot_standby_feedback = on`, whose long queries pin the primary's horizon rather than its own. The fixes are timeouts, not tuning: `idle_in_transaction_session_timeout` bounds a session that opens a transaction and stops talking, and `transaction_timeout` bounds the total life of any transaction including a busy one. Both default to 0, meaning disabled, which is why this bites unconfigured production systems. Drop stale slots and orphaned prepared transactions on sight, and treat `hot_standby_feedback = on` as a deliberate trade of primary bloat for fewer standby query cancellations.
 
 **Q: How do you tune autovacuum for a high-write table?**
 **Short:** Tuning autovacuum for a high-write table mainly means lowering autovacuum_vacuum_scale_factor so it triggers at a few percent dead tuples instead of twenty.
@@ -668,7 +672,7 @@ The planner estimates cost for both plans. Sequential scan cost = `seq_page_cost
 **Q: What is a replication slot and what are the risks?**
 **Short:** A replication slot keeps WAL from being removed until its consumer catches up, so an abandoned slot can fill disk with retained WAL indefinitely.
 
-A replication slot tracks how far a WAL consumer (replica or logical subscriber) has consumed the WAL stream. The primary will not remove WAL segments needed by any active slot. Risk: if a replica goes offline or a logical subscriber stops consuming, the slot retains WAL indefinitely — `restart_lsn` stops advancing — WAL accumulates in `pg_wal`, filling disk. Mitigation: set `max_slot_wal_keep_size = '10GB'` (default `-1`, unlimited) to limit WAL retention per slot. Alert when `pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) > 5GB`. Drop unused slots promptly.
+A replication slot tracks how far a WAL consumer (replica or logical subscriber) has consumed the WAL stream. The primary will not remove WAL segments needed by any slot, also an inactive one. Risk: if a replica goes offline or a logical subscriber stops consuming, the slot retains WAL indefinitely — `restart_lsn` stops advancing — WAL accumulates in `pg_wal`, filling disk. Mitigation: set `max_slot_wal_keep_size = '10GB'` (default `-1`, unlimited) to limit WAL retention per slot. Alert when `pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) > 5GB`. Drop unused slots promptly.
 
 **Q: What is TOAST, and when does it cause performance problems?**
 **Short:** TOAST stores large column values out-of-line, so selecting unused big JSONB or text columns forces extra I/O that SELECT * triggers needlessly.

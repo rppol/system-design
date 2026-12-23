@@ -4,7 +4,7 @@ page database/database_fundamentals/database_fundamentals.md
 stage 3 22.4 10
 A user 0.8,6.4 blue h=36 "doctor 1" ""
 B user 3.2,6.4 purple h=36 "doctor 2" ""
-T cells 2,6 grey "_|_" side=88 tall=28 "table of the database"
+T cells 2,6 grey "_|_" side=88 tall=28 "table with REPEATABLE READ"
 r text 2,10.6 ""
 C cells 0.97,17 blue hidden "_|_" side=88 tall=28 below "copy for doctor 1"
 D cells 3.03,17 purple hidden "_|_" side=88 tall=28 below "copy for doctor 2"
@@ -25,7 +25,7 @@ paint T[0]+T[1] green
 show n
 expect 2 T green
 
-> Both want to go home. Each reads and gets a copy of the same data: 2 on call.
+> Both read at REPEATABLE READ. Each gets a copy of the same data: 2 on call.
 quote -- Returns 2 (reads same snapshot)
 send A T[0] "read"
 then show C from T

@@ -381,3 +381,206 @@ Numbers from §4.5. Show one slot in close-up and use the page's eight-slot exam
 - "One goroutine per derivation, alive until one side finishes." A custom wrapper that forwards the standard parent's `Done` and `Value` can still use the parent's child map.
 - "Model-server degradation stopped affecting edge latency at all" conflicts with `g.Wait()`. A slow optional backend still holds up the response until it returns or hits its deadline. Its error is ignored after that wait.
 - "A p99 of 40 ms for pricing and 180 ms for the model server means pricing is given four times the budget it can use." Both receive the same budget. At the full 400 ms edge budget minus the 40 ms response reserve, that is up to 360 ms, or nine times pricing's p99.
+
+## data_structures_and_memory_layout/data_structures_and_memory_layout.md
+**Clips**
+
+- **slice-window-sends-append-to-a-new-array** (A)
+  - Heading: Strategy 3: the full slice expression `s[a:b:c]` when handing out a window
+  - Idea: A cap at the end of a shared window sends an append to a new array and protects the next element in the parent.
+  - Rests on: "The consumer's first `append` is then forced to allocate, and it can never write into the elements after `b` that the parent still owns."
+  - Steps: 1. Mark `1, 2` in the parent row. 2. Send `99` through the uncapped window into the slot holding `3`. 3. Reset the row and put a stop at the capped window's edge. 4. Copy `1, 2` into a new row. 5. Send `99` to the new row and leave `3` in place.
+  - Numbers: §6.3 gives the windows length 2 and capacities 5 and 2. The first append writes to parent index 3.
+  - Nearest: `full-array-doubles`. Here the parent has room, but the window's cap sends the write elsewhere.
+
+- **one-rune-takes-two-byte-slots** (A)
+  - Heading: 6.9 Strings, bytes, and runes
+  - Idea: A byte cut can split a rune, while a UTF-8 walk takes both bytes before it advances.
+  - Rests on: "Indexing gives a `byte`, which is why `s[1]` prints 195 and slicing a string mid-rune produces garbage."
+  - Steps: 1. Lay `héllo` out as six byte tiles. 2. Cut after the first two tiles and send them to a decoder. 3. Let `h` through and show the first half of `é` yield a replacement rune. 4. Reset and walk the row by rune. 5. Pull both tiles for `é` through together, then start the next rune at offset 3.
+  - Numbers: §6.9 gives six bytes, five runes, byte 195 at offset 1, and rune starts at 0, 1, 3, 4, and 5.
+  - Nearest: `forced-text-lands-off-the-token-edge-and-healing-steps-back`. Here a decoder consumes both bytes of a rune and advances by its byte width.
+
+**Page faults**
+
+- "Go copies handles, never storage." §6.1 says assigning a `[1000]int` copies all 8,000 bytes.
+- "Reordering removes both:" The diagram shows three tail padding bytes in `Good`. Padding falls from 11 bytes to 3.
+- "Since 1.18 the threshold moved to **256 elements** and the large-slice formula became a smooth ramp that starts near 1.5x and decays toward 1.25x as the slice gets bigger:" At 256, the formula gives `256 + (256 + 768) / 4 = 512`, or 2x before rounding.
+- `j1, _ := json.Marshal(Resp{Items: a[:0:0]}) // {"items":null}`. The code already appended `1` to `a`. The zero-length view is non-nil and marshals as `[]`.
+- "The reason is Principle 4: a growth rehashes and moves every entry, so an address into the table would dangle." §6.6 says large maps have independently growing tables. One table's growth does not move entries in the others.
+- `fmt.Println(string(s[1]))               // "Ã"  -- an invalid decode of half a rune`. `string(195)` encodes U+00C3 as valid UTF-8. The conversion does not decode the original byte.
+- "`Builder` copies each byte roughly twice without `Grow` and exactly once with it." §6.11 gives 380 KB of growth copies to produce 100 KB. With the initial writes, that is about 480 KB, or 4.8 copies per output byte.
+- "Because `cap` extended across the whole 4,096-entry buffer, that write landed on `b.pending[b.n]`". `Flush` sets `b.n` to 0 before it returns. The append uses the saved slice length, which is the old `b.n`.
+
+## database_sql_and_data_access/database_sql_and_data_access.md
+**Clips**
+
+- **pool-cap-moves-the-outage** (A)
+  - Heading: An orders API that returned 504 on every endpoint while the database sat idle
+  - Idea: The same cursor leak exhausts Postgres with an unlimited pool and strands requests inside the API with a capped pool.
+  - Rests on: "That protected Postgres and converted the leak into a different outage: with the ceiling in place, 25 leaked connections emptied the pool in about 90 seconds, and every query in the process then blocked until its 3-second deadline."
+  - Steps: 1. Send connections from Postgres to API cursors. 2. Let handlers leave early and strand those connections. 3. In the unlimited run, open replacements until Postgres turns the payment service away. 4. Replay with a pool cap. 5. Watch API requests queue and expire as the payment service still gets through.
+  - Numbers: The case study gives a 500-connection server cap, a 25-connection API cap, and a 3-second request deadline.
+  - Nearest: `each-failed-request-keeps-a-connection`. Here the same leak moves the point of refusal from the shared database to the API's queue.
+
+- **transaction-waits-on-its-own-lock** (A)
+  - Heading: Transactions
+  - Idea: A helper that queries through `db` can borrow a second connection and wait for the lock held by its own caller.
+  - Rests on: "The helper's query blocked on the locks the outer transaction still held."
+  - Steps: 1. Move one connection from the pool into a transaction. 2. Take a row lock through that connection. 3. Send the helper's query through a second connection to the locked row. 4. Leave the helper waiting at the row and the caller waiting at the commit. 5. Replay with the helper using `tx`, then commit and return the connection.
+  - Numbers: The Transactions section describes one goroutine and two connections. The replay uses the transaction's one connection.
+  - Nearest: `deadlock-two-transfers`. Here a single caller creates the wait by routing its own helper through a second connection.
+
+**Page faults**
+
+- "An `*sql.Rows` you forget to close holds its connection out of the pool until the process exits." The object model lists full iteration as another release path. The `rows.Err()` section also says an iteration error releases it.
+- "The helper's query blocked on the locks the outer transaction still held." In the ten-transaction example, all ten pool connections are already pinned. The helpers wait in Go for a connection before they can reach a row lock.
+- "Peak was above 3,000 connections against a `max_connections` of 500." The case study also says the service held 2,900. A server capped at 500 cannot accept either count. Attempts and open connections are different counts.
+- "That combination means exactly one thing." A full pool and few active queries can also come from idle transactions holding their connections, as the Transactions section describes.
+- "Four of the six fixes are configuration and one is a `defer`." Fix 1 alone sets four pool options. Fixes 2 through 6 add a ping, bind a value, close rows, make a non-nil slice, and check the iteration error.
+
+## errors_and_panics/errors_and_panics.md
+**Clips**
+
+- **same-message-loses-the-original-error** (A)
+  - Heading: 6.2 Wrapping with `%w`
+  - Idea: Two formatted errors can display the same text while only the `%w` path carries the original error back to the caller.
+  - Rests on: "`%w` is the only verb that preserves the operand."
+  - Steps: 1. Send an `os.ErrNotExist` token out of a failed open. 2. In one lane, enclose it in a wrapper that carries the token. 3. In the other lane, send the same printed text onward and leave the token behind. 4. Let the caller open both results. 5. Match the original token in the first lane and leave the second match slot empty.
+  - Numbers: The wrap-chain diagram uses one sentinel and two wrappers. One `%w` per wrapper keeps one link to the next error.
+  - Nearest: `error-stays-in-the-unopened-box`. Here both results reach the caller with identical text, but one loses the object the caller needs to match.
+
+- **one-extra-frame-misses-recover** (A)
+  - Heading: 6.7 Panic and recover mechanics
+  - Idea: The same recovery helper catches a panic when deferred directly and misses it when a deferred wrapper calls it.
+  - Rests on: "The distinction is exact: `recover` must be called by the function that was deferred."
+  - Steps: 1. Send a panic up the work stack. 2. Run the directly deferred helper and let it take the panic off the stack. 3. Replay with a deferred wrapper. 4. Move the recovery call one frame deeper as the wrapper calls the helper. 5. Let the panic pass the helper and unwind to process exit.
+  - Numbers: Pitfall 3 adds one call frame. §6.7 gives exit status 2 for an unrecovered panic.
+  - Nearest: `error-raised-in-middleware-misses-the-handlers`. Here one extra call makes recovery fail even on the same goroutine.
+
+**Page faults**
+
+- "so `errors.As(&target)` with either form matches". A value receiver lets both `T` and `*T` implement `error`. It does not make a `T` error assignable to a `*T` target, or the reverse.
+- "after `recover` returns, the panicking stack is gone". The next code block calls `debug.Stack()` after `recover()` returns, while the deferred function is still running.
+- "It compiled, it stopped the crashes, and it stopped the diagnostics: each panicking message was silently dropped mid-transaction with rows already written." The same pitfall calls bare `defer recover()` a no-op. It cannot stop those crashes.
+- "The HTTP layer's `errors.Is(err, store.ErrNotFound)` returned false, so a missing user produced a 500." The proposed `%w` fix still wraps `sql.ErrNoRows`. It needs the translation to `store.ErrNotFound` described in §7 to satisfy that check.
+- "**A parse failure silently acked**". The shown branch only returns. With the stated SQS delivery model, the visibility timeout makes an unacked message eligible for redelivery.
+- "Only infrastructure failures" are said to "reach Wait and stop the consumer." Every function passed to `g.Go` returns `nil`. A publish error stays in `dispatch` and cannot reach `Wait` through the shown code.
+
+## escape_analysis_and_performance/escape_analysis_and_performance.md
+**Clips**
+
+- **returned-pointer-takes-two-paths** (A)
+  - Heading: Reading `-m` on a worked example
+  - Idea: The compiler places the same returned point in the caller's stack frame or on the heap, depending on where its address can go.
+  - Rests on: "A struct can be stack-allocated at one call site and heap-allocated at another."
+  - Steps: 1. Slide the body of `newPoint` into `main` during compilation. 2. Follow the address to `sum`, where it stops. 3. Place the point in `main`'s frame and remove it when the frame pops. 4. Replay with the address flowing through `stash` into `sink`. 5. Place the point on the heap from the start and leave it reachable after the frame pops.
+  - Numbers: The worked example uses `point{1, 2}`, with two `int` fields. The compiler report traces the heap path to `sink = p`.
+  - Nearest: `opaque-op-cuts-the-compiled-region`. Here removing a call boundary lets the compiler follow an address and decide where to place its object.
+
+- **lookup-borrows-insert-keeps-the-key** (A)
+  - Heading: `[]byte` and `string` conversions
+  - Idea: A lookup can borrow bytes from scratch space, while a new map entry needs key bytes that survive scratch reuse.
+  - Rests on: "Note that **map assignment is not elided, only lookup**: `counts[string(b)]++` allocates, because the key must be retained if it is new."
+  - Steps: 1. Build a key in scratch space. 2. Send a temporary view to the map and find the existing entry. 3. Drop the view and reuse the scratch space. 4. Send a new key through the lookup and miss. 5. Copy its bytes into durable storage, insert the key, and reuse the scratch space again.
+  - Numbers: The case study uses a 128-byte scratch array. The existing-key benchmark reports zero allocations, and the text gives one string allocation per new key.
+  - Nearest: `copy-page-only-on-write`. Here the copy lets a stored key outlive the scratch bytes used to find it.
+
+**Page faults**
+
+- "When the proof fails, the compiler rewrites the value into a `runtime.newobject` call and the collector inherits it forever." The boxing section gives a reported escape that uses a static table and allocates nothing. The tradeoff table also says heap values last until unreachable.
+- "Five of the six shapes cost nothing." The fifth shape avoids a heap allocation by using a stack temporary. It still copies bytes into that temporary.
+- `// Go 1.26+: 0 allocs/op for the common small n, because the buffer never escapes.` The sample passes `buf` to `io.ReadFull` with an unknown `io.Reader`. Its indirect `Read` call is the kind of escape the page's own rules describe.
+- "**9 allocations per request removed.**" The benchmark gives nine per `logPoint` call, and the text gives 12 points per request. One call per point would cost `12 × 9 = 108` allocations, above the measured total of 35.
+
+## generics_and_type_parameters/generics_and_type_parameters.md
+**Clips**
+
+- **two-slices-meet-behind-any** (A)
+  - Heading: `comparable`, and the trap that moved from compile time to run time
+  - Idea: An `any` wrapper passes the compile check, but two wrapped slices jam the equality check when their dynamic types match.
+  - Rests on: "The compiler's job was to allow `map[any]bool`-shaped generic code; the price is that the failure surfaces as a runtime panic in `==` instead of a compile error."
+  - Steps: 1. Send a bare slice type to the compiler gate and bounce it back. 2. Send `any` through the gate. 3. Move the target slice beside `1`, then beside `"x"`. Each pair passes through as unequal. 4. Bring the target beside the third item. Their type tags match. 5. Both slices reach the equality gate and jam it.
+  - Numbers: The `Index` example has 3 items. The third item and the target are both `[]int{1, 2}`.
+  - Nearest: `check-mode-passes-and-the-run-breaks`. This shows two different checks and the exact pair that triggers the runtime failure.
+
+- **cache-hit-takes-the-miss-road** (A)
+  - Heading: A typed in-memory cache for a request-scoped service
+  - Idea: A cache returns a stored record, but the caller's stale type assertion sends the request to the downstream service.
+  - Rests on: "Two of the three call sites asserted to the wrong type after a refactor renamed a struct."
+  - Steps: 1. Send a merchant ID to the cache. 2. Carry the stored record back to the caller. 3. Stop the record at the old type slot. 4. Send the request down the miss path. 5. Repeat with more IDs and watch requests pile up at the merchant service.
+  - Numbers: The case study reports a hit rate from 94% to 0% and traffic from 400 to 6,800 requests per second, a 17-fold rise.
+  - Nearest: `new-model-queries-miss-old-vectors`. Here the lookup finds the stored item and the caller discards it.
+
+**Page faults**
+
+- `out[i] = v * factor` cannot compile with `E cmp.Ordered`. The page lists `~string` in that constraint, and `*` requires numeric operands.
+- "`[]int` still fails outright, because slices support no comparison at all." A slice fails `comparable`, but it can be compared with `nil`.
+
+## generics_and_type_parameters/generics_implementation_and_gcshape.md
+**Clips**
+
+- **one-body-three-method-addresses** (A)
+  - Heading: What is actually in a dictionary
+  - Idea: Calls with different pointer types enter the same compiled body and use their own dictionaries to reach different methods.
+  - Rests on: "The dictionary is a static, read-only symbol, one per instantiation."
+  - Steps: 1. Move three concrete pointer calls toward one compiled body. 2. Attach each call's dictionary address ahead of its slice argument. 3. Send the first two calls through the same entry. 4. Follow each dictionary to a different `Score` method and bring the result back to the sum. 5. Repeat with the third call.
+  - Numbers: The profile example names 3 pointer instantiations, `*Doc`, `*User`, and `*Session`. They use 1 body and 3 dictionaries.
+  - Nearest: `supernet-paths-share-one-set-of-weights`. This shows calls sharing code and then splitting by the method address each call brings.
+
+- **interface-slice-builds-a-second-row** (A)
+  - Heading: The measurement
+  - Idea: The interface call builds a new row of interface values before summing, while the generic call takes the original pointer slice.
+  - Rests on: "The alternative forces a **conversion at the boundary**: turning `[]*Doc` into `[]Scorer` is an allocation and an O(n) copy that a type parameter deletes outright."
+  - Steps: 1. Put the same row of document pointers before both callers. 2. Open a second row on the interface side. 3. Copy each pointer into it and pair it with a method table. 4. Move the new row into `SumIface`. 5. Move the original row straight into `SumGeneric`.
+  - Numbers: Workload A uses 1,000 entries and reports 16,384 bytes in 1 allocation for the interface conversion.
+  - Nearest: `array-detours-through-the-host-and-back`. This shows each pointer gaining a method table in a new slice while the documents stay in place.
+
+**Page faults**
+
+- "Five instantiations, three compiled bodies, three dictionaries." One dictionary per instantiation gives five dictionaries.
+- "Two types that answer identically get the same compiled body." On the page's 64-bit machine, `int64` and `float64` have the same size, alignment, and pointer layout. The table gives them separate stencils.
+- "The pattern: **pointer-free type arguments get bespoke, fast code; anything containing a pointer shares a body and pays the dictionary.**" The table gives `string` and `struct{ s string; n int }` their own stencils and lists a pointer in both layouts.
+- "Same source, different shape, different compiler behaviour." The shown `SumGeneric` requires `Score() int`. `int` has no `Score` method, and the diagnostic names `Number.Add`.
+- "3.2x faster than either." The table gives `41,200 / 12,900 ≈ 3.2` and `43,700 / 12,900 ≈ 3.4`.
+
+## go_fundamentals_and_idioms/go_fundamentals_and_idioms.md
+**Clips**
+
+- **parse-error-dies-at-the-brace** (A)
+  - Heading: Diagram 2: how `:=` shadows an outer `err`
+  - Idea: The parser sends its error to an inner slot that disappears before the return reads the outer slot.
+  - Rests on: "The inner one holds the real failure and is discarded at the closing brace; the outer one is what `return err` reads."
+  - Steps: 1. Put an empty error slot outside the `if` block. 2. Send malformed input into the parser. 3. Drop the parse error into a second slot inside the block. 4. Sweep that slot away at the closing brace. 5. Send the outer `0` and `nil` back to the caller.
+  - Numbers: The broken `parseAmount` has 2 `err` slots and 2 `amount` slots. The outer return pair is `0, nil`.
+  - Nearest: `local-hides-the-failed-command`. This shows the error entering a separate variable slot that vanishes at block exit.
+
+- **two-locks-guard-one-map** (A)
+  - Heading: Pitfall 4: a value receiver on a type with a mutex
+  - Idea: A value receiver copies the mutex and the map reference, so a reader and a writer can lock different mutexes and reach the same map.
+  - Rests on: "A map and a channel behave like references because the value you copy is already a pointer to a runtime structure."
+  - Steps: 1. Send a reader through `Get` and copy the cache fields into its frame. 2. Keep both map references pointed at the original map. 3. Let the reader take the copied lock and the writer take the original lock. 4. Send both to the map and collide. 5. Replay with a pointer receiver and make the second operation wait at the shared lock.
+  - Numbers: The broken path shows 2 locks and 1 map. The fixed path shares 1 lock.
+  - Nearest: `fork-copies-a-held-lock`. Here both locks can be acquired, so both operations reach the shared data.
+
+**Page faults**
+
+- "There is exactly one way to let a function mutate a caller's value: pass a pointer." Diagram 3 says element writes through a copied slice header reach the caller's backing array.
+- "`var` is the only declaration form legal at package level, and the only one that lets you state a type without an initialiser." `var` is the package-level form for variables. The page also shows package-level `type`, `const`, and `func` declarations.
+
+## go_vs_java_and_python/go_vs_java_and_python.md
+**Clips**
+
+- **old-objects-keep-coming-back-to-mark** (A)
+  - Heading: 10.6 Comparing Go's GC to G1 on pause time and stopping there
+  - Idea: Go revisits reachable old objects on each collection, while G1 can collect young objects without scanning the old generation in full.
+  - Rests on: "What they had not measured was throughput: the service allocated heavily, and Go's non-generational collector rescans long-lived objects every cycle where G1's young collection would have skipped them."
+  - Steps: 1. Fill both heaps with long-lived objects and send in a burst of short-lived objects. 2. Run Go's mark work through the long-lived objects while G1 collects the young region. 3. Drop the dead objects from both heaps. 4. Send in another burst. 5. Repeat the scans and show Go doing the old-object work again.
+  - Numbers: The case reports GC CPU rising from 6% to 19%, a rise of 13 percentage points, and 40% more instances at the same request rate.
+  - Nearest: `big-object-skips-eden`. This shows repeated collection work on objects that stay alive across bursts.
+
+**Page faults**
+
+- "Both numbers were accurate and neither was relevant: the monolith ran on 24 long-lived instances that restarted twice a month, so startup cost roughly 96 seconds of downtime per month across the fleet, and the 3.2 GB was mostly the ledger's in-memory index, which Go would also have to hold." The page's inputs give `24 × 2 × 4 = 192` instance-seconds per month. Fleet downtime depends on how the restarts overlap.
+- `100,000 x 8 MB default = 782 GiB` uses the same binary units as the adjacent rows. `100,000 × 8 MiB = 781.25 GiB`, which rounds to 781 GiB.
+- "One body per GC shape; `int` and `int64` share, all pointers share one" conflicts with the linked generics page, which gives `int` and `int64` separate stencils.

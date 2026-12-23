@@ -1,151 +1,163 @@
 # BRIN: a tiny index that skips most of a table, until rows are mixed
 writer database-01
 page database/indexing_deep_dive/indexing_deep_dive.md
-stage 3 28.8 10
-example 1..20 the days in January and the numbers of the ranges in this example
-example 21..27 more days in January
-G plot 2.317,15.10 w=250 h=192 x=1..27 y=0..6 "day in January"
-h1 text 0.533,3.90 left hidden "index"
-h2 text 1.233,3.90 left "rows of the table"
-I cells 0.817,15.10 blue hidden "_|_|_|_|_|_" side=60 tall=28
-c0 curve G blue hidden "1,5.5 4,5.5"
-e0 curve G orange hidden "4,5.5 24,5.5"
-d00 dot G:1,5.5 blue hidden
-d01 dot G:4,5.5 blue hidden
-n0 dot G:24,5.5 orange hidden
-c1 curve G blue hidden "5,4.5 8,4.5"
-e1 curve G orange hidden "8,4.5 20,4.5"
-d10 dot G:5,4.5 blue hidden
-d11 dot G:8,4.5 blue hidden
-n1 dot G:20,4.5 orange hidden
-c2 curve G blue hidden "9,3.5 12,3.5"
-e2 curve G orange hidden "12,3.5 25,3.5"
-d20 dot G:9,3.5 blue hidden
-d21 dot G:12,3.5 blue hidden
-n2 dot G:25,3.5 orange hidden
-c3 curve G blue hidden "13,2.5 17,2.5"
-d30 dot G:13,2.5 blue hidden
-d31 dot G:17,2.5 blue hidden
-c4 curve G blue hidden "18,1.5 21,1.5"
-e4 curve G orange hidden "18,1.5 6,1.5"
-d40 dot G:18,1.5 blue hidden
-d41 dot G:21,1.5 blue hidden
-n4 dot G:6,1.5 orange hidden
-c5 curve G blue hidden "22,0.5 25,0.5"
-e5 curve G orange hidden "22,0.5 3,0.5"
-d50 dot G:22,0.5 blue hidden
-d51 dot G:25,0.5 blue hidden
-n5 dot G:3,0.5 orange hidden
-q value 2.397,2.30 gold hidden "15"
-qt text 2.597,2.30 left ""
-rt text 0.533,27.40 left ""
+stage 3 29.8 10
+example 1..27 the days in January and the numbers of the ranges in this example
+B cells 2.450,16.30 grey hidden "_|_|_|_|_|_" side=248 tall=28
+G plot 2.450,16.50 w=236 h=192 x=1..27 y=0..6
+a1 text 1.467,27.30 "1"
+a5 text 1.769,27.30 "5"
+a10 text 2.147,27.30 "10"
+a15 text 2.526,27.30 "15"
+a20 text 2.904,27.30 "20"
+a25 text 3.282,27.30 "25"
+ad text 3.450,29.20 right "day in January"
+h0 text 0.533,5.10 left hidden "query"
+h1 text 1.100,5.10 hidden "index"
+h2 text 1.417,5.10 left "table"
+k1 text 1.417,1.40 left "1 box = the rows of 1 day"
+k2 text 1.417,3.20 left hidden "1 line = 1 range = 128 blocks"
+g curve G gold hidden "15,6 15,0"
+I cells 1.100,16.30 blue hidden "_|_|_|_|_|_" side=60 tall=28
+e0 curve G orange hidden "4,5.5625 24,5.5625"
+T0 cells 1.580,8.30 blue hidden "_ _ _ _" side=5.08 tall=12
+n0 cells 3.206,8.30 orange hidden "_" side=5.08 tall=12
+e1 curve G orange hidden "8,4.5625 20,4.5625"
+T1 cells 1.883,11.50 blue hidden "_ _ _ _" side=5.08 tall=12
+n1 cells 2.904,11.50 orange hidden "_" side=5.08 tall=12
+e2 curve G orange hidden "12,3.5625 25,3.5625"
+T2 cells 2.185,14.70 blue hidden "_ _ _ _" side=5.08 tall=12
+n2 cells 3.282,14.70 orange hidden "_" side=5.08 tall=12
+T3 cells 2.526,17.90 blue hidden "_ _ _ _ _" side=5.08 tall=12
+e4 curve G orange hidden "18,1.5625 6,1.5625"
+T4 cells 2.866,21.10 blue hidden "_ _ _ _" side=5.08 tall=12
+n4 cells 1.845,21.10 orange hidden "_" side=5.08 tall=12
+e5 curve G orange hidden "22,0.5625 3,0.5625"
+T5 cells 3.169,24.30 blue hidden "_ _ _ _" side=5.08 tall=12
+n5 cells 1.618,24.30 orange hidden "_" side=5.08 tall=12
+x0 text 1.977,8.30 hidden "1 to 4"
+x1 text 2.279,11.50 hidden "5 to 8"
+x2 text 1.788,14.70 hidden "9 to 12"
+x3 text 2.091,17.90 hidden "13 to 17"
+x4 text 2.469,21.10 hidden "18 to 21"
+x5 text 2.772,24.30 hidden "22 to 25"
+S cells 1.467,17.90 gold hidden "_" side=8 tall=26
+Z cells 1.467,16.30 gold hidden "_|_|_|_|_|_" side=8 tall=26
+q value 0.667,8.30 gold hidden "15"
+lr text 3.450,5.10 right hidden "late rows"
+rt text 0.533,29.20 left ""
 
 > A log table grows in time order. BRIN cuts it into ranges of 128 blocks each.
 quote Stores min/max values per block range (128 pages by default)
 quote timestamp tables written sequentially, append-only logs
-show d00+d01
-then show d10+d11
-then show d20+d21
-then show d30+d31
-then show d40+d41
-then show d50+d51
-set rt "6 ranges, one in each line"
+show T0
+then show T1
+then show T2
+then show T3
+then show T4
+then show T5
+then
+show B+k2
+expect 6 B
 
 > For each range, the index keeps only the lowest and the highest day.
 quote Stores min/max values per block range
 show h1+I
-trace c0
-then set I[0] "1 to 4"
-then trace c1
-then set I[1] "5 to 8"
-then trace c2
-then set I[2] "9 to 12"
-then trace c3
-then set I[3] "13 to 17"
-then trace c4
-then set I[4] "18 to 21"
-then trace c5
-then set I[5] "22 to 25"
-expect 6 I
+then show x0
+then move x0 1.100,8.30
+then show x1
+then move x1 1.100,11.50
+then show x2
+then move x2 1.100,14.70
+then show x3
+then move x3 1.100,17.90
+then show x4
+then move x4 1.100,21.10
+then show x5
+then move x5 1.100,24.30
+expect 6 x0+x1+x2+x3+x4+x5
 
 > A query wants January 15. It skips each range that cannot have this day.
 quote it eliminates ranges whose `[min, max]` cannot overlap the predicate
 quote WHERE ts BETWEEN '2024-01-15' AND '2024-01-16'
-set rt "ranges read: 0"
-example 0 the count starts at nothing
-show q
-set qt "query"
-then move q 2.397,7.10
-then dim d00+d01+c0+I[0]
-then move q 2.397,10.30
-then dim d10+d11+c1+I[1]
-then move q 2.397,13.50
-then dim d20+d21+c2+I[2]
-expect 3 I
+show h0+q
+then trace g
+then dim T0+I[0]+x0
+then move q 0.667,11.50
+then dim T1+I[1]+x1
+then move q 0.667,14.70
+then dim T2+I[2]+x2
+then move q 0.667,17.90
+then paint I[3] gold
+then move q 0.667,21.10
+then dim T4+I[4]+x4
+then move q 0.667,24.30
+then dim T5+I[5]+x5
+then move q 0.667,17.90
+expect 1 I gold
+expect 1 I
 
-> Only range 4 can have it, so only that one is read. In a big table: 1% read.
-quote fraction read = 131,072 / 13,107,200 = 1%
-move q 2.397,16.70
-then paint d30+d31+c3+I[3] green
-set rt "ranges read: 1 of 6"
-then move q 2.397,19.90
-then dim d40+d41+c4+I[4]
-then move q 2.397,23.10
-then dim d50+d51+c5+I[5]
+> Only range 4 can have it. So 128 blocks are read, and the other 640 are not.
+quote Stores min/max values per block range (128 pages by default)
+math 5 * 128 = 640
+math 6 * 128 = 768
+show S
+then move S 3.433,17.90
+then hide S
+paint I[3]+T3[2] green
+set rt "read: 128 of 768 blocks"
 expect 1 I green
+expect 1 T3 green
 
 > Later, updates and late rows land in any range. One row makes a range wide.
 quote random inserts, or updates relocating rows
 quote each range's `[min, max]` widens until nearly every range overlaps every predicate
-hide q
-set qt ""
+hide q+h0+g
 set rt ""
-show d00+d01+c0+I[0]+d10+d11+c1+I[1]+d20+d21+c2+I[2]+d30+d31+c3+I[3]+d40+d41+c4+I[4]+d50+d51+c5+I[5]
-paint d30+d31+c3+I[3] blue
-then show n0 from qt
+show T0+I[0]+x0+T1+I[1]+x1+T2+I[2]+x2+T4+I[4]+x4+T5+I[5]+x5
+paint I[3]+T3[2] blue
+show lr
+then show n0 from lr
 then trace e0
-set I[0] "1 to 24"
+then set x0 "1 to 24"
 paint I[0] orange
-then show n1 from qt
+then show n1 from lr
 then trace e1
-set I[1] "5 to 20"
+then set x1 "5 to 20"
 paint I[1] orange
-then show n2 from qt
-then trace e2
-set I[2] "9 to 25"
+then show n2+n4+n5 from lr
+then trace e2+e4+e5
+then set x2 "9 to 25"
 paint I[2] orange
-then show n4 from qt
-then trace e4
-set I[4] "6 to 21"
+set x4 "6 to 21"
 paint I[4] orange
-then show n5 from qt
-then trace e5
-set I[5] "3 to 25"
+set x5 "3 to 25"
 paint I[5] orange
+expect 5 I orange
 
 > The same query again. Now each range can have January 15, so all 6 are read.
 quote it just stops excluding anything
 quote it is either ~99% skip or ~0%
-move q 2.397,2.30
-then show q
-set qt "query"
-set rt "ranges read: 0"
-then move q 2.397,7.10
-then paint I[0] red
-set rt "ranges read: 1 of 6"
-then move q 2.397,10.30
-then paint I[1] red
-set rt "ranges read: 2 of 6"
-then move q 2.397,13.50
-then paint I[2] red
-set rt "ranges read: 3 of 6"
-then move q 2.397,16.70
-then paint I[3] red
-set rt "ranges read: 4 of 6"
-then move q 2.397,19.90
-then paint I[4] red
-set rt "ranges read: 5 of 6"
-then move q 2.397,23.10
-then paint I[5] red
-set rt "ranges read: 6 of 6, nothing skipped"
-expect 6 I red
+hide lr
+move q 0.667,8.30
+then show h0+q+g
+then paint I[0] gold
+then move q 0.667,11.50
+then paint I[1] gold
+then move q 0.667,14.70
+then paint I[2] gold
+then move q 0.667,17.90
+then paint I[3] gold
+then move q 0.667,21.10
+then paint I[4] gold
+then move q 0.667,24.30
+then paint I[5] gold
+then show Z
+then move Z 3.433,16.30
+then hide Z
+paint I[3]+T3[2] green
+paint I[0..2]+I[4..5] red
+set rt "read: 768 of 768 blocks"
+move q 0.667,17.90
+expect 5 I red
+expect 1 I green

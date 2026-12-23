@@ -119,5 +119,5 @@ set u "typed: sea"
 then send s e gold
 then send e a gold
 then paint a gold
-then send a u "the list" green
+then send a u "list" green
 expect 3 s+e+a gold

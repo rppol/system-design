@@ -1,0 +1,95 @@
+# Iterator model: how does LIMIT stop a scan early?
+writer database-03
+page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
+stage 36 33.8 10
+example 1..9 the customer ids, LIMIT 2 and the eight orders of this small example
+C person 13.5,3.9 blue h=30 beside "client"
+R cells 5,3.9 grey "_ _" side=36 tall=26 "result"
+L cells 13.5,10.5 gold "_" side=88 tall=24
+J cells 13.5,16.9 gold "_" side=88 tall=24
+S cells 13.5,23.3 gold "_" side=88 tall=24
+H cells 29.2,16.9 grey "_ _ _" side=40 tall=26 "hash table of the join"
+K cells 29.2,23.3 grey "_ _ _" side=40 tall=26 below "table: customers"
+O cells 18.5,28.7 purple "2 9 1 3 1 2 3 1" side=36 tall=26 below "table: orders, one box = the customer of one order"
+c1 cells K[0] blue "1_Ana" side=40 tall=26
+c2 cells K[1] blue "2_Ben" side=40 tall=26
+c3 cells K[2] blue "3_Dan" side=40 tall=26
+a cells 5,23.3 purple hidden "2" side=36 tall=26
+b cells 5,23.3 purple hidden "9" side=36 tall=26
+c cells 5,23.3 purple hidden "1" side=36 tall=26
+n text 18.5,33.1 ""
+set L[0] "Limit 2"
+set J[0] "Hash join"
+set S[0] "Scan orders"
+set c1[0] "1 Ana"
+set c2[0] "2 Ben"
+set c3[0] "3 Dan"
+
+> The client asks the top operator for one row. Limit asks the join for it.
+quote Pull (top-down) — the root calls Next() on its child, which calls its child.
+quote Calls flow down, rows flow up.
+send C L "one row?"
+then send L J "one row?"
+
+> For its first row, the join must read all 3 customers into its hash table.
+quote the join cannot answer its first Next() until the whole build input is in the hash table
+move c1 H[0]
+then move c2 H[1]
+then move c3 H[2]
+expect 3 c1+c2+c3 blue
+
+> Then it asks the scan for one order. The first order is for customer 2.
+quote 1 tuple per Next() call
+send J S "one row?"
+then show a from O[0]
+paint O[0] grey
+then move a 5,16.9
+
+> The join looks up 2 and finds Ben. The row goes up to the client.
+quote Calls flow down, rows flow up.
+send J H "2?"
+then paint c2[0] green
+then send H J "Ben" green
+then set a[0] "Ben"
+paint a[0] green
+then move a 5,10.5
+then move a R[0]
+expect 1 a green "Ben"
+
+> The client asks again. Customer 9 is not there, so the join asks once more.
+quote Calls flow down, rows flow up.
+paint c2[0] blue
+send C L "one row?"
+then send L J "one row?"
+then send J S "one row?"
+then show b from O[1]
+paint O[1] grey
+then move b 5,16.9
+then send J H "9?"
+then paint b[0] red
+then hide b
+then send J S "one row?"
+
+> The next order is for customer 1: Ana. This row goes up as well.
+quote Calls flow down, rows flow up.
+show c from O[2]
+paint O[2] grey
+then move c 5,16.9
+then send J H "1?"
+then paint c1[0] green
+then send H J "Ana" green
+then set c[0] "Ana"
+paint c[0] green
+then move c 5,10.5
+then move c R[1]
+expect 2 a+c green
+
+> Limit has passed on 2 rows, so it asks no more. 5 orders are never read.
+quote LIMIT 10 simply stops pulling, which is why the iterator model handles early termination for free.
+math 8 - 3 = 5
+paint c1[0] blue
+send C L "one row?"
+then send L C "end" green
+then dim J+S+H+c1+c2+c3
+then set n "the price: each row costs a call in each operator"
+expect 5 O purple

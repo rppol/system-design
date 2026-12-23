@@ -1,0 +1,99 @@
+# VACUUM: where does the space of old rows go?
+writer database-03
+page database/postgresql_internals/postgresql_internals.md
+stage 36 27.2 10
+example 0..5 the five pages and the map bits of a small table with three rows in a page
+I cells 18.5,4 purple "A B C D E F G H I J K L M _ _" side=18 tall=20 "index: one entry for each version of a row"
+l1 text 0.7,10.8 left "map"
+l2 text 0.7,18.2 left "file"
+B cells 21.6,10.8 green "1 1 1 1 1" side=54 tall=20
+P1 cells 10,18.2 blue "A|B|C" side=44 tall=22 "page 1"
+P2 cells 15.8,18.2 blue "D|E|F" side=44 tall=22 "page 2"
+P3 cells 21.6,18.2 blue "G|H|I" side=44 tall=22 "page 3"
+P4 cells 27.4,18.2 blue "J|K|L" side=44 tall=22 "page 4"
+P5 cells 33.2,18.2 blue "M|_|_" side=44 tall=22 "page 5"
+paint P5[1..2] grey
+paint I[13..14] grey
+f cells 15.8,23.8 blue hidden "F" side=44 tall=22
+l cells 27.4,23.8 blue hidden "L" side=44 tall=22
+n cells 4,23.8 gold hidden "N" side=44 tall=22
+V value 5,7.5 gold hidden "VACUUM"
+e text 18.5,26.4 "1 = surely no dead rows, 0 = VACUUM must look"
+
+> PostgreSQL updates F by writing a new F. The old F is dead: nobody needs it.
+quote PostgreSQL's MVCC creates dead tuples (old row versions after UPDATE/DELETE).
+show f from P2[2]
+then move f 33.2,23.8
+then move f P5[1]
+then set I[13] "F"
+paint I[13] purple
+set B[4] "0"
+paint B[4] orange
+then paint P2[2] red
+paint I[5] red
+set B[1] "0"
+paint B[1] orange
+expect 1 P2 red "F"
+
+> The same happens to L. Now 2 dead rows and 2 dead index entries take up space.
+quote Neglecting it causes table bloat and XID wraparound.
+show l from P4[2]
+then move l 33.2,23.8
+then move l P5[2]
+then set I[14] "L"
+paint I[14] purple
+then paint P4[2] red
+paint I[11] red
+set B[3] "0"
+paint B[3] orange
+expect 2 P2+P4 red
+expect 2 I red
+
+> VACUUM goes along the map. It skips pages 1 and 3 and reads pages 2, 4 and 5.
+quote Read VM: skip pages with VM=1 (all tuples visible, no dead tuples)
+show V
+then move V 15.8,7.5
+then
+then move V 27.4,7.5
+then
+then move V 31.8,7.5
+then set B[4] "1"
+paint B[4] green
+
+> It removes the dead index entries first, and then the dead rows.
+quote Remove dead index entries for reclaimed tuples
+move V 14.1,7.5
+then set I[5] ""
+paint I[5] grey
+then move V 27.3,7.5
+then set I[11] ""
+paint I[11] grey
+then move V 15.8,7.5
+then set P2[2] ""
+paint P2[2] grey
+then move V 27.4,7.5
+then set P4[2] ""
+paint P4[2] grey
+expect 0 P2+P4+I red
+
+> The bits are 1 again and the space is free. But the file still has 5 pages.
+quote no space returns to the OS until REPACK rewrites the table
+move V 15.8,7.5
+then set B[1] "1"
+paint B[1] green
+then move V 27.4,7.5
+then set B[3] "1"
+paint B[3] green
+then hide V
+expect 5 B green "1"
+
+> A new row N goes into the free space of page 2, so the file does not grow.
+quote Does not return space to the OS (only marks pages as reusable within the file)
+show n
+then move n 15.8,23.8
+then move n P2[2]
+then set B[1] "0"
+paint B[1] orange
+set I[5] "N"
+paint I[5] purple
+set e "still 5 pages: REPACK writes a new, smaller file"

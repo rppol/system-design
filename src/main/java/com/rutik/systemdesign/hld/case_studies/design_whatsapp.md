@@ -92,7 +92,7 @@ flowchart LR
 
 ### WebSocket Connection Management
 
-WhatsApp maintains a persistent WebSocket connection for each online user.
+This design keeps a persistent WebSocket connection for each online user. The real app uses its own protocol over TCP (§6).
 
 **Why WebSocket?**
 - Bidirectional: server can push messages without client polling
@@ -162,26 +162,34 @@ latency collapses while the messages are neither delivered nor queued.
 // FIXED: the registry entry is a lease, not a fact. It expires unless renewed.
 private static final int LEASE_SECONDS = 30;
 
+// A script runs as one step in Redis: no crash and no other connection gets in between.
+private static final String WRITE_LEASE = """
+    redis.call('HSET', KEYS[1], 'serverId', ARGV[1], 'socketId', ARGV[2], 'connectedAt', ARGV[3])
+    redis.call('EXPIRE', KEYS[1], ARGV[4])""";
+private static final String DELETE_IF_MINE = """
+    if redis.call('HGET', KEYS[1], 'socketId') == ARGV[1] then redis.call('DEL', KEYS[1]) end""";
+
 void onOpen(Session session, String userId, String deviceId) {
-    String key = "conn:" + userId + ":" + deviceId;
-    redis.hset(key, Map.of("serverId", SERVER_ID,
-                           "socketId", session.getId(),
-                           "connectedAt", String.valueOf(now())));
-    redis.expire(key, LEASE_SECONDS);
+    session.getUserProperties().put("connectedAt", String.valueOf(now()));
+    writeLease(session, userId, deviceId);
 }
 
 // Called from the heartbeat handler on every client ping (every ~10s).
 // Writes the entry again, because EXPIRE does nothing when the key is gone.
 void onHeartbeat(Session session, String userId, String deviceId) {
-    String key = "conn:" + userId + ":" + deviceId;
-    redis.hset(key, Map.of("serverId", SERVER_ID, "socketId", session.getId()));
-    redis.expire(key, LEASE_SECONDS);
+    writeLease(session, userId, deviceId);
 }
 
 // Fast path only. A late close must not delete the entry of a newer connection.
 void onClose(Session session, String userId, String deviceId) {
-    String key = "conn:" + userId + ":" + deviceId;
-    if (session.getId().equals(redis.hget(key, "socketId"))) redis.del(key);
+    redis.eval(DELETE_IF_MINE, List.of("conn:" + userId + ":" + deviceId), List.of(session.getId()));
+}
+
+private void writeLease(Session session, String userId, String deviceId) {
+    redis.eval(WRITE_LEASE, List.of("conn:" + userId + ":" + deviceId),
+               List.of(SERVER_ID, session.getId(),
+                       (String) session.getUserProperties().get("connectedAt"),
+                       String.valueOf(LEASE_SECONDS)));
 }
 ```
 
@@ -233,7 +241,7 @@ stateDiagram-v2
     Read --> [*]
 ```
 
-*Delivery status is a strict linear state machine: server ACK, then device delivery, then the recipient opening the chat - each tick stage requires the previous one first.*
+*The state only moves up: sent, delivered, read. The answers can arrive in another order, because the forward to Bob does not wait for the Kafka write. So Alice's phone shows the highest state that it has seen, and Bob's phone drops a second copy of a message by its message id.*
 
 **Offline recipient**:
 ```mermaid
@@ -280,7 +288,7 @@ flowchart LR
 CREATE TABLE messages (
     conversation_id  uuid,          -- partition key: hash(min(a,b) || max(a,b)) for 1:1
     message_id       timeuuid,      -- clustering key: time-ordered within conversation
-    sender_id        uuid,
+    sender_id        bigint,
     ciphertext       blob,          -- server cannot read this (E2E, below)
     message_type     text,          -- TEXT | IMAGE | VIDEO | AUDIO | DOCUMENT
     media_url        text,
@@ -295,19 +303,22 @@ CREATE TABLE messages (
 -- Per-device delivery state. Partitioned by user so "what do I still owe this
 -- device?" is a single-partition read on reconnect.
 CREATE TABLE pending_delivery (
-    user_id          uuid,
+    user_id          bigint,
     device_id        uuid,
     message_id       timeuuid,
     conversation_id  uuid,
     delivered_at     timestamp,
     read_at          timestamp,
     PRIMARY KEY ((user_id, device_id), message_id)
-) WITH CLUSTERING ORDER BY (message_id ASC);
+) WITH CLUSTERING ORDER BY (message_id ASC)
+  AND default_time_to_live = 2592000;         -- ends with its message
 ```
 
-Three choices in that DDL carry the design. `TimeWindowCompactionStrategy` matches the
-workload — write once, read once, delete — so an expired day's SSTable is dropped whole
-instead of being merged repeatedly, which `SizeTieredCompactionStrategy` would do. The
+Three choices in that DDL carry the design. `TimeWindowCompactionStrategy` keeps each day in its
+own SSTable, so a day whose rows have all expired is dropped whole instead of being merged
+repeatedly, which `SizeTieredCompactionStrategy` would do. It fits data that ends by TTL, and
+here that has a cost: a row that is deleted on a later day leaves its tombstone in a later
+window, so its space comes back only when the old window expires. The
 `default_time_to_live` is a backstop, not the delivery mechanism: rows are deleted when
 delivered, and the TTL only bounds the damage from a device that never returns. And
 `pending_delivery` is partitioned by `(user_id, device_id)` rather than by user, because
@@ -380,8 +391,8 @@ CREATE TABLE groups (
 );
 
 -- Membership is its own table, not a collection column on `groups`.
--- A Cassandra collection is read and written whole, so a 1024-member
--- set<bigint> would be rewritten on every join and leave.
+-- A Cassandra collection is read whole and not paged, so each read of
+-- `groups` would load all 1,024 members.
 CREATE TABLE group_members (
     group_id   bigint,
     user_id    bigint,
@@ -409,27 +420,31 @@ When Alice sends a message to a 1000-member group:
 4. Server fans out the ciphertext to each member's device(s).
 5. With multi-device: 1000 members × avg 1.5 devices = ~1500 deliveries per message.
 
-**Bandwidth implication**: A 1024-member group sending 100 messages/day amplifies to 100K device-level deliveries. At population scale (1M active large groups), this is 100B device-deliveries/day from group fan-out alone.
+**Bandwidth implication**: A 1024-member group sending 100 messages/day amplifies to ~100K member deliveries a day. With 100,000 active groups of this size, this is 10B deliveries/day, a tenth of all group deliveries (§10: 20B group messages x 5 recipients).
 
 The fan-out worker is the piece of code this whole section rests on. It never touches
-plaintext, groups deliveries per destination chat server so 1,500 device deliveries become
-tens of forwards, and treats an offline device as a durable queue write plus one push rather
-than a failure:
+plaintext, writes the message once into the group log, groups deliveries per destination chat
+server, and sends an offline device only a push, because that device reads the group log when it
+reconnects (§5):
 
 ```java
 /** Fans one group ciphertext out to every member device. Never decrypts. */
 public final class GroupFanoutWorker {
 
-    private static final int BATCH = 500;
+    private static final int BATCH = 1024;       // the largest group is one page
 
     private final MemberRepository members;      // group_members table
     private final ConnectionRegistry registry;   // the Redis leases above
     private final ChatServerClient servers;      // server-to-server forwarding
-    private final PendingDeliveryStore pending;  // Cassandra pending_delivery
+    private final GroupLog groupLog;             // one row per group message, read on reconnect
     private final PushGateway push;              // APNs / FCM
 
     /** Called once per group message, off the sender's request path. */
     public void fanout(GroupMessage msg) {
+        // Durable first. A push that arrives before the row exists shows an
+        // empty chat, and the user has already spent the notification.
+        groupLog.append(msg);
+
         // 1. Page the member list. Never load 1M members into memory for a broadcast group.
         for (List<Long> page : members.pagedMemberIds(msg.groupId(), BATCH)) {
 
@@ -451,7 +466,7 @@ public final class GroupFanoutWorker {
             }
 
             // 3. One forward per destination server, carrying many devices.
-            //    This is what turns ~1,500 deliveries into ~30 network calls.
+            //    With 25% of ~1,500 devices online: ~375 deliveries in 200-260 network calls.
             byServer.forEach((server, devices) -> {
                 try {
                     servers.forwardBatch(server, msg.ciphertext(), msg.messageId(), devices);
@@ -460,11 +475,8 @@ public final class GroupFanoutWorker {
                 }
             });
 
-            // 4. Offline devices: durable queue first, then wake the device.
-            //    Order matters -- a push that arrives before the row exists shows an
-            //    empty chat, and the user has already spent the notification.
+            // 4. Offline devices: only wake them. They pull the message from the group log.
             if (!offline.isEmpty()) {
-                pending.appendAll(msg, offline);
                 push.notifyAll(offline, msg.groupId());
             }
         }
@@ -474,10 +486,10 @@ public final class GroupFanoutWorker {
 
 Three properties are worth defending out loud in an interview. The member list is **paged**,
 because a broadcast-style group is the case that turns a fan-out into an OOM. Deliveries are
-**grouped by destination server**, which is the difference between ~1,500 network calls and
-~30 — the same trick as batching in any fan-out, and the reason the forward path scales with
-*server count* rather than *member count*. And the durable write **precedes** the push
-notification, because the reverse order produces the worst possible user experience: a
+**grouped by destination server**: about 375 of the 1,500 devices are online (25%), and they
+sit on about 200 to 260 of the 250-500 chat servers (§10), so that many network calls carry
+them. The calls for one page can never pass the *server count*. And the durable write
+**precedes** the push notification, because the reverse order produces the worst possible user experience: a
 notification that opens an empty conversation.
 
 #### Sender Key Distribution
@@ -616,7 +628,7 @@ stateDiagram-v2
     Online --> Online: heartbeat every 10s<br/>renews TTL
     Online --> Offline: TTL expires or<br/>disconnect event
     Offline --> Online: reconnects
-    Offline --> [*]: last seen written<br/>to User DB
+    Offline --> [*]: last seen stays<br/>in its own key
 ```
 
 *Presence is soft state. The Redis TTL, not a persisted record, is the source of truth for "online". With a 30-second TTL and a 10-second heartbeat, a user flips to offline after about three missed heartbeats, not one.*
@@ -624,8 +636,12 @@ stateDiagram-v2
 **Redis structure**:
 ```text
 Key: presence:{userId}
-Value: {status: ONLINE, lastSeen: timestamp, serverId: ...}
+Value: {status: ONLINE, serverId: ...}
 TTL: 30 seconds
+
+Key: lastseen:{userId}
+Value: timestamp, written on every heartbeat
+TTL: none, so it is still there when the presence key is gone
 ```
 
 **Privacy settings**: Users can hide last seen, profile photo, status from specific people. This is a filter at read time, not write time.
@@ -715,9 +731,9 @@ That attempt limit is the whole design. A password short enough for a human to r
 
 **Option A: HTTP long polling** — the client issues a request that the server holds open until a message arrives or a timeout expires, then immediately reissues it.
 
-**Option B: Persistent WebSocket connection (WhatsApp's approach)** — a single bidirectional TCP connection per online user, held open for the session.
+**Option B: Persistent WebSocket connection (this design; WhatsApp keeps a TCP connection with its own protocol, §6)** — a single bidirectional TCP connection per online user, held open for the session.
 
-**Decision**: WebSocket. Long polling re-establishes a TCP + Noise handshake on every cycle (prohibitively expensive at 500M concurrent users) and adds HTTP header overhead per round trip. A persistent WebSocket amortizes connection setup across the entire session and lets the server push messages with sub-100ms latency. The cost is operational: ~500M long-lived connections require careful connection-table management (the Redis routing table with TTL) and graceful draining during deploys.
+**Decision**: WebSocket. Long polling can re-establish a TCP + TLS handshake on every cycle (prohibitively expensive at 500M concurrent users) and adds HTTP header overhead per round trip. A persistent WebSocket amortizes connection setup across the entire session and lets the server push messages with sub-100ms latency. The cost is operational: ~500M long-lived connections require careful connection-table management (the Redis routing table with TTL) and graceful draining during deploys.
 
 ### Presence Tracking: Redis TTL vs. Persistent Store
 
@@ -817,7 +833,7 @@ Each receipt is a separate protocol stanza, so a single delivered-and-read messa
 | Component | Technology | Why |
 |-----------|-----------|-----|
 | Connection layer | Erlang/OTP (BEAM VM), ejabberd-derived | Lightweight processes (~2KB each) support 2M+ concurrent connections per server with "let it crash" supervision |
-| Real-time transport | WebSocket, binary XMPP-derived protocol | Persistent bidirectional connection; ~30 bytes per message after binary encoding |
+| Real-time transport | WebSocket here; WhatsApp itself: a binary XMPP-derived protocol over TCP | Persistent bidirectional connection; ~30 bytes per message after binary encoding |
 | Message queue | Kafka | Durable, ordered, replayable buffer between chat servers and the message store / push pipeline |
 | In-flight message storage | Cassandra | Write-heavy (1.16M msgs/sec avg), TTL-based auto-expiry, naturally distributed |
 | User profiles & social graph | PostgreSQL + Redis | ACID for infrequent profile writes; Redis for fast contact lookups |
@@ -999,20 +1015,19 @@ Back-of-envelope numbers for a WhatsApp-scale deployment. These are the numbers 
 - Peak factor 3× (evenings in populous timezones) = **~3.5M messages/sec peak**.
 - Average message size on the wire = **~1KB** — the ciphertext of a short text message plus the protocol envelope and routing metadata. (Media never travels this path; see Media Storage below.)
 - **Inbound bandwidth average**: 1.16M × 1KB = 1.16 GB/sec = **~100 TB/day** of message payload.
-- Outbound fanout (group chats avg 5 recipients × 0.2 of all msgs are group) = ~1.4× write-side fan-out.
+- Outbound fanout (0.2 of all messages go to groups, avg 5 recipients) = 0.8 × 1 + 0.2 × 5 = ~1.8× write-side fan-out.
 
 ### Storage Math
 - **Server-side retention until delivery**: undelivered messages are held **30 days**, then dropped (§5, §9 War Story 3).
-- Working set assumption: 5% of messages stay undelivered > 1 hour (recipient offline), so 100B/day × 0.05 × 30 days = **150B messages resident**.
-- 150B × ~1KB = **~150 TB** of in-flight queue storage.
-- After Cassandra RF=3: **~450 TB** raw disk required.
-- Compression buys almost nothing here, and that is a direct consequence of the E2E design: the payload column is ciphertext, which is incompressible by construction. Only the metadata columns compress, so plan on **~400 TB physical**, not the 2-3× reduction a plaintext message store would enjoy.
+- Working set assumption: 5% of messages stay undelivered > 1 hour (recipient offline), and those wait 1 day on average. So 100B/day × 0.05 × 1 day = **5B messages resident**.
+- 5B × ~1KB = **~5 TB** of in-flight queue storage.
+- After Cassandra RF=3: **~15 TB** raw disk required. The ~200 Cassandra nodes are there for the write rate, not for the disk space.
+- Compression buys almost nothing here, and that is a direct consequence of the E2E design: the payload column is ciphertext, which is incompressible by construction. Only the metadata columns compress, so do not plan on the 2-3× reduction a plaintext message store would enjoy.
 
 ### Media Storage
 - **1B photo/video shares/day**, average 50KB after WebP/H.264 compression → **50 TB/day** ingest.
 - Media retention: 30 days on server (clients download and keep locally).
 - Hot storage: 30 × 50TB = **1.5 PB** in blob store (S3-equivalent with cross-region replication).
-- Annual cold/archive (regulatory retention for some jurisdictions): **~18 PB/year**.
 
 ### Connection Capacity
 - 2B users; ~500M concurrent online at peak (25% concurrency).
@@ -1031,8 +1046,8 @@ Back-of-envelope numbers for a WhatsApp-scale deployment. These are the numbers 
 - Compute: 500 chat servers + 200 Cassandra nodes + 100 Kafka brokers + 50 Redis nodes ≈ **~1000 boxes** at ~$30k/year fully loaded = **$30M/year compute**.
 - Message bandwidth: 100 TB/day inbound × 2 (egress fanout) = 200 TB/day egress; at $0.02/GB blended that is 200,000 GB × $0.02 × 365 = **~$1.5M/year** — lower still in practice, since most of it rides private peering on Meta's own network.
 - Media bandwidth: 50 TB/day ingest plus roughly 1.5× that on download = ~75 TB/day CDN egress = **~$0.5M/year** at the same blended rate.
-- Blob storage: 18 PB/year × $0.023/GB-month × 12 = **~$5M/year** for S3-equivalent.
-- Total infra envelope for these components: **~$40M/year**. The counter-intuitive result is that at messenger scale **compute dominates and bandwidth is nearly free**: a 1KB text message is four orders of magnitude smaller than a second of video, so a service moving 100B of them a day still moves less data than a mid-sized video platform. The bill is driven by holding 500M idle TCP connections open, not by the bytes crossing them.
+- Blob storage: 1.5 PB × $0.023/GB-month × 12 = **~$0.4M/year** for S3-equivalent.
+- Total infra envelope for these components: **~$32M/year**. The counter-intuitive result is that at messenger scale **compute dominates and bandwidth is nearly free**: a 1KB text message is about 60 times smaller than a second of video (62 KB), so a service moving 100B of them a day still moves less data than a mid-sized video platform. The bill is driven by holding 500M idle TCP connections open, not by the bytes crossing them.
 
 ---
 
@@ -1082,7 +1097,7 @@ Keep it architecturally separate from messaging: signaling rides the existing co
 Each user has a "home region" assigned by phone country code — the Brazilian user's session lives in a São Paulo (or US) DC, the German user's in an EU DC. The Brazilian user's chat server forwards the message over the WAN link to the EU DC, which delivers it to the German user's chat server and WebSocket. If the transatlantic link drops, each DC keeps serving its local users normally; the message gets queued in the Brazilian DC's Kafka and cross-DC replication buffers the write. When the link heals, queued messages drain in arrival order — the German user sees a burst of "delayed" messages, but because the 30-day offline-queue retention vastly exceeds any realistic outage, there's no message loss, only added latency.
 
 **Q: How does presence ("last seen") stay roughly accurate without writing to a database on every heartbeat?**
-Presence is treated as soft, ephemeral state rather than durable state: each online user's connection is represented by a Redis key with a 30-second TTL, refreshed by a heartbeat every 10 seconds. No database write happens per heartbeat — only Redis TTL renewals. If the TTL expires (heartbeat stops, e.g., the user closes the app or their connection drops), the key disappears and the user is considered offline; "last seen" is written to the user's profile in the durable database only at that offline transition, which happens far less often than heartbeats.
+Presence is treated as soft, ephemeral state rather than durable state: each online user's connection is represented by a Redis key with a 30-second TTL, refreshed by a heartbeat every 10 seconds. No database write happens per heartbeat — only Redis TTL renewals. If the TTL expires (heartbeat stops, e.g., the user closes the app or their connection drops), the key disappears and the user is considered offline. The last-seen time therefore needs a second Redis key without this TTL, updated by the same heartbeat, so that it is still there after the presence key is gone.
 
 **Q: How would you scale this design to 20 billion users (10x growth)?**
 The connection layer scales roughly linearly, going from ~500 to ~5,000 chat servers, each still handling ~2M connections via Erlang/BEAM. Operational complexity (deploys, monitoring, capacity planning) grows non-linearly, though, and would push hard toward more automation. Cassandra clusters would grow from ~200 to ~2,000 nodes per region, where gossip-protocol overhead becomes a real concern and more aggressive re-sharding is needed. Presence would likely move off single-shard Redis to a CRDT-based distributed store to remove per-shard single points of failure, and message routing would push toward edge compute — 50+ points of presence instead of ~5 datacenters — to keep p99 latency under 15ms globally instead of today's ~50ms.
@@ -1097,7 +1112,7 @@ The connection layer scales roughly linearly, going from ~500 to ~5,000 chat ser
 - Concurrent connections per server: 2M+ (Erlang/BEAM)
 - Chat server fleet: ~500 servers today, ~5,000 at 10x scale
 - Cassandra cluster: ~200 nodes per region; LOCAL_QUORUM write latency ~5ms p99
-- Message storage (in-flight, 30-day undelivered retention): ~150 TB (~450 TB at RF=3); media storage (30-day hot): ~1.5 PB
+- Message storage (in-flight, 30-day undelivered retention): ~5 TB (~15 TB at RF=3); media storage (30-day hot): ~1.5 PB
 - Cross-region replication lag: 50-200ms typical
 - E2E protocol: Signal (X3DH + Double Ratchet + Sender Keys)
 - Group size limit: 1024 members per group; a Community links up to 100 groups but caps at 2,000 members total

@@ -11,6 +11,7 @@ w cells D[0] orange hidden "new" side=56 tall=22
 s cells 2,23.2 orange hidden "new|new|new|new" side=56 tall=22
 r cells 2.967,11.8 orange hidden "new|new|new|new" side=56 tall=22
 t text 2.967,18.3 ""
+dw text 3.45,2.4 right "innodb_doublewrite=OFF"
 
 > InnoDB changes a page of 16 KB in memory. The disk takes it in blocks of 4 KB.
 quote partial 16KB write during crash
@@ -22,7 +23,8 @@ paint M[0..3] orange
 set t "4 blocks of 4 KB"
 expect 4 M orange "new"
 
-> It writes the new page over the old one. One block lands, then the power fails.
+> With no side copy, it writes over the old page. One block, then no power.
+quote Without Double-Write
 quote several 16KB pages had only their first 4KB written
 set t ""
 show w from M[0]
@@ -44,9 +46,10 @@ paint D[0..3] red
 expect 1 D red "new"
 expect 3 D red "old"
 
-> Start again. Now the whole page goes to a side copy first.
+> Start again with the doublewrite buffer: the whole page goes to a side copy.
 quote 1. Write to DW buffer sequential
-quote Double-Write Buffer (InnoDB)
+quote With Double-Write (innodb_doublewrite=ON)
+set dw "innodb_doublewrite=ON"
 set D[0] "old"
 paint D[0..3] blue
 show M+C

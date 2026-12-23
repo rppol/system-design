@@ -1,0 +1,87 @@
+# Halloween problem: why does a batch job raise a row twice?
+writer database-03
+page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
+stage 36 22.4 10
+example 0..3 the tiers and the raises of four accounts in this small example
+t1 text 16.7,2 "tier 1"
+t2 text 23.5,2 "tier 2"
+t3 text 30.3,2 "tier 3"
+T cells 23.5,9.8 grey "_ _ _|_ _ _|_ _ _|_ _ _" side=64 tall=28
+L cells 5,9.8 grey hidden "_|_|_|_" side=60 tall=28 "list of ids"
+a cells T[0,0] blue "Ana" side=64 tall=28
+b cells T[1,0] blue "Ben" side=64 tall=28
+c cells T[2,1] blue "Cleo" side=64 tall=28
+d cells T[3,2] purple "Dan" side=64 tall=28
+i cells L[0] gold hidden "Ana" side=60 tall=28
+j cells L[1] gold hidden "Ben" side=60 tall=28
+k cells L[2] gold hidden "Cleo" side=60 tall=28
+m mark 16.7,14.8 gold "job"
+n text 18.5,21.6 "+1 = raised once"
+
+> A job must raise each account below tier 3 by one, from low to high.
+quote SELECT id FROM accounts WHERE tier < 3 ORDER BY tier LIMIT 1000
+quote Batch jobs that page through a table by the column they modify recreate it across statements
+dim d
+move a T[0,1]
+then set a[0] "Ana +1"
+then move b T[1,1]
+then set b[0] "Ben +1"
+expect 2 a+b blue
+
+> Tier 1 is empty now, so the job goes on to tier 2. It raises Cleo.
+quote so the scan meets the same row again
+move m 23.5,14.8
+then move c T[2,2]
+then set c[0] "Cleo +1"
+expect 1 c blue "Cleo +1"
+
+> But Ana and Ben are here too, still below tier 3. So it raises them again.
+quote rows raised from tier 1 to tier 2 still match "tier < 3" and are raised again
+move a T[0,2]
+then set a[0] "Ana +2"
+paint a[0] red
+then move b T[1,2]
+then set b[0] "Ben +2"
+paint b[0] red
+expect 2 a+b red
+
+> Start again. First the job writes down the ids of all rows below tier 3.
+quote FIX: fix the target set once, then page by an immutable key
+set a[0] "Ana"
+set b[0] "Ben"
+set c[0] "Cleo"
+paint a[0]+b[0] blue
+move a T[0,0]
+move b T[1,0]
+move c T[2,1]
+move m 16.7,14.8
+then show L
+then show i from a
+show j from b
+then move m 23.5,14.8
+then show k from c
+expect 3 i+j+k gold
+
+> Now it goes down the list, not through the tiers. Each row is raised once.
+quote CREATE TEMP TABLE targets AS SELECT id FROM accounts WHERE tier < 3;
+move m 5,14.8
+then move i T[0,0]
+set L[0] "Ana"
+then hide i
+then move a T[0,1]
+then set a[0] "Ana +1"
+paint a[0] green
+then move j T[1,0]
+set L[1] "Ben"
+then hide j
+then move b T[1,1]
+then set b[0] "Ben +1"
+paint b[0] green
+then move k T[2,1]
+set L[2] "Cleo"
+then hide k
+then move c T[2,2]
+then set c[0] "Cleo +1"
+paint c[0] green
+then set n "inside one UPDATE, the database itself prevents this"
+expect 3 a+b+c green

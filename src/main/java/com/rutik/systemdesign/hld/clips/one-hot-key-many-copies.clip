@@ -2,7 +2,7 @@
 writer hld-07
 page hld/case_studies/design_distributed_cache.md
 stage 8 7.6 50
-u users 4.5,1.2 blue h=30 "readers"
+u users 4.5,1.2 blue h=30 "users"
 h1 pod 2.5,3 blue h=32 "host"
 h2 pod 6.5,3 blue h=32 "host"
 c1 dot 1.65,2.68 gold hidden "copy"

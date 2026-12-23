@@ -2,182 +2,210 @@
 writer database-01
 page database/storage_engines_internals/storage_engines_internals.md
 stage 3 29.4 10
-example 1..20 the numbers of the records and of their pages in this example
-R ring 1.400,12.70 r=88
-S0 cells 1.400,3.90 grey "_" side=34 tall=26
-S1 cells 1.919,6.48 grey "_" side=34 tall=26
-S2 cells 2.133,12.70 grey "_" side=34 tall=26
-S3 cells 1.919,18.92 grey "_" side=34 tall=26
-S4 cells 1.400,21.50 grey "_" side=34 tall=26
-S5 cells 0.881,18.92 grey "_" side=34 tall=26
-S6 cells 0.667,12.70 grey "_" side=34 tall=26
-S7 cells 0.881,6.48 grey "_" side=34 tall=26
-A server 2.933,2.00 blue h=26 beside "app"
-c1 text 2.450,5.90 "changed"
-c2 text 2.450,7.60 "pages in"
-c3 text 2.450,9.30 "memory"
-DB database 3.033,24.30 blue h=32 "disk"
+example 1..12 the numbers of the records and of their pages in this example
+R ring 1.367,12.70 r=84
+S0 cells 1.717,5.43 "_" side=34 tall=26 gold
+S1 cells 2.067,12.70 "_" side=34 tall=26 grey
+S2 cells 1.717,19.97 "_" side=34 tall=26 grey
+S3 cells 1.017,19.97 "_" side=34 tall=26 grey
+S4 cells 0.667,12.70 "_" side=34 tall=26 grey
+S5 cells 1.017,5.43 "_" side=34 tall=26 grey
+A server 2.833,2.50 blue h=26 beside "InnoDB"
+c1 text 2.475,7.30 "changed"
+c2 text 2.475,9.00 "pages in"
+c3 text 2.475,10.70 "memory"
+DB database 3.033,23.90 blue h=32 "disk"
 B bar 3.000,28.60 blue w=90 0 "disk load"
-p1 cells 2.883,6.70 orange hidden "1" side=30 tall=22
-p2 cells 3.183,6.70 orange hidden "2" side=30 tall=22
-p3 cells 2.883,9.50 orange hidden "3" side=30 tall=22
-p4 cells 3.183,9.50 orange hidden "4" side=30 tall=22
-p5 cells 2.883,12.30 orange hidden "5" side=30 tall=22
-p6 cells 3.183,12.30 orange hidden "6" side=30 tall=22
-p7 cells 2.883,15.10 orange hidden "7" side=30 tall=22
-p8 cells 3.183,15.10 orange hidden "8" side=30 tall=22
-p9 cells 2.883,6.70 orange hidden "9" side=30 tall=22
-p10 cells 3.183,6.70 orange hidden "10" side=30 tall=22
-p11 cells 2.883,9.50 orange hidden "11" side=30 tall=22
-p12 cells 3.183,9.50 orange hidden "12" side=30 tall=22
-p13 cells 2.883,12.30 orange hidden "13" side=30 tall=22
-p14 cells 3.183,12.30 orange hidden "14" side=30 tall=22
-p15 cells 2.883,15.10 orange hidden "15" side=30 tall=22
-K dot 1.400,18.70 purple
-W dot 1.400,17.00 gold
-g1 dot 0.600,26.30 gold
-t1 text 0.700,26.30 left "next record"
-g2 dot 0.600,28.40 purple
-t2 text 0.700,28.40 left "oldest one needed"
-x value 2.492,12.70 gold hidden "15"
-ct text 1.400,12.70 "redo log"
+p1 cells 2.917,6.70 orange hidden "1" side=30 tall=22
+p2 cells 3.217,6.70 orange hidden "2" side=30 tall=22
+p3 cells 2.917,9.50 orange hidden "3" side=30 tall=22
+p4 cells 3.217,9.50 orange hidden "4" side=30 tall=22
+p5 cells 2.917,12.30 orange hidden "5" side=30 tall=22
+p6 cells 3.217,12.30 orange hidden "6" side=30 tall=22
+p7 cells 2.917,6.70 orange hidden "7" side=30 tall=22
+p8 cells 3.217,6.70 orange hidden "8" side=30 tall=22
+p9 cells 2.917,9.50 orange hidden "9" side=30 tall=22
+p10 cells 3.217,9.50 orange hidden "10" side=30 tall=22
+p11 cells 2.917,12.30 orange hidden "11" side=30 tall=22
+K dot 1.592,8.02 purple hidden
+m cells 2.833,2.50 orange hidden "1" side=24 tall=18
+g1 dot 0.600,25.50 gold
+t1 text 0.700,25.50 left "next place"
+g3 dot 0.600,27.20 orange
+t3 text 0.700,27.20 left "still needed"
+g2 dot 0.600,28.90 purple
+t2 text 0.700,28.90 left "oldest one needed"
+ct text 0.533,1.70 left "redo log"
 
-> Each write changes a page in memory and adds a record to the log, a ring.
+> InnoDB changes a page in memory and adds a record to the redo log, a ring.
 quote The redo log is a circular buffer: new records are appended at the write position
 show p1 from A
-move W 1.147,15.74
-then set S4[0] "1"
-paint S4[0] orange
-then show p2 from A
-move W 1.042,12.70
-then set S5[0] "2"
-paint S5[0] orange
-then show p3 from A
-move W 1.147,9.66
-then set S6[0] "3"
-paint S6[0] orange
+then show m
+then move m 1.367,12.70
+then move m S0
+then hide m
+set S0[0] "1"
+paint S0[0] orange
+show K
+paint S1[0] gold
+then move m 2.833,2.50
+set m[0] "2"
+show p2 from A
+then show m
+then move m 1.367,12.70
+then move m S1
+then hide m
+set S1[0] "2"
+paint S1[0] orange
+paint S2[0] gold
+then move m 2.833,2.50
+set m[0] "3"
 
-> Later the pages go to disk. Then their records are not needed any more.
+> Later a page goes to disk. Then its record is not needed any more.
 quote records whose dirty pages have already been flushed are overwritten
 fill B 0.25
-move p1 3.033,22.70
+move p1 3.033,22.30
 then hide p1
-paint S4[0] grey
-move K 1.046,16.94
-then fill B 0.25
-move p2 3.033,22.70
-then hide p2
-paint S5[0] grey
-move K 0.900,12.70
+paint S0[0] grey
+move K 1.817,12.70
 
 > The writes go on around the ring, and the disk follows. There is always room.
 quote The redo log is a circular buffer: new records are appended at the write position
-show p4 from A
-move W 1.400,8.40
-then set S7[0] "4"
-paint S7[0] orange
-then fill B 0.25
-move p3 3.033,22.70
-then hide p3
-paint S6[0] grey
-move K 1.046,8.46
-then show p5 from A
-move W 1.653,9.66
-then set S0[0] "5"
-paint S0[0] orange
-then show p6 from A
-move W 1.758,12.70
-then set S1[0] "6"
-paint S1[0] orange
-then fill B 0.25
-move p4 3.033,22.70
-then hide p4
-paint S7[0] grey
-move K 1.400,6.70
-then show p7 from A
-move W 1.653,15.74
-then set S2[0] "7"
+show p3 from A
+then show m
+then move m 1.367,12.70
+then move m S2
+then hide m
+set S2[0] "3"
 paint S2[0] orange
-then fill B 0.25
-move p5 3.033,22.70
-then hide p5
-paint S0[0] grey
-move K 1.754,8.46
-
-> Now a burst: seven writes come while only one page goes to disk.
-quote If flushing falls behind, the write position catches the oldest still-needed record
-show p8 from A
-move W 1.400,17.00
-then set S3[0] "8"
-paint S3[0] orange
-then show p9 from A
-move W 1.147,15.74
-then set S4[0] "9"
-paint S4[0] orange
-then show p10 from A
-move W 1.042,12.70
-then set S5[0] "10"
-paint S5[0] orange
-then fill B 0.25
-move p6 3.033,22.70
-then hide p6
+paint S3[0] gold
+then move m 2.833,2.50
+set m[0] "4"
+fill B 0.25
+move p2 3.033,22.30
+then hide p2
 paint S1[0] grey
-move K 1.900,12.70
-then show p11 from A
-move W 1.147,9.66
-then set S6[0] "11"
-paint S6[0] orange
-then show p12 from A
-move W 1.400,8.40
-then set S7[0] "12"
-paint S7[0] orange
-then show p13 from A
-move W 1.653,9.66
-then set S0[0] "13"
+move K 1.592,17.38
+then show p4 from A
+then show m
+then move m 1.367,12.70
+then move m S3
+then hide m
+set S3[0] "4"
+paint S3[0] orange
+paint S4[0] gold
+then move m 2.833,2.50
+set m[0] "5"
+fill B 0.25
+move p3 3.033,22.30
+then hide p3
+paint S2[0] grey
+move K 1.142,17.38
+
+> Now the disk falls behind: six writes come, but only one page goes to disk.
+quote If flushing falls behind, the write position catches the oldest still-needed record
+show p5 from A
+then show m
+then move m 1.367,12.70
+then move m S4
+then hide m
+set S4[0] "5"
+paint S4[0] orange
+paint S5[0] gold
+then move m 2.833,2.50
+set m[0] "6"
+show p6 from A
+then show m
+then move m 1.367,12.70
+then move m S5
+then hide m
+set S5[0] "6"
+paint S5[0] orange
+paint S0[0] gold
+then move m 2.833,2.50
+set m[0] "7"
+fill B 0.25
+move p4 3.033,22.30
+then hide p4
+paint S3[0] grey
+move K 0.917,12.70
+then show p7 from A
+then show m
+then move m 1.367,12.70
+then move m S0
+then hide m
+set S0[0] "7"
 paint S0[0] orange
-then show p14 from A
-move W 1.758,12.70
-then set S1[0] "14"
+paint S1[0] gold
+then move m 2.833,2.50
+set m[0] "8"
+show p8 from A
+then show m
+then move m 1.367,12.70
+then move m S1
+then hide m
+set S1[0] "8"
 paint S1[0] orange
+paint S2[0] gold
+then move m 2.833,2.50
+set m[0] "9"
+show p9 from A
+then show m
+then move m 1.367,12.70
+then move m S2
+then hide m
+set S2[0] "9"
+paint S2[0] orange
+paint S3[0] gold
+then move m 2.833,2.50
+set m[0] "10"
+show p10 from A
+then show m
+then move m 1.367,12.70
+then move m S3
+then hide m
+set S3[0] "10"
+paint S3[0] orange
+then move m 2.833,2.50
+set m[0] "11"
+expect 6 S0+S1+S2+S3+S4+S5 orange
 
-> The ring is full. Record 7 is still needed, so write 15 must not go over it.
+> The ring is full. Record 5 is still needed, so record 11 must not go over it.
 quote the write position catches the oldest still-needed record
-show x from A
-then paint S2[0] red
-paint x red
+show m
+then move m 1.367,12.70
+then move m 1.183,12.70
+then paint S4[0] red
+paint m[0] red
 
-> InnoDB sends many pages to disk at once. The disk is busy, and the write waits.
+> So InnoDB sends 4 pages to disk at once. The disk is busy, and record 11 waits.
 quote an emergency flush of dirty pages
 quote a sudden I/O spike under steady write load
 fill B 1
-move p7 3.033,22.70
-move p8 3.033,22.70
-move p9 3.033,22.70
-move p10 3.033,22.70
-move p11 3.033,22.70
-move p12 3.033,22.70
-then hide p7+p8+p9+p10+p11+p12
-paint S2[0] grey
-paint S3[0] grey
+move p5 3.033,22.30
+move p6 3.033,22.30
+move p7 3.033,22.30
+move p8 3.033,22.30
+then hide p5+p6+p7+p8
 paint S4[0] grey
 paint S5[0] grey
-paint S6[0] grey
-paint S7[0] grey
-move K 1.754,16.94
-then move K 1.400,18.70
-then move K 1.046,16.94
-then move K 0.900,12.70
-then move K 1.046,8.46
-then move K 1.400,6.70
+paint S0[0] grey
+paint S1[0] grey
+move K 1.142,8.02
+then move K 1.592,8.02
+then move K 1.817,12.70
+then move K 1.592,17.38
+expect 4 S0+S1+S2+S3+S4+S5 grey
 
-> Now 15 has room. A larger log takes longer bursts, but slows crash recovery.
-quote a larger capacity absorbs write bursts
-quote it also lengthens crash recovery, since recovery replays from the last checkpoint
-paint x gold
+> Record 5 is not needed now, so 11 takes its place. The writes can go on.
+quote records whose dirty pages have already been flushed are overwritten
 fill B 0.25
-then move x S2
-then hide x
-set S2[0] "15"
-paint S2[0] orange
-show p15 from S2
-move W 1.653,15.74
+paint S4[0] gold
+paint m[0] orange
+then move m S4
+then hide m
+set S4[0] "11"
+paint S4[0] orange
+paint S5[0] gold
+then show p11 from A
+expect 3 S0+S1+S2+S3+S4+S5 orange

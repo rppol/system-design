@@ -1,0 +1,164 @@
+# Morsels: why do small pieces beat fixed shares?
+writer database-03
+page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
+stage 36 29.6 10
+example 1..12 the pieces, the workers and the time in this small example
+math 12 / 3 = 4
+math 5 + 5 + 2 = 12
+quote the paper settled on about 100,000 tuples
+W1 cells 18.5,6.5 blue "_" side=30 tall=30 "worker 1"
+W2 cells 18.5,13 blue "_" side=30 tall=30 "worker 2"
+W3 cells 18.5,19.5 orange "_" side=30 tall=30 below "worker 3: half speed"
+D1 cells 29.5,6.5 grey "_ _ _ _ _" side=22
+D2 cells 29.5,13 grey "_ _ _ _ _" side=22
+D3 cells 29.5,19.5 grey "_ _ _ _ _" side=22
+dt text 29.5,4 "done"
+F bar 18,25 red w=160 0 "fixed shares" ""
+G bar 18,27 green w=160 0 "one pile" ""
+n text 18.5,29 "one box = one morsel, about 100,000 rows"
+p00 cells 2.1,10.4 purple "_" side=22
+p01 cells 4.7,10.4 purple "_" side=22
+p02 cells 7.3,10.4 purple "_" side=22
+p03 cells 9.9,10.4 purple "_" side=22
+p10 cells 2.1,13 purple "_" side=22
+p11 cells 4.7,13 purple "_" side=22
+p12 cells 7.3,13 purple "_" side=22
+p13 cells 9.9,13 purple "_" side=22
+p20 cells 2.1,15.6 purple "_" side=22
+p21 cells 4.7,15.6 purple "_" side=22
+p22 cells 7.3,15.6 purple "_" side=22
+p23 cells 9.9,15.6 purple "_" side=22
+
+> 12 pieces of a table, 3 workers: each gets 4. Worker 3 is on a slow core.
+quote fixed one-third share assigned at start-up
+then move p00 2.1,6.5
+move p01 4.7,6.5
+move p02 7.3,6.5
+move p03 9.9,6.5
+then move p10 2.1,13
+move p11 4.7,13
+move p12 7.3,13
+move p13 9.9,13
+then move p20 2.1,19.5
+move p21 4.7,19.5
+move p22 7.3,19.5
+move p23 9.9,19.5
+expect 12 p00+p01+p02+p03+p10+p11+p12+p13+p20+p21+p22+p23 purple
+
+> At time 4 the fast workers are done. The slow one still has 2 pieces.
+quote the slowest worker or the most skewed share sets the query's latency
+move p03 W1[0]
+move p13 W2[0]
+move p23 W3[0]
+then
+then move p03 D1[0]
+move p13 D2[0]
+move p02 W1[0]
+move p12 W2[0]
+fill F 1/8
+set F "time 1"
+then
+then move p02 D1[1]
+move p12 D2[1]
+move p23 D3[0]
+move p01 W1[0]
+move p11 W2[0]
+move p22 W3[0]
+fill F 2/8
+set F "time 2"
+then
+then move p01 D1[2]
+move p11 D2[2]
+move p00 W1[0]
+move p10 W2[0]
+fill F 3/8
+set F "time 3"
+then
+then move p00 D1[3]
+move p10 D2[3]
+move p22 D3[1]
+move p21 W3[0]
+fill F 4/8
+set F "time 4"
+then paint W1[0]+W2[0] grey
+expect 2 W1+W2 grey
+
+> Its pieces belong to it alone. So the others wait, and all is done at time 8.
+quote the slowest worker or the most skewed share sets the query's latency
+then
+then fill F 5/8
+set F "time 5"
+then
+then move p21 D3[2]
+move p20 W3[0]
+fill F 6/8
+set F "time 6"
+then
+then fill F 7/8
+set F "time 7"
+then
+then move p20 D3[3]
+fill F 8/8
+set F "time 8"
+
+> Start again with one pile. Each worker takes only one piece, not a share.
+quote Each worker repeatedly takes the next morsel
+move p00 2.1,10.4
+move p01 4.7,10.4
+move p02 7.3,10.4
+move p03 9.9,10.4
+move p10 2.1,13
+move p11 4.7,13
+move p12 7.3,13
+move p13 9.9,13
+move p20 2.1,15.6
+move p21 4.7,15.6
+move p22 7.3,15.6
+move p23 9.9,15.6
+paint W1[0]+W2[0] blue
+then
+then move p03 W1[0]
+move p13 W2[0]
+move p23 W3[0]
+
+> Who is done takes the next piece. Fast workers come back more often.
+quote Fast workers take more morsels, so skew and noisy neighbours stop stretching the tail
+then
+then move p03 D1[0]
+move p13 D2[0]
+move p02 W1[0]
+move p12 W2[0]
+fill G 1/8
+set G "time 1"
+then
+then move p02 D1[1]
+move p12 D2[1]
+move p23 D3[0]
+move p01 W1[0]
+move p11 W2[0]
+move p22 W3[0]
+fill G 2/8
+set G "time 2"
+then
+then move p01 D1[2]
+move p11 D2[2]
+move p00 W1[0]
+move p21 W2[0]
+fill G 3/8
+set G "time 3"
+then
+then move p00 D1[3]
+move p21 D2[3]
+move p22 D3[1]
+move p10 W1[0]
+move p20 W2[0]
+fill G 4/8
+set G "time 4"
+
+> The fast ones did 5 each and the slow one 2. All is done at time 5, not 8.
+quote A worker on a slow core simply finishes fewer morsels
+then
+then move p10 D1[4]
+move p20 D2[4]
+fill G 5/8
+set G "time 5"

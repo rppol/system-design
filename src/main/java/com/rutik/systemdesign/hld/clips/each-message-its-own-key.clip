@@ -126,6 +126,6 @@ show l5
 paint m5[0] green
 then show q5 from C
 then fail q5
-then set z "he can read text 4 only"
+then set z "of these 5 he can read only text 4"
 expect 4 l1+l2+l3+l5 green
 expect 1 u4 red

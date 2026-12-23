@@ -38,7 +38,11 @@ e0 dot 3.2,12.2 grey hidden
 e1 dot 10,12.2 grey hidden
 e2 dot 27,12.2 grey hidden
 e3 dot 33.8,12.2 grey hidden
-bl value 18.5,15.6 red hidden "go away"
+H server 28.5,20.3 orange hidden h=32
+ht text 28.5,21.8 hidden "hosting provider"
+wall bar 18.5,14.3 red hidden w=320 1 "" ""
+bl text 9.4,16.5 red hidden "all machines blocked"
+x0 dot 16.8,12.2 blue hidden
 example 10 1 links to the site in this drawing, one dot for each
 
 > 10 links to one small site come in. The full link decides which machine gets it.
@@ -65,16 +69,21 @@ then hide d0+d1+d2+d3+d4+d5+d6+d7+d8+d9
 set c "10 calls in one second"
 paint W red
 
-> For the site this is an attack. It sends all our machines away.
+> The hosting provider of the site sees an attack and blocks all our machines.
+quote `tinyblog.example`'s hosting provider
 quote detected the traffic spike as abusive and null-routed the crawler's entire IP range
-show bl from W
-then move bl 18.5,13
+show H+ht
+then show wall from H
+then show bl
 then paint m0+m1+m2+m3+m4+m5+m6+m7+m8+m9 red
+show x0
+then move x0 16.8,13.4
+then fail x0
 
 > Start again. Now the name of the site picks the machine, so all ten go to one.
 quote re-sharding the frontier by consistent_hash(domain) instead of hash(URL)
 quote **all** URLs for `tinyblog.example`, no matter which fetcher machine discovered them
-hide bl
+hide bl+wall+H+ht+x0
 paint W green
 set c ""
 fill b 0

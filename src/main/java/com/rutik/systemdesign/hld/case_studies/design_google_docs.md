@@ -515,9 +515,9 @@ The operation log is the durable source of truth — a textbook application of *
 
 ```
 Operation Log (Kafka topic, partitioned by doc_id):
-  seq=1001  InsertOp(site=A, pos=42, text="Hello")
-  seq=1002  InsertOp(site=B, pos=47, text=" world")
-  seq=1003  DeleteOp(site=A, pos=10, len=3)
+  seq=1001  InsertOp(id=A:17, pos=42, text="Hello")
+  seq=1002  InsertOp(id=B:9, pos=47, text=" world")
+  seq=1003  DeleteOp(id=A:18, pos=10, len=3)
   ...
 ```
 
@@ -571,6 +571,8 @@ cross(mine, theirs):          // lists, because transform() can split a delete i
 ```
 
 `cross` moves two sides over each other. For one pair, both results use the old values. When a side is a list, its pieces go in order: a piece moves over the other side, and the other side moves over that piece before the next piece comes. The ids cover a line that is cut after the server wrote some operations and before the ack. The client then sends the same buffer again, and without the ids its text would be in the document twice.
+
+The client does the same with each entry that it receives. An entry with the id of its first buffered operation takes that operation out of the buffer. Any other entry moves over the buffer with `cross`, and the buffer moves over the entry. Only then does `baseSeq` go up. So the buffer and `baseSeq` still fit together when the line is cut again after a part of the answers.
 
 This is exactly why **causality preservation** (an NFR from §1) matters: if `opC2` references text inserted by `opC1`, and `opC1` is transformed and applied first, `opC2`'s position references remain valid relative to the post-`opC1` document. Buffered operations must be transformed and applied **in their original relative order**, never reordered relative to each other.
 

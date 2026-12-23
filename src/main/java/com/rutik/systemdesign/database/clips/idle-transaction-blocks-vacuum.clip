@@ -1,0 +1,100 @@
+# Idle transaction: how does one session stop all VACUUM?
+writer database-03
+page database/postgresql_internals/postgresql_internals.md
+stage 36 26.4 10
+example 0..8 the dead rows of two tables in this small example
+l1 text 0.7,10.8 left "orders"
+l2 text 0.7,14.4 left "items"
+H cells 10,14 gold "_" side=4 tall=116 below "horizon"
+T value 15,6.4 gold hidden "open transaction"
+S person 15,2.4 blue hidden h=28 beside "session" "one write"
+V value 5,18.4 purple hidden "VACUUM"
+ax text 0.7,22.9 left "older"
+bx text 36,22.9 right "newer"
+r text 18.5,22.9 ""
+n text 18.5,25.4 "red box = a dead row, an old version left by an update"
+d0 cells 8,10.8 red hidden "_" side=18
+d1 cells 10.5,14.4 red hidden "_" side=18
+d2 cells 12.5,10.8 red hidden "_" side=18
+d3 cells 17.5,10.8 red hidden "_" side=18
+d4 cells 18.5,14.4 red hidden "_" side=18
+d5 cells 21,10.8 red hidden "_" side=18
+d6 cells 22.5,14.4 red hidden "_" side=18
+d7 cells 24.5,10.8 red hidden "_" side=18
+d8 cells 26.5,14.4 red hidden "_" side=18
+d9 cells 28,10.8 red hidden "_" side=18
+d10 cells 30.5,14.4 red hidden "_" side=18
+
+> Updates leave dead rows. The horizon is the oldest transaction still open.
+quote the oldest transaction id any live snapshot might reach
+show d0
+then show d1
+move H 12.5,14
+then show d2
+move H 15,14
+expect 3 d0+d1+d2 red
+
+> PostgreSQL VACUUM removes the dead rows before it: nobody can need them.
+quote VACUUM may only remove a dead tuple once no running transaction could still need to see it
+show V
+then move V 10.4,18.4
+then hide d0
+then hide d1
+then hide d2
+then set r "3 removed"
+expect 0 d0+d1+d2
+
+> A session begins a transaction for one write, and then does nothing.
+quote a single session that wrote one row and sits in idle in transaction since breakfast
+hide V
+set r ""
+show S
+then show T from S
+then
+then set S "idle, transaction still open"
+
+> So the horizon stays here, while updates go on in both tables.
+quote pins the horizon at breakfast, and every dead tuple produced since then is unreclaimable across every table
+move V 5,18.4
+show d3
+then show d4
+then show d5
+then show d6
+then show d7
+then show d8
+then show d9
+then show d10
+expect 8 d3+d4+d5+d6+d7+d8+d9+d10 red
+
+> VACUUM runs, but it may not pass the horizon. 0 rows go and 8 stay.
+quote found 0 removable alongside a huge nonremovable count is the signature
+show V
+then move V 10.4,18.4
+then paint H[0] red
+set r "0 removed, 8 must stay"
+set n "from a real log: 0 removable, 41938201 nonremovable"
+quote found 0 removable, 41938201 nonremovable row versions
+expect 8 d3+d4+d5+d6+d7+d8+d9+d10 red
+
+> A timeout ends the idle session. Now the horizon can move on.
+quote Set idle_in_transaction_session_timeout to kill sessions that open a transaction and stop talking
+set n "time limit: idle_in_transaction_session_timeout"
+fail S
+set S "ended"
+then hide T
+paint H[0] gold
+set r ""
+then move H 33,14
+
+> VACUUM runs again and removes all 8. So put a time limit on idle sessions.
+quote The defences are timeouts, not tuning.
+hide S
+move V 15,18.4
+then move V 21,18.4
+then hide d3+d4+d5
+move V 25,18.4
+then hide d6+d7
+move V 28.4,18.4
+then hide d8+d9+d10
+then set r "8 removed"
+expect 0 d3+d4+d5+d6+d7+d8+d9+d10

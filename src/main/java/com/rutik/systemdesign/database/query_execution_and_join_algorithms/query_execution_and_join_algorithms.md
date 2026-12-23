@@ -185,6 +185,8 @@ flowchart LR
 
 Calls flow down, rows flow up. The dashed `Hash` edge is the pipeline breaker: the join cannot answer its first `Next()` until the whole build input is in the hash table. `LIMIT 10` simply stops pulling, which is why the iterator model handles early termination for free.
 
+<!-- clip volcano-one-row-per-call -->
+
 ### Hash Join: In-Memory vs Grace Partitioning
 
 ```mermaid
@@ -241,6 +243,8 @@ The jump from `M + N` to `3(M + N)` is the cliff: the partition pass reads and w
 
 The pass count is a step function of `⌈N/B⌉` against the fan-in `B−1`. When the run count lands one above the fan-in, a whole extra read-and-write of the data appears. This is why sort spill times jump in steps as a table grows, rather than rising smoothly.
 
+<!-- clip external-merge-sort -->
+
 ### CMU's Join Example, by I/O Count
 
 ```mermaid
@@ -284,6 +288,8 @@ flowchart LR
 ```
 
 Each worker runs a morsel through the entire pipeline and then returns for another. A worker on a slow core simply finishes fewer morsels; nobody waits on a fixed one-third share assigned at start-up.
+
+<!-- clip morsels-for-slow-workers -->
 
 ---
 
@@ -713,6 +719,8 @@ CREATE TEMP TABLE targets AS SELECT id FROM accounts WHERE tier < 3;
 -- then: UPDATE accounts a SET tier = tier + 1 FROM targets t
 --       WHERE a.id = t.id AND t.id BETWEEN :lo AND :hi;
 ```
+
+<!-- clip halloween-row-comes-twice -->
 
 **Pitfall 6: JIT cost on short queries `[PG18]`.** On PostgreSQL 12 through 18, JIT is on by default and fires on any plan whose estimated cost exceeds 100,000 — including OLTP queries over large, misestimated tables. EXPLAIN shows a `JIT:` block whose `Timing` total (often tens of ms) exceeds the query's own execution time. PostgreSQL 19 turned `jit` off by default for exactly this reason. On older versions, set `jit = off` for OLTP roles and enable it only for analytical sessions.
 

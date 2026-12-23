@@ -28,7 +28,7 @@ This study links to [`../realtime_updates/realtime_updates.md`](../realtime_upda
 - **Loss tolerance.** Audio stays intelligible at 10% packet loss and video degrades in resolution, not in freezes, at 5% loss (assumptions).
 - **Connectivity.** A participant behind a corporate firewall that blocks all UDP must still connect, over TCP or TLS on port 443.
 - **Isolation between receivers.** One participant on a bad connection must not reduce the quality anyone else receives.
-- **Privacy.** Participants' IP addresses are not exposed to each other, media is encrypted in transit, and meetings cannot be joined by guessing ids.
+- **Privacy.** Participants' IP addresses are not exposed to each other, except in a 1:1 call where both agree to a direct connection (§5). Media is encrypted in transit, and meetings cannot be joined by guessing ids.
 
 ### Out of Scope
 - **One-to-many broadcast to tens of thousands of viewers** (webinars, town halls at broadcast scale). Above a few thousand passive viewers the right move is to hand the composed output to the live pipeline in [`./design_live_streaming.md`](./design_live_streaming.md); §4.h describes the hand-off.
@@ -74,14 +74,14 @@ Opus is specified to scale "from low bitrate narrowband speech at 6 kbit/s to ve
 A sender with simulcast uploads all three layers: 1.5 + 0.5 + 0.15 = **2.15 Mbps** plus audio.
 
 ```
-                    N = 5 participants              N = 25 (gallery, 1 speaker + 24 tiles)
+                    N = 5 participants              N = 25 (gallery, 1 speaker + 23 tiles)
                  uplink      downlink    server     uplink       downlink      server
   Mesh (P2P)     4 x 1.5     4 x 1.5     none       24 x 1.5     24 x 1.5      none
                  = 6.0       = 6.0                  = 36.0       = 36.0
   MCU (mix)      1.5         1.5         5 decodes  1.5          1.5           25 decodes
                                          5 encodes                             25 encodes
-  SFU            2.15        1.5 + 3x0.5 forward    2.15         1.5 + 24x0.15 forward
-                 (simulcast) = 3.0       only       (simulcast)  = 5.1         only
+  SFU            2.15        1.5 + 3x0.5 forward    2.15         1.5 + 23x0.15 forward
+                 (simulcast) = 3.0       only       (simulcast)  = 4.95        only
                                                                  (Mbps, video only)
 ```
 
@@ -165,7 +165,7 @@ flowchart LR
 
 **Two planes.** The **control plane** (signalling tier, placement, room registry) handles who is in which meeting, on which SFU, with which permissions. It carries small messages over WebSockets and must be strongly consistent about one thing only: each room maps to exactly one primary SFU at a time (§4.b). The **media plane** (SFUs, cascade links, TURN) carries every packet of audio and video and must be fast, but holds almost no durable state. If an SFU dies, the control plane rebuilds the room on another SFU and clients reconnect; no media history is lost because there is none to lose.
 
-**Why the SFU has a public IP.** Every client connects to the SFU, never to another client. A server with a public IP on UDP is reachable from almost every NAT, so most clients need no relay. That also hides participants' IP addresses from each other, the privacy reason Discord gives for routing all media through its own servers (§6).
+**Why the SFU has a public IP.** Every client connects to the SFU, never to another client (the exception is a direct 1:1 call, §5). A server with a public IP on UDP is reachable from almost every NAT, so most clients need no relay. That also hides participants' IP addresses from each other, the privacy reason Discord gives for routing all media through its own servers (§6).
 
 ### Join Flow
 
@@ -294,7 +294,7 @@ Most participants sit behind a NAT, and some behind firewalls that block all UDP
 |---|---|---|
 | host | client's local IP | Same network as the SFU, rare |
 | server-reflexive | client's public IP:port via STUN | Most home and mobile NATs, with an SFU on a public IP |
-| relay | TURN server allocates an address | Symmetric NATs, UDP blocked, strict proxies |
+| relay | TURN server allocates an address | UDP blocked, strict proxies; symmetric NATs only in a direct call |
 
 **An SFU changes the NAT problem.** In a peer-to-peer call both sides are behind NATs, which is the hard case. With an SFU only one side is: the SFU has a public IP and accepts the client's connectivity checks directly, so the SFU can run as a lightweight ICE endpoint that only answers checks. The client's server-reflexive path to the SFU works for almost every NAT type that permits outbound UDP.
 
@@ -412,9 +412,9 @@ public final class LayerSelectorBroken {
 }
 ```
 
-The bandwidth estimate moves every 100-200 ms. A receiver whose real capacity is about 1.4 Mbps sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps and the selector switches between `m` and `h` several times a second. Every upward switch to a simulcast layer needs a keyframe, so the SFU asks the sender for keyframes over and over. Keyframes are 5-10x larger than normal frames (assumption), so each one causes a burst that pushes the estimate down again. The receiver sees resolution flicker and periodic freezes, and the sender's uplink fills with keyframes that every other receiver also gets.
+The bandwidth estimate moves every 100-200 ms. A receiver whose real capacity is about 1.4 Mbps sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps and the selector switches between `m` and `h` several times a second. Every switch to another simulcast layer needs a keyframe, so the SFU asks the sender for keyframes over and over. Keyframes are 5-10x larger than normal frames (assumption), so each one causes a burst that pushes the estimate down again. The receiver sees resolution flicker and periodic freezes, and the sender's uplink fills with keyframes that every other receiver also gets.
 
-***Fixed:*** separate thresholds for moving up and down, a hold time, and switches that wait for a keyframe already in flight.
+***Fixed:*** separate thresholds for moving up and down, a hold time, and switches that wait for a keyframe.
 
 ```java
 // FIXED -- hysteresis, hold time, and keyframe-aware switching
@@ -441,7 +441,7 @@ public final class LayerSelector {
             if (upEligibleSince == null) {
                 upEligibleSince = now;
             } else if (Duration.between(upEligibleSince, now).compareTo(UP_HOLD) >= 0) {
-                pendingUp = next;                            // switch on the next keyframe of `next`
+                pendingUp = next;                            // ask for a keyframe of `next`, switch when it comes
             }
         } else {
             upEligibleSince = null;
@@ -463,7 +463,7 @@ public final class LayerSelector {
 }
 ```
 
-Down is fast and up is slow, because the costs are not symmetric: staying on a layer that is too big causes loss now, while staying on a layer that is too small only costs some sharpness for a few seconds. The keyframe-aware switch means the SFU waits for the sender's next periodic keyframe on the higher layer (or asks for one, rate-limited per sender, §9 War Story 4) instead of switching at an arbitrary packet.
+Down is fast and up is slow, because the costs are not symmetric: staying on a layer that is too big causes loss now, while staying on a layer that is too small only costs some sharpness for a few seconds. The keyframe-aware switch means the SFU asks the sender for a keyframe on the new layer (rate-limited per sender, §9 War Story 4) and switches when it comes, instead of at an arbitrary packet. Periodic keyframes are too rare to wait for: the libwebrtc defaults for VP8, VP9 and H.264 send one every 3,000 frames, which is 100 s at 30 fps (source: [libwebrtc, `video_encoder.cc`](https://webrtc.googlesource.com/src/+/refs/heads/main/api/video_codecs/video_encoder.cc)).
 
 <!-- clip picture-flips-between-two-sizes -->
 
@@ -493,26 +493,38 @@ Audio is the part of a meeting people notice first when it fails, and it is smal
 ```java
 /** Ranks speakers from the RFC 6464 audio-level byte, without decoding audio. */
 public final class ActiveSpeakerTracker {
-    private static final int WINDOW = 50;              // 50 packets x 20 ms = 1 s
+    private static final int WINDOW = 50;              // 50 ticks x 20 ms = 1 s
     private static final int SILENCE_DBOV = 127;
-    private final Map<ParticipantId, Deque<Integer>> recent = new HashMap<>();
+    private final Map<ParticipantId, int[]> recent = new HashMap<>();     // ring of the last WINDOW levels
+    private final Map<ParticipantId, Integer> thisTick = new HashMap<>();
+    private int slot = 0;
 
-    public void onAudioPacket(ParticipantId who, int levelMinusDbov, boolean voiceFlag) {
-        Deque<Integer> q = recent.computeIfAbsent(who, k -> new ArrayDeque<>());
-        q.addLast(voiceFlag ? levelMinusDbov : SILENCE_DBOV);
-        if (q.size() > WINDOW) {
-            q.removeFirst();
+    public synchronized void onAudioPacket(ParticipantId who, int levelMinusDbov, boolean voiceFlag) {
+        thisTick.put(who, voiceFlag ? levelMinusDbov : SILENCE_DBOV);
+    }
+
+    /** Runs every 20 ms. Quiet people send no packets, so a missing packet counts as silence. */
+    public synchronized void onTick() {
+        for (ParticipantId who : thisTick.keySet()) {
+            recent.computeIfAbsent(who, k -> {
+                int[] levels = new int[WINDOW];
+                Arrays.fill(levels, SILENCE_DBOV);
+                return levels;
+            });
         }
+        recent.forEach((who, levels) -> levels[slot] = thisTick.getOrDefault(who, SILENCE_DBOV));
+        thisTick.clear();
+        slot = (slot + 1) % WINDOW;
     }
 
-    /** Loudness score: lower -dBov is louder, so invert to "higher is louder". */
-    private double score(Deque<Integer> q) {
-        return q.stream().mapToInt(v -> SILENCE_DBOV - v).average().orElse(0);
+    /** Loudness score over the full window: lower -dBov is louder, so invert to "higher is louder". */
+    private static double score(int[] levels) {
+        return Arrays.stream(levels).map(v -> SILENCE_DBOV - v).average().orElse(0);
     }
 
-    public List<ParticipantId> topSpeakers(int n) {
+    public synchronized List<ParticipantId> topSpeakers(int n) {
         return recent.entrySet().stream()
-                .sorted(Comparator.comparingDouble((Map.Entry<ParticipantId, Deque<Integer>> e)
+                .sorted(Comparator.comparingDouble((Map.Entry<ParticipantId, int[]> e)
                         -> score(e.getValue())).reversed())
                 .limit(n)
                 .map(Map.Entry::getKey)
@@ -596,7 +608,7 @@ stateDiagram-v2
 
 | Meeting | Topology | Why |
 |---|---|---|
-| 2 participants | Peer to peer, SFU fallback | No server bandwidth, lowest latency; fall back to the SFU when ICE finds no direct path |
+| 2 participants | Peer to peer if both agree, else SFU | No server bandwidth, lowest latency, but each side sees the other's IP address (§1); fall back to the SFU when ICE finds no direct path |
 | 3 to ~100 | Single SFU, simulcast | Flat uplink, per-receiver layers |
 | ~100 to a few thousand | Cascaded SFUs, speaker-only video | Capacity and geography (§4.h) |
 | Thousands of passive viewers | Compose and hand to the live pipeline | Many-to-many latency is not needed for viewers |
@@ -686,7 +698,7 @@ Open-source SFUs (Jitsi Videobridge, LiveKit, mediasoup, Janus) and hosted platf
 
 ### SFU Host Failure
 1. The SFU stops answering health checks and leaves service discovery.
-2. Clients notice their media and WebSocket to the SFU fail, and ask the signalling tier for a new assignment.
+2. Clients notice that media from the SFU stops, and ask over the signalling WebSocket, which stays up, for a new assignment.
 3. The signalling tier moves each affected room with the compare-and-set from §4.b (new epoch). Only one node wins per room, even if many clients ask at once.
 4. Target: media restored within 5 s for 99% of affected participants (assumption).
 
@@ -763,7 +775,7 @@ The server sees only half of the path. Every client reports, every 10 s (assumpt
 
 **Impact (illustrative).** Freeze rate for the meeting rose from 0.2 to 9 freezes per participant-hour. Support tickets blamed the presenter's internet connection, which was fine.
 
-**Fix.** The SFU answers loss with its own retransmission buffer first (§4.d), aggregates keyframe requests per sender, and forwards at most one request per sender per 500-1,000 ms (assumption). A receiver that joins mid-stream waits for the next periodic keyframe on its layer instead of forcing one.
+**Fix.** The SFU answers loss with its own retransmission buffer first (§4.d), aggregates keyframe requests per sender, and forwards at most one request per sender per 500-1,000 ms (assumption). A receiver that joins mid-stream needs a keyframe too, so the SFU asks for one at the join, and several joins within that interval share one request.
 
 ### War Story 5: UDP-Only Deployment Meets a Corporate Firewall (illustrative)
 
@@ -858,11 +870,11 @@ Without simulcast the SFU has one stream per sender and must either send it to e
 
 **Q: Simulcast or SVC?**
 **Short:** Simulcast for wide codec and hardware support, SVC to drop layers without keyframes and save sender uplink, usually combined.
-Simulcast sends separate streams, works with VP8 and H.264 and hardware encoders, but switching up to another stream needs a keyframe. SVC sends one layered stream (VP9, AV1) where the SFU drops spatial or temporal layers by dropping packets, so stepping down needs no keyframe. A common choice is simulcast across resolutions with SVC temporal layers inside each, configured in browsers through the W3C webrtc-svc extension (§4.e).
+Simulcast sends separate streams, works with VP8 and H.264 and hardware encoders, but switching to another stream, up or down, needs a keyframe. SVC sends one layered stream (VP9, AV1) where the SFU drops spatial or temporal layers by dropping packets, so stepping down needs no keyframe. A common choice is simulcast across resolutions with SVC temporal layers inside each, configured in browsers through the W3C webrtc-svc extension (§4.e).
 
 **Q: The video resolution keeps flickering between high and medium. What is the fix?**
 **Short:** Add hysteresis to layer selection: drop fast, climb slowly after a hold time, and switch only on a keyframe.
-A selector that follows every bandwidth estimate switches several times a second, and each upward switch on simulcast needs a keyframe, whose size then pushes the estimate down again. Use a higher threshold to go up than to go down, require the higher estimate to hold for several seconds, and switch at the next keyframe of the target layer instead of at an arbitrary packet. Rate-limit keyframe requests per sender (§4.e, §9).
+A selector that follows every bandwidth estimate switches several times a second, and each switch on simulcast needs a keyframe, whose size then pushes the estimate down again. Use a higher threshold to go up than to go down, require the higher estimate to hold for several seconds, and switch at the next keyframe of the target layer instead of at an arbitrary packet. Rate-limit keyframe requests per sender (§4.e, §9).
 
 **Q: Why must the SFU not forward receivers' congestion feedback back to the sender?**
 **Short:** The sender would adapt to the worst receiver and degrade everyone; the SFU runs separate loops and adapts each receiver by layer choice.
@@ -870,7 +882,7 @@ Congestion control is per path. The SFU is the receiver for the upstream path an
 
 **Q: How does the SFU know who is speaking without decoding audio?**
 **Short:** Senders put the audio level in an RTP header extension (RFC 6464), so the SFU reads one byte per packet and ranks speakers.
-RFC 6464 carries the level in -dBov from 0 to 127 plus a voice-activity flag. The SFU keeps a short window, about 1 s of packets per participant, ranks participants by average loudness, forwards audio from the top 3 to everyone, and moves the main video tile to the top speaker with a hold time. A cough does not take the tile, and silent participants cost no downstream bandwidth (§4.g).
+RFC 6464 carries the level in -dBov from 0 to 127 plus a voice-activity flag. The SFU keeps a short window, about 1 s of levels per participant (no packet counts as silence), ranks participants by average loudness, forwards audio from the top 3 to everyone, and moves the main video tile to the top speaker with a hold time. A cough does not take the tile, and silent participants cost no downstream bandwidth (§4.g).
 
 **Q: Some corporate users cannot connect at all. Why, and what do you add?**
 **Short:** Their firewall blocks UDP; add ICE over TCP 443 directly to the SFU, then TURN over TLS on 443 for proxied networks.

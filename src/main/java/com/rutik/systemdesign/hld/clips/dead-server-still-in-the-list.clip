@@ -9,8 +9,10 @@ S3 server 4.5,17 purple h=32
 n3 text 4.5,18.3 "server 3"
 S7 server 18.5,17 blue h=32
 n7 text 18.5,18.3 "server 7"
-V device-mobile 32.7,17 blue h=34
-nv text 32.7,18.3 "Bob"
+V device-mobile 32.1,17 blue h=34
+nv text 32.1,18.3 "Bob"
+P bell 32.1,9.8 grey hidden h=30
+pt text 30.4,6.9 right hidden "push service"
 D database 18.5,25 grey hidden h=32
 nd text 23.5,23.9 left hidden "waits for Bob"
 m value 11.2,15.5 orange hidden "hi Bob"
@@ -50,7 +52,7 @@ then fill wb 1
 count w 0..5 "# s, no answer"
 
 > Start again. Now each entry lives for 30 s only, and each ping of Bob renews it.
-quote redis.expire(key, LEASE_SECONDS)
+quote It expires unless renewed.
 quote LEASE_SECONDS = 30
 quote Called from the heartbeat handler on every client ping (every ~10s).
 math 30 - 10 = 20
@@ -99,7 +101,9 @@ then show D+nd
 show m from S3
 paint m orange
 then move m 11.2,23.6
-then send D V "push" green
+then show P+pt
+then send S3 P "wake Bob"
+then send P V "push" green
 then paint m green
 set z "an entry that nobody renews ends by itself"
 expect 1 m green

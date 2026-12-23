@@ -160,8 +160,8 @@ Runs nightly in each ISP's off-peak fill window (3-6 AM local); by the time user
 
 **Benefits:**
 - Near-zero cache miss rate for popular content
-- Origin S3 is rarely hit during peak hours
-- Removes the origin fetch as a cause of start-up delay and rebuffering for popular titles (last-mile congestion and client-side conditions can still cause rebuffers — pre-positioning eliminates one cause, not all of them)
+- S3 sends almost nothing during peak hours, because the OCAs are filled before
+- Removes the longer way to a distant OCA as a cause of start-up delay and rebuffering for popular titles (last-mile congestion and client-side conditions can still cause rebuffers — pre-positioning eliminates one cause, not all of them)
 
 ### Routing: Steering Service
 - When a client initiates playback, it contacts Netflix's **Steering Service**
@@ -699,7 +699,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 | Rebuffer ratio | > 0.5% | Streaming quality degradation |
 | Open circuit-breaker count | > 100 services | Cascading failure forming |
 | Cassandra p99 read | > 50ms | Cache miss path slow |
-| Open Connect cache hit ratio | < 90% | Bandwidth bill spiking; possibly origin attack |
+| Open Connect cache hit ratio | < 90% | More viewers served by distant OCAs; popular titles not filled in time |
 | EVCache hit ratio | < 95% | Cassandra load about to spike |
 
 **Deployment Strategy**
@@ -754,7 +754,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 | Treating video startup as "good enough at 5s" | Users abandon if startup > 2 sec | OCA proximity routing + pre-positioned content + adaptive bitrate |
 | No fallback for new users with no history | Cold-start users get poor/empty recommendations | Content-based filtering + popularity-based fallback rows |
 | On-demand instances for encoding farm | Encoding cost dominates compute spend | Borrow idle reserved instances (internal spot market) with checkpoint/restart |
-| No tiering for cold catalog content | High origin S3 load on cache miss | Tiered caching + pre-positioning ahead of new releases |
+| No tiering for cold catalog content | Local OCAs miss, so viewers are served from distant sites | Tiered caching + pre-positioning ahead of new releases |
 | Single hot-table reads against Cassandra | Read overload on popular-title rows | EVCache read-through cache in front of Cassandra |
 | No regional failover plan | A single AWS region outage takes down the service | Multi-region active-active + monthly Chaos Kong drills |
 

@@ -44,7 +44,7 @@
 - Average fetched HTML size: ~100 KB/page (real-world pages range from a few KB to several MB, but 100 KB is a reasonable blended average including images' surrounding markup, not the images themselves)
 - Raw HTML per monthly cycle: 1,000,000,000 pages * 100 KB = **100 TB of raw HTML per cycle**
 - At 386 pages/sec * 100 KB = **~38.6 MB/sec average ingest bandwidth**, ~100 MB/sec at peak
-- Over a year (12 cycles, with overlap and recrawl): raw HTML storage easily reaches **multiple petabytes** before any compression or dedup — this is why blob storage with lifecycle policies and content-addressed dedup matters (§4.3, §7)
+- Over a year (12 cycles, with overlap and recrawl): raw HTML storage reaches up to **~1.2 PB** before any compression or dedup — this is why blob storage with lifecycle policies and content-addressed dedup matters (§4.3, §7)
 
 ### URL Frontier and Visited-Set Sizing
 - The "have I seen this URL before" set must track on the order of **billions of URLs** — at 1B pages/month and multi-year operation, the cumulative set of discovered URLs (crawled + queued + rejected) can reach **tens of billions**
@@ -96,11 +96,8 @@ flowchart LR
     fetcher("Fetcher Worker Pool<br/>politeness-gated")
     dns("Shared DNS<br/>Resolver / Cache")
 
-    subgraph dedupstage["Dedup Stage"]
-        dedupUrl{"URL seen before?<br/>Bloom filter"}
-        dedupContent{"Content seen before?<br/>SimHash"}
-        dedupUrl --> dedupContent
-    end
+    dedupUrl{"URL seen before?<br/>Bloom filter"}
+    dedupContent{"Content seen before?<br/>SimHash"}
 
     parser("Parser / Extractor")
     rawStore("Raw HTML Storage<br/>content-addressed blob")
@@ -111,13 +108,14 @@ flowchart LR
     seed --> frontQ
     backQ -->|"politeness<br/>dequeue"| fetcher
     fetcher -.->|"resolve host"| dns
-    fetcher --> dedupUrl
-    dedupContent -->|"new / changed"| parser
-    parser --> rawStore
-    parser --> parsedStore
+    fetcher --> parser
+    parser --> dedupContent
+    dedupContent -->|"new / changed"| rawStore
+    dedupContent -->|"new / changed"| parsedStore
     parsedStore --> searchIndex
-    parsedStore --> linkExtractor
-    linkExtractor -.->|"new URLs<br/>fed back"| frontQ
+    parser --> linkExtractor
+    linkExtractor --> dedupUrl
+    dedupUrl -.->|"new URLs<br/>fed back"| frontQ
 
     class seed io
     class searchIndex frozen
@@ -126,7 +124,7 @@ flowchart LR
     class dns,rawStore,parsedStore base
 ```
 
-**Read of the diagram**: URLs flow Seed -> Frontier -> Fetcher -> Dedup -> Parser -> Storage, with the Link Extractor closing the loop by feeding newly discovered URLs back into the Frontier. The Frontier is the system's central nervous system — it is sharded by `consistent-hash(host)` (cross-ref [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)) so that *all* URLs for a given host always land on the *same* shard, which is what makes per-host politeness enforceable even across hundreds of fetcher machines (§4.1, §4.6). The DNS Resolver/Cache is drawn as a separate shared service because, without it, every fetcher independently performing synchronous DNS lookups becomes a severe latency drain (§9, War Story 2).
+**Read of the diagram**: URLs flow Seed -> Frontier -> Fetcher -> Parser -> content check -> Storage. The Link Extractor closes the loop: it sends discovered URLs through the URL check, and only the new ones go back into the Frontier. The Frontier is the system's central nervous system — it is sharded by `consistent-hash(host)` (cross-ref [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)) so that *all* URLs for a given host always land on the *same* shard, which is what makes per-host politeness enforceable across all fetcher machines (§4.1, §4.6). The DNS Resolver/Cache is drawn as a separate shared service because, without it, every fetcher independently performing synchronous DNS lookups becomes a severe latency drain (§9, War Story 2).
 
 ---
 
@@ -183,8 +181,11 @@ public class PolitenessFrontier {
     /** Hosts currently sitting in readyHeap -- the heap has no contains() of its own. */
     private final Set<String> scheduled = new HashSet<>();
 
-    /** Hosts handed to a worker but not yet reported back via onFetchComplete. */
-    private final Set<String> inFlight = new HashSet<>();
+    /** A worker that has not reported back after this time counts as dead. */
+    private static final long FETCH_DEADLINE_MS = 60_000L;
+
+    /** host -> task handed to a worker but not yet reported back via onFetchComplete. */
+    private final Map<String, FetchTask> inFlight = new HashMap<>();
 
     private static final class HostSchedule {
         final String host;
@@ -204,7 +205,7 @@ public class PolitenessFrontier {
         // Re-add it on every empty-to-non-empty transition, not just on first
         // sight: a host whose queue drained once would otherwise never be
         // scheduled again, and its later URLs would be starved forever.
-        if (!scheduled.contains(host) && !inFlight.contains(host)) {
+        if (!scheduled.contains(host) && !inFlight.containsKey(host)) {
             readyHeap.offer(new HostSchedule(host, nextAllowedFetchTime.get(host)));
             scheduled.add(host);
         }
@@ -221,6 +222,7 @@ public class PolitenessFrontier {
      * (caller should sleep briefly and retry).
      */
     public synchronized FetchTask dequeueNext(long now) {
+        takeBackOverdue(now);
         // Peek the host that becomes eligible soonest.
         while (!readyHeap.isEmpty()) {
             HostSchedule top = readyHeap.peek();
@@ -242,24 +244,37 @@ public class PolitenessFrontier {
             // in-flight so a second worker can't claim it before the delay.
             readyHeap.poll();
             scheduled.remove(top.host);
-            inFlight.add(top.host);
-            String url = queue.pollFirst();
-            return new FetchTask(top.host, url);
+            FetchTask task = new FetchTask(top.host, queue.pollFirst(), now + FETCH_DEADLINE_MS);
+            inFlight.put(top.host, task);
+            return task;
         }
         return null;
     }
 
+    /** Puts the URL of a dead worker back in front and frees its host. */
+    private void takeBackOverdue(long now) {
+        for (FetchTask task : List.copyOf(inFlight.values())) {
+            if (task.deadline <= now) {
+                backQueues.get(task.host).addFirst(task.url);
+                onFetchComplete(task, now);
+            }
+        }
+    }
+
     /**
      * Called by a fetcher worker after completing a fetch (success or
-     * failure) for the given host. Reschedules the host according to its
-     * crawl delay and re-enqueues it into the ready heap if it still has
-     * pending URLs.
+     * failure). Reschedules the host according to its crawl delay and
+     * re-enqueues it into the ready heap if it still has pending URLs.
+     * A report that comes after the deadline changes nothing.
      */
-    public synchronized void onFetchComplete(String host, long now) {
+    public synchronized void onFetchComplete(FetchTask task, long now) {
+        String host = task.host;
+        if (!inFlight.remove(host, task)) {
+            return; // overdue: the URL is already back in the queue
+        }
         long delay = crawlDelayMs.getOrDefault(host, DEFAULT_CRAWL_DELAY_MS);
         long next = now + delay;
         nextAllowedFetchTime.put(host, next);
-        inFlight.remove(host);
 
         Deque<String> queue = backQueues.get(host);
         if (queue != null && !queue.isEmpty() && scheduled.add(host)) {
@@ -277,9 +292,11 @@ public class PolitenessFrontier {
     public static final class FetchTask {
         public final String host;
         public final String url;
-        FetchTask(String host, String url) {
+        final long deadline;
+        FetchTask(String host, String url, long deadline) {
             this.host = host;
             this.url = url;
+            this.deadline = deadline;
         }
     }
 }
@@ -288,6 +305,7 @@ public class PolitenessFrontier {
 Notes on this implementation:
 - `dequeueNext` never returns a URL for a host whose `nextAllowedFetchTime` is in the future — that host is simply skipped, and if it's the *soonest* not-yet-due host, the method returns `null` (no work available right now), so the worker should briefly back off rather than busy-loop.
 - `onFetchComplete` is the single place that advances `nextAllowedFetchTime[host]`, ensuring exactly one "clock" per host regardless of which worker fetched it last.
+- A worker that dies never calls `onFetchComplete`. After the deadline `dequeueNext` puts its URL back in front of the queue and frees the host, so a dead worker costs a delay and no URL.
 - In production this single in-memory structure becomes a **sharded service**: each frontier shard owns a disjoint set of hosts (assigned via consistent hashing, §4.6) and runs its own instance of this exact logic, backed by a durable queue (Kafka partitions or a custom persistent queue) so that frontier state survives node restarts.
 
 ---
@@ -303,7 +321,7 @@ Before a fetcher issues its *first* request to a host, and periodically thereaft
 - **Default if absent**: many sites don't specify `Crawl-delay`. Default to a conservative **1 request/sec/host** (`DEFAULT_CRAWL_DELAY_MS = 1000`) — aggressive enough to make progress on large sites, conservative enough not to look like a DoS attack on small ones
 - **robots.txt fetch failure**: RFC 9309 separates two cases. A 4xx (for example 404) means the file is unavailable, and the crawler may fetch any path, still at the default crawl delay. A 5xx or a network error means the file is unreachable, and the crawler MUST assume complete disallow: skip the host and retry robots.txt later. Never read an unreachable robots.txt as "everything is allowed, crawl as fast as possible"
 
-**Why sharding the frontier by host hash naturally serializes per-host requests, even across machines**: imagine 200 fetcher machines, each running 50 worker threads — 10,000 concurrent fetch slots. Without coordination, if a small site `tinyblog.example` has 30 URLs discovered simultaneously, up to 30 of those 10,000 slots could *all* pick up a `tinyblog.example` URL in the same instant, hitting the site with 30 simultaneous requests — a politeness violation and a likely IP ban (§9, War Story 3). By assigning `consistent-hash(tinyblog.example) -> shard 47`, **all** URLs for `tinyblog.example`, no matter which fetcher machine discovered them, get routed to frontier shard 47's back queue for that host. Only the fetcher workers attached to shard 47 ever dequeue `tinyblog.example` URLs, and they do so through the single `nextAllowedFetchTime[tinyblog.example]` gate in §4.1. The sharding key (host) and the politeness key (host) are the same key — that's the dual benefit explored further in §5.
+**Why sharding the frontier by host hash naturally serializes per-host requests, even across machines**: imagine 10 fetcher machines, each running 25 worker threads, so 250 concurrent fetch slots (§10). Without coordination, if a small site `tinyblog.example` has 30 URLs discovered simultaneously, up to 30 of those 250 slots could *all* pick up a `tinyblog.example` URL in the same instant, hitting the site with 30 simultaneous requests — a politeness violation and a likely IP ban (§9, War Story 3). By assigning `consistent-hash(tinyblog.example) -> shard 47`, **all** URLs for `tinyblog.example`, no matter which fetcher machine discovered them, get routed to frontier shard 47's back queue for that host. Only the fetcher workers attached to shard 47 ever dequeue `tinyblog.example` URLs, and they do so through the single `nextAllowedFetchTime[tinyblog.example]` gate in §4.1. The sharding key (host) and the politeness key (host) are the same key — that's the dual benefit explored further in §5.
 
 <!-- clip one-clock-for-each-site -->
 
@@ -556,7 +574,7 @@ Three complementary heuristics, applied at the Link Extractor before a URL is ev
 
 1. **Repeating path segments**: a URL like `/a/a/a/a/a/a/...` or `/category/category/category/...` — detect by checking whether any path segment appears more than `N` times (e.g., `N = 3`) consecutively or in total within the URL path. Reject URLs exceeding this threshold.
 
-2. **Monotonically incrementing / unbounded query parameters**: a URL like `/events?month=13`, `/events?month=14`, ..., `/events?month=99999999` — detect by tracking, per (host, path, query-param-name) tuple, the *range* of observed values for that parameter. If a parameter's value exceeds a sane bound (e.g., `month` should be 1-12; `page` beyond a few thousand is suspicious for almost any site) or the crawler has already enqueued more than `K` distinct values for the same parameter on the same path, stop enqueuing further variants.
+2. **Monotonically incrementing / unbounded query parameters**: a URL like `/events?month=13`, `/events?month=14`, ..., `/events?month=259000` — detect by tracking, per (host, path, query-param-name) tuple, the *range* of observed values for that parameter. If a parameter's value exceeds a sane bound (e.g., `month` should be 1-12; `page` beyond a few thousand is suspicious for almost any site) or the crawler has already enqueued more than `K` distinct values for the same parameter on the same path, stop enqueuing further variants.
 
 3. **Per-host max-crawl-depth cutoff**: track the "link depth" of each URL — the seed has depth 0, pages linked directly from the seed have depth 1, and so on. Cap the depth per host (e.g., depth <= 15-20 for most sites, configurable higher for known-large legitimate sites like large e-commerce catalogs). A page at depth 200 on a small blog is almost certainly a trap, not legitimate content.
 
@@ -575,16 +593,16 @@ shard_id = ring.owner(hash(domain))   (first virtual node clockwise on the ring,
 Each shard is a frontier partition co-located with:
 - its own back queues and `nextAllowedFetchTime` map (§4.1) for every host assigned to it
 - its own robots.txt cache (§4.2) for those hosts
-- a slice of fetcher worker capacity dedicated to pulling from that shard's back queues
+- a slice of fetcher worker capacity that pulls from that shard's back queues (one worker process serves many shards, §10)
 - its own **DNS cache** (host -> IP, with TTL-based refresh) — since a shard only ever fetches from its assigned hosts, its DNS cache has a high hit rate without needing to be globally synchronized
 
 This is the same consistent-hashing ring structure used for cache-cluster sharding (cross-ref [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md)): adding or removing frontier shards (to scale the fleet up or down) only remaps ~1/N of the hosts to new shards, rather than reshuffling the entire frontier. Crucially, this is *also* the mechanism that delivers planet-scale politeness "for free" — see §5 for why sharding-for-scale and enforcing-politeness turn out to be the same mechanism.
 
 ### 4.7 Fault Tolerance — Frontier Checkpointing and Crash Recovery
 
-Each frontier shard's in-memory state — its back queues (§4.1) and `nextAllowedFetchTime` map — represents hours or days of accumulated link-discovery work that hasn't been acted on yet. Losing it on a routine restart is not cosmetic: the only way to "rediscover" a queued URL wiped from memory is for the Link Extractor to re-encounter it via the page that originally linked to it, which won't happen again until that parent page's next scheduled recrawl, potentially weeks away (§4.1's freshness scoring). §9's War Story 5 covers what this looked like in practice before checkpointing existed.
+Each frontier shard's in-memory state — its back queues (§4.1) and `nextAllowedFetchTime` map — represents hours or days of accumulated link-discovery work that hasn't been acted on yet. Losing it on a routine restart is not cosmetic: the Bloom filter (§4.3) marked each queued URL as seen when it went into the queue, so each time the Link Extractor finds a wiped URL again, the filter rejects it. The URL is lost for good. §9's War Story 5 covers what this looked like in practice before checkpointing existed.
 
-**What gets checkpointed, and what doesn't**: the back-queue contents and `nextAllowedFetchTime` map are checkpointed, because they represent *decisions already made and not yet acted on* — if lost, that work simply never happens. The robots.txt cache (§4.2) and DNS cache (§4.6) are deliberately **not** checkpointed: losing them on restart just means the shard re-fetches `robots.txt` and re-resolves DNS for the first post-restart request to each host — slower for a handful of requests, never *incorrect*, since the external source of truth (the actual `robots.txt` file, the actual DNS record) still exists. This is a generally useful framing for "what needs durability" in any stateful service: checkpoint state that represents pending decisions, skip state that's cheaply re-derivable from an external source of truth.
+**What gets checkpointed, and what doesn't**: the back-queue contents (with the URLs that are out with a worker, §4.1) and `nextAllowedFetchTime` map are checkpointed, because they represent *decisions already made and not yet acted on* — if lost, that work simply never happens. The robots.txt cache (§4.2) and DNS cache (§4.6) are deliberately **not** checkpointed: losing them on restart just means the shard re-fetches `robots.txt` and re-resolves DNS for the first post-restart request to each host — slower for a handful of requests, never *incorrect*, since the external source of truth (the actual `robots.txt` file, the actual DNS record) still exists. This is a generally useful framing for "what needs durability" in any stateful service: checkpoint state that represents pending decisions, skip state that's cheaply re-derivable from an external source of truth.
 
 ```java
 import java.io.*;
@@ -762,7 +780,7 @@ public class FrontierCheckpoint {
 |---|---|---|
 | **Memory at 1B URLs, 1% FP rate** | ~1.2 GB (§2, §10) | Tens of GB to low-TB depending on representation (§2) |
 | **Correctness** | Bounded false-positive rate (occasionally treats a new URL as "seen" and skips it) — never a false negative (never re-crawls something already marked seen, *unless* explicitly evicted) | Exact — no false positives or negatives |
-| **Growth behavior** | Requires periodic monitoring and rebuild/resize as cardinality approaches the design capacity (§9, War Story 4) — or use a scalable/layered Bloom filter (a chain of filters, each sized for the next order of magnitude) | Grows linearly and exactly with cardinality; no "rebuild" event, but memory cost grows linearly too — at planet scale this becomes prohibitive long before a Bloom filter would |
+| **Growth behavior** | Requires periodic monitoring and rebuild/resize as cardinality approaches the design capacity (§9, War Story 4) — or use a scalable/layered Bloom filter (a chain of filters, each larger than the one before) | Grows linearly and exactly with cardinality; no "rebuild" event, but memory cost grows linearly too — at planet scale this becomes prohibitive long before a Bloom filter would |
 | **Operational fit** | Fits comfortably in memory per shard even at billions of URLs; the ~1% miss rate is an acceptable cost given the web is effectively infinite anyway | Exactness is rarely *necessary* for this use case — the cost of "definitely never re-crawl a URL" is not worth tens of GB+ per shard |
 
 **Decision**: Bloom filter per frontier shard (or a small number of regional Bloom filters), sized generously above the expected per-shard cardinality, with a scheduled job that tracks observed insertions vs. design capacity and triggers a resize/rebuild well before the false-positive rate degrades materially (§9, War Story 4, and §10).
@@ -775,7 +793,7 @@ public class FrontierCheckpoint {
 
 - **Mercator** (Heydon & Najork, DEC/Compaq Systems Research Center, late 1990s): the canonical academic reference architecture for exactly the politeness-frontier design used in this case study. Mercator's frontier introduced the front-queue/back-queue split (§4.1) specifically to decouple "what order should we crawl in" (front queues, priority-based) from "how do we guarantee politeness per host" (back queues, one per host, with a minimum-delay gate). Mercator was written in Java and was notable for being extensible via pluggable modules for protocol handling (HTTP, FTP, gopher), content processing, and link extraction — a design philosophy that influenced essentially every general-purpose crawler built afterward, including the open-source Apache Nutch.
 
-- **Common Crawl**: a non-profit that runs open, periodic, planet-scale crawls and publishes the results as public datasets on AWS S3 (the `s3://commoncrawl` bucket), free for anyone to use. A recent monthly snapshot (CC-MAIN-2026-25, June 2026) covers **2.10 billion pages** and ships **~83 TiB of compressed WARC** (Web ARChive) files, ~105 TiB including the derived WAT/WET sets — a useful real-world data point that puts the "1 billion pages/month, 100 TB raw HTML" scale estimate in §2 on the *conservative* end for a planet-scale crawl, and shows the real blended page size is closer to ~170 KB than §2's deliberately conservative 100 KB. Common Crawl's dataset is widely used as pretraining data for large language models, which has made crawler design (and the `robots.txt`/licensing questions around it) a topic of broader public discussion in recent years.
+- **Common Crawl**: a non-profit that runs open, periodic, planet-scale crawls and publishes the results as public datasets on AWS S3 (the `s3://commoncrawl` bucket), free for anyone to use. A recent monthly snapshot (CC-MAIN-2026-25, June 2026) covers **2.10 billion pages** and holds **354.59 TiB of uncompressed content**, shipped as ~83 TiB of compressed WARC (Web ARChive) files — a useful real-world data point that puts the "1 billion pages/month, 100 TB raw HTML" scale estimate in §2 on the *conservative* end for a planet-scale crawl, and shows the real blended page size is closer to ~186 KB (354.59 TiB / 2.10 billion) than §2's deliberately conservative 100 KB. Common Crawl's dataset is widely used as pretraining data for large language models, which has made crawler design (and the `robots.txt`/licensing questions around it) a topic of broader public discussion in recent years.
 
 - **Bingbot**: Microsoft's crawler for Bing, operating at a scale comparable to Googlebot. Bingbot publishes its IP ranges and user-agent strings so site operators can identify and, if desired, configure `robots.txt` rules specifically for it — a practical illustration of §4.2's robots.txt parsing needing to handle *per-user-agent* `Disallow`/`Crawl-delay` blocks (a site might allow Googlebot a faster crawl rate than other bots via separate `User-agent:` sections in the same `robots.txt` file).
 
@@ -855,7 +873,7 @@ stateDiagram-v2
 
 **Broken**: An early version of the crawler had no URL-pattern heuristics and no per-host depth limit. It discovered a small events website whose calendar page included a "next month" link: `/events?month=1`, linking to `/events?month=2`, linking to `/events?month=3`, and so on — the site generated these pages dynamically with no upper bound. With pure breadth-first/priority enqueueing and no trap detection, the crawler treated each `month=N` URL as a legitimate new page worth crawling.
 
-**Impact**: Over the course of about three days, the crawler issued **millions of requests** to this single small domain — `/events?month=13`, `/events?month=14`, all the way past `/events?month=99999999` — while the domain's politeness budget (1 request/sec, per its `Crawl-delay`) meant this single host occupied one fetch slot, continuously, for the entire period. Worse, every one of those pages contained a "next month" link, so the frontier for that host never drained — the crawl effectively got stuck.
+**Impact**: Over the course of about three days, the crawler issued **about 259,000 requests** (3 days x 86,400 seconds, at 1 request/sec) to this single small domain — `/events?month=13`, `/events?month=14`, all the way to `/events?month=259000` — while the domain's politeness budget (1 request/sec, per its `Crawl-delay`) meant this single host occupied one fetch slot, continuously, for the entire period. Worse, every one of those pages contained a "next month" link, so the frontier for that host never drained — the crawl effectively got stuck.
 
 **Fixed**: Implemented the three heuristics from §4.5 at the Link Extractor:
 - **Monotonic query-parameter detection**: tracked the observed range of the `month` query parameter for `(host=events.example, path=/events)`. After observing values 1 through ~24 (two years' worth — already generous), further increasing values were rejected as a likely trap.
@@ -866,12 +884,12 @@ stateDiagram-v2
 
 **Broken**: Each fetcher worker performed a standard blocking DNS resolution (`InetAddress.getByName(host)`) immediately before issuing its HTTP request, with no caching. A typical DNS lookup against a public resolver takes **100ms or more** (often higher for less-common TLDs or under resolver load), while the actual HTTP fetch for a 100 KB page over a fast connection might take only 50-150ms.
 
-**Impact**: Profiling showed fetcher worker threads spending **40-60% of their wall-clock time blocked on DNS resolution** rather than on the network fetch itself — meaning the *effective* throughput of the fetcher fleet was roughly half of what the hardware could otherwise support. At the target of 1,000 pages/sec peak (§2), this translated to needing roughly twice as many fetcher machines as should have been necessary, purely to compensate for DNS latency that was, in principle, entirely cacheable (the same handful of large hosting providers and CDNs back a huge fraction of all domains, so DNS results are highly reusable across the millions of distinct hosts the crawler talks to).
+**Impact**: Profiling showed fetcher worker threads spending **40-60% of their wall-clock time blocked on DNS resolution** rather than on the network fetch itself — meaning the *effective* throughput of the fetcher fleet was roughly half of what the hardware could otherwise support. At the target of 1,000 pages/sec peak (§2), this translated to needing roughly twice as many fetcher machines as should have been necessary, purely to compensate for DNS latency that was, in principle, entirely cacheable (the cache key is the host name, and many pages of the same host are fetched one after the other).
 
 **Fixed**: Introduced the shared DNS Resolver/Cache service shown in §3:
 - A `host -> IP` cache with TTL-based expiry (respecting the DNS record's own TTL, with a sane minimum like 60 seconds to avoid re-resolving extremely short-TTL records on every request)
 - **Asynchronous, ahead-of-time resolution**: as soon as a URL is dequeued from the frontier (§4.1) and is about to become "due," the fetcher kicks off a DNS resolution for its host *before* the politeness gate even opens, so that by the time `nextAllowedFetchTime[host]` arrives, the IP is already cached
-- **Result**: DNS-cache hit rate exceeded 95% in steady state (since the same hosting providers/CDNs back a large fraction of crawled hosts), and fetcher threads were no longer blocked on DNS for the vast majority of requests — restoring the fetcher fleet to its expected throughput-per-machine.
+- **Result**: DNS-cache hit rate exceeded 95% in steady state (since many pages of the same host follow each other), and fetcher threads were no longer blocked on DNS for the vast majority of requests — restoring the fetcher fleet to its expected throughput-per-machine.
 
 ### War Story 3: Cross-Machine Politeness Violation Before Host-Aware Sharding
 
@@ -879,11 +897,11 @@ stateDiagram-v2
 
 **Impact**: Each of those 10+ shards independently believed it was the *only* one talking to `tinyblog.example`, and each enforced its own 1 request/sec politeness gate — but combined, the site received on the order of **10 requests/sec**, ten times its configured `Crawl-delay`. Within minutes, `tinyblog.example`'s hosting provider (a shared host serving thousands of small sites from the same IP block) detected the traffic spike as abusive and **null-routed the crawler's entire IP range** at the network level — not just for `tinyblog.example`, but for every other site hosted on that same provider's IP block that the crawler was *also* legitimately and politely crawling.
 
-**Fixed**: This is precisely what motivated the design in §4.6 — re-sharding the frontier by `consistent_hash(domain)` instead of `hash(URL)`. After the fix, **all** URLs for `tinyblog.example` (and indeed for any host) are guaranteed to land in the same shard's back queue, governed by exactly one `nextAllowedFetchTime` entry, regardless of which fetcher machine originally discovered each URL. This war story is the concrete justification for the "dual benefit" claim in §5: host-hash sharding wasn't adopted *despite* a load-balancing cost — it turned out to balance load just as well as URL-hash sharding (most hosts have roughly comparable URL counts in aggregate) while *additionally* fixing politeness for free.
+**Fixed**: This is precisely what motivated the design in §4.6 — re-sharding the frontier by `consistent_hash(domain)` instead of `hash(URL)`. After the fix, **all** URLs for `tinyblog.example` (and indeed for any host) are guaranteed to land in the same shard's back queue, governed by exactly one `nextAllowedFetchTime` entry, regardless of which fetcher machine originally discovered each URL. One clock per host is not enough for the provider, though: many small sites can share one address, and one polite request to each of them is still a flood for that address. So the crawler also has a second limit for each IP address or provider block, in a small shared store, because the hosts of one address lie on many shards. This war story is the concrete justification for the "dual benefit" claim in §5: host-hash sharding wasn't adopted *despite* a load-balancing cost — it turned out to balance load just as well as URL-hash sharding (the sum over the ~1,700 hosts of each shard averages out, §10) while *additionally* fixing politeness for free.
 
 ### War Story 4: Bloom Filter Saturation — Silent Loss of New URLs
 
-**Scenario**: The visited-URL Bloom filter was sized at launch for 1 billion URLs at a 1% false-positive rate (~1.2 GB, per §2's worked example). The crawl ran continuously for over a year, and the *cumulative* number of distinct URLs ever inserted into the filter (crawled, queued, and rejected-as-duplicate URLs all get inserted to prevent re-discovery) grew to roughly **4 billion** — 4x the design capacity — with no resize.
+**Scenario**: The visited-URL Bloom filter was sized at launch for 1 billion URLs at a 1% false-positive rate (~1.2 GB, per §2's worked example). The crawl ran continuously for several months, and the *cumulative* number of distinct URLs ever inserted into the filter (crawled, queued, and rejected-as-duplicate URLs all get inserted to prevent re-discovery) grew to roughly **4 billion** — 4x the design capacity — with no resize.
 
 **Impact**: The false-positive-rate formula `p ~= (1 - e^(-kn/m))^k` is sharply non-linear in `n/m`. At 4x the design cardinality (`n/m` quadrupled relative to the design point), the *actual* false-positive rate climbed from the targeted ~1% to **roughly 68%** — `(1 - e^(-7*4/9.585))^7 ~= 0.679`. In practice, this meant that of every ~3 genuinely new URLs the Link Extractor discovered, the Bloom filter incorrectly reported "already seen" for **roughly 2 of them**, silently dropping them from the frontier forever. Because a Bloom filter false positive produces *no error, no log entry, and no metric by default* (it just looks like "this URL was already crawled"), this degradation went undetected for weeks — discovered only when crawl-coverage audits noticed entire categories of new content (e.g., a news site's articles published in the last few months) were missing from the index despite the site being actively crawled.
 
@@ -907,9 +925,9 @@ xychart-beta
 
 **Broken**: Before §4.7's checkpointing existed, each frontier shard's back queues and `nextAllowedFetchTime` map lived purely in memory. A routine deployment — rolling out a config change to adjust the default `crawlDelayMs` — restarted every frontier shard, one at a time, as part of a standard rolling-restart procedure. Each shard came back up with **empty back queues**: every URL discovered for that shard's ~1,700 hosts but not yet fetched was simply gone.
 
-**Impact**: The crawler didn't crash, throw errors, or trip any alarm — it simply resumed operation with emptier queues than before, which from a dashboard's perspective looked like "the crawler caught up on its backlog very quickly." In reality, tens of thousands of already-discovered URLs per shard (the ~85,000-URL figure from §4.7's worked example, multiplied across every shard touched during the rolling restart) had been silently dropped. Coverage for the affected hosts regressed: pages that had been discovered (e.g., new articles linked from a news site's homepage) but not yet fetched simply never got fetched, because the *only* record of their existence — the frontier queue entry — was gone, and the Bloom filter (§4.3) had **not** yet marked them as "seen" (they hadn't been fetched yet), so nothing flagged them as missing; they just silently ceased to exist from the crawler's perspective. The regression was discovered weeks later via a coverage audit comparing the link graph extracted from recrawled pages against what had actually been fetched, finding systematic gaps that correlated exactly with the rolling-restart's timing.
+**Impact**: The crawler didn't crash, throw errors, or trip any alarm — it simply resumed operation with emptier queues than before, which from a dashboard's perspective looked like "the crawler caught up on its backlog very quickly." In reality, tens of thousands of already-discovered URLs per shard (the ~85,000-URL figure from §4.7's worked example, multiplied across every shard touched during the rolling restart) had been silently dropped. Coverage for the affected hosts regressed: pages that had been discovered (e.g., new articles linked from a news site's homepage) but not yet fetched simply never got fetched, because the *only* record of their existence — the frontier queue entry — was gone. The Bloom filter (§4.3), which lives outside the shard process and survived the restart, had already marked them as "seen" when they went into the queue. So each time the Link Extractor found one of these links again, the filter rejected it, and the loss was permanent. The regression was discovered weeks later via a coverage audit comparing the link graph extracted from recrawled pages against what had actually been fetched, finding systematic gaps that correlated exactly with the rolling-restart's timing.
 
-**Fixed**: §4.7's checkpoint-and-replay mechanism. With periodic snapshots (every 30-60 seconds) and Kafka-based replay of frontier-update events since the last snapshot, a routine restart now loses at most the last 30-60 seconds of newly-discovered URLs — three orders of magnitude less than the "everything queued but not yet fetched" loss of the broken version. The broader lesson, applicable well beyond crawlers: an in-memory queue representing not-yet-completed work is durable state even if it "looks like" a cache — the failure mode of treating it as disposable is silent, because nothing *errors* when a not-yet-discovered task quietly disappears; it just never runs.
+**Fixed**: §4.7's checkpoint-and-replay mechanism. With periodic snapshots (every 30-60 seconds) and Kafka-based replay of frontier-update events since the last snapshot, a routine restart now loses no URL. Pages that were fetched after the snapshot are still in its queues, so some of them are fetched a second time. The broader lesson, applicable well beyond crawlers: an in-memory queue representing not-yet-completed work is durable state even if it "looks like" a cache — the failure mode of treating it as disposable is silent, because nothing *errors* when a not-yet-discovered task quietly disappears; it just never runs.
 
 ---
 
@@ -933,7 +951,7 @@ m = -n*ln(p) / (ln2)^2
   -> ~9.6 bits/element
 ```
 
-Practical guidance: provision for **2-3x the expected steady-state cardinality** (e.g., size for 2-3 billion URLs, ~2.4-3.6 GB) so that the §9 War Story 4 saturation scenario doesn't occur within the filter's expected operational lifetime, and pair this with the monitoring + scalable-filter mitigation from §9 regardless. Note that this is an *aggregate* budget, not one instance: a filter backed by a Java `BitSet` is capped at `Integer.MAX_VALUE` bits, roughly 224M URLs at p=0.01, so the visited set is held as one filter per frontier shard (§4.6) or in Redis 8 Bloom filters (§7), which is exactly why `UrlBloomFilter` in §4.3 rejects an oversized request instead of silently truncating it.
+Practical guidance: 1 billion URLs is only the unit of this calculation. The crawler fetches 1 billion pages each month, and §2 expects tens of billions of discovered URLs over the years. Provision for **20-30 billion URLs, 24-36 GB over all shards** (~8-12 MB per shard at 3,000 shards), so that the §9 War Story 4 saturation scenario doesn't occur within the filter's expected operational lifetime, and pair this with the monitoring + scalable-filter mitigation from §9 regardless. Note that this is an *aggregate* budget, not one instance: a filter backed by a Java `BitSet` is capped at `Integer.MAX_VALUE` bits, roughly 224M URLs at p=0.01, so the visited set is held as one filter per frontier shard (§4.6) or in Redis 8 Bloom filters (§7), which is exactly why `UrlBloomFilter` in §4.3 rejects an oversized request instead of silently truncating it.
 
 ### Fetcher Fleet Sizing — The Politeness Gotcha
 
@@ -953,7 +971,7 @@ max sustainable rate ~= (number of hosts being actively crawled) / (average craw
 
 - However, the binding constraint shows up **per host**: a single very large site (e.g., a major news publisher with millions of pages and a `Crawl-delay: 1`) can *never* be crawled faster than 1 page/sec, **no matter how many fetcher machines exist**. Adding more fetcher machines doesn't make a single host's queue drain any faster — it only lets the crawler work on *more hosts in parallel*.
 - Therefore, fetcher fleet sizing should be driven by: (peak target rate) / (average per-fetcher-machine *useful* throughput, where "useful" accounts for the fact that each machine's threads will frequently be idle waiting for politeness gates on individual hosts to open). In practice, with a sufficiently large and diverse set of "ready" hosts in the frontier at any time (tens of thousands of distinct hosts with non-overlapping `nextAllowedFetchTime`), each fetcher machine can keep its worker threads close to fully utilized — the diversity of the frontier, not the speed of any individual fetcher, is what makes the 1,000 pages/sec target achievable.
-- **The actual sizing formula**: fetcher worker count >= (peak target pages/sec) x (average fetch duration including DNS, robots.txt checks, and HTTP round-trip, e.g., ~200ms) = 1,000 x 0.2 = **200 concurrent worker threads** minimum, distributed across however many machines are convenient (e.g., 10 machines x 20-30 threads each, with headroom). The frontier sharding (§4.6) then ensures these 200 threads are always working on 200 *different* hosts at any instant, so no individual host's politeness gate becomes a queueing bottleneck for the others.
+- **The actual sizing formula**: fetcher worker count >= (peak target pages/sec) x (average fetch duration including DNS, robots.txt checks, and HTTP round-trip, e.g., ~200ms) = 1,000 x 0.2 = **200 concurrent worker threads** minimum, distributed across however many machines are convenient (e.g., 10 machines x 25 threads each, with headroom). The ~3,000 frontier shards are logical: one worker process serves many of them, here about 300 per machine. The frontier sharding (§4.6) then ensures these 200 threads are always working on 200 *different* hosts at any instant, so no individual host's politeness gate becomes a queueing bottleneck for the others.
 
 ### Storage Capacity Planning Over Time
 
@@ -962,21 +980,21 @@ max sustainable rate ~= (number of hosts being actively crawled) / (average craw
 | Tier | Retention Policy | Steady-State Size |
 |---|---|---|
 | **Hot raw HTML** (last 30 days, content-addressed S3) | Standard storage class, immediately readable for re-parsing if extraction logic changes | ~100 TB |
-| **Warm raw HTML** (30 days - 6 months) | Infrequent-access storage class (lower cost, slightly higher retrieval latency) | ~500 TB (5 cycles, accounting for ~15-20% content-addressed dedup across recrawls of unchanged pages) |
-| **Cold raw HTML** (6+ months) | Archive-class storage (e.g., Glacier-equivalent); rarely retrieved, kept mainly for historical/audit purposes | Grows ~80-100 TB/month net of dedup |
+| **Warm raw HTML** (30 days - 6 months) | Infrequent-access storage class (lower cost, slightly higher retrieval latency) | ~400 TB (5 cycles of ~80 TB, after ~20% content-addressed dedup across recrawls of unchanged pages) |
+| **Cold raw HTML** (6+ months) | Archive-class storage (e.g., Glacier-equivalent); rarely retrieved, kept mainly for historical/audit purposes | Grows ~80 TB/month net of dedup |
 | **Parsed metadata + link graph** (Cassandra/HBase, §7) | Always "hot" — this is what the search index is built from | ~1 TB/month, but compresses well (text + structured fields) to roughly ~300-400 GB/month on disk |
 
-**The dedup multiplier matters more over time than it first appears**: content-addressed storage (§4.3, §7) means a page that hasn't changed since its last crawl produces the *same* content hash and is **not stored again** — only a new metadata record (fetch timestamp, "unchanged since X") is written. For a corpus where, say, 70-80% of pages are unchanged between consecutive monthly recrawls, the *effective* raw-HTML growth rate after the first cycle drops to roughly 20-30% of the naive "100 TB/month x 12" figure — closer to **~250-350 TB/year of net new raw HTML**, not 1.2 PB. This is the storage-side analog of the Bloom filter's URL-dedup savings (§2, §4.3): deduplication compounds, and a capacity plan that doesn't account for it will over-provision by 3-4x.
+**What content-addressed dedup saves**: content-addressed storage (§4.3, §7) means a page that hasn't changed since its last crawl produces the *same* content hash and is **not stored again** — only a new metadata record (fetch timestamp, "unchanged since X") is written. With ~20% of the pages byte-identical between monthly recrawls, the growth is ~80 TB/month, or **~1 PB/year of net new raw HTML** instead of 1.2 PB. The share is small because a date, a session token or an ad slot makes new bytes on a page whose text did not change. To save more, compare the text with SimHash (§4.4) and keep the old copy when only such parts changed.
 
 ---
 
 ## 11. Interview Discussion Points
 
-**Q: How do you guarantee politeness across a distributed fleet of hundreds of fetcher machines — won't multiple machines independently hit the same host?**
+**Q: How do you guarantee politeness across a distributed fleet of fetcher machines — won't multiple machines independently hit the same host?**
 A: Shard the URL frontier by `consistent_hash(host)`, not by URL, so a host has exactly one politeness clock fleet-wide. Every URL for a given host, regardless of which machine discovered it, is routed to the same frontier shard's back queue (§4.6). That shard maintains a single `nextAllowedFetchTime[host]` value, and only the fetchers attached to that shard ever dequeue URLs for that host. This turns a distributed coordination problem (which would otherwise require a shared lock or rate-limit service consulted on every fetch) into a local in-memory map lookup, because the routing key and the politeness key are the same. §9's War Story 3 is the cautionary tale of what happens when this isn't the case.
 
 **Q: How do you avoid crawler traps like infinite calendar pages or session-ID URLs?**
-A: Apply three cheap URL-shape heuristics before a discovered URL is ever enqueued, so a trap never consumes a fetch slot. The heuristics (§4.5) are: detect repeating path segments (`/a/a/a/a/...`), detect monotonically incrementing or out-of-range query parameters (`?month=99999999`) by tracking the observed range per `(host, path, param)`, and enforce a per-host max-crawl-depth cutoff (e.g., depth 20) so that even a trap pattern not caught by the other two heuristics can't consume unbounded crawl budget. §9's War Story 1 (the infinite calendar) shows what happens without these — a single small site consumed millions of requests over three days.
+A: Apply three cheap URL-shape heuristics before a discovered URL is ever enqueued, so a trap never consumes a fetch slot. The heuristics (§4.5) are: detect repeating path segments (`/a/a/a/a/...`), detect monotonically incrementing or out-of-range query parameters (`?month=259000`) by tracking the observed range per `(host, path, param)`, and enforce a per-host max-crawl-depth cutoff (e.g., depth 20) so that even a trap pattern not caught by the other two heuristics can't consume unbounded crawl budget. §9's War Story 1 (the infinite calendar) shows what happens without these — a single small site took about 259,000 requests over three days.
 
 **Q: How do you detect near-duplicate content vs. exact duplicates, and why do you need both?**
 A: Exact duplicates are caught cheaply by hashing, but near-duplicates need a similarity fingerprint, so you need both. A Bloom filter on the URL itself (§4.3) prevents re-crawling the same URL, and content-addressed blob storage (key = hash of raw bytes) dedups byte-identical content regardless of URL. *Near*-duplicates — the same article syndicated across multiple sites with a different byline or footer ad, or a page with tracking parameters appended — won't have identical bytes or identical URLs, so they need SimHash (§4.4): hash overlapping word-shingles into a 64-bit signature where similar content produces signatures differing in only a few bits, then flag pages as near-duplicates if their Hamming distance is below a threshold (e.g., <= 3 of 64 bits).
@@ -1006,10 +1024,10 @@ A: The default fetch path (plain HTTP GET, parse raw HTML) returns a near-empty 
 A: Raw HTML goes to content-addressed blob storage; parsed content goes to a wide-column store keyed by URL-hash. Content-addressing the raw bytes (S3-compatible, key = hash of the raw bytes, §7) gives free deduplication of byte-identical content across different URLs, supports lifecycle policies (move cold raw HTML to cheaper storage tiers after N days), and preserves the original for re-parsing if extraction logic improves later. Parsed/extracted content (visible text, metadata, outbound links, content hash, SimHash signature) goes to a wide-column document store (Cassandra/HBase, the Nutch/Mercator precedent, §7) keyed by URL or URL-hash — this is the schema that the downstream search-indexing pipeline consumes (cross-ref [`../../database/search_engines/search_engines.md`](../../database/search_engines/search_engines.md)), and it's far smaller and more queryable than the raw HTML.
 
 **Q: How do you avoid hammering DNS servers given how many distinct hosts you're resolving?**
-A: Put a shared, TTL-respecting DNS resolver/cache (§3, §7) in front of every fetcher and resolve ahead of the politeness gate. Without it, every fetch performs a synchronous ~100ms+ DNS lookup, which §9's War Story 2 showed can consume 40-60% of a fetcher thread's wall-clock time, effectively halving fetch throughput. The fix combines caching (since a small number of hosting providers/CDNs back a large fraction of all domains, cache hit rates exceed 95% in steady state) with *asynchronous, ahead-of-time* resolution — as soon as a URL becomes "next up" in the politeness queue (§4.1) but before its `nextAllowedFetchTime` actually arrives, kick off DNS resolution so the IP is ready by the time the fetch can proceed.
+A: Put a shared, TTL-respecting DNS resolver/cache (§3, §7) in front of every fetcher and resolve ahead of the politeness gate. Without it, every fetch performs a synchronous ~100ms+ DNS lookup, which §9's War Story 2 showed can consume 40-60% of a fetcher thread's wall-clock time, effectively halving fetch throughput. The fix combines caching (many pages of the same host follow each other, so the hit rate exceeds 95% in steady state) with *asynchronous, ahead-of-time* resolution — as soon as a URL becomes "next up" in the politeness queue (§4.1) but before its `nextAllowedFetchTime` actually arrives, kick off DNS resolution so the IP is ready by the time the fetch can proceed.
 
 **Q: What happens if a frontier shard crashes — do you lose crawl progress?**
-A: It depends entirely on whether the shard's back queues and `nextAllowedFetchTime` map were checkpointed (§4.7). Without checkpointing, a restart wipes every queued-but-not-yet-fetched URL for that shard's ~1,700 hosts — §9's War Story 5 describes exactly this happening silently during a routine rolling restart, with the loss undetected for weeks because a Bloom-filter miss isn't an error, just a missing entry. With checkpointing, each shard periodically (every 30-60 seconds) serializes its back queues and `nextAllowedFetchTime` map to durable storage alongside a Kafka offset; on restart, it loads the snapshot and replays frontier-update events after that offset, bounding the loss to the last 30-60 seconds rather than the entire queue. Note what's deliberately *not* checkpointed: the robots.txt and DNS caches (§4.2, §4.6) are safe to lose because they're cheaply rebuildable from an external source of truth — only state representing "discovered but not yet acted on" work needs durability.
+A: It depends entirely on whether the shard's back queues and `nextAllowedFetchTime` map were checkpointed (§4.7). Without checkpointing, a restart wipes every queued-but-not-yet-fetched URL for that shard's ~1,700 hosts — §9's War Story 5 describes exactly this happening silently during a routine rolling restart, with the loss undetected for weeks because a link that the Bloom filter rejects as "seen" isn't an error. With checkpointing, each shard periodically (every 30-60 seconds) serializes its back queues and `nextAllowedFetchTime` map to durable storage alongside a Kafka offset; on restart, it loads the snapshot and replays frontier-update events after that offset, so no URL is lost, and only pages fetched after the snapshot may be fetched a second time. Note what's deliberately *not* checkpointed: the robots.txt and DNS caches (§4.2, §4.6) are safe to lose because they're cheaply rebuildable from an external source of truth — only state representing "discovered but not yet acted on" work needs durability.
 
 ---
 

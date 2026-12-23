@@ -334,3 +334,246 @@ B. `store-selector-filters-updates` sends one change to subscribed selectors and
 - 14 says mutation invalidation bugs disappeared “since invalidation became a key change.” The shown key changes with URL filters. A mutation can leave that key unchanged, so the write still needs a cache update or invalidation.
 - 7's render count checks: 220 × 40 = 8,800/s before, and about 6 × 40 = 240/s after.
 
+
+## concurrent_rendering_and_transitions/concurrent_rendering_and_transitions.md
+**Clips**
+
+- **the-caret-passes-the-unfinished-tree** (A)
+  - Heading: 6.1 The work loop that can stop
+  - Idea: A keystroke sends the caret straight to the screen and sends the list filter through a scratch tree that React can discard.
+  - Rests on: "If the keydown handler schedules an update on a higher-priority lane, the next `performWorkUntilDeadline` sees it, and the reconciler discards the half-built transition tree and renders the urgent update first."
+  - Steps: 1. Send a keypress into the caret and filter lanes. 2. Move the caret onto the screen. 3. Build the next list in slices beside the old list. 4. Send another keypress through a gap between slices. 5. Drop the partial tree and move the caret again. 6. Build from the root for the last query and slide the finished list onto the screen.
+  - Numbers: 9 ms for the caret, 240 ms for the filter, and 12,000 rows from §6.2. The scheduler checks its 5 ms budget between fibers in §6.1.
+  - Nearest: `short-job-passes-the-long-one`. Here one keypress forks into two jobs, and the next keypress discards the long job's partial output while the old list stays visible.
+- **the-save-returns-on-the-urgent-lane** (A)
+  - Heading: 6.3 The async form `[19]` and the rule about `await`
+  - Idea: The save keeps its pending signal across `await`, but the returned document takes the urgent lane unless it enters a transition again.
+  - Rests on: "React's transition marking lives on the synchronous stack, so a `setState` after the `await` is no longer inside it."
+  - Steps: 1. Send the draft out from the transition lane and raise the pending marker. 2. Let keystrokes reach the editor while the save waits. 3. Bring the reply back on a fresh stack outside the transition lane. 4. Send the document render into the urgent lane and queue keystrokes behind it. 5. Replay with an inner transition that sends the returned document into slices. 6. Let keystrokes pass between slices, then commit the document and lower the pending marker.
+  - Numbers: The editor example in §7 reports a 900 ms render for a 6,000-node document.
+  - Nearest: `binding-gone-when-the-late-task-runs`. Here the pending marker survives the stack change while the update loses its priority, so the reply can still block the editor.
+- **one-store-two-reads-one-frame** (A)
+  - Heading: 6.6 Tearing, and why `useSyncExternalStore` exists
+  - Idea: A store update between two reads puts different versions on one screen, while a snapshot check sends the mixed render back before it reaches the screen.
+  - Rests on: "`useSyncExternalStore` forces the read to a synchronous, consistent path and re-renders the whole tree if the snapshot changed mid-render."
+  - Steps: 1. Move five counters from the store into the workbench for the header. 2. Pause the render. 3. Drop a sixth counter into the store from the socket. 4. Copy six counters to the chart and slide both sets onto one screen. 5. Replay with a snapshot check that rejects the mixed sets at the screen boundary. 6. Pull six counters for both displays and move them onto the screen together.
+  - Numbers: The store goes from 5 to 6 in §6.6.
+  - Nearest: `half-copied-snapshot`. Here the store changes as a whole. Two readers sample it at different times and send their results to the same commit.
+- **the-hidden-tab-keeps-its-draft** (A)
+  - Heading: 6.7 `<Activity>` `[19.2]`
+  - Idea: Hiding a tab keeps its draft and scroll position, disconnects its update source, and lets the tab show stale data until it refreshes on return.
+  - Rests on: "The subtlety to plan for: because effects unmount, a hidden panel's data goes stale silently, and its `useEffect` fetch re-runs on return."
+  - Steps: 1. Put a draft and a scroll marker in the visible tab and feed queue updates into it. 2. Slide the panel behind a cover and unplug its polling connection. 3. Move new updates past the hidden panel. 4. Lift the cover to reveal the same draft, scroll marker, and old queue. 5. Reconnect the panel and carry fresh data into it.
+  - Numbers: The support tool in §7 reports a return time of 4,100 ms before `<Activity>` and 40 ms after.
+  - Nearest: `feed-back-restores-anchor`. Here the whole panel stays in place while its live connection stops and later restarts.
+
+**Page faults**
+
+- "It says nothing about a network request, a promise, or data freshness." Section 6.3 keeps `isPending` true across `await saveDraft(draft)`, even while the save is waiting.
+- "The DOM mutation, the effects, the refs and the browser paint all happen in one uninterruptible commit phase." The §6.1 timeline puts `"style+layout+paint"` in a step marked `"browser, not React"`.
+- "2 extra commits per interaction" conflicts with the §6.8 toggle example. It describes 2 commits total, up from 1, so the increase is 1.
+- "The Profiler showed one commit per keystroke at 310 ms, all of it inside a single `ShipmentTable` component that mapped 18,000 rows inline." Ten such keystrokes account for 3,100 ms of work. The case study reports 2.9 s total CPU before the fix.
+- "Switching from the map tab back to the table lost the filter and the scroll position and took 3.8 seconds to refetch." The broken example keeps `query` in `Dispatch`, which stays mounted across tab switches. The conditional children can lose their state, but the shown filter survives.
+
+## context_and_component_communication/context_and_component_communication.md
+**Clips**
+
+- **context-wakes-the-child-through-memo** (A)
+  - Heading: 6.2 Propagation: what a context change actually notifies
+  - Idea: A context update reaches subscribed leaves past a memoized parent, and splitting the context keeps the update away from leaves that use only callbacks.
+  - Rests on: "The subscription path does not travel through props, so the comparison `memo` performs is never asked about the context value."
+  - Steps: 1. Send an unchanged prop to a memoized middle component and stop it there. 2. Send a preference update from the provider down the subscription paths. 3. Wake the consumers below the stopped middle component, including the grid. 4. Split the provider into state and callback paths. 5. Send the same update again and wake only the state readers.
+  - Numbers: The settings example in §7 goes from 41 renders to 3. Adding `memo` alone leaves the count at 41 in §6.2.
+  - Nearest: `broadcast-stops-at-its-own-server`. Here the update reaches a leaf through a parent that skipped rendering, and splitting the subscription changes which leaves receive it.
+- **the-drawer-reuses-the-chart** (A)
+  - Heading: 6.4 Composition: pass `children`, not props
+  - Idea: A drawer rebuilds the chart on each render until the parent builds the chart once and passes the same element through the drawer's layout.
+  - Rests on: "`Layout` re-rendering does not re-create it, so reconciliation sees the identical element and bails the subtree out."
+  - Steps: 1. Slide the drawer open one increment. 2. Send a fresh chart element from the layout into the render pass and rebuild its rows. 3. Repeat as the drawer moves. 4. Replay with the chart element coming from `App` into the layout slot. 5. Move the drawer through the same increments while the same chart element passes through the slot and its rows stay in place.
+  - Numbers: The 400-row dashboard goes from 60 extra renders to 0 in §6.4.
+  - Nearest: `copy-keeps-the-number-and-shares-the-list`. Here repeated layout work passes the same child element through and skips the chart render.
+- **each-snapshot-read-restarts-the-render** (A)
+  - Heading: 6.5 Tearing and `useSyncExternalStore`
+  - Idea: Returning a fresh snapshot on every read sends React around the render loop even while the store stays still.
+  - Rests on: "`getSnapshot` must return a **cached reference**, and this is the sharpest trap in the API."
+  - Steps: 1. Copy the cart items into a fresh tray on the render read. 2. Copy the same items into another tray for the commit check. 3. Send the render back because the trays differ. 4. Repeat while the cart stays still. 5. Move tray creation to the store's write path. 6. Send the same tray to both checks and let the render reach the screen.
+  - Numbers: Two reads per illustrated attempt, from the render and pre-commit reads in §6.5. The cart has no writes during the loop.
+  - Nearest: `each-read-of-the-list-gets-a-new-type-name`. Here each new reference rejects a pending commit and triggers the next read, so the reader causes its own loop.
+
+**Page faults**
+
+- "The auth provider that logged everyone in twice a second." The example describes a 1-second clock and one consumer re-render per second. The clock calls no login function.
+- "The fixed version renders 0 consumers per tick instead of 27, because only the components that actually display the countdown subscribe to the clock." The countdown's subscribers still render on a tick. Zero applies to consumers outside the clock subscription.
+- "Component renders per filter keystroke: 63 to 2, measured with the Profiler on the same interaction." The investigation and broken example say all 63 consumers render on each of 4 provider renders per keystroke. That gives 63 × 4 = 252 render calls, or 63 distinct consumers.
+
+## effects_and_synchronization/effects_and_synchronization.md
+**Clips**
+
+- **the-theme-changes-the-toast-keeps-its-socket** (A)
+  - Heading: 6.4 `useEffectEvent` `[19.2]`
+  - Idea: The toast reads the current theme when it appears, so changing the theme leaves the chat connection open.
+  - Rests on: "A theme toggle should not cost a 240 ms reconnect and a lost message window."
+  - Steps: 1. Carry a chat message along the open socket. 2. Flip the theme and unplug the socket in the first run. 3. Drop the message into the gap while a new connection opens. 4. Replay the theme flip with the socket still open and let the message arrive. 5. On a real room change, open the new socket and pass the current theme to its connection toast.
+  - Numbers: The unnecessary reconnect takes 240 ms in §6.4 and §7.
+  - Nearest: `missed-messages-after-reconnect`. Here a cosmetic input causes the gap, and moving its read to the toast keeps the original connection open.
+- **the-tooltip-moves-before-the-frame-leaves** (A)
+  - Heading: 6.5 Effect timing
+  - Idea: Measuring before paint keeps the tooltip's first position inside the browser and sends only its corrected position to the screen.
+  - Rests on: "With `useLayoutEffect` the intermediate position is never composited."
+  - Steps: 1. Move the pointer to an anchor with room above it. 2. Place the tooltip below the anchor and send that frame to the screen. 3. Measure the tooltip, move it above, and send a second frame. 4. Replay with the first frame held before paint. 5. Measure and move the tooltip above the anchor, then release the corrected frame.
+  - Numbers: One visible intermediate frame with `useEffect`, about 16.7 ms at 60 Hz.
+  - Nearest: `button-moves-between-screenshot-and-click`. Here moving the measurement across the paint boundary decides whether the first position ever reaches the screen.
+- **deleting-the-tree-reverses-cleanup-order** (A)
+  - Heading: 6.8 Cleanup ordering
+  - Idea: A dependency change disconnects child before parent and reconnects both after cleanup, while deleting the subtree disconnects parent before child.
+  - Rests on: "Inside each pass the walk is depth-first, and the direction depends on why the effect is running:"
+  - Steps: 1. Connect the child and then the parent to source 1. 2. Switch to source 2 and pull the child's old plug. 3. Pull the parent's old plug before moving either plug to source 2. 4. Connect the child and then the parent to source 2. 5. Delete the subtree and pull the parent's plug before the child's.
+  - Numbers: One parent, one child, and dependency IDs 1 and 2 from the §6.8 trace.
+  - Nearest: `last-opened-closes-first`. Here the same pair disconnects in opposite orders on a dependency change and on deletion.
+
+**Page faults**
+
+- "Cleanups run child-first, and all of them finish before any setup runs, also child-first." The §6.8 deletion trace gives `"parent cleanup 2, child cleanup 2"`.
+- "Drop the `return`, and 12 room switches during a session leave 12 open WebSockets, all pushing into the same `setMessages`, so every message appears 12 times." The initial mount opens 1 socket. Twelve switches without cleanup leave 1 + 12 = 13. The sockets also subscribe to rooms, so 13 open sockets do not imply 13 copies of each message.
+- "A 12 ms layout effect on a list of 200 rows drops that frame outright." At 60 Hz the frame budget is about 16.7 ms. The effect alone leaves about 4.7 ms. The §10 example adds React's commit work to go over budget.
+- "After 10 switches: 10 handlers." The `didInit` guard in the shown code returns on each switch after the first setup, leaving 1 handler. Without the guard or cleanup, 10 switches after mount would leave 11.
+- "With it on, defect 2 fails on the very first mount, since the double invocation leaves two live subscriptions where there should be one." The fixed code immediately above calls `sub.unsubscribe()` between setups, leaving 1 subscription.
+
+## fiber_and_reconciliation/fiber_and_reconciliation.md
+**Clips**
+
+- **ben-inherits-adas-checkbox** (A)
+  - Heading: 6.7 Why index-as-key corrupts state
+  - Idea: Deleting the first record slides new record names into fixed row slots, leaving Ada's checked box behind for Ben to inherit.
+  - Rests on: "React deleted the **last** fiber and re-labelled the first two, because with index keys, key 0 means "the row at position 0" rather than "Ada"."
+  - Steps: 1. Put three name cards into three row slots and check Ada's box in the first slot. 2. Remove Ada's card. 3. Slide the other cards up over the fixed slots and drop the last slot. 4. Show Ben in the checked slot. 5. Replay with each slot attached to its record ID, so Ada's card and checkbox leave together and Ben moves with his own box.
+  - Numbers: Three rows become two in §6.7. The first slot has key 0. Ada and Ben are the §10 example.
+  - Nearest: `survivors-move-down-and-ids-point-elsewhere`. Here the slots keep their DOM state as the records slide across them. Stable keys make each slot move with its record.
+- **a-lane-mark-goes-up-before-work-comes-down** (A)
+  - Heading: 6.8 Lane arithmetic
+  - Idea: An update marks the path from its leaf to the root, then the render follows only branches marked for the selected lane.
+  - Rests on: "When you call `setState`, React picks a lane from the current update context, ORs it into `fiber.lanes`, then walks `return` pointers to the root ORing it into every ancestor's `childLanes`."
+  - Steps: 1. Place updates of two colors on leaves in different branches. 2. Carry each color up its parent links to the root. 3. Send the render cursor down with one color selected. 4. Stop it at the mouth of the branch that holds only the other color. 5. Follow the matching path to its leaf, then switch colors on the next pass and take the other branch.
+  - Numbers: 31 bits in the lane set from §4.3. Section 5 gives a path of about 12 fibers in a 5,000-fiber tree. Two colors illustrate separate lanes.
+  - Nearest: `sums-climb-the-tree-then-walk-back-down`. Here the marks go up so the next walk can skip whole branches, including a branch with pending work in a different lane.
+
+**Page faults**
+
+- "Commit is a single pointer swap: `root.current = finishedWork`." Section 6.9 places DOM mutation before the swap and ref attachment and layout effects after it.
+- "The second pass runs only on a genuine reorder or a mid-list removal." Inserting `X` into `A B C` to make `A X B C` also causes a key mismatch at `B`, with the old remainder still to match.
+- "React marks a *minimal* set of moves" conflicts with the rule that marks any old index below `lastPlacedIndex`. For `A B C` to `C A B`, the old indices arrive as `2, 0, 1`, so the rule marks `A` and `B`. Moving `C` to the front takes one move.
+- "the typed text appeared in the row above." With index keys, the note stays in the third DOM slot. After the first record is removed, the old fourth shipment occupies that slot and inherits the note.
+- "A commit that changes one leaf in a 5,000-fiber tree visits only the fibers on the path from the root to that leaf, because every sibling branch fails the mask test, which matches what the list gave." The shown loop visits sibling roots to test their masks. It skips their descendants.
+
+## forms_and_validation/forms_and_validation.md
+**Clips**
+
+- **one-keystroke-visits-forty-fields** (A)
+  - Heading: The keystroke render cost
+  - Idea: A controlled form sends each keystroke through React, while an uncontrolled form keeps it in the input until submit.
+  - Rests on: "A controlled input is one whose `value` prop comes from React state, so React must re-render to show the character that was just typed."
+  - Steps: 1. Send the typed letter from the input to React state. 2. Fan render work out from the form to every field. 3. Send the letter back to the edited input. 4. Repeat on the uncontrolled side and let the letter land directly in the input. 5. Press Submit and gather the values from all the inputs into `FormData`.
+  - Numbers: The page measures 41 renders for the controlled form with 40 fields and zero per keystroke for the uncontrolled form. At 9 keystrokes per second and 11-14 ms per commit, that is 99-126 ms per second.
+  - Nearest: `the-caret-passes-the-unfinished-tree`. Here render work fans out from a single edit, and the DOM holds the values for a later bulk read.
+
+- **focus-jumps-from-submit-to-summary-to-field** (A)
+  - Heading: What a failed submit must actually do
+  - Idea: A failed submit moves focus to the error summary, whose links take the user to the fields they need to fix.
+  - Rests on: "On a failed submit, render a container at the top of the form, give it `tabIndex={-1}`, and move focus to it."
+  - Steps: 1. Move focus down the form to Submit. 2. Fail validation and collect the field errors at the top. 3. Jump focus from Submit to the summary. 4. Activate one summary link and move focus to its input. 5. Fix the input and remove its entry from the summary.
+  - Numbers: The government-service example has 3 invalid fields. `tabIndex={-1}` lets code focus the summary without adding a Tab stop.
+  - Nearest: `virtual-grid-loses-focus`. Here focus follows a deliberate two-hop path from a failed action to a list of errors and then to the chosen input.
+
+- **back-moves-the-step-and-keeps-the-answers** (A)
+  - Heading: 6.8 Wizards, durability and autosave
+  - Idea: Browser history moves between steps while a saved draft feeds answers back into the form.
+  - Rests on: "Put the step in the URL and the answers in a draft."
+  - Steps: 1. Type on step 2 and copy the answers into tab storage after a pause. 2. Advance and push step 3 into browser history. 3. Press Back and bring step 2 into view with its answers. 4. Reload and clear the in-memory form. 5. Rebuild step 2 from the URL and refill its inputs from storage.
+  - Numbers: The example saves after a 500 ms pause. Steps 2 and 3 are illustrative steps in the page's 6-step wizard.
+  - Nearest: `feed-back-restores-anchor`. Here history selects a step, while a separate draft restores the answers even after a reload.
+
+**Page faults**
+
+- "A form doing custom validation should also carry `noValidate` so the browser's own bubble does not fire first and fight the React error, while the inputs keep `required` and `type="email"` for the no-JS path." The shown form renders `noValidate` in the HTML. It suppresses native submit validation with JavaScript off too.
+
+## hooks_rules_and_the_hook_model/hooks_rules_and_the_hook_model.md
+**Clips**
+
+- **the-skipped-update-takes-the-tail-with-it** (A)
+  - Heading: The update queue and why `baseQueue` exists
+  - Idea: When an urgent render skips an earlier update, React saves the starting state and replays both updates in their original order.
+  - Rests on: "The next render at the lower priority starts from `baseState` and replays the whole tail in order."
+  - Steps: 1. Queue a slow `+1` and then an urgent `×2` against state 10. 2. Send `+1` to the replay queue and save 10 beside it. 3. Apply `×2` on the urgent path and show 20. 4. Copy `×2` behind `+1` in the replay queue. 5. Feed 10 through both updates and send 22 to the screen.
+  - Numbers: `+1` comes from §6.4. The starting 10 and `×2` are illustrative. The urgent pass gives `10 × 2 = 20`. Replay gives `(10 + 1) × 2 = 22`. Applying the skipped update to 20 would give 21.
+  - Nearest: `the-caret-passes-the-unfinished-tree`. Here the urgent update goes through twice, and the second pass puts the skipped update back ahead of it.
+
+- **the-timer-keeps-sending-the-first-answer** (A)
+  - Heading: A stale closure, one interval, forever
+  - Idea: A live interval can keep sending an answer from its first render until it sends an updater that uses the pending state.
+  - Rests on: "The interval fires 60 times a minute and writes `1` every time."
+  - Steps: 1. Copy the initial `0` into the interval callback. 2. Send a `1` to React on the first tick and show it. 3. Send another `1` on each tick and stop each at the equality check. 4. Switch the callback to send a `+1` updater. 5. Feed the pending count into each updater and pass the new totals to the display.
+  - Numbers: The example starts at 0 and ticks every 1,000 ms, or 60 times per minute. The broken callback sends 1 each time. The fixed callback produces 1, 2, and 3 on the first three ticks.
+  - Nearest: `the-theme-changes-the-toast-keeps-its-socket`. Here a timer sends repeated updates that hit an equality check, then sends operations for React to apply to pending state.
+
+**Page faults**
+
+- "Production React performs no order check at all; the two order warnings are development-only." Section 6.3 shows that the two hook-count errors survive minification. The hook-type order warning is development-only.
+- "Name it `getToggle` and every call inside it is reported as a violation; name a plain helper `useFormatDate` and the linter stops checking that its callers obey the rules." Section 10 says a `useX` name on a plain helper makes the linter enforce hook rules at its call sites.
+- "The bailout only applies when the queue was empty, which is why the *second* `setCount(0)` in the same handler still schedules work even though the first one bailed." The shown check tests pending lanes. An eager bailout leaves those lanes empty, so the second identical call can bail too.
+- "Header count: frozen at 1 to advancing every 30 seconds, matching the row count exactly." The fixed code adds one to the header per timer tick and adds one row per WebSocket message. It caps the rows at 500 and clears them on a region switch. Neither path keeps the counts equal.
+
+## meta_frameworks_and_routing/meta_frameworks_and_routing.md
+**Clips**
+
+- **one-photo-url-opens-two-ways** (A)
+  - Heading: 6.3 Parallel and intercepted routes: the modal-URL problem
+  - Idea: A photo link opens over the mounted feed during in-app navigation and fills the page when opened directly.
+  - Rests on: "A client-side navigation from the feed matches the intercepting route and renders the modal over the still-mounted grid; a hard load of the same URL finds nothing to intercept and renders the full page."
+  - Steps: 1. Scroll the feed and select a photo. 2. Push its URL into browser history and slide the photo into the modal slot over the grid. 3. Press Back and lift the modal off the grid at the same scroll position. 4. Open the same URL in a fresh tab. 5. Send it to the full-page route and let the photo fill the screen.
+  - Numbers: One photo URL takes two paths. In the file tree, `(..)` reaches one route level up.
+  - Nearest: `feed-back-restores-anchor`. Here the same URL visibly opens in two forms depending on how the browser reaches it.
+
+- **hover-sends-queries-before-the-click** (A)
+  - Heading: 7. Real-World Examples
+  - Idea: Link prefetches can start database queries in the proxy before the user chooses a page.
+  - Rests on: "Prefetching made it worse: hovering a nav item triggered a prefetch, which ran the proxy, which ran the query."
+  - Steps: 1. Move the pointer over a link and send a prefetch to the proxy. 2. Send a lookup from the proxy to the database. 3. Repeat across the links, then click only one. 4. Replay with a cookie check in the proxy and let the prefetches pass without a database trip. 5. Send the permissions query from the Server Function when the user takes the action that needs it.
+  - Numbers: The example has roughly 9 prefetches at 60 ms each, or 540 ms of total database work. The replacement proxy check takes 0.4 ms per call.
+  - Nearest: `n-plus-one-round-trips`. Here speculative requests start work for destinations the user may never open.
+
+**Page faults**
+
+- "It works, and it drags every route below it into the client bundle with no warning at all." The shown layout imports `ThemeProvider` and receives route content as `children`. The page's own fix passes `children` through a client provider while keeping them on the server. The import graph sets that boundary.
+- "Navigation between two shipment pages: 1.9 s to 240 ms, because three serial queries became one." The reported drop is 1,660 ms. Removing the 340 ms query and reducing the 62 ms lookup to 0.4 ms accounts for about 402 ms. The given query timings leave about 1,258 ms unexplained.
+
+## react_architecture_and_antipatterns/react_architecture_and_antipatterns.md
+**Clips**
+
+- **moving-files-leaves-the-imports-attached** (A)
+  - Heading: One change, two blast radii
+  - Idea: Moving files into feature folders leaves the same change paths until the code replaces the imports that cross those boundaries.
+  - Rests on: "The folders were right and the graph was unchanged."
+  - Steps: 1. Move checkout and search files into separate folders while keeping their import lines attached. 2. Change checkout's internal reducer and follow the import line to a break in search. 3. Run lint and stop the line at checkout's boundary. 4. Reconnect search through checkout's public hook and move the shared formatter into `shared/`. 5. Repeat the reducer change and keep its effects inside checkout.
+  - Numbers: The case study found 12 deep imports. It reports 4 moves to `shared/`, 6 duplications, and 2 that led to a feature merge. `4 + 6 + 2 = 12`.
+  - Nearest: `import-walks-around-the-check`. Here moving files leaves the old connections intact, and the fix changes where those connections end.
+
+- **the-client-build-follows-imports** (A)
+  - Heading: 6.3 The client/server boundary as the primary seam
+  - Idea: Moving `"use client"` to the interactive leaf keeps large dependencies used for server rendering out of the browser bundle.
+  - Rests on: "The interactive stepper is 4 KB; the summary that renders it is not client code at all."
+  - Steps: 1. Start at a client entry and follow its imports into a browser bundle. 2. Lift a currency table into that bundle along an import path. 3. Move the client entry to the stepper and walk the imports again. 4. Leave the table beside the server summary and send the stepper code to the browser. 5. Send the rendered prices and the stepper's inputs to the browser.
+  - Numbers: §6.3 gives 210 KB for the currency table and 4 KB for the stepper. These are individual sizes. The case study reports a 400 KB total reduction, from 540 KB to 140 KB.
+  - Nearest: `one-file-adds-a-whole-app`. Here the directive changes which import paths cross into the browser while both sides still contribute to one screen.
+
+- **two-routers-write-one-click-twice** (A)
+  - Heading: 6.5 Incremental migration
+  - Idea: When both routers push the same navigation, Back walks over a duplicate entry before it returns to the previous screen.
+  - Rests on: "Two produce duplicate entries and a back button that needs two presses."
+  - Steps: 1. Click a link in the nested app. 2. Have each router push the destination onto the browser history stack. 3. Press Back once and land on the duplicate with the same screen still visible. 4. Press Back again and return to the previous screen. 5. Replay with only the outer router writing browser history and return in one press.
+  - Numbers: Two browser-history writers produce two entries in the page's failure example. One writer produces one entry for the same navigation.
+  - Nearest: `feed-back-restores-anchor`. Here Back steps through an extra history entry before the browser can restore the previous screen.
+
+**Page faults**
+
+- "Only `index.ts` is importable from outside." The workspace package example also exposes `./client`, which resolves to `./src/index.client.ts`.
+- "The bundle report traced 310 KB of the 540 to one `\"use client\"` on `app/(dashboard)/layout.tsx`, added eleven months earlier to silence a `createContext is not a function` error, and 90 KB more to `features/checkout/index.ts` re-exporting a client-only stepper, which made the whole barrel client code for the server route importing a type from it." The shown `export type { CartLine } from "./types";` is erased. A type-only import creates no runtime edge that can pull in the stepper.

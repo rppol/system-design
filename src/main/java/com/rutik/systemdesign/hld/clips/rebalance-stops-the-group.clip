@@ -79,7 +79,7 @@ move p5 3.142,4.6
 then send M T
 then fill b 1
 send M T
-set n "a real case with 300 readers: 2 million unread"
+set n "with 300 readers: over 2 million unread"
 expect 6 p0+p1+p2+p3+p4+p5 red
 
 > Go back. The new way (cooperative) takes only the two parts of reader 3.

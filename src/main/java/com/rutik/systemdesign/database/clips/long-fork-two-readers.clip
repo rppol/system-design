@@ -28,7 +28,7 @@ show wx from C
 show wy from D
 expect 2 wx+wy
 
-> The primary puts both in its log, y first. The standby will read this log.
+> A PostgreSQL primary puts both in its log, y first. The standby will read it.
 quote standbys make commits visible in WAL order
 show lt
 then show ly from wy

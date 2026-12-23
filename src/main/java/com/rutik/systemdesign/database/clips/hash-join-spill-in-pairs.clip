@@ -1,76 +1,122 @@
 # Grace hash join: why does each page travel three times?
 writer database-02
 page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
-stage 36 26.4 10
-lc text 9,2.4 "customers: M = 6 pages"
-lo text 28,2.4 "orders for: N = 6 pages"
-F cells 10,13 grey "_ _|_ _|_ _" side=26 tall=26
-G cells 27,13 grey "_ _|_ _|_ _" side=26 tall=26
-hd text 18.5,7.6 "files on disk, page to file: id mod 3"
-p0 text 18.5,10 "file 0"
-p1 text 18.5,13 "file 1"
-p2 text 18.5,16 "file 2"
-MM cells 6,21 orange "_ _" side=28 tall=28 below "memory: 2 pages"
-rl text 28.9,23.4 "result"
-e text 18.5,25.4 ""
-c1 cells 2.5,4.5 blue "1" side=22 tall=22
-c2 cells 5.1,4.5 blue "2" side=22 tall=22
-c3 cells 7.7,4.5 blue "3" side=22 tall=22
-c4 cells 10.3,4.5 blue "4" side=22 tall=22
-c5 cells 12.9,4.5 blue "5" side=22 tall=22
-c6 cells 15.5,4.5 blue "6" side=22 tall=22
-o4 cells 21.5,4.5 purple "4" side=22 tall=22
-o2 cells 24.1,4.5 purple "2" side=22 tall=22
-o6 cells 26.7,4.5 purple "6" side=22 tall=22
-o1 cells 29.3,4.5 purple "1" side=22 tall=22
-o5 cells 31.9,4.5 purple "5" side=22 tall=22
-o3 cells 34.5,4.5 purple "3" side=22 tall=22
-example 0..12 the ids of the rows, one row on each page, the files, and the count of the pages
+stage 36 29 10
+n text 18.5,1.3 "one row on each page, the number is its customer id"
+lc text 9,3.2 "customers: M = 6 pages"
+lo text 28,3.2 "orders for: N = 6 pages"
+m1 text 5.2,9.6 "memory:"
+m2 text 5.2,11.1 "2 for table"
+m3 text 5.2,12.6 "1 for reading"
+MM cells 13.2,11.1 orange "_ _" side=28 tall=28
+S cells 19.2,11.1 orange "_" side=28 tall=28
+rl text 28.4,8.6 hidden "result: 6 joined rows"
+fc text 4.3,20.6 "customers"
+fo text 33,20.6 "orders"
+F cells 10.9,20.6 grey "_ _|_ _|_ _" side=26 tall=26
+G cells 27,20.6 grey "_ _|_ _|_ _" side=26 tall=26
+p0 text 18.5,17.6 "file 0"
+p1 text 18.5,20.6 "file 1"
+p2 text 18.5,23.6 "file 2"
+hd text 18.5,26 "files on disk: file number = id mod 3"
+er text 7,27.8 "read: 0"
+ew text 18.5,27.8 "written: 0"
+ea text 29.5,27.8 "read again: 0"
+e text 18.5,27.8 ""
+c1 cells 2.5,5.3 blue "1" side=22 tall=22
+c2 cells 5.1,5.3 blue "2" side=22 tall=22
+c3 cells 7.7,5.3 blue "3" side=22 tall=22
+c4 cells 10.3,5.3 blue "4" side=22 tall=22
+c5 cells 12.9,5.3 blue "5" side=22 tall=22
+c6 cells 15.5,5.3 blue "6" side=22 tall=22
+o4 cells 21.5,5.3 purple "4" side=22 tall=22
+o2 cells 24.1,5.3 purple "2" side=22 tall=22
+o6 cells 26.7,5.3 purple "6" side=22 tall=22
+o1 cells 29.3,5.3 purple "1" side=22 tall=22
+o5 cells 31.9,5.3 purple "5" side=22 tall=22
+o3 cells 34.5,5.3 purple "3" side=22 tall=22
+example 0..12 the ids of the rows, one row on each page, the files, the 3 pages of memory, and the count of the pages
 math 6 + 6 = 12
+math 2 + 1 = 3
 
-> The hash table for the customers needs 6 pages, but memory has room for 2.
+> The hash table for the customers needs 6 pages, but it has room for only 2.
 quote Hash table<br/>fits in grant?
+hide er+ew+ea
 move c1 MM[0]
 then move c2 MM[1]
-then move c3 11.3,21
-then paint c3[0] red
-expect 1 c3 red "3"
+then move c3 S[0]
+move c4 22.1,11.1
+move c5 24.7,11.1
+move c6 27.3,11.1
+then paint c3[0]+c4[0]+c5[0]+c6[0] red
+set e "2 pages fit, 4 pages do not"
+math 6 - 2 = 4
+expect 4 c3+c4+c5+c6 red
 
-> Start again. Read the customers and write each one to a file: id mod 3.
+> Start again. Read each customer page, then write it to a file: id mod 3.
 quote hashes both inputs with `h1` into `k` partitions written to disk
 quote Partition R and S<br/>by h1 into k files
-paint c3[0] blue
-move c1 2.5,4.5
-move c2 5.1,4.5
-move c3 7.7,4.5
-then move c1 F[1,0]
-then move c2 F[2,0]
-set e "read 1, written 1"
-then move c3 F[0,0]
-set e "read 2, written 2"
-then move c4 F[1,1]
-set e "read 3, written 3"
-then move c5 F[2,1]
-set e "read 4, written 4"
-then move c6 F[0,1]
-set e "read 5, written 5"
-then set e "read 6, written 6"
+set e ""
+paint c3[0]+c4[0]+c5[0]+c6[0] blue
+move c1 2.5,5.3
+move c2 5.1,5.3
+move c3 7.7,5.3
+move c4 10.3,5.3
+move c5 12.9,5.3
+move c6 15.5,5.3
+then show er+ew+ea
+move c1 S[0]
+then set er "read: 1"
+move c1 F[1,0]
+then set ew "written: 1"
+move c2 S[0]
+then set er "read: 2"
+move c2 F[2,0]
+then set ew "written: 2"
+move c3 S[0]
+then set er "read: 3"
+move c3 F[0,0]
+then set ew "written: 3"
+move c4 S[0]
+then set er "read: 4"
+move c4 F[1,1]
+then set ew "written: 4"
+move c5 S[0]
+then set er "read: 5"
+move c5 F[2,1]
+then set ew "written: 5"
+move c6 S[0]
+then set er "read: 6"
+move c6 F[0,1]
+then set ew "written: 6"
 expect 6 c1+c2+c3+c4+c5+c6 blue
 
 > The orders follow the same rule. So equal ids always get the same file number.
 quote so matching keys always land in partitions with the same number
-move o4 G[1,0]
-then move o2 G[2,0]
-set e "read 7, written 7"
-then move o6 G[0,0]
-set e "read 8, written 8"
-then move o1 G[1,1]
-set e "read 9, written 9"
-then move o5 G[2,1]
-set e "read 10, written 10"
-then move o3 G[0,1]
-set e "read 11, written 11"
-then set e "read 12, written 12"
+move o4 S[0]
+then set er "read: 7"
+move o4 G[1,1]
+then set ew "written: 7"
+move o2 S[0]
+then set er "read: 8"
+move o2 G[2,1]
+then set ew "written: 8"
+move o6 S[0]
+then set er "read: 9"
+move o6 G[0,1]
+then set ew "written: 9"
+move o1 S[0]
+then set er "read: 10"
+move o1 G[1,0]
+then set ew "written: 10"
+move o5 S[0]
+then set er "read: 11"
+move o5 G[2,0]
+then set ew "written: 11"
+move o3 S[0]
+then set er "read: 12"
+move o3 G[0,0]
+then set ew "written: 12"
 expect 6 o1+o2+o3+o4+o5+o6 purple
 
 > File 0 of the customers fits in memory. Only the orders of file 0 pass by it.
@@ -78,15 +124,15 @@ quote It then loads each build partition into memory
 quote streams the matching probe partition past it
 move c3 MM[0]
 move c6 MM[1]
-then move o6 13.0,21
-set e "read 12, written 12, read again 2"
-then paint o6[0]+c6[0] green
-set e "read 12, written 12, read again 3"
-then move o6 22.6,21
-then move o3 13.0,21
-then paint o3[0]+c3[0] green
-set e "read 12, written 12, read again 4"
-then move o3 25.0,21
+then set ea "read again: 2"
+move o6 S[0]
+then set ea "read again: 3"
+paint o6[0]+c6[0] green
+then move o6 34.3,11.1
+then move o3 S[0]
+then set ea "read again: 4"
+paint o3[0]+c3[0] green
+then move o3 31.9,11.1
 expect 2 o3+o6 green
 
 > Then file 1 and file 2. Each page was read, written and read again: 3(M + N).
@@ -95,27 +141,29 @@ math 3 * (6 + 6) = 36
 hide c3+c6
 then move c1 MM[0]
 move c4 MM[1]
-then move o4 13.0,21
-set e "read 12, written 12, read again 6"
-then paint o4[0]+c4[0] green
-set e "read 12, written 12, read again 7"
-then move o4 27.4,21
-then move o1 13.0,21
-then paint o1[0]+c1[0] green
-set e "read 12, written 12, read again 8"
-then move o1 29.8,21
+then set ea "read again: 6"
+move o4 S[0]
+then set ea "read again: 7"
+paint o4[0]+c4[0] green
+then move o4 29.5,11.1
+then move o1 S[0]
+then set ea "read again: 8"
+paint o1[0]+c1[0] green
+then move o1 27.1,11.1
 then hide c1+c4
 then move c2 MM[0]
 move c5 MM[1]
-then move o2 13.0,21
-set e "read 12, written 12, read again 10"
-then paint o2[0]+c2[0] green
-set e "read 12, written 12, read again 11"
-then move o2 32.2,21
-then move o5 13.0,21
-then paint o5[0]+c5[0] green
-set e "read 12, written 12, read again 12"
-then move o5 34.6,21
-then set e "12 read + 12 written + 12 read = 36 = 3(M + N)"
+then set ea "read again: 10"
+move o2 S[0]
+then set ea "read again: 11"
+paint o2[0]+c2[0] green
+then move o2 24.7,11.1
+then move o5 S[0]
+then set ea "read again: 12"
+paint o5[0]+c5[0] green
+then move o5 22.3,11.1
+then show rl
+hide er+ew+ea
+then set e "12 read + 12 written + 12 read again = 36 = 3(M + N)"
 math 12 + 12 + 12 = 36
 expect 6 o1+o2+o3+o4+o5+o6 green

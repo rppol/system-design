@@ -1,0 +1,184 @@
+# External merge sort: why does one run too many cost a whole pass?
+writer database-03
+page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
+stage 36 24.6 10
+example 1..9 the numbers in the pages, the pages and the runs of this small example
+math 1 + 1 = 2
+math 1 + 2 = 3
+quote merge fan-in = B - 1 = 999                  merge fan-in = B - 1 = 1,000
+lt text 0.7,2.2 left "table"
+lm text 0.7,5.8 left "memory"
+lm2 text 0.7,7.4 left "3 pages"
+l1 text 0.7,11 left "1st pass"
+l2 text 0.7,15 left hidden "2nd pass"
+l3 text 0.7,19 left hidden "3rd pass"
+T1 cells 13.3,2.2 grey "_ _ _" side=24
+T2 cells 22.5,2.2 grey "_ _ _" side=24
+T3 cells 31.7,2.2 grey hidden "_ _ _" side=24
+M cells 13.3,6.6 gold "_ _ _" side=24
+R1 cells 13.3,11 grey "_ _ _" side=24
+R2 cells 22.5,11 grey "_ _ _" side=24
+R3 cells 31.7,11 grey hidden "_ _ _" side=24
+S cells 17.5,15 grey hidden "_ _ _ _ _ _" side=24
+Z cells 21.7,19 grey hidden "_ _ _ _ _ _ _ _ _" side=24
+n1 text 18.5,22 "one box = one page, shown by one number"
+n2 text 18.5,23.8 ""
+b5 cells 10.5,2.2 blue "5" side=24
+b2 cells 13.3,2.2 blue "2" side=24
+b8 cells 16.1,2.2 blue "8" side=24
+b9 cells 19.7,2.2 purple "9" side=24
+b1 cells 22.5,2.2 purple "1" side=24
+b6 cells 25.3,2.2 purple "6" side=24
+b7 cells 28.9,2.2 orange hidden "7" side=24
+b3 cells 31.7,2.2 orange hidden "3" side=24
+b4 cells 34.5,2.2 orange hidden "4" side=24
+
+> A table has 6 pages, but memory has room for only 3. How can we sort it?
+quote External Merge Sort: Why One Extra Buffer Page Can Save a Pass
+move b5 M[0]
+then move b2 M[1]
+then move b8 M[2]
+then move b9 19.7,6.6
+then paint b9[0] red
+expect 1 b9 red "9"
+
+> Sort 3 pages in memory and write them to disk. That sorted part is a run.
+quote Pass 0 reads B pages at a time, sorts them in memory and writes
+move b9 19.7,2.2
+paint b9[0] purple
+then move b5 M[1]
+move b2 M[0]
+then move b2 R1[0]
+move b5 R1[1]
+move b8 R1[2]
+
+> The other 3 pages become the purple run. Each page was written once: 1 pass.
+quote Pass 0 reads B pages at a time, sorts them in memory and writes
+move b9 M[0]
+move b1 M[1]
+move b6 M[2]
+then move b1 M[0]
+move b6 M[1]
+move b9 M[2]
+then move b1 R2[0]
+move b6 R2[1]
+move b9 R2[2]
+
+> To merge, memory holds the first page of each run. The smaller one goes out.
+quote using one buffer per input run and one for output
+paint M[0] green
+set lm2 "green: out"
+show S+l2
+then move b2 M[1]
+move b1 M[2]
+then move b1 M[0]
+then move b1 S[0]
+move b6 M[2]
+
+> Then the next page of that run comes in. After the 2nd pass, all is sorted.
+quote Each later pass merges up to B − 1 runs into one
+then move b2 M[0]
+then move b2 S[1]
+move b5 M[1]
+then move b5 M[0]
+then move b5 S[2]
+move b8 M[1]
+then move b6 M[0]
+then move b6 S[3]
+move b9 M[2]
+then move b8 M[0]
+then move b8 S[4]
+then move b9 M[0]
+then move b9 S[5]
+then set n1 "6 pages, 2 runs: 2 passes"
+expect 6 b1+b2+b5+b6+b8+b9
+
+> Go back. The table gets 3 more pages. So 9 pages make 3 runs.
+quote Pass 0 reads B pages at a time, sorts them in memory and writes
+set n1 ""
+paint M[0] gold
+set lm2 "3 pages"
+hide S+l2
+move b2 R1[0]
+move b5 R1[1]
+move b8 R1[2]
+move b1 R2[0]
+move b6 R2[1]
+move b9 R2[2]
+then show T3+b7+b3+b4+R3
+then move b7 M[0]
+move b3 M[1]
+move b4 M[2]
+then move b3 M[0]
+move b4 M[1]
+move b7 M[2]
+then move b3 R3[0]
+move b4 R3[1]
+move b7 R3[2]
+
+> One page of memory is for output. So only 2 runs can merge, not 3.
+quote When the run count lands one above the fan-in, a whole extra read-and-write of the data appears.
+paint M[0] green
+set lm2 "green: out"
+move b2 M[1]
+then move b1 M[2]
+then move b3 19.7,6.6
+then paint b3[0] red
+expect 1 b3 red "3"
+
+> So the 2nd pass merges blue and purple. The orange run has to wait.
+quote Each later pass merges up to B − 1 runs into one
+show S+l2
+move b3 R3[0]
+paint b3[0] orange
+then move b1 M[0]
+then move b1 S[0]
+move b6 M[2]
+then move b2 M[0]
+then move b2 S[1]
+move b5 M[1]
+then move b5 M[0]
+then move b5 S[2]
+move b8 M[1]
+then move b6 M[0]
+then move b6 S[3]
+move b9 M[2]
+then move b8 M[0]
+then move b8 S[4]
+then move b9 M[0]
+then move b9 S[5]
+
+> A 3rd pass merges the orange run too. One run too many cost a whole pass.
+quote When the run count lands one above the fan-in, a whole extra read-and-write of the data appears.
+quote passes = 1 + ceil(log_999(1,000)) = 3       passes = 1 + ceil(log_1000(1,000)) = 2
+show Z+l3
+then move b1 M[1]
+move b3 M[2]
+then move b1 M[0]
+then move b1 Z[0]
+move b2 M[1]
+then move b2 M[0]
+then move b2 Z[1]
+move b5 M[1]
+then move b3 M[0]
+then move b3 Z[2]
+move b4 M[2]
+then move b4 M[0]
+then move b4 Z[3]
+move b7 M[2]
+then move b5 M[0]
+then move b5 Z[4]
+move b6 M[1]
+then move b6 M[0]
+then move b6 Z[5]
+move b8 M[1]
+then move b7 M[0]
+then move b7 Z[6]
+then move b8 M[0]
+then move b8 Z[7]
+move b9 M[1]
+then move b9 M[0]
+then move b9 Z[8]
+then set n1 "9 pages, 3 runs: 3 passes"
+set n2 "1,000 runs: 3 passes if 999 fit in, 2 if all fit in"
+expect 9 b1+b2+b3+b4+b5+b6+b7+b8+b9

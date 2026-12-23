@@ -6,13 +6,13 @@ A user 5,2.9 blue h=34 beside "app"
 W user 29,2.9 orange h=34 beside "writer"
 V value 19.5,3 gold hidden "VACUUM"
 I cells 5,15 blue "Ana|Ben|Cleo" side=60 tall=34 below "index: names"
-M cells 15.4,15 green "1|1|1" side=34 tall=34 below "visibility map"
-T cells 27,15 purple "Ana _|Ben _|Cleo _" side=60 tall=34 below "table: pages 1 to 3"
-n1 text 34.6,11.2 "1"
-n2 text 34.6,15 "2"
-n3 text 34.6,18.8 "3"
-f text 18.5,25.7 "Pages opened (Heap Fetches): 0"
-example 1 2 3 the drawing has three table pages and counts them
+M cells 15,15 green "1|1|1" side=34 tall=34 below "visibility map"
+T cells 27.3,15 purple "Ana _|Ben _|Cleo _" side=66 tall=34 below "table: pages 1 to 3"
+n1 text 35.3,11.2 "1"
+n2 text 35.3,15 "2"
+n3 text 35.3,18.8 "3"
+f text 18.5,25.7 "Visits to the table (Heap Fetches): 0"
+example 1 2 3 the drawing has three table pages with one row each, and counts the visits
 paint T[1]+T[3]+T[5] grey
 
 > A query asks for names. The index has them all, so why open the table?
@@ -58,7 +58,7 @@ send I[2] M[2]
 then send M[1] I[1] green
 send M[2] I[2] green
 send M[0] T[0] orange
-then set f "Pages opened (Heap Fetches): 1"
+then set f "Visits to the table (Heap Fetches): 1"
 then send T[0] M[0] green
 then send M[0] I[0] green
 then send I A "3 names" green
@@ -80,7 +80,7 @@ expect 3 M green "1"
 > The same query again. Page 1 has its 1 back, so no page of the table is opened.
 quote Return from index<br/>Heap Fetches: 0
 hide V
-set f "Pages opened (Heap Fetches): 0"
+set f "Visits to the table (Heap Fetches): 0"
 send A I "names?"
 then send I[0] M[0]
 then send M[0] I[0] green

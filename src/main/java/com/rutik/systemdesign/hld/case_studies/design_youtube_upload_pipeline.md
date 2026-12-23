@@ -3,7 +3,7 @@
 
 > **Design intuition**: this is the mirror image of [`design_netflix.md`](./design_netflix.md). Netflix solved *delivery of a small, professionally-mastered catalog* — the hard problem is fanning a few thousand titles out to hundreds of millions of screens. A user-generated upload pipeline solves the opposite problem: *ingest of an unbounded, adversarial, wildly variable catalog* — millions of new sources a day, arriving over flaky mobile uplinks, in every container and codec a phone or camera happens to produce, each one needing to become a full adaptive-bitrate ladder before anyone can watch it. Delivery is a caching and CDN problem; ingest is a **resumability, transcoding-economics, and fleet-scheduling** problem.
 
-**Key insight**: the two costs that dominate this system pull in opposite directions, and almost every design decision here is that tension made concrete. **Time-to-first-playable** wants you to transcode fast and eagerly — the creator is staring at a progress bar. **Cost-per-uploaded-hour** wants you to transcode lazily and cheaply — 99%+ of uploads are watched a handful of times, and encoding every rendition of every video the moment it lands is the single largest line item in the budget for content nobody asked for yet. The pipeline's job is to buy time-to-first-playable for the renditions that matter (one fast SD/HD rendition, published quickly) while deferring or right-sizing the rest (the full ladder, HEVC/AV1 variants, 4K) against actual and predicted demand.
+**Key insight**: the two costs that dominate this system pull in opposite directions, and almost every design decision here is that tension made concrete. **Time-to-first-playable** wants you to transcode fast and eagerly — the creator is staring at a progress bar. **Cost-per-uploaded-hour** wants you to transcode lazily and cheaply — most uploads get few views (in a random sample of YouTube videos from 2023 the median was [39 views, and about 4% had 10,000 or more](https://ethanzuckerman.com/2023/12/22/how-big-is-youtube/)), and encoding every rendition of every video the moment it lands is the single largest line item in the budget for content nobody asked for yet. The pipeline's job is to buy time-to-first-playable for the renditions that matter (one fast SD/HD rendition, published quickly) while deferring or right-sizing the rest (the full ladder, HEVC/AV1 variants, 4K) against actual and predicted demand.
 
 ---
 
@@ -15,8 +15,8 @@
 - **Transcoding to an adaptive-bitrate ladder**: every accepted upload is transcoded into multiple resolution/bitrate renditions (§4.4) packaged for DASH/HLS adaptive streaming, so a player can switch quality mid-playback as available bandwidth changes without a manual reload.
 - **Thumbnail generation**: extract multiple candidate frames automatically; let the creator pick or upload a custom one. Candidates should be visually distinct from each other (§4.7), not several near-duplicate frames from the same shot.
 - **Caption generation**: auto-generate captions via speech-to-text as a background job; let the creator upload/edit their own, with the creator-provided version always taking precedence over the auto-generated one (§4.7).
-- **Content-ID / moderation scan**: every upload is checked against a copyrighted-reference-fingerprint database and automated policy/moderation classifiers before or shortly after it becomes publicly visible, with a hard policy violation blocking publish and a copyright match routed to a claim workflow rather than an automatic takedown (§4.6, §4.7).
-- **Publish and visibility states**: a video moves through a state machine — `uploading -> processing -> {unlisted, private, public} -> {taken down}` — and the creator controls visibility independent of processing completion (§4.6), so publishing does not have to wait for every rendition, codec, and caption to finish generating.
+- **Content-ID / moderation scan**: every upload is checked against a copyrighted-reference-fingerprint database and automated policy/moderation classifiers before anyone but the creator can see it, with a hard policy violation blocking publish and a copyright match routed to a claim workflow rather than an automatic takedown (§4.6, §4.7).
+- **Publish and visibility states**: a video has two states, processing (`uploading -> processing -> minimal ready`) and visibility (`private`, `unlisted`, `public`), and the creator controls the second one independent of processing completion (§4.6), so publishing does not have to wait for every rendition, codec, and caption to finish generating.
 
 ### Non-Functional Requirements
 - **Upload success rate is the headline SLO** — the number a mobile creator actually experiences. Target **>= 99.9% of started uploads eventually complete** (not necessarily on the first attempt — resumability is what makes this achievable over lossy links), tracked separately from "did the transcode succeed"
@@ -55,30 +55,30 @@
 This is the number that actually drives the compute budget, and it is *not* 1:1.
 
 - A typical adaptive-bitrate ladder for a standard upload produces **~6-10 renditions** per source (§4.4: e.g., 2160p, 1440p, 1080p, 720p, 480p, 360p, 240p, each in one or more codecs) — call it **8 renditions** as a working number
-- Each rendition, once packaged for DASH/HLS with keyframe-aligned segments, needs its own storage; a lower-bitrate rendition is smaller than the source, but summed across 8 renditions in 1-2 codec families the **all-renditions storage footprint runs ~2-3x the raw source size** (lower renditions are far smaller than the source; higher ones, especially a second codec family like AV1 alongside H.264, add back most of what the low renditions saved)
-- CPU-seconds is the more dramatic multiplier: encoding N renditions is not "N x the cost of one," because higher renditions have a much larger search space (motion estimation, mode decision) than lower ones — a working rule of thumb used across the industry is that the *full ladder's* encode-compute is roughly **4-6x** the compute of encoding just the single highest rendition once, before accounting for a second codec pass (HEVC/AV1) which is **itself 2-4x more CPU-expensive per pixel than H.264** at equivalent effort settings
+- Each rendition, once packaged for DASH/HLS with keyframe-aligned segments, needs its own storage; a lower-bitrate rendition is smaller than the source, but summed across 8 renditions in 1-2 codec families the **all-renditions storage footprint is ~0.7x the raw source size** (the camera source has ~20 Mbps, and the eight renditions below add up to 14.15 Mbps)
+- CPU-seconds is the more dramatic multiplier: encoding N renditions is not "N x the cost of one," because higher renditions have a much larger search space (motion estimation, mode decision) than lower ones — in the table below, the H.264 ladder costs about **2.2x** the compute of encoding just the single highest rendition once, and a second codec pass brings it to about **6x**, because HEVC/AV1 is **itself 2-4x more CPU-expensive per pixel than H.264** at equivalent effort settings
 - Applying that: 7.2M uploads/day at ~6 min average, encoded through an 8-rendition ladder, is the reason per-title / per-shot encoding logic (§4.4) and hardware-accelerated encode (§5) exist — brute-forcing every upload through a fixed, maximum-effort ladder at this volume is not a design choice a real budget survives
 
 **Worked example — one 6-minute, 1080p-source upload through a fixed 8-rung ladder**, to make the multiplier concrete rather than asserted:
 
-| Rendition | Bitrate (approx.) | Relative size vs. source | Relative encode-CPU vs. one 1080p pass |
+| Rendition | Bitrate (approx.) | Size vs. the ~20 Mbps source | Relative encode-CPU vs. one 1080p pass |
 |-----------|--------------------|----------------------------|-------------------------------------------|
-| 1080p (source-equivalent) | ~5 Mbps | 1.0x | 1.0x (baseline) |
-| 720p | ~2.5 Mbps | 0.5x | ~0.6x |
-| 480p | ~1 Mbps | 0.2x | ~0.3x |
-| 360p | ~0.6 Mbps | 0.12x | ~0.15x |
-| 240p | ~0.35 Mbps | 0.07x | ~0.08x |
-| 144p | ~0.2 Mbps | 0.04x | ~0.04x |
-| 1080p, second codec (HEVC) | ~3 Mbps | 0.6x | ~2.5x (HEVC is CPU-heavier per pixel) |
-| 720p, second codec (HEVC) | ~1.5 Mbps | 0.3x | ~1.4x |
+| 1080p (source resolution) | ~5 Mbps | 0.25x | 1.0x (baseline) |
+| 720p | ~2.5 Mbps | 0.125x | ~0.6x |
+| 480p | ~1 Mbps | 0.05x | ~0.3x |
+| 360p | ~0.6 Mbps | 0.03x | ~0.15x |
+| 240p | ~0.35 Mbps | 0.018x | ~0.08x |
+| 144p | ~0.2 Mbps | 0.01x | ~0.04x |
+| 1080p, second codec (HEVC) | ~3 Mbps | 0.15x | ~2.5x (HEVC is CPU-heavier per pixel) |
+| 720p, second codec (HEVC) | ~1.5 Mbps | 0.075x | ~1.4x |
 
-Summed: total storage across all 8 renditions lands around **~2.8x** the source alone (matching §2's "2-3x" range), while summed encode-CPU lands around **~6x** a single 1080p pass (matching §2's "4-6x" range) — and the two HEVC rungs alone account for roughly **64% of the total CPU**, from just 2 of the 8 renditions, purely because HEVC's higher per-pixel encode cost outweighs its smaller file size in the CPU column. That lopsidedness is exactly why §5 treats "does this upload need a second codec family at all, right now" as a JIT decision rather than an unconditional default.
+Summed: total storage across all 8 renditions lands around **~0.7x** the source, while summed encode-CPU lands around **~6x** a single 1080p pass (**~2.2x** for the six H.264 rungs alone) — and the two HEVC rungs alone account for roughly **64% of the total CPU**, from just 2 of the 8 renditions, purely because HEVC's higher per-pixel encode cost outweighs its smaller file size in the CPU column. That lopsidedness is exactly why §5 treats "does this upload need a second codec family at all, right now" as a JIT decision rather than an unconditional default.
 
 ### Storage and Cost Split
-- **Storage**: 6.5 PB/day raw ingest, growing to roughly **13-20 PB/day** once all renditions of that day's cohort exist (the multiplier above) — before any lifecycle tiering (§4.4, §8) moves cold, rarely-viewed renditions to cheaper storage classes
+- **Storage**: 6.5 PB/day raw ingest, plus roughly **4.6 PB/day** once all renditions of that day's cohort exist (0.7x, above), so ~11 PB/day together — before any lifecycle tiering (§4.4, §8) moves cold, rarely-viewed renditions to cheaper storage classes
 - **Egress dwarfs storage cost at this scale** — this pipeline produces the bytes that [`design_netflix.md`](./design_netflix.md) §10's CDN economics exist to serve cheaply; ingest-side cost is dominated by **compute** (transcoding), not by ingest bandwidth or by storing the result
 - **Transcoding compute cost** (order of magnitude, using AWS Elemental MediaConvert's published on-demand rates as an anchor — see §7): Professional-tier HD H.264 output is billed at a **2x "normalized minute" multiplier** over the base per-minute rate, 4K H.264 at **4x**, and HEVC output at **4x (HD) / 8x (4K)** — i.e., a single 4K/HEVC rendition alone costs **8x** what a base SD minute costs, which is exactly why §4.4/§5 spend so much design effort avoiding paying that multiplier for every rendition of every upload
-- Q1 request-rate check: **~83 uploads/sec** average is a moderate write rate for the ingest API itself; the actual scaling challenge is entirely on the transcode-worker-fleet side, where the workload is CPU/GPU-bound, not request-bound
+- Request-rate check: **~83 uploads/sec** is the rate of new sessions. The ingest API itself gets pieces: ~75 GB/sec (§10) in pieces of 4-8 MiB is **~9,000-18,000 `PATCH` requests/sec**. These are plain writes that scale out by `upload_id`; the harder scaling challenge is on the transcode-worker-fleet side, where the workload is CPU/GPU-bound, not request-bound
 
 ### Shorts vs. Long-Form Mix
 
@@ -97,8 +97,8 @@ Treating "~6 minutes average" as a single homogeneous workload understates the s
 | Window | Uploads/sec (working estimate) | Sizing implication |
 |--------|-------------------------------|----------------------|
 | Daily average | ~83/sec | The number §2/§10's baseline arithmetic is built from — never the number capacity is actually provisioned to |
-| Busiest rolling hour, single region | ~170-330/sec (2-4x average) | The number the regional ingest tier (§3) and the low-latency priority class (§4.5) must clear without SLO degradation |
-| Multi-region overlap (two regions' evenings coinciding) | Sub-additive versus summing each region's peak — evening windows are a few hours wide, not instantaneous, so the busiest shared moment is well below the sum of independent regional peaks | The reason regional peaks are provisioned per-region (§3's regional ingest split) rather than sized against a single global peak that never actually occurs simultaneously across every region at once |
+| Busiest rolling hour, whole platform | ~170-330/sec (2-4x average) | The number the transcode fleet and the low-latency priority class (§4.5) must clear without SLO degradation |
+| Evening peak of one region | Its share of the uploads, for example 30%: ~50-100/sec | The number the regional ingest tier (§3) of that region must clear; regions peak at different hours, so the sum of these peaks is higher than the busiest hour of the whole platform |
 
 ---
 
@@ -239,7 +239,7 @@ Upload-Offset: 46137344
 Tus-Resumable: 1.0.0
 ```
 
-Chunk size is bounded the same way S3 multipart bounds it — each part between **5 MiB and 5 GiB**, up to **10,000 parts** per object (AWS's published multipart-upload limits) — so a large source video is itself uploaded to raw storage as a native multipart object; the tus-style session layer sits in front of it purely to give the *client* a resumable, checksum-verified handshake, decoupled from whatever the backing store's own multipart mechanics require.
+Chunk size is bounded the same way S3 multipart bounds it — each part between **5 MiB and 5 GiB**, up to **10,000 parts** per object (AWS's published multipart-upload limits) — so a large source video is itself uploaded to raw storage as a native multipart object. Only the last part may be smaller than 5 MiB, so the service collects several client chunks into one part, and the part size grows with the declared file size: 4 hours at 100 Mbps are 180 GB, which needs parts of at least 18 MB; the tus-style session layer sits in front of it purely to give the *client* a resumable, checksum-verified handshake, decoupled from whatever the backing store's own multipart mechanics require.
 
 ```java
 @Service
@@ -247,6 +247,7 @@ public class ResumableUploadService {
 
     private final ChunkStore chunkStore;       // durable per-chunk staging
     private final UploadSessionRepo sessions;  // committed-offset bookkeeping
+    private final TransactionTemplate tx;
 
     /**
      * Accepts one chunk for an in-progress session. Returns the session's
@@ -258,7 +259,7 @@ public class ResumableUploadService {
                              InputStream chunkBytes, long chunkLength,
                              String chunkSha256) {
 
-        UploadSession session = sessions.getForUpdate(uploadId);
+        UploadSession session = sessions.get(uploadId);   // plain read, no lock
         if (session == null || session.isFinalized()) {
             throw new UploadSessionInvalidException(uploadId);
         }
@@ -271,19 +272,27 @@ public class ResumableUploadService {
             throw new OffsetConflictException(session.committedOffset());
         }
 
+        // No lock here: a slow phone can take a minute to send this body.
         String chunkId = chunkStore.writeChunk(uploadId, claimedOffset,
                                                 chunkBytes, chunkLength, chunkSha256);
 
-        long newOffset = claimedOffset + chunkLength;
-        sessions.advanceOffset(uploadId, chunkId, newOffset);
-        return newOffset;
+        // Short transaction: lock, compare again, move the offset.
+        return tx.execute(status -> {
+            UploadSession locked = sessions.getForUpdate(uploadId);
+            if (locked.isFinalized() || claimedOffset != locked.committedOffset()) {
+                throw new OffsetConflictException(locked.committedOffset());
+            }
+            long newOffset = claimedOffset + chunkLength;
+            sessions.advanceOffset(uploadId, chunkId, newOffset);
+            return newOffset;
+        });
     }
 }
 ```
 
 ### 4.2 Idempotent Chunk Commit — *Broken:* / *Fix:*
 
-The naive version of `advanceOffset` above is the single most common correctness bug in resumable-upload systems, and it is worth isolating because it silently corrupts, rather than fails.
+A naive version of `appendChunk` does not compare the offset. This is the single most common correctness bug in resumable-upload systems, and it is worth isolating because it silently corrupts, rather than fails.
 
 ***Broken:*** committing a chunk as a **blind append**, keyed only by "the current committed offset," with no way to distinguish a genuine retry from a genuine next-chunk:
 
@@ -321,17 +330,20 @@ public long advanceOffsetFixed(String uploadId, long claimedOffset,
             ON CONFLICT (chunk_id) DO NOTHING
             """, chunkId, uploadId, claimedOffset, chunkLength);
 
-        if (rowsInserted == 1) {
-            sessions.advanceOffsetIfMatches(uploadId, claimedOffset, claimedOffset + chunkLength);
+        // A piece at the wrong offset must not leave its row behind: the throw
+        // rolls the insert back, so the same piece can be committed later.
+        if (rowsInserted == 1 && !sessions.advanceOffsetIfMatches(
+                uploadId, claimedOffset, claimedOffset + chunkLength)) {
+            throw new OffsetConflictException(sessions.getCommittedOffset(uploadId));
         }
         // rowsInserted == 0: this exact chunk was already committed by a prior
         // attempt -- the offset is NOT advanced again.
-        // Either branch, the caller gets the correct current offset back.
+        // The caller gets the correct current offset back.
         return sessions.getCommittedOffset(uploadId);
     });
 }
 ```
-The load-bearing change is turning "did this chunk get written" from an *implicit* fact inferred from a response the network may have eaten, into an *explicit*, queryable fact (`upload_chunks` row existence) that survives any number of retries. The same pattern recurs at every other retry-prone boundary in this system: publish-state transitions (§4.6) and transcode-job completion both use the identical content-addressed-id-plus-conditional-write shape.
+The load-bearing change is turning "did this chunk get written" from an *implicit* fact inferred from a response the network may have eaten, into an *explicit*, queryable fact (`upload_chunks` row existence) that survives any number of retries. The same pattern recurs at every other retry-prone boundary in this system: transcode-job completion uses the same explicit key plus conditional write, and publish-state transitions (§4.6) use a conditional write on a version number.
 
 <!-- clip lost-answer-doubles-a-piece -->
 
@@ -424,34 +436,32 @@ Every downstream rendition encode for a given segment starts decoding from that 
 **Making the failure visible** — a raw time-boundary split versus a keyframe-aligned split, on the same source (`K` marks a keyframe; a segment cut that does not land on `K` is the bug):
 
 ```
-Frame timeline (one tick = ~1 frame; K = keyframe, other frames predict from it)
+Frame timeline (one tick = 1 frame; K = keyframe, other frames predict from it)
+Target length of a segment in this drawing: 10 frames
 
   K . . . . . . K . . . . . . . K . . . . . . K . . . . . .
-  |------- GOP 1 -------|------- GOP 2 --------|-- GOP 3 --
+  |-- GOP 1 --| |--- GOP 2 ---| |-- GOP 3 --| |-- GOP 4 --|
 
 BROKEN: cut on a raw time offset, ignoring GOP structure
-  K . . . . . .|K . . . . . . .|K . . . . . . K . . . . . .
-              ^ cut lands mid-GOP-2, segment 2 starts on a
-                non-keyframe frame -- undecodable on its own
+  K . . . . . . K . .|. . . . . K . . . .|. . K . . . . . .
+                     ^ cut after 10 frames, three frames into GOP 2
 
-  Segment 1: [K . . . . . . ]        <- fine, starts on K
-  Segment 2: [. . . . . . .K]        <- BROKEN: no leading K,
-                                         worker cannot decode it
-                                         independently (stutter
-                                         at this rendition-switch
-                                         point; seek here drifts)
+  Segment 1: [K . . . . . . K . .]  <- fine, starts on K
+  Segment 2: [. . . . . K . . . .]  <- BROKEN: no leading K, a worker
+                                       cannot decode it on its own
+                                       (stutter at this rendition
+                                       switch, a seek here drifts)
 
 FIXED: cut snapped forward to the nearest keyframe at/after target
-  K . . . . . . K . . . . . . . K . . . . . . K . . . . . .
-              ^ boundary moved here (GOP 2's own leading K)
+  K . . . . . . K . . . . . . .|K . . . . . . K . . . . . .
+                               ^ boundary moved here (GOP 3's own leading K)
 
-  Segment 1: [K . . . . . . ]        <- starts on K
-  Segment 2: [K . . . . . . .]       <- starts on K: independently
-                                         decodable, clean rendition
-                                         switch, seek lands exactly
-                                         on the requested keyframe
+  Segment 1: [K . . . . . . K . . . . . . .]  <- starts on K
+  Segment 2: [K . . . . . . K . . . . . .]    <- starts on K:
+                                                 decodable on its own,
+                                                 clean rendition switch
 ```
-The fix costs a small amount of segment-duration variance (segment 2 is now a few frames longer than the nominal target) in exchange for every segment being independently decodable — which is the trade §4.3's `nearestAtOrAfter` lookup makes deliberately, rather than a fixed-duration cut that happens to be simpler code.
+The fix costs a small amount of segment-duration variance (segment 1 is now 15 frames long, the target was 10) in exchange for every segment being independently decodable — which is the trade §4.3's `nearestAtOrAfter` lookup makes deliberately, rather than a fixed-duration cut that happens to be simpler code.
 
 ### 4.4 The Encoding Ladder and Per-Title Encoding
 
@@ -511,6 +521,7 @@ public final class LadderExpansionTrigger {
 
     private static final long VIEW_THRESHOLD = 1_000;      // rolling 24h views
     private static final double GROWTH_THRESHOLD = 3.0;    // views trending 3x baseline
+    private static final long GROWTH_MIN_VIEWS = 100;      // 1 view -> 3 views is no trend
 
     /**
      * Called on a rolling schedule (not per-view -- that would itself be a
@@ -522,7 +533,8 @@ public final class LadderExpansionTrigger {
         if (signal.rolling24hViews() >= VIEW_THRESHOLD) {
             return true; // crossed the flat absolute-demand bar
         }
-        if (signal.viewGrowthRate() >= GROWTH_THRESHOLD) {
+        if (signal.rolling24hViews() >= GROWTH_MIN_VIEWS
+                && signal.viewGrowthRate() >= GROWTH_THRESHOLD) {
             return true; // trending fast enough to likely cross it soon --
                           // expand ahead of demand rather than reactively
         }
@@ -544,20 +556,24 @@ The worker fleet is shared across every upload happening at that moment, and nai
 public final class SegmentTaskScheduler {
 
     private static final int MAX_INFLIGHT_PER_UPLOAD = 24; // caps one job's fleet monopoly
+    private static final int BULK_EVERY = 5;               // each 5th pick asks the bulk queue first
+
+    private final AtomicLong picks = new AtomicLong();
 
     /**
      * Picks the next segment-transcode task for a free worker. Small/short
-     * jobs are drawn from a priority-boosted queue first; large jobs never
-     * lose the worker entirely, they are just capped on how many of their
-     * OWN segments may run at once, leaving the rest of the fleet free for
-     * whatever else is waiting.
+     * jobs come first, but each 5th pick asks the bulk queue first, so large
+     * jobs still move while the fast queue is full. Large jobs are also
+     * capped on how many of their OWN segments may run at once.
      */
     public Optional<SegmentTask> nextTask(WorkerCapabilities worker) {
-        Optional<SegmentTask> lowLatency = lowLatencyQueue.pollEligible(worker);
-        if (lowLatency.isPresent()) {
-            return lowLatency; // Shorts / fresh uploads never wait behind bulk VOD
+        if (picks.incrementAndGet() % BULK_EVERY == 0) {
+            return pollBulk().or(() -> lowLatencyQueue.pollEligible(worker));
         }
+        return lowLatencyQueue.pollEligible(worker).or(this::pollBulk);
+    }
 
+    private Optional<SegmentTask> pollBulk() {
         for (SegmentTask candidate : bulkQueue.peekOrdered()) {
             int inflightForUpload = inflightCounts.get(candidate.uploadId());
             if (inflightForUpload < MAX_INFLIGHT_PER_UPLOAD) {
@@ -578,33 +594,57 @@ The cap is what turns "a 4-hour VOD's thousands of segment tasks" into a job tha
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Uploading
-    Uploading --> Processing: bytes fully committed
-    Uploading --> Failed: session abandoned/expired
-    Processing --> MinimalReady: first watchable rendition packaged
-    MinimalReady --> Unlisted: creator publishes before full ladder done
-    MinimalReady --> Public: creator publishes, passes policy check
-    Processing --> Rejected: moderation/Content-ID hard block
-    Public --> TakenDown: policy violation found post-publish
-    Unlisted --> Public: creator changes visibility
-    Public --> [*]
-    TakenDown --> [*]
-    Failed --> [*]
-    Rejected --> [*]
+    state "Processing state" as P {
+        [*] --> Uploading
+        Uploading --> Processing: bytes fully committed
+        Uploading --> Failed: session abandoned/expired
+        Processing --> MinimalReady: first watchable<br/>rendition packaged
+        Processing --> Rejected: scan finds a hard violation
+        MinimalReady --> Rejected: scan finds a hard violation
+        Rejected --> Processing: block was wrong
+        MinimalReady --> TakenDown: violation found<br/>after publish
+        TakenDown --> MinimalReady: takedown was wrong
+    }
+    state "Visibility, set by the creator" as V {
+        [*] --> Private
+        Private --> Unlisted: scan cleared
+        Private --> Public: scan cleared
+        Unlisted --> Public
+        Public --> Unlisted
+        Unlisted --> Private
+        Public --> Private
+    }
 ```
-The important property this diagram makes explicit: **visibility and processing completeness are independent axes.** A creator can set a video to Public the moment `MinimalReady` fires — one watchable rendition exists and the automated policy check has cleared — without waiting for the full ladder, additional codecs, or captions to finish; those continue in the background and simply become available as better options once ready, which is what keeps time-to-first-playable (§1) decoupled from total-processing-time. The transition into `Processing` and every subsequent transition uses the same content-addressed/conditional-write idempotency shape as §4.2 (keyed on `(video_id, target_state)`), so a duplicate "moderation cleared" event or a retried publish call can never double-fire a transition or race two transitions into an inconsistent state.
+The important property this diagram makes explicit: **visibility and processing completeness are independent axes.** The scan has one place: it starts with `Processing`, and it must be clear before the video leaves `Private`, for `Unlisted` and `Public` alike. A creator can set a video to Public as soon as `MinimalReady` fires (one watchable rendition exists) and the scan is clear, without waiting for the full ladder, additional codecs, or captions to finish; those continue in the background and simply become available as better options once ready, which is what keeps time-to-first-playable (§1) decoupled from total-processing-time. Every transition is a conditional update on the version that the caller has read:
+
+```sql
+BEGIN;
+UPDATE upload_sessions
+   SET visibility = 'PUBLIC', version = version + 1, updated_at = now()
+ WHERE upload_id = ? AND version = ?
+   AND processing_state = 'MINIMAL_READY' AND scan_cleared_at IS NOT NULL;
+-- 0 rows: another change came first, or the video may not go public.
+-- ROLLBACK, read the row again, and do nothing more with the old version.
+INSERT INTO publish_transitions
+       (upload_id, version, processing_state, visibility, caused_by)
+SELECT upload_id, version, processing_state, visibility, 'creator_action'
+  FROM upload_sessions WHERE upload_id = ?;
+COMMIT;
+```
+
+So a duplicate "moderation cleared" event or a retried publish call changes nothing, and of two different changes at one time ("taken down" and "public") only one gets through; the other one has to look at the new state first.
 
 ### 4.7 Thumbnails, Captions, and Content Fingerprinting
 
 These three run as independent background jobs off the same DAG, each with a different latency budget than the ladder itself:
 
 - **Thumbnails**: extracted as a small, fixed set of candidate frames (commonly sampled from scene-change boundaries rather than uniform time intervals, so the candidates are visually distinct rather than several near-duplicates of the same shot) — cheap enough to run from the *raw* source without waiting on any rendition, so a creator can pick a thumbnail before the ladder finishes. A custom uploaded thumbnail simply replaces the auto-generated set and is stored the same way a rendition is (checksum-verified, content-addressed).
-- **Captions**: generated by a speech-to-text pass over the extracted audio track, run asynchronously and **not** on the `MinimalReady` critical path (§4.6) — captions are valuable but not blocking, so a video can legitimately go `Public` before captions finish, with the caption track attached to the manifest the moment the ASR job completes. Creator-uploaded caption files (e.g., WebVTT/SRT) take precedence over the auto-generated track and skip the ASR job entirely.
-- **Content fingerprinting**: unlike thumbnails and captions, this one usually *is* on the `MinimalReady`-to-`Public` path (§4.6) — a perceptual audio/video fingerprint is computed from the raw source and matched against a reference database of known copyrighted material. A match routes the video into a claim/policy workflow rather than blocking publication outright in most cases, but a hard-policy violation (rather than a copyright claim) is the one path that legitimately blocks `Public` until a human or a stronger classifier clears it, which is why §4.6's state machine models `Rejected` as a distinct terminal state from `TakenDown` (post-publish) rather than folding them together — one blocks going live, the other reverses a video that already was live.
+- **Captions**: generated by a speech-to-text pass over the extracted audio track, run asynchronously and **not** on the publish-critical path (§4.6) — captions are valuable but not blocking, so a video can legitimately go `Public` before captions finish, with the caption track attached to the manifest the moment the ASR job completes. Creator-uploaded caption files (e.g., WebVTT/SRT) take precedence over the auto-generated track and skip the ASR job entirely.
+- **Content fingerprinting**: unlike thumbnails and captions, this one *is* on the path out of `Private` (§4.6) — a perceptual audio/video fingerprint is computed from the raw source and matched against a reference database of known copyrighted material. A match routes the video into a claim/policy workflow rather than blocking publication outright in most cases, but a hard-policy violation (rather than a copyright claim) is the one path that legitimately blocks `Unlisted` and `Public` until a human or a stronger classifier clears it, which is why §4.6's state machine models `Rejected` as a distinct state from `TakenDown` (post-publish) rather than folding them together — one blocks going live, the other reverses a video that already was live.
 
 ### 4.8 Metadata & State Service Schema
 
-The metadata service (§3) is the single source of truth for everything §4.1-§4.7 need to agree on — session offsets, chunk commit records, the publish state machine, and which renditions exist where. Every table below is designed around the same idempotency discipline as §4.2: a natural or content-derived key, never a blind sequence a retry can double-advance.
+The metadata service (§3) is the single source of truth for everything §4.1-§4.7 need to agree on — session offsets, chunk commit records, the publish state machine, and which renditions exist where. Every table below is designed around the same idempotency discipline as §4.2: an explicit key or version, never a blind sequence a retry can double-advance.
 
 ```sql
 CREATE TABLE upload_sessions (
@@ -612,9 +652,13 @@ CREATE TABLE upload_sessions (
     owner_id        BIGINT      NOT NULL,
     declared_size   BIGINT      NOT NULL,
     committed_offset BIGINT     NOT NULL DEFAULT 0,
-    state           VARCHAR(20) NOT NULL DEFAULT 'UPLOADING',
-                        -- UPLOADING, PROCESSING, MINIMAL_READY, UNLISTED,
-                        -- PUBLIC, REJECTED, TAKEN_DOWN, FAILED
+    processing_state VARCHAR(20) NOT NULL DEFAULT 'UPLOADING',
+                        -- UPLOADING, PROCESSING, MINIMAL_READY,
+                        -- REJECTED, TAKEN_DOWN, FAILED
+    visibility      VARCHAR(10) NOT NULL DEFAULT 'PRIVATE',
+                        -- PRIVATE, UNLISTED, PUBLIC
+    scan_cleared_at TIMESTAMPTZ,            -- NULL until the scan is clear
+    version         BIGINT      NOT NULL DEFAULT 0,  -- +1 on each transition
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -642,14 +686,16 @@ CREATE TABLE renditions (
     UNIQUE (upload_id, resolution, codec)  -- one rendition per (video, res, codec)
 );
 
--- Every publish transition is content-addressed on (upload_id, to_state) so
--- a duplicate "moderation cleared" event can never double-fire a transition.
+-- One row for each transition, with the state after it. The key is the version,
+-- so a video can enter the same state many times, but each change counts once.
 CREATE TABLE publish_transitions (
     upload_id       UUID        NOT NULL REFERENCES upload_sessions(upload_id),
-    to_state        VARCHAR(20) NOT NULL,
+    version         BIGINT      NOT NULL,
+    processing_state VARCHAR(20) NOT NULL,
+    visibility      VARCHAR(10) NOT NULL,
     caused_by       VARCHAR(40) NOT NULL,   -- 'moderation_clear', 'creator_action', ...
     transitioned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (upload_id, to_state)       -- INSERT ... ON CONFLICT DO NOTHING
+    PRIMARY KEY (upload_id, version)
 );
 ```
 `renditions`' `UNIQUE (upload_id, resolution, codec)` constraint is what makes a re-dispatched segment-stitch job for a rendition that already exists a safe no-op rather than a duplicate row — the same conditional-write shape §4.2 uses for chunks and §4.6 uses for state transitions, applied a third time at a third layer. Three different tables, one recurring idea: **make the retry-prone operation's identity explicit and let the database's own uniqueness constraint do the idempotency work**, rather than trusting application code to check-then-act correctly under concurrent retries.
@@ -660,10 +706,10 @@ CREATE TABLE publish_transitions (
 
 | Decision | Option A | Option B | This design chooses |
 |----------|----------|----------|---------------------|
-| **When to build the full ladder** | Transcode-everything-up-front: every rendition, every codec, at upload time | Just-in-time: minimal ladder at upload, extra renditions generated on first demand spike | **JIT for the long tail, eager for a minimal ladder** — most uploads are watched a handful of times; paying full-ladder compute for content nobody watches is the largest avoidable cost at this volume (§2, §4.4) |
+| **When to build the full ladder** | Transcode-everything-up-front: every rendition, every codec, at upload time | Just-in-time: minimal ladder at upload, extra renditions generated on first demand spike | **JIT for the long tail, eager for a minimal ladder** — most uploads get few views; paying full-ladder compute for content nobody watches is the largest avoidable cost at this volume (§2, §4.4) |
 | **Encode hardware** | CPU (x264/x265/libaom software encode) | Hardware-accelerated (GPU/ASIC encode blocks) | **Both, workload-split** — hardware encoders are dramatically cheaper per encoded hour and finish faster, but historically trade some compression efficiency at a given bitrate versus a well-tuned software encode; use hardware for the bulk of the ladder (cost/speed-critical) and reserve software encode for the highest-value renditions (top resolution, or per-title-optimized passes) where the extra efficiency is worth the extra compute cost |
 | **Codec choice** | H.264/AVC only | Add HEVC and/or AV1 | **H.264 baseline always, HEVC/AV1 layered on top for eligible devices** — H.264 hardware decode is near-universal, so it is the floor every device can play; HEVC and AV1 cut bitrate meaningfully at equal quality (AV1 hardware *decode* reached mainstream flagship phones only from roughly 2021-2023 chipsets onward and is still expanding into mid/low tiers through 2026 — see §6/verified facts), so shipping them is a bet on **device reach vs. bitrate savings** that pays off fastest for high-view content, which argues again for JIT generation rather than encoding AV1 for every upload unconditionally |
-| **Storage tiering for the long tail** | Keep every rendition of every video hot forever | Age unwatched/rarely-watched renditions to cold/archival storage classes, regenerate on demand if requested | **Tier aggressively** — the transcoding multiplier (§2) makes the all-renditions footprint several times the raw source; most of that footprint, for most videos, is rarely if ever read after the first few days, so cold storage (or even "delete the rendition, keep the source, re-transcode on the rare cold read") is cheaper than keeping it hot |
+| **Storage tiering for the long tail** | Keep every rendition of every video hot forever | Age unwatched/rarely-watched renditions to cold/archival storage classes, regenerate on demand if requested | **Tier aggressively** — the renditions add about 70% to the footprint of the raw source (§2); most of that part, for most videos, is rarely if ever read after the first few days, so cold storage (or even "delete the rendition, keep the source, re-transcode on the rare cold read") is cheaper than keeping it hot |
 | **Segment duration for the DAG** | Short segments (2s): more parallelism, more per-segment overhead | Long segments (10s): less overhead, less parallelism, slower wall-clock for very long sources | **Short segments for time-to-first-playable-sensitive content (Shorts, fresh uploads), longer segments acceptable for bulk/VOD-class jobs** — mirrors the priority-class split in §4.5 |
 | **Dual manifest formats (DASH + HLS)** | Emit only one format, force every client to support it | Package both DASH and HLS from the same encoded segments | **Both** — Apple platforms have historically required HLS for native playback while DASH has broader cross-platform/browser reach; packaging both from the same underlying keyframe-aligned segments (§4.3) costs an extra manifest-generation pass, not an extra encode, so the marginal cost is small relative to the reach it buys |
 | **Chunk size for resumable upload** | Small chunks (1-2 MiB): finer-grained resume, more request overhead | Large chunks (near S3's 5 GiB part ceiling): less request overhead, more bytes lost on a mid-chunk drop | **Moderate (4-8 MiB), tuned to observed mobile-network conditions** — a chunk that's too large defeats the purpose of resumability (a drop 90% through a 5 GiB chunk still re-sends most of it, since §4.2's idempotency is per-chunk, not per-byte-within-a-chunk); a chunk that's too small multiplies request/round-trip overhead on an already-latency-constrained link (§3's regional-ingest design exists partly to keep that round-trip cheap) |
@@ -729,11 +775,13 @@ A note on what is deliberately *not* in this table: no specific ASR model, moder
 | Metric | Threshold | First action |
 |--------|-----------|---------------|
 | Low-latency-class p95 time-to-first-playable | > 3 minutes for 10 consecutive minutes | Page on-call; check whether the low-latency queue is actually starved (a bulk job leaking past its per-upload concurrency cap, §4.5) before assuming raw capacity is short |
-| Upload success rate (§1 SLO) | < 99.9% over a rolling hour | Page on-call; split by client platform/region first — a single client-version regression looks very different from an ingest-tier capacity problem |
+| Share of failed chunk requests | > 3x the 7-day baseline for 10 minutes | Page on-call; split by client platform/region first — a single client-version regression looks very different from an ingest-tier capacity problem |
+| Upload success rate (§1 SLO), uploads grouped by the day they started | < 99.9% seven days after that day | Ticket to the ingest team; an upload can go on hours or days later (§1), so a rolling hour cannot show this number |
 | Worker task-timeout rate | > 3x the 7-day rolling baseline | Investigate before quarantining spreads further; check for a single poison source hitting many workers (§9) versus a genuine fleet-wide capacity or dependency issue |
-| Moderation/Content-ID queue age | p95 age > 15 minutes | Escalate to the moderation-pipeline owning team; a slow moderation stage directly inflates time-to-first-playable regardless of transcode health (§10) |
+| Moderation/Content-ID queue age | p95 age > 1 minute | Page on-call and escalate to the moderation-pipeline owning team; a slow moderation stage directly inflates time-to-first-playable regardless of transcode health (§10) |
+| Caption and thumbnail job age | p95 > 1 hour | Ticket to the owning team; no other metric shows this backlog (§9) |
 | Daily transcode compute spend | > 1.5x the trailing-7-day average | Non-paging alert to the on-call channel; check for an accidental catalogue-wide re-transcode before assuming organic growth (§9's ladder-change war story) |
-- **Draining a stuck DAG**: a hung or crash-looping segment-transcode task should never block the whole upload's publish. The orchestrator marks a task that exceeds its retry budget as failed-but-skippable for *non-required* renditions (e.g., a lower-priority codec variant) while still allowing `MinimalReady` (§4.6) to fire off the renditions that did succeed — a single bad segment must degrade the ladder, not block the video. Concretely, the on-call runbook is: (1) identify the stuck `upload_id` from the alert's task-age metric, (2) check whether the same source hash appears across multiple stuck tasks (a poison-video signature, §9) versus a single one-off, (3) if poison, quarantine the whole upload rather than retrying its remaining segments individually, (4) if one-off, mark just the stuck rendition(s) as skipped-non-required and let `MinimalReady` proceed on what already succeeded, (5) never manually force a state transition without going through the same content-addressed transition table (§4.8) the automated path uses, or the manual fix itself becomes a source of the exact double-transition bug §4.2/§4.6 were built to prevent.
+- **Draining a stuck DAG**: a hung or crash-looping segment-transcode task should never block the whole upload's publish. The orchestrator marks a task that exceeds its retry budget as failed-but-skippable for *non-required* renditions (e.g., a lower-priority codec variant) while still allowing `MinimalReady` (§4.6) to fire off the renditions that did succeed — a single bad segment must degrade the ladder, not block the video. Concretely, the on-call runbook is: (1) identify the stuck `upload_id` from the alert's task-age metric, (2) check whether the same source hash appears across multiple stuck tasks (a poison-video signature, §9) versus a single one-off, (3) if poison, quarantine the whole upload rather than retrying its remaining segments individually, (4) if one-off, mark just the stuck rendition(s) as skipped-non-required and let `MinimalReady` proceed on what already succeeded, (5) never manually force a state transition without the same conditional update on the version (§4.6) the automated path uses, or the manual fix itself becomes a source of the exact double-transition bug §4.2/§4.6 were built to prevent.
 
 **Storage lifecycle**, tied directly to the `renditions.tier` column (§4.8):
 
@@ -769,11 +817,11 @@ A rendition demoted all the way to `COLD` is a candidate for outright deletion r
 
 ## 9. Common Pitfalls & War Stories
 
-- **The retry storm on chunk upload.** Before the fix in §4.2 was in place at one video platform's early upload service, a mobile carrier's aggressive proxy timeout (30s) was shorter than the service's own chunk-commit latency under load (35-40s p99 during a regional peak). Every chunk in that window got double-committed by the client's automatic retry. The blind-append bug (§4.2's *Broken:* version) meant every one of those uploads landed corrupted — not merely slow — and the fix that shipped was exactly the content-addressed conditional-commit pattern documented above. **Quantified impact**: the incident report attributed roughly **2-3% of all uploads during the affected window** to silent corruption requiring a full re-upload, invisible to any monitoring that only tracked "did the PATCH return 2xx" rather than "did the reassembled file's checksum match."
+- **The retry storm on chunk upload.** Before the fix in §4.2 was in place at one video platform's early upload service, a mobile carrier's aggressive proxy timeout (30s) was shorter than the service's own chunk-commit latency under load (35-40s p99 during a regional peak). Each chunk that took longer than 30 s got double-committed by the client's automatic retry. The blind-append bug (§4.2's *Broken:* version) meant every one of those uploads landed corrupted — not merely slow — and the fix that shipped was exactly the content-addressed conditional-commit pattern documented above. **Quantified impact**: the incident report attributed roughly **2-3% of all uploads during the affected window** to silent corruption requiring a full re-upload, invisible to any monitoring that only tracked "did the PATCH return 2xx" rather than "did the reassembled file's checksum match."
 - **The poison video that killed every worker that touched it.** A malformed MOV container (a corrupted moov atom from a crashed camera app) caused a specific version of the decode library to enter an infinite loop rather than error out. Without a wall-clock timeout on the transcode subprocess (§8), every worker that picked up one of that video's segment-transcode retries hung indefinitely; because the scheduler kept re-dispatching the "failed" (actually just hung) task to a fresh worker, the single bad video was capable of hanging an unbounded fraction of the fleet over a few hours. **Fix and impact**: a hard per-task wall-clock timeout plus a quarantine-after-N-timeouts rule (§8) turned an unbounded fleet-wide outage risk into a single video stuck in manual review — the fix shipped as a same-day hotfix after the first occurrence took down roughly **15% of transcode throughput for ~90 minutes**.
 - **The ladder change that re-encoded the back catalogue by accident.** A ladder-policy update intended to apply only to *new* uploads was deployed with a config flag that also matched already-published videos meeting the new ladder's eligibility criteria, triggering a re-transcode of a large slice of the existing catalogue simultaneously. **Quantified impact**: a multi-day compute cost spike on the order of several times the normal daily transcoding budget, and the low-latency priority class's SLO degraded for the duration because the bulk re-encode work was not routed through the demand-weighted throttle described in §8 (that throttle was added *as a direct result* of this incident).
-- **A rounding error in segment duration that broke seeking.** An early version of the segmenter computed segment boundaries from a floating-point frame-rate value (`29.97` stored as an approximate `float`) rather than the exact rational frame rate (`30000/1001`), causing segment boundary timestamps to drift by a few milliseconds per segment — individually invisible, but accumulating across a long video until a seek to a late timestamp landed on the wrong segment entirely. **Fix**: segment/keyframe timing math was moved to exact rational arithmetic (numerator/denominator, never a floating-point seconds value) — the same class of bug, and the same class of fix, as storing money in `BigDecimal`/integer minor units rather than `double` (cross-ref [`design_payment_system.md`](./design_payment_system.md) §4.2).
-- **The Content-ID false-positive spike after a reference-database update.** A batch update to the copyrighted-reference fingerprint database (§4.7) introduced a small number of overly generic audio fingerprints — short, common ambient-noise patterns that matched an unrelated swath of unrelated uploads. Because the design routes a fingerprint match onto the `Processing -> Rejected` publish-blocking path for hard matches (§4.6), those false positives blocked legitimate uploads from ever reaching `MinimalReady`, not merely flagged them for later review. **Quantified impact**: an estimated **0.4% of otherwise-clean uploads** in the affected window were incorrectly blocked before the bad reference entries were identified and rolled back roughly six hours later; the retained raw source (§8) meant every affected video could be reprocessed from the existing upload rather than requiring the creator to re-upload, once the fix shipped. **Fix**: reference-database updates now roll out through the same demand-weighted, staged-canary discipline as a codec/ladder policy change (§8), rather than as an atomic bulk swap.
+- **A rounding error in segment duration that broke seeking.** An early version of the segmenter computed segment boundaries from a rounded frame rate (`30`) rather than the exact rational frame rate (`30000/1001`), causing segment boundary timestamps to drift by 6 ms per 6-second segment — individually invisible, but accumulating to 14 seconds after 4 hours, until a seek to a late timestamp landed on the wrong segment entirely. **Fix**: segment/keyframe timing math was moved to exact rational arithmetic (numerator/denominator, never a floating-point seconds value) — the same class of bug, and the same class of fix, as storing money in `BigDecimal`/integer minor units rather than `double` (cross-ref [`design_payment_system.md`](./design_payment_system.md) §4.2).
+- **The Content-ID false-positive spike after a reference-database update.** A batch update to the copyrighted-reference fingerprint database (§4.7) introduced a small number of overly generic audio fingerprints — short, common ambient-noise patterns that matched an unrelated swath of unrelated uploads. Because the design routes a hard fingerprint match to `Rejected` (§4.6), those false positives blocked legitimate uploads from ever leaving `Private`, not merely flagged them for later review. **Quantified impact**: an estimated **0.4% of otherwise-clean uploads** in the affected window were incorrectly blocked before the bad reference entries were identified and rolled back roughly six hours later; the retained raw source (§8) meant every affected video could be reprocessed from the existing upload rather than requiring the creator to re-upload, once the fix shipped. **Fix**: reference-database updates now roll out through the same demand-weighted, staged-canary discipline as a codec/ladder policy change (§8), rather than as an atomic bulk swap.
 - **The caption-ASR backlog that silently grew for weeks.** Because caption generation runs off the publish-critical path (§4.7 — a video can go `Public` without captions), a capacity regression in the ASR worker pool went unnoticed by every SLO this design tracks as headline metrics (§1, §8): upload success rate was unaffected, time-to-first-playable was unaffected, and captions simply queued for longer and longer without any alert firing. **Quantified impact**: median caption-availability latency drifted from minutes to **over 36 hours** before a creator-complaint volume spike, not a monitoring alert, surfaced the regression. **Fix**: added a dedicated SLO and alert specifically for background, non-blocking jobs (caption p95 age, thumbnail-candidate p95 age) rather than assuming "not on the critical path" means "doesn't need its own monitoring" — a lesson that generalizes to any async job in this design (§4.7) and is now called out explicitly in the alert table (§8).
 
 ---
@@ -783,30 +831,30 @@ A rendition demoted all the way to `COLD` is a candidate for outright deletion r
 Using §2's working numbers (~83 uploads/sec average, ~7.2M uploads/day, ~500 hours uploaded/minute):
 
 - **Ingest bandwidth**: 6.5 PB/day raw ingest averages to roughly `6.5 PB / 86,400 sec` ~= **~75 GB/sec ~= 600 Gbps** sustained average ingest bandwidth across the fleet of upload-service edge nodes, before accounting for peak-hour multiples (regional evening peaks commonly run 2-4x the daily average, so provisioned capacity needs headroom well above the average figure)
-- **Transcode worker-fleet sizing**: taking the §2 estimate that a full 8-rendition ladder costs roughly 4-6x the compute of a single top-rendition encode, and that a single real-time software encode of one rendition typically requires on the order of **2-4x realtime** throughput per CPU core (i.e., encoding 1 minute of source takes 15-30 core-seconds at a reasonable effort setting) — one minute of raw upload requires very roughly **60-180 core-seconds** of aggregate transcode compute across its full ladder. At ~7.2M uploads/day averaging ~6 minutes each (~43M source-minutes/day), that is about 2.6-7.7 billion core-seconds, or roughly **0.7-2 million CPU core-hours/day** of aggregate transcode demand *before* any hardware-acceleration offload — which is exactly the number the CPU/hardware split in §5 exists to shrink, since hardware encode blocks commonly deliver an order-of-magnitude more throughput per dollar than software encode for the bulk of the ladder
-- **Storage growth**: at 6.5 PB/day raw and a 2-3x all-renditions multiplier, gross new storage added per day is on the order of **13-20 PB/day** before lifecycle tiering reclaims the cold long tail (§4.4, §8) — over a year that is multiple exabytes of gross growth, which is the concrete argument for aggressive cold-tiering rather than "storage is cheap, keep everything hot"
+- **Transcode worker-fleet sizing**: taking the §2 estimate that the ladder costs about 2.2x (H.264) or 6x (with HEVC) the compute of a single top-rendition encode, and that a single real-time software encode of one rendition typically requires on the order of **2-4x realtime** throughput per CPU core (i.e., encoding 1 minute of source takes 15-30 core-seconds at a reasonable effort setting) — one minute of raw upload requires very roughly **33-66 core-seconds** for the H.264 ladder and **90-180 core-seconds** with HEVC. At ~7.2M uploads/day averaging ~6 minutes each (~43M source-minutes/day), that is roughly **0.4-0.8 million CPU core-hours/day** for H.264, or **1.1-2.2 million** with HEVC for every upload, *before* any hardware-acceleration offload — which is exactly the number the CPU/hardware split in §5 exists to shrink, since hardware encode blocks commonly deliver an order-of-magnitude more throughput per dollar than software encode for the bulk of the ladder
+- **Storage growth**: at 6.5 PB/day raw and 0.7x of that for the renditions, gross new storage added per day is on the order of **11 PB/day** before lifecycle tiering reclaims the cold long tail (§4.4, §8) — over a year that is about 4 exabytes of gross growth, which is the concrete argument for aggressive cold-tiering rather than "storage is cheap, keep everything hot"
 - **Queue/orchestrator throughput**: at ~83 uploads/sec average and roughly `segments-per-upload x renditions-per-segment` individual DAG tasks per upload (a 6-minute upload split into 5-second keyframe-aligned segments is ~72 segments, x 8 renditions = ~576 tasks), the orchestrator and work queue need to sustain on the order of **tens of thousands of individual task dispatches per second** at average load, again before peak-hour multiples — this is squarely a "shard the queue and the orchestrator horizontally by upload_id" scaling problem, not a single-node bottleneck to engineer around cleverly
-- **Content-ID/moderation throughput**: fingerprint matching and policy classification must keep pace with the same ~83 uploads/sec ingest rate to avoid becoming the bottleneck between `Processing` and `MinimalReady` in the publish state machine (§4.6) — this is typically the pipeline stage most sensitive to being under-provisioned, since a slow moderation queue directly inflates time-to-first-playable regardless of how fast transcoding itself runs
+- **Content-ID/moderation throughput**: fingerprint matching and policy classification must keep pace with the same ~83 uploads/sec ingest rate to avoid becoming the bottleneck between a finished upload and a published video (§4.6) — this is typically the pipeline stage most sensitive to being under-provisioned, since a slow moderation queue directly inflates time-to-first-playable regardless of how fast transcoding itself runs
 
 ### Worker Fleet Sizing (Concrete)
 
-Converting the "0.7-2 million CPU core-hours/day" figure above (about 30,000-85,000 cores running all day) into a fleet headcount, and applying the hardware/software split from §5:
+Converting the core-hours above (about 16,500-33,000 cores running all day for H.264, 45,000-91,000 with HEVC) into a fleet headcount, and applying the hardware/software split from §5:
 
 | Encode path | Share of ladder work routed here | Relative throughput per unit | Rough machine-equivalent count needed |
 |-------------|-----------------------------------|-------------------------------|----------------------------------------|
-| Hardware-accelerated (bulk ladder, §5) | ~80% of total rendition-seconds | ~8-10x a software-only core at equivalent wall-clock throughput | Low hundreds of hardware-encode hosts to absorb the bulk share at average load |
-| Software (top rendition, per-title pass, §4.4/§5) | ~20% of total rendition-seconds, but the highest-CPU-per-second work | 1x baseline | Roughly 6,000-17,000 CPU cores' worth of capacity, the majority of the *core-hour* total despite the smaller work share |
+| Hardware-accelerated (bulk ladder, §5) | ~80% of total rendition-seconds | ~8-10x a software-only core at equivalent wall-clock throughput | 1,300-3,300 encode units for H.264, 3,600-9,100 with HEVC, at average load; at 8 units per host that is 170-410 or 450-1,140 hosts |
+| Software (top rendition, per-title pass, §4.4/§5) | ~20% of total rendition-seconds, but the highest-CPU-per-second work | 1x baseline | Roughly 3,300-6,600 CPU cores for H.264, 9,000-18,000 with HEVC: more cores than encode units despite the smaller work share |
 | Peak headroom (§2's regional multiplier) | Applies to both paths | 2-4x average | Fleet must be provisioned (or autoscaled, §8) to that peak, not the average, or the low-latency SLO degrades every regional evening |
 
-The lopsided story in that table is the point: routing the bulk of rendition *count* through hardware acceleration is what keeps the *machine count* for that 80% small, while the CPU-hour total is still dominated by the smaller, software-encoded, highest-value slice — which is exactly why §5 treats "which path gets which rendition" as the single highest-leverage cost decision in the whole design.
+The lopsided story in that table is the point: routing the bulk of rendition *count* through hardware acceleration is what keeps the *machine count* for that 80% small, while the larger number of cores goes to the smaller, software-encoded, highest-value slice — which is exactly why §5 treats "which path gets which rendition" as the single highest-leverage cost decision in the whole design.
 
 ### Moderation and Fingerprinting Throughput
 
-Since a hard policy match blocks `MinimalReady` (§4.6, §4.7), this stage's capacity must clear the same ingest rate as everything upstream of it:
+Since the scan must be clear before a video leaves `Private` (§4.6, §4.7), this stage's capacity must clear the same ingest rate as everything upstream of it:
 
 | Stage | Required sustained throughput | Consequence of under-provisioning |
 |-------|-------------------------------|--------------------------------------|
-| Audio/video fingerprint matching | ~83/sec average, ~170-330/sec at regional peak (§2) | Directly inflates time-to-first-playable — this stage sits on the `Processing -> MinimalReady` critical path (§4.6) |
+| Audio/video fingerprint matching | ~83/sec average, ~170-330/sec in the busiest hour of the whole platform (§2) | Directly inflates time-to-first-playable for viewers — this stage sits on the path out of `Private` (§4.6) |
 | Policy/moderation classification | Same as above | Same as above; a slow classifier is indistinguishable to the creator from a slow transcode |
 | Caption ASR | Same arrival rate, but **not** latency-critical (§4.7) | A backlog here degrades a secondary metric (caption availability), not the headline SLOs — which is exactly the blind spot §9's ASR-backlog war story exposed, and exactly why it now has its own dedicated alert (§8) rather than inheriting the critical path's monitoring by assumption |
 
@@ -817,7 +865,7 @@ Since a hard policy match blocks `MinimalReady` (§4.6, §4.7), this stage's cap
 | Chunk retry storm | Non-idempotent blind-append commit | ~2-3% of uploads silently corrupted in the affected window |
 | Poison video | No wall-clock timeout on transcode subprocess | ~15% of transcode throughput down for ~90 minutes |
 | Accidental catalogue re-encode | Ladder-policy flag matched existing content, not just new | Multi-day cost spike, several times normal daily transcode budget |
-| Segment-duration rounding error | Floating-point frame rate instead of exact rational | Seek drift on long videos, invisible until it accumulated |
+| Segment-duration rounding error | Rounded frame rate (30) instead of exact 30000/1001 | Seek drift on long videos, invisible until it accumulated |
 | Content-ID false-positive spike | Bulk reference-database swap, not a staged rollout | ~0.4% of clean uploads incorrectly blocked for ~6 hours |
 | Caption ASR silent backlog | No SLO/alert on a non-critical-path async job | Caption latency drifted from minutes to 36+ hours, undetected by monitoring |
 
@@ -825,7 +873,7 @@ Five of these six incidents trace back to the same three root causes repeating i
 
 ### Cost Per Uploaded Hour (Order of Magnitude)
 
-Anchoring against MediaConvert's published normalized-minute multipliers (§2, §6) as a stand-in base rate, and the ~4-6x full-ladder-vs-single-rendition multiplier from §2: a rough per-uploaded-hour transcode cost is dominated by whichever renditions are generated *eagerly* rather than JIT (§4.4/§5) — the minimal eager ladder (a low/mid set of H.264 renditions) sits in the cheapest 1x-2x multiplier band, while a hypothetical "encode everything eagerly, every codec, every resolution" policy would land in the 4x-8x band for a meaningful share of its renditions. This is the concrete, quantified reason §1 names cost-per-uploaded-hour as a headline SLO rather than an afterthought: the gap between "minimal eager ladder, rest JIT" and "encode everything up front" is not a rounding error, it is multiple times the compute bill for the exact same catalogue, for renditions the large majority of which will go unwatched.
+Anchoring against MediaConvert's published normalized-minute multipliers (§2, §6) as a stand-in base rate, and the 2.2x (H.264) to 6x (with HEVC) full-ladder-vs-single-rendition multiplier from §2: a rough per-uploaded-hour transcode cost is dominated by whichever renditions are generated *eagerly* rather than JIT (§4.4/§5) — the minimal eager ladder (a low/mid set of H.264 renditions) sits in the cheapest 1x-2x multiplier band, while a hypothetical "encode everything eagerly, every codec, every resolution" policy would land in the 4x-8x band for a meaningful share of its renditions. This is the concrete, quantified reason §1 names cost-per-uploaded-hour as a headline SLO rather than an afterthought: the gap between "minimal eager ladder, rest JIT" and "encode everything up front" is not a rounding error, it is multiple times the compute bill for the exact same catalogue, for renditions the large majority of which will go unwatched.
 
 ---
 
@@ -856,7 +904,7 @@ A: Hardware encode blocks (GPU/ASIC) deliver dramatically more encoded output pe
 A: AV1 delivers meaningfully lower bitrate than H.264/HEVC at equal visual quality, which directly cuts CDN egress cost on the delivery side — but only for devices with AV1 hardware *decode*; playback without hardware decode support falls back to power-hungry, often choppy software decode, which is a bad experience on exactly the mobile devices most sensitive to it. AV1 hardware decode reached mainstream flagship phones in roughly the 2021-2023 chipset generations and was still expanding into mid-range/budget tiers through 2026, so shipping AV1 unconditionally trades a savings that only some viewers benefit from against an encode-cost increase (AV1 software encode is CPU-heavier than H.264/HEVC) paid on every video — which argues for gating it by both device eligibility and view-demand (JIT), not encoding it for everything.
 
 **Q: How does the publish state machine decouple "watchable" from "fully processed"?**
-A: A video becomes publishable the moment one minimal watchable rendition exists and passes the automated policy check (`MinimalReady` in §4.6) — visibility (Public/Unlisted) is a creator-controlled transition independent of whether the rest of the ladder, extra codecs, or captions have finished; those continue generating in the background and simply become available as better playback options once ready. This is what lets time-to-first-playable be minutes while total-ladder-completion can legitimately take longer without blocking the creator.
+A: A video becomes publishable the moment one minimal watchable rendition exists (`MinimalReady` in §4.6) and the scan is clear — visibility (Private/Unlisted/Public) is a creator-controlled transition independent of whether the rest of the ladder, extra codecs, or captions have finished; those continue generating in the background and simply become available as better playback options once ready. This is what lets time-to-first-playable be minutes while total-ladder-completion can legitimately take longer without blocking the creator.
 
 **Q: What's the actual difference between this system and design_google_drive.md's chunked upload, given both use a similar resumable protocol?**
 A: The upload mechanics (chunked, resumable, checksum-verified) are genuinely the same shape and are cross-referenced rather than re-derived (§4.1) — the difference is everything downstream of "bytes landed." Drive's hard problem after upload is metadata (folder hierarchy, sharing, version history, sync conflict resolution) over largely-opaque blobs; this pipeline's hard problem after upload is content-aware transformation (transcoding DAG, per-title encoding economics, fleet fairness) where the *bytes themselves* are analyzed and re-derived into multiple new artifacts, which Drive never does to a user's file.
@@ -871,7 +919,7 @@ A: Because it is the metric closest to what the creator actually experiences and
 A: p95 time-to-first-playable-rendition segmented by priority class (§4.5, §8), not raw queue depth — a growing low-latency-class backlog is the leading indicator that matters, since a growing bulk-VOD backlog under load is expected and does not by itself indicate a problem worth paging on.
 
 **Q: Why does content fingerprinting sit on the publish-blocking path while captions and thumbnails do not?**
-A: The three background jobs have different consequences when slow (§4.7): a missing caption or a default-choice thumbnail is a degraded-but-shippable video, so gating publish on either would trade time-to-first-playable for no real protection. A copyright/policy violation getting published, even briefly, is a legal and trust-and-safety exposure the platform cannot absorb the way it can absorb "captions arrive a bit late" — so fingerprinting is the one background job whose completion (or a clear result from it) is a precondition for `MinimalReady`, while captions and thumbnails simply attach whenever they finish.
+A: The three background jobs have different consequences when slow (§4.7): a missing caption or a default-choice thumbnail is a degraded-but-shippable video, so gating publish on either would trade time-to-first-playable for no real protection. A copyright/policy violation getting published, even briefly, is a legal and trust-and-safety exposure the platform cannot absorb the way it can absorb "captions arrive a bit late" — so fingerprinting is the one background job whose completion (or a clear result from it) is a precondition for `Unlisted` and `Public`, while captions and thumbnails simply attach whenever they finish.
 
 **Q: A background job that's not on any critical path caused a multi-day regression nobody noticed (§9's ASR backlog story). What's the general lesson?**
 A: "Not on the critical path" is not the same as "doesn't need an SLO" — every headline metric in §1 stayed green while caption latency silently drifted from minutes to over a day, because nothing was watching that specific signal. The fix generalizes beyond captions: any asynchronous job in this design (thumbnails, ASR, even the JIT full-ladder generation trigger in §4.4) needs its own age/backlog alert, not a free pass because the main SLOs don't visibly move when it degrades.
@@ -885,8 +933,8 @@ A: Because every recovery path in this design depends on it — reprocessing aft
 **Q: How would you choose a chunk size for the resumable upload protocol, and what happens if you get it wrong?**
 A: Moderate, tuned against observed mobile-network conditions rather than maximized or minimized (§5) — 4-8 MiB is a reasonable working range. Too large and a single mid-chunk drop re-sends most of that chunk's bytes since idempotency in this design is per-chunk (§4.2), not per-byte; too small and request/round-trip overhead dominates on an already latency-constrained link, which is exactly the link §3's regional-ingest design is trying to keep cheap. Getting it wrong doesn't break correctness either way — the protocol still resumes correctly — it just costs either wasted retransmission or wasted overhead.
 
-**Q: Two tables in this design (`upload_chunks` and `publish_transitions`) use the same "conditional insert on a content-derived key" pattern. Why repeat it instead of building one generic idempotency service?**
-A: Because the identity that makes each operation retry-safe is different and specific to what's being committed — a chunk's identity is a hash of its bytes and offset (§4.2), a state transition's identity is the `(upload_id, to_state)` pair it targets (§4.6, §4.8) — and a generic "idempotency key" service would just push that same domain-specific identity computation into a caller that hands the service an opaque key, without removing the need to get the key right. Repeating the pattern at each layer, with each layer's own natural key, is simpler than building and maintaining a shared abstraction whose only job would be to store a key-value pair a bespoke table already stores just as well.
+**Q: Two tables in this design (`upload_chunks` and `publish_transitions`) use the same "conditional write on an explicit key" pattern. Why repeat it instead of building one generic idempotency service?**
+A: Because the identity that makes each operation retry-safe is different and specific to what's being committed — a chunk's identity is a hash of its bytes and offset (§4.2), a state transition's identity is the `(upload_id, version)` pair it starts from (§4.6, §4.8) — and a generic "idempotency key" service would just push that same domain-specific identity computation into a caller that hands the service an opaque key, without removing the need to get the key right. Repeating the pattern at each layer, with each layer's own natural key, is simpler than building and maintaining a shared abstraction whose only job would be to store a key-value pair a bespoke table already stores just as well.
 
 **Q: What's the risk in the priority-scheduler design (§4.5) if the per-upload concurrency cap is set too high or too low?**
 A: Set too high, a single very large job can still absorb enough of the free-worker pool that smaller jobs queue longer than intended, eroding the low-latency class's SLO even though it technically has its own priority queue (§8's alert table exists partly to catch this). Set too low, a legitimately large job (a multi-hour VOD with a real, imminent publish deadline) is throttled well below what the fleet could otherwise give it, needlessly extending its own completion time for no fairness benefit to anyone else. The cap in §4.5's code is a starting point (`24`), not a universal constant — it is the kind of number that needs the same demand-driven tuning discipline §8 already applies to autoscaling thresholds.

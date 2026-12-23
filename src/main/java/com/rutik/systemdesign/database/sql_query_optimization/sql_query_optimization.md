@@ -83,7 +83,7 @@ FOR each probe_row IN larger_table:
     emit(probe_row, hash_table[probe_row.join_key])
 ```
 
-Best when: both tables are large, no useful index, result needs many rows from both. Memory: `work_mem` (default 4MB in PostgreSQL). If hash table spills to disk, performance degrades significantly.
+Best when: both tables are large, no useful index, result needs many rows from both. Memory: `work_mem` x `hash_mem_multiplier` (4MB x 2 = 8MB by default in PostgreSQL). If hash table spills to disk, performance degrades significantly.
 
 **Merge Join**: Both inputs sorted on join key, merge in one pass.
 
@@ -106,7 +106,7 @@ others are per-table, they always cross at a specific outer-row count — which 
 | `outer_rows` | Rows the outer (driving) side feeds into the join, after its own filters |
 | `lookup_cost` | Pages touched per inner index probe. About 4 for a height-4 B+tree |
 | `pages(T)` | `rows(T) / rows_per_page` — sequential pages a full scan of `T` reads |
-| build side | The smaller input a hash join loads into memory. Must fit in `work_mem` |
+| build side | The smaller input a hash join loads into memory. Must fit in `work_mem` x `hash_mem_multiplier` |
 | probe side | The larger input streamed past the hash table, one pass, no memory held |
 
 **Walk one example.** The exact tables from the `EXPLAIN ANALYZE` output above — `users` at
@@ -152,7 +152,7 @@ the join key on each side — the sort cost is zero and merge join becomes a sin
 with no hash table and no `work_mem` exposure at all. That is the entire condition for choosing
 it, which is why the planner picks it far less often than the other two.
 
-The three algorithms are not interchangeable — the planner routes to whichever fits the join's size and sort profile, and a hash join that outgrows `work_mem` degrades into slow, multi-batch disk spilling:
+The three algorithms are not interchangeable — the planner routes to whichever fits the join's size and sort profile, and a hash join that outgrows `work_mem` x `hash_mem_multiplier` degrades into slow, multi-batch disk spilling:
 
 ```mermaid
 flowchart LR
@@ -167,8 +167,8 @@ flowchart LR
     Start(["Join needed"]) --> Pick{"Which access<br/>pattern fits?"}
     Pick -->|"outer under ~1,000 rows<br/>+ inner indexed"| NL["Nested Loop<br/>O(outer × index lookup)"]
     Pick -->|"both already sorted<br/>on join key"| MJ["Merge Join<br/>CPU-efficient, low memory"]
-    Pick -->|"both large, unsorted,<br/>no useful index"| HJ["Hash Join<br/>build + probe in work_mem"]
-    HJ -.->|"build side exceeds<br/>work_mem (4MB default)"| Spill["Batched to disk<br/>(Batches: N, much slower)"]
+    Pick -->|"both large, unsorted,<br/>no useful index"| HJ["Hash Join<br/>build + probe in memory"]
+    HJ -.->|"build side exceeds work_mem<br/>x hash_mem_multiplier<br/>(8MB by default)"| Spill["Batched to disk<br/>(Batches: N, much slower)"]
 
     class Start req
     class Pick mathOp
@@ -321,7 +321,7 @@ SELECT id, title, created_at FROM posts
 ORDER BY created_at DESC
 LIMIT 20 OFFSET 100000;
 -- Database MUST fetch and discard 100,000 rows before returning 20
--- At page 1000: fetches and discards 20,000 rows each time
+-- At page 1000: fetches 20,000 rows and discards 19,980 of them each time
 -- Latency grows linearly with page number
 
 -- Keyset pagination: O(log n) always
@@ -383,7 +383,7 @@ unique, which makes `(created_at, id) < (cursor_ts, cursor_id)` a well-defined s
 `id` from either the ORDER BY or the index and the pagination silently loses rows under
 concurrent inserts.
 
-The gap compounds with depth: at page 1,000, OFFSET has already discarded 20,000 rows to serve one 20-row page, while keyset pagination touches roughly the same handful of rows no matter how deep the page:
+The gap compounds with depth: at page 1,000, OFFSET has already discarded 19,980 rows to serve one 20-row page, while keyset pagination touches roughly the same handful of rows no matter how deep the page:
 
 ```mermaid
 xychart-beta
@@ -759,7 +759,7 @@ The planner estimates cost for each join algorithm using statistics. Nested loop
 **Q: How does keyset pagination outperform OFFSET/LIMIT at scale?**
 **Short:** Keyset pagination seeks directly to a cursor position in the index instead of discarding all prior rows.
 
-OFFSET N requires the database to fetch and discard N rows before returning the requested page. At page 1000 of 20 results, that's discarding 20,000 rows — O(n) per page request. With an index on the sort column, the database still does an index scan to position N entries and then discards them. Keyset pagination: stores the last-seen values (e.g., `created_at` and `id`) as a cursor. The next query uses `WHERE (created_at, id) < (cursor_ts, cursor_id)` — the planner seeks directly to that position in the index using O(log n) traversal, then returns the next 20 rows. Constant time regardless of page depth.
+OFFSET N requires the database to fetch and discard N rows before returning the requested page. At page 1000 of 20 results, that's discarding 19,980 rows — O(n) per page request. With an index on the sort column, the database still does an index scan to position N entries and then discards them. Keyset pagination: stores the last-seen values (e.g., `created_at` and `id`) as a cursor. The next query uses `WHERE (created_at, id) < (cursor_ts, cursor_id)` — the planner seeks directly to that position in the index using O(log n) traversal, then returns the next 20 rows. Constant time regardless of page depth.
 
 **Q: What is the N+1 problem and how do you detect it in production ORM code?**
 **Short:** N+1 means one query per parent row instead of a single batched join, spotted via repeated identical queries.
@@ -779,7 +779,7 @@ A CTE referenced once is inlined and plans identically to a subquery, so predica
 **Q: How does the hash join use work_mem and what happens when it spills?**
 **Short:** A hash join spills to disk in batches once its build side exceeds work_mem x hash_mem_multiplier, adding costly re-reads.
 
-The planner allocates `work_mem` (default 4MB) times `hash_mem_multiplier` (default 2) for the hash table of the smaller input. If the smaller input fits in that grant, all rows are in memory and the probe phase is pure memory operations. If the input exceeds the grant, PostgreSQL uses "batch hashing": splits the hash table into batches that fit in memory, processes one batch at a time (requires re-reading the probe side multiple times). EXPLAIN output: `Batches: 8` means the join was partitioned 8 ways; batch 1 is processed in memory while batches 2-8 of BOTH sides are written to temp files and read back once each, so roughly `(N-1)/N` = 87.5% of each input makes a round trip to disk. Fix: `SET work_mem = 'N MB'` for the session before the query. Warning: work_mem applies per sort/hash operation, per query. At 100 concurrent sessions, global `work_mem = 1GB` could allocate 100GB.
+The planner allocates `work_mem` (default 4MB) times `hash_mem_multiplier` (default 2) for the hash table of the smaller input. If the smaller input fits in that grant, all rows are in memory and the probe phase is pure memory operations. If the input exceeds the grant, PostgreSQL uses "batch hashing": splits the hash table into batches that fit in memory, processes one batch at a time. EXPLAIN output: `Batches: 8` means the join was partitioned 8 ways; batch 1 is processed in memory while batches 2-8 of BOTH sides are written to temp files and read back once each, so roughly `(N-1)/N` = 87.5% of each input makes a round trip to disk. Fix: `SET work_mem = 'N MB'` for the session before the query. Warning: work_mem applies per sort/hash operation, per query. At 100 concurrent sessions, global `work_mem = 1GB` could allocate 200GB with one hash join each.
 
 **Q: What is the difference between EXISTS and IN for subqueries in performance terms?**
 **Short:** PostgreSQL pulls both IN and EXISTS up into the same semi-join, so speed matches; the real difference is NOT IN returning no rows when the subquery has a NULL.
@@ -822,7 +822,7 @@ Analysis steps: (1) Check if there's an index on the GROUP BY + WHERE columns. I
 **Q: What is the difference between seq_page_cost and random_page_cost in PostgreSQL?**
 **Short:** random_page_cost models random I/O against sequential I/O and should be lowered for SSD storage.
 
-`seq_page_cost` (default 1.0) and `random_page_cost` (default 4.0) are cost model constants in arbitrary units. They represent the planner's estimate of I/O cost: sequential I/O (reading pages in order) vs random I/O (seeking to a random page). The ratio random/sequential = 4.0 reflects HDD seek time. For SSD storage, random I/O is much cheaper (10-50x faster than HDD random I/O). Set `random_page_cost = 1.1` for SSD or NVMe storage. Impact: with `random_page_cost=4`, the planner prefers sequential scans for queries touching > ~25% of rows. With `random_page_cost=1.1`, it prefers index scans for much lower selectivities — the right choice whenever the working set is already resident in `shared_buffers` or the OS page cache, since a "random" page then costs no seek at all.
+`seq_page_cost` (default 1.0) and `random_page_cost` (default 4.0) are cost model constants in arbitrary units. They represent the planner's estimate of I/O cost: sequential I/O (reading pages in order) vs random I/O (seeking to a random page). The ratio random/sequential = 4.0 is below the real HDD ratio because it assumes that most random reads hit the cache. For SSD storage, random I/O is much cheaper (10-50x faster than HDD random I/O). Set `random_page_cost = 1.1` for SSD or NVMe storage. Impact: with `random_page_cost=4`, 40 rows per page and rows in random order, a sequential scan is cheaper than an index scan from about 0.6% of the rows on. With `random_page_cost=1.1`, the index scan stays cheaper up to about 2.3% — the right choice whenever the working set is already resident in `shared_buffers` or the OS page cache, since a "random" page then costs no seek at all.
 
 **Q: What is partial aggregate and how does it enable parallel query?**
 **Short:** Parallel workers each compute a partial aggregate, and a Finalize Aggregate node in the leader combines them into the result.
@@ -867,7 +867,7 @@ Common causes: (1) Data volume: dev has 10K rows, prod has 100M. Plans that work
 
 **Original query (slow)**:
 ```sql
-SELECT customer_id,
+SELECT u.id AS customer_id,
     (SELECT SUM(total) FROM orders WHERE customer_id = u.id
      AND created_at > now() - interval '30 days') AS spend_30d,
     (SELECT COUNT(*) FROM orders WHERE customer_id = u.id

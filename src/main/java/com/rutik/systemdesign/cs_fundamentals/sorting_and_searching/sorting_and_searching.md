@@ -638,6 +638,8 @@ def min_eating_speed(piles: List[int], h: int) -> int:
 
 **External sort (databases)**: When sorting data that doesn't fit in RAM (multi-TB datasets), PostgreSQL and MySQL use external merge sort: split into chunks that fit in memory, sort each chunk, write to disk, then k-way merge the sorted runs. The sort-merge join is directly built on this: sort both relations on the join key, then merge in one pass.
 
+<!-- clip external-merge-sort -->
+
 **Quicksort in C++ `std::sort`**: C++'s `std::sort` uses Introsort — start with quicksort, but if recursion depth exceeds 2·log(n) (pathological pivot selection), switch to heapsort to guarantee O(n log n). For small partitions (≤16 elements), switch to insertion sort. This hybrid achieves the best of all three algorithms.
 
 **pdqsort in Go and its successors in Rust**: Go 1.19 rewrote `sort` around pattern-defeating quicksort, which adds duplicate-key and presorted-run detectors to introsort. Rust 1.81 replaced its sorts with ipnsort (unstable) and driftsort (stable), both linear on sorted input and both able to panic on a comparator that is not a total order.

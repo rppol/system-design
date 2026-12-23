@@ -715,6 +715,8 @@ Lost update: T1 and T2 both read a value (V=10), both compute new value (T1: V-1
 
 Old row versions (dead tuples) cannot be cleaned up by VACUUM while any active transaction's snapshot is older than the xmin of those rows. The oldest active transaction ID (xmin horizon) determines how far back VACUUM can clean. A 4-hour reporting transaction that started at xid=1000 prevents VACUUM from cleaning any dead tuples from transactions 1000+. During those 4 hours, all UPDATE/DELETE operations accumulate dead tuples. Table size grows. Eventually, the table bloats to 2-5x its normal size. Fix: set `idle_in_transaction_session_timeout = '5min'` to abort stale transactions. Use read replicas for long-running reports (they have their own xmin, not affecting primary), unless `hot_standby_feedback = on`: then the replica sends its xmin back and the primary bloats just the same.
 
+<!-- clip idle-transaction-blocks-vacuum -->
+
 **Q: What is the difference between row-level, page-level, and table-level locking?**
 **Short:** Row-level locks give the finest granularity and highest concurrency, while table-level locks trade concurrency for use in DDL.
 
@@ -799,7 +801,7 @@ The foreign-key check takes a `FOR KEY SHARE` lock on the referenced parent row,
 
 ## 14. Case Study
 
-**Scenario**: An e-commerce platform's checkout service experiences periodic 10-second spikes where all checkout requests fail. Investigation shows "lock timeout" errors for 30-60 seconds every few hours. Table: `inventory`, 50M rows.
+**Scenario**: An e-commerce platform's checkout service fails all checkout requests twice a day, for about 25 minutes each time. Investigation shows "lock timeout" errors for the whole period. Table: `inventory`, 50M rows.
 
 **Root cause investigation**:
 ```sql
@@ -807,7 +809,7 @@ SELECT pid, query, wait_event_type, wait_event, state, query_start
 FROM pg_stat_activity
 WHERE wait_event_type = 'Lock';
 -- Shows: 200 connections waiting for lock on inventory table
--- One connection: SELECT * FROM inventory FOR UPDATE (entire table)
+-- pg_blocking_pids(pid) names one connection: SELECT * FROM inventory FOR UPDATE (entire table)
 -- From: a background "inventory reconciliation" job running at 2 AM and 2 PM
 ```
 
@@ -815,14 +817,14 @@ The reconciliation job ran:
 ```sql
 BEGIN;
 SELECT * FROM inventory FOR UPDATE; -- Locks ALL rows
--- ... 45-second Python processing ...
-UPDATE inventory SET reconciled_at = now();
+-- ... 20 minutes of Python processing ...
+UPDATE inventory SET reconciled_at = now(); -- about 5 minutes, all row locks still held
 COMMIT;
 ```
 
 **Fixes applied**:
 
-1. Remove `FOR UPDATE` from the SELECT (reconciliation only reads, doesn't need write lock):
+1. Remove `FOR UPDATE` from the SELECT (the read needs no lock, only the UPDATE at the end does):
 ```sql
 BEGIN;
 SELECT * FROM inventory; -- No lock

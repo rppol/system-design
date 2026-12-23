@@ -15,9 +15,11 @@ lu text 5.9,14.9 left hidden "up above 1.88"
 ld text 5.9,17.2 left hidden "down below 1.67"
 m cells 25.8,3.4 purple "middle" side=52 tall=30
 h cells 25.8,3.4 blue hidden "large" side=66 tall=42
-k1 value 9,3.4 red hidden "full picture"
-k2 value 9,3.4 red hidden "full picture"
-k3 value 9,3.4 blue hidden "full picture"
+k1 value 10.6,3.4 red hidden "full picture"
+k2 value 10.6,3.4 red hidden "full picture"
+k3 value 10.6,3.4 blue hidden "full picture"
+k4 value 10.6,3.4 purple hidden "full picture"
+k5 value 10.6,3.4 purple hidden "full picture"
 w bar 17,7 green hidden w=80 0 "above for" ""
 u bar 17,7 red w=80 1/4 "line load" ""
 E dot P:1,1.3 grey
@@ -39,7 +41,7 @@ expect 1 m+h purple
 
 > At 1.6 the server steps up to the large size. This begins with a full picture.
 quote sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps
-quote Every upward switch to a simulcast layer needs a keyframe
+quote Every switch to another simulcast layer needs a keyframe
 move E P:2,1.6 trail
 then show p2+k1
 then move k1 25.8,3.4
@@ -48,14 +50,17 @@ then hide k1+m
 show h
 expect 1 m+h blue
 
-> It is 5 to 10 times as big as a normal one and fills the line. Down again: 1.35.
+> It is 5 to 10 times as big as a normal one. The speed falls to 1.35: down again.
+quote Every switch to another simulcast layer needs a keyframe
 quote Keyframes are 5-10x larger than normal frames (assumption), so each one causes a burst that pushes the estimate down again.
 quote sees estimates of 1.3, 1.6, 1.35, 1.55 Mbps
 move E P:3,1.35 trail
 then show p3
 fill u 1/4
-show m from S
-then hide h
+show k4
+then move k4 25.8,3.4
+then hide k4+h
+show m
 expect 1 m+h purple
 
 > At 1.55 it goes up once more, with one more full picture. The size flickers.
@@ -105,13 +110,16 @@ then hide k3+m
 show h
 expect 1 m+h blue
 
-> The line drops to 1.2. Now the server goes down at once, without a wait.
+> The speed drops to 1.2. The server steps down at once, without the 4 seconds.
+quote Every switch to another simulcast layer needs a keyframe
+quote UP_HOLD = Duration.ofSeconds(4)
 quote Down is fast and up is slow, because the costs are not symmetric
 example 1.2 a speed below the lower border
 hide w
 move F P:8,1.2 trail
-then show p6
-show m from S
-then hide h
-then set t "up after a wait, down at once"
+then show p6+k5
+then move k5 25.8,3.4
+then hide k5+h
+show m
+then set t "up after 4 s, down without the 4 s"
 expect 1 m+h purple

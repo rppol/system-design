@@ -3,7 +3,7 @@
 
 > **Design intuition**: Uber's core challenge is real-time geospatial matching at scale — matching millions of driver locations (updating every 4 seconds) to millions of ride requests, with sub-second response time. The key data structures are geohashing (for proximity queries) and the dispatch algorithm (ETA-based matching).
 
-**Key insight**: The matching problem is fundamentally a nearest-neighbor search in a constantly changing dataset. Geohashing divides the world into hierarchical grid cells — finding nearby drivers means querying the driver's cell + neighboring cells, then ranking by ETA. This makes proximity queries O(1) instead of O(N) where N = total drivers.
+**Key insight**: The matching problem is fundamentally a nearest-neighbor search in a constantly changing dataset. Geohashing divides the world into hierarchical grid cells — finding nearby drivers means querying the rider's cell + neighboring cells, then ranking by ETA. This makes proximity queries O(1) instead of O(N) where N = total drivers.
 
 ---
 
@@ -20,7 +20,7 @@
 - **Driver Registration**: Drivers can register, go online/offline, accept/reject rides
 
 ### Non-Functional Requirements
-- **Low Latency**: Driver match must happen within 5 seconds of request
+- **Low Latency**: The best driver is picked and has the offer within 500 ms of the request (p99). An accepted ride within ~30 seconds, because each driver has 10 seconds to answer (up to three offers)
 - **High Availability**: 99.99% uptime — a failed ride request has direct revenue impact
 - **Real-time**: Location updates must reflect within 1-2 seconds on both screens
 - **Consistency**: Trip state must be consistent (a trip cannot be assigned to two drivers)
@@ -179,9 +179,8 @@ Example: New York Times Square
 
 How Uber uses geohash for matching:
 1. Rider requests ride at lat/lng → convert to geohash (precision 7)
-2. Look up available drivers in same geohash cell
-3. If fewer than N drivers found, expand to neighboring cells (8 neighbors at same precision)
-4. If still not enough, reduce precision by 1 (larger cell) and search again
+2. Look up available drivers in this cell and its 8 neighbors at once, then sort by distance (the closest driver can be just across the cell edge)
+3. If fewer than N drivers found, reduce precision by 1 (larger cells) and search again
 
 ### Redis Geospatial Commands
 ```bash
@@ -201,7 +200,7 @@ ZREM drivers_available "driver_abc"
 - Partition location updates by geographic region (continent/country) across Redis clusters
 - Each Redis instance handles a geographic partition
 - Use Redis Cluster for horizontal scaling
-- Expire a silent driver after 30 sec of no update (= went offline). A member of a geo set cannot carry its own TTL, so keep `driver:{id}` (with `last_update`) under `EXPIRE 30` and run a sweeper every few seconds that `ZREM`s drivers whose key has expired
+- Expire a silent driver after 30 sec of no update (= went offline). A member of a geo set cannot carry its own TTL, so keep `driver:{id}` (with `last_update`) under `EXPIRE 30` and run a sweeper every few seconds that `ZREM`s drivers whose key has expired. The sweeper pauses when the updates of all drivers stop at once, because then the ingestion is down and not the drivers (§9, War Story 1)
 
 ---
 
@@ -230,7 +229,8 @@ flowchart LR
     rideRequest --> queryDrivers --> scoreCandidates --> rankSelect --> notifyDriver --> acceptDecision
     acceptDecision -->|"accepted"| createTrip
     acceptDecision -->|"rejected / timeout"| nextCandidate
-    nextCandidate -.->|"retry"| queryDrivers
+    nextCandidate -->|"next of the<br/>ranked list"| notifyDriver
+    nextCandidate -.->|"list empty"| queryDrivers
 
     class rideRequest io
     class queryDrivers,scoreCandidates,rankSelect,acceptDecision mathOp
@@ -272,7 +272,7 @@ Dynamically adjust prices to balance supply (drivers) and demand (ride requests)
 
 ### Calculation
 ```
-For each geohash cell (precision 6, ~0.7 km²) every minute:
+For each H3 cell (resolution 7, ~5.16 km²) every minute:
 
   available_drivers = count of AVAILABLE drivers in cell
   pending_requests  = count of unmatched ride requests in last 5 min in cell
@@ -302,9 +302,9 @@ The multiplier stays flat at 1.0x while supply keeps pace with demand, then step
 
 ### Implementation
 - Surge Pricing Service subscribes to location updates and ride request events from Kafka
-- Maintains a counter per geohash cell in Redis
+- Maintains a counter per H3 cell in Redis
 - Runs a scheduled job every minute to recalculate surge per cell
-- Stores current surge: `SET surge:dr5ru 1.5` (the schema below keys surge as a plain string, so `HSET` — which needs key/field/value — would be an arity error)
+- Stores current surge: `SET surge:872a100d6ffffff 1.5`, the H3 cell id of Times Square at resolution 7 (the schema below keys surge as a plain string, so `HSET` — which needs key/field/value — would be an arity error)
 - API Gateway reads surge multiplier before showing fare estimate to rider
 
 ### Rider Experience
@@ -380,7 +380,7 @@ The emit after the write can still be lost if the process dies between the two c
 driver:{driver_id}         HASH: {lat, lng, heading, status, last_update}
 trip:{trip_id}             HASH: {rider_id, driver_id, state, pickup, dest, fare}
 drivers_available          Geo sorted set (GEOADD)
-surge:{geohash}            STRING: surge multiplier
+surge:{h3_cell}            STRING: surge multiplier
 driver:{driver_id}:status  STRING: AVAILABLE | PENDING | ON_TRIP
 driver:{driver_id}:claim   STRING: request_id of the matcher holding the driver (SET NX EX 15)
 ```
@@ -503,7 +503,7 @@ flowchart LR
     decision -->|"failure"| retryNode
     retryNode -.->|"still failing"| manualFlag
 
-    subgraph escrow["Escrow Model"]
+    subgraph hold["Pre-authorization"]
         preAuth("Pre-authorize<br/>estimated fare + buffer<br/>at trip start")
         capture("Capture actual fare<br/>at trip end")
         preAuth --> capture
@@ -519,9 +519,9 @@ flowchart LR
     class preAuth frozen
 ```
 
-The escrow subgraph runs on a separate timeline from the main flow: pre-authorization happens back at trip start, and the charge step at trip end simply captures against that existing hold rather than opening a new authorization.
+The pre-authorization subgraph runs on a separate timeline from the main flow: pre-authorization happens back at trip start, and the charge step at trip end simply captures against that existing hold rather than opening a new authorization.
 
-### Why Escrow/Pre-authorization?
+### Why Pre-authorization?
 - Rider may have insufficient funds → catch this upfront, not after the trip
 - Protects driver from unpaid trips
 - The buffer covers fare changes the rider causes during the trip (added stop, new destination)
@@ -616,7 +616,7 @@ Resolution 13: ~44 m²     hexagons → pickup-point precision
 
 ### Cassandra vs. PostgreSQL for Trip History
 - **Choice**: Cassandra for trip history, PostgreSQL for profiles
-- **Reason**: Trip data is high write volume, immutable, geographically distributed; profile data has complex queries and relationships
+- **Reason**: Trip data is high write volume and geographically distributed, and a finished trip does not change (a live trip does, so its state goes through LWT, below); profile data has complex queries and relationships
 - **Trade-off**: Two databases, different query patterns
 
 ### Strong Consistency for Trip State
@@ -654,7 +654,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 
 ### Uber's Actual Stack
 
-- **H3 (Hexagonal Hierarchical Geospatial Indexing System)**: Uber open-sourced H3 in 2018. It tessellates the globe into hexagonal cells across 16 resolutions (resolution 0 averages a 1,281 km edge, down to resolution 15 at ~0.58 m). DISCO uses H3 resolution 8-9 (~0.1-0.7 km²) for nearby-driver lookups and resolution 7 (~5 km²) for surge-pricing zones. Hexagons have uniform 6-neighbor adjacency with no corner cases — the reason Uber moved off pure geohash.
+- **H3 (Hexagonal Hierarchical Geospatial Indexing System)**: Uber open-sourced H3 in 2018. It tessellates the globe into hexagonal cells across 16 resolutions (resolution 0 averages a 1,281 km edge, down to resolution 15 at ~0.58 m). DISCO uses H3 resolution 8-9 (~0.1-0.7 km²) for nearby-driver lookups and resolution 7 (~5 km²) for surge-pricing zones. The center of a hexagon has one distance to all 6 neighbors, where a square has two (edge and corner), so a ring of hexagons is close to a circle.
 - **DISCO (Dispatch Optimization)**: Uber's matching service. Combines a fast geospatial candidate lookup (H3 ring search, < 10ms) with a scoring pass that factors in driver rating, vehicle type, and ETA — and, for batched dispatch in dense cities, a small assignment-problem solver (similar in spirit to the Hungarian algorithm) that matches several drivers to several riders simultaneously rather than greedily one-at-a-time.
 - **Schemaless / Docstore**: Uber's original "Schemaless" datastore (2014) was a key-value abstraction sharded across MySQL instances, append-only with JSON blobs — it powered trip storage for years. Uber later built **Docstore**, a custom distributed database on top of MySQL and RocksDB, to replace Schemaless with stronger consistency guarantees and lower operational overhead.
 - **Ringpop**: Uber's open-source library for building scalable, fault-tolerant services using consistent hashing plus a SWIM gossip protocol for membership — used to shard stateful pieces of DISCO across a cluster without a central coordinator.
@@ -675,7 +675,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 
 | Component | Technology | Why |
 |---|---|---|
-| Geospatial indexing | H3 (Uber open-source) | Hexagonal grid: uniform 6-neighbor adjacency, multi-resolution, no geohash corner cases |
+| Geospatial indexing | H3 (Uber open-source) | Hexagonal grid: one distance to all 6 neighbors, multi-resolution |
 | Driver location stream | WebSocket + Kafka | Persistent low-latency client connection feeding a durable, replayable ingestion pipeline |
 | Hot driver index | Redis Cluster (GEO commands) | Sub-millisecond `GEOSEARCH` queries for "nearest N drivers" |
 | Matching/dispatch | DISCO (custom service) | Combines geospatial candidate search with a scoring/assignment solver |
@@ -754,8 +754,8 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 
 ### Evolution and Future Improvements
 
-#### At 10x Scale (50M Drivers, 250M Rides/Day)
-- Location ingestion at ~5M updates/sec would require migrating from Kafka to a custom UDP-based fan-in (Kafka adds too much overhead per message).
+#### At 10x Scale (15M Drivers Online at Peak, 250M Rides/Day)
+- The first limits are the WebSocket fan-in (15M driver connections, ~300 connection servers at 50K each) and the Redis geo index, which must take ~5M position writes/sec and needs smaller geographic partitions. Kafka takes ~5M updates/sec with ten times the brokers and partitions: the trillions of messages a day in §6 are already more than 11M/sec.
 - DISCO would need to be split: a fast-path "nearby driver lookup" (sub-10ms) + slow-path "optimal assignment" (50ms with ML scoring).
 - Trip state that must be consistent across regions moves to a globally consistent SQL store. Uber already did this for its fulfillment platform, which runs on Google Cloud Spanner.
 - Surge calculation moves from per-minute to per-second granularity using stream processing (Flink with incremental aggregates).
@@ -795,11 +795,12 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 
 **Impact**:
 - DISCO's Redis GEO + H3 index went stale within seconds of the outage.
+- The sweeper of §4 paused, because the updates of all drivers stopped at once. Without that pause it would have emptied the index after 30 seconds.
 - Matching fell back to **last-known location with a staleness flag**: drivers whose last update was more than 30 seconds old were deprioritized but still matchable.
 - Riders saw less accurate ETAs — the app showed each driver's last-known position, not their current one — and a handful of "dispatched" drivers turned out to be farther away than estimated.
 - Driver apps buffered location updates locally (max 5 minutes of buffer) and replayed them once the ingestion service recovered.
 
-**Fix**: Stateless ingestion pods restarted within 30-60 seconds; a full H3 index resync from Kafka replay took 2-3 minutes to fully recover index freshness.
+**Fix**: Stateless ingestion pods restarted within 30-60 seconds. The index was fresh again after one or two rounds of pings (4-8 seconds), because each driver sends a new position every 4 seconds. The 2-3 minutes of replay filled only the trip history (GPS traces), old positions bring nothing to the index.
 
 **Lesson**: A geospatial "nearest driver" index is a derived cache, not a source of truth. Every consumer — matching, ETA display, surge calculation — needs an explicit staleness threshold and a documented degraded-mode behavior, or an index outage silently becomes a correctness bug (the wrong driver shown as "closest").
 
@@ -812,7 +813,7 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 - New trip creations in the affected shard pause for ~1 min.
 - Reads continue from replicas during the gap (read-only mode).
 
-**TTR**: 60–90 seconds for write recovery; no data loss due to semi-sync.
+**TTR**: 60–90 seconds for write recovery; no data loss while a replica acknowledges each commit. After `rpl_semi_sync_source_timeout` (10 s by default) without an answer the primary goes on alone, and a commit from then on can be lost.
 
 ### War Story 3: Surge Pricing Calculation Service Down
 **Scenario**: The surge service (recomputes supply/demand ratio per H3 cell every minute) fails.
@@ -832,10 +833,10 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 - Geohash cells are rectangular and non-uniform near the poles.
 - Boundary search required querying 9 cells (target + 8 neighbors). The 9 cells cover a square, not a circle: corner cells reach ~1.4x farther than edge cells, so results need a distance post-filter, and a radius larger than one cell still misses drivers.
 
-**Fix with H3**:
-- H3 uses hexagons; each hex has exactly 6 neighbors.
+**Fix: search the neighbors too, here with H3**:
+- H3 uses hexagons; each hex has 6 neighbors at one center distance, where a square cell has two distances (edge and corner).
 - "Overlapping rings" search: query the target hex + ring-1 (6 neighbors) + ring-2 (12 more) = 19 hexes. At resolution 9 that is 19 x 0.105 km² ~= 2 km², a circle of roughly **0.8 km radius** — widen the search by adding rings, or by dropping to a coarser resolution (19 hexes at resolution 7 covers ~98 km², about a 5.6 km radius).
-- Boundary effects nearly eliminated; uniform area per hex (resolution 9 = ~0.105 km²).
+- The ring search removes the boundary miss, on a geohash grid too. The hexagon only makes the searched area rounder. The area of a hex is not uniform: at resolution 9 the average is ~0.105 km², and the largest cell is about twice the smallest.
 
 ### War Story 5: Cross-Region Kafka Replication Lag
 **Scenario**: Global Kafka mirror lag spikes; trip events in one region don't appear in the data warehouse / fraud detection pipeline in another region.
@@ -877,14 +878,14 @@ Trip state and payments sit in the upper-left: they change only a handful of tim
 ### Matching Service (DISCO) Throughput
 - 25M rides/day = **~290 requests/sec average**, ~1K/sec peak.
 - Each match request queries ~10 H3 hexes for nearby drivers, each returning up to 50 candidates → ~500 driver records read per request.
-- p99 target: <500ms request-to-driver-assignment.
+- p99 target: <500ms to pick a driver and send the offer. The answer of the driver (up to 10 s for each offer) comes on top.
 - Fleet: ~50 DISCO instances per region for HA.
 
 ### Surge Pricing Computation
-- ~10,000 H3 cells per major city × 600 cities = 6M cells globally.
-- Recomputed every 60s = **~100K cell computations/sec**.
+- A city of 1,600 km² has ~310 H3 cells at resolution 7 (5.16 km² each) × 600 cities = ~190,000 cells globally.
+- Recomputed every 60s = **~3,100 cell computations/sec**.
 - Each computation: simple ratio (pending requests / available drivers) → trivial compute.
-- A small fleet (~20 servers) suffices.
+- One server can do this; run a few for availability.
 
 ### Cost Envelope
 - Compute (DISCO, surge, location ingestion, gateway, payments, ...): ~3,000 cores at $5K/core/year = **~$15M/year**.
@@ -918,7 +919,7 @@ A: Make the claim a single atomic operation, so "check then assign" can never in
 A: PostGIS answers the query correctly, but the write rate, not the read, is what breaks it. At 1.5M actively-moving drivers with sub-second freshness requirements a relational database becomes a write bottleneck, because every location ping is an UPDATE plus an index-maintenance operation. An in-memory geospatial index (Redis GEO or an H3-keyed hash map) absorbs that write rate and answers nearest-neighbor queries in under a millisecond, with the relational/wide-column store reserved for durable trip and account records that don't change every few seconds.
 
 **Q: Why hexagons (H3) instead of geohash for spatial indexing?**
-A: Geohash cells are rectangular, vary in size near the poles, and have inconsistent neighbor counts at corners — a driver one meter across a cell boundary can be missed by a naive lookup. H3 hexagons have exactly six neighbors at every cell, so a "ring" search (target cell + ring-1 + ring-2, etc.) covers a roughly circular area uniformly with no special-casing for corners. The trade-off is that hexagons can't perfectly tile a sphere (12 pentagons are unavoidable), but those sit over oceans in Uber's deployment and are a non-issue in practice.
+A: A hexagon has one distance to all six neighbors, while a geohash cell has two, a short one across the edges and a longer one across the corners. So a "ring" search (target cell + ring-1 + ring-2, etc.) covers a roughly circular area. The hexagon does not fix the boundary miss: on both grids a lookup of one cell misses a driver one meter across the edge, and on both a search of the neighbors finds that driver. Cell size varies on both grids too: geohash cells get narrower toward the poles, and the largest H3 cell is about twice the smallest at the same resolution. The trade-off is that hexagons can't perfectly tile a sphere (12 pentagons are unavoidable), but those sit over oceans in Uber's deployment and are a non-issue in practice.
 
 **Q: How do you decide which parts of the system need strong consistency vs. eventual consistency?**
 A: Anchor the decision to "what happens if this is wrong for a few seconds." A stale location index means a slightly suboptimal match — annoying but recoverable, so it's eventually consistent. A trip assigned to two drivers, or a payment captured twice, is a correctness and trust failure — so trip-state transitions and payment captures use Cassandra LWT (or Schemaless CAS), accepting the ~10ms Paxos-based latency cost for that guarantee.
@@ -942,14 +943,14 @@ A: Put a payments-abstraction service (Gulfstream, in Uber's case) between the t
 A: Anomaly-detect on driver online/offline transition patterns per H3 cell and cap how fast the multiplier can rise. A coordinated mass "go offline" event in a small area produces a statistically unusual signature — many drivers, same cell, same few-minute window — that can be flagged and dampened before it reaches riders. This is a defense-in-depth problem more than a pure algorithm problem — Uber also relies on driver-account-level fraud signals built up over time.
 
 **Q: At 10x scale (250M rides/day), what's the first thing that breaks?**
-A: Kafka-based location ingestion is the first thing that breaks. At ~5M updates/sec, the per-message overhead of Kafka's protocol (even with batching) becomes the dominant cost, pushing toward a custom UDP-based fan-in tier in front of Kafka. The matching service (DISCO) would also need to split into a sub-10ms "candidate lookup" fast path and a separate, slightly slower "optimal assignment" path that can apply heavier ML scoring without blocking the fast path's latency budget.
+A: The WebSocket fan-in and the geo index break first. 15M drivers online at peak need about 300 connection servers at 50K connections each, and ~5M position writes/sec need far more, smaller geographic partitions of the Redis index. Kafka is not the limit: it needs ten times the brokers and partitions for ~5M updates/sec, and Uber's own clusters already carry trillions of messages a day, more than 11M/sec. The matching service (DISCO) would also need to split into a sub-10ms "candidate lookup" fast path and a separate, slightly slower "optimal assignment" path that can apply heavier ML scoring without blocking the fast path's latency budget.
 
 ---
 
 ### Numbers to Remember
 - 25M rides/day, ~9M drivers and couriers, ~1.5M rides-side drivers online at peak.
 - Location update every 4 seconds -> ~375K updates/sec average, ~500K/sec at peak.
-- Match must complete in < 5 seconds; DISCO p99 target < 500ms.
+- Offer sent in < 500ms (DISCO p99 target); accepted ride in ~30 seconds (up to three offers of 10 s).
 - H3 resolution 8-9 (0.74 / 0.105 km²) for driver lookup; resolution 7 (5.16 km²) for surge zones.
 - Redis `GEOSEARCH` typical latency: < 1ms.
 - Cassandra LWT / Schemaless CAS adds ~10ms latency to trip-state transitions (Paxos-based).

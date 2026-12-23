@@ -538,7 +538,7 @@ log_queries_not_using_indexes = ON
 -- Detect bloated tables (using pg_stat_user_tables approximation):
 SELECT
     schemaname,
-    tablename,
+    relname,
     n_live_tup AS live_rows,
     n_dead_tup AS dead_rows,
     round(n_dead_tup::numeric / NULLIF(n_live_tup + n_dead_tup, 0) * 100, 1) AS dead_pct,

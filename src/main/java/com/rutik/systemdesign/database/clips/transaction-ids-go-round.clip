@@ -1,0 +1,118 @@
+# Transaction IDs: how can an old row land in the future?
+writer database-03
+page database/postgresql_internals/postgresql_internals.md
+stage 36 27.4 10
+example 0 2 3 200 the zero of the ring, and rounded numbers from the page: 2 billion, 3 million, 200 million
+R ring 18.5,13 r=84 "0"
+pa arc R:280..460 blue hidden
+fa arc R:100..280 orange hidden
+pb arc R:50..230 blue hidden
+fb arc R:230..410 orange hidden
+pc arc R:70..250 blue hidden
+fc arc R:250..430 orange hidden
+pd arc R:58..238 blue hidden
+fd arc R:238..418 orange hidden
+pe arc R:257..437 blue hidden
+fe arc R:77..257 orange hidden
+Q value 18.5,13 blue "query"
+W dot R:60 green hidden "row"
+B dot R:280 grey hidden "border"
+N dot R:20 gold "now"
+l1 text 0.7,1.8 left ""
+l2 text 36,1.8 right ""
+V value 31,18.5 purple hidden "VACUUM"
+a text 18.5,24.8 "about 4.3 billion numbers, then the ring starts again"
+b text 18.5,26.6 ""
+math 2 * 2147483648 = 4294967296
+example 4.3 the size of the ring in billions, rounded
+
+> In PostgreSQL each writing transaction gets the next number. Its rows keep it.
+quote PostgreSQL transaction IDs (XIDs) are 32-bit unsigned integers
+then move N R:40
+then move N R:60
+then show W from N
+then move N R:80
+then move N R:100
+
+> The half of the ring behind now is the past. The other half is the future.
+quote only half the 32-bit space is usable
+trace pa
+set l1 "blue: the past"
+then trace fa
+set l2 "orange: the future"
+then show B
+
+> The row is in the past, so a query sees it.
+quote the other half is what "in the past" means
+send Q W "sees" green
+
+> About 2 billion numbers later, the row is close to the border.
+quote 2,147,483,648 — usable XID space, half of 2^32 because comparisons are modular
+hide pa+fa
+then move N R:130
+move B R:310
+then move N R:160
+move B R:340
+then move N R:190
+move B R:10
+then move N R:210
+move B R:30
+then move N R:230
+move B R:50
+then show pb+fb
+set a "the row is about 2 billion numbers old"
+then send Q W "sees" green
+
+> Without a guard, it would fall into the future. No query would see it.
+quote to avoid wraparound data loss in database
+hide pb+fb
+then move N R:250
+move B R:70
+then show pc+fc
+paint W red
+set a "the row looks like one from the future"
+then send Q W red lost
+
+> Go back. So PostgreSQL stops 3 million numbers before that: no more writes.
+quote at fewer than 3 million remaining it refuses to assign new XIDs
+hide pc+fc
+paint W green
+then move N R:238
+move B R:58
+then show pd+fd
+paint N red
+set a "read-only until VACUUM has run"
+
+> Go further back. At 200 million, VACUUM freezes the row: it is past for ever.
+quote Autovacuum's freeze pass (autovacuum_freeze_max_age = 200M XIDs by default)
+hide pd+fd+N+B
+set a ""
+then move N R:77
+move B R:257
+paint N gold
+then show N+B+pe+fe
+set a "the row is 200 million numbers old"
+then show V
+then send V W "freeze" purple
+then paint W purple
+set W "frozen"
+
+> Now moves on past the old limit, and every query still sees the row.
+quote Autovacuum's freeze pass (autovacuum_freeze_max_age = 200M XIDs by default) exists to keep tables frozen long before that point.
+hide pe+fe+V
+set a ""
+then move N R:105
+move B R:285
+then move N R:135
+move B R:315
+then move N R:165
+move B R:345
+then move N R:195
+move B R:15
+then move N R:225
+move B R:45
+then move N R:250
+move B R:70
+then show pc+fc
+set a "a frozen row has no age, so the border does not matter"
+then send Q W "sees" green

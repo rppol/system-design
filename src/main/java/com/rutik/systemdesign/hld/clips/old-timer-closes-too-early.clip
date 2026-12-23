@@ -34,7 +34,7 @@ example 1 the first timer of this auction
 fill ax 30/160
 set c "19:00:00"
 then send o S "close" red
-then set S "closed, 1:50 too early"
+then set S "closed 1:50 early"
 paint S red
 expect 1 S red
 

@@ -781,6 +781,8 @@ The redo log is a circular buffer: new records are appended at the write positio
 
 In PostgreSQL's MVCC, UPDATE = delete old version + insert new version. The old version (dead tuple) is marked with xmax = committing transaction's ID but remains physically in the heap until VACUUM reclaims it. Dead tuples consume disk space and increase heap scan cost. On a table with 100M rows and 10% update rate per day: after 30 days without VACUUM, 30M dead tuples accumulate. A sequential scan reads them all. VACUUM removes dead tuples by marking their space as reusable (doesn't return space to OS — that requires VACUUM FULL, which takes an exclusive lock). Auto-vacuum triggers when the dead tuple count exceeds `autovacuum_vacuum_threshold` (default 50) + `autovacuum_vacuum_scale_factor` (default 0.2) × table row count — so a 100M-row table waits for 20M dead tuples before autovacuum touches it (PostgreSQL 18 added `autovacuum_vacuum_max_threshold`, default 100M, which caps the threshold only on tables above ~500M rows), which is why large hot tables normally get a per-table `autovacuum_vacuum_scale_factor` of 0.01 or lower via `ALTER TABLE ... SET`.
 
+<!-- clip vacuum-frees-dead-rows -->
+
 **Q: What is the LSM tree's space amplification and how does leveled compaction reduce it?**
 **Short:** Leveled compaction bounds space amplification near 1.1x by removing key overlap within a level, at higher write cost.
 

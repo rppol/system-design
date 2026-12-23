@@ -714,6 +714,8 @@ Establishing a PostgreSQL connection requires: TCP three-way handshake (~0.3ms),
 
 A connection in `idle in transaction` state has begun a transaction but is waiting (possibly indefinitely) without executing statements. While waiting, it holds: (1) row-level locks on any rows it has written or locked with `SELECT FOR UPDATE`; (2) transaction ID (XID) open, preventing VACUUM from collecting dead tuples older than this XID. A stalled `idle in transaction` connection can block other transactions and cause table bloat accumulation. Setting `idle_in_transaction_session_timeout = 30000` (30 seconds) in PostgreSQL automatically terminates any connection in this state for longer than 30 seconds, releasing its locks and XID. This is separate from `statement_timeout` (kills running statements) and `lock_timeout` (kills statements waiting for locks).
 
+<!-- clip idle-transaction-blocks-vacuum -->
+
 **Q: How do you right-size a connection pool for a microservice with mixed query types?**
 **Short:** Pool size should be derived from QPS times average query duration plus a headroom factor, not picked arbitrarily.
 
