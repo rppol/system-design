@@ -172,14 +172,14 @@ MCTS is sample-efficient for deep trees and naturally balances exploration/explo
 ```
 SELECTION                EXPANSION              SIMULATION           BACKPROP
 
-[Root N=10 V=6.2]        [Root]                 [Root]              [Root V=6.5]
+[Root N=10 V=6.2]        [Root]                 [Root]              [Root N=11 V=6.4]
    |                        |                      |                    |
-[A1 N=6 V=7.1]           [A1]                   [A1]                [A1 V=7.2]
+[A1 N=6 V=7.1]           [A1]                   [A1]                [A1 N=7 V=7.2]
    |                        |                      |                    |
-[A1a N=2 V=5.0]  -->  [A1a][A1b*new]  -->  rollout->reward=8  --> [A1a V=5.0]
-                                                                   [A1b V=8.0]
+[A1a N=2 V=5.0]  -->  [A1a][A1b*new]  -->  rollout->reward=8  --> [A1a N=2 V=5.0]
+                                                                   [A1b N=1 V=8.0]
 
-UCB1(A1a) = 5.0 + C*sqrt(ln(6)/2) = selected for expansion
+UCB1(A1a) = 5.0 + C*sqrt(ln(6)/2) = 6.33, but A1b was never tried, and an untried child goes first
 ```
 
 **The idea behind it.** "Pick the node with the best score, plus a bonus for how badly you have neglected it — so a mediocre node you have barely tried can still outrank a good node you have already checked ten times."
@@ -205,6 +205,10 @@ UCB1 is a two-term sum, and reading it as two terms in tension is the whole tric
   Halving the visit count lifts A1a's score by 6.8874 - 6.3346 = 0.5528
   without its value estimate changing at all.
 ```
+
+The backprop column is a running average: `V_new = (N x V + reward) / (N + 1)`. For A1, `(6 x 7.1 + 8) / 7 = 7.2`. For the root, `(10 x 6.2 + 8) / 11 = 6.4`. Nodes off the path keep their numbers.
+
+<!-- clip one-mcts-round-from-pick-to-backup -->
 
 **Why the `ln` and not a plain ratio.** The bonus uses `ln(N_parent)`, not `N_parent`, so as the search does more total work the exploration pressure grows very slowly — total visits have to multiply by `e` (about 2.72x) to add 1 to the numerator inside the square root. Drop `ln` and the bonus swamps the value term on long searches, degenerating MCTS into round-robin. Set `C = 0` and the opposite happens: the search becomes pure greedy DFS, locking onto whichever child happened to get a lucky first rollout. The tradeoff table calls this "UCB1-balanced"; the balance lives entirely in `C` and that logarithm.
 

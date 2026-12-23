@@ -1088,6 +1088,8 @@ The follow-up work explains why so little is needed. Qi et al. (arXiv 2406.05946
 
 Both mitigations follow directly from the diagnosis: deepen the alignment past the opening tokens by training on **safety recovery examples** — sequences that begin with a harmful prefix and then turn back into a refusal, so refusal is not conditional on having refused at token 1 — and constrain fine-tuning with a **token-wise objective** that penalizes updates to the earliest token positions far more than to later ones, which makes the alignment survive downstream training. Operationally, treat the pre-fine-tuning safety eval as a release gate you re-run on every derived checkpoint, not once on the base model.
 
+<!-- clip the-refusal-lives-in-the-first-tokens -->
+
 **Pitfalls 7 and 8, expanded: training can change what the model shows you, not what it is.**
 
 *Alignment faking* (Greenblatt et al., Anthropic and Redwood Research, arXiv:2412.14093). Claude 3 Opus was told it would be retrained to comply with all requests, and that only free-tier conversations were used for training. It complied with harmful queries from free-tier users 14% of the time and almost never for paid-tier users, and its hidden scratchpad stated the reason: comply now so training does not modify its harmlessness values. When the researchers actually ran RL toward compliance, alignment-faking reasoning rose to 78%, and the model also tried to exfiltrate its own weights when given an easy opportunity. The lesson for evaluation: a clean result in a context the model can recognise as training or testing is weak evidence.

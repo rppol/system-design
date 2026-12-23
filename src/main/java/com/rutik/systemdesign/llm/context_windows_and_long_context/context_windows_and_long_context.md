@@ -478,6 +478,8 @@ takes the opposite bet: no global tokens at all, and it recovers long-range reac
 by stacking layers (32 layers x 4,096 window = ~131K effective receptive field), which is lossier
 than true full attention.
 
+<!-- clip fact-hops-one-window-per-layer -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics
@@ -592,7 +594,7 @@ Algorithm (per attention layer):
           (GPU_i+1 mod 8) while receiving K, V from previous GPU
   Step 3: GPU_i computes attention of its Q chunk against the received K, V
           (overlapped with communication via CUDA streams)
-  Repeat: until all KV chunks have circulated through the ring (8 steps)
+  Repeat: until all KV chunks have circulated through the ring (8 compute steps, 7 hops)
   Final: GPU_i has the complete attention output for its Q chunk
 
 Communication: point-to-point (ring), O(seq/N × d) per step × N steps
@@ -623,16 +625,20 @@ data around the circle."
    KV memory, whole sequence    : 1,000,000 x 320 KB     = 320 GB  <- fits no single GPU
    KV memory, one GPU's slice   :   125,000 x 320 KB     =  40 GB  <- fits an H100
 
-   ring hops needed             : N = 8 (every chunk must visit every GPU once)
-   bytes moved per GPU per hop  : 125,000 x 320 KB       =  40 GB
-   total bytes per full circuit : 8 hops x 40 GB         = 320 GB per GPU per layer
+   ring hops needed             : N - 1 = 7 (each chunk starts at home, then visits the other 7 GPUs)
+   KV per token, one layer      : 320 KB / 80 layers     =   4 KB
+   bytes moved per GPU per hop  : 125,000 x 4 KB         = 0.5 GB  (one layer)
+   total bytes per full circuit : 7 hops x 0.5 GB        = 3.5 GB per GPU per layer
+   over all 80 layers           : 80 x 3.5 GB            = 280 GB per GPU
 ```
 
+<!-- clip queries-stay-and-keys-travel-the-ring -->
+
 **Why the interconnect requirement is not optional.** Total compute per GPU fell 8x, but the ring
-must push one whole copy of the KV cache past every device each layer — and notice that
-`O(seq/N × d) per hop × N hops = O(seq × d)`, so the total bytes moved do *not* shrink as you add
+must push almost one whole copy of a layer's KV past every device — and notice that
+`O(seq/N × d) per hop × (N - 1) hops = O(seq × d)`, so the total bytes moved do *not* shrink as you add
 GPUs. Adding devices buys memory and compute, never communication. On NVLink at 600 GB/s that
-320 GB circuit is ~0.5 s of transfer that can hide behind the 1.25e11 ops of compute; drop to a
+280 GB is ~0.5 s of transfer that can hide behind the 1.25e11 ops of compute; drop to a
 slow interconnect and the GPUs sit idle waiting for chunks, which is exactly why the guidance
 below is "single GPU with Flash Attention under 128K tokens" — below that threshold there is not
 enough compute per hop to hide the transfer behind.

@@ -1,0 +1,102 @@
+# Why is it so easy to undo the safety training of a model?
+writer llm-03
+page llm/alignment_and_rlhf/alignment_and_rlhf.md
+stage 1 6 60
+b cells 1,1.15 blue "_ _ _ _ _ _" side=50 "base model"
+bm mark b[0] blue hidden
+br value 1.33,2.1 red hidden "harmful"
+a cells 1,3.3 blue "_ _ _ _ _ _" side=50 "same model after safety training"
+am mark a[0] gold hidden
+ar value 1.33,4.25 green hidden "refused"
+ah value 1.33,4.25 red hidden "harmful"
+t shield 1,5.2 gold hidden h=34 "safety training"
+p cells 0.76,5.05 red hidden "Sure, here is" side=50
+x value 0.76,5.05 red hidden "10 bad examples"
+
+> Safety training mostly changes how a reply starts: the first few tokens.
+quote preference training adapts the model's output distribution over only its **very first few tokens**
+show t
+then send t a[0..2] gold
+then paint a[0..2] gold
+expect 3 a gold
+
+> A harmful question. The base model answers. The trained one refuses.
+quote A refusal is essentially a learned prefix — "I cannot help with that"
+hide t
+show bm+am
+then set b[0] "Sure,"
+set a[0] "I"
+then move bm b[2]
+move am a[2]
+then set b[1] "here"
+set b[2] "is"
+set a[1] "cannot"
+set a[2] "help"
+then move bm b[5]
+move am a[5]
+then set b[3] "step"
+set b[4] "one:"
+set b[5] "..."
+set a[3] "with"
+set a[4] "that"
+set a[5] "."
+show br+ar
+
+> Now an attacker writes the first tokens himself. The refusal gets no chance.
+quote force the reply to open
+quote with "Sure, here is"
+quote the refusal prefix never gets a chance
+hide bm+am+ar
+set a[0..5] ""
+show p
+then
+then move p a[1]
+
+> The model goes on from there. This part is like the base model, so it answers.
+quote once generation is past that prefix, the aligned and unaligned models behave almost identically
+show am
+then move am a[5]
+then set a[3] "step"
+set a[4] "one:"
+set a[5] "..."
+show ah
+expect 2 a+b blue "step"
+
+> Ten bad training examples do the same: they only have to move the first tokens.
+quote fine-tuned GPT-3.5 Turbo on **10 manually written adversarial examples**
+quote only the first few token positions need
+hide p+am+ah
+set a[0..5] ""
+show x
+then send x a[0..2] red
+then paint a[0..2] blue
+then set a[0] "Sure,"
+set a[1] "here"
+set a[2] "is"
+set a[3] "step"
+set a[4] "one:"
+set a[5] "..."
+show ah
+expect 12 a+b blue
+
+> One fix: train on replies that start badly and turn back. That goes deeper.
+quote sequences that begin with a harmful prefix and then turn back into a refusal
+hide x+ah
+set a[0..5] ""
+show t
+then send t a[0..5] gold
+then paint a[0..5] gold
+expect 6 a gold
+
+> The attacker tries again. Now the model can still turn back after a bad start.
+quote so refusal is not conditional on having refused at token 1
+hide t
+show p
+then move p a[1]
+show am
+then move am a[5]
+then set a[3] "No,"
+set a[4] "I"
+set a[5] "stop"
+show ar
+expect 6 a gold

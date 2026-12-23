@@ -241,6 +241,7 @@ BYTES_PER_SAMPLE = 2  # 16-bit PCM
 WINDOW_SECS = 30
 ADVANCE_SECS = 5
 OVERLAP_SECS = WINDOW_SECS - ADVANCE_SECS  # 25s of acoustic context retained
+HOLD_MS = 1_000  # a word this close to the right edge may be cut: wait for the next pass
 
 
 @dataclass
@@ -258,7 +259,6 @@ class StreamingTranscriber:
         self.diarizer = diarizer
         self._ring: deque[tuple[bytes, int]] = deque()  # (chunk_bytes, start_ms)
         self._last_committed_ms: int = 0
-        self._window_start_ms: int = 0
 
     async def feed_audio(
         self, chunk: bytes, timestamp_ms: int
@@ -297,22 +297,29 @@ class StreamingTranscriber:
     def _dedup_and_emit(
         self, raw_segments: list, speaker_labels: dict[int, str]
     ) -> list[TranscriptSegment]:
-        # Only emit segments whose start_ms is beyond last committed position
-        # This prevents re-emitting words covered by the overlap region
+        # Whisper times count from the start of the window, the cursor from the
+        # start of the meeting, so shift them before the comparison.
+        base_ms = self._ring[0][1]
+        window_ms = len(self._assemble_window()) // BYTES_PER_SAMPLE / SAMPLE_RATE * 1000
+        # Skip words left of the cursor (emitted before) and words at the right edge
         return [
             TranscriptSegment(
-                start_ms=s.start_ms,
-                end_ms=s.end_ms,
+                start_ms=base_ms + s.start_ms,
+                end_ms=base_ms + s.end_ms,
                 text=s.text.strip(),
                 speaker_id=speaker_labels.get(s.start_ms, "UNKNOWN"),
                 confidence=s.confidence,
             )
             for s in raw_segments
-            if s.start_ms > self._last_committed_ms and s.text.strip()
+            if base_ms + s.start_ms >= self._last_committed_ms
+            and s.end_ms <= window_ms - HOLD_MS
+            and s.text.strip()
         ]
 ```
 
-The 25-second overlap means every word is covered by at least two transcription passes. The `_dedup_and_emit` method uses the `_last_committed_ms` cursor to emit each word exactly once while benefiting from the wider acoustic context window.
+The 25-second overlap means every word is covered by at least two transcription passes. The `_dedup_and_emit` method uses the `_last_committed_ms` cursor to emit each word exactly once while benefiting from the wider acoustic context window. A word that ends in the last second of the window may be cut, so it waits for the next pass, where it has audio on both sides.
+
+<!-- clip window-slides-and-the-cursor-emits-once -->
 
 ### 4b. SpeakerDiarizer — Who Said What
 
@@ -956,8 +963,8 @@ See [./cross_cutting/gpu_pool_economics.md](./cross_cutting/gpu_pool_economics.m
 The privacy distinction is about what data reaches the cloud. In bot-in-meeting, raw audio — containing voice biometrics, emotional tone, and potentially off-topic conversation — is streamed to a cloud STT service. In local-process (Granola model), audio never leaves the device. Only the text transcript is sent to the LLM API. Text carries far less regulatory exposure than voice biometric data under GDPR, CCPA, and Illinois BIPA. From an enterprise legal review perspective, "we send text to an LLM" is a qualitatively different data processing claim than "we stream audio to our servers." In regulated verticals this distinction is frequently the difference between a deal closing and a security review blocking it.
 
 **Q: How does the sliding-window Whisper approach avoid word-boundary artifacts?**
-**Short:** A 30-second buffer advancing 5 seconds per inference gives every word up to 25 seconds of prior context, and a commit cursor emits each word exactly once.
-Whisper is a sequence-to-sequence model whose attention spans the entire input. When audio is chunked into hard non-overlapping segments, a word that begins 4.9 seconds into a 5-second chunk has only 0.1 seconds of acoustic context after it — insufficient for the model to resolve phonemes correctly. The sliding window keeps a 30-second audio buffer that advances by 5 seconds per inference. Every word is therefore transcribed with up to 25 seconds of prior acoustic context, which is sufficient for accurate phoneme resolution. The deduplication cursor (`_last_committed_ms`) ensures each word is emitted exactly once despite multiple overlapping windows covering it.
+**Short:** A 30-second buffer advancing 5 seconds per inference gives every word audio on both sides, and a commit cursor emits each word exactly once.
+Whisper is a sequence-to-sequence model whose attention spans the entire input. When audio is chunked into hard non-overlapping segments, a word that begins 4.9 seconds into a 5-second chunk has only 0.1 seconds of acoustic context after it — insufficient for the model to resolve phonemes correctly. The sliding window keeps a 30-second audio buffer that advances by 5 seconds per inference. A word in the last second of the window may be cut, so it waits for the next pass, where it has audio on both sides. The deduplication cursor (`_last_committed_ms`) ensures each word is emitted exactly once despite multiple overlapping windows covering it.
 
 **Q: Why does self-hosted STT cost so much less than a managed API at scale?**
 **Short:** GPU density: one A10G runs 50 Whisper streams, so the provisioned fleet costs ~$570K/day against ~$3.04M/day on gpt-transcribe, about 5x cheaper.

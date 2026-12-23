@@ -213,6 +213,8 @@ See also: [Multi-Region LLM Topology](./cross_cutting/multi_region_llm_topology.
 
 The router maps `(model_id, adapter_id)` to a healthy GPU pod. The naive approach — round-robin across all pods serving the requested model — is correct for throughput but catastrophic for KV-cache efficiency: consecutive requests from the same tenant land on different pods, so the shared-prefix KV cache is never reused, doubling TTFT for long system prompts.
 
+<!-- clip turn-two-lands-on-a-cold-pod -->
+
 ```python
 # BROKEN: round-robin ignores KV-cache affinity
 class NaiveModelRouter:

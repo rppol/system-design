@@ -905,8 +905,10 @@ Step 2: Target model verifies all 5 in ONE forward pass:
 Step 3: Accept [the][cat][sat], reject [on][mat]
         Sample corrected token after [sat] from target distribution
 
-Net: 3 tokens in ~1 target forward pass instead of 3 separate passes.
+Net: 4 tokens (3 accepted, 1 corrected) in ~1 target forward pass instead of 4.
 ```
+
+<!-- clip first-rejected-draft-token-ends-the-cycle -->
 
 **Speedup condition**: draft acceptance rate must be high enough that the overhead of running the draft model is worth it. Reported speedups cluster in the low single digits on repetitive text and can be *below* 1× when acceptance is poor — always measure on your own traffic rather than assuming a multiplier.
 

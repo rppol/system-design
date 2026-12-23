@@ -126,11 +126,11 @@ flowchart LR
 ### FSDP All-Gather / Reduce-Scatter Pattern (8 GPUs)
 
 ```
-Model layer L has 4B parameters = 16 GB in BF16
+Model layer L has 4B parameters = 16 GB in FP32, 8 GB in BF16
 
 Without FSDP: each GPU holds 16 GB for layer L alone  (OOM for 70B model on 80 GB GPU)
 
-With FSDP (full sharding):
+With FSDP (full sharding), shards kept in FP32:
 GPU 0: shard_0 (2 GB)   GPU 4: shard_4 (2 GB)
 GPU 1: shard_1 (2 GB)   GPU 5: shard_5 (2 GB)
 GPU 2: shard_2 (2 GB)   GPU 6: shard_6 (2 GB)
@@ -138,7 +138,7 @@ GPU 3: shard_3 (2 GB)   GPU 7: shard_7 (2 GB)
 
 FORWARD PASS (all-gather):
   Before computing layer L:
-  GPU 0..7 broadcast their shards -> every GPU briefly holds all 16 GB
+  GPU 0..7 send their shards in BF16 -> every GPU briefly holds all of layer L, 8 GB
   Compute forward activations
   Discard non-owned shards immediately after use
 
@@ -154,6 +154,8 @@ OPTIMIZER STATE (sharded):
   Peak optimizer memory per GPU = 3 x 2 GB = 6 GB (param + 2 moments)
   vs. 3 x 16 GB = 48 GB without sharding
 ```
+
+<!-- clip only-one-layer-is-whole-at-a-time -->
 
 ### Checkpoint and Eval-During-Training Timeline
 
@@ -742,7 +744,7 @@ Lesson: checkpoint frequency is not an engineering nicety. At scale, it is the p
 
 A team training a 70B model on 8× H100 (80 GB each) enabled both full FSDP sharding and PyTorch's `gradient_checkpointing_enable()`. Expected peak memory: ~20 GB (sharded 70B in bf16). Actual peak memory: 78 GB — nearly OOM.
 
-The interaction: during FSDP's backward pass, the all-gather materializes each group's full parameters (16 GB for a large FFN layer). Simultaneously, gradient checkpointing re-materializes activations for that same layer. Both events occur in the same backward hook, causing a ~32 GB spike for a single group. The team's first instinct — throttle the prefetch — was a no-op: throttling only bounds you to two consecutive groups co-resident, which is exactly the 32 GB they were already seeing.
+The interaction: during FSDP's backward pass, the all-gather materializes each group's full parameters (16 GB for a group of nine decoder layers, 1.75 GB each). Simultaneously, gradient checkpointing re-materializes activations for that same layer. Both events occur in the same backward hook, causing a ~32 GB spike for a single group. The team's first instinct — throttle the prefetch — was a no-op: throttling only bounds you to two consecutive groups co-resident, which is exactly the 32 GB they were already seeing.
 
 The fix that actually worked: call `fully_shard` once per decoder layer so a single FSDP group is one transformer block rather than a coarse module, and switch from full-model checkpointing to selective activation checkpointing (attention layers only, not FFN). That halves the co-resident footprint at the peak.
 
@@ -800,7 +802,7 @@ Write the checkpoint to a temporary directory, then atomically rename it to the 
 Loss spikes have four common root causes: (1) a corrupt or anomalous training batch (very long sequence, malformed tokenization, extreme token frequency imbalance); (2) a gradient accumulation normalization bug causing an effective LR spike; (3) learning rate too high for the current loss basin; (4) NaN propagation from a previous step reaching full magnitude. Detection: maintain a rolling mean of loss over the last 50 steps; flag any step where `current_loss > 3.0 × rolling_mean` as a spike. Recovery: roll back to the last valid checkpoint, skip the offending batch (or reshuffle the data order), and resume. For chronic spikes, lower the peak LR by 20-30% or increase warmup steps.
 
 **Q: How do you debug an OOM crash when using FSDP and gradient checkpointing together?**
-Profile peak memory per layer using `torch.cuda.memory_stats()` immediately before and after each FSDP unit's forward and backward. The spike almost always coincides with the all-gather materializing a large FFN layer at the same time gradient checkpointing re-materializes activations for the same layer. Fix in order of preference: (1) add `limit_all_gathers=True` to the FSDP constructor to serialize layer prefetching; (2) switch from full gradient checkpointing to selective checkpointing (attention layers only, skip FFN); (3) reduce micro-batch sequence length by 25% and compensate with more accumulation steps. Concrete numbers: a single 70B model FFN layer in BF16 is ~6 GB; with attention recomputation added during backward it can spike to 12 GB, which multiplied across simultaneous all-gather = OOM on 80 GB GPUs.
+Profile peak memory per layer using `torch.cuda.memory_stats()` immediately before and after each FSDP unit's forward and backward. The spike almost always coincides with the all-gather materializing a large group at the same time gradient checkpointing re-materializes activations for the same group. Fix in order of preference: (1) call `fully_shard` once per decoder layer, so that one group is one layer; (2) switch from full gradient checkpointing to selective checkpointing (attention layers only, skip FFN); (3) reduce micro-batch sequence length by 25% and compensate with more accumulation steps. Concrete numbers: one decoder layer of a 70B model with 80 layers has 0.875B parameters, 1.75 GB in BF16. A group of nine such layers is ~16 GB, and two groups in memory at once are ~32 GB on top of the shards and activations.
 
 **Q: Why is a linear warmup phase needed at the start of LLM training?**
 AdamW tracks exponentially weighted moving averages of gradients (first moment) and squared gradients (second moment), initialized to zero. In the first steps, these estimates are biased toward zero — the effective LR implied by the moment estimates is much smaller than the nominal LR. Linear warmup (ramp from near-zero to peak over 500-2000 steps) keeps the *applied* learning rate low while the moment estimates build up, avoiding large erratic updates before the second moment has stabilized. Without warmup, the first few batches apply enormous updates (since the denominator of Adam's update — the second moment — is near zero), often pushing the model into a very high loss region from which it is difficult to recover.

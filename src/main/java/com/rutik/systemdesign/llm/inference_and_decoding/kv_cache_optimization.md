@@ -46,7 +46,7 @@ Senior interviews probe this because **"how much memory does this deployment nee
 | **KV Quantization** (overview — see [optimization_and_quantization](../optimization_and_quantization/optimization_and_quantization.md)) | `bytes_per_element` | INT8/FP8/KIVI quantize cached K/V tensors | N/A (serving-time) | 2× (INT8), 4× (INT4/KIVI) | <1% with calibration |
 | **H2O (Heavy-Hitter Oracle)** | `seq_len` term | Continuously track cumulative attention per token; evict lowest-scoring | Yes | 50-75% | <1% |
 | **SnapKV** | `seq_len` term | One-time observation window, prune, then fixed cache | No (static) | 50-80% | <1% |
-| **StreamingLLM / attention sinks** | `seq_len` term | Keep first few "sink" tokens + sliding window, evict everything else | No (fixed policy) | 80-95% | 2-5% |
+| **StreamingLLM / attention sinks** | `seq_len` term | Keep first few "sink" tokens + sliding window, evict everything else | No (fixed policy) | Grows with length: 99% at 128K for 1,024 tokens | 2-5% |
 | **Scissorhands** | `seq_len` term | Persistence-of-importance: tokens important once tend to stay important | Yes (cheaper than H2O) | 80% | <1% |
 | **Cross-layer KV sharing (YOCO, CLA)** | `layers` term | Groups of layers share one KV cache instead of each computing its own | N/A (architecture) | 2× (CLA-2); ~`L`× (YOCO — one global cache for the whole model) | Minimal, requires training |
 | **PagedAttention** (cross-link [vLLM Deep Dive](../vllm_deep_dive/vllm_deep_dive.md)) | fragmentation, not total size | Block-based virtual memory for KV cache | N/A (memory mgmt) | Recovers ~60-80% of memory lost to fragmentation | None (lossless) |
@@ -121,7 +121,7 @@ Llama-3-70B's 140GB of BF16 weights already need 2×H100 (160GB), leaving only 2
 Full KV cache (128K context, 70B model, ~41 GB):
   [tok_0][tok_1][tok_2] ......................... [tok_131067][tok_131071]
 
-StreamingLLM (fixed policy, ~2-5% kept):
+StreamingLLM (fixed policy, fixed size, 516 of 131,072 = 0.4% kept):
   [sink_0..3]                          [recent_(n-508)..n]
    ^ first 4 tokens, NEVER evicted      ^ sliding window, last ~512 tokens
    (attention sinks)                    MID-CONTEXT IS GONE — model literally
@@ -597,7 +597,7 @@ can outlive a 40 GiB one.
 
 **Why the 4 sink tokens are not a rounding error.** They are 0.4% of a 1024-slot cache and removing them does not save measurable memory — the reason they exist is the softmax. Attention weights must sum to 1, so when no cached token is a good match the model dumps the leftover mass onto the earliest positions it can always see. Evict them and that mass has nowhere to go; it gets forced onto semantically irrelevant tokens, and the distortion compounds through all 80 layers. This is the difference between a policy that degrades 2-5% and one that produces a perplexity cliff at exactly the step the window first passes position 0.
 
-**Tradeoff**: 80-95% memory reduction, **constant** memory regardless of generation length (genuinely unbounded streaming) — but mid-context information is permanently lost. Only safe when the task doesn't require recalling arbitrary earlier content (e.g., a streaming summarization agent that only needs recent context plus a fixed "anchor"; NOT safe for long-document QA where the answer might be anywhere in the document).
+**Tradeoff**: a saving that grows with length (99% at 128K), **constant** memory regardless of generation length (genuinely unbounded streaming) — but mid-context information is permanently lost. Only safe when the task doesn't require recalling arbitrary earlier content (e.g., a streaming summarization agent that only needs recent context plus a fixed "anchor"; NOT safe for long-document QA where the answer might be anywhere in the document).
 
 ### 6.8 Scissorhands — cheaper dynamic eviction via persistence of importance
 
@@ -717,6 +717,8 @@ def fixed_sliding_window_with_sinks(
 # eliminates the cliff entirely -- this is precisely StreamingLLM's
 # contribution: not "compress more," but "compress THIS WAY, not that way."
 ```
+
+<!-- clip first-four-stay-while-the-window-rolls -->
 
 ### 6.12 Offloading and tiering — the lever that throws nothing away
 

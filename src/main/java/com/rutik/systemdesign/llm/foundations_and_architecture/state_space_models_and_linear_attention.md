@@ -334,13 +334,13 @@ All three projections (delta\_t, B\_t, C\_t) are input-dependent — this is the
 Sequential (O(N) depth):           Parallel scan (O(log N) depth):
 
  h1   h2   h3   h4                  Step 1: combine adjacent pairs
-  |    |    |    |                    (A1,B1)o(A2,B2) (A3,B3)o(A4,B4)
+  |    |    |    |                    (A2,B2)o(A1,B1) (A4,B4)o(A3,B3)
   v    v    v    v                          |               |
  step step step step                        v               v
   (one at a time)                        (A12,B12)      (A34,B34)
 
                                     Step 2: combine the pair-results
-                                          (A12,B12)o(A34,B34)
+                                          (A34,B34)o(A12,B12)
                                                 |
                                                 v
                                           (A1234,B1234)
@@ -558,8 +558,8 @@ class ChunkwiseLinearAttention(nn.Module):
             qc, kc, vc = q[:, start:end], k[:, start:end], v[:, start:end]
 
             # Intra-chunk: small quadratic attention (no softmax -- linear)
-            intra = torch.einsum("bthd,bshd->bths", qc, kc).tril()  # causal within chunk
-            intra_out = torch.einsum("bths,bshd->bthd", intra, vc)
+            intra = torch.einsum("bthd,bshd->bhts", qc, kc).tril()  # causal within chunk
+            intra_out = torch.einsum("bhts,bshd->bthd", intra, vc)
 
             # Cross-chunk: read the carried-forward STATE (this is the SSM-like part)
             cross_out = torch.einsum("bthd,bhde->bthe", qc, state)
@@ -621,11 +621,13 @@ S   = S + beta_t * torch.outer(k_t, v_t - old)
 ```
 
 This is the classical Widrow-Hoff delta rule, i.e. exactly one gradient step on
-`0.5 * ||S^T k_t - v_t||^2` with step size `beta_t`: at `beta_t = 1` the state's answer for `k_t`
+`0.5 * ||S^T k_t - v_t||^2` with step size `beta_t`: at `beta_t = 1` and a key of length 1, the state's answer for `k_t`
 is overwritten with `v_t` and directions orthogonal to `k_t` are mathematically untouched; at
 `beta_t = 0` nothing is written. Compare with the plain linear-attention update of Section 6.3,
 `S += outer(k_t, v_t)`, which *accumulates* the new value on top of the stale one and leaves the
 read to average the two — the mechanism behind the recall weakness in Section 8.1.
+
+<!-- clip delta-rule-rewrites-one-key-and-leaves-the-rest -->
 
 **Gated DeltaNet** (Yang, Kautz & Hatamizadeh, NVIDIA, 2024) keeps both knobs, because they do
 different jobs — the gate gives rapid, wholesale erasure (useful at a document boundary), the delta

@@ -1,0 +1,136 @@
+# GRPO: how a group of answers grades itself
+writer llm-03
+page llm/alignment_and_rlhf/grpo_and_rlvr.md
+stage 1 5.7 60
+P plot 1,2.3 w=352 h=200 x=0.5..8.5 y=-0.7..1.9
+lg curve P green hidden "1,0.65 1,1.2 1,0.65 2,0.65 2,1.2 2,0.65 3,0.65 3,1.2 3,0.65 4,0.65 4,1.0 4,0.65"
+lr curve P red hidden "5,0.65 5,0.2 5,0.65 6,0.65 6,0.2 6,0.65 7,0.65 7,0.2 7,0.65 8,0.65 8,0.0 8,0.65"
+xg curve P green hidden "1,0.65 1,1.664 1,0.65 2,0.65 2,1.664 2,0.65 3,0.65 3,1.664 3,0.65 4,0.65 4,1.295 4,0.65"
+xr curve P red hidden "5,0.65 5,-0.179 5,0.65 6,0.65 6,-0.179 6,0.65 7,0.65 7,-0.179 7,0.65 8,0.65 8,-0.548 8,0.65"
+m curve P gold hidden "0.5,0.65 8.5,0.65"
+z curve P gold hidden "0.5,1 8.5,1"
+d1 dot P:1,1.75 blue hidden
+d2 dot P:2,1.75 blue hidden
+d3 dot P:3,1.75 blue hidden
+d4 dot P:4,1.75 blue hidden
+d5 dot P:5,1.75 blue hidden
+d6 dot P:6,1.75 blue hidden
+d7 dot P:7,1.75 blue hidden
+d8 dot P:8,1.75 blue hidden
+mt text P:7,0.8 ""
+zt text P:7,1.22 ""
+v cells 1,5 grey "_ _ _ _ _ _ _ _" side=40 tall=32 below "score of each answer"
+
+> GRPO asks a model the same question eight times. Each dot is one answer.
+quote Eight sampled responses to one math prompt
+show d1+d2+d3+d4+d5+d6+d7+d8
+expect 8 d1+d2+d3+d4+d5+d6+d7+d8 blue
+
+> A check scores each answer: 1 for correct, and 0.2 for the right form.
+quote Here `math_reward` (1.0) plus `format_reward` (0.2)
+quote correct, missing <think> tags    1.0
+quote wrong, well-formed               0.2
+quote wrong, malformed                 0.0
+quote correct, well-formed             1.2
+move d1 P:1,1.2
+move d2 P:2,1.2
+move d3 P:3,1.2
+move d4 P:4,1.0
+move d5 P:5,0.2
+move d6 P:6,0.2
+move d7 P:7,0.2
+move d8 P:8,0.0
+then set v[0] "1.2"
+set v[1] "1.2"
+set v[2] "1.2"
+set v[3] "1.0"
+set v[4] "0.2"
+set v[5] "0.2"
+set v[6] "0.2"
+set v[7] "0.0"
+
+> What is a good score here? The group answers that itself: its mean is 0.65.
+quote mean(r) = (1.2+1.2+1.2+1.0+0.2+0.2+0.2+0.0) / 8  =  5.2 / 8  =  0.65
+trace m
+then set mt "mean 0.65"
+
+> Only the distance from the mean counts. Above it is a plus, below a minus.
+quote Score every response against the average of the other attempts at the *same* prompt
+quote correct, well-formed             1.2       +0.55
+quote correct, missing <think> tags    1.0       +0.35
+quote wrong, well-formed               0.2       -0.45
+quote wrong, malformed                 0.0       -0.65
+set v "distance from the mean"
+trace lg+lr
+set v[0] "0.55"
+paint v[0] green
+set v[1] "0.55"
+paint v[1] green
+set v[2] "0.55"
+paint v[2] green
+set v[3] "0.35"
+paint v[3] green
+set v[4] "-0.45"
+paint v[4] red
+set v[5] "-0.45"
+paint v[5] red
+set v[6] "-0.45"
+paint v[6] red
+set v[7] "-0.65"
+paint v[7] red
+expect 4 v green
+expect 4 v red
+
+> Divide by the spread, 0.54. That puts easy and hard questions on one scale.
+quote Divides out prompt difficulty so easy and hard prompts contribute comparably
+quote std(r)  = 0.5425
+math 0.5425 * 1 = 0.54
+math 0.55 / 0.5425 = 1.01
+math 0.35 / 0.5425 = 0.65
+math 0 - 0.45 / 0.5425 = -0.83
+math 0 - 0.65 / 0.5425 = -1.20
+trace xg+xr
+move d1 P:1,1.664
+move d2 P:2,1.664
+move d3 P:3,1.664
+move d4 P:4,1.295
+move d5 P:5,-0.179
+move d6 P:6,-0.179
+move d7 P:7,-0.179
+move d8 P:8,-0.548
+then set v "push: up means more of this, down means less"
+set v[0] "1.01"
+set v[1] "1.01"
+set v[2] "1.01"
+set v[3] "0.65"
+set v[4] "-0.83"
+set v[5] "-0.83"
+set v[6] "-0.83"
+set v[7] "-1.20"
+expect 4 v green
+expect 4 v red
+
+> All eight right? Each sits on the mean, gets no push, and teaches nothing.
+quote mean = 8/8 = 1.0     std = 0.0
+quote A_i = 0 for every i                  gradient contribution: exactly 0
+quote ALL CORRECT      r = [1,1,1,1,1,1,1,1]
+hide lg+lr+xg+xr
+hide m
+set mt ""
+set v "score of each answer"
+set v[0..7] ""
+paint v[0..7] grey
+move d1 P:1,1
+move d2 P:2,1
+move d3 P:3,1
+move d4 P:4,1
+move d5 P:5,1
+move d6 P:6,1
+move d7 P:7,1
+move d8 P:8,1
+then set v[0..7] "1.0"
+trace z
+then set zt "mean 1.0"
+then set v "push"
+set v[0..7] "0"
+expect 8 v grey "0"

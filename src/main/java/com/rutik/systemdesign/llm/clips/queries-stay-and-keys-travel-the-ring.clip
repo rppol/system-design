@@ -1,0 +1,131 @@
+# Ring attention: a text too long for one GPU
+writer llm-03
+page llm/context_windows_and_long_context/context_windows_and_long_context.md
+stage 1 6 60
+O ring 1,2.75 r=120
+I ring 1,2.75 r=52
+T value 1,2.75 grey "1M tokens"
+q0 value O:0 gold hidden "Q0"
+q1 value O:45 blue hidden "Q1"
+q2 value O:90 blue hidden "Q2"
+q3 value O:135 blue hidden "Q3"
+q4 value O:180 blue hidden "Q4"
+q5 value O:225 blue hidden "Q5"
+q6 value O:270 blue hidden "Q6"
+q7 value O:315 blue hidden "Q7"
+k0 value I:0 purple hidden "0"
+k1 value I:45 purple hidden "1"
+k2 value I:90 purple hidden "2"
+k3 value I:135 purple hidden "3"
+k4 value I:180 purple hidden "4"
+k5 value I:225 purple hidden "5"
+k6 value I:270 purple hidden "6"
+k7 value I:315 purple hidden "7"
+s cells 1,5.75 grey hidden "_ _ _ _ _ _ _ _" side=34 tall=28 "chunks that Q0 has met"
+b1 bar 1,5.6 grey hidden w=150 0 "all chunks" "320 GB"
+b2 bar 1,6 purple hidden w=150 0 "on each GPU" "40 GB"
+
+> Attention matches each token with all others. Eight GPUs share 1M tokens.
+quote Sequence: 1M tokens split across 8 GPUs
+example 0..7 the numbers of the eight GPUs and of their chunks
+then show q0+q1+q2+q3+q4+q5+q6+q7 from T
+then show k0+k1+k2+k3+k4+k5+k6+k7 from T
+then hide T
+expect 8 k0+k1+k2+k3+k4+k5+k6+k7 purple
+
+> Outside: the queries of each GPU (Q). Inside: its chunk of keys and values.
+quote Each GPU holds its Q, K, V chunks
+quote GPU_i computes attention of its Q chunk against its local K, V
+example 0..7 the numbers of the eight GPUs and of their chunks
+show s
+then send k0 q0 gold
+then set s[0] "0"
+paint s[0] gold
+expect 1 s gold
+
+> Each chunk moves one GPU on, all at once. The queries stay and match again.
+quote GPU_i sends its K, V to the NEXT GPU in the ring
+quote GPU_i computes attention of its Q chunk against the received K, V
+move k0 I:45
+move k1 I:90
+move k2 I:135
+move k3 I:180
+move k4 I:225
+move k5 I:270
+move k6 I:315
+move k7 I:0
+then set s[7] "7"
+paint s[7] gold
+expect 2 s gold
+
+> And again, until each chunk was at each GPU.
+quote Repeat: until all KV chunks have circulated through the ring
+move k0 I:90
+move k1 I:135
+move k2 I:180
+move k3 I:225
+move k4 I:270
+move k5 I:315
+move k6 I:0
+move k7 I:45
+then set s[6] "6"
+paint s[6] gold
+then move k0 I:135
+move k1 I:180
+move k2 I:225
+move k3 I:270
+move k4 I:315
+move k5 I:0
+move k6 I:45
+move k7 I:90
+then set s[5] "5"
+paint s[5] gold
+then move k0 I:180
+move k1 I:225
+move k2 I:270
+move k3 I:315
+move k4 I:0
+move k5 I:45
+move k6 I:90
+move k7 I:135
+then set s[4] "4"
+paint s[4] gold
+then move k0 I:225
+move k1 I:270
+move k2 I:315
+move k3 I:0
+move k4 I:45
+move k5 I:90
+move k6 I:135
+move k7 I:180
+then set s[3] "3"
+paint s[3] gold
+then move k0 I:270
+move k1 I:315
+move k2 I:0
+move k3 I:45
+move k4 I:90
+move k5 I:135
+move k6 I:180
+move k7 I:225
+then set s[2] "2"
+paint s[2] gold
+then move k0 I:315
+move k1 I:0
+move k2 I:45
+move k3 I:90
+move k4 I:135
+move k5 I:180
+move k6 I:225
+move k7 I:270
+then set s[1] "1"
+paint s[1] gold
+expect 8 s gold
+
+> Now each Q met all keys. Yet a GPU stored 40 GB of them, and not all 320 GB.
+quote KV memory, whole sequence    : 1,000,000 x 320 KB     = 320 GB
+quote KV memory, one GPU's slice   :   125,000 x 320 KB     =  40 GB
+hide s
+show b1+b2
+then fill b1 1
+fill b2 1/8

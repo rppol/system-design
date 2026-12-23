@@ -1,0 +1,85 @@
+# Prefix cache: why the next turn of a chat must go to the same replica
+writer llm-04
+page llm/inference_engines/inference_engines.md
+stage 1 5.8 50
+R gateway 1,1.1 purple h=34 beside "router" "round-robin"
+s1 graphics-card 0.561,3.75 blue h=26 "1"
+s2 graphics-card 0.686,3.75 blue h=26 "2"
+s3 graphics-card 0.811,3.75 blue h=26 "3"
+s4 graphics-card 0.936,3.75 blue h=26 "4"
+s5 graphics-card 1.061,3.75 blue h=26 "5"
+s6 graphics-card 1.186,3.75 blue h=26 "6"
+s7 graphics-card 1.311,3.75 blue h=26 "7"
+s8 graphics-card 1.436,3.75 blue h=26 "8"
+p1 value 0.591,4.75 gold hidden "prompt"
+p3 value 0.811,4.75 gold hidden "prompt"
+p5 value 1.061,4.75 gold hidden "prompt"
+q0 dot 1,1.15 orange hidden ""
+q1 dot 1,1.15 orange hidden ""
+q2 dot 1,1.15 orange hidden ""
+q3 dot 1,1.15 orange hidden ""
+q4 dot 1,1.15 orange hidden ""
+n0 dot 1,1.15 orange hidden ""
+n1 dot 1,1.15 orange hidden ""
+n2 dot 1,1.15 orange hidden ""
+t text 1,5.6 ""
+
+> 8 replicas run one model. Replica 3 reads the prompt of a chat and keeps it.
+quote 8 replicas, round-robin, 2,000-token shared system prompt
+quote turn 1 -> replica 3   (miss: prefills 2,000 tokens)
+quote The prefix cache lives in one replica's GPU memory.
+example 1..8 names of the replicas
+send R s3 "turn 1"
+then show p3
+set t "2,000 tokens read"
+
+> Round-robin sends turn 2 to replica 5. It has no copy, so it reads it all again.
+quote turn 2 -> replica 5   (miss: prefills 2,000 tokens again)
+math 2000 + 2000 = 4000
+send R s5 "turn 2"
+then show p5
+set t "4,000 tokens read"
+
+> Turn 3 goes to replica 1. The replicas do not share what they store.
+quote turn 3 -> replica 1   (miss: ...)
+quote It is not shared.
+math 4000 + 2000 = 6000
+send R s1 "turn 3"
+then show p1
+set t "6,000 tokens read"
+
+> Go back. A prefix-aware router sends each turn to the replica with the prompt.
+quote all turns of one conversation -> the replica that already holds the prefix
+hide p1+p5
+set R "prefix-aware"
+set t "2,000 tokens read"
+then send R s3 "turn 2" green
+then send R s3 "turn 3" green
+then paint s3 green
+
+> But one large customer uses one prompt, so all its requests wait at one replica.
+quote pins every request from a hot tenant onto one replica and leaves the rest idle
+quote one replica at 100% while seven idle
+hide t
+then show q0
+then move q0 0.811,2.95
+then show q1
+then move q1 0.811,2.63
+then show q2
+then move q2 0.811,2.31
+then show q3
+then move q3 0.811,1.99
+then show q4
+then move q4 0.811,1.67
+then paint s3 red
+
+> So a router must watch the queues too. Past a limit it takes the shortest one.
+quote route for cache locality until the imbalance crosses a threshold, then route for load
+quote falls back to shortest-queue
+set R "prefix, then load"
+then show n0
+then move n0 1.186,2.95
+show n1
+then move n1 1.311,2.95
+show n2
+then move n2 1.436,2.95

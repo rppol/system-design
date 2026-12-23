@@ -1043,6 +1043,8 @@ ivf.remove_ids(faiss.IDSelectorBatch(np.array([200])))
 # ids 100, 300, 400 are UNCHANGED. This is the behaviour you expected.
 ```
 
+<!-- clip survivors-move-down-and-ids-point-elsewhere -->
+
 The behaviour matrix:
 
 | Index | `remove_ids` | Id behaviour |

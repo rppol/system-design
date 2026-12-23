@@ -1,0 +1,77 @@
+# Two ways to split a big model: one makes it fit, one makes it fast
+writer llm-04
+page llm/local_ai/local_ai_hardware_and_sizing.md
+stage 1 5.5 50
+M cells 1,2.88 grey "_ _ _ _|_ _ _ _|_ _ _ _|_ _ _ _" side=32 tall=24 "the weights: 4 layers, one per row"
+t1 text 0.744,0.74 hidden "cut between layers"
+t2 text 1.256,0.74 hidden "cut through each layer"
+P cells 0.744,1.86 blue hidden "_ _ _ _|_ _ _ _" side=32 tall=24 "box 1"
+Q cells 0.744,3.90 blue hidden "_ _ _ _|_ _ _ _" side=32 tall=24 below "box 2"
+a cells 1.081,2.88 blue hidden "_|_|_|_" side=32 tall=24 "box 1"
+b cells 1.197,2.88 blue hidden "_|_|_|_" side=32 tall=24 "box 2"
+c cells 1.314,2.88 blue hidden "_|_|_|_" side=32 tall=24 "box 3"
+d cells 1.431,2.88 blue hidden "_|_|_|_" side=32 tall=24 "box 4"
+y0 cells 1.256,2.32 gold hidden "_" side=166 tall=2
+y1 cells 1.256,2.88 gold hidden "_" side=166 tall=2
+y2 cells 1.256,3.44 gold hidden "_" side=166 tall=2
+y3 cells 1.256,4.00 gold hidden "_" side=166 tall=2
+b1 bar 0.744,5.14 green w=140 hidden 0 "" ""
+b2 bar 1.256,5.14 green w=140 hidden 0 "" ""
+s1 text 0.744,5.58 hidden ""
+s2 text 1.256,5.58 hidden ""
+
+> A machine reads its weights for each token. This model is too big for one box.
+quote Bytes read per token is active parameters times bits per weight
+quote NVFP4 | does not fit
+example 1..4 layers and boxes of a small picture
+
+> One way: cut between the layers. Box 1 gets the first half, box 2 the rest.
+quote Pipeline parallelism puts consecutive layers on different machines.
+hide M
+then show P+Q from M
+show t1
+
+> Box 1 reads while box 2 waits. Then box 2 reads while box 1 waits. No time won.
+quote a single request still visits each stage in turn, so batch-1 speed does not rise
+paint P[0,0] green
+then paint P[0,1] green
+then paint P[0,2] green
+then paint P[0,3] green
+then paint P[1,0] green
+then paint P[1,1] green
+then paint P[1,2] green
+then paint P[1,3] green
+then send P Q
+then paint Q[0,0] green
+then paint Q[0,1] green
+then paint Q[0,2] green
+then paint Q[0,3] green
+then paint Q[1,0] green
+then paint Q[1,1] green
+then paint Q[1,2] green
+then paint Q[1,3] green
+
+> The other way: cut through each layer. All four boxes get a part of every layer.
+quote Tensor parallelism splits every layer across machines
+show a+b+c+d from M
+show t2
+
+> All four read at the same time. After each layer they join their results.
+quote all-reduces after each, so each machine reads only its share of the weights per token
+paint a[0]+b[0]+c[0]+d[0] green
+then show y0
+then paint a[1]+b[1]+c[1]+d[1] green
+then show y1
+then paint a[2]+b[2]+c[2]+d[2] green
+then show y2
+then paint a[3]+b[3]+c[3]+d[3] green
+then show y3
+
+> Apple ran an 816B model both ways. Four boxes that read together won clearly.
+quote Muse Spark Open 816B-A42B NVFP4 | does not fit | 36.73 tok/s (2x pipeline: 15.74)
+quote makes the 816B model fit on two machines but does not speed up a single stream
+show b1+b2+s1+s2
+then fill b1 15.74/36.73
+fill b2 1
+set s1 "15.74 tokens a second"
+set s2 "36.73 tokens a second"

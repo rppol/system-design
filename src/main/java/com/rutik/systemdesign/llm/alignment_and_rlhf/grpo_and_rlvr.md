@@ -236,6 +236,8 @@ the push responses 1-3 get, purely for dropping the `<think>` tags — that is t
 doing its job. And the advantages sum to zero, not approximately but structurally: subtracting the
 mean forces it.
 
+<!-- clip the-group-grades-itself-on-a-curve -->
+
 **Where the value network went.** Sum-to-zero is exactly the property a baseline exists to provide
 — it is what makes the policy gradient unbiased while cutting its variance. PPO buys that property
 with a trained critic; GRPO gets it free from G extra samples of a prompt it was going to sample
@@ -448,9 +450,10 @@ worked, so the entire learning signal for a prompt is decided by the count `k` �
     wrong   response :  A = (0 - 0.25) / 0.4629  =  -0.540
 ```
 
-Case C shows the second thing the `std` division buys: on a hard prompt (`k = 2`) the two winners
+Case C shows what subtracting the mean does on a hard prompt (`k = 2`): the two winners
 each get `+1.620` while the six losers absorb only `-0.540` apiece — a rare success is loud, and a
-common failure is quiet. Notice the advantages still sum to zero: `2(+1.620) + 6(-0.540) = 0`.
+common failure is quiet. The `std` division scales both sides alike and leaves that 3 to 1 ratio
+as it is. Notice the advantages still sum to zero: `2(+1.620) + 6(-0.540) = 0`.
 
 **Why this makes prompt difficulty selection the whole game.** Group difficulty is not a matter of
 taste; it is a binomial, and the waste rate is computable in advance:

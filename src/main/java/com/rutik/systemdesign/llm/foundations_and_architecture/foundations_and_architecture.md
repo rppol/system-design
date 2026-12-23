@@ -704,7 +704,7 @@ Saturation is fatal because softmax's gradient is proportional to `p × (1 - p)`
 
 ### Sliding Window Attention — Detailed Mechanics
 
-Standard causal attention at position `i` computes scores against all positions `0..i-1`, producing an `[n x n]` lower-triangular matrix. Sliding window attention restricts this to positions `max(0, i-W)..i-1`:
+Standard causal attention at position `i` computes scores against all positions `0..i`, producing an `[n x n]` lower-triangular matrix. Sliding window attention restricts this to the last `W` positions, the token itself included: `max(0, i-W+1)..i`:
 
 ```
 Full causal mask (n=8):        Sliding window mask (n=8, W=3):
@@ -725,15 +725,18 @@ At n=32K, W=4096: full causal is n(n+1)/2 = 537M cells vs the window's
 
 **Information propagation through layer stacking:**
 ```
-Layer 1: Token at position i sees positions [i-W, i]
-Layer 2: Token at position i sees positions [i-2W, i]  (because tokens at i-W already saw i-2W)
+Reach of one layer: r = W - 1 tokens back
+Layer 1: Token at position i sees positions [i-r, i]
+Layer 2: Token at position i sees positions [i-2r, i]  (because the token at i-r already saw i-2r)
 ...
-Layer L: Token at position i sees positions [i-L*W, i]
+Layer L: Token at position i sees positions [i-L*r, i], about L*W tokens for a large W
 
 Mistral 7B: W=4096, L=32 layers
   -> Effective span = 32 * 4096 = 131,072 tokens
   -> Far exceeds the 32K context window
 ```
+
+<!-- clip fact-hops-one-window-per-layer -->
 
 **Rolling KV cache** pairs naturally with sliding window attention. Instead of caching all past keys/values (growing linearly with sequence length), maintain a circular buffer of size W per layer:
 
@@ -1195,7 +1198,7 @@ Attention sink refers to the observation that transformer models assign dispropo
 **Q: How does sliding window attention achieve long-range information flow despite each layer only seeing a local window?**
 **Short:** Stacking L layers of window W lets information propagate L*W tokens total, so Mistral 7B's W=4096 over 32 layers reaches a 131,072-token effective span.
 
-Sliding window attention restricts each token to attend only to the W previous tokens within a single layer, reducing per-layer complexity from O(n^2) to O(n * W). Long-range information flows through layer stacking: at layer 1, token i sees positions [i-W, i]; at layer 2, it effectively sees [i-2W, i] because tokens at position i-W already incorporated information from i-2W in the previous layer. With L layers and window W, the effective attention span is L * W tokens. Mistral 7B uses W=4096 and 32 layers, giving an effective span of 131,072 tokens — far exceeding its 32K context window. The practical benefit extends to memory: a rolling KV cache stores only W entries per layer in a circular buffer instead of the full sequence length, saving ~87% KV cache memory at 32K context. This fixed-size cache means memory does not grow with sequence length, which is critical for streaming and long-document inference.
+Sliding window attention restricts each token to attend only to the W previous tokens within a single layer, reducing per-layer complexity from O(n^2) to O(n * W). Long-range information flows through layer stacking: at layer 1, token i sees about W positions back; at layer 2, about 2W, because the token at the far edge of its window already took in its own window in the previous layer. With L layers and window W, the effective attention span is about L * W tokens. Mistral 7B uses W=4096 and 32 layers, giving an effective span of 131,072 tokens — far exceeding its 32K context window. The practical benefit extends to memory: a rolling KV cache stores only W entries per layer in a circular buffer instead of the full sequence length, saving ~87% KV cache memory at 32K context. This fixed-size cache means memory does not grow with sequence length, which is critical for streaming and long-document inference.
 
 **Q: What is the difference between Pre-LN and Post-LN, and why do nearly all modern LLMs use Pre-LN?**
 **Short:** Pre-LN keeps the residual path free of normalization so gradients reach early layers undistorted, making it far more stable to train at scale than Post-LN.

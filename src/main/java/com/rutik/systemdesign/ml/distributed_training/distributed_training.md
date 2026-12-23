@@ -340,6 +340,8 @@ flowchart LR
 
 Each rank permanently holds only 1/N of parameters, gradients, and optimizer state — with mixed-precision Adam that is `P × 16 bytes / N` for a model of `P` parameters (2 BF16 param + 2 BF16 grad + 12 FP32 master/m/v; the itemized bill is below), so 7B on 64 GPUs is `112 GB / 64 = 1.75 GB` per rank — in FSDP2 each parameter is its own per-parameter `DTensor` shard rather than a flattened buffer. Before a layer runs, AllGather transiently materializes its full weights, which are freed right after; after backward, ReduceScatter distributes reduced gradients back to shards — trading roughly 2× the communication of DDP for a linear cut in per-GPU memory.
 
+<!-- clip only-one-layer-is-whole-at-a-time -->
+
 ### Pipeline parallelism: 1F1B schedule and the bubble
 
 ```

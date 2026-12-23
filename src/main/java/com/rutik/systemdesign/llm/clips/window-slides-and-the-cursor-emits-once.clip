@@ -1,0 +1,71 @@
+# Live captions: how to cut a stream of speech and lose no word
+writer llm-03
+page llm/case_studies/design_ai_meeting_assistant.md
+stage 8 4.7 60
+T cells 4.5,1.5 grey "_ _ _ _ _ _ _ _" side=41 tall=30
+a value 6.5,0.79 purple "action item"
+c6 cells 6,1.5 red hidden "_" side=41 tall=30
+c7 cells 7,1.5 red hidden "_" side=41 tall=30
+t6 text 5.7,3.6 ""
+t7 text 7.2,3.6 ""
+hh text 4.8,3.6 right ""
+w bar 3.5,2 gold w=266 hidden 1 "" ""
+wt text 3.5,2.35 ""
+pt text 0.55,3 left ""
+p bar 4.5,3.4 green w=356 hidden 0 "" ""
+m mark 1,3.25 green hidden "cursor"
+k value 6.5,0.79 purple hidden "action item"
+
+> One box is 5 seconds of speech. Cut there, and "action item" is cut too.
+quote fixed non-overlapping 5-second chunks
+quote "action item" spoken across a boundary
+set hh "the model hears:"
+show c6
+then move c6 5.7,3
+then set t6 "actionable"
+show c7
+then move c7 7.2,3
+then set t7 "nothing"
+
+> Better: hear 30 seconds at once. Words at the edge may be cut, so they wait.
+quote sliding 30-second window with 5-second advance and deduplication
+quote A word that ends in the last second of the window may be cut, so it waits for the next pass
+hide c6+c7
+set t6 ""
+set hh ""
+set t7 ""
+show w
+paint T[0..5] gold
+set wt "window: 30 seconds"
+then show p+m
+set pt "printed text"
+then fill p 26/40
+move m 5.7,3.25
+
+> The window moves on by 5 seconds. Now both words are inside, with sound around.
+quote where it has audio on both sides
+quote sliding 30-second window with 5-second advance
+paint T[0] grey
+paint T[6] gold
+move w 4.5,2
+move wt 4.5,2.35
+
+> The old words are heard again. They are left of the cursor. Only new ones pass.
+quote uses the `_last_committed_ms` cursor
+quote Skip words left of the cursor (emitted before)
+example 26 34 40 seconds on the line of the drawing
+show k
+then move k 6.5,2.85
+then fill p 34/40
+move m 7.3,3.25
+
+> And on it goes. Each word is heard several times, but printed only once.
+quote every word is covered by at least two transcription passes
+quote to emit each word exactly once
+paint T[1] grey
+paint T[7] gold
+move w 5.5,2
+move wt 5.5,2.35
+then fill p 37/40
+move m 7.9,3.25
+expect 6 T gold

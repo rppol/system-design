@@ -682,6 +682,8 @@ connection read someone else's data. Chat titles leaked across active users, and
 fix it. Fix pattern: drop, never reuse, connections after cancellation; key every cache entry by user;
 and test cancellation under load.
 
+<!-- clip cancelled-request-leaves-its-reply-for-the-next-user -->
+
 Further failures this design has to survive:
 
 **Failure 1 — KV Cache Eviction Mid-Conversation Causing Context Loss**

@@ -83,6 +83,10 @@ flowchart TD
 
 The target model's verification pass is prefill-shaped (all K positions in parallel), so it costs ~the same as generating 1 token autoregressively — the speedup comes from accepting multiple draft tokens per pass.
 
+In the clip the draft guesses `Rome` as its fourth token, so the round ends there and the fifth guess goes too.
+
+<!-- clip first-rejected-draft-token-ends-the-cycle -->
+
 ### 5.2 Rejection sampling — accept or correct, never approximate
 
 ```
@@ -160,7 +164,7 @@ to its ancestors, not to sibling branches):
        "Paris"
 
 Tree attention mask ensures "France" never attends to "in"/
-"Europe" (different branch) — so all 6 candidate tokens are
+"Europe" (different branch) — so all 8 candidate tokens are
 scored in ONE target forward pass. Accept the LONGEST valid
 path from root (here: root->"of"->"France"->"is"->"Paris").
 
@@ -237,7 +241,7 @@ import torch
 
 def speculative_step(
     draft_probs: torch.Tensor,   # [K, V] draft distribution per proposed position
-    target_probs: torch.Tensor,  # [K, V] target distribution (from ONE verify pass)
+    target_probs: torch.Tensor,  # [K+1, V] target distribution (from ONE verify pass)
     draft_tokens: torch.Tensor,  # [K] the K tokens the draft proposed
 ) -> tuple[list[int], int]:
     """

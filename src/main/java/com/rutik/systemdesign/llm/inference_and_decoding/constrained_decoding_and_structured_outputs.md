@@ -175,7 +175,7 @@ The comment's `~100ms+/token` is `V x t_parse`. Reading it that way makes the fi
 
 | Symbol | What it is |
 |--------|------------|
-| `V` | Vocabulary size, ~128K (`logits.shape[0]`). The loop bound on line 132 |
+| `V` | Vocabulary size, ~128K (`logits.shape[0]`). The bound of the token loop |
 | `t_parse` | Cost of one `is_valid_prefix` call — a decode plus a parser run |
 | `V x t_parse` | Total per-token mask cost of the naive loop |
 | `-inf` | The masked logit value: `exp(-inf) = 0`, so softmax gives that token zero probability |
@@ -361,6 +361,8 @@ Probability must still sum to 1, so the denominator shrinks to just the legal to
 ```
 
 The token ` 3` went from the model's **4th** choice at 2.96% to the **argmax** at 59.87% — a 20.2× promotion — without a single weight changing. Meanwhile the model's actual intent (open a string, or emit `null`) held 95.06% of the mass and was thrown away entirely.
+
+<!-- clip mask-grows-the-fourth-choice-into-the-first -->
 
 **Why the surviving-mass ratio is the number to instrument.** `Z_legal / Z_all` is a per-step measure of how hard the grammar is fighting the model. Near 1.0 the mask is merely confirming what the model was already going to do — this is the regime where §6.7's rebuttal holds and constrained decoding is quality-neutral. At 0.0494, as above, the model wanted something else entirely, and you are sampling from its 4th and 5th preferences. That is exactly the state that schema-in-the-prompt (pitfall 1) fixes: describing the format raises the legal tokens' logits, so the mask has almost nothing left to redirect.
 

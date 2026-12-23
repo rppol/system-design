@@ -669,6 +669,8 @@ prefill the whole shared prefix from scratch:
     hit rate approaches the single-replica ceiling; TTFT falls with it
 ```
 
+<!-- clip turn-two-lands-on-a-cold-pod -->
+
 The routers that ship with the engines expose this directly:
 
 | Router | Policies |

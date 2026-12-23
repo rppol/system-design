@@ -1,0 +1,90 @@
+# The delta rule: how a model replaces one fact and keeps the others
+writer llm-04
+page llm/foundations_and_architecture/state_space_models_and_linear_attention.md
+stage 1 6.5 50
+say text 0.95,0.94 right "The text says: capital:"
+say2 text 1.29,0.94 right "river:"
+T value 1.03,0.94 blue "Paris"
+U value 1.37,0.94 green "Loire"
+L value 1.03,0.94 orange hidden "Lyon"
+c1 text 0.53,1.7 left "key: capital"
+c2 text 1.29,1.7 right "key: river"
+n1 text 0.53,2.4 left "plain add"
+r1 text 1.14,2.3 right ""
+p1 bar 0.72,2.95 blue w=56 0 "Paris" ""
+l1 bar 1.03,2.95 orange w=56 0 "" ""
+o1 bar 1.37,2.95 green w=56 0 "Loire" ""
+n2 text 0.53,3.9 left hidden "gate, then add"
+r2 text 1.47,3.9 right hidden ""
+p2 bar 0.72,4.45 blue w=56 hidden 1 "Paris" ""
+l2 bar 1.03,4.45 orange w=56 hidden 0 "" ""
+o2 bar 1.37,4.45 green w=56 hidden 1 "Loire" ""
+n3 text 0.53,5.4 left hidden "delta rule"
+r3 text 1.47,5.4 right hidden ""
+p3 bar 0.72,5.95 blue w=56 hidden 1 "Paris" ""
+l3 bar 1.03,5.95 orange w=56 hidden 0 "" ""
+o3 bar 1.37,5.95 green w=56 hidden 1 "Loire" ""
+P value 1.03,0.94 blue "Paris"
+O value 1.37,0.94 green "Loire"
+A value 1.03,0.94 orange hidden "Lyon"
+B value 1.03,0.94 orange hidden "Lyon"
+C value 1.03,0.94 orange hidden "Lyon"
+m1 value 0.72,2.95 blue hidden "Paris"
+m2 value 1.03,2.95 orange hidden "Lyon"
+old value 0.72,5.95 blue hidden "Paris"
+
+> A model reads two facts. Its state, a memory of fixed size, stores them by key.
+quote a fixed-size state must actively decide what to discard to make room for new information
+quote the text says "the capital is Paris"
+move P p1
+move O o1
+then fill p1+o1 1
+hide P+O
+
+> Later the text says: the capital is Lyon. Plain add puts Lyon next to Paris.
+quote then later says "the capital is Lyon"
+quote accumulates the new value on top of the stale one
+hide say2+T+U
+then show L
+show A
+then move A l1
+then fill l1 1
+name l1 "Lyon"
+hide A
+
+> Now a question for the capital reads a mix of both, so the answer is not clear.
+quote leaves the read to average the two
+set r1 "capital:"
+show m1+m2
+then move m1 1.23,2.3
+move m2 1.4,2.3
+
+> Go back. A gate fades the state first. Paris goes, but the river goes too.
+quote erase the stale Paris association also erases everything else the state is holding
+show n2+r2+p2+l2+o2
+show B
+then fill p2+o2 0.08
+then move B l2
+then fill l2 1
+name l2 "Lyon"
+hide B
+set r2 "the river is lost"
+paint o2 red
+
+> Go back. The delta rule reads what this one key holds, and takes only that out.
+quote what the state currently returns for this key
+quote the state must replace the value stored under one key while leaving every other key untouched
+show n3+r3+p3+l3+o3
+then show old
+then move old 0.72,6.6
+fill p3 0
+
+> Then it writes Lyon under this key. The river stays as it was.
+quote is overwritten with `v_t` and directions orthogonal to `k_t` are mathematically untouched
+hide old
+show C
+then move C l3
+then fill l3 1
+name l3 "Lyon"
+hide C
+set r3 "both facts are right"

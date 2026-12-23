@@ -1,0 +1,62 @@
+# Speculative decoding: a small model guesses, a large one checks
+writer llm-04
+page llm/inference_and_decoding/speculative_decoding.md
+stage 1 5.9 50
+P value 0.633,0.95 grey "The capital"
+D server 0.62,2.45 blue h=30 "draft" "small, fast"
+T server 1.1,4.55 purple h=54 "target" "large, slow"
+a value 0.82,2.35 blue hidden "of"
+b value 0.97,2.35 blue hidden "France"
+c value 1.117,2.35 blue hidden "is"
+d value 1.255,2.35 blue hidden "Rome"
+e value 1.39,2.35 blue hidden "."
+n value 1.255,2.35 gold hidden "Paris"
+r text 0.53,4.2 left ""
+s text 0.53,4.6 left ""
+
+> A large model writes one word per pass. So a small model guesses 5 words first.
+quote Generates K=5 tokens autoregressively
+quote generating 1 token autoregressively
+show a from D
+then show b from D
+then show c from D
+then show d from D
+then show e from D
+expect 5 a+b+c+d+e blue
+
+> The large model reads all 5 guesses in one pass, not one after the other.
+quote Verifies ALL 5 tokens in ONE pass
+quote it costs ~the same as generating 1 token
+send T a+b+c+d+e
+then set r "1 pass"
+
+> Check from the left. A word stays with chance p/q: target share / draft share.
+quote accept_prob = min(1, p(x_i) / q(x_i))
+paint a green
+then paint b green
+then paint c green
+expect 3 a+b+c+d+e green
+
+> The target does not like Rome. It goes, and all guesses after it go too.
+quote discard x_i and all subsequent draft tokens
+paint d red
+then move d 1.255,3.6
+move e 1.39,3.6
+paint e grey
+then hide d+e
+
+> In its place the target puts its own word. It has the shares from the same pass.
+quote both computed in the SAME target forward pass
+quote sample replacement y ~ normalize(max(0, p - q))
+show n from T
+
+> 3 guesses and 1 own word: 4 words for one large pass. Then a new round starts.
+quote tokens + 1 corrected token = i+1 total
+example 3 the number of guesses kept in this picture
+math 3 + 1 = 4
+move a 0.82,0.95
+move b 0.97,0.95
+move c 1.117,0.95
+move n 1.255,0.95
+then set s "4 words"
+expect 4 a+b+c+n

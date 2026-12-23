@@ -1,0 +1,94 @@
+# Tree search: how one round picks, tries and learns
+writer llm-03
+page llm/agents_and_tool_use/tree_of_thoughts_for_agents.md
+stage 4 5.6 60
+r value 2.6,0.8 blue "V 6.2, N 10"
+a value 1.6,1.95 blue hidden "V 7.1, N 6"
+b value 3.65,1.95 blue hidden "V 4.9, N 4"
+rn text 1.95,0.8 right "root"
+an text 1.05,1.95 right ""
+bn text 4.2,1.95 left ""
+as text 1.53,2.5 left ""
+bs text 3.65,2.5 ""
+c value 1.02,3.4 blue hidden "V 5.0, N 2"
+n value 2.6,3.4 orange hidden "no V, N 0"
+cn text 1.02,3.98 ""
+nn text 3.2,3.4 left ""
+p dot 2.6,4.15 grey hidden
+q dot 2.6,4.65 grey hidden
+e value 2.6,5.25 green hidden "8"
+
+> Tree search (MCTS) tries steps. V is the average reward, N counts the visits.
+quote [Root N=10 V=6.2]
+quote [A1 N=6 V=7.1]
+quote [A1a N=2 V=5.0]
+quote `value` | Average reward backpropagated through this node so far.
+example 4.9 4 values of a second child, so that the root average stays 6.2
+math (6 * 7.1 + 4 * 4.9) / 10 = 6.2
+show a+b from r
+then link r a+b plain
+set an "A1"
+set bn "A2"
+show c from a
+then link a c plain
+set cn "A1a"
+expect 4 r+a+b+c blue
+
+> Which way down? V plus a bonus. The fewer the visits, the bigger the bonus.
+quote Pick the node with the best score, plus a bonus for how badly you have neglected it
+example 2.3026 is the natural log of the 10 root visits
+math 1.41 * (2.3026 / 6) ^ 0.5 = 0.87
+math 1.41 * (2.3026 / 4) ^ 0.5 = 1.07
+math 7.1 + 0.87 = 7.97
+math 4.9 + 1.07 = 5.97
+set as "7.1 + 0.87 = 7.97"
+set bs "4.9 + 1.07 = 5.97"
+then
+then send r a orange
+then paint a orange
+
+> A1 wins. It has a next step that nobody tried yet, and such a step goes first.
+quote A1b was never tried, and an untried child goes first
+set as ""
+set bs ""
+show n from a
+then link a n plain
+set nn "A1b"
+example 0 0 a step that nobody tried has no visits
+expect 1 n orange "no V, N 0"
+
+> From there the model plays on to the end, fast. A check gives the reward 8.
+quote from the new node, run a fast (greedy or sampled) rollout to a terminal state and compute a reward signal
+quote rollout->reward=8
+show p from n
+then show q from p
+then show e from q
+expect 1 e green "8"
+
+> The 8 climbs the path. Each node there counts a visit and gets a new average.
+quote update value and visit-count statistics for every node on the path from root to the simulated leaf
+quote [A1b N=1 V=8.0]
+quote For A1, `(6 x 7.1 + 8) / 7 = 7.2`.
+quote For the root, `(10 x 6.2 + 8) / 11 = 6.4`.
+hide p+q
+move e 3.95,3.4
+then set n "V 8.0, N 1"
+paint n green
+then move e 2.45,1.95
+then set a "V 7.2, N 7"
+paint a green
+then move e 3.5,0.8
+then set r "V 6.4, N 11"
+paint r green
+expect 3 r+a+n green
+
+> A2 and A1a learned nothing. But A2 waits, so its bonus grows for the next round.
+quote Nodes off the path keep their numbers.
+quote as the search does more total work the exploration pressure grows very slowly
+example 2.3979 is the natural log of the 11 root visits
+math 1.41 * (2.3979 / 4) ^ 0.5 = 1.09
+math 4.9 + 1.09 = 5.99
+hide e
+set bs "4.9 + 1.07 = 5.97"
+then set bs "4.9 + 1.09 = 5.99"
+expect 2 b+c blue

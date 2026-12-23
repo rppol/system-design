@@ -299,8 +299,8 @@ def max_context_for_kv(hw: HardwareSpec, wl: Workload, slots: int = 1,
     return int(free_bytes / (wl.kv_bytes_per_token * slots))
 
 
-def tensor_parallel_estimate(single_box_tps: float, boxes: int, scaling: float = 0.65) -> float:
-    """Apple's 4x M5 Ultra runs scaled 2.58x (27B BF16) and 3.04x (128B FP8): 65-76% of linear."""
+def tensor_parallel_estimate(single_box_tps: float, boxes: int, scaling: float = 0.53) -> float:
+    """Each extra box added 0.53 (27B BF16, 2.58x) to 0.68 (128B FP8, 3.04x) of one box in Apple's 4x M5 Ultra runs."""
     return single_box_tps * (1 + (boxes - 1) * scaling)
 
 
@@ -424,6 +424,8 @@ Larger models scale better because each per-layer all-reduce is amortised over m
 machine. Pipeline parallelism makes the 816B model fit on two machines but does not speed up a single
 stream; tensor parallelism across four more than doubles it. The link matters: Apple uses RDMA over
 Thunderbolt 5 through JACCL; NVIDIA clusters up to four DGX Sparks over 200 Gbps ConnectX-7.
+
+<!-- clip pipeline-split-takes-turns-tensor-split-reads-together -->
 
 ---
 

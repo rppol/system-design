@@ -676,6 +676,8 @@ an entry only survives if that tier sees another request for the same prefix ins
       warm read    4,000 x $0.20/1M  =  $0.0008      25x cheaper
 ```
 
+<!-- clip escalation-finds-the-big-cache-cold -->
+
 Three consequences for the strategies above. A **cascade** is the worst case: an escalated query
 prefills the same prefix twice, once per tier, so a prefix write belongs inside the `P_esc x C_exp`
 term in Section 6.3. **Per-conversation** routing beats per-request routing for the same reason

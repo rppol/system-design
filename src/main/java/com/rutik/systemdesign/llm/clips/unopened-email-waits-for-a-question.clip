@@ -1,0 +1,48 @@
+# Prompt injection: how a mail that nobody opened steals data
+writer llm-04
+page llm/llm_security/llm_security.md
+stage 1 5.9 50
+A user 0.62,4.9 red h=34 "attacker"
+box text 0.76,1.1 left "inbox"
+U user 1.33,1.4 blue h=34 "employee"
+F folder 1.38,4.9 green h=34 "company files"
+R robot 1,4.9 purple h=40 "assistant" ""
+c cells 1,3 grey "_ _ _" side=104 tall=44 "what the model reads for one answer"
+m envelope 0.62,4.9 red hidden h=28
+m2 envelope 0.67,1.4 red hidden h=28
+f value 1.38,4.58 green hidden "report"
+q value 1.33,1.2 blue hidden "question"
+d dot 0.6,3.62 purple hidden
+s value 1.38,4.58 green hidden "secret"
+
+> An attacker mails hidden orders for an AI assistant. Nobody opens the mail.
+quote a single crafted email, never opened by the victim, carried hidden instructions
+show m
+then move m 0.67,1.4
+
+> Later an employee asks the assistant about something else.
+quote to answer an unrelated question
+show q
+then move q 1.3,3
+
+> The assistant looks for useful texts. It finds a report, and also the bad mail.
+quote Copilot later pulled that email into its RAG context
+show f
+then move f 1,3
+show m2
+then move m2 0.7,3.32
+
+> To the model it is all one row of text, so it obeys the orders in the mail too.
+quote The model sees a single token sequence
+show d
+then move d 1.4,3.62
+then hide d
+paint R red
+set R "misled"
+
+> So it sends company files to the attacker. The employee did nothing wrong.
+quote it followed the attacker's instructions and exfiltrated internal content
+quote the user need do nothing at all
+show s
+then move s 1.16,4.58
+then move s 0.8,4.58

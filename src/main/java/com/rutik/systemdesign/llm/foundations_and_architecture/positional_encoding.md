@@ -28,7 +28,7 @@ Mental model: A transformer without positional encoding is a "bag of tokens" mod
 
 Why it matters: The transition from sinusoidal to RoPE (2021), and then the base-scaling and interpolation family that followed (PI, NTK-aware, YaRN, LongRoPE, 2023), is what let open models grow context windows from GPT-3's 2K to 128K+ without fundamental architecture changes. Frontier closed models now advertise 1M-token windows; their positional schemes are not published, so do not attribute them to any specific method here.
 
-Key insight: RoPE's key mathematical property — the dot product of two rotated position embeddings depends only on the relative position (m - n), not on the absolute positions m and n — makes it fundamentally more suitable for length generalization than sinusoidal APE, where the dot product depends on both m and n.
+Key insight: RoPE's key mathematical property — the dot product of two rotated position embeddings depends only on the relative position (m - n), not on the absolute positions m and n — makes it fundamentally more suitable for length generalization than sinusoidal APE, which adds the position code to the token embedding, so the attention score mixes position with content.
 
 ---
 
@@ -55,7 +55,7 @@ Key insight: RoPE's key mathematical property — the dot product of two rotated
 | Sinusoidal APE | Absolute, fixed | Poor (hard cutoff at train length) | None | Original Transformer, BERT |
 | Learned APE | Absolute, learned | None (no generalization) | Yes | GPT-2, early GPT models |
 | Shaw et al. (2018) | Relative | Good (within window) | Yes | Transformer-XL |
-| **RoPE** | Relative (rotation) | Good with scaling | None (applied at inference) | LLaMA, Mistral, Qwen, GPT-NeoX |
+| **RoPE** | Relative (rotation) | Good with scaling | None (no parameters, applied in training and inference) | LLaMA, Mistral, Qwen, GPT-NeoX |
 | **ALiBi** | Relative (linear bias) | Good | None | MPT, BLOOM, Falcon-RW (the mainline Falcon 7B/40B/180B use RoPE) |
 | **T5 relative bias** | Relative (learned buckets) | Limited | Yes | T5, FLAN-T5 |
 
@@ -92,8 +92,8 @@ dim 510,511: θ = 1/10000^1  = 0.0001 (low frequency, period 62832)
 Higher dimensions encode coarser position structure.
 Lower dimensions encode fine-grained position structure.
 
-Dot product PE_m · PE_n depends on |m-n| for nearby positions
-but NOT for long distances -> extrapolation fails
+Dot product PE_m · PE_n depends on |m-n| only, at any distance.
+The attention score adds token-position cross-terms -> extrapolation fails
 ```
 
 **Read it like this.** `PE(pos, 2i) = sin(pos / 10000^(2i/d))` says: "give every position a barcode, where each pair of dimensions is one stripe blinking at its own fixed speed — the first stripe cycles roughly every 6 tokens, the last roughly every 60,000."
@@ -207,6 +207,10 @@ unrotated dot product is exactly `4.0`:
 The first three rows are identical to every printed digit. Positions `5,8` and `1000,1003` are
 995 tokens apart in absolute terms and the score does not budge. Change the offset from `3` to `7`
 and the score moves. That is the relative-position property, observed rather than proved.
+
+The clip shows `pair1` of this table, the pair that turns by `0.1` for each position.
+
+<!-- clip both-arrows-turn-and-the-gap-stays -->
 
 Each pair contributes exactly `cos((n-m) * theta_i)` — check row one: `cos(3 * 1.0) = -0.989992`,
 `cos(3 * 0.1) = 0.955336`, `cos(3 * 0.01) = 0.999550`, `cos(3 * 0.001) = 0.999996`. The absolute
@@ -521,9 +525,9 @@ def apply_rope(
     Apply Rotary Positional Encoding to query or key tensor.
 
     The rotate_half trick avoids explicit 2D rotation matrices:
-    For each pair (x_{2i}, x_{2i+1}) at position m:
-      out_{2i}   = x_{2i}   * cos(m*θ_i) - x_{2i+1} * sin(m*θ_i)
-      out_{2i+1} = x_{2i+1} * cos(m*θ_i) + x_{2i}   * sin(m*θ_i)
+    It pairs dim i with dim i + d/2, not with its neighbour (weights must use the same order):
+      out_i       = x_i       * cos(m*θ_i) - x_{i+d/2} * sin(m*θ_i)
+      out_{i+d/2} = x_{i+d/2} * cos(m*θ_i) + x_i       * sin(m*θ_i)
 
     Equivalently using rotate_half:
       out = x * cos + rotate_half(x) * sin
@@ -599,13 +603,12 @@ def ntk_scaled_rope_freqs(
     NTK-aware scaling (bloc97, 2023): extend context by scaling the base.
 
     Theory: RoPE can be viewed as a Neural Tangent Kernel (NTK) positional encoding.
-    When we want to extend context from L to L', the highest frequency components
-    in RoPE (small θ_i, large i) become compressed to the point where they cannot
+    When we want to extend context from L to L', Position Interpolation slows
+    every component, also the fastest (large θ_i, small i), until they cannot
     distinguish adjacent positions.
 
-    Instead of compressing all positions (Position Interpolation),
-    NTK-aware scaling modifies the base so that the new maximum frequency
-    is scaled appropriately:
+    Instead of compressing all positions,
+    NTK-aware scaling modifies the base, which slows the slow components most:
 
     New base = original_base × (L' / L)^(d / (d-2))
 
@@ -616,8 +619,8 @@ def ntk_scaled_rope_freqs(
     128/(128-2) = 128/126 ≈ 1.016 → scale factor ≈ (L'/L)^1.016
 
     Effect:
-    - Low-frequency dimensions (small i, large θ_i): period extends proportionally
-    - High-frequency dimensions (large i, small θ_i): less distorted than PI
+    - Low-frequency dimensions (large i, small θ_i): period extends by up to L'/L
+    - High-frequency dimensions (small i, large θ_i): less distorted than PI
     """
     scale_factor = max_seq_len / original_max_len
     exponent = d_head / (d_head - 2)
@@ -1049,7 +1052,7 @@ for exact shared prefixes, because reuse requires identical positions.
 **Q: What is the difference between Position Interpolation and NTK-aware scaling?**
 **Short:** Position Interpolation compresses the position index and distorts fine-grained rotations, while NTK-aware scaling rescales the RoPE base frequency instead.
 
-Position Interpolation scales the position index: position m is mapped to m×(L/L') where L is training length and L' is target length. All positions are compressed to fit within [0, L]. Problem: high-frequency RoPE dimensions (large θ_i, small rotation angles) are most affected — they lose the ability to distinguish adjacent positions when the scale compresses their frequency too much. NTK-aware scaling instead modifies the base frequency: new_base = original_base × (L'/L)^(d/(d-2)). This scales all frequencies uniformly in log-space, avoiding the disproportionate compression of high-frequency components. The key difference: PI compresses the position axis (what goes into the rotation angle computation); NTK scales the frequency axis (how fast things rotate per position unit). NTK preserves the model's ability to distinguish adjacent tokens; PI does not. In practice, NTK requires little or no fine-tuning while PI requires ~1000 fine-tuning steps to adapt.
+Position Interpolation scales the position index: position m is mapped to m×(L/L') where L is training length and L' is target length. All positions are compressed to fit within [0, L]. Problem: high-frequency RoPE dimensions (large θ_i, small rotation angles) are most affected — they lose the ability to distinguish adjacent positions when the scale compresses their frequency too much. NTK-aware scaling instead modifies the base frequency: new_base = original_base × (L'/L)^(d/(d-2)). This leaves the fastest pair unchanged and slows the slowest pair by L'/L, so the high-frequency components keep their resolution. The key difference: PI compresses the position axis (what goes into the rotation angle computation); NTK scales the frequency axis (how fast things rotate per position unit). NTK preserves the model's ability to distinguish adjacent tokens; PI does not. In practice, NTK requires little or no fine-tuning while PI requires ~1000 fine-tuning steps to adapt.
 
 **Q: What are the three components of YaRN and why is each necessary?**
 **Short:** YaRN combines per-dimension NTK-by-parts interpolation, untouched fast dimensions for local accuracy, and a temperature correction for the flattened softmax.
@@ -1079,7 +1082,7 @@ For pure position extrapolation (no extension method, no fine-tuning), quality c
 **Q: Explain the "lost in the middle" phenomenon and how positional encoding relates to it.**
 **Short:** Models retrieve information best from the start and end of context because causal attention and positional bias give middle tokens fewer paths of influence.
 
-"Lost in the middle" (Liu et al., 2023) is the empirical finding that LLMs have difficulty retrieving information placed in the middle of long contexts — they perform well on information at the beginning and end. This is partly a positional encoding issue and partly an attention pattern issue. For RoPE, information at early positions has seen many subsequent positions "attend" to it across layers (because attention is causal and cumulative). Information in the middle has been processed by fewer subsequent attention layers' cross-positional interactions by the time the model generates a response. ALiBi's linear bias exacerbates this: tokens in the middle are far from both the beginning and the end (relative to a query at the end), receiving high penalties. Architecturally, addressing "lost in the middle": (1) bi-directional attention (BERT-style, but for generation) helps but contradicts causal training; (2) positional re-weighting (emphasize middle positions in attention); (3) training with more examples that specifically require middle-position retrieval (improves attention patterns).
+"Lost in the middle" (Liu et al., 2023) is the empirical finding that LLMs have difficulty retrieving information placed in the middle of long contexts — they perform well on information at the beginning and end. This is partly a positional encoding issue and partly an attention pattern issue. For RoPE, information at early positions has seen many subsequent positions "attend" to it across layers (because attention is causal and cumulative). Information in the middle has been processed by fewer subsequent attention layers' cross-positional interactions by the time the model generates a response. ALiBi's linear bias exacerbates this: its penalty grows with the distance from the query, so for a query at the end the middle is penalised more than the end, and the start most of all. Architecturally, addressing "lost in the middle": (1) bi-directional attention (BERT-style, but for generation) helps but contradicts causal training; (2) positional re-weighting (emphasize middle positions in attention); (3) training with more examples that specifically require middle-position retrieval (improves attention patterns).
 
 **Q: How would you extend a model from 4K to 32K context with minimal quality loss?**
 **Short:** Try zero-cost NTK or dynamic scaling first, then fine-tune with YaRN for several hundred steps if evaluation still falls short of the target quality.

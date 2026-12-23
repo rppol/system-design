@@ -885,14 +885,16 @@ and the number moves."
 ```
 
 **Why pairing is the whole game.** Report only the two headline percentages and a 4-point lead is
-indistinguishable from luck; keep the per-question results and the same 4 points become solid,
-because the questions both models got wrong cancel out of the difference. This is free precision
+indistinguishable from luck; keep the per-question results and the same 4 points can become solid,
+because the questions both models got right or both got wrong cancel out of the difference. This is free precision
 that is thrown away by every leaderboard row. Two further corrections matter in practice: when
 questions come in clusters (MMLU's 57 subjects, several questions per reading passage) the naive
 `SE` understates the true one — Miller's "Adding Error Bars to Evals" (arXiv 2411.00640) reports
 clustered standard errors over 3x larger than the naive figure — and running each question K times
 divides the sampling component of the variance by K. Report `n`, the standard error, and the
 pairwise correlation alongside any score you publish internally.
+
+<!-- clip shared-questions-cancel-out -->
 
 ### Evaluation at Different Stages
 
@@ -1549,7 +1551,7 @@ A: Because temperature=0 does not make LLM inference deterministic — floating-
 
 **Q: Model A scores 71% and model B 67% on GPQA Diamond — is A actually better?**
 **Short:** A 4-point GPQA Diamond gap sits inside the noise on 198 questions unless the paired per-question correlation shrinks the interval enough to be significant.
-A: Not from those two numbers alone — GPQA Diamond has only 198 questions, so each score carries about 3.3 points of standard error and a 4-point gap sits inside the noise. Concretely, `SE = sqrt(0.70 x 0.30 / 198) = 0.033`, the 95% interval on a single score is roughly plus or minus 6.4 points, and the unpaired difference of two such scores has a 95% interval of about 9 points. The gap becomes decidable only if you keep the per-question results: because both models answered the same 198 questions, the paired standard error is `sqrt(SE_A^2 + SE_B^2 - 2 SE_A SE_B Corr)`, which at a plausible per-question correlation of 0.9 shrinks the interval to about 2.9 points and makes the 4-point lead significant. Two further corrections: clustered questions (MMLU's 57 subjects, several questions per passage) inflate the true standard error well above the naive one, and small suites like MT-Bench's 80 prompts are noisier still. Ask for `n`, the standard error, and the pairwise correlation before believing any leaderboard delta.
+A: Not from those two numbers alone — GPQA Diamond has only 198 questions, so each score carries about 3.3 points of standard error and a 4-point gap sits inside the noise. Concretely, `SE = sqrt(0.70 x 0.30 / 198) = 0.033`, the 95% interval on a single score is roughly plus or minus 6.4 points, and the unpaired difference of two such scores has a 95% interval of about 9 points. The gap becomes decidable only if you keep the per-question results: because both models answered the same 198 questions, the paired standard error is `sqrt(SE_A^2 + SE_B^2 - 2 SE_A SE_B Corr)`, which at a per-question correlation of 0.9 (near 0.91, the most that 71% and 67% allow) shrinks the interval to about 2.9 points and makes the 4-point lead significant. At 0.5 the interval is 6.4 points and the lead stays in the noise. Two further corrections: clustered questions (MMLU's 57 subjects, several questions per passage) inflate the true standard error well above the naive one, and small suites like MT-Bench's 80 prompts are noisier still. Ask for `n`, the standard error, and the pairwise correlation before believing any leaderboard delta.
 
 **Q: On SimpleQA, GPT-4o answers 38.2% correctly and Claude-3.5-sonnet 28.9%. Is GPT-4o the more factual model?**
 **Short:** Not by that column: Claude-3.5-sonnet abstained on 35% and made 36.1% wrong claims to GPT-4o's 60.8%, so overall-correct rewards guessing.

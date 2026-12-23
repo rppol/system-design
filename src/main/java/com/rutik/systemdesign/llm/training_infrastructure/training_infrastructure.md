@@ -392,6 +392,8 @@ Optimizer step:
   Using its 1/N gradient shard and 1/N optimizer state shard
 ```
 
+<!-- clip only-one-layer-is-whole-at-a-time -->
+
 ### Gradient Checkpointing
 
 Trade compute for memory: during forward pass, discard activations. During backward pass, recompute them.

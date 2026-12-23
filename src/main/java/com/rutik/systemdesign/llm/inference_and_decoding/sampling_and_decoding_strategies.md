@@ -348,12 +348,12 @@ Example: logits after softmax (T=1) = [0.5, 0.3, 0.15, 0.04, 0.01]
 
 Order A (temperature THEN top_p) -- recommended:
   1. Apply T=2 to RAW LOGITS, re-softmax -> flatter distribution,
-     e.g. [0.35, 0.27, 0.20, 0.11, 0.07]
+     here [0.36, 0.28, 0.20, 0.10, 0.05]
   2. top_p=0.9 on the FLATTENED distribution -> needs 4 tokens to
      reach 0.9 -> keeps 4 tokens
   Result: temperature's flattening effect WIDENS the nucleus.
 
-Order B (top_p THEN temperature) -- some legacy implementations:
+Order B (top_p THEN temperature) -- the llama.cpp default:
   1. top_p=0.9 on the ORIGINAL distribution -> needs 3 tokens
      (0.5+0.3+0.15=0.95) -> keeps 3 tokens, DISCARDS the rest
   2. Apply T=2 to the 3 SURVIVING logits, re-softmax -> flatter
@@ -394,7 +394,7 @@ The reason this bug is so hard to spot in the field is that nothing errors and n
       cum after 4 = 0.9485  -> crossed
     nucleus = 4 tokens
 
-  Order B -- top_p THEN temperature (legacy)
+  Order B -- top_p THEN temperature (llama.cpp default)
     walk the ORIGINAL cum row to 0.9:
       cum after 2 = 0.8000  -> short of 0.90
       cum after 3 = 0.9500  -> crossed
@@ -407,9 +407,10 @@ The reason this bug is so hard to spot in the field is that nothing errors and n
 
 **Why token 4 is the entire story.** Under Order A the temperature flattened the head enough that the cumulative sum needed a fourth token to reach `0.9`; under Order B the un-flattened head reached `0.95` in three, so the fourth was gone before temperature was consulted. Raising temperature further under Order B cannot bring it back — the candidate set was frozen at three. That is the precise mechanism behind Pitfall #3 ("temperature appears to have no effect on diversity"): the knob is still moving, it just has nothing left to move.
 
+<!-- clip swapped-order-loses-the-fourth-token -->
 
 
-The practical rule: **temperature should be applied before truncation** (it changes *which* tokens are even candidates), and **min-p should be computed on the post-temperature distribution** (since its threshold is relative to the post-temperature max). Always check your serving engine's documented order when migrating, and re-run your eval suite — don't assume "same numbers" means "same behavior."
+The practical rule: **temperature should be applied before truncation** (it changes *which* tokens are even candidates), and **min-p should be computed on the post-temperature distribution** (since its threshold is relative to the post-temperature max). llama.cpp cuts first by default, so there a higher temperature only spreads the mass over the survivors; set `--samplers` to move temperature forward. Always check your serving engine's documented order when migrating, and re-run your eval suite — don't assume "same numbers" means "same behavior."
 
 ### 6.4 Repetition, presence, frequency penalties, no-repeat-ngram, and DRY
 

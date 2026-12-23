@@ -1,0 +1,54 @@
+# How did one user see the chat titles of another?
+writer llm-03
+page llm/case_studies/design_chatgpt.md
+stage 3 5.4 60
+A user 0.95,1.1 orange "user A"
+B user 0.95,4.2 purple "user B"
+K value 2,2.4 blue "connection"
+S logos:redis 3.05,2.6 "Redis" "all titles"
+k2 value 2.15,3.4 green hidden "new connection"
+a value 3.05,1.4 orange hidden "A's titles"
+b value 3.05,1.4 purple hidden "B's titles"
+link K S plain
+
+> A asks for the chat titles. The request takes a connection that all users share.
+quote A cancelled request left a Redis connection with an unread reply in the shared pool
+send A K "read A"
+then send K S
+
+> A cancels and nobody listens. But Redis has the request, so it still answers.
+quote A cancelled request left a Redis connection with an unread reply in the shared pool
+fail A
+set A "cancelled"
+then show a
+then move a 2,1.65
+
+> The reply waits in the connection. B asks there, and reads the reply for A.
+quote the next user's request on that connection read someone else's data
+send B K "read B"
+then send K S
+then move a 1.62,4.3
+then paint a red
+expect 1 a red "A's titles"
+
+> One fix: go back to the cancel. Drop the connection, and the reply is gone.
+quote Fix pattern: drop, never reuse, connections after cancellation
+hide a
+then move a 2,1.65
+paint a orange
+then show a
+then
+then paint K red
+then hide K+a
+unlink K S
+expect 0 a
+
+> B gets a new connection. The first reply on it is the one that B asked for.
+quote Fix pattern: drop, never reuse, connections after cancellation
+show k2
+then link k2 S plain
+send B k2 "read B"
+then send k2 S
+then show b
+then move b 1.62,4.3
+expect 1 b purple "B's titles"

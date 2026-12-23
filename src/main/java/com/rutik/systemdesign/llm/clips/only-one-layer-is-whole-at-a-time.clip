@@ -1,0 +1,102 @@
+# FSDP: how can GPUs train a model that is too big for each one?
+writer llm-03
+page llm/case_studies/cross_cutting/training_loop_internals.md
+stage 8 5.9 60
+h0 text 1,0.75 "GPU 0"
+h1 text 2,0.75 "1"
+h2 text 3,0.75 "2"
+h3 text 4,0.75 "3"
+h4 text 5,0.75 "4"
+h5 text 6,0.75 "5"
+h6 text 7,0.75 "6"
+h7 text 8,0.75 "7"
+L1 cells 4.5,1.3 grey "L1 L1 L1 L1 L1 L1 L1 L1" side=41 tall=30
+L2 cells 4.5,1.93 grey "L2 L2 L2 L2 L2 L2 L2 L2" side=41 tall=30
+L3 cells 4.5,2.56 grey "L3 L3 L3 L3 L3 L3 L3 L3" side=41 tall=30
+W cells 4.5,4 grey "_ _ _ _ _ _ _ _" side=41 tall=30 below "work room of GPU 0. All eight GPUs do the same"
+c1 cells 4.5,1.3 purple hidden "L1 L1 L1 L1 L1 L1 L1 L1" side=41 tall=30
+c2 cells 4.5,1.93 purple hidden "L2 L2 L2 L2 L2 L2 L2 L2" side=41 tall=30
+c3 cells 4.5,2.56 purple hidden "L3 L3 L3 L3 L3 L3 L3 L3" side=41 tall=30
+g cells 4.5,4 orange hidden "grad grad grad grad grad grad grad grad" side=41 tall=30
+m bar 4.6,5.4 blue w=130 0 "weights on GPU 0" ""
+
+> Eight GPUs train three layers in this example. Each keeps 1/8 of each layer.
+quote FSDP All-Gather / Reduce-Scatter Pattern (8 GPUs)
+quote With FSDP (full sharding)
+example 0..7 the numbers of the eight GPUs
+example 1 8 a share of one part in eight for each GPU
+math 3 * 8 = 24
+paint L1[0]+L2[0]+L3[0] blue
+fill m 3/24
+set m "3 of 24 parts"
+expect 3 L1+L2+L3 blue
+
+> To compute with layer 1, GPU 0 needs all of it. The others send copies.
+quote every GPU briefly holds all of layer L
+math 3 + 7 = 10
+show c1
+then move c1 4.5,4
+then fill m 10/24
+set m "10 of 24 parts"
+expect 8 c1 purple
+
+> It computes and drops the copies. Then it does the same with layers 2 and 3.
+quote Discard non-owned shards immediately after use
+quote Before computing layer L:
+hide c1
+fill m 3/24
+set m "3 of 24 parts"
+show c2
+then move c2 4.5,4
+then fill m 10/24
+set m "10 of 24 parts"
+then
+then hide c2
+fill m 3/24
+set m "3 of 24 parts"
+show c3
+then move c3 4.5,4
+then fill m 10/24
+set m "10 of 24 parts"
+expect 8 c3 purple
+
+> Then backward. Layer 3 gives a gradient: how to change each weight.
+quote Gradients are computed per-GPU
+show g
+then hide c3
+fill m 3/24
+set m "3 of 24 parts"
+expect 8 g orange
+
+> Each part of it goes to the GPU that owns it. There, all eight copies add up.
+quote reduce-scatter: sum gradients across GPUs, scatter result
+quote GPU i ends up with reduced gradient for shard_i only
+set L3[0..7] ""
+move g 4.5,2.56
+
+> Layers 2 and 1 follow. Then each GPU updates only its own parts of the weights.
+quote Each GPU holds momentum only for its own shard
+quote GPU i ends up with reduced gradient for shard_i only
+move c2 4.5,1.93
+move c1 4.5,1.3
+then show c2
+then move c2 4.5,4
+fill m 10/24
+set m "10 of 24 parts"
+then
+then hide c2
+fill m 3/24
+set m "3 of 24 parts"
+show c1
+then move c1 4.5,4
+fill m 10/24
+set m "10 of 24 parts"
+then
+then hide c1
+fill m 3/24
+set m "3 of 24 parts"
+then hide g
+set m "3, at most 10"
+set L3[0..7] "L3"
+paint L1[0..7]+L2[0..7]+L3[0..7] green
+expect 24 L1+L2+L3 green

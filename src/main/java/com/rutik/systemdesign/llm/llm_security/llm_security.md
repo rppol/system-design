@@ -741,6 +741,8 @@ Chevrolet of Watsonville deployed an LLM-powered customer support bot. Users qui
 
 Aim Security disclosed a zero-click indirect prompt injection in Microsoft 365 Copilot: a single crafted email, never opened by the victim, carried hidden instructions. When Copilot later pulled that email into its RAG context to answer an unrelated question, it followed the attacker's instructions and exfiltrated internal content (chat history, OneDrive and SharePoint files, Teams messages) to an attacker-controlled destination. Microsoft rated it CVSS 9.3, shipped a server-side fix in June 2025, and reported no known in-the-wild exploitation. This is the reference case for the pattern: the attack surface is any LLM system that ingests external documents — legal document review, medical record summarization, code review tools — and the user need do nothing at all.
 
+<!-- clip unopened-email-waits-for-a-question -->
+
 ---
 
 ## 8. Tradeoffs

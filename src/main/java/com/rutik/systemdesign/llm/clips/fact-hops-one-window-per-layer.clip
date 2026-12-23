@@ -1,0 +1,62 @@
+# Sliding window: how a fact gets past the window
+writer llm-03
+page llm/foundations_and_architecture/foundations_and_architecture.md
+stage 1 6.5 60
+r0 cells 1.1,1.05 grey "T1 T2 T3 T4 T5 T6 T7 T8" side=32 tall=30
+l0 text 0.52,1.05 left "input"
+r1 cells 1.1,2.25 grey "T1 T2 T3 T4 T5 T6 T7 T8" side=32 tall=30
+l1 text 0.52,2.25 left "layer 1"
+r2 cells 1.1,3.45 grey "T1 T2 T3 T4 T5 T6 T7 T8" side=32 tall=30
+l2 text 0.52,3.45 left "layer 2"
+r3 cells 1.1,4.65 grey "T1 T2 T3 T4 T5 T6 T7 T8" side=32 tall=30
+l3 text 0.52,4.65 left "layer 3"
+c bar 1,5.6 blue hidden w=150 0 "context" "32K tokens"
+s bar 1,6.1 gold hidden w=150 0 "reach" ""
+
+> With a window of 3, a token reads itself and the two before. T8 cannot see T2.
+quote restricts this to the last `W` positions, the token itself included
+quote Sliding window mask (n=8, W=3)
+math 3 - 1 = 2
+paint r0[1] gold
+send r0[5..7] r1[7] blue
+expect 1 r0 gold "T2"
+
+> Say T2 holds a fact. In layer 1, T3 and T4 read T2, so they carry the fact too.
+quote Layer 1: Token at position i sees positions [i-r, i]
+math 3 - 1 = 2
+example 1 3 4 the layer and two tokens inside the window of three
+send r0[1] r1[1..3] gold
+then paint r1[1..3] gold
+expect 3 r1 gold
+
+> In layer 2, T6 reads T4. The fact came with it, one window further.
+quote because the token at i-r already saw i-2r
+send r1[1] r2[1] gold
+send r1[2] r2[2..4] gold
+send r1[3] r2[3..5] gold
+then paint r2[1..5] gold
+expect 5 r2 gold
+
+> In layer 3, T8 reads T6. So the fact arrives, and no layer had a larger window.
+quote Layer L: Token at position i sees positions [i-L*r, i]
+math 2 * 3 = 6
+example 3 the third layer of the drawing
+send r2[1] r3[1] gold
+send r2[2] r3[2] gold
+send r2[3] r3[3] gold
+send r2[4] r3[4] gold
+send r2[5] r3[5..7] gold
+then paint r3[1..7] gold
+expect 7 r3 gold
+
+> Mistral 7B: window 4,096 and 32 layers. A fact can go further than its context.
+quote Mistral 7B: W=4096, L=32 layers
+quote Effective span = 32 * 4096 = 131,072 tokens
+quote Far exceeds the 32K context window
+math 32,768 / 131,072 = 0.25
+math 131,072 / 1000 = 131
+example 7 the number in the name of the model
+show c+s
+then fill c 0.25
+fill s 1
+then set s "131K tokens"

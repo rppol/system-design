@@ -1,0 +1,84 @@
+# FAISS: how one delete breaks the numbers of all rows below
+writer llm-03
+page llm/faiss_deep_dive/faiss_deep_dive.md
+stage 4 5.4 60
+T cells 1,2.5 grey "A 0|B 1|C 2|D 3" side=38 tall=32 "your table"
+S cells 3.2,2.5 grey "_|_|_|_" side=56 tall=32 "FAISS index"
+p0 text 2.6,1.6 hidden "row 0"
+p1 text 2.6,2.2 hidden "row 1"
+p2 text 2.6,2.8 hidden "row 2"
+p3 text 2.6,3.4 hidden "row 3"
+v0 cells 3.2,1.6 blue hidden "A" side=56 tall=32
+v1 cells 3.2,2.2 blue hidden "B" side=56 tall=32
+v2 cells 3.2,2.8 blue hidden "C" side=56 tall=32
+v3 cells 3.2,3.4 blue hidden "D" side=56 tall=32
+w0 cells 3.2,1.6 green hidden "100 A" side=38 tall=32 "index with ids"
+w1 cells 3.2,2.2 green hidden "200 B" side=38 tall=32
+w2 cells 3.2,2.8 green hidden "300 C" side=38 tall=32
+w3 cells 3.2,3.4 green hidden "400 D" side=38 tall=32
+q value 4.28,2.8 gold hidden "?"
+r value 1.35,4.6 red hidden "answer: C"
+g value 1.35,4.6 green hidden "answer: D"
+
+> A flat FAISS index stores no names. The number of a vector is its row.
+quote Sequential index: ids ARE positions.
+example 0 1 2 3 the four row numbers of the code
+show p0+p1+p2+p3
+show v0+v1+v2+v3 from T
+then link T[0,1] p0
+link T[1,1] p1
+link T[2,1] p2
+link T[3,1] p3
+expect 4 v0+v1+v2+v3 blue
+
+> B is deleted. FAISS closes the hole, so C and D move up one row.
+quote The vector formerly at position 2 is NOW AT POSITION 1.
+quote removes the vector at position 1
+paint v1 red
+then hide v1
+unlink T[1,1] p1
+then move v2 3.2,2.2
+move v3 3.2,2.8
+expect 3 v0+v1+v2+v3 blue
+
+> Your table does not know that. It still sends C to row 2, where D is now.
+quote Every external mapping {doc_id -> faiss_position} you stored is off by one
+quote No error. No warning.
+example 0 1 2 3 the four row numbers of the code
+send T[2,1] p2 red
+then paint T[2,0]+T[2,1]+T[3,0]+T[3,1] red
+expect 4 T red
+
+> A search matches D and reports row 2. The table reads that as C: wrong.
+quote Every external mapping {doc_id -> faiss_position} you stored is off by one
+example 0 1 2 3 the four row numbers of the code
+show q
+then send q v3 gold
+then show r from T
+expect 1 r red "answer: C"
+
+> Start again. An IVF index, or an IDMap2, keeps an id next to each vector.
+quote IndexIVF: ids are stored explicitly in the inverted lists.
+quote External ids stable
+quote np.array([100,200,300,400])
+example 100 200 300 400 the four ids of the code on the page
+hide r+q+v0+v2+v3+p0+p1+p2+p3+S
+unlink T[0,1] p0
+unlink T[2,1] p2
+unlink T[3,1] p3
+paint T[2,0]+T[2,1]+T[3,0]+T[3,1] grey
+set T[0,1] "100"
+set T[1,1] "200"
+set T[2,1] "300"
+set T[3,1] "400"
+show w0+w1+w2+w3 from T
+
+> B goes. Each id moves with its vector, so 400 is still D: the right answer.
+quote ids 100, 300, 400 are UNCHANGED.
+hide w1
+then move w2 3.2,2.2
+move w3 3.2,2.8
+then show q
+then send q w3 gold
+then show g from T
+expect 1 g green "answer: D"
