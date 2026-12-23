@@ -64,9 +64,9 @@ follow k ak2
 then trace hq2+hk2
 trace g2
 
-> With 1,000 words in front they go round many times. The gap is still the same.
+> With 1,000 words in front they turn about 16 times (last part shown). Same gap.
 quote (1000, 1003)        3    -0.989992   0.955336
-math 1000 * 0.1 / 6.2832 = 15.9
+math 1000 * 0.1 / 6.2832 = 16
 hide hq2+hk2+g2+aq2+ak2
 set tq "at place 1000"
 set tk "at place 1003"

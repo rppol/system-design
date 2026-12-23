@@ -1,19 +1,19 @@
 # Constrained decoding: how a 3% token becomes the first choice
 writer llm-04
 page llm/inference_and_decoding/constrained_decoding_and_structured_outputs.md
-stage 1 5.6 50
+stage 1 5.6 64
 say text 0.53,0.9 left "The JSON so far:  {“age”:"
-a bar 0.95,1.8 blue w=170 0.5945 "“" "59%"
-b bar 0.95,2.4 blue w=170 0.2671 "null" "27%"
-c bar 0.95,3 blue w=170 0.0889 "“N/A”" "9%"
-d bar 0.95,3.6 blue w=170 0.0296 "3" "3%"
-e bar 0.95,4.2 blue w=170 0.0198 "42" "2%"
-r bar 0.95,5.2 red w=170 hidden 0 "removed" ""
+a bar 0.97,1.8 blue w=160 0.5945 "quote mark" "59%"
+b bar 0.97,2.4 blue w=160 0.2671 "null" "27%"
+c bar 0.97,3 blue w=160 0.0889 "“N/A”" "9%"
+d bar 0.97,3.6 blue w=160 0.0296 "3" "3%"
+e bar 0.97,4.2 blue w=160 0.0198 "42" "2%"
+r bar 0.97,5.2 red w=160 hidden 0 "removed" ""
 ca value 1.38,1.8 red hidden "59%"
 cb value 1.38,2.4 red hidden "27%"
 cc value 1.38,3 red hidden "9%"
-cd value 1.38,5.2 green hidden "+57%"
-ce value 1.38,5.2 green hidden "+38%"
+cd value 0.87,5.2 green hidden "+57%"
+ce value 1.07,5.2 green hidden "+38%"
 pick value 0.95,3.6 green hidden "3"
 
 > Each next token (a bit of text) has a share. With greedy decoding the top wins.
@@ -40,7 +40,9 @@ show r
 show ca+cb+cc
 fill a+b+c 0
 set a+b+c "0%"
-then move ca+cb+cc 1.38,5.2
+then move ca 0.81,5.2
+move cb 0.97,5.2
+move cc 1.13,5.2
 then fill r 0.95
 set r "95%"
 hide ca+cb+cc

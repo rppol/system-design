@@ -82,15 +82,15 @@ Standard self-attention computes O(n^2) interactions — every token attends to 
 | Variant | Attention Span | Complexity | Key Idea |
 |---------|---------------|------------|----------|
 | **Full causal attention** | All previous tokens | O(n^2) | Standard decoder-only attention |
-| **Sliding window attention** | W previous tokens only | O(n * W) | Each token attends to a fixed local window |
+| **Sliding window attention** | Last W tokens, itself included | O(n * W) | Each token attends to a fixed local window |
 | **Longformer** | Local window + global on special tokens | O(n * W + n * g) | Combines local sliding window with global attention on [CLS] or task-specific tokens |
 | **BigBird** | Local + global + random | O(n * (W + g + r)) | Adds random attention connections for theoretical guarantees |
 
 **Sliding Window Attention** is the most widely adopted variant in production LLMs:
-- Each token attends only to the W previous tokens (e.g., W=4096 in Mistral 7B)
+- Each token attends only to the last W tokens, itself included (e.g., W=4096 in Mistral 7B v0.1)
 - Complexity drops from O(n^2) to O(n * W) — linear in sequence length for a fixed window size
 - Information propagation across layers: with L layers and window W, information can flow across L * W tokens total through stacking
-- Mistral 7B: W=4096, 32 layers -> theoretical attention span of ~131,072 tokens (the figure the Mistral 7B paper states) despite each layer seeing only 4096
+- Mistral 7B v0.1: W=4096, 32 layers -> theoretical attention span of ~131,072 tokens (the figure the Mistral 7B paper states) despite each layer seeing only 4096
 - Combines naturally with a **rolling KV cache**: only store W entries per layer instead of the full sequence length
 - KV cache savings: at 32K sequence length with W=4096, the rolling cache saves ~87% KV cache memory compared to full attention (the *compute* saving is smaller, ~77% — see §6)
 
@@ -731,9 +731,9 @@ Layer 2: Token at position i sees positions [i-2r, i]  (because the token at i-r
 ...
 Layer L: Token at position i sees positions [i-L*r, i], about L*W tokens for a large W
 
-Mistral 7B: W=4096, L=32 layers
+Mistral 7B v0.1: W=4096, L=32 layers
   -> Effective span = 32 * 4096 = 131,072 tokens
-  -> Far exceeds the 32K context window
+  -> Far exceeds the 8K context window (8,192 tokens)
 ```
 
 <!-- clip fact-hops-one-window-per-layer -->
@@ -747,7 +747,7 @@ Rolling KV cache at position 10000:   stores 4096 entries per layer (W=4096)
   -> Memory: fixed at W * num_layers * 2 * n_kv_heads * d_head * bytes regardless of sequence length
 ```
 
-For Mistral 7B (32 layers, 8 KV heads, d_head 128, FP16) serving at 32K context: the standard KV cache is
+For Mistral 7B v0.1 (32 layers, 8 KV heads, d_head 128, FP16) at a sequence length of 32K: the standard KV cache is
 `2 x 32 x 8 x 128 x 32768 x 2 bytes` = 4.3 GB per sequence; the rolling cache holds only W=4096 entries, so
 `2 x 32 x 8 x 128 x 4096 x 2 bytes` = 537 MB per sequence — a fixed cost that does not grow with sequence length.
 
@@ -766,7 +766,7 @@ The original 2017 transformer has been refined substantially. Here is a comprehe
 | **Flash Attention 1** (2022) | O(n²) HBM memory for attention | Tile Q, K, V into SRAM; fused kernel; online softmax | Requires recompute in backward pass |
 | **Flash Attention 2** (2023) | FA-1 poor GPU utilization | Better parallelism across warps; 2× faster than FA-1 | — |
 | **Flash Attention 3** (2024) | H100 underutilized by FA-2 | Async pipeline; FP8 support; 75% peak FLOP utilization | H100-specific |
-| **Sliding Window Attention** | Full attention wasteful for local tasks | Each token attends to W previous tokens; O(n*W) not O(n^2); rolling KV cache stores only W entries per layer | Cannot directly attend beyond window; relies on layer stacking for long-range flow (L layers * W = effective span) |
+| **Sliding Window Attention** | Full attention wasteful for local tasks | Each token attends to the last W tokens, itself included; O(n*W) not O(n^2); rolling KV cache stores only W entries per layer | Cannot directly attend beyond window; relies on layer stacking for long-range flow (L layers * W = effective span) |
 
 **Read it like this.** "The score matrix has one entry for every pair of tokens, in every head, in every layer — and that count grows with the *square* of the context length. At production context lengths the intermediate matrix is larger than the model weights, even though nobody ever needs to look at it."
 
@@ -1196,9 +1196,9 @@ Decoder-only models dominate because they are the most versatile architecture fo
 Attention sink refers to the observation that transformer models assign disproportionately high attention weight to the first few tokens in the sequence, regardless of their semantic relevance. StreamingLLM (Xiao et al., 2023) showed that the first 4 tokens act as "attention sinks" — removing them causes catastrophic quality degradation even when remaining tokens are relevant. This matters for long-context inference because: (1) KV cache eviction strategies must never evict the first few tokens; (2) sliding window attention must retain initial tokens; (3) it explains why naive context truncation from the beginning breaks model quality. Practical implication: always keep a small "sink" window at the start of the context when doing any KV cache optimization.
 
 **Q: How does sliding window attention achieve long-range information flow despite each layer only seeing a local window?**
-**Short:** Stacking L layers of window W lets information propagate L*W tokens total, so Mistral 7B's W=4096 over 32 layers reaches a 131,072-token effective span.
+**Short:** Stacking L layers of window W lets information propagate L*W tokens total, so Mistral 7B v0.1's W=4096 over 32 layers reaches a 131,072-token effective span.
 
-Sliding window attention restricts each token to attend only to the W previous tokens within a single layer, reducing per-layer complexity from O(n^2) to O(n * W). Long-range information flows through layer stacking: at layer 1, token i sees about W positions back; at layer 2, about 2W, because the token at the far edge of its window already took in its own window in the previous layer. With L layers and window W, the effective attention span is about L * W tokens. Mistral 7B uses W=4096 and 32 layers, giving an effective span of 131,072 tokens — far exceeding its 32K context window. The practical benefit extends to memory: a rolling KV cache stores only W entries per layer in a circular buffer instead of the full sequence length, saving ~87% KV cache memory at 32K context. This fixed-size cache means memory does not grow with sequence length, which is critical for streaming and long-document inference.
+Sliding window attention restricts each token to attend only to the last W tokens, itself included, within a single layer, reducing per-layer complexity from O(n^2) to O(n * W). Long-range information flows through layer stacking: at layer 1, token i sees about W positions back; at layer 2, about 2W, because the token at the far edge of its window already took in its own window in the previous layer. With L layers and window W, the effective attention span is about L * W tokens. Mistral 7B v0.1 uses W=4096 and 32 layers, giving an effective span of 131,072 tokens, far more than its 8K context window. The practical benefit extends to memory: a rolling KV cache stores only W entries per layer in a circular buffer instead of the full sequence length, saving ~87% KV cache memory at a sequence length of 32K. This fixed-size cache means memory does not grow with sequence length, which is critical for streaming and long-document inference.
 
 **Q: What is the difference between Pre-LN and Post-LN, and why do nearly all modern LLMs use Pre-LN?**
 **Short:** Pre-LN keeps the residual path free of normalization so gradients reach early layers undistorted, making it far more stable to train at scale than Post-LN.

@@ -2,9 +2,9 @@
 writer llm-03
 page llm/context_windows_and_long_context/context_windows_and_long_context.md
 stage 1 6 60
-O ring 1,2.75 r=120
-I ring 1,2.75 r=52
-T value 1,2.75 grey "1M tokens"
+O ring 1,2.86 r=120
+I ring 1,2.86 r=52
+T value 1,2.86 grey "1M tokens"
 q0 value O:0 gold hidden "Q0"
 q1 value O:45 blue hidden "Q1"
 q2 value O:90 blue hidden "Q2"
@@ -21,8 +21,8 @@ k4 value I:180 purple hidden "4"
 k5 value I:225 purple hidden "5"
 k6 value I:270 purple hidden "6"
 k7 value I:315 purple hidden "7"
-s cells 1,5.75 grey hidden "_ _ _ _ _ _ _ _" side=34 tall=28 "chunks that Q0 has met"
-b1 bar 1,5.6 grey hidden w=150 0 "all chunks" "320 GB"
+s cells 1,5.85 grey hidden "_ _ _ _ _ _ _ _" side=34 tall=28 "chunks that Q0 has met"
+b1 bar 1,5.7 grey hidden w=150 0 "all chunks" "320 GB"
 b2 bar 1,6 purple hidden w=150 0 "on each GPU" "40 GB"
 
 > Attention matches each token with all others. Eight GPUs share 1M tokens.
@@ -122,7 +122,7 @@ then set s[1] "1"
 paint s[1] gold
 expect 8 s gold
 
-> Now each Q met all keys. Yet a GPU stored 40 GB of them, and not all 320 GB.
+> Now each Q met all chunks. Yet a GPU stored 40 GB of them, and not all 320 GB.
 quote KV memory, whole sequence    : 1,000,000 x 320 KB     = 320 GB
 quote KV memory, one GPU's slice   :   125,000 x 320 KB     =  40 GB
 hide s

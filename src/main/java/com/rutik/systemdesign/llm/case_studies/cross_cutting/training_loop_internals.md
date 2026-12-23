@@ -746,7 +746,7 @@ A team training a 70B model on 8× H100 (80 GB each) enabled both full FSDP shar
 
 The interaction: during FSDP's backward pass, the all-gather materializes each group's full parameters (16 GB for a group of nine decoder layers, 1.75 GB each). Simultaneously, gradient checkpointing re-materializes activations for that same layer. Both events occur in the same backward hook, causing a ~32 GB spike for a single group. The team's first instinct — throttle the prefetch — was a no-op: throttling only bounds you to two consecutive groups co-resident, which is exactly the 32 GB they were already seeing.
 
-The fix that actually worked: call `fully_shard` once per decoder layer so a single FSDP group is one transformer block rather than a coarse module, and switch from full-model checkpointing to selective activation checkpointing (attention layers only, not FFN). That halves the co-resident footprint at the peak.
+The fix that actually worked: call `fully_shard` once per decoder layer so a single FSDP group is one transformer block rather than a coarse module, and switch from full-model checkpointing to selective activation checkpointing (attention layers only, not FFN). Two groups in memory at once are then 3.5 GB of parameters, about nine times less than the ~32 GB before.
 
 **Pitfall 4: Corrupt checkpoint from spot instance preemption**
 

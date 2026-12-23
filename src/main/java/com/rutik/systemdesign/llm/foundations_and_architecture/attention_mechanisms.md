@@ -143,7 +143,7 @@ Typical: LLaMA 3 8B — 32 Q heads, 8 KV heads (GQA 4:1 ratio). LLaMA 3 70B — 
 | **BigBird** | O(N×(W+g+r)) | Local + global + random attention | Complex, slow in practice |
 | **Performer** | O(N×d) | Random feature approximation of softmax | Measurable quality loss on language modeling (the approximation cannot form sharp, peaked attention) |
 | **cosFormer** | O(N×d) | Cosine-based reweighting | Weaker on long-range than softmax |
-| **Sliding window (Mistral)** | O(N×W) | Each token attends to W previous tokens | Relies on layering for long-range flow |
+| **Sliding window (Mistral)** | O(N×W) | Each token attends to the last W tokens, itself included | Relies on layering for long-range flow |
 
 ---
 

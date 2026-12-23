@@ -3,18 +3,25 @@ writer llm-04
 page llm/llm_routing_and_model_selection/llm_routing_and_model_selection.md
 stage 1 6.2 50
 R gateway 0.57,2.9 blue h=34 "router"
-h robot 0.86,1.70 green h=26 "Haiku"
-hp plot 1.21,1.60 w=170 h=34 x=0..22 y=0..5.2 tick=5 "" "minutes left in the cache"
+h robot 0.885,1.70 green h=26 "Haiku"
+hp plot 1.21,1.60 w=170 h=34 x=0..22 y=0..6 tick=5 "" "minutes left in the cache"
 h1 curve hp green hidden "0.00,5.00 1.43,3.57 1.43,5.00 2.87,3.57 2.87,5.00 4.30,3.57 4.30,5.00 5.73,3.57 5.73,5.00 7.17,3.57 7.17,5.00 8.60,3.57 8.60,5.00 10.00,3.60"
 h2 curve hp green hidden "10.00,3.60 10.03,3.57 10.03,5.00 11.47,3.57 11.47,5.00 12.90,3.57 12.90,5.00 14.33,3.57 14.33,5.00 15.77,3.57 15.77,5.00 17.20,3.57 17.20,5.00 18.63,3.57 18.63,5.00 20.07,3.57 20.07,5.00 21.50,3.57 21.50,5.00 22.00,4.50"
 hd dot hp:0,5 green hidden ""
-s robot 0.86,3.05 orange h=26 "Sonnet"
-sp plot 1.21,2.95 w=170 h=34 x=0..22 y=0..5.2 tick=5 
-s1 curve sp orange hidden "0.00,5.00 4.00,1.00 4.00,5.00 8.00,1.00 8.00,5.00 10.00,3.00"
+s robot 0.885,3.05 orange h=26 "Sonnet"
+sp plot 1.21,2.95 w=170 h=34 x=0..22 y=0..6 tick=5 
+s0 curve sp orange hidden "0,5 4,1"
+sj curve sp orange hidden "4,1 4,5"
+s1 curve sp orange hidden "4.00,5.00 8.00,1.00 8.00,5.00 10.00,3.00"
 s2 curve sp orange hidden "10.00,3.00 12.00,1.00 12.00,5.00 16.00,1.00 16.00,5.00 20.00,1.00 20.00,5.00 22.00,3.00"
 sd dot sp:0,5 orange hidden ""
-o robot 0.86,4.40 purple h=26 "Opus"
-op plot 1.21,4.30 w=170 h=34 x=0..22 y=0..5.2 tick=5 "minutes"
+o robot 0.885,4.40 purple h=26 "Opus"
+op plot 1.21,4.30 w=170 h=34 x=0..22 y=0..6 tick=5
+t0 text 1.045,4.95 right "minutes"
+t1 text 1.081,4.95 "5"
+t2 text 1.189,4.95 "10"
+t3 text 1.296,4.95 "15"
+t4 text 1.403,4.95 "20"
 o1 curve op purple hidden "0,5 5,0"
 o2 curve op red hidden "5,0 20,0"
 o3 curve op purple hidden "20,0 20,5 22,3"
@@ -25,6 +32,7 @@ c2 bar 1.03,5.95 green w=130 hidden 0 "from cache" ""
 > One customer sends 1 request a minute. The router splits them over three models.
 quote One tenant sending 1 request/minute against a 4,000-token system prompt, routed 70 / 25 / 5
 math 70 * 1 = 70
+example 5 10 15 20 minutes on the time axis
 link R h "70%"
 link R s "25%"
 link R o "5%"
@@ -35,6 +43,9 @@ quote 300s by default on Anthropic; every read refreshes it
 quote provider prompt caches are per model
 math 300 / 60 = 5
 show hd+sd+od
+then follow sd s0
+then send R s
+then follow sd sj
 
 > Haiku gets a request every 86 seconds, so its cache never runs out.
 quote Haiku     0.70    one per     86s           yes

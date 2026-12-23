@@ -1,7 +1,7 @@
 # FSDP: how can GPUs train a model that is too big for each one?
 writer llm-03
 page llm/case_studies/cross_cutting/training_loop_internals.md
-stage 8 5.9 60
+stage 8 6.3 60
 h0 text 1,0.75 "GPU 0"
 h1 text 2,0.75 "1"
 h2 text 3,0.75 "2"
@@ -13,12 +13,14 @@ h7 text 8,0.75 "7"
 L1 cells 4.5,1.3 grey "L1 L1 L1 L1 L1 L1 L1 L1" side=41 tall=30
 L2 cells 4.5,1.93 grey "L2 L2 L2 L2 L2 L2 L2 L2" side=41 tall=30
 L3 cells 4.5,2.56 grey "L3 L3 L3 L3 L3 L3 L3 L3" side=41 tall=30
-W cells 4.5,4 grey "_ _ _ _ _ _ _ _" side=41 tall=30 below "work room of GPU 0. All eight GPUs do the same"
+W cells 4.5,4.3 grey "_ _ _ _ _ _ _ _" side=41 tall=30 below "work room of GPU 0. All eight GPUs do the same"
 c1 cells 4.5,1.3 purple hidden "L1 L1 L1 L1 L1 L1 L1 L1" side=41 tall=30
 c2 cells 4.5,1.93 purple hidden "L2 L2 L2 L2 L2 L2 L2 L2" side=41 tall=30
 c3 cells 4.5,2.56 purple hidden "L3 L3 L3 L3 L3 L3 L3 L3" side=41 tall=30
-g cells 4.5,4 orange hidden "grad grad grad grad grad grad grad grad" side=41 tall=30
-m bar 4.6,5.4 blue w=130 0 "weights on GPU 0" ""
+g cells 4.5,4.3 orange hidden "grad grad grad grad grad grad grad grad" side=41 tall=30
+r cells 4.5,4.3 orange hidden "grad grad grad grad grad grad grad grad" side=41 tall=30
+n text 4.5,3.72 ""
+m bar 4.3,5.7 blue w=100 0 "weights on GPU 0" ""
 
 > Eight GPUs train three layers in this example. Each keeps 1/8 of each layer.
 quote FSDP All-Gather / Reduce-Scatter Pattern (8 GPUs)
@@ -33,11 +35,11 @@ expect 3 L1+L2+L3 blue
 
 > To compute with layer 1, GPU 0 needs all of it. The others send copies.
 quote every GPU briefly holds all of layer L
-math 3 + 7 = 10
+math 3 + 8 = 11
 show c1
-then move c1 4.5,4
-then fill m 10/24
-set m "10 of 24 parts"
+then move c1 4.5,4.3
+then fill m 11/24
+set m "11 of 24 parts"
 expect 8 c1 purple
 
 > It computes and drops the copies. Then it does the same with layers 2 and 3.
@@ -47,17 +49,17 @@ hide c1
 fill m 3/24
 set m "3 of 24 parts"
 show c2
-then move c2 4.5,4
-then fill m 10/24
-set m "10 of 24 parts"
+then move c2 4.5,4.3
+then fill m 11/24
+set m "11 of 24 parts"
 then
 then hide c2
 fill m 3/24
 set m "3 of 24 parts"
 show c3
-then move c3 4.5,4
-then fill m 10/24
-set m "10 of 24 parts"
+then move c3 4.5,4.3
+then fill m 11/24
+set m "11 of 24 parts"
 expect 8 c3 purple
 
 > Then backward. Layer 3 gives a gradient: how to change each weight.
@@ -71,32 +73,57 @@ expect 8 g orange
 > Each part of it goes to the GPU that owns it. There, all eight copies add up.
 quote reduce-scatter: sum gradients across GPUs, scatter result
 quote GPU i ends up with reduced gradient for shard_i only
-set L3[0..7] ""
-move g 4.5,2.56
+example 1..8 the copies of one part, one from each GPU
+move g 4.5,3.19
+then set n "1 copy: from GPU 0"
+then show r
+set W "work rooms of the other seven GPUs"
+then move r 4.5,3.19
+count n 2..8 "# copies added"
+then hide r
+expect 8 g orange
 
-> Layers 2 and 1 follow. Then each GPU updates only its own parts of the weights.
-quote Each GPU holds momentum only for its own shard
+> Orange: this weight has its gradient. Layer 2 goes the same way.
+quote reduce-scatter: sum gradients across GPUs, scatter result
 quote GPU i ends up with reduced gradient for shard_i only
+set n ""
+set W "work room of GPU 0. All eight GPUs do the same"
+move g 4.5,2.56
+then hide g
+paint L3[0..7] orange
+then move g 4.5,4.3
 move c2 4.5,1.93
-move c1 4.5,1.3
 then show c2
-then move c2 4.5,4
-fill m 10/24
-set m "10 of 24 parts"
-then
+then move c2 4.5,4.3
+then fill m 11/24
+set m "11 of 24 parts"
 then hide c2
 fill m 3/24
 set m "3 of 24 parts"
-show c1
-then move c1 4.5,4
-fill m 10/24
-set m "10 of 24 parts"
-then
+show g
+then move g 4.5,3.19
+then move g 4.5,1.93
+then hide g
+paint L2[0..7] orange
+expect 16 L2+L3 orange
+
+> Layer 1 follows. Then each GPU updates only its own parts of the weights.
+quote Each GPU holds momentum only for its own shard
+quote GPU i ends up with reduced gradient for shard_i only
+move g 4.5,4.3
+move c1 4.5,1.3
+then show c1
+then move c1 4.5,4.3
+then fill m 11/24
+set m "11 of 24 parts"
 then hide c1
 fill m 3/24
 set m "3 of 24 parts"
+show g
+then move g 4.5,3.19
+then move g 4.5,1.3
 then hide g
-set m "3, at most 10"
-set L3[0..7] "L3"
-paint L1[0..7]+L2[0..7]+L3[0..7] green
+paint L1[0..7] orange
+then paint L1[0..7]+L2[0..7]+L3[0..7] green
+set m "3 to 11 of 24 parts"
 expect 24 L1+L2+L3 green

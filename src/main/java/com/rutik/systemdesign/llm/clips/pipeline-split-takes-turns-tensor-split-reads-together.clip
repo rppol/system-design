@@ -67,11 +67,12 @@ then show y2
 then paint a[3]+b[3]+c[3]+d[3] green
 then show y3
 
-> Apple ran an 816B model both ways. Four boxes that read together won clearly.
+> Apple ran an 816B model on 2 boxes in turn, and on 4 boxes that read together.
 quote Muse Spark Open 816B-A42B NVFP4 | does not fit | 36.73 tok/s (2x pipeline: 15.74)
 quote makes the 816B model fit on two machines but does not speed up a single stream
+quote tensor parallelism across four more than doubles it
 show b1+b2+s1+s2
 then fill b1 15.74/36.73
 fill b2 1
-set s1 "15.74 tokens a second"
-set s2 "36.73 tokens a second"
+set s1 "2 boxes: 15.74 tokens/s"
+set s2 "4 boxes: 36.73 tokens/s"

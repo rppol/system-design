@@ -6,21 +6,25 @@ A bar 0.96,1.1 blue w=220 0 "model A" "71%"
 B bar 0.96,2.1 purple w=220 0 "model B" "67%"
 ta text 0.52,0.7 left ""
 tb text 0.52,1.8 left ""
-a1 cells 0.8,1.2 blue hidden "_" side=200 tall=30
-a2 cells 1.128,1.2 blue hidden "_" side=30 tall=30
-a3 cells 1.214,1.2 grey hidden "_" side=24 tall=30
-a4 cells 1.375,1.2 grey hidden "_" side=84 tall=30
-b1 cells 0.8,2.3 purple hidden "_" side=200 tall=30
-b2 cells 1.128,2.3 grey hidden "_" side=30 tall=30
-b3 cells 1.214,2.3 purple hidden "_" side=24 tall=30
-b4 cells 1.375,2.3 grey hidden "_" side=84 tall=30
+a1 cells 0.7806,1.2 blue hidden "_" side=186 tall=30
+a2 cells 1.0889,1.2 blue hidden "_" side=30 tall=30
+a3 cells 1.175,1.2 grey hidden "_" side=24 tall=30
+a4 cells 1.3556,1.2 grey hidden "_" side=98 tall=30
+b1 cells 0.7806,2.3 purple hidden "_" side=186 tall=30
+b2 cells 1.0889,2.3 grey hidden "_" side=30 tall=30
+b3 cells 1.175,2.3 purple hidden "_" side=24 tall=30
+b4 cells 1.3556,2.3 grey hidden "_" side=98 tall=30
 P plot 1,4.2 w=330 h=30 x=-8..16 y=0..1 "gap in points"
 r1 curve P red hidden "-5,0.5 13,0.5"
 r2 curve P green hidden "1.1,0.5 6.9,0.5"
 z mark P:0,-0.5 grey "no gap"
-g dot P:4,0.5 gold hidden
+g dot P:4,0.5 gold hidden "4"
 e1 dot P:4,0.5 red hidden
 e2 dot P:4,0.5 red hidden
+v1 text P:-5,1.1 ""
+v2 text P:13,1.1 ""
+w1 text P:1.1,1.1 ""
+w2 text P:6.9,1.1 ""
 
 > Two models answer the same 198 questions. A leads by 4 points.
 quote Two models, 71% and 67% on GPQA Diamond
@@ -40,6 +44,8 @@ show e1+e2
 then move e1 P:-5,0.5
 move e2 P:13,0.5
 trace r1
+then set v1 "-5"
+set v2 "13"
 
 > Now compare question by question. In this example, most go the same way.
 quote keep the per-question results and the same 4 points can become solid
@@ -59,8 +65,8 @@ set b3[0] "1"
 > Where both are right or both wrong, there is no gap. Drop those questions.
 quote because the questions both models got right or both got wrong cancel out of the difference
 quote Both models answered the *same* questions, so the shared difficulty cancels
-move a1+b1 0.8,1.75
-move a4+b4 1.375,1.75
+move a1+b1 0.7806,1.75
+move a4+b4 1.3556,1.75
 then hide a1+b1+a4+b4
 expect 2 a2+a3+b2+b3 grey
 
@@ -71,7 +77,11 @@ math 9 + 1 = 10
 math 4 - 2.9 = 1.1
 math 4 + 2.9 = 6.9
 hide r1
+set v1 ""
+set v2 ""
 then move e1 P:1.1,0.5
 move e2 P:6.9,0.5
 paint e1+e2 green
 trace r2
+then set w1 "1.1"
+set w2 "6.9"

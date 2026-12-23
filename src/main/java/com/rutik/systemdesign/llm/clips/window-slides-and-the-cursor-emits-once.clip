@@ -3,7 +3,7 @@ writer llm-03
 page llm/case_studies/design_ai_meeting_assistant.md
 stage 8 4.7 60
 T cells 4.5,1.5 grey "_ _ _ _ _ _ _ _" side=41 tall=30
-a value 6.5,0.79 purple "action item"
+a cells 6.4,0.79 purple "_" side=71 tall=28
 c6 cells 6,1.5 red hidden "_" side=41 tall=30
 c7 cells 7,1.5 red hidden "_" side=41 tall=30
 t6 text 5.7,3.6 ""
@@ -13,8 +13,9 @@ w bar 3.5,2 gold w=266 hidden 1 "" ""
 wt text 3.5,2.35 ""
 pt text 0.55,3 left ""
 p bar 4.5,3.4 green w=356 hidden 0 "" ""
-m mark 1,3.25 green hidden "cursor"
-k value 6.5,0.79 purple hidden "action item"
+m mark 0.65,3.25 green hidden ""
+k cells 6.4,0.79 purple hidden "_" side=71 tall=28
+set a[0]+k[0] "action item"
 
 > One box is 5 seconds of speech. Cut there, and "action item" is cut too.
 quote fixed non-overlapping 5-second chunks
@@ -41,6 +42,7 @@ then show p+m
 set pt "printed text"
 then fill p 26/40
 move m 5.7,3.25
+then set m "cursor"
 
 > The window moves on by 5 seconds. Now both words are inside, with sound around.
 quote where it has audio on both sides
@@ -55,7 +57,7 @@ quote uses the `_last_committed_ms` cursor
 quote Skip words left of the cursor (emitted before)
 example 26 34 40 seconds on the line of the drawing
 show k
-then move k 6.5,2.85
+then move k 6.4,2.85
 then fill p 34/40
 move m 7.3,3.25
 

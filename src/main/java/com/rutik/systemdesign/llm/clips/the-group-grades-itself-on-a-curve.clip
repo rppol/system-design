@@ -21,7 +21,7 @@ mt text P:7,0.8 ""
 zt text P:7,1.22 ""
 v cells 1,5 grey "_ _ _ _ _ _ _ _" side=40 tall=32 below "score of each answer"
 
-> GRPO asks a model the same question eight times. Each dot is one answer.
+> GRPO asks a model one question many times, here eight. Each dot is an answer.
 quote Eight sampled responses to one math prompt
 show d1+d2+d3+d4+d5+d6+d7+d8
 expect 8 d1+d2+d3+d4+d5+d6+d7+d8 blue

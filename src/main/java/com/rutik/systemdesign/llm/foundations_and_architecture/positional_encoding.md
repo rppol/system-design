@@ -52,8 +52,8 @@ Key insight: RoPE's key mathematical property — the dot product of two rotated
 
 | Method | Type | Extrapolation | Training | Used In |
 |--------|------|---------------|----------|---------|
-| Sinusoidal APE | Absolute, fixed | Poor (hard cutoff at train length) | None | Original Transformer, BERT |
-| Learned APE | Absolute, learned | None (no generalization) | Yes | GPT-2, early GPT models |
+| Sinusoidal APE | Absolute, fixed | Poor (hard cutoff at train length) | None | Original Transformer |
+| Learned APE | Absolute, learned | None (no generalization) | Yes | BERT, GPT-2, early GPT models |
 | Shaw et al. (2018) | Relative | Good (within window) | Yes | Transformer-XL |
 | **RoPE** | Relative (rotation) | Good with scaling | None (no parameters, applied in training and inference) | LLaMA, Mistral, Qwen, GPT-NeoX |
 | **ALiBi** | Relative (linear bias) | Good | None | MPT, BLOOM, Falcon-RW (the mainline Falcon 7B/40B/180B use RoPE) |

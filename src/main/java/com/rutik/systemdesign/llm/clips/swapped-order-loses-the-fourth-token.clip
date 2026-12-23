@@ -103,6 +103,7 @@ expect 3 b0+b1+b2 green
 
 > Now temperature 2. It can only share out again among the three that are left.
 quote then T=2 is applied to the 3 survivors and re-softmaxed
+hide sb+mb
 math 0.5^0.5 / (0.5^0.5 + 0.3^0.5 + 0.15^0.5) = 0.43
 math 0.3^0.5 / (0.5^0.5 + 0.3^0.5 + 0.15^0.5) = 0.33
 math 0.15^0.5 / (0.5^0.5 + 0.3^0.5 + 0.15^0.5) = 0.24

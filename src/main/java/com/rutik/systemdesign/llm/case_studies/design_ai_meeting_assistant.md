@@ -272,7 +272,17 @@ class StreamingTranscriber:
         )
         if window_duration_ms < ADVANCE_SECS * 1000:
             return []  # not enough audio yet
+        return await self._transcribe(window_audio)
 
+    async def finish(self) -> list[TranscriptSegment]:
+        # Call once when the meeting ends: no next pass comes for the held words
+        if not self._ring:
+            return []
+        return await self._transcribe(self._assemble_window(), final=True)
+
+    async def _transcribe(
+        self, window_audio: bytes, final: bool = False
+    ) -> list[TranscriptSegment]:
         raw = await self.whisper.transcribe(
             audio=window_audio,
             language="en",
@@ -280,7 +290,7 @@ class StreamingTranscriber:
             temperature=0.0,
         )
         labels = await self.diarizer.label(window_audio, raw)
-        new_segments = self._dedup_and_emit(raw, labels)
+        new_segments = self._dedup_and_emit(raw, labels, final)
         if new_segments:
             self._last_committed_ms = new_segments[-1].end_ms
         return new_segments
@@ -295,7 +305,7 @@ class StreamingTranscriber:
         return b"".join(chunk for chunk, _ in self._ring)
 
     def _dedup_and_emit(
-        self, raw_segments: list, speaker_labels: dict[int, str]
+        self, raw_segments: list, speaker_labels: dict[int, str], final: bool
     ) -> list[TranscriptSegment]:
         # Whisper times count from the start of the window, the cursor from the
         # start of the meeting, so shift them before the comparison.
@@ -312,12 +322,12 @@ class StreamingTranscriber:
             )
             for s in raw_segments
             if base_ms + s.start_ms >= self._last_committed_ms
-            and s.end_ms <= window_ms - HOLD_MS
+            and (final or s.end_ms <= window_ms - HOLD_MS)
             and s.text.strip()
         ]
 ```
 
-The 25-second overlap means every word is covered by at least two transcription passes. The `_dedup_and_emit` method uses the `_last_committed_ms` cursor to emit each word exactly once while benefiting from the wider acoustic context window. A word that ends in the last second of the window may be cut, so it waits for the next pass, where it has audio on both sides.
+The 25-second overlap means every word is covered by at least two transcription passes. The `_dedup_and_emit` method uses the `_last_committed_ms` cursor to emit each word exactly once while benefiting from the wider acoustic context window. A word that ends in the last second of the window may be cut, so it waits for the next pass, where it has audio on both sides. When the meeting ends, `finish` runs one last pass without this wait, so the last words come out too.
 
 <!-- clip window-slides-and-the-cursor-emits-once -->
 
@@ -964,7 +974,7 @@ The privacy distinction is about what data reaches the cloud. In bot-in-meeting,
 
 **Q: How does the sliding-window Whisper approach avoid word-boundary artifacts?**
 **Short:** A 30-second buffer advancing 5 seconds per inference gives every word audio on both sides, and a commit cursor emits each word exactly once.
-Whisper is a sequence-to-sequence model whose attention spans the entire input. When audio is chunked into hard non-overlapping segments, a word that begins 4.9 seconds into a 5-second chunk has only 0.1 seconds of acoustic context after it — insufficient for the model to resolve phonemes correctly. The sliding window keeps a 30-second audio buffer that advances by 5 seconds per inference. A word in the last second of the window may be cut, so it waits for the next pass, where it has audio on both sides. The deduplication cursor (`_last_committed_ms`) ensures each word is emitted exactly once despite multiple overlapping windows covering it.
+Whisper is a sequence-to-sequence model whose attention spans the entire input. When audio is chunked into hard non-overlapping segments, a word that begins 4.9 seconds into a 5-second chunk has only 0.1 seconds of acoustic context after it — insufficient for the model to resolve phonemes correctly. The sliding window keeps a 30-second audio buffer that advances by 5 seconds per inference. A word in the last second of the window may be cut, so it waits for the next pass, where it has audio on both sides. When the meeting ends, one last pass emits the words that still wait. The deduplication cursor (`_last_committed_ms`) ensures each word is emitted exactly once despite multiple overlapping windows covering it.
 
 **Q: Why does self-hosted STT cost so much less than a managed API at scale?**
 **Short:** GPU density: one A10G runs 50 Whisper streams, so the provisioned fleet costs ~$570K/day against ~$3.04M/day on gpt-transcribe, about 5x cheaper.

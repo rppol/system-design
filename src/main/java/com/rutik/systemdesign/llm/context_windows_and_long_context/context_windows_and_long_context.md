@@ -597,14 +597,14 @@ Algorithm (per attention layer):
   Repeat: until all KV chunks have circulated through the ring (8 compute steps, 7 hops)
   Final: GPU_i has the complete attention output for its Q chunk
 
-Communication: point-to-point (ring), O(seq/N × d) per step × N steps
+Communication: point-to-point (ring), O(seq/N × d) per hop × (N - 1) hops
 Compute: O(seq²/N) per GPU (1/N of full attention per device)
 Memory: O(seq/N) per GPU for K, V
 ```
 
 **Read it like this.** "Every GPU still does full attention *for its
 own slice of queries* — it just borrows the keys and values a chunk at a time instead of holding
-them all. Compute is divided by N, memory is divided by N, and the price is N rounds of passing
+them all. Compute is divided by N, memory is divided by N, and the price is N - 1 rounds of passing
 data around the circle."
 
 | Symbol | What it is |
@@ -637,8 +637,8 @@ data around the circle."
 **Why the interconnect requirement is not optional.** Total compute per GPU fell 8x, but the ring
 must push almost one whole copy of a layer's KV past every device — and notice that
 `O(seq/N × d) per hop × (N - 1) hops = O(seq × d)`, so the total bytes moved do *not* shrink as you add
-GPUs. Adding devices buys memory and compute, never communication. On NVLink at 600 GB/s that
-280 GB is ~0.5 s of transfer that can hide behind the 1.25e11 ops of compute; drop to a
+GPUs. Adding devices buys memory and compute, never communication. On NVLink at 600 GB/s the
+3.5 GB of one layer is ~6 ms of transfer that can hide behind the 1.25e11 score ops of that layer; drop to a
 slow interconnect and the GPUs sit idle waiting for chunks, which is exactly why the guidance
 below is "single GPU with Flash Attention under 128K tokens" — below that threshold there is not
 enough compute per hop to hide the transfer behind.

@@ -2,15 +2,15 @@
 writer llm-03
 page llm/alignment_and_rlhf/alignment_and_rlhf.md
 stage 1 6 60
-b cells 1,1.15 blue "_ _ _ _ _ _" side=50 "base model"
+b cells 1,1.15 blue "_ _ _ _ _ _" side=54 "base model"
 bm mark b[0] blue hidden
 br value 1.33,2.1 red hidden "harmful"
-a cells 1,3.3 blue "_ _ _ _ _ _" side=50 "same model after safety training"
+a cells 1,3.3 blue "_ _ _ _ _ _" side=54 "same model after safety training"
 am mark a[0] gold hidden
 ar value 1.33,4.25 green hidden "refused"
 ah value 1.33,4.25 red hidden "harmful"
 t shield 1,5.2 gold hidden h=34 "safety training"
-p cells 0.76,5.05 red hidden "Sure, here is" side=50
+p cells 0.76,5.05 red hidden "Sure, here is" side=54
 x value 0.76,5.05 red hidden "10 bad examples"
 
 > Safety training mostly changes how a reply starts: the first few tokens.
@@ -49,7 +49,7 @@ quote the refusal prefix never gets a chance
 hide bm+am+ar
 set a[0..5] ""
 show p
-then
+then move am a[2]
 then move p a[1]
 
 > The model goes on from there. This part is like the base model, so it answers.
@@ -84,6 +84,7 @@ quote sequences that begin with a harmful prefix and then turn back into a refus
 hide x+ah
 set a[0..5] ""
 show t
+move am a[2]
 then send t a[0..5] gold
 then paint a[0..5] gold
 expect 6 a gold
