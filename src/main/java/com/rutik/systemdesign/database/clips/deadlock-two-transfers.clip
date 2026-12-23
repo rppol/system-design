@@ -1,0 +1,87 @@
+# Deadlock: why do two transfers wait for each other for ever?
+writer database-02
+page database/concurrency_control_and_locking/concurrency_control_and_locking.md
+stage 36 23.4 10
+A1 cells 18.5,3.4 grey "account_1" side=92 tall=34
+A2 cells 18.5,20.4 grey "account_2" side=92 tall=34
+T1 value 4.5,11.9 blue "T1"
+T2 value 32.5,11.9 purple "T2"
+n1 text 4.5,8.4 "1 to 2"
+n2 text 32.5,8.4 "2 to 1"
+L1 value 18.5,7.4 gold "lock 1"
+L2 value 18.5,16.4 gold "lock 2"
+C clock 17.4,11.9 orange hidden h=30 beside "1 s"
+e text 18.5,11.9 ""
+set A1[0] "account 1"
+set A2[0] "account 2"
+
+> T1 moves money from account 1 to 2. First it takes the lock of account 1.
+quote Session 1: UPDATE accounts SET balance = balance - 100 WHERE id = 1; (holds lock on id=1)
+quote UPDATE accounts SET balance = balance + 100 WHERE id = 2; (waits for id=2)
+send T1 A1 "take 100"
+then move L1 4.5,16.4
+expect 2 L1+L2 gold
+
+> At the same moment T2 moves money from 2 to 1. It takes the lock of account 2.
+quote Session 2: UPDATE accounts SET balance = balance - 100 WHERE id = 2; (holds lock on id=2)
+send T2 A2 "take 100"
+then move L2 32.5,16.4
+expect 2 L1+L2 gold
+
+> Now T1 wants to add to account 2. It needs lock 2, but T2 has it. T1 waits.
+quote T1 holds Row A and waits for Row B
+send T1 A2 "lock 2?" orange wait
+expect 1 T1 blue
+
+> T2 wants to add to account 1. It needs lock 1, but T1 has it. T2 waits too.
+quote T2 holds Row B and waits for Row A
+send T2 A1 "lock 1?" orange wait
+expect 1 T2 purple
+
+> After 1 s T1 follows the waits: T2 has lock 2, T2 waits for lock 1, T1 has it.
+quote runs this cycle check itself once its own lock wait exceeds `deadlock_timeout` (1s default)
+show C
+then send A2 T2 "has it" red
+then send A1 T1 "has it" red
+expect 2 L1+L2 gold
+
+> That is a ring. PostgreSQL stops one of them, here T1. Then T2 gets lock 1.
+quote aborts one transaction in the cycle to break it
+hide C
+send A2 T1 "deadlock" red
+then paint T1 red
+set n1 "stopped"
+then move L1 18.5,7.4
+then send A1 T2 "free" green
+then move L1 32.5,20.4
+then paint T2 green
+set n2 "done"
+expect 1 T2 green
+expect 1 T1 red
+
+> Start again. Now both take the lower number first. T2 finds lock 1 taken, waits.
+quote Application enforces: always update lower id first
+paint T1 blue
+set n1 "1 to 2"
+paint T2 purple
+set n2 "2 to 1"
+move L1 18.5,7.4
+move L2 18.5,16.4
+then send T1 A1 "lock 1?"
+then move L1 4.5,16.4
+then send T2 A1 "lock 1?" orange wait
+expect 1 T2 purple
+
+> T2 holds nothing, so T1 gets lock 2 and finishes. Then T2 gets both. No ring.
+quote consistent ordering eliminates the precondition that creates them
+send T1 A2 "lock 2?"
+then move L2 4.5,20.4
+then paint T1 green
+set n1 "done"
+then move L1 18.5,7.4
+move L2 18.5,16.4
+then send A1 T2 "free" green
+then move L1 32.5,16.4
+then move L2 32.5,20.4
+set e "one order for all: no ring"
+expect 1 T1 green

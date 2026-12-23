@@ -1,0 +1,110 @@
+# Page 5,000 of a list: OFFSET counts, a cursor jumps
+writer database-02
+page database/sql_query_optimization/sql_query_optimization.md
+stage 36 26.6 10
+A user 6.5,2.9 blue h=34 beside "app"
+K value 16.5,2.9 green hidden "20 rows"
+C value 8.5,8.7 blue hidden "last post"
+R btree 18.5,8.7 gold hidden h=42 beside "index tree"
+l text 18.5,13.2 "100,000 posts, newest first"
+B bar 18.5,15 red w=320 0 "" ""
+p0 text 2.6,15 ""
+pa text 3.2,15 ""
+p1 text 8.9,15 ""
+p2 text 15.3,15 ""
+p3 text 21.7,15 ""
+p4 text 28.1,15 ""
+p5 text 34.4,15 ""
+X trash 14.5,20 grey h=32 beside ""
+D cells 14.5,18.6 red hidden "_ _ _ _" side=12 tall=12
+o text 18.5,23.4 ""
+k text 18.5,25.4 ""
+example 20,000 40,000 60,000 80,000 the read rows are shown in five parts
+
+> An app shows 20 posts on a page. For page 1 the database reads 20 rows.
+quote 1     0      + 20 =      20
+quote `page_size` | Rows per page, the `LIMIT`. 20 here
+send A p0 "page 1"
+then show K from p0
+set o "OFFSET, page 1: 20 rows read"
+expect 1 K green "20 rows"
+
+> For page 100, OFFSET says: skip 1,980. The database must read and drop them all.
+quote 100     1,980  + 20 =   2,000
+quote it must produce rows 1 through 100,000, throw them away
+hide K
+send A p0 "skip 1,980"
+then fill B 2000/100000
+set o "OFFSET, page 100: 2,000 rows read"
+then show D from pa
+then hide D
+name X "1,980 rows thrown away"
+then show K from pa
+expect 1 K green "20 rows"
+
+> For page 5,000 it reads 100,000 rows, only to keep the last 20.
+quote 5,000     99,980 + 20 = 100,000
+quote The engine has no way to jump to row 100,000
+hide K
+name X ""
+set o ""
+fill B 0
+then send A p0 "skip 99,980"
+fill B 1/5
+set o "OFFSET, page 5,000: 20,000 rows read"
+then show D from p1
+then hide D
+name X "20,000 rows thrown away"
+then fill B 2/5
+set o "OFFSET, page 5,000: 40,000 rows read"
+then show D from p2
+then hide D
+name X "40,000 rows thrown away"
+then fill B 3/5
+set o "OFFSET, page 5,000: 60,000 rows read"
+then show D from p3
+then hide D
+name X "60,000 rows thrown away"
+then fill B 4/5
+set o "OFFSET, page 5,000: 80,000 rows read"
+then show D from p4
+then hide D
+name X "80,000 rows thrown away"
+then fill B 5/5
+set o "OFFSET, page 5,000: 100,000 rows read"
+then show D from p5
+then hide D
+name X "99,980 rows thrown away"
+then show K from p5
+expect 1 K green "20 rows"
+
+> Start again with a cursor. The app sends the last post it saw, not a count.
+quote The last row's sort-key values, `(created_at, id)`. Replaces the counter with a seek
+hide K
+name X ""
+fill B 0
+then show R
+then show C from A
+expect 1 C blue "last post"
+
+> The tree above the posts leads right to that place. No row before it is read.
+quote does one `O(log n)` index descent
+quote the planner seeks directly to that position in the index
+send R p5 gold
+then set k "cursor, page 5,000: 0 rows read"
+example 0 no post is read before the place is found
+expect 1 R
+
+> From there the database reads 20 rows and keeps them all.
+quote then reads exactly `page_size` rows, forever
+send R p5 gold
+then show K from p5
+set k "cursor, page 5,000: 20 rows read"
+then name X "0 rows thrown away"
+expect 1 K green "20 rows"
+
+> The way through the tree is as short for the first posts as for the last ones.
+quote Latency is constant regardless of page depth
+send R p0 gold
+then send R p5 gold
+expect 1 K green "20 rows"

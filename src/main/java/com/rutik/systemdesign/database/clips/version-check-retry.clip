@@ -1,0 +1,95 @@
+# Optimistic control: how do two buyers share a row without a lock?
+writer database-02
+page database/concurrency_control_and_locking/concurrency_control_and_locking.md
+stage 36 26.4 10
+h1 text 16.1,2.6 "stock"
+h2 text 20.9,2.6 "version"
+T cells 18.5,5.5 gold "5 7" side=44 tall=34 below "product row"
+A user 5.5,14 blue h=36 beside "A"
+B user 30.5,14 purple h=36 beside "B"
+ka cells 5.5,18.7 blue hidden "5 7" side=34 tall=26 below "A has read"
+kb cells 30.5,18.7 purple hidden "5 7" side=34 tall=26 below "B has read"
+wa value 6.9,5.5 blue hidden "4 if version 7"
+wb value 30.1,5.5 purple hidden "4 if version 7"
+wc value 30.1,5.5 purple hidden "3 if version 8"
+ra text 6.9,8 ""
+rb text 30.1,8 ""
+K cells 18.5,23.6 red "_ _ _ _ _ _ _ _ _ _" side=18 tall=18 below ""
+hide K[0..9]
+paint K[9] green
+
+> A and B each want one piece. Both read the row: stock 5, version 7. No lock.
+quote Read: stock=5, version=7
+quote Read without locks, validate at commit time that no conflicting writes occurred.
+send A T
+send B T
+then show ka from T
+show kb from T
+expect 2 T gold
+
+> A writes stock 4, but only if the version is still 7. It is, so it goes to 8.
+quote UPDATE products SET stock = 4, version = 8
+quote WHERE id = 42 AND version = 7;  -- will fail if another tx changed version
+math 5 - 1 = 4
+example 1 the write changes the one row with this id
+show wa from A
+then
+then paint wa green
+then set T[0] "4"
+set T[1] "8"
+set ra "1 row changed"
+expect 1 wa green
+expect 1 T "8"
+
+> B still knows version 7, but the row has 8 now. So B's write changes no row.
+quote Not an error — the `WHERE version = 7` predicate simply matched nothing
+quote if rows_affected = 0, conflict detected
+hide wa
+set ra ""
+show wb from B
+then
+then paint wb red
+set rb "0 rows changed"
+expect 1 wb red
+
+> Zero rows tell B that it was too late. So B reads the row again: 4 and 8.
+quote if rows_affected = 0, conflict detected → retry
+move wb 30.5,14
+set rb ""
+then hide wb
+hide kb
+then send B T
+then set kb[0] "4"
+set kb[1] "8"
+show kb from T
+expect 1 kb "8"
+
+> Now B writes 3, if the version is 8. It is, so this write works. Nobody waited.
+quote Higher throughput, no blocking.
+math 4 - 1 = 3
+math 8 + 1 = 9
+show wc from B
+then
+then paint wc green
+then set T[0] "3"
+set T[1] "9"
+set rb "1 row changed"
+expect 1 T "9"
+
+> If 9 of 10 tries fail, a sale costs 10 tries on average. Then a lock is better.
+quote 0.90        10.0000          900.0%       collapse: 10 round trips per success
+quote That is the regime where `SELECT FOR UPDATE` wins
+math 0.9 * 10 = 9
+show K[0]
+then show K[1]
+then show K[2]
+then show K[3]
+then show K[4]
+then show K[5]
+then show K[6]
+then show K[7]
+then show K[8]
+then show K[9]
+set K "many buyers: 9 tries fail, 1 works"
+expect 9 K red
+expect 1 K green

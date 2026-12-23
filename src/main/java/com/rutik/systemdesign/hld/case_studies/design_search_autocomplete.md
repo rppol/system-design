@@ -37,9 +37,10 @@
 - 1B / 86,400 sec = **~11,600 searches/sec average**.
 
 ### Typeahead Request Volume
-- Typeahead fires roughly **once per keystroke** as the user types (after debouncing collapses bursts of keystrokes into one request per ~100-150ms pause).
+- Typeahead can fire **once per keystroke** as the user types. Debouncing collapses bursts of keystrokes into one request per ~100-150ms pause.
 - An average submitted query is **~20 characters** long.
-- Even with debouncing, a user typically pauses enough times while typing a 20-character query to generate roughly **20 typeahead requests** per submitted search (one per "settled" prefix length, since users type in bursts and pause between words/syllables).
+- Without debouncing, a 20-character query makes roughly **20 typeahead requests**. With it, assume about **8**, one per pause between words or syllables: ~93K/sec average, ~200K/sec peak.
+- The design is sized for the number without debouncing, because a client can ignore the pause (§9 War Story 5).
 - Total typeahead volume: **1B searches/day * 20 = 20B typeahead requests/day**.
 - 20B / 86,400 sec = **~231,000 requests/sec average (~231K/sec)**.
 - Peak (assume ~2.2x average for typing-heavy peak hours): **~500,000 requests/sec (~500K/sec)**.
@@ -53,7 +54,7 @@ This is the number that drives everything else in this design: **500K QPS at <10
   - Plus a cached **top-10 completions list**, each entry ~20 bytes (a compact reference to a query string + a frequency score) -> **~200 bytes**.
   - **Total per node: ~250 bytes**.
 - 5M nodes * 250 bytes = **~1.25 GB** for the **packed, serialized snapshot** — the artifact §4.3 actually builds and ships, where the structure is a compressed radix trie (edges carry whole substrings, so branch-node count is O(unique queries), not O(total prefix characters)) laid out in flat arrays.
-- **Be precise about what that 1.25GB is not.** §4.1's teaching implementation is an *uncompressed character* trie with a `HashMap<Character, TrieNode>` per node. Over 5M queries averaging ~15 characters, that structure has tens of millions of distinct prefix nodes, and each one carries a Java `HashMap` plus object headers — a naive object-graph build lands an order of magnitude above the packed figure. That is precisely why the pipeline (§4.3) **builds on a separate host and ships a packed snapshot** rather than shipping a live object graph: the packed form is what has to fit on every replica, and only it does so at ~1.25GB.
+- **Be precise about what that 1.25GB is not.** §4.1's teaching implementation is an *uncompressed character* trie with a `HashMap<String, TrieNode>` per node. Over 5M queries averaging ~15 characters, that structure has tens of millions of distinct prefix nodes, and each one carries a Java `HashMap` plus object headers — a naive object-graph build lands an order of magnitude above the packed figure. That is precisely why the pipeline (§4.3) **builds on a separate host and ships a packed snapshot** rather than shipping a live object graph: the packed form is what has to fit on every replica, and only it does so at ~1.25GB.
 
 Either way the architectural conclusion is unchanged, which is the point worth carrying into an interview: both figures sit far below the low-tens-of-GB replication ceiling §4.6 identifies, so full replication wins in both cases.
 
@@ -109,14 +110,13 @@ flowchart LR
 
     subgraph READ["Read Path (hot, under 100ms p99)"]
         LB{"Load Balancer"}
-        Redis@{ icon: "logos:redis", form: "square", label: "Redis hot-prefix<br/>cache", pos: "b", h: 44 }
         TS["Typeahead Service<br/>Replica 1..N<br/>full trie, ~1.25GB"]
+        Hot["Finished answers<br/>for hot prefixes<br/>in replica memory"]
     end
 
     Client -->|"GET /autocomplete<br/>?q=prefix"| LB
-    LB --> Redis
     LB --> TS
-    Redis -.->|"cache miss/bypass<br/>for rare prefixes"| TS
+    TS -->|"hot prefix"| Hot
     TS -.->|"logs query events"| Kafka
     Kafka --> Agg
     Kafka --> Trend
@@ -126,6 +126,7 @@ flowchart LR
     class Client io
     class LB mathOp
     class TS train
+    class Hot base
     class Agg mathOp
     class Trend mathOp
 ```
@@ -133,12 +134,12 @@ flowchart LR
 The read path never waits on the write path: every replica already holds a complete trie, so the only synchronous hop is client to load balancer to Typeahead Service, while the Aggregator Pipeline and Trending Detector update that trie's contents out of band.
 
 ### Read Path (the hot path — must be <100ms p99)
-1. Client debounces keystrokes (waits ~100-150ms after the last keystroke before firing a request) — see §11 for why this matters on both sides.
+1. Client debounces keystrokes (waits ~100-150ms after the last keystroke before firing a request) — see §11 for why this matters on both sides. It sends nothing for a prefix of 1 character, and the server refuses such a prefix too (§9 War Story 5).
 2. Request hits the load balancer, which routes to any Typeahead Service replica (since every replica holds an identical full trie, **any replica can answer any prefix** — no routing-by-prefix needed).
-3. For the tiny set of extremely hot single/double-character prefixes, a thin Redis cache in front absorbs the bulk of the load (mostly to protect against load *spikes*, not because the trie lookup itself is slow — see §4.2 and §5).
-4. The Typeahead Service walks the in-memory trie to the node for the given prefix — O(prefix length), typically 1-20 character lookups — and returns that node's **precomputed** top-K list. No subtree traversal happens at request time (§4.1).
+3. For the few hundred hot two-character prefixes, each replica keeps the finished answer in its own memory, which saves the sort of step 4 during load *spikes*. A Redis cache in front would add a network trip of ~0.5-2ms (§5) and save none, because the trie is already local.
+4. The Typeahead Service walks the in-memory trie to the node for the given prefix — O(prefix length), typically 2-20 character lookups — and returns that node's **precomputed** top-K list. No subtree traversal happens at request time (§4.1).
 5. The Trending Detector overlays any currently-spiking term that matches the prefix onto the front of the result list (§4.4).
-6. The response also merges in the user's personalized recent searches, if any (§4.5).
+6. The response also merges in the user's personalized recent searches, if any (§4.5). The client shows it only if it answers the text that is in the box now (§11).
 
 ### Write / Update Path (offline, off the hot path)
 1. Every search request (and, optionally, every typeahead request that resulted in a click) is logged as an event to a Kafka topic.
@@ -154,7 +155,7 @@ The read path never waits on the write path: every replica already holds a compl
 
 The central data structure is a trie (prefix tree) where **every node caches the top-K most popular completions for the prefix that ends at that node**. This precomputation happens **offline**, during the aggregation pass (§4.3) — so an online query is reduced to:
 
-1. Walk down the trie one character at a time for each character in the user's prefix — O(prefix length), typically 1-20 steps.
+1. Walk down the trie one character at a time for each character in the user's prefix — O(prefix length), typically 2-20 steps.
 2. Return the precomputed top-K list stored at that node.
 
 Critically, step 2 does **not** require traversing the subtree under that node to find the most popular completions — that work was already done offline. This is what makes a query at 500K QPS with a <100ms budget feasible: the online cost is a handful of hash-map lookups, not a search over potentially millions of descendant nodes.
@@ -171,8 +172,8 @@ import java.util.*;
  */
 public class TrieNode {
 
-    // Children keyed by the next character.
-    private final Map<Character, TrieNode> children = new HashMap<>();
+    // Children keyed by the next character, or by the next word or syllable (4.8).
+    private final Map<String, TrieNode> children = new HashMap<>();
 
     // The precomputed top-K completions for the prefix ending at this node,
     // kept as a small min-heap of size <= K, ordered by frequency (lowest at root).
@@ -194,7 +195,7 @@ public class TrieNode {
         );
     }
 
-    public Map<Character, TrieNode> children() {
+    public Map<String, TrieNode> children() {
         return children;
     }
 
@@ -263,6 +264,9 @@ public class TrieNode {
 ```
 
 ```java
+import java.util.*;
+import java.util.function.Function;
+
 /**
  * The autocomplete trie itself. Built/rebuilt OFFLINE by the aggregation
  * pipeline (see §4.3); the live service only ever performs read-only
@@ -274,13 +278,15 @@ public class AutocompleteTrie {
 
     private final TrieNode root;
     private final int topK;
+    private final Function<String, List<String>> tokenizer;  // text -> trie keys
 
     public AutocompleteTrie() {
-        this(DEFAULT_TOP_K);
+        this(DEFAULT_TOP_K, text -> text.codePoints().mapToObj(Character::toString).toList());
     }
 
-    public AutocompleteTrie(int topK) {
+    public AutocompleteTrie(int topK, Function<String, List<String>> tokenizer) {
         this.topK = topK;
+        this.tokenizer = tokenizer;
         this.root = new TrieNode(topK);
     }
 
@@ -301,9 +307,9 @@ public class AutocompleteTrie {
         // "trending overall" fallback when the user hasn't typed anything yet.
         current.offerCandidate(query, frequency);
 
-        for (char ch : query.toCharArray()) {
+        for (String key : tokenizer.apply(query)) {
             current = current.children()
-                    .computeIfAbsent(ch, c -> new TrieNode(topK));
+                    .computeIfAbsent(key, k -> new TrieNode(topK));
             current.offerCandidate(query, frequency);
         }
     }
@@ -319,8 +325,8 @@ public class AutocompleteTrie {
      */
     public List<String> getTopK(String prefix) {
         TrieNode current = root;
-        for (char ch : prefix.toCharArray()) {
-            current = current.children().get(ch);
+        for (String key : tokenizer.apply(prefix)) {
+            current = current.children().get(key);
             if (current == null) {
                 return Collections.emptyList();
             }
@@ -399,7 +405,7 @@ This **build-then-swap** pattern is the answer to two of the five war stories in
 - **It guarantees the live trie is always either the "old, complete" snapshot or the "new, complete" snapshot — never a half-built one.** A query during a rebuild is never served partial/inconsistent results.
 - **It bounds the memory overhead of a rebuild to a brief, controlled window** (the moment of swap, where both old and new snapshots are momentarily resident) rather than letting old and new tries coexist for the entire multi-minute build duration (§9 War Story 1).
 
-The "decayed history" input in the pipeline's first step matters: if each 10-minute window only counted *that window's* queries with no memory of history, a query that's popular every day but didn't happen to occur in the last 10 minutes would vanish from the trie entirely. A simple exponential decay (`new_score = 0.9 * old_score + new_window_count`) keeps long-term-popular queries stable while still letting genuinely new trends rise.
+The "decayed history" input in the pipeline's first step matters: if each 10-minute window only counted *that window's* queries with no memory of history, a query that's popular every day but didn't happen to occur in the last 10 minutes would vanish from the trie entirely. A slow exponential decay (`new_score = 0.999 * old_score + new_window_count`, which halves an old count in about 5 days) keeps long-term-popular queries stable while still letting genuinely new trends rise.
 
 ---
 
@@ -466,7 +472,7 @@ Because the personal history list is small (10-20 entries per user) and the pref
 
 §4.2 was explicit that "fully replicated, not sharded" works *because* the corpus is ~1.25GB. If the tracked-query count grew from 5M to 500M (e.g., expanding coverage from "head + torso" queries to most of the "long tail" too), the trie balloons to roughly ~125GB — too large to replicate on every one of ~35 replicas without an unreasonable memory footprint per host. This subsection sketches the design that *replaces* §4.2 at that scale, because it's one of the most common interview follow-ups (§11) and because the failure mode of getting it wrong (re-introducing §9 War Story 4's hot-shard problem) is a direct trap.
 
-**The key constraint that survives from §9 War Story 4**: sharding by *prefix* (first character, or any prefix-range partitioning) is still wrong, for the same reason — query-prefix distribution is wildly non-uniform, and a "s"-shard would still absorb ~15% of traffic regardless of corpus size. The fix at 500M queries is to shard by **`hash(full query string)`** instead — this distributes load evenly across shards, but it has a structural consequence: completions of the *same prefix* (e.g., "sea -> seattle", "sea -> search", "sea -> seafood") now land on **different shards**, because each full query string hashes independently. A single shard can no longer answer "what's the global top-K for prefix 'sea'?" on its own.
+**The key constraint that survives from §9 War Story 4**: sharding by *prefix* (first character, or any prefix-range partitioning) is still wrong, for the same reason — query-prefix distribution is wildly non-uniform, and a "s"-shard would still absorb ~15% of traffic regardless of corpus size. The fix at 500M queries is to shard by **`hash(full query string)`** instead — this distributes the data evenly across shards, but it has a structural consequence: completions of the *same prefix* (e.g., "sea -> seattle", "sea -> search", "sea -> seafood") now land on **different shards**, because each full query string hashes independently. A single shard can no longer answer "what's the global top-K for prefix 'sea'?" on its own.
 
 **The fix is scatter-gather**: broadcast every `getTopK(prefix)` request to *all* shards in parallel, let each shard return its own local top-K candidates for that prefix (computed via the same precomputed-trie mechanism from §4.1, just over its slice of the corpus), and merge the per-shard results into a single global top-K using a small bounded min-heap — structurally the same heap-eviction pattern as `TrieNode.offerCandidate` (§4.1), just applied across shard responses instead of across a single trie's children:
 
@@ -586,7 +592,7 @@ sequenceDiagram
 
 Every request broadcasts to all N shards in parallel against a **single 30ms deadline shared by the whole fan-out**; any shard still outstanding when that deadline passes contributes nothing rather than blocking the merge, and the surviving results are combined with the same bounded min-heap eviction pattern as `TrieNode.offerCandidate` (§4.1). The shared deadline is the load-bearing detail: a per-shard 30ms timeout applied in a collection loop would let N slow shards cost N x 30ms of wall time, which is the timeout failing at exactly the moment it is needed.
 
-**What this costs, relative to §4.2's design**: (1) every request now fans out to N shards instead of hitting one replica — tail latency becomes `max()` over N parallel RPCs rather than a single in-process trie walk, which is why the fan-out runs against one aggressive 30ms deadline (well inside the <100ms p99 budget) and a missing/slow shard simply contributes nothing rather than blocking the merge; (2) the merge step itself is `O(N * topK log topK)` — for N=16-32 shards and topK=10, that's a few hundred heap operations per request, still cheap relative to the network round-trips; (3) operationally, this reintroduces a real shard count to manage (rebalancing, hot-shard monitoring) that §4.2 deliberately avoided. **The decision rule**: stay on §4.2's fully-replicated design as long as the trie fits comfortably in replica memory (low tens of GB is a reasonable practical ceiling); cross over to this scatter-gather design only when corpus growth genuinely forces it, since it trades a strictly simpler, lower-latency architecture for one that scales further.
+**What this costs, relative to §4.2's design**: (1) every request now fans out to N shards instead of hitting one replica. So each shard gets the full 500K QPS and needs its own ~35 replicas: hashing divides the memory, not the request load. Tail latency becomes `max()` over N parallel RPCs rather than a single in-process trie walk, which is why the fan-out runs against one aggressive 30ms deadline (well inside the <100ms p99 budget) and a missing/slow shard simply contributes nothing rather than blocking the merge; (2) the merge step itself is `O(N * topK log topK)` — for N=16-32 shards and topK=10, that's a few hundred heap operations per request, still cheap relative to the network round-trips; (3) operationally, this reintroduces a real shard count to manage (rebalancing, hot-shard monitoring) that §4.2 deliberately avoided. The other way is one key per prefix with its finished top-K list, as in the Redis design of §5: one request goes to one shard, but a hot prefix then loads one shard and needs a cache. **The decision rule**: stay on §4.2's fully-replicated design as long as the trie fits comfortably in replica memory (low tens of GB is a reasonable practical ceiling); cross over to this scatter-gather design only when corpus growth genuinely forces it, since it trades a strictly simpler, lower-latency architecture for one that scales further.
 
 ```mermaid
 flowchart LR
@@ -680,20 +686,21 @@ import java.util.regex.Pattern;
  */
 public class QueryNormalizer {
 
-    // Matches combining diacritical marks left behind after NFKD
-    // decomposition (e.g., the acute accent separated from "e" in "café").
-    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{Mn}+");
+    // Accents after a Latin letter only (the acute accent of "café"). In Hindi
+    // and Japanese such marks change the letter: か is "ka", が is "ga".
+    private static final Pattern LATIN_ACCENTS = Pattern.compile("(?<=\\p{IsLatin})\\p{Mn}+");
 
     /** "Café" -> "cafe", "NETFLIX" -> "netflix". */
     public String normalize(String input) {
         String lower = input.toLowerCase(Locale.ROOT);
         String decomposed = Normalizer.normalize(lower, Normalizer.Form.NFKD);
-        return COMBINING_MARKS.matcher(decomposed).replaceAll("");
+        String stripped = LATIN_ACCENTS.matcher(decomposed).replaceAll("");
+        return Normalizer.normalize(stripped, Normalizer.Form.NFC);  // put other marks back
     }
 }
 ```
 
-**CJK languages break a different assumption**: Chinese, Japanese, and Korean text has no whitespace between words, and "one trie unit per character" (the implicit assumption in §4.1's `children.get(ch)`) produces a trie where a "prefix" of a few Hanzi characters matches an enormous and largely unrelated set of completions — the structure that makes English prefixes informative (a few letters narrow the space dramatically) doesn't hold the same way for character-based CJK prefixes. Production systems handle this with a **pluggable tokenizer**: the trie structure from §4.1 is unchanged, but the function that turns a normalized string into the sequence of keys used for `children.get(...)` traversal is locale-dependent:
+**CJK languages break a different assumption**: Chinese, Japanese, and Korean text has no whitespace between words, and "one trie unit per character" (the default tokenizer of §4.1) produces a trie where a "prefix" of a few Hanzi characters matches an enormous and largely unrelated set of completions — the structure that makes English prefixes informative (a few letters narrow the space dramatically) doesn't hold the same way for character-based CJK prefixes. Production systems handle this with a **pluggable tokenizer**: the trie structure from §4.1 is unchanged, but the function that turns a normalized string into the sequence of keys used for `children.get(...)` traversal is locale-dependent, and the constructor of `AutocompleteTrie` takes it as `tokenizer::tokenize`:
 
 ```java
 import java.util.List;
@@ -807,7 +814,8 @@ public class SegmentingTokenizer implements LocaleTokenizer {
 |---|---|---|
 | In-memory suggestion index | Custom in-memory trie (§4.1) | Full control over the precomputed top-K data structure; O(prefix length) reads with zero network hops |
 | In-memory suggestion index (off-the-shelf alternative) | Elasticsearch Completion Suggester (FST-based, §6) | Mature, operationally supported, memory-efficient for very large vocabularies; good fit when not building a custom trie |
-| Hot-prefix cache | Redis | Absorbs load spikes on the handful of extremely hot single/double-character prefixes (§4.2, §5); also a viable primary index via sorted sets (§5) for corpora too large to replicate |
+| Hot-prefix cache | Map in the memory of each replica | Finished answers for the few hundred hot two-character prefixes (§3), with no network trip |
+| Suggestion index for corpora too large to replicate | Redis sorted sets | One sorted set per prefix, sharded by Redis Cluster (§5) |
 | Query-log stream | Kafka | Durable, high-throughput, multi-consumer log — both the 10-minute aggregator and the 1-minute trending detector read from the same topic independently |
 | Offline aggregation / trie build | Spark or Flink | Batch (Spark) or streaming-batch-hybrid (Flink) processing of the query-log stream into per-prefix frequency counts, every ~10 minutes |
 | Trending detection | Flink (streaming) or a lightweight custom stream processor | ~1-minute sliding-window aggregation with baseline comparison; lower latency requirement than the full rebuild, so a leaner/faster pipeline than the Spark-based aggregator |
@@ -822,7 +830,7 @@ public class SegmentingTokenizer implements LocaleTokenizer {
 | Metric | Why It Matters |
 |---|---|
 | **p99 suggestion latency** | The core SLA (<100ms) — directly tied to user-perceived responsiveness on every keystroke |
-| **Redis hot-prefix cache hit rate** | A drop indicates either a cache issue or a sudden shift in traffic pattern (e.g., a new prefix becoming hot) |
+| **Hot-prefix cache hit rate** | A drop indicates either a cache issue or a sudden shift in traffic pattern (e.g., a new prefix becoming hot) |
 | **Trie rebuild duration** | Must stay well under the 10-minute cadence — if rebuild duration approaches or exceeds 10 minutes, rebuilds start overlapping or falling behind, widening the staleness window |
 | **Resulting staleness window** | The actual end-to-end time from "a query happens" to "it's reflected in the live trie" — should track close to the 10-minute target; cross-reference [observability](../observability/observability.md) for how to instrument and alert on this as an SLO |
 | **Trending-detector flag rate** | Sudden increases may indicate either a genuine news event (good) or an abuse pattern (bad — see runbook below) |
@@ -876,11 +884,13 @@ public class SegmentingTokenizer implements LocaleTokenizer {
 
 ### War Story 3: Cache Stampede on a Hot Prefix (Broken -> Fixed)
 
-**Broken**: The Redis cache in front of the Typeahead Service (§3, §4.2) cached results for the handful of extremely hot single-character prefixes (e.g., "a", "the most-typed first letters") with a fixed TTL. When the cache entry for prefix `"a"` — which receives a disproportionately large share of all single-character-prefix traffic, since it's the first letter typed by every user whose query starts with "a" — **expired**, the next instant saw **thousands of concurrent requests** all miss the cache simultaneously (because they were all checking the same key, which had just expired at the same moment for everyone). All of them fell through to the Typeahead Service at once, creating a sharp, synchronized load spike that, while the trie lookup itself is cheap (§4.1), still represented thousands of redundant identical computations and a momentary multiplier on request-handling overhead (connection setup, deserialization, etc.) across the fleet.
+**Broken**: An early version had a Redis cache in front of the Typeahead Service, which cached results for the hottest two-character prefixes (e.g., "th") with a fixed TTL. When the cache entry for prefix `"th"` — typed by every user whose query starts with "th" — **expired**, the next instant saw **thousands of concurrent requests** all miss the cache simultaneously (because they were all checking the same key, which had just expired at the same moment for everyone). All of them fell through to the Typeahead Service at once, creating a sharp, synchronized load spike that, while the trie lookup itself is cheap (§4.1), still represented thousands of redundant identical computations and a momentary multiplier on request-handling overhead (connection setup, deserialization, etc.) across the fleet.
 
-**Fixed**: Two complementary changes:
-1. **Jittered TTL**: instead of a fixed TTL (e.g., exactly 5 seconds for every hot-prefix cache entry), add random jitter (e.g., 5 seconds +/- 1 second, randomized per key). This spreads expirations out over time instead of having many keys (or, worse, the *same* key being repopulated with a deterministic TTL each time) expire in lockstep.
+**Fixed**: Two changes for the one hot key:
+1. **Refresh before expiry**: a background task computes the entry again shortly before its TTL ends (e.g., after 4 of 5 seconds), so a hot key never expires under load.
 2. **Single-flight / lock pattern on cache repopulation**: when a cache miss occurs for a given prefix, only the *first* request that observes the miss actually queries the Typeahead Service and repopulates the cache; concurrent requests for the same prefix that arrive during this brief window wait (briefly) for that first request's result rather than all independently querying the backend. This is the standard cache-stampede-prevention pattern (cross-referenced in [database caching patterns](../../database/database_caching_patterns/database_caching_patterns.md)).
+
+Jittered TTLs (e.g., 5 seconds +/- 1 second per key) solve a different case, many keys that expire at the same moment. They do nothing for one hot key. The cache later moved into the memory of each replica (§3), where the same two rules apply.
 
 ### War Story 4: Uneven Load from Naive Prefix Sharding (Broken -> Fixed)
 
@@ -890,7 +900,7 @@ public class SegmentingTokenizer implements LocaleTokenizer {
 
 ### War Story 5: Client Debounce Bypass Floods a Region (Broken -> Fixed)
 
-**Broken**: The <100ms p99 budget (§1) and the 500K QPS peak estimate (§2) both assumed clients respect the ~100-150ms debounce described in §3 and §11. A third-party keyboard-app integration that called the autocomplete endpoint directly shipped a build with **no debounce at all** — it fired a request on every input event, including backspaces and cursor moves, and retried any request slower than 50ms at once, with no backoff. Once latency rose, each keystroke produced several requests, so that client's volume per submitted search climbed to many times the ~20 that §2 assumes.
+**Broken**: The 500K QPS peak estimate (§2) allows one request per keystroke, for clients that skip the ~100-150ms debounce described in §3 and §11. It allows no more than that. A third-party keyboard-app integration that called the autocomplete endpoint directly shipped a build with **no debounce at all** — it fired a request on every input event, including backspaces and cursor moves, and retried any request slower than 50ms at once, with no backoff. Once latency rose, each keystroke produced several requests, so that client's volume per submitted search climbed to many times the ~20 that §2 assumes.
 
 **Impact**: The integration's user base was a small fraction of total traffic, but it was concentrated in one region (§4.7), pushing that region's request rate to roughly 3-4x its provisioned capacity (~9 replicas x ~20K QPS/replica, §10). Because the regional replicas shared a bounded connection-handling thread pool, the flood didn't just slow the integration's own requests — it exhausted available connections for *all* requests in that region, including ordinary users, pushing regional p99 latency from ~40ms to over 800ms for roughly 20 minutes before on-call traced the source to the single API key.
 
@@ -914,10 +924,10 @@ Because the full ~1.25GB trie is replicated on **every** node (§2, §4.2), capa
 - Each of the ~35 replicas holds a full ~1.25GB trie -> **~44GB total trie memory across the fleet** (1.25GB * 35) — trivial in absolute terms; the dominant memory cost per host is far more likely to be JVM heap overhead, connection buffers, and OS page cache than the trie itself.
 - During a rebuild's load-and-swap window (§4.3, post-War-Story-1 fix), each replica briefly holds ~2.5GB (old + new snapshot) instead of ~1.25GB — a transient ~1.25GB bump per host, easily accommodated by provisioning hosts with, say, 8-16GB RAM (vastly more than the ~2.5GB peak need, with the remainder for OS/JVM/connection overhead).
 
-### Redis Hot-Prefix Cache Sizing
+### Hot-Prefix Cache Sizing
 
-- The Redis cache exists to absorb **load spikes**, not because the trie lookup is itself slow (§4.2, §5) — so it only needs to hold entries for the small number of prefixes that dominate traffic disproportionately (single-character and common double-character prefixes — on the order of tens to low hundreds of keys, e.g., 26 single-character + a few hundred common two-character combinations).
-- Each cached entry is a serialized top-K list — at K=10 and ~20 bytes/entry plus overhead, call it ~500 bytes/entry. Even **1,000 hot-prefix entries** -> ~500KB. This fits trivially in a small Redis instance (or even a single shard of a larger Redis cluster used for other purposes) — **megabytes, not gigabytes**, is the right order of magnitude here.
+- The cache in each replica exists to absorb **load spikes**, not because the trie lookup is itself slow (§3) — so it only needs to hold entries for the small number of prefixes that dominate traffic disproportionately (a few hundred common two-character combinations; prefixes of 1 character are refused, §9 War Story 5).
+- Each cached entry is a serialized top-K list — at K=10 and ~20 bytes/entry plus overhead, call it ~500 bytes/entry. Even **1,000 hot-prefix entries** -> ~500KB. This is nothing next to the ~1.25GB trie in the same replica.
 
 ### Rebuild Pipeline Sizing
 
@@ -947,7 +957,7 @@ Building on §4.7's regional topology, the ~35-replica fleet is distributed acro
 | Trie memory per replica (steady state) | ~1.25GB |
 | Trie memory per replica (during swap window) | ~2.5GB transient |
 | Total trie memory across fleet | ~44GB (steady state) |
-| Redis hot-prefix cache size | Low hundreds of KB to a few MB |
+| Hot-prefix cache per replica | ~500KB |
 | Rebuild pipeline input per 10-min window | ~700MB |
 | Rebuild target completion time | <=5 min (2x headroom vs. 10-min cadence) |
 | Cross-region snapshot egress (3 remote regions) | ~3.75GB/cycle (~540GB/day) |
@@ -972,9 +982,9 @@ A: The trie only tracks the top 5M queries (§2) — by design, it doesn't cover
 **Short:** An in-memory trie wins while the corpus fits in RAM and can be fully replicated, and Redis sorted sets win once it grows past tens of GB and needs sharding.
 A: For this design, an in-memory trie wins because the ~1.25GB corpus fits entirely in RAM and can be fully replicated, giving O(prefix-length) lookups with zero network hops — strictly faster than even a sub-millisecond Redis round-trip at 500K QPS. However, Redis sorted sets (one `ZSET` per prefix, `ZREVRANGE` for top-K) are a very reasonable — and operationally simpler — choice in practice: no custom binary trie format, no custom build-then-swap pipeline, just standard `ZADD`/`ZINCRBY`/`ZREVRANGE` against a well-understood store. The answer flips toward Redis once the suggestion corpus grows too large to replicate fully (tens of GB+) — Redis Cluster's native sharding handles that scale without requiring you to invent a sharding scheme for a custom trie, whereas a trie that no longer fits on one host re-introduces the hot-shard problem from §4.2 and §9 War Story 4.
 
-**Q: How do you avoid a cache stampede on an extremely hot prefix like a single popular letter?**
-**Short:** Jitter each cache entry's TTL so keys do not expire together, and use single-flight so only the first miss refills the cache while other requests wait.
-A: Two techniques together: jittered TTLs (randomizing each cache entry's expiration slightly so that many keys don't expire in lockstep, spreading out the resulting cache-miss load over time) and a single-flight/lock pattern (when a cache miss occurs, only the first request actually queries the backend and repopulates the cache; concurrent requests for the same prefix wait briefly for that result instead of each independently hitting the backend). This is the standard cache-stampede-prevention pattern and is exactly what fixed War Story 3 in §9 — without it, an expiring cache entry for a hot prefix causes thousands of simultaneous redundant backend hits at the moment of expiration.
+**Q: How do you avoid a cache stampede on one extremely hot prefix?**
+**Short:** Use single-flight so only the first miss refills the entry while other requests wait, or refresh the entry before it expires. Jittered TTLs only help when many keys expire together.
+A: Two techniques together: refresh before expiry (a background task computes the entry again shortly before its TTL ends) and a single-flight/lock pattern (when a cache miss occurs, only the first request actually queries the backend and repopulates the cache; concurrent requests for the same prefix wait briefly for that result instead of each independently hitting the backend). This is the standard cache-stampede-prevention pattern and is exactly what fixed War Story 3 in §9 — without it, an expiring cache entry for a hot prefix causes thousands of simultaneous redundant backend hits at the moment of expiration. Jittered TTLs are for another case, many keys that expire in lockstep, and do nothing for one hot key.
 
 **Q: How would you add personalization (per-user recent searches) without one user's history leaking into another user's results?**
 **Short:** Keep each user's recent searches in a separate per-user store merged in after the shared trie lookup, and never write them into the shared trie.
@@ -997,12 +1007,12 @@ A: Build the new trie snapshot entirely on a separate host/process from the live
 A: Two complementary approaches layer on top of the existing trie: (1) at query time, in addition to walking the trie for the exact prefix typed, also generate a small set of "edit-distance-1" variants of the prefix (single character insertions/deletions/substitutions/transpositions) and look those up too, merging in any results found — this catches single-typo prefixes cheaply since the variant set for a short prefix is small; (2) offline, build an n-gram index (e.g., trigrams) alongside the trie, mapping character n-grams to the queries that contain them, so a prefix can be matched against queries that share enough n-grams even if the prefix itself doesn't appear verbatim — this is closer to how full-text search "did you mean" features work and is more powerful but more expensive, so it's typically reserved for the case where the exact-prefix trie walk returns zero or very few results (a fallback path, not the primary path).
 
 **Q: Why does client-side debounce matter for both UX and backend load?**
-**Short:** Debounce stops stale responses from making the dropdown flicker and cuts requests per query, but it is a client courtesy, so the server must enforce limits too.
-A: For UX, firing a request on every single keystroke (especially for fast typists) means the UI is constantly receiving and re-rendering responses for prefixes the user has already typed past by the time the response arrives — this can cause visible flicker/jank in the suggestion dropdown as stale responses for shorter prefixes arrive after the request for a longer prefix. For backend load, debouncing (waiting ~100-150ms after the last keystroke before firing) directly reduces the request multiplier in §2's scale estimation — without it, every keystroke, backspace and retype becomes a request, so the "~20 requests per 20-character query" figure becomes a floor rather than a typical value, and at 500K QPS even a modest reduction in requests-per-query translates to a proportional reduction in required replica count (§10). Debounce is, in effect, a free win on both axes — better perceived UX *and* lower infrastructure cost — which is why it's listed as a functional requirement in §1 rather than just an optimization detail. **However, debounce is a client-side optimization, not a safety guarantee** — §9's War Story 5 shows what happens when a client ignores it, and why the server-side mitigations (rate limiting, minimum-prefix-length floor) can't assume it holds.
+**Short:** Debounce cuts requests per query and makes stale responses rarer, but the client must still drop late answers, and the server must enforce its own limits.
+A: For UX, firing a request on every single keystroke (especially for fast typists) means the UI is constantly receiving and re-rendering responses for prefixes the user has already typed past by the time the response arrives — this can cause visible flicker/jank in the suggestion dropdown as stale responses for shorter prefixes arrive after the request for a longer prefix. Debounce makes this rarer but does not stop it, because an answer can take longer than the pause. So the client also drops each answer that is not for the text in the box, with a request number or an `AbortController`. For backend load, debouncing (waiting ~100-150ms after the last keystroke before firing) directly reduces the request multiplier in §2's scale estimation, from ~20 to about 8 requests per 20-character query. Without it, backspaces and retypes come on top of the ~20, and at 500K QPS even a modest reduction in requests-per-query translates to a proportional reduction in required replica count (§10). Debounce is, in effect, a free win on both axes — better perceived UX *and* lower infrastructure cost — which is why it's listed as a functional requirement in §1 rather than just an optimization detail. **However, debounce is a client-side optimization, not a safety guarantee** — §9's War Story 5 shows what happens when a client ignores it, and why the server-side mitigations (rate limiting, minimum-prefix-length floor) can't assume it holds.
 
 **Q: You said the corpus fits in ~1.25GB and should be fully replicated — but what if it didn't? Walk through what changes.**
 **Short:** Shard the trie by hash of the full query, not by prefix, then send each request to all shards and merge their top-K lists with a bounded min-heap.
-A: Once the corpus is too large to replicate on every replica (§4.6 puts a rough ceiling at "low tens of GB"), the design shifts from "any replica answers any prefix" to a **sharded trie**, partitioned by `hash(full query string)` — critically *not* by prefix, since prefix-based partitioning reproduces the exact hot-shard failure from War Story 4 (§9) regardless of corpus size. The cost of hash-based sharding is that completions of one prefix now live on multiple shards, so a single request becomes a **scatter-gather**: broadcast to all N shards in parallel, each returns its local top-K, and a merge step combines them into the global top-K via a bounded min-heap (§4.6's `ShardedAutocompleteClient`). This trades a strictly simpler, single-hop, in-process design for one with fan-out latency (bounded by one aggressive deadline for the whole fan-out, e.g., 30ms) and a real shard-rebalancing operational surface — a trade worth making only when corpus growth genuinely forces it.
+A: Once the corpus is too large to replicate on every replica (§4.6 puts a rough ceiling at "low tens of GB"), the design shifts from "any replica answers any prefix" to a **sharded trie**, partitioned by `hash(full query string)` — critically *not* by prefix, since prefix-based partitioning reproduces the exact hot-shard failure from War Story 4 (§9) regardless of corpus size. The cost of hash-based sharding is that completions of one prefix now live on multiple shards, so a single request becomes a **scatter-gather**: broadcast to all N shards in parallel, each returns its local top-K, and a merge step combines them into the global top-K via a bounded min-heap (§4.6's `ShardedAutocompleteClient`). Every shard then gets the full 500K QPS, because hashing divides the memory and not the request load. One key per prefix (§5) sends a request to one shard only, but a hot prefix then loads that shard. Scatter-gather trades a strictly simpler, single-hop, in-process design for one with fan-out latency (bounded by one aggressive deadline for the whole fan-out, e.g., 30ms) and a real shard-rebalancing operational surface — a trade worth making only when corpus growth genuinely forces it.
 
 **Q: How does this design change for a global, multi-region user base?**
 **Short:** Run replica pools per region with geo-routing, keep one global 10-minute rebuild, and run a Trending Detector in each region for local spikes.
@@ -1012,7 +1022,7 @@ A: Deploy regional replica pools (§4.7) and geo-route users to the nearest one 
 
 ## Cross-References
 
-- **Hot-prefix Redis cache, jittered TTLs, and the single-flight stampede-prevention pattern (§4.2, §5, §9 War Story 3)** -> [`../caching/caching.md`](../caching/caching.md), [`../../database/database_caching_patterns/database_caching_patterns.md`](../../database/database_caching_patterns/database_caching_patterns.md)
+- **Hot-prefix cache, refresh before expiry, and the single-flight stampede-prevention pattern (§3, §9 War Story 3)** -> [`../caching/caching.md`](../caching/caching.md), [`../../database/database_caching_patterns/database_caching_patterns.md`](../../database/database_caching_patterns/database_caching_patterns.md)
 - **Why prefix-based sharding creates hot shards, and the alternative partitioning strategies (§4.2, §9 War Story 4)** -> [`../database_sharding/database_sharding.md`](../database_sharding/database_sharding.md)
 - **In-memory data structures and Redis sorted sets as an alternative suggestion index (§5)** -> [`../../database/in_memory_databases/in_memory_databases.md`](../../database/in_memory_databases/in_memory_databases.md)
 - **Elasticsearch Completion Suggester / FST and search-engine indexing internals (§6)** -> [`../../database/search_engines/search_engines.md`](../../database/search_engines/search_engines.md)

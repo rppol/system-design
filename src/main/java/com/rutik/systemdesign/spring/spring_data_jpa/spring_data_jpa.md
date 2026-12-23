@@ -207,6 +207,8 @@ Solution C — Batch fetch:
   →  1 + ceil(100/25) = 5 SELECTs (IN clause batching)
 ```
 
+<!-- clip n-plus-one-round-trips -->
+
 ---
 
 ## 6. How It Works — Detailed Mechanics

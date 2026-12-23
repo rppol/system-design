@@ -222,6 +222,8 @@ Status codes and method semantics are defined by **RFC 9110 (HTTP Semantics, Jun
 
 The term that explains everything here is *seek versus scan*. OFFSET is a counting operation the database performs after retrieving rows; a keyset predicate is a range condition the index can jump straight to. That is the whole difference, and it is why deep pagination quietly degrades as a catalog grows.
 
+<!-- clip offset-counts-keyset-seeks -->
+
 | Symbol | What it is |
 |--------|------------|
 | `T` | Total rows in the collection being paginated |

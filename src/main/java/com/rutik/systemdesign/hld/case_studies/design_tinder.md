@@ -422,6 +422,7 @@ CREATE TABLE pair_state (
     hi_likes_lo BOOLEAN     NOT NULL DEFAULT false,
     match_id    UUID,                     -- set exactly once
     matched_at  TIMESTAMPTZ,
+    unmatched_at TIMESTAMPTZ,            -- set by an unmatch; match_id stays
     blocked     BOOLEAN     NOT NULL DEFAULT false,
     PRIMARY KEY (lo, hi),
     CHECK (lo < hi)
@@ -482,6 +483,8 @@ stateDiagram-v2
     [*] --> NONE
     NONE --> LO_LIKED : lo likes hi
     NONE --> HI_LIKED : hi likes lo
+    LO_LIKED --> NONE : undo
+    HI_LIKED --> NONE : undo
     LO_LIKED --> MATCHED : hi likes lo
     HI_LIKED --> MATCHED : lo likes hi
     MATCHED --> UNMATCHED : either unmatches
@@ -493,7 +496,7 @@ stateDiagram-v2
     BLOCKED --> [*]
 ```
 
-`BLOCKED` is terminal and absorbing: no later like can produce a match, which is why the match `UPDATE` carries `AND NOT blocked`.
+`BLOCKED` is terminal and absorbing: no later like can produce a match, which is why the match `UPDATE` carries `AND NOT blocked`. An unmatch sets `unmatched_at` and keeps `match_id`, so `AND match_id IS NULL` stops a later like from matching the pair again. An undo clears a like flag only while there is no match (§4.i).
 
 ### (e) Ranking and Fair Exposure
 
@@ -508,11 +511,16 @@ Two system-level concerns sit around the model:
 public List<Candidate> applyExposureCaps(List<Candidate> ranked, Instant now) {
     List<Candidate> out = new ArrayList<>(ranked.size());
     for (Candidate c : ranked) {
-        long shownThisHour = impressions.incrementAndGet(c.userId(), now);    // sharded counter
+        long shownThisHour = impressions.count(c.userId(), now);   // read only: most ranked cards are never shown
         long budget = budgets.forUser(c.userId());   // grows with the profile's own swipe activity
-        if (shownThisHour <= budget) out.add(c);
+        if (shownThisHour < budget) out.add(c);
     }
     return out;
+}
+
+/** The app reports each card that reached the screen. Only this uses up the budget. */
+public void onCardShown(long shownUserId, Instant at) {
+    impressions.increment(shownUserId, at);                        // sharded counter
 }
 ```
 
@@ -562,19 +570,19 @@ The swiper's history is a time-ordered log per user, used to rebuild seen-set fi
 -- CQL (Cassandra), one partition per swiper, newest first
 CREATE TABLE swipe_history (
     swiper_id  bigint,
-    swiped_at  timeuuid,
+    swipe_id   timeuuid,       -- made once by the app, so a retry writes the same row
     target_id  bigint,
     action     tinyint,        -- 0 pass, 1 like, 2 super like
-    PRIMARY KEY ((swiper_id), swiped_at)
-) WITH CLUSTERING ORDER BY (swiped_at DESC)
+    PRIMARY KEY ((swiper_id), swipe_id)
+) WITH CLUSTERING ORDER BY (swipe_id DESC)
   AND default_time_to_live = 0;
 
 -- Passes expire after 90 days so a profile may reappear later; likes are kept.
-INSERT INTO swipe_history (swiper_id, swiped_at, target_id, action)
-VALUES (?, now(), ?, 0) USING TTL 7776000;
+INSERT INTO swipe_history (swiper_id, swipe_id, target_id, action)
+VALUES (?, ?, ?, 0) USING TTL 7776000;
 ```
 
-A heavy swiper (100,000 lifetime swipes x ~40 B = ~4 MB) is a large but valid partition; to bound it, the table can bucket by month: `PRIMARY KEY ((swiper_id, yyyymm), swiped_at)`.
+A heavy swiper (100,000 lifetime swipes x ~40 B = ~4 MB) is a large but valid partition; to bound it, the table can bucket by month: `PRIMARY KEY ((swiper_id, yyyymm), swipe_id)`, with the month taken from the `swipe_id`.
 
 **Undo (rewind).** A premium undo reverses the last swipe. It is the one operation that can go backwards on the pair state, so it must be ordered with likes on the same pair partition:
 
@@ -704,7 +712,7 @@ The public material covers the read side in depth (Tinder's geosharding) and the
 
 ### Runbook: Regional Outage
 1. Users are served by the region nearest them; geoshards are regional by nature, so a European region outage affects European decks only.
-2. Swipes: clients buffer swipes locally (with their swipe ids) and replay on reconnect; the idempotent swipe ids make replay safe.
+2. Swipes: clients buffer swipes locally (with their swipe ids) and replay on reconnect; the app makes each swipe id once and it is the key of the history row (§4.i), so replay is safe.
 3. Matches created in the outage window are delayed, not lost: the swipe log replays from the last committed offset when the region returns.
 4. Do not fail European decks over to another region's index: the documents are not there, and an empty deck is worse than a "try again" screen.
 

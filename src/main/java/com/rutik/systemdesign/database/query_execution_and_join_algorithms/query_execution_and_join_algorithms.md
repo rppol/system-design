@@ -103,6 +103,8 @@ The X100 paper states its default vector size is 1,024 and that all vectors toge
 
 The sort cost for one table is `2M × (1 + ⌈log_{B−1}⌈M/B⌉⌉)`. Hash joins only work for equality on the complete join key. Sort-merge degrades to `M·N` when every row shares one join key value, which CMU notes is unlikely in practice.
 
+<!-- clip merge-join-two-marks -->
+
 **Hybrid hash.** PostgreSQL's `nodeHashjoin.c` names its algorithm as the hybrid hash join from Zeller and Gray (VLDB 1990): the first batch of the build side stays in memory and is probed while the probe side streams past; only the remaining batches go to temporary files. CMU's notes describe hybrid hash as hard to implement correctly and rarely done in practice; PostgreSQL is the widely deployed exception.
 
 ### Aggregation Strategies
@@ -212,7 +214,11 @@ flowchart LR
     class Done frozen
 ```
 
+<!-- clip hash-join-build-then-probe -->
+
 The jump from `M + N` to `3(M + N)` is the cliff: the partition pass reads and writes both inputs once, then the probe pass reads them again. A single hot key whose rows exceed memory cannot be split by any hash function, which is why CMU's notes fall back to block nested loop for that one key.
+
+<!-- clip hash-join-spill-in-pairs -->
 
 ### External Merge Sort: Why One Extra Buffer Page Can Save a Pass
 
@@ -875,10 +881,10 @@ While building the hash table the executor sets bits for each key in a compact B
 --         Batches: 1  Memory Usage: 37kB
 --         ->  Hash Join  (actual time=9214.1..1471002.8 rows=160000000.00 loops=1)
 --               Hash Cond: (i.customer_id = c.id)
---               Buffers: shared read=2160000, temp read=2092500 written=2092500
+--               Buffers: shared read=2160000, temp read=2126250 written=2126250
 --               ->  Seq Scan on invoices i  (actual rows=160000000.00 loops=1)
 --               ->  Hash  (actual rows=2000000.00 loops=1)
---                     Buckets: 262144  Batches: 32  Memory Usage: 8193kB
+--                     Buckets: 262144  Batches: 64  Memory Usage: 8193kB
 --                     ->  Seq Scan on customers c  (actual rows=2000000.00 loops=1)
 -- JIT:
 --   Functions: 21
@@ -886,7 +892,7 @@ While building the hash table the executor sets bits for each key in a compact B
 --           Emission 905.4 ms, Total 2699.2 ms
 ```
 
-1. **The hash join went multi-batch.** The `customers` build side (2,000,000 rows, about 250 bytes each including hash-table overhead) needed far more than the 8 MB default hash grant, so it ran 32 batches and wrote 2,092,500 temporary pages (16 GiB) to disk and read them back.
+1. **The hash join went multi-batch.** The `customers` build side (2,000,000 rows, about 250 bytes each including hash-table overhead) needed far more than the 8 MB default hash grant, so it ran 64 batches and wrote 2,126,250 temporary pages (16 GiB) to disk and read them back.
 2. **The aggregate and sort were fine.** 40 groups, 37 kB — no action needed there.
 3. **JIT spent 2.7 seconds compiling.** Not the main problem, but pure overhead on every run.
 
@@ -932,9 +938,9 @@ On PostgreSQL 19 the planner can run some aggregate processing before a join wit
 **Result.** With the role-level grant the hash join ran in one batch, and the temporary I/O disappeared. Pre-aggregating by `customer_id` (a hash aggregate over the month's 13 million invoices, using an index on `issued_at`) cut the join's probe side from 160 million rows to at most 2 million. The report dropped from 25 minutes to 31 seconds, and the API tier never saw the larger grant because it runs under a different role.
 
 **Lessons.**
-- `Batches: 32` was the whole story; the optimizer had picked the right algorithm.
+- `Batches: 64` was the whole story; the optimizer had picked the right algorithm.
 - Memory grants belong to workloads, not to servers.
 - Shrinking an input before a join beats giving the join more memory to process the full input.
-- The pass-count view predicts the gain: one batch instead of 32 removes almost all of the `2(M + N)` partition traffic from the `3(M + N)` total.
+- The pass-count view predicts the gain: one batch instead of 64 removes almost all of the `2(M + N)` partition traffic from the `3(M + N)` total.
 
 For the durability side of the same database — why the temporary files of a spilled hash join never touch the WAL, and what a crash halfway through this report would replay — see [Logging, Recovery and Checkpointing](../logging_recovery_and_checkpointing/logging_recovery_and_checkpointing.md).

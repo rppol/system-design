@@ -46,13 +46,13 @@
 ### Content Library
 - **~17,000 titles** in the global catalog
 - Each title encoded into **~120 variants** (codecs x bitrate ladders x audio tracks x languages x HDR/SDR)
-- A 2-hour movie's single highest-quality variant (4K HDR) is on the order of **~15 GB**; averaged across all 120 variants a title occupies **~3 TB**
-- 17,000 titles * ~3 TB = **~50 PB** for video content
+- A 2-hour movie's single highest-quality variant (4K HDR) is on the order of **~15 GB**; the 7 video rates of §4 average ~4.15 Mbps, or ~3.7 GB for two hours, so 120 variants occupy at most **~0.45 TB** a title (audio variants are smaller)
+- 17,000 titles * ~0.45 TB = **~7.6 PB** for video content
 - Plus thumbnails, metadata, subtitle files: additional ~100 TB
 
 ### Storage Growth
 - Netflix adds ~500 new titles/month
-- Each new title: 500 titles * ~3 TB all-variants = **~1.5 PB/month** of new encoded content
+- Each new title: 500 titles * ~0.45 TB all-variants = **~225 TB/month** of new encoded content
 
 ### CDN Cache
 - 80/20 rule: 20% of content accounts for 80% of views
@@ -105,7 +105,7 @@ flowchart TD
 
     Studio(["Studio Upload"]) --> RawS3@{ icon: "logos:aws-s3", form: "square", label: "S3<br/>raw bucket", pos: "b", h: 44 }
     RawS3 --> EncFarm@{ icon: "logos:aws-ec2", form: "square", label: "Encoding Farm<br/>idle reserved EC2", pos: "b", h: 44 }
-    EncFarm -->|"30+ variants"| Data
+    EncFarm -->|"~120 variants"| Data
 
     class Client,Studio io
     class Control req
@@ -182,13 +182,13 @@ flowchart LR
 
     Req([Client Request<br/>for Video]) --> OCA1(1st: Local ISP OCA<br/>fastest, same AS)
     OCA1 -.->|"unavailable"| OCA2(2nd: Regional<br/>OCA cluster)
-    OCA2 -.->|"unavailable"| Origin@{ icon: "logos:aws-s3", form: "square", label: "3rd: Netflix Origin<br/>AWS S3", pos: "b", h: 44 }
+    OCA2 -.->|"unavailable"| OCA3(3rd: OCAs at another<br/>site or exchange)
 
     class Req io
     class OCA1 train
-    class OCA2 frozen
+    class OCA2,OCA3 frozen
 ```
-Each hop is tried only if the previous one is unavailable; the overwhelming majority of bytes resolve at the first hop (the local ISP OCA), so the origin fallback is rarely exercised. Netflix does not publish the per-hop breakdown — treat the tier ordering as the design point, not the ratio.
+Each hop is tried only if the previous one is unavailable; the overwhelming majority of bytes resolve at the first hop (the local ISP OCA), so the later hops are rarely used. S3 only fills the OCAs, it never serves a viewer. Netflix does not publish the per-hop breakdown — treat the tier ordering as the design point, not the ratio.
 
 ---
 
@@ -270,7 +270,7 @@ Two architectural consequences worth naming in an interview. First, **downloads 
 
 ### The Problem
 A 2-hour movie in raw studio format (ProRes 4K) = **1-2 TB**. It must be:
-- Encoded into 30+ quality variants
+- Encoded into about 30 quality variants, before audio, language and HDR versions
 - Multiple codecs: H.264, H.265 (HEVC), AV1, VP9
 - Subtitles embedded or as separate tracks
 - Audio in multiple languages
@@ -351,7 +351,7 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    Assign(["Assign users<br/>treatment vs control<br/>user_id % N"]) --> Hold(Hold-out group<br/>per experiment)
+    Assign(["Assign users<br/>treatment vs control<br/>hash(user_id, test_id) % N"]) --> Hold(Hold-out group<br/>per experiment)
     Hold --> Track(Track metrics<br/>play · completion · retention · cancel)
     Track --> Sig(Automated<br/>significance test)
     Sig --> Roll(["Roll out winner<br/>to 100% of users"])
@@ -361,7 +361,7 @@ flowchart LR
     class Track req
     class Sig mathOp
 ```
-A typical experiment shape — "does autoplaying a trailer on the detail row increase play starts?" — runs until the significance test fires, and only a treatment that clears the bar is ramped to 100%. Netflix does not publish per-experiment effect sizes; the point is the pipeline, not any one lift number.
+A typical experiment shape — "does autoplaying a trailer on the detail row increase play starts?" — runs for a length fixed before the start, or uses a sequential test that stays valid at each look, and only a treatment that clears the bar is ramped to 100%. Netflix does not publish per-experiment effect sizes; the point is the pipeline, not any one lift number.
 
 ### Personalized Thumbnails
 - The same title shows different thumbnails to different users
@@ -409,11 +409,21 @@ CREATE TABLE viewing_history (
     content_id  UUID,
     profile_id  UUID,
     watched_at  TIMESTAMP,
-    position_sec INT,        -- resume point in seconds
+    position_sec INT,        -- where this viewing stopped
     completed   BOOLEAN,
     PRIMARY KEY ((user_id, profile_id), watched_at, content_id)
 ) WITH CLUSTERING ORDER BY (watched_at DESC);
+
+CREATE TABLE playback_position (
+    user_id      UUID,
+    profile_id   UUID,
+    content_id   UUID,
+    position_sec INT,        -- resume point in seconds
+    updated_at   TIMESTAMP,
+    PRIMARY KEY ((user_id, profile_id), content_id)
+);
 ```
+Each progress event overwrites the row in `playback_position`, so Continue Watching reads the position of one title by its key. `viewing_history` keeps the order by time.
 
 ### MySQL (Billing, Subscriptions)
 - ACID transactions required for financial data
@@ -675,7 +685,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 - The same experimentation machinery runs on artwork: a flagship title's box art is A/B tested across many candidate images per user segment, the personalized-thumbnail mechanism described in §4.
 
 **Data Residency**
-- EU subscriber PII (email, payment, viewing history) stored only in eu-west-1.
+- EU subscriber data is replicated to the other regions too, so a failover can serve EU members. GDPR Chapter V allows such a transfer with safeguards, for example standard contractual clauses.
 - Catalog is global; recommendations are a global model but personalized per region.
 
 ### Deployment and Alerting
@@ -709,7 +719,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 1. Check OCA fleet health for that ISP in the steering dashboard.
 2. If an OCA is unhealthy: re-route via steering.
 3. If aggregate ISP bandwidth is saturated (e.g., during a big launch): coordinate with the ISP to provision more OCAs.
-4. Activate AWS-backed fill as overflow.
+4. Steer the overflow to OCAs at internet exchanges.
 
 ### Evolution and Future Improvements
 
@@ -755,7 +765,7 @@ Netflix's actual production stack (from public engineering blog posts, conferenc
 
 **Response sequence**:
 1. **Detection** (T+0 to T+60s): Atlas metrics show elevated error rates from us-east-1; Mantis (real-time event stream) confirms cross-AZ failure pattern.
-2. **Traffic shift** (T+60s to T+5min): Zuul (edge gateway) and Denominator (multi-CDN DNS abstraction) reweight traffic to us-west-2 and eu-west-1. DNS TTLs are 60s; most clients shift within 2 min.
+2. **Traffic shift** (T+60s to T+5min): Zuul (edge gateway) and Denominator (multi-provider DNS library) reweight traffic to us-west-2 and eu-west-1. DNS TTLs are 60s; most clients shift within 2 min.
 3. **Data tier failover** (T+2min to T+6min): EVCache (Memcached-based) clusters in healthy regions warm from Cassandra; Cassandra remains available because it's multi-region replicated with RF=3 per region.
 4. **Personalization degradation** (T+0 to T+30min): Recommendation models for users normally served from us-east are cold in other regions. Users see "popular in your country" lists rather than personalized rows for ~30 minutes.
 
@@ -795,10 +805,10 @@ sequenceDiagram
 - Steering re-routes affected clients to:
   1. A neighboring OCA in the same ISP (lowest preference change).
   2. A regional OCA in the IX (Internet Exchange Point).
-  3. AWS-hosted fill servers (S3-backed) as last resort.
+  3. OCAs at a more distant site as last resort.
 - ABR (adaptive bitrate) algorithm on the client detects throughput change and drops bitrate if necessary to avoid rebuffer.
 
-**TTR**: <30 seconds for new client connections; existing streams continue from chunk buffer (~30s ahead) and seamlessly re-bind to new origin.
+**TTR**: <30 seconds for new client connections; existing streams continue from chunk buffer (~30s ahead) and seamlessly re-bind to the new OCA.
 
 ### War Story 3: Cassandra Region-Wide Slow-Down
 **Scenario**: Compaction storm or GC pause on a Cassandra cluster causes p99 reads to spike from 5ms to 500ms.
@@ -845,9 +855,9 @@ sequenceDiagram
 ### Content Storage
 - ~17,000 titles in catalog (§2).
 - Each title encoded into ~120 variants (multiple codecs × bitrate ladders × audio tracks × languages × HDR/SDR).
-- Avg title size all variants: ~3 TB.
-- **Total catalog size**: 17,000 × 3 TB = **~50 PB**.
-- No single OCA holds the full catalog — a 120 TB Storage Appliance holds ~0.2% of 50 PB, so placement is popularity-tiered (the most-watched titles on every appliance, the long tail on larger regional appliances at internet exchanges). This ratio, not the fleet count, is what forces the pre-positioning algorithm in §4 to exist.
+- Avg title size all variants: at most ~0.45 TB (§2).
+- **Total catalog size**: 17,000 × 0.45 TB = **~7.6 PB**.
+- No single OCA holds the full catalog — a 120 TB Storage Appliance holds ~1.6% of 7.6 PB, so placement is popularity-tiered (the most-watched titles on every appliance, the long tail on larger regional appliances at internet exchanges). This ratio, not the fleet count, is what forces the pre-positioning algorithm in §4 to exist.
 
 ### Metadata Storage (Cassandra)
 - User profile, watch history, ratings, queue: ~5KB/user.
@@ -935,7 +945,7 @@ A: Open Connect's physical logistics — growing the appliance fleet tenfold bec
 ### Numbers to Remember
 - 325M+ paid memberships (Q4 2025), ~24M concurrent streams at peak (an assumption, not a disclosure)
 - Peak egress: ~21 TB/sec (168 Tbps), 100% of video served by Open Connect
-- ~17,000 titles, ~120 encoded variants each, ~50 PB total catalog
+- ~17,000 titles, ~120 encoded variants each, ~7.6 PB total catalog
 - OCA hardware: up to 120 TB / ~200 Gbps (Storage Appliance), up to 60 TB / ~80 Gbps (Global Appliance)
 - 700+ microservices, ~100,000 EC2 instances at peak
 - Per-title encoding: ~20% bandwidth reduction vs. a fixed bitrate ladder

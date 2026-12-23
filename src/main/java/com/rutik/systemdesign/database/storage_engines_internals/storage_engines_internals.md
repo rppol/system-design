@@ -803,7 +803,7 @@ Space amplification = actual disk space / minimum space needed for data. Size-Ti
 
 ## 14. Case Study
 
-**Scenario**: A fintech company's PostgreSQL database handling 5,000 transactions/second starts showing p99 write latency spiking from 5ms to 500ms every 5 minutes, exactly at checkpoint intervals.
+**Scenario**: A fintech company's PostgreSQL database handling 5,000 transactions/second starts showing p99 write latency spiking from 5ms to 500ms every minute, exactly at checkpoint intervals.
 
 **Diagnosis**:
 ```sql
@@ -826,13 +826,13 @@ SHOW checkpoint_completion_target; -- 0.5 -- someone lowered this from the 0.9
                                    -- the first 50% of each interval
 ```
 
-**Root cause**: `max_wal_size=1GB` caused a checkpoint every 60 seconds (not 5 minutes) — at this write rate the cluster fills 1GB of WAL long before `checkpoint_timeout` expires, so every checkpoint is `num_requested`, not `num_timed`. The overridden `checkpoint_completion_target=0.5` then crammed all that I/O into the first 30 seconds of each 60-second interval — a massive spike affecting query latency.
+**Root cause**: `max_wal_size=1GB` caused a checkpoint every 60 seconds. PostgreSQL starts one after `max_wal_size / (1 + checkpoint_completion_target)` of WAL, here 1GB / 1.5 = 683MB, and at this write rate (about 11.4MB/s) the cluster fills that long before `checkpoint_timeout` expires, so every checkpoint is `num_requested`, not `num_timed`. The overridden `checkpoint_completion_target=0.5` then crammed all that I/O into the first 30 seconds of each 60-second interval — a massive spike affecting query latency.
 
 **Fix applied**:
 ```
-max_wal_size = 8GB               -- Allow more WAL before forcing checkpoint
-checkpoint_completion_target = 0.9 -- Spread checkpoint I/O over 90% of interval
-checkpoint_timeout = 10min       -- Maximum time between checkpoints
+max_wal_size = 16GB                # 16GB / 1.9 = 8.4GB of WAL, about 12.6 min: the timeout comes first
+checkpoint_completion_target = 0.9 # Spread checkpoint I/O over 90% of interval
+checkpoint_timeout = 10min         # Maximum time between checkpoints
 ```
 
 **Result**: Checkpoint I/O spread over 9 minutes (vs 30 seconds), eliminating spikes. p99 write latency returned to 5-8ms consistently. Disk I/O bandwidth utilization smoothed from 100% bursts to steady 30%.

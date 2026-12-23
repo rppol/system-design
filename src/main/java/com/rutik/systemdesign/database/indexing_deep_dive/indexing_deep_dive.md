@@ -21,7 +21,7 @@ An index is like the index at the back of a textbook: you could find every menti
 
 - Every index has a maintenance cost: every INSERT/UPDATE/DELETE must update all applicable indexes.
 - Index selectivity: high-cardinality columns (unique values) benefit most from B+tree indexes. Low-cardinality columns (boolean, gender) rarely benefit.
-- Index bloat: dead index entries accumulate from deleted/updated rows. Monitor and `REINDEX CONCURRENTLY` periodically.
+- Index bloat: deleted/updated rows leave dead index entries. VACUUM removes them, but pages can stay almost empty. Monitor and `REINDEX CONCURRENTLY` those indexes.
 - Index-only scans: possible when all queried columns are in the index. Check via `EXPLAIN` — "Index Only Scan" is the goal.
 
 ---
@@ -254,7 +254,7 @@ fetch is *random and one per row*. Cover the query and you delete the per-row te
 | Symbol | What it is |
 |--------|------------|
 | matched rows | Rows satisfying the `WHERE` clause — the multiplier on heap fetches |
-| leaf entry size | Bytes per index tuple. Key columns plus `INCLUDE` columns plus header |
+| leaf entry size | Bytes per index tuple. Header plus key columns plus `INCLUDE` columns, rounded up to 8, plus a 4-byte item pointer |
 | leaf pages read | `matched_rows x leaf_entry_size / 8192`, rounded up. Read sequentially |
 | heap fetches | One random page read per matched row, unless the index covers the query |
 | `random_page_cost` | Planner's price for a random read. Default 4.0, tune to 1.1 on SSD |
@@ -262,23 +262,25 @@ fetch is *random and one per row*. Cover the query and you delete the per-row te
 **Walk one example.** 500 rows match `last_name = 'Smith' AND active = true`:
 
 ```
-  leaf entry = 24 bytes (last_name, active, name, email, header)
+  example values: last_name 5, name 10, email 22 characters (+1 length byte each), active 1 byte
 
-  WITHOUT covering index
-    leaf pages   : 500 x 24 / 8,192  = 1.46  -> 2 sequential page reads
+  WITHOUT covering index (last_name, active)
+    leaf entry   : 8 header + 6 + 1 = 15 -> 16, + 4 item pointer = 20 bytes
+    leaf pages   : 500 x 20 / 8,192  = 1.2  -> 2 sequential page reads
     heap fetches : 500 random page reads      <- one per matched row
     total I/Os   : 502
 
   WITH covering index (INCLUDE name, email)
-    leaf pages   : 2 sequential page reads
+    leaf entry   : 8 + 6 + 1 + 11 + 23 = 49 -> 56, + 4 = 60 bytes
+    leaf pages   : 500 x 60 / 8,192  = 3.7  -> 4 sequential page reads
     heap fetches : 0
-    total I/Os   : 2
+    total I/Os   : 4
 
-    502 / 2 = 251x fewer I/Os
+    502 / 4 = 125.5x fewer I/Os
 
   At 0.1 ms per random SSD read:
     without : 500 x 0.1 ms = 50.0 ms
-    with    :   2 x 0.1 ms =  0.2 ms
+    with    :   4 x 0.1 ms =  0.4 ms
 ```
 
 The saving scales with the *result set*, not the table. Cover a query returning 5 rows and you
@@ -442,12 +444,12 @@ stateDiagram-v2
     [*] --> Live: INSERT row
     Live --> Dead: UPDATE row (old entry)
     Live --> Dead: DELETE row
-    Dead --> Reclaimed: REINDEX CONCURRENTLY
+    Dead --> Reclaimed: VACUUM or B-tree deletion
     Reclaimed --> [*]
 
     note right of Dead
-        Dead entries pile up on
-        pages between reindexes = bloat
+        Pages that stay almost empty = bloat,
+        REINDEX packs them again
     end note
 
     class Live train
@@ -455,7 +457,7 @@ stateDiagram-v2
     class Reclaimed base
 ```
 
-Over time a page fills with a mix of live and dead entries, slowing scans until the index is rebuilt:
+Over time a page fills with a mix of live and dead entries, slowing scans until the dead entries are removed:
 
 ```
 +---+---+---+---+---+---+---+---+---+---+
@@ -463,7 +465,7 @@ Over time a page fills with a mix of live and dead entries, slowing scans until 
 +---+---+---+---+---+---+---+---+---+---+
 ```
 
-`REINDEX CONCURRENTLY idx_name` rebuilds the index from this state without blocking reads or writes.
+VACUUM removes the dead entries, and a B-tree also deletes them when a full page is about to split. If pages stay almost empty after that, `REINDEX INDEX CONCURRENTLY idx_name` packs the index again without blocking reads or writes.
 
 ---
 
@@ -475,8 +477,8 @@ Over time a page fills with a mix of live and dead entries, slowing scans until 
 -- Detect index bloat (PostgreSQL)
 SELECT
     schemaname,
-    tablename,
-    indexname,
+    relname,
+    indexrelname,
     pg_size_pretty(pg_relation_size(indexrelid)) AS index_size,
     idx_scan,
     idx_tup_read,
@@ -487,11 +489,11 @@ ORDER BY pg_relation_size(indexrelid) DESC;
 -- Detect bloat ratio using pgstattuple
 CREATE EXTENSION pgstattuple;
 SELECT * FROM pgstattuple('idx_orders_customer_id');
--- dead_tuple_percent > 20% → consider REINDEX
+-- dead_tuple_percent > 20% → VACUUM does not keep up
 
 -- For a B-tree, pgstatindex shows how full the leaf pages are
 SELECT avg_leaf_density, leaf_fragmentation FROM pgstatindex('idx_orders_customer_id');
--- avg_leaf_density far below the 90% fillfactor → the index is bloated
+-- avg_leaf_density far below the 90% fillfactor → the index is bloated, consider REINDEX
 
 -- Fix without locking:
 REINDEX INDEX CONCURRENTLY idx_orders_customer_id;
@@ -771,7 +773,7 @@ A covering index was added expecting Index Only Scans. EXPLAIN showed `Heap Fetc
 |------|---------|
 | `EXPLAIN (ANALYZE, BUFFERS)` | Understand query plan, actual vs estimated rows, I/O |
 | `pg_stat_user_indexes` | Monitor index usage, detect unused indexes |
-| `pgstattuple` | Measure index bloat (dead tuple percentage) |
+| `pgstattuple` | Measure index bloat (dead tuple percentage, leaf density) |
 | `REINDEX CONCURRENTLY` | Rebuild bloated index without locking (PG 12+) |
 | `CREATE INDEX CONCURRENTLY` | Add index to live table without blocking writes |
 | `pg_stat_statements` | Track query execution stats, identify slow queries needing indexes |
@@ -794,9 +796,9 @@ Put equality-filtered columns first, range-filtered columns last. Within equalit
 Use a partial index when a consistent, low-selectivity condition appears in many queries. Example: `WHERE status = 'active'` when 95% of users are active. A full index on `status` is nearly useless (low cardinality). A partial index `CREATE INDEX ON users (email) WHERE status = 'active'` covers only the 5% inactive records or the 95% active — whichever is queried. Another classic: unique email only among non-deleted users: `UNIQUE INDEX ... WHERE deleted_at IS NULL`. Partial indexes are smaller, faster to maintain, and fit more easily in the buffer pool.
 
 **Q: What is index bloat and how do you detect and fix it in production?**
-**Short:** Index bloat from accumulated dead entries is fixed with REINDEX CONCURRENTLY, which rebuilds the index without blocking reads or writes.
+**Short:** Index bloat is pages left almost empty by deleted or updated rows. VACUUM removes dead entries, and REINDEX CONCURRENTLY packs the pages without blocking reads or writes.
 
-Index bloat occurs when dead index entries (from deleted or updated rows) accumulate faster than they are reclaimed. Symptoms: index size growing without data growth, slow index scans. Detection: `SELECT indexname, pg_size_pretty(pg_relation_size(indexrelid)) FROM pg_stat_user_indexes ORDER BY 2 DESC;` and `pgstattuple(indexname).dead_tuple_percent`. Fix: `REINDEX INDEX CONCURRENTLY idx_name` — rebuilds the index from scratch without blocking reads or writes (requires PostgreSQL 12+). Schedule this during low-traffic periods and monitor disk space (temporary extra space needed during rebuild).
+Index bloat occurs when deleted or updated rows leave index pages almost empty, or when their dead entries accumulate faster than VACUUM removes them. Symptoms: index size growing without data growth, slow index scans. Detection: `SELECT indexrelname, pg_size_pretty(pg_relation_size(indexrelid)) FROM pg_stat_user_indexes ORDER BY pg_relation_size(indexrelid) DESC;` and `avg_leaf_density` from `pgstatindex('idx_name')`. Fix: let VACUUM keep up, then `REINDEX INDEX CONCURRENTLY idx_name` — rebuilds the index from scratch without blocking reads or writes (requires PostgreSQL 12+). Schedule this during low-traffic periods and monitor disk space (temporary extra space needed during rebuild).
 
 **Q: Explain why covering indexes eliminate heap fetches.**
 **Short:** A covering index stores every needed column in its leaf nodes, letting an index-only scan skip the random-I/O heap fetch entirely.
@@ -822,7 +824,7 @@ BRIN (Block Range Index) stores min/max values per range of 128 consecutive tabl
 **Short:** Unused indexes show idx_scan = 0 or an old last_idx_scan in pg_stat_user_indexes on every node over a representative traffic window, and you drop them concurrently.
 
 ```sql
-SELECT schemaname, tablename, indexname, idx_scan
+SELECT schemaname, relname, indexrelname, idx_scan
 FROM pg_stat_user_indexes
 WHERE idx_scan = 0
 ORDER BY pg_relation_size(indexrelid) DESC;
@@ -894,7 +896,7 @@ Multiple single-column indexes: the planner can combine them via "bitmap index s
 4. For composite indexes: equality columns first, then range columns, then include columns.
 5. Set `random_page_cost = 1.1` for SSD storage (default 4.0 is for HDD) so the planner uses indexes more aggressively.
 6. Add `INCLUDE` columns to covering indexes rather than including them in the key columns (avoids key bloat, allows non-sortable types).
-7. Schedule `REINDEX CONCURRENTLY` for indexes where `dead_tuple_percent > 20%`.
+7. Schedule `REINDEX CONCURRENTLY` for indexes where `avg_leaf_density` stays far below the 90% fillfactor.
 8. Ensure VACUUM is keeping up with writes so index-only scans can use the visibility map.
 9. Never index boolean columns alone — the optimizer will choose a seq scan for either value.
 10. Test hypothetical indexes with `hypopg` before building them on large production tables.

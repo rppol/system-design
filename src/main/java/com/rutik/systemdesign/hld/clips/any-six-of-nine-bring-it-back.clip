@@ -1,4 +1,4 @@
-# Erasure coding: how a file comes back when a whole building is lost
+# Erasure coding: how a file comes back when a whole data center is lost
 writer hld-09
 page hld/case_studies/design_object_storage_s3.md
 stage 3 26 10
@@ -12,17 +12,21 @@ cc cells 3,14.6 orange hidden "_" side=92 tall=60
 da cells 1.2,4.6 blue hidden "D1 D2 D3" side=28 tall=28
 db cells 2,4.6 blue hidden "D4 D5 D6" side=28 tall=28
 p cells 2.8,4.6 purple hidden "P1 P2 P3" side=28 tall=28
+ga cells 1.2,8.4 blue hidden "D1 D2 D3" side=28 tall=28
+gb cells 2,8.4 blue hidden "D4 D5 D6" side=28 tall=28
+fl flame 2,16 red hidden h=40
 pl text 2.8,2.2 purple hidden "3 extra parts"
 ra cells 1,14.6 blue hidden "D1 D2 D3" side=28 tall=28
 rc cells 3,14.6 purple hidden "P1 P2 P3" side=28 tall=28
 nb cells 2,14.6 gold hidden "D4 D5 D6" side=28 tall=28
 t text 2,23.8 ""
-x1 text 2.8,8.6 ""
+x1 text 2.8,8.4 ""
 x2 text 1.6,7.4 ""
+x3 text 2,9 ""
 set O[0] "64 MB"
 set ca[0]+cb[0]+cc[0] "64 MB"
 
-> The simple way: a full copy of the piece in each of three buildings (zones).
+> The simple way: a full copy of the piece in each of three zones (data centers).
 quote store 3 full copies of every object on 3 different nodes (typically one per AZ)
 quote Split into chunks<br/>64 MB each
 math 3 * 64 = 192
@@ -46,6 +50,11 @@ expect 6 da+db blue
 quote compute 3 parity shards via Reed-Solomon polynomial arithmetic over the 6 data shards
 quote the 9 shards together occupy ~96 MB
 math 3 * 64 = 192
+show ga from da
+show gb from db
+then move ga 2.8,8.4
+move gb 2.8,8.4
+then hide ga+gb
 show p from x1
 then show pl
 set t "in all: 9 parts of 10.7 MB = 96 MB"
@@ -61,12 +70,12 @@ move db 2,14.6
 move p 3,14.6
 expect 9 da+db+p
 
-> Zone B loses its power. Three parts are gone, six are left.
+> A fire destroys zone B. Three parts are gone, six are left.
 quote a full AZ failure costs exactly 3 shards per chunk
-paint B[0] red
-set B "zone B: no power"
-paint db[0..2] grey
-dim db
+show fl from x3
+then paint B[0] red
+set B "zone B: destroyed"
+hide db
 set t "6 of 9 parts are left"
 expect 0 db
 expect 6 da+p
@@ -84,13 +93,13 @@ paint O[0] green
 set O "calculated from 6 parts"
 expect 1 O green "64 MB"
 
-> Zone B is back with empty disks. Its three parts are calculated again.
+> Zone B gets new, empty disks. Its three parts are calculated again.
 quote read 6 surviving shards, run Reed-Solomon reconstruction, write new shard(s)
 quote the 9 shards together occupy ~96 MB
 math 3 * 64 = 192
-hide db
+hide fl
 paint B[0] grey
-set B "zone B"
+set B "zone B: new disks"
 then show nb from x2
 then set t "any 6 of 9 are enough: 96 MB, not 192 MB"
 expect 9 da+nb+p

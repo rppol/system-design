@@ -16,9 +16,11 @@ C bar 2.1,15.5 green hidden w=212 0 "CPU clock" ""
 lm cells 2.8833,12 red "_" side=2 tall=118
 lt text 2.8833,18.9 "limit 1.0 s"
 h text 2,21.5 "judged by the wall clock"
-wt value 2.0,15.5 orange hidden "0.12 s of waiting"
-p1 value 1.25,24.4 green hidden "run 1: 0.94 s"
-p2 value 2.2,24.4 green hidden "run 2: 0.94 s"
+w1 dot 1.7667,7.5 orange hidden
+w2 dot 2.4333,7.5 orange hidden
+wt value 2.1,15.5 orange hidden "0.12 s of waiting"
+p1 value 1.5,25 green hidden "run 1: 0.94 s"
+p2 value 2.5,25 green hidden "run 2: 0.94 s"
 r1 text 2,23.7 ""
 r2 text 2,25.9 ""
 
@@ -69,27 +71,51 @@ show nb
 > The wall clock counts the waiting too: 1.06 s. The same code is now too slow.
 quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
 math 1.06 - 0.94 = 0.12
-show wt from n2
+show w1+w2
+then move w1 2.1,15.5
+move w2 2.1,15.5
+then hide w1+w2
+show wt
 then paint W red
 set r2 "run 2, shared: 1.06 s, too slow"
 expect 1 W red
 
-> Play run 2 again with a CPU clock. It stands still while your program waits.
+> Start again with a CPU clock too. Run 1 has the core alone: 0.94 s on both.
 quote CPU time does not count time the program spent waiting for the CPU
 quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+example 1 2 the two runs of the same program
 set W ""
 paint W gold
 set h ""
 set r1 ""
 set r2 ""
-hide s1+n1+s2+n2+s3+wt
+hide s1+n1+s2+n2+s3+wt+nb
 fill W 0
+fill cl 0
+then show cl
+show C
+then fill cl 188/212
+fill W 188/212
+fill C 188/212
+then set W "0.94 s"
+set C "0.94 s"
+then show p1 from C
+
+> Run 2 again. While your program waits, the CPU clock stands still: 0.94 s.
+quote CPU time does not count time the program spent waiting for the CPU
+quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
+quote the same source code submitted twice must get the same verdict
+set W ""
+set C ""
+hide cl
+fill W 0
+fill C 0
 fill s1 0
 fill n1 0
 fill s2 0
 fill n2 0
 fill s3 0
-show C
+show nb
 then show s1
 show me
 dim nb
@@ -121,13 +147,8 @@ fill C 188/212
 then set W "1.06 s"
 show nb
 set C "0.94 s"
-
-> The CPU clock shows 0.94 s in both runs. The same code gets the same verdict.
-quote returns Accepted at 0.94 s and Time Limit Exceeded at 1.06 s for the same program under a 1.0 s limit
-quote the same source code submitted twice must get the same verdict
+then show p2 from C
 dim W
-show p1 from C
-show p2 from C
 then set h "judged by the CPU clock: both passed"
 expect 2 p1+p2 green
 expect 1 C green "0.94 s"

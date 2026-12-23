@@ -12,6 +12,7 @@ va cells 1,3.6 grey "A0 B0" side=51.5 tall=26 below "changes counted"
 vb cells 3,3.6 grey "A0 B0" side=51.5 tall=26 below "changes counted"
 r3 cells 2,4.7 green hidden "tea milk egg" side=33 tall=28 "joined"
 v3 cells 2,5.32 grey hidden "_ _" side=51.5 tall=26
+nt text 2,5.4 hidden "A3 B1 is higher than both of these:"
 ta text 1.45,6.2 right hidden "from A"
 tb text 1.45,6.85 right hidden "from B"
 ca cells 2,6.2 blue hidden "A2 B0" side=51.5 tall=26
@@ -96,6 +97,6 @@ paint Kb[0..2] green
 set vb[0] "A3"
 paint vb[0..1] green
 hide r3+v3+jA+jB
-dim ca+cb+ta+tb
+then show nt
 expect 6 Ka+Kb green
 expect 2 va+vb green "A3"

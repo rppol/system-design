@@ -1,0 +1,144 @@
+# N+1 queries: why do 500 quick queries take 2.5 seconds?
+writer database-02
+page database/sql_query_optimization/sql_query_optimization.md
+stage 36 24 10
+A server 4.5,5.2 blue h=42 beside ""
+D database 32.5,5.2 purple h=42 beside ""
+at text 4.5,8.7 "app"
+dt text 32.5,8.7 "database"
+a1 text 6.8,4.4 ""
+d1 text 30.2,4.4 ""
+a2 text 6.8,6 ""
+d2 text 30.2,6 ""
+qt text 18.5,2.9 ""
+rt text 18.5,7.5 ""
+O cells 18.5,12 grey hidden "1 2 3 ... 499" side=42 tall=28 below "499 orders, green: has its product"
+one bar 15.3,17.8 red w=100 0 "one by one" ""
+j bar 15.3,20.2 gold w=100 0 "" ""
+b bar 15.3,22.6 green w=100 0 "" ""
+link a1 d1
+link d2 a2 green
+quote The Django incident from Section 7 — 500 queries, 2.5s
+example 2 3 4 10 15 20 25 trips and their time, counted up at 5 ms for each trip
+math 500 - 1 = 499
+
+> The app asks for a list of orders. One trip to the database and back: 5 ms.
+quote round_trip = 2,500 ms / 500 queries = 5.0 ms per query
+quote 500 queries per request — 1 for the order list + 499 for related data
+set rt ""
+set qt "orders?"
+send a1 d1
+then send d2 a2 green
+set rt "499 orders"
+then fill one 5/2500
+set one "1 trip, 5 ms"
+show O from A
+expect 5 O grey
+
+> For order 1 it asks for the product. That is one more trip, and the app waits.
+quote Fires a separate query per order!
+set rt ""
+set qt "product of order 1?"
+send a1 d1
+then send d2 a2 green
+set rt "product"
+then fill one 10/2500
+set one "2 trips, 10 ms"
+paint O[0] green
+expect 1 O green
+
+> Then order 2, then order 3. Each trip starts only when the last one is back.
+quote Look for the same query repeated N times with different ID parameters.
+set rt ""
+set qt "product of order 2?"
+send a1 d1
+then send d2 a2 green
+set rt "product"
+then fill one 15/2500
+set one "3 trips, 15 ms"
+paint O[1] green
+then set rt ""
+set qt "product of order 3?"
+send a1 d1
+then send d2 a2 green
+set rt "product"
+then fill one 20/2500
+set one "4 trips, 20 ms"
+paint O[2] green
+expect 3 O green
+
+> It goes on like that. 500 trips of 5 ms make 2,500 ms, nearly all of it waiting.
+quote N+1 : (1 + 499) x 5.0 ms = 2,500 ms
+quote `round_trip` is dominated by network and statement overhead
+example 250 1,250 the trips and their time at the middle of the 500
+set rt ""
+set qt "product of the next order? (sped up)"
+send a1 d1
+then send d2 a2 green
+set rt "product"
+then fill one 1250/2500
+set one "250 trips, 1,250 ms"
+then send a1 d1
+then send d2 a2 green
+then fill one 2500/2500
+set one "500 trips, 2,500 ms"
+paint O[3..4] green
+expect 5 O green
+
+> Start again with JOIN FETCH. One trip asks for orders and products: 50 ms.
+quote JOIN FETCH : 1 query, measured = 50 ms
+quote One round trip, larger result payload
+hide O
+name j "JOIN FETCH"
+set rt ""
+set qt "orders and products?"
+send a1 d1
+then send d2 a2 green
+set rt "499 orders and products"
+then fill j 50/2500
+set j "1 trip, 50 ms"
+show O from A
+expect 5 O green
+
+> Or ask for the products in batches of 100. That makes 1 + 5 = 6 trips, 30 ms.
+quote round trips = 1 + ceil(500 / 100) = 6
+quote total       = 6 x 5.0 ms = 30 ms
+math 1 + 5 = 6
+paint O[0..4] grey
+hide O
+name b "batches"
+set rt ""
+set qt "orders?"
+send a1 d1
+then send d2 a2 green
+set rt "499 orders"
+then fill b 5/2500
+set b "1 trip, 5 ms"
+show O from A
+then set rt ""
+set qt "next 100 products?"
+send a1 d1
+then send d2 a2 green
+set rt "products"
+then fill b 10/2500
+set b "2 trips, 10 ms"
+paint O[0..2] green
+then send a1 d1
+then send d2 a2 green
+then fill b 15/2500
+set b "3 trips, 15 ms"
+paint O[3] green
+then send a1 d1
+then send d2 a2 green
+then fill b 20/2500
+set b "4 trips, 20 ms"
+then send a1 d1
+then send d2 a2 green
+then fill b 25/2500
+set b "5 trips, 25 ms"
+then send a1 d1
+then send d2 a2 green
+then fill b 30/2500
+set b "6 trips, 30 ms"
+paint O[4] green
+expect 5 O green

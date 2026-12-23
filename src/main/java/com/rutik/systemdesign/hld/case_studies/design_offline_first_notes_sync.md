@@ -847,7 +847,7 @@ A notebook shared with 5,000 people is a different product. Limit members to 100
 
 - About 12% of daily users have the app open at peak: 8M x 0.12 = 960,000 connections.
 - At 50,000 connections per node, that is 20 nodes. Run 30, so that the loss of one zone of three leaves enough.
-- After a node fails, its 50,000 clients reconnect with random delay over 60 seconds, about 830 per second, and each one pulls once.
+- With 30 nodes, each one holds 960,000 / 30 = 32,000 connections. After a node fails, its 32,000 clients reconnect with random delay over 60 seconds, about 530 per second, and each one pulls once.
 
 ### Background Pulls
 

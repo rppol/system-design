@@ -84,8 +84,8 @@ xychart-beta
 *Under a hard close the rate rises by roughly two orders of magnitude in the final two seconds. A 2-minute soft close spreads the same intent over a longer tail, because a bid at T minus 1 s no longer ends the contest.*
 
 ### Live Updates (Fan-Out)
-- Naive fan-out for the hot auction: 600 accepted-or-proxied price changes x 50,000 watchers = **30 million messages in 60 seconds** = **500,000 messages/s** for one auction.
-- With coalescing to at most **4 updates per second per watcher** (§4.e): 50,000 x 4 = **200,000 messages/s** peak, and only for the final minute.
+- Naive fan-out for the hot auction: with 1 attempt in 4 accepted (see Bids above), the final minute has 150 price changes. 150 x 50,000 watchers = **7.5 million messages in 60 seconds** = **125,000 messages/s** on average. The final 2 s have ~19 changes/s, which is **~940,000 messages/s**.
+- With coalescing to at most **4 updates per second per watcher** (§4.e): 50,000 x 4 = **200,000 messages/s** peak, and only for the final seconds.
 - Average auction: 30 watchers x 8 bids = 240 messages over 7 days. Fan-out is a **tail problem**, not an average problem.
 
 ### Storage
@@ -103,7 +103,7 @@ xychart-beta
 | Closes | 33/s | ~300/s | round-minute spikes |
 | Bid attempts (global) | ~800/s | ~4,000/s | evening, last-minute |
 | Bid attempts (one hot auction) | n/a | 75/s avg in final 2 s | the sizing case |
-| Watcher messages (hot auction) | n/a | 200,000/s coalesced | 500,000/s naive |
+| Watcher messages (hot auction) | n/a | 200,000/s coalesced | ~940,000/s naive in final 2 s |
 | Accepted bid storage | 4.6 GB/day | n/a | 7-year retention |
 
 ---
@@ -251,7 +251,8 @@ SET current_price_cents = :new_price,
     leader_max_cents    = :max_cents,
     leader_seq          = :seq,
     bid_count           = bid_count + 1,
-    version             = version + 1
+    version             = version + 1,
+    fence_token         = :fence_token
 WHERE auction_id = :auction_id
   AND status = 'OPEN'
   AND ends_at > :server_ts
@@ -261,7 +262,7 @@ RETURNING version, current_price_cents, leader_id;
 -- 0 rows: someone else moved first, or the auction closed, or a stale owner. Re-read and re-resolve.
 ```
 
-***Fix (owner path):*** inside the single-writer owner, the same rule is an in-memory comparison under one thread, and the SQL above becomes the durable commit with `expected_version` always matching (only the owner writes). The `fence_token` predicate rejects a zombie owner whose lease expired during a GC pause, which is exactly the split-brain in [`../coordination_and_contention/coordination_and_contention.md`](../coordination_and_contention/coordination_and_contention.md) §5.1.
+***Fix (owner path):*** inside the single-writer owner, the same rule is an in-memory comparison under one thread, and the SQL above becomes the durable commit with `expected_version` always matching (only the owner writes). The `fence_token` predicate rejects a zombie owner whose lease expired during a GC pause, which is exactly the split-brain in [`../coordination_and_contention/coordination_and_contention.md`](../coordination_and_contention/coordination_and_contention.md) §5.1. For this, a new owner writes its token to every open auction of the shard at takeover, before it loads state and before its first bid.
 
 ```java
 public final class AuctionOwner {
@@ -451,7 +452,7 @@ At 75 attempts/s on one auction (§2), a pure database approach issues 75 condit
 
 The owner reduces this in three steps:
 
-1. **Edge pre-filter (reject only).** The bid service holds the latest price per auction from the event stream, at most ~1 s stale. A bid whose max is below `cached_price + increment(cached_price)` is rejected immediately with the minimum next bid. Because the price only goes up, a stale cache can only be **too low**, so it never rejects a bid the owner would have accepted. It removes roughly half of final-minute attempts (illustrative).
+1. **Edge pre-filter (reject only).** The bid service holds the latest price per auction from the event stream, at most ~1 s stale. A bid whose max is below `cached_price + increment(cached_price)` is rejected immediately with the minimum next bid. Each bid can only raise the price, so a stale cache is **too low** and rejects no bid the owner would accept, with two exceptions. Bids of the current leader pass the filter, because a leader may raise the own max by less than one increment. A void bid (§4.i) lowers the price, so the owner sends the lower price to every bid service before it takes the next bid. The filter removes roughly half of final-minute attempts (illustrative).
 2. **Micro-batching in the owner.** The owner drains its queue every 5 ms, resolves every queued bid in sequence order in memory, and commits **one** row update plus N bid rows in one transaction. 75 attempts/s becomes ~200 commits/s ceiling shared across the whole shard rather than per attempt.
 3. **Shard isolation for known hot listings.** A listing flagged hot before its final hour (watch count above 10,000) is moved to a dedicated owner shard, so its burst cannot delay closes and bids on other auctions sharing the shard. This is the cell idea from [`../cell_based_architecture/cell_based_architecture.md`](../cell_based_architecture/cell_based_architecture.md) applied to one key.
 
@@ -461,15 +462,20 @@ while (running) {
     List<Command> batch = queue.drain(256, Duration.ofMillis(5));
     UnitOfWork uow = persist.begin(fenceToken);
     List<Runnable> afterCommit = new ArrayList<>();
+    Map<Long, AuctionState> next = new HashMap<>();  // state after this batch, not durable yet
     for (Command c : batch) {                  // FIFO = server sequence order
-        Outcome o = c.applyTo(live, clock.instant(), uow);
-        afterCommit.add(() -> c.reply(o));
+        AuctionState s = next.getOrDefault(c.auctionId(), live.get(c.auctionId()));
+        Applied a = c.applyTo(s, clock.instant(), uow);
+        next.put(c.auctionId(), a.state());
+        afterCommit.add(() -> { c.reply(a.outcome()); events.publishAll(a.events()); });
     }
     uow.commit();                              // one durable write per touched auction
+    live.putAll(next);                         // memory changes only after commit
     afterCommit.forEach(Runnable::run);        // ack only after commit
-    events.flush();
 }
 ```
+
+If the commit throws, the owner loads the touched auctions again from the database, because the commit may or may not have happened. `live` never holds a price that is not durable.
 
 Why not split one auction across writers? Because the state is one number with a total order. Sharding a counter works when increments commute (likes, views). Bids do not commute: the order changes who leads and what the price is.
 
@@ -490,7 +496,7 @@ flowchart LR
     classDef io    fill:#61afef,stroke:#2e86c1,color:#1a1a1a
     classDef note  fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
 
-    own("Auction owner<br/>600 changes per min") --> co("Coalescer<br/>1 msg per 250 ms")
+    own("Auction owner<br/>150 changes per min") --> co("Coalescer<br/>1 msg per 250 ms")
     co --> g1("Gateway 1<br/>2,000 sockets")
     co --> g2("Gateway 2<br/>2,000 sockets")
     co --> gN("Gateway 25<br/>2,000 sockets")
@@ -555,7 +561,7 @@ The owner emits every bid, including rejected ones, to a risk stream ([`../strea
 - Retractions in the final hour after the bidder pushed the price up.
 - Bursts from new accounts on one listing.
 
-The bid path stays synchronous and simple. Risk decisions arrive asynchronously as commands to the owner ("void bids from bidder X on auction Y"), which applies them in sequence and recomputes the price by replaying the log without the voided bids. Replay is cheap because `resolve` is pure (§4.b).
+The bid path stays synchronous and simple. Risk decisions arrive asynchronously as commands to the owner ("void bids from bidder X on auction Y"), which applies them in sequence and recomputes the price by replaying the log without the voided bids. A lower price goes to the edge pre-filter before the auction goes on (§4.d). Replay is cheap because `resolve` is pure (§4.b).
 
 ---
 
@@ -567,33 +573,54 @@ The bid path stays synchronous and simple. Risk decisions arrive asynchronously 
 | End-time authority | Client timestamp | Server sequence and timestamp | **Server.** Client clocks drift and are user-controlled; only the owner's order is the same on every replay. |
 | Close policy | Hard close | Soft close (2-minute extension) | **Per listing, default soft for high-value categories.** Hard close is simpler and predictable; soft close reduces sniping and spreads final-second load. |
 | Price rule | First-price (pay your bid) | Second-price with increment (proxy) | **Second-price with increment.** It lets bidders enter a true max once, which cuts repeated bid traffic and disputes. |
-| Live updates | Push every price change | Coalesce to 4/s per watcher | **Coalesce.** The final-minute fan-out drops from 500,000 to 200,000 messages/s for one auction, and humans cannot read faster. |
+| Live updates | Push every price change | Coalesce to 4/s per watcher | **Coalesce.** In the final 2 s the fan-out drops from ~940,000 to 200,000 messages/s for one auction, and humans cannot read faster. |
 | Close trigger | Separate cron writes the DB | Close command sequenced through the owner | **Through the owner.** The bid-versus-close race becomes a comparison of two sequence numbers. |
-| Pre-filter | None, every attempt reaches the owner | Stale-price reject-only filter at the edge | **Reject-only filter.** Monotonic prices make a stale cache safe for rejection and unsafe for acceptance. |
+| Pre-filter | None, every attempt reaches the owner | Stale-price reject-only filter at the edge | **Reject-only filter.** Bids only raise the price, so a stale cache is safe for rejection and unsafe for acceptance. The leader's own bids pass, and a void bid updates the filter first (§4.d). |
 | Payment commitment | Charge on win only | Authorization hold after first bid | **Async hold after first bid** for high-value categories; none for low-value. |
 
 ### The Redis Lua Alternative to an Owner Process
 A smaller team can skip the owner service and keep live state in Redis or Valkey, using one Lua script as the compare-and-set. This works because the server runs a script atomically. It is a good fit up to a few hundred thousand live auctions with modest hot-auction rates.
 
 ```lua
--- KEYS[1] = "auction:{id}" hash: price, leader, leader_max, ends_at_ms, status, seq
--- ARGV[1] = bidder_id, ARGV[2] = max_cents, ARGV[3] = server_now_ms, ARGV[4] = min_next_cents
-local a = redis.call('HMGET', KEYS[1], 'status', 'ends_at_ms', 'leader', 'leader_max', 'seq')
+-- KEYS[1] = "auction:{id}" hash: price (start price at first), leader, leader_max, ends_at_ms, status, seq
+-- ARGV[1] = bidder_id, ARGV[2] = max_cents, ARGV[3] = server_now_ms
+local BANDS = {{100,5}, {500,25}, {2500,50}, {10000,100}, {25000,250},
+               {50000,500}, {100000,1000}, {250000,2500}, {500000,5000}}
+local function plus_step(cents)
+  for _, b in ipairs(BANDS) do
+    if cents < b[1] then return cents + b[2] end
+  end
+  return cents + 10000
+end
+
+local a = redis.call('HMGET', KEYS[1], 'status', 'ends_at_ms', 'price', 'leader', 'leader_max')
 if a[1] ~= 'OPEN' or tonumber(ARGV[3]) >= tonumber(a[2]) then
   return {'REJECTED_CLOSED'}
 end
-if tonumber(ARGV[2]) < tonumber(ARGV[4]) then
-  return {'REJECTED_LOW', ARGV[4]}
+local bidder, max = ARGV[1], tonumber(ARGV[2])
+local price, leader, leader_max = tonumber(a[3]), a[4], tonumber(a[5])
+local min_next = leader and plus_step(price) or price
+
+local outcome = 'LEADING'
+if leader == bidder then                        -- raises the own max, the price stays
+  if max <= leader_max then return {'REJECTED_LOW', min_next} end
+  leader_max = max
+elseif max < min_next then
+  return {'REJECTED_LOW', min_next}
+elseif not leader then                          -- first bid opens at the start price
+  leader, leader_max = bidder, max
+elseif max > leader_max then
+  price = math.min(max, plus_step(leader_max))
+  leader, leader_max = bidder, max
+else
+  price = math.min(leader_max, plus_step(max))
+  outcome = 'OUTBID_BY_PROXY'
 end
-local seq = redis.call('HINCRBY', KEYS[1], 'seq', 1)
--- Proxy resolution is done by the caller in this variant: the caller passes min_next
--- computed from a read, and the script re-checks it. A changed price makes the
--- script reject, and the caller re-reads and retries.
-redis.call('HSET', KEYS[1], 'leader', ARGV[1], 'leader_max', ARGV[2])
-return {'ACCEPTED', tostring(seq)}
+redis.call('HSET', KEYS[1], 'price', price, 'leader', leader, 'leader_max', leader_max)
+return {outcome, price, redis.call('HINCRBY', KEYS[1], 'seq', 1)}
 ```
 
-The tradeoffs against the owner: no in-process batching, proxy logic split between the caller and the script, durability tied to Redis persistence settings (an `appendfsync everysec` configuration can lose up to about one second of acknowledged bids on a crash), and a slow script blocks every other key on that node. For an auction marketplace where "no accepted bid is lost" is a hard requirement, the owner plus a synchronously replicated database is the safer default; the Lua variant fits a smaller marketplace that accepts the persistence window.
+The script reads the price and the leader's max, compares, decides and writes in one run, so no other bid can come between. The tradeoffs against the owner: no in-process batching, proxy logic and increment table kept in Lua, durability tied to Redis persistence settings (an `appendfsync everysec` configuration can lose up to about one second of acknowledged bids on a crash), and a slow script blocks every other key on that node. For an auction marketplace where "no accepted bid is lost" is a hard requirement, the owner plus a synchronously replicated database is the safer default; the Lua variant fits a smaller marketplace that accepts the persistence window.
 
 ### Why Not Use the Matching Engine From the Stock Exchange Study?
 [`./design_stock_exchange.md`](./design_stock_exchange.md) also uses a single writer per symbol, but its book has two sides and matches continuously at the resting order's price. A timed auction has one side (buyers), one item, and a single clearing event at close. Reusing the exchange engine would bring order types, partial fills and a market-data feed that an auction never needs. The shared idea is the **sequencer**; the price rule is different.
@@ -666,7 +693,7 @@ The public rule sets converge on three choices this design makes: proxy bidding 
 
 ### Runbook: Owner Failover During a Final Minute
 1. The lease expires (default TTL 10 s in this design) and a new owner acquires it with fence token N+1.
-2. The new owner loads state from the auction table and replays bid rows with `seq` above the stored state, rebuilding the in-memory state.
+2. The new owner writes token N+1 to every open auction of the shard, so a late write of the old owner updates zero rows. Then it loads state from the auction table and replays bid rows with `seq` above the stored state, rebuilding the in-memory state.
 3. Bids queued at the old owner and not committed were never acknowledged; clients retry with the same `client_bid_id`.
 4. If `ends_at` passed during the handoff, the new owner closes immediately. Bids that arrived during the gap are `REJECTED_CLOSED`. For soft-close auctions, the team may choose a policy of extending `ends_at` by the outage duration; that policy must be written down before the incident, not decided during it.
 
@@ -696,7 +723,7 @@ The public rule sets converge on three choices this design makes: proxy bidding 
 The incidents below are **illustrative composites**. Numbers are chosen to show the mechanism and its cost; they are not a specific company's postmortem.
 
 ### War Story 1: Two Winners From One Auction
-A cron job closed auctions every minute by selecting `status='OPEN' AND ends_at <= now()` and writing `status='CLOSED'`, then publishing "you won" emails. During a database failover, the job's first run timed out after the commit but before it recorded success, and the retry re-read the replica, which had not yet applied the commit. It closed **11,400 auctions a second time**, and for 230 of them a bid that arrived between the two runs had changed the leader. 230 pairs of buyers received "you won" for the same item; refunds, goodwill credits and support time cost an estimated **$85,000**.
+A cron job closed auctions every minute by selecting `status='OPEN' AND ends_at <= now()` and writing `status='CLOSED'`, then publishing "you won" emails. During a database failover, the job's first run timed out after the commit but before it recorded success, and the retry re-read the replica, which had not yet applied the commit. It closed **11,400 auctions a second time**, and the bid path did not check `status` or `ends_at` in its write, so for 230 of them a bid that arrived between the two runs had changed the leader. 230 pairs of buyers received "you won" for the same item; refunds, goodwill credits and support time cost an estimated **$85,000**.
 
 ***Broken:***
 
@@ -706,7 +733,7 @@ UPDATE auction SET status = 'CLOSED' WHERE auction_id = :id;
 -- publish AuctionClosed(:id, leader_id) unconditionally
 ```
 
-***Fix:*** close through the owner (§4.c) and make the storage write conditional, emitting the event only when the row actually changed:
+***Fix:*** close through the owner (§4.c), check `status` and `ends_at` in the bid write (§4.a), and make the close write conditional, emitting the event only when the row actually changed:
 
 ```sql
 UPDATE auction SET status = 'CLOSED', version = version + 1
@@ -770,7 +797,7 @@ Product changed the increment ladder for prices above $1,000. The new table ship
 ### Worked Check: Can One Shard Survive the Hot Auction?
 - Hot auction: 150 attempts in the final 2 s, about half rejected by the edge pre-filter: **75 reach the owner in 2 s**.
 - Owner tick: 5 ms. In 2 s there are 400 ticks; at most a few attempts land per tick.
-- Commits: at most one auction-row commit per tick for this auction, so **at most 400 commits in 2 s = 200/s**, which is exactly the illustrative per-shard ceiling. That is why the hot listing is pinned to a dedicated shard: on a shared shard, the other auctions' commits would push it over.
+- Commits: 75 bids need at most 75 commits in 2 s, so **at most ~38/s**, well below the illustrative ceiling of 200/s per shard. The hot listing still gets a dedicated shard, so that its bursts do not delay the bids and closes of other auctions.
 - Latency: queue wait (under 5 ms) + resolution (microseconds) + commit (~5 ms) + ack: well inside the 400 ms hot-path p99 target, with the budget mostly reserved for network and failover.
 
 ### Cost Shape
@@ -831,14 +858,14 @@ The conditional write is the safety net, and the owner never removes it. At 75 a
 Sharding works for commutative counters such as likes or views. An auction is one value with a total order. You can isolate the hot auction on its own shard, pre-filter low bids at the edge, and batch commits, but the auction itself stays on one writer.
 
 **Q: Why is a stale price cache safe for rejecting bids but not for accepting them?**
-**Short:** Prices only rise, so a stale cache is too low: it never rejects a bid the owner would accept, but it would accept losing bids.
+**Short:** Each bid only raises the price, so a stale cache is too low: a rival's bid below it loses at the owner too, but one above it can also lose.
 
-A bid below `cached_price + increment` is also below the real minimum, so rejecting it at the edge is safe and cuts final-minute load. Accepting at the edge would ignore bids and proxy defences the cache has not seen yet.
+A bid below `cached_price + increment` is also below the real minimum, so rejecting it at the edge is safe and cuts final-minute load. The leader's own bids must pass, because a raise of the own max can be smaller than one increment. A void bid lowers the price, so the owner updates the edge before it takes the next bid. Accepting at the edge would ignore bids and proxy defences the cache has not seen yet.
 
 **Q: How do you push live prices to 50,000 watchers in the final minute without melting the gateways?**
 **Short:** Coalesce to one update per 250 ms per auction, fan out once per gateway, and let each gateway fan out locally to its sockets.
 
-Naive fan-out is changes times watchers: 500,000 messages per second for one auction. Coalescing caps it at 4 updates per second per watcher, which is all a human can read. Outbid events stay on a private per-user channel. Each update carries the sequence number so reconnecting clients take a snapshot instead of a replay.
+Naive fan-out is changes times watchers: about 940,000 messages per second for one auction in its final 2 seconds. Coalescing caps it at 4 updates per second per watcher, which is all a human can read. Outbid events stay on a private per-user channel. Each update carries the sequence number so reconnecting clients take a snapshot instead of a replay.
 
 **Q: What happens to bids in flight when the owner for a shard fails during an auction's final minute?**
 **Short:** Unacknowledged bids are lost and retried by clients with the same idempotency key; the new owner replays the log and resumes.
@@ -873,7 +900,7 @@ Everyone else reads a snapshot that may be a second old, which is fine. The bidd
 **Q: When is Redis with a Lua script good enough instead of an owner service?**
 **Short:** For a smaller marketplace that accepts Redis persistence windows and has modest hot-auction rates, since a script runs atomically.
 
-The script is a valid compare-and-set. The costs: no batching, proxy logic split between caller and script, a slow script blocks every key on the node, and with `appendfsync everysec` a crash can lose about a second of acknowledged bids. If no accepted bid may ever be lost, use a synchronously replicated database under the owner.
+The script is a valid compare-and-set. The script must read, decide and write the price itself. The costs: no batching, proxy logic kept in Lua, a slow script blocks every key on the node, and with `appendfsync everysec` a crash can lose about a second of acknowledged bids. If no accepted bid may ever be lost, use a synchronously replicated database under the owner.
 
 **Q: What do you do when a single auction's bid rate exceeds what one writer can commit?**
 **Short:** Change the product, not the cluster: harder pre-filtering, a bid-time deposit, soft close, or sealed bids for that listing.

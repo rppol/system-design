@@ -256,3 +256,128 @@ Numbers from §4.5. Show one slot in close-up and use the page's eight-slot exam
 - §10 says 10 bits per key × 100 million = 125 MiB. That gives 125 MB or 119.2 MiB. Its stated 380 MiB scannable heap also exceeds the metadata and structs in the table after excluding 320 MiB of arenas and the filters.
 - §2 says p99 read latency after is 0.9 ms. §10 says 190 µs. Distinguish the workloads or measurement windows.
 - §10 derives 15 months and 4 months from 4x and 30x the same endurance rate. Their lifetime ratio would be 30 / 4 = 7.5 at equal rated lifetime, rather than 15 / 4 = 3.75. State the assumed rated write budget.
+
+## cgo_and_ffi/cgo_and_ffi.md
+**Clips**
+
+- **long-c-call-loses-its-p** (A)
+  - Heading: 6.2 The call path, in the runtime's terms
+  - Idea: A short C call returns with its Go scheduler slot still attached, while a long call can lose the slot and queue for another.
+  - Rests on: "Only if the call is still running when `sysmon` next sweeps, after roughly 20 µs, does the P get retaken and given to another M so goroutines keep running."
+  - Steps: 1. Move the call from the goroutine stack to the OS thread's system stack. 2. Send it into C with the P still attached. 3. Return the short call to Go on that P. 4. Replay with a long call and move its P to another thread at the sweep. 5. Return the long call to the Go run queue while all Ps are busy. 6. Move it onto the next free P.
+  - Numbers: 45 ns for the short call, roughly 20 µs to the sweep, and 200 ms for the long call, all from §6.2.
+  - Nearest: `waiting-thread-leaves-its-carrier`. Here the native call holds the OS thread while the scheduler slot moves, and the returning goroutine can queue for a slot.
+- **one-preamble-produces-two-definitions** (A)
+  - Heading: 6.1 The preamble and what `import "C"` generates
+  - Idea: The build copies one C function definition into two generated files, and the two copies collide at link time.
+  - Rests on: "**A file containing `//export` may not define C functions in its preamble**, only declare them, because that preamble is emitted into two generated files and the definitions would be duplicated."
+  - Steps: 1. Feed a preamble with a C function body and a Go export into cgo. 2. Split the preamble into two generated files. 3. Send both compiled definitions to the linker and stop at the collision. 4. Move the body to one separate C file. 5. Send two declarations and one compiled definition to the linker. 6. Let the link finish.
+  - Numbers: Two generated files from §6.1. The fixed example has one definition.
+  - Nearest: `both-exports-added-one-kept`. Here code generation duplicates a single source definition, and the duplicate stops the link.
+
+**Page faults**
+
+- "A pointer to a Go desk handed over at the bridge is only valid while the visitor stands there" omits §6.5's pinned pointer, which C can retain across calls. The same analogy hands off the P before the crossing, while §6.2 keeps it attached until `sysmon` retakes it.
+- "Every `C.CString` needs a `defer C.free` on the next line, with no exceptions" conflicts with "Free explicitly inside the loop."
+- `// BROKEN: one boundary crossing per element. 10M elements = ~450 ms of pure overhead,` counts only `C.intern`. `C.CString` and `C.free` also cross. That is 30 million crossings, or 1.35 s at the page's flat 45 ns per crossing.
+- `// about 135 us of pure boundary overhead per image before any work happens.` The loop makes two cgo calls per row. At 3,000 rows and 45 ns per call, that is 270 µs per image and 324 ms of CPU per second at 1,200 images/s.
+
+## channels_and_select/channels_and_select.md
+**Clips**
+
+- **one-receive-refills-its-slot** (A)
+  - Heading: 6.3 Send, receive and the direct-copy fast path
+  - Idea: A receive from a full channel takes the oldest item and puts the first waiting sender's item into the same slot.
+  - Rests on: "When a receiver takes from a **full buffered** channel that also has parked senders, it must copy `buf[recvx]` out *and* move the head sender's value into the slot it just vacated, preserving FIFO order."
+  - Steps: 1. Fill a two-slot ring with A and B. 2. Park the senders carrying C and D in that order. 3. Copy A from its slot to the receiver. 4. Copy C into A's slot and wake C's sender. 5. Advance the read pointer to B, with D's sender still waiting.
+  - Numbers: Two slots and four items for the clip. The order follows §6.3.
+  - Nearest: `full-queue-slows-the-sender`. Here the receiver refills the exact slot and wakes the first queued sender in the same operation.
+- **one-select-removes-four-wait-entries** (A)
+  - Heading: 6.2 The `sudog`
+  - Idea: One blocked `select` leaves a wait entry on each channel, and one successful handoff clears the entries from all four queues.
+  - Rests on: "A goroutine blocked in a `select` over four channels has **four** `sudog`s, one on each channel's wait queue, and whichever fires first is responsible for removing the other three."
+  - Steps: 1. Bring one goroutine to four empty channels. 2. Put one wait entry on each channel and park the goroutine. 3. Deliver a value through one channel and take that entry off its queue. 4. Wake the goroutine and remove its entries from the other three queues. 5. Send a later value to one of those channels and show that the old waiter is gone.
+  - Numbers: Four entries, one handoff, and three other entries removed, from §6.2.
+  - Nearest: `first-to-start-cancels-the-other`. Here one goroutine registers in several queues, and one handoff removes its unused registrations.
+- **close-rejects-senders-but-keeps-buffered-items** (A)
+  - Heading: 6.4 Close: a broadcast that wakes everyone
+  - Idea: Closing a full channel wakes its blocked senders to panic while receivers can still take the items accepted before close.
+  - Rests on: "And values already in the buffer survive: `for v := range ch` after `close` drains the buffer first and only then ends."
+  - Steps: 1. Fill a channel with A and B. 2. Park a sender carrying C. 3. Close the channel and wake the parked sender to a panic. 4. Move A and B to the receiver in order. 5. Let the next receive finish immediately with `ok == false`.
+  - Numbers: Two slots and one blocked sender for the clip. The drain and wake rules come from §6.4.
+  - Nearest: `full-queue-three-policies`. Here closing rejects an already parked send while preserving both items in the buffer.
+
+**Page faults**
+
+- "it makes the system **lie to you for 100 seconds**" confuses queue delay with fill time. At 2,000 surplus events/s, 1,000,000 slots take 500 s to fill. A three-second burst adds 6,000 events. Draining a full queue with no new arrivals takes 100 s at 10,000 events/s.
+- "**2. Every channel operation takes the channel's lock.**" §6.1 says `len(ch)` and `cap(ch)` read without the lock. §6.9 also says `cap(ch)` is immutable, so it is not merely advisory.
+- Diagram 1 shows waiters on both `recvq` and `sendq` with three items in a six-slot buffer. Under §6.3's rules, a receiver can take an item and a sender can use a free slot.
+- The "roughly `map[a:5000 b:5000]`" demo fills both one-slot channels before the loop. The first `a <- 1` inside the loop blocks before `select` runs.
+- `// Drain urgent completely before touching normal.` If urgent work arrives after the outer `default` and both cases are ready in the inner `select`, the normal case can win.
+- "Every one of those has the same two properties: exactly one goroutine closes each channel, and every blocking send sits in a `select` with a cancellation case." The semaphore is never closed, and both the semaphore and worker pool use plain blocking sends.
+- "Two, sender to buffer to receiver" omits the direct-copy path in §6.3. A buffered channel skips the buffer when a receiver is waiting.
+- `// idempotent: two Shutdown calls are safe` applies only to `close(s.done)`. The second shutdown still calls `close(s.events)` and panics.
+- "it holds 48 MB of events averaging 16 minutes old." At 8,000 arrivals/s, the million queued items at first fill span the last 125 s of arrivals. Their average age is about 62.5 s. The 8,000-slot replacement holds 16 seconds of the stated 500 events/s surplus, not one second.
+- `// FIX: one Timer for the life of the loop, Reset per iteration. Zero allocations.` The fix resets only after a flush. The original starts a fresh 10 ms idle window after each event. The replacement can flush during steady arrivals.
+- `// bounded shutdown, not an unbounded wait` applies only to the final `select`. The three preceding `Wait()` calls have no deadline. Also, the enricher can exit on `done` before it drains its inputs.
+
+## concurrency_patterns_and_pitfalls/concurrency_patterns_and_pitfalls.md
+**Clips**
+
+- **wait-returns-before-work-registers** (A)
+  - Heading: 6.4 `errgroup` versus a hand-rolled `WaitGroup`
+  - Idea: The parent sees an empty wait group and publishes an empty manifest while the upload goroutines have yet to register.
+  - Rests on: "`wg.Go` removes the two classic `WaitGroup` bugs at once: an `Add` that never got a matching `Done` on an error path, and an `Add(1)` written *inside* the goroutine where `Wait` can race past it."
+  - Steps: 1. Put the upload goroutines in the scheduler queue with their registrations still inside them. 2. Move the parent through `Wait` while the count is zero. 3. Send an empty manifest downstream. 4. Start the uploads and register them too late. 5. Replay with registration before launch. 6. Release the parent after the uploads finish and send the filled manifest.
+  - Numbers: Zero listed files out of 400 uploads in Pitfall 5.
+  - Nearest: `done-mark-written-too-early-loses-the-message`. Here completion is inferred from a zero count before the workers register.
+- **or-channel-leaves-its-losing-watchers-parked** (A)
+  - Heading: 6.7 The or-channel: broadcasting to an unknown number of waiters
+  - Idea: One input wakes the output's listeners while the other input watchers stay parked.
+  - Rests on: "It is a leak unless the inputs are all eventually closed."
+  - Steps: 1. Send one watcher to each of three input channels. 2. Park listeners at the output. 3. Close one input and let its watcher close the output. 4. Let all output listeners leave. 5. Hold the two remaining watchers at their open inputs.
+  - Numbers: One watcher per input and one winner from §6.7. Three inputs for the clip.
+  - Nearest: `first-to-start-cancels-the-other`. Here the first signal releases the downstream listeners and leaves the unused upstream watchers behind.
+- **fake-clock-jumps-when-the-last-worker-blocks** (A)
+  - Heading: 6.9 Testing it deterministically
+  - Idea: A test clock waits for the last runnable goroutine to block, then jumps to the next timer.
+  - Rests on: "Inside a `synctest` bubble the clock only advances when **every** goroutine in the bubble is durably blocked, so a test of a 30-second drain deadline runs in microseconds and is deterministic under CI load rather than flaky."
+  - Steps: 1. Park a goroutine on a drain timer. 2. Keep a second goroutine moving while the fake clock holds still. 3. Park the second goroutine. 4. Jump the fake clock to the deadline. 5. Move the timed waiter back onto the run queue.
+  - Numbers: The 30-second drain deadline comes from §6.9. Two goroutines for the clip.
+  - Nearest: `pause-waits-for-the-last-thread`. Here the last blocked goroutine lets simulated time jump and a timer wake its waiter.
+
+**Page faults**
+
+- "yes, `Go` respects the group ctx" conflicts with §4.3's description of `Go` waiting for a free slot. Cancellation alone does not release a caller blocked at `SetLimit`.
+- "200 requests/second at 150 ms p99 needs 30 in flight (Little's Law)." The product is 30, but Little's Law uses mean latency. The case study's `667 events/s per pod x 35 ms p99 = 24` is also a sizing estimate, rounded up from 23.345.
+- `defer stop() // restores default handling, so a SECOND Ctrl-C kills a wedged process` runs at function exit. The explicit `stop()` is after the HTTP drain, so a second interrupt during that drain can still be intercepted. The later `g.Wait()` also has no shutdown deadline.
+- "roughly 21 of 24 goroutines backed up the **last** shard and three shards were never touched at all" implies at most four distinct shards backed up and at least 20 untouched. Identical filenames that overwrite one another also cannot leave 24 files.
+- "At 8,000 events/second that is 8,000 permanently blocked goroutines per second per pod." The page gives 8,000 events/s for the fleet. With 95% rejected before the writes, roughly 400 events/s fleet-wide reach the leak, or about 33 per pod with an even split.
+- `return err // offset NOT committed: Kafka will redeliver` overlooks the other workers. A worker can commit a higher offset from the same partition before this worker fails, advancing the committed offset past the failed event.
+
+## context_and_cancellation/context_and_cancellation.md
+**Clips**
+
+- **cancel-trips-a-blocked-read-deadline** (A)
+  - Heading: 4.4 `AfterFunc`: running code on cancellation
+  - Idea: A cancellation callback moves a socket's read deadline to the present so a blocked read can return.
+  - Rests on: "`context.AfterFunc(ctx, f)` registers `f` to run **in its own goroutine** as soon as `ctx` is done, and returns a `stop func() bool` that unregisters it."
+  - Steps: 1. Send a read to a socket and leave it waiting for data. 2. Close the context's `Done` channel. 3. Start the callback on a separate goroutine. 4. Move the socket's read deadline to the present. 5. Wake the blocked reader and send its timeout error back to the caller.
+  - Numbers: One blocked read and one callback. §4.4 sets the deadline to `time.Now()`.
+  - Nearest: `cancelled-request-still-runs`. Here the cancellation signal takes a second path through the socket deadline and releases the read.
+- **audit-keeps-the-trace-and-gets-a-new-clock** (A)
+  - Heading: 4.2 The six derivation functions
+  - Idea: An audit write takes the request's trace ID onto a detached branch with its own deadline.
+  - Rests on: "It keeps the trace id, drops the dead clock."
+  - Steps: 1. Carry a trace ID and deadline into the search request. 2. Branch off an audit write with the same trace ID. 3. Give the audit branch its own timer. 4. Finish the response and cancel the request branch. 5. Let the audit write reach its store with the original trace ID. 6. Replay with a stuck write and show the audit timer cancel its branch.
+  - Numbers: The case study gives the audit write a two-second timeout.
+  - Nearest: `waiter-leaves-shielded-work-runs-on`. Here the surviving branch keeps the request's data and gets a separate, bounded lifetime.
+
+**Page faults**
+
+- "At 500 requests per second that is 15,000 abandoned queries occupying a pool of 50 connections" confuses outstanding work with occupied connections. At most 50 queries can hold a connection. The product `500 × 30` counts 30 seconds of arrivals.
+- "Six pointer hops and six interface comparisons for one lookup." The shown match takes three parent hops and three key comparisons. Putting a frequently read value nearer the starting context shortens the walk.
+- "so the whole subtree transitions to cancelled before any external observer can see a half-cancelled tree." Step 4 closes the parent's `Done` before step 5 cancels the children. A waiter can wake on the parent while a child's `Done` is still open.
+- "One goroutine per derivation, alive until one side finishes." A custom wrapper that forwards the standard parent's `Done` and `Value` can still use the parent's child map.
+- "Model-server degradation stopped affecting edge latency at all" conflicts with `g.Wait()`. A slow optional backend still holds up the response until it returns or hits its deadline. Its error is ignored after that wait.
+- "A p99 of 40 ms for pricing and 180 ms for the model server means pricing is given four times the budget it can use." Both receive the same budget. At the full 400 ms edge budget minus the 40 ms response reserve, that is up to 360 ms, or nine times pricing's p99.

@@ -1,93 +1,94 @@
 # Hot key: why more servers do not help one busy value
 writer hld-07
 page hld/case_studies/design_distributed_cache.md
-stage 8 7 50
-t text 4.5,0.8 "5,000 app hosts (3 drawn)"
-h1 pod 2,2 blue h=30
-h2 pod 4.5,2 blue h=30
-h3 pod 7,2 blue h=30
-s1 server 1,4.7 purple h=26
-s2 server 2,4.7 purple h=26
-s3 server 3,4.7 purple h=26
-s4 server 4,4.7 purple h=26
-s5 server 5,4.7 purple h=26 hidden
-s6 server 6,4.7 purple h=26 hidden
-s7 server 7,4.7 purple h=26 hidden
-s8 server 8,4.7 purple h=26 hidden
-b1 bar 1,5.05 blue w=34 6/100
-b2 bar 2,5.05 blue w=34 6/100
-b3 bar 3,5.05 blue w=34 6/100
-b4 bar 4,5.05 blue w=34 6/100
-b5 bar 5,5.05 blue w=34 6/100 hidden
-b6 bar 6,5.05 blue w=34 6/100 hidden
-b7 bar 7,5.05 blue w=34 6/100 hidden
-b8 bar 8,5.05 blue w=34 6/100 hidden
-k1 dot 1,5.45 gold hidden
-k2 dot 2,5.45 gold hidden
-k3 dot 3,5.45 gold
-k4 dot 4,5.45 gold hidden
-k5 dot 5,5.45 gold hidden
-k6 dot 6,5.45 gold hidden
-k7 dot 7,5.45 gold hidden
-k8 dot 8,5.45 gold hidden
-c1 dot 2.6,1.68 gold hidden
-c2 dot 5.1,1.68 gold hidden
-c3 dot 7.6,1.68 gold hidden
-l text 4.5,6.15 "bar: network load, gold dot: the post"
-n text 4.5,6.6 ""
-example 3 4 the hosts and servers that fit into the picture
+stage 8 7.6 50
+u users 4.5,1.2 blue h=30 "readers"
+h1 pod 2.5,3 blue h=32 "host"
+h2 pod 6.5,3 blue h=32 "host"
+c1 dot 1.65,2.68 gold hidden "copy"
+c2 dot 7.35,2.68 gold hidden "copy"
+S cells 4.5,5.2 purple "_ _ _ _ _ _ _ _" side=39 tall=30 below "cache servers, gold: has the post"
+b bar 4.2,6.6 blue hidden w=150 0 "network" ""
+n text 4.5,7.2 "2 of 5,000 app hosts are drawn"
+hide S[4..7]
+paint S[2] gold
+link u h1
+link u h2
+link h1 S[2] plain
+link h2 S[2] plain
+example 2 4 the hosts and servers that fit into the picture
 
 > App hosts read from cache servers. Each key, here a post, lives on one server.
 quote one key always lands on the same small set of nodes
 quote **5,000** application hosts
-send h1 s1
-send h3 s4
+send u h1
+then send h1 S[2]
+expect 1 S gold
 
 > The post goes viral. All its reads go to one server: 180,000 a second.
 quote **180,000 gets/sec on one key**
 quote a key maps to exactly one primary
-send h1+h2+h3 s3 red
-then fill b3 1
-paint b3 red
+send u h1+h2
+then send h1+h2 S[2]
+send u h1+h2
+then send h1+h2 S[2]
+set n "180,000 reads of the post a second"
 
 > The post has 20 KB. That makes 29 Gbps, but the server can send only 25.
 quote `180,000 x 20 KB` = **3.6 GB/s
 quote **3.6 GB/s, about 29 Gbps**, which exceeds the 25 Gbps NIC by itself
 quote the kernel dropped packets, and every other key on that shard
-set n "29 Gbps asked for, 25 Gbps possible"
-send s3 h1
-send s3 h3 lost
+show b
+send S[2] h1 gold
+send S[2] h2 gold lost
+fill b 1
+then paint b red
+set b "29 of 25 Gbps"
 
 > Four more servers do not help. The post still has one home, and all go there.
 quote A hot key cannot be fixed by adding nodes
-show s5+s6+s7+s8+b5+b6+b7+b8
-then send h1+h2+h3 s3 red
-expect 1 b1+b2+b3+b4+b5+b6+b7+b8 red
+show S[4..7]
+then send h1+h2 S[2]
+expect 1 S gold
 
 > Go back. One fix: each host keeps a copy of the post for 1 second.
 quote routers (or the application) hold it in process for 1-2 seconds
 quote 1 s near-cache TTL
-send s3 h1+h2+h3 gold
+hide S[4..7]+b
 set n ""
-then show c1+c2+c3
-expect 3 c1+c2+c3 gold
+then send S[2] h1+h2 gold
+then show c1 from h1
+show c2 from h2
+expect 2 c1+c2 gold
 
 > Now a host asks once a second. 5,000 reads come, in place of 180,000.
 quote one refresh per host per second
-send h1+h2+h3 s3
-then fill b3 9/100
-paint b3 blue
-set n "5,000 reads a second for that key"
-expect 0 b1+b2+b3+b4+b5+b6+b7+b8 red
+math 5000 * 20 * 8 / 1000000 = 0.8
+send u h1+h2
+then send u h1+h2
+then send u h1+h2
+then send h1+h2 S[2]
+fill b 0
+paint b blue
+set b "0.8 of 25 Gbps"
+then show b
+fill b 0.8/25
+set n "5,000 reads of the post a second"
 
 > Still too much? Put 8 copies on 8 servers. Each host takes any one of them.
 quote whose hashes land on different shards. Readers pick one copy at random
 quote `key#0` to `key#7`
 math 5000 / 8 = 625
-show k1+k2+k4+k5+k6+k7+k8 from k3
-then send h1 s2
-send h2 s5
-send h3 s8
-then fill b3 7/100
-set n "5,000 reads / 8 copies = 625 for each server"
-expect 8 k1+k2+k3+k4+k5+k6+k7+k8 gold
+math 0.8 / 8 = 0.1
+unlink h1 S[2]
+unlink h2 S[2]
+show S[4..7]
+then paint S[0..7] gold
+then send h1 S[1]
+send h2 S[6]
+then send h1 S[3]
+send h2 S[4]
+fill b 0.1/25
+then set b "0.1 of 25 Gbps"
+set n "5,000 / 8 = 625 reads a second for each server"
+expect 8 S gold

@@ -158,26 +158,26 @@ flowchart TD
 
 Each rung down this ladder drops a guarantee to buy back latency: linearizability forces a coordination round-trip on every read (etcd, ZooKeeper, Spanner), while eventual consistency (DNS, Cassandra at CL=ONE, DynamoDB's default reads) gives no ordering promise at all in exchange for never blocking.
 
-**In plain terms.** "Linearizability means every operation waits for a majority of nodes to agree before it counts — so the network round-trip to that majority becomes a hard floor under how fast a single key can change." The cost is not CPU or disk; it is the speed of light between your nodes.
+**In plain terms.** "Linearizability means every operation waits for a majority of nodes to agree before it counts — so the network round-trip to that majority becomes a hard floor under each step when one change to a key must wait for the change before it." The cost is not CPU or disk; it is the speed of light between your nodes.
 
 | Symbol | What it is |
 |--------|------------|
 | `RTT` | Round-trip time from the leader to a majority of nodes and back |
 | majority | `floor(N/2) + 1` nodes that must acknowledge before the write is visible |
-| `1000 / RTT` | Ceiling on strictly ordered operations per second against one key |
+| `1000 / RTT` | Ceiling on operations per second against one key when each one waits for the commit before it |
 | contended key | A single row every request must serialize on — a lock, a counter, a seat |
 
 **Walk one example.** The RTT figures quoted in Section 12, turned into a throughput ceiling:
 
 ```
-  RTT to majority       1000 / RTT  =  serial ops/sec on ONE key    typical topology
+  RTT to majority       1000 / RTT  =  dependent ops/sec on ONE key typical topology
       1 ms                              1,000                       same rack (etcd)
      10 ms                                100                       same region, across AZs
      50 ms                                 20                       two nearby regions
     200 ms                                  5                       cross-continent quorum
 ```
 
-Read the bottom row carefully: a globally distributed linearizable store can serve enormous aggregate throughput and still permit only five updates per second to any *one* contended row. That is why linearizability is reserved for coordination primitives — leader election, distributed locks, config — where the key count is small and the write rate is naturally low, and why putting a hot counter behind it is the classic way to discover this number the hard way.
+Read the bottom row carefully: a globally distributed linearizable store can serve enormous aggregate throughput and still permit only five dependent updates per second (read, change, write back) to any *one* contended row. Independent writes can share a round, because the leader sends them in batches. That is why linearizability is reserved for coordination primitives — leader election, distributed locks, config — where the key count is small and the write rate is naturally low, and why putting a hot counter behind it is the classic way to discover this number the hard way.
 
 ---
 

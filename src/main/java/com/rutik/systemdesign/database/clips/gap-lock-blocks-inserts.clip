@@ -1,0 +1,91 @@
+# Gap lock: how does InnoDB lock a row that is not there yet?
+writer database-02
+page database/concurrency_control_and_locking/concurrency_control_and_locking.md
+stage 36 24.2 10
+A user 4.5,2.9 orange h=32 beside "A"
+Q bar 16.5,7.2 orange hidden w=210 1 "" "15 to 45"
+r1 cells 2.5,13 blue "10" side=24 tall=24
+r2 cells 9.5,13 blue "20" side=24 tall=24
+r3 cells 16.5,13 blue "30" side=24 tall=24
+r5 cells 30.5,13 blue "50" side=24 tall=24
+g1 cells 6,13 orange hidden "_" side=40 tall=24
+g2 cells 13,13 orange hidden "_" side=40 tall=24
+g3 cells 23.5,13 orange hidden "_" side=110 tall=24
+l2 lock 9.5,10 orange hidden h=20 beside ""
+l3 lock 16.5,10 orange hidden h=20 beside ""
+k1 lock 6,13 orange hidden h=18 beside ""
+k2 lock 13,13 orange hidden h=18 beside ""
+k3 lock 23.5,13 orange hidden h=18 beside ""
+B user 4.5,22 purple h=32 beside "other clients"
+v25 cells 13,17 purple hidden "25" side=24 tall=24
+v46 cells 27.7,17 purple hidden "46" side=24 tall=24
+v55 cells 34,17 purple hidden "55" side=24 tall=24
+w25 text 13,19.3 ""
+w46 text 27.7,19.3 ""
+q2 text 9.5,7.8 ""
+q3 text 16.5,7.8 ""
+ix text 25.5,10.2 "keys in the index"
+t text 18.5,7.2 ""
+
+> A asks for the rows from 15 to 45, to change them. It finds 20 and 30.
+quote Query: SELECT * FROM t WHERE id BETWEEN 15 AND 45 FOR UPDATE;
+quote Existing rows: [10, 20, 30, 50]
+show Q from A
+then send q2 r2 orange
+send q3 r3 orange
+expect 4 r1+r2+r3+r5 blue
+
+> A locks both rows. But 25 is not there yet, so no row lock can stop it.
+quote Phantom prevention is impossible with record locks alone, because there is no record to lock.
+quote Any INSERT of id=25 or id=35 is blocked until this transaction commits.
+show l2 from A
+then paint r2[0] orange
+show l3 from A
+then paint r3[0] orange
+expect 2 l2+l3
+
+> So InnoDB also locks the empty space between the keys, from 10 up to 50.
+quote InnoDB has to lock the empty space where it would go
+quote (30, 50]    next-key lock   blocks inserts 31..49
+quote (10, 20)    gap lock        blocks inserts of 11..19
+show k1 from A
+then show g1
+show k2 from A
+then show g2
+show k3 from A
+then show g3
+expect 3 k1+k2+k3
+
+> Another client wants to add 25. It comes to a locked space, so it must wait.
+quote Any INSERT of id=25 or id=35 is blocked until this transaction commits.
+show v25 from B
+then set w25 "waits"
+expect 1 v25 purple "25"
+
+> 46 is outside of 15 to 45. But the locked space ends only at the next key, 50.
+quote Gaps are a property of the **index**, not the query
+quote (30, 50]    next-key lock   blocks inserts 31..49
+example 46 a key between the end of the query and the next key
+show v46 from B
+then set w46 "waits"
+expect 2 v25+v46 purple
+
+> 55 comes after 50. That space is free, so 55 goes in at once.
+quote effective blocked insert range:  11 .. 49
+example 55 a key behind the last locked space
+show v55 from B
+then move v55 34,13
+expect 1 v55 purple "55"
+
+> A is done and takes its locks away. Now 25 and 46 can go in.
+quote Any INSERT of id=25 or id=35 is blocked until this transaction commits.
+move k1+k2+k3+l2+l3 4.5,2.9
+hide g1+g2+g3+Q
+paint r2[0]+r3[0] blue
+then hide k1+k2+k3+l2+l3
+move v25 13,13
+move v46 27.7,13
+set w25 ""
+set w46 ""
+then set t "locked was 10 to 50, not only 15 to 45"
+expect 3 v25+v46+v55 purple

@@ -24,7 +24,7 @@ Understanding how databases store and retrieve data is essential for writing eff
 
 - **B+tree**: All data in leaf nodes; internal nodes are just routing nodes. Leaf nodes linked for range scans. Height ~4 for tables up to hundreds of millions of rows.
 - **WAL**: Every modification is written to the write-ahead log before being applied to the data file. On crash recovery, replay WAL from the last checkpoint. Guarantees durability.
-- **MVCC**: Readers do not block writers; writers do not block readers. Each transaction sees a consistent snapshot of the database as it was at the start of the transaction (or at the start of each statement, depending on isolation level). Old row versions are kept until no active transaction can see them, then VACUUM reclaims the space.
+- **MVCC**: Readers do not block writers; writers do not block readers. Each transaction sees a consistent snapshot of the database as it was at the first statement of the transaction (or at the start of each statement, depending on isolation level). Old row versions are kept until no active transaction can see them, then VACUUM reclaims the space.
 - **Buffer pool**: Database keeps frequently accessed pages in memory (the buffer pool). A cache miss means reading from disk (SSD: ~100 microseconds, spinning disk: ~5ms). Maximizing buffer pool hit rate is critical.
 - **Heap file**: The main data file — rows stored in pages (typically 8 KB). Rows within a page are not ordered by any key unless the table is a clustered index.
 
@@ -59,7 +59,7 @@ Understanding how databases store and retrieve data is essential for writing eff
 | Isolation Level | Snapshot Taken | Visible Data |
 |----------------|---------------|-------------|
 | READ COMMITTED | Per statement | Committed data at statement start |
-| REPEATABLE READ | Per transaction | Committed data at transaction start |
+| REPEATABLE READ | Per transaction | Committed data at the first statement of the transaction |
 | SERIALIZABLE | Per transaction (SSI) | As if transactions ran serially |
 
 ---

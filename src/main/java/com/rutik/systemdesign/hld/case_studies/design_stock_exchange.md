@@ -75,7 +75,7 @@ Every later design decision is, at its core, a statement about what this tiny su
 
 ### Per-Symbol Throughput Targets
 
-- A single-symbol matching engine instance for a top-100 symbol must sustain **~50,000-200,000 messages/sec** sustained, with bursts to **500,000+ messages/sec** during news events.
+- 40-50% of 5,000,000 messages/sec on ~100 symbols is only ~20,000-25,000 each on average. Symbols do not peak together, and a few of them carry far more than this average, so an instance for a top-100 symbol is sized for its own peak: **~50,000-200,000 messages/sec** sustained, with bursts to **500,000+ messages/sec** during news events.
 - At 200,000 msgs/sec, the average inter-arrival time is **5 microseconds** — the matching engine's per-order processing budget (§10) must be comfortably under this to avoid queueing.
 
 ### Order Book Depth
@@ -222,11 +222,11 @@ Three trade executions were produced (1,000 sh @ $101.02, 500 sh and 100 sh @ $1
 ```java
 package com.rutik.systemdesign.hld.case_studies.exchange;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 
 /**
@@ -239,8 +239,9 @@ import java.util.TreeMap;
  *  - asks: ascending order (lowest ask = best ask = firstEntry)
  *  - bids: descending order (highest bid = best bid = firstEntry)
  *
- * Each price level is a FIFO queue (ArrayDeque) of resting orders,
- * preserving time priority within a price.
+ * Each price level is a FIFO queue (a linked list) of resting orders,
+ * preserving time priority within a price. A map from order id to the
+ * order in its list lets cancel() remove it without a search.
  */
 public final class OrderBook {
 
@@ -254,6 +255,7 @@ public final class OrderBook {
         final long limitPriceTicks; // fixed-point price in ticks (e.g., cents or 1/10000)
         long remainingQty;
         final long sequenceNum;     // assigned by the sequencer (§4.3) - global time order
+        private Order prev, next;   // neighbours in the queue of its price level
 
         public Order(long orderId, Side side, OrderType type,
                       long limitPriceTicks, long qty, long sequenceNum) {
@@ -266,13 +268,35 @@ public final class OrderBook {
         }
     }
 
-    public record Trade(long restingOrderId, long incomingOrderId,
-                         long priceTicks, long quantity, long sequenceNum) {}
+    /** Trade id = (sequenceNum of the incoming order, fillIndex): the same in every replay. */
+    public record Trade(long restingOrderId, long incomingOrderId, long priceTicks,
+                         long quantity, long sequenceNum, int fillIndex) {}
+
+    /** FIFO queue of one price level. */
+    private static final class Level {
+        Order first, last;
+
+        boolean isEmpty() { return first == null; }
+
+        void addLast(Order o) {
+            o.prev = last;
+            if (last == null) first = o; else last.next = o;
+            last = o;
+        }
+
+        void remove(Order o) {
+            if (o.prev == null) first = o.next; else o.prev.next = o.next;
+            if (o.next == null) last = o.prev; else o.next.prev = o.prev;
+            o.prev = o.next = null;
+        }
+    }
 
     // Bids: highest price first -> reverse natural ordering
-    private final TreeMap<Long, Deque<Order>> bids = new TreeMap<>(Comparator.reverseOrder());
+    private final TreeMap<Long, Level> bids = new TreeMap<>(Comparator.reverseOrder());
     // Asks: lowest price first -> natural ordering
-    private final TreeMap<Long, Deque<Order>> asks = new TreeMap<>();
+    private final TreeMap<Long, Level> asks = new TreeMap<>();
+    // Every resting order by its id, for cancel()
+    private final Map<Long, Order> resting = new HashMap<>();
 
     /**
      * Processes one incoming order against the book and returns the
@@ -282,14 +306,14 @@ public final class OrderBook {
      * remainder is discarded (IOC) or the entire order is rejected
      * up-front if it cannot be fully filled (FOK).
      */
-    public List<Trade> process(Order incoming, long nextSequenceNum) {
+    public List<Trade> process(Order incoming) {
         List<Trade> trades = new ArrayList<>();
 
         if (incoming.type == OrderType.FOK && !canFullyFill(incoming)) {
             return trades; // FOK: reject entirely, nothing rests, no partial trades
         }
 
-        TreeMap<Long, Deque<Order>> contraSide = (incoming.side == Side.BUY) ? asks : bids;
+        TreeMap<Long, Level> contraSide = (incoming.side == Side.BUY) ? asks : bids;
 
         while (incoming.remainingQty > 0 && !contraSide.isEmpty()) {
             var bestLevel = contraSide.firstEntry();
@@ -299,19 +323,20 @@ public final class OrderBook {
                 break; // best contra price no longer satisfies incoming's limit
             }
 
-            Deque<Order> queue = bestLevel.getValue();
+            Level queue = bestLevel.getValue();
             while (incoming.remainingQty > 0 && !queue.isEmpty()) {
-                Order resting = queue.peekFirst();
-                long fillQty = Math.min(incoming.remainingQty, resting.remainingQty);
+                Order oldest = queue.first;
+                long fillQty = Math.min(incoming.remainingQty, oldest.remainingQty);
 
-                trades.add(new Trade(resting.orderId, incoming.orderId,
-                        bestPrice, fillQty, nextSequenceNum++));
+                trades.add(new Trade(oldest.orderId, incoming.orderId, bestPrice,
+                        fillQty, incoming.sequenceNum, trades.size()));
 
                 incoming.remainingQty -= fillQty;
-                resting.remainingQty -= fillQty;
+                oldest.remainingQty -= fillQty;
 
-                if (resting.remainingQty == 0) {
-                    queue.pollFirst(); // fully filled resting order leaves the book
+                if (oldest.remainingQty == 0) {
+                    queue.remove(oldest); // fully filled resting order leaves the book
+                    resting.remove(oldest.orderId);
                 }
             }
             if (queue.isEmpty()) {
@@ -333,6 +358,17 @@ public final class OrderBook {
         return trades;
     }
 
+    /** Removes a resting order. False if it is unknown: already filled or canceled. */
+    public boolean cancel(long orderId) {
+        Order order = resting.remove(orderId);
+        if (order == null) return false;
+        TreeMap<Long, Level> side = (order.side == Side.BUY) ? bids : asks;
+        Level level = side.get(order.limitPriceTicks);
+        level.remove(order);
+        if (level.isEmpty()) side.remove(order.limitPriceTicks);
+        return true;
+    }
+
     /** True if the incoming order's limit price would trade at bestPrice. */
     private boolean priceCrosses(Order incoming, long bestContraPrice) {
         if (incoming.type == OrderType.MARKET) return true; // market orders cross any price
@@ -343,8 +379,9 @@ public final class OrderBook {
 
     /** Adds a resting (unfilled or partially-filled) limit order to its side's book. */
     private void addToBook(Order order) {
-        TreeMap<Long, Deque<Order>> side = (order.side == Side.BUY) ? bids : asks;
-        side.computeIfAbsent(order.limitPriceTicks, p -> new ArrayDeque<>()).addLast(order);
+        TreeMap<Long, Level> side = (order.side == Side.BUY) ? bids : asks;
+        side.computeIfAbsent(order.limitPriceTicks, p -> new Level()).addLast(order);
+        resting.put(order.orderId, order);
     }
 
     /**
@@ -354,12 +391,12 @@ public final class OrderBook {
      * all-or-nothing - no partial trades are ever emitted for FOK.
      */
     private boolean canFullyFill(Order incoming) {
-        TreeMap<Long, Deque<Order>> contraSide = (incoming.side == Side.BUY) ? asks : bids;
+        TreeMap<Long, Level> contraSide = (incoming.side == Side.BUY) ? asks : bids;
         long remaining = incoming.remainingQty;
         for (var entry : contraSide.entrySet()) {
             if (!priceCrosses(incoming, entry.getKey())) break;
-            for (Order resting : entry.getValue()) {
-                remaining -= resting.remainingQty;
+            for (Order o = entry.getValue().first; o != null; o = o.next) {
+                remaining -= o.remainingQty;
                 if (remaining <= 0) return true;
             }
         }
@@ -387,6 +424,8 @@ public final class OrderBook {
 ```
 
 **Why `TreeMap` (red-black tree) for price levels**: insertion, deletion of an empty level, and "find best price" are all **O(log P)** where P is the number of distinct price levels (typically 20-100, §2) — effectively a small constant for the depths involved. Be precise about the last one, because it is the operation performed on *every* incoming order: `firstEntry()` is **O(log P), not O(1)**. The JDK implements it as `getFirstEntry()`, which walks the tree's left spine node by node (`while (p.left != null) p = p.left`) with no cached first-node pointer — cheap at P = 20-100 (5-7 pointer chases, each a potential cache miss), but it is a tree descent, not a constant-time array read. The alternative — a flat array indexed by price tick — is **faster** (true O(1) for everything) when the tick range is small and dense, which is why the highest-performance production engines often use **array-indexed price ladders** for liquid symbols (a fixed-size array covering a price band around the current market, with overflow handling for prices outside the band) rather than a tree. `TreeMap` is the right choice for an interview-level design because it handles **sparse, unbounded price ranges** (illiquid symbols, or a symbol that gaps 20% overnight) without any pre-sizing, at the cost of a constant-factor slower lookup than a pre-sized array — see §5 for the full comparison.
+
+**Why a map of resting orders**: 97-99% of order messages do not trade (§2), and many of them are cancels. `cancel()` finds the order by its id in the map and takes it out of its linked list in O(1), plus O(log P) for the price level. Without the map each cancel would search a queue.
 
 ### 4.2 Single-Writer-Per-Symbol — Why the Matching Engine Must Be Sequential
 
@@ -422,7 +461,7 @@ Both threads run concurrently with zero shared state — this is where the syste
 
 **Symbol sharding for cluster-wide parallelism**: with ~10,000 symbols (§2) and a single CPU core comfortably handling one symbol's matching thread (even a top-100 symbol's 200,000 msgs/sec is far below what a dedicated core can process at microsecond-level per-order cost), the cluster partitions the symbol universe across many matching-engine instances — e.g., symbols A-F on instance 1, G-M on instance 2, etc. (§3's diagram). Each instance runs one thread per symbol it owns. The partitioning scheme itself can be as simple as a static alphabetical or hash-based assignment, refined to account for the power-law traffic skew (§2) — e.g., the top 100 symbols each get a **dedicated** instance (or even a dedicated core within an instance), while the long tail of low-traffic symbols are bin-packed many-per-instance.
 
-**Symbol ownership and failover via leader election**: "exactly one thread, ever" must hold even across a matching-engine instance crash — if instance 1 crashes while owning AAPL, instance 1's hot standby (or a designated failover instance) must become the **sole** new owner of AAPL, with a guarantee that the crashed instance 1 cannot somehow "come back" and process AAPL orders concurrently with the new owner (a classic **split-brain** scenario). This is exactly the problem leader election solves: each symbol (or symbol-shard) has a **lease** or **leader term**, coordinated via a consensus protocol (cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)) — typically Raft-based, with etcd/ZooKeeper-style ephemeral leases in practice. A matching-engine instance must hold a valid, unexpired lease for a symbol before processing any of that symbol's sequenced orders; the lease has a short TTL (hundreds of milliseconds) and must be actively renewed, so a crashed instance's lease expires quickly and a standby can safely acquire it, with the consensus layer guaranteeing **at most one valid lease holder per symbol at any instant** — the same fencing-token principle used to prevent split-brain in any leader-elected system.
+**Symbol ownership and failover via leader election**: "exactly one thread, ever" must hold even across a matching-engine instance crash — if instance 1 crashes while owning AAPL, instance 1's hot standby (or a designated failover instance) must become the **sole** new owner of AAPL, with a guarantee that the crashed instance 1 cannot somehow "come back" and process AAPL orders concurrently with the new owner (a classic **split-brain** scenario). This is exactly the problem leader election solves: each symbol (or symbol-shard) has a **lease** or **leader term**, coordinated via a consensus protocol (cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)) — typically Raft-based, with etcd/ZooKeeper-style ephemeral leases in practice. A matching-engine instance must hold a valid, unexpired lease for a symbol before processing any of that symbol's sequenced orders; the lease has a short TTL (hundreds of milliseconds) and must be actively renewed, so a crashed instance's lease expires quickly and a standby can safely acquire it, with the consensus layer guaranteeing **at most one valid lease holder per symbol at any instant**. The lease alone does not stop an engine that slept past the end of its lease and still believes that it owns the symbol. So each lease has a number that only grows (a **fencing token**). Each trade, report and feed message carries it, and the trade log and the feed readers refuse a number lower than the highest one they saw.
 
 <!-- clip lock-pause-fencing-token -->
 
@@ -448,14 +487,14 @@ Sequencer log for partition "AAPL" (durable, replicated, append-only):
 
 **Why sequence first, then match — not the reverse**: if the matching engine mutated its in-memory book *before* the order was durably logged, a crash between "matched" and "logged" would lose the trade entirely — the book's new state would never have existed anywhere durable. By sequencing first, the matching engine's in-memory state becomes a **pure function of the sequencer log**: `bookState(N) = fold(matchingLogic, initialState, log[0..N])`. This gives two critical properties:
 
-1. **Deterministic replay**: to recover from a crash, a new matching-engine instance loads the last durable **snapshot** of the order book (a periodic checkpoint, say every 100,000 sequence numbers or every few seconds) and replays the sequencer log from that snapshot's sequence number forward — re-applying the exact same matching logic to the exact same ordered inputs reproduces the exact same book state and the exact same trades. This is the disaster-recovery mechanism (§8) and the regulatory-audit mechanism (§1) simultaneously.
+1. **Deterministic replay**: to recover from a crash, a new matching-engine instance loads the last durable **snapshot** of the order book (a periodic checkpoint, say every 100,000 sequence numbers or every few seconds) and replays the sequencer log from that snapshot's sequence number forward — re-applying the exact same matching logic to the exact same ordered inputs reproduces the exact same book state and the exact same trades. This is the disaster-recovery mechanism (§8) and the regulatory-audit mechanism (§1) simultaneously. It works only if timers are inputs too: the end of a halt, the start of an auction and the expiry of an order are numbered messages in the log, and the engine never reads a clock itself.
 2. **Decoupled durability from matching speed**: the sequencer's "durable append" (replicated write, §10's latency budget) and the matching engine's "in-memory match" (§4.1, nanoseconds-to-low-microseconds) are two different operations with two different latency profiles. The order is **acknowledged as accepted** the moment it's durably sequenced (durability guarantee met) — the matching engine then processes it from the log at its own (much faster) pace, and the **fill/trade acknowledgment** comes slightly later. Clients distinguish "my order was accepted by the exchange" (sequencer ack) from "my order was filled" (matching-engine ack) — two different latency numbers, both tracked in §10.
 
 **Relationship to the partitioned-log case study**: the sequencer-per-symbol model is structurally identical to "one Kafka partition per key, with strict ordering guaranteed only within a partition" from [`./design_distributed_message_queue.md`](./design_distributed_message_queue.md) §1 and §4.1 — the symbol *is* the partition key, the sequence number *is* the offset, and the matching engine *is* a consumer group of exactly one consumer (enforcing the single-writer invariant from §4.2). The replication/ISR/`acks=all` model from that case study's §4.3 applies directly: an order is "sequenced" only once it's been replicated to a quorum, so a sequencer-node failure doesn't lose accepted-but-unprocessed orders.
 
 ### 4.4 Market Data Dissemination — Snapshot + Delta with Sequence Numbers
 
-Every mutation to a symbol's order book (a new resting order, a cancel, a modify, a trade execution) is published as an **incremental delta message** on that symbol's market-data feed, carrying the **same sequence number** assigned by the sequencer (§4.3) — this is the thread that ties the matching engine's internal state directly to what subscribers see.
+Every mutation to a symbol's order book (a new resting order, a cancel, a modify, a trade execution) is published as an **incremental delta message** on that symbol's market-data feed. Each message carries the feed's **own sequence number**, which grows by exactly one per message, and the order's sequence number (§4.3) as a separate field. The order number cannot show gaps: one order can make many messages (a sweep through three price levels) or none (a rejected FOK). The engine counts the feed messages itself, so a replay gives the same feed numbers.
 
 ```mermaid
 flowchart LR
@@ -467,9 +506,9 @@ flowchart LR
     classDef req     fill:#56b6c2,stroke:#0097a7,color:#1a1a1a
     classDef base    fill:#e5c07b,stroke:#f39c12,color:#1a1a1a
 
-    me("Matching Engine<br/>AAPL, seq 104 processed") --> pub("Market Data Publisher<br/>emits delta seq=104")
-    pub -->|"multicast<br/>fan-out tree"| subA(["Subscriber A<br/>seq 104, in order"])
-    pub --> subB(["Subscriber B<br/>gap: missing seq 103"])
+    me("Matching Engine<br/>AAPL, order 104 processed") --> pub("Market Data Publisher<br/>emits feed seq 371<br/>for order 104")
+    pub -->|"multicast<br/>fan-out tree"| subA(["Subscriber A<br/>feed seq 371, in order"])
+    pub --> subB(["Subscriber B<br/>gap: missing feed seq 370"])
     pub --> subC(["Subscriber C<br/>just connected"])
 
     subB -->|"request gap-fill<br/>or snapshot (§9)"| snap("Periodic Full Snapshot<br/>every 1s or 100k seq#")
@@ -485,9 +524,9 @@ flowchart LR
     class snap base
 ```
 
-Subscriber A stays current, Subscriber B has detected a gap (missing seq#103) and must resync from the periodic snapshot rather than silently continuing, and Subscriber C is a fresh connection bootstrapping the same way — the mechanism that keeps the 10-20 million msgs/sec consolidated feed (§2) correct despite dropped UDP packets.
+Subscriber A stays current, Subscriber B has detected a gap (missing feed seq 370) and must resync from the periodic snapshot rather than silently continuing, and Subscriber C is a fresh connection bootstrapping the same way — the mechanism that keeps the 10-20 million msgs/sec consolidated feed (§2) correct despite dropped UDP packets.
 
-**Sequence numbers for gap detection**: each subscriber tracks the last sequence number it successfully processed for a symbol. If a delta arrives with `seq = lastSeq + 1`, it's applied directly (O(1) — apply one price-level/order change to the subscriber's local book copy). If `seq > lastSeq + 1`, the subscriber has **missed one or more messages** (a dropped UDP multicast packet is the common cause for the highest-throughput feeds) — it must **stop trusting its local book**, request either a targeted replay of the missing sequence range or a fresh full snapshot, and only resume applying deltas once it has reconstructed a consistent state at a known sequence number. **Never silently continuing past a gap** is the critical correctness property — an out-of-date local order book that *looks* internally consistent (no error, just stale) is far more dangerous than an explicit "I am behind, catching up" state, because a trading algorithm acting on a stale book makes decisions based on prices and depth that no longer exist. War Story 2 (§9) is exactly this failure mode.
+**Sequence numbers for gap detection**: each subscriber tracks the last feed sequence number it successfully processed for a symbol. If a delta arrives with `seq = lastSeq + 1`, it's applied directly (O(1) — apply one price-level/order change to the subscriber's local book copy). If `seq > lastSeq + 1`, the subscriber has **missed one or more messages** (a dropped UDP multicast packet is the common cause for the highest-throughput feeds) — it must **stop trusting its local book**, request either a targeted replay of the missing sequence range or a fresh full snapshot, and only resume applying deltas once it has reconstructed a consistent state at a known sequence number. **Never silently continuing past a gap** is the critical correctness property — an out-of-date local order book that *looks* internally consistent (no error, just stale) is far more dangerous than an explicit "I am behind, catching up" state, because a trading algorithm acting on a stale book makes decisions based on prices and depth that no longer exist. War Story 2 (§9) is exactly this failure mode.
 
 **Snapshot + delta is a bandwidth/latency tradeoff, not redundancy for its own sake**: pure delta-only would require every subscriber to replay from sequence 0 (the entire trading day) to bootstrap — infeasible. Pure snapshot-only (publish the full book on every change) would multiply the **10-20 million msgs/sec** consolidated feed (§2) by the average book size (hundreds of price levels) — many orders of magnitude too much bandwidth. The combination lets a subscriber bootstrap cheaply (one snapshot) and then track changes cheaply (tiny deltas), which is the same snapshot+changelog pattern used by the log-compaction discussion in [`./design_distributed_message_queue.md`](./design_distributed_message_queue.md) §4.7, applied to order-book state instead of key-value state.
 
@@ -501,7 +540,7 @@ Subscriber A stays current, Subscriber B has detected a gap (missing seq#103) an
 | **Drop copy** | the two counterparties only | reliable, per-session (TCP), replayable | that firm's own fills, with its own order IDs and account attribution | milliseconds — a monitoring/reconciliation path, not a trading one |
 | **Trade reporting (the tape)** | the regulator / trade reporting facility | reliable, exactly-once, durably acknowledged | fully attributed trade records (both counterparties, capacity, timestamps) | a regulatory SLA, commonly single-digit milliseconds — orders of magnitude looser than matching (§8) |
 
-Three consequences follow. First, **none of these three sits in the matching hot path**: all are downstream consumers of the trade log, so a slow tape or a backed-up drop-copy session can never add latency to `OrderBook.process()` — the same isolation §1 demands for the market-data fan-out, applied to the reporting paths. Second, **the tape needs a durability guarantee market data does not**: a dropped multicast packet is recoverable by the subscriber (§4.4's gap detection), but a dropped trade report is a regulatory reporting failure, so the reporting path is built on the durable sequencer log (§4.3) with acknowledged, replayable delivery — the trade's sequence number is its dedup key, so a retry after an unacknowledged send is a no-op rather than a double-report. Third, **clearing is a consumer, not a step**: the clearinghouse subscribes to the same durable trade log and nets positions on its own T+1 cycle, which is exactly why §1 places clearing and settlement out of scope — the matching engine's obligation ends at "the trade is durably in the log," and everything downstream reads it rather than being called by it.
+Three consequences follow. First, **none of these three sits in the matching hot path**: all are downstream consumers of the trade log, so a slow tape or a backed-up drop-copy session can never add latency to `OrderBook.process()` — the same isolation §1 demands for the market-data fan-out, applied to the reporting paths. Second, **the tape needs a durability guarantee market data does not**: a dropped multicast packet is recoverable by the subscriber (§4.4's gap detection), but a dropped trade report is a regulatory reporting failure, so the reporting path is built on the durable sequencer log (§4.3) with acknowledged, replayable delivery — the trade id (order sequence number plus fill index, §4.1) is its dedup key, so a retry after an unacknowledged send is a no-op rather than a double-report. Third, **clearing is a consumer, not a step**: the clearinghouse subscribes to the same durable trade log and nets positions on its own T+1 cycle, which is exactly why §1 places clearing and settlement out of scope — the matching engine's obligation ends at "the trade is durably in the log," and everything downstream reads it rather than being called by it.
 
 ### 4.5 Order Types — How Each Interacts with the Book
 
@@ -509,7 +548,7 @@ Three consequences follow. First, **none of these three sits in the matching hot
 |---|---|---|
 | **Limit** | Specifies a maximum buy price / minimum sell price. Matches against the contra side while the price crosses; any unfilled remainder **rests on the book** at the limit price. | `incoming.type == LIMIT` -> falls through to `addToBook()` if `remainingQty > 0` after matching. |
 | **Market** | No price limit — matches against the best available contra price(s) until fully filled or the book on that side is exhausted. **Never rests** — an unfilled remainder (book exhausted) is canceled. | `priceCrosses()` returns `true` unconditionally for market orders; remainder is discarded, never added to book. |
-| **Stop** | Dormant until the market price crosses a trigger price, at which point it's converted into a **market** (stop-market) or **limit** (stop-limit) order and submitted to the book. The matching engine (or a layer just above it) watches trade-price updates and triggers stops when the last-trade price crosses the stop price. | Not directly processed by `OrderBook.process()` until triggered — the trigger check happens on every trade execution (`Trade.priceTicks` crossing the stop price), after which the resulting market/limit order enters the normal flow. |
+| **Stop** | Dormant until the market price crosses a trigger price, at which point it's converted into a **market** (stop-market) or **limit** (stop-limit) order and submitted to the book. The matching engine (or a layer just above it) watches trade-price updates and triggers stops when the last-trade price crosses the stop price. The triggered order is a new numbered input (§4.3). | Not directly processed by `OrderBook.process()` until triggered — the trigger check happens on every trade execution (`Trade.priceTicks` crossing the stop price), after which the resulting market/limit order enters the normal flow. |
 | **IOC (Immediate-or-Cancel)** | Matches as much as immediately possible against the book; **any unfilled remainder is canceled immediately** rather than resting. | Same matching loop as limit, but remainder handling discards rather than calls `addToBook()` — identical code path to market-order remainder handling in the reference implementation. |
 | **FOK (Fill-or-Kill)** | Must be filled **completely and immediately**, or **not at all** — no partial fills are ever produced. | `canFullyFill()` pre-check walks the contra side without mutating it; if the full quantity cannot be filled at the limit price, the order is rejected before any trades are generated. |
 
@@ -519,7 +558,7 @@ The reference `OrderBook.process()` implementation in §4.1 directly encodes Lim
 
 Every order must pass **pre-trade risk checks** before it is sequenced (§3's flow, step 2) — checking that the submitting firm has sufficient **buying power** (cash/margin available to cover the order's notional value), hasn't exceeded a **position limit** (max shares/contracts of a given symbol the firm is permitted to hold), and that the order's price isn't wildly outside the current market (a **"fat finger" price band** — e.g., reject an order priced more than 10% away from the last trade, which would otherwise be a likely typo like "$1,000.00" instead of "$100.00").
 
-**Why these checks must be in-memory and fast**: the entire latency budget for "accept this order" is in the tens-of-microseconds range (§10). A risk check that requires a database round-trip (even a fast one, ~1ms) would be **10-100x the entire rest of the budget** — completely dominating end-to-end latency and defeating the purpose of a microsecond-class matching engine downstream. Production risk-check services therefore maintain an **in-memory, continuously-updated view** of each firm's current buying power and positions — updated synchronously as fills occur (a fill immediately decrements available buying power and updates the position) — so that a risk check is a handful of in-memory comparisons (`orderNotional <= availableBuyingPower`, `currentPosition + orderQty <= positionLimit`, `abs(orderPrice - lastTradePrice) / lastTradePrice <= maxDeviationPct`), each on the order of tens of nanoseconds.
+**Why these checks must be in-memory and fast**: the entire latency budget for "accept this order" is in the tens-of-microseconds range (§10). A risk check that requires a database round-trip (even a fast one, ~1ms) would be **10-100x the entire rest of the budget** — completely dominating end-to-end latency and defeating the purpose of a microsecond-class matching engine downstream. Production risk-check services therefore maintain an **in-memory, continuously-updated view** of each firm's current buying power and positions — updated synchronously: an accepted order reserves its money or shares at once, a fill turns the reservation into a position, and a cancel frees what is left. If only fills counted, two open orders could use the same money. With this view a risk check is a handful of in-memory comparisons (`orderNotional <= buyingPower - reserved`, `currentPosition + openOrderQty + orderQty <= positionLimit`, `abs(orderPrice - lastTradePrice) / lastTradePrice <= maxDeviationPct`), each on the order of tens of nanoseconds.
 
 ```mermaid
 flowchart LR
@@ -594,9 +633,9 @@ stateDiagram-v2
 
 A trading halt is reachable from any session state and never interrupts the audit trail — the sequencer keeps numbering orders straight through the halt (§4.3), and lifting the halt routes through a re-opening auction rather than resuming continuous trading directly.
 
-**Why halts are a matching-engine concern, not just an "outage"**: a trading halt is a **deliberate, orderly pause** — distinct from an unplanned outage (§8's failover runbook) in one critical way: during a halt, the sequencer (§4.3) **keeps accepting and sequencing** new orders, cancels, and modifies (preserving the audit trail and each order's true arrival sequence), but the matching engine **does not process them against the book** until the halt is lifted. This means a halt is invisible to the durability/audit story — every message still gets a sequence number — but very visible to the matching story — the book's state is frozen at the halt's start. When the halt lifts (often via a re-opening auction — a single batch match, structurally identical to the closing-auction mechanism discussed in §11, but run mid-day using the order book as it stood *before* the halt plus everything queued *during* the halt), all the orders that arrived during the halt are processed in their original sequence order, exactly as if they'd arrived during continuous trading — the halt doesn't reorder anything, it only delays processing.
+**Why halts are a matching-engine concern, not just an "outage"**: a trading halt is a **deliberate, orderly pause** — distinct from an unplanned outage (§8's failover runbook) in one critical way: during a halt, the sequencer (§4.3) **keeps accepting and sequencing** new orders, cancels, and modifies (preserving the audit trail and each order's true arrival sequence), but the matching engine **reads them without matching** until the halt is lifted. This means a halt is invisible to the durability/audit story — every message still gets a sequence number — but very visible to the matching story — no trade happens from the halt's start on. When the halt lifts (often via a re-opening auction — a single batch match, structurally identical to the closing-auction mechanism discussed in §11, but run mid-day using the order book as it stood *before* the halt plus everything queued *during* the halt), all these orders are matched together at **one** price. Arrival order decides only between orders at the same price. So the result differs from continuous trading, where each order would trade at the best price of its own moment.
 
-**Circuit breakers as automated halt triggers**: a **single-stock circuit breaker** (e.g., "halt trading in this symbol for 5 minutes if its price moves more than 10% in 5 minutes") is implemented as a check the matching engine (or a thin supervisory layer watching its trade output, the same layer that watches for stop-order triggers in §4.5) performs after every trade: if the new last-trade price, compared against a reference price from N minutes ago, exceeds the configured band, the symbol's market state transitions to `HALTED` and the matching engine stops processing new sequence numbers for that symbol (while the sequencer continues accepting them, per above) until the halt timer expires or a human operator intervenes. **Market-wide circuit breakers** (halting an entire exchange, triggered by a broad index move) are the same mechanism applied to every symbol simultaneously, typically orchestrated by a separate market-state-coordination service rather than each matching-engine instance deciding independently — coordinated market-wide halts must transition all ~10,000 symbols (§2) to `HALTED` consistently, which is itself a small-scale instance of the "every node must agree on a state transition" consensus problem (cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)).
+**Circuit breakers as automated halt triggers**: a **single-stock circuit breaker** (e.g., "halt trading in this symbol for 5 minutes if its price moves more than 10% in 5 minutes") is implemented as a check the matching engine (or a thin supervisory layer watching its trade output, the same layer that watches for stop-order triggers in §4.5) performs after every trade: if the new last-trade price, compared against a reference price from N minutes ago (by the timestamps in the log), exceeds the configured band, the symbol's market state transitions to `HALTED` and the matching engine stops matching for that symbol (while the sequencer continues accepting orders, per above). The end of the halt, from the timer or from a human operator, is a numbered message in the log too, so a replay ends the halt at the same place. **Market-wide circuit breakers** (halting an entire exchange, triggered by a broad index move) are the same mechanism applied to every symbol simultaneously, typically orchestrated by a separate market-state-coordination service rather than each matching-engine instance deciding independently — coordinated market-wide halts must transition all ~10,000 symbols (§2) to `HALTED` consistently, which is itself a small-scale instance of the "every node must agree on a state transition" consensus problem (cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)).
 
 ---
 
@@ -690,7 +729,7 @@ This context is what makes IEX's speed bump (§6's table) make sense as a design
 | Leader election / symbol ownership | Raft (etcd), ZooKeeper-style ephemeral leases | §4.2 — cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md) |
 | Order entry protocol | FIX (Financial Information eXchange) for general connectivity; proprietary binary protocols (e.g., OUCH-style) for lowest-latency direct connections | §3 — binary protocols avoid FIX's text-parsing overhead on the hot path |
 | Market data protocol | Proprietary binary feeds (e.g., ITCH-style full-depth feeds), UDP multicast transport | §4.4 |
-| Risk engine | In-memory key-value store (custom or Redis-like) holding per-firm buying power/positions, updated synchronously on fills | §4.6 |
+| Risk engine | In-memory key-value store (custom or Redis-like) holding per-firm buying power, reservations and positions, updated synchronously on accept, fill and cancel | §4.6 |
 | Clock synchronization | PTP (Precision Time Protocol) for sub-microsecond clock sync across matching-engine and gateway hosts | Needed for accurate latency measurement (§10) and for timestamp fields in regulatory reporting, even though sequence numbers — not wall-clock time — define matching order (§4.3) |
 | Observability | Custom nanosecond-resolution tracing through the order-entry-to-execution path; standard metrics/tracing stacks for everything outside the hot path | cross-ref [`../observability/observability.md`](../observability/observability.md) |
 
@@ -756,7 +795,7 @@ No orders are lost in this handoff because the durable sequencer log (§4.3), no
 
 1. Detection: the consensus layer (§4.2, cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)) observes a failed lease renewal for one or more symbols owned by the failed instance.
 2. A standby instance — which has been continuously consuming the same sequencer log (§4.3) and applying it to its own in-memory book replica, staying within a few sequence numbers of the primary — acquires the now-expired lease(s) for the affected symbol(s).
-3. The new owner confirms it has processed the sequencer log up to the last sequence number the old primary is known to have acknowledged (or replays any small gap from the durable log) before accepting new orders for that symbol — closing any window where "new owner" and "old owner" could both believe they own the symbol.
+3. The new owner confirms it has processed the sequencer log up to the last sequence number the old primary is known to have acknowledged (or replays any small gap from the durable log) before accepting new orders for that symbol. If the old owner was only paused and wakes up, its output carries the lower lease number and is refused (§4.2).
 4. New orders for the affected symbol(s), which were durably sequenced (§4.3) but possibly not yet matched by the failed primary, are processed by the new owner in their original sequence order — no orders are lost, though clients may observe a brief increase in **acceptance-to-fill latency** during the handoff window (target: hundreds of milliseconds to a few seconds, §1).
 5. Post-incident: the failed instance, once restored, rejoins as the new standby (never resuming as primary for symbols it lost ownership of without going through the same lease-acquisition process as any other instance) — this asymmetry (a recovered node never auto-reclaims leadership) is what prevents flapping.
 
@@ -778,7 +817,7 @@ No orders are lost in this handoff because the durable sequencer log (§4.3), no
 
 **Broken**: The market-data publisher (§4.4) was built to publish delta messages to a UDP multicast group as fast as the matching engine produced them, with each subscriber's client library maintaining a local copy of the order book by applying deltas in the order received — but the original client library **did not check sequence-number continuity**. It simply applied whatever delta arrived next to its local book, on the (usually true) assumption that UDP multicast on a well-provisioned co-location network rarely drops packets.
 
-**Impact**: During a major volatility event (an unexpected macro announcement), message rates for several high-profile symbols spiked well beyond their normal peak (§2's "burst to 500,000+ msgs/sec" scenario for top symbols, compounded across many symbols simultaneously rather than one). The aggregate multicast traffic briefly exceeded the network fabric's provisioned capacity for a subset of subscriber ports, causing **bursts of dropped UDP packets** — exactly the condition the gap-detection design (§4.4) exists to handle, except this client library predated that design. Subscribers whose packets were dropped continued applying *subsequent* deltas to a book that was now missing some updates — for example, a delta saying "cancel order #X at price $150.00" was dropped, so the subscriber's local book still showed that resting order as live, even though it had actually been canceled (and the price level might have moved significantly since). Trading algorithms reading these stale local books made decisions — submitting orders priced relative to a best-bid/ask that no longer existed — based on a book that *looked* perfectly normal (no errors, no gaps visible to the algorithm) but was **silently wrong**. Several firms' algorithms submitted orders that, from the *actual* current book's perspective, were far off-market — some of which were caught by **other participants'** pre-trade risk checks (§4.6) rejecting clearly-erroneous-looking counter-orders, but not all. The exchange had to work with affected firms after the fact to identify and, in some cases, unwind trades that resulted from decisions made on stale book state — a "busted trade" process that is operationally expensive and reputationally costly regardless of fault attribution.
+**Impact**: During a major volatility event (an unexpected macro announcement), message rates for several high-profile symbols spiked well beyond their normal peak (§2's "burst to 500,000+ msgs/sec" scenario for top symbols, compounded across many symbols simultaneously rather than one). The aggregate multicast traffic briefly exceeded the network fabric's provisioned capacity for a subset of subscriber ports, causing **bursts of dropped UDP packets** — exactly the condition the gap-detection design (§4.4) exists to handle, except this client library predated that design. Subscribers whose packets were dropped continued applying *subsequent* deltas to a book that was now missing some updates — for example, a delta saying "cancel order #X at price $150.00" was dropped, so the subscriber's local book still showed that resting order as live, even though it had actually been canceled (and the price level might have moved significantly since). Trading algorithms reading these stale local books made decisions — submitting orders priced relative to a best-bid/ask that no longer existed — based on a book that *looked* perfectly normal (no errors, no gaps visible to the algorithm) but was **silently wrong**. Several firms' algorithms submitted orders that, from the *actual* current book's perspective, were far off-market — some of which were stopped by the firms' own trading systems or by the exchange's price band (§4.6), but not all. The exchange had to work with affected firms after the fact to identify and, in some cases, unwind trades that resulted from decisions made on stale book state — a "busted trade" process that is operationally expensive and reputationally costly regardless of fault attribution.
 
 **Fixed**: Mandatory **sequence-number continuity checking** in the reference client library (§4.4) — a delta arriving with `seq != lastSeq + 1` immediately puts the local book into a `STALE` state, which the client library surfaces explicitly to the consuming application (not silently — a hard state transition the application must check). While `STALE`, the library automatically requests the next periodic full snapshot (or a targeted gap-fill replay, if the publisher offers one) and does not transition back to `LIVE` until it has applied a snapshot or contiguous delta sequence bringing it back to current. Separately, the publisher side was re-architected so that **snapshot generation is decoupled from delta publishing** (a dedicated thread/process, §8's runbook) — ensuring that even during a delta-publishing backlog, snapshots remain available for subscribers to resync against, rather than the snapshot generator itself falling behind in lockstep with the thing subscribers need it to recover from. The broader lesson: **a feed with no explicit "I might be wrong" signal is worse than a feed that occasionally and visibly says "I don't know right now"** — silent staleness is the failure mode that causes real financial harm, while explicit staleness merely causes a brief, bounded gap in a subscriber's view, which well-designed downstream algorithms can (and must) handle by pausing rather than acting on uncertain state.
 
@@ -859,7 +898,7 @@ A: Because "more threads for one symbol" reintroduces a non-deterministic orderi
 
 **Q: A matching-engine instance crashes mid-trading-day — walk through recovery.**
 **Short:** The hot standby takes the expired symbol lease, replays the sequencer log up to the last acknowledged number, then resumes; the old primary returns only as a standby.
-A: A hot-standby instance, which has been continuously consuming the same sequencer log and applying it to its own in-memory book replica (§4.3, §8), detects the primary's lease has expired via the consensus layer (cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)) and acquires ownership of the affected symbol(s). It confirms its replayed state is current up to the last sequence number the old primary is known to have processed (replaying any small gap from the durable log if needed), then begins accepting new orders for that symbol. No orders are lost — they were durably sequenced regardless of the primary's state — though clients may see a brief (hundreds of milliseconds to low seconds, §1) increase in acceptance-to-fill latency during the handoff. The crashed instance, once restored, rejoins only as a standby, never reclaiming primary status without going through lease acquisition again — preventing flapping and split-brain.
+A: A hot-standby instance, which has been continuously consuming the same sequencer log and applying it to its own in-memory book replica (§4.3, §8), detects the primary's lease has expired via the consensus layer (cross-ref [`../consensus_algorithms/consensus_algorithms.md`](../consensus_algorithms/consensus_algorithms.md)) and acquires ownership of the affected symbol(s). It confirms its replayed state is current up to the last sequence number the old primary is known to have processed (replaying any small gap from the durable log if needed), then begins accepting new orders for that symbol. No orders are lost — they were durably sequenced regardless of the primary's state — though clients may see a brief (hundreds of milliseconds to low seconds, §1) increase in acceptance-to-fill latency during the handoff. The crashed instance, once restored, rejoins only as a standby, never reclaiming primary status without going through lease acquisition again, which prevents flapping. A primary that was only paused can still send output after it wakes, but that output carries a lower lease number and is refused (§4.2), which prevents split-brain.
 
 **Q: What's the difference between "order accepted" and "order filled" latency, and why does the design deliberately separate them?**
 **Short:** Accepted means durably sequenced after about 1 to 10 microseconds of replication, and filled means matched after about 100ns to 2us more; durability and matching cost different things.
@@ -906,8 +945,8 @@ A: It's a deliberate illustration that **this design's NFRs (§1) explicitly ran
 A: Leverage the sequencer-first architecture's replay property (§4.3) directly: capture a real (or synthetically generated) sequencer log from production, replay it through both the old and new matching-engine versions starting from the same snapshot, and assert the resulting trade sequences are **byte-identical** for any inputs where behavior shouldn't have changed, and assert the *specific*, intended differences for inputs that exercise the changed logic. Because the matching engine is a pure function of `(snapshot, ordered log)` (§4.3), this kind of replay-diff testing is exact — not statistical — which is a direct benefit of having designed determinism in from the start (§1) rather than retrofitting it. This is also the same mechanism used for disaster-recovery validation (§8) and regulatory audit (§1), so the testing infrastructure and the production-recovery infrastructure are, deliberately, the same code path.
 
 **Q: A symbol's price moves 12% in 3 minutes and a single-stock circuit breaker fires — what happens to orders that are in flight at that exact moment?**
-**Short:** The sequencer keeps sequencing orders for the halted symbol while matching pauses, and a re-opening auction later processes them in their original sequence order.
-A: The sequencer (§4.3) keeps accepting and sequencing every order, cancel, and modify for the halted symbol exactly as during continuous trading — the halt only stops the *matching* step (§4.7), not the durability/audit path. Any order already past the risk check and into the sequencer at the moment of the halt gets a sequence number and waits in the log; the matching engine simply pauses consuming new sequence numbers for that symbol. When the halt lifts — typically via a re-opening auction (§4.7, structurally the same uncross mechanism as the closing/opening auction in this section) — every order that arrived during the halt is processed in its true sequence order, as part of the auction's batch match. Nothing is lost and nothing is silently reordered; the only externally visible effect is that fills for orders submitted during the halt are delayed until the re-opening auction runs.
+**Short:** The sequencer keeps numbering orders for the halted symbol while matching pauses, then a re-opening auction matches them at one price, with arrival order deciding only at equal prices.
+A: The sequencer (§4.3) keeps accepting and sequencing every order, cancel, and modify for the halted symbol exactly as during continuous trading — the halt only stops the *matching* step (§4.7), not the durability/audit path. Any order already past the risk check and into the sequencer at the moment of the halt gets a sequence number and waits in the log; the matching engine reads it without matching, until it reads the message that ends the halt. When the halt lifts — typically via a re-opening auction (§4.7, structurally the same uncross mechanism as the closing/opening auction in this section) — every order that arrived during the halt takes part in one batch match at one price, and arrival order decides only between orders at the same price. Nothing is lost, but fills wait for the auction, and their price is the auction price.
 
 **Q: Why can't the exchange just reload yesterday's order book at the start of today and resume continuous trading immediately?**
 **Short:** Most orders are not GTC and expire at the close, and reloading GTC orders one by one would give them arbitrary priority, so an opening auction starts the day instead.

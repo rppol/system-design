@@ -152,6 +152,8 @@ That one sentence is the whole interview answer. Everything else — why page 1 
 
 **Why an index does not save you.** The instinct is "add an index on the sort column." The index does help — it removes the sort — but `OFFSET` still walks the index entries one at a time to count off 499,980 of them before it can start emitting rows. Counting is cheaper than sorting, so the query gets faster, but it stays **O(offset)**. Keyset pagination changes the complexity class rather than the constant: `WHERE id > 100` is a single B-tree descent to the leaf, then a sequential read of 20 entries, which is `O(log n + page size)` at page 1 and page 25,000 alike.
 
+<!-- clip offset-counts-keyset-seeks -->
+
 This is also why offset pagination gets *slower as the table grows* even for a fixed page number, and why it silently skips or duplicates rows when items are inserted between requests — the offset counts positions in a result set that shifted underneath it, while a cursor names an actual row that does not move.
 
 ---

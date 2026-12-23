@@ -1,0 +1,75 @@
+# Merge join: how do two sorted lists meet without a hash table?
+writer database-02
+page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
+stage 36 27.6 10
+A cells 18.5,4.8 blue "1 2 4 6" side=44 tall=30 "customers, sorted by id"
+B cells 18.5,15.2 purple "2 2 5 6" side=44 tall=30 "orders, sorted by customer id"
+a mark A[0] orange hidden
+b mark B[0] orange hidden
+q text 18.5,10.4 ""
+R cells 18.5,21 grey "_ _ _" side=44 tall=26
+rl text 10.4,21 right "result"
+r1 cells R[0] green hidden "2" side=44 tall=26
+r2 cells R[1] green hidden "2" side=44 tall=26
+r3 cells R[2] green hidden "6" side=44 tall=26
+s bar 14.5,24.5 red hidden w=130 0 "" ""
+m bar 14.5,26.5 green hidden w=130 0 "" ""
+example 1 2 4 5 6 the ids of the rows in the two short lists
+
+> Both lists are in the order of the customer id. A mark starts at each front.
+quote Two sorted cursors advance in step
+show a+b
+then set q "1 is lower than 2"
+expect 8 A+B
+
+> 1 is lower than 2, and the orders only go up. So 1 has no order: its mark moves.
+quote Two sorted cursors advance in step
+move a A[1]
+then dim A[0]
+set q "2 = 2"
+expect 3 A blue
+
+> 2 and 2 are equal: a row goes out. The next order is a 2 again: one more row.
+quote Two sorted cursors advance in step
+paint A[1]+B[0] green
+then show r1 from B[0]
+then move b B[1]
+then dim B[0]
+paint B[1] green
+then show r2 from B[1]
+expect 2 r1+r2 green
+
+> The next order is 5. Now the customer mark is lower, so it moves: 4, then 6.
+quote Two sorted cursors advance in step
+move b B[2]
+then dim B[1]
+paint A[1] blue
+set q "2 is lower than 5"
+then move a A[2]
+then dim A[1]
+set q "4 is lower than 5"
+then move a A[3]
+then dim A[2]
+set q "5 is lower than 6"
+expect 1 A blue
+
+> 5 is lower than 6, so the order mark moves. 6 meets 6. No mark ever went back.
+quote the merge itself is only `M + N = 1,500`
+move b B[3]
+then dim B[2]
+set q "6 = 6"
+then paint A[3]+B[3] green
+then show r3 from B[3]
+expect 3 r1+r2+r3 green
+
+> Unsorted lists need a sort first. In a larger join: 6,000 of 7,500 page I/Os.
+quote In CMU's example the sort-merge join costs 7,500 I/Os, of which 6,000 are the two sorts
+math 7500 - 6000 = 1500
+show s+m
+name s "sort"
+name m "merge"
+then fill s 6000/7500
+set s "6,000 reads, writes"
+then fill m 1500/7500
+set m "1,500 reads"
+expect 3 r1+r2+r3 green

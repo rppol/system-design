@@ -44,33 +44,34 @@
 ### Object Count and Logical Data Volume
 
 - Target: **100 billion objects** stored across all buckets and customers
-- Average object size: **512 KB** (a realistic blended average across small JSON/log objects, medium images, and large media/backup files — real-world distributions are heavily bimodal, with a huge population of small objects and a small population of huge ones, but 256 KB-1 MB is a reasonable working average)
-- Total logical data: `100,000,000,000 x 512 KB` = **~51.2 PB** at this average — but real exabyte-scale deployments skew toward **1 EB+** once large-object workloads (backups, video, data lakes, with average sizes in the tens of MB) are weighted in. Use **1 exabyte (1,000 PB)** as the working logical-data target for capacity planning (§10).
+- Average stored object size: **10 MB** (most objects are small JSON, log and image files, but the few huge backup and media files hold most of the bytes and pull the average up)
+- Total logical data: `100,000,000,000 x 10 MB` = **1 exabyte (1,000 PB)**, the working logical-data target for capacity planning (§10).
 
 ### Object Size Distribution
 
-The "512 KB average" hides a heavily **bimodal** distribution that matters for both chunking (§4.2) and metadata sizing (below):
+The 10 MB average hides a heavily **bimodal** distribution that matters for both chunking (§4.2) and metadata sizing (below):
 
 | Size Band | Example Workloads | Approx. Share of Object *Count* | Approx. Share of Logical *Bytes* |
 |---|---|---|---|
-| < 16 KB | Config files, small JSON records, thumbnails | ~50% | < 1% |
-| 16 KB - 1 MB | Images, log fragments, API response caches | ~35% | ~5% |
-| 1 MB - 100 MB | Documents, mid-size media, ML feature shards | ~12% | ~25% |
-| 100 MB - 5 GB | Video segments, dataset shards, single-part backups | ~2.5% | ~30% |
-| > 5 GB (multipart, §4.3) | VM images, database dumps, training-data archives, multi-TB backups | ~0.5% | ~39% |
+| < 16 KB | Config files, small JSON records, thumbnails | ~50% | < 0.1% |
+| 16 KB - 1 MB | Images, log fragments, API response caches | ~35% | ~1% |
+| 1 MB - 100 MB | Documents, mid-size media, ML feature shards | ~14% | ~18% |
+| 100 MB - 5 GB | Video segments, dataset shards, single-part backups | ~1% | ~40% |
+| > 5 GB (multipart, §4.3) | VM images, database dumps, training-data archives, multi-TB backups | ~0.03% | ~41% |
 
-The practical consequence: **roughly 85% of all objects are under 1 MB, and ~97% are smaller than a single 64 MB erasure-coding chunk (§4.2)** — for these, "one object = one chunk = 9 shards" and the 1.5x overhead applies directly. Note what that does to a *small* object: a 4 KB config file still becomes 9 shards spread across 3 AZs, so its real cost is dominated by 9 shard-placement records and 9 storage-node round trips, not by 6 KB of raw capacity — which is why per-request pricing exists alongside per-GB pricing in every commercial object store. The largest 0.5% of objects (by count) account for nearly 40% of total bytes and are *always* multipart — this is the tail that makes the §10 capacity numbers dominated by large-object storage even though small objects dominate the metadata-index row count (§4.1, §10).
+The practical consequence: **roughly 85% of all objects are under 1 MB, and ~98% are smaller than a single 64 MB erasure-coding chunk (§4.2)** — for these, "one object = one chunk = 9 shards" and the 1.5x overhead applies directly. Note what that does to a *small* object: a 4 KB config file still becomes 9 shards spread across 3 AZs, so its real cost is dominated by 9 shard-placement records and 9 storage-node round trips, not by 6 KB of raw capacity — which is why per-request pricing exists alongside per-GB pricing in every commercial object store. The largest 0.03% of objects (by count) account for about 40% of total bytes and are *always* multipart — this is the tail that makes the §10 capacity numbers dominated by large-object storage even though small objects dominate the metadata-index row count (§4.1, §10).
 
 ### Ingestion and Read Rates
 
 - Target ingestion: **1,000,000 PUTs/sec** sustained globally across the fleet (aggregate across all customers/buckets — a single bucket sees a tiny fraction of this)
+- At this rate 100 billion PUTs arrive in about **28 hours**, so in steady state most PUTs replace an existing key or write a short-lived object that is soon deleted. Those old bytes are the work of the garbage collector (§4.6)
 - Read:write ratio of roughly **10:1** (typical for content-serving and data-lake workloads — write once, read many times during the "hot" period of an object's life) -> **10,000,000 GETs/sec** sustained globally
-- At 512 KB average object size: PUT bandwidth = `1,000,000 x 512 KB` ~= **512 GB/sec** ingest; GET bandwidth = `10,000,000 x 512 KB` ~= **~5.1 TB/sec** egress (before CDN offload — in practice a CDN absorbs the majority of GET traffic for hot objects, cross-ref [`../cdn/cdn.md`](../cdn/cdn.md))
+- At an average of 512 KB for each request (most requests are for small objects, so this is far below the 10 MB average of the stored objects): PUT bandwidth = `1,000,000 x 512 KB` ~= **512 GB/sec** ingest; GET bandwidth = `10,000,000 x 512 KB` ~= **~5.1 TB/sec** egress (before CDN offload — in practice a CDN absorbs the majority of GET traffic for hot objects, cross-ref [`../cdn/cdn.md`](../cdn/cdn.md))
 
 ### Multipart Upload Volume
 
 - Large-object uploads (backups, video masters, ML training datasets) use multipart upload; a 1 TB object split into 5 GB parts requires **200 parts** (well under the 10,000-part limit)
-- Estimate **1% of PUTs** are multipart (10,000 multipart-initiations/sec), averaging **50 parts/upload** -> 500,000 part-uploads/sec contributing to overall PUT throughput
+- Estimate **0.1% of PUTs** are multipart (1,000 multipart-initiations/sec), averaging **50 parts/upload** -> 50,000 part-uploads/sec. At the 5 MB minimum part size that is already 250 GB/sec, about half of the PUT bandwidth above
 
 ### Metadata Index Sizing (Preview — full math in §10)
 
@@ -96,7 +97,7 @@ flowchart LR
     GW -->|"PUT: chunk object"| PL("Placement / Chunking<br/>erasure-encode 6+3, §4.2")
     PL -.->|"register shard<br/>locations"| MD
     PL -->|"write 9 shards"| SN("Storage Nodes<br/>placement groups, 3 AZs")
-    SN -.->|"write-quorum ack<br/>before client ack, §4.4"| MD
+    SN -.->|"all 9 shards stored<br/>before client ack, §4.4"| MD
 
     class Clients io
     class GW req
@@ -121,7 +122,7 @@ sequenceDiagram
     Note over GW: authz (SigV4, bucket policy)
     GW->>PL: chunk + erasure-encode (6+3)
     PL->>SN: write 9 shards (3 per AZ)
-    SN-->>PL: write-quorum acks
+    SN-->>PL: all 9 shards stored
     PL->>MD: write metadata record
     MD-->>GW: metadata committed
     GW-->>C: ack (durable and visible)
@@ -153,10 +154,10 @@ sequenceDiagram
 ### Request Flow
 
 1. **Every request** (PUT/GET/DELETE/LIST) first passes through the **API/Gateway layer** (§4 implicit, §7), which authenticates the caller (SigV4-style request signing), evaluates the bucket policy and any object ACL (cross-ref [`../security_and_auth/security_and_auth.md`](../security_and_auth/security_and_auth.md)), and applies per-bucket/per-account rate limiting (cross-ref [`../rate_limiting/rate_limiting.md`](../rate_limiting/rate_limiting.md)).
-2. **PUT**: the gateway streams the object body to the **Placement/Chunking Service** (§4.2), which splits the object into fixed-size chunks (e.g., 64 MB), erasure-encodes each chunk into 9 shards (6 data + 3 parity), and writes the 9 shards to 9 distinct storage nodes selected from a **placement group** that spans 3 availability zones (3 shards/AZ). Once a write-quorum of shards is durably persisted, the **Metadata Service** (§4.1) is updated with the new object's location map — *and only then* is the client acknowledged, which is the architectural core of strong read-after-write consistency (§4.4).
+2. **PUT**: the gateway streams the object body to the **Placement/Chunking Service** (§4.2), which splits the object into fixed-size chunks (e.g., 64 MB), erasure-encodes each chunk into 9 shards (6 data + 3 parity), and writes the 9 shards to 9 distinct storage nodes selected from a **placement group** that spans 3 availability zones (3 shards/AZ). Once all 9 shards are durably persisted, the **Metadata Service** (§4.1) is updated with the new object's location map — *and only then* is the client acknowledged, which is the architectural core of strong read-after-write consistency (§4.4).
 3. **GET**: the gateway looks up `(bucket, key[, version])` in the **Metadata Service** to get the chunk/shard location map, fetches any 6 of the 9 shards per chunk from storage nodes (the erasure-coding scheme tolerates up to 3 simultaneous shard losses, §4.2), reconstructs each chunk, and streams the reassembled object to the client.
 4. **DELETE**: with versioning off, the metadata record is marked with a tombstone and the underlying shards are scheduled for asynchronous garbage collection (§4.6); with versioning on, a delete marker becomes the new "current" version while prior versions remain fully intact and listable.
-5. **LIST**: served entirely from the **Metadata Service** (§4.1) — `LIST bucket, prefix=X` is a range scan over keys sorted lexicographically within the bucket's metadata partition, never touching storage nodes.
+5. **LIST**: served entirely from the **Metadata Service** (§4.1) — `LIST bucket, prefix=X` is a range scan over keys sorted lexicographically within the bucket, never touching storage nodes.
 6. **Multipart upload** (§4.3): each part is placed and erasure-coded independently as it arrives (effectively a small PUT per part); `CompleteMultipartUpload` validates the client-supplied ordered list of part ETags against the Metadata Service's record of received parts, then atomically creates the single logical-object metadata record referencing all part-chunks in order.
 
 ### Chunking and Erasure-Coding Layout (Zoomed In)
@@ -210,7 +211,7 @@ flowchart LR
 
 *A chunk survives the loss of any 3 of these 9 shards — e.g., all of AZ-3, or one rack from each AZ — because reconstruction only needs any 6 of the 9 to succeed.*
 
-A 200 MB object thus produces **4 chunks x 9 shards = 36 shard-write RPCs** fanned out across the placement group — but these fan out in parallel, and the client only waits for the write-quorum (§4.4) across each chunk's 9 shards, not for all 36 sequentially. The metadata record (§4.1) stores, per chunk, a reference to which 9 (node, shard-index) pairs hold that chunk's shards — this `chunkLocations` list is exactly what the GET path's "shard locations" lookup in the diagram above resolves.
+A 200 MB object thus produces **4 chunks x 9 shards = 36 shard-write RPCs** fanned out across the placement group — but these fan out in parallel, and the client waits for the slowest one (§4.4), not for all 36 sequentially. The metadata record (§4.1) stores, per chunk, a reference to which 9 (node, shard-index) pairs hold that chunk's shards — this `chunkLocations` list is exactly what the GET path's "shard locations" lookup in the diagram above resolves.
 
 ---
 
@@ -220,7 +221,7 @@ A 200 MB object thus produces **4 chunks x 9 shards = 36 shard-write RPCs** fann
 
 The metadata index is the system's "phone book": every read, write, and list operation begins or ends here. Structurally, it is a **distributed sorted key-value store** — the exact mechanics of consistent hashing, replication, and quorum reads/writes for a KV store of this kind are covered in depth in [`./design_key_value_store.md`](./design_key_value_store.md) (§4.1-§4.5 there); this section focuses on what's *specific* to object storage: the schema, the key design, and why **lexicographic key ordering within a bucket** (not hash-based distribution of the *whole* keyspace) is the dominant design constraint.
 
-**Key design**: the index's primary key is `(bucketId, objectKey, versionId)`, ordered lexicographically by `objectKey` *within* a bucket's partition. This ordering is what makes `LIST bucket, prefix=X` a cheap range scan instead of a full scan — but it's also exactly the property that creates **sequential-key hotspotting** when object keys themselves are sequential (timestamps, auto-incrementing IDs), because all new writes land at the lexicographic "end" of one partition (War Story 2, §9). The index is therefore **sharded by `bucketId` (or a hash of it for very large buckets)**, with each shard internally maintaining the lexicographic order needed for prefix listing — the sharding key and the sort key are deliberately different, which is the same tension [`./design_distributed_unique_id.md`](./design_distributed_unique_id.md) discusses for time-ordered IDs (§9 there) applied to a different layer of the stack.
+**Key design**: the index's primary key is `(bucketId, objectKey, versionId)`, ordered lexicographically by `objectKey` *within* a bucket. This ordering is what makes `LIST bucket, prefix=X` a cheap range scan instead of a full scan — but it's also exactly the property that creates **sequential-key hotspotting** when object keys themselves are sequential (timestamps, auto-incrementing IDs), because all new writes land at the lexicographic "end" of one partition (War Story 2, §9). The index is **split into partitions (shards) by ranges of `(bucketId, objectKey)`**, which keeps the order needed for prefix listing. Many small buckets share one partition, and a partition that grows too large or too busy splits in two. A split helps only when the writes spread over the range: with sequential keys the upper half takes every new write again. This is the same tension [`./design_distributed_unique_id.md`](./design_distributed_unique_id.md) discusses for time-ordered IDs (§9 there) applied to a different layer of the stack.
 
 **Record schema** (per `(bucket, key, version)`):
 
@@ -240,6 +241,7 @@ package com.rutik.systemdesign.hld.case_studies.objectstore;
 import java.util.*;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * A single-shard view of the metadata index: (bucket, key, version) -> ObjectMetadata.
@@ -255,6 +257,9 @@ public class ObjectMetadataIndex {
     private final Map<String, ConcurrentSkipListMap<String, Deque<ObjectMetadata>>> buckets =
         new ConcurrentHashMap<>();
 
+    // Records that left the index but whose shards still exist; the GC sweep (§4.6) reads this queue.
+    private final Queue<ObjectMetadata> deleteQueue = new ConcurrentLinkedQueue<>();
+
     public void put(String bucketId, String key, ObjectMetadata metadata, boolean versioningEnabled) {
         ConcurrentSkipListMap<String, Deque<ObjectMetadata>> bucket =
             buckets.computeIfAbsent(bucketId, b -> new ConcurrentSkipListMap<>());
@@ -264,6 +269,7 @@ public class ObjectMetadataIndex {
         if (!versioningEnabled) {
             // Overwrite semantics: only one logical version exists; the old
             // shard locations are scheduled for GC (§4.6), not deleted inline.
+            versions.forEach(this::retire);
             versions.clear();
         } else if (!versions.isEmpty()) {
             // Demote the previously-current version.
@@ -303,9 +309,14 @@ public class ObjectMetadataIndex {
             marker.setLatest(true);
             versions.addFirst(marker);
         } else {
-            ObjectMetadata current = versions.removeFirst();
-            current.setPendingGc(true); // §4.6 reclaims the underlying shards async
+            retire(versions.removeFirst());
         }
+    }
+
+    /** Hands a record that no reader can reach any more to the GC sweep (§4.6). */
+    private void retire(ObjectMetadata old) {
+        old.setPendingGc(true);
+        deleteQueue.add(old);
     }
 
     /**
@@ -382,9 +393,9 @@ Durability comes from **redundancy**: storing extra copies or extra parity so th
 
 Assume each shard (a disk/node) has an **annual failure rate (AFR) of 1%** (a realistic figure for modern enterprise HDDs) and failures are independent (placement groups, below, are what make this independence assumption defensible).
 
-- **3x replication** loses an object only if **all 3 replicas** fail within the repair window. P(lose all 3) ~= `0.01^3` = `10^-6` per object per year — "6 nines," i.e., 99.9999% durability, *before* accounting for repair-time reduction of this probability.
-- **6+3 erasure coding** loses an object only if **4 or more of the 9 shards** fail simultaneously (since any 6 survivors suffice). P(>=4 of 9 fail) is a tail of the binomial distribution with `n=9, p=0.01` — dominated by the `k=4` term, `C(9,4) x 0.01^4 x 0.99^5` ~= `126 x 10^-8 x 0.95` ~= `1.2 x 10^-6`. This is in the *same order of magnitude* as 3x replication's `10^-6`, **despite using half the storage** — the extra shards (9 vs. 3) and the "any 6 of 9" threshold more than compensate for needing more simultaneous failures to cause loss.
-- Real systems push this further with **faster repair** (§9, War Story 1): the moment one shard is lost, the system reconstructs a replacement from the surviving 8 shards and writes a fresh 9th shard — shrinking the window during which *additional* failures could cause permanent loss from "until the disk is replaced" (days) to "until the network can stream a reconstruction" (minutes to hours for a single chunk). This repair-time reduction is what pushes the realized durability from "~6 nines of raw math" to the advertised **11 nines** — the published number already accounts for continuous background repair, not just the static combinatorics above.
+- **3x replication** loses an object only if **all 3 replicas** fail. In one year with no repair, P(lose all 3) ~= `0.01^3` = `10^-6` per object per year — "6 nines," i.e., 99.9999% durability, *before* repair is counted.
+- **6+3 erasure coding** loses a 64 MB chunk only if **4 or more of its 9 shards** are gone at the same time (since any 6 survivors suffice). In one year with no repair, P(>=4 of 9 fail) is a tail of the binomial distribution with `n=9, p=0.01` — dominated by the `k=4` term, `C(9,4) x 0.01^4 x 0.99^5` ~= `126 x 10^-8 x 0.95` ~= `1.2 x 10^-6` per chunk (a 5 TB object has about 78,000 chunks and needs all of them). This is in the *same order of magnitude* as 3x replication's `10^-6`, **despite using half the storage** — the extra shards (9 vs. 3) and the "any 6 of 9" threshold more than compensate for needing more simultaneous failures to cause loss.
+- Real systems push this further with **faster repair** (§9, War Story 1): the moment one shard is lost, the system reconstructs a replacement from the surviving 8 shards and writes a fresh 9th shard — shrinking the window during which *additional* failures could cause permanent loss from the full year of the calculation above to "until the network can stream a reconstruction" (minutes to hours for a single chunk). This repair-time reduction is what pushes the realized durability from "~6 nines of raw math" to the advertised **11 nines** — the published number already accounts for continuous background repair, not just the static combinatorics above.
 
 #### Storage Cost Comparison
 
@@ -495,6 +506,7 @@ sequenceDiagram
 ```java
 package com.rutik.systemdesign.hld.case_studies.objectstore;
 
+import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
@@ -616,11 +628,11 @@ public class MultipartUploadManager {
     /** Composite ETag: S3's real convention is MD5(concat(MD5(part_i))) + "-" + partCount,
      *  which is why multipart object ETags are NOT a valid MD5 of the full object body. */
     private String computeCompositeEtag(List<PartRecord> parts) {
-        StringBuilder concatenatedHashes = new StringBuilder();
+        ByteArrayOutputStream digests = new ByteArrayOutputStream();
         for (PartRecord part : parts) {
-            concatenatedHashes.append(part.etag());
+            digests.writeBytes(HexFormat.of().parseHex(part.etag())); // the 16 raw bytes, not the hex text
         }
-        return md5Hex(concatenatedHashes.toString().getBytes()) + "-" + parts.size();
+        return md5Hex(digests.toByteArray()) + "-" + parts.size();
     }
 
     private boolean isLastPartHeuristic(byte[] data) {
@@ -658,9 +670,9 @@ Historically (pre-2020 for Amazon S3, and still true for some object stores), ob
 **The architectural shift to strong consistency** is fundamentally a shift in **what the metadata index is, and when it's updated**:
 
 - **Old model**: the "source of truth" for an object's existence was distributed across the storage replicas themselves, with the metadata layer (if any) acting as a cache or index that could lag behind. A `GET` might consult a metadata cache that hadn't yet been invalidated/updated, or might land on a storage replica that hadn't yet received the replicated write.
-- **New model** (this design, §3-§4.1): the **metadata index is the single source of truth** for "does this object exist, and where are its shards." A `PUT` is acknowledged to the client **only after** (a) a write-quorum of erasure-coded shards are durably persisted across the placement group, **and** (b) the metadata record pointing to those shards is durably committed to the metadata index (§4.1). Since *every* `GET`/`LIST`/`HEAD` request **must** consult the metadata index first (there is no path that bypasses it), and the metadata index itself uses a strongly-consistent replication protocol for its own writes (consensus-based, cross-ref [`./design_key_value_store.md`](./design_key_value_store.md) for the underlying replication mechanics), any request arriving after the `PUT`'s acknowledgment is *guaranteed* to see the new metadata record — there is no second, independently-replicated "existence" signal that could lag.
+- **New model** (this design, §3-§4.1): the **metadata index is the single source of truth** for "does this object exist, and where are its shards." A `PUT` is acknowledged to the client **only after** (a) all 9 erasure-coded shards of each chunk are durably persisted across the placement group, **and** (b) the metadata record pointing to those shards is durably committed to the metadata index (§4.1). Since *every* `GET`/`LIST`/`HEAD` request **must** consult the metadata index first (there is no path that bypasses it), and the metadata index itself uses a strongly-consistent replication protocol for its own writes (consensus-based, cross-ref [`./design_key_value_store.md`](./design_key_value_store.md) for the underlying replication mechanics), any request arriving after the `PUT`'s acknowledgment is *guaranteed* to see the new metadata record — there is no second, independently-replicated "existence" signal that could lag.
 
-The key reframing for an interview: **strong consistency here is not "we made replication synchronous everywhere"** (that would be prohibitively slow for object *data*, which can be gigabytes) — **it's "we made the single small metadata record that every read path depends on synchronously consistent, and made every read path depend on it."** Object *data* shards can still be written with relaxed durability-vs-latency tradeoffs (e.g., acknowledging after a write-quorum of 6-of-9 shards rather than all 9, with the remaining shards catching up asynchronously) without affecting read-after-write consistency for *existence and location* — a `GET` that follows the metadata pointer to a chunk whose 9th shard hasn't landed yet still finds 6+ shards, which is sufficient for reconstruction (§4.2). Consistency and durability-completion are decoupled.
+The key reframing for an interview: **strong consistency here is not "we made replication synchronous everywhere"** (that would be prohibitively slow for object *data*, which can be gigabytes) — **it's "we made the single small metadata record that every read path depends on synchronously consistent, and made every read path depend on it."** Object *data* shards can land in any order and at any speed, because no `GET` can find them before the metadata record commits. How many shards must land first is a durability question, not a consistency question: 6 of 9 would be enough to read the object back, but then one lost disk loses it, and the 6 can sit in only two AZs. So the `PUT` waits for all 9, and a shard whose node does not answer goes to another node in the same AZ.
 
 ### 4.5 Storage Tiering and Lifecycle Policies
 
@@ -702,9 +714,9 @@ stateDiagram-v2
 
 Because objects are immutable (§1) and `DELETE`/`PUT`-over-existing-key never *synchronously* free the old shards, every storage node accumulates **orphaned shards** — data belonging to object versions that are no longer the "current" version and (for unversioned buckets, or versioned buckets past their `noncurrent` retention) are no longer referenced by *any* metadata record. Garbage collection reclaims this space asynchronously:
 
-1. **Tombstone creation**: a `DELETE` (unversioned bucket) or a lifecycle expiration marks the metadata record's `pendingGc` flag (the `ObjectMetadata.setPendingGc()` call in §4.1's `delete()`) rather than immediately issuing 9 shard-delete RPCs. This keeps the delete path's latency identical to a normal metadata write — no fan-out to storage nodes on the critical path.
+1. **Tombstone creation**: a `DELETE` or an overwrite (unversioned bucket) or a lifecycle expiration sets the metadata record's `pendingGc` flag and moves the record to a delete queue in the same step (`retire()` in §4.1) rather than immediately issuing 9 shard-delete RPCs. This keeps the delete path's latency identical to a normal metadata write — no fan-out to storage nodes on the critical path.
 2. **Versioned-bucket interaction**: with versioning enabled, a `DELETE` writes a delete marker as the new "latest" version (§4.1) — the *prior* version's shards are **not** GC-eligible at all (they remain a fully-addressable non-current version) unless a separate lifecycle rule (`NoncurrentVersionExpiration`) marks noncurrent versions older than N days as `pendingGc` too. This is a common source of "why is my bill so high" surprises: versioning without a noncurrent-expiration policy means **every overwrite and delete is purely additive** to storage consumption.
-3. **Async reclaim sweep**: a background job periodically scans the metadata index for `pendingGc=true` records, issues shard-delete RPCs to the 9 storage nodes referenced by each record's `chunkLocations`, and only removes the metadata record itself once all 9 (or a configurable quorum, e.g., 8/9 with the 9th retried) shard-deletes are confirmed. This two-phase approach (metadata-tombstone now, shard-reclaim later) means a crash mid-sweep leaves at most "shards that should be deleted but aren't yet" — a storage-efficiency problem, never a correctness/durability problem (an orphaned shard can never be mistaken for live data, because no metadata record points to it).
+3. **Async reclaim sweep**: a background job reads the `pendingGc=true` records from the delete queue, issues shard-delete RPCs to the 9 storage nodes referenced by each record's `chunkLocations`, and only removes the metadata record itself once all 9 (or a configurable quorum, e.g., 8/9 with the 9th retried) shard-deletes are confirmed. This two-phase approach (metadata-tombstone now, shard-reclaim later) means a crash mid-sweep leaves at most "shards that should be deleted but aren't yet" — a storage-efficiency problem, never a correctness/durability problem (an orphaned shard can never be mistaken for live data, because only the delete queue points to it).
 4. **Reclaim throttling**: the sweep runs at a deliberately bounded rate (a fraction of normal write throughput) — an unthrottled GC sweep competing for the same storage-node disk I/O and network bandwidth as live PUT/GET traffic is exactly the kind of background-work-vs-foreground-latency conflict that War Story 1 (§9) describes for repair traffic, and the same prioritized-queue mitigation applies.
 
 ```mermaid
@@ -757,7 +769,7 @@ The §2 estimate of **~5.1 TB/sec** aggregate GET egress cannot be served by sto
 | Dimension | 3x Replication | 6+3 Erasure Coding |
 |---|---|---|
 | Storage overhead | 3.0x | 1.5x |
-| Write latency | Lower — write 3 full copies in parallel, ack on quorum (2/3) | Higher — must encode (CPU) before writing 9 shards, ack on quorum |
+| Write latency | Lower — write 3 full copies in parallel, ack on quorum (2/3) | Higher — must encode (CPU) before writing 9 shards, ack when all 9 are stored |
 | Read latency (healthy) | Lowest — read any 1 of 3 full copies directly | Slightly higher — must fetch 6 shards and reconstruct (CPU) even when nothing has failed, UNLESS systematic codes let a "primary" data shard be read directly without reconstruction (common optimization) |
 | Repair cost on failure | Cheap — copy one intact replica | Expensive — read 6 surviving shards, run Reed-Solomon reconstruction, write new shard(s) |
 | Best fit | Small objects, latency-critical metadata/indexes, hot tiers where repair-network cost matters more than storage cost | Large objects, Standard/IA/Archive tiers at exabyte scale where storage cost dominates |
@@ -800,7 +812,7 @@ A tempting optimization: hash each chunk's content and store only one physical c
 
 - **Amazon S3**: the reference architecture for this entire design. In **December 2020**, S3 announced it had achieved **strong read-after-write consistency** for all objects, replacing its prior eventual-consistency model — a change AWS described as requiring no application changes and no performance tradeoff, achieved (per AWS's public description) by re-architecting the metadata layer that every read path depends on (§4.4 is modeled directly on this change). S3 also pioneered the storage-class tiering model (Standard / Standard-IA / One Zone-IA / Glacier / Glacier Deep Archive, §4.5) and the multipart upload API (§4.3) that most other providers' APIs mirror closely.
 - **Google Cloud Storage (GCS)**: offers a directly analogous storage-class model (Standard, Nearline, Coldline, Archive) and documents strong global consistency for object reads, writes and metadata updates as a baseline guarantee rather than something bolted on later — bucket and object *listing* also became strongly consistent, so the "write then immediately list" pattern that S3 could not support before December 2020 has long been safe on GCS (contrast with S3's 2020 change).
-- **Azure Blob Storage**: uses a similar tiering model (Hot / Cool / Cold / Archive) and implements redundancy options ranging from **locally-redundant storage (LRS)**, which is conceptually 3x replication within one datacenter, up to **zone-redundant (ZRS)** and **geo-redundant (GRS)** storage — giving customers an explicit dial between the replication-heavy and erasure-coded-and-distributed ends of the spectrum described in §5.
+- **Azure Blob Storage**: uses a similar tiering model (Hot / Cool / Cold / Archive) and lets the customer choose **where** the copies are: in one datacenter (**locally-redundant storage, LRS**), in three or more availability zones (**zone-redundant, ZRS**), or also in a second region (**geo-redundant, GRS**). This choice says nothing about replication or erasure coding (§5), which the service decides itself.
 - **MinIO**: an S3-API-compatible object store, sold as MinIO AIStor (its open-source repository is archived and read-only), notable for running its own erasure-coding scheme (configurable, commonly deployed as variants of N data + M parity, e.g., 8+4) across a much smaller node count than hyperscale providers — MinIO documentation explicitly frames its erasure-coding choice in the same storage-overhead-vs-failure-tolerance terms as §4.2's 6+3 example, just at a self-hosted scale (a single MinIO deployment might span 4-16 nodes rather than tens of thousands).
 - **Ceph / RADOS**: the storage backend underlying many private-cloud and on-prem object stores (via the RADOS Gateway, S3-API-compatible). RADOS supports both **replicated pools** and **erasure-coded pools** as a per-pool configuration choice — operators explicitly choose, pool by pool, the same 3x-replication-vs-erasure-coding tradeoff from §5, often using replicated pools for small/hot metadata-like data and erasure-coded pools for bulk object data, mirroring this design's split between the metadata index (§4.1, replicated) and object data (§4.2, erasure-coded).
 - **Backblaze B2**: published detailed engineering-blog cost breakdowns of its Reed-Solomon-based erasure-coding implementation — **20 shards per file: 17 data + 3 parity**, one shard per Storage Pod in a 20-pod "Vault", giving a 1.18x overhead that tolerates the loss of any 3 pods — making it one of the most concretely-documented public examples of the storage-overhead-vs-durability math worked through in §4.2 — Backblaze's blog posts on this topic are commonly cited as a real-world grounding for erasure-coding interview discussions.
@@ -811,7 +823,7 @@ A tempting optimization: hash each chunk's content and store only one physical c
 |---|---|---|---|---|
 | Amazon S3 | Erasure-coded across 3+ AZs (proprietary scheme) | Strong (since Dec 2020, §4.4), plus conditional writes and deletes via `If-None-Match` / `If-Match` (§11) | Standard / Standard-IA / One Zone-IA / Glacier Instant Retrieval / Glacier Flexible Retrieval / Glacier Deep Archive, plus **Express One Zone** for single-digit-millisecond access in one AZ | First mover; the de facto API standard every other entry in this table is compatible with |
 | Google Cloud Storage | Erasure-coded, multi-region by default for "multi-region" buckets | Strong since launch | Standard / Nearline / Coldline / Archive | Strong consistency was a day-one guarantee, not a later migration |
-| Azure Blob Storage | LRS (3x replication) up to GRS (cross-region replication) — customer-selectable | Strong for metadata operations | Hot / Cool / Cold / Archive | Explicit replication-vs-erasure-coding dial exposed directly to the customer (§5) |
+| Azure Blob Storage | Customer chooses the place of the copies: LRS (one datacenter), ZRS (three or more zones), GRS (plus a second region) | Strong for metadata operations | Hot / Cool / Cold / Archive | The failure to survive (rack, zone or region) is a setting of the storage account |
 | MinIO | Configurable N+M erasure coding (e.g., 8+4), per-deployment | Strong within a single deployment | Customer-managed via lifecycle policies | Self-hosted; same erasure-coding math at a 4-16 node scale instead of tens of thousands |
 | Ceph/RADOS | Per-pool: replicated or erasure-coded | Strong within a cluster | Customer-managed via CRUSH placement rules | Operators choose redundancy scheme *per pool*, mirroring this design's metadata-vs-data split |
 | Backblaze B2 | Reed-Solomon 17+3 (20 shards across a 20-pod Vault, 1.18x overhead) | Strong | Standard tier only (no Archive-class tier as of public docs) | Most-published cost/durability engineering math for erasure coding at scale |
@@ -890,8 +902,8 @@ stateDiagram-v2
 ### Runbook: Metadata-Index Hot Shard from Sequential Key Naming
 
 1. **Detect**: the metadata-index hot-shard-rate metric flags one shard receiving disproportionate write traffic; PUT latency for keys in that bucket/prefix degrades while the rest of the fleet is healthy.
-2. **Confirm the pattern**: sample recently-written keys for the affected bucket. A common signature is a shared literal prefix that is monotonically increasing — timestamps (`2026-06-12T00:00:01-...`), zero-padded sequence numbers, or auto-incrementing IDs. Because the metadata index is ordered lexicographically within a bucket partition (§4.1), every one of these keys sorts to the "end" of the same partition, and all new writes land on the same shard.
-3. **Immediate mitigation — client-side key redesign**: work with the customer/team to add a **hashed prefix** to new object keys (e.g., prepend 2-4 hex characters of `hash(originalKey)` before the timestamp: `a3f2/2026-06-12T00:00:01-...`). New writes now scatter across the hash-prefix space, which spans many metadata-index shards. This does not fix already-written keys but stops the hotspot from growing.
+2. **Confirm the pattern**: sample recently-written keys for the affected bucket. A common signature is a shared literal prefix that is monotonically increasing — timestamps (`2026-06-12T00:00:01-...`), zero-padded sequence numbers, or auto-incrementing IDs. Because the metadata index is ordered lexicographically within a bucket (§4.1), every one of these keys sorts to the "end" of the same partition, and all new writes land on the same shard.
+3. **Immediate mitigation — client-side key redesign**: work with the customer/team to add a **hashed prefix** to new object keys (e.g., prepend 2-4 hex characters of `hash(originalKey)` before the timestamp: `a3f2/2026-06-12T00:00:01-...`). New writes now scatter across the hash-prefix space, so the partitions that split under this load share the writes. This does not fix already-written keys but stops the hotspot from growing.
 4. **Longer-term mitigation — shard by a hashed key, not the literal prefix**: if this pattern recurs across many customers, the metadata index's sharding function itself can be changed to shard by `hash(objectKey)` (or a hash of a configurable prefix) rather than the literal lexicographic key — at the cost of `LIST bucket, prefix=X` becoming a fan-out query across shards rather than a single-shard range scan (§4.1's tradeoff). This mirrors the time-ordered-ID hotspotting discussion in [`./design_distributed_unique_id.md`](./design_distributed_unique_id.md) (§9 there) applied to bucket keyspaces instead of primary-key ID generation.
 5. **Verify**: confirm the hot-shard-rate metric returns to baseline and PUT latency for the affected bucket recovers.
 
@@ -905,7 +917,7 @@ stateDiagram-v2
 
 **Broken**: An early version of the repair pipeline (§4.2, §4.6) processed the repair queue strictly **FIFO**, with **no bandwidth cap** — the reasoning was "repair is urgent, so repair as fast as possible." When a chunk's shard count dropped below 9/9, a reconstruction job (read 6 surviving shards, run Reed-Solomon reconstruction, write the missing shard(s)) was enqueued and dequeued as fast as worker capacity allowed, with workers given no ceiling on network bandwidth consumption.
 
-**Impact**: A single rack lost power, taking down roughly 40 storage nodes simultaneously. Because placement groups (§4.2) spread each chunk's 9 shards across distinct racks within an AZ, **every chunk that had even one shard on that rack** — which, across a large cluster, was a substantial fraction of all chunks with data in that AZ — became repair-eligible at the same instant. The repair queue depth jumped from a steady-state near-zero to **hundreds of millions of chunks**. Workers immediately saturated the AZ's inter-rack network fabric reading surviving shards for reconstruction — the *same* network fabric that live `GET` requests use to fetch shards for unrelated, perfectly-healthy objects. For several hours, **p99 read latency for objects with no connection whatsoever to the failed rack spiked roughly 10x**, because their shard-fetch traffic was competing with repair traffic for the same saturated links. The on-call team initially misdiagnosed this as a storage-node performance regression, since the affected objects' own shards were all healthy — the actual cause (network saturation from an unrelated repair storm) wasn't visible without correlating the latency spike against the repair-queue-depth metric, which at the time wasn't surfaced on the same dashboard.
+**Impact**: A single rack lost power, taking down roughly 40 storage nodes simultaneously. Because placement groups (§4.2) spread each chunk's 9 shards across distinct racks within an AZ, **every chunk that had even one shard on that rack** — which, across a large cluster, was a substantial fraction of all chunks with data in that AZ — became repair-eligible at the same instant. The repair queue depth jumped from a steady-state near-zero to **tens of millions of chunks**. Workers immediately saturated the AZ's inter-rack network fabric reading surviving shards for reconstruction — the *same* network fabric that live `GET` requests use to fetch shards for unrelated, perfectly-healthy objects. For several hours, **p99 read latency for objects with no connection whatsoever to the failed rack spiked roughly 10x**, because their shard-fetch traffic was competing with repair traffic for the same saturated links. The on-call team initially misdiagnosed this as a storage-node performance regression, since the affected objects' own shards were all healthy — the actual cause (network saturation from an unrelated repair storm) wasn't visible without correlating the latency spike against the repair-queue-depth metric, which at the time wasn't surfaced on the same dashboard.
 
 **Fixed**: Two changes, both now baked into §8's runbook:
 1. **Durability-floor-first triage**: the repair queue is sorted by **current surviving-shard count**, not arrival time. A chunk that dropped from 9/9 to 8/9 (still far from the loss threshold) waits behind chunks that dropped to 7/9 or 6/9. This ensures that *if* repair bandwidth is constrained, the chunks actually at risk of permanent loss are repaired first — durability is preserved even under a bandwidth cap.
@@ -913,11 +925,11 @@ stateDiagram-v2
 
 ### War Story 2: Sequential Object Keys Hotspot the Metadata Index — Broken, Then Fixed
 
-**Broken**: A customer ingesting time-series telemetry wrote one object per second per device, with keys of the form `telemetry/{deviceId}/2026-06-12T00:00:01Z.json` — a literal ISO-8601 timestamp as the trailing key component. The metadata index (§4.1) shards by `bucketId` and orders keys lexicographically within a shard's partition to support efficient prefix-based `LIST`.
+**Broken**: A customer ingesting time-series telemetry wrote one object per second per device, with keys of the form `telemetry/2026-06-12T00:00:01Z/{deviceId}.json`: a literal ISO-8601 timestamp in front of the device. The metadata index (§4.1) splits the keys into ranges in lexicographic order to support efficient prefix-based `LIST`.
 
-**Impact**: Because the timestamp suffix is **monotonically increasing**, every new object's key sorted lexicographically *after* every previously-written key for that bucket — meaning every single new write touched the **same lexicographic "end" of the same metadata-index partition**. As the customer scaled from a pilot (a few hundred devices) to production (tens of thousands of devices, each writing once per second), aggregate PUT volume for this one bucket climbed into the tens of thousands per second — and **all of it** landed on one metadata-index shard, because that shard owned the "current end" of the bucket's keyspace. The shard's write throughput became the bucket's throughput ceiling: PUT latency for this customer's bucket climbed from single-digit milliseconds to multiple seconds, while every *other* bucket on the same metadata-index cluster (whose keys didn't follow this pattern) remained perfectly healthy — making the issue look, from a cluster-wide dashboard, like an isolated customer problem rather than a systemic one, which delayed root-causing it.
+**Impact**: Because the timestamp is **monotonically increasing**, every new object's key sorted lexicographically *after* every previously-written key for that bucket — meaning every single new write touched the **same lexicographic "end" of the same metadata-index partition**. As the customer scaled from a pilot (a few hundred devices) to production (tens of thousands of devices, each writing once per second), aggregate PUT volume for this one bucket climbed into the tens of thousands per second — and **all of it** landed on one metadata-index shard, because that shard owned the "current end" of the bucket's keyspace. Splitting it did not help, because the upper half took every new write again. The shard's write throughput became the bucket's throughput ceiling: PUT latency for this customer's bucket climbed from single-digit milliseconds to multiple seconds, while every *other* bucket on the same metadata-index cluster (whose keys didn't follow this pattern) remained perfectly healthy — making the issue look, from a cluster-wide dashboard, like an isolated customer problem rather than a systemic one, which delayed root-causing it.
 
-**Fixed**: The customer's ingestion pipeline was changed to prepend a **hashed prefix** derived from `hash(deviceId)` (a stable, well-distributed 2-byte hex prefix) to each object key: `telemetry/{hashPrefix}/{deviceId}/2026-06-12T00:00:01Z.json`. Because `hashPrefix` is effectively random across devices (and unrelated to the monotonically-increasing timestamp), new writes now scatter across the lexicographic range spanned by all possible `hashPrefix` values — which, by construction, spans many metadata-index shards rather than concentrating on one. `LIST` operations that previously relied on a clean `telemetry/{deviceId}/` prefix scan now need to either iterate over all 256 possible `hashPrefix` values (a small, bounded fan-out) or maintain a secondary index if prefix-listing by device remains a hot query pattern — a real but manageable tradeoff (§5's tradeoff table) compared to a throughput ceiling that scaled with **time** rather than with **provisioned capacity**. This is the same fundamental tension [`./design_distributed_unique_id.md`](./design_distributed_unique_id.md) describes for time-ordered primary keys (§9 there): a key design that's great for range-scan locality is, by the same token, terrible for write distribution, and the fix is always some form of "add entropy to the part of the key that determines placement, keep the sortable part for query convenience."
+**Fixed**: The customer's ingestion pipeline was changed to prepend a **hashed prefix** derived from `hash(deviceId)` (one stable, well-distributed byte, written as two hex characters) to each object key: `telemetry/{hashPrefix}/2026-06-12T00:00:01Z/{deviceId}.json`. Because `hashPrefix` is effectively random across devices (and unrelated to the monotonically-increasing timestamp), new writes now scatter across the lexicographic range spanned by all possible `hashPrefix` values — which splits into many metadata-index shards under this load rather than concentrating on one. A `LIST` of one time span over all devices was one `telemetry/{time}` prefix scan and now runs once for each of the 256 possible `hashPrefix` values (a small, bounded fan-out). A reader of one device calculates its hash and scans that one prefix, or uses a secondary index if this is a hot query — a real but manageable tradeoff (§5's tradeoff table) compared to a throughput ceiling that scaled with **time** rather than with **provisioned capacity**. This is the same fundamental tension [`./design_distributed_unique_id.md`](./design_distributed_unique_id.md) describes for time-ordered primary keys (§9 there): a key design that's great for range-scan locality is, by the same token, terrible for write distribution, and the fix is always some form of "add entropy to the part of the key that determines placement, keep the sortable part for query convenience."
 
 ---
 
@@ -936,8 +948,8 @@ stateDiagram-v2
 ### Durability Probability Given Shard Annual Failure Rate
 
 - Per-shard AFR: **1%** (§4.2)
-- 6+3 scheme: P(data loss) ~= P(>=4 of 9 shards fail in the same repair window) ~= `1.2 x 10^-6`/object/year (§4.2's binomial-tail calculation)
-- With continuous background repair reducing the *effective* window during which a second/third/fourth failure must occur (from "until a human replaces a disk," ~days, to "until automated reconstruction completes," ~hours), the *effective* per-shard failure probability *within the repair window* drops by roughly 1-2 orders of magnitude, pushing the realized P(data loss) toward `10^-8` to `10^-11`/object/year — consistent with the advertised **11 nines (99.999999999%)** durability target (§1)
+- 6+3 scheme: P(data loss) ~= P(>=4 of 9 shards fail in one year with no repair) ~= `1.2 x 10^-6`/chunk/year (§4.2's binomial-tail calculation)
+- With continuous background repair the second, third and fourth failure must all fall into the repair window `w` after the first one, so the loss goes with the cube of the window: `9 x C(8,3) x p^4 x w^3` = `504 x p^4 x w^3`, with `w` in years. A window of a tenth of a year gives ~`5 x 10^-9`/chunk/year, and a hundredth (about 3.7 days) gives ~`5 x 10^-12`. Most objects are one chunk (§2), so a repair time of a few days or less is consistent with the advertised **11 nines (99.999999999%)** durability target (§1)
 - At **100 billion objects** (§2) and `10^-11`/object/year, expected loss = `100,000,000,000 x 10^-11` = **~1 object/year cluster-wide** — the "11 nines" figure translated into an absolute number an interviewer can sanity-check
 
 ### Metadata Index Sizing
@@ -945,7 +957,7 @@ stateDiagram-v2
 - 100 billion objects x ~1 KB/record (§2) = **~100 TB** of metadata
 - Metadata index uses 3x replication (§5 — small, latency-critical, cheap-repair tradeoff favors replication over erasure coding here): `100 TB x 3` = **~300 TB** raw metadata storage
 - At ~1-2 TB usable capacity per metadata-index node (favoring fast SSDs for low-latency lookups, distinct hardware profile from bulk object-storage nodes): `300 TB / 1.5 TB` ~= **~200 metadata-index nodes**
-- Sharded by `bucketId` (§4.1) across these ~200 nodes; with virtual-node-style rebalancing (cross-ref [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md) and [`./design_key_value_store.md`](./design_key_value_store.md)) to avoid the single-huge-bucket hotspot case (War Story 2) when one bucket's data volume vastly exceeds another's
+- Split by ranges of `(bucketId, objectKey)` (§4.1) into many partitions for each of these ~200 nodes, which split and move to other nodes under load (cross-ref [`../consistent_hashing/consistent_hashing.md`](../consistent_hashing/consistent_hashing.md) and [`./design_key_value_store.md`](./design_key_value_store.md)) to avoid the single-huge-bucket hotspot case (War Story 2) when one bucket's data volume vastly exceeds another's
 
 ### Repair Bandwidth Budget
 
@@ -994,7 +1006,7 @@ A: The wrong way (War Story 1) is FIFO, unbounded-bandwidth repair — reconstru
 
 **Q: What's the actual durability math behind "11 nines," and is it really 11 nines from day one?**
 **Short:** The raw 6+3 math gives about 6 nines per chunk per year; fast automated repair shortens the exposure window enough to reach 11 nines, so the figure depends on repair working.
-A: The raw combinatorics of a 6+3 scheme with 1% per-shard AFR give roughly `1.2 x 10^-6` probability of losing any given chunk in a year (§4.2, §10) — about "6 nines" on its own. The advertised 11 nines comes from **continuous background repair** shrinking the window during which additional failures must occur to cause loss from days (manual disk replacement) to hours (automated reconstruction) — this repair-driven reduction is what pushes realized durability from ~10^-6 to ~10^-11. So yes, the 11-nines figure already assumes the repair pipeline (§4.6, §8, War Story 1) is working — which is precisely why repair-queue health is a top-tier alerting metric (§8), not a nice-to-have.
+A: The raw combinatorics of a 6+3 scheme with 1% per-shard AFR give roughly `1.2 x 10^-6` probability of losing any given chunk in a year (§4.2, §10) — about "6 nines" on its own. The advertised 11 nines comes from **continuous background repair** shrinking the window in which the other three failures must occur from the whole year of that calculation to days or hours. The loss goes with the cube of the window — this repair-driven reduction is what pushes realized durability from ~10^-6 to ~10^-11. So yes, the 11-nines figure already assumes the repair pipeline (§4.6, §8, War Story 1) is working — which is precisely why repair-queue health is a top-tier alerting metric (§8), not a nice-to-have.
 
 **Q: How does the metadata index handle `LIST bucket` for a bucket with billions of keys without scanning everything?**
 **Short:** LIST is a bounded range scan over lexicographically ordered keys that stops at maxKeys, so its cost does not depend on the bucket's total key count.
@@ -1034,12 +1046,12 @@ A: By default, last-writer-wins — but that is the *unconditional* answer, and 
 The design consequence for this case study: the metadata layer must implement conditional commit at the same atomic point where it swaps the "latest" pointer, evaluating the precondition and the swap as one operation. That is a small change to §4.4's commit path and a large change to what the service can be used for — a store with compare-and-swap can host a transaction log, a lock, or a table format's manifest, and one without cannot.
 
 **Q: Why is `hash(key)`-based sharding for the metadata index not simply the obvious choice from the start?**
-**Short:** Pure hash sharding breaks the lexicographic order that makes LIST by prefix a single range scan, so the index shards by bucket and fixes hot buckets with hashed key prefixes.
-A: Because `LIST bucket, prefix=X` — a core required operation (§1) — depends on keys within a bucket being stored in **lexicographic order** so a prefix query is a contiguous range scan (§4.1). Pure hash-based sharding destroys that ordering: a prefix scan would have to fan out to every shard and merge results. The design instead shards by `bucketId` (preserving in-shard lexicographic order for `LIST`) and accepts that *pathological* per-bucket key patterns (sequential keys, War Story 2) can still hotspot a single bucket's shard — solved locally (hashed key prefixes) rather than by abandoning ordering globally.
+**Short:** Pure hash sharding breaks the lexicographic order that makes LIST by prefix a single range scan, so the index splits by key range and fixes hot ranges with hashed key prefixes.
+A: Because `LIST bucket, prefix=X` — a core required operation (§1) — depends on keys within a bucket being stored in **lexicographic order** so a prefix query is a contiguous range scan (§4.1). Pure hash-based sharding destroys that ordering: a prefix scan would have to fan out to every shard and merge results. The design instead splits the index by ranges of `(bucketId, objectKey)` (preserving lexicographic order for `LIST`) and accepts that *pathological* per-bucket key patterns (sequential keys, War Story 2) can still hotspot the last range of a bucket — solved locally (hashed key prefixes) rather than by abandoning ordering globally.
 
 **Q: How would this design need to change to support a billion-object bucket with extremely high single-bucket write throughput?**
-**Short:** Sub-shard a bucket's metadata by hashing part of the key, which lifts the one-shard write ceiling but turns an unprefixed LIST into a fan-out and merge.
-A: The single-`bucketId`-shard model (§4.1) becomes the bottleneck — one bucket's metadata can't exceed one shard's throughput. The fix is **sub-sharding within a bucket**, typically by hashing a configurable portion of the key (the same hashed-prefix technique from War Story 2/§8, but applied proactively rather than reactively) so a single bucket's metadata spans many shards. The cost is that `LIST bucket` (without a matching prefix) becomes a fan-out-and-merge across those sub-shards instead of a single contiguous scan — an explicit instance of §5's ordering-vs-distribution tradeoff, just applied at a finer grain.
+**Short:** Range splits spread a bucket only if its writes spread over the keys; hashing part of the key lifts the ceiling for ordered keys but turns an ordered LIST into a fan-out and merge.
+A: Range partitions (§4.1) already put a bucket this large on many shards, but new writes can still go to one of them: keys in time order all land in the last range, and a split comes only after the load. The fix is **sub-sharding within a bucket**, typically by hashing a configurable portion of the key (the same hashed-prefix technique from War Story 2/§8, but applied proactively rather than reactively) so a single bucket's metadata spans many shards. The cost is that `LIST bucket` (without a matching prefix) becomes a fan-out-and-merge across those sub-shards instead of a single contiguous scan — an explicit instance of §5's ordering-vs-distribution tradeoff, just applied at a finer grain.
 
 ---
 

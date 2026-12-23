@@ -345,14 +345,14 @@ CREATE INDEX idx_posts_cursor ON posts (created_at DESC, id DESC);
 
 **Read it like this.** `OFFSET` is not a seek, it is a *count*. The engine has no way to jump to
 row 100,000 — it must produce rows 1 through 100,000, throw them away, and then start returning
-results. So the work per page is `page_number x page_size + page_size`, while keyset pagination
+results. So the work per page is `(page_number - 1) x page_size + page_size`, while keyset pagination
 does one `O(log n)` index descent and then reads exactly `page_size` rows, forever.
 
 | Symbol | What it is |
 |--------|------------|
 | `page_size` | Rows per page, the `LIMIT`. 20 here |
 | `page_number` | Which page is being requested. The multiplier `OFFSET` cannot escape |
-| rows touched | `page_number x page_size + page_size` for OFFSET; `page_size` for keyset |
+| rows touched | `(page_number - 1) x page_size + page_size` for OFFSET; `page_size` for keyset |
 | cursor | The last row's sort-key values, `(created_at, id)`. Replaces the counter with a seek |
 | row-value compare | `(a, b) < (x, y)` — one index seek, not `a < x OR (a = x AND b < y)` |
 
@@ -393,6 +393,8 @@ xychart-beta
     line "OFFSET" [20, 20000, 40000, 60000, 80000, 100000]
     line "keyset" [20, 20, 20, 20, 20, 20]
 ```
+
+<!-- clip offset-counts-keyset-seeks -->
 
 ### N+1 Detection and Fix
 
@@ -459,6 +461,8 @@ Note what the batch row buys: it does not remove a single row of database work, 
 trips. That is also why the same code is fast on a developer laptop — a local socket has a
 `round_trip` near 0.2 ms, so the identical N=500 loop costs 100 ms and never gets noticed until
 the app runs across a network.
+
+<!-- clip n-plus-one-round-trips -->
 
 ### Window Functions
 
@@ -535,7 +539,7 @@ ps.executeBatch();
 - **work_mem too low**: A hash join query was spilling to disk (HashJoin node showing "Batches: 8"). Setting `SET work_mem = '512MB'` for the session: Batches dropped to 1, query time from 45s to 3s.
 
 **Stated plainly.** `Batches: N` is a division you can do yourself: `N = build_side_bytes /
-work_mem`, rounded up to a power of two. `Batches: 1` means the hash table fit in memory and
+(work_mem x hash_mem_multiplier)`, rounded up to a power of two (the multiplier is 2 by default). `Batches: 1` means the hash table fit in memory and
 nothing touched disk; anything above 1 means the engine partitioned *both* sides, wrote
 `(N-1)/N` of each to temp files, and read them all back. The jump from 1 to 2 is where a query
 changes character, not the jump from 8 to 16.
@@ -548,33 +552,33 @@ changes character, not the jump from 8 to 16.
 | `Batches: N` | Partitions the join was split into. `1` = fully in memory, no temp files |
 | `(N-1)/N` | Fraction of each side written to temp files and read back |
 
-**Walk one example.** A build side of 1,000,000 rows at 32 bytes per hash entry, probed by
+**Walk one example.** A build side of 1,000,000 rows at 64 bytes per hash entry, probed by
 10,000,000 rows, under the default `work_mem`:
 
 ```
-  build side = 1,000,000 x 32 =  32,000,000 bytes =  30.5 MiB
-  probe side = 10,000,000 x 32 = 320,000,000 bytes = 305.2 MiB
+  build side = 1,000,000 x 64 =  64,000,000 bytes =  61.0 MiB
+  probe side = 10,000,000 x 64 = 640,000,000 bytes = 610.4 MiB
 
-  AT work_mem = 4 MB
-    batches      = ceil(30.5 / 4) = 8           <- the "Batches: 8" in the plan
+  AT work_mem = 4 MB, a hash grant of 4 x 2 = 8 MB
+    batches      = ceil(61.0 / 8) = 8           <- the "Batches: 8" in the plan
     spilled      = (8-1)/8 = 87.5% of each side
-    written      = 0.875 x (30.5 + 305.2) = 293.7 MiB
-    read back    = 293.7 MiB
-    extra disk I/O                          = 587.5 MiB
+    written      = 0.875 x (61.0 + 610.4) = 587.5 MiB
+    read back    = 587.5 MiB
+    extra disk I/O                          = 1,175.0 MiB
 
-  AT work_mem = 512 MB
-    batches      = ceil(30.5 / 512) = 1
+  AT work_mem = 512 MB, a hash grant of 1,024 MB
+    batches      = ceil(61.0 / 1,024) = 1
     extra disk I/O                          = 0 MiB
 ```
 
-587.5 MiB of temp-file traffic that did not need to exist — which is what 45s versus 3s buys.
+1,175 MiB of temp-file traffic that did not need to exist — which is what 45s versus 3s buys.
 Note the asymmetry worth remembering: the *build* side is what you must size `work_mem` against
-(30.5 MiB here), but the *probe* side is what dominates the spill volume (305.2 MiB, 91% of it).
+(61.0 MiB here), but the *probe* side is what dominates the spill volume (610.4 MiB, 91% of it).
 Sizing on the small number protects you from the big one.
 
 **Why `work_mem` is not just "set it high".** As Section 9 notes, the budget is per *operation*,
 not per query. This plan has a hash join and a sort; at `work_mem = 512MB` one session can hold
-1 GB, and 100 concurrent sessions can request 100 GB. That is why the fix here is `SET work_mem`
+1.5 GB, and 100 concurrent sessions can request 150 GB. That is why the fix here is `SET work_mem`
 for the one heavy session rather than an edit to `postgresql.conf`.
 
 ---
@@ -773,9 +777,9 @@ Window functions compute aggregations over a sliding window of rows related to t
 A CTE referenced once is inlined and plans identically to a subquery, so predicates from the outer query are pushed inside and indexes are used. Three conditions must hold for that inlining: the CTE is referenced exactly once, it is not `RECURSIVE`, and it contains no volatile functions and no data-modifying statement. Break any of them and PostgreSQL materialises the CTE into a temporary result instead, at which point it becomes an optimization fence — `WITH base AS (SELECT * FROM large_table) SELECT * FROM base b1 JOIN base b2 ...` scans `large_table` in full despite an index on `id`, because the two references force materialisation. Both behaviours are controllable: `AS MATERIALIZED` forces the fence (useful to evaluate an expensive CTE once rather than per reference), `AS NOT MATERIALIZED` forces inlining even for a multiply-referenced CTE. Read the plan rather than guessing — a materialised CTE appears as its own `CTE Scan` node.
 
 **Q: How does the hash join use work_mem and what happens when it spills?**
-**Short:** A hash join spills to disk in batches once its build side exceeds work_mem, adding costly re-reads.
+**Short:** A hash join spills to disk in batches once its build side exceeds work_mem x hash_mem_multiplier, adding costly re-reads.
 
-The planner allocates `work_mem` (default 4MB) for the hash table of the smaller input. If the smaller input fits in `work_mem`, all rows are in memory and the probe phase is pure memory operations. If the input exceeds `work_mem`, PostgreSQL uses "batch hashing": splits the hash table into batches that fit in memory, processes one batch at a time (requires re-reading the probe side multiple times). EXPLAIN output: `Batches: 8` means the join was partitioned 8 ways; batch 1 is processed in memory while batches 2-8 of BOTH sides are written to temp files and read back once each, so roughly `(N-1)/N` = 87.5% of each input makes a round trip to disk. Fix: `SET work_mem = 'N MB'` for the session before the query. Warning: work_mem applies per sort/hash operation, per query. At 100 concurrent sessions, global `work_mem = 1GB` could allocate 100GB.
+The planner allocates `work_mem` (default 4MB) times `hash_mem_multiplier` (default 2) for the hash table of the smaller input. If the smaller input fits in that grant, all rows are in memory and the probe phase is pure memory operations. If the input exceeds the grant, PostgreSQL uses "batch hashing": splits the hash table into batches that fit in memory, processes one batch at a time (requires re-reading the probe side multiple times). EXPLAIN output: `Batches: 8` means the join was partitioned 8 ways; batch 1 is processed in memory while batches 2-8 of BOTH sides are written to temp files and read back once each, so roughly `(N-1)/N` = 87.5% of each input makes a round trip to disk. Fix: `SET work_mem = 'N MB'` for the session before the query. Warning: work_mem applies per sort/hash operation, per query. At 100 concurrent sessions, global `work_mem = 1GB` could allocate 100GB.
 
 **Q: What is the difference between EXISTS and IN for subqueries in performance terms?**
 **Short:** PostgreSQL pulls both IN and EXISTS up into the same semi-join, so speed matches; the real difference is NOT IN returning no rows when the subquery has a NULL.

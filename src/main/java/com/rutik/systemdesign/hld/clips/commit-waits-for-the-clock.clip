@@ -8,7 +8,7 @@ E database 3,1.35 purple h=36 "server B"
 P plot 2,4.9 w=320 h=20 x=0..40 y=0..1 tick=10
 n0 text 0.667,5.4 "0"
 n2 text 2,5.4 "20"
-n4 text 3.3,5.4 "40"
+n4 text 3.333,5.4 "40"
 x text 0.62,6 left "true time, in ms"
 ZA cells 1.2,3 orange "_ _" side=52 tall=26 "clock of server A"
 ZB cells 2.4,3.95 purple hidden "_ _" side=52 tall=26 "clock of server B"
@@ -17,6 +17,7 @@ S mark P:19,0 gold hidden "stamp 19"
 S2 mark P:36,0 green hidden "stamp 36"
 Q plot 2,4.9 w=320 h=20 x=0..1100 y=0..1 tick=100 hidden
 m0 text 0.667,5.4 hidden "0"
+m1 text 1.879,5.4 hidden "500"
 m2 text 3.091,5.4 hidden "1,000"
 ZC cells 1.394,3 red hidden "_ _" side=68.7 tall=26 "a worse clock of server A"
 T2 dot Q:300,0 blue hidden "now: 300"
@@ -55,21 +56,21 @@ then move ZA 1.8,3
 move T P:17,0
 count T 12..17 "now: #"
 fill b1 5/14
-count b1 0..5 "waits # ms"
-then move ZA 2.133,3
+then set b1 "waits 5 ms"
+move ZA 2.133,3
 move T P:22,0
 count T 17..22 "now: #"
 fill b1 10/14
-count b1 5..10 "waits # ms"
-then move ZA 2.4,3
+then set b1 "waits 10 ms"
+move ZA 2.4,3
 move T P:26,0
 count T 22..26 "now: #"
 fill b1 1
-count b1 10..14 "waits # ms"
+then set b1 "waits 14 ms"
 
 > The clock of server B is past 19 too. Only now the user hears "saved".
 quote every correct clock in the system reads a time larger than `s`
-show ZB from E
+show ZB
 then send D U "saved" green
 
 > So a write that starts later gets a higher stamp, on any server: here 36.
@@ -90,7 +91,7 @@ example 100 200 300 400 500 600 700 800 1,000 the moments of a third write on a 
 quote e = 250 ms  -> wait about 500 ms
 quote Commit wait converts clock uncertainty directly into write latency.
 hide ZA+ZB+T+S+S2+P+n0+n2+n4
-then show Q+m0+m2+ZC+T2+b2
+then show Q+m0+m1+m2+ZC+T2+b2
 fill b1 14/500
 send U D "write" wait
 then show S3 from ZC[1]

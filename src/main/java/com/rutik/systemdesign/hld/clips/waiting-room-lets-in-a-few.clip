@@ -1,64 +1,64 @@
 # Waiting room: how a small shop survives a huge crowd
 writer hld-07
 page hld/case_studies/design_flash_sale_ticketing.md
-stage 3 7.7 50
+stage 3 8.4 50
 U users 2,1.1 blue h=30 "buyers"
 W cells 2,3.05 grey hidden "_" side=316 tall=58 "waiting room"
-G gate 1.3,4.85 gold hidden h=32 beside "gate" "2,000 a second"
+G gate 1.3,4.95 gold hidden h=32
+gt text 1.95,4.2 left hidden "gate: 2,000 a second"
 K server 2.8,6 green h=36 "shop"
-b bar 1.95,6.95 green w=160 1 "seats" "50,000 left"
-n text 2,7.5 "1 dot = 50,000 people"
-d0 dot 0.790,2.4 blue hidden
+b bar 1.95,7 green w=160 1 "seats" "50,000 left"
+c bar 1.95,7.5 grey w=160 0 "time" ""
+n text 2,8.05 "1 dot = 50,000 people"
+d0 dot 0.79,2.4 blue hidden
 d1 dot 1.032,2.4 blue hidden
 d2 dot 1.274,2.4 blue hidden
 d3 dot 1.516,2.4 blue hidden
 d4 dot 1.758,2.4 blue hidden
-d5 dot 2.000,2.4 blue hidden
+d5 dot 2.0,2.4 blue hidden
 d6 dot 2.242,2.4 blue hidden
 d7 dot 2.484,2.4 blue hidden
 d8 dot 2.726,2.4 blue hidden
 d9 dot 2.968,2.4 blue hidden
-d10 dot 3.210,2.4 blue hidden
-d11 dot 1.125,3.3 blue hidden
-d12 dot 1.375,3.3 blue hidden
-d13 dot 1.625,3.3 blue hidden
-d14 dot 1.875,3.3 blue hidden
-d15 dot 2.125,3.3 blue hidden
-d16 dot 2.375,3.3 blue hidden
-d17 dot 2.625,3.3 blue hidden
-d18 dot 2.875,3.3 blue hidden
-d19 dot 3.125,3.3 blue hidden
-t1 value 1.3,3.3 gold hidden "10,000"
-t2 value 1.3,3.3 gold hidden "10,000"
-t3 value 1.3,3.3 gold hidden "10,000"
-t4 value 1.3,3.3 gold hidden "10,000"
-t5 value 1.3,3.3 gold hidden "10,000"
-example 1 10,000 20,000 30,000 40,000 one dot for 50,000 people, and the seats left after each 5 seconds of the gate
+d10 dot 3.21,2.4 blue hidden
+d12 dot 1.125,3.3 grey hidden
+d13 dot 1.375,3.3 grey hidden
+d14 dot 1.625,3.3 grey hidden
+d15 dot 1.875,3.3 grey hidden
+d16 dot 2.125,3.3 grey hidden
+d17 dot 2.375,3.3 grey hidden
+d18 dot 2.625,3.3 grey hidden
+d19 dot 2.875,3.3 grey hidden
+g bar 1.05,3.3 blue hidden w=60 1 "" "the first 50,000"
+t value 1.3,4 blue hidden "10,000 with ticket"
+example 1 10,000 20,000 30,000 40,000 one dot for 50,000 people, and the seats left after each group of 10,000
 
 > A shop starts to sell 50,000 seats. After 5 seconds 550,000 people are there.
 quote **50,000 seats**
 quote 0-5s | 550,000 (55% of total)
 math 550000 / 50000 = 11
 show d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10 from U
+fill c 5/60
+then set c "5 s"
 expect 11 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10 blue
 
 > The wrong way: all of them go to the shop at once. It falls over.
 quote so the purchase path (§4.b) never sees more concurrent checkouts than it was load-tested against
-move d0 0.790,4.9
-move d1 1.032,4.9
-move d2 1.274,4.9
-move d3 1.516,4.9
-move d4 1.758,4.9
-move d5 2.000,4.9
-move d6 2.242,4.9
-move d7 2.484,4.9
-move d8 2.726,4.9
-move d9 2.968,4.9
-move d10 3.210,4.9
+move d0 2.533,5.4
+move d1 2.533,5.72
+move d2 2.533,6.04
+move d3 2.575,5.08
+move d4 2.692,4.98
+move d5 2.8,4.96
+move d6 2.908,4.98
+move d7 3.025,5.08
+move d8 3.067,5.4
+move d9 3.067,5.72
+move d10 3.067,6.04
 then fail K
 paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10 red
 
-> Go back. Now all go to a waiting room. It only gives out numbers, so it is fast.
+> Go back. Now all go to a waiting room. It sells nothing, so it can be huge.
 quote The waiting room is deliberately the *dumbest, cheapest, most horizontally-scalable* tier in the stack
 heal K green
 paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10 blue
@@ -79,56 +79,107 @@ expect 11 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10 blue
 > A gate lets in 2,000 a second: 10,000 in 5 seconds. Each gets a ticket.
 quote say **2,000 admissions/sec**
 quote issues a short-lived, signed token
+quote so the gate opens at T+5 s
 math 2000 * 5 = 10000
-show G
-then dim d10
-show t1 from d10
-then move t1 1.3,4.85
-then move t1 1.3,5.65
+math 5 + 5 = 10
+show G+gt
+hide d10
+show g from g
+set t "10,000"
+then fill g 4/5
+show t
+then move t 1.3,4.95
+fill c 10/60
+set c "10 s"
+then set t "10,000 with ticket"
+paint t gold
+move t 1.3,5.85
 
-> The shop checks the ticket by itself and sells. This load it can carry.
+> The shop checks each ticket by itself, and sells one seat to each person.
 quote it must be independently verifiable by the purchase service without a round-trip back to the waiting room
-move t1 K
-then hide t1
+move t K
+then paint t green
+then hide t
 fill b 4/5
 set b "40,000 left"
 
-> The next groups follow. After about 25 seconds all 50,000 seats are sold.
+> More groups follow. In 25 seconds the gate lets in 50,000, one for each seat.
 quote the entire sale's inventory is admitted-for within ~25 seconds
 quote if every admitted buyer purchases at least one seat
-show t2 from d10
-then move t2 1.3,5.65
-then move t2 K
-then hide t2
+math 5 + 25 = 30
+example 15 20 25 the time after each group of 5 seconds
+move t 1.3,4
+set t "10,000"
+paint t blue
+then fill g 3/5
+show t
+then move t 1.3,4.95
+then set t "10,000 with ticket"
+paint t gold
+move t 1.3,5.85
+then move t K
+then hide t
 fill b 3/5
 set b "30,000 left"
-then show t3 from d10
-then move t3 1.3,5.65
-then move t3 K
-then hide t3
+fill c 15/60
+set c "15 s"
+then move t 1.3,4
+set t "10,000"
+paint t blue
+then fill g 2/5
+show t
+then move t 1.3,4.95
+then set t "10,000 with ticket"
+paint t gold
+move t 1.3,5.85
+then move t K
+then hide t
 fill b 2/5
 set b "20,000 left"
-then show t4 from d10
-then move t4 1.3,5.65
-then move t4 K
-then hide t4
+fill c 20/60
+set c "20 s"
+then move t 1.3,4
+set t "10,000"
+paint t blue
+then fill g 1/5
+show t
+then move t 1.3,4.95
+then set t "10,000 with ticket"
+paint t gold
+move t 1.3,5.85
+then move t K
+then hide t
 fill b 1/5
 set b "10,000 left"
-then show t5 from d10
-then move t5 1.3,5.65
-then move t5 K
-then hide t5
+fill c 25/60
+set c "25 s"
+then move t 1.3,4
+set t "10,000"
+paint t blue
+then fill g 0/5
+show t
+then move t 1.3,4.95
+then set t "10,000 with ticket"
+paint t gold
+move t 1.3,5.85
+then move t K
+then hide t
 fill b 0/5
 set b "0 left"
-hide d10
-expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10 blue
+fill c 30/60
+set c "30 s"
+hide g
+expect 10 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 blue
 
 > After 60 seconds, 1,000,000 came. 950,000 hear "sold out". The shop stands.
 quote **1,000,000 buyers** hitting the gate within **60 seconds**
 math 1000000 - 50000 = 950000
 math 950000 / 50000 = 19
-show d11+d12+d13+d14+d15+d16+d17+d18+d19 from U
-then send K W "sold out" red
-then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d11+d12+d13+d14+d15+d16+d17+d18+d19 grey
-set n "19 dots of 50,000 = 950,000 people without a seat"
-expect 19 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d11+d12+d13+d14+d15+d16+d17+d18+d19 grey
+send K G "sold out" red
+then send G W red
+then paint d0+d1+d2+d3+d4+d5+d6+d7+d8+d9 grey
+paint d10 grey
+then show d10+d12+d13+d14+d15+d16+d17+d18+d19 from U
+fill c 1
+then set c "60 s"
+expect 19 d0+d1+d2+d3+d4+d5+d6+d7+d8+d9+d10+d12+d13+d14+d15+d16+d17+d18+d19 grey

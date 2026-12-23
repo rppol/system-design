@@ -146,6 +146,8 @@ COMMIT;
 
 Best for: low-conflict workloads (most reads succeed without conflicting writes). Higher throughput, no blocking. More complex retry logic in application.
 
+<!-- clip version-check-retry -->
+
 The "low-conflict" qualifier is quantifiable. If `p` is the probability a given attempt loses the version check, the expected number of attempts is:
 
 ```
@@ -334,6 +336,8 @@ A record lock protects a value; a gap lock protects an absence. Phantom preventi
 
 The lock reaches to `50` even though the query stopped at `45`, because `(30, 50]` is the smallest next-key unit containing `45` — InnoDB cannot lock "up to 45" without knowing 45 is a boundary, and it is not one. Gap width is set by the data, not the predicate.
 
+<!-- clip gap-lock-blocks-inserts -->
+
 **Why this is an availability risk, not just a correctness detail.** Sparse indexes make gaps enormous. If the orders table has one row per day and a reporting query takes `FOR UPDATE` over a month, the gaps between those daily keys cover every possible insert for the month — which is precisely the 80% insert-rate collapse described in Pitfall 3. Dropping to `READ COMMITTED` removes gap locks entirely (accepting phantoms) and is the standard fix for read-only reporting connections.
 
 **MVCC snapshot isolation vs. SSI (write skew).** Two transactions each read `X=0, Y=0`, each write only the variable the other didn't touch, and both commit cleanly under plain snapshot isolation — yet the combined result violates an invariant neither transaction could see alone.
@@ -491,6 +495,8 @@ UPDATE accounts SET balance = balance + 100 WHERE id = GREATEST(1, 2);  -- id=2 
 -- LEAST/GREATEST, not MIN/MAX: MIN and MAX are aggregates and take one argument
 COMMIT;
 ```
+
+<!-- clip deadlock-two-transfers -->
 
 **What it means.** "A deadlock needs two transactions to disagree about the order of the same locks — so if every transaction sorts its locks the same way, disagreement becomes impossible and the deadlock rate drops to exactly zero."
 

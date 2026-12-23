@@ -6,6 +6,8 @@ A user 1.03,5 blue h=36 "Alice" "likes Bob"
 B user 2.97,5 orange h=36 "Bob" "likes Alice"
 L cells 2,18.2 grey "_|_" side=210 tall=30 below "likes in the store"
 C cells 2,18.2 grey hidden "_ _" side=112 tall=44 below "one card for Alice and Bob"
+ka value 1.52,13.4 blue hidden "like"
+kb value 2.48,13.4 orange hidden "like"
 M value 2,24.8 green hidden "one match"
 t text 2,24.8 ""
 
@@ -27,30 +29,34 @@ paint L[1] orange
 then set t "two likes, no match"
 expect 0 M
 
-> Go back. The two now share one card. The like of Alice ticks her side.
+> Go back. Now both share one card. It takes one like at a time: first Alice.
 quote key the state by the unordered pair and make the match a conditional transition on one row
+quote Row locking serializes the two likers
 set t ""
 hide L
 set C[0] "Alice: no"
 set C[1] "Bob: no"
 then show C
-then send A C "like" blue
-send B C "like" orange late
-then set C[0] "Alice: yes"
+then show ka from A
+show kb from B
+then move ka C[0]
+then hide ka
+set C[0] "Alice: yes"
 paint C[0] blue
 expect 1 C blue
 
-> The like of Bob had to wait. Now it ticks his side, and both sides say yes.
-quote Row locking serializes the two likers
+> Then the like of Bob ticks his side. It is the second yes and makes the match.
+quote this like created the match
 quote only the transaction that sees both flags true
-arrive B C
-then set C[1] "Bob: yes"
+move kb C[1]
+then hide kb
+set C[1] "Bob: yes"
 paint C[1] orange
 then show M
 expect 1 M green
 
-> The second like makes the match, once. Both people hear about it.
-quote this like created the match
+> There is one match, not two. Both people hear about it.
+quote Fire the match exactly once
 send C A+B "match" green
 
 > The like of Bob arrives again. The match is there already, so nothing changes.

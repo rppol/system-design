@@ -111,6 +111,8 @@ contention, but wastes work and can starve under heavy contention, where most at
 the race and retry. §6.2 and §6.3 work this pattern with a SQL version column and a
 DynamoDB conditional write.
 
+<!-- clip version-check-retry -->
+
 ### 4.3 Leases with Fencing Tokens
 
 A time-bounded lock: "you may act as the holder until this lease expires, unless you renew

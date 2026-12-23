@@ -63,8 +63,8 @@ Judge cost is CPU time, not requests. These are blended assumptions across langu
 | Compile (C++ `-O2`, Java `javac`; 0 for Python) | 0.6 core-s blended | 0.6 core-s blended |
 | Execute tests | 3 samples x 0.05 s = 0.15 core-s | 60 tests x 0.035 s = 2.1 core-s |
 | Sandbox setup and teardown per test | 3 x 0.015 s = 0.05 core-s | 60 x 0.015 s = 0.9 core-s |
-| Early exit on first failure (40% of submits fail near test 20) | - | saves ~0.4 core-s blended |
-| **Total** | **~0.8, round to 1.0 core-s** | **~3.2, round to 3.5 core-s** |
+| Early exit on first failure (40% of submits fail near test 20) | - | saves ~0.8 core-s blended |
+| **Total** | **~0.8, round to 1.0 core-s** | **~2.8, round to 3.5 core-s** |
 
 Rounding up is deliberate. A judge that runs out of cores does not degrade gracefully: queued jobs wait, and a job that waits too long makes the contest ranking look unfair.
 
@@ -182,7 +182,6 @@ stateDiagram-v2
     Running --> Queued : expired, attempt + 1
     Compiling --> Queued : expired, attempt + 1
     Queued --> SystemError : attempts exhausted
-    Judged --> Queued : admin rejudge
     CompileError --> [*]
     Judged --> [*]
     SystemError --> [*]
@@ -212,7 +211,7 @@ public final class SubmissionService {
             return existing.get();
         }
         // 2. Rate limit per lane. Runs: 10 per minute. Submits: 6 per minute.
-        Lane lane = req.isContest() ? Lane.CONTEST : (req.isRun() ? Lane.RUN : Lane.SUBMIT);
+        Lane lane = req.isRun() ? Lane.RUN : (req.isContest() ? Lane.CONTEST : Lane.SUBMIT);
         if (!limiter.tryAcquire(user, lane)) {
             throw new TooManyRequests(lane.retryAfter());
         }
@@ -223,7 +222,7 @@ public final class SubmissionService {
         // 4. Persist first, enqueue second. The unique index on
         //    (user_id, idempotency_key) makes a concurrent duplicate fail here.
         SubmissionId id = repo.insertQueued(user, idempotencyKey, req, KEY_TTL);
-        queue.enqueue(new JudgeJob(id, lane, req.problemId(), req.language(), 1));
+        queue.enqueue(new JudgeJob(id, user, lane, req.problemId(), req.language(), 1));
         return id;
     }
 }
@@ -246,7 +245,8 @@ A single FIFO queue fails in two ways that §9 War Story 3 describes in detail. 
 ```java
 public final class FairDispatcher {
     private final Map<Lane, Deque<JudgeJob>> lanes = new EnumMap<>(Lane.class);
-    private final Map<UserId, Integer> inFlight = new ConcurrentHashMap<>();
+    private record UserLane(UserId user, Lane lane) {}
+    private final Map<UserLane, Integer> inFlight = new ConcurrentHashMap<>();
     private final int[] weights = {6, 3, 1};           // CONTEST, SUBMIT, RUN
     private int cursor = 0;
     private int creditsLeft = weights[0];
@@ -270,9 +270,10 @@ public final class FairDispatcher {
     private Optional<JudgeJob> pollEligible(Deque<JudgeJob> q, Lane lane) {
         for (Iterator<JudgeJob> it = q.iterator(); it.hasNext(); ) {
             JudgeJob j = it.next();
-            if (inFlight.getOrDefault(j.user(), 0) < lane.perUserCap()) {
+            UserLane key = new UserLane(j.user(), lane);
+            if (inFlight.getOrDefault(key, 0) < lane.perUserCap()) {
                 it.remove();
-                inFlight.merge(j.user(), 1, Integer::sum);
+                inFlight.merge(key, 1, Integer::sum);
                 return Optional.of(j);
             }
         }
@@ -280,7 +281,7 @@ public final class FairDispatcher {
     }
 
     public void onFinished(JudgeJob j) {
-        inFlight.merge(j.user(), -1, Integer::sum);
+        inFlight.merge(new UserLane(j.user(), j.lane()), -1, Integer::sum);
     }
 
     private void advance() {
@@ -290,9 +291,9 @@ public final class FairDispatcher {
 }
 ```
 
-The scan in `pollEligible` is linear, which is fine for a dispatcher that holds a few thousand jobs per partition. At larger depth, keep one sub-queue per user and a round-robin ring of users with work, which is the deficit round robin shape. Either way the dispatcher is partitioned by `problemId` hash across a few instances, so no single process holds the whole backlog.
+The scan in `pollEligible` is linear, which is fine for a dispatcher that holds a few thousand jobs per partition. At larger depth, keep one sub-queue per user and a round-robin ring of users with work, which is the deficit round robin shape. Either way the dispatcher is partitioned by `userId` hash across a few instances, so no single process holds the whole backlog, all jobs of one user are counted against the cap in one place, and a popular contest problem does not overload one instance.
 
-**At-least-once delivery, exactly-once verdict.** A worker leases a job with a 60 s visibility timeout. If the worker host dies, the lease expires and another worker gets the job with `attempt + 1`. Now two workers may both finish the same submission: the dead one was only slow. The submission service accepts a result only for the current attempt:
+**At-least-once delivery, exactly-once verdict.** A worker leases a job with a 60 s visibility timeout, and the host agent renews the lease every 20 s while the job runs. Without the renewal a slow but healthy job would run twice: 60 tests of 0.95 s with 2 re-runs each take 171 s. If the worker host dies, the lease expires and another worker gets the job with `attempt + 1`. Now two workers may both finish the same submission: the first one was not dead, only cut off from the queue. The submission service accepts a result only for the current attempt:
 
 ```sql
 -- Fenced verdict write. A late result from attempt 1 cannot overwrite attempt 2.
@@ -460,7 +461,7 @@ public final class VerdictPolicy {
         while (extra < MAX_EXTRA_RUNS && nearLimit(best, lim)) {
             RunResult again = runner.run(tc, lim);
             if (again.cpuMillis() < best.cpuMillis()) {
-                best = again;                            // noise only adds time
+                best = again;                            // boost off, one host class: noise only adds time
             }
             extra++;
         }
@@ -815,7 +816,7 @@ The gap between 17 hosts at the daily average and 62 hosts at a contest peak is 
 A judge slot is a pinned core. At 80% utilization, a burst means queued jobs, and the only way to drain faster is more slots, which take minutes to add. More importantly, high utilization on a host raises memory-bandwidth and cache contention between neighbouring cores even with SMT off, which feeds back into timing noise. The queueing side follows [`../../backend/queueing_theory_for_capacity/queueing_theory_for_capacity.md`](../../backend/queueing_theory_for_capacity/queueing_theory_for_capacity.md): wait time grows sharply past the knee, and a judge's service time (3.5 s) is long, so the knee costs seconds, not milliseconds.
 
 ### Queue Depth by Little's Law
-At the contest peak, about 450 jobs/s enter (100 contest submits + 116 daily submits + 231 daily runs, rounded). With an average service time of about 2.9 core-s per job (1,287 busy cores / ~450 jobs/s), Little's Law gives about **1,300 jobs in service** at any moment, matching the busy-core count. If the queue wait target is 2 s, at most 900 jobs may be waiting (450 jobs/s x 2 s). The dispatcher alerts when depth passes 900.
+At the contest peak, about 750 jobs/s enter (100 contest submits + 300 contest runs + 116 daily submits + 231 daily runs, rounded). With an average service time of about 1.7 core-s per job (1,287 busy cores / ~750 jobs/s), Little's Law gives about **1,300 jobs in service** at any moment, matching the busy-core count. If the queue wait target is 2 s, at most 1,500 jobs may be waiting (750 jobs/s x 2 s). The dispatcher alerts when depth passes 1,500.
 
 ### Test Data Cache
 4.5 GB hot set per worker on a 100 GB NVMe volume leaves room for the full 31.5 GB catalog on hosts that serve practice traffic. Contest hosts only need the contest's packs, a few hundred MB.
@@ -861,11 +862,11 @@ Wall time includes every moment the program was descheduled because of another p
 
 **Q: The same code got Accepted, then Time Limit Exceeded. Where do you look?**
 **Short:** Timing noise near the limit: frequency scaling, boost, SMT siblings, core migration, or mixed host classes.
-First check the host class of each run: different CPU models make the limit mean different things unless calibrated. Then check host settings against the reproducibility list: performance governor, boost off, pinned cores, SMT off, no ASLR, no THP, no swap. Finally check the re-run policy: a measurement within 10% of the limit should be re-run and judged on the minimum, because noise only adds time (§4.d).
+First check the host class of each run: different CPU models make the limit mean different things unless calibrated. Then check host settings against the reproducibility list: performance governor, boost off, pinned cores, SMT off, no ASLR, no THP, no swap. Finally check the re-run policy: a measurement within 10% of the limit should be re-run and judged on the minimum, because with these settings noise only adds time (§4.d).
 
 **Q: Why judge on the minimum of the re-runs and not the average?**
-**Short:** Noise from the host only ever adds time to a deterministic program, so the minimum is the closest estimate of its true cost.
-Nothing on a host makes a deterministic program finish faster than its real work: interrupts, cache misses from neighbours and migrations all add time. The average mixes that noise into the verdict, so a program at 0.97 s true cost can average 1.02 s and fail. The minimum filters the noise. Only programs near the limit are re-run, so the extra cost is small.
+**Short:** With boost off and one class of host, noise only adds time to a deterministic program, so the minimum is the closest estimate of its true cost.
+With boost off and one class of host, nothing makes a deterministic program finish faster than its real work: interrupts, cache misses from neighbours and migrations all add time. The average mixes that noise into the verdict, so a program at 0.97 s true cost can average 1.02 s and fail. The minimum filters the noise. Only programs near the limit are re-run, so the extra cost is small.
 
 **Q: How do you stop one submission from reading another user's output or the hidden expected answers?**
 **Short:** A fresh box per test with its own mount namespace, the expected output never mounted, and the checker running outside the box.
@@ -881,7 +882,7 @@ Firecracker's specification puts guest boot at 125 ms or less, and 60 tests per 
 
 **Q: A worker died mid-judge and the job was retried. How do you stop two verdicts?**
 **Short:** Fence the verdict write with the attempt number, so only the current attempt can move the submission to JUDGED.
-The queue is at-least-once: when the lease expires, another worker gets the job with attempt + 1. The original worker may still be alive and slow. The verdict write is a conditional update `WHERE attempt = :attempt AND state IN (COMPILING, RUNNING)`. A late result from the old attempt updates 0 rows and is dropped. After 3 attempts the job goes to `SystemError` for a human (§4.b).
+The queue is at-least-once: when the lease expires, another worker gets the job with attempt + 1. The original worker may still be alive and only cut off from the queue. The verdict write is a conditional update `WHERE attempt = :attempt AND state IN (COMPILING, RUNNING)`. A late result from the old attempt updates 0 rows and is dropped. After 3 attempts the job goes to `SystemError` for a human (§4.b).
 
 **Q: Why do contests need separate queue lanes if total capacity is enough?**
 **Short:** Without lanes, practice Runs and one user's retry loop sit in front of contest submits, even when the fleet is not full.

@@ -1,122 +1,96 @@
 # Streaming: the player picks the size again for each piece
 writer hld-08
 page hld/case_studies/design_netflix.md
-stage 3.6 3.65 100
-N cells 2.65,0.7 grey "1 2 3 4 5 6 7 8 9 10" side=25 tall=18
-l4 text 0.55,0.99 left "15.6 Mbps"
-L4 cells 2.65,0.99 grey hidden "_ _ _ _ _ _ _ _ _ _" side=25 tall=22
-l3 text 0.55,1.27 left "4.3 Mbps"
-L3 cells 2.65,1.27 grey hidden "_ _ _ _ _ _ _ _ _ _" side=25 tall=22
-l2 text 0.55,1.55 left "2 Mbps"
-L2 cells 2.65,1.55 grey hidden "_ _ _ _ _ _ _ _ _ _" side=25 tall=22
-l1 text 0.55,1.83 left "0.75 Mbps"
-L1 cells 2.65,1.83 grey hidden "_ _ _ _ _ _ _ _ _ _" side=25 tall=22
-S bar 1.8,2.6 teal w=150 0 "store" "0 s"
-m30 mark 1.95,2.63 grey "30 s: go up"
-I bar 1.8,3.3 blue w=150 1 "line" "10 Mbps"
-V television 3.7,3 purple h=40 "player" "picture runs"
-q dot 1.8,2.43 gold hidden
-s text 2.3,3.74 ""
+stage 3.6 4 100
+N cells 2.6,0.7 grey "1 2 3 4 5 6 7 8 9" side=25 tall=18
+l3 text 0.55,0.99 left "4.3 Mbps"
+L3 cells 2.6,0.99 grey "_ _ _ _ _ _ _ _ _" side=25 tall=22
+l2 text 0.55,1.27 left "2 Mbps"
+L2 cells 2.6,1.27 grey hidden "_ _ _ _ _ _ _ _ _" side=25 tall=22
+l1 text 0.55,1.55 left "0.75 Mbps"
+L1 cells 2.6,1.55 grey hidden "_ _ _ _ _ _ _ _ _" side=25 tall=22
+W server 0.9,2.22 blue h=40 "server"
+V television 3.7,2.22 purple h=40 "player" "waits"
+Sq text 1.2,2.1 ""
+Vq text 3.4,2.1 ""
+Sr text 1.2,2.4 ""
+Vr text 3.4,2.4 ""
+S bar 1.9,3.1 teal w=150 0 "store" "0 s"
+m30 mark 2.05,3.13 grey "30 s: go up"
+I bar 1.9,3.72 blue w=150 1 "line" "10 Mbps"
+q dot 1.2,2.4 blue hidden
+s text 2.3,4.12 "Mbps: million bits for each second of film"
 example 10 a piece of 10 s and a line of 10 Mbps
 example 0 1 2 3 4 5 6 7 8 9 the empty store and the numbers of the pieces
 
-> A film is cut into pieces of 10 s. Each piece is there in 4 sizes.
+> This film has pieces of 10 s. Here each piece comes in 3 sizes.
 quote divide video into small chunks (2-10 second segments)
 quote Netflix encodes each title at multiple quality levels
-quote | 4K HDR  | 3840x2160 | 15.6 Mbps
-show L4
-then show L3
-then show L2
+example 3 the sizes that this clip takes from the table
+show L2
 then show L1
 
-> The wrong way: the same size for all. 4 pieces come, the store holds 27 s.
+> Wrong way: only 4.3 Mbps. 40 s come in, 13 s play meanwhile, 27 s are left.
 quote | 1080p   | 1920x1080 | 4.3 Mbps
-math 10 - 4.3 + 10 = 15.7
-math 15.7 - 4.3 + 10 = 21.4
-math 21.4 - 4.3 + 10 = 27.1
-example 16 21 27 the seconds in store after each piece, in full seconds
-paint L3[0] blue
-then show q from L3[0]
-then hide q
-fill S 0.20
-set S "10 s"
-then paint L3[1] blue
-then show q from L3[1]
-then hide q
-fill S 0.31
-set S "16 s"
-then paint L3[2] blue
-then show q from L3[2]
-then hide q
-fill S 0.43
-set S "21 s"
-then paint L3[3] blue
-then show q from L3[3]
-then hide q
+math 4 * 10 = 40
+math 3 * 4.3 = 12.9
+math 40 - 12.9 = 27.1
+example 13 27 the played seconds and the seconds in store, in full seconds
+set s ""
+then send Vq Sq "1 to 4: 4.3 Mbps" gold
+then send Sr Vr "4 pieces" blue
+then set V "film runs"
+paint L3[0..3] blue
 fill S 0.54
 set S "27 s"
+set s "40 s came - 13 s played = 27 s"
 
-> The line gets slow. Piece 5 takes 29 s, the store lasts 27 s: the picture stops.
+> The line gets slow. Piece 5 takes 29 s, the store lasts 27 s: the film stops.
 quote measures download speed of recent chunks
 math 43 / 1.5 = 28.67
 example 29 1.5 a slow line in this drawing and the time for one piece
 fill I 0.15
 set I "1.5 Mbps"
 paint I orange
-then paint L3[4] blue
-then move q 2.55,1.27
+set s ""
+then send Vq Sq "5: 4.3 Mbps" gold
 then show q
-then move q 2.2,1.9
+then move q 2.3,2.4 trail
 fill S 0
 then set S "0 s"
 fail V
-set V "picture stops"
+set V "film stops"
 set s "29 s to load, 27 s in store"
 
-> Go back. Start with 2 Mbps. 4 pieces come, and the store holds 34 s.
+> Go back. Start with 2 Mbps. 40 s come in, 6 s play meanwhile, 34 s are left.
 quote | 720p    | 1280x720  | 2 Mbps
-math 10 - 2 + 10 = 18
-math 18 - 2 + 10 = 26
-math 26 - 2 + 10 = 34
+math 3 * 2 = 6
+math 40 - 6 = 34
 hide q
-paint L3[0..4] grey
+then move q 1.2,2.4
+paint L3[0..3] grey
 heal V
 paint V purple
-set V "picture runs"
+set V "waits"
 set s ""
 fill I 1
 set I "10 Mbps"
 paint I blue
-then move q 1.8,2.43
-then paint L2[0] blue
-then show q from L2[0]
-then hide q
-fill S 0.20
-set S "10 s"
-then paint L2[1] blue
-then show q from L2[1]
-then hide q
-fill S 0.36
-set S "18 s"
-then paint L2[2] blue
-then show q from L2[2]
-then hide q
-fill S 0.52
-set S "26 s"
-then paint L2[3] blue
-then show q from L2[3]
-then hide q
+then send Vq Sq "1 to 4: 2 Mbps" gold
+then send Sr Vr "4 pieces" blue
+then set V "film runs"
+paint L2[0..3] blue
 fill S 0.68
 set S "34 s"
+set s "40 s came - 6 s played = 34 s"
 
-> More than 30 s in store, and a fast line: the player asks for a bigger piece.
+> More than 30 s in store, and a fast line: the player asks for a bigger piece 5.
 quote buffer over 30s and<br/>bandwidth over 1.5x next
 math 1.5 * 4.3 = 6.45
-send V L3[4] gold
-then paint L3[4] blue
-then set s "34 s > 30 s, and 10 Mbps > 1.5 x 4.3 Mbps"
+set s "34 s > 30 s, and 10 Mbps > 1.5 x 4.3 Mbps"
+then send Vq Sq "5: 4.3 Mbps" gold
 
-> The line gets slow. Piece 5 takes 29 s, but the store lasts 34 s. It gets low.
+> The line gets slow. Piece 5 takes 29 s. The store has 34 s, so the film runs on.
 quote measures download speed of recent chunks
 math 34 - 28.67 = 5.33
 math 5.33 + 10 = 15.33
@@ -125,59 +99,70 @@ set s ""
 fill I 0.15
 set I "1.5 Mbps"
 paint I orange
-then move q 2.55,1.27
 then show q
-then move q 2.2,1.9
+then move q 3.4,2.4
 fill S 0.11
 then set S "5 s"
-then move q 1.8,2.43
 then hide q
+then paint L3[4] blue
 fill S 0.31
 set S "15 s"
-set s "29 s to load, 34 s in store"
+move q 1.2,2.4
+then set s "34 s - 29 s + 10 s = 15 s"
 
-> The line is slower than 2 Mbps. So the player asks for the smallest pieces.
+> The line is slower than 2 Mbps. So the player asks for the smallest size here.
 quote buffer under 10s or<br/>bandwidth under current
 math 7.5 / 1.5 = 5
 math 15.33 - 5 + 10 = 20.33
 math 20.33 - 5 + 10 = 25.33
 example 20 25 the seconds in store after each small piece
 set s "1.5 Mbps < 2 Mbps"
-send V L1[5] gold
-then paint L1[5] blue
-then show q from L1[5]
+then send Vq Sq "6: 0.75 Mbps" gold
+then show q
+then move q 3.4,2.4
+fill S 0.20
+set S "10 s"
 then hide q
-fill S 0.41
+paint L1[5] blue
+fill S 0.40
 set S "20 s"
-then paint L1[6] blue
-then show q from L1[6]
+then move q 1.2,2.4
+then send Vq Sq "7: 0.75 Mbps" gold
+then show q
+then move q 3.4,2.4
+fill S 0.30
+set S "15 s"
 then hide q
-fill S 0.51
+paint L1[6] blue
+fill S 0.50
 set S "25 s"
+then move q 1.2,2.4
 
-> The line is fast again, so the sizes go up again. The picture never stopped.
+> The line is fast again. Above 30 s in store, the next piece is one size bigger.
 quote each 2-10 second segment can land at a different quality than the one before it
 math 25.33 - 0.75 + 10 = 34.58
 math 34.58 - 2 + 10 = 42.58
-math 42.58 - 4.3 + 10 = 48.28
-example 35 43 48 the seconds in store after each piece
+example 35 43 the seconds in store after each piece
 fill I 1
 set I "10 Mbps"
 paint I blue
 set s ""
-then paint L1[7] blue
-then show q from L1[7]
+then set s "25 s < 30 s: same size"
+then send Vq Sq "8: 0.75 Mbps" gold
+then show q
+then move q 3.4,2.4
 then hide q
-fill S 0.69
+paint L1[7] blue
+fill S 0.70
 set S "35 s"
-then paint L2[8] blue
-then show q from L2[8]
+then move q 1.2,2.4
+then set s "35 s > 30 s: one size up"
+then send Vq Sq "9: 2 Mbps" gold
+then show q
+then move q 3.4,2.4
 then hide q
-fill S 0.85
+paint L2[8] blue
+fill S 0.86
 set S "43 s"
-then paint L3[9] blue
-then show q from L3[9]
-then hide q
-fill S 0.97
-set S "48 s"
-then set s "a new choice for each piece keeps the store full"
+then move q 1.2,2.4
+then set s "a new choice for each piece: the film never stopped"

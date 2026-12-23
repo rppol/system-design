@@ -1,0 +1,95 @@
+# Hash join: how does each order find its customer with one look?
+writer database-02
+page database/query_execution_and_join_algorithms/query_execution_and_join_algorithms.md
+stage 36 24.2 10
+C cells 4.6,11 blue "1_Ana|2_Ben|3_Cleo|4_Dan" side=60 tall=28 "customers"
+H cells 17.5,11 grey "_ _|_ _|_ _" side=60 tall=28 "hash table in memory"
+O cells 32.8,11 purple "2|5|4|..." side=40 tall=28 "orders for"
+b0 text 10.2,7.8 right "0"
+b1 text 10.2,11 right "1"
+b2 text 10.2,14.2 right "2"
+bt text 17.5,17.1 "bucket: id mod 3"
+c1 cells H[1,0] blue hidden "Ana" side=60 tall=28
+c2 cells H[2,0] blue hidden "Ben" side=60 tall=28
+c3 cells H[0,0] blue hidden "Cleo" side=60 tall=28
+c4 cells H[1,1] blue hidden "Dan" side=60 tall=28
+o1 cells 27,14.2 purple hidden "2" side=36 tall=28
+o2 cells 27,14.2 purple hidden "5" side=36 tall=28
+o3 cells 27,11 purple hidden "4" side=36 tall=28
+o4 cells 27,7.8 purple hidden "..." side=36 tall=28
+rt text 4.6,20.6 "result"
+r1 cells 12.5,20.6 green hidden "2_Ben" side=84 tall=28
+r2 cells 22,20.6 green hidden "4_Dan" side=84 tall=28
+r3 cells 28.8,20.6 green hidden "..." side=36 tall=28
+e text 18.5,23.2 ""
+set C[0] "1 Ana"
+set C[1] "2 Ben"
+set C[2] "3 Cleo"
+set C[3] "4 Dan"
+set r1[0] "order, Ben"
+set r2[0] "order, Dan"
+set c1[0] "1 Ana"
+set c2[0] "2 Ben"
+set c3[0] "3 Cleo"
+set c4[0] "4 Dan"
+example 0 1 2 3 4 5 the ids of the rows, and three buckets for this small table
+
+> First read the small table, customers. The rest of id / 3 names the bucket.
+quote Only the build side is held in the hash table
+math 1 mod 3 = 1
+math 2 mod 3 = 2
+show c1 from C[0]
+dim C[0]
+then show c2 from C[1]
+dim C[1]
+expect 2 c1+c2 blue
+
+> 3 and 4 go in too. No result comes out before the whole table is in.
+quote The hash table must be complete before the first probe can be answered
+math 3 mod 3 = 0
+math 4 mod 3 = 1
+show c3 from C[2]
+dim C[2]
+then show c4 from C[3]
+dim C[3]
+expect 4 c1+c2+c3+c4 blue
+
+> Now the orders. One for customer 2: the same rule leads to bucket 2, to Ben.
+quote the probe side streams past it one row at a time
+show o1 from O[0]
+dim O[0]
+then paint o1[0]+c2[0] green
+then show r1 from c2
+expect 1 r1 green
+
+> An order for customer 5 looks into bucket 2 as well. Ben is not 5: no result.
+quote the probe side streams past it one row at a time
+math 5 mod 3 = 2
+hide o1
+paint c2[0] blue
+then show o2 from O[1]
+dim O[1]
+then paint o2[0] red
+expect 1 o2 red "5"
+
+> An order for customer 4 looks into bucket 1. Ana is not 4, but Dan is.
+quote the probe side streams past it one row at a time
+hide o2
+then show o3 from O[2]
+dim O[2]
+then paint c1[0] red
+then paint o3[0]+c4[0] green
+paint c1[0] blue
+then show r2 from c4
+expect 2 r1+r2 green
+
+> The other orders do the same, one bucket each. Each table was read once: M + N.
+quote Build in memory<br/>probe S once<br/>cost M + N
+hide o3
+paint c4[0] blue
+then show o4 from O[3]
+dim O[3]
+then paint o4[0]+c3[0] green
+then show r3 from o4
+set e "M pages of customers + N pages of orders"
+expect 3 r1+r2+r3 green

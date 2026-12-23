@@ -122,3 +122,4 @@ A reviewer runs `node scripts/clips/reviews.mjs give facts 30 > BATCH` (or `give
 ## MORE SYNTAX NOTES
 - `show` does nothing on a curve that is hidden: use `trace`.
 - The label of a `send` must be shorter than its line; on a short line put the words beside it.
+- Near 100 tracks: use one `cells` object for a row of boxes, not many boxes.
